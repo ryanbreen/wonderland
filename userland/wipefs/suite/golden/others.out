@@ -1,0 +1,10 @@
+DEVICE     OFFSET   TYPE            UUID                                 LABEL
+bcachefs   0x1018   bcachefs        01020304-0506-0708-090a-0b0c0d0e0f10 two
+second     0x1018   bcachefs        01020304-0506-0708-090a-0b0c0d0e0f10 two
+crc64      0x1018   bcachefs        c1e598a3-b1cd-439a-b411-0ebe311ef957 
+xxhash     0x1018   bcachefs        2531742c-4140-4200-8f06-db48a35f6aa5 
+ddf        0x1ffe00 ddf_raid_member LSI     1000AAAA2026BBBB             
+refs       0x0      ReFS                                                 
+mac        0x0      mac                                                  
+bad-xxhash 0x1018   bcachefs        2531742c-4140-4200-8f06-db48a35f6aa5 
+bad-crc64  0x1018   bcachefs        c1e598a3-b1cd-439a-b411-0ebe311ef957 

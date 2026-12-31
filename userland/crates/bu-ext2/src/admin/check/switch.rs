@@ -5,6 +5,9 @@
 //! Then the superblock in use names that copy, and one more write takes its magic number out.
 //! From there on nothing mounts the volume, and a check that finds the mark does what is left,
 //! however much was done before. The superblock in use comes last again.
+//!
+//! The mark also says how far the writes are, so that the volume is not lost with the copy:
+//! first the old form is still whole, and then the backups have all of the new one.
 use super::super::files::{extra, is_directory, ATTRIBUTES};
 use super::super::layout::*;
 use super::super::*;
@@ -14,18 +17,28 @@ use super::resize::NO_ROOM;
 use super::sums::{lives, STEP};
 use super::values::renamed;
 use super::volume::Volume;
-use crate::crc::crc32c;
+use crate::{crc::crc32c, CUT};
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-/// The mark lies where ext4 has kept nothing so far: its name, the checksum of the copy, how
-/// many inodes get other numbers, how many runs of blocks the copy has, and those runs.
-const MARK: usize = 0x284;
-const NAME: &[u8; 8] = b"WLswitch";
-const RUNS: usize = MARK + 20;
+/// The mark lies where ext4 keeps nothing, by the kernel.org ext4 documentation, and leaves
+/// the first of those bytes to fields that come later: its name, its own checksum, that of
+/// the copy, how many inodes get other numbers, how many runs of blocks the copy has, how far
+/// the writes are, and those runs.
+const MARK: usize = CUT.0;
+const NAME: &[u8; 8] = CUT.1;
+const RUNS: usize = MARK + 24;
 const RUN: usize = 12;
 pub(super) const MOST: usize = (SUM - RUNS) / RUN;
 const SUM: usize = 1020;
+
+/// All of the old form is on the disk, and the superblock in use belongs to it. Where inodes
+/// get other numbers, that stays so.
+pub(super) const OLD: usize = 1;
+/// All backups have the new form, and the first descriptors are of one form or the other.
+pub(super) const BACKED: usize = 2;
+/// The first descriptors have the new form as well.
+pub(super) const NEW: usize = 3;
 
 /// The numbers that inodes get.
 pub(super) type Numbers = BTreeMap<usize, usize>;
@@ -52,54 +65,97 @@ pub(super) fn unmark(sb: &mut [u8]) {
 fn copy_sum(sb: &[u8], copy: &[u8]) -> usize {
     crc32c(crc32c(u32::MAX, &sb[..512]), copy) as usize
 }
+/// The checksum of the mark over all of the superblock but the checksum of that, which can be
+/// the one that the superblock gets next.
+fn own_sum(sb: &[u8]) -> usize {
+    let mut sb = sb[..SUM].to_vec();
+    put(&mut sb, 56, 0xef53);
+    put32(&mut sb, MARK + 8, 0);
+    crc32c(u32::MAX, &sb) as usize
+}
+/// Give a superblock the checksum that its features ask for.
+fn seal(sb: &mut [u8]) {
+    let sum = if long(sb, 100) & METADATA_SUMS == 0 {
+        0
+    } else {
+        superblock_sum(sb)
+    };
+    put32(sb, SUM, sum);
+}
 /// A superblock with its magic number and the mark.
-pub(super) fn marked(sb: &[u8], copy: &[u8], runs: &[Range<usize>], numbers: usize) -> Vec<u8> {
+pub(super) fn marked(
+    sb: &[u8],
+    copy: &[u8],
+    runs: &[Range<usize>],
+    numbers: usize,
+    stage: usize,
+) -> Vec<u8> {
     let mut sb = sb.to_vec();
     sb[MARK..SUM].fill(0);
     sb[MARK..MARK + 8].copy_from_slice(NAME);
     let sum = copy_sum(&sb, copy);
-    put32(&mut sb, MARK + 8, sum);
-    put32(&mut sb, MARK + 12, numbers);
-    put32(&mut sb, MARK + 16, runs.len());
+    put32(&mut sb, MARK + 12, sum);
+    put32(&mut sb, MARK + 16, numbers);
+    put(&mut sb, MARK + 20, runs.len());
+    put(&mut sb, MARK + 22, stage);
     for (run, place) in runs.iter().zip(sb[RUNS..].chunks_exact_mut(RUN)) {
         put32(place, 0, run.start);
         put32(place, 4, run.start >> 32);
         put32(place, 8, run.len());
     }
-    let sum = superblock_sum(&sb);
-    put32(&mut sb, SUM, sum);
+    let sum = own_sum(&sb);
+    put32(&mut sb, MARK + 8, sum);
+    seal(&mut sb);
     sb
 }
 
 /// The runs that a mark names, as many as it can have, and how many numbers its copy holds.
 pub(super) fn parts(sb: &[u8]) -> (Vec<Range<usize>>, usize) {
-    let count = long(sb, MARK + 16).min(MOST);
+    let count = word(sb, MARK + 20).min(MOST);
     let runs = sb[RUNS..].chunks_exact(RUN).take(count).map(|run| {
         let at = long(run, 0) | long(run, 4) << 32;
         at..at + long(run, 8)
     });
-    (runs.collect(), long(sb, MARK + 12))
+    (runs.collect(), long(sb, MARK + 16))
 }
 
-/// The volume that a cut change was about to make, if there is one with a whole copy. Whoever
-/// made the image can have written the mark, so that each part of it is looked at. If one is
-/// wrong, there is no mark, and the copies of the superblock have to do.
-pub(super) fn pending(f: &mut File) -> Result<Option<Loaded>> {
-    let sb = read(f, 1024, 1024)?;
-    if !is_marked(&sb) {
-        return Ok(None);
-    }
-    Ok(led_to(f, sb).unwrap_or(None))
+/// Where a mark leads.
+pub(super) enum Lead {
+    /// Nowhere: there is none, or it cannot be true.
+    Nowhere,
+    /// To the volume that the change was about to make.
+    Copy(Loaded),
+    /// The copy is damaged, and all of the old form is there with this superblock.
+    Old(Vec<u8>),
+    /// The copy is damaged, and the backups have the new form.
+    Backups,
 }
-fn led_to(f: &mut File, mut sb: Vec<u8>) -> Result<Option<Loaded>> {
-    // Only the magic number is missing of the superblock of the old form.
-    put(&mut sb, 56, 0xef53);
-    if superblock_sum(&sb) != long(&sb, SUM) {
-        return Ok(None);
+/// What to do about a change that was cut short, if there was one. Whoever made the image can
+/// have written the mark, so that each part of it is looked at.
+pub(super) fn pending(f: &mut File) -> Result<Lead> {
+    let mut sb = read(f, 1024, 1024)?;
+    if !is_marked(&sb) || own_sum(&sb) != long(&sb, MARK + 8) {
+        return Ok(Lead::Nowhere);
     }
-    let (sum, count) = (long(&sb, MARK + 8), long(&sb, MARK + 16));
-    let (runs, numbers) = parts(&sb);
-    let mut old = Disk::of(sb.clone(), ANY)?;
+    // Only the magic number is missing of the superblock of the old form. Its checksum can be
+    // that of the new one by now.
+    put(&mut sb, 56, 0xef53);
+    seal(&mut sb);
+    Ok(match led_to(f, &sb) {
+        Ok(Some(loaded)) => Lead::Copy(loaded),
+        _ if word(&sb, MARK + 22) == OLD => {
+            unmark(&mut sb);
+            seal(&mut sb);
+            Lead::Old(sb)
+        }
+        _ => Lead::Backups,
+    })
+}
+fn led_to(f: &mut File, sb: &[u8]) -> Result<Option<Loaded>> {
+    let (sum, count) = (long(sb, MARK + 12), word(sb, MARK + 20));
+    let stage = word(sb, MARK + 22);
+    let (runs, numbers) = parts(sb);
+    let mut old = Disk::of(sb.to_vec(), ANY)?;
     old.hold(f)?;
     let end = old.blocks.min(old.held);
     let inside = |run: &Range<usize>| old.first <= run.start && !run.is_empty() && run.end <= end;
@@ -117,7 +173,12 @@ fn led_to(f: &mut File, mut sb: Vec<u8>) -> Result<Option<Loaded>> {
     };
     let switches = (disk.inode_bytes(), disk.desc) != (old.inode_bytes(), old.desc);
     let inodes = long(&disk.sb, 0);
-    if form(&disk) != form(&old) || switches == (numbers > 0) || numbers > inodes {
+    let known = if switches {
+        matches!(stage, OLD | BACKED | NEW)
+    } else {
+        stage == OLD
+    };
+    if form(&disk) != form(&old) || switches == (numbers > 0) || numbers > inodes || !known {
         return Ok(None);
     }
     let len = if switches {
@@ -146,7 +207,7 @@ fn led_to(f: &mut File, mut sb: Vec<u8>) -> Result<Option<Loaded>> {
     for run in &runs {
         copy.extend(read(f, run.start * size, run.len() * size)?);
     }
-    if copy_sum(&sb, &copy) != sum {
+    if copy_sum(sb, &copy) != sum {
         return Ok(None);
     }
     let mut table = copy.split_off(size);
@@ -170,7 +231,11 @@ fn led_to(f: &mut File, mut sb: Vec<u8>) -> Result<Option<Loaded>> {
             busy.claim(at, count, |_| twice = true);
         }
     }
-    if twice || moved.len() != numbers || !are_moved(f, &disk, &table, &moved)? {
+    if twice
+        || moved.len() != numbers
+        || !are_moved(f, &disk, &table, &moved)?
+        || switches && !is_borne_out(f, (&old, &disk), &table, stage)?
+    {
         return Ok(None);
     }
     Ok(Some(Loaded {
@@ -179,7 +244,119 @@ fn led_to(f: &mut File, mut sb: Vec<u8>) -> Result<Option<Loaded>> {
         copy: None,
         old: false,
         switch: Some(moved),
+        given_up: false,
     }))
+}
+/// Which groups have the first descriptors of a volume, those of a block each.
+fn leaders(disk: &Disk) -> std::iter::StepBy<Range<usize>> {
+    (0..disk.count).step_by(disk.size / disk.desc)
+}
+/// The block of descriptors that begins with that of this group.
+fn part(disk: &Disk, table: &[u8], g: usize) -> Vec<u8> {
+    let rest = &table[g * disk.desc..];
+    let mut block = rest[..rest.len().min(disk.size)].to_vec();
+    block.resize(disk.size, 0);
+    block
+}
+/// The backups of descriptors that a group holds: where each block goes, and which one it is.
+fn backups(disk: &Disk, g: usize) -> impl Iterator<Item = (usize, usize)> {
+    let each = disk.size / disk.desc;
+    let copies = disk.copies(g);
+    let leads = g == 0 || copies.single && g % each == 0;
+    let (first, count) = copies.descriptors.filter(|_| !leads).unwrap_or_default();
+    let i = if copies.single { g / each } else { 0 };
+    (0..count).map(move |k| (first + k, (i + k) * each))
+}
+/// Whether the backups hold all descriptors. A part of them that only one group has does not
+/// have any.
+pub(super) fn has_backups(disk: &Disk) -> bool {
+    leaders(disk).all(|g| !disk.copies(g).single || g + 1 < disk.count)
+        && (1..disk.count).any(|g| disk.copies(g).superblock.is_some())
+}
+/// Whether the new descriptors are what the disk says at this stage of the writes. Until the
+/// first ones are written, those of the old form are there, and they lead to the same inodes.
+/// After that, all backups have the new ones. So a mark that somebody made up takes no volume
+/// from the descriptors that it has.
+fn is_borne_out(
+    f: &mut File,
+    (old, new): (&Disk, &Disk),
+    table: &[u8],
+    stage: usize,
+) -> Result<bool> {
+    let size = new.size;
+    let mut first = BTreeMap::new();
+    for g in leaders(new) {
+        first.insert(new.descriptor_offset(g) / size, part(new, table, g));
+    }
+    if stage >= BACKED {
+        for g in 1..new.count {
+            for (at, leader) in backups(new, g) {
+                if read(f, at * size, size)? != part(new, table, leader) {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    if stage == NEW {
+        for (&at, block) in &first {
+            if read(f, at * size, size)? != *block {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    // A disk writes a sector whole or not at all.
+    let unit = old.desc.max(512);
+    for leader in leaders(old) {
+        let at = old.descriptor_offset(leader) / size;
+        let block = read(f, at * size, size)?;
+        let now = first.get(&at).filter(|_| stage == BACKED);
+        for (i, part) in block.chunks_exact(unit).enumerate() {
+            if now.is_some_and(|now| now[i * unit..][..unit] == *part) {
+                continue;
+            }
+            let g = leader + i * unit / old.desc;
+            for (g, d) in (g..old.count).zip(part.chunks_exact(old.desc)) {
+                let was = old.described(g, d);
+                let is = new.described(g, &table[g * new.desc..][..new.desc]).table;
+                let sound = was.expected.is_none_or(|sum| sum == was.sum)
+                    && old.places(g, was.table, old.table);
+                let same = old.inode_bytes() == new.inode_bytes();
+                if !sound
+                    || same && was.table != is
+                    || !same && !are_copied(f, (old, was.table), (new, is))?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+/// Whether all inodes of a group that live in one of two tables are the same in both.
+fn are_copied(f: &mut File, old: (&Disk, usize), new: (&Disk, usize)) -> Result<bool> {
+    let ((old, was), (new, is)) = (old, new);
+    let (from, to) = (old.inode_bytes(), new.inode_bytes());
+    // All but the checksum, the upper half of which is not in the first 128 bytes.
+    let what = |inode: &[u8]| {
+        let mut inode = inode[..from].to_vec();
+        inode[0x7c..0x7e].fill(0);
+        if let Some(half) = inode.get_mut(0x82..0x84) {
+            half.fill(0);
+        }
+        inode
+    };
+    let step = STEP / to;
+    for i in (0..old.ipg).step_by(step) {
+        let count = step.min(old.ipg - i);
+        let olds = read(f, was * old.size + i * from, count * from)?;
+        let news = read(f, is * new.size + i * to, count * to)?;
+        let mut pairs = olds.chunks_exact(from).zip(news.chunks_exact(to));
+        if pairs.any(|(old, new)| (lives(old) || lives(new)) && what(old) != what(new)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 /// Whether these inodes can be about to get these numbers. All of them lie past the new end,
 /// and each new number has a copy of the inode, which says that it was deleted until it takes
@@ -302,7 +479,7 @@ impl Volume<'_> {
         // second one only the magic number. A disk writes a sector whole or not at all, also
         // one of 512 bytes, so that there is always either the old form or the mark.
         let sb = read(self.f, 1024, 1024)?;
-        let mut sb = marked(&sb, &copy, runs, moved.len());
+        let mut sb = marked(&sb, &copy, runs, moved.len(), OLD);
         let at = 1024 / size;
         self.keep([at..at + 1])?;
         write(self.f, 1024, &sb)?;
@@ -329,7 +506,13 @@ impl Volume<'_> {
             return Ok(());
         }
         if moved.is_empty() {
-            self.write_descriptors()?;
+            let stage = word(&read(self.f, 1024, 1024)?, MARK + 22);
+            if stage < BACKED {
+                self.write_backups()?;
+            }
+            if stage < NEW {
+                self.write_leaders()?;
+            }
         }
         self.write_superblock()?;
         settle(self.f)?;
@@ -337,26 +520,84 @@ impl Volume<'_> {
         (self.tally.modified, self.tally.repaired) = (true, true);
         Ok(())
     }
-    /// Write all descriptors, and all copies that groups hold of them and of the superblock.
-    fn write_descriptors(&mut self) -> Result<()> {
-        let (size, each) = (self.disk.size, self.disk.size / self.disk.desc);
-        for g in (0..self.count()).rev() {
-            let copies = self.disk.copies(g);
-            let (first, count) = copies.descriptors.unwrap_or_default();
-            let i = if copies.single { g / each } else { 0 };
-            let parts = self.table.chunks(size).skip(i).take(count);
-            let parts = parts.enumerate().map(|(k, part)| {
-                let mut block = part.to_vec();
-                block.resize(size, 0);
-                (first + k, block)
+    /// Give all backups the new form. While a group has the descriptors of one form and the
+    /// superblock of the other, that has no magic number, so that nobody goes by it. One half
+    /// of the backups is whole at each moment, unless the groups have parts of one.
+    pub(super) fn write_backups(&mut self) -> Result<()> {
+        let holders = |v: &Self, g: usize| {
+            v.disk.copies(g).superblock.is_some() || backups(&v.disk, g).next().is_some()
+        };
+        let all: Vec<_> = (1..self.count()).filter(|&g| holders(self, g)).collect();
+        let half = if self.disk.incompat() & META_BG == 0 {
+            all.len().div_ceil(2)
+        } else {
+            all.len()
+        };
+        for groups in all.chunks(half.max(1)) {
+            let supers: Vec<_> = groups
+                .iter()
+                .filter_map(|&g| self.copy_of_superblock(g))
+                .collect();
+            let hidden = supers.iter().map(|(at, block)| {
+                let mut block = block.clone();
+                put(&mut block, 56, 0);
+                (*at, block)
             });
-            let mut blocks: Vec<_> = parts.collect();
-            if g > 0 {
-                blocks.extend(self.copy_of_superblock(g));
+            self.write_blocks(hidden.collect())?;
+            for &g in groups {
+                let blocks: Vec<_> = backups(&self.disk, g)
+                    .map(|(at, leader)| (at, part(&self.disk, &self.table, leader)))
+                    .collect();
+                self.write_blocks(blocks)?;
             }
-            self.write_blocks(blocks)?;
+            self.write_blocks(supers)?;
         }
-        Ok(())
+        self.reach(BACKED)
+    }
+    /// Write the first descriptors of all groups.
+    pub(super) fn write_leaders(&mut self) -> Result<()> {
+        let blocks = leaders(&self.disk).map(|g| {
+            let at = self.disk.descriptor_offset(g) / self.disk.size;
+            (at, part(&self.disk, &self.table, g))
+        });
+        self.write_blocks(blocks.collect())?;
+        self.reach(NEW)
+    }
+    /// Note in the mark how far the writes are.
+    fn reach(&mut self, stage: usize) -> Result<()> {
+        let mut sb = read(self.f, 1024, 1024)?;
+        put(&mut sb, MARK + 22, stage);
+        let sum = own_sum(&sb);
+        put32(&mut sb, MARK + 8, sum);
+        self.write_first(&sb)
+    }
+    fn write_first(&mut self, sb: &[u8]) -> Result<()> {
+        let at = 1024 / self.disk.size;
+        self.keep([at..at + 1])?;
+        write(self.f, 1024, sb)?;
+        settle(self.f)
+    }
+    /// Write the superblock over one with a mark. It has two sectors, and a cut can come
+    /// between them. So the second one comes first, with the mark and with the checksum of the
+    /// new superblock with it. Then the first one brings the magic number back, which has the
+    /// mark not count any more, and the last write takes it out.
+    pub(super) fn replace_marked(&mut self, now: &[u8]) -> Result<()> {
+        let next = self.disk.sb.clone();
+        let mut sb = now.to_vec();
+        if own_sum(now) != long(now, MARK + 8) {
+            // It never counted.
+            sb[512..].copy_from_slice(&next[512..]);
+            return self.write_first(&sb);
+        }
+        sb[512..MARK].copy_from_slice(&next[512..MARK]);
+        let sum = own_sum(&sb);
+        put32(&mut sb, MARK + 8, sum);
+        let mut both = next;
+        both[MARK..SUM].copy_from_slice(&sb[MARK..SUM]);
+        seal(&mut both);
+        sb[SUM..].copy_from_slice(&both[SUM..]);
+        self.write_first(&sb)?;
+        self.write_first(&both)
     }
 
     /// Have the copies of inodes take the place of those that they were made from. Each step

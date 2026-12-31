@@ -103,6 +103,14 @@ fn name_rest(inode: &mut [u8]) -> bool {
     }
     false
 }
+/// Have a file that lies in its inode hold nothing.
+pub(super) fn empty(inode: &mut [u8]) {
+    drop_rest(inode);
+    inode[40..100].fill(0);
+    put32(inode, 4, 0);
+    put32(inode, 108, 0);
+    add_rest(inode);
+}
 /// Take the attribute away.
 fn drop_rest(inode: &mut [u8]) {
     let Some((at, value)) = rest(inode) else {
@@ -250,7 +258,7 @@ impl Volume<'_> {
         put32(&mut inode, 32, flags);
         put32(&mut inode, 4, self.disk.size);
         put32(&mut inode, 108, 0);
-        let held = self.held(&inode) + self.disk.ratio;
+        let held = self.disk.held(&inode) + self.disk.ratio;
         self.hold(&mut inode, held);
         self.stage_inode(n, inode.clone())?;
         self.stage_names(n, &inode, at, b)

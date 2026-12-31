@@ -93,7 +93,7 @@ impl Volume<'_> {
                     word(inode, 24) | word(inode, 122) << 16,
                     if project { long(inode, 156) } else { 0 },
                 ];
-                let held = self.held(inode) * self.disk.size;
+                let held = self.disk.held(inode) * self.disk.size;
                 for (usage, owner) in usage.iter_mut().zip(owners) {
                     let (inodes, bytes) = usage.entry(owner).or_default();
                     *inodes += 1;
@@ -102,6 +102,22 @@ impl Volume<'_> {
             }
         }
         Ok(usage)
+    }
+    /// What the file of users, groups, or projects says of each: the bytes, the limits for
+    /// those, the inodes, and the limits for those.
+    pub fn quota_records(&mut self, kind: usize, n: usize) -> Result<Vec<(usize, [usize; 6])>> {
+        let (found, unread) = self.read_quota(n, FILES[kind].1)?;
+        if unread {
+            return Err(bad());
+        }
+        let row = |id: &usize| {
+            let r = &found.limits.records[id];
+            let wide = |at: usize| long(r, at) | long(r, at + 4) << 32;
+            let (inodes, bytes) = counted(r);
+            let row = [bytes, wide(40), wide(32), inodes, wide(16), wide(8)];
+            (*id, row)
+        };
+        Ok(found.order.iter().map(row).collect())
     }
     /// Compare the files with what was counted. They keep the limits. Without questions, only
     /// a file that is whole is written, which has other counts or lacks someone.

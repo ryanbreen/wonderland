@@ -45,16 +45,18 @@ const SIGNS: &[(&str, &[u64], &[u8])] = &[
     ("ufs", &[66908], b"\x19\x54\x01\x19"),
     ("iso9660", &[32769, 34817, 36865, 37633], b"CD001"),
     ("iso9660", &[32777], b"CDROM"),
+    ("bcachefs", &[0x1018], b"\xc6\x85\x73\xf6\x66\xce\x90\xa9\xd9\x6a\x60\xcf\x80\x3d\xf7\xef"),
     // The btrfs documentation, "On-disk Format": the superblock and its copies.
     ("btrfs", &[0x1_0040, 0x400_0040, 0x40_0000_0040], b"_BHRfS_M"),
 ];
 /// The second header of LUKS2, at one of the powers of two from 16 KiB to 4 MiB.
 const LUKS: &[u8] = b"SKUL\xba\xbe";
-/// The labels of a disk of PC, SGI, and Sun. The first also ends a boot sector.
+/// The labels of a disk of PC, SGI, Sun, and an old Mac. The first also ends a boot sector.
 const TABLES: &[(u64, &[u8])] = &[
     (510, b"\x55\xaa"),
     (0, b"\x0b\xe5\xa9\x41"),
     (508, b"\xda\xbe"),
+    (0, b"ER\x02\0"),
 ];
 
 /// What there is, in words, or `None` when nothing is known of the volume, or only that it
@@ -90,8 +92,11 @@ pub fn other(file: &mut File) -> Result<Option<String>> {
             return signature("crypto_LUKS");
         }
     }
-    // The two formats of an array that keep their header near the end.
+    // The formats of an array that keep their header at the end, or near it.
     let size = bu_probe::size(file)?;
+    if size >= 512 && holds(file, size - 512, b"\xde\x11\xde\x11")? {
+        return signature("ddf_raid_member");
+    }
     let ends = [
         (size / 512).checked_sub(16).map(|sector| (sector & !7) * 512),
         (size & !0xffff).checked_sub(0x1_0000),

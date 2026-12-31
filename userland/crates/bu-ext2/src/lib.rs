@@ -19,6 +19,8 @@ use std::{
     os::unix::fs::FileExt,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
 };
+/// Where the superblock of ext4 says that a change of the volume was cut short, and how.
+const CUT: (usize, &[u8; 8]) = (0x2c0, b"WLswitch");
 /// How many bytes were read and written so far.
 static MOVED: [AtomicUsize; 2] = [const { AtomicUsize::new(0) }; 2];
 /// How many bytes of volumes this program has read and written.

@@ -143,6 +143,10 @@
     {"id":"offset-none","argv":["-o","5","disk"],"source":"gnu","fixture":"ext","tree":["disk"]},
     {"id":"json-length","argv":["-J","-O","LENGTH,OFFSET,TYPE","disk"],"source":"gnu","fixture":"fat"},
     {"id":"odd-label","argv":["disk"],"source":"gnu","fixture":"odd-label"},
-    {"id":"odd-label-parsable","argv":["-p","disk"],"source":"gnu","fixture":"odd-label"}
+    {"id":"odd-label-parsable","argv":["-p","disk"],"source":"gnu","fixture":"odd-label"},
+    {"id": "others", "argv": ["bcachefs", "second", "crc64", "xxhash", "ddf", "refs", "mac", "bad-xxhash", "bad-crc64", "no-header"], "source": "gnu", "fixture": "others"},
+    {"id": "others-erase", "argv": ["-a", "bcachefs", "ddf", "refs"], "tree": ["bcachefs", "ddf", "refs"], "source": "gnu", "fixture": "others"},
+    {"id": "nested-map", "argv": ["-a", "mac"], "tree": ["mac"], "source": "gnu", "fixture": "others"},
+    {"id": "nested-map-forced", "argv": ["-a", "-f", "mac"], "tree": ["mac"], "source": "gnu", "fixture": "others"}
   ]
 }
