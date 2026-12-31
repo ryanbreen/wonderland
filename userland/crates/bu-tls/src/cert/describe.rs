@@ -3,6 +3,7 @@
 //! reads certificates that this client has no use for.
 use super::objects::{dotted, long as word, short};
 use super::Der;
+use bu_cipher::quantum::Set;
 use bu_cipher::field::strength;
 use std::io::Write;
 
@@ -777,7 +778,11 @@ fn key<'a>(algorithm: &mut Der<'a>, data: &'a [u8]) -> Option<Kind<'a>> {
         },
         "1.3.101.112" => fixed("ED25519", 256, 128),
         "1.3.101.113" => fixed("ED448", 456, 224),
-        _ => (None, None),
+        _ => {
+            let set = Set::all().find(|own| own.signs() && dotted(own.oid()) == kind);
+            let sheet = |set: Set| (set.name().into(), 8 * set.public(), set.strength());
+            (set.map(sheet), None)
+        }
     })
 }
 

@@ -115,7 +115,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         let text = sequence(&[&key.public(), &value(22, challenge.as_bytes())]);
         let raw = How {
             digest: Some(digest),
-            pss: false,
+            ..How::default()
         }
         .sign(&key, text)?;
         let whole = pem::encode("X", &raw);

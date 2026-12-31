@@ -1,0 +1,10 @@
+error:0200008A:rsa routines::invalid padding
+error:030000EA:digital envelope routines::provider signature failure
+error:00080010:lib(0)::EC lib
+error:02080109:rsa routines::interrupted or cancelled
+error:8000000D:system library::Permission denied
+error:80000000:system library::Success
+error:FFFFFFFF:system library::reason(2139357183)
+error:7FFFFFFF:lib(255)::reason(262143)
+error:0A000086:SSL routines::certificate verify failed
+error:00027594:lib(0)::reason(161172)

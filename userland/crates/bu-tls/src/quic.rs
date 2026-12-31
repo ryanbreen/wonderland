@@ -400,6 +400,8 @@ impl<'a> Client<'a> {
             mask: 0,
             life: Default::default(),
             since: Instant::now(),
+            past: Default::default(),
+            ticket: Vec::new(),
             early: 0,
             extended: true,
             protocol: Some(std::mem::take(&mut self.protocol)),

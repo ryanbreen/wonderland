@@ -1,0 +1,1901 @@
+[0
+80002 system lib
+80003 BN lib
+80004 RSA lib
+80005 DH lib
+80006 EVP lib
+80007 BUF lib
+80008 OBJ lib
+80009 PEM lib
+8000A DSA lib
+8000B X509 lib
+8000D ASN1 lib
+8000F CRYPTO lib
+80010 EC lib
+80020 BIO lib
+80021 PKCS7 lib
+80022 X509V3 lib
+80026 ENGINE lib
+80028 UI lib
+8002A ECDSA lib
+8002C OSSL_STORE lib
+8003C OSSL_DECODER lib
+80106 passed invalid argument
+80109 interrupted or cancelled
+8010A nested asn1 error
+8010B missing asn1 eos
+8010C unsupported
+8010D fetch failed
+8010E invalid property definition
+C0000 fatal
+C0100 malloc failure
+C0101 called a function you should not call
+C0102 passed a null parameter
+C0103 internal error
+C0104 called a function that was disabled at compile-time
+C0105 init fail
+C0107 operation fail
+C0108 invalid provider functions
+C010F unable to get read lock
+C0110 unable to get write lock
+[1 unknown library
+[3 bignum routines
+64 arg2 lt arg3
+65 bad reciprocal
+66 called with even modulus
+67 div by zero
+68 encoding error
+69 expand on static bignum data
+6A invalid length
+6B not initialized
+6C no inverse
+6D too many temporary variables
+6E input not reduced
+6F not a square
+70 p is not prime
+71 too many iterations
+72 bignum too long
+73 invalid range
+74 no solution
+75 private key too large
+76 bits too small
+77 invalid shift
+78 no suitable digest
+79 no prime candidate
+[4 rsa routines
+64 algorithm mismatch
+65 bad e value
+66 bad fixed header decrypt
+67 bad pad byte count
+68 bad signature
+69 modulus too large
+6A block type is not 01
+6B block type is not 02
+6C data greater than mod len
+6D data too large
+6E data too large for key size
+6F data too small
+70 digest too big for rsa key
+71 null before block missing
+72 padding check failed
+73 sslv3 rollback attack
+74 the asn1 object identifier is not known for this md
+75 unknown algorithm type
+76 unknown padding type
+77 wrong signature length
+78 key size too small
+79 oaep decoding error
+7A data too small for key size
+7B d e not congruent to 1
+7C dmp1 not congruent to d
+7D dmq1 not congruent to d
+7E iqmp not inverse of q
+7F n does not equal p q
+80 p not prime
+81 q not prime
+82 rsa operations not supported
+83 invalid message length
+84 data too large for modulus
+85 first octet invalid
+86 last octet invalid
+87 salt length recovery failed
+88 salt length check failed
+89 invalid header
+8A invalid padding
+8B invalid trailer
+8C no public exponent
+8D invalid padding mode
+8E invalid x931 digest
+8F invalid digest length
+90 illegal or unsupported padding mode
+91 digest not allowed
+92 invalid pss saltlen
+93 value missing
+94 operation not supported for this keytype
+95 invalid pss parameters
+96 invalid salt length
+97 unknown mask digest
+98 mgf1 digest not allowed
+99 unsupported mask algorithm
+9A unsupported mask parameter
+9B unsupported signature type
+9C invalid mgf1 md
+9D invalid digest
+9E digest does not match
+9F pkcs decoding error
+A0 invalid label
+A1 invalid oaep parameters
+A2 unsupported encryption type
+A3 unsupported label source
+A4 pss saltlen too small
+A5 key prime num invalid
+A6 unknown digest
+A7 invalid multi prime key
+A8 mp coefficient not inverse of r
+A9 mp exponent not congruent to d
+AA mp r not prime
+AB invalid keypair
+AC n does not equal product of primes
+AD invalid key length
+AE invalid modulus
+AF invalid request
+B0 invalid strength
+B1 pairwise test failure
+B2 pub exponent out of range
+B3 missing private key
+B4 randomness source strength insufficient
+B5 invalid length
+[5 Diffie-Hellman routines
+64 no private value
+65 bad generator
+66 invalid public key
+67 modulus too large
+68 decode error
+69 parameter encoding error
+6A bn error
+6B no parameters set
+6C keys not set
+6D bn decode error
+6E invalid parameter name
+6F peer key error
+70 kdf parameter error
+71 shared info error
+72 invalid parameter nid
+73 check invalid j value
+74 check invalid q value
+75 check p not prime
+76 check p not safe prime
+77 check q not prime
+78 not suitable generator
+79 unable to check generator
+7A check pubkey invalid
+7B check pubkey too large
+7C check pubkey too small
+7D missing pubkey
+7E modulus too small
+7F bad ffc parameters
+80 invalid secret
+81 invalid size
+82 q too large
+[6 digital envelope routines
+64 bad decrypt
+65 different key types
+67 missing parameters
+6A public key not rsa
+6B unsupported cipher
+6C unsupported key size
+6D wrong final block length
+6F input not initialized
+72 decode error
+76 unsupported private key algorithm
+79 unknown pbe algorithm
+7A cipher parameter error
+7B unsupported keylength
+7C unsupported key derivation function
+7D unsupported prf
+7E unsupported salt type
+7F expecting an rsa key
+80 expecting a dh key
+81 expecting a dsa key
+82 invalid key length
+83 no cipher set
+84 ctrl not implemented
+85 ctrl operation not implemented
+86 initialization error
+87 unsupported number of rounds
+8A data not multiple of block length
+8B no digest set
+8E expecting an ec key
+8F aes key setup failed
+90 method not supported
+91 private key decode error
+92 private key encode error
+93 command not supported
+94 invalid operation
+95 no operation set
+96 operation not supported for this keytype
+97 operation not initialized
+98 invalid digest
+99 different parameters
+9A no key set
+9B buffer too small
+9C unsupported algorithm
+9D camellia key setup failed
+9E no default digest
+9F message digest is null
+A0 unknown cipher
+A1 unknown digest
+A2 partially overlapping buffers
+A3 invalid key
+A4 expecting a poly1305 key
+A5 error loading section
+A6 unknown bits
+A7 unknown max size
+A8 unknown security bits
+A9 unknown option
+AA wrap mode not allowed
+AB illegal scrypt parameters
+AC memory limit exceeded
+AD copy error
+AE expecting an hmac key
+AF expecting a siphash key
+B0 aria key setup failed
+B1 only oneshot supported
+B2 not XOF or invalid length
+B3 pkey application asn1 method already registered
+B4 key setup failed
+B5 pbkdf2 error
+B6 get raw key failed
+B7 too many records
+B8 cipher not gcm mode
+B9 invalid custom length
+BA invalid salt length
+BB parameter too large
+BC final error
+BD update error
+BE not able to copy ctx
+BF xts data unit is too large
+C0 xts duplicated keys
+C1 invalid provider functions
+C2 invalid iv length
+C3 bad key length
+C4 no keymgmt present
+C5 cannot get parameters
+C6 cannot set parameters
+C7 no keymgmt available
+C8 bad algorithm name
+C9 conflicting algorithm name
+CA output would overflow
+CB inaccessible key
+CC inaccessible domain parameters
+CD keymgmt export failure
+CE no import function
+CF unknown key type
+D0 null mac pkey ctx
+D1 set default property failure
+D2 default query parse error
+D3 unable to lock context
+D4 unable to enable locking
+D5 locking not supported
+D6 generate error
+D7 unable to get maximum request size
+D8 unable to get random strength
+D9 unable to set callbacks
+DA invalid null algorithm
+DB expecting an ecx key
+DC invalid seed length
+DD invalid length
+DE invalid value
+DF invalid secret length
+E0 unsupported key type
+E1 cache constants failed
+E2 operation not supported for this signature type
+E3 setting xof failed
+E4 signature type and key type incompatible
+E5 getting AlgorithmIdentifier not supported
+E6 pipeline not supported
+E7 too many pipes
+E8 provider asym cipher failure
+E9 provider keymgmt failure
+EA provider signature failure
+EB provider asym cipher not supported
+EC provider keymgmt not supported
+ED provider signature not supported
+[7 memory buffer routines
+[8 object identifier routines
+65 unknown nid
+66 oid exists
+67 unknown object name
+[9 PEM routines
+64 bad base64 decode
+65 bad decrypt
+66 bad end line
+67 bad iv chars
+68 bad password read
+69 not dek info
+6A not encrypted
+6B not proc type
+6C no start line
+6D problems getting password
+6E unsupported public key type
+6F read key
+70 short header
+71 unsupported cipher
+72 unsupported encryption
+73 error converting private key
+74 bad magic number
+75 bad version number
+76 bio write failure
+77 expecting private key blob
+78 expecting public key blob
+79 inconsistent header
+7A keyblob header parse error
+7B keyblob too short
+7C pvk data too short
+7D pvk too short
+7E unsupported key components
+7F cipher is null
+80 header too long
+81 missing dek iv
+82 unexpected dek iv
+83 expecting dss key blob
+84 expecting rsa key blob
+85 unsupported pvk key type
+[10 dsa routines
+65 missing parameters
+66 bad q value
+67 modulus too large
+68 decode error
+69 parameter encoding error
+6A invalid digest type
+6B no parameters set
+6C bn decode error
+6D bn error
+6E seed_len is less than the length of q
+6F missing private key
+70 invalid parameters
+71 q not prime
+72 bad ffc parameters
+73 p not prime
+74 too many retries
+[11 x509 certificate routines
+64 bad x509 filetype
+65 cert already in hash table
+67 loading cert dir
+68 loading defaults
+69 no cert set for us to verify
+6A should retry
+6B unable to find parameters in chain
+6C unable to get certs public key
+6D unknown nid
+6E akid mismatch
+6F unsupported algorithm
+70 wrong lookup type
+71 invalid directory
+72 can't check dh key
+73 key type mismatch
+74 key values mismatch
+75 unknown key type
+76 base64 decode error
+77 invalid field name
+78 unknown trust id
+79 unknown purpose id
+7A wrong type
+7B invalid trust
+7C method not supported
+7D public key decode error
+7E public key encode error
+7F crl already delta
+80 idp mismatch
+81 issuer mismatch
+82 no crl number
+83 crl verify failure
+84 newer crl not newer
+85 bad selector
+86 name too long
+87 no certificate found
+88 no certificate or crl found
+89 no crl found
+8A invalid attributes
+8B certificate verification failed
+8C duplicate attribute
+8D error getting md by nid
+8E error using siginf set
+8F invalid distpoint
+90 unknown sigid algs
+91 unsupported version
+93 crl signature algorithm mismatch
+[13 asn1 encoding routines
+64 aux error
+66 bad object header
+69 bn lib
+6A boolean is wrong length
+6B buffer too small
+6C cipher has no object identifier
+6D data is wrong
+6E decode error
+70 encode error
+72 error setting cipher params
+73 expecting an integer
+74 expecting an object
+77 explicit length mismatch
+78 explicit tag not constructed
+79 field missing
+7A first num too large
+7B header too long
+7C illegal characters
+7D illegal null
+7E illegal optional any
+7F illegal tagged any
+80 integer too large for long
+81 invalid bmpstring length
+82 invalid digit
+83 invalid separator
+85 invalid universalstring length
+86 invalid utf8string
+89 missing eoc
+8A missing second number
+8B mstring not universal
+8C mstring wrong tag
+8D non hex characters
+8E not enough data
+8F no matching choice type
+90 null is wrong length
+91 odd number of chars
+93 second number too large
+94 sequence length mismatch
+95 sequence not constructed
+96 short line
+97 string too long
+98 string too short
+9A the asn1 object identifier is not known for this md
+9B too long
+9C type not constructed
+9F unexpected eoc
+A0 unknown format
+A1 unknown message digest algorithm
+A2 unknown object type
+A3 unknown public key type
+A4 unsupported any defined by type
+A7 unsupported public key type
+A8 wrong tag
+AA illegal options on item template
+AB adding object
+AC error loading section
+AD error getting time
+AE depth exceeded
+AF illegal bitstring format
+B0 illegal boolean
+B1 illegal format
+B2 illegal hex
+B3 illegal implicit tag
+B4 illegal integer
+B5 illegal nested tagging
+B6 illegal null value
+B7 illegal object
+B8 illegal time value
+B9 integer not ascii format
+BA invalid modifier
+BB invalid number
+BC list error
+BD missing value
+BE not ascii format
+BF object not ascii format
+C0 sequence or set needs config
+C1 time not ascii format
+C2 unknown tag
+C3 type not primitive
+C4 unsupported type
+C5 nested asn1 string
+C6 digest and key type not supported
+C7 unknown signature algorithm
+C8 wrong public key type
+C9 nested too deep
+CA streaming not supported
+CB asn1 parse error
+CC asn1 sig parse error
+CD invalid mime type
+CE mime no content type
+CF mime parse error
+D0 mime sig parse error
+D1 no content type
+D2 no multipart body failure
+D3 no multipart boundary
+D4 no sig content type
+D5 sig invalid mime type
+D6 bmpstring is wrong length
+D7 universalstring is wrong length
+D8 invalid object encoding
+D9 context not initialised
+DA invalid string table value
+DB invalid value
+DC invalid bit string bits left
+DD illegal padding
+DE illegal zero content
+DF too large
+E0 too small
+E1 wrong integer type
+E2 illegal negative value
+E3 invalid scrypt parameters
+E4 unsupported cipher
+E5 unknown digest
+E6 bad template
+E7 length too long
+E8 generalizedtime is too short
+E9 utctime is too short
+[14 configuration file routines
+64 missing close square bracket
+65 missing equal sign
+66 no close brace
+67 unable to create new section
+68 variable has no value
+69 no conf
+6A no conf or environment variable
+6B no section
+6C no value
+6D module initialization error
+6E error loading dso
+6F recursive directory include
+70 missing init function
+71 unknown module name
+72 no such file
+73 list cannot be null
+74 variable expansion too long
+75 ssl command section empty
+76 ssl command section not found
+77 ssl section empty
+78 ssl section not found
+79 number too large
+7A invalid pragma
+7B mandatory braces in variable expansion
+7C openssl conf references missing section
+7D relative path
+7E recursive section reference
+[15 common libcrypto routines
+66 illegal hex digit
+67 odd number of digits
+68 provider already exists
+69 provider section error
+6A insufficient data space
+6B insufficient param size
+6C insufficient secure data space
+6D invalid null argument
+6E invalid ossl param type
+6F secure malloc failure
+70 string too long
+71 too many bytes
+72 too many records
+73 zero length number
+74 too small buffer
+75 bad algorithm name
+76 conflicting names
+77 random section error
+78 unknown name in random section
+79 hex string too short
+7A invalid negative value
+7B param cannot be represented exactly
+7C param not integer type
+7D param unsigned integer negative value unsupported
+7E param value too large for destination
+7F integer overflow
+80 no space for terminating null
+81 param of incompatible type
+82 param unsupported floating point format
+83 no params to merge
+84 too many names
+[16 elliptic curve routines
+64 buffer too small
+65 incompatible objects
+66 invalid encoding
+67 invalid field
+68 invalid form
+6A point at infinity
+6B point is not on curve
+6C slot full
+6D invalid compression bit
+6E invalid compressed point
+6F not initialized
+70 invalid argument
+71 undefined generator
+72 unknown order
+73 asn1 error
+74 invalid key
+75 invalid length
+76 discriminant is zero
+77 ec group new by name failure
+78 group2pkparameters failure
+79 i2d ecpkparameters failure
+7A invalid group order
+7B invalid private key
+7C missing parameters
+7D missing private key
+7E not implemented
+7F explicit params not supported
+80 undefined order
+81 unknown group
+82 wrong order
+83 unsupported field
+84 invalid pentanomial basis
+85 invalid peer key
+86 passed null parameter
+87 not a NIST prime
+88 ladder post failure
+89 invalid trinomial basis
+8A invalid digest type
+8B no parameters set
+8C keys not set
+8D invalid curve
+8E decode error
+8F field too large
+90 bignum out of range
+91 wrong curve parameters
+92 coordinates out of range
+93 gf2m not supported
+94 kdf parameter error
+95 peer key error
+96 shared info error
+97 invalid digest
+98 operation not supported
+99 ladder pre failure
+9A no private value
+9B point arithmetic failure
+9C bad signature
+9D need new setup values
+9E random number generation failed
+9F curve does not support signing
+A0 curve does not support ecdh
+A1 invalid output length
+A2 ladder step failure
+A3 point coordinates blind failure
+A4 unknown cofactor
+A5 cannot invert
+A6 failed making public key
+A7 missing OID
+A8 invalid a
+A9 invalid b
+AA curve does not support ecdsa
+AB invalid cofactor
+AC invalid p
+AD invalid generator
+AE invalid named group conversion
+AF invalid seed
+B0 too many retries
+[20 SSL routines
+64 app data in handshake
+65 no suitable key share
+66 bad dh value
+67 bad change cipher spec
+68 inconsistent extms
+69 bad hello request
+6A bad data returned by callback
+6B bad decompression
+6C bad key share
+6D cannot change cipher
+6E bad extension
+6F bad digest length
+70 missing sigalgs extension
+71 invalid configuration name
+72 bad psk identity
+73 bad packet length
+74 bad protocol version number
+75 ssl command section empty
+76 no suitable signature algorithm
+77 bad rsa encrypt
+78 invalid key update type
+79 still in init
+7A bad key update
+7B bad signature
+7C bad ssl filetype
+7D ssl command section not found
+7E ssl section empty
+7F bad write retry
+80 bio not set
+81 block cipher pad is wrong
+82 bn lib
+83 ca dn length mismatch
+84 too many key updates
+85 ccs received early
+86 certificate verify failed
+87 cert length mismatch
+88 ssl section not found
+89 cipher code wrong length
+8B unknown command
+8C compressed length too long
+8D compression failure
+8E compression library error
+90 connection type not set
+91 data between ccs and finished
+92 data length too long
+93 decryption failed
+94 dh public value length is wrong
+95 digest check failed
+96 encrypted length too long
+97 error in received cipher list
+98 excessive message size
+99 extra data in message
+9A got a fin before a ccs
+9B https proxy request
+9C http request
+9D tls invalid ecpointformat list
+9E at least (D)TLS 1.2 needed in Suite B mode
+9F length mismatch
+A0 length too short
+A1 library has no ciphers
+A2 illegal point compression
+A3 ext length mismatch
+A4 too much early data
+A5 missing dsa signing cert
+A6 version too high
+A7 context not dane enabled
+A8 missing rsa certificate
+A9 missing rsa encrypting cert
+AA missing rsa signing cert
+AB missing tmp dh key
+AC dane already enabled
+AD dane cannot override mtype full
+AE invalid max early data
+AF dane not enabled
+B0 no certificates returned
+B1 no certificate assigned
+B2 unexpected end of early data
+B3 no certificate set
+B4 dane tlsa bad certificate
+B5 no ciphers available
+B6 not on record boundary
+B7 no ciphers specified
+B8 dane tlsa bad certificate usage
+B9 no cipher match
+BA bad cipher
+BB no compression specified
+BC no method specified
+BD dane tlsa bad data length
+BE no private key assigned
+BF no protocols available
+C0 dane tlsa bad digest length
+C1 no shared cipher
+C2 exceeds max fragment size
+C3 null ssl ctx
+C4 null ssl method passed
+C5 old session cipher not returned
+C6 packet length too long
+C7 peer did not return a certificate
+C8 dane tlsa bad matching type
+C9 dane tlsa bad public key
+CA dane tlsa bad selector
+CB dane tlsa null data
+CC error setting tlsa base domain
+CD invalid alert
+CE custom ext handler already installed
+CF protocol is shutdown
+D0 sct verification failed
+D1 missing supported groups extension
+D2 ssl session version mismatch
+D3 read bio not set
+D4 invalid ct validation type
+D5 record length mismatch
+D6 no change following hrr
+D7 required cipher missing
+D8 no valid scts
+D9 unsolicited extension
+DA ciphersuite digest has changed
+DB bad psk
+DC signature for non signing certificate
+DD missing signing cert
+DE inconsistent early data alpn
+DF psk identity not found
+E0 psk no client cb
+E1 psk no server cb
+E2 clienthello tlsext
+E3 parse tlsext
+E4 ssl ctx has no default ssl version
+E5 ssl handshake failure
+E6 ssl library has no ciphers
+E7 inconsistent early data sni
+E8 ssl3 ext invalid max fragment length
+E9 bad early data
+EA callback failed
+EB no application protocol
+EC bad handshake state
+ED overflow error
+EE invalid certificate or alg
+EF unable to find public key parameters
+F0 bad packet
+F1 insufficient security
+F2 unable to load ssl3 md5 routines
+F3 unable to load ssl3 sha1 routines
+F4 unexpected message
+F5 unexpected record
+F6 unknown alert type
+F7 unknown certificate type
+F8 unknown cipher returned
+F9 unknown cipher type
+FA unknown key exchange type
+FB unknown pkey type
+FC unknown protocol
+FD binder does not verify
+FE unknown ssl version
+FF unknown state
+100 missing fatal
+101 unsupported compression algorithm
+102 unsupported protocol
+103 unsupported ssl version
+104 invalid ccs message
+105 wrong cipher returned
+106 unexpected ccs message
+107 bad hrr version
+108 wrong signature length
+109 wrong signature size
+10A wrong ssl version
+10B wrong version number
+10C x509 lib
+10D x509 verification setup problems
+10E path too long
+10F bad length
+110 attempt to reuse session in different context
+111 ssl session id context too long
+112 library bug
+113 serverhello tlsext
+114 uninitialized
+115 session id context uninitialized
+116 post handshake auth encoding err
+117 extension not received
+118 invalid command
+119 decryption failed or bad record mac
+11A invalid context
+11B invalid config
+11C not server
+11D request pending
+11E request sent
+11F no cookie callback set
+120 private key mismatch
+121 not replacing certificate
+122 missing parameters
+123 application data after close notify
+124 bad legacy version
+125 mixed handshake and non handshake data
+126 unexpected eof while reading
+127 no suitable groups
+128 copy parameters failed
+129 no suitable digest algorithm
+12A record too small
+12B cannot get group name
+12C ssl3 session id too long
+12D ssl session id callback failed
+12E ssl session id conflict
+12F ssl session id has bad length
+130 bad ecc cert
+131 ocsp callback failure
+132 bad ecpoint
+133 compression id not within private range
+134 cookie mismatch
+135 duplicate compression id
+136 missing psk kex modes extension
+137 missing tmp ecdh key
+138 read timeout expired
+139 record layer failure
+13A unable to find ecdh parameters
+13B unsupported elliptic curve
+13C failed to get parameter
+13D invalid record
+13E ecc cert not for signing
+13F ssl3 ext invalid servername
+140 ssl3 ext invalid servername type
+141 records not released
+142 no suitable record layer
+143 unknown mandatory parameter
+144 no required digest
+145 invalid ticket keys length
+146 bad compression algorithm
+147 sequence ctr wrapped
+148 invalid status response
+149 unsupported status type
+14A Peer haven't sent GOST certificate, required for selected ciphersuite
+14B no client cert method
+14C bad handshake length
+14D legacy sigalg disallowed or unsupported
+14E dtls message too big
+14F renegotiate ext too long
+150 renegotiation encoding err
+151 renegotiation mismatch
+152 unsafe legacy renegotiation disabled
+153 no renegotiation
+154 inconsistent compression
+155 invalid compression algorithm
+156 required compression algorithm missing
+157 compression disabled
+158 old session compression algorithm not returned
+159 scsv received when renegotiating
+15A remote peer address not set
+15B bad srp a length
+15C bad certificate
+15D empty raw public key
+15E invalid raw public key
+15F wrong rpk type
+160 bad srtp mki value
+161 bad srtp protection profile list
+162 empty srtp protection profile list
+163 no stream
+164 conn use only
+165 invalid srp username
+166 can't find SRP server param
+167 no srtp profiles
+168 signature algorithms error
+169 error with the srp params
+16A srtp could not allocate profiles
+16B srtp protection profile list too long
+16C srtp unknown protection profile
+16D stream finished
+16E stream recv only
+16F tls illegal exporter label
+170 unknown digest
+171 use srtp not negotiated
+172 wrong signature type
+173 bad srp parameters
+174 ssl negative length
+175 inappropriate fallback
+176 ecdh required for suiteb mode
+177 stream reset
+178 no shared signature algorithms
+179 cert cb error
+17A wrong curve
+17B stream send only
+17C illegal Suite B digest
+17D missing ecdsa signing cert
+17E quic protocol error
+17F wrong certificate type
+180 bad value
+181 invalid null cmd name
+182 unknown cmd name
+183 quic network error
+184 invalid serverinfo data
+185 no pem extensions
+186 bad data
+187 pem name bad prefix
+188 pem name too short
+189 quic handshake layer error
+18A dh key too small
+18B maximum encrypted pkts reached
+18C version too low
+18D ca key too small
+18E ca md too weak
+18F ee key too small
+190 cookie gen callback failure
+191 fragmented client hello
+192 invalid sequence number
+193 no verify cookie callback
+194 length too long
+195 failed to init async
+196 pipeline failure
+197 shutdown while in init
+198 ssl session id too long
+199 too many warn alerts
+19A no shared groups
+19B stream count limited
+19C unsupported write flag
+19D feature not renegotiable
+19E unsupported config value
+19F unsupported config value class
+1A0 unsupported config value op
+1A1 feature negotiation not complete
+1A2 poll request not supported
+1A3 error in system default config
+1A4 missing supported versions extension
+1A5 listener use only
+1A6 domain use only
+1A7 missing quic tls functions
+1BB bad record type
+3E7 invalid session id
+3F2 ssl/tls alert unexpected message
+3FC ssl/tls alert bad record mac
+3FD tlsv1 alert decryption failed
+3FE tlsv1 alert record overflow
+406 ssl/tls alert decompression failure
+410 ssl/tls alert handshake failure
+411 ssl/tls alert no certificate
+412 ssl/tls alert bad certificate
+413 ssl/tls alert unsupported certificate
+414 ssl/tls alert certificate revoked
+415 ssl/tls alert certificate expired
+416 ssl/tls alert certificate unknown
+417 ssl/tls alert illegal parameter
+418 tlsv1 alert unknown ca
+419 tlsv1 alert access denied
+41A tlsv1 alert decode error
+41B tlsv1 alert decrypt error
+424 tlsv1 alert export restriction
+42E tlsv1 alert protocol version
+42F tlsv1 alert insufficient security
+438 tlsv1 alert internal error
+43E tlsv1 alert inappropriate fallback
+442 tlsv1 alert user cancelled
+44C tlsv1 alert no renegotiation
+455 tlsv13 alert missing extension
+456 tlsv1 unsupported extension
+457 tlsv1 certificate unobtainable
+458 tlsv1 unrecognized name
+459 tlsv1 bad certificate status response
+45A tlsv1 bad certificate hash value
+45B tlsv1 alert unknown psk identity
+45C tlsv13 alert certificate required
+460 tlsv1 alert no application protocol
+[32 BIO routines
+64 accept error
+65 bad fopen mode
+66 length too long
+67 connect error
+68 transfer error
+69 transfer timeout
+6A tfo disabled
+6B gethostbyname addr is not af inet
+6C tfo no kernel support
+6D unable to tfo
+6E nbio connect error
+6F local address not available
+70 non-fatal or transient error
+71 no port defined
+75 unable to bind socket
+76 unable to create socket
+77 unable to listen socket
+78 uninitialized
+79 unsupported method
+7A WSAStartup
+7B in use
+7C broken pipe
+7D invalid argument
+7E write to read only BIO
+80 no such file
+81 ambiguous host or service
+82 malformed host or service
+83 unsupported protocol family
+84 getsockname error
+85 getsockname truncated address
+86 getting socktype
+87 invalid socket
+88 listen v6 only
+89 unable to keepalive
+8A unable to nodelay
+8B unable to reuseaddr
+8C unknown info type
+8D addrinfo addr is not af inet
+8E lookup returned nothing
+8F no accept addr or service specified
+90 no hostname or service specified
+91 unavailable ip family
+92 unsupported ip family
+93 connect timeout
+96 port mismatch
+97 peer address not available
+[33 PKCS7 routines
+65 digest failure
+68 operation not supported on this type
+69 signature failure
+6A unable to find certificate
+6B unable to find mem bio
+6C unable to find message digest
+6D unknown digest type
+6E unknown operation
+6F unsupported cipher type
+70 unsupported content type
+71 wrong content type
+72 wrong pkcs7 type
+73 no recipient matches certificate
+74 cipher not initialized
+75 certificate verify error
+76 content and data present
+77 decrypt error
+78 error adding recipient
+79 error setting cipher
+7A no content
+7B no signatures on data
+7C pkcs7 add signature error
+7F private key does not match certificate
+80 signer certificate not found
+81 smime text error
+8E no signers
+8F invalid null pointer
+90 cipher has no object identifier
+91 pkcs7 datasign
+93 signing ctrl failure
+94 signing not supported for this key type
+95 encryption ctrl failure
+96 encryption not supported for this key type
+97 no default digest
+98 ctrl error
+99 pkcs7 add signer error
+9A no matching digest type found
+9B invalid signed data type
+[34 X509 V3 routines
+64 bn dec2bn error
+65 bn to asn1 integer error
+66 extension not found
+67 extension setting not supported
+68 invalid boolean string
+69 invalid extension string
+6A invalid name
+6B invalid null argument
+6C invalid empty name
+6D invalid null value
+6E invalid object identifier
+6F unknown bit string argument
+72 no public key
+73 extension name error
+74 extension value error
+75 unsupported option
+76 bad ip address
+77 bad object
+78 unknown option
+79 no issuer certificate
+7A unable to get issuer details
+7B unable to get issuer keyid
+7C missing value
+7D no subject details
+7E issuer decode error
+7F no issuer details
+80 error in extension
+81 unknown extension
+82 unknown extension name
+83 error converting zone
+84 user too long
+85 duplicate zone id
+86 invalid policy identifier
+87 invalid section
+88 no config database
+89 expected a section name
+8A invalid option
+8B no policy identifier
+8C invalid number
+8D invalid numbers
+8E need organization and numbers
+8F invalid syntax
+90 error creating extension
+91 extension exists
+92 invalid purpose
+93 othername error
+94 operation not defined
+95 dirname error
+96 section not found
+97 illegal empty extension
+98 incorrect policy syntax tag
+99 invalid proxy policy setting
+9A no proxy cert policy language defined
+9B policy language already defined
+9C policy path length
+9D policy path length already defined
+9E invalid certificate
+9F policy when proxy language requires no policy
+A0 distpoint already set
+A1 invalid multiple rdns
+A2 invalid asnumber
+A3 invalid asrange
+A4 invalid safi
+A5 invalid inheritance
+A6 invalid ipaddress
+A7 unsupported type
+A8 negative pathlen
+A9 empty key usage
+AA bad option
+AB bad value
+AC unknown value
+AD purpose not unique
+[35 PKCS12 routines
+64 can't pack structure
+65 decode error
+66 encode error
+67 encrypt error
+68 invalid null argument
+69 invalid null pkcs12 pointer
+6A iv gen error
+6B key gen error
+6C mac absent
+6D mac generation error
+6E mac setup error
+6F mac string set error
+70 invalid type
+71 mac verify failure
+72 parse error
+73 callback failed
+74 pkcs12 cipherfinal error
+76 unknown digest algorithm
+77 unsupported pkcs12 mode
+78 error setting encrypted data type
+79 content type not data
+[36 random number generator
+64 PRNG not seeded
+65 Function not implemented
+66 additional input too long
+67 already instantiated
+68 drbg not initialised
+69 argument out of range
+6A entropy input too long
+6B error initialising drbg
+6C error instantiating drbg
+6D error retrieving additional input
+6E error retrieving entropy
+6F error retrieving nonce
+70 generate error
+71 internal error
+72 in error state
+73 not instantiated
+74 personalisation string too long
+75 request too large for drbg
+76 reseed error
+77 selftest failure
+78 unsupported drbg type
+79 Cannot open file
+7A Not a regular file
+7B Error writing file
+7C entropy out of range
+7D random pool overflow
+7E failed to create lock
+7F error entropy pool was ignored
+80 no drbg implementation selected
+81 drbg already initialized
+82 parent locking not enabled
+83 parent strength too weak
+84 unsupported drbg flags
+85 prediction resistance not supported
+86 random pool underflow
+87 too little nonce requested
+88 too much nonce requested
+89 invalid property query
+8A unable to get parent strength
+8B insufficient drbg strength
+8C unable to lock parent
+8D unable to get parent reseed prop counter
+8E random pool is empty
+8F unable to create drbg
+90 unable to fetch drbg
+[37 DSO support routines
+64 control command failed
+65 filename too big
+66 cleanup method function failed
+67 could not load the shared library
+68 a null shared library handle was used
+69 the meth_data stack is corrupt
+6A could not bind to the requested symbol name
+6B could not unload the shared library
+6C functionality not supported
+6D name translation failed
+6E dso already loaded
+6F no filename
+70 set filename failed
+71 empty file structure
+72 failure
+73 incorrect file syntax
+[38 engine routines
+64 already loaded
+65 unimplemented public key method
+66 engine configuration error
+67 conflicting engine id
+68 DSO failure
+69 engine is not in the list
+6A finish failed
+6C 'id' or 'name' missing
+6D init failed
+6E internal list error
+70 not loaded
+74 no such engine
+75 not initialised
+77 ctrl command not implemented
+78 no control function
+7D no load function
+80 failed loading private key
+81 failed loading public key
+82 no reference
+84 dso not found
+85 argument is not a number
+86 cmd not executable
+87 command takes input
+88 command takes no input
+89 invalid cmd name
+8A invalid cmd number
+8F invalid argument
+90 no index
+91 version incompatibility
+92 unimplemented cipher
+93 unimplemented digest
+94 engines section error
+95 engine section error
+96 invalid string
+97 invalid init value
+[39 OCSP routines
+65 certificate verify error
+66 digest err
+67 missing ocspsigning usage
+68 not basic response
+69 no certificates in chain
+6A digest name err
+6B digest size err
+6C no response data
+6D no revoked time
+6E private key does not match certificate
+6F response contains no revocation data
+70 root ca not trusted
+75 signature failure
+76 signer certificate not found
+77 unknown message digest
+78 unknown nid
+7A error in nextupdate field
+7B error in thisupdate field
+7C nextupdate before thisupdate
+7D status expired
+7E status not yet valid
+7F status too old
+80 request not signed
+81 unsupported requestorname type
+82 no signer key
+[40 UI routines
+64 result too large
+65 result too small
+66 index too large
+67 index too small
+68 common ok and cancel characters
+69 no result buffer
+6A unknown control command
+6B processing error
+6C unknown ttyget errno value
+6D sys$assign error
+6E sys$dassgn error
+6F sys$qiow error
+70 user data duplication unsupported
+[41
+63 zlib deflate error
+64 zlib inflate error
+65 zlib not supported
+66 brotli decode error
+67 brotli encode error
+68 brotli not supported
+69 zstd compress error
+6A zstd decode error
+6B zstd decompress error
+6C zstd not supported
+[42 ECDSA routines
+[43 ECDH routines
+[44 STORE routines
+64 not a certificate
+65 not a crl
+66 not a private key
+67 not a name
+68 not parameters
+69 unregistered scheme
+6A invalid scheme
+6B ambiguous content type
+6C path must be absolute
+6D ui process interrupted or cancelled
+6E unsupported content type
+6F uri authority unsupported
+70 is not a
+71 error verifying pkcs12 mac
+72 passphrase callback error
+73 bad password read
+74 loader incomplete
+75 loading started
+76 unsupported operation
+77 search only supported for directories
+78 unsupported search type
+79 fingerprint size does not match digest
+7A not a public key
+7B no loaders found
+[45 FIPS routines
+[46 CMS routines
+63 add signer error
+64 certificate verify error
+65 cipher initialisation error
+66 cipher parameter initialisation error
+67 cms datafinal error
+68 cms lib
+69 content not found
+6A content type not compressed data
+6B content type not enveloped data
+6C content type not signed data
+6D content verify error
+6E ctrl error
+6F ctrl failure
+70 decrypt error
+71 error getting public key
+72 error reading messagedigest attribute
+73 error setting key
+74 error setting recipientinfo
+75 invalid encrypted key length
+76 invalid key length
+77 md bio init error
+78 messagedigest attribute wrong length
+79 messagedigest wrong length
+7A not encrypted data
+7B not kek
+7C not key transport
+7D not supported for this key type
+7E no cipher
+7F no content
+80 no default digest
+81 no digest set
+82 no key
+83 no matching digest
+84 no matching recipient
+85 no private key
+86 no public key
+87 no signers
+88 private key does not match certificate
+89 recipient error
+8A signer certificate not found
+8B signfinal error
+8C smime text error
+8D store init error
+8E type not compressed data
+8F type not data
+90 type not digested data
+91 type not encrypted data
+92 type not enveloped data
+93 unable to finalize context
+94 unknown cipher
+95 unknown digest algorithm
+96 unknown id
+97 unsupported compression algorithm
+98 unsupported content type
+99 unsupported kek algorithm
+9A unsupported recipient type
+9B unsupported recipientinfo type
+9C unsupported type
+9D unwrap error
+9E verification failure
+9F wrap error
+A0 certificate has no keyid
+A1 attribute error
+A2 msgsigdigest verification failure
+A3 msgsigdigest wrong length
+A4 need one signer
+A5 not a signed receipt
+A6 no matching signature
+A7 no msgsigdigest
+A8 no receipt request
+A9 receipt decode error
+AA contentidentifier mismatch
+AB content type mismatch
+AC msgsigdigest error
+AD no content type
+AE no key or cert
+AF certificate already present
+B0 invalid key encryption parameter
+B1 not pwri
+B2 no password
+B3 unsupported key encryption algorithm
+B4 unwrap failure
+B5 not key agreement
+B6 operation unsupported
+B7 ess signing certid mismatch error
+B8 cipher aead set tag error
+B9 cipher get tag
+BA kdf parameter error
+BB decode error
+BC peer key error
+BD shared info error
+BE invalid label
+BF invalid oaep parameters
+C0 unsupported encryption type
+C1 unsupported label source
+C2 unsupported content encryption algorithm
+C3 unsupported signature algorithm
+C4 error unsupported static key agreement
+C8 cipher aead in enveloped data
+[47 time stamp routines
+64 certificate verify error
+65 ess signing certificate error
+66 invalid null pointer
+67 message imprint mismatch
+68 nonce mismatch
+69 nonce not returned
+6A no content
+6B no time stamp token
+6C policy mismatch
+6D signature failure
+6E there must be one signer
+6F tsa name mismatch
+70 tsa untrusted
+71 unsupported version
+72 wrong content type
+73 could not set time
+74 ess add signing cert error
+75 invalid signer certificate purpose
+76 pkcs7 add signature error
+77 pkcs7 add signed attr error
+78 private key does not match certificate
+79 response setup error
+7A time syscall error
+7B tst info setup error
+7C ts datasign
+7D unacceptable policy
+7E unsupported md algorithm
+7F could not set engine
+81 pkcs7 to ts tst info failed
+82 token not present
+83 token present
+84 bad pkcs7 type
+85 bad type
+86 detached content
+87 var bad value
+88 cannot find config variable
+89 cannot load certificate
+8A cannot load private key
+8B ess add signing cert v2 error
+[48 HMAC routines
+[50 CT routines
+64 invalid log id length
+65 unrecognized signature nid
+66 unsupported entry type
+67 unsupported version
+68 sct invalid
+69 sct list invalid
+6A sct not set
+6B sct invalid signature
+6C base64 decode error
+6D log conf invalid
+6E log conf invalid key
+6F log conf missing description
+70 log conf missing key
+71 log key invalid
+72 sct log id mismatch
+73 sct unsupported version
+74 sct future timestamp
+[51 ASYNC routines
+65 failed to set pool
+66 failed to swap context
+67 invalid pool size
+69 init failed
+[52 KDF routines
+[53 SM2 routines
+64 asn1 error
+65 bad signature
+66 invalid digest
+67 invalid digest type
+68 invalid encoding
+69 invalid field
+6A user id too large
+6B buffer too small
+6C invalid curve
+6D no parameters set
+6E dist id too large
+6F id too large
+70 id not set
+71 invalid private key
+[54 ESS routines
+64 ess signing cert add error
+65 ess signing cert v2 add error
+66 ess signing certificate error
+67 ess cert digest error
+68 ess cert id not found
+69 ess cert id wrong order
+6A ess digest alg unknown
+6B empty ess cert id list
+6C missing signing certificate attribute
+[55
+64 name too long
+65 not an ascii character
+66 not an hexadecimal digit
+67 not an identifier
+68 not an octal digit
+69 not a decimal digit
+6A no matching string delimiter
+6B no value
+6C parse failed
+6D string too long
+6E trailing characters
+[56 CRMF routines
+64 bad pbm iterationcount
+65 malformed iv
+66 crmferror
+67 error
+68 error decoding certificate
+69 error decrypting certificate
+6A error decrypting symmetric key
+6B failure obtaining random
+6C iterationcount below 100
+6D null argument
+6E setting mac algor failure
+6F setting owf algor failure
+70 unsupported algorithm
+71 poposkinput not supported
+72 unsupported cipher
+73 unsupported method for creating popo
+74 unsupported popo method
+75 popo inconsistent public key
+76 popo missing public key
+77 popo missing subject
+78 popo raverified not accepted
+79 popo missing
+7A cms not supported
+7B error decoding encryptedkey
+7C error decrypting encryptedkey
+7D error decrypting encryptedvalue
+7E error setting purpose
+7F error verifying encryptedkey
+80 popo inconsistent central keygen
+[57 Provider routines
+64 bad decrypt
+65 key setup failed
+66 cipher operation failed
+67 failed to get parameter
+68 failed to set parameter
+69 invalid key length
+6A output buffer too small
+6B wrong final block length
+6C invalid aad
+6D invalid iv length
+6E invalid tag
+6F invalid custom length
+70 invalid salt length
+71 not xof or invalid length
+72 no key set
+73 invalid data
+76 invalid tag length
+77 tag not set
+78 tag not needed
+79 failed to generate key
+7A invalid digest
+7B invalid iteration count
+7D invalid mode
+7E too many records
+80 missing key
+81 missing message digest
+82 missing pass
+83 missing salt
+84 missing secret
+85 missing session id
+86 missing type
+87 missing xcghash
+88 not supported
+89 unsupported mac type
+8A value error
+8B wrong output buffer size
+8C missing seed
+8D bad encoding
+8E bad length
+90 missing cek alg
+91 unsupported cek alg
+93 unable to load sha256
+94 xts data unit is too large
+95 xts duplicated keys
+96 missing mac
+97 invalid mac
+98 unsupported number of rounds
+99 unsupported key size
+9A invalid seed length
+9B missing cipher
+9C missing constant
+9D invalid constant length
+9E invalid key
+9F unable to get passphrase
+A0 bn error
+A1 bad tls client version
+A2 failed to decrypt
+A4 failed during derivation
+A5 illegal or unsupported padding mode
+A6 invalid digest length
+A7 invalid mgf1 md
+A8 invalid padding mode
+AA invalid x931 digest
+AB key size too small
+AC pss saltlen too small
+AD algorithm mismatch
+AE digest not allowed
+AF failed to sign
+B0 invalid curve
+B1 no parameters set
+B2 operation not supported for this keytype
+B3 invalid signature size
+B4 failed to create lock
+B5 insufficient drbg strength
+B6 parent locking not enabled
+B7 xof digests not allowed
+B8 additional input too long
+B9 already instantiated
+BA entropy source strength too weak
+BB parent cannot supply entropy seed
+BC error instantiating drbg
+BD error retrieving entropy
+BE error retrieving nonce
+BF generate error
+C0 in error state
+C1 not instantiated
+C2 parent strength too weak
+C3 personalisation string too long
+C4 request too large for drbg
+C5 reseed error
+C6 invalid pubinfo
+C7 unable to get parent strength
+C8 invalid ukm length
+C9 unable to lock parent
+CA length too large
+CB mismatching domain parameters
+CC unable to reseed
+CD derivation function init failed
+CE require ctr mode cipher
+CF unable to find ciphers
+D0 unable to initialise ciphers
+D1 missing OID
+D2 indicator integrity failure
+D3 invalid config data
+D4 invalid state
+D5 missing config data
+D6 module integrity failure
+D7 self test kat failure
+D8 self test post failure
+D9 invalid output length
+DA invalid digest size
+DB path must be absolute
+DC not a public key
+DD not a private key
+DE search only supported for directories
+DF uri authority unsupported
+E0 fips module entering error state
+E1 fips module in error state
+E2 not parameters
+E3 fips module conditional error
+E4 parent cannot generate random numbers
+E5 seed sources must not have a parent
+E6 invalid input length
+E7 invalid aead
+E8 invalid kdf
+E9 ems not enabled
+EA invalid thread pool size
+EB invalid memory size
+EC cofactor required
+ED final call out of order
+EE init call out of order
+EF oneshot call out of order
+F0 update call out of order
+F1 invalid prehashed digest length
+F2 no instance allowed
+F3 invalid eddsa instance for attempted operation
+F4 entropy source failed continuous tests
+F5 ml dsa no format
+F6 ml kem no format
+F7 null length pointer
+F8 null output buffer
+F9 unexpected key parameters
+FA unsupported selection
+FB wrong ciphertext size
+FD fips module import pct error
+105 entropy source failed apt continuous test
+106 entropy source failed rct continuous test
+[58 CMP routines
+64 invalid args
+65 unsupported pkibody
+66 multiple san sources
+67 null argument
+68 expected pollreq
+69 unexpected pollreq
+6A unexpected sender
+6B error parsing pkistatus
+6C bad request id
+6D certid not found
+6E failure obtaining random
+6F missing sender identification
+70 certificate not found
+71 certresponse not found
+72 cert and key do not match
+73 error calculating protection
+74 error creating certconf
+75 error creating certrep
+76 error creating error
+77 error creating genm
+78 error creating genp
+79 missing p10csr
+7A error creating pkiconf
+7B error creating pollrep
+7C error creating pollreq
+7D error creating rp
+7E error creating rr
+7F error protecting message
+80 error setting certhash
+81 fail info out of range
+82 missing key input for creating protection
+83 missing private key
+84 pkistatusinfo not found
+85 unexpected pkibody
+86 unknown algorithm id
+87 unknown cert type
+88 unsupported algorithm
+89 unsupported key type
+8A wrong algorithm oid
+8B algorithm not supported
+8C error validating protection
+8D failed extracting pubkey
+8E missing key usage digitalsignature
+8F missing protection
+90 missing trust store
+91 no suitable sender cert
+92 pkibody error
+93 potentially invalid certificate
+94 recipnonce unmatched
+95 request not accepted
+96 sender generalname type not supported
+97 srvcert does not validate msg
+98 transactionid unmatched
+99 unexpected pvno
+9A unsupported protection alg dhbasedmac
+9B wrong pbm value
+9C certhash unmatched
+9D certreqmsg not found
+9E error processing message
+9F transfer error
+A0 error unexpected certconf
+A1 multiple requests not supported
+A2 encountered waiting
+A3 error creating certreq
+A4 failed building own chain
+A5 missing certid
+A6 missing pbm secret
+A7 bad checkafter in pollrep
+A8 missing reference cert
+A9 certificate not accepted
+AA multiple responses not supported
+AB error validating signature
+AC polling failed
+AD wrong serial in rp
+AE invalid option
+AF value too large
+B0 encountered keyupdatewarning
+B1 value too small
+B2 missing secret
+B3 missing trust anchor
+B4 received error
+B5 checkafter out of range
+B6 request rejected by server
+B7 missing public key
+B8 total timeout
+B9 unexpected pkistatus
+BA unknown pkistatus
+BB wrong certid in rp
+BC wrong rp component count
+BD wrong certid
+BE missing private key for popo
+BF unclean ctx
+C0 getting genp
+C1 invalid genp
+C2 no stdio
+C3 invalid rootcakeyupdate
+C4 unexpected certprofile
+C5 generate certreqtemplate
+C6 error creating crlstatus
+C7 get itav
+C8 unknown crl issuer
+C9 unexpected crlstatuslist
+CA invalid keyspec
+CB failed extracting central gen key
+CC missing central gen key
+CD unexpected central gen key
+[59 ENCODER routines
+[60 DECODER routines
+[61 HTTP routines
+64 connect failure
+65 error parsing url
+66 error sending
+67 error receiving
+68 response parse error
+69 received error
+6A received wrong http version
+6B tls not enabled
+6C asn1 len exceeds max resp len
+6D error parsing asn1 length
+6E missing asn1 encoding
+6F missing redirect location
+70 redirection from https to http
+71 response line too long
+72 status code unsupported
+73 too many redirections
+74 redirection not enabled
+75 max resp len exceeded
+76 unexpected content type
+77 error parsing content length
+78 inconsistent content length
+79 missing content type
+7A sock not supported
+7B invalid port number
+7C invalid url scheme
+7D invalid url path
+7E header parse error
+7F server canceled connection
+80 failed reading data
+81 retry timeout
+82 response too many hdrlines
+83 content type mismatch

@@ -197,7 +197,13 @@ pub fn groups(list: &[u8]) -> Option<(Vec<u16>, Vec<u16>)> {
 
 /// Signature schemes, by the names of RFC 8446 section 4.2.3 and by those of
 /// a key and a hash. Those with SHA-1 are known only by name.
-pub const SCHEMES: [(&str, u16); 40] = [
+pub const SCHEMES: [(&str, u16); 46] = [
+    ("mldsa44", 0x904),
+    ("ML-DSA-44", 0x904),
+    ("mldsa65", 0x905),
+    ("ML-DSA-65", 0x905),
+    ("mldsa87", 0x906),
+    ("ML-DSA-87", 0x906),
     ("ecdsa_secp256r1_sha256", 0x403),
     ("ECDSA+SHA256", 0x403),
     ("ecdsa_secp384r1_sha384", 0x503),

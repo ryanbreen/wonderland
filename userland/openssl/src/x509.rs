@@ -181,7 +181,11 @@ const OPTIONS: &[Row] = &[
         Any("NAME:VALUE"),
         "how to sign, such as rsa_padding_mode:pss",
     ),
-    ("vfyopt", Missing, ""),
+    (
+        "vfyopt",
+        Any("NAME:VALUE"),
+        "how to check a request: distid or hexdistid, the identifier of a signer with SM2",
+    ),
     ("badsig", Missing, ""),
     ("trustout", Missing, ""),
     ("setalias", Missing, ""),
@@ -590,7 +594,7 @@ impl Work<'_> {
                     &value(49, &ext::der(&had)),
                 ]));
             }
-            return Ok((make::request(&subject, &info, attributes, key, how)?, true));
+            return Ok((make::request(&subject, &info, attributes, key, &how)?, true));
         }
 
         let raw;
@@ -664,7 +668,7 @@ impl Work<'_> {
             info: &info,
             extensions: &had,
         };
-        Ok((draft.signed(&key, how)?, false))
+        Ok((draft.signed(&key, &how)?, false))
     }
     /// The first certificate of a file.
     fn certificate(&self, path: Option<&OsStr>, form: &str, what: &str) -> Result<Vec<u8>> {
@@ -686,7 +690,12 @@ impl Work<'_> {
             return fail(stuck);
         };
         if let Some(own) = Request::read(&raw) {
-            match own.signed.made_by(own.info) {
+            let id = make::named_signer(&self.own.all("vfyopt")).map_err(|own| {
+                let line = "Warning: error while verifying CSR self-signature\n\
+                            Error while verifying certificate request self-signature";
+                super::fault(format!("{}\n{line}", own.text))
+            })?;
+            match make::is_signed(&own.signed, own.info, id.as_deref()) {
                 Some(true) => {}
                 Some(false) => {
                     return fail(

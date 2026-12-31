@@ -4,3 +4,4 @@
   brainpoolP256r1: RFC 5639 curve over a 256 bit prime field
   brainpoolP384r1: RFC 5639 curve over a 384 bit prime field
   brainpoolP512r1: RFC 5639 curve over a 512 bit prime field
+  SM2       : SM2 curve over a 256 bit prime field

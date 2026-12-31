@@ -94,6 +94,7 @@ impl Callers {
     fn schemes(modern: bool, own: &[u16]) -> Vec<u8> {
         let fits = |scheme: &u16| match (scheme, modern) {
             (0x81a..=0x81c, modern) => modern,
+            (own, modern) if lattice::has(*own) => modern,
             (0x301 | 0x303, modern) => !modern,
             _ => true,
         };

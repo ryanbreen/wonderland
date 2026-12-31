@@ -1,0 +1,3 @@
+CMP error: rejecting newly enrolled cert with subject: /O=t/CN=client
+CMP error: key values mismatch
+CMP error: certificate not accepted:rejecting newly enrolled cert with subject: /O=t/CN=client; public key in new certificate does not match our enrollment key

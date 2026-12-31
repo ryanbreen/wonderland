@@ -2,7 +2,9 @@
 //! attributes of S/MIME (RFC 8551 section 2.5) and of enhanced security (RFC 2634 and RFC 5035).
 use super::super::{
     digests::{self, Kind},
-    fail, fault, keys, make, Result,
+    fail, fault, keys,
+    make::{self, How},
+    Result,
 };
 use bu_cipher::{
     der::{self, sequence, value, Der},
@@ -130,7 +132,7 @@ impl<'a> Signer<'a> {
         Some(signer)
     }
     /// Whether the key of this certificate signed the attributes, or the content when there are
-    /// none.
+    /// none. The attributes tell nothing about this content before `is_of` compared them with it.
     pub fn is_made_by(&self, raw: &[u8], digest_of_content: &[u8]) -> bool {
         let read = || {
             let own = View::read(raw)?;
@@ -142,15 +144,18 @@ impl<'a> Signer<'a> {
                 own if own == bu_cipher::field::Kind::Dsa.oid() => Algorithm::Dsa(digest.bits),
                 _ => x509::algorithm(self.algorithm)?,
             };
-            let bits = match algorithm {
-                Algorithm::Ec(bits)
-                | Algorithm::Pss(bits)
-                | Algorithm::Pkcs1(bits)
-                | Algorithm::Dsa(bits) => bits,
-                Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
-                    let set = value(49, self.signed?);
-                    return Some(key.made(algorithm, &set, self.signature));
-                }
+            if let (Algorithm::Sm2, None) = (algorithm, self.signed) {
+                // Without attributes it signs the digest of the content as it is.
+                return Some(key.made_digest(
+                    algorithm,
+                    digest_of_content,
+                    self.signature,
+                    Salt::ANY,
+                ));
+            }
+            let Some(bits) = algorithm.bits() else {
+                let set = value(49, self.signed?);
+                return Some(key.made(algorithm, &set, self.signature));
             };
             if bits != digest.bits {
                 return None;
@@ -163,7 +168,11 @@ impl<'a> Signer<'a> {
                 }
                 None => digest_of_content,
             };
-            Some(key.made_digest(algorithm, hashed, self.signature, Salt::Of(bits / 8)))
+            let salt = match algorithm {
+                Algorithm::Pss(own) => Salt::Of(own.salt),
+                _ => Salt::ANY,
+            };
+            Some(key.made_digest(algorithm, hashed, self.signature, salt))
         };
         read().unwrap_or(false)
     }
@@ -285,7 +294,8 @@ pub struct Hand {
     pub certificate: Vec<u8>,
     pub key: Private,
     pub digest: Kind,
-    pub pss: bool,
+    /// The padding of an RSA key. Its digest does not count.
+    pub how: How,
 }
 /// What a signature says besides what it signs.
 #[derive(Clone, Default)]
@@ -300,6 +310,12 @@ pub struct Manner {
     /// Name the certificate among what is signed.
     pub cades: bool,
     pub request: Option<Vec<u8>>,
+}
+/// The same for a list of digests or a signer: with an empty parameter where the digest is one of
+/// those that always had it.
+pub fn told_digest(own: Kind, older: bool) -> Result<Vec<u8>> {
+    let first = ["md5", "ripemd160", "sm3", "blake2b512", "blake2s256"];
+    identifier(own, older || first.contains(&own.name))
 }
 /// The AlgorithmIdentifier of a digest.
 pub fn identifier(own: Kind, older: bool) -> Result<Vec<u8>> {
@@ -366,11 +382,16 @@ impl Hand {
         more: Vec<Vec<u8>>,
     ) -> Result<Vec<u8>> {
         let view = View::read(&self.certificate).ok_or_else(|| fault(""))?;
-        let algorithm = keys::algorithm(&self.key, Some(self.digest), self.pss)?;
+        let how = How {
+            digest: Some(self.digest),
+            ..self.how.clone()
+        };
+        let algorithm = keys::algorithm(&self.key, &how)?;
         let scheme = match algorithm {
             Algorithm::Pkcs1(_) => Some(sequence(&[&value(6, RSA), &[5, 0]])),
-            Algorithm::Edwards(_) | Algorithm::Quantum(_) => {
-                return fail("A key of this kind signs no message here")
+            // It signs a text as a whole (RFC 8419 section 2.3), which the set of attributes is.
+            Algorithm::Edwards(_) | Algorithm::Quantum(_) if own.bare => {
+                return fail("A key of this kind signs no message without attributes")
             }
             own => digests::scheme(own),
         };
@@ -395,11 +416,18 @@ impl Hand {
         }
         set.sort();
         let set = set.concat();
-        let hashed = match own.bare {
-            true => content.to_vec(),
-            false => self.digest.of(&[&value(49, &set)]),
+        let signature = match (algorithm.bits(), own.bare) {
+            (None, false) => {
+                let id = self.how.id.as_deref();
+                keys::sign_as(&self.key, algorithm, id, &value(49, &set))
+                    .map(|own| Ok(Some(own)))?
+            }
+            (_, true) => self.key.sign_digest(algorithm, content),
+            (_, false) => {
+                let hashed = self.digest.of(&[&value(49, &set)]);
+                self.key.sign_digest(algorithm, &hashed)
+            }
         };
-        let signature = self.key.sign_digest(algorithm, &hashed, None);
         let signature = signature
             .map_err(|_| make::no_random())?
             .ok_or_else(|| fault("This key is too small for such a signature"))?;
@@ -413,7 +441,7 @@ impl Hand {
         Ok(sequence(&[
             &der::integer(&[version]),
             &who,
-            &identifier(self.digest, own.older)?,
+            &told_digest(self.digest, own.older)?,
             &set,
             &scheme,
             &value(4, &signature),

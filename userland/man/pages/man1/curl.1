@@ -877,8 +877,9 @@ group away again.
 .IP
 The signature algorithms have the names of RFC 8446, as in ecdsa_secp256r1_sha256,
 ed25519, and rsa_pss_rsae_sha256, or those of a key and a hash, as in
-ECDSA+SHA256, RSA-PSS+SHA256, and RSA+SHA256. None with SHA-1 is safe enough to
-offer, and there is no support for DSA and ML-DSA.
+ECDSA+SHA256, RSA-PSS+SHA256, and RSA+SHA256. Those against quantum computers are
+mldsa44, mldsa65, and mldsa87, which TLS 1.3 alone has. None with SHA-1 is safe
+enough to offer, and there is no support for DSA.
 .TP
 .B \-\-tlsuser NAME, \-\-tlspassword PASSWORD, \-\-tlsauthtype SRP
 Log in with this name and this password during the handshake (TLS-SRP, RFC 5054).
