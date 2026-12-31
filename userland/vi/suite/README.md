@@ -21,6 +21,11 @@ over them, deferred calls, `:finally`, `:sandbox`, and wrong flags, and `script-
 other windows and pages. [`../tests/scripts.py`](../tests/scripts.py) makes random programs of the
 script language, runs them in Vim and in vi, and shows where they differ. They have all of these too.
 
+The cases that start with `vim9-` run `run.vim` of the fixture `vim9`: 1,326 scripts in Vim9 script and beside it, each in a
+folder of its own and some with files that they import, whose output and errors `out` has: values and built-in functions, functions and
+types, commands, classes, files that import one another, and mistakes with the number of their error. They have the scripts on which vi
+and Vim agree when one process runs them all.
+
 The cases that start with `plugins-` run a file of the fixtures `events`, `completing`, and `scripted-` with a kind after the start of the editor, which
 notes what functions, events, options, and commands for plug-ins give. Those that start with `start-` have folders of settings in the fixture `start`, with `plugin`,
 `after`, `ftplugin`, `indent`, `autoload`, and `pack`, and note which files run, in what order, and with what options. No file of a plug-in
