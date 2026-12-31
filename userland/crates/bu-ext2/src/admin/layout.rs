@@ -3,6 +3,7 @@
 //! the checksums over them.
 use super::*;
 use crate::crc::{crc32c, group_sum, group_sum_16, inode_sum};
+use std::cell::RefCell;
 
 /// What stops the reading of an image, in the words of the original, with the
 /// status that dumpe2fs leaves with.
@@ -77,6 +78,11 @@ pub(super) const WIDE: usize = 1 << 7;
 pub(super) const MMP: usize = 1 << 8;
 pub(super) const SEED: usize = 1 << 13;
 pub(super) const LARGE_FOLDERS: usize = 1 << 14;
+/// Large values of attributes have inodes of their own.
+pub(super) const EA_INODES: usize = 1 << 10;
+/// Small files lie in their inodes.
+pub(super) const INLINE_DATA: usize = 1 << 15;
+pub(super) const ENCRYPT: usize = 1 << 16;
 pub(super) const CASEFOLD: usize = 1 << 17;
 /// The incompatible features whose images can be read: these, ea_inode,
 /// large_dir, inline_data, and encrypt.
@@ -105,6 +111,10 @@ pub(super) const METADATA_SUMS: usize = 1 << 10;
 /// Files count what each user, group, and project has.
 pub(super) const QUOTA: usize = 1 << 8;
 pub(super) const PROJECT: usize = 1 << 13;
+/// Files can use the same blocks, and nothing may be written.
+pub(super) const SHARED_BLOCKS: usize = 1 << 14;
+/// Files can have checksums of all that they hold, which lie behind their ends.
+pub(super) const VERITY: usize = 1 << 15;
 /// The file that lists orphans may hold some.
 pub(super) const ORPHANS: usize = 1 << 16;
 /// Those among them that a writer may leave alone: these, large_file,
@@ -136,6 +146,18 @@ pub(super) const ORPHAN_FILE: usize = 1 << 12;
 pub(super) const INODES_UNUSED: usize = 1;
 pub(super) const BLOCKS_UNUSED: usize = 2;
 pub(super) const TABLE_ZEROED: usize = 4;
+
+// Flags of an inode.
+/// A directory whose names are the same in capitals and small letters.
+pub(super) const FOLDS_CASE: usize = 1 << 30;
+/// What it holds is encrypted, or its names are.
+pub(super) const ENCRYPTED: usize = 1 << 11;
+/// A file with checksums of all that it holds, which lie behind its end.
+pub(super) const VERIFIED: usize = 1 << 20;
+/// An inode that holds the value of an attribute.
+pub(super) const HOLDS_VALUE: usize = 1 << 21;
+/// What a file holds lies in its inode.
+pub(super) const INLINE: usize = 1 << 28;
 
 /// What a node of a tree of extents begins with.
 pub(super) const EXTENT_NODE: usize = 0xf30a;
@@ -222,11 +244,7 @@ impl Disk {
         if long(&sb, 76) > 1 {
             return Err(REVISION.into());
         }
-        let seed = if incompat & SEED != 0 {
-            long(&sb, 0x270) as u32
-        } else {
-            crc32c(u32::MAX, &sb[104..120])
-        };
+        let seed = seed_of(&sb);
         let mut disk = Self {
             held: 0,
             size: 1024,
@@ -244,6 +262,7 @@ impl Disk {
             copied: BTreeMap::new(),
             given: None,
             saved: None,
+            kept: Kept::default(),
             sb,
         };
         disk.known(how)?;
@@ -407,8 +426,9 @@ impl Disk {
         if let Some(table) = &self.given {
             return Ok(self.described(g, &table[g * self.desc..][..self.desc]));
         }
-        let d = read(f, self.descriptor_offset(g), self.desc)?;
-        Ok(self.described(g, &d))
+        let at = self.descriptor_offset(g);
+        self.kept
+            .part(f, self.size, at, self.desc, |d| self.described(g, d))
     }
     /// What the bytes of a descriptor say.
     pub(super) fn described(&self, g: usize, d: &[u8]) -> Group {
@@ -580,11 +600,24 @@ impl Disk {
     }
     pub(super) fn inode(&self, f: &mut File, n: usize) -> Result<Vec<u8>> {
         let pos = self.inode_offset(f, n)?;
-        let mut inode = self.block(f, pos / self.size)?;
-        inode.drain(..pos % self.size);
-        inode.truncate(self.inode_bytes());
+        let inode = self.part(f, pos / self.size, pos % self.size, self.inode_bytes())?;
         self.check_inode(n, &inode)?;
         Ok(inode)
+    }
+    /// So many bytes of a block, from one of its bytes on. Those of the next one are often in
+    /// the same block, which is then not read again.
+    pub(super) fn part(&self, f: &mut File, n: usize, at: usize, len: usize) -> Result<Vec<u8>> {
+        if n < self.blocks && !self.staged.contains_key(&n) {
+            let origin = self.origin(n);
+            if self.saved.is_none() || origin != n {
+                let place = origin * self.size + at;
+                return self.kept.part(f, self.size, place, len, <[u8]>::to_vec);
+            }
+        }
+        let mut block = self.block(f, n)?;
+        block.truncate(at + len);
+        block.drain(..at);
+        Ok(block)
     }
     /// The state that the checksums of what belongs to an inode start from.
     pub(super) fn inode_seed(&self, n: usize, inode: &[u8]) -> u32 {
@@ -605,6 +638,58 @@ impl Disk {
         }
     }
 }
+/// The blocks of metadata that were read last, by their numbers. Nothing counts any more once
+/// something was written, wherever that was.
+#[derive(Clone, Default)]
+pub(super) struct Kept(RefCell<Held>);
+#[derive(Clone, Default)]
+struct Held {
+    written: usize,
+    next: usize,
+    blocks: Vec<(usize, Vec<u8>)>,
+}
+impl Kept {
+    fn part<T>(
+        &self,
+        f: &mut File,
+        size: usize,
+        at: usize,
+        len: usize,
+        act: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T> {
+        let mut held = self.0.borrow_mut();
+        let written = crate::moved()[1];
+        if held.written != written {
+            held.written = written;
+            held.blocks.clear();
+        }
+        let (n, first) = (at / size, at % size);
+        let known = held.blocks.iter().position(|&(k, _)| k == n);
+        let slot = match known {
+            _ if first + len > size => None,
+            None => {
+                let next = held.next % 4;
+                let mut data = match held.blocks.len() {
+                    4 => held.blocks.swap_remove(next).1,
+                    _ => Vec::new(),
+                };
+                data.resize(size, 0);
+                // At the end of an image there can be less than a block.
+                let read = read_into(f, n * size, &mut data).is_ok();
+                read.then(|| {
+                    held.next += 1;
+                    held.blocks.push((n, data));
+                    held.blocks.len() - 1
+                })
+            }
+            known => known,
+        };
+        Ok(match slot {
+            Some(slot) => act(&held.blocks[slot].1[first..first + len]),
+            None => act(&read(f, at, len)?),
+        })
+    }
+}
 /// How many blocks a file or a device really has, whatever its superblock says,
 /// or what that says where the system does not tell.
 pub(super) fn held(f: &File, size: usize, blocks: usize) -> Result<usize> {
@@ -612,6 +697,14 @@ pub(super) fn held(f: &File, size: usize, blocks: usize) -> Result<usize> {
         0 => blocks,
         bytes => bytes.div_ceil(size),
     })
+}
+/// The number that the checksums of metadata start from.
+pub(super) fn seed_of(sb: &[u8]) -> u32 {
+    if long(sb, 96) & SEED != 0 {
+        long(sb, 0x270) as u32
+    } else {
+        crc32c(u32::MAX, &sb[104..120])
+    }
 }
 /// The checksum that a superblock should carry.
 pub(super) fn superblock_sum(sb: &[u8]) -> usize {

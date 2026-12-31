@@ -14,7 +14,7 @@ use std::{
     process::ExitCode,
 };
 const HELP: &str = "Usage: e2fsck [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS]
-              [-l|-L FILE] [-z FILE] DEVICE
+              [-j DEVICE] [-l|-L FILE] [-z FILE] DEVICE
 Check ext2, ext3, or ext4 on a device or in an image. Without a repair mode, ask
 before changes. LABEL=NAME and UUID=ID name a device as well.
   -b BLOCK Go by the copy of the superblock in this block
@@ -24,6 +24,7 @@ before changes. LABEL=NAME and UUID=ID name a device as well.
   -D       Make directories as short as they can be
   -E WORDS Take extended options, separated by commas
   -f       Inspect even a clean filesystem
+  -j DEVICE Find the journal on this device
   -k       With -c, keep the damaged blocks that are listed already
   -l FILE  Add the numbers in a file to the list of damaged blocks
   -L FILE  Have the list hold these alone
@@ -51,6 +52,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("C", Some('C'), Arg::Required),
     Spec::new("D", Some('D'), Arg::Flag),
     Spec::new("E", Some('E'), Arg::Required),
+    Spec::new("j", Some('j'), Arg::Required),
     Spec::new("k", Some('k'), Arg::Flag),
     Spec::new("l", Some('l'), Arg::Required),
     Spec::new("L", Some('L'), Arg::Required),
@@ -111,7 +113,7 @@ pub fn run_with_args(version: &str, mut argv: impl Iterator<Item = OsString>) ->
     }
 }
 
-use bu_ext2::{Damaged, Event, Halt, Mode, Problem, Request, Undo};
+use bu_ext2::{Busy, Damaged, Event, Halt, Mode, Problem, Request, Undo};
 use progress::{Answer, Progress};
 use std::io::IsTerminal;
 use usage::Since;
@@ -200,7 +202,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         Ok(8)
     };
     let opened = bu_probe::image(Path::new(path), mode != Mode::Read);
-    let mut f = match opened.and_then(|f| if mode == Mode::Read { Ok(f) } else { bu_ext2::writable(f) }) {
+    let mut f = match opened.and_then(|f| {
+        if mode == Mode::Read {
+            Ok(f)
+        } else {
+            bu_ext2::writable(f)
+        }
+    }) {
         Ok(f) => f,
         Err(e) => {
             match e.kind() {
@@ -433,7 +441,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         pack: asked.pack,
         convert: asked.extended.convert,
         discard: asked.extended.discard,
+        unshare: asked.extended.unshare,
+        journal: asked.journal.clone(),
         log: log.as_mut(),
+        name: path.to_owned(),
         ..Request::new(mode, now)
     };
     let checked = bu_ext2::check(&mut f, request, tell);
@@ -458,6 +469,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
             out.flush()?;
             writeln!(bu_sys::messages(), "{name}: {e}")?;
             return Ok(8);
+        }
+        Err(e) if Busy::of(&e).is_some() => {
+            out.flush()?;
+            return busy(out, name, path, &e);
         }
         Err(e) if e.kind() == ErrorKind::Other => {
             out.flush()?;
@@ -581,6 +596,30 @@ fn many(out: &mut impl Write, count: usize, one: &str, more: &str) -> Result<()>
     write!(out, "{count:12} {name}")
 }
 /// How many files of each type there are, and how they lie.
+/// Say who has the volume, and how to have it when that is known to be wrong.
+fn busy(out: &mut impl Write, name: &str, path: &OsStr, e: &Error) -> Result<u8> {
+    let mut err = bu_sys::messages().lock();
+    writeln!(err, "{name}: {e} while checking MMP block")?;
+    if let Some([host, device, time]) = Busy::of(e).map(Busy::last).transpose()?.flatten() {
+        writeln!(
+            out,
+            "MMP check failed: If you are sure the filesystem is not in use on any node, run:"
+        )?;
+        out.write_all(b"'tune2fs -f -E clear_mmp ")?;
+        out.write_all(path.as_bytes())?;
+        writeln!(
+            out,
+            "'\nLast update by node {host}, device {device}, at {time}"
+        )?;
+    }
+    out.write_all(b"\n")?;
+    out.write_all(path.as_bytes())?;
+    writeln!(
+        out,
+        ": ********** WARNING: Filesystem still has errors **********\n"
+    )?;
+    Ok(12)
+}
 fn census(out: &mut impl Write, r: &bu_ext2::Report) -> Result<()> {
     let (stats, c) = (&r.stats, &r.census);
     let used = stats.inodes.saturating_sub(stats.unused);

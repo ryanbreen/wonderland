@@ -77,6 +77,7 @@ impl Choice {
             asked: Some(block),
             size: self.size,
             seek: false,
+            switched: false,
         };
         let loaded = load(f, source, &mut |_| Ok(true))?;
         let mut disk = loaded.disk;
