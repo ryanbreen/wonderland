@@ -1,0 +1,13 @@
+link add t0 type gre
+link add t0 type gre remote 10.1.0.9 local 10.1.0.2 ttl 7 tos 0x10 key 5
+link add t0 type gre remote 10.1.0.9 ikey 5 okey 1.2.3.4 iseq ocsum
+link add t0 type gre remote 10.1.0.9 iseq ocsum noikey nookey noseq nopmtudisc ignore-df tos inherit ttl inherit
+link add t0 type gre remote 10.1.0.9 noiseq nooseq noicsum noocsum csum noicsum
+link add t0 type gre remote 224.0.0.9 local 10.1.0.2 ttl 5
+link add t0 type gre remote 10.1.0.9 encap gue encap-sport 77 encap-dport 5555 noencap-csum
+link add t0 type gre external remote 10.1.0.9
+link add t0 type gretap remote 10.1.0.9 key 9
+link add t0 type erspan remote 10.1.0.9 seq key 100 erspan_ver 1 erspan 123
+link add t0 type erspan remote 10.1.0.9 seq key 100 erspan_ver 2 erspan_dir egress erspan_hwid 7
+link add t0 type erspan remote 10.1.0.9
+link add t0 type gre remote 10.1.0.9 tos lowdelay

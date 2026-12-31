@@ -1,0 +1,36 @@
+11: d0: protect on validate strict sc off sa off encrypt on send_sci on end_station off scb off replay off 
+    cipher suite: GCM-AES-128, using ICV length 16
+    TXSC: 020000000001000b on SA 0
+    stats: OutPktsUntagged InPktsUntagged OutPktsTooLong InPktsNoTag InPktsBadTag InPktsUnknownSCI InPktsNoSCI InPktsOverrun
+                      2001           2002           2003        2004         2005             2006        2007          2008
+    stats: OutPktsProtected OutPktsEncrypted OutOctetsProtected OutOctetsEncrypted
+                       1001             1002               1003               1004
+        0: PN 1024, state on, key 0102030405060708090a0b0c0d0e0f10
+    stats: OutPktsProtected OutPktsEncrypted
+                         41               42
+        1: PN 1, state off, key 0102030405060708090a0b0c0d0e0f10
+    RXSC: c619528fe6a004d2, state on
+    stats: InOctetsValidated InOctetsDecrypted InPktsUnchecked InPktsDelayed InPktsOK InPktsInvalid InPktsLate InPktsNotValid InPktsNotUsingSA InPktsUnusedSA
+                        3001              3002            3003          3004     3005          3006       3007           3008             3009           3010
+        0: PN 1, state on, key 0102030405060708090a0b0c0d0e0f10
+    stats: InPktsOK InPktsInvalid InPktsNotValid InPktsNotUsingSA InPktsUnusedSA
+                 51            52             53               54             55
+        3: PN 7, state off, key 0102030405060708090a0b0c0d0e0f10
+    RXSC: c619528fe6a004d3, state off
+    offload: off 
+12: d1: protect off validate check sc on sa on encrypt off send_sci off end_station on scb on replay on window 32 
+    cipher suite: GCM-AES-XPN-256, using ICV length 16
+    TXSC: 0200000000020001 on SA 2
+    stats: OutPktsUntagged InPktsUntagged OutPktsTooLong InPktsNoTag InPktsBadTag InPktsUnknownSCI InPktsNoSCI InPktsOverrun
+                      2001           2002           2003        2004         2005             2006        2007          2008
+    stats: OutPktsProtected OutPktsEncrypted OutOctetsProtected OutOctetsEncrypted
+                       1001             1002               1003               1004
+        2: PN 1099511627776,SSCI 0000007b state on, key 01000000000000000000000000000000
+    offload: mac 
+12: d1: protect off validate disabled sc on sa on encrypt off send_sci off end_station off scb off replay on window 32 
+    cipher suite: (unknown), using ICV length 16
+    TXSC: 0200000000020001 on SA 2
+    stats: OutPktsUntagged InPktsUntagged OutPktsTooLong InPktsNoTag InPktsBadTag InPktsUnknownSCI InPktsNoSCI InPktsOverrun
+                      2001           2002           2003        2004         2005             2006        2007          2008
+    stats: OutPktsProtected OutPktsEncrypted OutOctetsProtected OutOctetsEncrypted
+                       1001             1002               1003               1004

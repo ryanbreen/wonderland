@@ -1,0 +1,36 @@
+[ {
+        "tunnel_id": 1,
+        "encap": "UDP",
+        "local": "10.1.0.2",
+        "peer": "10.1.0.9",
+        "peer_tunnel": 2,
+        "local_port": 5000,
+        "peer_port": 6000,
+        "checksum": true
+    },{
+        "tunnel_id": 3,
+        "encap": "IP",
+        "local": "2001:db8:1::2",
+        "peer": "2001:db8::9",
+        "peer_tunnel": 4
+    },{
+        "tunnel_id": 5,
+        "encap": "UDP",
+        "local": "2001:db8:1::2",
+        "peer": "2001:db8::9",
+        "peer_tunnel": 6,
+        "local_port": 5000,
+        "peer_port": 6000,
+        "checksum_tx": false,
+        "checksum_rx": false
+    },{
+        "tunnel_id": 7,
+        "encap": "UDP",
+        "local": "2001:db8:1::2",
+        "peer": "2001:db8::9",
+        "peer_tunnel": 8,
+        "local_port": 5000,
+        "peer_port": 6000,
+        "checksum_tx": true,
+        "checksum_rx": true
+    } ]

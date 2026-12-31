@@ -1,0 +1,7 @@
+link set g1 type ip6gre hoplimit 5
+link set g1 type ip6gre tclass 0x77 encaplimit none
+link set g1 type ip6gre tclass inherit fwmark inherit noallow-localremote
+link set e0 type erspan erspan_ver 1 erspan 5
+link set e0 type erspan key 9 local any
+link set m0 type macsec encrypt off
+link set m0 type macsec cipher gcm-aes-256 icvlen 8
