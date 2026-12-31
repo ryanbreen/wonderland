@@ -71,6 +71,7 @@ impl Drop for Vault {
     }
 }
 
+// SAFETY: the declarations are those of mlock(2), munlock(2), and madvise(2) on these systems.
 #[cfg(not(target_os = "breenix"))]
 unsafe extern "C" {
     fn mlock(place: *const u8, size: usize) -> i32;
