@@ -19,19 +19,24 @@ use std::{
 };
 
 const VERSION: &str = "1.47.2 (1-Jan-2025)";
+mod apart;
 mod check;
 mod dump;
 mod files;
 mod header;
+mod htree;
 mod layout;
 mod repair;
 mod report;
+mod sign;
 mod tune;
 mod undo;
+pub use apart::Apart;
 pub use check::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request};
 pub use header::{feature, history, unwritten};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
-pub use tune::mount_options;
+pub use sign::Busy;
+pub use tune::{location, mount_options};
 pub use undo::Undo;
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
@@ -155,8 +160,8 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let (usage, flags, values) = match name {
         "tune2fs" => (
-            "[-fjl] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-J OPTIONS] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-O FEATURES] [-Q QUOTAS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change them, its features, and its journal.",
-            "fjl", "cCeEgiJLmMoOQrTuUz",
+            "[-fjl] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-I BYTES] [-J OPTIONS] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-O FEATURES] [-Q QUOTAS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change them, its features, and its journal.",
+            "fjl", "cCeEgiIJLmMoOQrTuUz",
         ),
         "dumpe2fs" => (
             "[-b | -h | -g | -m] [-fix] [-o superblock=BLOCK] [-o blocksize=BYTES] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b), or tell whether another host uses it (-m). Use -x for hexadecimal addresses, and -i for an image that e2image wrote.",
@@ -195,10 +200,6 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     };
     let specs: Vec<_> = short(flags, Arg::Flag)
         .chain(short(values, Arg::Required))
-        .chain(short(
-            if name == "tune2fs" { tune::ABSENT } else { "" },
-            Arg::Required,
-        ))
         .collect();
     if name == "tune2fs" {
         writeln!(out, "{name} {VERSION}")?;
@@ -233,10 +234,6 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let mut changes = tune::Changes::default();
     if name == "tune2fs" {
-        let lacks = |o: &&bu_opt::OptionValue<'_>| tune::ABSENT.contains(o.name);
-        if let Some(o) = p.options.iter().find(lacks) {
-            return Err(Error::other(format!("option -{} is not supported", o.name)));
-        }
         changes = tune::Changes::parse(&p)?;
         if p.options.iter().all(|o| o.name == "f") || p.operands.len() != 1 {
             return Err(reported(tune::USAGE.into(), 1));
@@ -255,18 +252,20 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     let modify = label.is_some() || name == "tune2fs" && p.options.iter().any(|o| o.name != "l");
     let mut mounted = false;
     let opened = if modify {
-        bu_probe::image(&device, true).and_then(crate::writable).or_else(|e| {
-            // The kernel has the superblock of a mounted device in the same memory, and
-            // finds what is changed there. It does not look at an image file again.
-            mounted = e.kind() == io::ErrorKind::ResourceBusy
-                && !fs::metadata(&device)?.is_file()
-                && bu_probe::in_use(&device)? == Some(bu_probe::Use::Mounted);
-            if mounted {
-                bu_probe::image_shared(&device)
-            } else {
-                Err(e)
-            }
-        })
+        bu_probe::image(&device, true)
+            .and_then(crate::writable)
+            .or_else(|e| {
+                // The kernel has the superblock of a mounted device in the same memory, and
+                // finds what is changed there. It does not look at an image file again.
+                mounted = e.kind() == io::ErrorKind::ResourceBusy
+                    && !fs::metadata(&device)?.is_file()
+                    && bu_probe::in_use(&device)? == Some(bu_probe::Use::Mounted);
+                if mounted {
+                    bu_probe::image_shared(&device)
+                } else {
+                    Err(e)
+                }
+            })
     } else {
         File::open(&device)
     };
@@ -320,48 +319,40 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 return Err(reported(b"Cannot modify a journal device.\n".to_vec(), 1));
             }
             if modify {
-                disk.changeable(path)
+                disk.changeable()
                     .map_err(|e| open_failure(name, (path, None), e, out))?;
                 if let Some(label) = label {
                     changes = tune::Changes::label(label);
                 }
-                let mut log = None;
-                if let Some(to) = value(&p, "z") {
-                    log = Some(Undo::begin(name, to, path, out)?);
-                }
-                if !mounted && disk.replay(&mut f, log.as_mut(), &changes, out)? {
-                    disk = open(&mut f, how)?;
-                }
-                let before = disk.clone();
-                let work = changes.apply(&mut disk, (path, mounted), out)?;
-                if work != check::Work::default() {
-                    before.copies_of(&mut f, &before.sb)?;
-                    let done =
-                        check::rework(&mut f, before.clone(), (&disk.sb, &work), log.as_mut());
-                    if work.journal.is_some() {
-                        writeln!(out, "{}", if done.is_ok() { "done" } else { "" })?;
+                if changes.frees() {
+                    if !has("f") {
+                        let text = "Error in using clear_mmp. It must be used with -f\n";
+                        return Err(reported(text.into(), 1));
                     }
-                    done?;
-                    disk = open(&mut f, how)?;
+                    sign::clear(&mut f, &disk, path)?;
                 }
-                let before = before.sb;
-                // These change nothing, and the time of writing stays: a group
-                // that is there already, and no extended option.
-                let idle = |o: &bu_opt::OptionValue<'_>| {
-                    matches!(o.name, "f" | "g" | "l" | "O" | "Q" | "z")
-                        || o.name == "E" && o.value == Some(OsStr::new(""))
+                let held = !changes.frees()
+                    && sign::take(&mut f, &disk, path).map_err(|e| in_use(name, path, e, out))?;
+                let mut act = |f: &mut File| {
+                    if held {
+                        // Another host can have changed it until now.
+                        disk = open(f, how)?;
+                    }
+                    apply(
+                        f,
+                        &mut disk,
+                        (name, path, mounted),
+                        (&p, &changes),
+                        &open,
+                        out,
+                    )
                 };
-                if has("l") {
-                    disk.header(out)?;
-                }
-                if disk.sb != before || name == "e2label" || !p.options.iter().all(idle) {
-                    let time = now()?;
-                    put32(&mut disk.sb, 48, time & 0xffff_ffff);
-                    disk.sb[0x274] = (time >> 32) as u8;
-                    disk.commit(&mut f, &before, log.as_mut())?;
-                }
-                if let Some(log) = log {
-                    log.finish(&mut f)?;
+                let done = act(&mut f);
+                if held {
+                    let released = sign::release(&mut f, path);
+                    done.and(released)?;
+                } else {
+                    done?;
                 }
             } else if name == "e2label" {
                 out.write_all(&displayed(field(&disk.sb[120..136])))?;
@@ -382,6 +373,116 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
         "dumpe2fs" => dump::describe(&disk, &mut f, out, path, &shape),
         _ => disk.fragmentation(&mut f, out, path, value(&p, "c").map(number).transpose()?),
     }
+}
+
+/// Say that another host has a volume, and since when.
+fn in_use(name: &str, path: &OsStr, e: Error, out: &mut impl Write) -> Error {
+    let last = Busy::of(&e).map(Busy::last);
+    let wrong = Busy::of(&e).is_some_and(|busy| busy.why.contains("magic"));
+    let mut text = named_path(
+        &format!("{name}: {} while trying to open ", reason(&e)),
+        path,
+    );
+    match last {
+        Some(Ok(Some([host, device, time]))) => {
+            text.extend_from_slice(b"MMP check failed: If you are sure the filesystem is not in use on any node, run:\n");
+            text.extend(named_path("tune2fs -f -E clear_mmp ", path));
+            let last =
+                format!("\nMMP error info: node: {host}, device: {device}, updated: {time}\n");
+            text.extend_from_slice(last.as_bytes());
+        }
+        _ if wrong => {
+            text.extend_from_slice(b"MMP block magic is bad. Try to fix it by running:\n");
+            text.extend(named_path("e2fsck -f ", path));
+        }
+        None => return open_failure(name, (path, None), e, out),
+        _ => text.extend_from_slice(b"Couldn't find valid filesystem superblock.\n"),
+    }
+    reported(text, 1)
+}
+fn named_path(before: &str, path: &OsStr) -> Vec<u8> {
+    [before.as_bytes(), path.as_bytes(), b"\n"].concat()
+}
+/// Make the changes that were asked for.
+fn apply(
+    f: &mut File,
+    disk: &mut Disk,
+    (name, path, mounted): (&str, &OsStr, bool),
+    (p, changes): (&Parsed<'_>, &tune::Changes),
+    open: &dyn Fn(&mut File, How) -> Result<Disk>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let has = |s| p.options.iter().any(|o| o.name == s);
+    let how = How {
+        journal: true,
+        ..How::default()
+    };
+    let mut log = None;
+    if let Some(to) = value(p, "z") {
+        log = Some(Undo::begin(name, to, path, out)?);
+    }
+    if !mounted && disk.replay(f, log.as_mut(), changes, out)? {
+        *disk = open(f, how)?;
+    }
+    if changes.widen(f, disk, (mounted, log.as_mut()), out)? {
+        *disk = open(f, how)?;
+    }
+    let before = disk.clone();
+    let mut work = changes.apply(disk, (path, mounted), out)?;
+    let mut apart = None;
+    if let Some((place, user)) = work.apart.take() {
+        let mut journal = Apart::open(&place, disk.size)?;
+        // This volume has nothing in it any more, unless that is given up.
+        if !journal.is_empty() && !work.given_up {
+            return Err(tune::refused(format!(
+                "the journal on another device belongs {}, and holds changes that this filesystem \
+                 does not know of",
+                apart::owners(&journal.users_for(&before.sb[104..120]))
+            )));
+        }
+        let own = disk.sb[104..120].try_into().unwrap();
+        let mut users = journal.users_for(&before.sb[104..120]);
+        users.retain(|other| other[..] != user[..] && *other != own);
+        if disk.compat() & layout::JOURNAL != 0 {
+            users.push(own);
+            // The volume comes first, and the list of the journal after it.
+            journal.announce(&own)?;
+        }
+        apart = Some((journal, users));
+    }
+    if work != check::Work::default() {
+        before.copies_of(f, &before.sb)?;
+        let done = check::rework(f, before.clone(), (&disk.sb, &work), log.as_mut());
+        if work.journal.is_some() {
+            writeln!(out, "{}", if done.is_ok() { "done" } else { "" })?;
+        }
+        done?;
+        *disk = open(f, how)?;
+    }
+    let before = before.sb;
+    // These change nothing, and the time of writing stays: a group
+    // that is there already, and no extended option.
+    let idle = |o: &bu_opt::OptionValue<'_>| {
+        matches!(o.name, "f" | "g" | "l" | "O" | "Q" | "z")
+            || o.name == "E" && o.value == Some(OsStr::new(""))
+    };
+    if has("l") {
+        disk.header(out)?;
+    }
+    if disk.sb != before || name == "e2label" || !p.options.iter().all(idle) {
+        let time = now()?;
+        put32(&mut disk.sb, 48, time & 0xffff_ffff);
+        disk.sb[0x274] = (time >> 32) as u8;
+        disk.commit(f, &before, log.as_mut())?;
+    }
+    if let Some(log) = log {
+        log.finish(f)?;
+    }
+    // Whoever comes too early for this finds a journal that is not the one of the volume.
+    if let Some((mut journal, users)) = apart {
+        journal.set_users(&users)?;
+    }
+    Ok(())
 }
 
 fn lost_found() -> Result<()> {
@@ -505,6 +606,7 @@ struct Disk {
     given: Option<Vec<u8>>,
     /// This is an image of the metadata alone.
     saved: Option<dump::Saved>,
+    kept: layout::Kept,
 }
 impl Disk {
     fn base(&self, g: usize) -> usize {

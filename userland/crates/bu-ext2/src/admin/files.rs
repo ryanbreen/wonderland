@@ -12,6 +12,9 @@ const INLINE: usize = 0x1000_0000;
 const ENCRYPTED: usize = 0x800;
 pub(super) const ATTRIBUTES: usize = 0xea02_0000;
 
+/// How much of a file is read at once.
+const MOST: usize = 256 << 10;
+
 const EXTENT_HEADER: Fault = Fault("Corrupt extent header", 1);
 const EXTENT_INDEX: Fault = Fault("Corrupt extent index", 1);
 const EXTENT: Fault = Fault("Corrupt extent", 1);
@@ -112,11 +115,14 @@ impl Disk {
         } else {
             self.ratio * self.size / 512
         };
-        (mode(inode) >> 12 == 10
-            && !is_inline(inode)
-            && !has_extents(inode)
-            && len <= 60
-            && long(inode, 28) == sectors)
+        // The blocks of long attributes count for the link as well, and nothing here says how
+        // many those are.
+        let bare = if self.incompat() & EA_INODES != 0 {
+            len < 60
+        } else {
+            len <= 60 && long(inode, 28) == sectors
+        };
+        (mode(inode) >> 12 == 10 && !is_inline(inode) && !has_extents(inode) && bare)
             .then(|| &inode[40..40 + len])
     }
     /// Every block the inode uses, each block of pointers and each node before
@@ -313,6 +319,18 @@ impl Disk {
         }
         Ok(data)
     }
+    /// Read blocks that follow each other, when all of them come from the image as they are.
+    fn all_plain(&self, f: &mut File, first: usize, count: usize, data: &mut Vec<u8>) -> bool {
+        let plain = count > 1
+            && self.saved.is_none()
+            && self.copied.is_empty()
+            && self.staged.range(first..first + count).next().is_none()
+            && first + count <= self.blocks;
+        if plain {
+            data.resize(count * self.size, 0);
+        }
+        plain && read_into(f, first * self.size, data).is_ok()
+    }
     /// The bytes of a file up to the end of its last block, with a hole as
     /// nothing and its length.
     pub(super) fn contents(
@@ -335,7 +353,7 @@ impl Disk {
             at = data.len().min(size);
             sink(Some(&data[..at]), at)?;
         }
-        let mut left = self.held;
+        let (mut left, mut data) = (self.held, Vec::new());
         for run in self.map(f, n, inode)? {
             let Use::Data(first) = run.place else {
                 continue;
@@ -343,7 +361,8 @@ impl Disk {
             if run.unwritten {
                 continue;
             }
-            for i in 0..run.count {
+            let mut i = 0;
+            while i < run.count {
                 let start = (first + i) * self.size;
                 if start >= size {
                     break;
@@ -351,9 +370,23 @@ impl Disk {
                 if start > at {
                     sink(None, start - at)?;
                 }
-                let n = (size - start).min(self.size);
-                sink(Some(&self.data(f, run.block + i, &mut left)?[..n]), n)?;
+                let most = (MOST / self.size).min(run.count - i);
+                let want = most.min((size - start).div_ceil(self.size));
+                // One after the other, where something is wrong with one of them.
+                let count = match left.checked_sub(want) {
+                    Some(rest) if self.all_plain(f, run.block + i, want, &mut data) => {
+                        left = rest;
+                        want
+                    }
+                    _ => {
+                        data = self.data(f, run.block + i, &mut left)?;
+                        1
+                    }
+                };
+                let n = (size - start).min(count * self.size);
+                sink(Some(&data[..n]), n)?;
                 at = start + n;
+                i += count;
             }
         }
         if at < size {
@@ -443,26 +476,29 @@ impl Disk {
             && long(block, tail + 4) == 0xde00_000c)
             .then(|| long(block, tail + 8))
     }
-    fn check_entries(&self, block: &[u8], seed: u32, hashed: bool) -> Result<()> {
+    pub(super) fn check_entries(&self, block: &[u8], seed: u32, hashed: bool) -> Result<()> {
         if !self.verifies() {
             return Ok(());
         }
-        let sound = if let Some(sum) = self.tail(block) {
-            crc32c(seed, &block[..self.size - 12]) as usize == sum
-        } else if hashed {
-            // A block of the index: the pairs of hash and block begin behind
-            // one empty entry, or in the root behind "." and "..".
-            let at = if word(block, 4) == self.size { 8 } else { 32 };
-            let (room, count) = (word(block, at), word(block, at + 2));
-            let tail = at + room * 8;
-            count <= room && tail + 8 <= self.size && {
-                let state = crc32c(seed, &block[..at + count * 8]);
-                let state = crc32c(crc32c(state, &block[tail..tail + 4]), &[0; 4]);
-                state as usize == long(block, tail + 4)
-            }
-        } else {
-            false
-        };
+        let tail = self.tail(block);
+        // The first block of an index can keep the end that it had as one of names.
+        let sound =
+            if tail.is_some_and(|sum| crc32c(seed, &block[..self.size - 12]) as usize == sum) {
+                true
+            } else if hashed {
+                // A block of the index: the pairs of hash and block begin behind
+                // one empty entry, or in the root behind "." and "..".
+                let at = if word(block, 4) == self.size { 8 } else { 32 };
+                let (room, count) = (word(block, at), word(block, at + 2));
+                let tail = at + room * 8;
+                count <= room && tail + 8 <= self.size && {
+                    let state = crc32c(seed, &block[..at + count * 8]);
+                    let state = crc32c(crc32c(state, &block[tail..tail + 4]), &[0; 4]);
+                    state as usize == long(block, tail + 4)
+                }
+            } else {
+                false
+            };
         if sound {
             Ok(())
         } else {
@@ -649,7 +685,7 @@ pub(super) struct Attribute {
 }
 /// Read the entries that begin at `at`, with values that are counted from
 /// `base`, and refuse those that do not fit.
-fn attributes(
+pub(super) fn attributes(
     data: &[u8],
     mut at: usize,
     base: usize,

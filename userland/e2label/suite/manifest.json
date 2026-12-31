@@ -129,12 +129,12 @@
       }
     },
     {
-      "id": "ext4-refused",
+      "id": "ext4-short",
       "argv": [
         "disk",
         "NEW"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "ext4",
       "env": {
         "E2FSPROGS_FAKE_TIME": "1700000000",

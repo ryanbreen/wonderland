@@ -1,8 +1,9 @@
 //! Blocks of entries that are damaged. One is written again from the entries that
 //! can still be read in it. From the kernel.org ext4 documentation.
+use super::super::files::is_inline;
 use super::super::layout::*;
 use super::super::*;
-use super::folders::{entry, TAIL, TAIL_KIND};
+use super::folders::{entry, SEALED, TAIL, TAIL_KIND};
 use super::maps::{KIND, ODD, USED};
 use super::volume::Volume;
 use super::{visible, Problem};
@@ -16,10 +17,13 @@ pub(super) struct Kept {
     at: usize,
     /// It may be what is left of an entry that was removed.
     old: bool,
+    /// What an entry has behind its name, where that is encrypted and capitals are the same as
+    /// small letters.
+    rest: Vec<u8>,
 }
 impl Kept {
     fn room(&self) -> usize {
-        (8 + self.name.len()).next_multiple_of(4)
+        (8 + self.name.len()).next_multiple_of(4) + self.rest.len()
     }
 }
 /// The name of an entry by the room that it has: what lies there before the zeros
@@ -38,9 +42,11 @@ fn is_name(name: &[u8]) -> bool {
 }
 
 impl Volume<'_> {
-    /// Whether an entry with this inode, type, and name can be true.
-    fn is_likely(&self, n: usize, kind: u8, name: &[u8]) -> bool {
-        if n == 0 || n > self.inodes() || !is_name(name) || self.is_kept(n) {
+    /// Whether an entry with this inode, type, and name can be true. The names may be
+    /// encrypted.
+    fn is_likely(&self, n: usize, kind: u8, name: &[u8], sealed: bool) -> bool {
+        let sound = is_name(name) || sealed && name.len() >= SEALED;
+        if n == 0 || n > self.inodes() || !sound || self.is_kept(n) {
             return false;
         }
         let state = self.nodes.state(n);
@@ -50,15 +56,17 @@ impl Volume<'_> {
             && (kind == state & KIND || state & ODD != 0 || !typed && kind == 0)
     }
     /// Whether an entry that can be true begins there.
-    fn likely_at(&self, b: &[u8], at: usize) -> bool {
+    fn likely_at(&self, b: &[u8], at: usize, sealed: bool) -> bool {
         entry(b, at).is_some_and(|(n, _, len)| {
             let name = &b[at + 8..at + 8 + len];
-            self.is_likely(n, b[at + 7], name)
+            self.is_likely(n, b[at + 7], name, sealed)
         })
     }
     /// The entries that can be read in a block that is damaged.
-    fn entries_in(&mut self, b: &[u8], first: bool) -> Result<Vec<Kept>> {
+    fn entries_in(&mut self, dir: usize, b: &[u8], first: bool) -> Result<Vec<Kept>> {
         let mut found: Vec<Kept> = Vec::new();
+        let sealed = self.policies.get(dir).is_some();
+        let hashed = sealed && long(&self.inode(dir)?, 32) & FOLDS_CASE != 0;
         let (mut at, mut lost) = (0, false);
         while at + 8 < b.len() {
             let (n, kind) = (long(b, at), b[at + 7]);
@@ -69,18 +77,22 @@ impl Volume<'_> {
                 // The entry for the directory itself is always the shortest.
                 Some(_) if first && at == 0 && name == b"." => (name, 12),
                 Some((_, length, _)) if !lost => (name, at + length),
-                Some((_, length, _)) if self.is_likely(n, kind, name) => (name, at + length),
+                Some((_, length, _)) if self.is_likely(n, kind, name, sealed) => {
+                    (name, at + length)
+                }
                 _ => match name_by_room(b, at) {
                     // Either the length of the entry is wrong, or that of its name:
                     // then another entry follows it.
                     Some(name)
-                        if self.is_likely(n, kind, name)
-                            && self.likely_at(b, at + word(b, at + 4)) =>
+                        if self.is_likely(n, kind, name, sealed)
+                            && self.likely_at(b, at + word(b, at + 4), sealed) =>
                     {
                         (name, at + word(b, at + 4))
                     }
-                    _ if self.is_likely(n, kind, name) => (name, at + near),
-                    Some(name) if self.is_likely(n, kind, name) => (name, at + word(b, at + 4)),
+                    _ if self.is_likely(n, kind, name, sealed) => (name, at + near),
+                    Some(name) if self.is_likely(n, kind, name, sealed) => {
+                        (name, at + word(b, at + 4))
+                    }
                     _ => {
                         (at, lost) = (at + 4, true);
                         continue;
@@ -88,12 +100,17 @@ impl Volume<'_> {
                 },
             };
             if n != 0 && !name.is_empty() {
+                let rest = match b.get(at + near..at + near + 8) {
+                    Some(rest) if hashed && near + 8 <= next.saturating_sub(at) => rest.to_vec(),
+                    _ => Vec::new(),
+                };
                 found.push(Kept {
                     n,
                     kind,
                     name: name.to_vec(),
                     at,
                     old: lost,
+                    rest,
                 });
             }
             // Behind one with a damaged length can be what is left of others.
@@ -159,7 +176,7 @@ impl Volume<'_> {
     /// Write a block of a directory again, from what can be read in it. What has no
     /// room there goes elsewhere in the directory.
     pub fn rewrite(&mut self, n: usize, first: bool, b: &[u8]) -> Result<Vec<u8>> {
-        let mut entries = self.entries_in(b, first)?;
+        let mut entries = self.entries_in(n, b, first)?;
         let typed = self.disk.incompat() & FILETYPE != 0;
         if first {
             // An entry for the directory itself is there under any name, and one for
@@ -189,12 +206,16 @@ impl Volume<'_> {
                         name: name.to_vec(),
                         at: 0,
                         old: false,
+                        rest: Vec::new(),
                     },
                 );
             }
         }
-        let mut new = vec![0; self.disk.size];
-        let tail = if self.disk.has_sums() { TAIL } else { 0 };
+        // The entries of a directory can lie in its inode.
+        let inline = is_inline(&self.inode(n)?);
+        let sums = self.disk.has_sums() && !inline;
+        let mut new = vec![0; if inline { b.len() } else { self.disk.size }];
+        let tail = if sums { TAIL } else { 0 };
         let end = new.len() - tail;
         if tail > 0 {
             put32(&mut new, end + 4, TAIL_KIND);
@@ -211,6 +232,7 @@ impl Volume<'_> {
             new[at + 6] = entry.name.len() as u8;
             new[at + 7] = entry.kind;
             new[at + 8..at + 8 + entry.name.len()].copy_from_slice(&entry.name);
+            new[at + room - entry.rest.len()..at + room].copy_from_slice(&entry.rest);
             last = at;
             at += room;
         }

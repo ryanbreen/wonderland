@@ -6,13 +6,13 @@
 use crate::{Signature, label, signature, u16at, u32at, uuid};
 use std::io::{self, Read, Seek, SeekFrom};
 
-fn u64at(b: &[u8], i: usize) -> u64 {
+pub(crate) fn u64at(b: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
 }
-fn be16(b: &[u8], i: usize) -> u16 {
+pub(crate) fn be16(b: &[u8], i: usize) -> u16 {
     u16::from_be_bytes([b[i], b[i + 1]])
 }
-fn be32(b: &[u8], i: usize) -> u32 {
+pub(crate) fn be32(b: &[u8], i: usize) -> u32 {
     u32::from_be_bytes(b[i..i + 4].try_into().unwrap())
 }
 fn be64(b: &[u8], i: usize) -> u64 {
@@ -57,7 +57,7 @@ fn wide(b: &[u8]) -> Vec<u8> {
 }
 
 /// `len` bytes at `offset`, or None where the image ends before that.
-fn read(
+pub(crate) fn read(
     f: &mut (impl Read + Seek),
     size: u64,
     offset: u64,

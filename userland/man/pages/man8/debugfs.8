@@ -83,6 +83,12 @@ which one was found.
 .TP
 .B htree_dump DIRECTORY
 Show the index of a directory, and the names in each of its blocks.
+Each name has its hash before it, by which the index is in order.
+.TP
+.B dx_hash [\-v] [\-h KIND] [\-s SEED] NAME
+Show the hash of a name. KIND is half_md4 or tea, or a number: 1, 2, 4, or 5, where 4 and 5
+take bytes above 127 as they are, and 1 and 2 take them for negative numbers. SEED is an ID
+as tune2fs(8) writes it. Without them, those of the volume count. \-v shows both.
 .TP
 .B help, quit
 List the requests, or end the session.
@@ -140,7 +146,7 @@ independent backup, and run e2fsck afterward.
 .PP
 No edit is possible while the journal holds changes that are not in their places
 yet, when a group descriptor is damaged, or on an image with a feature that
-e2fsck(8) does not know, such as encryption, bigalloc, or inline_data. The files that quota keeps
+e2fsck(8) does not know. The files that quota keeps
 are not changed with the others, so a disk that has them is marked for a check, which writes them again.
 When an image was not closed cleanly, its bitmaps may be wrong, and requests that
 need free blocks or inodes are refused. Run e2fsck first.
@@ -168,7 +174,7 @@ Changing metadata: freei, seti, freeb, setb, zap_block, set_block_group,
 features, dirty, set_current_time, set_mmp_value, and init_filesys.
 .PP
 Showing: dump_extents, filefrag, freefrag, find_free_block,
-find_free_inode, dirsearch, dx_hash, inode_dump, block_dump,
+find_free_inode, dirsearch, inode_dump, block_dump,
 dump_unused, dump_mmp, list_quota, get_quota, orphan_inodes,
 supported_features, and show_debugfs_params.
 .PP
@@ -209,8 +215,8 @@ image whose superblock is corrupt. The original does.
 On a terminal, control characters in names, link targets, and labels are spelled
 out, also in error messages.
 .PP
-htree_dump leaves out the hashes of names, because no published description
-defines them. An index that leads to a block twice is an error.
+The hash legacy is published nowhere, so that dx_hash refuses it, and htree_dump
+leaves it out. dx_hash does not fold capitals (\-c and \-e). An index that leads to a block twice is an error.
 logdump \-i shows no list of blocks for a file with extents.
 .PP
 Where a request of the original fails halfway, it can leave inodes and blocks
@@ -219,7 +225,7 @@ rm, kill_file, undel, and write do not touch the inodes of the file system itsel
 undel refuses an inode that is not deleted, and one with a block that another
 file has taken since. rmdir refuses the directory of the session. A name
 cannot be empty, hold a slash, or be in a directory twice. A new name
-in a directory with an index drops the index, and our e2fsck \-D does not make one.
+in a directory with an index drops the index, and e2fsck(1) makes a new one.
 .PP
 set_super_value lacks the other fields of the original, and
 set_inode_field lacks checksum, which is always right by itself, author, and
