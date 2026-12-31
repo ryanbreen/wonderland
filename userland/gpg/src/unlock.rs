@@ -23,7 +23,7 @@ pub fn no_private() -> Failure {
     Failure::new("No secret key", 17)
 }
 fn in_card() -> Failure {
-    Failure::new("the private key is in a card, and cards are not here", 17)
+    Failure::new("the private key is in a card, which only the agent can use", 17)
 }
 fn cancelled() -> Failure {
     Failure::new("Operation cancelled", (2 << 24) + 99)
@@ -105,7 +105,8 @@ impl Gpg {
             Ok(Some(kept)) => match kept.form {
                 Form::Open(_) if self.is_asked_for(key, &kept).0 => self.agent_opens(key),
                 Form::Open(own) => return Ok(Box::new(own)),
-                Form::Card => return Err(in_card()),
+                Form::Card(_) if self.link.is_there(true) => true,
+                Form::Card(_) => return Err(in_card()),
                 _ => self.agent_opens(key),
             },
             Ok(None) if self.link.has(key) => true,
@@ -136,7 +137,7 @@ impl Gpg {
     ) -> Result<(Private, Secret)> {
         let form = match form {
             Form::Open(own) => return Ok((own, Secret(Vec::new()))),
-            Form::Card => return Err(in_card()),
+            Form::Card(_) => return Err(in_card()),
             own => own,
         };
         for word in self.words.borrow().iter() {
@@ -242,7 +243,7 @@ impl Gpg {
                         con.info(format_args!("Note: secret key {id} is revoked"));
                     }
                     let main = &block.primary.fingerprint;
-                    let owner = letter(self.trust.borrow().owner(main) & 15);
+                    let owner = letter(self.trust.borrow().trusted(main) & 15);
                     let print = key.hex();
                     con.status(format!("DECRYPTION_KEY {print} {} {owner}", hex(main)));
                     if hidden {

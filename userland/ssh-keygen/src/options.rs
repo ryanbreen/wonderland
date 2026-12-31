@@ -30,6 +30,8 @@ pub enum Task {
     Import,
     /// Make certificates.
     Certify,
+    /// Print the public keys of a smart card.
+    Cards,
     /// Print what is in certificates.
     Show,
     /// Make a list of revoked keys, or add to one.
@@ -71,6 +73,8 @@ pub struct Options {
     pub generic: bool,
     /// Where security keys are.
     pub provider: Option<Vec<u8>>,
+    /// The reader of smart cards.
+    pub card: Option<Vec<u8>>,
     pub quiet: bool,
     pub loud: bool,
     /// -l and -H beside another task.
@@ -94,10 +98,11 @@ usage: ssh-keygen [-q] [-a rounds] [-b bits] [-C comment] [-f output_keyfile]
        ssh-keygen -H [-f known_hosts_file]
        ssh-keygen -R hostname [-f known_hosts_file]
        ssh-keygen -r hostname [-g] [-f input_keyfile] [-O hashalg=algorithm]
-       ssh-keygen -I certificate_identity -s ca_key [-hU] [-n principals]
-                  [-O option] [-t algorithm] [-V validity_interval]
+       ssh-keygen -I certificate_identity -s ca_key [-hU] [-D reader]
+                  [-n principals] [-O option] [-t algorithm] [-V validity_interval]
                   [-z serial_number] file ...
        ssh-keygen -L [-f input_keyfile]
+       ssh-keygen -D reader [-l]
        ssh-keygen -A [-a rounds] [-f prefix_path]
        ssh-keygen -k -f krl_file [-u] [-C comment] [-s ca_public]
                   [-z version_number] file ...
@@ -118,11 +123,8 @@ fn usage() -> Exit {
 
 const VALUED: &[u8] = b"CDEFIMNOPRVYZabfmnrstwz";
 const PLAIN: &[u8] = b"ABHKLQUXceghiklopquvy";
-/// Options of the original that are missing here, and what they are for.
-const MISSING: [(&[u8], &str); 2] = [
-    (b"D", "keys in smart cards"),
-    (b"M", "primes for a key exchange"),
-];
+/// An option of the original that is missing here, and what it is for.
+const MISSING: (u8, &str) = (b'M', "primes for a key exchange");
 
 /// The kind of a new key by its name, and by its bits where they choose it.
 fn kind(name: &[u8]) -> Result<Kind> {
@@ -185,6 +187,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         adds: false,
         generic: false,
         provider: None,
+        card: None,
         quiet: false,
         loud: false,
         prints: false,
@@ -210,11 +213,9 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
     for one in &given {
         let text = || bu_ssh::config::shown(one.value);
         let own = one.value.to_vec();
-        for (letters, what) in MISSING {
-            if letters.contains(&one.letter) {
-                let letter = char::from(one.letter);
-                return Err(fatal(&format!("-{letter} is not supported: {what}")));
-            }
+        if one.letter == MISSING.0 {
+            let letter = char::from(one.letter);
+            return Err(fatal(&format!("-{letter} is not supported: {}", MISSING.1)));
         }
         match one.letter {
             b'a' => {
@@ -244,6 +245,10 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
                     return Err(fatal("a comment has only one line"));
                 }
                 options.comment = Some(own);
+            }
+            b'D' => {
+                options.card = Some(own);
+                tasks[usize::from(b'D')] = true;
             }
             b'E' => {
                 options.print = Print::named(one.value)
@@ -360,6 +365,7 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
         () if has(b'H') => Task::Hash,
         () if has(b'l') => Task::Print,
         () if has(b'B') => Task::Babble,
+        () if has(b'D') => Task::Cards,
         () if has(b'e') => Task::Export,
         () if has(b'i') => Task::Import,
         () if has(b'y') => Task::Public,

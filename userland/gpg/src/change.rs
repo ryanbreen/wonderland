@@ -3,13 +3,16 @@
 //! --generate-revocation.
 use crate::{
     certify::{self, Change, Owner},
-    generate, Gpg,
+    generate::{self, Source},
+    Gpg,
 };
 use bu_pgp::{
-    keyblock::{Keyblock, State, Subkey, User},
+    key::PublicKey,
+    keyblock::{Keyblock, State, Subkey, User, ENCRYPTS},
     private::Holder,
     ring::{Entry, Who},
     say::{day, shown, unhex, Failure, Result},
+    signature::sub,
     store,
 };
 use std::ffi::OsString;
@@ -130,16 +133,66 @@ impl Gpg {
         };
         // Of a pair of kinds, the second one is for a subkey.
         let algorithm = algorithm.and_then(|own| Some(own.split_once('+')?.1.to_owned()));
-        let (make, usage) = generate::subkey(
-            &algorithm.unwrap_or_else(|| word(0)),
-            &word(1).to_ascii_lowercase(),
-        )?;
+        let algorithm = algorithm.unwrap_or_else(|| word(0));
+        let uses = word(1).to_ascii_lowercase();
+        let (from, usage) = match algorithm.eq_ignore_ascii_case("card") {
+            true => self.from_card(&uses)?,
+            false => {
+                let (make, usage) = generate::subkey(&algorithm, &uses)?;
+                (Source::New(make), usage)
+            }
+        };
         let expires = generate::end(&word(2), created)?;
+        let is_new = matches!(from, Source::New(_));
+        let own = self.new_subkey(block, from, (created, usage, expires))?;
+        let key = own.key.clone();
+        let done = self.altered(&block.primary.fingerprint, |_, block| {
+            block.subkeys.push(own);
+            Ok(())
+        });
+        if done.is_err() && is_new {
+            let _ = self.store.remove(&key);
+        }
+        done.map(|()| key.hex())
+    }
+    /// A subkey from wherever it comes, bound to its key, which nobody has changed so far.
+    pub fn new_subkey(
+        &self,
+        block: &Keyblock,
+        from: Source,
+        (created, usage, expires): (u32, u8, Option<u32>),
+    ) -> Result<Subkey> {
         if !self.has(&block.primary) {
             self.con
                 .log("The private part of the primary key is not here.");
             return Err(crate::unlock::no_private());
         }
+        let hash = self.set.cert_hash;
+        let bound = |primary: &dyn Holder, own: &dyn Holder| {
+            let by = Owner { own: primary, hash };
+            let sig = certify::subkey(block, &by, own, created, usage, expires)?;
+            Ok(Subkey {
+                key: own.key().clone(),
+                sigs: vec![sig],
+            })
+        };
+        let make = match from {
+            Source::New(own) => own,
+            Source::Card(_) | Source::Copied(..) | Source::There(_) => {
+                let primary = self.private(block, &block.primary)?;
+                let key = match from {
+                    Source::Card(spot) => {
+                        self.key_of_card(&spot, created, usage & ENCRYPTS != 0)?
+                    }
+                    Source::There(own) => *own,
+                    _ => return Err(crate::unlock::no_private()),
+                };
+                return bound(&*primary, &*self.private(block, &key)?);
+            }
+        };
+        let or_none = |own: Result<Subkey>, key: &PublicKey| {
+            own.inspect_err(|_| drop(self.store.remove(key)))
+        };
         let kept = self.store.read(&block.primary)?;
         let guarded = kept.is_none_or(|own| own.form.is_guarded());
         if guarded && !self.set.dry_run && !self.is_given() && self.agent_opens(&block.primary) {
@@ -148,7 +201,7 @@ impl Gpg {
             let name = shown(&block.name(&self.state(block)));
             let own = maker.make(make, created, &name, Some(&block.primary))?;
             maker.with(&mut primary);
-            return self.with_subkey(block, &primary, &own, (created, usage, expires));
+            return or_none(bound(&primary, &own), own.key());
         }
         let (primary, old) = self.unlocked(block, &block.primary)?;
         let primary = self.for_use(block, primary)?;
@@ -159,34 +212,10 @@ impl Gpg {
             false => self.word_for("the new subkey")?,
         };
         let own = make.key(created)?;
-        if self.set.dry_run {
-            return Ok(own.key.hex());
+        if !self.set.dry_run {
+            self.keep(&own, &word)?;
         }
-        self.keep(&own, &word)?;
-        self.with_subkey(block, &*primary, &own, (created, usage, expires))
-    }
-    /// Bind a new private key to the primary one.
-    fn with_subkey(
-        &mut self,
-        block: &Keyblock,
-        primary: &dyn Holder,
-        own: &dyn Holder,
-        (created, usage, expires): (u32, u8, Option<u32>),
-    ) -> Result<String> {
-        let hash = self.set.cert_hash;
-        let done = self.altered(&block.primary.fingerprint, |_, block| {
-            let by = Owner { own: primary, hash };
-            let sig = certify::subkey(block, &by, own, created, usage, expires)?;
-            block.subkeys.push(Subkey {
-                key: own.key().clone(),
-                sigs: vec![sig],
-            });
-            Ok(())
-        });
-        if done.is_err() {
-            let _ = self.store.remove(own.key());
-        }
-        done.map(|()| own.key().hex())
+        or_none(bound(&*primary, &own), &own.key)
     }
 
     pub fn quick_expire(&mut self, operands: &[OsString]) -> Result<()> {
@@ -292,41 +321,44 @@ impl Gpg {
             self.con.error("Such a user ID already exists on this key!");
             return Ok(());
         }
-        let likes = self.likes()?;
-        let hash = self.set.cert_hash;
         let own = User {
             is_name: true,
             name: name.to_vec(),
             sigs: Vec::new(),
         };
         self.changed_by(&block, "adduid", "adding the user ID", |gpg, by, block| {
-            let mut own = own;
-            let by = Owner { own: by, hash };
-            let state = gpg.state(block);
-            let old = state.main.and_then(|at| {
-                let at = (at, state.users.get(at)?.own?);
-                block.users.get(at.0)?.sigs.get(at.1)
-            });
-            let sig = match old {
-                Some(old) => certify::another(block, &by, &own, old)?,
-                None => {
-                    let end = state.primary.expires;
-                    let end = end.and_then(|own| {
-                        u32::try_from(own.checked_sub(block.primary.created.into())?).ok()
-                    });
-                    let facts = certify::Facts {
-                        usage: state.primary.usage,
-                        expires: end,
-                        likes: &likes,
-                        server: None,
-                    };
-                    certify::name(block, &by, &own, generate::time(), &facts)?
-                }
-            };
-            own.sigs.push(sig);
-            block.users.push(own);
-            Ok(())
+            gpg.add_user(block, by, own)
         })
+    }
+    /// A name or a picture more, of which the key says what it says of the first name.
+    pub fn add_user(&self, block: &mut Keyblock, by: &dyn Holder, own: User) -> Result<()> {
+        let mut own = own;
+        let hash = self.set.cert_hash;
+        let by = Owner { own: by, hash };
+        let state = self.state(block);
+        let old = state.main.and_then(|at| {
+            let at = (at, state.users.get(at)?.own?);
+            block.users.get(at.0)?.sigs.get(at.1)
+        });
+        let sig = match old {
+            Some(old) => certify::another(block, &by, &own, old)?,
+            None => {
+                let end = state.primary.expires;
+                let end = end.and_then(|own| {
+                    u32::try_from(own.checked_sub(block.primary.created.into())?).ok()
+                });
+                let facts = certify::Facts {
+                    usage: state.primary.usage,
+                    expires: end,
+                    likes: &self.likes()?,
+                    server: None,
+                };
+                certify::name(block, &by, &own, generate::time(), &facts)?
+            }
+        };
+        own.sigs.push(sig);
+        block.users.push(own);
+        Ok(())
     }
     /// Change a key with its private part, and tell what fails with the word for a script.
     fn changed_by(
@@ -448,10 +480,7 @@ impl Gpg {
             let by = Owner { own: by, hash };
             let at = Self::name_at(block, &name);
             let at = at.ok_or_else(|| Failure::new("No user ID", OWN + 16))?;
-            let user = &block.users[at];
-            let last = user.sigs.iter().filter(|own| block.is_own(own));
-            let last = last.max_by_key(|own| own.created);
-            let sig = certify::end_name(block, &by, user, last)?;
+            let sig = certify::end_name(block, &by, &block.users[at], (32, b""))?;
             block.users[at].sigs.insert(0, sig);
             Ok(())
         })?;
@@ -486,7 +515,7 @@ impl Gpg {
         }
         Ok(())
     }
-    fn with_new_passphrase(&self, block: &Keyblock) -> Result<()> {
+    pub fn with_new_passphrase(&self, block: &Keyblock) -> Result<()> {
         if !self.set.dry_run && self.asks_agent() {
             let keys: Vec<_> = block.keys().filter(|own| self.has(own)).collect();
             return self.new_passphrases(block, &keys);
@@ -558,7 +587,7 @@ impl Gpg {
         if !self.agrees("gen_revoke.okay", text)? {
             return Ok(());
         }
-        let Some((reason, text)) = self.why_back()? else {
+        let Some((reason, text)) = self.why_back("key")? else {
             return Ok(());
         };
         let armored = self.set.armor == Some(true);
@@ -585,15 +614,118 @@ impl Gpg {
         }
         Ok(())
     }
+    /// A certificate by which one's own key takes the key of somebody else back, who allowed it.
+    pub fn revocation_for(&mut self, operands: &[OsString]) -> Result<()> {
+        let [name] = operands else {
+            return Err(self.usage("--generate-designated-revocation user-id"));
+        };
+        if self.con.batch.get() {
+            self.con.error("can't do this in batch mode");
+            return Ok(());
+        }
+        let told = shown(name.as_encoded_bytes());
+        let found = self.who(name).ok();
+        let found = found.and_then(|own| Some(self.rings.find(&own)?.0.clone()));
+        let Some(block) = found else {
+            self.con
+                .error(format_args!("key \"{told}\" not found: No public key"));
+            return Ok(());
+        };
+        let state = self.state(&block);
+        let mut any = false;
+        for (print, secret) in &state.revokers {
+            let by = self.rings.find(&Who::Id(print.clone()));
+            let by = by.map(|own| own.0.clone());
+            let Some(by) = by.filter(|own| self.has(&own.primary)) else {
+                continue;
+            };
+            any = true;
+            let line = |word: &str, own: &Keyblock| {
+                let (key, name) = (&own.primary, own.name(&self.state(own)));
+                format!(
+                    "{word}  {}/{} {} {}",
+                    key.kind(),
+                    key.long_id(),
+                    day(key.created.into()),
+                    shown(&name)
+                )
+            };
+            self.person(format_args!("\n{}", line("pub", &block)));
+            self.person(format_args!("\nYour key that takes it back:\n\n{}\n", line("sec", &by)));
+            if *secret {
+                self.person("That this key may do so is a secret, which the certificate tells.");
+            }
+            let text = "Make a certificate that takes the first key back?";
+            if !self.agrees("gen_desig_revoke.okay", text)? {
+                continue;
+            }
+            let Some((reason, text)) = self.why_back("key")? else {
+                continue;
+            };
+            let done = self.private(&by, &by.primary).and_then(|own| {
+                let by = Owner {
+                    own: &*own,
+                    hash: self.set.cert_hash,
+                };
+                let sig = certify::end(&block.primary, &by, reason, text.as_bytes())?;
+                let mut own = Keyblock::new(block.primary.clone());
+                own.direct.push(sig);
+                // The word that allows it goes along, for whoever does not know it.
+                let allows = block.direct.iter().filter(|one| {
+                    let mut subs = one.subs();
+                    one.class == 0x1f
+                        && block.is_own(one)
+                        && subs.any(|own| {
+                            own.kind == sub::REVOKER && own.body.ends_with(print)
+                        })
+                });
+                own.direct.extend(allows.cloned());
+                let main = state.main.or((!block.users.is_empty()).then_some(0));
+                if let Some(at) = main {
+                    let mut user = block.users[at].clone();
+                    user.sigs.retain(|one| block.is_own(one));
+                    own.users.push(user);
+                }
+                let mut raw = Vec::new();
+                own.write(&mut raw);
+                let note = "Comment: This takes a key back, in the name of its owner";
+                let mut to = self.output(None)?;
+                to.write_all(&self.armored_key(&raw, note))?;
+                Ok(to.finish()?)
+            });
+            match done {
+                Ok(()) => self.person("The revocation certificate is made."),
+                Err(e) if e.code == crate::STOPPED => return Err(e),
+                Err(e) => {
+                    let text = format!("no revocation certificate was made: {}", e.text);
+                    self.con.error(text);
+                }
+            }
+            return Ok(());
+        }
+        if !any {
+            self.con
+                .error(format_args!("no revocation keys found for \"{told}\""));
+        }
+        Ok(())
+    }
     /// Why something is taken back: the number of the reason in the packet, and a text.
-    fn why_back(&self) -> Result<Option<(u8, String)>> {
+    pub fn why_back(&self, what: &str) -> Result<Option<(u8, String)>> {
         loop {
-            self.person(REASONS);
+            self.person(format_args!("\nWhy is the {what} taken back?\n"));
+            self.person(match what {
+                "key" => REASONS,
+                _ => FEWER,
+            });
             let (code, told) = loop {
                 let own = self.ask("GET_LINE", "ask_revocation_reason.code", "Your choice? ")?;
                 let Some(own) = own else { return Ok(None) };
                 match own.as_encoded_bytes() {
                     b"0" => break (0, "no reason given"),
+                    b"4" if what == "name" => break (32, "the name is not right any more"),
+                    b"1" | b"2" | b"3" | b"4" if what != "key" => {
+                        self.person("There is no such choice.");
+                    }
                     b"1" => break (2, "somebody else may have the key"),
                     b"2" => break (1, "there is a new key in its place"),
                     b"3" => break (3, "the key is not used any more"),
@@ -627,7 +759,7 @@ impl Gpg {
     }
 }
 /// Make the signatures over the names again that say what the key is, where `how` has a change.
-fn names_again<'a>(
+pub fn names_again<'a>(
     block: &mut Keyblock,
     by: &Owner<'_>,
     state: &State,
@@ -655,7 +787,7 @@ fn after(created: u32, end: Option<u32>) -> Result<Option<u32>> {
     end.map(|own| left(own).ok_or_else(wrong)).transpose()
 }
 /// Another end for a key, which stands in the signatures over its names, and in those over itself.
-fn ends(block: &mut Keyblock, by: &Owner<'_>, state: &State, end: Option<u32>) -> Result<()> {
+pub fn ends(block: &mut Keyblock, by: &Owner<'_>, state: &State, end: Option<u32>) -> Result<()> {
     let change = Change::Ends(after(block.primary.created, end)?);
     names_again(block, by, state, |_, _| Some(change))?;
     for at in 0..block.direct.len() {
@@ -666,7 +798,7 @@ fn ends(block: &mut Keyblock, by: &Owner<'_>, state: &State, end: Option<u32>) -
     }
     Ok(())
 }
-fn subkey_ends(
+pub fn subkey_ends(
     block: &mut Keyblock,
     by: &Owner<'_>,
     state: &State,
@@ -683,19 +815,22 @@ fn subkey_ends(
         let Some(place) = place.filter(|at| *at < own.sigs.len()) else {
             continue;
         };
-        let new = certify::subkey_again(block, by, own, &own.sigs[place], change)?;
+        let new = certify::subkey_again(block, by, own, &own.sigs[place], change, None)?;
         block.subkeys[at].sigs[place] = new;
     }
     Ok(())
 }
 
 const REASONS: &str = "\
-Why is the key taken back?
-
   0  no reason
   1  somebody else may have the private key
   2  there is a new key in its place
   3  the key is not used any more
+  q  do not take it back
+";
+const FEWER: &str = "\
+  0  no reason
+  4  the name is not right any more, which is for names alone
   q  do not take it back
 ";
 const WARNING: &str = "The revocation certificate is made.

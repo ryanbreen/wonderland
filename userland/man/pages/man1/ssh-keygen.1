@@ -45,7 +45,12 @@ ssh-keygen \- make, show, change, convert, and certify keys for SSH, and sign fi
 .RB [ \-m " FORM" ]
 .RB [ \-f " FILE" ]
 .br
+.BI "ssh\-keygen \-D " READER
+.RB [ \-lBv ]
+.RB [ \-E " HASH" ]
+.br
 .BI "ssh\-keygen \-s " KEY " \-I " ID
+.RB [ \-D " READER" ]
 .RB [ \-hqU ]
 .RB [ \-n " NAMES" ]
 .RB [ \-V " TIMES" ]
@@ -216,6 +221,10 @@ Print the public key of FILE in the form of \-m: RFC4716, which is usual, PKCS8,
 .TP
 .B \-i
 Read a public key in that form, and print the line for authorized_keys.
+.TP
+.BI \-D " READER"
+Print the public keys of a smart card for identities (PIV), as lines for authorized_keys. With \-l or \-B, print their fingerprints. READER is internal for the card that is in a reader, the beginning of the name of a reader,
+or the socket of a program that acts as one. With \-s, the key of the authority is in the card, KEY is its public one, and ssh\-keygen asks for the PIN.
 .TP
 .BI \-r " HOST"
 Print the records of the key for DNS, by which ssh can know HOST (SSHFP). Without \-f, these are those of the keys in /etc/ssh.
@@ -503,12 +512,10 @@ This is missing. Each of these options ends ssh\-keygen with an error that says 
 .IP \(bu 2
 Primes for a key exchange (\-M).
 .IP \(bu 2
-Keys of tokens and smart cards (\-D).
-.IP \(bu 2
 \-O without a task that it is about, and \-U without \-s or \-Y sign.
 .PP
-Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. \-w takes no library, which would run in ssh\-keygen and
-see the keys. The signatures and certificates of such keys are checked and shown on all systems.
+Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. \-w and \-D take no library, which would run in ssh\-keygen and
+see the keys. A smart card has to be one for PIV (NIST SP 800\-73), and Breenix has no way to a reader yet. The signatures and certificates of such keys are checked and shown on all systems.
 .PP
 These differ from the original on purpose, because a key or a file could get lost, or a bad key could pass:
 .IP \(bu 2

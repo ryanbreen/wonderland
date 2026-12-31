@@ -151,7 +151,7 @@ pub fn serve(agent: &Arc<Agent>, mut ways: Vec<Way>, parent: Option<u32>) -> io:
             () if told && watch.is_some() => SELDOM,
             () => LOOK,
         };
-        let left = [left, Some(look)];
+        let left = [left, agent.cards.expire(), Some(look)];
         let left = left.into_iter().flatten().min();
         let has_room = agent.clients.load(Ordering::SeqCst) < room;
         let mut ready = vec![Ready::new(bell.as_fd(), true, false)];

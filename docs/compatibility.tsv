@@ -196,7 +196,7 @@ getty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub
 gmake	GNU Make	4.4.1	make 4.4.1-2	293	https://ftp.gnu.org/gnu/make/	unknown	0	none	4.4.1	make 4.4.1-2	same
 google-authenticator	Google Authenticator	20191231	libpam-google-authenticator 20191231-2.1+b1	30	https://tracker.debian.org/pkg/google-authenticator	unknown	0	none	20191231	libpam-google-authenticator 20191231-2.1+b1	same
 gpasswd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
-gpg	GnuPG	2.4.7	gpg 2.4.7-21+deb13u1+b5	427	https://gnupg.org/	unknown	86	none	2.4.7	gpg 2.4.7-21+deb13u1+b5	same
+gpg	GnuPG	2.4.7	gpg 2.4.7-21+deb13u1+b5	448	https://gnupg.org/	unknown	84	none	2.4.7	gpg 2.4.7-21+deb13u1+b5	same
 gpg-agent	GnuPG	2.4.7	gpg-agent 2.4.7-21+deb13u1+b5	25	https://gnupg.org/	unknown	8	none	2.4.7	gpg-agent 2.4.7-21+deb13u1+b5	same
 gpg-connect-agent	GnuPG	2.4.7	gpgconf 2.4.7-21+deb13u1+b5	22	https://gnupg.org/	unknown	7	none	2.4.7	gpgconf 2.4.7-21+deb13u1+b5	same
 gpgconf	GnuPG	2.4.7	gpgconf 2.4.7-21+deb13u1+b5	6	https://gnupg.org/	unknown	5	none	2.4.7	gpgconf 2.4.7-21+deb13u1+b5	same
@@ -522,7 +522,7 @@ ssh	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	24	https://www.openssh.org/
 ssh-add	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	2	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-agent	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	6	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-copy-id	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
-ssh-keygen	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	49	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
+ssh-keygen	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	49	https://www.openssh.org/releasenotes.html	10.0p1	1	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keyscan	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 5 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same

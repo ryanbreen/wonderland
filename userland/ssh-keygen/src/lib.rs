@@ -190,6 +190,7 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
         Task::Remove(name) => hosts::remove(&options, name),
         Task::Hash => hosts::hash(&options),
         Task::Print => show::prints(&options),
+        Task::Cards => show::cards(&options),
         Task::Babble => show::babble(&options),
         Task::Records(name) => show::records(&options, name),
         Task::Password => change::password(&options),

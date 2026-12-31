@@ -10,7 +10,7 @@ use bu_pgp::{
     cipher::Cipher,
     files,
     key::PublicKey,
-    keyblock::{Keyblock, State, ENCRYPTS},
+    keyblock::{Keyblock, State, ENCRYPTS, SHARES},
     packet::Packets,
     ring::{Blocks, Found, Who},
     say::{day, hex, shown, Console, Failure, Result},
@@ -243,7 +243,9 @@ impl Gpg {
         }
         Ok(true)
     }
-    fn person_of(&self, block: &Keyblock, at: usize, hidden: bool) -> Option<Person> {
+    /// Whoever gets a message for this part of a key: its owner, and behind that those whom the
+    /// owner lets read along.
+    fn person_of(&self, block: &Keyblock, at: usize, hidden: bool) -> Vec<Person> {
         let state = self.state_of(block);
         let main = state.main.and_then(|at| {
             let own = state.users.get(at)?.own?;
@@ -254,14 +256,22 @@ impl Gpg {
             let own = main.or(direct).and_then(|own| own.sub(kind));
             own.unwrap_or_default().to_vec()
         };
-        Some(Person {
-            key: block.keys().nth(at)?.clone(),
+        let now = self.rules.now;
+        let shares = (1..).zip(&state.subkeys).filter(|(one, own)| {
+            let is_good = own.valid && own.revoked.is_none() && !own.is_expired(now);
+            *one != at && own.usage & SHARES != 0 && is_good
+        });
+        let all = std::iter::once(at).chain(shares.map(|own| own.0));
+        let all = all.filter_map(|at| block.keys().nth(at));
+        let all = all.map(|key| Person {
+            key: key.clone(),
             name: block.name(&state),
             hidden,
             ciphers: list(CIPHERS),
             packings: list(PACKINGS),
             hashes: list(HASHES),
-        })
+        });
+        all.collect()
     }
     /// The first key in a file.
     fn in_file(&self, name: &OsStr) -> Result<Keyblock> {
@@ -356,9 +366,10 @@ impl Gpg {
         let is_there = |all: &[Person], key: &PublicKey| {
             all.iter().any(|own| own.key.fingerprint == key.fingerprint)
         };
-        let add = |all: &mut Vec<Person>, name: &str, own: Option<Person>| {
-            if let Some(own) = own {
+        let add = |all: &mut Vec<Person>, name: &str, own: Vec<Person>| {
+            for (at, own) in own.into_iter().enumerate() {
                 match is_there(all, &own.key) {
+                    true if at > 0 => {}
                     true => con.info(format_args!("{name}: skipped: public key already present")),
                     false => all.push(own),
                 }
@@ -492,17 +503,19 @@ impl Gpg {
                         continue;
                     }
                 };
-                let Some(own) = self.person_of(&block, at, false) else {
-                    continue;
+                let own = self.person_of(&block, at, false);
+                let has = |own: &Person| {
+                    let print = &own.key.fingerprint;
+                    all.iter().any(|one| one.key.fingerprint == *print)
                 };
-                let print = &own.key.fingerprint;
-                if all.iter().any(|one| one.key.fingerprint == *print) {
+                if own.first().is_some_and(has) {
                     self.con.log("skipped: public key already set");
                     continue;
                 }
                 if self.believes(&block, at, false)? {
                     // The last one that is named comes first.
-                    all.push(own);
+                    let new: Vec<_> = own.into_iter().filter(|own| !has(own)).collect();
+                    all.extend(new);
                 }
             }
         }

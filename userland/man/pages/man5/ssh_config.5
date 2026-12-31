@@ -292,6 +292,10 @@ ssh\-add(1) limits to some hosts. PubkeyAuthentication can also be host\-bound, 
 Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as /dev/hidraw3, or the socket of a program that acts as one.
 $NAME takes it from the environment. Without this line, SSH_SK_PROVIDER does so.
 .TP
+.B PKCS11Provider
+The smart card with keys for the login: internal, which takes the one in the reader, the beginning of the name of a reader, or the socket of a program that acts as one. It is none
+otherwise. The card has to be one for identities (PIV), and no library is loaded.
+.TP
 .B KbdInteractiveDevices
 What to name to the server as the way in which it should ask.
 .TP
@@ -510,7 +514,7 @@ ssh \-G db
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With
 another value than no, none, or their usual one, ssh says so and does not connect:
 .IP \(bu 2
-GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, and ProxyUseFdpass
+GSSAPIKeyExchange, HostbasedAuthentication, and ProxyUseFdpass
 .PP
 These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, the other keywords that start
 with GSSAPI, and HostbasedAcceptedAlgorithms. GSSAPIAuthentication yes, which

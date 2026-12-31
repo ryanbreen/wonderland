@@ -9,6 +9,7 @@ publish.workspace = true
 fixture = []
 
 [dependencies]
+bu-card = { path = "../bu-card" }
 bu-cipher = { path = "../bu-cipher" }
 bu-diag = { path = "../bu-diag" }
 bu-fido = { path = "../bu-fido" }
@@ -22,6 +23,7 @@ bu-syslog = { path = "../bu-syslog" }
 
 [dev-dependencies]
 bu-damage = { path = "../bu-damage" }
+bu-testcard = { path = "../bu-testcard" }
 bu-fido = { path = "../bu-fido", features = ["fixture"] }
 
 [lints]
