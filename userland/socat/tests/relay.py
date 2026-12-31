@@ -1,5 +1,6 @@
 """Drive only private, pre-bound sockets and a newly allocated PTY."""
 
+import contextlib
 import itertools
 import os
 from pathlib import Path
@@ -570,8 +571,10 @@ class Relay(unittest.TestCase):
                     continue
                 peer = sender if source is near else peer
                 seen[source] += 1
-                for _ in range(0 if seen[source] == 3 else 2):
-                    far.send(data) if source is near else near.sendto(data, peer)
+                # The second end can come when the server has ended already.
+                with contextlib.suppress(ConnectionRefusedError):
+                    for _ in range(0 if seen[source] == 3 else 2):
+                        far.send(data) if source is near else near.sendto(data, peer)
         proc.kill()
         proc.stdin = None
         self.assertEqual((got, proc.communicate()[1]), (wanted, b""))
