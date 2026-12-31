@@ -27,55 +27,55 @@
 #15
 {prog}: 1: /nonexistent/x: not found
 #16
-{prog}: 1: /tmp: Permission denied
-#17
 {prog}: 1: ./a: Permission denied
+#17
 #18
-#19
 {prog}: 1: fc: not found
+#19
 #20
-#21
 {prog}: 1: exec: nosuchcmd: not found
-#22
+#21
 {prog}: 1: Syntax error: ";;" unexpected
+#22
+{prog}: 1: Syntax error: ";" unexpected
 #23
 {prog}: 1: Syntax error: ";" unexpected
 #24
-{prog}: 1: Syntax error: ";" unexpected
-#25
 {prog}: 1: Syntax error: "&" unexpected
-#26
+#25
 {prog}: 1: Syntax error: "}" unexpected
+#26
 #27
 #28
 #29
 #30
-#31
 {prog}: 1: Syntax error: ";;" unexpected
+#31
 #32
-#33
 {prog}: 1: Syntax error: Unterminated quoted string
-#34
+#33
 {prog}: 2: Syntax error: "}" unexpected
-#35
+#34
 {prog}: 1: Syntax error: "}" unexpected
-#36
+#35
 {prog}: 1: Syntax error: "then" unexpected
-#37
+#36
 {prog}: 1: Syntax error: "do" unexpected
-#38
+#37
 {prog}: 1: Syntax error: ")" unexpected
-#39
+#38
 {prog}: 1: Syntax error: end of file unexpected (expecting ")")
-#40
+#39
 {prog}: 1: $: not found
+#40
+{prog}: 1: : Permission denied
+{prog}: 1: : Permission denied
 #41
-{prog}: 1: : Permission denied
-{prog}: 1: : Permission denied
 #42
-#43
 {prog}: 1: exec: --: not found
-#44
+#43
 {prog}: 1: exec: -a: not found
+#44
+{prog}: 1: Syntax error: end of file unexpected (expecting "}")
 #45
-{prog}: 1: exec: /tmp: Permission denied
+{prog}: 1: Syntax error: end of file unexpected (expecting ")")

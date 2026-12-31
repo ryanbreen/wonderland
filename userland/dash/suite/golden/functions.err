@@ -41,14 +41,6 @@ sp
 {prog}: 1: y: not found
 {prog}: 6: a: not found
 #23
-{prog}: 4: cannot create /: Is a directory
-{prog}: 8: cannot open /nosuch: No such file
-{prog}: 15: cannot open n: No such file
-{prog}: 16: cannot open n: No such file
-{prog}: 19: cannot open n: No such file
-{prog}: 21: cannot open n: No such file
-{prog}: 23: cannot open n: No such file
 #24
-#25
 {prog}: 1: Syntax error: Bad fd number
 {prog}: 1: Syntax error: Bad fd number

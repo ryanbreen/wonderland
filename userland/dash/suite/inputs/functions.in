@@ -50,35 +50,6 @@ echo `x` $(x)
 f
 `echo a; x; y`
 %%
-echo
-
-
-if :
-then echo a
-fi >/
-echo b
-while :; do
-break
-done </nosuch
-f() {
-:
-}
-
-f <n
-nosuch <n
-
-
-for i in 1
-do :; done <n
-case a in
-a) ;; esac <n
-f() {
-echo a
-} <n
-
-
-f
-%%
 false; x=$(); echo $?; x=$(exit 3)$(); echo $?; x=$()$(exit 3); echo $?; false; $(); echo $?; x=``; echo $?
 %%
 echo

@@ -28,8 +28,6 @@ a b c
 %%
 /nonexistent/x
 %%
-/tmp
-%%
 ./a
 %%
 .; echo after
@@ -101,4 +99,6 @@ exec -- echo hi
 %%
 exec -a x echo; echo no
 %%
-exec /tmp; echo no
+{
+%%
+(

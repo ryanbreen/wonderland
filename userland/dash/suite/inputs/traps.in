@@ -1,4 +1,4 @@
-trap; trap 'echo hi' EXIT; trap; trap 'echo int' INT 15 usr1; trap; echo $?
+trap; trap 'echo hi' EXIT; trap; trap 'echo int' INT 15 hup; trap; echo $?
 %%
 trap 'echo x' NOSUCH; echo $?
 %%

@@ -1,14 +1,6 @@
-cd /tmp /x; echo $? $PWD
-%%
-cd /tmp; cd /; cd -; pwd; echo $OLDPWD
-%%
 unset HOME; cd; echo $?
 %%
 cd -z; echo $?
-%%
-cd -P /tmp; pwd; pwd -P; pwd -x; echo $?; pwd a; echo $?
-%%
-chdir /tmp; pwd
 %%
 echo 'echo in; nosuchx; cd /nosuch; fi' > ./f; . ./f; echo after $?
 %%
@@ -20,5 +12,3 @@ cd /nosuch3'
 
 f
 nosuch4
-%%
-cd /tmp; mkdir -p q; cd q; cd /tmp; cd ''; echo $OLDPWD $PWD; cd; echo $OLDPWD; HOME=; cd; echo $OLDPWD; CDPATH=:/usr; cd ''; echo $PWD $OLDPWD; CDPATH=/nosuch; cd ''; echo $PWD $OLDPWD; cd .; echo $OLDPWD

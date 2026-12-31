@@ -1,8 +1,8 @@
 #1
 trap -- 'echo hi' EXIT
 trap -- 'echo hi' EXIT
+trap -- 'echo int' HUP
 trap -- 'echo int' INT
-trap -- 'echo int' USR1
 trap -- 'echo int' TERM
 0
 hi

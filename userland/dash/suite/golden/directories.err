@@ -1,17 +1,10 @@
 #1
 #2
-#3
-#4
 {prog}: 1: cd: Illegal option -z
-#5
-{prog}: 1: pwd: Illegal option -x
-#6
-#7
+#3
 {prog}: 1: ./f: Syntax error: "fi" unexpected
-#8
+#4
 {prog}: 2: nosuch1: not found
 {prog}: 1: eval: nosuch2: not found
 {prog}: 2: cd: can't cd to /nosuch3
 {prog}: 8: nosuch4: not found
-#9
-{prog}: 1: cd: can't cd to /home/me

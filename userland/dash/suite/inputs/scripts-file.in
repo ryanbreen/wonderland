@@ -88,4 +88,4 @@ a b c
 %%
 /nonexistent/x
 %%
-/tmp
+./a

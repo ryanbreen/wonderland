@@ -1,5 +1,3 @@
-./a
-%%
 readonly x=1; x=2; echo after
 %%
 readonly x=1; unset x; echo after $?
@@ -88,3 +86,5 @@ read -x y; echo $?; read -p 'p> ' x < a; echo $x; read -n 1 x < a; echo $?; read
 readonly x; echo a | read x; echo $?; read x < a; echo $?
 %%
 f() { echo $#; return 4; echo; }; f a b; echo $?; f() { return; }; false; f; echo $?; unset -f f; f; echo $?
+%%
+if() { :; }

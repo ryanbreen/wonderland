@@ -1,5 +1,3 @@
-./a
-%%
 readonly x=1; x=2; echo after
 %%
 readonly x=1; unset x; echo after $?
@@ -99,3 +97,14 @@ echo $(case x in x) echo y;; esac) $( (echo sub) ) $(echo a # comment )
 in )
 E
 )
+%%
+cat <<E; cat <<'E'; cat <<\E; cat <<"E"X
+a $((1+1)) `echo b` $(echo c) \$x \a \\ "q" 'r' \
+joined
+E
+a $x \
+E
+$y
+E
+z
+EX

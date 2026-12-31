@@ -1,4 +1,4 @@
-kill -l | head -20; echo $?
+kill -l | head -6; echo $?
 %%
 kill -l 9; kill -l 137; kill -l 300; echo $?; kill -l abc; echo $?; kill -l 0; echo $?
 %%

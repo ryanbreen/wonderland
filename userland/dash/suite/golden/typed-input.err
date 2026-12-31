@@ -78,4 +78,4 @@
 #44
 {prog}: 1: /nonexistent/x: not found
 #45
-{prog}: 1: /tmp: Permission denied
+{prog}: 1: ./a: Permission denied

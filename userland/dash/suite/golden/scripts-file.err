@@ -78,4 +78,4 @@
 #44
 ../script: 1: /nonexistent/x: not found
 #45
-../script: 1: /tmp: Permission denied
+../script: 1: ./a: Permission denied
