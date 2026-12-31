@@ -2,7 +2,9 @@
 
 # gpg-connect-agent
 
-Send commands to gpg-agent, and print its answers.
+Send commands to the agent of gpg, and print its answers.
+
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 22 of its [29 test cases](../../userland/gpg-connect-agent/suite).
 
 > [!NOTE]
 > **Limits:** These differ from the original on purpose:
@@ -91,7 +93,7 @@ A line without a slash in front goes to the server. HELP there lists its command
   Print data without its escapes, and without the D in front, or not.
 
 - **`/datafile file`**\
-  Write data to *file*, or for a hyphen to standard output, without its escapes. Without a name, it is printed again.
+  Write data to *file*, or for a hyphen to standard output, without its escapes. Then nothing else is written there, and a line with ERR goes to standard error. Without a name, everything is printed again.
 
 - **`/definq name variable`**\
   Answer the question *name* of the server with a variable. An asterisk stands for every question.
@@ -201,7 +203,7 @@ With /subst, \${*function text*} is replaced too. In *text* there can be others.
 
 ## Exit status
 
-0 when the lines were done, also if the server answered some of them with ERR, 1 when no server can be reached or a file cannot be read, 2 for a wrong option, and 130 after an interrupt.
+0 when the lines were done, also if the server answered some of them with ERR, and when `--no-autostart` finds no server, 1 when no server can be reached or a file cannot be read, 2 for a wrong option, and 130 after an interrupt.
 
 ## Related
 

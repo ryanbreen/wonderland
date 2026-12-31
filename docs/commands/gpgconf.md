@@ -4,6 +4,8 @@
 
 Tell where gpg has its files, change its options, and start or end its agent.
 
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 6 of its [11 test cases](../../userland/gpgconf/suite).
+
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 

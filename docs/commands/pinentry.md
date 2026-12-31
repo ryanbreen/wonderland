@@ -4,6 +4,8 @@
 
 Ask for a passphrase on a terminal for another program.
 
+Not compared with an original yet. It has [2 test cases](../../userland/pinentry/suite).
+
 > [!NOTE]
 > **Limits:**
 >
@@ -14,9 +16,10 @@ Ask for a passphrase on a terminal for another program.
 
 Ask for a passphrase in a script. The answer is in the line that begins with D.
 
-```sh
+```
+terminal=$(tty)
 printf '%s\n' 'SETDESC The disk of the archive' 'SETPROMPT Passphrase:' GETPIN |
-    gpg-connect-agent --exec pinentry --ttyname "$(tty)"
+    gpg-connect-agent --exec pinentry --ttyname "$terminal"
 ```
 
 ## Usage

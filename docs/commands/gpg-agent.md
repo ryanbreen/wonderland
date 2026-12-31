@@ -4,13 +4,15 @@
 
 Keep private keys for gpg and ssh, and remember their passphrases for a while.
 
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 25 of its [33 test cases](../../userland/gpg-agent/suite).
+
 > [!NOTE]
-> **What's missing:** Smartcards, and key servers that speak LDAP. [Limits](#limits) has more.
+> **What's missing:** Smartcards. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Signals](#signals) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Signals](#signals) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -201,22 +203,6 @@ All but the commands can stand in `gpg-agent.conf`, without their hyphens, one o
 
 These are accepted and have no effect here: the options for smartcards (`--scdaemon-program`, `--disable-scdaemon`) and for keys in a chip of the computer (`--tpm2daemon-program`), `--max-passphrase-days`, `--enable-passphrase-history`, `--grab`, `--debug` and its kind, and those for Emacs, PuTTY, and Windows.
 
-## Limits
-
-This is missing:
-
-- Smartcards, and keys in a chip of the computer.
-- New keys of DSA, ElGamal, secp256k1, Ed448, and X448. Such a key that is there is refused by name.
-- A button that suggests a passphrase, an age after which one has to be changed, and a list of old ones that may not be used again.
-
-These differ from the original:
-
-- The agent remembers at most 512 passphrases, with at most 1024 bytes each, and one that is older makes room for a new one.
-- A log file is for you alone, and only messages with a time are in it.
-- Whoever comes by the socket for other computers gets no list of the keys.
-- The words of the questions are our own.
-- On macOS and FreeBSD, root and a debugger of yours can read the memory of the agent. It writes no core dump there either.
-
 ## Signals
 
 SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the agent once the commands in progress are done, and at once the third time. SIGINT ends it at once.
@@ -252,6 +238,23 @@ SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the age
 ## Exit status
 
 0 when all went well, or that of *command*, 1 when the command cannot be run, and 2 after another error, or when no agent runs.
+
+## Limits
+
+This is missing:
+
+- Smartcards, and keys in a chip of the computer.
+- New keys of DSA, ElGamal, secp256k1, Ed448, and X448. Such a key that is there is refused by name.
+- A button that suggests a passphrase, an age after which one has to be changed, and a list of old ones that may not be used again.
+
+These differ from the original:
+
+- The agent remembers at most 512 passphrases, with at most 1024 bytes each, and one that is older makes room for a new one.
+- A log file is for you alone, and only messages with a time are in it.
+- `ssh-add -d` and `ssh-add -D` make the agent forget the passphrases of these keys as well.
+- Whoever comes by the socket for other computers gets no list of the keys.
+- The words of the questions are our own.
+- On macOS and FreeBSD, root and a debugger of yours can read the memory of the agent. It writes no core dump there either.
 
 ## Related
 

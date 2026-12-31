@@ -5,11 +5,11 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **639 commands.** 636 stand in for programs from 115 existing packages. The other three are
+- **643 commands.** 640 stand in for programs from 115 existing packages. The other three are
   a new POSIX shell, a shell whose language is JavaScript, and a player of tones that we
   made just for Breenix.
   [Every one is listed below](#every-command).
-- **1,186,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **1,297,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **Each command is a program of its own**, and builds as one static binary on Linux. Take
   the one you want, or [take them all](#build).
@@ -18,7 +18,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
   the standard, which is 99.8%. `bsh` runs on it, and any other Rust program can use it.
   [Its README](userland/crates/bu-js/README.md) says what it leaves out, such as the
   internationalization library.
-- **More than 18,600 test cases.** For more than 16,800 of them, the expected output was
+- **More than 20,200 test cases.** For more than 18,300 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -422,9 +422,9 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 661 names, 633 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 665 names, 636 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
-  6 with no original yet. The last three are `bsh`, `psh`, and
+  7 with no original yet. The last three are `bsh`, `psh`, and
   `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 10,713 options and modes](tools/breplay/options.tsv), and
@@ -764,13 +764,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,193 cases. bcapture records the 18,277 marked
-`"source":"gnu"`, and the 1,916 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,496 rows, for 625 commands: 19,354 name a pinned reference
-program (1,134 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 20,268 cases. bcapture records the 18,335 marked
+`"source":"gnu"`, and the 1,933 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,571 rows, for 629 commands: 19,429 name a pinned reference
+program (1,151 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,193
-cases have no ORACLE row (733 of the 1,916 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,268
+cases have no ORACLE row (733 of the 1,933 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
