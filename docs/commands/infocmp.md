@@ -4,10 +4,10 @@
 
 Print or compare terminal descriptions.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [25 test cases](../../userland/infocmp/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in 25 of its [34 test cases](../../userland/infocmp/suite).
 
 > [!NOTE]
-> **What's missing:** Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -23,10 +23,17 @@ Take your terminal's description to a system that does not know it:
     infocmp -x | ssh host 'tic -x -o ~/.terminfo -'
 ```
 
+What a terminal is sent at its start:
+
+```
+    infocmp -i xterm
+```
+
 ## Usage
 
 ```
 infocmp [option ...] [-A directory] [-B directory] [terminal ...]
+infocmp -F [option ...] file file
 ```
 
 Print the compiled description of a terminal as terminfo source. Without a name, take the terminal in TERM.
@@ -50,6 +57,12 @@ Descriptions are looked for in TERMINFO, `.terminfo` in the home directory, the 
 
 - **`-u`**\
   The first terminal as a source that builds on the others: what it changes, what it cancels, and a use= for each of them.
+
+- **`-F`**\
+  How two files of descriptions in source form differ. A file of `-` is standard input. Two descriptions belong together when they share a name; the text at the end of the names does not count. Those that belong to more than one are named on standard error. Then come those that only one file has, those that say the same, and the differences of the others. What a description takes from another with use= is not filled in: a `use:` line shows where the two name others. A `?` is a flag that a description cancels. The capabilities always have their terminfo names, and their order.
+
+- **`-i`**\
+  What the strings do that start and reset the terminal: is1 to is3, rs1 to rs3, smcup, rmcup, smkx, and rmkx. Each part is shown in braces, by the capability that sends the same, or else by what the standards call it: SGR for colors and looks, ECMA and DEC for modes that are set (+) or reset (`-`), and names such as RIS and DECSTR. What has no name is printed as it is. Of several terminals the first is explained.
 
 - **`-I`**\
   Terminfo, by the order of the long names. This also prints what only termcap had, such as OTbs.
@@ -82,7 +95,7 @@ Descriptions are looked for in TERMINFO, `.terminfo` in the home directory, the 
   The tables in C that `-e` names. Both options may be given. The numbers are of type short, or of type int if one of them is above 32767.
 
 - **`-Q n`**\
-  The compiled entry in hexadecimal (1), base64 (2), or both (3).
+  The compiled entry in hexadecimal (1), base64 (2), or both (3). It is whole with `-u` too, for a compiled entry builds on no other.
 
 - **`-x`**, **`-a`**\
   Also capabilities that no table names.
@@ -140,21 +153,21 @@ Descriptions are looked for in TERMINFO, `.terminfo` in the home directory, the 
 
 ## Limits
 
-`-i`, which explains the strings that start and reset a terminal, and `-F`, which compares two sources, are refused. So is `-Q` with `-u`.
+With `-i`, a mode is followed by the next part of the string: {DEC+1049} stands alone, where the reference goes on with some of its digits. A file that `-F` cannot read, or fewer than two files, ends it with status 1.
 
-With `-L`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
+With `-L`, a backslash is printed twice, as in the source, so that it reads back as the same.
 
-With `-R HP`, the escape characters in meml and memu are printed as \\E, and not as they are. With `-C` and `HP` or `AIX`, bs is left out, which those systems did not have. With `-R AIX`, box1 has the characters of the terminal, while the reference writes a wrong one for mach-gnu and mach-gnu-color.
+With `-R HP`, the escape characters in meml and memu are printed as \\E, and not as they are. With `-C` and `HP` or `AIX`, bs is left out, which those systems did not have. With `-R AIX`, box1 has the characters of the terminal, also for mach-gnu and mach-gnu-color.
 
-With `-x` and more than two terminals, the reference mixes up the capabilities that no table names, or crashes. Here each is compared as the others are.
+With `-x` and more than two terminals, the capabilities that no table names are compared as the others are.
 
 With `-C` and `-W`, the length that a warning tells can be some bytes less than the reference's.
 
-A quotation mark or a backslash in a terminal's names is written as an escape by `-E`, so that a compiler takes it. For the same reason the names in C of a terminal such as 3b1 start with an underscore, and the numbers are of type int where a short would cut one. The reference does neither.
+A quotation mark or a backslash in a terminal's names is written as an escape by `-E`, so that a compiler takes it. For the same reason the names in C of a terminal such as 3b1 start with an underscore, and the numbers are of type int where a short would cut one.
 
-With `-u`, a number is printed when an earlier one of the others cancels it and a later one has it. The reference leaves it out, and the source then compiles without it.
+With `-u`, a number is printed when an earlier one of the others cancels it and a later one has it, so that the source compiles to the same entry.
 
-Every description in `TERMINFO_DIRS` is read; the reference reads only the first.
+Every description in `TERMINFO_DIRS` is read.
 
 ## Related
 
