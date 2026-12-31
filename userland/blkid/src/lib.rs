@@ -108,12 +108,19 @@ fn tags(s: &Signature, low: bool) -> Tags {
     }
     // The newer formats bring their tags, already in blkid's order.
     if !s.tags.is_empty() {
-        const DETAIL: [&str; 5] = [
+        const DETAIL: [&str; 12] = [
             "VERSION",
             "FSBLOCKSIZE",
             "FSSIZE",
             "FSLASTBLOCK",
             "ENDIANNESS",
+            "SYSTEM_ID",
+            "VOLUME_ID",
+            "VOLUME_SET_ID",
+            "LOGICAL_VOLUME_ID",
+            "PUBLISHER_ID",
+            "DATA_PREPARER_ID",
+            "APPLICATION_ID",
         ];
         for (name, value) in &s.tags {
             if low || !DETAIL.contains(name) {
@@ -126,38 +133,22 @@ fn tags(s: &Signature, low: bool) -> Tags {
         }
         return fields;
     }
-    let swap = s.kind == "swap";
-    let unit = s.cluster_bytes.max(s.block);
     if s.kind == "vfat" && s.version != "FAT32" {
         put("SEC_TYPE", b"msdos");
-    }
-    if swap && low {
-        put("ENDIANNESS", b"LITTLE");
-        put("FSBLOCKSIZE", &number(unit));
-        put("FSSIZE", &number((s.blocks - 1) * s.block));
-        put("FSLASTBLOCK", &number(s.blocks));
     }
     put("LABEL_FATBOOT", &s.boot_label);
     put("LABEL", &s.label);
     put("UUID", s.uuid.as_bytes());
-
     if low {
         put("VERSION", s.version.as_bytes());
+        put("FSBLOCKSIZE", &number(s.cluster_bytes.max(s.block)));
     }
-    if !swap {
-        if low {
-            put("FSBLOCKSIZE", &number(unit));
+    put("BLOCK_SIZE", &number(s.block));
+    if low {
+        if s.kind != "vfat" {
+            put("FSLASTBLOCK", &number(s.blocks));
         }
-        put("BLOCK_SIZE", &number(s.block));
-        if low {
-            if !matches!(s.kind, "vfat" | "iso9660") {
-                put("FSLASTBLOCK", &number(s.blocks));
-            }
-            put("FSSIZE", &number(s.blocks * s.block));
-        }
-    }
-    if low && s.kind == "minix" {
-        put("ENDIANNESS", b"LITTLE")
+        put("FSSIZE", &number(s.blocks * s.block));
     }
     put("TYPE", s.kind.as_bytes());
     if low {

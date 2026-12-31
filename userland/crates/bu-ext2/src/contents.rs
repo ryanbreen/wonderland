@@ -79,8 +79,8 @@ pub fn contents(
     Ok(volume.is_some() || !found.is_empty())
 }
 
-/// The kinds that `bu_probe` does not read, by their magic numbers alone, which is
-/// enough to ask before they are lost.
+/// Kinds by their magic numbers alone, although `bu_probe` does not know them or
+/// finds that their headers are not whole. It is enough to ask before they are lost.
 pub fn unread(file: &File, from: u64) -> Result<Option<&'static str>> {
     // ZFS keeps its uberblocks from 128 KiB up to 256 KiB.
     let mut start = vec![0; 256 << 10];
