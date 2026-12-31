@@ -392,6 +392,10 @@ pub fn show(tool: &mut Tool) -> Result<()> {
     let mut some = false;
     let mut last = vec![];
     for asked in PARTS {
+        // The older calls are each about one port.
+        if tool.all && !tool.has(asked)? {
+            continue;
+        }
         let mut ask = Ask::new(asked);
         if tool.stats && asked == cmd::LINKSTATE {
             ask = ask.flags(crate::kernel::STATS)
