@@ -9,7 +9,9 @@ use std::{io, os::fd::BorrowedFd, rc::Rc};
 
 pub struct Channel {
     stream: Stream,
-    /// What came along with the header of the PROXY protocol.
+    /// What came already, and goes ahead of all that the system has: it came along with the header
+    /// of the PROXY protocol, or another listener has read it. It can be more than fits into a
+    /// room, so only `take_in` takes from it.
     ahead: Vec<u8>,
     tls: Option<Box<Tls>>,
 }
@@ -47,6 +49,30 @@ pub enum Greeting {
 const PART: usize = 1 << 16;
 /// The largest buffer that stays while nothing goes out.
 const IDLE: usize = 1 << 12;
+
+/// Move as much from the front of some bytes as there is room for. The rest stays.
+fn move_part(from: &mut Vec<u8>, room: &mut [u8]) -> usize {
+    let size = from.len().min(room.len());
+    room[..size].copy_from_slice(&from[..size]);
+    from.drain(..size);
+    size
+}
+/// Take what the client sent, as it came: first what is here already, and then what the system has.
+fn take_in(ahead: &mut Vec<u8>, stream: &mut Stream, room: &mut [u8]) -> io::Result<usize> {
+    if ahead.is_empty() {
+        return stream.read(room);
+    }
+    let size = move_part(ahead, room);
+    if ahead.is_empty() {
+        *ahead = Vec::new();
+    }
+    Ok(size)
+}
+/// How much of a room goes to bytes as they came, so that it has room for all that they and the
+/// part of a record that is here already can hold.
+fn half(room: &[u8]) -> usize {
+    (room.len() / 2).max(1)
+}
 
 /// A handshake that is over needs no site.
 struct Nowhere;
@@ -143,15 +169,17 @@ impl Channel {
         self.tls.as_ref().map(|tls| &tls.server.agreed)
     }
 
-    /// Take what comes ahead of everything else, so much of it that `greet` can have the rest.
+    /// Take what comes ahead of everything else, also of a handshake that has not begun.
     pub fn read_ahead(&mut self, room: &mut [u8]) -> io::Result<usize> {
-        let half = room.len() / 2;
-        self.stream.read(&mut room[..half])
+        match &self.tls {
+            Some(tls) if tls.server.is_open() => self.read(room),
+            _ => take_in(&mut self.ahead, &mut self.stream, room),
+        }
     }
     /// Give back what does not belong there. False means that this has no TLS, and no use for it.
     pub fn put_back(&mut self, bytes: &mut Vec<u8>) -> bool {
         if self.has_tls() {
-            self.ahead = std::mem::take(bytes);
+            self.ahead.splice(..0, std::mem::take(bytes));
         }
         self.has_tls()
     }
@@ -160,44 +188,48 @@ impl Channel {
         let Some(tls) = &mut self.tls else {
             return Greeting::Over;
         };
-        if is_readable {
-            let half = room.len() / 2;
-            let ahead = std::mem::take(&mut self.ahead);
-            room[..ahead.len()].copy_from_slice(&ahead);
-            let result = match ahead.len() {
-                0 => self.stream.read(&mut room[..half]),
-                size => Ok(size),
-            };
-            let count = match result {
-                Ok(0) => return Greeting::Gone,
-                Ok(count) => count,
-                Err(error) if crate::conn::is_early(&error) => 0,
+        let mut may_read = is_readable || !self.ahead.is_empty();
+        loop {
+            if may_read {
+                let half = half(room);
+                let result = take_in(&mut self.ahead, &mut self.stream, &mut room[..half]);
+                let count = match result {
+                    Ok(0) => return Greeting::Gone,
+                    Ok(count) => count,
+                    Err(error) if crate::conn::is_early(&error) => 0,
+                    Err(error) => return Greeting::Broken(error),
+                };
+                // A record of a handshake begins with 22, and the oldest form with a set bit.
+                if count > 0 && !tls.has_begun && room[0] != 22 && room[0] < 128 {
+                    self.tls = None;
+                    return Greeting::Plain(count);
+                }
+                tls.has_begun |= count > 0;
+                if let Err(failure) = tls.server.take(&room[..count], choice) {
+                    let _ = tls.flush(&mut self.stream);
+                    return Greeting::Failed(failure.1);
+                }
+            }
+            // What goes out along with an answer saves a packet. With early data the client still
+            // waits for it, and may do so with the rest of its request.
+            let server = &tls.server;
+            if server.is_open() && !server.is_early() && !server.plain.is_empty() {
+                return Greeting::Over;
+            }
+            match tls.flush(&mut self.stream) {
                 Err(error) => return Greeting::Broken(error),
-            };
-            // A record of a handshake begins with 22, and the oldest form with a set bit.
-            if count > 0 && !tls.has_begun && room[0] != 22 && room[0] < 128 {
-                self.tls = None;
-                return Greeting::Plain(count);
-            }
-            tls.has_begun |= count > 0;
-            if let Err(failure) = tls.server.take(&room[..count], choice) {
-                let _ = tls.flush(&mut self.stream);
-                return Greeting::Failed(failure.1);
+                Ok(false) => return Greeting::Wait(Interest::Write),
+                Ok(true) if tls.server.is_open() => return Greeting::Over,
+                Ok(true) if tls.server.is_over() => return Greeting::Gone,
+                Ok(true) if self.ahead.is_empty() => return Greeting::Wait(Interest::Read),
+                // The system does not tell of what is here.
+                Ok(true) => may_read = true,
             }
         }
-        // What goes out along with an answer saves a packet. With early data the client still
-        // waits for it, and may do so with the rest of its request.
-        let server = &tls.server;
-        if server.is_open() && !server.is_early() && !server.plain.is_empty() {
-            return Greeting::Over;
-        }
-        match tls.flush(&mut self.stream) {
-            Err(error) => Greeting::Broken(error),
-            Ok(false) => Greeting::Wait(Interest::Write),
-            Ok(true) if tls.server.is_open() => Greeting::Over,
-            Ok(true) if tls.server.is_over() => Greeting::Gone,
-            Ok(true) => Greeting::Wait(Interest::Read),
-        }
+    }
+    /// Whether some of what came ahead is still here, of which the system does not tell.
+    pub fn has_ahead(&self) -> bool {
+        !self.ahead.is_empty()
     }
 
     /// Whether the client said that nothing more comes, and all before that was taken. The
@@ -206,39 +238,38 @@ impl Channel {
         let tls = self.tls.as_ref().filter(|tls| !tls.has_ended);
         tls.is_some_and(|tls| tls.server.is_over() && tls.server.plain.is_empty())
     }
-    /// Whether there is something to read of which the system does not tell: it came along with
-    /// the end of the handshake, or it is the end of what the client says.
+    /// Whether there is something to read of which the system does not tell: it came ahead, or
+    /// along with the end of the handshake, or it is the end of what the client says.
     pub fn has_news(&self) -> bool {
         let tls = self.tls.as_ref().filter(|tls| !tls.has_ended);
-        tls.is_some_and(|tls| tls.server.is_over() || !tls.server.plain.is_empty())
+        self.has_ahead()
+            || tls.is_some_and(|tls| tls.server.is_over() || !tls.server.plain.is_empty())
     }
     /// Take what the client sent. All that is here fits into the room, so that nothing waits
     /// which the system no longer tells of. Behind the end of this side it is of no use, and
     /// stays as it came.
     pub fn read(&mut self, room: &mut [u8]) -> io::Result<usize> {
         let Some(tls) = self.tls.as_mut().filter(|tls| !tls.has_ended) else {
-            return self.stream.read(room);
+            return take_in(&mut self.ahead, &mut self.stream, room);
         };
-        let server = &mut tls.server;
-        if server.plain.is_empty() && !server.is_over() {
-            let half = room.len() / 2;
-            let count = self.stream.read(&mut room[..half])?;
+        while tls.server.plain.is_empty() && !tls.server.is_over() {
+            let half = half(room);
+            let count = take_in(&mut self.ahead, &mut self.stream, &mut room[..half])?;
             if count == 0 {
                 return Ok(0);
             }
-            let result = server.take(&room[..count], &Nowhere);
-            if !server.out.is_empty() {
+            let result = tls.server.take(&room[..count], &Nowhere);
+            if !tls.server.out.is_empty() {
                 let _ = tls.flush(&mut self.stream);
             }
             result.map_err(|failure| io::Error::other(failure.1))?;
-            if tls.server.plain.is_empty() && !tls.server.is_over() {
+            let is_part = tls.server.plain.is_empty() && !tls.server.is_over();
+            if is_part && self.ahead.is_empty() {
                 return Err(io::ErrorKind::WouldBlock.into());
             }
         }
         let plain = &mut tls.server.plain;
-        let size = plain.len().min(room.len());
-        room[..size].copy_from_slice(&plain[..size]);
-        plain.drain(..size);
+        let size = move_part(plain, room);
         plain.shrink_to(IDLE);
         Ok(size)
     }
@@ -289,6 +320,7 @@ impl Channel {
     /// Say that nothing more comes, while the client may still send.
     pub fn end(&mut self) {
         self.close();
+        self.ahead = Vec::new();
         if let Some(tls) = &mut self.tls {
             tls.has_ended = true;
         }

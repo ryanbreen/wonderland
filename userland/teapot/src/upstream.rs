@@ -213,7 +213,18 @@ impl Raw {
     fn write(&self, bytes: &[u8]) -> io::Result<usize> {
         self.write_by(bytes.len(), || self.stream.write(bytes))
     }
+    /// Send something behind all that waits. As long as some of that is here, nothing else goes.
     fn write_by(
+        &self,
+        size: usize,
+        write: impl FnOnce() -> io::Result<usize>,
+    ) -> io::Result<usize> {
+        match self.flush()? {
+            true => self.write_now(size, write),
+            false => Err(io::ErrorKind::WouldBlock.into()),
+        }
+    }
+    fn write_now(
         &self,
         size: usize,
         write: impl FnOnce() -> io::Result<usize>,
@@ -246,7 +257,8 @@ impl Raw {
     pub fn flush(&self) -> io::Result<bool> {
         let mut waiting = self.waiting.borrow_mut();
         while self.gone.get() < waiting.len() {
-            match self.write(&waiting[self.gone.get()..]) {
+            let rest = &waiting[self.gone.get()..];
+            match self.write_now(rest.len(), || self.stream.write(rest)) {
                 Ok(count) => self.gone.set(self.gone.get() + count),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),

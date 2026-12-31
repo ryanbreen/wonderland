@@ -1,6 +1,6 @@
 //! Records in Google Cloud DNS, with the credentials of a service account, of the user, or
 //! of the machine.
-use super::{above, clean, escape, listed, Api, Plugin, Provider};
+use super::{above, change, clean, escape, listed, Api, Plugin, Provider};
 use crate::acme::{at, text as field};
 use crate::web::Call;
 use crate::{clock, files, stop, talk::shown, Failure, Run};
@@ -107,11 +107,13 @@ fn of_file(api: &mut Api, path: &std::path::Path) -> Result<(String, Option<Stri
             ];
             (TOKENS.into(), form.to_vec())
         }
-        kind => return Err(wrong(&format!(
+        kind => {
+            return Err(wrong(&format!(
             "waxseal knows the credentials of a service account and of a user, and not those of \
                  the type {}",
             clean(kind)
-        ))),
+        )))
+        }
     };
     let body: Vec<_> = form
         .iter()
@@ -199,20 +201,31 @@ fn list<'a>(json: &'a Json, name: &str) -> &'a [Json] {
     }
 }
 impl Google<'_> {
-    fn ask(&mut self, method: &str, path: &str, body: Option<&Json>) -> Result<Json, Failure> {
+    fn ask(&mut self, path: &str) -> Result<Json, Failure> {
+        self.send("GET", path, None)?
+            .map_err(|(_, failure)| failure)
+    }
+    /// Send a request. What Google has against it comes with the status.
+    fn send(
+        &mut self,
+        method: &str,
+        path: &str,
+        body: Option<&Json>,
+    ) -> Result<Result<Json, (u16, Failure)>, Failure> {
         let path = format!("{}{path}", self.project);
         let answer = self.api.send(method, &path, body)?;
         let json = self.api.json(&answer)?;
         if answer.status / 100 == 2 {
-            return Ok(json);
+            return Ok(Ok(json));
         }
         let why = at(&json, "error").and_then(|error| field(error, "message"));
         let why = why.unwrap_or_else(|| "it does not say why".into());
-        Err(Failure::Plain(format!(
+        let failure = Failure::Plain(format!(
             "Google Cloud DNS answered with status {}: {}",
             answer.status,
             clean(&why)
-        )))
+        ));
+        Ok(Err((answer.status, failure)))
     }
     fn zone(&mut self, name: &str) -> Result<String, Failure> {
         let domain = name.split_once('.').map_or(name, |(_, rest)| rest);
@@ -220,7 +233,7 @@ impl Google<'_> {
             return Ok(zone.clone());
         }
         for zone in above(domain) {
-            let found = self.ask("GET", &format!("?dnsName={}.", escape(zone)), None)?;
+            let found = self.ask(&format!("?dnsName={}.", escape(zone)))?;
             let public = |own: &&Json| field(own, "visibility").as_deref() != Some("private");
             let own = list(&found, "managedZones").iter().find(public);
             if let Some(id) = own.and_then(|own| field(own, "name")) {
@@ -233,19 +246,20 @@ impl Google<'_> {
             listed(domain)
         )))
     }
-    /// Give a name the texts that it has with one more or one less. A record can only change
-    /// as a whole.
-    fn change(&mut self, name: &str, text: &str, goes: bool) -> Result<(), Failure> {
+    /// Give a name the texts that it has with one more or one less, as one change, which names
+    /// the records as they were read. If they are no longer the same, Google does nothing. False
+    /// means that they have to be read again.
+    fn change(&mut self, name: &str, text: &str, goes: bool) -> Result<bool, Failure> {
         let zone = self.zone(name)?;
         let place = format!("/{}", escape(&zone));
         let path = format!("{place}/rrsets?name={}.&type=TXT", escape(name));
-        let found = self.ask("GET", &path, None)?;
+        let found = self.ask(&path)?;
         let old = list(&found, "rrsets").first();
         let mut texts: Vec<Json> = old.map_or(Vec::new(), |own| list(own, "rrdatas").to_vec());
         let quoted = format!("\"{text}\"");
         let has = |own: &Json| matches!(own, Json::String(own) if *own == quoted || own == text);
         if texts.iter().any(has) != goes {
-            return Ok(());
+            return Ok(true);
         }
         if goes {
             texts.retain(|own| !has(own));
@@ -266,20 +280,25 @@ impl Google<'_> {
                 Json::Array(if texts.is_empty() { vec![] } else { vec![new] }),
             ),
         ]);
-        let made = self.ask("POST", &format!("{place}/changes"), Some(&change))?;
+        let made = match self.send("POST", &format!("{place}/changes"), Some(&change))? {
+            Ok(made) => made,
+            // Records that this takes away are gone or others, or those that it adds are there.
+            Err((404 | 409 | 412, _)) => return Ok(false),
+            Err((_, failure)) => return Err(failure),
+        };
         if field(&made, "status").as_deref() != Some("done") {
             self.changes
                 .extend(field(&made, "id").map(|id| (place, id)));
         }
-        Ok(())
+        Ok(true)
     }
 }
 impl Provider for Google<'_> {
     fn add(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        self.change(name, text, false)
+        change(name, || self.change(name, text, false))
     }
     fn remove(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        self.change(name, text, true)
+        change(name, || self.change(name, text, true))
     }
     /// The seconds of the option come after this, as Google says only when it has told its
     /// servers.
@@ -287,7 +306,7 @@ impl Provider for Google<'_> {
         let end = Instant::now() + PATIENCE;
         for (place, id) in std::mem::take(&mut self.changes) {
             let path = format!("{place}/changes/{}", escape(&id));
-            while field(&self.ask("GET", &path, None)?, "status").as_deref() != Some("done") {
+            while field(&self.ask(&path)?, "status").as_deref() != Some("done") {
                 if Instant::now() >= end {
                     return Err(Failure::Plain(
                         "Google Cloud DNS did not make the records in time".into(),

@@ -1,5 +1,5 @@
 //! Records at deSEC.
-use super::{clean, escape, Api, Credentials, Plugin, Provider};
+use super::{change, clean, escape, Api, Credentials, Plugin, Provider};
 use crate::acme::{at, text as field};
 use crate::{stop, Failure, Run};
 use bu_json::Json;
@@ -88,7 +88,10 @@ impl Desec<'_> {
         self.zones.insert(name.into(), own.clone());
         Ok(own)
     }
-    fn change(&mut self, name: &str, text: &str, goes: bool) -> Result<(), Failure> {
+    /// Give a name one text more or one less. True means that it was so already. deSEC takes no
+    /// condition along with a change, so a second look shows whether somebody else, who read the
+    /// records ahead of it, wrote them behind it.
+    fn change(&mut self, name: &str, text: &str, goes: bool) -> Result<bool, Failure> {
         let (zone, least) = self.zone(name)?;
         let below = &name[..name.len() - zone.len() - 1];
         let place = format!("/domains/{}/rrsets/", escape(&zone));
@@ -102,7 +105,7 @@ impl Desec<'_> {
         let quoted = format!("\"{text}\"");
         let has = |own: &Json| matches!(own, Json::String(own) if *own == quoted);
         if texts.iter().any(has) != goes {
-            return Ok(());
+            return Ok(true);
         }
         if goes {
             texts.retain(|own| !has(own));
@@ -118,15 +121,15 @@ impl Desec<'_> {
             ("records", Json::Array(texts)),
         ]);
         let done = self.ask("PATCH", &place, Some(&Json::Array(vec![new])))?;
-        done.map(|_| ())
+        done.map(|_| false)
             .ok_or_else(|| Failure::Plain(format!("deSEC does not know the domain {zone}")))
     }
 }
 impl Provider for Desec<'_> {
     fn add(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        self.change(name, text, false)
+        change(name, || self.change(name, text, false))
     }
     fn remove(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        self.change(name, text, true)
+        change(name, || self.change(name, text, true))
     }
 }

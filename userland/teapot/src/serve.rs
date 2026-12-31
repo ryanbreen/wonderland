@@ -30,7 +30,7 @@ use crate::{
 use bu_tls::server::Agreed;
 use std::{
     borrow::Cow,
-    cell::{Cell, OnceCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::VecDeque,
     fs::File,
     io,
@@ -60,6 +60,8 @@ pub struct Link {
     pub left: Cell<usize>,
     /// Whose connection it stands for, by the PROXY protocol.
     pub origin: OnceCell<Box<Origin>>,
+    /// What counts for it at a listener that passed it on, as long as it is there.
+    pub held: RefCell<Vec<Rc<Hold>>>,
     /// Whether requests are of HTTP/0.9 over QUIC.
     pub is_plain: Cell<bool>,
     /// What came of the handshake, with TLS.

@@ -1,5 +1,5 @@
 //! The server that gets a client, and what goes to and fro.
-use super::{silent, wrong, Pipe, Session, Stage, Turn};
+use super::{silent, wrong, Pipe, Session, Stage, Turn, DAY};
 use crate::{
     conf::*,
     conn::{allowance, done, is_early, Shared},
@@ -145,11 +145,15 @@ impl Session {
         let Some(to) = &mut self.to else {
             return Ok(Turn::Over);
         };
-        let time = self.settings.resolver_timeout;
-        let ways = (&mut to.lookup, &mut to.until, time);
+        let ways = (
+            &mut to.lookup,
+            &mut to.until,
+            self.settings.resolver_timeout,
+        );
         let is_known = relay::resolve(&mut to.target, ways, &shared.net, owner);
         if !is_known.map_err(|text| wrong(500, text))? {
-            self.deadline = to.until.unwrap_or(self.deadline.max(Instant::now() + time));
+            // Without a limit, only the name server says when it is over.
+            self.deadline = to.until.unwrap_or_else(|| Instant::now() + DAY);
             return Ok(Turn::Wait(Interest::Nothing));
         }
         let now = Instant::now();
@@ -504,6 +508,8 @@ impl Session {
                         note(&mut self.x, |own| own.sent += count as u64);
                         moved += count;
                     }
+                    // It said all, and takes nothing more. The client still gets the rest.
+                    Err(_) if self.has_ended => input.clear(),
                     Err(error) => return fail(false, false, &error),
                 }
             }
@@ -529,6 +535,7 @@ impl Session {
                         // Only what the server has no room for waits here.
                         let sent = match done(socket.write(&shared.room[..count])) {
                             Ok(sent) => sent,
+                            Err(_) if self.has_ended => count,
                             Err(error) => return fail(false, false, &error),
                         };
                         note(&mut self.x, |own| own.sent += sent as u64);

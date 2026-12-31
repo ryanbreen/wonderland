@@ -3073,10 +3073,14 @@ stderr 0
 file 0666 special door.sock
 file 0666 special imap.sock
 file 0666 special one.sock
+file 0666 special open.sock
 file 0666 special plain.sock
 file 0666 special pop3.sock
 file 0666 special smtp.sock
+file 0666 special told.sock
 file 0666 special two.sock
+file 0666 special whose-plain.sock
+file 0666 special whose.sock
 file 0666 special words.sock
 end
 step 214
@@ -3130,20 +3134,44 @@ stderr 0
 file 0644 5889edbb8dcca2763afa4bf6dd244248158acd44d11fef96e2ea1f63d183c8fd streams.txt
 end
 step 218
+line 53
+curl -sSk --unix-socket told.sock https://a.two.test/
+status 0
+stdout 12
+https of []
+
+stderr 0
+
+file 0644 6c7f12c379ab4a59813d5018e5bbdb314669c33574ee83734559dfbcbe6e6b11 streams.txt
+end
+step 219
+line 53
+curl -sSk --unix-socket open.sock https://a.two.test/
+status 0
+stdout 11
+http of []
+
+stderr 0
+
+file 0644 b2f1984e0a94b161e23d11be8e97143d94162a6dbc12edbdf2a05c527bc94d73 streams.txt
+end
+step 220
 line 15
 cat streams.txt
 status 0
-stdout 152
+stdout 223
 TCP 200 [one.test] unix:none.sock, unix:one.sock
 TCP 200 [a.two.test] unix:two.sock
 TCP 200 [-] unix:two.sock
 TCP 200 [-] unix:plain.sock
 TCP 200 [-] -
+TCP 200 [a.two.test] unix:whose.sock
+TCP 200 [-] unix:whose-plain.sock
 
 stderr 0
 
 end
-step 219
+step 221
 line 97
 curl -sSkv --ssl-reqd --unix-socket imap.sock -u ben:secret imap://mail.test/ 2>&1 | grep '^[<>]'
 status 0
@@ -3165,7 +3193,7 @@ stdout 355
 stderr 0
 
 end
-step 220
+step 222
 line 85
 curl -sSv --unix-socket pop3.sock -u ben:secret pop3://mail.test/ 2>&1 | grep '^[<>]'
 status 0
@@ -3185,7 +3213,7 @@ stdout 184
 stderr 0
 
 end
-step 221
+step 223
 line 152
 curl -sSv --unix-socket smtp.sock --mail-from ben@client.test --mail-rcpt anna@mail.test -T letters.txt smtp://mail.test/client.test 2>&1 | grep '^[<>]'
 status 0
@@ -3203,7 +3231,7 @@ stdout 238
 stderr 0
 
 end
-step 222
+step 224
 line 59
 nginx -s quit -p . -e error.log -c streams.conf | sleep 0.5
 status 0
@@ -3214,10 +3242,14 @@ stderr 0
 gone door.sock
 gone imap.sock
 gone one.sock
+gone open.sock
 gone plain.sock
 gone pop3.sock
 gone site.pid
 gone smtp.sock
+gone told.sock
 gone two.sock
+gone whose-plain.sock
+gone whose.sock
 gone words.sock
 end

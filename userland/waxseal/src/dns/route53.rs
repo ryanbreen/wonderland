@@ -1,6 +1,6 @@
 //! Records in Amazon Route 53, with requests that are signed as AWS wants it (Signature
 //! Version 4), and with the credentials that AWS's own tools find.
-use super::{clean, escape, Plugin, Provider};
+use super::{change, clean, escape, Plugin, Provider};
 use crate::acme::text as field;
 use crate::web::{Answer, Call, Web};
 use crate::{clock, files, stop, talk::shown, Failure, Run};
@@ -21,42 +21,58 @@ const PATIENCE: Duration = Duration::from_secs(600);
 /// What the original says about credentials ends with where to look.
 const HELP: &str = "To use the plug-in dns-route53, give it credentials as other AWS tools find \
                     them, which waxseal(1) lists, with the permissions route53:ListHostedZones, \
-                    route53:GetChange, and route53:ChangeResourceRecordSets.";
+                    route53:ListResourceRecordSets, route53:ChangeResourceRecordSets, and \
+                    route53:GetChange.";
 
-struct Keys {
+pub struct Keys {
     id: String,
     secret: String,
     token: Option<String>,
 }
-struct Route53<'r> {
+pub struct Route53<'r> {
     web: Web<'r>,
     base: String,
     keys: Keys,
     /// The public zones with their numbers.
     zones: Option<Vec<(String, String)>>,
-    /// All texts that a name has from us.
-    texts: BTreeMap<String, Vec<String>>,
     changes: Vec<String>,
+    /// Why the last change was not made.
+    last: Option<Failure>,
+}
+/// Why AWS does not do what it was asked, with the name that it has for that.
+struct Trouble {
+    code: String,
+    failure: Failure,
 }
 pub fn begin<'r>(run: &'r Run<'r>, _: &Plugin) -> Result<Box<dyn Provider + 'r>, Failure> {
     let agent = || format!("{}/{}", crate::NAME, env!("CARGO_PKG_VERSION"));
     let mut near = Web::new(run.talk, agent(), true)?;
     near.patience = Duration::from_secs(2);
     let keys = Keys::find(&mut near)?;
-    Ok(Box::new(Route53 {
-        web: Web::new(run.talk, agent(), true)?,
-        base: BASE.into(),
+    let web = Web::new(run.talk, agent(), true)?;
+    Ok(Box::new(of(web, BASE, keys)))
+}
+pub fn of<'r>(web: Web<'r>, base: &str, keys: Keys) -> Route53<'r> {
+    Route53 {
+        web,
+        base: base.into(),
         keys,
         zones: None,
-        texts: BTreeMap::new(),
         changes: Vec::new(),
-    }))
+        last: None,
+    }
 }
 
 fn variable(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|own| !own.is_empty())
 }
 impl Keys {
+    #[cfg(test)]
+    pub fn new(id: &str, secret: &str) -> Self {
+        let [id, secret] = [id, secret].map(String::from);
+        let token = None;
+        Self { id, secret, token }
+    }
     /// In the order of AWS's tools: the environment, the files of the user, and what the
     /// machine that this runs on has.
     fn find(web: &mut Web) -> Result<Self, Failure> {
@@ -302,13 +318,19 @@ fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 }
 
 impl Route53<'_> {
-    fn ask(
+    fn ask(&mut self, action: &str, place: (&str, &str)) -> Result<String, Failure> {
+        let answer = self.send(action, "GET", place, None)?;
+        answer.map_err(|trouble| trouble.failure)
+    }
+    /// Send a request. The parts of a query have to be in the order of their names, and escaped,
+    /// as they are signed.
+    fn send(
         &mut self,
         action: &str,
         method: &str,
         (path, query): (&str, &str),
         body: Option<&str>,
-    ) -> Result<String, Failure> {
+    ) -> Result<Result<String, Trouble>, Failure> {
         let host = self.base.split_once("://").map_or("", |(_, host)| host);
         let fields = self.keys.sign(
             (method, host, path, query),
@@ -328,16 +350,18 @@ impl Route53<'_> {
         let answer = self.web.call(&url, &call)?;
         let text = String::from_utf8_lossy(&answer.body).into_owned();
         if answer.status / 100 == 2 {
-            return Ok(text);
+            return Ok(Ok(text));
         }
         let status = answer.status.to_string();
         let code = tag(&text, "Code").unwrap_or(&status);
         let why = tag(&text, "Message").unwrap_or("the server does not say why");
-        Err(Failure::Plain(format!(
+        let failure = Failure::Plain(format!(
             "An error occurred ({}) when calling the {action} operation: {}\n{HELP}",
             clean(code),
             clean(why)
-        )))
+        ));
+        let code = code.into();
+        Ok(Err(Trouble { code, failure }))
     }
     /// The number of the zone that a name is in: the public one with the longest name.
     fn zone(&mut self, name: &str) -> Result<String, Failure> {
@@ -358,12 +382,8 @@ impl Route53<'_> {
         let mut zones = Vec::new();
         let mut query = String::new();
         loop {
-            let text = self.ask(
-                "ListHostedZones",
-                "GET",
-                ("/2013-04-01/hostedzone", &query),
-                None,
-            )?;
+            let place = ("/2013-04-01/hostedzone", &*query);
+            let text = self.ask("ListHostedZones", place)?;
             for part in text.split("<HostedZone>").skip(1) {
                 let public = tag(part, "PrivateZone") != Some("true");
                 let (Some(id), Some(name), true) = (tag(part, "Id"), tag(part, "Name"), public)
@@ -386,51 +406,113 @@ impl Route53<'_> {
             }
         }
     }
-    fn change(&mut self, action: &str, name: &str, texts: &[String]) -> Result<(), Failure> {
+    /// Give a name one text more or one less, as one change, which takes away the records as they
+    /// were read and puts the new ones there. If they are no longer the same, AWS does neither.
+    /// False means that they have to be read again.
+    fn change(&mut self, name: &str, text: &str, goes: bool) -> Result<bool, Failure> {
         let zone = self.zone(name)?;
-        // Nothing in a name or in a text of ours has a meaning in XML.
-        let records: String = texts
-            .iter()
-            .map(|text| format!("<ResourceRecord><Value>\"{text}\"</Value></ResourceRecord>"))
-            .collect();
+        let path = format!("/2013-04-01/hostedzone/{}/rrset", escape(&zone));
+        // The answer begins at the name, or behind it if the name has no such record.
+        let query = format!("maxitems=1&name={}.&type=TXT", escape(name));
+        let found = self.ask("ListResourceRecordSets", (&path, &query))?;
+        let old = tag(&found, "ResourceRecordSet").filter(|own| {
+            let is_name = tag(own, "Name")
+                .is_some_and(|own| own.trim_end_matches('.').eq_ignore_ascii_case(name));
+            is_name && tag(own, "Type") == Some("TXT")
+        });
+        if old.is_some_and(|own| tag(own, "SetIdentifier").is_some()) {
+            return Err(Failure::Plain(format!(
+                "The TXT records of {name} have a routing policy, and waxseal changes only those \
+                 that have none"
+            )));
+        }
+        // What others put there stays in the words that AWS has for it. Nothing in a name or in
+        // a text of ours has a meaning in XML.
+        let all = old.and_then(|own| tag(own, "ResourceRecords"));
+        let mut records: Vec<_> = all.map_or(Vec::new(), |all| {
+            let all = all.split("<ResourceRecord>").skip(1);
+            all.filter_map(|own| tag(own, "Value")).collect()
+        });
+        let quoted = format!("\"{text}\"");
+        let is_ours = |own: &&str| own.replace("&quot;", "\"") == quoted;
+        if records.iter().any(is_ours) != goes {
+            return Ok(true);
+        }
+        if goes {
+            records.retain(|own| !is_ours(own));
+        } else {
+            records.push(&quoted);
+        }
+        let mut changes = String::new();
+        let mut add = |action: &str, set: &str| {
+            changes += &format!(
+                "<Change><Action>{action}</Action><ResourceRecordSet>{set}</ResourceRecordSet>\
+                 </Change>"
+            );
+        };
+        if let Some(old) = old {
+            add("DELETE", old);
+        }
+        if !records.is_empty() {
+            let life = old.and_then(|own| tag(own, "TTL"));
+            let life = life.map_or(LIFE.to_string(), String::from);
+            let records: String = records
+                .iter()
+                .map(|own| format!("<ResourceRecord><Value>{own}</Value></ResourceRecord>"))
+                .collect();
+            add(
+                "CREATE",
+                &format!(
+                    "<Name>{name}.</Name><Type>TXT</Type><TTL>{life}</TTL>\
+                     <ResourceRecords>{records}</ResourceRecords>"
+                ),
+            );
+        }
         let body = format!(
             "<ChangeResourceRecordSetsRequest xmlns=\"{SPACE}\"><ChangeBatch><Comment>{} certificate \
-             validation {action}</Comment><Changes><Change><Action>{action}</Action>\
-             <ResourceRecordSet><Name>{name}</Name><Type>TXT</Type><TTL>{LIFE}</TTL>\
-             <ResourceRecords>{records}</ResourceRecords></ResourceRecordSet></Change></Changes>\
-             </ChangeBatch></ChangeResourceRecordSetsRequest>",
+             validation</Comment><Changes>{changes}</Changes></ChangeBatch>\
+             </ChangeResourceRecordSetsRequest>",
             crate::NAME
         );
-        let path = format!("/2013-04-01/hostedzone/{}/rrset/", escape(&zone));
         let action = "ChangeResourceRecordSets";
-        let text = self.ask(action, "POST", (&path, ""), Some(&body))?;
-        let id = tag(&text, "Id").and_then(|id| id.rsplit('/').next());
-        self.changes.extend(id.map(String::from));
-        Ok(())
+        let place = (&*format!("{path}/"), "");
+        match self.send(action, "POST", place, Some(&body))? {
+            Ok(text) => {
+                let id = tag(&text, "Id").and_then(|id| id.rsplit('/').next());
+                self.changes.extend(id.map(String::from));
+                Ok(true)
+            }
+            // The first is for records that are not as this change has them. The others say that
+            // AWS still has too much to do.
+            Err(Trouble { code, failure }) => match code.as_str() {
+                "InvalidChangeBatch" | "PriorRequestNotComplete" | "Throttling" => {
+                    self.last = Some(failure);
+                    Ok(false)
+                }
+                _ => Err(failure),
+            },
+        }
+    }
+    fn change_all(&mut self, name: &str, text: &str, goes: bool) -> Result<(), Failure> {
+        self.last = None;
+        let done = change(name, || self.change(name, text, goes));
+        // What AWS said last is why.
+        done.map_err(|failure| self.last.take().unwrap_or(failure))
     }
 }
 impl Provider for Route53<'_> {
     fn add(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        let texts = self.texts.entry(name.into()).or_default();
-        texts.push(text.into());
-        let texts = texts.clone();
-        self.change("UPSERT", name, &texts)
+        self.change_all(name, text, false)
     }
     fn remove(&mut self, name: &str, text: &str) -> Result<(), Failure> {
-        let own = self.texts.remove(name).unwrap_or_default();
-        let rest: Vec<_> = own.iter().filter(|own| *own != text).cloned().collect();
-        if rest.is_empty() {
-            return self.change("DELETE", name, &[text.into()]);
-        }
-        self.texts.insert(name.into(), rest.clone());
-        self.change("UPSERT", name, &rest)
+        self.change_all(name, text, true)
     }
     fn settle(&mut self) -> Result<bool, Failure> {
         let end = Instant::now() + PATIENCE;
         for id in std::mem::take(&mut self.changes) {
             let path = format!("/2013-04-01/change/{}", escape(&id));
             loop {
-                let text = self.ask("GetChange", "GET", (&path, ""), None)?;
+                let text = self.ask("GetChange", (&path, ""))?;
                 if tag(&text, "Status") == Some("INSYNC") {
                     break;
                 }
@@ -453,11 +535,7 @@ mod tests {
     /// The first case of AWS's own list for Signature Version 4, and its keys.
     #[test]
     fn a_signature() {
-        let keys = Keys {
-            id: "AKIDEXAMPLE".into(),
-            secret: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY".into(),
-            token: None,
-        };
+        let keys = Keys::new("AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY");
         let request = ("GET", "example.amazonaws.com", "/", "");
         let fields = keys.sign(request, "", ("us-east-1", "service"), 1_440_938_160);
         assert_eq!(fields[0], ("X-Amz-Date", "20150830T123600Z".into()));

@@ -32,6 +32,10 @@ use toward::Toward;
 pub const BEGINS: &str = " while initializing session";
 /// How long a client has to take the end of an answer that it did not wait for.
 const LINGER: Duration = Duration::from_secs(5);
+/// How often one turn reads what nobody wants.
+const READS: usize = 32;
+/// The end of a wait that has none.
+const DAY: Duration = Duration::from_secs(24 * 3600);
 /// How much of what datagrams bring may wait for a server.
 const WAITING: usize = 1 << 20;
 
@@ -289,9 +293,7 @@ impl Session {
         }
         self.x.set_all();
         self.x.limit_connections().map_err(silent)?;
-        if verdict(&self.settings.access, self.x.address()) == Some(false) {
-            return Err(wrong(403, "access forbidden by rule".to_owned() + BEGINS));
-        }
+        self.may_enter()?;
         let now = Instant::now();
         let is_open = self.x.link.agreed.get().is_some();
         if self.door.site().has_tls && !is_open && !self.is_datagram() {
@@ -303,6 +305,13 @@ impl Session {
         }
         Ok(())
     }
+    /// The rules of the server for the address of the client.
+    fn may_enter(&self) -> Result<(), Closed> {
+        match verdict(&self.settings.access, self.x.address()) {
+            Some(false) => Err(wrong(403, "access forbidden by rule".to_owned() + BEGINS)),
+            _ => Ok(()),
+        }
+    }
     fn read_ahead(&mut self) {
         self.deadline = Instant::now() + self.settings.stream.preread_timeout;
         self.stage = match self.settings.stream.ssl_preread {
@@ -310,8 +319,11 @@ impl Session {
             false => Stage::Content,
         };
     }
-    /// Go on with the server of a name.
-    fn serve_as(&mut self, name: Option<&[u8]>) {
+    /// Go on with the server of a name. If it is another one, the client has to pass its rules too:
+    /// whom it trusts to say where the client is, its limits, who may come in, and with which
+    /// certificate. Until then only the rules of the server for all other names were asked.
+    fn serve_as(&mut self, name: Option<&[u8]>) -> Result<(), Closed> {
+        let before = self.x.server;
         let choice = Choice {
             site: self.door.site(),
             config: &self.door.config,
@@ -331,6 +343,13 @@ impl Session {
             self.x.matched(&pattern, name, groups);
         }
         self.settings = self.x.settings();
+        if self.x.server != before {
+            self.x.real = None;
+            self.x.find_client();
+            self.x.limit_again().map_err(silent)?;
+            self.may_enter()?;
+        }
+        self.door.admit(self.settings.ssl_verify_client)
     }
     fn greet(&mut self, is_readable: bool, shared: &mut Shared) -> Result<Turn, Closed> {
         if let Err(interest) = self.door.greet(is_readable, shared)? {
@@ -343,8 +362,7 @@ impl Session {
             return Ok(Turn::On);
         }
         let name = self.x.link.agreed.get().and_then(|own| own.name.clone());
-        self.serve_as(name.as_deref());
-        self.door.admit(self.settings.ssl_verify_client)?;
+        self.serve_as(name.as_deref())?;
         self.read_ahead();
         Ok(Turn::On)
     }
@@ -359,11 +377,12 @@ impl Session {
             _ => Some(Hello::default()),
         };
         if let Some(hello) = hello {
-            if hello.name.is_some() {
-                self.serve_as(hello.name.as_deref());
-            }
+            let name = hello.name.clone();
             if let Some(talk) = &mut self.x.talk {
                 talk.hello = hello;
+            }
+            if name.is_some() {
+                self.serve_as(name.as_deref())?;
             }
             self.stage = Stage::Content;
             return Ok(Turn::On);
@@ -375,7 +394,12 @@ impl Session {
         if !std::mem::take(is_readable) && !self.door.stream.has_news() {
             return Ok(Turn::Wait(Interest::Read));
         }
-        match self.door.stream.read(&mut shared.room) {
+        // All that TLS has in a part of the room has to fit there.
+        let most = match self.door.stream.has_tls() {
+            true => shared.room.len(),
+            false => shared.room.len().min(size - self.door.input.len()),
+        };
+        match self.door.stream.read(&mut shared.room[..most]) {
             Ok(0) => Err(silent(200)),
             Ok(count) => {
                 self.door.input.extend(&shared.room[..count]);
@@ -405,7 +429,12 @@ impl Session {
                 self.heir = Some(self.next_listener(value)?);
                 // The next one writes the logs.
                 self.is_done = true;
-                self.x.holds.clear();
+                // It is still here, and the next one gets the client that a trusted server named.
+                let link = &self.door.link;
+                link.held.borrow_mut().append(&mut self.x.holds);
+                if let Some((address, port)) = self.x.real {
+                    link.peer.set(Some((address, port.unwrap_or(0)).into()));
+                }
                 return Ok(Turn::Over);
             }
             Some(Content::Proxy(to)) => {
@@ -517,7 +546,7 @@ impl Session {
     fn linger(&mut self, shared: &mut Shared) -> Turn {
         // Nothing is there as a rule, and then there is nothing to wait for.
         let mut has_more = self.is_gone;
-        loop {
+        for _ in 0..READS {
             match self.door.stream.read(&mut shared.room) {
                 Ok(1..) => has_more = true,
                 Err(error) if is_early(&error) && has_more => {
@@ -528,13 +557,19 @@ impl Session {
                 _ => return Turn::Over,
             }
         }
+        // The others have their turn, and what is there is news again after them.
+        self.is_gone = true;
+        Turn::Wait(Interest::Read)
     }
 
     fn step(&mut self, is_readable: &mut bool, shared: &mut Shared) -> Result<Turn, Closed> {
         match self.stage {
             Stage::Origin => {
-                if !std::mem::take(is_readable) || !self.door.read_origin(shared)? {
+                if !std::mem::take(is_readable) && !self.door.stream.has_news() {
                     return Ok(Turn::Wait(Interest::Read));
+                }
+                if !self.door.read_origin(shared)? {
+                    return Ok(Turn::On);
                 }
                 self.enter()?;
                 // More can be here already.

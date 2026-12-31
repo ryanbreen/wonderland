@@ -122,13 +122,13 @@ impl Door {
             more => more.map(Some),
         };
         match more {
-            Ok(Some(0)) => {
-                let part = String::from_utf8_lossy(&self.input);
-                fail(&format!("broken header: \"{part}\""))
-            }
             Ok(count) => {
                 self.input.extend(&shared.room[..count.unwrap_or(0)]);
                 match proxied::read(&self.input) {
+                    Start::Part if count == Some(0) => {
+                        let part = String::from_utf8_lossy(&self.input);
+                        fail(&format!("broken header: \"{part}\""))
+                    }
                     Start::Part => Ok(false),
                     Start::Whole(size, origin) => {
                         self.input.drain(..size);
@@ -160,12 +160,12 @@ impl Door {
             clock: &shared.clock,
             link: &self.link,
         };
-        // What came along with the end of the header of the PROXY protocol, or with STARTTLS.
-        let has_ahead = !self.input.is_empty() && self.stream.put_back(&mut self.input);
+        // What came along with the end of the header of the PROXY protocol.
+        if !self.input.is_empty() {
+            self.stream.put_back(&mut self.input);
+        }
         let fail = |text: String| Err(Closed::new(500, Level::Info, text + GREETS));
-        let greeting = self
-            .stream
-            .greet(is_readable || has_ahead, &mut shared.room, &choice);
+        let greeting = self.stream.greet(is_readable, &mut shared.room, &choice);
         match greeting {
             Greeting::Wait(interest) => Ok(Err(interest)),
             Greeting::Over => {

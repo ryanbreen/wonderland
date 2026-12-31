@@ -205,13 +205,13 @@ Each of these puts the TXT records there, waits, and takes them away again. It t
   Cloudflare. FILE has `dns_cloudflare_api_token`, a token with the permission Zone:DNS:Edit for the zones, or `dns_cloudflare_email` and `dns_cloudflare_api_key`, which can do everything in the account.
 
 - **`--dns-route53`**\
-  Amazon Route 53. The credentials come from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN`, then from the profile of `AWS_PROFILE` in `~/.aws/credentials` and `~/.aws/config`, and then from the role of the container or the machine. They need the permissions route53:ListHostedZones, route53:GetChange, and route53:ChangeResourceRecordSets.
+  Amazon Route 53. The credentials come from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN`, then from the profile of `AWS_PROFILE` in `~/.aws/credentials` and `~/.aws/config`, and then from the role of the container or the machine. They need the permissions route53:ListHostedZones, route53:ListResourceRecordSets, route53:ChangeResourceRecordSets, and route53:GetChange. The records of a name change together there, so waxseal reads them first, and those of others stay.
 
 - **`--dns-google`**, **`--dns-google-credentials FILE`**, **`--dns-google-project ID`**\
-  Google Cloud DNS. FILE is the JSON file of a service account. Without it, `GOOGLE_APPLICATION_CREDENTIALS` names one, then comes that of gcloud in `~/.config/gcloud`, and then the service account of the machine. ID is the project with the zones, if it is another one.
+  Google Cloud DNS. FILE is the JSON file of a service account. Without it, `GOOGLE_APPLICATION_CREDENTIALS` names one, then comes that of gcloud in `~/.config/gcloud`, and then the service account of the machine. ID is the project with the zones, if it is another one. The account needs the role DNS Administrator, or the permissions dns.managedZones.list, dns.changes.create, dns.changes.get, and those to list, create, update, and delete dns.resourceRecordSets.
 
 - **`--dns-desec`**, **`--dns-desec-credentials FILE`**\
-  deSEC. FILE has `dns_desec_token`.
+  deSEC. FILE has `dns_desec_token`. If that token has policies, they have to let it write the TXT records of these names.
 
 - **`--dns-infomaniak`**, **`--dns-infomaniak-credentials FILE`**\
   Infomaniak. FILE has `dns_infomaniak_token`.
@@ -405,13 +405,15 @@ A site gets a certificate by its names: `server_name` in nginx and teapot, Serve
 
 In nginx and teapot, a server without TLS gets an address for it, the two files of the certificate, and the settings of options-ssl-nginx.conf. If it has settings for TLS of its own, these stay, and it gets none of that file. For a redirect, its address for HTTP moves to a server of its own behind it. Where a server also has names that the certificate is not for, they are answered as before. A name without a server gets a copy of the server that has `default_server`, if there is one.
 
-In Apache, a virtual host without TLS stays, and gets a copy with TLS and the settings of options-ssl-apache.conf, in a file beside its own. A redirect in the old host that sends everybody to HTTPS is left out of the copy. Then the old host sends everybody to the new one, after its own rewrites.
+In Apache, a virtual host without TLS stays, and gets a copy with TLS and the settings of options-ssl-apache.conf, in a file beside its own. A redirect in the old host that sends everybody to HTTPS is left out of the copy. Then the old host sends everybody to the new one, after its own rewrites. Where it has rules for rewrites that do not run, as with "RewriteEngine off", the redirect comes ahead of them, and they still do not run. The new file has the mode, the owner, and the group of the old one.
 
 What waxseal adds to nginx ends with "# managed by Certbot", as with the original, so each of the two knows what the other wrote. All else in the files stays as it is, with its comments and its blanks. A file that a server includes stays too: if something in it has to change, the server gets its contents instead, so nothing changes for others that include it.
 
 The two files with settings for TLS are in `/etc/letsencrypt`. They allow TLS 1.2 and 1.3, with the ciphers that Mozilla recommends for most sites. waxseal writes each once, and never changes it afterwards.
 
-Each change is made so that a mistake cannot stop the server. First, the server checks the settings as they are, and an error there ends the run. Then waxseal copies the files that it is about to change, changes them, has the server check them, and has it read them. If the server refuses them, the old files come back. So they do after a challenge, and at the next run if one was cut off. The copies are in `/var/lib/letsencrypt/changes`, and rollback goes back to them. It takes back the changes of waxseal and not those of the original, and with them all that was changed in the same files since.
+Each change is made so that a mistake cannot stop the server. First, the server checks the settings as they are, and an error there ends the run. Then waxseal copies the files that it is about to change, changes them, has the server check them, and has it read them. If the server refuses them, the old files come back. So they do after a challenge, and at the next run if one was cut off. The copies are in `/var/lib/letsencrypt/changes`, and rollback goes back to them. It takes back the changes of waxseal and not those of the original. The copies go once the server has taken the old settings. If it does not take them, the new ones come back.
+
+Beside each copy is a checksum of what waxseal wrote. A file that somebody changed or deleted since stays as it is, whatever is taken back. The copy of what was there before stays too, in a folder whose name begins with "left-", and a message names both.
 
 ## When a certificate is due
 
@@ -461,7 +463,9 @@ A new certificate is complete on the disk before the links change, and they chan
 
 ## Limits
 
-Of the plug-ins for the DNS, those of Debian are here, and those for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud are not. For these, `--manual-auth-hook` can run a command of yours. `--dns-route53` cannot take on a role, sign in with SSO, or run a `credential_process` by itself: put the credentials into the environment with "aws configure export-credentials". `--dns-google` takes those of a service account, of a user, and of a machine of Google's, and none of another cloud.
+Of the plug-ins for the DNS, those of Debian are here, and those for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud are not. For these, `--manual-auth-hook` can run a command of yours. `--dns-route53` cannot take on a role, sign in with SSO, or run a `credential_process` by itself: put the credentials into the environment with "aws configure export-credentials". Where the TXT records of a name have a routing policy, it changes none of them. `--dns-google` takes those of a service account, of a user, and of a machine of Google's, and none of another cloud.
+
+Route 53 and Google refuse a change if the records of the name are no longer those that waxseal read, and it reads them again. deSEC has no such condition: waxseal looks whether its own record is there after each change, but if somebody else changes the TXT records of the same name in the very moment between its question and its change, that other change can be lost.
 
 Refused are `--auto-hsts`, which raises the time of Strict-Transport-Security step by step, `--apache-enmod`, `--apache-dismod`, `--apache-bin`, `--apache-logs-root`, `--debug`, `--init`, `--prepare`, and `--eff-email`.
 

@@ -25,6 +25,8 @@ SSLCipherSuite ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-E
 SSLHonorCipherOrder off
 SSLSessionTickets off
 ";
+/// Rules behind this one do not run. Those of files .htaccess still do.
+const STOP: &str = "RewriteRule ^ - [L]";
 const REDIRECT: &str = "RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]";
 
 /// A virtual host.
@@ -52,6 +54,22 @@ impl Host {
     fn tls(&self) -> bool {
         let last = self.all("sslengine").last();
         last.is_some_and(|own| own.word(0).eq_ignore_ascii_case("on"))
+    }
+    /// Whether its rules run.
+    fn rewrites(&self) -> bool {
+        let last = self.all("rewriteengine").last();
+        last.is_some_and(|own| own.word(0).eq_ignore_ascii_case("on"))
+    }
+    /// Whether it has rules that do not run, as it says nothing of them or that they are off. They
+    /// are not to begin with it when ours do.
+    fn sleeps(&self) -> bool {
+        !self.rewrites() && self.all("rewriterule").next().is_some()
+    }
+    /// Whether ours have to be ahead of its own, which do not run behind them.
+    fn stops(&self) -> bool {
+        let words = STOP.split(' ').skip(1);
+        self.all("rewriterule")
+            .any(|own| own.words.iter().eq(words.clone()))
     }
     fn on(&self, port: u16) -> bool {
         self.places.iter().any(|place| {
@@ -102,6 +120,10 @@ pub struct Apache {
     listens: BTreeSet<u16>,
     /// The patterns by which it reads files.
     includes: Vec<PathBuf>,
+    /// The first rule for requests outside of all virtual hosts, with its conditions.
+    rule: Option<Key>,
+    /// Whether the rules there run.
+    engine: bool,
 }
 impl Apache {
     pub fn open(run: &Run, root: &Path) -> Result<Self, String> {
@@ -158,6 +180,8 @@ impl Apache {
             hosts: Vec::new(),
             listens: BTreeSet::new(),
             includes: Vec::new(),
+            rule: None,
+            engine: false,
         };
         for path in files {
             if !own.files.contains(&path) {
@@ -175,6 +199,7 @@ impl Apache {
         self.hosts.clear();
         self.listens.clear();
         self.includes.clear();
+        (self.rule, self.engine) = (None, false);
         let mut seen = BTreeSet::new();
         for path in self.files.clone() {
             let file = self.open_file(&path)?;
@@ -259,6 +284,10 @@ impl Apache {
                     "include" | "includeoptional" => {
                         let path = self.root.join(self.full(own.word(0)));
                         self.includes.push(path);
+                    }
+                    "rewriteengine" => self.engine = own.word(0).eq_ignore_ascii_case("on"),
+                    "rewriterule" | "rewritecond" if self.rule.is_none() => {
+                        self.rule = Some((file.into(), own.from));
                     }
                     _ => {}
                 }
@@ -560,7 +589,8 @@ impl Apache {
             text.extend_from_slice(self.texts.text(&file));
         }
         text.extend(new);
-        self.texts.write(&path, text);
+        // Whoever may not read the one that it comes from may not read this one either.
+        self.texts.write_out_of(&path, text, &host.file);
         if linked && !self.texts.has(&link) {
             self.texts.link(&link, &path);
         }
@@ -584,20 +614,22 @@ impl Apache {
                 let to = own.words.iter().any(|word| word.starts_with("https://"));
                 own.name.starts_with("redirect") && to && own.words.iter().any(|word| word == "/")
             });
+            let on = host.rewrites();
             let known = |name: &&&String| {
                 let own = condition(name);
-                host.all("rewritecond").any(|there| there.word(1) == own)
+                on && host.all("rewritecond").any(|there| there.word(1) == own)
             };
             let open: Vec<_> = names.iter().filter(|name| !known(name)).collect();
             if sends || open.is_empty() {
                 continue;
             }
             self.enable("rewrite")?;
-            let on = host.all("rewriteengine").last();
-            let on = on.is_some_and(|own| own.word(0).eq_ignore_ascii_case("on"));
+            let engine = "RewriteEngine on".to_string();
+            let (sleeps, stops) = (host.sleeps(), host.stops());
+            let is_first = sleeps || stops;
             let mut lines = Vec::new();
-            if !on {
-                lines.push("RewriteEngine on".to_string());
+            if !on && !is_first {
+                lines.push(engine.clone());
             }
             for (index, name) in open.iter().enumerate() {
                 let or = if index + 1 < open.len() { " [OR]" } else { "" };
@@ -607,7 +639,19 @@ impl Apache {
                 ));
             }
             lines.push(REDIRECT.into());
-            self.texts.edit(&key.0, vec![append(&host, &lines)]);
+            let mut edits = Vec::new();
+            if is_first {
+                if !stops {
+                    lines.push(STOP.into());
+                }
+                edits.push(Edit::add(host.start, lines.join("\n") + "\n"));
+                // Behind the line that turns them off.
+                lines = if on { Vec::new() } else { vec![engine] };
+            }
+            if !lines.is_empty() {
+                edits.push(append(&host, &lines));
+            }
+            self.texts.edit(&key.0, edits);
         }
         self.read()
     }
@@ -617,6 +661,13 @@ fn condition(name: &str) -> String {
     match name.strip_prefix("*.") {
         None => format!("={name}"),
         Some(rest) => format!("^[^.]+\\.{}$", rest.replace('.', "\\.")),
+    }
+}
+/// Our first line, and the one that keeps those behind it from running, if there has to be one.
+fn begin(first: &str, stop: &str) -> String {
+    match stop {
+        "" => first.into(),
+        stop => format!("{first}{stop}\n"),
     }
 }
 /// Put lines at the end of a virtual host.
@@ -651,7 +702,8 @@ impl Site for Apache {
         let mut edits: BTreeMap<PathBuf, Vec<Edit>> = BTreeMap::new();
         for host in self.hosts.iter().filter(|own| own.on(self.port)) {
             let own = edits.entry(host.file.clone()).or_default();
-            own.push(Edit::add(host.start, first.clone()));
+            let stop = if host.sleeps() { STOP } else { "" };
+            own.push(Edit::add(host.start, begin(&first, stop)));
             own.push(Edit::add(host.end, last.clone()));
         }
         if edits.is_empty() {
@@ -663,7 +715,17 @@ impl Site for Apache {
             let main = self.files[0].clone();
             let file = self.texts.open(&main)?;
             let end = self.texts.text(&file).len();
-            let new = format!("\n{listens}{first}{last}");
+            let mut new = format!("\n{listens}");
+            match self.rule.clone() {
+                None => new += &first,
+                // The server asks the rules in their order.
+                Some((file, at)) => {
+                    let stop = if self.engine { "" } else { STOP };
+                    let own = edits.entry(file).or_default();
+                    own.push(Edit::add(at, begin(&first, stop)));
+                }
+            }
+            new += &last;
             edits.entry(file).or_default().push(Edit::add(end, new));
         }
         for (file, edits) in edits {

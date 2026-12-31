@@ -24,6 +24,8 @@ fn apache(sites: &str) -> Apache {
         hosts: Vec::new(),
         listens: BTreeSet::new(),
         includes: Vec::new(),
+        rule: None,
+        engine: false,
     };
     let main = "Listen 80\n<IfModule ssl_module>\nListen 443\n</IfModule>\nInclude sites/*.conf\n";
     own.texts.write(&files[0], main.into());
@@ -84,6 +86,53 @@ fn a_certificate_and_a_redirect() {
     assert!(plain.ends_with(end), "{plain}");
     own.enhance(&names, Extra::Redirect, &files()).unwrap();
     assert_eq!(text(&own, "/x/sites/a.conf"), plain);
+}
+
+/// Rules that were off stay off, with ours in their place, and ours count.
+#[test]
+fn rules_that_are_off_do_not_wake() {
+    let host = "<VirtualHost *:80>\nServerName a.test\nServerAlias b.test\nRewriteEngine off\n\
+                RewriteCond %{SERVER_NAME} =a.test\nRewriteRule ^ /old\n</VirtualHost>\n";
+    let ours = |name: &str| format!("RewriteCond %{{SERVER_NAME}} ={name}\n{REDIRECT}\n");
+    let (head, rest) = host.split_once('\n').unwrap();
+    let rest = rest.strip_suffix("</VirtualHost>\n").unwrap();
+    let mut own = apache(host);
+    let mut before = format!("{}{STOP}\n", ours("a.test"));
+    for (name, more) in [("a.test", ""), ("a.test", ""), ("b.test", &*ours("b.test"))] {
+        own.enhance(&[name.into()], Extra::Redirect, &files())
+            .unwrap();
+        before = format!("{more}{before}");
+        assert_eq!(
+            text(&own, "/x/sites/a.conf"),
+            format!("{head}\n{before}{rest}RewriteEngine on\n</VirtualHost>\n")
+        );
+    }
+
+    // The same for as long as a challenge takes, also where there is no virtual host.
+    let wanted = Wanted::new(crate::answer::Kind::Http, "a.test", "t", "text");
+    let place = |text: &str, word: &str| text.find(word).unwrap_or_else(|| panic!("{text}"));
+    for (sites, path) in [
+        (host, "/x/sites/a.conf"),
+        ("RewriteRule ^ /old\n", "/x/sites/a.conf"),
+    ] {
+        let mut own = apache(sites);
+        own.answer(std::slice::from_ref(&wanted)).unwrap();
+        let new = text(&own, path);
+        assert!(place(&new, "[END]") < place(&new, STOP), "{new}");
+        assert!(place(&new, STOP) < place(&new, "/old"), "{new}");
+    }
+}
+
+/// The new file of a site is for those who may read the old one.
+#[test]
+fn a_new_site_is_made_out_of_the_old_one() {
+    use crate::saved::New;
+    let mut own = apache("<VirtualHost *:80>\nServerName a.test\n</VirtualHost>\n");
+    own.deploy("a.test", &files()).unwrap();
+    let changes = own.texts.changes();
+    let new = &changes[Path::new("/x/sites/a-le-ssl.conf")];
+    let old = Path::new("/x/sites/a.conf");
+    assert!(matches!(new, New::Made(_, from) if from == old), "{new:?}");
 }
 
 #[test]

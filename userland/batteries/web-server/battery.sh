@@ -274,6 +274,8 @@ curl -sSk --resolve one.test:18099:127.0.0.1 https://one.test:18099/
 curl -sS --cacert two.pem --resolve a.two.test:18099:127.0.0.1 https://a.two.test:18099/
 nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
 nc -U words.sock
+curl -sSk --unix-socket told.sock https://a.two.test/
+curl -sSk --unix-socket open.sock https://a.two.test/
 cat streams.txt
 # Mail: clients that the server which decides does not let in, the first one behind STARTTLS.
 curl -sSkv --ssl-reqd --unix-socket imap.sock -u ben:secret imap://mail.test/ 2>&1 | grep '^[<>]'

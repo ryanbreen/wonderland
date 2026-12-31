@@ -1,9 +1,9 @@
 //! The folders of the certificates, their locks, and files that are whole or not there.
 use crate::{options::Options, talk::shown, Failure};
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{fchown, DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// The original takes the same locks, so the two never run at once.
@@ -153,13 +153,22 @@ pub fn lock_one(folder: &Path) -> Result<Lock, Failure> {
 
 /// Write a file that is not there yet, and wait until the disk has it.
 pub fn write_new(path: &Path, bytes: &[u8], mode: u32) -> io::Result<File> {
+    write_as(path, bytes, mode, |_| Ok(()))
+}
+/// The same, with something to do to the file before it has a byte in it.
+fn write_as(
+    path: &Path,
+    bytes: &[u8],
+    mode: u32,
+    first: impl FnOnce(&File) -> io::Result<()>,
+) -> io::Result<File> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(mode)
         .open(path)?;
-    let written = file
-        .write_all(bytes)
+    let written = first(&file)
+        .and_then(|()| file.write_all(bytes))
         .and_then(|()| bu_sys::sync_file(&file, false));
     if let Err(error) = written {
         let _ = std::fs::remove_file(path);
@@ -167,16 +176,49 @@ pub fn write_new(path: &Path, bytes: &[u8], mode: u32) -> io::Result<File> {
     }
     Ok(file)
 }
-/// Put a file in the place of another in one step.
+/// Put a file in the place of another in one step. It keeps the mode of that one.
 pub fn replace(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    let old = std::fs::metadata(path).ok();
+    exchange(path, bytes, mode, |file| match &old {
+        Some(old) => file.set_permissions(old.permissions()),
+        None => Ok(()),
+    })
+}
+/// The same with the mode, the owner, and the group of another file, all from before the first
+/// byte is in it. Without one, everybody can read it.
+pub fn replace_like(path: &Path, bytes: &[u8], like: Option<&Metadata>) -> io::Result<()> {
+    let mode = if like.is_some() { 0o600 } else { 0o644 };
+    exchange(path, bytes, mode, |file| {
+        let Some(like) = like else {
+            return Ok(());
+        };
+        let now = file.metadata()?;
+        if (now.uid(), now.gid()) != (like.uid(), like.gid()) {
+            fchown(file, Some(like.uid()), Some(like.gid()))?;
+        }
+        // A change of the owner takes some bits away, so the mode comes last.
+        file.set_permissions(PermissionsExt::from_mode(like.mode() & 0o7777))
+    })
+}
+/// Where the new file is until it is whole.
+fn new_of(path: &Path) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let new = path.with_file_name(format!(".{name}.new"));
-    // One that a run left when it was cut off.
+    path.with_file_name(format!(".{name}.new"))
+}
+/// Delete what a run left of a file when it was cut off.
+pub fn sweep(path: &Path) {
+    let real = std::fs::canonicalize(path);
+    let _ = std::fs::remove_file(new_of(real.as_deref().unwrap_or(path)));
+}
+fn exchange(
+    path: &Path,
+    bytes: &[u8],
+    mode: u32,
+    first: impl FnOnce(&File) -> io::Result<()>,
+) -> io::Result<()> {
+    let new = new_of(path);
     let _ = std::fs::remove_file(&new);
-    let file = write_new(&new, bytes, mode)?;
-    if let Ok(old) = std::fs::metadata(path) {
-        file.set_permissions(old.permissions())?;
-    }
+    write_as(&new, bytes, mode, first)?;
     if let Err(error) = std::fs::rename(&new, path) {
         let _ = std::fs::remove_file(&new);
         return Err(error);

@@ -146,6 +146,8 @@ impl Edit {
 pub struct Texts {
     now: BTreeMap<PathBuf, Vec<u8>>,
     changed: BTreeSet<PathBuf>,
+    /// The files that others were made out of.
+    made: BTreeMap<PathBuf, PathBuf>,
     links: BTreeMap<PathBuf, PathBuf>,
 }
 impl Texts {
@@ -175,6 +177,11 @@ impl Texts {
         self.now.insert(path.into(), text);
         self.changed.insert(path.into());
     }
+    /// Write a file that is made out of another, and is for the same users.
+    pub fn write_out_of(&mut self, path: &Path, text: Vec<u8>, from: &Path) {
+        self.made.insert(path.into(), from.into());
+        self.write(path, text);
+    }
     pub fn link(&mut self, path: &Path, to: &Path) {
         self.links.insert(path.into(), to.into());
     }
@@ -189,7 +196,14 @@ impl Texts {
     /// All that is to change on the disk.
     pub fn changes(&self) -> Changes {
         let texts = self.changed.iter();
-        let texts = texts.map(|path| (path.clone(), New::Text(self.text(path).to_vec())));
+        let texts = texts.map(|path| {
+            let text = self.text(path).to_vec();
+            let new = match self.made.get(path) {
+                Some(from) => New::Made(text, from.clone()),
+                None => New::Text(text),
+            };
+            (path.clone(), new)
+        });
         let links = self.links.iter();
         let links = links.map(|(path, to)| (path.clone(), New::Link(to.clone())));
         texts.chain(links).collect()
@@ -429,8 +443,8 @@ impl Kind {
         })
     }
     /// Write changes, and have the server take them. If it does not, they are gone again.
-    fn change<'r>(self, run: &'r Run<'r>, site: &dyn Site) -> Result<Open<'r>, Failure> {
-        let open = saved::change(run, self, &site.texts().changes())?;
+    fn change<'r>(self, run: &'r Run<'r>, changes: &Changes) -> Result<Open<'r>, Failure> {
+        let open = saved::change(run, self, changes)?;
         self.test(run).map_err(Failure::Plain)?;
         stop::check()?;
         if let Err(reason) = self.reload(run) {
@@ -460,7 +474,7 @@ impl Drop for Held<'_> {
 pub fn put<'r>(run: &'r Run<'r>, kind: Kind, wanted: &[Wanted]) -> Result<Held<'r>, Failure> {
     let mut site = kind.open(run)?;
     site.answer(wanted).map_err(Failure::Plain)?;
-    let open = Some(kind.change(run, &*site)?);
+    let open = Some(kind.change(run, &site.texts().changes())?);
     Ok(Held { run, kind, open })
 }
 
@@ -566,7 +580,7 @@ pub fn install(
             // The files of the certificate can be new behind the same names.
             kind.reload(run).map_err(Failure::Plain)?;
         } else {
-            kind.change(run, &*site)?.keep()?;
+            kind.change(run, &site.texts().changes())?.keep()?;
         }
         Ok(placed)
     };
@@ -606,7 +620,7 @@ fn enhance(
         ));
         return Ok(());
     }
-    kind.change(run, &*site)?.keep()
+    kind.change(run, &site.texts().changes())?.keep()
 }
 
 /// The certificate that --cert-name names, or that the user picks.
@@ -713,9 +727,17 @@ pub fn enhance_only(run: &Run) -> Result<(), Failure> {
 pub fn rollback(run: &Run) -> Result<(), Failure> {
     saved::mend(run)?;
     let count = run.options.number("checkpoints").unwrap_or(1);
-    for kind in saved::rollback(run, count.try_into().unwrap_or(usize::MAX))? {
-        kind.test(run).map_err(Failure::Plain)?;
-        kind.reload(run).map_err(Failure::Plain)?;
+    for (kind, undo) in saved::rollback(run, count.try_into().unwrap_or(usize::MAX))? {
+        // The copies are there until the server has taken the old settings. If it does not, the
+        // new ones come back.
+        let open = kind.change(run, &undo.changes).inspect_err(|_| {
+            run.talk.error(&format!(
+                "{} did not take its old settings, so they stay as they were before this rollback.",
+                kind.title()
+            ));
+        })?;
+        open.settle()?;
+        undo.finish(run)?;
     }
     Ok(())
 }

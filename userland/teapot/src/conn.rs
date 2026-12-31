@@ -255,8 +255,11 @@ impl Connection {
             }
             match &mut self.state {
                 State::Preface => {
-                    if !std::mem::take(&mut is_readable) || !self.preface(shared)? {
+                    if !std::mem::take(&mut is_readable) && !self.stream.has_news() {
                         return Some(Interest::Read);
+                    }
+                    if !self.preface(shared)? {
+                        continue;
                     }
                     is_readable = matches!(self.state, State::Greeting) && self.is_fresh;
                     self.is_fresh &= !is_readable;
@@ -282,6 +285,7 @@ impl Connection {
                         self.settle_agreed(agreed, refusal);
                     }
                     self.begin_requests();
+                    self.take_ahead(shared)?;
                     is_readable = true;
                 }
                 State::Idle | State::Head => {
@@ -403,7 +407,9 @@ impl Connection {
                         }
                         self.is_fresh = !self.input.is_empty();
                         self.begin_requests();
-                        if self.stream.put_back(&mut self.input) {
+                        // Another listener can have seen to TLS.
+                        let is_open = self.link.agreed.get().is_some();
+                        if !is_open && self.stream.put_back(&mut self.input) {
                             self.state = State::Greeting;
                         }
                         return Some(true);
@@ -464,6 +470,7 @@ impl Connection {
                     self.settle_agreed(agreed, None);
                 }
                 self.begin_requests();
+                self.take_ahead(shared)?;
                 return Some(None);
             }
             Greeting::Plain(count) => {
@@ -471,6 +478,7 @@ impl Connection {
                 self.input.extend(&shared.room[..count]);
                 self.is_fresh = true;
                 self.begin_requests();
+                self.take_ahead(shared)?;
                 return Some(None);
             }
             Greeting::Gone => "peer closed connection in SSL handshake".into(),
@@ -510,6 +518,13 @@ impl Connection {
         }
     }
 
+    /// Take the rest of what came ahead of everything else, of which the system does not tell.
+    fn take_ahead(&mut self, shared: &mut Shared) -> Option<()> {
+        while self.stream.has_ahead() && !self.stream.is_over() {
+            self.receive(shared)?;
+        }
+        Some(())
+    }
     /// Whether there is something to read, the end included.
     fn may_read(&self, is_readable: &mut bool) -> bool {
         std::mem::take(is_readable) || self.stream.is_over()

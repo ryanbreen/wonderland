@@ -1,6 +1,6 @@
 //! A client of a mail block: it says who it is, a server of HTTP says where that user belongs, and
 //! once the server of mail there has the user, the two talk with each other as in a stream block.
-use super::{silent, toward::origin, Session, Stage, Turn};
+use super::{silent, toward::origin, Session, Stage, Turn, DAY};
 use crate::{
     callers::{admit, Detail, Refusal},
     conf::*,
@@ -29,7 +29,6 @@ use std::{
 const COMMAND: usize = 4096;
 /// The least time between two questions about a user who has to wait.
 const PAUSE: Duration = Duration::from_secs(1);
-const DAY: Duration = Duration::from_secs(24 * 3600);
 const IN_AUTH: &str = " while in auth state";
 const ASKS: &str = " while in http auth state";
 const HEARS: &str = " while reading response from upstream";
@@ -360,15 +359,21 @@ impl Offer<'_> {
         };
         own & way != 0
     }
+    /// Whether a client may send its password as it is, with a command of the protocol itself:
+    /// LOGIN, or USER and PASS.
+    fn may_say_password(&self) -> bool {
+        self.may_login() && self.has(login::PLAIN)
+    }
+    /// Whether LOGIN of SASL is one of the ways. With POP3 it belongs to `plain`.
+    fn has_login(&self) -> bool {
+        let is_pop = self.kind == Mailing::Pop3;
+        self.has(login::LOGIN) || is_pop && self.has(login::PLAIN)
+    }
     /// The ways to log in that clients hear of.
     fn ways(&self) -> Vec<&'static str> {
-        let is_pop = self.kind == Mailing::Pop3;
         let all = [
             ("PLAIN", self.has(login::PLAIN)),
-            (
-                "LOGIN",
-                self.has(login::LOGIN) || is_pop && self.has(login::PLAIN),
-            ),
+            ("LOGIN", self.has_login()),
             ("CRAM-MD5", self.has(login::CRAM)),
             ("EXTERNAL", self.has(login::EXTERNAL)),
         ];
@@ -389,7 +394,7 @@ impl Offer<'_> {
                 if self.may_upgrade() {
                     line.extend(b" STARTTLS");
                 }
-                if !self.may_login() {
+                if !self.may_say_password() {
                     line.extend(b" LOGINDISABLED");
                 }
                 line.extend(b"\r\n");
@@ -398,7 +403,7 @@ impl Offer<'_> {
             Mailing::Pop3 => {
                 let mut text = b"+OK Capability list follows\r\n".to_vec();
                 for own in self.mail.pop3_capabilities.iter() {
-                    if self.may_login() || !own.eq_ignore_ascii_case(b"USER") {
+                    if self.may_say_password() || !own.eq_ignore_ascii_case(b"USER") {
                         text.extend([own, &b"\r\n"[..]].concat());
                     }
                 }
@@ -695,7 +700,9 @@ impl Session {
                 mail.step = Step::Upgrade;
                 done
             }
-            b"LOGIN" if offer.may_login() && own.words.len() == 2 && !own.words[0].is_empty() => {
+            b"LOGIN"
+                if offer.may_say_password() && own.words.len() == 2 && !own.words[0].is_empty() =>
+            {
                 mail.password = own.words.pop().unwrap_or_default();
                 (mail.user, mail.way) = (own.words.pop(), Way::Plain);
                 self.begin_login(mail)?;
@@ -728,11 +735,11 @@ impl Session {
                 mail.forget();
                 self.begin_auth(mail, offer, &own)?
             }
-            b"USER" if offer.may_login() && !has_user && !own.words.is_empty() => {
+            b"USER" if offer.may_say_password() && !has_user && !own.words.is_empty() => {
                 mail.user = Some(own.rest);
                 ok()
             }
-            b"PASS" if has_user && !own.rest.is_empty() => {
+            b"PASS" if offer.may_say_password() && has_user && !own.rest.is_empty() => {
                 (mail.password, mail.way) = (own.rest, Way::Plain);
                 self.begin_login(mail)?;
                 Vec::new()
@@ -815,8 +822,8 @@ impl Session {
             return Err(Wrong::Command);
         }
         let (ask, prompt) = match &way.to_ascii_uppercase()[..] {
-            b"PLAIN" => (Ask::Both, Vec::new()),
-            b"LOGIN" => (Ask::User, USER.into()),
+            b"PLAIN" if offer.has(login::PLAIN) => (Ask::Both, Vec::new()),
+            b"LOGIN" if offer.has_login() => (Ask::User, USER.into()),
             b"CRAM-MD5" if offer.has(login::CRAM) && first.is_none() => {
                 if mail.salt.is_empty() {
                     mail.season();

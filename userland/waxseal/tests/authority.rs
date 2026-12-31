@@ -167,12 +167,20 @@ fn hooks_answer_the_challenges() {
          '{shown}'/said"
     );
     let get = |more: &[&str]| {
-        let first = ["certonly", "--agree-tos", "--manual", "-d", "a.test,*.a.test"];
+        let first = [
+            "certonly",
+            "--agree-tos",
+            "--manual",
+            "-d",
+            "a.test,*.a.test",
+        ];
         place.run(&[&first[..], more].concat())
     };
     bad(get(&[]), "--manual-auth-hook");
     let hooks = ["--manual-auth-hook", &first, "--manual-cleanup-hook", &last];
-    good(get(&[&hooks[..], &["--preferred-challenges", "dns"]].concat()));
+    good(get(
+        &[&hooks[..], &["--preferred-challenges", "dns"]].concat()
+    ));
     let said = || fs::read_to_string(records.join("said")).unwrap();
     assert_eq!(said(), "1 of a.test,a.test\n0 of a.test,a.test\n");
     assert_eq!(names(&records), 1);
@@ -181,7 +189,14 @@ fn hooks_answer_the_challenges() {
     assert_eq!(said().lines().count(), 4);
     assert_eq!(place.link("a.test/cert.pem"), "cert2.pem");
     // Nothing answers where a web server would be, and what was made goes all the same.
-    let star = ["certonly", "--manual", "--preferred-challenges", "http", "-d", "*.b.test"];
+    let star = [
+        "certonly",
+        "--manual",
+        "--preferred-challenges",
+        "http",
+        "-d",
+        "*.b.test",
+    ];
     let output = place.run(&[&star[..], &hooks[..]].concat());
     bad(output, "does not support any combination");
     let output = place.run(&[&["certonly", "--manual", "-d", "b.test"], &hooks[..]].concat());
@@ -306,6 +321,65 @@ fn a_profile_that_is_required_has_to_be_offered() {
     let place = Place::new("profile");
     let output = place.get(&["-d", "site.test", "--required-profile", "short"]);
     bad(output, "does not offer the required profile \"short\"");
+}
+
+/// The copies of the old settings are there until the server has taken them, and a file that
+/// somebody else changed since stays.
+#[test]
+fn a_rollback_asks_the_server_first() {
+    let place = Place::new("rollback");
+    good(place.get(&["-d", "site.test"]));
+    let root = place.root.join("nginx");
+    fs::create_dir(&root).unwrap();
+    let conf = root.join("nginx.conf");
+    let old = "events {}\nhttp {\n    server {\n        listen 80;\n        server_name site.test;\n    }\n}\n";
+    fs::write(&conf, old).unwrap();
+    // It has nothing against the new settings.
+    let (control, refuses) = (place.root.join("control"), place.root.join("refuses"));
+    let text = format!(
+        "#!/bin/sh\n[ ! -e '{}' ] || grep -q ssl_certificate '{}'\n",
+        refuses.display(),
+        conf.display()
+    );
+    fs::write(&control, text).unwrap();
+    fs::set_permissions(&control, fs::Permissions::from_mode(0o755)).unwrap();
+    let nginx = |args: &[&str]| {
+        let mut command = place.command(args);
+        command.arg("--nginx-ctl").arg(&control);
+        command.arg("--nginx-server-root").arg(&root);
+        command.args(["--nginx-sleep-seconds", "0"]);
+        command.output().unwrap()
+    };
+    let install = || {
+        good(nginx(&[
+            "install",
+            "--nginx",
+            "--no-redirect",
+            "--cert-name",
+            "site.test",
+        ]));
+        fs::read_to_string(&conf).unwrap()
+    };
+    let new = install();
+    assert!(new.contains("ssl_certificate"), "{new}");
+    fs::write(&refuses, "").unwrap();
+    bad(nginx(&["rollback"]), "did not take its old settings");
+    assert_eq!(fs::read_to_string(&conf).unwrap(), new);
+    fs::remove_file(&refuses).unwrap();
+    good(nginx(&["rollback"]));
+    assert_eq!(fs::read_to_string(&conf).unwrap(), old);
+    let changes = place.root.join("work/changes");
+    assert_eq!(names(&changes), 0);
+
+    let other = install() + "# of the administrator\n";
+    fs::write(&conf, &other).unwrap();
+    let output = nginx(&["rollback"]);
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    good(output);
+    assert_eq!(fs::read_to_string(&conf).unwrap(), other);
+    let copy = said.lines().last().and_then(|own| own.rsplit(' ').next());
+    assert_eq!(fs::read_to_string(copy.unwrap()).unwrap(), old, "{said}");
+    assert!(said.contains(conf.to_str().unwrap()), "{said}");
 }
 
 #[test]

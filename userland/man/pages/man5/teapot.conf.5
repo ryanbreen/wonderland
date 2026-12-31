@@ -1254,6 +1254,9 @@ Send TEXT, which can have variables, and close the connection.
 listen has the words of http that fit, such as ssl, proxy_protocol, reuseport, backlog, rcvbuf, sndbuf, so_keepalive, and bind, and udp for datagrams. All datagrams of one client to one such line are a session. With server_name and TLS, the name that the client asks for chooses
 among the servers of an address, as in http, and default_server is the one for all others.
 .PP
+Before the name is known, a client has to pass the rules of the default server: allow, deny, limit_conn, and set_real_ip_from. If the name chooses another server, the client has to pass
+the rules of that one too, and pass leads to those of the next listen line. So a default server with "deny all" keeps everybody out, whatever name they ask for.
+.PP
 These are for both kinds:
 .TP
 .BR proxy_timeout " TIME"
@@ -1339,7 +1342,7 @@ How long a client has for each command (default 60s), and after how many errors 
 Whether a client can begin TLS itself, or has to before it logs in (default off). It needs ssl_certificate and ssl_certificate_key. What a client sends behind the command and ahead of TLS counts for nothing. For TLS from the first byte, listen has ssl.
 .TP
 .BR imap_auth " WAY ..., " pop3_auth " WAY ..., " smtp_auth " WAY ..."
-How a client can log in: plain (the default, and login beside it with smtp), login, cram\-md5, apop with POP3, external, and none with SMTP, for clients that need not log in. With plain, LOGIN, AUTHENTICATE, USER, and PASS work as well.
+How a client can log in: plain (the default, and login beside it with smtp), login, cram\-md5, apop with POP3, external, and none with SMTP, for clients that need not log in. A way that is not here is refused. With plain, a client of IMAP can also use the command LOGIN, and one of POP3 USER with PASS, and AUTH LOGIN.
 .TP
 .BR imap_capabilities " WORD ..., " pop3_capabilities " WORD ..., " smtp_capabilities " TEXT ..."
 What a client hears that the servers behind this one can do. The defaults are IMAP4 IMAP4rev1 UIDPLUS, and TOP USER UIDL, and nothing for SMTP.
@@ -2082,6 +2085,10 @@ In $ssl_client_s_dn and $ssl_client_i_dn, and in those with _legacy, a rare attr
 .PP
 Neither server puts a number of its own into a question to a responder (the nonce of RFC 8954), so that someone in between can give an older answer again until its time is over, and one that names no end for good. The answers of responders come over http://, as their signatures protect them; https:// is an error here as there.
 The original staples an answer without an end for as long as nothing better comes. Here it goes after 70 minutes.
+.PP
+In stream, the original asks allow, deny, limit_conn, and set_real_ip_from only of the default server of an address, whatever name the client asks for. Here a server that a name chose has its own say too. So a name that has a "deny" of its own is shut, and set_real_ip_from has to be in each server that needs it.
+.PP
+In mail, the original takes a password in plain text or by LOGIN whatever imap_auth, pop3_auth, and smtp_auth say, and only does not offer it. Here a way that they do not name is refused. If clients log in that way, name it, as in imap_auth plain cram\-md5.
 .PP
 Ciphersuites of ssl_conf_command counts for each server by its name. The original goes by that of the server for unknown names.
 .PP

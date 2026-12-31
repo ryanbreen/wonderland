@@ -1585,6 +1585,8 @@ A server in stream has one or more listen lines, and one of these three:
 
 listen has the words of http that fit, such as ssl, `proxy_protocol`, reuseport, backlog, rcvbuf, sndbuf, `so_keepalive`, and bind, and udp for datagrams. All datagrams of one client to one such line are a session. With `server_name` and TLS, the name that the client asks for chooses among the servers of an address, as in http, and `default_server` is the one for all others.
 
+Before the name is known, a client has to pass the rules of the default server: allow, deny, `limit_conn`, and `set_real_ip_from`. If the name chooses another server, the client has to pass the rules of that one too, and pass leads to those of the next listen line. So a default server with "deny all" keeps everybody out, whatever name they ask for.
+
 These are for both kinds:
 
 - **`proxy_timeout TIME`**\
@@ -1669,7 +1671,7 @@ A server in mail takes clients of IMAP, POP3, or SMTP, asks a server that speaks
   Whether a client can begin TLS itself, or has to before it logs in (default off). It needs `ssl_certificate` and `ssl_certificate_key`. What a client sends behind the command and ahead of TLS counts for nothing. For TLS from the first byte, listen has ssl.
 
 - **`imap_auth WAY ...`**, **`pop3_auth WAY ...`**, **`smtp_auth WAY ...`**\
-  How a client can log in: plain (the default, and login beside it with smtp), login, cram-md5, apop with POP3, external, and none with SMTP, for clients that need not log in. With plain, LOGIN, AUTHENTICATE, USER, and PASS work as well.
+  How a client can log in: plain (the default, and login beside it with smtp), login, cram-md5, apop with POP3, external, and none with SMTP, for clients that need not log in. A way that is not here is refused. With plain, a client of IMAP can also use the command LOGIN, and one of POP3 USER with PASS, and AUTH LOGIN.
 
 - **`imap_capabilities WORD ...`**, **`pop3_capabilities WORD ...`**, **`smtp_capabilities TEXT ...`**\
   What a client hears that the servers behind this one can do. The defaults are IMAP4 IMAP4rev1 UIDPLUS, and TOP USER UIDL, and nothing for SMTP.
@@ -1790,6 +1792,10 @@ Of two certificates for ECDSA in one server, the original uses only the last. He
 With `ssl_verify_client`, what a client showed counts only at the server that its handshake was for. A request over the same connection for another one gets 421 if either of the two asks for certificates. The original lets it in if that other one asks for none, and also at one with other authorities if the handshake named no server, or an unknown one. It goes by the names, so that a second name of the same server gets 421 there, and is let in here. For a server without a certificate of its own, the original looks at certificates as the server for unknown names says: a client is asked for one where `ssl_verify_client` is off, one of an authority that only the other server knows gets in, and where that one asks for none, nobody does. Here the server's own directives count, and it does not start with `ssl_verify_client` on or optional and without `ssl_client_certificate`. A session that began at another server gets a full handshake. The original goes on with it if the second server asks for no certificates, and else answers 421, or ends the connection. In the original, a client that had no certificate, and comes back with one and with its ticket, gets 400 until that is too old. A certificate of a client can have a key for RSA, for EdDSA, or for ECDSA with a curve that TLS 1.3 has; one for DSA, ML-DSA, or secp256k1 counts as none. One that comes by way of an authority with constraints on names, or with policies that it insists on, is wrong. A session of a client whose certificate was wrong is not kept. A file for `ssl_crl` without a list in it is an error, where the original starts. With `optional_no_ca` and `ssl_crl`, a client whose chain ends in an unknown certificate that signed itself gets in, and `$ssl_client_verify` is FAILED:self-signed certificate in certificate chain. The original answers 400. `$ssl_client_cert` in `proxy_set_header` is one field that an application can read. That of the original has ends of lines in it, and a server behind it that is strict, such as nginx, answers 400. In `$ssl_client_s_dn` and `$ssl_client_i_dn`, and in those with `_legacy`, a rare attribute such as info has its number for a name, as in `0.9.2342.19200300.100.1.4=#0C04696E666F`, where the original writes `info=info`.
 
 Neither server puts a number of its own into a question to a responder (the nonce of RFC 8954), so that someone in between can give an older answer again until its time is over, and one that names no end for good. The answers of responders come over http://, as their signatures protect them; https:// is an error here as there. The original staples an answer without an end for as long as nothing better comes. Here it goes after 70 minutes.
+
+In stream, the original asks allow, deny, `limit_conn`, and `set_real_ip_from` only of the default server of an address, whatever name the client asks for. Here a server that a name chose has its own say too. So a name that has a "deny" of its own is shut, and `set_real_ip_from` has to be in each server that needs it.
+
+In mail, the original takes a password in plain text or by LOGIN whatever `imap_auth`, `pop3_auth`, and `smtp_auth` say, and only does not offer it. Here a way that they do not name is refused. If clients log in that way, name it, as in `imap_auth` plain cram-md5.
 
 Ciphersuites of `ssl_conf_command` counts for each server by its name. The original goes by that of the server for unknown names.
 

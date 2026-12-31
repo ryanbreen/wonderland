@@ -375,6 +375,19 @@ impl Exchange {
         Ok(if is_dry { Duration::ZERO } else { time })
     }
 
+    /// Ask for the connection again, for a server that has it now in the place of another one.
+    /// What it counted where this one counts too gives way, so that nothing counts twice.
+    pub fn limit_again(&mut self) -> Result<(), u16> {
+        let (settings, config) = (self.settings(), Rc::clone(&self.config));
+        let own = settings.limit_conn.iter();
+        let own: Vec<_> = own
+            .filter_map(|(number, _)| config.memory.limits[*number].as_ref())
+            .collect();
+        self.holds
+            .retain(|hold| !own.iter().any(|zone| Rc::ptr_eq(&zone.table, &hold.table)));
+        self.connection_limit = None;
+        self.limit_connections()
+    }
     /// limit_conn: count the connection as long as this request lasts, or give the code for one
     /// too many.
     pub fn limit_connections(&mut self) -> Result<(), u16> {

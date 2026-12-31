@@ -799,9 +799,14 @@ impl Worker {
             pipelined: Cell::new(false),
             doing: Cell::new(Doing::Waits),
             left: Cell::new(0),
+            // The header of the PROXY protocol that comes here counts, and not an earlier one.
             origin: earlier
                 .as_ref()
+                .filter(|_| !own.is_proxied)
                 .map_or_else(OnceCell::new, |own| own.origin.clone()),
+            held: earlier
+                .as_ref()
+                .map_or_else(Default::default, |own| own.held.take().into()),
             is_plain: Cell::new(false),
             agreed: earlier
                 .as_ref()
@@ -1115,17 +1120,27 @@ impl Worker {
         let Some(door) = client.into_door() else {
             return;
         };
-        // The numbers of the listeners are those of its configuration.
-        let is_new = !Rc::ptr_eq(&door.config.listeners, &self.config.listeners);
-        if is_new || self.passes == PASSES {
-            let why = if is_new {
-                "the configuration changed"
-            } else {
-                "a cycle"
+        // The numbers of the listeners are those of its configuration. After a reload, the client
+        // goes to the listener that has the address now.
+        let (old, new) = (&door.config.listeners, &self.config.listeners);
+        let found = match Rc::ptr_eq(old, new) {
+            true => Some(number),
+            false => {
+                let old = &old[number];
+                new.iter().position(|own| {
+                    let is_stream = !own.is_quic() && !own.is_datagram();
+                    is_stream && own.world() == old.world() && own.address() == old.address()
+                })
+            }
+        };
+        let Some(number) = found.filter(|_| self.passes < PASSES) else {
+            let why = match found {
+                None => "the address is gone from the configuration",
+                Some(_) => "a cycle",
             };
             let text = format!("{why} while passing connection to port{}", door.link.whom());
             return self.log(Level::Error, &text);
-        }
+        };
         let arrival = Arrival {
             peer: door.link.peer.get(),
             local: door.link.local,

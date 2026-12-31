@@ -161,6 +161,22 @@ trait Provider {
         Ok(false)
     }
 }
+/// How often to begin again where somebody else changes the records of a name at the same time.
+const TRIES: u64 = 6;
+/// Change the records of a name that a provider only changes together. A step reads them, writes
+/// them with one of ours more or less, and says whether they are as they should be. If they
+/// changed in between, the provider wrote nothing, and the step reads them again.
+fn change(name: &str, mut step: impl FnMut() -> Result<bool, Failure>) -> Result<(), Failure> {
+    for tries in 0..TRIES {
+        stop::sleep(Duration::from_millis(tries * tries * 200))?;
+        if step()? {
+            return Ok(());
+        }
+    }
+    Err(Failure::Plain(format!(
+        "The TXT records of {name} changed each time that waxseal was about to change them"
+    )))
+}
 /// The records of one order. They are gone once this is dropped.
 pub struct Records<'r> {
     run: &'r Run<'r>,
