@@ -1,0 +1,9 @@
+link add link d0 t0 type macsec
+link add link d0 t0 type macsec port 11 encrypt on
+link add link d0 t0 type macsec address 02:00:00:00:00:01 port 11 cipher gcm-aes-256 icvlen 16
+link add link d0 t0 type macsec sci 0200000000010001 cipher gcm-aes-xpn-128 encrypt off send_sci on end_station off scb off protect on replay on window 5 validate strict encodingsa 2
+link add link d0 t0 type macsec cipher gcm-aes-xpn-256 validate check offload mac
+link add link d0 t0 type macsec window 5
+link add link d0 t0 type macsec replay on
+link add link d0 t0 type macsec send_sci on end_station on
+link add link d0 t0 type macsec encodingsa 4

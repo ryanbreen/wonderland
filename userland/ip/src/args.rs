@@ -32,11 +32,7 @@ impl<'a> Words<'a> {
     }
     /// The value of an option before the object, called WHAT.
     pub fn given(&mut self, what: &str) -> Result<&'a [u8]> {
-        let missing = || {
-            let text = format!("Error: argument \"{what}\" is required");
-            say(&[text.as_bytes()], 255)
-        };
-        self.next().ok_or_else(missing)
+        self.next().ok_or_else(|| required(what))
     }
     pub fn on_off(&mut self, option: &str) -> Result<bool> {
         match self.value()? {
@@ -76,6 +72,12 @@ pub fn say(parts: &[&[u8]], status: u8) -> io::Error {
 }
 pub fn incomplete() -> io::Error {
     refuse("Command line is not complete. Try option \"help\"\n", 255)
+}
+pub fn required(what: &str) -> io::Error {
+    say(
+        &[b"Error: argument \"", what.as_bytes(), b"\" is required"],
+        255,
+    )
 }
 pub fn wrong(word: &[u8], why: &str) -> io::Error {
     say(

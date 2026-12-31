@@ -1,0 +1,3 @@
+56: a0: <BROADCAST,MULTICAST> mtu 1500 state DOWN qlen 1000
+    link/ether 02:00:00:00:00:38 brd ff:ff:ff:ff:ff:ff
+    amt gateway gateway_port 2268 relay_port 2268 local 10.1.0.2 discovery 10.1.0.9 dev d0 max_tunnels 128 

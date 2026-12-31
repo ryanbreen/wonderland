@@ -80,6 +80,12 @@ pub fn ipc_create(kind: Ipc, key: i64, size: u64, mode: u32) -> Result<i32> {
     backend::get(kind, key, size, mode & 0o777 | 0o3000)
 }
 
+/// The segment that has a key, of at least this size. It is made when there is
+/// none.
+pub(crate) fn ipc_shared(key: i64, size: u64, mode: u32) -> Result<i32> {
+    backend::get(Ipc::Memory, key, size, mode & 0o777 | 0o1000)
+}
+
 /// The object that has a key. The key is not 0, which would make an object.
 pub fn ipc_find(kind: Ipc, key: i64) -> Result<i32> {
     if key == 0 {

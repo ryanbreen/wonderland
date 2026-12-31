@@ -5033,6 +5033,7 @@ name = "ntpd"
 version = "0.1.1"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-diag",
  "bu-inet",
  "bu-mac",
@@ -5042,6 +5043,7 @@ dependencies = [
  "bu-sys",
  "bu-syslog",
  "bu-time",
+ "bu-tls",
 ]
 
 [[package]]

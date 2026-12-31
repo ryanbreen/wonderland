@@ -1734,40 +1734,6 @@
       }
     },
     {
-      "id": "refuse-kind-gre",
-      "argv": [
-        "link",
-        "add",
-        "x0",
-        "type",
-        "gre",
-        "local",
-        "127.5.0.1"
-      ],
-      "source": "manual",
-      "fixture": "kinds",
-      "env": {
-        "BU_NETCFG_ROOT": "."
-      }
-    },
-    {
-      "id": "refuse-kind-arguments",
-      "argv": [
-        "link",
-        "add",
-        "x0",
-        "type",
-        "macsec",
-        "port",
-        "5"
-      ],
-      "source": "manual",
-      "fixture": "kinds",
-      "env": {
-        "BU_NETCFG_ROOT": "."
-      }
-    },
-    {
       "id": "addr-restore",
       "argv": [
         "addr",
@@ -2824,6 +2790,46 @@
         "BU_NETCFG_ROOT": "."
       }
     },
-    {"id": "color-dark", "argv": ["-c", "-4", "addr", "show", "lo"], "source": "gnu", "fixture": "net", "env": {"BU_NETCFG_ROOT": ".", "LOOPBACK_PEER": "1", "COLORFGBG": "15;0"}}
+    {"id": "color-dark", "argv": ["-c", "-4", "addr", "show", "lo"], "source": "gnu", "fixture": "net", "env": {"BU_NETCFG_ROOT": ".", "LOOPBACK_PEER": "1", "COLORFGBG": "15;0"}},
+    {"id": "tunnels-gre", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "tunnels-gre", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-gre6", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "tunnels-gre6", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-other", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "tunnels-other", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-link", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "macsec-link", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-change", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "tunnels-change", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-gre", "argv": ["-d", "link", "show", "g0"], "source": "manual", "fixture": "tunnels-show-gre", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-gre-json", "argv": ["-d", "-j", "-p", "link", "show", "g0"], "source": "manual", "fixture": "tunnels-show-gre-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-gre6", "argv": ["-d", "link", "show", "g1"], "source": "manual", "fixture": "tunnels-show-gre6", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-erspan", "argv": ["-d", "link", "show", "e0"], "source": "manual", "fixture": "tunnels-show-erspan", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-gtp", "argv": ["-d", "link", "show", "gt0"], "source": "manual", "fixture": "tunnels-show-gtp", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-gtp-json", "argv": ["-d", "-j", "-p", "link", "show", "gt1"], "source": "manual", "fixture": "tunnels-show-gtp-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-bareudp", "argv": ["-d", "link", "show", "b0"], "source": "manual", "fixture": "tunnels-show-bareudp", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-bareudp-json", "argv": ["-d", "-j", "link", "show", "b1"], "source": "manual", "fixture": "tunnels-show-bareudp-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-amt", "argv": ["-d", "link", "show", "a0"], "source": "manual", "fixture": "tunnels-show-amt", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "tunnels-show-amt-json", "argv": ["-d", "-j", "-p", "link", "show", "a1"], "source": "manual", "fixture": "tunnels-show-amt-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-link-show", "argv": ["-d", "link", "show", "m0"], "source": "manual", "fixture": "macsec-link-show", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-link-show-json", "argv": ["-d", "-j", "-p", "link", "show", "m0"], "source": "manual", "fixture": "macsec-link-show-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-link-show-xpn", "argv": ["-d", "link", "show", "m1"], "source": "manual", "fixture": "macsec-link-show-xpn", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-show", "argv": ["macsec", "show"], "source": "manual", "fixture": "macsec-show", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-show-stats", "argv": ["-s", "macsec", "show"], "source": "manual", "fixture": "macsec-show-stats", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-show-json", "argv": ["-j", "-p", "-s", "macsec", "show", "d0"], "source": "manual", "fixture": "macsec-show-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-change", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "macsec-change", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "macsec-refused", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "macsec-refused", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "own-macsec-key-first", "argv": ["macsec", "add", "d0", "tx", "sa", "0", "pn", "1", "on", "key", "8181818181818181818181818181818181818181818181818181818181818181"], "source": "manual", "fixture": "macsec-refused", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "own-macsec-key-alone", "argv": ["macsec", "add", "d0", "tx", "sa", "0", "pn", "1", "on", "81818181818181818181818181818181"], "source": "manual", "fixture": "macsec-refused", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "own-mptcp-clear", "argv": ["mptcp", "endpoint", "change", "id", "5", "nobackup"], "source": "manual", "fixture": "own-mptcp-clear", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "mptcp-endpoints", "argv": ["mptcp", "endpoint", "show"], "source": "manual", "fixture": "mptcp-endpoints", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "mptcp-endpoints-json", "argv": ["-j", "-p", "mptcp", "endpoint", "show"], "source": "manual", "fixture": "mptcp-endpoints-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "mptcp-endpoint", "argv": ["mptcp", "endpoint", "show", "id", "1"], "source": "manual", "fixture": "mptcp-endpoint", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "mptcp-limits", "argv": ["mptcp", "limits"], "source": "manual", "fixture": "mptcp-limits", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "mptcp-change", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "mptcp-change", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "mptcp-refused", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "mptcp-refused", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "l2tp-tunnels", "argv": ["l2tp", "show", "tunnel"], "source": "manual", "fixture": "l2tp-tunnels", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "l2tp-tunnels-json", "argv": ["-j", "-p", "l2tp", "show", "tunnel"], "source": "manual", "fixture": "l2tp-tunnels-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "l2tp-tunnel", "argv": ["l2tp", "show", "tunnel", "tunnel_id", "1"], "source": "manual", "fixture": "l2tp-tunnel", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "l2tp-change", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "l2tp-change", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "l2tp-refused", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "l2tp-refused", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "fou", "argv": ["fou", "show"], "source": "manual", "fixture": "fou", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "fou-json", "argv": ["-j", "-p", "fou", "show"], "source": "manual", "fixture": "fou-json", "env": {"BU_NETCFG_ROOT": "."}},
+    {"id": "fou-change", "argv": ["-force", "-batch", "-"], "source": "manual", "fixture": "fou-change", "env": {"BU_NETCFG_ROOT": "."}}
   ]
 }

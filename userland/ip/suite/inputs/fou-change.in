@@ -1,0 +1,6 @@
+fou add port 7777 ipproto 47
+fou add port 9999 gue
+fou add port 7777 ipproto 47 local 10.1.0.2 peer 10.1.0.9 peer_port 5 dev d0
+-6 fou add port 7777 ipproto 47
+fou del port 7777 local 10.1.0.2 peer 10.1.0.9 peer_port 5
+fou del port 7777

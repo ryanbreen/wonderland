@@ -40,6 +40,7 @@ pub mod quantum;
 pub mod rc2;
 pub mod rsa;
 pub mod signature;
+pub mod siv;
 pub mod slhdsa;
 pub mod sm2;
 pub mod sntrup;

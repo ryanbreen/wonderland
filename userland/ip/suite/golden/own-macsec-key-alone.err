@@ -1,0 +1,11 @@
+macsec: unknown command "..."?
+Usage: ip macsec [show [DEV]]
+       ip macsec {add | set} DEV tx sa NUMBER [SETTING]... [key ID KEY]
+       ip macsec del DEV tx sa NUMBER
+       ip macsec {add | set} DEV rx SCI [on | off]
+       ip macsec {add | set} DEV rx SCI sa NUMBER [SETTING]... [key ID KEY]
+       ip macsec del DEV rx SCI [sa NUMBER]
+       ip macsec offload DEV {off | phy | mac}
+
+  SCI      sci NUMBER | port PORT address LLADDR
+  SETTING  pn NUMBER | xpn NUMBER | salt SALT | ssci NUMBER | on | off

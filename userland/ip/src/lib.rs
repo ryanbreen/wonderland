@@ -10,11 +10,15 @@ mod args;
 mod encap;
 mod extra;
 mod fallback;
+mod fou;
 mod help;
 mod kinds;
+mod l2tp;
 mod link;
+mod macsec;
 mod maddress;
 mod monitor;
+mod mptcp;
 mod mroute;
 mod names;
 mod neigh;
@@ -30,9 +34,11 @@ mod stats;
 mod tcpmetrics;
 mod token;
 mod tunnel;
+mod tunnels;
 mod tuntap;
 mod vf;
 mod vrf;
+mod wrap;
 mod xfrm;
 
 use args::*;
@@ -73,6 +79,11 @@ Show, change, or watch the network's links, addresses, routes, and rules.
   addrlabel list|add|del|flush
   vrf       show|identify|pids|exec
   xfrm      state|policy|monitor
+  tunnel    show|add|change|del|6rd
+  fou       show|add|del
+  l2tp      show|add|del
+  macsec    show|add|set|del|offload
+  mptcp     endpoint|limits|monitor
   monitor   [OBJECT]...
 
   -4, -6, -0         use IPv4, IPv6, or link addresses only
@@ -247,6 +258,49 @@ struct Ip<'a> {
     lines: Option<&'a mut Batch>,
 }
 
+impl<'a> Ip<'a> {
+    fn new(
+        net: &'a mut Net,
+        opt: Options,
+        w: &'a mut dyn Write,
+        lines: Option<&'a mut Batch>,
+    ) -> Self {
+        Self {
+            net,
+            w,
+            out: Printer {
+                json: opt.json,
+                pretty: opt.pretty,
+                oneline: opt.oneline,
+                color: match opt.color.unwrap_or_else(colored) {
+                    true => Color::of_terminal(),
+                    false => Color::None,
+                },
+                ..Printer::default()
+            },
+            names: Names {
+                numeric: opt.numeric,
+                ..Names::default()
+            },
+            hosts: OnceCell::new(),
+            opt,
+            links: BTreeMap::new(),
+            namespaces: None,
+            plain: false,
+            multicast: false,
+            lines,
+        }
+    }
+    /// The number of a family of generic netlink, for WHAT.
+    fn generic(&mut self, family: &[u8], what: &str) -> Result<u16> {
+        if !self.net.netlink() {
+            return Err(unsupported());
+        }
+        let missing = || say(&[b"ip: this kernel has no ", what.as_bytes()], 1);
+        self.net.family(family)?.ok_or_else(missing)
+    }
+}
+
 fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     let mut words = Words(argv);
     let mut opt = Options::default();
@@ -273,12 +327,12 @@ fn usage() -> io::Error {
     refuse(format!("{HELP}\n"), 255)
 }
 
-fn command(
-    net: &mut Net,
+fn command<'a>(
+    net: &'a mut Net,
     opt: Options,
     mut words: Words,
-    w: &mut dyn Write,
-    lines: Option<&mut Batch>,
+    w: &'a mut dyn Write,
+    lines: Option<&'a mut Batch>,
 ) -> Result<()> {
     let object = words.next().ok_or_else(usage)?;
     let is = |full: &str| !object.is_empty() && full.as_bytes().starts_with(object);
@@ -305,31 +359,7 @@ fn command(
     if opt.family == MPLS && !named.is_some_and(|n| labels.contains(&n)) {
         return Err(say(&[b"ip: ", object, b" has no family mpls"], 1));
     }
-    let mut ip = Ip {
-        net,
-        w,
-        out: Printer {
-            json: opt.json,
-            pretty: opt.pretty,
-            oneline: opt.oneline,
-            color: match opt.color.unwrap_or_else(colored) {
-                true => Color::of_terminal(),
-                false => Color::None,
-            },
-            ..Printer::default()
-        },
-        names: Names {
-            numeric: opt.numeric,
-            ..Names::default()
-        },
-        hosts: OnceCell::new(),
-        opt,
-        links: BTreeMap::new(),
-        namespaces: None,
-        plain: false,
-        multicast: false,
-        lines,
-    };
+    let mut ip = Ip::new(net, opt, w, lines);
     if is("help") {
         Err(usage())
     // An object goes by the first of these names that starts with its letters.
@@ -357,8 +387,9 @@ fn command(
         ip.mroute(words)
     } else if is("mrule") {
         ip.multicast_rule(words)
-    } else if object.len() > 3 && is("tuntap") || object.len() > 1 && is("tap") {
-        // "tun" is short for the original's tunnel.
+    } else if object.len() > 1 && (is("tunnel") || is("tunl")) {
+        ip.tunnel(words)
+    } else if object.len() > 1 && (is("tuntap") || is("tap")) {
         ip.tuntap(words)
     } else if object.len() > 1 && (is("tcp_metrics") || is("tcpmetrics")) {
         ip.tcp_metrics(words)
@@ -369,6 +400,14 @@ fn command(
     } else if object.len() > 1 && is("stats") {
         // "s" is short for the original's sr.
         ip.stats(words)
+    } else if object.len() > 1 && is("l2tp") {
+        ip.l2tp(words)
+    } else if object.len() > 1 && is("macsec") {
+        ip.macsec(words)
+    } else if object.len() > 1 && is("mptcp") {
+        ip.mptcp(words)
+    } else if is("fou") || is("gue") {
+        ip.fou(words)
     } else if is("vrf") {
         ip.vrfs(words)
     } else if is("xfrm") {

@@ -86,6 +86,13 @@ fn talk(peer: &RefCell<Peer>, settings: &Settings) -> io::Result<()> {
     client.read_exact(&mut answer)?;
     assert_eq!(answer, long);
     assert_eq!(client.protocol(), Some(&b"http/1.1"[..]));
+    // Both sides draw the same keys, of any size, and TLS 1.2 has none here.
+    let draw = |own: &Exporter| (own.key("EXPORTER-a", b"b", 100), own.key("EXPORTER-a", b"c", 32));
+    let theirs = peer.borrow().server.agreed.exporter.as_ref().map(draw);
+    let own = client.exporter().map(draw);
+    assert_eq!(own, theirs);
+    assert_eq!(own.is_some(), client.version() == Version::Tls13);
+    assert!(own.is_none_or(|(one, other)| one.len() == 100 && one[..32] != other));
     client.keep();
     peer.borrow_mut().server.close();
     assert_eq!(client.read(&mut [0; 9])?, 0);

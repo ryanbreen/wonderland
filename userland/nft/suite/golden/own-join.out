@@ -1,0 +1,256 @@
+tcp dport vmap { 25 : drop, 26 : accept, 40-50 : accept }tcp dport { 45, 48-60 } accepttcp flags & (syn | ack) == { syn, ack } acceptmeta mark vmap { 1 : accept, 2 : drop, 3 : goto other }tcp flags == syn accepttcp dport { 1, 2 } counter accepttcp dport { 1-5, 90, 100-200 } acceptct state { established, related, new } acceptip saddr { 192.0.2.10, 192.0.2.11, 192.0.2.12 } dropiifname "eth*" acceptip saddr . tcp dport vmap { 192.0.2.1 . 22 : accept, 192.0.2.2 . 23 : drop, 192.0.2.2 . 25 : accept }dnat to tcp dport map { 81 : 10.0.0.2, 82 : 10.0.0.2, 83 : 10.0.0.2 }dnat ip to ip daddr . tcp dport map { 192.0.2.5 . 25 : 10.0.0.5 . 2525, 192.0.2.6 . 26 : 10.0.0.5 . 2525 }snat ip to ip saddr map { 10.0.0.3 : 192.0.2.1-192.0.2.5, 10.0.0.4 : 192.0.2.6-192.0.2.9 }ip t other use 0
+ip t overlaps use 0
+ip t order use 0
+ip t away use 0
+ip t bits use 0
+ip t sums use 0
+ip t lists use 0
+ip t nat use 0
+ip t ends use 0
+known t 0
+ip t overlaps
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ range eq reg 1 0x00001400 0x00001e00 ]
+  [ immediate reg 0 accept ]
+__map%d t f
+__map%d t 0
+	element 00000000  : 1 [end]	element 00001900  : drop 0 [end]	element 00001a00  : accept 0 [end]	element 00001b00  : 1 [end]	element 00002800  : accept 0 [end]	element 00003300  : 1 [end]
+ip t overlaps
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+__set%d t 7
+__set%d t 0
+	element 00000000  : 1 [end]	element 00002d00  : 0 [end]	element 00002e00  : 1 [end]	element 00003000  : 0 [end]	element 00003d00  : 1 [end]
+ip t overlaps
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+ip t overlaps
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ range eq reg 1 0x00000100 0x00000500 ]
+  [ immediate reg 0 jump -> other ]
+ip t overlaps
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000011 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000300 ]
+  [ immediate reg 0 jump -> other ]
+ip t order
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000100 ]
+  [ counter pkts 0 bytes 0 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x010200c0 ]
+  [ immediate reg 0 accept ]
+ip t order
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000200 ]
+  [ counter pkts 0 bytes 0 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ cmp eq reg 1 0x020200c0 ]
+  [ immediate reg 0 accept ]
+ip t order
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000300 ]
+  [ log ]
+  [ immediate reg 0 accept ]
+ip t order
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000400 ]
+  [ log ]
+  [ immediate reg 0 drop ]
+ip t order
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000002 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+ip t order
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000010 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000002  : 0 [end]	element 00000010  : 0 [end]
+ip t order
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000012 ) ^ 0x00000000 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+ip t away
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000000 ]
+  [ immediate reg 0 jump -> other ]
+__map%d t b
+__map%d t 0
+	element 00000001  : accept 0 [end]	element 00000002  : drop 0 [end]	element 00000003  : goto -> other 0 [end]
+ip t away
+  [ meta load mark => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+ip t away
+  [ meta load mark => reg 1 ]
+  [ cmp eq reg 1 0x00000004 ]
+  [ immediate reg 0 accept ]
+ip t away
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ notrack ]
+ip t away
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000040 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ notrack ]
+ip t bits
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 1b @ transport header + 13 => reg 1 ]
+  [ cmp eq reg 1 0x00000002 ]
+  [ immediate reg 0 accept ]
+ip t bits
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000003 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+ip t bits
+  [ ct load state => reg 1 ]
+  [ bitwise reg 1 = ( reg 1 & 0x00000008 ) ^ 0x00000000 ]
+  [ cmp neq reg 1 0x00000000 ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000100  : 0 [end]	element 00000200  : 0 [end]
+ip t sums
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ counter pkts 12 bytes 140 ]
+  [ immediate reg 0 accept ]
+ip t sums
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000300 ]
+  [ counter pkts 1 bytes 40 ]
+  [ immediate reg 0 drop ]
+__set%d t 7
+__set%d t 0
+	element 00000000  : 1 [end]	element 00000100  : 0 [end]	element 00000600  : 1 [end]	element 00005a00  : 0 [end]	element 00005b00  : 1 [end]	element 00006400  : 0 [end]	element 0000c900  : 1 [end]
+ip t lists
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 00000002  : 0 [end]	element 00000004  : 0 [end]	element 00000008  : 0 [end]
+ip t lists
+  [ ct load state => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 accept ]
+__set%d t 3
+__set%d t 0
+	element 0a0200c0  : 0 [end]	element 0b0200c0  : 0 [end]	element 0c0200c0  : 0 [end]
+ip t lists
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set __set%d ]
+  [ immediate reg 0 drop ]
+ip t lists
+  [ meta load iifname => reg 1 ]
+  [ cmp eq reg 1 0x00687465 ]
+  [ immediate reg 0 accept ]
+__map%d t b
+__map%d t 0
+	element 010200c0 00001600  : accept 0 [end]	element 020200c0 00001700  : drop 0 [end]	element 020200c0 00001900  : accept 0 [end]
+ip t lists
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 9 ]
+  [ lookup reg 1 set __map%d dreg 0 ]
+ip t lists
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set known ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000500 ]
+  [ immediate reg 0 accept ]
+ip t lists
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set known ]
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00000600 ]
+  [ immediate reg 0 accept ]
+ip t nat
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ cmp eq reg 1 0x010200c0 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 1 0x0100000a ]
+  [ nat dnat ip addr_min reg 1 ]
+ip t nat
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ cmp eq reg 1 0x020200c0 ]
+  [ counter pkts 0 bytes 0 ]
+  [ immediate reg 1 0x0200000a ]
+  [ nat dnat ip addr_min reg 1 ]
+ip t nat
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ cmp eq reg 1 0x00005000 ]
+  [ immediate reg 1 0x0100000a ]
+  [ immediate reg 2 0x0000901f ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 2 flags 0x2 ]
+__map%d t b
+__map%d t 0
+	element 00005100  : 0200000a 0 [end]	element 00005200  : 0200000a 0 [end]	element 00005300  : 0200000a 0 [end]
+ip t nat
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 2b @ transport header + 2 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 ]
+__map%d t b
+__map%d t 0
+	element 050200c0 00001900  : 0500000a 0000dd09 0 [end]	element 060200c0 00001a00  : 0500000a 0000dd09 0 [end]
+ip t nat
+  [ meta load l4proto => reg 1 ]
+  [ cmp eq reg 1 0x00000006 ]
+  [ payload load 4b @ network header + 16 => reg 1 ]
+  [ payload load 2b @ transport header + 2 => reg 9 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat dnat ip addr_min reg 1 proto_min reg 9 ]
+__map%d t b
+__map%d t 0
+	element 0300000a  : 010200c0 050200c0 0 [end]	element 0400000a  : 060200c0 090200c0 0 [end]
+ip t ends
+  [ payload load 4b @ network header + 12 => reg 1 ]
+  [ lookup reg 1 set __map%d dreg 1 ]
+  [ nat snat ip addr_min reg 1 addr_max reg 9 ]
