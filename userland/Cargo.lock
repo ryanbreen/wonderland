@@ -1031,9 +1031,11 @@ version = "0.1.0"
 dependencies = [
  "bu-cipher",
  "bu-damage",
+ "bu-diag",
  "bu-dns",
  "bu-inet",
  "bu-mac",
+ "bu-regex",
  "bu-sys",
 ]
 
@@ -1540,6 +1542,7 @@ dependencies = [
  "bu-flate",
  "bu-hash",
  "bu-inet",
+ "bu-krb5",
  "bu-netcfg",
  "bu-secret",
  "bu-sys",
@@ -6413,6 +6416,7 @@ dependencies = [
  "bu-diag",
  "bu-dns",
  "bu-inet",
+ "bu-krb5",
  "bu-ssh",
  "bu-sys",
 ]
@@ -6483,6 +6487,7 @@ dependencies = [
  "bu-diag",
  "bu-dns",
  "bu-inet",
+ "bu-krb5",
  "bu-login",
  "bu-pam",
  "bu-shadow",

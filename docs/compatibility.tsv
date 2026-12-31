@@ -524,7 +524,7 @@ ssh-agent	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	6	https://www.openssh
 ssh-copy-id	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keygen	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	49	https://www.openssh.org/releasenotes.html	10.0p1	1	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keyscan	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
-sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 5 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
+sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 4 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same
 stat	GNU Coreutils	9.7	coreutils 9.7-3	21	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 stdbuf	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

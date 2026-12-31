@@ -51,6 +51,8 @@ mod show;
 mod steps;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod terminal;
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
+mod ticket;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
 mod visit;
 

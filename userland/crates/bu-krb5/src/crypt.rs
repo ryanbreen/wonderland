@@ -1,7 +1,7 @@
 //! Encryption and checksums with AES: the frame of RFC 3961 with the ciphers of RFC
 //! 3962, and those of RFC 8009. RC4 and DES are left out on purpose, as both are
 //! broken.
-use bu_cipher::{aes::Aes, random};
+use bu_cipher::{aes::Aes, locked::Hash, random};
 use bu_mac::{hmac, same};
 
 /// The size of a block, and of the random bytes ahead of a text.
@@ -92,6 +92,32 @@ impl Key {
             bytes: bytes.to_vec(),
         })
     }
+    /// The key that comes from a password (RFC 3962 section 4, and RFC 8009 section 4). `more`
+    /// has the number of rounds, if it is not the usual one.
+    pub fn stretched(kind: Kind, password: &[u8], salt: &[u8], more: &[u8]) -> Option<Self> {
+        /// What a realm can ask for before it is taken for an attack.
+        const MOST: u32 = 1 << 21;
+        let rounds = match more {
+            [] if kind.later() => 32768,
+            [] => 4096,
+            more => u32::from_be_bytes(more.try_into().ok()?),
+        };
+        if rounds == 0 || rounds > MOST {
+            return None;
+        }
+        let (hash, name) = match kind {
+            Kind::Aes128Sha1 | Kind::Aes256Sha1 => (Hash::Sha1, ""),
+            Kind::Aes128Sha2 => (Hash::Sha2(256), "aes128-cts-hmac-sha256-128\0"),
+            Kind::Aes256Sha2 => (Hash::Sha2(384), "aes256-cts-hmac-sha384-192\0"),
+        };
+        let salt = [name.as_bytes(), salt].concat();
+        let first = Self {
+            kind,
+            bytes: hash.stretch(password, &salt, rounds, kind.size()),
+        };
+        let bytes = first.derive(b"kerberos", kind.size());
+        Some(Self { kind, bytes })
+    }
     pub fn random(kind: Kind) -> std::io::Result<Self> {
         let mut bytes = random::<32>()?.to_vec();
         bytes.truncate(kind.size());
@@ -106,24 +132,28 @@ impl Key {
     /// The key for one purpose of one use.
     fn part(&self, usage: u32, purpose: u8) -> Vec<u8> {
         let constant = [&usage.to_be_bytes()[..], &[purpose]].concat();
+        let size = if purpose == HIDES || !self.kind.later() {
+            self.kind.size()
+        } else {
+            self.kind.tail()
+        };
+        self.derive(&constant, size)
+    }
+    /// A key of this size from a constant.
+    fn derive(&self, constant: &[u8], size: usize) -> Vec<u8> {
         if self.kind.later() {
-            let size = if purpose == HIDES {
-                self.kind.size()
-            } else {
-                self.kind.tail()
-            };
             // KDF-HMAC-SHA2 of RFC 8009 section 3, without a context.
             let bits = (8 * size as u32).to_be_bytes();
-            let parts = [&[0, 0, 0, 1][..], &constant, &[0], &bits];
+            let parts = [&[0, 0, 0, 1][..], constant, &[0], &bits];
             let mut key = hmac(self.kind.hash(), &self.bytes, &parts);
             key.truncate(size);
             return key;
         }
         // DK of RFC 3961 section 5.1.
         let aes = Aes::new(&self.bytes);
-        let mut block: [u8; BLOCK] = fold(&constant);
+        let mut block: [u8; BLOCK] = fold(constant);
         let mut key = Vec::new();
-        while key.len() < self.kind.size() {
+        while key.len() < size {
             aes.encrypt_block(&mut block);
             key.extend(block);
         }
@@ -319,6 +349,45 @@ mod tests {
             assert_eq!(all, bytes(want), "{size}");
             unlock(&aes, &mut all);
             assert_eq!(all, text[..size]);
+        }
+    }
+
+    /// RFC 3962 appendix B, and RFC 8009 appendix A.
+    #[test]
+    fn passwords() {
+        let salt = b"ATHENA.MIT.EDUraeburn";
+        let front = bytes("10df9dd783e5bc8acea1730e74355f61");
+        let later = [&front[..], salt].concat();
+        let few = 1200u32.to_be_bytes();
+        for (kind, salt, more, want) in [
+            (
+                Kind::Aes128Sha1,
+                &salt[..],
+                &few[..],
+                "4c01cd46d632d01e6dbe230a01ed642a",
+            ),
+            (
+                Kind::Aes256Sha1,
+                salt,
+                &few,
+                "55a6ac740ad17b4846941051e1e8b0a7548d93b0ab30a8bc3ff16280382b8c2a",
+            ),
+            (
+                Kind::Aes128Sha2,
+                &later,
+                b"",
+                "089bca48b105ea6ea77ca5d2f39dc5e7",
+            ),
+            (
+                Kind::Aes256Sha2,
+                &later,
+                b"",
+                "45bd806dbf6a833a9cffc1c94589a222367a79bc21c413718906e9f578a78467",
+            ),
+        ] {
+            let key = Key::stretched(kind, b"password", salt, more).unwrap();
+            assert_eq!(key.bytes(), bytes(want), "{kind:?}");
+            assert!(Key::stretched(kind, b"password", salt, &[255; 4]).is_none());
         }
     }
 

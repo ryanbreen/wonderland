@@ -11,7 +11,7 @@ use crate::{
     options::Plan,
     reach::Peer,
     share::{self, question, unpacked, DENIED},
-    trust::{Book, Trusted},
+    trust::{Book, SURE},
 };
 use bu_ssh::{
     config::shown,
@@ -47,12 +47,8 @@ impl<'a> Client<'a> {
     }
     fn over(plan: &'a Plan, pipe: Pipe, peer: &'a mut Peer) -> Self {
         // The master has checked the host, and asks the server whether it is there.
-        let trusted = Trusted {
-            sure: true,
-            updates: false,
-        };
         let road = Road::Shared(pipe);
-        let mut this = Client::new(plan, Book::default(), trusted, peer, road);
+        let mut this = Client::new(plan, Book::default(), SURE, peer, road);
         (this.agent, this.renew) = (None, None);
         this.pulse = super::Pulse::new(0, 0, this.began);
         this
@@ -520,7 +516,7 @@ fn a_process_reaches_only_channels_of_its_own() {
     // The server is no more than what reads and writes messages here.
     let ([own, mut server], mut peer) = (pipes(), Peer::unknown());
     let road = Road::Shared(own);
-    let (book, trusted) = (Book::default(), Trusted::default());
+    let (book, trusted) = (Book::default(), crate::trust::Trusted::default());
     let mut master = Client::new(&plan, book, trusted, &mut peer, road);
     let mut others = Vec::new();
     for id in 0..2 {
@@ -601,12 +597,8 @@ fn an_answer_and_a_limit_are_for_the_one_who_asked() {
         [one, other].map(|end| Pipe::new(end).unwrap())
     };
     let ([line, _server], mut peer) = (pipes(), Peer::unknown());
-    let (book, sure) = (Book::default(), true);
-    let trusted = Trusted {
-        sure,
-        updates: false,
-    };
-    let mut master = Client::new(&own, book, trusted, &mut peer, Road::Shared(line));
+    let book = Book::default();
+    let mut master = Client::new(&own, book, SURE, &mut peer, Road::Shared(line));
     let join = |master: &mut Client| {
         let [pipe, other] = pipes();
         let (greeted, allowed) = (true, false);
@@ -675,10 +667,8 @@ fn what_a_process_began_ends_for_it_alone() {
         [one, other].map(|end| Pipe::new(end).unwrap())
     };
     let ([line, _server], mut peer) = (pipes(), Peer::unknown());
-    let (sure, updates) = (true, false);
-    let trusted = Trusted { sure, updates };
     let (book, road) = (Book::default(), Road::Shared(line));
-    let mut master = Client::new(&plan, book, trusted, &mut peer, road);
+    let mut master = Client::new(&plan, book, SURE, &mut peer, road);
     let mut others = Vec::new();
     for _ in 0..2 {
         let [pipe, other] = pipes();

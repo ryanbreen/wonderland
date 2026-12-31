@@ -17,7 +17,7 @@ use std::{
 };
 
 /// What comes from a server, whatever the client says.
-struct Script<'a>(&'a [u8]);
+pub(crate) struct Script<'a>(pub &'a [u8]);
 impl Read for Script<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         self.0.read(out)
@@ -43,7 +43,7 @@ impl Stream for Script<'_> {
     }
 }
 /// A stream that keeps what came.
-struct Kept<'a>(Line, &'a mut Vec<u8>);
+pub(crate) struct Kept<'a>(pub Line, pub &'a mut Vec<u8>);
 impl Read for Kept<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let count = self.0.read(out)?;
@@ -74,7 +74,7 @@ impl Stream for Kept<'_> {
 }
 
 /// The messages of packets without keys, each with its size before it.
-fn parts(mut packets: &[u8]) -> Vec<u8> {
+pub(crate) fn parts(mut packets: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     while let Some((head, rest)) = packets.split_first_chunk::<4>() {
         let size = u32::from_be_bytes(*head) as usize;
@@ -87,7 +87,7 @@ fn parts(mut packets: &[u8]) -> Vec<u8> {
     out
 }
 /// The packets for such messages.
-fn packets(mut parts: &[u8]) -> Vec<u8> {
+pub(crate) fn packets(mut parts: &[u8]) -> Vec<u8> {
     let (mut out, mut cipher) = (Vec::new(), Cipher::plain());
     while let Some((head, rest)) = parts.split_first_chunk::<2>() {
         let size = usize::from(u16::from_be_bytes(*head)).min(rest.len());

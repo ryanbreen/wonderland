@@ -220,3 +220,72 @@ fn a_name_is_asked_for_once() {
     assert_eq!((pam.item(Item::User), &talk.shown[..]), (Some(&b"ann"[..]), "who? "));
     assert!(Handle::start_with(&root.0, "test", "..", None, modules::find).is_err(), "no file and no other");
 }
+
+/// The rules of FreeBSD, with their four places.
+#[test]
+fn rules_of_freebsd() {
+    let ask = |files: &[(&str, &str)], what: &str| {
+        let root = Root::new("freebsd", &[]);
+        fs::remove_dir(root.0.join("etc/pam.d")).unwrap();
+        for (name, text) in files {
+            let path = root.0.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        assert_eq!(crate::openpam::governs(&root.0), !files.is_empty());
+        let mut pam = match Handle::start_on_freebsd(&root.0, "test", "t", Some(b"root")) {
+            Ok(pam) => pam,
+            Err(code) => return code,
+        };
+        let mut talk = Nobody::default();
+        match what {
+            "auth" => pam.authenticate(&mut talk, Flags::default()),
+            "account" => pam.account(&mut talk, Flags::default()),
+            _ => pam.open(&mut talk, Flags::default()),
+        }
+    };
+    let (yes, no) = (Code::Success, Code::AuthErr);
+    let auth = |text: &str| ask(&[("etc/pam.d/t", text)], "auth");
+    let (good, bad) = ("auth required pam_permit.so\n", "auth required pam_deny.so\n");
+    for (rules, expected) in [
+        (good.to_owned(), yes),
+        (format!("{good}{bad}"), no),
+        (format!("auth binding pam_permit.so\n{bad}"), yes),
+        (format!("auth binding pam_deny.so\n{good}"), no),
+        (format!("{bad}auth binding pam_permit.so\n"), no),
+        (format!("auth sufficient pam_deny.so\n{good}"), yes),
+        ("auth sufficient pam_deny.so\n".into(), Code::PermDenied),
+        // A module that nobody has, and those of Linux alone.
+        (format!("auth required pam_radius.so\n{good}"), Code::ModuleUnknown),
+        (format!("auth required pam_faillock.so\n{good}"), Code::ModuleUnknown),
+        (format!("auth sufficient pam_krb5.so no_warn try_first_pass\n{good}"), yes),
+        ("auth required /usr/lib/pam_permit.so\nauth required /usr/local/lib/pam_permit.so".into(), yes),
+        ("auth required /opt/pam_permit.so\n".into(), Code::ModuleUnknown),
+        ("auth \"required\" 'pam_permit.so' \\\n debug # so\n".into(), yes),
+        // One mistake, and nobody gets in.
+        (format!("{good}auth requird pam_permit.so\n"), Code::Abort),
+        (format!("{good}auht required pam_permit.so\n"), Code::Abort),
+        (format!("{good}auth required\n"), Code::Abort),
+        (format!("{good}auth [success=ok] pam_permit.so\n"), Code::Abort),
+        (format!("{good}auth include t\n"), Code::Abort),
+        (format!("{good}auth include gone\n"), Code::Abort),
+        (format!("{good}auth required 'pam_permit.so\n"), Code::Abort),
+        (good.repeat(10_001), Code::Abort),
+        (String::new(), Code::PermDenied),
+    ] {
+        assert_eq!(auth(&rules), expected, "{}", &rules[..rules.len().min(200)]);
+    }
+    // The first place that has the service counts, and only without one `other`.
+    let (one, line) = ("usr/local/etc/pam.d/t", "etc/pam.conf");
+    assert_eq!(ask(&[("etc/pam.d/x", bad), (one, good)], "auth"), yes);
+    assert_eq!(ask(&[(line, "x auth required pam_deny.so\nt auth required pam_permit.so\n"), (one, bad)], "auth"), yes);
+    assert_eq!(ask(&[(line, "x auth required pam_permit.so\n"), (one, bad)], "auth"), no);
+    assert_eq!(ask(&[("etc/pam.d/other", good), (one, bad)], "auth"), no);
+    assert_eq!(ask(&[("etc/pam.d/other", good)], "auth"), yes);
+    assert_eq!(ask(&[("etc/pam.d/t", "auth include system\n"), ("etc/pam.d/system", "auth required pam_permit.so\naccount required pam_deny.so\n")], "auth"), yes);
+    assert_eq!(ask(&[], "auth"), Code::Abort);
+    // What sshd's rules there have for accounts and sessions.
+    assert_eq!(ask(&[("etc/pam.d/t", "account required pam_login_access.so accessfile=/none/such\n")], "account"), Code::Abort);
+    assert_eq!(ask(&[("etc/pam.d/t", "session required pam_permit.so\n")], "session"), yes);
+    assert_eq!(ask(&[("etc/pam.d/t", "session required pam_ssh.so\n")], "session"), Code::ModuleUnknown);
+}
