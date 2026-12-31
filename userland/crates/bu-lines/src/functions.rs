@@ -22,6 +22,8 @@ use Value::{Number, Text};
 
 pub(crate) const UNKNOWN: &str = "E117: Unknown function:";
 pub(crate) const MANY: &str = "E118: Too many arguments for function:";
+/// How many arguments a function takes at most: Vim's reference manual, E740.
+const MOST: usize = 20;
 pub(crate) const FEW: &str = "E119: Not enough arguments for function:";
 /// Vim's message has the name of the function in its middle.
 pub(crate) const EXISTS: &str = "E122: Function";
@@ -289,6 +291,19 @@ impl Editor {
         name: &[u8],
         out: &mut dyn Write,
     ) -> Result<Option<Rc<Function>>> {
+        match self.known_function(name, out)? {
+            None if self.ask_for("FuncUndefined", name, out)? => {
+                Ok(self.functions.get(name).cloned())
+            }
+            known => Ok(known),
+        }
+    }
+    /// The same without asking the commands of an event for it.
+    pub(crate) fn known_function(
+        &mut self,
+        name: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<Option<Rc<Function>>> {
         if let Some(function) = self.functions.get(name) {
             return Ok(Some(function.clone()));
         }
@@ -298,6 +313,26 @@ impl Editor {
         let file = String::from_utf8_lossy(&name[..at]).replace('#', "/");
         self.read_autoload(&format!("autoload/{file}.vim"), out)?;
         Ok(self.functions.get(name).cloned())
+    }
+    /// The value of a variable. One of a file of autoload has that file read first, if it is not
+    /// there yet: Vim's reference manual, autoload.
+    pub(crate) fn variable_or_loaded(
+        &mut self,
+        name: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<Option<Value>> {
+        let value = self.variable(name);
+        let own = name.strip_prefix(b"g:").unwrap_or(name);
+        let Some(at) = own
+            .iter()
+            .rposition(|&b| b == b'#')
+            .filter(|_| value.is_none())
+        else {
+            return Ok(value);
+        };
+        let file = String::from_utf8_lossy(&own[..at]).replace('#', "/");
+        self.read_autoload(&format!("autoload/{file}.vim"), out)?;
+        Ok(self.variable(name))
     }
     pub(crate) fn is_of_dict(&self, callee: &Callee) -> bool {
         let known = callee.function.as_ref();
@@ -421,7 +456,13 @@ impl Editor {
                 b"errmsg" | b"warningmsg" | b"statusmsg" | b"this_session" | b"char"
                 | b"swapchoice" | b"swapcommand" | b"fcs_choice" => Text(value.text()?),
                 b"searchforward" | b"hlsearch" | b"mouse_win" | b"mouse_winid" | b"mouse_lnum"
-                | b"mouse_col" => Number(value.number()?),
+                | b"mouse_col" | b"lnum" | b"foldstart" | b"foldend" | b"foldlevel"
+                | b"testing" => Number(value.number()?),
+                b"folddashes" | b"scrollstart" => Text(value.text()?),
+                b"completed_item" => match value {
+                    Value::Dict(_) => value,
+                    _ => return Err(self.blame_quoted(name, READ_ONLY)),
+                },
                 b"oldfiles" => match value {
                     Value::List(_) => value,
                     _ => return Err(NO_OLD_FILES),
@@ -653,7 +694,7 @@ impl Editor {
 
     /// What holds the last item of a target, for a command that changes it or takes it away.
     pub(crate) fn holder(&mut self, target: &Target) -> Result<Value> {
-        let whole = self.variable(&target.name);
+        let whole = self.variable_or_loaded(&target.name, &mut io::sink())?;
         let mut value = whole.ok_or_else(|| self.blame(&target.name, UNDEFINED))?;
         for (at, step) in target.steps[..target.steps.len() - 1].iter().enumerate() {
             let Step::Item(key) = step else {
@@ -1028,7 +1069,7 @@ impl Editor {
 
     /// Read a file of the user's own that has functions, once.
     fn read_autoload(&mut self, place: &str, out: &mut dyn Write) -> Result<()> {
-        for file in self.own_files(&[place]) {
+        for file in self.files_for(place, false) {
             use std::os::unix::ffi::OsStrExt;
             let name = file.as_os_str().as_bytes();
             if self.scripts.iter().any(|script| script == name) {
@@ -1062,6 +1103,9 @@ impl Editor {
         lines: (usize, usize),
         out: &mut dyn Write,
     ) -> Result<Value> {
+        if given.len() > MOST {
+            return Err(self.blame(&function.name, "E740: Too many arguments for function"));
+        }
         let least = function.params.iter().filter(|param| param.usual.is_none());
         if given.len() < least.count() {
             return Err(self.blame(&function.name, FEW));
@@ -1279,10 +1323,14 @@ impl Editor {
         let returned = self.returned.take();
         // Vim's reference manual, function-search-undo.
         let (pattern, given) = (self.last_pattern.clone(), self.pattern_given.take());
+        let change = self.typist.as_mut().map(|typist| typist.lend_change());
         let mut nobody = io::empty();
         let input = &mut Input::typed(&mut nobody);
         let result = self.run_all(lines, (0, None), None, function.abort, input, out);
         self.last_pattern = self.pattern_given.clone().unwrap_or(pattern);
+        if let Some((typist, change)) = self.typist.as_mut().zip(change) {
+            typist.take_change(change);
+        }
         self.pattern_given = self.pattern_given.take().or(given);
         let value = std::mem::replace(&mut self.returned, returned);
         let open = !self.ended && self.branches.last().is_some();
@@ -1364,7 +1412,9 @@ impl Editor {
     fn can_be_called(&mut self, args: &[u8]) -> Result<()> {
         let mut s = args;
         if s.starts_with(b"{") {
-            return match s.windows(2).any(|part| part == b"->") {
+            // A lambda, or a name with braces in it.
+            let called = |part: &[u8]| part == b"->" || part[0] == b'(';
+            return match s.windows(2).any(called) {
                 true => Ok(()),
                 false => Err(self.blame(args, WRONG_ARGUMENT)),
             };
@@ -1527,7 +1577,7 @@ impl Editor {
         }
         if let Some(at) = whole.iter().rposition(|&b| b == b'#') {
             let file = String::from_utf8_lossy(&whole[..at]).replace('#', "/");
-            let file = format!("autoload/{file}.vim");
+            let file = format!("/{file}.vim");
             let named = self.sources.iter().rfind(|source| !source.function);
             let named = named.and_then(|source| source.file.as_ref());
             if named.is_some_and(|name| !name.ends_with(file.as_bytes())) {
@@ -1637,7 +1687,7 @@ impl Editor {
                 let whole = self.function_name(&text);
                 let lower = whole.first().is_some_and(u8::is_ascii_lowercase);
                 let plain = lower && !whole.contains(&b'#');
-                let known = self.find_function(&whole, out)?;
+                let known = self.known_function(&whole, out)?;
                 let there = match plain && !bound {
                     true => super::known::is_known(&whole),
                     // Vim's reference manual, function(): one of autoload need not be there.
@@ -1704,6 +1754,7 @@ impl Editor {
             b"searchforward" => Number(1),
             b"oldfiles" => Vec::new().into(),
             b"errors" => self.errors.get_or_init(|| Vec::new().into()).clone(),
+            b"insertmode" => Text(self.insert_kind.into()),
             b"register" => Text(vec![self.given.1.unwrap_or(b'"')]),
             b"hlsearch" => self.flag("hlsearch").into(),
             b"vim_did_enter" => (!self.starting && !self.opening).into(),
@@ -1716,6 +1767,16 @@ impl Editor {
             }
             b"foldstart" | b"foldend" | b"foldlevel" | b"lnum" => Number(0),
             b"folddashes" => Text(Vec::new()),
+            b"scrollstart" | b"termresponse" => Text(Vec::new()),
+            b"prevcount" => Number(self.count_before as i64),
+            b"profiling" | b"windowid" | b"dying" | b"testing" => Number(0),
+            b"exiting" => Value::Special(Special::Null),
+            b"colornames" => Value::Dict(Shared::new(Default::default())),
+            b"argv" => {
+                use std::os::unix::ffi::OsStringExt;
+                let all = std::env::args_os().map(|own| Text(own.into_vec()));
+                all.collect::<Vec<_>>().into()
+            }
             b"numbermax" => Number(i64::MAX),
             b"numbermin" => Number(i64::MIN),
             b"numbersize" => Number(64),
@@ -1729,9 +1790,10 @@ impl Editor {
             b"t_bool" => Number(6),
             b"t_none" => Number(7),
             b"t_blob" => Number(10),
+            _ if Self::no_event(name).is_some() => return Self::no_event(name),
             b"" => {
                 let mut all = self.own_variables.clone();
-                for name in OWN_NAMES {
+                for name in own_names() {
                     let name = name.as_bytes();
                     if let Some(value) = self.own_variable(name) {
                         all.insert(name.to_vec(), value);
@@ -1814,9 +1876,22 @@ const SETTABLE: &[&[u8]] = &[
     b"mouse_col",
     b"oldfiles",
     b"errors",
+    b"lnum",
+    b"foldstart",
+    b"foldend",
+    b"foldlevel",
+    b"folddashes",
+    b"scrollstart",
+    b"testing",
+    b"completed_item",
 ];
+pub(crate) fn own_names() -> impl Iterator<Item = &'static str> {
+    let events = super::coming::GIVEN.iter().map(|own| own.0);
+    OWN_NAMES.iter().copied().chain(events)
+}
 /// The variables with v: that have a value though nothing gave them one.
 const OWN_NAMES: &[&str] = &[
+    "insertmode",
     "version",
     "versionlong",
     "true",
@@ -1845,6 +1920,16 @@ const OWN_NAMES: &[&str] = &[
     "foldlevel",
     "lnum",
     "folddashes",
+    "scrollstart",
+    "termresponse",
+    "prevcount",
+    "profiling",
+    "windowid",
+    "dying",
+    "testing",
+    "exiting",
+    "colornames",
+    "argv",
     "numbermax",
     "numbermin",
     "numbersize",

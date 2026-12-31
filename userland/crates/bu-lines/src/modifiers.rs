@@ -40,7 +40,7 @@ pub(crate) enum Modifier {
     NoEvents,
     /// It changes nothing here: there are no windows of a desktop and no newer script language,
     /// and a filter always leaves the marks in their rows.
-    Plain,
+    Plain(&'static str),
     Browse,
     /// Nothing that reaches outside of the text.
     Sandbox,
@@ -108,7 +108,90 @@ pub fn unmodified(line: &[u8]) -> &[u8] {
     }
 }
 
+/// The modifiers in the order in which <mods> has them. Measured.
+const ORDER: [&str; 22] = [
+    "browse",
+    "confirm",
+    "hide",
+    "keepalt",
+    "keepjumps",
+    "keepmarks",
+    "keeppatterns",
+    "lockmarks",
+    "noswapfile",
+    "unsilent",
+    "noautocmd",
+    "silent",
+    "legacy",
+    "verbose",
+    "aboveleft",
+    "belowright",
+    "botright",
+    "topleft",
+    "tab",
+    "vertical",
+    "horizontal",
+    "sandbox",
+];
+
+impl Modifier {
+    /// What <mods> says of it, if anything, and where.
+    pub(crate) fn named(self, bang: bool, count: Option<usize>) -> Option<(usize, String)> {
+        let name = match self {
+            Modifier::Silent => "silent",
+            Modifier::Unsilent => "unsilent",
+            Modifier::Confirm => "confirm",
+            Modifier::Hide => "hide",
+            Modifier::Placed(Side::Before) => "aboveleft",
+            Modifier::Placed(Side::After) => "belowright",
+            Modifier::Placed(Side::First) => "topleft",
+            Modifier::Placed(Side::Last) => "botright",
+            Modifier::Beside => "vertical",
+            Modifier::Paged => "tab",
+            Modifier::KeepAlternate => "keepalt",
+            Modifier::KeepJumps => "keepjumps",
+            Modifier::KeepPatterns => "keeppatterns",
+            Modifier::LockMarks => "lockmarks",
+            Modifier::NoCopy => "noswapfile",
+            Modifier::Verbose => "verbose",
+            Modifier::NoEvents => "noautocmd",
+            Modifier::Plain(name) => name,
+            Modifier::Browse => "browse",
+            Modifier::Filter | Modifier::Sandbox | Modifier::Placed(_) => return None,
+        };
+        let at = ORDER.iter().position(|known| *known == name)?;
+        let count = count.map_or(String::new(), |count| count.to_string());
+        let bang = if bang && self == Modifier::Silent {
+            "!"
+        } else {
+            ""
+        };
+        Some((at, format!("{count}{name}{bang}")))
+    }
+}
+
 impl Editor {
+    /// Run something with a modifier in front of it.
+    pub(crate) fn with_modifier<T>(
+        &mut self,
+        named: Option<(usize, String)>,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let count = self.mods.len();
+        self.mods.extend(named);
+        let result = run(self);
+        self.mods.truncate(count);
+        result
+    }
+    /// The modifiers in front of the command that runs, as <mods> gives them.
+    pub(crate) fn modifiers(&self) -> Vec<u8> {
+        let mut all: Vec<_> = self.mods.iter().collect();
+        // Of two that are the same the one with more to say counts.
+        all.sort_by_key(|(at, name)| (*at, std::cmp::Reverse(name.len())));
+        all.dedup_by_key(|(at, _)| *at);
+        let names: Vec<_> = all.iter().map(|(_, name)| &name[..]).collect();
+        names.join(" ").into_bytes()
+    }
     /// Whether a listing shows a text.
     pub(crate) fn sifts(&self, text: &[u8]) -> bool {
         self.sieve.as_ref().is_none_or(|sieve| {
@@ -137,7 +220,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         match how {
-            Modifier::Plain => self.single_with(rest, next, input, out),
+            Modifier::Plain(_) => self.single_with(rest, next, input, out),
             Modifier::Sandbox => {
                 self.sandboxed(rest, |editor| editor.single_with(rest, next, input, out))
             }

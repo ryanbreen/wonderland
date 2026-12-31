@@ -4,7 +4,11 @@
 //! all changes is state 0.
 mod kept;
 use super::{Buffer, Line, Lines, Result, NEWEST, OLDEST};
+use crate::{editing::dictionary, value::Value};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// How many branches that undotree() shows are inside each other.
+const DEEPEST: usize = 200;
 
 #[derive(Default)]
 pub(super) struct Change {
@@ -58,6 +62,8 @@ pub(super) struct History {
     moved: Option<u64>,
     /// How many changes were ever undone or done again.
     reversed: usize,
+    /// The next change is a part of the last one: :undojoin.
+    joins: bool,
     /// How many times the file was written, and which of them the text goes by.
     writes: usize,
     write: usize,
@@ -254,6 +260,68 @@ impl History {
         let found = self.closest(back, to as u64, |change| change.saved as u64)?;
         Some(if back { self.parents()[found] } else { found })
     }
+    /// The branches that start from a state, the newest first.
+    fn branches_at(&self, state: usize) -> Vec<&Branch> {
+        let mut all: Vec<_> = self.branches.iter().filter(|b| b.from == state).collect();
+        let first = |branch: &&Branch| branch.changes.last().map_or(0, |change| change.number);
+        all.sort_by_key(|branch| std::cmp::Reverse(first(branch)));
+        all
+    }
+    /// The entries of undotree() for some changes, each after the one before it. `beside` are
+    /// the other branches from where the first one starts.
+    fn entries(&self, changes: &[&Change], beside: Option<&[&Branch]>, depth: usize) -> Vec<Value> {
+        let mut state = self.base;
+        let one = |(at, change): (usize, &&Change)| {
+            let own;
+            let others = match beside {
+                Some(others) if at == 0 => others,
+                _ => {
+                    own = self.branches_at(state);
+                    &own[..]
+                }
+            };
+            state = change.number;
+            let mut items: Vec<(&str, Value)> = vec![
+                ("seq", change.number.into()),
+                ("time", Value::Number(change.time as i64)),
+            ];
+            let one = || Value::Number(1);
+            items.extend((change.number == self.made).then(|| ("newhead", one())));
+            let next = self.redo.last().map(|next| next.number);
+            items.extend((next == Some(change.number)).then(|| ("curhead", one())));
+            items.extend((change.saved != 0).then(|| ("save", change.saved.into())));
+            // Local bound for how deep branches can be inside each other.
+            if let Some((first, rest)) = others.split_first().filter(|_| depth < DEEPEST) {
+                let changes: Vec<_> = first.changes.iter().rev().collect();
+                let entries = self.entries(&changes, Some(rest), depth + 1);
+                items.push(("alt", entries.into()));
+            }
+            dictionary(items)
+        };
+        changes.iter().enumerate().map(one).collect()
+    }
+    /// The numbers and the times of the changes without what they changed.
+    fn outline(&self) -> Self {
+        let bare = |all: &[Change]| -> Vec<Change> {
+            let own = |change: &Change| Change {
+                time: change.time,
+                number: change.number,
+                saved: change.saved,
+                ..Change::default()
+            };
+            all.iter().map(own).collect()
+        };
+        let branch = |branch: &Branch| Branch {
+            from: branch.from,
+            changes: bare(&branch.changes),
+        };
+        Self {
+            undo: bare(&self.undo),
+            redo: bare(&self.redo),
+            branches: self.branches.iter().map(branch).collect(),
+            ..*self
+        }
+    }
     fn leaves(&self) -> Vec<Leaf> {
         let parents = self.parents();
         let mut inner = vec![false; parents.len()];
@@ -342,7 +410,52 @@ impl Change {
 impl Buffer {
     pub(super) fn close(&mut self) {
         let change = std::mem::take(&mut self.pending);
+        if std::mem::take(&mut self.history.joins) && self.history.redo.is_empty() {
+            if let Some(last) = self.history.undo.last_mut() {
+                last.edits.extend(change.edits);
+                (last.saved, last.time) = (change.saved, now());
+                return;
+            }
+        }
         self.history.add(change, self.levels.unwrap_or(1000));
+    }
+    /// :undojoin, which makes the next change a part of the last one.
+    pub(crate) fn join_changes(&mut self) -> Result<()> {
+        if !self.history.redo.is_empty() {
+            return Err("E790: undojoin is not allowed after undo");
+        }
+        self.history.joins = self.pending.edits.is_empty();
+        Ok(())
+    }
+    /// What undotree() says.
+    pub(crate) fn tree(&self) -> Value {
+        // Measured: what the command that runs has changed so far counts as a change.
+        let own;
+        let history = match self.pending.edits.is_empty() || self.history.joins {
+            true => &self.history,
+            false => {
+                let mut outline = self.history.outline();
+                outline.add(Change::default(), self.levels.unwrap_or(1000));
+                own = outline;
+                &own
+            }
+        };
+        let main = history.undo.iter().chain(history.redo.iter().rev());
+        let main: Vec<_> = main.collect();
+        let time = history.undo.last().map_or(0, |change| change.time);
+        let synced = usize::from(self.pending.edits.is_empty());
+        dictionary([
+            ("seq_last", history.made.into()),
+            ("seq_cur", history.state().into()),
+            (
+                "time_cur",
+                Value::Number(history.moved.unwrap_or(time) as i64),
+            ),
+            ("save_last", history.writes.into()),
+            ("save_cur", history.write.into()),
+            ("synced", synced.into()),
+            ("entries", history.entries(&main, None, 0).into()),
+        ])
     }
     /// What undo needs to go back to this text after the file is read again, if the text has
     /// not too many lines. Below 0 there is no limit. Vim's reference manual, undoreload.
@@ -472,7 +585,10 @@ impl Buffer {
         self.history.undo.last()
     }
     pub(crate) fn state(&self) -> usize {
-        self.history.state()
+        match self.pending.edits.is_empty() || self.history.joins {
+            true => self.history.state(),
+            false => self.history.made + 1,
+        }
     }
     /// Whether a change is still there.
     pub(crate) fn has_change(&self, number: usize) -> bool {
@@ -617,6 +733,7 @@ impl Buffer {
         done
     }
     fn reverse(&mut self, mut change: Change) -> Change {
+        self.history.joins = false;
         std::mem::swap(&mut self.dot, &mut change.dot);
         std::mem::swap(&mut self.version, &mut change.version);
         self.ticks += 1;

@@ -1,0 +1,492 @@
+*index.txt*  Every key and every command
+
+                                                                       *index*
+
+==============================================================================
+KEYS                                                            *normal-index*
+
+|h| |j| |k| |l|
+        Left, down, up, and right.
+|0| |^| |$| |g_| |bar|
+        The start of the line, its first character that is not blank, its end,
+        its last character that is not blank, and the column that the count
+        names.
+|gj| |gk| |g0| |g^| |gm| |g$|
+        Move by the rows of the screen where a long line is folded:
+|w| |b| |e| |ge|
+        The next word, the start of this word or the one before it, the end of
+        this word, and the end of the word before it.
+|f| |F| |t| |T|
+        Go to the next character that follows, or before the cursor with a
+        capital.
+|+| |-| |_| |<CR>|
+        The first character that is not blank of a line below, above, or here.
+|gg| |G| |go| |H| |M| |L|
+        The first line, the last one or the one that the count names, a byte
+        of the file, and the top, middle, and bottom of the screen.
+|(| |)| |{| |}| |[[| |]]| |[]| |][|
+        Sentences, paragraphs, and sections.
+|[m| |]m| |[M| |]M|
+        The start of a method before or after the cursor, and with a capital
+        its end.
+|%| |[(| |[{| |])| |]}|
+        The matching bracket, and the bracket around the cursor.
+|[#| |]#| |[star| |]star| |[/| |]/|
+        The #if, #else, or #endif around the cursor, before it or after it,
+        and the start of the comment before it and the end of the one after
+        it.
+|/| |?| |n| |N| |star| |#| |gstar| |g#|
+        Search forward or backward for a pattern, repeat the search, and
+        search for the word at the cursor.
+|gn| |gN|
+        Select the next match, or the one before.
+|m| |'| |`|
+        mx names the cursor's place x.
+|CTRL-O| |<Tab>| |g;| |g,|
+        Go back to where a jump came from, and forward again, and go to the
+        places of older and newer changes.
+|CTRL-F| |CTRL-B| |CTRL-D| |CTRL-U| |CTRL-E| |CTRL-Y|
+        Scroll by a page, by half of one, or by a line, down and up.
+|zt| |zz| |zb| |z<CR>| |z.| |z-| |z+| |z^|
+        Put the cursor's line at the top, in the middle, or at the bottom of
+        the screen, and show the page after or before this one.
+|q:| |q/| |q?|
+        Open a window with the command lines that were typed, or with the
+        searches.
+|d| |c| |y|
+        Delete, change, and copy (yank).
+|<| |>| |!|
+        Shift by the option shiftwidth, and pass lines through a command,
+        which is typed on the command line.
+|=|
+        Indent lines as C code, by the lines before them:
+|gq| |gw|
+        Fill lines up to the width of the option textwidth, or 79 characters
+        without one.
+|gQ|
+        Go on in line mode, as ex(1) has it, until :vi.
+|g@|
+        Pass the text that a motion crosses, or a selection, to the function
+        that the option operatorfunc (opfunc) names, as PLUG-INS shows.
+|gu| |gU| |g~| |g?|
+        Make lowercase or uppercase, swap the case, and apply ROT13.
+|i| |a| |I| |A| |o| |O| |gi| |gI| |R| |gR|
+        Insert before or after the cursor, at the start or the end of the
+        line, on a new line below or above, where the last insertion ended, or
+        in the first column.
+|x| |X| |s| |S| |r| |gr| |J| |gJ|
+        Delete a character or the one before it, substitute a character or a
+        line, replace a character, or with gr a column of the screen, and join
+        lines, with gJ without a space.
+|p| |P| |gp| |gP| |]p| |[p|
+        Put the last text deleted or copied after or before the cursor.
+|u| |CTRL-R| |U| |g-| |g+|
+        Undo, redo, and take back all changes of the last line that was
+        changed.
+|.|
+        Repeat the last change.
+|CTRL-A| |CTRL-X|
+        Add the count to the number at or after the cursor, or subtract it.
+|ga| |g8| |CTRL-G| |g_CTRL-G|
+        Show the number of the character at the cursor, its bytes, the file's
+        name and size, or where the cursor is among the columns, lines, words,
+        and bytes.
+|g<|
+        Show again what the last command printed.
+|gs|
+        Wait a second, or as many as the count says, as :sl does.
+|CTRL-\_CTRL-N| |CTRL-\_CTRL-G|
+        Leave the text that is typed, a selection, or a command line.
+|CTRL-\_CTRL-O|
+        While text is inserted, run one command as Ctrl-O does, and leave the
+        cursor where it is, also after the end of the line.
+|CTRL-Z|
+        Stop vi and return to the shell.
+|gh| |gH| |g_CTRL-H|
+        Select a character, a line, or a block in this way.
+|gV|
+        Do not select the same text again after a mapping that started with a
+        selection in this mode.
+|quotea|
+        A register of your own.
+|quote0|
+        What was copied and deleted last.
+|quote-|
+        A deletion within a line.
+|quote_|
+        Nothing.
+|quote.| |quote:| |quote/| |quote%|
+        The last insertion, command, and pattern, and the file's name.
+|gf| |gF| |]f| |[f| |CTRL-W_f| |CTRL-W_F| |CTRL-W_gf| |CTRL-W_gF|
+        Open the file whose name is at the cursor, here, in a new window, or
+        in a new tab page.
+|gd| |gD|
+        Go to where the word at the cursor is declared in this function, or to
+        the first place in the file, past comments and strings.
+|K|
+        Open the manual page for the word at the cursor or for the selection.
+|F1|
+        Open the help, as :h does.
+|CTRL-]| |CTRL-T| |CTRL-W_]|
+        Go to the definition of the word at the cursor or of the selection,
+        which a file of the option tags names, and back to where Ctrl-] was
+        typed.
+|g]| |g_CTRL-]| |CTRL-W_g]| |CTRL-W_g_CTRL-]|
+        List the definitions of that name and ask for the number of one.
+|zo| |zc| |za|
+        Open the fold at the cursor, close it, or do what it needs of the two.
+|zv| |zx| |zX|
+        Open as many folds as it takes to see the cursor.
+|zR| |zM| |zr| |zm|
+        Open all folds, close all, and open or close one more level.
+|zn| |zN| |zi|
+        Show all lines and no folds, show the folds again, and change between
+        the two.
+|zj| |zk| |[z| |]z|
+        Go to the start of the next fold, to the end of the one before, and to
+        the start and the end of this one.
+|zf| |zF|
+        Make a closed fold of the lines that a motion crosses or that are
+        selected, as in zfap, or of as many as the count.
+|zd| |zD| |zE|
+        Delete the fold at the cursor, that with those in it, or all in the
+        window.
+|CTRL-W_s| |CTRL-W_v| |CTRL-W_n| |CTRL-W_^|
+        Divide the window into one above the other or side by side, or open
+        one with an empty text or the file before.
+|CTRL-W_h| |CTRL-W_j| |CTRL-W_k| |CTRL-W_l| |CTRL-W_w| |CTRL-W_W| |CTRL-W_t|
+|CTRL-W_b| |CTRL-W_p|
+        Go to the window on the left, below, above, or on the right, to the
+        next one or the one before, the first one, the last one, and the one
+        where you were.
+|CTRL-W_q| |CTRL-W_c| |CTRL-W_o|
+        Leave the window, close it, or close all others.
+|CTRL-W_+| |CTRL-W_-| |CTRL-W__| |CTRL-W_<| |CTRL-W_>| |CTRL-W_bar| |CTRL-W_=|
+        Make the window taller, shorter, or as tall as the count, narrower,
+        wider, or as wide as the count, and give all windows the same size.
+|CTRL-W_x| |CTRL-W_r| |CTRL-W_R| |CTRL-W_H| |CTRL-W_J| |CTRL-W_K| |CTRL-W_L|
+        Exchange two windows, move them around, and move this one to an edge
+        of the screen.
+|gt| |gT| |g<Tab>|
+        Go to the next page, or to the one that the count names, go back by as
+        many as the count, and go to the page where you were.
+|CTRL-W_:|
+        Start a command line, as :
+|CTRL-W_T|
+        Move the window to a page of its own.
+|:w| |:write| |:sav| |:saveas| |:up| |:update| |:wq| |:x| |:xit| |ZZ|
+        Save, also over a read-only file, to another file, at the end of one
+        that exists, or as the input of a command, save under a new name, save
+        if something changed, and save and leave.
+|:q| |:quit| |:qa| |:qall| |ZQ|
+        Leave, and leave without saving.
+|:undol| |:undolist| |:undo| |:u| |:ear| |:ea| |:earlier| |:lat| |:later|
+        Changes that were undone stay as a branch when another change follows.
+|~/.viminfo|
+        The last command lines and searches, the registers, the last pattern
+        and substitution, the jumps, the marks in files, and where the cursor
+        was in each of them.
+|.NAME.vi.un~|
+        With the option undofile, the changes of the file NAME, so that u goes
+        on after it was closed and opened again.
+|/\+| |/\=| |/\?| |/\{N,M}| |/\{-N,M}|
+        One or more, none or one, and from N to M of what is before, as many
+        as there can be, or as few with -.
+|/\bar| |/\&| |/\(...\)| |/\%(...\)| |/\1|
+        One or the other, both at the same place, a group, a group without a
+        number, and the text of a group.
+|/\<| |/\>| |/\zs| |/\ze|
+        The start and the end of a word, and where the match starts and ends
+        within the pattern.
+|/\@=| |/\@!| |/\@<=| |/\@<!| |/\@>|
+        What is before must match here or must not, must match before here or
+        must not, and is matched as a whole.
+|/\a| |/\d| |/\h| |/\l| |/\o| |/\s| |/\u| |/\w| |/\x| |/\i| |/\k| |/\f| |/\p|
+        Letters, digits, and other classes of characters, with their capitals
+        for all others or, for the last four, without the digits.
+|/\%d123| |/\%x2a| |/\%u20AC| |/\%[abc]| |/\%^| |/\%$| |/\%V| |/\%#|
+        A character by its number, a sequence of which the end can be missing,
+        the start and the end of the text, the last selection, and the cursor.
+|/\v| |/\m| |/\M| |/\V| |/\c| |/\C|
+        All punctuation is special after \v, and only the backslash after \V.
+|v:true| |v:false| |v:null| |v:none|
+        Values of their own, which count as 1 and 0.
+|g:| |s:| |l:| |a:|
+        One for all, for this file of commands, for this call of a function,
+        and an argument.
+|b:| |w:| |t:|
+        One for this text, this window, or this page.
+|v:|
+        Those of vi.
+|&| |&l:| |&g:| |@a|
+        An option, its value here, its value for others, a register, and a
+        variable of the environment.
+|name|
+        A name with a part that is worked out.
+|expr-??|
+        One of two values.
+|expr-barbar| |expr-&&|
+        Or, and and.
+|expr-==| |expr-!=| |expr-<| |expr->| |expr-<=| |expr->=| |expr-=~| |expr-!~|
+|expr-is| |expr-isnot|
+        Compare numbers, texts, lists, and dictionaries, look whether a text
+        fits a pattern, and ask whether two are the same one.
+|expr-<<| |expr->>|
+        Move bits.
+|expr-+| |expr--| |expr-..| |expr-.|
+        Add, also lists and blobs, subtract, and join texts.
+|expr-star| |expr-/| |expr-%|
+        Multiply, divide, and the rest.
+|expr-!|
+        Not, and the sign.
+|expr-[]| |expr-(| |expr-->|
+        An item, part of a text, a list, or a blob, a key of a dictionary, a
+        call, and a call with A as the first argument.
+
+==============================================================================
+COMMANDS                                                        *ex-cmd-index*
+
+|:fold| |:fo| |:foldo| |:foldopen| |:foldc| |:foldclose|
+        Make a fold of the lines, and open or close the folds in them, with !
+        at all levels.
+|:foldd| |:folddoopen| |:folddoc| |:folddoclosed|
+        Run a command for each line that is in no closed fold, or for each
+        that is in one.
+|:cq| |:cquit|
+        Leave without saving with status 1, or N, so that the program that
+        started vi, such as git, knows that you gave up.
+|:e| |:edit| |:r| |:read|
+        Edit another file, read this one again, go back to the last file, and
+        read a file or the output of a command into the text.
+|:checktime| |:checkt|
+        Look whether another program has changed, removed, or replaced a file,
+        or that of buffer N.
+|:n| |:next| |:N| |:fir| |:first| |:la| |:last| |:rew| |:rewind| |:args| |:ar|
+        Go to the next file, the one before, the first one, or the last one,
+        and list the files.
+|:arga| |:argadd| |:arge| |:argedit| |:argd| |:argdelete| |:argded|
+|:argdedupe| |:argu| |:argument|
+        Add files to that list after the one you are in, or after number N
+        with :Narga, add one and go to it, take names off the list, also by
+        number as in :2,3argd, take off names that are there twice, and go to
+        number N.
+|:ls| |:b| |:buffer| |:bn| |:bnext| |:bp| |:bprevious| |:bf| |:bfirst| |:bl|
+|:blast| |:bm| |:bmodified|
+        List the buffers, and go to one by its number or a part of its name,
+        the next one, the one before, the first one, the last one, or the next
+        with changes.
+|:bad| |:badd| |:bd| |:bdelete| |:bun| |:bunload| |:bw| |:bwipeout|
+        Add a file to the list, take a buffer off it, forget its text but keep
+        it listed, and forget all of it.
+|:sp| |:split| |:vs| |:vsplit| |:new| |:vne| |:vnew| |:sv| |:sview| |:sb|
+|:sbuffer|
+        Divide the window, one above the other or side by side, and open the
+        file that is named, with :sv read-only.
+|:sn| |:snext| |:sN| |:sNext| |:sa| |:sargument| |:sfir| |:sfirst| |:sla|
+|:slast| |:sbn| |:sbnext| |:sbp| |:sbprevious| |:sbf| |:sbfirst| |:sbl|
+|:sblast| |:sbm| |:sbmodified|
+        Divide the window for a file of the argument list or for a buffer.
+|:al| |:all| |:ba| |:ball| |:unh| |:unhide|
+        Show each file of the argument list, each buffer, or each buffer whose
+        text is here in a window of its own, and close the other windows.
+|:dr| |:drop|
+        Go to the window that shows a file, or open the file here.
+|:clo| |:close| |:hid| |:hide| |:on| |:only| |:res| |:resize| |:winc|
+|:wincmd|
+        Close this window, close it and keep its text, close the others, set
+        its height or with :vert its width, and do what Ctrl-W KEY does.
+|:tabe| |:tabedit| |:tabnew| |:tab|
+        Open a file, or an empty text, on a new page after this one, and put
+        the window that COMMAND opens on one, as in :tab sp and :tab sb 2.
+|:tabn| |:tabnext| |:tabp| |:tabprevious| |:tabfir| |:tabfirst| |:tabl|
+|:tablast| |:tabm| |:tabmove| |:tabs|
+        Go to the next page or to page N, back by N, to the first, and to the
+        last, move the page after page N or by +N or -N, and list the pages
+        with their windows.
+|:tabc| |:tabclose| |:tabo| |:tabonly|
+        Close the page, and close all others.
+|:bufdo| |:bufd| |:argdo| |:windo| |:wind| |:tabdo| |:tabd|
+        Run a command in each buffer, for each file that was named, in each
+        window of this page, or on each page.
+|:s| |:substitute|
+        Replace the first match in each line, or all of them with g.
+|:g| |:global| |:v| |:vglobal|
+        Run COMMAND on each line that matches, or on each that does not.
+|:norm| |:normal|
+        Type KEYS as commands, once or on each line of the range.
+|:sor| |:sort| |:le| |:left| |:ce| |:center| |:ri| |:right| |:ret| |:retab|
+        Sort lines, set their indent, center them, align them on the right,
+        and change tabs to blanks or back.
+|:sil| |:silent| |:keepj| |:keepjumps| |:keepp| |:keeppatterns| |:keepalt|
+|:keepa| |:keepma| |:kee| |:keepmarks| |:lockm| |:loc| |:lockmarks| |:nos|
+|:noswapfile| |:noa| |:noautocmd| |:leg| |:legacy| |:filt| |:filter| |:verb|
+|:verbose|
+        In front of another command:
+|:redir| |:redi|
+        Keep what the next commands say in a file or a register too, and stop
+        that.
+|:star| |:startinsert| |:startr| |:startreplace| |:startg| |:stopi|
+|:stopinsert|
+        Start to insert as i does, or with ! as A, replace as R or gR, and
+        stop that, for a command that a key maps to.
+|:as| |:sw| |:swapname| |:cle| |:clearjumps| |:mod| |:mode|
+        Show the character at the cursor as ga does, name the copy that is
+        kept for -r, forget the jumps of this window, and draw the screen
+        again.
+|:sm| |:smagic| |:sno| |:snomagic|
+        Replace as :s does, with the option magic on, or off.
+|:sl| |:sleep|
+        Wait N seconds, or N thousandths, which Ctrl-C ends.
+|:reg| |:registers| |:marks| |:ju| |:jumps| |:changes| |:mes| |:messages|
+        List the registers, the marks, the jumps, the changes, and the
+        messages so far.
+|:d| |:delete| |:y| |:yank| |:pu| |:put| |:co| |:copy| |:m| |:move| |:j|
+|:join| |:>| |:<|
+        Delete, copy to a register, put, copy, move, join, and shift lines.
+|:a| |:append| |:i| |:insert| |:c| |:change|
+        Add text after a line or in front of it, or put it in place of lines.
+|:!|
+        Run a command, or pass lines through one.
+|:map| |:unmap| |:unm| |:ab| |:abbreviate| |:una| |:unabbreviate|
+        Map keys in command mode or insert mode, and define abbreviations.
+|:set| |:se|
+        Change or show an option.
+|:find| |:fin| |:sf| |:sfind| |:tabf| |:tabfind|
+        Open a file from the folders of the option path here, in a new window,
+        or on a new page.
+|:tag| |:ta| |:stag| |:sta| |:pop| |:po| |:tags| |:tn| |:tnext| |:tp|
+|:tprevious| |:tfirst| |:tf| |:tlast| |:tl|
+        Go to the definition of a tag, or of the first one that a pattern
+        matches in any case, here or in a new window, go back, list the way
+        back, and go through the definitions where there are several.
+|:ts| |:tselect| |:tj| |:tjump| |:sts| |:stselect| |:stj| |:stjump|
+        List the definitions of a tag or a pattern and ask for the number of
+        one.
+|:ol| |:oldfiles| |:bro| |:browse|
+        List the files of earlier sessions with their numbers, do so and ask
+        for one of them, and open the one with a number.
+|:pre| |:preserve| |:rec| |:recover| |:sh| |:shell| |:so| |:source| |:noh|
+|:nohlsearch| |:undo| |:u| |:red| |:redo| |:ear| |:ea| |:earlier| |:lat|
+|:later|
+        Save the edits for -r, recover them, start a shell, run commands from
+        a file, end the highlighting, undo, and redo.
+|:conf| |:confirm|
+        Run a command and ask, where it would fail for a text with changes or
+        for a file that exists.
+|:h| |:help| |:helpc| |:helpclose|
+        Open the help in a window, at the top or at what it says of NAME, and
+        close that window.
+|:go| |:goto|
+        Go to a byte of the text, as go does.
+|:rv| |:rviminfo| |:wv| |:wviminfo|
+        Read a file of the kind that BETWEEN SESSIONS describes, or write it.
+|:undoj| |:undojoin|
+        Make what follows one change with the last one, for u.
+|:his| |:history|
+        List the command lines, the searches, both, or only some of them, by
+        their numbers or from the newest back.
+|:redr| |:redraw|
+        Draw the screen now, or draw all of it again.
+|:au| |:autocmd| |:aug| |:augroup| |:do| |:doautocmd| |:doautoa| |:doautoall|
+        Run COMMAND each time that EVENT comes for a file whose name fits
+        PATTERN, take such commands away, put those that follow into a group,
+        and run them now, with :doautoa for each buffer.
+|:com| |:command| |:delc| |:delcommand| |:comc| |:comclear|
+        Make a command of your own, whose name starts with a capital letter,
+        take it away, and take all away.
+|:filet| |:filetype| |:setf| |:setfiletype|
+        Find out the type of each file by its name, or by the first line of a
+        script, and set the options comments, formatoptions, textwidth, and
+        others that go with it, and with indent those of indentation.
+|:fini| |:finish| |:ru| |:runtime|
+        Read no more of this file, and read a file below the folders of
+        runtimepath, with ! each one of that name.
+|:compiler| |:colo| |:colorscheme|
+        Read the file compiler/NAME.vim or colors/NAME.vim of these folders.
+|:pa| |:packadd| |:packl| |:packloadall|
+        Read the plug-in in ~/.vim/pack/ANY/opt/NAME, with ! only make its
+        folders count, and read those of the start folders now.
+|:sy| |:syntax|
+        Color the text by its type, or no longer.
+|:hi| |:highlight|
+        List how groups of words look, or one of them.
+|:mat| |:match| |:2mat| |:2match| |:3mat| |:3match|
+        Show what fits PATTERN in this window in the colors of GROUP.
+|:NoMatchParen| |:DoMatchParen|
+        Do not show the bracket that belongs to the one at the cursor, or show
+        it again.
+|:w| |:write|
+        Read or write with an encoding, whatever fencs and fenc say.
+|:t|
+        Delete lines, copy them to a register, put a register below a line or
+        above it with !, copy and move lines to below another, join them, and
+        shift them.
+|:&| |:~|
+        Replace the first match on each line.
+|:p| |:print| |:nu| |:number| |:#| |:l| |:list| |:=| |:z|
+        Print lines, with their numbers, or with the characters that do not
+        show.
+|:wq| |:x| |:xit| |:q| |:quit| |:f| |:file|
+        Open, read, and write files, and leave.
+|:k| |:ma| |:mark|
+        Name a line with a letter.
+|:tr| |:trewind|
+        Go to the definition of a name that a file of the option tags has, or
+        with ta /PATTERN of the first name that matches, and back to where the
+        tag command was given, list the way back, and go through the
+        definitions of a name that has several.
+|:if| |:elsei| |:elseif| |:el| |:else| |:en| |:endif| |:for| |:endfo|
+|:endfor| |:wh| |:while| |:endw| |:endwhile| |:fu| |:function| |:endf|
+|:endfunction| |:retu| |:return| |:try| |:cat| |:catch| |:fina| |:finally|
+|:endt| |:endtry| |:th| |:throw| |:let| |:cons| |:const| |:unl| |:unlet| |:ec|
+|:echo| |:echom| |:echomsg| |:exe| |:execute| |:cal| |:call| |:ev| |:eval|
+        Commands of scripts, which vi(1) describes under COMMANDS OF STARTUP
+        FILES.
+|:dig| |:digraphs|
+        List the pairs of characters that stand for one after Ctrl-K, or with
+        a pair and a number, as in dig ab 233, make one.
+|:delm| |:delmarks| |:pw| |:pwd|
+        List the registers, the marks, and the messages, delete marks, and
+        show the directory.
+|:wa| |:wall| |:qa| |:qall| |:wqa| |:wqall| |:xa| |:xall| |:up| |:update|
+|:sav| |:saveas| |:ene| |:enew|
+        Save, leave, leave without saving with status 1 or with the number
+        that comes before or after cq, save and leave, save if something
+        changed, save under a new name, and start an empty text.
+|:lc| |:lcd| |:tc| |:tcd|
+        Change the directory for this window or this tab page, edit a file,
+        which becomes the argument list, and look whether another program
+        changed a file.
+|:ascii|
+        Show the number of the character at the cursor, name the copy that is
+        kept for -r, forget the jumps, and draw the screen again, which
+        matters only in vi.
+|:su| |:suspend|
+        Run a command, or pass a range of lines through it, start a shell, and
+        stop the editor.
+|:@| |:cd| |:ve| |:version| |:vi| |:visual| |:o| |:open|
+        Run the commands in a file or in a register, change the directory, or
+        with cd - go back to the one before, save the edits for -r, recover
+        them, show the version, and start vi, with one line for open.
+|:lockv| |:lockvar| |:unlo| |:unlockvar|
+        Take away a variable or an item, keep it as it is, and let it change
+        again.
+|:con| |:continue| |:brea| |:break|
+        Run lines for each item of a list or a blob, for each character of a
+        text, or as long as something holds.
+|:delf| |:delfunction|
+        Make a function, and with ! in the place of another.
+|:defer| |:defe|
+        Call a function, for each line of a range, work out a value for what
+        it does, and call a function when the one that runs now ends.
+|:echon| |:echoe| |:echoerr| |:echoh| |:echohl|
+        Show values, show them with no line of their own, keep them for
+        :messages, say them as an error, and give what follows the colors of a
+        group.
+|:scr| |:scriptnames|
+        Read a file of commands, read the first one of that name below the
+        folders of runtimepath, or each one with !, read no more of this one,
+        and list those that were read.
+|:san| |:sandbox|
+        Run a command that shows nothing, one that cannot write a file or run
+        a program, and type keys.

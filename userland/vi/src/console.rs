@@ -7,13 +7,17 @@ use crate::{
     notice,
     prompt::Prompt,
 };
-use bu_lines::{Answer, Asks, Opener};
+use bu_lines::{Answer, Asks, Copied, Opener};
 use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal, BACKGROUND, PASTE_END};
-use bu_sys::signal::{SIGINT, SIGQUIT};
+use bu_sys::{
+    handlers::guard,
+    signal::{SIGINT, SIGQUIT},
+};
 use std::{
     cell::{Cell, RefCell, RefMut},
     fs::File,
     io::{self, Write},
+    os::fd::AsFd,
     process::ExitCode,
     time::{Duration, Instant},
 };
@@ -29,6 +33,8 @@ pub(crate) struct Parts {
     pub decoder: Decoder,
     /// What the screen shows.
     pub drawn: Vec<Vec<u8>>,
+    /// Whether something else than that can be on the screen.
+    pub stale: bool,
     pub title: Title,
     pub shape: Shape,
     pub mouse: Reports,
@@ -87,9 +93,9 @@ impl Shape {
     /// Send what an option has for the mode, and keep what goes back to the usual shape.
     pub fn set(&mut self, editor: &bu_lines::Editor) -> io::Result<()> {
         let name = match editor.mode {
-            "i" => "t_SI",
-            "R" if editor.value("t_SR").is_empty() => "t_SI",
-            "R" => "t_SR",
+            mode if mode.starts_with('i') => "t_SI",
+            "R" | "Rx" | "Rc" if editor.value("t_SR").is_empty() => "t_SI",
+            "R" | "Rx" | "Rc" => "t_SR",
             _ => "t_EI",
         };
         let (inside, text) = (name != "t_EI", editor.value(name));
@@ -99,6 +105,8 @@ impl Shape {
         self.changed = inside;
         self.last = text.to_vec();
         self.end = editor.value("t_EI").to_vec();
+        let end = if inside { self.end.clone() } else { Vec::new() };
+        let _ = SHOWN.try_with(|shown| shown.replace(Some(end)));
         let mut stdout = io::stdout().lock();
         stdout.write_all(text)?;
         stdout.flush()
@@ -112,6 +120,48 @@ impl Drop for Shape {
             let _ = stdout.write_all(&self.end).and_then(|()| stdout.flush());
         }
     }
+}
+
+thread_local! {
+    /// What gives the terminal its usual shape of the cursor back, while the screen is there.
+    static SHOWN: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+/// Say whether the screen is there.
+fn shows(screen: bool) {
+    let _ = SHOWN.try_with(|shown| shown.replace(screen.then(Vec::new)));
+}
+/// XTerm Control Sequences: no marks around a paste, no reports of the mouse, all rows for
+/// scrolling, no colors, a cursor, the title and the screen that were there before the editor.
+const LEFT: &[u8] = b"\x1b[?2004l\x1b[?1006l\x1b[?1015l\x1b[?1002l\x1b[?1000l\x1b[r\x1b(B\x1b[m\
+    \x1b[?25h\x1b[23;2t\x1b[?1049l\x1b[23;0;0t\r\x1b[?1l\x1b>";
+
+/// Let an error in the editor itself, which ends it at once, cost no text: the copies of the texts
+/// are completed first, and the terminal is as it was before what is said of it.
+pub(crate) fn save_at_panic() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let names = bu_lines::save_at_panic();
+        let shown = SHOWN.try_with(|shown| shown.try_borrow_mut().ok()?.take());
+        if let Some(shape) = shown.ok().flatten() {
+            // Whatever was about to be drawn is of no use any more.
+            if let Ok(terminal) = io::stdout().as_fd().try_clone_to_owned() {
+                let _ = File::from(terminal).write_all(&[&shape, LEFT].concat());
+            }
+        }
+        guard::release();
+        usual(info);
+        for (name, copied) in names {
+            let name = String::from_utf8_lossy(&name).into_owned();
+            let said = match copied {
+                Copied::All => format!("The changes to {name} are in a copy. vi -r finds it."),
+                Copied::Most => format!(
+                    "The last changes to {name} are not saved. vi -r finds what came before them."
+                ),
+                Copied::Nothing => format!("The changes to {name} are not saved."),
+            };
+            let _ = writeln!(io::stderr(), "{said}");
+        }
+    }));
 }
 
 /// Turn the colors of the whole screen around for a moment, for visualbell.
@@ -149,6 +199,7 @@ enum Cut {
 
 fn enter() -> io::Result<Display> {
     let mut screen = Screen::new(io::BufWriter::new(io::stdout().lock()), false)?;
+    shows(true);
     screen.bracketed_paste(true)?;
     Ok(screen)
 }
@@ -217,6 +268,7 @@ impl Console {
                     held: None,
                     tty,
                     drawn: Vec::new(),
+                    stale: false,
                     title: Title::default(),
                     shape: Shape::default(),
                     mouse: Reports::default(),
@@ -232,12 +284,14 @@ impl Console {
     /// Leave the screen, and give the terminal back.
     pub fn close(&self) {
         self.parts.take();
+        shows(false);
     }
 
     /// Leave it because the first file was not opened. Returns how the program ends if the
     /// user said so, and not the file.
     pub fn end(&self, error: &str) -> Option<ExitCode> {
         let signal = self.parts.take().and_then(|parts| parts.signal);
+        shows(false);
         match signal {
             Some(signal) => Some(die(signal)),
             None => (error == bu_lines::REFUSED).then_some(ExitCode::FAILURE),
@@ -403,14 +457,19 @@ impl Console {
     }
 
     /// Read a line at the bottom of the screen: Vim's reference manual, input().
-    fn line(&self, question: &[u8], text: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    fn line(&self, question: &[u8], text: &[u8], secret: bool) -> io::Result<Option<Vec<u8>>> {
+        // Of a secret only stars show, one for each character.
+        let seen = |text: &[u8]| match secret {
+            true => vec![b'*'; bu_bytes::ByteSlice::units(text).count()],
+            false => text.to_vec(),
+        };
         let mut prompt = Prompt::default();
         prompt.insert(text);
         loop {
-            let typed = [question, prompt.line()].concat();
+            let typed = [question, &seen(prompt.line())].concat();
             let lines = typed.split(|&b| b == b'\n');
             let lines: Vec<_> = lines.map(typed_text).collect();
-            let before = [question, prompt.before_cursor()].concat();
+            let before = [question, &seen(prompt.before_cursor())].concat();
             let before = before.rsplit(|&b| b == b'\n').next().unwrap_or_default();
             let col = PLAIN.width(&typed_text(before));
             let key = self.next_key(&lines, col)?;
@@ -623,7 +682,10 @@ impl Asks for Console {
         }
     }
     fn read(&self, prompt: &[u8], text: &[u8]) -> Option<Vec<u8>> {
-        bu_lines::rest(|_| self.line(prompt, text)).unwrap_or(None)
+        bu_lines::rest(|_| self.line(prompt, text, false)).unwrap_or(None)
+    }
+    fn read_secret(&self, prompt: &[u8], text: &[u8]) -> Option<Vec<u8>> {
+        bu_lines::rest(|_| self.line(prompt, text, true)).unwrap_or(None)
     }
     fn stopped(&self) -> bool {
         match self.cut.take() {
@@ -656,6 +718,7 @@ impl Asks for Console {
 impl Parts {
     /// Show the screen again after the output of a shell command.
     pub fn resume(&mut self) -> io::Result<()> {
+        self.stale = true;
         if let Some(mut held) = self.held.take() {
             held.bracketed_paste(true)?;
             held.invalidate();
@@ -710,6 +773,7 @@ impl Write for ExOutput<'_> {
                 parts.held = Some(screen);
             } else {
                 drop(screen);
+                shows(false);
             }
             parts.tty.restore()?;
             let mut stdout = io::stdout().lock();

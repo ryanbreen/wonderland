@@ -4,7 +4,9 @@ use super::{
     buffers::{Leaving, Other},
     files::Disk,
     format::Forced,
-    seen, Editor, Result, WRITE,
+    seen,
+    value::Value,
+    Editor, Result, WRITE,
 };
 use std::{ffi::OsStr, fs, io::Write, os::unix::ffi::OsStrExt, os::unix::fs::MetadataExt};
 
@@ -13,8 +15,16 @@ use std::{ffi::OsStr, fs, io::Write, os::unix::ffi::OsStrExt, os::unix::fs::Meta
 pub(crate) struct Known {
     /// What the last question was about.
     disk: Option<Disk>,
-    /// Who can do what with it, before a command runs that could change that.
+    /// Who could do what with it when it was read, written, or looked at.
     mode: Option<u32>,
+}
+
+impl Known {
+    /// What is known of a file that was read or written just now.
+    pub(crate) fn of(name: &[u8]) -> Self {
+        let mode = mode_of(name);
+        Self { disk: None, mode }
+    }
 }
 
 /// What another program did to a file.
@@ -43,12 +53,6 @@ impl Editor {
             asker.lend();
         }
         self.unsure = self.ask;
-        if self.unsure {
-            self.known.mode = mode_of(&self.name);
-            for other in self.others.iter_mut().filter(|other| other.text.is_some()) {
-                other.known.mode = mode_of(&other.name);
-            }
-        }
     }
 
     /// Whether something happened that can have changed files, since they were looked at.
@@ -91,15 +95,19 @@ impl Editor {
     }
 
     fn change_of_file(&mut self) -> Option<Change> {
+        if !self.value("buftype").is_empty() {
+            return None;
+        }
         let before = self.known.disk.unwrap_or(self.disk);
-        let mode = self.known.mode.take();
+        let mode = self.known.mode;
         if !matches!(before, Disk::File(..) | Disk::Missing) {
             return None;
         }
         let now = Disk::now(&self.name);
         if now == before {
-            let changed = mode.is_some() && mode != mode_of(&self.name);
-            return changed.then_some(Change::Mode);
+            let now = mode_of(&self.name);
+            self.known.mode = now;
+            return (mode.is_some() && mode != now).then_some(Change::Mode);
         }
         match now {
             Disk::Missing => {
@@ -121,11 +129,14 @@ impl Editor {
             let own = self.in_form(self.buffer.form, self.buffer.range(1, len), true);
             let data = fs::read(OsStr::from_bytes(&self.name));
             if data.is_ok_and(|data| own.is_ok_and(|own| own == data)) {
-                (self.disk, self.known.disk) = (now, None);
+                (self.disk, self.known) = (now, Known::of(&self.name));
                 return None;
             }
         }
-        self.known.disk = Some(now);
+        self.known = Known {
+            disk: Some(now),
+            mode: mode_of(&self.name),
+        };
         Some(Change::Text(edited))
     }
 
@@ -168,6 +179,10 @@ impl Editor {
                 ("W16", text)
             }
         };
+        let _ = self.set_variable(
+            b"v:warningmsg",
+            Value::Text(format!("{code}: Warning: {text}").into_bytes()),
+        );
         let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
             return writeln!(out, "{code}: Warning: {text}").map_err(|_| WRITE);
         };

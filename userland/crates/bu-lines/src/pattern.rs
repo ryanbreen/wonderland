@@ -509,21 +509,21 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
+            let caret = self.peek(start) == Some(Token::Magic('^')) && self.magic != Magic::Very;
             let Some(atom) = self.atom(start)? else {
                 // A switch, such as \v or \c.
                 continue;
             };
             start = matches!(atom, Node::Newline) || start && matches!(atom, Node::Slot(_));
-            let bare = matches!(atom, Node::Here(Here::LineStart));
-            let piece = self.multi(atom)?;
             // After ^ a star is a star.
-            if bare && self.magic != Magic::Very && self.peek(false) == Some(Token::Magic('*')) {
+            if caret && self.peek(false) == Some(Token::Magic('*')) {
                 self.token(false);
-                pieces.push(piece);
+                pieces.push(atom);
                 let star = self.multi(Node::Char(Unit::Scalar('*')))?;
                 pieces.push(star);
                 continue;
             }
+            let piece = self.multi(atom)?;
             pieces.push(piece);
         }
         Ok(if pieces.len() == 1 {
@@ -535,9 +535,6 @@ impl Parser<'_> {
 
     /// What follows an atom and says how often it comes.
     fn multi(&mut self, atom: Node) -> Result<Node> {
-        if matches!(atom, Node::Here(Here::LineStart)) {
-            return Ok(atom);
-        }
         let rest = self.rest;
         let Some(Token::Magic(c)) = self.token(false) else {
             self.rest = rest;
@@ -568,15 +565,15 @@ impl Parser<'_> {
             }
             '@' => {
                 let most = self.count()?;
-                if self.eat(b">") {
+                if self.eat_quoted(b">") {
                     Node::Atomic(atom)
-                } else if self.eat(b"=") {
+                } else if self.eat_quoted(b"=") {
                     Node::Ahead(atom, true)
-                } else if self.eat(b"!") {
+                } else if self.eat_quoted(b"!") {
                     Node::Ahead(atom, false)
-                } else if self.eat(b"<=") {
+                } else if self.eat_quoted(b"<=") {
                     Node::Behind(atom, true, most.unwrap_or(usize::MAX))
-                } else if self.eat(b"<!") {
+                } else if self.eat_quoted(b"<!") {
                     Node::Behind(atom, false, most.unwrap_or(usize::MAX))
                 } else {
                     return Err("Invalid character after \\@");
@@ -591,6 +588,19 @@ impl Parser<'_> {
             return Err("Nested multis");
         }
         Ok(piece)
+    }
+
+    /// The same where each of the characters can have a backslash. Measured: after \@.
+    fn eat_quoted(&mut self, wanted: &[u8]) -> bool {
+        let before = self.rest;
+        for b in wanted {
+            self.eat(b"\\");
+            if !self.eat(&[*b]) {
+                self.rest = before;
+                return false;
+            }
+        }
+        true
     }
 
     fn eat(&mut self, wanted: &[u8]) -> bool {

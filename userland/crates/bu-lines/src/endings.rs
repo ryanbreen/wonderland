@@ -103,7 +103,7 @@ fn first(line: &[u8], mark: u8) -> Option<usize> {
 }
 
 /// The names of all commands that do something here.
-fn command_names() -> BTreeSet<&'static str> {
+pub(crate) fn command_names() -> BTreeSet<&'static str> {
     let mut all: BTreeSet<_> = commands::names().chain(more::names()).collect();
     all.extend(maps::NAMES);
     all
@@ -118,6 +118,22 @@ impl Editor {
     /// Where the last word of a command line starts, and what it can be. None where words
     /// have no names, as in a pattern.
     pub fn endings(&self, line: &[u8]) -> Option<(usize, Vec<Ending>)> {
+        self.ends_of(line, &mut None)
+    }
+    /// Where the arguments of an own command start that a line ends with, and its name.
+    pub(crate) fn own_arguments(&self, line: &[u8]) -> Option<(usize, Vec<u8>)> {
+        let mut own = None;
+        self.ends_of(line, &mut own);
+        own
+    }
+    pub fn has_own_arguments(&self, line: &[u8]) -> bool {
+        self.own_arguments(line).is_some()
+    }
+    fn ends_of(
+        &self,
+        line: &[u8],
+        own: &mut Option<(usize, Vec<u8>)>,
+    ) -> Option<(usize, Vec<Ending>)> {
         let mut rest = line;
         loop {
             rest = after_address(rest)?;
@@ -134,9 +150,18 @@ impl Editor {
                 let found = all.into_iter().filter(|full| full.starts_with(name));
                 return Some((from, found.map(plain).collect()));
             }
+            if self.has_command(name) > 0 {
+                let after = args.strip_prefix(b"!").unwrap_or(args).trim_ascii_start();
+                *own = Some((line.len() - after.len(), name.to_vec()));
+            }
             // An own command that has no names of files as arguments has nothing to offer.
             let name = match self.has_command(name) > 0 {
-                true if self.own_takes_files(name) => "edit",
+                true if self
+                    .own_completes(name)
+                    .is_some_and(|(kind, _)| kind == b"file") =>
+                {
+                    "edit"
+                }
                 true => return None,
                 false => command_named(name)?,
             };
@@ -239,7 +264,7 @@ impl Editor {
     }
 
     /// The files whose names start with a word, or match it when it is a pattern.
-    fn files(&self, word: &[u8]) -> Files {
+    pub(crate) fn files(&self, word: &[u8]) -> Files {
         let whole = |names: Vec<Vec<u8>>| Files {
             folder: Vec::new(),
             expanded: true,
@@ -277,7 +302,7 @@ impl Editor {
     }
 
     /// The files of the list whose names have a word in them.
-    fn buffer_endings(&self, word: &[u8]) -> Vec<Ending> {
+    pub(crate) fn buffer_endings(&self, word: &[u8]) -> Vec<Ending> {
         let names = self.listed().into_iter().filter_map(|n| self.name_of(n));
         let holds =
             |name: &[u8]| word.is_empty() || name.windows(word.len()).any(|part| part == word);
@@ -312,7 +337,7 @@ impl Editor {
     }
 
     /// A command of the shell: a program at the start, and files after it.
-    fn shell_endings(&self, line: &[u8], from: usize) -> Option<(usize, Vec<Ending>)> {
+    pub(crate) fn shell_endings(&self, line: &[u8], from: usize) -> Option<(usize, Vec<Ending>)> {
         let words = line[from..].trim_ascii_start();
         let (at, word) = shell_word(words)?;
         let typed = &words[at..];
@@ -351,12 +376,12 @@ impl Editor {
 }
 
 /// The files that a word can be.
-struct Files {
+pub(crate) struct Files {
     /// The folder that all of them are in, or nothing if their names have it.
-    folder: Vec<u8>,
+    pub(crate) folder: Vec<u8>,
     /// Whether the word has other text on the line than what was typed.
     expanded: bool,
-    names: Vec<Vec<u8>>,
+    pub(crate) names: Vec<Vec<u8>>,
 }
 
 impl Files {

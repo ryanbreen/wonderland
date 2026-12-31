@@ -9,9 +9,11 @@ mod assertions;
 mod buffer;
 mod buffers;
 mod builtin;
+mod calls;
 pub mod classes;
 pub mod colors;
 mod columns;
+mod coming;
 pub mod command_line;
 mod commands;
 pub mod comments;
@@ -20,6 +22,7 @@ mod cycles;
 mod digraphs;
 mod disk;
 pub mod display;
+mod editing;
 mod encoding;
 mod endings;
 mod ends;
@@ -33,7 +36,10 @@ mod folders;
 mod folds;
 mod format;
 mod functions;
+mod fuzzy;
+mod help;
 mod here;
+mod histories;
 mod interrupt;
 mod journal;
 mod json;
@@ -48,12 +54,14 @@ mod modelines;
 mod modifiers;
 mod more;
 mod names;
+mod offers;
 mod openers;
 mod outside;
 mod own;
 pub mod pattern;
 mod picks;
 mod pieces;
+mod plugins;
 mod recovery;
 mod redirect;
 mod replace;
@@ -75,9 +83,11 @@ mod tests;
 #[cfg(test)]
 mod stored_tests;
 mod texts;
+mod timers;
 mod typed;
 mod undofile;
 mod value;
+mod windowing;
 mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
@@ -85,11 +95,15 @@ use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
 pub use buffer::{Buffer, RegisterShape, Text};
 pub use buffers::{Jump, Trail};
-pub use builtin::Shape;
+pub use builtin::{Nest, Shape};
+pub use calls::{Completing, Offer, Start};
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
 pub use folders::Folder;
+pub use recovery::{save_at_panic, Copied};
+pub use histories::{history_of, History};
+use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use locks::Lock;
 pub use maps::{
@@ -99,7 +113,7 @@ pub use maps::{
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
 pub use names::{absolute, from_home};
-pub use openers::{Answer, Asks, Opener, REFUSED};
+pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
 pub use script::SAID;
@@ -115,6 +129,7 @@ use std::{
     rc::Rc,
 };
 pub use tags::{TagStack, Tags};
+pub use texts::name_escaped;
 
 type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.
@@ -249,6 +264,8 @@ pub struct Editor {
     /// The file had its place in another window, so that the screen scrolls there as from
     /// its first line.
     pub apart: bool,
+    /// The editor's own help: the names of its files, and their texts.
+    pub manual: &'static [(&'static str, &'static str)],
     /// Where the next window comes, as a command in front of the one that makes it says, and
     /// whether it comes beside the other.
     shape: (Side, bool),
@@ -348,6 +365,10 @@ pub struct Editor {
     sandboxes: usize,
     /// The code that options got from scripts of the sandbox, each with its option.
     boxed_options: BTreeSet<(&'static str, Vec<u8>)>,
+    /// The functions that options got from scripts, by the text that the option has for each.
+    calls: BTreeMap<(&'static str, Vec<u8>), value::Value>,
+    /// The matches of complete_add(), while a function looks for some.
+    offers: Option<Vec<Offer>>,
     /// Where tempname() has its files.
     scratch: disk::Scratch,
     /// The variables of the functions that run, and the lines that :call runs one for.
@@ -412,14 +433,48 @@ pub struct Editor {
     echoes_on: Option<bool>,
     /// Where the windows are, after WindowCommand::Describe.
     pub shapes: Vec<Shape>,
+    /// How the windows of each page share it, after WindowCommand::Nest.
+    pub nests: Vec<Nest>,
+    /// The lines that were typed after each sign, while a function has them.
+    pub histories: [History; 5],
+    /// The cells that WindowCommand::Cells asks for.
+    pub cells: Vec<usize>,
+    /// The row of the screen that WindowCommand::Screen asks for.
+    pub screen_row: Vec<u8>,
+    /// The options of the window that WindowCommand::Options asks for.
+    pub options_there: Option<Local>,
+    /// The file whose text a ! has given up.
+    given_up: Option<usize>,
+    /// The start names no file.
+    pub opens_nothing: bool,
+    /// How many places back the user is in the lists of jumps and of changes, after
+    /// WindowCommand::Trails.
+    pub trail_back: [usize; 2],
+    /// The indent of a line, after WindowCommand::Indentation.
+    pub indentation: usize,
+    /// What searchcount() found last.
+    counted: Option<value::Value>,
     /// The first line and the first column that the window is to show.
     pub view: Option<(usize, usize)>,
-    /// Keys of feedkeys(), and whether each of them can be mapped.
-    pub keys_to_type: Vec<(Vec<u8>, bool)>,
+    /// Keys of feedkeys(), and whether each of them can be mapped, and comes before the rest of
+    /// a mapping.
+    pub keys_to_type: Vec<(Vec<u8>, bool, bool)>,
     /// The command line that is typed: its kind, its text, and the place in it.
     pub typing: Option<(u8, Vec<u8>, usize)>,
+    /// Whether a function changed that.
+    pub retyped: bool,
+    /// The kind of the lines in the window of command lines, if that is open.
+    pub aside_kind: Option<u8>,
+    /// What the last insertion did with the text: i, r, or v.
+    pub insert_kind: &'static str,
+    /// The functions that are called some time later.
+    timers: timers::Timers,
     /// Whether a menu of completion is there.
     pub menu: bool,
+    /// What functions are told of the completion that goes on, and the matches that complete()
+    /// offers from a column on.
+    pub completing: Option<Completing>,
+    pub offered: Option<(usize, Vec<Offer>)>,
     /// Whether the command line shows what it can be completed with.
     pub wild: bool,
     /// The register that keys are recorded into, and the one whose keys run.
@@ -428,6 +483,8 @@ pub struct Editor {
     pub last_selection: &'static str,
     /// The count and the register that the keys of a command had, and its operator.
     pub given: (usize, Option<u8>, Vec<u8>),
+    /// The count of the command before the last one.
+    pub count_before: usize,
     pub selected_from: Option<(usize, usize)>,
     /// Whether an error names the whole command already.
     quoted: bool,
@@ -447,6 +504,14 @@ pub struct Editor {
     pub jumped: bool,
     /// Whether the startup files are read now.
     starting: bool,
+    /// Whether the packages of every start are loaded.
+    packed: bool,
+    /// The modifiers in front of the command that runs, with their places in the order in which
+    /// <mods> names them, and whether the line that runs next is still behind them.
+    mods: Vec<(usize, String)>,
+    keeps_mods: bool,
+    /// How many addresses are in front of the command that runs.
+    addresses: u8,
     /// Whether the files and the commands of the command line are not done yet. Measured:
     /// their names count from the folder where the program started, whatever autochdir says.
     pub opening: bool,
@@ -512,6 +577,10 @@ pub struct Editor {
     /// Who asks about a file that another editor has open, how many times that happened, and
     /// whether the last answer ends all that runs.
     pub asker: Option<Rc<dyn openers::Asks>>,
+    /// The keys that come before those of the user.
+    pub coming: Option<Rc<dyn KeysAhead>>,
+    /// The keys that the user typed for getchar() and input(), for a macro that is recorded.
+    pub answers: Vec<u8>,
     pub asked: usize,
     /// :silent runs a command, and what one with :unsilent in it says.
     hushing: bool,
@@ -740,6 +809,7 @@ impl Editor {
             prompt: options.prompt.is_some(),
             number: 1,
             last_number: 1,
+            manual: &[],
             // The first window, as win_getid() numbers them.
             window_id: 1000,
             options,
@@ -914,7 +984,7 @@ impl Editor {
     /// The one empty line of an empty text is there for a whole command line, with the answers
     /// to its questions and with what waits for them. After that, however it ended, the text
     /// is empty again and has no change if nothing was done to the line.
-    fn settle_text(&mut self) {
+    pub fn settle_text(&mut self) {
         if !self.running && !self.waits() && !self.has_more() {
             self.buffer.end_loan();
         }

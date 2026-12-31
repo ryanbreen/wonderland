@@ -633,14 +633,11 @@ impl Visual {
             (0, b'{' | b'}') => (p, shape) = self.paragraphs(keys.1 == b'{', n, op)?,
             (0, b'(' | b')') => (p, shape) = self.sentences(p, keys.1 == b'(', n, op)?,
             (b'g', b'o') => {
-                let mut left = n - 1;
-                p = Pos::new(1, 0);
-                let end = self.editor.buffer.end();
-                while left >= self.line(p.row).len() + end && p.row < self.end() {
-                    left -= self.line(p.row).len() + end;
-                    p.row += 1;
-                }
-                p = self.clamp(Pos::new(p.row, left), false);
+                let (text, byte) = (&self.editor.buffer, n - 1);
+                let last = self.end();
+                let past = || (last, byte - text.bytes_before(last));
+                let (row, col) = text.line_at_byte(byte).unwrap_or_else(past);
+                p = self.clamp(Pos::new(row, col), false);
             }
             // ASCII BS, LF, CR, SO, and DLE are the POSIX vi aliases for
             // h, j, +, j, and k respectively.

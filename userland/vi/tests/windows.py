@@ -25,8 +25,16 @@ import sys
 import tempfile
 
 # A window that takes columns from outside its own row gets one or two fewer in Vim than the
-# command says, and here it gets all of them.
-LEFT_OUT = {":vs :sp 4| :vs :sp :vs"}
+# command says, and here it gets all of them. In the others windows have so little room that
+# not every one keeps its size, and here another one of them gives way than in Vim.
+LEFT_OUT = [
+    ":vs :sp 4| :vs :sp :vs",
+    ":vs :sp K :22sp :sp :setl_wfw J 6> :setl_wfw L",
+    ":sp :vs :20sp :vs :setl_wfh :sp = :sp",
+    ":vs :sp J :setl_wfh t J",
+    ":sp :vs :setl_wfh :sp :19sp",
+    ":sp :setl_wfh 1- :close :setl_wfw :setl_wfh :11sp",
+]
 
 RUNNER = r"""
 set nomore noswapfile viminfo= hidden laststatus=1
@@ -47,7 +55,7 @@ function s:Look()
 endfunction
 for s:case in s:cases
   silent! only!
-  set equalalways nosplitbelow nosplitright laststatus=1 cmdheight=1
+  set equalalways nosplitbelow nosplitright laststatus=1 cmdheight=1 nowinfixheight nowinfixwidth
   silent! resize
   if s:case.set !=# ''
     execute 'set' s:case.set
@@ -74,8 +82,8 @@ quitall!
 """
 
 
-def cases(size, count):
-    chance = random.Random(size[0] + count)
+def cases(size, count, fixed):
+    chance = random.Random(size[0] + count + (1000 if fixed else 0))
     made = []
     for _ in range(count):
         options = [
@@ -92,7 +100,9 @@ def cases(size, count):
         for _ in range(chance.randrange(5, 11)):
             kind = chance.random()
             wanted = chance.randrange(1, 25)
-            if kind < 0.4 or len(steps) < 2:
+            if fixed and steps and chance.random() < 0.25:
+                steps.append(chance.choice([":setl_wfw", ":setl_wfh"]))
+            elif kind < 0.4 or len(steps) < 2:
                 steps.append(chance.choice([":sp", ":vs", ":sp", ":vs", ":%dsp" % wanted]))
             elif kind < 0.6:
                 steps.append(chance.choice("hjklwtbpW"))
@@ -111,11 +121,11 @@ def cases(size, count):
     return made
 
 
-def record(size, count):
+def record(size, count, fixed):
     with tempfile.TemporaryDirectory() as folder:
         os.chdir(folder)
         with open("cases.json", "w", encoding="utf-8") as file:
-            json.dump(cases(size, count), file)
+            json.dump(cases(size, count, fixed), file)
         with open("windows.vim", "w", encoding="utf-8") as file:
             file.write(RUNNER)
         sized = f"set lines={size[0]} columns={size[1]}"
@@ -129,9 +139,9 @@ def record(size, count):
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     # Vim takes another size for its screen only when it starts.
-    for size in [(30, 80), (24, 80), (40, 120), (16, 60)]:
-        record(size, count // 4)
-
+    for fixed in [False, True]:
+        for size in [(30, 80), (24, 80), (40, 120), (16, 60)]:
+            record(size, count // 4, fixed)
 
 
 main()

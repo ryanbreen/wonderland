@@ -61,8 +61,10 @@ pub struct Buffer {
     /// How often the text changed, also back to one that it was: b:changedtick.
     ticks: u64,
     saved: u64,
-    /// Nobody saves it, so that it is never one with changes that can be lost.
+    /// The option buftype says that nobody saves it, so that its changes are no loss.
     pub(crate) passing: bool,
+    /// It came from a file, or is in one. Its changes are a loss, whatever buftype says.
+    pub(crate) filed: bool,
     /// The form of its file, and what it was when that was read or written.
     pub(crate) form: Form,
     saved_form: Form,
@@ -93,6 +95,8 @@ pub struct Buffer {
     apart: bool,
     /// The version of the text whose last change has set the marks [ and ].
     marked: u64,
+    /// The version for which the marks [ and ] are there already.
+    ended: u64,
     /// The change that ends next leaves no mark and no place in the list of changes, as after
     /// :keepjumps, or not the marks [ and ], as after :lockmarks.
     pub unnoted: bool,
@@ -137,7 +141,7 @@ impl Buffer {
             form.open = saved.open;
         }
         let same = self.version == self.saved || self.waived.contains(&self.version);
-        !self.passing && (!same || form != saved)
+        (self.filed || !self.passing) && (!same || form != saved)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {
@@ -145,6 +149,15 @@ impl Buffer {
     }
     pub fn line(&self, n: usize) -> Option<&[u8]> {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
+    }
+    /// How many bytes of the file are before a line.
+    pub fn bytes_before(&self, n: usize) -> usize {
+        self.lines.bytes_before(n.saturating_sub(1), self.end())
+    }
+    /// The line that has a byte of the file, counted from 0, and which one it is in the line.
+    pub fn line_at_byte(&self, byte: usize) -> Option<(usize, usize)> {
+        let (row, at) = self.lines.at_byte(byte, self.end())?;
+        Some((row + 1, at))
     }
     /// A line to keep. Its text never changes: a change puts another one in its place.
     pub fn shared_line(&self, n: usize) -> Option<&Text> {
@@ -224,6 +237,11 @@ impl Buffer {
     pub(crate) fn end_loan(&mut self) {
         if let Some(lent) = self.lent.take() {
             self.lines.exchange(0..1, Vec::new());
+            // A command can have asked for the folds meanwhile.
+            self.lines
+                .folds
+                .iter_mut()
+                .for_each(|folds| folds.remove(0..1));
             self.marks.retain(|_, id| *id != lent);
             self.dot = 0;
         }
@@ -628,6 +646,19 @@ impl Buffer {
         self.columns.get(&key).copied().unwrap_or(0)
     }
     pub fn marked(&self, key: u8) -> Result<(usize, usize)> {
+        if let b'<' | b'>' = key {
+            // Measured: the one of the two that comes first is always <.
+            if let (Ok(from), Ok(to)) = (self.placed(b'<'), self.placed(b'>')) {
+                return Ok(if key == b'<' {
+                    from.min(to)
+                } else {
+                    from.max(to)
+                });
+            }
+        }
+        self.placed(key)
+    }
+    fn placed(&self, key: u8) -> Result<(usize, usize)> {
         let Some(id) = self.marks.get(&key) else {
             return match key {
                 // These are there from the start.
@@ -748,6 +779,21 @@ impl Buffer {
         let (data, shape) = self.registers.get(&name.to_ascii_lowercase())?;
         Some((data, *shape))
     }
+    /// Set the marks [ and ] for the command that has run, though the change goes on.
+    pub(crate) fn mark_ends(&mut self) {
+        if let Some(edit) = self.pending.edits.last() {
+            if ![self.marked, self.ended].contains(&self.version) {
+                let lines = [edit.at + 1, edit.at + edit.remove.max(1)].map(|row| (row, 0));
+                let span = self.span.take();
+                self.mark_span(span.or(Some(lines)));
+                self.ended = self.version;
+            }
+        }
+    }
+    /// The change that was just made leaves the marks [ and ] as they are.
+    pub(crate) fn leave_ends(&mut self) {
+        self.ended = self.version;
+    }
     pub fn finish(&mut self) -> bool {
         let span = self.span.take();
         let (from, to) = std::mem::take(&mut self.noted);
@@ -759,7 +805,8 @@ impl Buffer {
         // new when the commands of a file have finished one by one.
         let new = self.marked != self.version;
         let ends = [edit.at + 1, edit.at + edit.remove.max(1)];
-        let ends = new.then(|| ends.map(|row| (row, 0)));
+        let marks = new && self.ended != self.version;
+        let ends = marks.then(|| ends.map(|row| (row, 0)));
         self.marked = self.version;
         self.mark_span(span.or(ends));
         let edits = &self.pending.edits;

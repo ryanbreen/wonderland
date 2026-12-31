@@ -18,8 +18,12 @@ pub(crate) struct Lines {
     /// How many lines the blocks have, as a Fenwick tree: the entry of block n, counted from 1, is
     /// for it and those before it, as many blocks as the lowest bit of n says. So the block of
     /// a row is found, and an edit is counted, in a few steps, wherever the one before it was.
-    sizes: Vec<usize>,
+    /// It ends early when blocks came or went, and grows again as far as something looks.
+    sizes: RefCell<Vec<usize>>,
     len: usize,
+    /// How many lines and bytes there are before a block, for as many of the first blocks as
+    /// something asked for since an edit. An edit takes away those of the blocks after it.
+    starts: RefCell<Vec<(usize, usize)>>,
     /// The block that was looked at last, where most looks go, and its first row, from 0.
     last: Cell<(usize, usize)>,
     /// What is another text than in the file, and than in the copy for -r.
@@ -54,10 +58,14 @@ impl Lines {
             (block, start) = (block + 1, end);
         }
         let count = self.blocks.len();
+        let mut sizes = self.sizes.borrow_mut();
+        if sizes.len() < count {
+            self.count_to(&mut sizes, row);
+        }
         (block, start) = (0, 0);
         let mut step = (count + 1).next_power_of_two() / 2;
         while step > 0 {
-            if let Some(&lines) = self.sizes.get(block + step - 1) {
+            if let Some(&lines) = sizes.get(block + step - 1) {
                 if start + lines <= row {
                     (block, start) = (block + step, start + lines);
                 }
@@ -92,6 +100,47 @@ impl Lines {
         blocks.flatten().skip(at).take(rows.len())
     }
 
+    /// Sum up the blocks before the first one for which something holds.
+    fn sum_until(&self, holds: impl Fn(&(usize, usize)) -> bool) {
+        let mut starts = self.starts.borrow_mut();
+        let mut last = starts.last().copied().unwrap_or_default();
+        if starts.is_empty() {
+            starts.push(last);
+        }
+        while let Some(block) = self.blocks.get(starts.len() - 1).filter(|_| !holds(&last)) {
+            last.0 += block.len();
+            last.1 += block.iter().map(|line| line.text.len()).sum::<usize>();
+            starts.push(last);
+        }
+    }
+    /// How many bytes the lines before a row have, where each one ends with `end` more.
+    pub fn bytes_before(&self, row: usize, end: usize) -> usize {
+        let row = row.min(self.len);
+        let (block, at) = self.find(row);
+        let first = row - at;
+        self.sum_until(|start| start.0 >= first);
+        let before = self.starts.borrow().get(block).map_or(0, |start| start.1);
+        let here = self.blocks.get(block).map_or(&[][..], |lines| &lines[..at]);
+        before + here.iter().map(|line| line.text.len()).sum::<usize>() + row * end
+    }
+    /// The row that has a byte, counted from 0 as the row is, and which one it is there.
+    pub fn at_byte(&self, byte: usize, end: usize) -> Option<(usize, usize)> {
+        let past = |start: &(usize, usize)| start.1 + start.0 * end > byte;
+        self.sum_until(past);
+        let starts = self.starts.borrow();
+        let block = starts.partition_point(|start| !past(start)) - 1;
+        let (mut row, before) = starts[block];
+        let mut left = byte - before - row * end;
+        for line in self.blocks.get(block)? {
+            let size = line.text.len() + end;
+            if left < size {
+                return Some((row, left));
+            }
+            (row, left) = (row + 1, left - size);
+        }
+        None
+    }
+
     /// Put lines in the place of others, and return those. As Vec::splice.
     pub fn splice(&mut self, rows: ops::Range<usize>, insert: Vec<Line>) -> Vec<Line> {
         self.note(rows.start, rows.len(), insert.len());
@@ -105,6 +154,13 @@ impl Lines {
     /// Lines came in the place of others. One that has the identity of another is that line with
     /// another text.
     fn move_folds(&mut self, at: usize, old: &[Line], new: usize) {
+        if old.is_empty() {
+            for folds in &mut self.folds {
+                folds.insert(at, new);
+                folds.change(at..at + new);
+            }
+            return;
+        }
         let ids: Vec<_> = self.range(at..at + new).map(|line| line.id).collect();
         let mut folds = std::mem::take(&mut self.folds);
         let same = |(old, id): (&Line, &u64)| old.id == *id;
@@ -153,6 +209,7 @@ impl Lines {
             let left = block.len() - gone.min(block.len());
             if at + gone <= block.len() && (1..=MOST).contains(&(left + new)) {
                 let old = block.splice(at..at + gone, insert).collect();
+                self.starts.get_mut().truncate(first + 1);
                 if gone != new {
                     self.resize(first, new as isize - gone as isize);
                     self.join(first);
@@ -216,23 +273,38 @@ impl Lines {
     /// Lines came to a block, the one that was looked at last, or went away.
     fn resize(&mut self, block: usize, lines: isize) {
         let mut at = block + 1;
-        while let Some(size) = self.sizes.get_mut(at - 1) {
+        let sizes = self.sizes.get_mut();
+        while let Some(size) = sizes.get_mut(at - 1) {
             *size = size.wrapping_add_signed(lines);
             at += at & at.wrapping_neg();
         }
     }
-    /// Count the lines again from a block on, because blocks came or went.
+    /// Forget the sums from a block on, because blocks came or went.
     fn count(&mut self, block: usize) {
         self.last.set((0, 0));
-        self.sizes.truncate(block);
-        for at in block + 1..=self.blocks.len() {
-            let mut size = self.blocks[at - 1].len();
-            let (mut before, first) = (at - 1, at & (at - 1));
+        self.starts.get_mut().truncate(block + 1);
+        self.sizes.get_mut().truncate(block);
+    }
+    /// Count the lines of more blocks, up to the one that has a row.
+    fn count_to(&self, sizes: &mut Vec<usize>, row: usize) {
+        let mut rows = 0;
+        let mut before = sizes.len();
+        while before > 0 {
+            rows += sizes[before - 1];
+            before &= before - 1;
+        }
+        for (at, block) in self.blocks.iter().enumerate().skip(sizes.len()) {
+            if rows > row {
+                break;
+            }
+            rows += block.len();
+            let mut size = block.len();
+            let (mut before, first) = (at, (at + 1) & at);
             while before > first {
-                size += self.sizes[before - 1];
+                size += sizes[before - 1];
                 before &= before - 1;
             }
-            self.sizes.push(size);
+            sizes.push(size);
         }
     }
 }
@@ -267,6 +339,7 @@ impl ops::IndexMut<usize> for Lines {
             folds.change(row..row + 1);
         }
         let (block, at) = self.find(row);
+        self.starts.get_mut().truncate(block + 1);
         &mut self.blocks[block][at]
     }
 }
@@ -284,7 +357,7 @@ mod tests {
             next = ids.end;
             let line = |id: u64| Line {
                 id,
-                text: Default::default(),
+                text: vec![b'x'; id as usize % 7].into(),
             };
             ids.map(line).collect()
         };
@@ -319,6 +392,18 @@ mod tests {
                 ids(&mut lines.range(row..end)),
                 ids(&mut list[row..end].iter())
             );
+            if step % 3 == 0 {
+                let sizes = list.iter().map(|line| line.text.len() + 2);
+                let before = sizes.clone().take(row).sum::<usize>();
+                assert_eq!(lines.bytes_before(row, 2), before);
+                let there = (row < list.len()).then_some((row, 1));
+                assert_eq!(lines.at_byte(before + 1, 2), there);
+            }
+            if step % 5 == 0 && row < list.len() {
+                let text = vec![b'y'; random(9)];
+                lines[row].text = text.clone().into();
+                list[row].text = text.into();
+            }
             // What is known to be another than in a copy makes the text out of the copy.
             if step % 200 < 10 {
                 for hunk in lines.since_copy.get().unwrap() {
@@ -332,6 +417,7 @@ mod tests {
         assert_eq!(ids(&mut lines.iter()), ids(&mut list.iter()));
         lines.splice(0..list.len(), Vec::new());
         assert!(lines.is_empty() && lines.last().is_none() && lines.get(0).is_none());
+        assert_eq!((lines.bytes_before(0, 1), lines.at_byte(0, 1)), (0, None));
         lines.splice(0..0, fresh(2));
         assert_eq!(lines.len(), 2);
     }

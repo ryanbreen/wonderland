@@ -10,13 +10,13 @@ use super::{
     functions::{FEW, MANY, UNKNOWN},
     known::{has, is_known, known},
     locks::Changes,
-    maps::{shown as shown_keys, WindowCommand},
+    maps::WindowCommand,
     more,
     pattern::Found,
     script::THROWN,
     texts::{self, cells_alone, number_at, text_at, Order},
     value::{counted, fits, Change, Held, List, Still, Value},
-    Editor, Input, Result,
+    Coming, Editor, Input, Result,
 };
 use bu_bytes::ByteSlice;
 use std::{
@@ -56,23 +56,37 @@ pub(crate) fn texts_of(items: impl IntoIterator<Item = Vec<u8>>) -> Value {
 pub(crate) fn number(n: usize) -> Value {
     n.into()
 }
-fn numbers(items: &[usize]) -> Value {
+pub(crate) fn numbers(items: &[usize]) -> Value {
     items.iter().map(|&n| number(n)).collect::<Vec<_>>().into()
 }
 pub(crate) fn path_of(name: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(name))
 }
 /// The lines that a value makes in the buffer.
-fn lines_laid(value: &Value) -> Result<Vec<Vec<u8>>> {
-    match value {
-        Value::List(list) => {
-            let items = list.items.borrow();
-            let lines = items.iter().map(Value::laid).collect::<Result<Vec<_>>>()?;
-            crate::memory::takes(lines.iter().map(Vec::len).sum::<usize>().max(lines.len()));
-            Ok(lines)
+fn lines_laid(value: &Value) -> Result<Vec<Line>> {
+    let Value::List(list) = value else {
+        return Ok(vec![one_line(value.laid()?)]);
+    };
+    // Each has the bytes of them all, as the lines of a file do.
+    let items = list.items.borrow();
+    let mut all = Vec::new();
+    for item in items.iter() {
+        let from = all.len();
+        match item {
+            Text(text) => all.extend_from_slice(text),
+            item => all.extend(item.laid()?),
         }
-        value => Ok(vec![value.laid()?]),
+        if bu_bytes::find_byte(&all[from..], b'\n').is_some() {
+            for byte in all[from..].iter_mut().filter(|byte| **byte == b'\n') {
+                *byte = 0;
+            }
+        }
+        all.push(b'\n');
     }
+    crate::memory::takes(all.len());
+    let mut lines = Vec::with_capacity(items.len());
+    lines.extend(Line::lines(all));
+    Ok(lines)
 }
 /// The lines of something that is a text or a list of texts.
 fn lines_in(value: &Value) -> Result<Vec<Vec<u8>>> {
@@ -131,12 +145,19 @@ impl Editor {
         for run in [
             Self::on_values,
             Self::on_patterns,
+            Self::on_windowing,
+            Self::on_editing,
             Self::on_text,
             Self::on_files,
             Self::on_windows,
+            Self::on_histories,
+            Self::on_looks,
+            Self::on_fuzzy,
             Self::on_user,
             Self::on_assertions,
             Self::on_digraphs,
+            Self::on_timing,
+            Self::on_completing,
         ] {
             let done = run(self, name, &given, out);
             if let Some(value) = done.map_err(|error| self.blame_call(name, error))? {
@@ -305,7 +326,7 @@ impl Editor {
         }))
     }
     /// What some commands say: Vim's reference manual, execute().
-    fn said_by(&mut self, given: &[Value], out: &mut dyn Write) -> Result<Vec<u8>> {
+    pub(crate) fn said_by(&mut self, given: &[Value], out: &mut dyn Write) -> Result<Vec<u8>> {
         let how = if given.len() > 1 {
             given[1].text()?
         } else {
@@ -329,6 +350,13 @@ impl Editor {
             // Measured: a list is a script, whose next lines run after one that is wrong.
             true => self.run_items(&text, input, &mut said),
             false => self.execute_text(&text, input, &mut said),
+        };
+        // Measured: an error that nothing catches is one of the things that they say.
+        let result = match result {
+            Err(error) if self.trying == 0 && error != THROWN && self.muted.is_none() => {
+                self.report(error, &mut said)
+            }
+            result => result,
         };
         let _ = self.say_pending(&mut said);
         let mut told = self.take_note().into_bytes();
@@ -841,34 +869,6 @@ impl Editor {
                     _ => texts_of(text.split(|&b| b == b'\n').map(<[u8]>::to_vec)),
                 }
             }
-            b"clearmatches" => {
-                self.matches.clear();
-                Number(0)
-            }
-            b"getmatches" => {
-                let one = |own: &super::colors::Match| {
-                    let mut items = BTreeMap::new();
-                    items.insert(b"group".to_vec(), Text(own.group.clone()));
-                    items.insert(b"id".to_vec(), Number(own.id));
-                    items.insert(b"pattern".to_vec(), Text(own.pattern.clone()));
-                    items.insert(b"priority".to_vec(), Number(own.priority));
-                    Value::from(items)
-                };
-                self.matches.iter().map(one).collect::<Vec<_>>().into()
-            }
-            b"matchdelete" => {
-                let (id, before) = (given[0].number()?, self.matches.len());
-                self.matches.retain(|own| own.id != id);
-                if self.matches.len() == before {
-                    return Err(self.blame(id.to_string().as_bytes(), super::colors::NO_ID));
-                }
-                Number(0)
-            }
-            b"matchadd" => {
-                let priority = number_at(given, 2, 10)?;
-                let id = Some(number_at(given, 3, -1)?).filter(|&id| id != -1);
-                Number(self.add_match(&given[0].text()?, &given[1].text()?, priority, id)?)
-            }
             _ => return Ok(None),
         }))
     }
@@ -966,7 +966,7 @@ impl Editor {
     }
 
     /// The place that line(), col(), and getpos() name, or None if there is no such place.
-    fn place_named(&self, value: &Value) -> Result<Option<(usize, usize)>> {
+    pub(crate) fn place_named(&self, value: &Value) -> Result<Option<(usize, usize)>> {
         let rows = self.buffer.len().max(1);
         let here = (self.buffer.dot.max(1), self.cursor);
         if let Value::List(list) = value {
@@ -1008,7 +1008,7 @@ impl Editor {
         })
     }
     /// The number of a line that an argument names, or 0.
-    fn row_named(&self, value: &Value) -> Result<usize> {
+    pub(crate) fn row_named(&self, value: &Value) -> Result<usize> {
         match value {
             Text(_) => Ok(self.place_named(value)?.map_or(0, |(row, _)| row)),
             value => Ok(usize::try_from(value.number()?).unwrap_or(0)),
@@ -1017,7 +1017,7 @@ impl Editor {
     /// The same in a file that need not be the current one, where only $ stands for a line.
     fn row_there(&self, value: &Value) -> Result<usize> {
         let row = match value {
-            Text(text) if text == b"$" => return Ok(self.buffer.rows()),
+            Text(text) if text == b"$" => return Ok(self.buffer.rows().max(1)),
             value => value.number()?,
         };
         Ok(usize::try_from(row).unwrap_or(0))
@@ -1026,21 +1026,28 @@ impl Editor {
     pub(crate) fn stand_at(&mut self, row: usize, col: usize) {
         self.buffer.focus(row);
         let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
-        let last = match matches!(self.mode, "i" | "R") {
+        let last = match self.mode.starts_with(['i', 'R']) {
             true => line.len(),
             false => line.len() - line.units().next_back().map_or(0, |unit| unit.width()),
         };
-        (self.cursor, self.typed) = (col.min(last), true);
+        let mut col = col.min(last);
+        while !line.is_boundary(col) {
+            col -= 1;
+        }
+        (self.cursor, self.typed) = (col, true);
         self.went = None;
     }
     /// Change the text, and leave the cursor in its line.
-    fn change(&mut self, at: usize, remove: usize, lines: Vec<Vec<u8>>) -> Result<()> {
+    fn change(&mut self, at: usize, remove: usize, lines: Vec<Line>) -> Result<()> {
         self.modifiable()?;
-        let lines = lines.into_iter().map(one_line).collect();
         let (dot, col) = (self.buffer.dot.max(1), self.cursor);
         let id = self.buffer.line_id(dot);
+        let near = match at < dot {
+            true => (dot + lines.len()).saturating_sub(remove),
+            false => dot,
+        };
         self.buffer.replace_each(at, remove, lines);
-        let there = id.and_then(|id| self.buffer.position(id));
+        let there = id.and_then(|id| self.buffer.position_near(id, near));
         self.stand_at(there.unwrap_or(dot), col);
         Ok(())
     }
@@ -1049,7 +1056,7 @@ impl Editor {
         line.trim_ascii().is_empty()
     }
     /// Those with the lines of the text and places in it.
-    fn on_text(
+    pub(crate) fn on_text(
         &mut self,
         name: &[u8],
         given: &[Value],
@@ -1084,7 +1091,7 @@ impl Editor {
                     let last = given
                         .get(2)
                         .map_or(Ok(first), |last| editor.row_there(last))?;
-                    let rows = first.max(1)..=last.min(editor.buffer.len());
+                    let rows = first.max(1)..=last.min(editor.buffer.rows().max(1));
                     Ok(rows
                         .map(|row| Text(of_line(editor.buffer.line(row).unwrap_or_default())))
                         .collect())
@@ -1105,6 +1112,7 @@ impl Editor {
                 }
                 let remove = lines.len().min(last + 1 - row);
                 self.change(row - 1, remove, lines)?;
+                self.buffer.leave_ends();
                 Number(0)
             }
             b"append" => {
@@ -1116,6 +1124,7 @@ impl Editor {
                 }
                 if !lines.is_empty() {
                     self.change(row, 0, lines)?;
+                    self.buffer.leave_ends();
                 }
                 Number(0)
             }
@@ -1183,7 +1192,12 @@ impl Editor {
                     Some(what) => self.place_named(what)?,
                     None => Some((self.buffer.dot.max(1), self.cursor)),
                 };
-                let (row, col) = place.map_or((0, 0), |(row, col)| (row, col + 1));
+                let (row, mut col) = place.map_or((0, 0), |(row, col)| (row, col + 1));
+                let lines = self.last_selection == "V" && row > 0;
+                if lines && matches!(given.first(), Some(Text(name)) if name == b"'>") {
+                    // Vim's reference manual, getpos(): whole lines have no last column.
+                    col = i32::MAX as usize;
+                }
                 let mut all = vec![0, row, col, 0];
                 if name == b"getcurpos" {
                     let line = self.buffer.line(row).unwrap_or_default();
@@ -1289,9 +1303,7 @@ impl Editor {
                 if row == 0 || row > self.buffer.len() + 1 {
                     return Ok(Some(Number(-1)));
                 }
-                let length =
-                    |row| self.buffer.line(row).unwrap_or_default().len() + self.buffer.end();
-                number((1..row).map(length).sum::<usize>() + 1)
+                number(self.buffer.bytes_before(row) + 1)
             }
             b"strwidth" => number(given[0].text()?.units().map(cells_alone).sum()),
             b"strdisplaywidth" => {
@@ -1348,9 +1360,13 @@ impl Editor {
                 }
                 let shape = match shape {
                     Some(b'l' | b'V') => RegisterShape::Lines,
-                    Some(b'b' | 0x16) => {
+                    Some(sign @ (b'b' | 0x16)) => {
+                        // Vim's reference manual, setreg(): the width can come after the sign.
+                        let after = how.iter().rposition(|b| b == sign).unwrap_or(0) + 1;
+                        let width = super::value::number_of(&how[after..]);
                         let widths = lines.iter().map(|line| columns.width(line));
-                        RegisterShape::Block(widths.max().unwrap_or(0))
+                        let width = usize::try_from(width).ok().filter(|width| *width > 0);
+                        RegisterShape::Block(width.or(widths.max()).unwrap_or(0))
                     }
                     Some(_) => RegisterShape::Chars,
                     None if whole => RegisterShape::Lines,
@@ -1471,7 +1487,8 @@ impl Editor {
         let back = has(b'b');
         let start = (self.buffer.dot.max(1), self.cursor);
         let end = self.buffer.len().max(1);
-        let around = has(b'w') || !has(b'W') && self.flag("wrapscan");
+        // Measured: a last line keeps it from going around the end of the text.
+        let around = stop == 0 && (has(b'w') || !has(b'W') && self.flag("wrapscan"));
         let mut rows: Vec<(usize, usize)> = Vec::new();
         match back {
             false => {
@@ -1663,7 +1680,7 @@ impl Editor {
     }
 
     /// The number of the file that an argument names: a number, a name, or a sign.
-    fn buffer_named(&self, value: &Value) -> Result<Option<usize>> {
+    pub(crate) fn buffer_named(&self, value: &Value) -> Result<Option<usize>> {
         let there = |number: usize| self.name_of(number).map(|_| number);
         if let Number(n) = value {
             return Ok(match n {
@@ -1676,26 +1693,29 @@ impl Editor {
             b"" | b"%" => Some(self.number),
             b"#" => self.alternate(),
             b"$" => Some(self.last_number),
-            text if text.iter().all(u8::is_ascii_digit) => {
-                there(super::value::number_of(text).max(0) as usize)
-            }
             text => {
                 let name = expanded(text);
                 let exact = self.number_of(&name);
                 exact.or_else(|| {
-                    // Else the only one whose name has the text in it.
-                    let all = (1..=self.last_number).filter(|&number| {
-                        let known = self.name_of(number).unwrap_or_default();
-                        known.windows(name.len().max(1)).any(|part| part == name)
+                    let listed = self.listed();
+                    let others = (1..=self.last_number).filter(|number| !listed.contains(number));
+                    let others: Vec<_> = others.filter(|n| self.name_of(*n).is_some()).collect();
+                    let found = self.named_like(&name, &listed);
+                    let found = found.and_then(|found| match found {
+                        None => self.named_like(&name, &others),
+                        found => Ok(found),
                     });
-                    let all: Vec<_> = all.collect();
-                    let [one] = all[..] else {
-                        return None;
-                    };
-                    Some(one)
+                    found.ok().flatten()
                 })
             }
         })
+    }
+    /// The same for what takes the name of a file as it is, and no pattern.
+    fn buffer_exactly(&self, value: &Value) -> Result<Option<usize>> {
+        match value {
+            Number(_) => self.buffer_named(value),
+            text => Ok(self.number_of(&expanded(&text.text()?))),
+        }
     }
     /// Ask the screen where the windows are.
     pub(crate) fn windows_now(&mut self, out: &mut dyn Write) -> Result<Vec<Shape>> {
@@ -1729,7 +1749,7 @@ impl Editor {
         self.shapes.iter().find(|shape| shape.current)
     }
     /// Those with files that are open, windows, tab pages, and variables of these.
-    fn on_windows(
+    pub(crate) fn on_windows(
         &mut self,
         name: &[u8],
         given: &[Value],
@@ -1759,9 +1779,9 @@ impl Editor {
                         .to_vec(),
                 )
             }
-            b"bufexists" => self.buffer_named(&given[0])?.is_some().into(),
+            b"bufexists" => self.buffer_exactly(&given[0])?.is_some().into(),
             b"buflisted" | b"bufloaded" => {
-                let file = self.buffer_named(&given[0])?;
+                let file = self.buffer_exactly(&given[0])?;
                 let known = match name {
                     b"buflisted" => self.listed(),
                     _ => self.loaded(),
@@ -1874,12 +1894,7 @@ impl Editor {
                 if shape.current {
                     return Ok(Some(Number(1)));
                 }
-                if shape.page != page {
-                    let page = super::maps::TabCommand::Go(shape.page);
-                    self.window_command(WindowCommand::Tab(page), out)?;
-                }
-                self.window_command(WindowCommand::Go(shape.number), out)?;
-                self.typed = true;
+                self.go_to_window(&shape.clone(), out)?;
                 Number(1)
             }
             b"winline" | b"wincol" => {
@@ -1946,9 +1961,12 @@ impl Editor {
                     let value = match letter {
                         b'b' if number == self.number => self.option_in(b"", option),
                         b'b' => self
-                            .within(number, |editor| editor.option_in(b"", option))
+                            .see_options_of(number, |editor| editor.option_in(b"", option))
                             .flatten(),
-                        _ if number == self.window_id => self.option_in(b"", option),
+                        b'w' => match self.window_named(&Value::from(number), out)? {
+                            Some(shape) => self.option_there(&shape, option, out)?,
+                            None => None,
+                        },
                         _ => None,
                     };
                     return Ok(Some(value.unwrap_or(usual)));
@@ -1984,10 +2002,14 @@ impl Editor {
                         b'b' if number == self.number => self.set_value(&name, &given[2])?,
                         b'b' => {
                             let set = |editor: &mut Self| editor.set_value(&name, &given[2]);
-                            self.within(number, set).unwrap_or(Ok(()))?;
+                            self.with_options_of(number, set).unwrap_or(Ok(()))?;
                         }
-                        _ if number == self.window_id => self.set_value(&name, &given[2])?,
-                        _ => return Err("The options of another window cannot be set here"),
+                        b'w' => {
+                            if let Some(shape) = self.window_named(&Value::from(number), out)? {
+                                self.set_option_there(&shape, option, &given[2], out)?;
+                            }
+                        }
+                        _ => {}
                     }
                     return Ok(Some(Number(0)));
                 }
@@ -2018,12 +2040,28 @@ impl Editor {
         }))
     }
     /// The window that a number or an identity names: 0 is the current one.
-    fn window_named(&mut self, value: &Value, out: &mut dyn Write) -> Result<Option<Shape>> {
+    pub(crate) fn window_named(
+        &mut self,
+        value: &Value,
+        out: &mut dyn Write,
+    ) -> Result<Option<Shape>> {
+        self.window_on(0, value, out)
+    }
+    /// The same on a tab page, where 0 is the current one too.
+    pub(crate) fn window_on(
+        &mut self,
+        page: i64,
+        value: &Value,
+        out: &mut dyn Write,
+    ) -> Result<Option<Shape>> {
         let wanted = value.number()?;
-        let page = self.tab.max(1);
+        let page = match page {
+            0 => self.tab.max(1),
+            page => usize::try_from(page).unwrap_or(0),
+        };
         let all = self.windows_now(out)?;
         Ok(all.into_iter().find(|shape| match wanted {
-            0 => shape.current,
+            0 => shape.page == page && (shape.current || shape.waits),
             1000.. => shape.id as i64 == wanted,
             wanted => shape.page == page && shape.number as i64 == wanted,
         }))
@@ -2052,18 +2090,24 @@ impl Editor {
             b"mode" => {
                 let whole = number_at(given, 0, 0)? != 0;
                 let mode = match (self.mode, whole) {
-                    ("no", false) => "n",
                     ("", _) => "c",
+                    // One letter says the most of it.
+                    (mode, false) => &mode[..1],
                     (mode, _) => mode,
                 };
                 Text(mode.into())
             }
             b"visualmode" => Text(self.last_selection.into()),
-            b"hlexists" => self.colors.knows(&given[0].text()?).into(),
+            b"hlexists" | b"highlight_exists" => self.colors.knows(&given[0].text()?).into(),
             b"pumvisible" => self.menu.into(),
             b"wildmenumode" => self.wild.into(),
             // The keys that wait are not read for input().
-            b"inputsave" | b"inputrestore" => Number(0),
+            b"inputsave" | b"inputrestore" => {
+                if let Some(coming) = &self.coming {
+                    coming.hold(name == b"inputsave");
+                }
+                Number(0)
+            }
             b"isabsolutepath" => {
                 let name = given[0].text()?;
                 (name.starts_with(b"/") || name.starts_with(b"~")).into()
@@ -2079,7 +2123,7 @@ impl Editor {
                 let line = line.strip_prefix(b":").unwrap_or(line);
                 Text(super::script::full_name(line))
             }
-            b"did_filetype" => (!self.value("filetype").is_empty()).into(),
+            b"did_filetype" => self.has_type().into(),
             b"reg_recording" => Text(self.macros[0].into_iter().collect()),
             b"reg_executing" => Text(self.macros[1].into_iter().collect()),
             b"findfile" | b"finddir" => {
@@ -2109,6 +2153,9 @@ impl Editor {
                 Text(kind.into_iter().collect())
             }
             b"maparg" | b"mapcheck" | b"hasmapto" => self.about_maps(name, given)?,
+            b"maplist" => self.maps_known(number_at(given, 0, 0)? != 0),
+            b"mapset" => self.set_map(given)?,
+            b"getcompletion" => self.completions(given, out)?,
             b"feedkeys" => {
                 let how = if given.len() > 1 {
                     given[1].text()?
@@ -2120,37 +2167,67 @@ impl Editor {
                     self.unlocked()?;
                 }
                 let keys = given[0].text()?;
-                self.keys_to_type.push((keys, !how.contains(&b'n')));
+                let (mapped, first) = (!how.contains(&b'n'), how.contains(&b'i'));
+                let at = if first { 0 } else { self.keys_to_type.len() };
+                self.keys_to_type.insert(at, (keys, mapped, first));
+                if how.contains(&b'x') {
+                    self.type_now(out)?;
+                }
                 Number(0)
             }
-            b"input" | b"getchar" | b"getcharstr" | b"confirm" => {
+            b"input" | b"inputsecret" | b"inputdialog" | b"inputlist" | b"getchar"
+            | b"getcharstr" | b"confirm" => {
                 self.say_pending(out)?;
+                if let Some(value) = self.answer_ahead(name, given)? {
+                    return Ok(Some(value));
+                }
                 let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
                     return Ok(Some(match name {
-                        b"input" | b"getcharstr" => Text(Vec::new()),
+                        b"input" | b"inputsecret" | b"inputdialog" | b"getcharstr" => {
+                            Text(Vec::new())
+                        }
                         _ => Number(0),
                     }));
                 };
                 let answer = match name {
-                    b"input" => {
-                        let question = given[0].text()?;
-                        let text = asker.read(&question, &text_at(given, 1)?);
-                        self.answered = text.as_ref().map(|text| [&question, &text[..]].concat());
+                    b"inputsecret" => {
+                        let text = asker.read_secret(&given[0].text()?, &text_at(given, 1)?);
                         Text(text.unwrap_or_default())
+                    }
+                    b"inputlist" => {
+                        let mut question = lines_in(&given[0])?;
+                        question.push(CHOICE.to_vec());
+                        let text = asker.read(&question.join(&b'\n'), b"").unwrap_or_default();
+                        // Measured: nothing but digits can be typed there.
+                        let digits: Vec<u8> = text.into_iter().filter(u8::is_ascii_digit).collect();
+                        self.answers.extend([&digits[..], b"\r"].concat());
+                        Number(super::value::number_of(&digits))
+                    }
+                    b"input" | b"inputdialog" => {
+                        let question = given[0].text()?;
+                        let start = text_at(given, 1)?;
+                        // The third argument of input() is a kind of names.
+                        let usual = given.get(2).filter(|_| name == b"inputdialog");
+                        let usual = usual.map(Value::text).transpose()?;
+                        let text = asker.read(&question, &start);
+                        if let Some(text) = &text {
+                            self.answers
+                                .extend(text.strip_prefix(&start[..]).unwrap_or(text));
+                        }
+                        self.answers.push(if text.is_some() { b'\r' } else { 27 });
+                        self.answered = text.as_ref().map(|text| [&question, &text[..]].concat());
+                        if let Some(text) = text.as_ref().filter(|text| !text.is_empty()) {
+                            let kind = super::histories::INPUT;
+                            self.with_histories(out, |all| all[kind].add(text))?;
+                        }
+                        Text(text.or(usual).unwrap_or_default())
                     }
                     b"confirm" => Number(self.confirmed(&*asker, given)?),
                     _ if number_at(given, 0, -1)? == 1 => Number(0),
                     _ => {
                         let key = asker.key(number_at(given, 0, -1)? == -1);
-                        let plain = std::str::from_utf8(&key).ok().and_then(|key| {
-                            let mut all = key.chars();
-                            all.next().filter(|_| all.next().is_none())
-                        });
-                        match plain.filter(|_| name == b"getchar") {
-                            Some(c) => Number(u32::from(c).into()),
-                            None if key.is_empty() && name == b"getchar" => Number(0),
-                            None => Text(key),
-                        }
+                        self.answers.extend_from_slice(&key);
+                        key_value(name, key)
                     }
                 };
                 if asker.stopped() {
@@ -2162,6 +2239,86 @@ impl Editor {
                 answer
             }
             _ => return Ok(None),
+        }))
+    }
+    /// The next key that is there already, of those that something else than the user typed.
+    fn key_ahead(&mut self) -> Coming {
+        let Some(ahead) = self.coming.clone() else {
+            return Coming::Nothing;
+        };
+        let end = match ahead.take() {
+            end @ (Coming::End | Coming::Nothing) if !self.keys_to_type.is_empty() => end,
+            coming => return coming,
+        };
+        let (keys, mapped, _) = self.keys_to_type.remove(0);
+        let (first, rest) = ahead.split(&keys);
+        if !rest.is_empty() {
+            self.keys_to_type.insert(0, (rest, mapped, true));
+        }
+        match first.is_empty() {
+            true => end,
+            false => Coming::Key(first),
+        }
+    }
+    /// What the keys that are there already answer for getchar(), input(), and the like. Measured:
+    /// :normal ends a line as if by Enter, and otherwise types Escape.
+    fn answer_ahead(&mut self, name: &[u8], given: &[Value]) -> Result<Option<Value>> {
+        if name.starts_with(b"getchar") {
+            // Vim's reference manual, getchar(): with 1 the key stays there.
+            if number_at(given, 0, -1)? == 1 {
+                return Ok(None);
+            }
+            return Ok(match self.key_ahead() {
+                Coming::Key(key) => Some(key_value(name, key)),
+                Coming::End => Some(key_value(name, vec![27])),
+                _ => None,
+            });
+        }
+        if name == b"confirm" {
+            return Ok(None);
+        }
+        let mut line = match name {
+            b"inputlist" => Vec::new(),
+            _ => text_at(given, 1)?,
+        };
+        let mut any = false;
+        loop {
+            match (self.key_ahead(), &mut any) {
+                (Coming::Key(key), any) => {
+                    *any = true;
+                    match &key[..] {
+                        b"\r" | b"\n" => break,
+                        b"\x1b" | b"\x03" => {
+                            line.clear();
+                            break;
+                        }
+                        b"\x15" => line.clear(),
+                        b"\x08" | b"\x7f" | b"\x80kb" => {
+                            line.pop();
+                        }
+                        [0x80, _, ..] => (),
+                        key => line.extend_from_slice(key),
+                    }
+                }
+                (Coming::End, true) => break,
+                (_, false) => return Ok(None),
+                (_, true) => {
+                    // The user goes on with it.
+                    let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
+                        break;
+                    };
+                    let question = match name {
+                        b"inputlist" => lines_in(&given[0])?.join(&b'\n'),
+                        _ => given[0].text()?,
+                    };
+                    line = asker.read(&question, &line).unwrap_or_default();
+                    break;
+                }
+            }
+        }
+        Ok(Some(match name {
+            b"inputlist" => Number(super::value::number_of(&line)),
+            _ => Text(line),
         }))
     }
     /// getbufinfo(): what is known of the buffers, or of one.
@@ -2286,7 +2443,7 @@ impl Editor {
                     || own_script(name);
                 let whole = self.function_name(name);
                 own && (self.functions.contains_key(&whole)
-                    || name.contains(&b'#') && self.find_function(&whole, out)?.is_some())
+                    || name.contains(&b'#') && self.known_function(&whole, out)?.is_some())
             }
             [b'?', name @ ..] => is_known(name),
             [b':', name @ ..] => {
@@ -2312,7 +2469,7 @@ impl Editor {
             name if name.iter().all(|b| is_name(b) || matches!(b, b':' | b'#')) => {
                 self.has_variable(name)
             }
-            [b'0'..=b'9' | b'[' | b'{', ..] => false,
+            [b'0'..=b'9' | b'[', ..] => false,
             expression => {
                 let found = self.whole_value(expression, out).is_ok();
                 self.detail.clear();
@@ -2323,13 +2480,15 @@ impl Editor {
     fn about_maps(&mut self, name: &[u8], given: &[Value]) -> Result<Value> {
         let modes = text_at(given, 1)?;
         let modes = if modes.is_empty() {
-            b"nvo".to_vec()
+            b"nxso".to_vec()
         } else {
             modes
         };
-        let modes = modes
-            .iter()
-            .map(|&mode| if mode == b'x' { b'v' } else { mode });
+        let modes = modes.iter().flat_map(|mode| match mode {
+            b'v' => b"xs".to_vec(),
+            mode => vec![*mode],
+        });
+        let short = number_at(given, 2, 0)? != 0;
         let what = given[0].text()?;
         if name == b"hasmapto" {
             let mut modes = modes;
@@ -2338,25 +2497,25 @@ impl Editor {
         let keys = self.mapped_keys(&what);
         for mode in modes {
             let exact = name == b"maparg";
-            let Some((from, mapping)) = self.map_of(mode, &keys, exact) else {
+            if exact && number_at(given, 3, 0)? != 0 {
+                match self.map_as_dict(mode, &keys, short) {
+                    Some(map) => return Ok(map),
+                    None => continue,
+                }
+            }
+            if short {
+                match self
+                    .abbreviation(mode == b'c', &keys)
+                    .filter(|_| mode != b'n')
+                {
+                    Some(own) => return Ok(Text(own.shown())),
+                    None => continue,
+                }
+            }
+            let Some((_, mapping)) = self.map_of(mode, &keys, exact) else {
                 continue;
             };
-            if number_at(given, 3, 0)? == 0 {
-                return Ok(Text(mapping.shown()));
-            }
-            let mut items = BTreeMap::new();
-            let mut put =
-                |name: &str, value: Value| drop(items.insert(name.as_bytes().to_vec(), value));
-            put("lhs", Text(shown_keys(&from)));
-            put("rhs", Text(mapping.shown()));
-            put("noremap", (!mapping.again).into());
-            put("silent", mapping.silent.into());
-            put("nowait", mapping.now.into());
-            put("buffer", self.is_own_map(mode, &from).into());
-            put("expr", mapping.expression.into());
-            put("mode", Text(vec![mode]));
-            put("sid", number(mapping.script));
-            return Ok(items.into());
+            return Ok(Text(mapping.shown()));
         }
         Ok(match number_at(given, 3, 0)? {
             0 => Text(Vec::new()),
@@ -2379,6 +2538,21 @@ fn wants_groups(how: Option<&Value>) -> Result<bool> {
     }
 }
 
+/// What inputlist() asks below its lines.
+const CHOICE: &[u8] = b"Type number and <Enter> (q or empty cancels): ";
+
+/// The identity of the first window.
+pub(crate) const FIRST_WINDOW: usize = 1000;
+
+/// How windows share a part of the screen: one has it, or parts are side by side, or one above
+/// the other.
+#[derive(Clone, Debug)]
+pub enum Nest {
+    Window(usize),
+    Row(Vec<Nest>),
+    Column(Vec<Nest>),
+}
+
 /// A window as functions of scripts see it.
 #[derive(Clone, Debug, Default)]
 pub struct Shape {
@@ -2397,11 +2571,28 @@ pub struct Shape {
     pub top: usize,
     pub bottom: usize,
     pub left: usize,
+    /// The columns or the rows of its first line that are above it.
+    pub skip: usize,
     pub lines: usize,
     /// The cursor in the text and in the window.
     pub place: (usize, usize),
     pub cell: (usize, usize),
+    /// Where it is on the screen, from 0, and how many columns are left of its text.
+    pub corner: (usize, usize),
+    pub margin: usize,
     /// The folders of the window and of its page.
     pub folder: Folder,
     pub page_folder: Folder,
+}
+/// A key as getchar() or getcharstr() has it.
+fn key_value(name: &[u8], key: Vec<u8>) -> Value {
+    let plain = std::str::from_utf8(&key).ok().and_then(|key| {
+        let mut all = key.chars();
+        all.next().filter(|_| all.next().is_none())
+    });
+    match plain.filter(|_| name == b"getchar") {
+        Some(c) => Number(u32::from(c).into()),
+        None if key.is_empty() && name == b"getchar" => Number(0),
+        None => Text(key),
+    }
 }
