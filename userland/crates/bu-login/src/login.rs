@@ -10,8 +10,9 @@ use super::{
     launch::{self, Session, Start},
     limits::Rules,
     log,
-    pam::{self, Opened, Refused as NotOpened, Speaker, Way},
+    pam::{self, Kept, Opened, Refused as NotOpened, Speaker, Way},
     parse, renew, root,
+    runtime::{self, Runtime},
     session::{self, LoginDefs, Status},
     su, value,
 };
@@ -181,7 +182,7 @@ impl Login<'_> {
             match answer {
                 Ok(status) => {
                     drop((ignored, ending));
-                    return Ok(self.start(&status.entry.account, None));
+                    return Ok(self.start(&status.entry.account, None, None));
                 }
                 Err(Refused::Closed) => {
                     input.print(b"\nAuthentication failure\n");
@@ -380,8 +381,10 @@ impl Login<'_> {
         let mut umask = bu_sys::replace_umask(0o077);
         let mut limits = launch::Limits::new();
         drop(held);
+        // A module can give this process mounts of its own, and all sessions share the folder.
+        let folder = self.folder(&account);
         match Opened::begin(handle, talk, Way::Login, &mut account, &mut umask, &mut limits) {
-            Ok(opened) => Ok(Ok(self.start(&account, Some((&opened, umask, &limits))))),
+            Ok(opened) => Ok(Ok(self.start(&account, Some((&opened, umask, &limits)), folder))),
             Err(NotOpened::Credentials(code) | NotOpened::Session(code)) => {
                 self.refuse(&shown, true, code.word());
                 input.print(format!("\n{}\n", code.text()).as_bytes());
@@ -423,9 +426,14 @@ impl Login<'_> {
         Ok(())
     }
 
+    fn folder(&self, account: &Account) -> Option<Runtime> {
+        self.warn("XDG_RUNTIME_DIR", Runtime::begin(account)).flatten()
+    }
+
     /// Start the shell, in the session that the modules have opened, if they have, with its
-    /// umask and the limits that it has in place of those of this process.
-    fn start(&self, account: &Account, opened: Option<(&Opened<'_>, u32, &launch::Limits)>) -> u8 {
+    /// umask and the limits that it has in place of those of this process, and with the folder that
+    /// was made before.
+    fn start(&self, account: &Account, opened: Option<(&Opened<'_>, u32, &launch::Limits)>, folder: Option<Runtime>) -> u8 {
         let fail = |why: String| {
             complain(NAME, &[why.as_bytes()]);
             1
@@ -479,6 +487,8 @@ impl Login<'_> {
         if let Some(home) = std::env::var_os("HOME").filter(|_| self.preserve) {
             env.insert("HOME".into(), home);
         }
+        // The one of the caller is not for this user.
+        env.remove(OsStr::new(runtime::VARIABLE));
         if let Some((opened, ..)) = opened {
             opened.add_variables(&mut env, Some(account.uid), |_, _, _| true);
         } else if self.apart {
@@ -495,6 +505,15 @@ impl Login<'_> {
             },
             |(_, umask, _)| umask,
         );
+        let folder = if opened.is_none() { self.folder(account) } else { folder };
+        if let Some(folder) = &folder {
+            // A module can name another one.
+            env.entry(runtime::VARIABLE.into()).or_insert_with(|| folder.path().into());
+        }
+        let kept = match Kept::new(opened.map(|(opened, ..)| opened as _), folder) {
+            Ok(kept) => kept,
+            Err(error) => return fail(bu_diag::file_error(&error)),
+        };
         let file = self
             .shell
             .map_or_else(|| account.shell.clone().into(), OsStr::to_owned);
@@ -513,7 +532,7 @@ impl Login<'_> {
             umask,
             limits: opened.map_or(&[], |(_, _, limits)| limits),
             rules: rules.as_ref(),
-            opened: opened.map(|(opened, ..)| opened as _),
+            opened: kept.as_ref().map(|kept| kept as _),
             ceilings: &[],
             enter_home: true,
             env,

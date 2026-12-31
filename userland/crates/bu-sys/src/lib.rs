@@ -42,6 +42,7 @@ pub use unmount::unmount;
 pub mod errno;
 pub mod events;
 mod file_status;
+pub use file_status::mount_of;
 #[cfg(target_os = "linux")]
 pub use file_status::{birth_time, known, Known};
 pub mod handlers;
@@ -68,6 +69,7 @@ pub mod privilege;
 pub mod procctl;
 pub mod products;
 pub mod procinfo;
+pub mod quota;
 pub mod real_time;
 pub mod sched;
 mod signal_text;

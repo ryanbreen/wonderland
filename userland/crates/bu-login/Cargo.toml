@@ -16,6 +16,7 @@ bu-shadow = { path = "../bu-shadow" }
 bu-sys = { path = "../bu-sys" }
 bu-syslog = { path = "../bu-syslog" }
 bu-utmp = { path = "../bu-utmp" }
+rm = { path = "../../rm" }
 
 [lints]
 workspace = true
