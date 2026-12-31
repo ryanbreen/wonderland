@@ -1,0 +1,7 @@
+    0:d=0  hl=2 l=  49 cons: SEQUENCE          
+    2:d=1  hl=2 l=  13 cons:  SEQUENCE          
+    4:d=2  hl=2 l=   9 prim:   OBJECT            :sha256
+   15:d=2  hl=2 l=   0 prim:   NULL              
+   17:d=1  hl=2 l=  32 prim:  OCTET STRING      
+      0000 - a9 48 90 4f 2f 0f 47 9b-8f 81 97 69 4b 30 18 4b   .H.O/.G....iK0.K
+      0010 - 0d 2e d1 c1 cd 2a 1e c0-fb 85 d2 99 a1 92 a4 47   .....*.........G

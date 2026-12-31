@@ -5,6 +5,7 @@ use super::{
     digests, enc, fail, fault,
     files::{self, Out},
     keys::{self, Secret},
+    mac,
     pkeyutl::{self, How, Kind},
     Result,
 };
@@ -46,7 +47,7 @@ const OPTIONS: &[Row] = &[
     (
         "sigopt",
         Any("NAME:VALUE"),
-        "rsa_padding_mode or rsa_pss_saltlen",
+        "rsa_padding_mode, rsa_pss_saltlen, or one of ML-DSA and SLH-DSA",
     ),
     (
         "keyform",
@@ -63,8 +64,16 @@ const OPTIONS: &[Row] = &[
         Any("KEY"),
         "make an HMAC with this key, for everyone on the machine to see",
     ),
-    ("mac", Any("NAME"), "make an HMAC, whose key -macopt has"),
-    ("macopt", Any("NAME:VALUE"), "key:TEXT or hexkey:DIGITS"),
+    (
+        "mac",
+        Any("NAME"),
+        "make an HMAC, or CMAC, Poly1305, or SipHash; -macopt has the key",
+    ),
+    (
+        "macopt",
+        Any("NAME:VALUE"),
+        "key:TEXT, hexkey:DIGITS, or cipher:NAME",
+    ),
     ("d", Missing, ""),
     ("debug", Missing, ""),
     ("engine_impl", Missing, ""),
@@ -83,13 +92,13 @@ pub fn named(name: &str, args: &[OsString]) -> Result<()> {
 }
 
 /// What the bytes of a file go through: a digest, or HMAC (RFC 2104) with one.
-struct Engine {
+pub struct Engine {
     digest: Box<dyn Digest>,
     /// The outer key.
     outer: Option<(digests::Kind, Secret)>,
 }
 impl Engine {
-    fn start(kind: digests::Kind, size: usize, key: Option<&Secret>) -> Self {
+    pub fn start(kind: digests::Kind, size: usize, key: Option<&Secret>) -> Self {
         let mut digest = kind.start(size);
         let outer = key.map(|key| {
             let mut own = Secret(vec![0; kind.block]);
@@ -106,7 +115,12 @@ impl Engine {
         });
         Self { digest, outer }
     }
-    fn end(self) -> Vec<u8> {
+}
+impl Digest for Engine {
+    fn update(&mut self, data: &[u8]) {
+        self.digest.update(data);
+    }
+    fn finish(self: Box<Self>) -> Vec<u8> {
         let own = self.digest.finish();
         match self.outer {
             Some((kind, key)) => kind.of(&[&key.0, &own]),
@@ -138,7 +152,7 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
             .iter()
             .map(|own| own.name.to_string())
             .collect();
-        names.extend(["ssl3-md5", "ssl3-sha1"].map(String::from));
+        names.extend(["ripemd", "rmd160", "ssl3-md5", "ssl3-sha1"].map(String::from));
         names.sort();
         let mut out = Out::standard();
         out.line("Supported digests:");
@@ -162,7 +176,7 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
     if checks && !own.has("signature") {
         return fail("No signature to verify: use the -signature option");
     }
-    let mac = mac_key(&own)?;
+    let mac = code(&own, chosen)?;
     let task = task(&own, chosen)?;
     let binary = match own.last(&["binary", "hex"]) {
         Some(own) => own == "binary",
@@ -182,7 +196,11 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
         }
         None => {}
     }
-    if mac.is_some() && kind.is_long() || own.has("mac") && chosen.is_none() {
+    let start = || match &mac {
+        None => Some(Box::new(Engine::start(kind, size, None)) as Box<dyn Digest>),
+        Some((sort, told)) => told.start(*sort),
+    };
+    if start().is_none() {
         return fail("Error setting context");
     }
     // A digest that nobody named has its short name.
@@ -191,12 +209,30 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
     } else {
         kind.shown
     };
+    let whole = match &task {
+        Task::Sign(_, kind, _) | Task::Check(_, kind, ..) => kind.is_whole(),
+        Task::Show => false,
+    };
     let prefix = match &task {
-        Task::Sign(_, Kind::Rsa(_), _) => format!("RSA-{shown}"),
-        Task::Sign(_, Kind::Curve, _) => format!("EC-{shown}"),
-        Task::Sign(..) => "ED25519".into(),
-        _ if mac.is_some() => format!("HMAC-{shown}"),
-        _ => shown.to_string(),
+        Task::Sign(key, ..) => {
+            let name = keys::kind_name(&key.public());
+            if whole {
+                name.to_string()
+            } else {
+                format!("{name}-{shown}")
+            }
+        }
+        _ => match &mac {
+            Some((mac::Kind::Hmac, _)) => format!("HMAC-{shown}"),
+            Some((sort, _)) => {
+                let name = format!("{sort:?}").to_uppercase();
+                match chosen {
+                    Some(_) => format!("{name}-{shown}"),
+                    None => name,
+                }
+            }
+            None => shown.to_string(),
+        },
     };
     let mut out = Out::open("", own.value("out"))?;
     let paths: Vec<_> = match &own.rest[..] {
@@ -206,15 +242,11 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
             .map(|own| Some(&own[..]).filter(|own| *own != "-"))
             .collect(),
     };
-    let whole = matches!(
-        &task,
-        Task::Sign(_, Kind::Edwards(_), _) | Task::Check(_, Kind::Edwards(_), ..)
-    );
     let (mut missed, mut wrong) = (false, false);
     for path in paths {
         let result = match whole {
             true => files::read(path),
-            false => digest(path, Engine::start(kind, size, mac.as_ref())),
+            false => digest(path, start().expect("it began before")),
         };
         let raw = match result {
             Ok(own) => own,
@@ -269,10 +301,9 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
             out.add(format!("{digits} *"));
             out.line(name);
         } else {
-            let edwards = matches!(task, Task::Sign(_, Kind::Edwards(_), _));
             out.add(match path {
                 Some(_) => &prefix[..],
-                None if edwards => "",
+                None if whole => "",
                 None => shown,
             });
             out.add("(");
@@ -294,62 +325,50 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
 }
 
 /// The digest of a file, or its HMAC.
-fn digest(path: Option<&OsStr>, mut own: Engine) -> std::io::Result<Vec<u8>> {
+pub fn digest(path: Option<&OsStr>, mut own: Box<dyn Digest>) -> std::io::Result<Vec<u8>> {
     let mut from = files::source(path)?;
     let mut piece = vec![0; PIECE];
     loop {
         match from.read(&mut piece) {
-            Ok(0) => return Ok(own.end()),
-            Ok(n) => own.digest.update(&piece[..n]),
+            Ok(0) => return Ok(own.finish()),
+            Ok(n) => own.update(&piece[..n]),
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
     }
 }
 
-/// The key of -hmac, or of -mac and -macopt.
-fn mac_key(own: &Args) -> Result<Option<Secret>> {
+/// The code that -hmac, or -mac and -macopt, ask for.
+fn code(own: &Args, chosen: Option<digests::Kind>) -> Result<Option<(mac::Kind, mac::Told)>> {
+    let mut told = mac::Told::default();
     if let Some(key) = own.value("hmac") {
-        return Ok(Some(Secret(key.as_bytes().to_vec())));
+        told.digest = chosen.or(Some(digests::SHA256));
+        told.key = Some(Secret(key.as_bytes().to_vec()));
+        return Ok(Some((mac::Kind::Hmac, told)));
     }
     let Some(name) = own.text("mac") else {
         return Ok(None);
     };
-    match &name.to_ascii_lowercase()[..] {
-        "hmac" => {}
-        "cmac" | "gmac" | "kmac-128" | "kmac-256" | "kmac128" | "kmac256" | "poly1305"
-        | "siphash" | "blake2bmac" | "blake2smac" => {
-            return fail(format!("The MAC {name} is not built"));
-        }
-        _ => return fail(format!("Error initializing {name} context")),
-    }
-    let mut key = None;
+    use mac::Kind::{Cmac, Hmac, Poly1305, SipHash};
+    let sort = mac::Kind::named(&name)?;
+    let Some(sort) = sort.filter(|own| [Cmac, Hmac, Poly1305, SipHash].contains(own)) else {
+        return fail(format!("Error initializing {name} context"));
+    };
+    told.digest = chosen;
     for text in own.all("macopt") {
         // The value can be the key, so the message has only the name.
         let word = text.split(':').next().unwrap_or_default();
-        let bad = || fault(format!("MAC parameter error \"{word}\""));
-        let value = text.strip_prefix("hexkey:").map(|own| {
-            let digits = own.as_bytes();
-            let pairs = digits.chunks_exact(2);
-            let whole = pairs.remainder().is_empty() && !digits.is_empty();
-            let byte = |own: &[u8]| {
-                let digit = |b: u8| char::from(b).to_digit(16);
-                Some((digit(own[0])? << 4 | digit(own[1])?) as u8)
-            };
-            pairs
-                .map(byte)
-                .collect::<Option<Vec<u8>>>()
-                .filter(|_| whole)
-        });
-        key = Some(Secret(match (value, text.strip_prefix("key:")) {
-            (Some(own), _) => own.ok_or_else(bad)?,
-            (_, Some(own)) => own.as_bytes().to_vec(),
-            _ => return Err(bad()),
-        }));
+        let known = ["key", "hexkey"].contains(&word) || sort == Cmac && word == "cipher";
+        if !known || told.take(sort, &text).is_err() {
+            return fail(format!("MAC parameter error \"{word}\""));
+        }
     }
-    match key {
-        Some(own) => Ok(Some(own)),
-        None => fail("dgst: Error generating HMAC key"),
+    match told.key {
+        Some(_) => Ok(Some((sort, told))),
+        None => fail(format!(
+            "dgst: Error generating {} key",
+            name.to_uppercase()
+        )),
     }
 }
 
@@ -376,17 +395,12 @@ fn task(own: &Args, chosen: Option<digests::Kind>) -> Result<Task> {
     };
     let digest = match kind {
         Kind::Exchange => return fail("Error setting context"),
-        Kind::Edwards(_) if chosen.is_some() => return fail("Error setting context"),
-        Kind::Edwards(_) => None,
+        _ if kind.is_whole() && chosen.is_some() => return fail("Error setting context"),
+        _ if kind.is_whole() => None,
         _ => chosen.or(Some(digests::SHA256)),
     };
     let bad = |text: &str| fault(format!("Signature parameter error \"{text}\""));
-    let how = How::read(
-        &own.all("sigopt"),
-        bad,
-        matches!(kind, Kind::Rsa(_)),
-        digest,
-    )?;
+    let how = How::read(&own.all("sigopt"), bad, &kind, digest)?;
     if let (Some(key), true) = (key, own.has("sign")) {
         return Ok(Task::Sign(key, kind, how));
     }
@@ -405,8 +419,8 @@ fn hmac_of_long_and_short_keys() {
     // RFC 4231, the test cases 1 and 6.
     let hmac = |key: Vec<u8>, text: &[u8]| {
         let mut own = Engine::start(digests::SHA256, 32, Some(&Secret(key)));
-        own.digest.update(text);
-        own.end()
+        own.update(text);
+        Box::new(own).finish()
     };
     let one = hmac(vec![0x0b; 20], b"Hi There");
     assert_eq!(one[..8], [0xb0, 0x34, 0x4c, 0x61, 0xd8, 0xdb, 0x38, 0x53]);

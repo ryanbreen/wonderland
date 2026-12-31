@@ -1,0 +1,10 @@
+Using configuration from ca.cnf
+Check that the request matches the signature
+Signature ok
+ERROR:There is already a certificate for /O=Example/CN=Bob Reader
+The matching entry has the following details
+Type          :Valid
+Expires on    :491231235959Z
+Serial Number :10
+File name     :unknown
+Subject Name  :/O=Example/CN=Bob Reader

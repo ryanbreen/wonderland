@@ -23,7 +23,8 @@ lists all of them, and
 after the name of a command its options.
 .PP
 Keys are RSA of 1024 to 8192 bits, on the curves P\-256, P\-384, P\-521, and brainpool (256, 384, and
-512 bits, r1), Ed25519, Ed448, and X25519.
+512 bits, r1), Ed25519, Ed448, X25519, and X448, for DSA and Diffie\-Hellman, and against quantum
+computers ML\-KEM (FIPS 203), ML\-DSA (FIPS 204), and SLH\-DSA (FIPS 205).
 .SS Files
 A file in PEM has Base64 between a BEGIN and an END line, and one in DER the bytes alone. What is read
 can be either, as long as no option names a format. A file can have several blocks of PEM: a command
@@ -118,16 +119,25 @@ Make a private key.
 The name of a cipher, such as \-aes256, locks the file with a password.
 .TP
 .B "\-algorithm NAME"
-Make a key of this kind: RSA, EC, ED25519, ED448, or X25519.
+Make a key of this kind: RSA, EC, ED25519, ED448, X25519, X448, DSA, DH, or DHX. Against quantum computers
+there are ML\-KEM\-512, 768, and 1024, ML\-DSA\-44, 65, and 87, and SLH\-DSA\-SHA2 or SLH\-DSA\-SHAKE with 128s,
+128f, 192s, 192f, 256s, or 256f behind them.
 .TP
 .B "\-pkeyopt NAME:VALUE"
-Set rsa_keygen_bits, rsa_keygen_pubexp, or ec_paramgen_curve.
+Set one of these. For RSA: rsa_keygen_bits, rsa_keygen_pubexp. For EC: ec_paramgen_curve or group. For DH and
+DHX: group (such as ffdhe2048, modp_2048, or dh_2048_256), dh_paramgen_prime_len, dh_paramgen_subprime_len,
+dh_paramgen_generator, dh_paramgen_type, dh_rfc5114, priv_len. For DSA: dsa_paramgen_bits,
+dsa_paramgen_q_bits, dsa_paramgen_md. For ML\-KEM, ML\-DSA, and SLH\-DSA: hexseed, which everyone on the
+machine can see.
 .TP
 .B "\-paramfile FILE"
-Make a key on the curve in this file.
+Make a key with the parameters in this file. They are tested first: the prime and the order have to be
+primes that belong together, and the generator has to make a group of that order. Parameters for DH without
+an order need a prime, and a generator other than 0, 1, and one less than the prime. dhparam \-check asks
+for a safe prime too.
 .TP
 .B \-genparam
-Write the parameters of a curve, and make no key.
+Write parameters, and make no key.
 .TP
 .B "\-out FILE"
 Write the key to this file, and not to standard output.
@@ -145,10 +155,10 @@ Where the password of the file comes from.
 Show the key as text too.
 .TP
 .B \-quiet
-Tell nothing, which is so anyway.
+Tell nothing while parameters are made.
 .TP
 .B \-verbose
-Tell what is made, which is nothing here.
+Tell of each number that is tried.
 .SS "rsa"
 .B "openssl rsa [OPTION]..."
 .PP
@@ -391,10 +401,192 @@ How the curve is written, which has to be named_curve.
 .TP
 .B \-no_seed
 Leave the seed out, which a named curve does not have.
+.SS "dhparam"
+.B "openssl dhparam [OPTION]... [BITS]"
+.PP
+Make parameters for Diffie-Hellman with a prime of so many bits, or read some from a file, and show or
+check them.
+.PP
+Without a number and without \-in it reads standard input. A prime of 2048 bits whose half is a prime
+too takes a few seconds. The groups that a standard names need no such search: genpkey \-algorithm DH
+\-pkeyopt group:ffdhe2048 makes a key for one.
+.TP
+.B "\-in FILE"
+Read this file, and not standard input.
+.TP
+.B "\-inform FORMAT"
+The format of that: PEM or DER.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-outform FORMAT"
+The format to write: PEM or DER.
+.TP
+.B \-noout
+Do not write the parameters.
+.TP
+.B \-text
+Show the numbers.
+.TP
+.B \-verbose
+Tell what is made.
+.TP
+.B \-quiet
+Tell nothing.
+.TP
+.B \-check
+Check that the numbers belong together.
+.TP
+.B \-2
+Take 2 as the generator, which is the default.
+.TP
+.B \-3
+Take 3 as the generator.
+.TP
+.B \-5
+Take 5 as the generator.
+.TP
+.B \-dsaparam
+Read or make parameters of DSA, and turn them into some of Diffie-Hellman.
+.SS "dsaparam"
+.B "openssl dsaparam [OPTION]... [BITS [BITS]]"
+.PP
+Make parameters for DSA with a prime of so many bits, and an order of 160, 224, or 256 bits, which has
+224 without a number. Or read some from a file, and show them.
+.TP
+.B "\-in FILE"
+Read this file, and not standard input.
+.TP
+.B "\-inform FORMAT"
+The format of that: PEM or DER.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-outform FORMAT"
+The format to write: PEM or DER.
+.TP
+.B \-noout
+Do not write the parameters.
+.TP
+.B \-text
+Show the numbers.
+.TP
+.B \-verbose
+Tell what is made.
+.TP
+.B \-quiet
+Tell nothing.
+.TP
+.B \-genkey
+Make a private key with them too.
+.SS "gendsa"
+.B "openssl gendsa [OPTION]... FILE"
+.PP
+Make a key for DSA with the parameters in a file, which are tested as genpkey does. The name of a cipher,
+such as \-aes256, locks the key with a password.
+.TP
+.B "\-out FILE"
+Write the key to this file, and not to standard output.
+.TP
+.B "\-passout SOURCE"
+Where the password of the file comes from.
+.TP
+.B \-verbose
+Tell what is made.
+.TP
+.B \-quiet
+Tell nothing.
+.SS "dsa"
+.B "openssl dsa [OPTION]..."
+.PP
+Show a key for DSA, or write it in another form. The name of a cipher, such as \-aes256, locks the
+output with a password.
+.TP
+.B "\-in FILE"
+Read the key from this file, and not from standard input.
+.TP
+.B "\-inform FORMAT"
+The format of that: PEM, DER, or P12; any of them without this.
+.TP
+.B "\-passin SOURCE"
+Where the password of the input comes from.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-outform FORMAT"
+The format to write: PEM or DER.
+.TP
+.B "\-passout SOURCE"
+Where the password of the output comes from.
+.TP
+.B \-pubin
+The input is a public key.
+.TP
+.B \-pubout
+Write the public key.
+.TP
+.B \-noout
+Write no key.
+.TP
+.B \-text
+Show the numbers of the key.
+.TP
+.B \-modulus
+Show the public number in hexadecimal digits.
+.SS "pkeyparam"
+.B "openssl pkeyparam [OPTION]..."
+.PP
+Show or check the parameters of keys, in PEM.
+.TP
+.B "\-in FILE"
+Read this file, and not standard input.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B \-text
+Show the numbers.
+.TP
+.B \-noout
+Do not write the parameters.
+.TP
+.B \-check
+Check that the numbers belong together.
 .SS "pkeyutl"
 .B "openssl pkeyutl [OPTION]..."
 .PP
-Make or check the signature of a digest, or of a file with \-rawin.
+Make or check the signature of a digest, or of a file with \-rawin, encrypt a small file, or find what
+two keys have in common.
+.PP
+.B \-pkeyopt
+takes these names, by the kind of the key:
+.TP
+.B RSA
+digest, rsa_padding_mode (pkcs1, pss, oaep, or none), rsa_pss_saltlen, rsa_mgf1_md, rsa_oaep_md,
+rsa_oaep_label in hexadecimal digits, and rsa_pkcs1_implicit_rejection. A text that does not open gives
+other bytes and no error with pkcs1, unless the last one is 0.
+.TP
+.B EC, DSA
+digest.
+.TP
+.B ML\-DSA, SLH\-DSA
+context\-string or hexcontext\-string, deterministic (0 or 1), message\-encoding (0 or 1), test\-entropy or
+hextest\-entropy, and for ML\-DSA mu (0 or 1).
+.TP
+.B \-kdf
+The options of the function, as kdf has them, but md for the digest.
+.PP
+.BR \-encap ,
+.BR \-decap ,
+and
+.B \-secret
+work with ML\-KEM and RSA keys, and with those of the curves P\-256, P\-384, P\-521, X25519, and X448 (RFC
+9180).
+.PP
+The options are these.
 .TP
 .B \-sign
 Sign the input, as it is done without any of these.
@@ -436,7 +628,98 @@ The key is a public one.
 The key is that of a certificate.
 .TP
 .B "\-pkeyopt NAME:VALUE"
-Digest, rsa_padding_mode, or rsa_pss_saltlen.
+One of the names above.
+.TP
+.B \-rev
+Turn the input around.
+.TP
+.B \-hexdump
+Write the result as hexadecimal digits.
+.TP
+.B \-asn1parse
+Show the ASN.1 of the result.
+.TP
+.B \-encrypt
+Encrypt the input with the public part of an RSA key.
+.TP
+.B \-decrypt
+Decrypt it with an RSA key.
+.TP
+.B \-derive
+Write what the key and that of \-peerkey have in common.
+.TP
+.B "\-peerkey FILE"
+The public key of the other one.
+.TP
+.B "\-peerform FORMAT"
+The format of that.
+.TP
+.B \-encap
+Make a secret for the owner of the key, and write what only that key opens.
+.TP
+.B \-decap
+Find that secret with the private key.
+.TP
+.B "\-secret FILE"
+Write the secret to this file.
+.TP
+.B "\-kemop NAME"
+RSASVE for an RSA key and DHKEM for one of a curve, as without this.
+.TP
+.B "\-kdf NAME"
+Make a key without \-inkey: HKDF, TLS1\-PRF, or scrypt.
+.TP
+.B "\-kdflen NUMBER"
+How many bytes that has.
+.SS "rsautl"
+.B "openssl rsautl [OPTION]..."
+.PP
+Sign, check, encrypt, or decrypt a small file with an RSA key. pkeyutl does the same, and more.
+.PP
+A text can have 11 bytes less than the key with \-pkcs, and 42 less with \-oaep. A wrong key or a
+damaged text gives other bytes with \-pkcs, and no error.
+.TP
+.B \-sign
+Sign the input with a private key.
+.TP
+.B \-verify
+Take out what a signature signs, as it is done without any of these.
+.TP
+.B \-encrypt
+Encrypt the input with a public key.
+.TP
+.B \-decrypt
+Decrypt it with a private key.
+.TP
+.B "\-in FILE"
+Read this file, and not standard input.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-inkey FILE"
+The key.
+.TP
+.B "\-keyform FORMAT"
+The format of that: PEM, DER, or P12; any of them without this.
+.TP
+.B "\-passin SOURCE"
+Where the password of the key comes from.
+.TP
+.B \-pubin
+The key is a public one.
+.TP
+.B \-certin
+The key is that of a certificate.
+.TP
+.B \-pkcs
+Pad as PKCS #1 v1.5 does, as without this.
+.TP
+.B \-oaep
+Pad as PKCS #1 OAEP does, to encrypt.
+.TP
+.B \-raw
+Do not pad: the input is as long as the key.
 .TP
 .B \-rev
 Turn the input around.
@@ -595,6 +878,48 @@ Tell which settings are used.
 .TP
 .B \-quiet
 Tell nothing about new keys, which is so anyway.
+.SS "spkac"
+.B "openssl spkac [OPTION]..."
+.PP
+Make, show, and check a signed public key with a challenge (SPKAC).
+.PP
+That is what a browser sends for the element keygen of HTML, and what ca signs with \-spkac.
+.TP
+.B "\-in FILE"
+Read from this file, and not from standard input.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-key FILE"
+Make one with the private key in this file.
+.TP
+.B "\-keyform FORMAT"
+The format of that: PEM, DER, or P12.
+.TP
+.B "\-passin SOURCE"
+Where the password of the key comes from.
+.TP
+.B "\-challenge TEXT"
+The word that it answers.
+.TP
+.B "\-digest DIGEST"
+Sign with this digest, and not with MD5.
+.TP
+.B "\-spkac NAME"
+Its name in the file, which is SPKAC.
+.TP
+.B "\-spksect SECTION"
+The section with that name.
+.TP
+.B \-noout
+Do not show it.
+.TP
+.B \-pubkey
+Write its public key.
+.TP
+.B \-verify
+Check that the private key of that has signed it.
 .SS "x509"
 .B "openssl x509 [OPTION]..."
 .PP
@@ -819,6 +1144,188 @@ Nothing more, since all that is wrong is always told.
 .TP
 .B "\-nameopt LIST"
 How names are shown.
+.SS "ca"
+.B "openssl ca [OPTION]... [REQUEST]..."
+.PP
+Sign requests for certificates as a small authority, and list what it has revoked.
+.PP
+The section of the settings that the option \-name or the setting default_ca names has the files of the
+authority: database (the list of all certificates), new_certs_dir, certificate, private_key, serial or
+rand_serial, and crlnumber. default_days, default_md, x509_extensions, crl_extensions, default_crl_days,
+copy_extensions, unique_subject, preserve, email_in_dn, name_opt, and cert_opt have the values that
+count without an option. The section that policy names tells for each part of a name whether it is
+match, supplied, or optional.
+.PP
+It shows each request, and asks before it signs. All files are written beside the old ones, and take their
+place at the end, each once the one before it is on the disk: the next serial number, the list, and then
+the certificates. So no number is given out twice, whatever ends the command. The list can then name a
+certificate that nobody has got.
+.PP
+One run at a time uses an authority. Others wait until it has ended, with its questions too, and say so
+after two seconds. The lock is on the directory of the list.
+.TP
+.B "\-in FILE"
+Sign the request in this file.
+.TP
+.B "\-inform FORMAT"
+The format of that: PEM or DER.
+.TP
+.B \-infiles
+What follows are files with requests.
+.TP
+.B "\-ss_cert FILE"
+Sign the key of this certificate, which signs itself.
+.TP
+.B "\-spkac FILE"
+Sign the key and the names in this file.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-outdir DIR"
+Also write each certificate into this directory.
+.TP
+.B \-notext
+Write certificates without their text.
+.TP
+.B "\-config FILE"
+Read the settings from this file.
+.TP
+.B "\-name SECTION"
+The section with those of the authority.
+.TP
+.B "\-section SECTION"
+The same as the option before it.
+.TP
+.B "\-cert FILE"
+The certificate of the authority.
+.TP
+.B "\-certform FORMAT"
+The format of that: PEM, DER, or P12.
+.TP
+.B "\-keyfile FILE"
+Its private key.
+.TP
+.B "\-keyform FORMAT"
+The format of that: PEM, DER, or P12.
+.TP
+.B "\-passin SOURCE"
+Where the password of the key comes from.
+.TP
+.B "\-key PASSWORD"
+The password, for everyone on the machine to see.
+.TP
+.B \-selfsign
+Each request is signed with the key that it has.
+.TP
+.B "\-policy SECTION"
+The section that says which names a request needs.
+.TP
+.B \-preserveDN
+Keep all names of the request in their order.
+.TP
+.B \-noemailDN
+Leave the address for mail out of the subject.
+.TP
+.B "\-subj NAME"
+Take this subject, and not that of the request.
+.TP
+.B \-utf8
+Names are in UTF\-8, and not in Latin-1.
+.TP
+.B \-multivalue\-rdn
+Nothing: a plus sign always joins two parts of a name.
+.TP
+.B "\-extensions SECTION"
+Add the extensions of this section.
+.TP
+.B "\-extfile FILE"
+Read them from this file.
+.TP
+.B "\-md DIGEST"
+Sign with this digest.
+.TP
+.B "\-sigopt NAME:VALUE"
+How to sign, such as rsa_padding_mode:pss.
+.TP
+.B "\-days NUMBER"
+How long a certificate counts.
+.TP
+.B "\-startdate TIME"
+When it begins to count: [CC]YYMMDDHHMMSSZ or today.
+.TP
+.B "\-not_before TIME"
+The same as the option before it.
+.TP
+.B "\-enddate TIME"
+When it ends, in the same form.
+.TP
+.B "\-not_after TIME"
+The same as the option before it.
+.TP
+.B "\-dateopt FORM"
+How dates are shown: rfc_822 or iso_8601.
+.TP
+.B \-create_serial
+Begin with a random serial number if there is none yet.
+.TP
+.B \-rand_serial
+Give each certificate a random serial number.
+.TP
+.B \-batch
+Ask nothing.
+.TP
+.B \-verbose
+Tell more.
+.TP
+.B \-quiet
+Tell less, which changes nothing here.
+.TP
+.B \-gencrl
+Write a list of what is revoked.
+.TP
+.B "\-crldays NUMBER"
+The days until the next list.
+.TP
+.B "\-crlhours NUMBER"
+The hours until then.
+.TP
+.B "\-crlsec NUMBER"
+The seconds until then.
+.TP
+.B "\-crl_lastupdate TIME"
+When the list was made.
+.TP
+.B "\-crl_nextupdate TIME"
+When the next one is due.
+.TP
+.B "\-crlexts SECTION"
+Add the extensions of this section to the list.
+.TP
+.B "\-revoke FILE"
+Revoke the certificate in this file.
+.TP
+.B "\-crl_reason REASON"
+Why, such as keyCompromise or superseded.
+.TP
+.B "\-crl_hold OID"
+It is on hold, and what to do with it.
+.TP
+.B "\-crl_compromise TIME"
+Its key is known to others since then.
+.TP
+.B "\-crl_CA_compromise TIME"
+That of its authority is.
+.TP
+.B "\-valid FILE"
+Add the certificate in this file to what was signed.
+.TP
+.B "\-status SERIAL"
+Tell whether the certificate with this number is revoked. The exit status is 1 whatever the answer is, so
+only the text counts.
+.TP
+.B \-updatedb
+Mark what has ended.
 .SS "crl"
 .B "openssl crl [OPTION]..."
 .PP
@@ -874,6 +1381,326 @@ How dates are shown: rfc_822 or iso_8601.
 .TP
 .B \-verify
 Check who signed it, as an option for authorities does too.
+.SS "rehash"
+.B "openssl rehash [OPTION]... [FOLDER]..."
+.PP
+Name each certificate and each list of revoked ones in a folder by the hash of its subject or issuer,
+with a link. The files are those that end with .pem, .crt, .cer, or .crl.
+.PP
+Programs that use OpenSSL find an authority in such a folder by the name of its link, as \-CApath does.
+Without a folder it takes those of SSL_CERT_DIR, with colons between them, or else /etc/ssl/certs. A
+link that is right stays, new ones are moved into place, and those that nothing needs go last, so a
+program that looks meanwhile finds each certificate. The exit status is the number of errors.
+.PP
+Every link whose name has the form of a hash, such as 1b6946b1.0, belongs to this command, whoever made it. A
+file that is no link stays, whatever its name is.
+.TP
+.B \-h
+Show this help.
+.TP
+.B \-old
+Make the names that versions before 1.0.0 look for.
+.TP
+.B \-compat
+Make both kinds of names.
+.TP
+.B \-n
+Leave the links that are there.
+.TP
+.B \-v
+Show each link that is made or removed.
+.SS "storeutl"
+.B "openssl storeutl [OPTION]... FILE"
+.PP
+Show the certificates, keys, lists, and parameters of a file, or the names in a folder.
+.PP
+FILE can also be a URI such as file:/etc/ssl/cert.pem. The exit status is the number of the keys,
+packages, and files that did not open.
+.TP
+.B \-certs
+Only the certificates.
+.TP
+.B \-keys
+Only the private keys.
+.TP
+.B \-crls
+Only the lists of revoked certificates.
+.TP
+.B "\-subject NAME"
+In a folder that rehash made: what has this name, such as /O=Example/CN=a.
+.TP
+.B \-r
+Read what a folder names too.
+.TP
+.B "\-passin SOURCE"
+Where the password of the keys comes from.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B \-text
+Show each thing as text.
+.TP
+.B \-noout
+Do not write the things themselves.
+.SS "ocsp"
+.B "openssl ocsp [OPTION]..."
+.PP
+Ask whether certificates are revoked, and answer such questions. A digest such as \-sha256 names the
+certificates behind it.
+.PP
+With \-port it is a server for such questions, over HTTP, and answers from the list of ca. That is read
+again when it changes. With \-index and \-reqin it answers one question from a file. A certificate whose
+time is over is unknown to it.
+.PP
+The exit status does not say whether a certificate is good, since it is 0 for a revoked one too: what counts is
+the text of the answer, with the warnings about a nonce that is missing and times that are not valid.
+.PP
+A server is given 30 seconds to answer, or as many as \-timeout says.
+.PP
+It also takes the options under Trust below.
+Those under Checks of a certificate count too.
+.TP
+.B "\-issuer FILE"
+The certificate of the issuer of those that follow.
+.TP
+.B "\-cert FILE"
+Ask about the certificate in this file.
+.TP
+.B "\-serial NUMBER"
+Ask about the one with this number.
+.TP
+.B "\-reqin FILE"
+Take the request in this file.
+.TP
+.B \-nonce
+Add a number that the response has to repeat.
+.TP
+.B \-no_nonce
+Add none.
+.TP
+.B "\-signer FILE"
+Sign the request with this certificate.
+.TP
+.B "\-signkey FILE"
+Its private key, which can be in the file of \-signer.
+.TP
+.B \-no_certs
+Leave out the certificate of the signer.
+.TP
+.B "\-sign_other FILE"
+Add the certificates of this file too.
+.TP
+.B "\-url URL"
+The responder: http://HOST:PORT/PATH, or with https.
+.TP
+.B "\-host HOST:PORT"
+Its host and its port.
+.TP
+.B "\-path PATH"
+Its path.
+.TP
+.B "\-proxy URL"
+Ask by way of this proxy.
+.TP
+.B "\-no_proxy LIST"
+The hosts that are asked without a proxy.
+.TP
+.B "\-header NAME=VALUE"
+Add this field to the request of HTTP.
+.TP
+.B "\-timeout NUMBER"
+Wait for no more than these seconds.
+.TP
+.B "\-respin FILE"
+Take the response in this file.
+.TP
+.B \-req_text
+Show the request.
+.TP
+.B \-resp_text
+Show the response.
+.TP
+.B \-text
+Show both.
+.TP
+.B "\-reqout FILE"
+Write the request to this file.
+.TP
+.B "\-respout FILE"
+Write the response to this file.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B \-noverify
+Look at no signature and at no nonce.
+.TP
+.B "\-verify_other FILE"
+Look for the signer in this file too.
+.TP
+.B \-trust_other
+Trust the certificates of that file.
+.TP
+.B "\-VAfile FILE"
+Trust the signers in this file.
+.TP
+.B \-no_intern
+Do not look for the signer in the response.
+.TP
+.B \-no_signature_verify
+Do not check the signature.
+.TP
+.B \-no_cert_verify
+Do not check the certificate of the signer.
+.TP
+.B \-no_chain
+Do not take what leads to an authority from the response.
+.TP
+.B \-no_cert_checks
+Do not ask whether the signer may speak for the issuer.
+.TP
+.B \-no_explicit
+Do not let a trusted root for OCSP speak for others.
+.TP
+.B "\-validity_period NUMBER"
+How many seconds the clocks may be apart.
+.TP
+.B "\-status_age NUMBER"
+How old a status may be, in seconds.
+.TP
+.B "\-index FILE"
+Answer from this database of openssl ca.
+.TP
+.B "\-CA FILE"
+The authority whose database it is.
+.TP
+.B "\-rsigner FILE"
+The certificate of the responder.
+.TP
+.B "\-rkey FILE"
+Its private key, which can be in the file of \-rsigner.
+.TP
+.B "\-passin SOURCE"
+Where the password of that key comes from.
+.TP
+.B "\-rmd DIGEST"
+Sign with this digest.
+.TP
+.B "\-rsigopt NAME:VALUE"
+How to sign, such as rsa_padding_mode:pss.
+.TP
+.B "\-rcid DIGEST"
+Name certificates with this digest, and not as the request does.
+.TP
+.B "\-rother FILE"
+Add the certificates of this file to responses.
+.TP
+.B \-resp_no_certs
+Add no certificate.
+.TP
+.B \-resp_key_id
+Name the responder by the digest of its key.
+.TP
+.B "\-nmin NUMBER"
+The minutes until there is more to know.
+.TP
+.B "\-ndays NUMBER"
+The days until then.
+.TP
+.B \-badsig
+Damage the signature, for a test.
+.TP
+.B "\-port NUMBER"
+Wait for requests at this port.
+.TP
+.B "\-nrequest NUMBER"
+End after so many requests.
+.TP
+.B "\-multi NUMBER"
+How many clients can be served at once.
+.TP
+.B \-ignore_err
+Go on after a damaged request.
+.SS "ts"
+.B "openssl ts \-query|\-reply|\-verify [OPTION]..."
+.PP
+Get a time for a file from a time stamping authority, answer as one, and check what one has answered. A
+digest such as \-sha512 is the one of the request or of the signature.
+.PP
+The settings are those of the section that \-section or the setting default_tsa in the section tsa
+names: serial, signer_cert, signer_key, certs, signer_digest, default_policy, other_policies, digests,
+accuracy (secs:1, millisecs:500, microsecs:100), ordering, tsa_name, ess_cert_id_chain, ess_cert_id_alg,
+and clock_precision_digits. The certificate of the signer needs the extended use timeStamping alone, and
+critical.
+.PP
+A request or an answer whose digest is not as long as its name says is refused.
+.PP
+It also takes the options under Trust below.
+Those under Checks of a certificate count too.
+.TP
+.B \-query
+Ask for a time.
+.TP
+.B \-reply
+Answer as an authority, or show an answer.
+.TP
+.B \-verify
+Check an answer.
+.TP
+.B "\-in FILE"
+Take the request or the answer of this file.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B \-text
+Write it as text.
+.TP
+.B "\-data FILE"
+The file that gets a time.
+.TP
+.B "\-digest DIGITS"
+The digest of that, in place of the file.
+.TP
+.B "\-queryfile FILE"
+The request that the answer is for.
+.TP
+.B \-token_in
+The file of \-in holds a token alone.
+.TP
+.B \-token_out
+Write the token of the answer alone.
+.TP
+.B "\-tspolicy OID"
+The policy that the authority has to go by, or its usual one.
+.TP
+.B \-no_nonce
+Leave out the random number.
+.TP
+.B \-cert
+The answer should have the certificate of its signer.
+.TP
+.B "\-config FILE"
+Read the settings from this file.
+.TP
+.B "\-section SECTION"
+The section with those of the authority.
+.TP
+.B "\-signer FILE"
+The certificate of the authority.
+.TP
+.B "\-inkey FILE"
+The private key of the authority.
+.TP
+.B "\-chain FILE"
+Certificates to send with that of the authority.
+.TP
+.B "\-passin SOURCE"
+Where the password of the private key comes from.
+.TP
+.B "\-untrusted FILES"
+Files with certificates that may stand between, with commas between them.
 .SS "pkcs12"
 .B "openssl pkcs12 [OPTION]..."
 .PP
@@ -986,6 +1813,424 @@ Mark the key as one to exchange keys with.
 .TP
 .B \-keysig
 Mark the key as one to sign with.
+.SS "pkcs7"
+.B "openssl pkcs7 [OPTION]..."
+.PP
+Show a PKCS #7 structure, write it in another format, or take the certificates and lists out of it.
+.TP
+.B "\-in FILE"
+Read the structure from this file, and not from standard input.
+.TP
+.B "\-inform FORMAT"
+The format of that: PEM or DER.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-outform FORMAT"
+The format to write: PEM or DER.
+.TP
+.B \-noout
+Do not write the structure.
+.TP
+.B \-print_certs
+Write the certificates and lists in it, and not the structure.
+.TP
+.B \-text
+With \-print_certs: show each certificate as text.
+.TP
+.B \-quiet
+With \-print_certs: write the certificates without their names.
+.TP
+.B \-print
+Show each field of the structure.
+.SS "crl2pkcs7"
+.B "openssl crl2pkcs7 [OPTION]..."
+.PP
+Put certificates and a list of revoked ones into a PKCS #7 structure that has no signer.
+.TP
+.B "\-in FILE"
+Read the list from this file, and not from standard input.
+.TP
+.B "\-inform FORMAT"
+The format of that: PEM or DER.
+.TP
+.B \-nocrl
+Read no list, and put none in.
+.TP
+.B "\-certfile FILE"
+Put the certificates of this file in; more than one file can be named.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-outform FORMAT"
+The format to write: PEM or DER.
+.SS "nseq"
+.B "openssl nseq [OPTION]..."
+.PP
+Take apart a sequence of certificates of the kind that Netscape had, or make one.
+.TP
+.B "\-in FILE"
+Read from this file, and not from standard input.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B \-toseq
+Make a sequence of certificates, and do not take one apart.
+.SS "cms"
+.B "openssl cms [OPTION]... [CERTIFICATE]..."
+.PP
+Sign, check, encrypt, decrypt, and show messages.
+.PP
+The certificates behind the options are those of the people who get an encrypted message. \-signer and
+\-inkey can stand several times, for several signers. A message is read and written as S/MIME, with the
+headers of mail, unless \-inform and \-outform say otherwise.
+.PP
+The exit status is 1 for a wrong option, 2 for a file that does not open or a bad certificate, 3 when a
+message cannot be made, and 4 when one does not open or its signature is wrong. A line tells why.
+Without \-recip each certificate in the message is tried, and a wrong key writes nothing.
+.PP
+It also takes the options under Trust below.
+Those under Checks of a certificate count too.
+.TP
+.B \-encrypt
+Encrypt a message for recipients.
+.TP
+.B \-decrypt
+Decrypt a message.
+.TP
+.B \-sign
+Sign a message.
+.TP
+.B \-resign
+Add signers to a message that is signed.
+.TP
+.B \-verify
+Check the signatures of a message.
+.TP
+.B \-sign_receipt
+Sign a receipt for a message that asks for one.
+.TP
+.B "\-verify_receipt FILE"
+Check the receipt in this file against the message.
+.TP
+.B \-digest_create
+Put a message with its digest.
+.TP
+.B \-digest_verify
+Check such a digest.
+.TP
+.B \-compress
+Compress a message.
+.TP
+.B \-uncompress
+Give a compressed message back.
+.TP
+.B \-EncryptedData_encrypt
+Encrypt a message with the key of \-secretkey itself.
+.TP
+.B \-EncryptedData_decrypt
+Decrypt such a message.
+.TP
+.B \-data_create
+Put a message as mere data.
+.TP
+.B \-data_out
+Give such data back.
+.TP
+.B \-cmsout
+Read a structure and write it again.
+.TP
+.B "\-in FILE"
+Read this file, and not standard input.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-inform FORMAT"
+The format of the input: SMIME, PEM, or DER.
+.TP
+.B "\-outform FORMAT"
+The format of the output, the same way.
+.TP
+.B "\-content FILE"
+The content that a structure signs without having it.
+.TP
+.B \-binary
+Leave the ends of lines as they are.
+.TP
+.B \-crlfeol
+End the lines of mail with CR LF.
+.TP
+.B \-text
+Add headers for plain text, or take them away.
+.TP
+.B \-stream
+Write lengths that an end mark tells.
+.TP
+.B \-indef
+The same as \-stream.
+.TP
+.B \-noindef
+Nothing, since that is the default.
+.TP
+.B "\-to TEXT"
+The header To of the mail.
+.TP
+.B "\-from TEXT"
+The header From of the mail.
+.TP
+.B "\-subject TEXT"
+The header Subject of the mail.
+.TP
+.B "\-config FILE"
+Read the names of objects from this file.
+.TP
+.B "\-inkey FILE"
+The private key.
+.TP
+.B "\-keyform FORMAT"
+The format of the key: PEM, DER, or P12.
+.TP
+.B "\-passin SOURCE"
+Where the password of the key comes from.
+.TP
+.B "\-recip FILE"
+The certificate of a recipient.
+.TP
+.B "\-certfile FILE"
+More certificates, to send or to look for signers in.
+.TP
+.B "\-signer FILE"
+The certificate of a signer, or where to write those.
+.TP
+.B "\-md DIGEST"
+The digest, which is SHA\-256 else.
+.TP
+.B \-nodetach
+Put the content in the structure.
+.TP
+.B \-nocerts
+Do not send the certificates of signers.
+.TP
+.B \-noattr
+Sign the content and nothing besides.
+.TP
+.B \-nosmimecap
+Do not say which ciphers the signer can read.
+.TP
+.B \-nosigs
+Do not check signatures.
+.TP
+.B \-noverify
+Do not check the certificates of signers.
+.TP
+.B \-nointern
+Do not look for signers in the message itself.
+.TP
+.B "\-rctform FORMAT"
+The format of the receipt.
+.TP
+.B \-asciicrlf
+Trim spaces and empty lines at the ends, and say so.
+.TP
+.B "\-econtent_type NAME"
+The type of the content, which is data else.
+.TP
+.B \-keyid
+Name certificates by the identifiers of their keys.
+.TP
+.B "\-keyopt NAME:VALUE"
+How the key before this signs or gets its message.
+.TP
+.B "\-pwri_password TEXT"
+A password for the message.
+.TP
+.B "\-secretkey HEX"
+A key that both sides have.
+.TP
+.B "\-secretkeyid HEX"
+The identifier of that key.
+.TP
+.B "\-originator FILE"
+The certificate of who encrypted it.
+.TP
+.B "\-wrap CIPHER"
+How a key on a curve wraps the key.
+.TP
+.B \-aes128\-wrap
+The same with AES and 128 bits.
+.TP
+.B \-aes192\-wrap
+The same with 192 bits.
+.TP
+.B \-aes256\-wrap
+The same with 256 bits.
+.TP
+.B \-des3\-wrap
+The same with Triple DES.
+.TP
+.B \-debug_decrypt
+Nothing more, since a wrong key is always told.
+.TP
+.B "\-digest HEX"
+Sign this digest of a content that is elsewhere.
+.TP
+.B \-cades
+Sign or check the name of the certificate.
+.TP
+.B \-no_signing_time
+Do not sign the time.
+.TP
+.B \-receipt_request_all
+Ask all recipients for a receipt.
+.TP
+.B \-receipt_request_first
+Ask those who get the message first.
+.TP
+.B \-receipt_request_print
+Show what a message asks for.
+.TP
+.B \-no_content_verify
+Do not check the digest of the content.
+.TP
+.B \-no_attr_verify
+Do not check signatures of attributes.
+.TP
+.B \-verify_retcode
+End with 32 and the reason if a check fails.
+.TP
+.B "\-certsout FILE"
+Write the certificates of the message to this file.
+.TP
+.B \-noout
+Do not write the structure.
+.TP
+.B \-print
+Show the structure as text.
+.TP
+.B "\-nameopt LIST"
+How names are shown.
+.SS "smime"
+.B "openssl smime [OPTION]... [CERTIFICATE]..."
+.PP
+Sign, check, encrypt, and decrypt messages in the older format.
+.PP
+It makes the messages of PKCS #7 where cms makes those of CMS, and each reads the other\(aqs. The exit
+status is that of cms.
+.PP
+It also takes the options under Trust below.
+Those under Checks of a certificate count too.
+.TP
+.B \-encrypt
+Encrypt a message for recipients.
+.TP
+.B \-decrypt
+Decrypt a message.
+.TP
+.B \-sign
+Sign a message.
+.TP
+.B \-resign
+Add signers to a message that is signed.
+.TP
+.B \-verify
+Check the signatures of a message.
+.TP
+.B \-pk7out
+Write the PKCS #7 structure as PEM.
+.TP
+.B "\-in FILE"
+Read this file, and not standard input.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B "\-inform FORMAT"
+The format of the input: SMIME, PEM, or DER.
+.TP
+.B "\-outform FORMAT"
+The format of the output, the same way.
+.TP
+.B "\-content FILE"
+The content that a structure signs without having it.
+.TP
+.B \-binary
+Leave the ends of lines as they are.
+.TP
+.B \-crlfeol
+End the lines of mail with CR LF.
+.TP
+.B \-text
+Add headers for plain text, or take them away.
+.TP
+.B \-stream
+Write lengths that an end mark tells.
+.TP
+.B \-indef
+The same as \-stream.
+.TP
+.B \-noindef
+Nothing, since that is the default.
+.TP
+.B "\-to TEXT"
+The header To of the mail.
+.TP
+.B "\-from TEXT"
+The header From of the mail.
+.TP
+.B "\-subject TEXT"
+The header Subject of the mail.
+.TP
+.B "\-config FILE"
+Read the names of objects from this file.
+.TP
+.B "\-inkey FILE"
+The private key.
+.TP
+.B "\-keyform FORMAT"
+The format of the key: PEM, DER, or P12.
+.TP
+.B "\-passin SOURCE"
+Where the password of the key comes from.
+.TP
+.B "\-recip FILE"
+The certificate of a recipient.
+.TP
+.B "\-certfile FILE"
+More certificates, to send or to look for signers in.
+.TP
+.B "\-signer FILE"
+The certificate of a signer, or where to write those.
+.TP
+.B "\-md DIGEST"
+The digest, which is SHA\-256 else.
+.TP
+.B \-nodetach
+Put the content in the structure.
+.TP
+.B \-nocerts
+Do not send the certificates of signers.
+.TP
+.B \-noattr
+Sign the content and nothing besides.
+.TP
+.B \-nosmimecap
+Do not say which ciphers the signer can read.
+.TP
+.B \-nosigs
+Do not check signatures.
+.TP
+.B \-noverify
+Do not check the certificates of signers.
+.TP
+.B \-nointern
+Do not look for signers in the message itself.
+.TP
+.B \-nochain
+Do not use the certificates of the message as links.
 .SS "dgst"
 .B "openssl dgst [OPTION]... [FILE]..."
 .PP
@@ -1026,7 +2271,7 @@ Check it with this private key.
 The signature to check.
 .TP
 .B "\-sigopt NAME:VALUE"
-Rsa_padding_mode or rsa_pss_saltlen.
+rsa_padding_mode, rsa_pss_saltlen, or one of ML\-DSA and SLH\-DSA that pkeyutl has.
 .TP
 .B "\-keyform FORMAT"
 The format of the key: PEM, DER, or P12; any of them without this.
@@ -1038,10 +2283,87 @@ Where the password of the key comes from.
 Make an HMAC with this key, for everyone on the machine to see.
 .TP
 .B "\-mac NAME"
-Make an HMAC, whose key \-macopt has.
+Make an HMAC, or CMAC, Poly1305, or SipHash. \-macopt has the key.
 .TP
 .B "\-macopt NAME:VALUE"
-Key:TEXT or hexkey:DIGITS.
+key:TEXT, hexkey:DIGITS, or cipher:NAME.
+.SS "mac"
+.B "openssl mac [OPTION]... NAME"
+.PP
+Make the code of a file with a key: HMAC, CMAC, GMAC, KMAC128, KMAC256, Poly1305, or SipHash. Everyone
+on the machine can see the key among the arguments.
+.PP
+\-macopt takes key:TEXT or hexkey:DIGITS, which every code needs, and digest for HMAC, cipher for CMAC
+and GMAC, iv or hexiv for GMAC, custom or hexcustom, size, and xof for KMAC, and size, c-rounds, and
+d-rounds for SipHash.
+.PP
+It writes the code in hexadecimal digits.
+.TP
+.B "\-in FILE"
+Read this file, and not standard input.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B \-binary
+Write the bytes as they are, and no digits.
+.TP
+.B "\-cipher CIPHER"
+The cipher: one in CBC mode for CMAC, and one in GCM for GMAC.
+.TP
+.B "\-digest DIGEST"
+The digest for HMAC.
+.TP
+.B "\-macopt NAME:VALUE"
+Key, hexkey, iv, hexiv, size, custom, xof, c-rounds, d-rounds, digest, or cipher.
+.SS "kdf"
+.B "openssl kdf [OPTION]... NAME"
+.PP
+Make a key: HKDF, TLS1\-PRF, TLS13\-KDF, PBKDF2, SCRYPT, ARGON2ID, ARGON2I, ARGON2D, SSKDF, X963KDF,
+X942KDF\-ASN1, X942KDF\-CONCAT, SSHKDF, KBKDF, KRB5KDF, or PKCS12KDF. Everyone on the machine can see a
+secret among the arguments.
+.PP
+\-kdfopt takes these names. One with a star can begin with hex, and has hexadecimal digits then:
+.PP
+.EX
+HKDF           key* salt* info* mode (EXTRACT_ONLY, EXPAND_ONLY)
+TLS1\-PRF       secret* seed*
+TLS13\-KDF      key* salt* mode prefix* label* data*
+PBKDF2         pass* salt* iter pkcs5
+SCRYPT         pass* salt* n r p maxmem_bytes
+ARGON2ID       pass* salt* secret* ad* iter memcost lanes
+SSKDF          key* salt* info* mac maclen
+X963KDF        key* info*
+X942KDF\-CONCAT key* info*
+X942KDF\-ASN1   key* cekalg partyu\-info* use\-keybits
+SSHKDF         key* xcghash* session_id* type (A to F)
+KBKDF          key* salt* info* seed* mode (counter, feedback) use\-l use\-separator r
+KRB5KDF        key* constant*
+PKCS12KDF      pass* salt* iter id
+.EE
+.PP
+The digest, the cipher, and the MAC can stand there as digest, cipher, and mac too.
+.TP
+.B "\-keylen NUMBER"
+How many bytes to make.
+.TP
+.B "\-out FILE"
+Write to this file, and not to standard output.
+.TP
+.B \-binary
+Write the bytes as they are, and no digits.
+.TP
+.B "\-digest DIGEST"
+The digest to make them with.
+.TP
+.B "\-cipher CIPHER"
+The cipher, for CMAC and KRB5KDF.
+.TP
+.B "\-mac NAME"
+HMAC, CMAC, KMAC128, or KMAC256.
+.TP
+.B "\-kdfopt NAME:VALUE"
+What goes in: openssl(1) has the names for each.
 .SS "enc"
 .B "openssl enc [OPTION]..."
 .PP
@@ -1544,8 +2866,86 @@ The folder of the settings and the certificates.
 .TP
 .B \-r
 Where random numbers come from.
+.SS "info"
+.B "openssl info OPTION"
+.PP
+Show one thing that is built in, and nothing beside it.
+.TP
+.B \-configdir
+The folder of the settings and the certificates.
+.TP
+.B \-dirnamesep
+What stands between a folder and a name.
+.TP
+.B \-listsep
+What stands between the folders of a list.
+.TP
+.B \-seeds
+Where random numbers come from.
+.TP
+.B \-dsoext
+How the name of a shared library ends.
+.TP
+.B \-windowscontext
+A setting of Windows, which nothing has here.
+.SS "speed"
+.B "openssl speed [OPTION]... [NAME]..."
+.PP
+Time the algorithms: all of them, or those with these names, such as sha256, aes, rsa2048, ecdsap256, or
+ML\-KEM\-768.
+.PP
+Each line has the thousands of bytes or the operations that one second takes. The time is that of the
+processor, or with \-elapsed that of the clock.
+.TP
+.B "\-evp NAME"
+This cipher or digest, whether or not it has a name below.
+.TP
+.B "\-hmac DIGEST"
+HMAC with this digest.
+.TP
+.B "\-cmac CIPHER"
+CMAC with this cipher.
+.TP
+.B \-decrypt
+Decrypt with the cipher of \-evp.
+.TP
+.B \-aead
+Short sizes, and 13 bytes beside the text, for the cipher of \-evp.
+.TP
+.B \-kem\-algorithms
+All that hand a secret to the owner of a key.
+.TP
+.B \-signature\-algorithms
+All signatures.
+.TP
+.B \-elapsed
+Count all of the time, and not that of the processor alone.
+.TP
+.B "\-seconds NUMBER"
+How long each of them runs.
+.TP
+.B "\-bytes NUMBER"
+One size of the text, and not six.
+.TP
+.B "\-misalign NUMBER"
+Begin the text so many bytes behind a round address.
+.TP
+.B "\-multi NUMBER"
+Run so many processes at once.
+.TP
+.B \-testmode
+Run each of them once, and tell of no time.
+.TP
+.B \-mlock
+Keep the memory out of the swap space.
+.TP
+.B \-mr
+Write lines for programs.
+.TP
+.B "\-async_jobs NUMBER"
+Taken, and without effect: nothing here runs beside the processor.
 .SS "Trust"
-The authorities that count, for crl, pkcs12, s_client, s_server, and verify. Without any of these, they are those
+The authorities that count, for cms, crl, ocsp, pkcs12, s_client, s_server, smime, ts, and verify. Without any of these, they are those
 of the system. Each of the three options with \-no closes its own source, and leaves the others open.
 When several authorities have the same name, the one whose key made the signature counts.
 .TP
@@ -1567,7 +2967,7 @@ Trust the certificates of this file or directory.
 .B \-no\-CAstore
 Do not trust the certificates of the system\(aqs store.
 .SS "Checks of a certificate"
-For s_client and verify.
+For cms, ocsp, s_client, smime, ts, and verify.
 .TP
 .B "\-attime NUMBER"
 Judge the dates at this time, in seconds since 1970.
@@ -1670,7 +3070,9 @@ Nothing, since data is never compressed.
 .B \-no_renegotiation
 Nothing, since no session is renegotiated.
 .SH CONFIGURATION
-.B req
+.BR ca ,
+.BR req ,
+.BR ts ,
 and
 .B "x509 \-extfile"
 read settings from a file:
@@ -1715,6 +3117,14 @@ subjectAltName = DNS:www.example.com, IP:192.0.2.7
 0 when all went well, 1 otherwise, and 2 when
 .B verify
 finds something wrong with a certificate.
+.B cms
+and
+.B smime
+have more of them, and
+.B rehash
+and
+.B storeutl
+count their errors.
 .SH ENVIRONMENT
 .TP
 .B OPENSSL_CONF
@@ -1732,20 +3142,39 @@ The authorities that the system trusts.
 .SH LIMITS
 What is not here is refused with a line that says so, and never passed over.
 .IP \(bu 2
-These commands are missing: ca, cmp, cms, crl2pkcs7, dhparam, dsa, dsaparam, engine, errstr, fipsinstall,
-gendsa, info, kdf, mac, nseq, ocsp, pkcs7, pkeyparam, rehash, rsautl, s_time, sess_id, skeyutl, smime, speed, spkac,
-srp, storeutl, and ts.
+These commands are missing: cmp, engine, errstr, fipsinstall, s_time, sess_id, skeyutl, and srp.
 .IP \(bu 2
-There are no DH, DSA, SM2, and X448 keys, no keys for RSA\-PSS alone, no other curves, such as
-secp256k1, and no keys and signatures against quantum computers.
+There are no SM2 keys, no keys for RSA\-PSS alone, and no other curves, such as secp256k1.
 .IP \(bu 2
-.B pkeyutl
-signs and checks. It does not encrypt, decrypt, or derive a shared secret.
+Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish,
+CAST5, SEED, ARIA, and SM4. RSA, DSA, and
+EC keys sign with none of SHA\-3, SM3, BLAKE2, and the short forms of SHA\-512.
 .IP \(bu 2
-Of the digests, MD4, MD5\-SHA1, RIPEMD\-160, BLAKE2s, SHA\-512/224, and SM3 are missing, and of the ciphers
-single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4.
-.B dgst
-makes no code but HMAC.
+.B cms
+and
+.B smime
+take RSA, DSA, and EC certificates, and no others. They hold a message in memory, which can have 2 GiB, and
+salts for RSA\-PSS are as long as the digest.
+.IP \(bu 2
+.B ocsp
+does not judge the certificate of a server that it asks over TLS. The signature of the answer counts.
+.IP \(bu 2
+.B kdf
+has no HMAC\-DRBG\-KDF, PVKKDF, and PBKDF1, and
+.B mac
+none of the codes of BLAKE2.
+.IP \(bu 2
+.B speed
+has no
+.BR \-primes ,
+.BR \-mb ,
+and
+.BR \-config ,
+and times nothing that is missing here.
+.IP \(bu 2
+Keys against quantum computers sign certificates, requests, lists, and files, and no connections with TLS.
+.IP \(bu 2
+A message about an option whose value can be a secret leaves the value out.
 .IP \(bu 2
 .BR \-engine ,
 .BR \-provider ,
@@ -1820,6 +3249,39 @@ Take a key and its certificates to a machine that wants them in one file, and ba
 .EX
 openssl pkcs12 \-export \-inkey key.pem \-in cert.pem \-out site.p12
 openssl pkcs12 \-in site.p12 \-noenc \-out site.pem
+.EE
+.PP
+Be an authority with a list of what it has signed, and answer questions about it. ca.cnf has the settings.
+.EX
+openssl ca \-config ca.cnf \-batch \-in request.pem \-out cert.pem
+openssl ca \-config ca.cnf \-revoke cert.pem \-crl_reason keyCompromise
+openssl ca \-config ca.cnf \-gencrl \-out list.pem
+openssl ocsp \-port 8888 \-index index.txt \-CA ca.pem \-rsigner ca.pem \-rkey ca.key &
+openssl ocsp \-issuer ca.pem \-cert cert.pem \-url http://localhost:8888 \-CAfile ca.pem
+.EE
+.PP
+Sign a file and encrypt it for someone, and the way back.
+.EX
+openssl cms \-sign \-in notes.txt \-signer me.pem \-inkey me.key |
+    openssl cms \-encrypt \-aes256 \-out notes.eml you.pem
+openssl cms \-decrypt \-in notes.eml \-recip you.pem \-inkey you.key |
+    openssl cms \-verify \-CAfile ca.pem
+.EE
+.PP
+Ask a time stamping authority for the time of a file, and check its answer.
+.EX
+openssl ts \-query \-data notes.txt \-sha256 \-cert \-out query.tsq
+curl \-H "Content\-Type: application/timestamp\-query" \-\-data\-binary @query.tsq \e
+    \-o answer.tsr http://timestamp.example.com
+openssl ts \-verify \-queryfile query.tsq \-in answer.tsr \-CAfile ca.pem
+.EE
+.PP
+Make a key and a signature that hold against quantum computers, and a secret for someone else.
+.EX
+openssl genpkey \-algorithm ML\-DSA\-65 \-out sign.pem \-outpubkey sign.pub
+openssl pkeyutl \-sign \-rawin \-inkey sign.pem \-in notes.txt \-out notes.sig
+openssl genpkey \-algorithm ML\-KEM\-768 \-out kem.pem \-outpubkey kem.pub
+openssl pkeyutl \-encap \-pubin \-inkey kem.pub \-out sealed.bin \-secret secret.bin
 .EE
 .PP
 Lock a file with a password, and open it.

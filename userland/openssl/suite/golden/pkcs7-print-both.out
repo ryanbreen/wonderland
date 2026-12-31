@@ -1,0 +1,24 @@
+PKCS7: 
+  type: pkcs7-signedAndEnvelopedData (1.2.840.113549.1.7.4)
+  d.signed_and_enveloped: 
+    version: 1
+    recipientinfo:
+      <EMPTY>
+    md_algs:
+        algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+        parameter: NULL
+    enc_data: 
+      content_type: pkcs7-data (1.2.840.113549.1.7.1)
+      algorithm: 
+        algorithm: aes-128-cbc (2.16.840.1.101.3.4.1.2)
+        parameter: OCTET STRING:
+          0000 - 30 31 32 33 34 35 36 37-38 39 61 62 63 64 65   0123456789abcde
+          000f - 66                                             f
+      enc_data: 
+        0000 - 61 62 63                                       abc
+    cert:
+      <ABSENT>
+    crl:
+      <ABSENT>
+    signer_info:
+      <EMPTY>

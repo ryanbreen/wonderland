@@ -98,6 +98,29 @@ impl Gcm {
         (state ^ u128::from_be_bytes(block)).to_be_bytes()
     }
 
+    /// The tag of what is not encrypted alone (GMAC, SP 800-38D section 6.4), with a nonce of any
+    /// length but none (section 7.1).
+    pub fn code(&self, nonce: &[u8], text: &[u8]) -> [u8; 16] {
+        if let Ok(nonce) = nonce.try_into() {
+            return self.seal(nonce, text, &mut []);
+        }
+        let own = u128::from_be_bytes(self.seal(&[0; 12], text, &mut []));
+        let mut first = [0; 16];
+        first[15] = 1;
+        self.aes.encrypt_block(&mut first);
+        // The first block of the stream is a digest of the nonce here.
+        let mut blocks = Vec::new();
+        for part in nonce.chunks(16) {
+            let mut block = [0; 16];
+            block[..part.len()].copy_from_slice(part);
+            blocks.push(block);
+        }
+        blocks.push((nonce.len() as u128 * 8).to_be_bytes());
+        let mut other = self.digest(0, &blocks).to_be_bytes();
+        self.aes.encrypt_block(&mut other);
+        (own ^ u128::from_be_bytes(first) ^ u128::from_be_bytes(other)).to_be_bytes()
+    }
+
     fn digest(&self, state: u128, blocks: &[[u8; 16]]) -> u128 {
         blocks.iter().fold(state, |state, block| {
             dot(state ^ u128::from_be_bytes(*block), self.powers[0])

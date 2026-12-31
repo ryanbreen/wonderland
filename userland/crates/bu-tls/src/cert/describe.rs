@@ -3,6 +3,7 @@
 //! reads certificates that this client has no use for.
 use super::objects::{dotted, long as word, short};
 use super::Der;
+use bu_cipher::field::strength;
 use std::io::Write;
 
 /// The parts of a certificate as text.
@@ -733,22 +734,6 @@ pub fn extension(kind: &str, raw: &[u8]) -> Option<Vec<u8>> {
     })
 }
 
-/// How many bits of a symmetric key an RSA key is worth, by the formula and the
-/// table of the FIPS 140 implementation guidance.
-pub(super) fn strength(size: usize) -> usize {
-    match size {
-        3072 => 128,
-        7680 => 192,
-        15360 => 256,
-        _ if size < 8 => 0,
-        _ => {
-            let two = std::f64::consts::LN_2;
-            let size = size as f64 * two;
-            let own = 1.923 * (size * size.ln() * size.ln()).cbrt() - 4.69;
-            ((own / two + 0.5) as usize + 4) & !7
-        }
-    }
-}
 /// The kind of a key, and for RSA the modulus and the exponent.
 type Kind<'a> = (Option<(String, usize, usize)>, Option<(&'a [u8], &'a [u8])>);
 fn key<'a>(algorithm: &mut Der<'a>, data: &'a [u8]) -> Option<Kind<'a>> {

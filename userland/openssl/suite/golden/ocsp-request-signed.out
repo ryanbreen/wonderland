@@ -1,0 +1,102 @@
+OCSP Request Data:
+    Version: 1 (0x0)
+    Requestor Name: DirName:O = Example, CN = No Responder
+    Requestor List:
+        Certificate ID:
+          Hash Algorithm: sha1
+          Issuer Name Hash: 6CA2DDFFAD3682B65714F2454E9D3BDD57125157
+          Issuer Key Hash: 730CDA92B5D1494EE17BE3A602060C0876495EC1
+          Serial Number: 10
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        13:68:b4:8e:23:f3:40:21:b8:86:c0:bd:6d:4c:7f:32:ba:10:
+        ed:dd:81:94:e6:39:82:37:c5:7d:ab:41:37:ed:9c:ea:0d:e8:
+        85:4d:53:aa:f5:b7:54:04:49:97:6e:d4:d7:6f:03:a4:ca:53:
+        0b:35:b2:dc:03:a6:33:7b:0e:e7:67:31:e0:db:e0:db:79:54:
+        7b:aa:76:d7:63:36:19:c8:36:0e:be:a6:56:57:6c:6a:1b:7f:
+        40:4e:a7:07:85:90:9c:38:09:5e:fa:57:76:81:d8:4d:f7:7e:
+        03:3c:dd:81:5c:fd:3b:23:ed:67:08:b2:92:f9:78:05:40:71:
+        6c:89:b1:2c:c2:be:59:44:28:41:ff:fc:24:80:b8:6c:9b:81:
+        f1:8e:be:06:c0:3c:1b:ac:ef:88:b4:1a:7b:81:01:41:b4:a9:
+        9c:d5:98:dc:b1:58:66:cb:a7:79:de:51:60:13:4d:91:75:c1:
+        ed:63:6b:5d:c0:06:a0:fb:06:8b:76:76:a9:0a:41:2e:6a:6d:
+        47:03:cd:be:d9:2b:48:ae:c2:45:59:20:d7:4f:a3:73:d0:52:
+        f1:19:f0:fa:d8:dc:43:1d:aa:d7:e7:f8:3b:11:6a:f4:9a:6a:
+        f6:af:51:e0:26:bf:33:7e:5d:2e:a3:f2:19:17:9a:10:8d:0e:
+        32:4a:25:a4
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number: 202 (0xca)
+        Signature Algorithm: sha256WithRSAEncryption
+        Issuer: O=Example, CN=Office CA
+        Validity
+            Not Before: Jan  1 00:00:00 2020 GMT
+            Not After : Dec 31 23:59:59 2049 GMT
+        Subject: O=Example, CN=No Responder
+        Subject Public Key Info:
+            Public Key Algorithm: rsaEncryption
+                Public-Key: (2048 bit)
+                Modulus:
+                    00:9d:62:0e:a0:7e:f6:51:e8:7e:b0:c6:19:02:72:
+                    11:43:22:81:73:ef:f6:b9:f8:9e:15:79:05:fe:bf:
+                    eb:2c:34:aa:e2:e9:ad:82:b6:c6:9f:91:07:ed:38:
+                    c3:f7:d4:42:9e:86:0d:88:38:13:29:0c:10:5f:7c:
+                    4a:31:0b:14:2a:f9:38:b8:d2:55:53:ef:17:19:cf:
+                    0c:70:93:38:ba:ab:b2:79:cb:bc:1f:2c:76:8c:f6:
+                    4d:79:f3:e9:5c:02:76:28:f1:e0:6b:4c:95:e7:56:
+                    63:30:91:4c:ae:30:d1:80:ce:4e:b1:24:c6:fb:15:
+                    50:8b:57:3a:8f:97:e2:8a:11:1c:89:5e:2e:8e:79:
+                    cc:66:22:cf:fb:cc:1f:2b:3c:b9:d1:07:cc:fe:3f:
+                    27:28:a2:4a:d2:24:c5:11:89:31:18:cb:db:ee:d2:
+                    09:3d:ad:e0:43:e8:94:11:d1:f2:f2:a9:76:22:69:
+                    f1:e5:b0:ef:aa:df:d4:4f:a3:c3:e0:e3:9d:85:b8:
+                    e0:e2:28:7d:fb:d0:ef:93:d4:44:7e:57:c3:67:21:
+                    80:22:80:de:64:40:a4:6f:a5:dc:06:eb:e1:8e:9f:
+                    4e:43:34:82:25:64:34:65:90:cc:6a:cd:38:12:4f:
+                    79:db:28:e6:3b:5e:1f:ad:cd:3a:13:bd:21:64:3e:
+                    ea:49
+                Exponent: 65537 (0x10001)
+        X509v3 extensions:
+            X509v3 Basic Constraints: 
+                CA:FALSE
+            X509v3 Subject Key Identifier: 
+                1B:2D:3A:3F:9C:6F:49:F3:D5:3C:11:30:2B:B2:13:BE:FC:AD:D2:FC
+            X509v3 Authority Key Identifier: 
+                73:0C:DA:92:B5:D1:49:4E:E1:7B:E3:A6:02:06:0C:08:76:49:5E:C1
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        6e:c5:3e:4d:9a:2d:a6:41:08:e3:9a:38:e2:3d:84:2b:6e:a6:
+        4c:24:ba:7c:ba:f2:78:f0:9c:8d:f7:9c:c2:e1:3c:54:05:39:
+        86:fa:37:8e:90:ac:1e:72:73:89:6e:29:8e:70:51:dc:b4:2a:
+        2e:22:d4:2e:a0:cf:6b:20:da:1d:ac:08:45:d5:9b:1b:01:d7:
+        e6:b8:7b:3e:a0:98:e2:54:3a:e5:61:2c:4e:56:19:89:6a:47:
+        42:5e:06:cc:e7:80:73:2d:cf:18:2f:67:fd:74:0e:d2:8f:9d:
+        e1:ba:fb:58:65:80:25:cc:dc:30:75:08:f9:29:7f:98:6d:e6:
+        ad:f4:6e:38:cf:83:e0:51:26:c6:f6:9a:e4:19:30:d6:d4:8e:
+        91:be:7f:5e:3f:9b:0f:3e:db:22:8e:80:76:fa:1a:60:82:d4:
+        41:87:4e:90:1e:4e:81:c9:e8:ad:0e:f5:95:06:ef:9a:f9:4e:
+        20:fb:81:45:9a:c6:fc:f9:cf:1d:69:29:94:34:ce:cb:1b:91:
+        73:96:2c:bd:9d:37:32:53:df:82:fe:75:70:b0:ee:2a:be:e0:
+        d9:d3:2e:72:6d:86:2b:dd:68:20:46:10:7f:9d:73:56:09:31:
+        7e:83:67:ff:ff:22:a4:fa:8b:b3:16:52:0a:57:e0:fc:2d:15:
+        d8:ec:9a:0e
+-----BEGIN CERTIFICATE-----
+MIIDGDCCAgCgAwIBAgICAMowDQYJKoZIhvcNAQELBQAwJjEQMA4GA1UECgwHRXhh
+bXBsZTESMBAGA1UEAwwJT2ZmaWNlIENBMB4XDTIwMDEwMTAwMDAwMFoXDTQ5MTIz
+MTIzNTk1OVowKTEQMA4GA1UECgwHRXhhbXBsZTEVMBMGA1UEAwwMTm8gUmVzcG9u
+ZGVyMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnWIOoH72Ueh+sMYZ
+AnIRQyKBc+/2ufieFXkF/r/rLDSq4umtgrbGn5EH7TjD99RCnoYNiDgTKQwQX3xK
+MQsUKvk4uNJVU+8XGc8McJM4uquyecu8Hyx2jPZNefPpXAJ2KPHga0yV51ZjMJFM
+rjDRgM5OsSTG+xVQi1c6j5fiihEciV4ujnnMZiLP+8wfKzy50QfM/j8nKKJK0iTF
+EYkxGMvb7tIJPa3gQ+iUEdHy8ql2Imnx5bDvqt/UT6PD4OOdhbjg4ih9+9Dvk9RE
+flfDZyGAIoDeZECkb6XcBuvhjp9OQzSCJWQ0ZZDMas04Ek952yjmO14frc06E70h
+ZD7qSQIDAQABo00wSzAJBgNVHRMEAjAAMB0GA1UdDgQWBBQbLTo/nG9J89U8ETAr
+shO+/K3S/DAfBgNVHSMEGDAWgBRzDNqStdFJTuF746YCBgwIdklewTANBgkqhkiG
+9w0BAQsFAAOCAQEAbsU+TZotpkEI45o44j2EK26mTCS6fLryePCcjfecwuE8VAU5
+hvo3jpCsHnJziW4pjnBR3LQqLiLULqDPayDaHawIRdWbGwHX5rh7PqCY4lQ65WEs
+TlYZiWpHQl4GzOeAcy3PGC9n/XQO0o+d4br7WGWAJczcMHUI+Sl/mG3mrfRuOM+D
+4FEmxvaa5Bkw1tSOkb5/Xj+bDz7bIo6AdvoaYILUQYdOkB5OgcnorQ71lQbvmvlO
+IPuBRZrG/PnPHWkplDTOyxuRc5YsvZ03MlPfgv51cLDuKr7g2dMucm2GK91oIEYQ
+f51zVgkxfoNn//8ipPqLsxZSClfg/C0V2OyaDg==
+-----END CERTIFICATE-----

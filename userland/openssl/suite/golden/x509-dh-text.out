@@ -1,0 +1,40 @@
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            73:a3:39:70:0e:43:3e:d3:c8:81:be:0c:12:21:88:0d:3c:f7:0a:b0
+        Signature Algorithm: dsa_with_SHA256
+        Issuer: CN=dsa
+        Validity
+            Not Before: Dec 30 21:44:43 2026 GMT
+            Not After : Jan 29 21:44:43 2027 GMT
+        Subject: CN=dh
+        Subject Public Key Info:
+            Public Key Algorithm: dhKeyAgreement
+                DH Public-Key: (512 bit)
+                public-key:
+                    00:d5:52:ee:1b:f0:c6:1b:61:93:ce:c8:6b:b3:0f:
+                    e5:ed:52:c9:74:8c:9d:80:73:8d:37:a1:7f:73:51:
+                    6b:e3:04:9c:4d:95:46:83:ea:0a:03:2b:7c:63:a9:
+                    0c:63:0b:14:25:a8:df:12:d2:90:89:3e:d5:19:96:
+                    7d:33:ed:0a:39
+                P:   
+                    00:d6:49:dc:59:e2:26:e2:9a:60:ae:27:d7:83:a1:
+                    3e:40:ea:56:00:f7:73:f5:4a:f3:df:16:66:f4:c5:
+                    10:d7:3b:c4:b8:d1:85:be:8f:6b:92:73:4c:80:df:
+                    8f:ae:ea:8a:82:6f:32:0b:93:df:68:b7:03:b0:a0:
+                    b6:59:95:cd:3f
+                G:    2 (0x2)
+        X509v3 extensions:
+            X509v3 Subject Key Identifier: 
+                E9:04:CA:A5:C0:94:2C:45:FC:F2:5B:C1:35:4F:73:5F:12:BC:84:12
+            X509v3 Authority Key Identifier: 
+                DC:85:CD:14:5D:67:51:97:2D:3B:31:2B:28:49:D8:17:12:2D:DD:3A
+    Signature Algorithm: dsa_with_SHA256
+    Signature Value:
+        r:   
+            08:e3:0f:9a:b5:17:4a:3c:7f:2f:c1:e4:43:41:66:
+            83:90:65:65:2b:cf:34:5a:22:89:78:ec:f4
+        s:   
+            11:bd:72:2d:86:57:3e:72:d6:af:f2:98:9f:2b:bb:
+            37:a9:70:f4:28:cc:86:f3:04:da:0f:ad:c9

@@ -1,0 +1,4 @@
+rehash: warning: skipping bad.pem, it does not contain exactly one certificate or CRL
+rehash: warning: skipping duplicate certificate in twin.cer
+rehash: warning: skipping duplicate certificate in twin.cer
+rehash: warning: skipping two.pem, it does not contain exactly one certificate or CRL
