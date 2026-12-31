@@ -4051,6 +4051,7 @@
         "-f",
         "colors",
         "-_",
+        "-c",
         "-l",
         "-q",
         "-J",
@@ -4077,14 +4078,14 @@
           "send": "\u001b[B\u001ba\u001b[B\u001b[C\u001b[C"
         },
         {
-          "wait": "1%",
+          "wait": "3,3",
           "row": 22,
-          "any_col": true
-        },
-        {
-          "wait": "line 3",
-          "row": 3,
-          "any_col": true
+          "any_col": true,
+          "prompt": {
+            "row": 3,
+            "text": " 3 line 3 has teh word",
+            "cursor_col": 6
+          }
         },
         {
           "screen": true,
@@ -4106,9 +4107,27 @@
           "send": "\u0003\u001ba\u0017line 4\r"
         },
         {
-          "wait": "line 4",
-          "row": 4,
-          "any_col": true
+          "wait": "4,1",
+          "row": 22,
+          "any_col": true,
+          "prompt": {
+            "row": 4,
+            "text": " 4 line 4 has teh word",
+            "cursor_col": 4
+          }
+        },
+        {
+          "send": "\u001b[C"
+        },
+        {
+          "wait": "4,2",
+          "row": 22,
+          "any_col": true,
+          "prompt": {
+            "row": 4,
+            "text": " 4 line 4 has teh word",
+            "cursor_col": 5
+          }
         },
         {
           "screen": true,
