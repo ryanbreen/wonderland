@@ -75,6 +75,31 @@ fn signed_mail_is_verified() {
         assert_eq!(folder.run(&line).0, 4);
     }
 }
+/// Keys that sign a text as a whole have no usual digest, and need the attributes.
+#[test]
+fn keys_that_hash_by_themselves_sign_mail() {
+    let folder = Folder::new("whole", include_str!("../suite/fixtures/whole.json"));
+    for kind in ["ed25519", "ed448", "ML-DSA-44"] {
+        folder.good(&format!(
+            "req -x509 -newkey {kind} -noenc -keyout key -out own.pem -subj /CN=own"
+        ));
+        let sign = "cms -sign -in in -signer own.pem -inkey key -out out";
+        for more in ["-md sha512", "-md shake256 -nodetach", "-md sm3 -cades"] {
+            folder.good(&format!("{sign} {more}"));
+            folder.good("cms -verify -CAfile own.pem -in out");
+        }
+        folder.good(&format!("{sign} -md sha256"));
+        change(&folder.path("out"), "Dear", "Near");
+        assert_eq!(folder.run("cms -verify -CAfile own.pem -in out").0, 4);
+        for wrong in ["", "-md sha512 -noattr"] {
+            assert_eq!(
+                folder.run(&format!("{sign} {wrong}")).0,
+                3,
+                "{kind} {wrong}"
+            );
+        }
+    }
+}
 #[test]
 fn sealed_mail_is_opened() {
     let folder = Folder::new("sealed", include_str!("../suite/fixtures/mail.json"));

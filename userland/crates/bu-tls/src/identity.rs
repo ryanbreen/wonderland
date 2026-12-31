@@ -7,7 +7,7 @@ use super::*;
 use bu_cipher::{
     pem::blocks,
     private::{Ask, Private, Unread},
-    signature::{roomy, Algorithm, Key},
+    signature::{room, Algorithm, Key},
 };
 
 /// What a client answers with when a server asks for its certificate.
@@ -101,6 +101,8 @@ impl Identity {
     ) -> std::result::Result<Self, IdentityError> {
         let size: usize = chain.iter().map(Vec::len).sum();
         let own = chain.first().and_then(|raw| leaf_key(raw));
+        // TLS signs nothing with a key for SM2 here.
+        let own = own.filter(|own| !matches!(own, bu_cipher::signature::Key::Sm2(_)));
         let own = own.filter(|_| chain.len() <= 12 && size <= 1 << 18);
         let own = own.ok_or(IdentityError::Certificate)?;
         let key = key()?;
@@ -133,9 +135,10 @@ impl Identity {
     /// The same, with the key of the certificate at hand.
     fn fit(&self, scheme: u16, own: &Key, modern: bool) -> Option<Algorithm> {
         let algorithm = fitting(scheme, own, modern)?;
-        let fits = match (&self.key, algorithm, own) {
-            (_, Algorithm::Pss(bits), Key::Pss(_, _, Some(only))) if bits != *only => false,
-            (Private::Rsa(key), Algorithm::Pss(bits), _) => roomy(key.bits(), bits),
+        let fits = match (&self.key, algorithm) {
+            (Private::Rsa(key) | Private::Pss(key, _), Algorithm::Pss(own)) => {
+                room(key.bits(), own.hash).is_some_and(|most| own.salt <= most)
+            }
             _ => true,
         };
         fits.then_some(algorithm)
@@ -152,7 +155,7 @@ impl Identity {
     pub(super) fn schemes(&self, modern: bool) -> Vec<u16> {
         let own = self.chain.first().and_then(|raw| leaf_key(raw));
         let fits = |scheme: &u16| own.as_ref().and_then(|own| self.fit(*scheme, own, modern));
-        let all = 0x300..0x900;
+        let all = 0x300..0x907;
         all.filter(|scheme| fits(scheme).is_some()).collect()
     }
 

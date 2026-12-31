@@ -411,7 +411,7 @@ fn beside(raw: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
     read().unwrap_or_default()
 }
 fn key(out: &mut Out, bag: &Bag, save: &mut Save) -> Result<()> {
-    let Some(key) = keys::opened(&bag.raw)? else {
+    let Some(key) = Private::der(&bag.raw) else {
         return fail("Error outputting keys and certificates");
     };
     attributes(out, "Bag Attributes", &bag.attributes);

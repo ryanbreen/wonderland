@@ -6,14 +6,17 @@ use super::{
     files::{self, Out, Outs},
     generate, kdf,
     keys::{self, Public, Secret},
+    pss::{self, Length, Wish},
     text, Result,
 };
 use bu_cipher::{
-    field, kem, mlkem,
+    ec, field, kem, mlkem,
     private::Private,
+    pss::Terms,
     quantum::{self, Set},
     rsa::{self, Oaep},
     signature::{filled, Algorithm, Salt},
+    sm2,
 };
 use bu_tls::x509::key;
 use std::{borrow::Cow, ffi::OsString};
@@ -39,7 +42,7 @@ const OPTIONS: &[Row] = &[
     (
         "digest",
         Any("DIGEST"),
-        "the digest to make of it, which is SHA-256 without this",
+        "the digest to make of it, which is SHA-256 without this, and SM3 for SM2",
     ),
     ("sigfile", Any("FILE"), "the signature to check"),
     (
@@ -73,9 +76,9 @@ const OPTIONS: &[Row] = &[
     (
         "encrypt",
         Flag,
-        "encrypt the input with the public part of an RSA key",
+        "encrypt the input with the public part of a key for RSA or SM2",
     ),
-    ("decrypt", Flag, "decrypt it with an RSA key"),
+    ("decrypt", Flag, "decrypt it with the private key"),
     (
         "derive",
         Flag,
@@ -205,7 +208,8 @@ pub fn rsautl(args: &[OsString]) -> Result<()> {
     if mode == "oaep" {
         return fail("RSA operation error\nrsautl: OAEP is there to encrypt, and signs nothing");
     }
-    let how = How::read(&options.all, |text| options.bad(text), &kind, None)?;
+    let signs = operation == "sign";
+    let how = How::read(&options.all, |text| options.bad(text), &kind, None, signs)?;
     let input = input(&own)?;
     let result = match (&private, operation, mode) {
         (Some(Private::Rsa(key)), "sign", "none") => {
@@ -214,7 +218,7 @@ pub fn rsautl(args: &[OsString]) -> Result<()> {
             bu_cipher::clear_stack();
             own
         }
-        (Some(key), "sign", _) => sign(key, None, &how, &input, &kind)?,
+        (Some(key), "sign", _) => sign(key, None, &how, &input)?,
         _ => recovered(&info, &how, &input),
     };
     write(&own, &result.ok_or_else(wrong)?, false)
@@ -231,34 +235,40 @@ enum Padding {
 }
 pub struct How {
     padding: Padding,
-    salt: Length,
-    digest: Option<digests::Kind>,
+    /// The salt and the mask of RSASSA-PSS.
+    wish: Wish,
+    pub digest: Option<digests::Kind>,
     quantum: quantum::How,
-}
-/// The salt of RSASSA-PSS.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Length {
-    /// As long as the digest to sign, and any to check.
-    Unsaid,
-    Digest,
-    Most,
-    Auto,
-    Of(usize),
+    /// What a signature with SM2 hashes ahead of the message.
+    pub front: Option<Vec<u8>>,
 }
 impl How {
     /// Read `options`, and tell of a bad one with `bad`. A digest that is known before stands.
+    /// `signs` is false for a check.
     pub fn read(
         options: &[Cow<str>],
         bad: impl Fn(&str) -> super::Fault,
         kind: &Kind,
         digest: Option<digests::Kind>,
+        signs: bool,
     ) -> Result<Self> {
         let mut how = Self {
-            padding: Padding::Usual,
-            salt: Length::Unsaid,
+            padding: match kind {
+                Kind::Pss(..) => Padding::Pss,
+                _ => Padding::Usual,
+            },
+            wish: Wish::default(),
             digest,
             quantum: quantum::How::default(),
+            front: None,
         };
+        if let (None, Kind::Pss(_, only @ Some(_))) = (digest, kind) {
+            how.digest = Some(pss::digest(*only)?);
+        }
+        if let Kind::Sm2(point) = kind {
+            how.sm2(point, options, &bad)?;
+            return Ok(how);
+        }
         let is_rsa = matches!(kind, Kind::Rsa(_));
         for text in options {
             let bad = || Err(bad(text));
@@ -272,32 +282,28 @@ impl How {
                 continue;
             }
             match (name, value) {
-                ("digest", _) if digest.is_none() => match digests::named(value) {
-                    Some(own) => how.digest = Some(own),
-                    None => return bad(),
-                },
+                ("digest", _) if digest.is_none() => {
+                    match digests::named(value).filter(|own| kind.allows(*own)) {
+                        Some(own) => how.digest = Some(own),
+                        None => return bad(),
+                    }
+                }
                 ("rsa_padding_mode", "pkcs1") if is_rsa => how.padding = Padding::Usual,
-                ("rsa_padding_mode", "pss") if is_rsa => how.padding = Padding::Pss,
+                ("rsa_padding_mode", "pss") if how.padding == Padding::Pss || is_rsa => {
+                    how.padding = Padding::Pss;
+                }
                 ("rsa_padding_mode", "none") if is_rsa => how.padding = Padding::None,
                 ("rsa_padding_mode", "oaep" | "x931") if is_rsa => {
                     return fail(format!("The padding {value} is not built"));
                 }
-                ("rsa_pss_saltlen", _) if how.padding == Padding::Pss => {
-                    how.salt = match value {
-                        "digest" | "-1" => Length::Digest,
-                        "auto" | "-2" => Length::Auto,
-                        "max" | "-3" => Length::Most,
-                        "auto-digestmax" | "-4" => Length::Unsaid,
-                        own => match own.parse() {
-                            Ok(own) => Length::Of(own),
-                            Err(_) => return bad(),
-                        },
+                ("rsa_pss_saltlen" | "rsa_mgf1_md", _) if how.padding == Padding::Pss => {
+                    let taken = how.wish.take(name, value).is_some();
+                    let fits = match kind {
+                        Kind::Pss(_, Some(only)) => how.wish.fits(*only, signs),
+                        _ => true,
                     };
-                }
-                ("rsa_mgf1_md", _) if how.padding == Padding::Pss => {
-                    let same = digests::named(value).map(|own| own.name);
-                    if same != Some(how.digest.unwrap_or(digests::SHA1).name) {
-                        return fail("Another digest for the mask is not built");
+                    if !taken || !fits {
+                        return bad();
                     }
                 }
                 _ => return bad(),
@@ -307,6 +313,33 @@ impl How {
             return fail("A signature with this digest is not built");
         }
         Ok(how)
+    }
+    /// The options for a key for SM2. Only a message, and no digest, goes with an identifier.
+    fn sm2(
+        &mut self,
+        point: &[u8],
+        options: &[Cow<str>],
+        bad: &impl Fn(&str) -> super::Fault,
+    ) -> Result<()> {
+        let mut id = Vec::new();
+        for text in options {
+            let own = text.split_once(':');
+            let is_sm3 = own.is_some_and(|(name, value)| {
+                name == "digest" && digests::named(value) == Some(digests::SM3)
+            });
+            if is_sm3 {
+                continue;
+            }
+            let own = own.filter(|_| self.digest.is_some());
+            let own = own.and_then(|(name, value)| super::make::identifier(name, value));
+            id = own.ok_or_else(|| bad(text))?;
+        }
+        if self.digest.is_some() {
+            let long = || fault("The identifier of a signer has at most 8190 bytes");
+            self.front = Some(sm2::front(&id, point).ok_or_else(long)?);
+        }
+        self.digest = Some(digests::SM3);
+        Ok(())
     }
     /// Take an option for a key against quantum computers.
     fn against(&mut self, set: Set, name: &str, value: &str) -> Option<()> {
@@ -333,14 +366,22 @@ impl How {
         }
         Some(())
     }
-    /// Without a digest RSASSA-PSS takes SHA-1.
+    /// Without a digest RSASSA-PSS takes SHA-1. None for what has no digest, and when there is no
+    /// room for the salt.
     pub fn algorithm(&self, own: &Kind) -> Option<Algorithm> {
         match (own, self.padding) {
             (Kind::Edwards(name), _) => Some(Algorithm::Edwards(*name)),
             (Kind::Quantum(set), _) => Some(Algorithm::Quantum(*set)),
+            (Kind::Sm2(_), _) => Some(Algorithm::Sm2),
             (Kind::Curve, _) => Some(Algorithm::Ec(self.digest.map_or(256, |own| own.bits))),
-            (Kind::Rsa(_), Padding::Pss) => {
-                Some(Algorithm::Pss(self.digest.unwrap_or(digests::SHA1).bits))
+            (Kind::Rsa(size), Padding::Pss) => {
+                let digest = self.digest.unwrap_or(digests::SHA1);
+                let own = self.wish.terms(digest.bits, *size, None);
+                own.map(Algorithm::Pss)
+            }
+            (Kind::Pss(size, only), _) => {
+                let own = self.wish.terms(self.digest?.bits, *size, *only);
+                own.map(Algorithm::Pss)
             }
             (Kind::Rsa(_), Padding::None) => None,
             (Kind::Rsa(_), _) => self.digest.map(|own| Algorithm::Pkcs1(own.bits)),
@@ -357,7 +398,11 @@ impl How {
 pub enum Kind {
     /// With the bits of its modulus.
     Rsa(usize),
+    /// The same for RSASSA-PSS alone, and what it may sign.
+    Pss(usize, Option<Terms>),
     Curve,
+    /// One for SM2, with its public point.
+    Sm2(Vec<u8>),
     Edwards(bu_cipher::edwards::Name),
     Dsa,
     /// One against quantum computers that signs.
@@ -368,7 +413,11 @@ pub enum Kind {
 impl Kind {
     pub fn of(info: &[u8]) -> Option<Self> {
         Some(match Public::read(info)? {
-            Public::Rsa(n, ..) => Self::Rsa(keys::bits(n)),
+            Public::Rsa(n, _) => Self::Rsa(keys::bits(n)),
+            Public::Pss(n, _, only) => Self::Pss(keys::bits(n), only),
+            Public::Curve(name @ ec::Name::Sm2, point) => {
+                Self::Sm2(name.whole(point).unwrap_or_else(|| point.to_vec()))
+            }
             Public::Curve(..) => Self::Curve,
             Public::Edwards(name, _) => Self::Edwards(name),
             Public::Field(own, _) if own.kind == field::Kind::Dsa => Self::Dsa,
@@ -377,6 +426,17 @@ impl Kind {
                 Self::Exchange
             }
         })
+    }
+    /// Whether a key signs with this digest.
+    pub fn allows(&self, digest: digests::Kind) -> bool {
+        match self {
+            Self::Pss(size, Some(only)) => {
+                let fits = Wish::default().terms(digest.bits, *size, Some(*only));
+                digest.is_signed() && fits.is_some()
+            }
+            Self::Sm2(_) => digest == digests::SM3,
+            _ => true,
+        }
     }
     /// Whether it signs whole messages, and hashes them by itself.
     pub fn is_whole(&self) -> bool {
@@ -490,11 +550,17 @@ pub fn main(args: &[OsString]) -> Result<()> {
     }
     let digest = match own.text("digest").map(|own| digests::named(&own)) {
         _ if !raw_in || whole => None,
-        None => Some(digests::SHA256),
-        Some(None) => return fail(UNFIT),
-        Some(own) => own,
+        None => Some(match kind {
+            Kind::Pss(_, only) => pss::digest(only)?,
+            Kind::Sm2(_) => digests::SM3,
+            _ => digests::SHA256,
+        }),
+        Some(own) => match own.filter(|own| kind.allows(*own)) {
+            None => return fail(UNFIT),
+            own => own,
+        },
     };
-    let how = How::read(&options.all, |text| options.bad(text), &kind, digest)?;
+    let how = How::read(&options.all, |text| options.bad(text), &kind, digest, signs)?;
     let signature = match (checks, own.value("sigfile")) {
         (true, None) => return fail("pkeyutl: No signature file specified for verify"),
         (false, Some(_)) => return fail(NO_SIGNATURE),
@@ -508,7 +574,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
     };
     let mut input = input(&own)?;
     if let (true, Some(digest)) = (raw_in && !whole, how.digest) {
-        input = digest.of(&[&input]);
+        input = digest.of(&[how.front.as_deref().unwrap_or_default(), &input]);
     }
     if !whole && !takes_out && input.len() > LONGEST {
         let size = input.len();
@@ -529,7 +595,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         return if good { Ok(()) } else { fail("") };
     }
     let result = match (&private, takes_out) {
-        (Some(key), false) => sign(key, algorithm, &how, &input, &kind)?.ok_or_else(failed)?,
+        (Some(key), false) => sign(key, algorithm, &how, &input)?.ok_or_else(failed)?,
         _ => recovered(&info, &how, &input).ok_or_else(failed)?,
     };
     write(&own, &result, false)
@@ -713,8 +779,13 @@ fn crypt(
     private: Option<&Private>,
     opens: bool,
 ) -> Result<()> {
-    let Some(Public::Rsa(n, e, false)) = Public::read(info) else {
-        return fail(UNFIT);
+    let (n, e) = match Public::read(info) {
+        Some(Public::Rsa(n, e)) => (n, e),
+        Some(Public::Curve(name @ ec::Name::Sm2, point)) => {
+            let point = name.whole(point).unwrap_or_else(|| point.to_vec());
+            return crypt_sm2(own, options, &point, private.filter(|_| opens));
+        }
+        _ => return fail(UNFIT),
     };
     let how = Sealing::read(options)?;
     if own.has("sigfile") {
@@ -753,6 +824,28 @@ fn crypt(
     let result = Secret(result.ok_or_else(failed)?);
     write(own, &result.0, false)
 }
+/// Encrypt with SM2, or decrypt with the private key.
+fn crypt_sm2(own: &Args, options: &Options, point: &[u8], private: Option<&Private>) -> Result<()> {
+    let mut digest = digests::SM3;
+    for text in &options.all {
+        let named = text.strip_prefix("digest:").and_then(digests::named);
+        digest = named
+            .filter(|own| !own.is_long())
+            .ok_or_else(|| options.bad(text))?;
+    }
+    if own.has("sigfile") {
+        return fail(NO_SIGNATURE);
+    }
+    let input = Secret(input(own)?);
+    let hash = |parts: &[&[u8]]| digest.of(parts);
+    let result = match private {
+        Some(Private::Curve(ec::Name::Sm2, key)) => sm2::open(&**key, &input.0, &hash),
+        _ => sm2::seal(point, &input.0, &hash).map_err(|_| super::make::no_random())?,
+    };
+    bu_cipher::clear_stack();
+    let result = Secret(result.ok_or_else(failed)?);
+    write(own, &result.0, false)
+}
 /// The way that -kemop names, if the key has it.
 fn fits_key(own: &Args, info: &[u8]) -> bool {
     let name = own.text("kemop");
@@ -761,7 +854,7 @@ fn fits_key(own: &Args, info: &[u8]) -> bool {
             .is_none_or(|own| own.eq_ignore_ascii_case(usual))
     };
     match Public::read(info) {
-        Some(Public::Rsa(_, _, false)) => is("RSASVE"),
+        Some(Public::Rsa(..)) => is("RSASVE"),
         Some(Public::Quantum(Set::Kem(_), _)) => true,
         Some(Public::Curve(curve, _)) => kem::Group::Curve(curve).is_known() && is("DHKEM"),
         Some(Public::Exchange(_) | Public::Longer(_)) => is("DHKEM"),
@@ -796,7 +889,7 @@ fn encap(own: &Args, options: &Options, info: &[u8]) -> Result<()> {
         group.encap(public, chosen.as_deref())
     };
     let result = match key {
-        Public::Rsa(n, e, _) => {
+        Public::Rsa(n, e) => {
             let [n, e] = [n, e].map(|own| {
                 let zeros = own.iter().take_while(|b| **b == 0).count();
                 &own[zeros..]
@@ -914,7 +1007,6 @@ pub fn sign(
     algorithm: Option<Algorithm>,
     how: &How,
     input: &[u8],
-    kind: &Kind,
 ) -> Result<Option<Vec<u8>>> {
     if let Some(algorithm @ Algorithm::Edwards(_)) = algorithm {
         return keys::sign(key, algorithm, input).map(Some);
@@ -927,6 +1019,9 @@ pub fn sign(
         // The bytes of a digest are never as many as those of an RSA key.
         return Ok(None);
     }
+    if algorithm.is_none() && how.padding == Padding::Pss {
+        return Ok(None);
+    }
     let Some(algorithm) = algorithm else {
         // Without a digest the bytes stand in the padding as they are.
         let Private::Rsa(own) = key else {
@@ -937,15 +1032,7 @@ pub fn sign(
         bu_cipher::clear_stack();
         return Ok(signature);
     };
-    let salt = match (kind, how.salt) {
-        (Kind::Rsa(bits), Length::Most | Length::Auto) => {
-            let taken = how.size().unwrap_or_default() + 2;
-            Some((bits - 1).div_ceil(8).saturating_sub(taken))
-        }
-        (_, Length::Of(own)) => Some(own),
-        _ => None,
-    };
-    key.sign_digest(algorithm, input, salt)
+    key.sign_digest(algorithm, input)
         .map_err(|_| super::make::no_random())
 }
 pub fn check(
@@ -958,11 +1045,13 @@ pub fn check(
     if let Some(Public::Quantum(set, public)) = Public::read(info) {
         return quantum::verify(set, public, input, signature, &how.quantum);
     }
+    let info = &keys::formed(info, false);
     let Some(key) = key(info) else {
         return false;
     };
     let Some(algorithm) = algorithm else {
-        return recovered(info, how, signature).is_some_and(|own| own == input);
+        let usual = how.padding != Padding::Pss;
+        return usual && recovered(info, how, signature).is_some_and(|own| own == input);
     };
     if matches!(algorithm, Algorithm::Edwards(_)) {
         return key.made(algorithm, input, signature);
@@ -970,18 +1059,17 @@ pub fn check(
     if how.size().is_some_and(|own| own != input.len()) {
         return false;
     }
-    let salt = match how.salt {
-        Length::Unsaid | Length::Auto => Salt::Any,
-        Length::Digest => Salt::Of(how.size().unwrap_or_default()),
-        Length::Most => {
-            let bits = match Public::read(info) {
-                Some(Public::Rsa(n, ..)) => keys::bits(n),
-                _ => return false,
-            };
-            let taken = how.size().unwrap_or_default() + 2;
-            Salt::Of((bits - 1).div_ceil(8).saturating_sub(taken))
-        }
-        Length::Of(own) => Salt::Of(own),
+    let Algorithm::Pss(terms) = algorithm else {
+        return key.made_digest(algorithm, input, signature, Salt::ANY);
+    };
+    let only = match Kind::of(info) {
+        Some(Kind::Pss(_, only)) => only,
+        _ => None,
+    };
+    let salt = match (how.wish.salt, only) {
+        (Length::Auto | Length::Short, Some(only)) => Salt::From(only.salt),
+        (Length::Unsaid | Length::Auto | Length::Short, None) => Salt::ANY,
+        _ => Salt::Of(terms.salt),
     };
     key.made_digest(algorithm, input, signature, salt)
 }

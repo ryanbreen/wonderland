@@ -43,6 +43,18 @@ fn with_der(mut all: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     all.extend(more);
     all
 }
+/// What was sealed for a key for SM2, and signatures with it.
+#[test]
+fn sealed_for_sm2() {
+    use bu_cipher::{ec::Name, sm2};
+    let key = Name::Sm2.secret(&[3; 80]);
+    let own = sm2::seal(&key.public(), b"text", &sm2::sm3);
+    run("sm2", 1000, MEMORY, &[own.unwrap().unwrap()], |raw| {
+        if let Some(text) = sm2::open(&*key, raw, &sm2::sm3) {
+            assert_eq!(text, b"text");
+        }
+    });
+}
 fn examine(raw: &[u8], trusted: &[Vec<u8>], others: &[Vec<u8>]) {
     let question = Question {
         trusted,
@@ -51,6 +63,7 @@ fn examine(raw: &[u8], trusted: &[Vec<u8>], others: &[Vec<u8>]) {
         lists: Lists::None,
         now: Some(1_700_000_000),
         partial: false,
+        whole: true,
         depth: None,
         level: 0,
         purpose: None,
@@ -159,7 +172,7 @@ fn damaged_keys() {
                 if let Private::Rsa(own) = &own {
                     bu_cipher::fresh::Rsa::of(own).map(|own| own.is_sound());
                 }
-                let how = keys::algorithm(&own, None, false);
+                let how = keys::algorithm(&own, &super::make::How::default());
                 let _ = how.and_then(|how| keys::sign(&own, how, b"text"));
             }
         }
@@ -289,7 +302,7 @@ fn damaged_groups() {
         }
         if let Ok(own) = keys::from(raw, None, None, None, "key") {
             let _ = keys::text(&own, true);
-            let how = keys::algorithm(&own, None, false);
+            let how = keys::algorithm(&own, &super::make::How::default());
             let _ = how.and_then(|how| keys::sign(&own, how, b"text"));
             for info in &theirs {
                 keys::shared(&own, info);

@@ -458,10 +458,12 @@ pub fn text(raw: &str, utf8: bool) -> String {
         false => raw.bytes().map(char::from).collect(),
     }
 }
-/// The name that /type0=value0/type1=value1+type2=value2 stands for. `what` is what a message
-/// calls it.
+/// The name that /type0=value0/type1=value1+type2=value2 stands for. `what` in the second one is
+/// what a message calls it.
 pub fn subject(command: &str, raw: &str, utf8: bool, kinds: Strings) -> Result<Vec<u8>> {
-    let what = "subject name";
+    name(command, "subject name", raw, utf8, kinds)
+}
+pub fn name(command: &str, what: &str, raw: &str, utf8: bool, kinds: Strings) -> Result<Vec<u8>> {
     let Some(rest) = raw.strip_prefix('/') else {
         return fail(format!(
             "{command}: {what} is expected to be in the format /type0=value0/type1=value1/type2=... \

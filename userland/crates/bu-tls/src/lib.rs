@@ -22,6 +22,7 @@ pub mod fixture;
 mod hello;
 mod identity;
 mod keylog;
+mod lattice;
 mod met;
 pub mod names;
 mod older;
@@ -32,7 +33,7 @@ pub mod quic;
 mod record;
 pub mod server;
 mod session;
-mod srp;
+pub mod srp;
 mod wait;
 /// For programs that show, make, and examine certificates, and not only trust them.
 pub mod x509 {
@@ -60,7 +61,7 @@ pub use identity::{Identity, IdentityError};
 pub use keylog::KeyLog;
 pub use met::Met;
 use record::*;
-pub use session::{Piece, Session, Watch};
+pub use session::{Piece, Saved, Session, Watch};
 
 /// A failure that the caller may want to tell from other bad data. It is
 /// inside the `io::Error`.
