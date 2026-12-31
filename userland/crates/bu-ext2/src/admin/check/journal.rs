@@ -336,10 +336,14 @@ impl Volume<'_> {
         };
         // Its superblock is in the block after that of the device.
         let at = 1024 / disk.size + 1;
-        let head = read(&mut f, at * disk.size, disk.size)?;
+        let mut head = read(&mut f, at * disk.size, disk.size)?;
+        if high(&head, 0) == MAGIC && high(&head, 4) == 3 {
+            let text = format!("Cannot use the external journal: {}", apart::FIRST_VERSION);
+            return Err(self.not_ours(&text)?);
+        }
         // What waits in it goes to no other volume than the one that it is from, and it is
         // not written to either. A copy of a volume names the same journal as the volume.
-        let users = apart::users_of(&head);
+        let users = apart::users_for(&head, &self.disk.sb[104..120]);
         let owners = apart::owners(&users);
         if disk.sb[104..120] != uuid[..] {
             let text = format!("External journal does not belong to this filesystem, but {owners}");
@@ -355,6 +359,11 @@ impl Volume<'_> {
         }
         let mut places: Vec<usize> = (0..end).collect();
         places[0] = at;
+        if users != apart::users_of(&head) && !self.looks() {
+            // tune2fs gave the volume this UUID, and was cut short before the list had it.
+            apart::name_users(&mut head, &users);
+            write(&mut f, at * self.disk.size, &head[..1024])?;
+        }
         self.apart = Some(f);
         Ok((head, places))
     }

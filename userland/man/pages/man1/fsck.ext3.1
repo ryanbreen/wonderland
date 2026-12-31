@@ -186,7 +186,8 @@ too. Else nothing is written to the volume or to the journal, also with
 and
 .BR \-j ,
 and the check says to which volume the journal belongs. The same goes for a device that is not
-found. A copy of a volume that has the same UUID cannot be told from it.
+found, and for a journal whose superblock is of the first version, which does not say who uses it.
+A copy of a volume that has the same UUID cannot be told from it.
 .PP
 A journal that cannot be read is taken away, and a new one is made. When the superblock
 says that there are changes in it, or is a copy that is too old to tell, those would be
@@ -197,7 +198,8 @@ stops with status 4 and changes nothing, and the other modes ask.
 A change by tune2fs \-I or by resize2fs that was cut short is finished first, from the copy that
 it made, and a full check follows. With
 .B \-n
-the volume is checked as it will be. When that copy is damaged, a backup of the superblock is used.
+the volume is checked as it will be, and the status is 4. When that copy is damaged, or what leads
+to it is not right in each part, a backup of the superblock is used.
 .PP
 These are found and repaired:
 .IP \(bu 2

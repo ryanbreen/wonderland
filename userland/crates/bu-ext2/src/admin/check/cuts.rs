@@ -154,6 +154,25 @@ impl Folder {
         }
         Self(top)
     }
+    /// The files of a crowd: a link has its target in the inode alone, and says which it is.
+    fn of(name: &str, crowd: &Crowd) -> Self {
+        let top = std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&top);
+        fs::create_dir_all(top.join("a")).unwrap();
+        fs::create_dir_all(top.join("b")).unwrap();
+        for i in 0..crowd.front {
+            fs::write(top.join(format!("a/{i:05}")), "").unwrap();
+        }
+        for i in 0..crowd.tail {
+            let path = top.join(format!("b/{i:05}"));
+            match i % 6 {
+                0 => fs::write(path, format!("block {i}").repeat(90)).unwrap(),
+                3 => fs::write(path, vec![7; crowd.gap * BLOCK]).unwrap(),
+                _ => std::os::unix::fs::symlink(format!("link {i}"), path).unwrap(),
+            }
+        }
+        Self(top)
+    }
 }
 impl Drop for Folder {
     fn drop(&mut self) {
@@ -161,8 +180,19 @@ impl Drop for Folder {
     }
 }
 
+/// Many files past the new end. Those of `front` go before the change, so that there are
+/// inodes for the others. Of those of `tail`, some go that have `gap` blocks each. What is left
+/// has a block here and there, so that the longest run past the new end that no file has is
+/// that of the bitmaps and the inodes.
+#[derive(Clone, Copy)]
+pub(super) struct Crowd {
+    front: usize,
+    tail: usize,
+    gap: usize,
+}
 /// One volume, and what is done to it.
 pub(super) struct Case {
+    crowd: Option<Crowd>,
     pub name: &'static str,
     pub format: Format<'static>,
     tool: &'static str,
@@ -232,12 +262,18 @@ impl Chance {
 
 /// Cut the writes after each block, and in other orders. The answer is how many cuts there
 /// were, and what the first bad ones did.
-fn cut(image: &mut Image, start: &[u8], steps: &[Step], before: &Tree) -> (usize, Vec<String>) {
+fn cut(
+    image: &mut Image,
+    start: &[u8],
+    steps: &[Step],
+    before: &Tree,
+    every: usize,
+) -> (usize, Vec<String>) {
     // What is on the disk for certain, and all that was written.
     let mut settled = start.to_vec();
     let mut now = settled.clone();
     let mut waiting: Vec<(usize, &[u8])> = Vec::new();
-    let (mut cuts, mut bad) = (0, Vec::new());
+    let (mut cuts, mut bad, mut blocks) = (0, Vec::new(), 0);
     let mut chance = Chance(0x9e37_79b9_7f4a_7c15);
     let mut look = |bytes: &[u8], what: &dyn Fn() -> String| {
         cuts += 1;
@@ -263,6 +299,10 @@ fn cut(image: &mut Image, start: &[u8], steps: &[Step], before: &Tree) -> (usize
                     put_at(&mut now, at, part);
                     waiting.push((at, part));
                     let place = at / BLOCK;
+                    blocks += 1;
+                    if blocks % every != 0 && place != 1 {
+                        continue;
+                    }
                     look(&now, &|| format!("step {i}, block {place}"));
                     if waiting.len() == 1 {
                         continue;
@@ -446,13 +486,58 @@ pub(super) fn cases() -> Vec<Case> {
         ("least", journal(&new), "resize2fs", least),
         ("least-old", old.clone(), "resize2fs", least),
     ];
-    all.map(|(name, format, tool, args)| Case {
+    // Groups without room for more of them, whose tables are longer than any gap.
+    let crowded = |format: &Format<'static>, groups: usize, inodes: usize| Format {
+        blocks: groups * 1024 + 1,
+        count: Some(groups * inodes),
+        compat: format.compat & !RESIZE,
+        growth: None,
+        ..format.clone()
+    };
+    let crowd = |front, tail, gap| Some(Crowd { front, tail, gap });
+    let crowds = [
+        // The copy has 5 blocks and more, and a group begins with 2 bitmaps.
+        (
+            "crowd",
+            crowded(&old, 4, 256),
+            size(&["-f", "2049"]),
+            crowd(500, 500, 24),
+        ),
+        // The same with 11 blocks behind the 8 bitmaps of four groups.
+        (
+            "crowd-flex",
+            crowded(&new, 8, 384),
+            size(&["-f", "4097"]),
+            crowd(1520, 1500, 10),
+        ),
+        (
+            "crowd-thousands",
+            crowded(&old, 8, 1024),
+            size(&["-f", "4097"]),
+            crowd(4080, 4000, 4),
+        ),
+        (
+            "crowd-least",
+            crowded(&small(&new), 8, 1024),
+            least,
+            crowd(4080, 4000, 4),
+        ),
+    ];
+    let crowds = crowds.map(|(name, format, args, crowd)| Case {
+        crowd,
+        name,
+        format,
+        tool: "resize2fs",
+        args,
+    });
+    let all = all.map(|(name, format, tool, args)| Case {
+        crowd: None,
         name,
         format,
         tool,
         args,
-    })
-    .into()
+    });
+    all.into_iter().chain(crowds).collect()
 }
 
 /// Make a file the value of an attribute of another one, as the kernel keeps a long value.
@@ -503,18 +588,28 @@ pub(super) fn made(case: &Case, folder: &Folder, image: &mut Image) -> Tree {
     };
     // Whatever nobody wrote is not zero.
     image.hold(&vec![0xa5; options.blocks * BLOCK]);
+    let own = case.crowd.map(|crowd| Folder::of(case.name, &crowd));
+    let folder = own.as_ref().unwrap_or(folder);
     let source = Source::read(&folder.0, true, None).unwrap();
     let mut plan = options.plan().unwrap();
     plan.fill(&source).unwrap();
     let mut ground = Ground::fresh(&mut image.f);
     ground.medium = Medium::Used;
     plan.write(ground).unwrap();
-    if case.name.starts_with("less") {
+    if case.name.starts_with("less") || case.crowd.is_some() {
         // The last inodes have room before them.
         let list = std::env::temp_dir().join(format!("{}-{}", case.name, std::process::id()));
         let gone = |i: usize| ["", "a folder/deep/deeper/", "many/"][i % 3].to_owned();
         let lines = (0..60).map(|i| format!("rm \"/{}file-{i}\"\n", gone(i)));
-        fs::write(&list, lines.collect::<String>()).unwrap();
+        let mut lines: Vec<_> = lines.collect();
+        if let Some(crowd) = &case.crowd {
+            lines = (0..crowd.front)
+                .map(|i| format!("rm /a/{i:05}\n"))
+                .collect();
+            let gaps = (3..crowd.tail).step_by(6);
+            lines.extend(gaps.map(|i| format!("rm /b/{i:05}\n")));
+        }
+        fs::write(&list, lines.concat()).unwrap();
         let args = ["-w", "-f"].map(OsString::from).into_iter();
         let args: Vec<_> = args
             .chain([list.clone().into(), image.path.clone().into()])
@@ -532,6 +627,10 @@ pub(super) fn made(case: &Case, folder: &Folder, image: &mut Image) -> Tree {
     let report = check(&mut image.f, pack, |_, _| Ok(true)).unwrap();
     assert!(!report.errors, "{}", case.name);
     let tree = tree(&mut image.f).unwrap();
+    if let Some(crowd) = &case.crowd {
+        assert_eq!(tree.len(), 3 + crowd.tail - (crowd.tail + 2) / 6);
+        return tree;
+    }
     assert!(tree.len() > 130, "{}: {}", case.name, tree.len());
     let has = |name: &[u8]| {
         let mut all = tree.values().flat_map(|thing| &thing.attributes);
@@ -565,16 +664,25 @@ fn cut_case(case: &Case, folder: &Folder) -> (usize, Vec<String>) {
     image
         .whole(&before)
         .unwrap_or_else(|text| panic!("{} is not whole at its end: {text}", case.name));
-    let (mut cuts, mut bad) = cut(&mut image, &start, &steps, &before);
+    // All cuts of thousands of files take minutes, so CUT_ALL asks for them.
+    let some = case.crowd.is_some() && std::env::var_os("CUT_ALL").is_none();
+    let every = if some { 31 } else { 1 };
+    let (mut cuts, mut bad) = cut(&mut image, &start, &steps, &before, every);
     // The repair can be cut short as well.
     for part in 1..4 {
         let bytes = after(&start, &steps[..steps.len() * part / 4]);
         image.hold(&bytes);
+        if super::switch::is_marked(&bytes[1024..2048]) {
+            // One that only looks finds nothing wrong but that.
+            let looked = check(&mut image.f, asks(Mode::Read), |_, _| Ok(false));
+            assert!(looked.unwrap().errors, "{}: nothing to do", case.name);
+            assert!(image.bytes() == bytes, "{}: it only looks", case.name);
+        }
         let (done, steps) = record(|| repair(&mut image.f));
         if done.is_err() {
             continue;
         }
-        let (more, wrong) = cut(&mut image, &bytes, &steps, &before);
+        let (more, wrong) = cut(&mut image, &bytes, &steps, &before, every);
         cuts += more;
         bad.extend(
             wrong
@@ -601,7 +709,7 @@ fn a_change_that_is_cut_short_costs_no_file() {
                 while let Some(case) = cases.get(next.fetch_add(1, Relaxed)) {
                     if only.as_deref().is_none_or(|only| case.name == only) {
                         let (cuts, bad) = cut_case(case, &folder);
-                        println!("{}: {cuts} cuts, {} bad", case.name, bad.len());
+                        bu_sys::println!("{}: {cuts} cuts, {} bad", case.name, bad.len());
                         results.lock().unwrap().push((cuts, bad));
                     }
                 }
@@ -614,6 +722,6 @@ fn a_change_that_is_cut_short_costs_no_file() {
         .into_iter()
         .flat_map(|(_, bad)| bad.into_iter().take(4));
     let bad: Vec<_> = bad.collect();
-    println!("{all} cuts");
+    bu_sys::println!("{all} cuts");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

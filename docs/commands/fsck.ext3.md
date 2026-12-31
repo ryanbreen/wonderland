@@ -147,13 +147,13 @@ A volume that was not unmounted has changes in its journal that are not in their
 
 When a damaged journal may give up a block that a file has now, copying the older contents there could destroy the file. Then nothing is copied, the journal stays, and the check ends with status 4. The original copies the block. A file with a count of links of zero counts when a directory names it. The journal is also left when it asks for a feature that this check does not know, with status 8, and when the image has been mounted since the check began.
 
-A journal on a device of its own is replayed and emptied in the same way, but only when it names this volume, by its UUID, as its one user, and when each superblock in its changes has this UUID too. Else nothing is written to the volume or to the journal, also with `-y` and `-j`, and the check says to which volume the journal belongs. The same goes for a device that is not found. A copy of a volume that has the same UUID cannot be told from it.
+A journal on a device of its own is replayed and emptied in the same way, but only when it names this volume, by its UUID, as its one user, and when each superblock in its changes has this UUID too. Else nothing is written to the volume or to the journal, also with `-y` and `-j`, and the check says to which volume the journal belongs. The same goes for a device that is not found, and for a journal whose superblock is of the first version, which does not say who uses it. A copy of a volume that has the same UUID cannot be told from it.
 
 A journal that cannot be read is taken away, and a new one is made. When the superblock says that there are changes in it, or is a copy that is too old to tell, those would be lost. Then `-p` stops with status 4 and changes nothing, and the other modes ask.
 
 ## Repairs
 
-A change by tune2fs `-I` or by resize2fs that was cut short is finished first, from the copy that it made, and a full check follows. With `-n` the volume is checked as it will be. When that copy is damaged, a backup of the superblock is used.
+A change by tune2fs `-I` or by resize2fs that was cut short is finished first, from the copy that it made, and a full check follows. With `-n` the volume is checked as it will be, and the status is 4. When that copy is damaged, or what leads to it is not right in each part, a backup of the superblock is used.
 
 These are found and repaired:
 

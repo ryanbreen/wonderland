@@ -3,9 +3,11 @@ use super::super::layout::*;
 use super::super::*;
 use super::cuts::{cases, made, Case, Folder, Image};
 use super::journal::MAGIC;
+use super::switch::{is_marked, marked, parts, pending};
 use super::tests::{asks, repair};
 use super::{check, Event, Halt, Mode, Request};
 use crate::features::CLUSTERS;
+use crate::tape::{record, Event as Step};
 use crate::{Format, Ground, Medium};
 use bu_uuid::Uuid;
 
@@ -160,6 +162,35 @@ fn a_journal_apart_is_only_for_the_volume_that_it_is_from() {
             assert!(log.bytes() == before, "{users:?}: the journal changed");
         }
     }
+    // The first version of the superblock has no list of users, whatever lies there.
+    let mut log = log_of(&[OWN], Some(OWN), &mut volume);
+    write(&mut log.f, 2048 + 4, &[0, 0, 0, 3]).unwrap();
+    let before = log.bytes();
+    for mode in [Mode::Yes, Mode::Read] {
+        let (halted, said) = look(&mut volume.f, &log, mode);
+        assert_eq!(halted, Some(Halt::Elsewhere));
+        assert!(said.contains("first version"), "{said}");
+    }
+    let why = Apart::open(&log.path, 1024).err().unwrap().to_string();
+    assert!(why.contains("first version"), "{why}");
+    assert!(volume.bytes() == good && log.bytes() == before);
+    // The volume has a new UUID, and the list of the journal does not know it yet.
+    for (said_before, is_own) in [(&[OTHER][..], true), (&[], true), (&[OTHER, LOG], false)] {
+        volume.hold(&good);
+        let mut log = log_of(said_before, None, &mut volume);
+        Apart::open(&log.path, 1024)
+            .and_then(|mut log| log.announce(&OWN))
+            .unwrap();
+        let before = log.bytes();
+        let (halted, said) = look(&mut volume.f, &log, Mode::Read);
+        assert_eq!(halted.is_none(), is_own, "{said}");
+        assert!(log.bytes() == before);
+        let (halted, said) = look(&mut volume.f, &log, Mode::Yes);
+        assert_eq!(halted.is_none(), is_own, "{said}");
+        let users = Apart::open(&log.path, 1024).unwrap().users();
+        assert_eq!(users, if is_own { &[OWN][..] } else { said_before });
+    }
+    volume.hold(&good);
     // Its own is replayed.
     let mut log = log_of(&[OWN], Some(OWN), &mut volume);
     let (halted, said) = look(&mut volume.f, &log, Mode::Yes);
@@ -171,6 +202,80 @@ fn a_journal_apart_is_only_for_the_volume_that_it_is_from() {
     assert!(Apart::open(&log.path, 1024).unwrap().is_empty());
     assert_eq!(Apart::open(&log.path, 1024).unwrap().users(), [OWN]);
     assert!(log.bytes().len() == 2048 * 1024);
+}
+
+/// Whoever makes an image can give a mark the right checksums. One with a wrong part leads
+/// nowhere.
+#[test]
+fn each_part_of_a_mark_counts() {
+    let folder = Folder::new();
+    let case = cases()
+        .into_iter()
+        .find(|case| case.name == "less-orphans")
+        .unwrap();
+    let mut image = Image::new("mark");
+    made(&case, &folder, &mut image);
+    let mut good = image.bytes();
+    let (done, steps) = record(|| tool("resize2fs", &image, &["-f"], &["2048"]));
+    assert_eq!(done, None);
+    // The disk at the moment when the mark counts.
+    for step in steps {
+        if let Step::Write(at, data) = step {
+            good[at..at + data.len()].copy_from_slice(&data);
+        }
+        if is_marked(&good[1024..2048]) {
+            break;
+        }
+    }
+    let mut sb = good[1024..2048].to_vec();
+    put(&mut sb, 56, 0xef53);
+    let (runs, numbers) = parts(&sb);
+    let blocks: Vec<_> = runs.iter().cloned().flatten().collect();
+    let old = Disk::of(sb.clone(), How::default()).unwrap();
+    let list = good[blocks[1] * 1024..][..1024].to_vec();
+    let bitmap = long(&good, 2048);
+    let pair = |i: usize, value: usize| {
+        let mut list = list.clone();
+        put32(&mut list, i * 4, value);
+        list
+    };
+    let to = long(&list, 4);
+    assert!(numbers > 1 && blocks.len() == 2, "{numbers} in {runs:?}");
+    for (what, at, list, numbers, counts) in [
+        ("as it was", blocks[1], list.clone(), numbers, true),
+        ("on a bitmap", bitmap, list.clone(), numbers, false),
+        (
+            "on its own first block",
+            blocks[0],
+            list.clone(),
+            numbers,
+            false,
+        ),
+        ("past the end", old.blocks, list.clone(), numbers, false),
+        ("over another file", blocks[1], pair(1, 13), numbers, false),
+        ("one number for two", blocks[1], pair(3, to), numbers, false),
+        ("a file that stays", blocks[1], pair(0, 13), numbers, false),
+        ("no inode", blocks[1], pair(0, 1 << 20), numbers, false),
+        ("too few blocks", blocks[1], list.clone(), 200, false),
+        ("no numbers", blocks[1], list.clone(), 0, false),
+    ] {
+        let mut bytes = good.clone();
+        let runs = [blocks[0]..blocks[0] + 1, at..at + 1];
+        let copy = [&good[blocks[0] * 1024..][..1024], &list].concat();
+        if at * 1024 < bytes.len() {
+            bytes[at * 1024..][..1024].copy_from_slice(&list);
+        }
+        let mut sb = marked(&sb, &copy, &runs, numbers);
+        put(&mut sb, 56, 0);
+        bytes[1024..2048].copy_from_slice(&sb);
+        image.hold(&bytes);
+        assert_eq!(pending(&mut image.f).unwrap().is_some(), counts, "{what}");
+    }
+    // The volume was mounted since then.
+    let mut later = good.clone();
+    later[1024 + 44] ^= 1;
+    image.hold(&later);
+    assert!(pending(&mut image.f).unwrap().is_none());
 }
 
 #[test]

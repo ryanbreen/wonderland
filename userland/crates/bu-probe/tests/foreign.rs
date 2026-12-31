@@ -272,7 +272,7 @@ fn hfs_and_what_it_wraps() {
 #[test]
 fn a_number_by_chance_is_no_minix() {
     let number = (1040, &b"\x7f\x13"[..]);
-    // The free inodes of an ext volume, which also counts when its checksum is wrong.
+    // The free inodes of an ext volume, which hides nothing when its checksum is wrong.
     let ext: Parts = vec![
         (1024, vec![0, 0x20, 1, 0, 0, 0x90, 4, 0]),
         (1028, vec![1, 0x90, 1, 0]),
@@ -313,7 +313,7 @@ fn a_number_by_chance_is_no_minix() {
             assert_eq!(only(&b).kind, "minix");
             b[1080] = 0x53;
             b[1024 + 101] = 4;
-            assert!(identify(&mut Cursor::new(&b)).unwrap().is_empty());
+            assert_eq!(only(&b).kind, "minix");
         }
     }
     // What leaves the start of the device to others can be a real one that is older.

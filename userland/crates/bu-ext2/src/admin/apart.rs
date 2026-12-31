@@ -8,6 +8,9 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt};
 /// Where the superblock of a journal has the number of its users, and their UUIDs.
 const COUNT: usize = 0x40;
 const USERS: usize = 0x100;
+/// Why nobody can use a journal whose superblock has no list of users.
+pub const FIRST_VERSION: &str =
+    "the superblock of the journal is of the first version, which names no user";
 
 /// A journal that was found on a device.
 pub struct Apart {
@@ -58,8 +61,10 @@ impl Apart {
         // It comes in the block after that with the superblock of the device.
         let at = (1024 / size + 1) * size;
         let head = read(&mut f, at, 1024)?;
-        if high(&head, 0) != MAGIC || !matches!(high(&head, 4), 3 | 4) {
-            return Err(Error::other("the device has no journal"));
+        match (high(&head, 0), high(&head, 4)) {
+            (MAGIC, 4) => {}
+            (MAGIC, 3) => return Err(Error::other(FIRST_VERSION)),
+            _ => return Err(Error::other("the device has no journal")),
         }
         let meta = f.metadata()?;
         let number = if meta.file_type().is_block_device() {
@@ -84,6 +89,10 @@ impl Apart {
     pub fn users(&self) -> Vec<[u8; 16]> {
         users_of(&self.head)
     }
+    /// The same for a volume with this UUID.
+    pub fn users_for(&self, uuid: &[u8]) -> Vec<[u8; 16]> {
+        users_for(&self.head, uuid)
+    }
     /// Whether this open file is the device that has the journal, whatever the names are
     /// that led to both.
     pub fn is_on(&self, file: &File) -> Result<bool> {
@@ -97,14 +106,21 @@ impl Apart {
     }
     /// Have these volumes use it.
     pub fn set_users(&mut self, users: &[[u8; 16]]) -> Result<()> {
-        put_high(&mut self.head, COUNT, users.len());
-        self.head[USERS..].fill(0);
-        self.head[USERS..USERS + 16 * users.len()].copy_from_slice(users.as_flattened());
-        if self.head[0x50] != 0 {
-            self.head[0xfc..0x100].fill(0);
-            let sum = crc32c(u32::MAX, &self.head);
-            put_high(&mut self.head, 0xfc, sum as usize);
+        name_users(&mut self.head, users);
+        self.write()
+    }
+    /// Note the UUID that its only user is about to get, or that of its first one, behind the
+    /// list. When the volume has it and the list does not, the change was cut short in between.
+    pub fn announce(&mut self, uuid: &[u8; 16]) -> Result<()> {
+        let count = self.users().len();
+        if count > 1 {
+            return Ok(());
         }
+        self.head[USERS + 16 * count..][..16].copy_from_slice(uuid);
+        seal(&mut self.head);
+        self.write()
+    }
+    fn write(&mut self) -> Result<()> {
         write(&mut self.f, self.at, &self.head)?;
         self.f.sync_all()
     }
@@ -125,15 +141,37 @@ impl Apart {
         }
     }
 }
-/// The volumes that the superblock of a journal names. The one of version 1 has no room for
-/// that.
+/// Name the users of a journal in its superblock.
+pub fn name_users(head: &mut [u8], users: &[[u8; 16]]) {
+    put_high(head, COUNT, users.len());
+    head[USERS..1024].fill(0);
+    head[USERS..USERS + 16 * users.len()].copy_from_slice(users.as_flattened());
+    seal(head);
+}
+fn seal(head: &mut [u8]) {
+    if head[0x50] != 0 {
+        head[0xfc..0x100].fill(0);
+        let sum = crc32c(u32::MAX, &head[..1024]);
+        put_high(head, 0xfc, sum as usize);
+    }
+}
+/// The same as `users_of` for a volume with this UUID, which can be the one that was announced.
+pub fn users_for(head: &[u8], uuid: &[u8]) -> Vec<[u8; 16]> {
+    let users = users_of(head);
+    let next = USERS + 16 * users.len();
+    match <[u8; 16]>::try_from(uuid) {
+        Ok(uuid) if users.len() < 2 && head[next..next + 16] == uuid => vec![uuid],
+        _ => users,
+    }
+}
+/// The volumes that the superblock of a journal names.
 pub fn users_of(head: &[u8]) -> Vec<[u8; 16]> {
     let count = if high(head, 4) == 4 {
         high(head, COUNT).min(48)
     } else {
         0
     };
-    let users = head[USERS..].chunks_exact(16).take(count);
+    let users = head[USERS..1024].chunks_exact(16).take(count);
     users.map(|user| user.try_into().unwrap()).collect()
 }
 /// To whom a journal belongs, for a message.

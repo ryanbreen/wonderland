@@ -27,6 +27,8 @@ use std::ops::Range;
 /// The blocks that the last group has at least, more than what it needs for itself.
 const LAST: usize = 50;
 const ROOM: usize = 7;
+/// The pass that moves tables of inodes. They can go to where files were until then.
+const TABLES: u8 = 5;
 
 pub(in crate::admin) const NO_ROOM: Fault = Fault("No space left on device", 1);
 pub(in crate::admin) const DAMAGED: Fault = Fault("The filesystem has errors", 1);
@@ -395,6 +397,8 @@ struct Plan {
     sign: Option<usize>,
     /// The blocks that may be taken.
     free: Vec<Range<usize>>,
+    /// The same behind the new end, for as long as the volume is not cut there.
+    past: Vec<Range<usize>>,
 }
 
 impl Volume<'_> {
@@ -463,21 +467,10 @@ impl Volume<'_> {
             }
             plan.held.claim(at, 1, |_| {});
         }
-        // The longest runs behind the new end that nothing has.
-        let mut past = Vec::new();
-        if outside {
-            for g in new.blocks.saturating_sub(self.disk.first) / self.disk.per..self.count() {
-                let span = self.disk.span(g);
-                let (start, ratio) = (span.start, self.disk.ratio);
-                let map = plan.held.map(g, self.disk.size);
-                runs(&map, self.clusters(g), false, |run| {
-                    let run = start + run.start * ratio..(start + run.end * ratio).min(span.end);
-                    past.push(run.start.max(new.blocks)..run.end.max(new.blocks));
-                });
-            }
-            past.sort_by_key(|run| std::cmp::Reverse(run.len()));
-            past.truncate(MOST);
-        }
+        // The longest runs behind the new end.
+        let mut past = std::mem::take(&mut plan.past);
+        past.sort_by_key(|run| std::cmp::Reverse(run.len()));
+        past.truncate(MOST);
         if blocked {
             self.move_blocks(&mut plan, new.blocks)?;
         }
@@ -549,11 +542,45 @@ impl Volume<'_> {
             self.taken.claim(to, self.disk.table, |_| {});
             self.describe(g, |d| d.places([group.block_map, group.inode_map, to]));
         }
-        self.write_moves((5, "Moving inode table"), order.bars, out)?;
+        self.write_moves((TABLES, "Moving inode table"), order.bars, out)?;
         let switch = if outside { &[][..] } else { &switch };
         self.reshape(plan, switch, &mut order, out)
     }
 
+    /// Whether a copy may be written there now. This is the only place that says so. What the
+    /// volume had before it changes counts until the last superblock is written, also where it
+    /// was moved away since: bitmaps, inodes, descriptors, copies of them, the journal,
+    /// reserved blocks, and files. So does all that the volume gets.
+    pub(super) fn is_free_now(&self, range: Range<usize>) -> bool {
+        let busy = self.busy.iter().chain([&self.taken]);
+        (self.disk.first..self.disk.blocks).contains(&range.start)
+            && range.end <= self.disk.blocks
+            && busy
+                .into_iter()
+                .all(|set| set.within(range.clone()).is_empty())
+    }
+    /// The runs of whole clusters in a range that `busy` does not have, group by group.
+    fn gaps(&self, busy: &Blocks, range: Range<usize>) -> Vec<Range<usize>> {
+        let ratio = self.disk.ratio;
+        let mut shut = self.blocks_like();
+        for run in busy.within(range.clone()) {
+            shut.claim(run.start, run.len(), |_| {});
+        }
+        let mut found = Vec::new();
+        for g in 0..self.count() {
+            let span = self.disk.span(g);
+            // A cluster at the end can lack some of its blocks.
+            let end = span.end.min(range.end).saturating_sub(span.start) / ratio;
+            runs(&shut.map(g, self.disk.size), end, false, |run| {
+                let run = span.start + run.start * ratio..span.start + run.end * ratio;
+                let run = run.start.max(range.start)..run.end;
+                if !run.is_empty() {
+                    found.push(run);
+                }
+            });
+        }
+        found
+    }
     /// Whether the inodes or the descriptors get another size.
     fn switches(&self, new: &Disk) -> bool {
         (new.inode_bytes(), new.desc) != (self.disk.inode_bytes(), self.disk.desc)
@@ -561,18 +588,21 @@ impl Volume<'_> {
     /// Find out what is in the way, and where the bitmaps and tables go that are.
     fn plan(&mut self, new: &Disk) -> Result<Plan> {
         let (old, kept) = (self.disk.blocks, new.count.min(self.count()));
+        // What the volume needs can lie in one cluster, and each block counts there.
+        let each = || Blocks::new(self.disk.first, self.disk.per, self.disk.count, 1);
         let mut held = self.blocks_like();
+        let mut busy = each();
         for g in 0..self.count() {
             let group = self.group(g);
             let map = self.disk.block_map(self.f, g, &group)?;
             let (start, ratio) = (self.disk.span(g).start, self.disk.ratio);
             runs(&map, self.clusters(g), true, |run| {
-                held.claim(start + run.start * ratio, run.len() * ratio, |_| {});
+                for set in [&mut held, &mut busy] {
+                    set.claim(start + run.start * ratio, run.len() * ratio, |_| {});
+                }
             });
         }
         // Tables of a group can lie in another, so this is for all of them at once.
-        // What the volume needs can lie in one cluster, and each block counts there.
-        let each = || Blocks::new(self.disk.first, self.disk.per, self.disk.count, 1);
         let mut own = each();
         for g in 0..self.count() {
             let group = self.group(g);
@@ -596,6 +626,10 @@ impl Volume<'_> {
         for range in own.within(self.disk.first..old) {
             held.remove(range);
         }
+        // The bitmaps should have these, and nothing here depends on that.
+        for range in own.within(self.disk.first..old) {
+            busy.claim(range.start, range.len(), |_| {});
+        }
         let (mut clear, mut away) = (each(), self.blocks_like());
         let mut avoid = own;
         for range in (0..kept).flat_map(|g| copies(new, g)) {
@@ -604,6 +638,7 @@ impl Volume<'_> {
                 clear.claim(range.start, range.len(), |_| {});
                 away.claim(range.start, range.len(), |_| {});
                 avoid.claim(range.start, range.len(), |_| {});
+                busy.claim(range.start, range.len(), |_| {});
             }
         }
         for range in (0..self.count()).flat_map(|g| copies(&self.disk, g)) {
@@ -629,27 +664,14 @@ impl Volume<'_> {
                 clear.claim(at, count, |_| {});
                 away.claim(at, count, |_| {});
                 avoid.claim(at, count, |_| {});
+                busy.claim(at, count, |_| {});
                 found[i] = at;
             }
             places.push(found);
         }
-        let mut shut = self.blocks_like();
-        for range in avoid.within(self.disk.first..old) {
-            shut.claim(range.start, range.len(), |_| {});
-        }
-        let mut free = Vec::new();
-        for g in 0..kept {
-            let (start, ratio) = (self.disk.span(g).start, self.disk.ratio);
-            let mut used = held.map(g, self.disk.size);
-            for set in [&away, &shut] {
-                let more = set.map(g, self.disk.size);
-                used.iter_mut().zip(more).for_each(|(a, b)| *a |= b);
-            }
-            // A cluster at the end can lack some of its blocks.
-            runs(&used, self.disk.span(g).len() / ratio, false, |run| {
-                free.push(start + run.start * ratio..start + run.end * ratio);
-            });
-        }
+        let free = self.gaps(&busy, self.disk.first..old.min(new.blocks));
+        let past = self.gaps(&busy, new.blocks.min(old)..old);
+        self.busy = Some(busy);
         let sign = self.disk.protected().filter(|&at| held.has(at));
         if let Some(at) = sign {
             held.remove(at..at + 1);
@@ -661,6 +683,7 @@ impl Volume<'_> {
             held,
             clear: away,
             free,
+            past,
         })
     }
     /// Find room for a bitmap or a table where the fewest blocks of files are.
@@ -998,6 +1021,17 @@ impl Volume<'_> {
         let all = copies.values().map(|&(_, count)| count).sum::<usize>() + new.len();
         let mut bar = Bar::new(out, bars, pass, label, all)?;
         let (most, mut done) = ((1 << 20) / self.disk.size, 0);
+        if pass != TABLES {
+            // Files move to where nothing was.
+            let to = copies.iter().map(|(&at, &(_, count))| at..at + count);
+            for run in to.chain(new.iter().map(|&(at, _)| at..at + 1)) {
+                let had = self.busy.as_ref().map(|busy| busy.within(run));
+                assert!(
+                    had.is_none_or(|had| had.is_empty()),
+                    "a file would move to blocks that are in use"
+                );
+            }
+        }
         self.keep(copies.iter().map(|(&at, &(_, count))| at..at + count))?;
         let mut data = Vec::new();
         for (at, (from, count)) in copies {

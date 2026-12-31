@@ -178,6 +178,9 @@ pub(super) struct Volume<'a> {
     pub owed: usize,
     /// The only blocks that may be taken, while the volume changes its size.
     pub free: Option<Room>,
+    /// All that the volume had before such a change, and all that it gets for itself with it.
+    /// `is_free_now` answers by this alone whether a copy may be written somewhere.
+    pub busy: Option<Blocks>,
     /// What had the check begin again: groups whose descriptors hid inodes, and
     /// inodes with the wrong type.
     pub learned: Vec<Learned>,
@@ -286,6 +289,7 @@ impl<'a> Volume<'a> {
             doubtful: false,
             owed: 0,
             free: None,
+            busy: None,
             spared: Blocks::none(&disk),
             learned: Vec::new(),
             blank: Vec::new(),
@@ -864,6 +868,11 @@ impl<'a> Volume<'a> {
             }
         }
         self.stamp();
+        if self.meanwhile.is_some() {
+            // Without checksums the volume could be mounted all the time, and no lock on an
+            // image keeps a loop device from it. This looks as late as it can.
+            self.is_ours()?;
+        }
         self.write_superblock()?;
         settle(self.f)
     }
@@ -910,6 +919,11 @@ impl<'a> Volume<'a> {
     pub fn is_ours(&self) -> Result<()> {
         match bu_probe::image_in_use(self.f)? {
             None => Ok(()),
+            Some(how) if self.meanwhile.is_some() => Err(Error::other(format!(
+                "The image {} by now, and keeps no checksums: run e2fsck -f when it is free, and \
+                 then this again",
+                how.text()
+            ))),
             Some(how) => Err(Error::other(format!(
                 "The image {}, and is not changed",
                 how.text()
@@ -951,6 +965,7 @@ impl<'a> Volume<'a> {
         }
     }
     pub fn write_superblock(&mut self) -> Result<()> {
+        super::switch::unmark(&mut self.disk.sb);
         self.seal();
         let at = 1024 / self.disk.size;
         self.keep([at..at + 1])?;

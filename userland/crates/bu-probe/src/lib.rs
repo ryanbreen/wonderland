@@ -467,10 +467,11 @@ fn by_chance(s: &Signature) -> bool {
 /// Whether another type keeps something of its own where such a number would be, from byte 1024
 /// on. There it can be a count of free inodes, a UUID, an entry of a table, or data, which have
 /// any value. A header before that point has the rest of the device after it. What begins later
-/// leaves the start to others, as btrfs does, and there both can be real.
+/// leaves the start to others, as btrfs does, and there both can be real. A type that is damaged
+/// itself speaks against no other.
 fn fills_the_start(s: &Signature) -> bool {
     let table = matches!(s.kind, "dos" | "PMBR");
-    !by_chance(s) && !table && (s.offset < 2048 || s.kind == "swap")
+    !s.damaged && !by_chance(s) && !table && (s.offset < 2048 || s.kind == "swap")
 }
 pub fn erase(f: &mut (impl Read + Write + Seek), s: &Signature) -> io::Result<()> {
     f.seek(SeekFrom::Start(s.offset))?;

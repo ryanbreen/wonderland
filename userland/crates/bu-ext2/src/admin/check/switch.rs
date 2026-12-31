@@ -2,13 +2,13 @@
 //! numbers. Many blocks change with it, and no order of writes to them keeps the volume whole
 //! at each moment. So a copy of what the volume will be goes to free blocks first: the new
 //! superblock with all new descriptors, or with the list of the inodes and their new numbers.
-//! Then one write takes the magic number out of the superblock in use, and has it name that
-//! copy. From there on nothing mounts the volume, and a check that finds the mark does what is
-//! left, however much was done before. The superblock in use comes last again.
+//! Then the superblock in use names that copy, and one more write takes its magic number out.
+//! From there on nothing mounts the volume, and a check that finds the mark does what is left,
+//! however much was done before. The superblock in use comes last again.
 use super::super::files::{extra, is_directory, ATTRIBUTES};
 use super::super::layout::*;
 use super::super::*;
-use super::copies::{descriptors, Loaded, ANY};
+use super::copies::{descriptors, flaw, needs, Loaded, ANY};
 use super::folders::entry;
 use super::resize::NO_ROOM;
 use super::sums::{lives, STEP};
@@ -32,53 +32,146 @@ pub(super) type Numbers = BTreeMap<usize, usize>;
 
 /// Whether the superblock in use has the mark, even if the rest of it is damaged.
 pub(super) fn is_marked(sb: &[u8]) -> bool {
-    word(sb, 56) == 0 && sb[MARK..].starts_with(NAME)
+    word(sb, 56) == 0 && has_mark(sb)
 }
-/// The volume that a cut change was about to make, if there is one with a whole copy.
+fn has_mark(sb: &[u8]) -> bool {
+    sb[MARK..].starts_with(NAME)
+}
+/// Take out a mark that never counted: the change was cut short between the two writes that
+/// `begin_switch` ends with.
+pub(super) fn unmark(sb: &mut [u8]) {
+    if has_mark(sb) {
+        sb[MARK..SUM].fill(0);
+        if long(sb, 100) & METADATA_SUMS == 0 {
+            put32(sb, SUM, 0);
+        }
+    }
+}
+/// The checksum of a copy, which also counts what the superblock in use says in its first half.
+/// Whoever mounts the volume writes there, so that an old mark means nothing after that.
+fn copy_sum(sb: &[u8], copy: &[u8]) -> usize {
+    crc32c(crc32c(u32::MAX, &sb[..512]), copy) as usize
+}
+/// A superblock with its magic number and the mark.
+pub(super) fn marked(sb: &[u8], copy: &[u8], runs: &[Range<usize>], numbers: usize) -> Vec<u8> {
+    let mut sb = sb.to_vec();
+    sb[MARK..SUM].fill(0);
+    sb[MARK..MARK + 8].copy_from_slice(NAME);
+    let sum = copy_sum(&sb, copy);
+    put32(&mut sb, MARK + 8, sum);
+    put32(&mut sb, MARK + 12, numbers);
+    put32(&mut sb, MARK + 16, runs.len());
+    for (run, place) in runs.iter().zip(sb[RUNS..].chunks_exact_mut(RUN)) {
+        put32(place, 0, run.start);
+        put32(place, 4, run.start >> 32);
+        put32(place, 8, run.len());
+    }
+    let sum = superblock_sum(&sb);
+    put32(&mut sb, SUM, sum);
+    sb
+}
+
+/// The runs that a mark names, as many as it can have, and how many numbers its copy holds.
+pub(super) fn parts(sb: &[u8]) -> (Vec<Range<usize>>, usize) {
+    let count = long(sb, MARK + 16).min(MOST);
+    let runs = sb[RUNS..].chunks_exact(RUN).take(count).map(|run| {
+        let at = long(run, 0) | long(run, 4) << 32;
+        at..at + long(run, 8)
+    });
+    (runs.collect(), long(sb, MARK + 12))
+}
+
+/// The volume that a cut change was about to make, if there is one with a whole copy. Whoever
+/// made the image can have written the mark, so that each part of it is looked at. If one is
+/// wrong, there is no mark, and the copies of the superblock have to do.
 pub(super) fn pending(f: &mut File) -> Result<Option<Loaded>> {
     let sb = read(f, 1024, 1024)?;
-    let (log, count) = (long(&sb, 24), long(&sb, MARK + 16));
-    if !is_marked(&sb) || superblock_sum(&sb) != long(&sb, SUM) || log > 6 || count > MOST {
+    if !is_marked(&sb) {
         return Ok(None);
     }
-    let size = 1024 << log;
-    let end = bu_probe::size(f)? as usize / size;
-    let mut copy = Vec::new();
-    for run in sb[RUNS..].chunks_exact(RUN).take(count) {
-        let (at, count) = (long(run, 0) | long(run, 4) << 32, long(run, 8));
-        if at.checked_add(count).is_none_or(|run| run > end) {
-            return Ok(None);
-        }
-        copy.extend(read(f, at * size, count * size)?);
+    Ok(led_to(f, sb).unwrap_or(None))
+}
+fn led_to(f: &mut File, mut sb: Vec<u8>) -> Result<Option<Loaded>> {
+    // Only the magic number is missing of the superblock of the old form.
+    put(&mut sb, 56, 0xef53);
+    if superblock_sum(&sb) != long(&sb, SUM) {
+        return Ok(None);
     }
-    if copy.len() < size || crc32c(u32::MAX, &copy) as usize != long(&sb, MARK + 8) {
+    let (sum, count) = (long(&sb, MARK + 8), long(&sb, MARK + 16));
+    let (runs, numbers) = parts(&sb);
+    let mut old = Disk::of(sb.clone(), ANY)?;
+    old.hold(f)?;
+    let end = old.blocks.min(old.held);
+    let inside = |run: &Range<usize>| old.first <= run.start && !run.is_empty() && run.end <= end;
+    if runs.is_empty() || count > MOST || !runs.iter().all(inside) {
+        return Ok(None);
+    }
+
+    // Its first block says how long all of it is.
+    let size = old.size;
+    let mut disk = Disk::of(read(f, runs[0].start * size, 1024)?, ANY)?;
+    disk.hold(f)?;
+    let form = |disk: &Disk| {
+        let shape = [disk.size, disk.first, disk.per, disk.ipg, disk.ratio];
+        (shape, disk.blocks, disk.count, disk.sb[104..120].to_vec())
+    };
+    let switches = (disk.inode_bytes(), disk.desc) != (old.inode_bytes(), old.desc);
+    let inodes = long(&disk.sb, 0);
+    if form(&disk) != form(&old) || switches == (numbers > 0) || numbers > inodes {
+        return Ok(None);
+    }
+    let len = if switches {
+        disk.count * disk.desc
+    } else {
+        numbers * 8
+    };
+    if runs.iter().map(Range::len).sum::<usize>() != 1 + len.div_ceil(size) {
+        return Ok(None);
+    }
+    // Neither form has anything there. The first descriptors can be half those of the old form
+    // and half those of the new one by now, so that only the new ones say where the bitmaps and
+    // the inodes are. Where the numbers of inodes change, both forms have the same.
+    let mut busy = needs(&old);
+    for run in needs(&disk).within(disk.first..disk.blocks) {
+        busy.claim(run.start, run.len(), |_| {});
+    }
+    let mut twice = false;
+    for run in &runs {
+        busy.claim(run.start, run.len(), |_| twice = true);
+    }
+    if twice {
+        return Ok(None);
+    }
+    let mut copy = Vec::new();
+    for run in &runs {
+        copy.extend(read(f, run.start * size, run.len() * size)?);
+    }
+    if copy_sum(&sb, &copy) != sum {
         return Ok(None);
     }
     let mut table = copy.split_off(size);
-    copy.truncate(1024);
-    let mut disk = Disk::of(copy, ANY)?;
-    disk.hold(f)?;
-    let numbers = long(&sb, MARK + 12);
-    let len = match numbers {
-        0 => disk.count * disk.desc,
-        _ => numbers * 8,
-    };
-    if disk.size != size || table.len() < len {
-        return Ok(None);
-    }
     table.truncate(len);
     let mut moved = Numbers::new();
-    if numbers > 0 {
+    if !switches {
         let pairs = table.chunks_exact(8);
         moved.extend(pairs.map(|pair| (long(pair, 0), long(pair, 4))));
-        let all = 1..=long(&disk.sb, 0);
-        if moved
-            .iter()
-            .any(|(n, to)| !all.contains(n) || !all.contains(to))
-        {
-            return Ok(None);
-        }
         table = descriptors(f, &disk, None)?;
+    }
+    if flaw(&disk, &table).is_some() {
+        return Ok(None);
+    }
+    for (g, bytes) in table.chunks_exact(disk.desc).enumerate() {
+        let group = disk.described(g, bytes);
+        for (at, count) in [
+            (group.block_map, 1),
+            (group.inode_map, 1),
+            (group.table, disk.table),
+        ] {
+            busy.claim(at, count, |_| twice = true);
+        }
+    }
+    if twice || moved.len() != numbers || !are_moved(f, &disk, &table, &moved)? {
+        return Ok(None);
     }
     Ok(Some(Loaded {
         disk,
@@ -88,10 +181,58 @@ pub(super) fn pending(f: &mut File) -> Result<Option<Loaded>> {
         switch: Some(moved),
     }))
 }
+/// Whether these inodes can be about to get these numbers. All of them lie past the new end,
+/// and each new number has a copy of the inode, which says that it was deleted until it takes
+/// the place of the old one. So no number of another file is ever written over. Without
+/// numbers, the root must be where the new form has it.
+fn are_moved(f: &mut File, disk: &Disk, table: &[u8], moved: &Numbers) -> Result<bool> {
+    let mut inode = |n: usize| {
+        let (g, i) = ((n - 1) / disk.ipg, (n - 1) % disk.ipg);
+        let bytes = disk.inode_bytes();
+        let table = disk
+            .described(g, &table[g * disk.desc..][..disk.desc])
+            .table;
+        read(f, table * disk.size + i * bytes, bytes)
+    };
+    let root = inode(2)?;
+    if !lives(&root) || !is_directory(&root) {
+        return Ok(false);
+    }
+    let (Some(least), Some(&most)) = (moved.keys().next(), moved.values().max()) else {
+        return Ok(true);
+    };
+    let first = if long(&disk.sb, 76) == 0 {
+        11
+    } else {
+        long(&disk.sb, 84)
+    };
+    // The new end is that of a group.
+    let end = most.next_multiple_of(disk.ipg);
+    let targets: BTreeSet<_> = moved.values().copied().collect();
+    if *least <= end
+        || moved.keys().any(|&n| n > long(&disk.sb, 0))
+        || targets.len() != moved.len()
+        || targets.first().is_none_or(|&to| to < first.max(3))
+    {
+        return Ok(false);
+    }
+    // The mode, the owner, the size, the times, and the generation stay, and so does the group.
+    let what = |inode: &[u8]| {
+        let parts = [0..20, 24..26, 100..104];
+        parts.map(|part| inode[part].to_vec())
+    };
+    for (&n, &to) in moved {
+        let (old, new) = (inode(n)?, inode(to)?);
+        if what(&old) != what(&new) || !lives(&old) && !lives(&new) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 
 impl Volume<'_> {
     /// Take free blocks for a copy with so many bytes behind the superblock. Those of `past`
-    /// lie behind the new end, and are there for as long as the copy counts.
+    /// lie behind the new end, and are free for as long as the copy counts.
     pub(super) fn room_for_copy(
         &mut self,
         bytes: usize,
@@ -126,6 +267,16 @@ impl Volume<'_> {
         moved: &Numbers,
     ) -> Result<Vec<(usize, Vec<u8>)>> {
         let size = self.disk.size;
+        for run in runs {
+            // This would destroy files, whatever led to it.
+            assert!(
+                self.is_free_now(run.clone()),
+                "the copy would lie on blocks that are in use"
+            );
+            if let Some(busy) = &mut self.busy {
+                busy.claim(run.start, run.len(), |_| {});
+            }
+        }
         let mut held = Vec::new();
         for at in runs.iter().cloned().flatten() {
             held.push((at, read(self.f, at * size, size)?));
@@ -147,22 +298,16 @@ impl Volume<'_> {
         let blocks = places.zip(copy.chunks_exact(size).map(<[u8]>::to_vec));
         self.write_blocks(blocks.collect())?;
 
-        let mut sb = self.disk.sb.clone();
-        put(&mut sb, 56, 0);
-        sb[MARK..SUM].fill(0);
-        sb[MARK..MARK + 8].copy_from_slice(NAME);
-        put32(&mut sb, MARK + 8, crc32c(u32::MAX, &copy) as usize);
-        put32(&mut sb, MARK + 12, moved.len());
-        put32(&mut sb, MARK + 16, runs.len());
-        for (run, place) in runs.iter().zip(sb[RUNS..].chunks_exact_mut(RUN)) {
-            put32(place, 0, run.start);
-            put32(place, 4, run.start >> 32);
-            put32(place, 8, run.len());
-        }
-        let sum = superblock_sum(&sb);
-        put32(&mut sb, SUM, sum);
+        // The first write changes only the second half of the superblock that is there, and the
+        // second one only the magic number. A disk writes a sector whole or not at all, also
+        // one of 512 bytes, so that there is always either the old form or the mark.
+        let sb = read(self.f, 1024, 1024)?;
+        let mut sb = marked(&sb, &copy, runs, moved.len());
         let at = 1024 / size;
         self.keep([at..at + 1])?;
+        write(self.f, 1024, &sb)?;
+        settle(self.f)?;
+        put(&mut sb, 56, 0);
         write(self.f, 1024, &sb)?;
         settle(self.f)?;
         Ok(held)
@@ -179,6 +324,8 @@ impl Volume<'_> {
             self.renumber(moved)?;
         }
         if looks {
+            // Nothing mounts the volume as it is.
+            self.tally.errors = true;
             return Ok(());
         }
         if moved.is_empty() {

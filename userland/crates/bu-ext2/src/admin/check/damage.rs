@@ -3,6 +3,7 @@
 use super::super::layout::*;
 use super::super::*;
 use super::resize::estimate;
+use super::switch::marked;
 use super::tests::{asks, image, repair};
 use super::{check, resize, Event, Mode, Order, Request, Shape};
 use crate::crc::inode_sum;
@@ -634,6 +635,67 @@ fn resized(f: &mut File, blocks: usize, stride: Option<usize>) -> usize {
     now
 }
 
+/// Have the superblock lead to the copy of a change that nobody began. All its checksums are
+/// right, and something else is wrong: its runs lie on what is in use, are too many, too long,
+/// or the same twice, or the shape or the numbers in it cannot be.
+fn forge(f: &mut File, chance: &mut Chance, good: &[u8]) -> String {
+    let old = &good[BLOCK..2 * BLOCK];
+    let mut new = old.to_vec();
+    let mut parts = Vec::new();
+    let mut numbers = 0;
+    if chance.below(2) == 0 {
+        put(&mut new, 88, [128, 512, 1024][chance.below(3)]);
+        let mut table = good[2 * BLOCK..3 * BLOCK].to_vec();
+        for _ in 0..chance.below(4) {
+            put32(&mut table, chance.below(12) * 4, chance.below(4096));
+        }
+        parts.push(table);
+    } else {
+        numbers = 1 + chance.below(200);
+        let mut list: Vec<u8> = Vec::new();
+        for i in 0..numbers {
+            // Some of them are files, and some of those get the number of another one.
+            let pair = match chance.below(3) {
+                0 => [13 + chance.below(12), 13 + chance.below(12)],
+                1 => [100 + i, 13 + chance.below(80)],
+                _ => [chance.below(300), chance.below(300)],
+            };
+            list.extend(pair.iter().flat_map(|&n| (n as u32).to_le_bytes()));
+        }
+        list.resize(list.len().next_multiple_of(BLOCK), 0);
+        parts.extend(list.chunks_exact(BLOCK).map(<[u8]>::to_vec));
+    }
+    let sum = superblock_sum(&new);
+    put32(&mut new, 1020, sum);
+    parts.insert(0, new);
+    // Nothing has these blocks.
+    let mut runs = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        let at = 2850 + 3 * i;
+        write(f, at * BLOCK, part).unwrap();
+        runs.push(at..at + 1);
+    }
+    let i = chance.below(runs.len());
+    match chance.below(7) {
+        // What is there already is the copy.
+        0 => runs[i] = Some(1 + chance.below(4000)).map(|at| at..at + 1).unwrap(),
+        1 => runs[i].end += chance.below(5000),
+        2 => runs.push(runs[i].clone()),
+        3 => runs.extend(vec![2900..2901; 40]),
+        4 => runs[i] = 1 << 40..(1 << 40) + 1,
+        5 => numbers = numbers * 100_000 + 7,
+        _ => {}
+    }
+    let mut copy = Vec::new();
+    for run in &runs {
+        copy.extend(read(f, run.start * BLOCK, run.len() * BLOCK).unwrap_or_default());
+    }
+    let mut sb = marked(old, &copy, &runs, numbers);
+    put(&mut sb, 56, 0);
+    write(f, BLOCK, &sb).unwrap();
+    format!("{numbers} numbers in {runs:?}")
+}
+
 #[test]
 fn what_random_damage_does_not_hit_stays_whole() {
     let mut f = made("chance");
@@ -645,7 +707,8 @@ fn what_random_damage_does_not_hit_stays_whole() {
         disk.map(&mut f, 8, &inode).unwrap()[0].block
     };
     let root = long(&good, table + 256 + 40 + 20);
-    for seed in (1..=320).chain([1510]) {
+    // Those from 2000 on also have a mark that somebody made up.
+    for seed in (1..=320).chain([1510]).chain(2000..2240) {
         let mut chance = Chance(u64::wrapping_mul(seed, 0x9e37_79b9_7f4a_7c15));
         write(&mut f, 0, &good).unwrap();
         let mut hit = Vec::new();
@@ -697,12 +760,13 @@ fn what_random_damage_does_not_hit_stays_whole() {
             // How large a group is says where the copies of the superblock stand.
             write(&mut f, BLOCK + 24, &good[BLOCK + 24..BLOCK + 36]).unwrap();
         }
-        repair(&mut f).unwrap_or_else(|e| panic!("{seed} {told:x?}: {e}"));
+        let mark = (seed >= 2000).then(|| forge(&mut f, &mut chance, &good));
+        repair(&mut f).unwrap_or_else(|e| panic!("{seed} {told:x?} {mark:?}: {e}"));
         let kept = whole(&mut f);
         let lost: Vec<usize> = FILES
             .filter(|n| !kept.contains(n) && !hit.contains(n))
             .collect();
-        assert!(lost.is_empty(), "{seed} {told:x?} loses {lost:?}");
+        assert!(lost.is_empty(), "{seed} {told:x?} {mark:?} loses {lost:?}");
         let again = repair(&mut f).unwrap_or_else(|e| panic!("{seed} {told:x?}: {e}"));
         assert!(!again.repaired, "{seed} {told:x?}");
     }

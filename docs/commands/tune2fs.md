@@ -50,7 +50,7 @@ Change what the superblock of a filesystem says, in every copy of it, and with t
   Add a journal, which makes ext2 into ext3.
 
 - **`-J WORD[,...]`**\
-  Add a journal. `size=MIB` is its size, and `fast_commit_size=KIB` that of its part for fast commits. `location=BLOCK` puts it at this block, or at a byte with a unit such as 512M. `device=NAME` uses the journal on another device, or in a file, that mke2fs `-O` `journal_dev` made. It must be empty, have blocks of the same size, and have no other user.
+  Add a journal. `size=MIB` is its size, and `fast_commit_size=KIB` that of its part for fast commits. `location=BLOCK` puts it at this block, or at a byte with a unit such as 512M. `device=NAME` uses the journal on another device, or in a file, that mke2fs `-O` `journal_dev` made. One whose superblock is of the first version is refused, as that does not say who uses it. It must be empty, have blocks of the same size, and have no other user.
 
 - **`-L NAME`**\
   Set the volume name, of up to 16 bytes.
@@ -81,7 +81,7 @@ Change what the superblock of a filesystem says, in every copy of it, and with t
 
 ## Features
 
-Of a disk that is not mounted, `-O` can add and remove `dir_index`, `dir_nlink`, `extra_isize`, `fast_commit`, `has_journal`, `huge_file`, `large_file`, `metadata_csum`, `metadata_csum_seed`, mmp, `orphan_file`, project, quota, and read-only. It can add but not remove casefold, `ea_inode`, encrypt, extent, `flex_bg`, `large_dir`, `stable_inodes`, `uninit_bg`, and verity, and it can remove `resize_inode`. `metadata_csum` gives every part of the disk its checksum, or takes these away, after a check of the whole disk. While checksums are written, also for `-U`, the superblock says that there are none. When that is cut short, the disk is whole but has no checksums: run e2fsck `-f`, and then tune2fs `-O` `metadata_csum` again. filetype can be added and removed; with this, and without `resize_inode`, `large_file`, or `huge_file`, the disk needs a check by e2fsck `-f` before it is mounted. `dir_index` stays on a disk with `metadata_csum`. 64bit is a matter of [resize2fs(8)](resize2fs.md).
+Of a disk that is not mounted, `-O` can add and remove `dir_index`, `dir_nlink`, `extra_isize`, `fast_commit`, `has_journal`, `huge_file`, `large_file`, `metadata_csum`, `metadata_csum_seed`, mmp, `orphan_file`, project, quota, and read-only. It can add but not remove casefold, `ea_inode`, encrypt, extent, `flex_bg`, `large_dir`, `stable_inodes`, `uninit_bg`, and verity, and it can remove `resize_inode`. `metadata_csum` gives every part of the disk its checksum, or takes these away, after a check of the whole disk. While checksums are written, also for `-U`, the superblock says that there are none. When that is cut short, the disk is whole but has no checksums: run e2fsck `-f`, and then tune2fs `-O` `metadata_csum` again. Nothing can keep an image file from being mounted in the meantime. tune2fs looks for that again before its last write, and then stops and leaves the disk without checksums. filetype can be added and removed; with this, and without `resize_inode`, `large_file`, or `huge_file`, the disk needs a check by e2fsck `-f` before it is mounted. `dir_index` stays on a disk with `metadata_csum`. 64bit is a matter of [resize2fs(8)](resize2fs.md).
 
 To make ext2 into ext4, back it up, and then:
 

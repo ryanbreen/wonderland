@@ -431,19 +431,22 @@ fn apply(
     let mut work = changes.apply(disk, (path, mounted), out)?;
     let mut apart = None;
     if let Some((place, user)) = work.apart.take() {
-        let journal = Apart::open(&place, disk.size)?;
+        let mut journal = Apart::open(&place, disk.size)?;
         // This volume has nothing in it any more, unless that is given up.
         if !journal.is_empty() && !work.given_up {
             return Err(tune::refused(format!(
                 "the journal on another device belongs {}, and holds changes that this filesystem \
                  does not know of",
-                apart::owners(&journal.users())
+                apart::owners(&journal.users_for(&before.sb[104..120]))
             )));
         }
-        let mut users = journal.users();
-        users.retain(|other| other[..] != user[..] && other[..] != disk.sb[104..120]);
+        let own = disk.sb[104..120].try_into().unwrap();
+        let mut users = journal.users_for(&before.sb[104..120]);
+        users.retain(|other| other[..] != user[..] && *other != own);
         if disk.compat() & layout::JOURNAL != 0 {
-            users.push(disk.sb[104..120].try_into().unwrap());
+            users.push(own);
+            // The volume comes first, and the list of the journal after it.
+            journal.announce(&own)?;
         }
         apart = Some((journal, users));
     }
