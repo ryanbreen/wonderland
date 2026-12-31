@@ -74,6 +74,7 @@ pub mod procinfo;
 pub mod quota;
 pub mod real_time;
 pub mod sched;
+pub mod serial;
 mod signal_text;
 pub mod swap;
 #[cfg(target_os = "freebsd")]

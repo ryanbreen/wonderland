@@ -529,6 +529,15 @@ impl Buffer {
         }
     }
     /// Keep the mark and the anchors on their characters.
+    /// The start of the character that a place stands in, which is the place itself between two
+    /// characters.
+    pub fn whole(&self, mut at: usize) -> usize {
+        at = at.min(self.data.len());
+        while !self.data.is_boundary(at) {
+            at -= 1
+        }
+        at
+    }
     fn shift(&mut self, range: &Range<usize>, added: usize) {
         let moved = |at: usize| {
             if at >= range.end && at > range.start {
@@ -537,7 +546,7 @@ impl Buffer {
                 at.min(range.start)
             }
         };
-        self.mark = self.mark.map(moved);
+        self.mark = self.mark.map(|at| self.whole(moved(at)));
         let line = |data: &[u8], at: usize| {
             data[..at]
                 .iter()
@@ -567,6 +576,11 @@ impl Buffer {
             self.data.push(10)
         }
         self.shift(&range, text.len());
+        // Bytes that were no character can become one with their new neighbors.
+        let mut then = then;
+        while !self.data.is_boundary(then) {
+            then += 1
+        }
         self.redo.clear();
         let cursor = std::mem::replace(&mut self.pos, then);
         if goes_on && self.saved != Some(self.undo.len()) {

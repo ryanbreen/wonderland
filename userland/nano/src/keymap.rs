@@ -18,8 +18,8 @@ pub(super) const FIND_FILE: Menus = 1 << 9;
 pub(super) const GOTO_DIR: Menus = 1 << 10;
 pub(super) const EXECUTE: Menus = 1 << 11;
 pub(super) const HELP: Menus = 1 << 12;
-const SPELL: Menus = 1 << 13;
-const LINTER: Menus = 1 << 14;
+pub(super) const SPELL: Menus = 1 << 13;
+pub(super) const LINTER: Menus = 1 << 14;
 const ALL: Menus = (1 << 15) - 1;
 const MENUS: [(&str, Menus); 16] = [
     ("all", ALL),

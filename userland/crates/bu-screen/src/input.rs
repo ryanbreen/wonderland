@@ -169,6 +169,23 @@ impl Terminal {
         }
         set_terminal_attributes(self.fd(), TCSANOW, &self.saved)
     }
+    /// Leave the terminal to a foreground program until this guard is dropped. A hangup and
+    /// SIGTERM are still held, for `hung_up` to tell. The interrupt and the quit key are the
+    /// program's, and the other signals do what they did before the guard.
+    pub fn lend(&self) -> io::Result<()> {
+        self.restore()?;
+        guard::release();
+        for (sig, old) in &self.actions {
+            if !matches!(*sig, SIGHUP | SIGTERM | SIGINT | SIGQUIT) {
+                sigaction(*sig, Some(old), None)?;
+            }
+        }
+        Ok(())
+    }
+    /// Whether the terminal hung up, or SIGTERM came. An interrupt before it does not hide it.
+    pub fn hung_up(&self) -> bool {
+        guard::hung_up()
+    }
     /// Reapply the selected input settings after restoring the tty.
     pub fn raw(&self) -> io::Result<()> {
         if !self.has_settings() {

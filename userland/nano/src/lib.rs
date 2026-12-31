@@ -10,6 +10,7 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     process::ExitCode,
+    sync::mpsc,
     time::Duration,
 };
 mod buffer;
@@ -163,8 +164,8 @@ impl Modes {
     }
 }
 /// Run a program on a file that holds the text, and read the file back;
-/// `None` when the program fails.
-fn run_program(words: &[u8], text: &[u8]) -> io::Result<Option<Vec<u8>>> {
+/// `None` when the program fails. A lost connection ends the wait with an error.
+fn run_program(words: &[u8], text: &[u8], tty: &Terminal) -> io::Result<Option<Vec<u8>>> {
     use std::os::unix::fs::OpenOptionsExt;
     let mut words = words
         .split(u8::is_ascii_whitespace)
@@ -178,10 +179,9 @@ fn run_program(words: &[u8], text: &[u8]) -> io::Result<Option<Vec<u8>>> {
         .mode(0o600)
         .open(&path)?;
     let result = file.write_all(text).and_then(|()| {
-        let status = std::process::Command::new(program)
-            .args(words)
-            .arg(&path)
-            .status()?;
+        let mut run = std::process::Command::new(program);
+        run.args(words).arg(&path);
+        let status = attended(move || run.status(), || tty.hung_up())?;
         if !status.success() {
             return Ok(None);
         }
@@ -189,6 +189,25 @@ fn run_program(words: &[u8], text: &[u8]) -> io::Result<Option<Vec<u8>>> {
     });
     let _ = fs::remove_file(&path);
     result
+}
+/// Do work that waits for another program, but no longer than until `stop`: a program that is
+/// still at it must not keep the text from being saved.
+fn attended<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+    stop: impl Fn() -> bool,
+) -> io::Result<T> {
+    let (done, result) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(work());
+    });
+    while !stop() {
+        match result.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => return result,
+            Err(mpsc::RecvTimeoutError::Timeout) => (),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    Err(gone())
 }
 fn run(
     argv: impl Iterator<Item = OsString>,
@@ -270,6 +289,12 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
             } else {
                 screen.invalidate();
             }
+            if let Some(pause) = editor.pause.take() {
+                // Keys wait for what comes next.
+                std::thread::sleep(pause);
+                editor.go_on();
+                continue;
+            }
             let timeout = editor.fades().unwrap_or(Duration::from_secs(3600));
             let next = match early {
                 Some(typed) => typed,
@@ -279,7 +304,7 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
                 Heard::Key(k) => editor.key(k),
                 Heard::Resize => {
                     screen.invalidate();
-                    editor.status = None;
+                    editor.resized();
                     Outcome::Key
                 }
                 Heard::Suspend => Outcome::Suspend,
@@ -322,9 +347,14 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
             editor.status = None;
             continue;
         };
+        // A lost connection must not take the texts with it.
+        tty.lend()?;
+        let result = run_program(&words, &editor.program_text(), tty);
+        if tty.hung_up() {
+            return Err(gone());
+        }
         *held = None;
         editor.o.post = true;
-        let result = run_program(&words, &editor.program_text());
         let name = words
             .split(u8::is_ascii_whitespace)
             .next()

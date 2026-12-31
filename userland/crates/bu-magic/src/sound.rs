@@ -542,6 +542,15 @@ fn form(head: &[u8]) -> Option<Match> {
         b"LWLO" => (", LWLO 3-D layered object", ""),
         b"TDDD" => (", TDDD 3-D rendering", ""),
         b"DTYP" => (", DTYP datatype description", ""),
+        b"CMUS" => (", CMUS complex music", ""),
+        b"FANT" => (", Fantavision animation", ""),
+        b"RGBN" => (", RGBN 12-bit RGB image", ""),
+        b"DR2D" => (", DR2D 2-D object", ""),
+        b"WORD" => (", ProWrite document", ""),
+        b"IFZS" => (
+            ", Z-machine or Glulx saved game file (Quetzal)",
+            "application/x-blorb",
+        ),
         _ => ("", ""),
     };
     let mut text = format!("IFF data{name}");

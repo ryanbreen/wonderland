@@ -301,7 +301,8 @@ impl Settings {
             b"cdf" => self.tests.compound = false,
             b"csv" => self.tests.csv = false,
             b"json" => self.tests.json = false,
-            b"apptype" | b"simh" | b"tokens" => {}
+            b"simh" => self.tests.tapes = false,
+            b"apptype" | b"tokens" => {}
             _ => return false,
         }
         true

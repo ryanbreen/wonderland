@@ -451,7 +451,7 @@ With `-P` there are also (?=x), (?!x), (?\<=x), (?\<!x), \\1, (?>x), and what el
 
 With more than one thread, the order of the files can differ from run to run. The lines of a file stay together.
 
-A file of 8 MB or more that is searched alone is divided among the threads, unless an option such as `-C`, `-v`, `-U`, or `--json` needs it in one piece.
+A file of 8 MB or more that is searched alone is divided among the threads, unless an option such as `-C`, `-v`, or `--json` needs it in one piece. With `-U` the threads read it into memory, as a whole, and one of them searches it.
 
 Names and lines are shown as they are. `--json` is the form for programs.
 
