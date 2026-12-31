@@ -1,0 +1,35 @@
+#1
+{prog}: 1: x: is read only
+#2
+{prog}: 1: unset: x: is read only
+#3
+{prog}: 1: x: is read only
+#4
+{prog}: 1: export: x: is read only
+#5
+{prog}: 1: readonly: Illegal option -x
+#6
+{prog}: 1: read: x: is read only
+{prog}: 1: read: x: is read only
+#7
+{prog}: 1: r: is read only
+#8
+{prog}: 1: r: is read only
+#9
+{prog}: 1: r: is read only
+#10
+{prog}: 1: r: is read only
+#11
+{prog}: 1: read: r: is read only
+{prog}: 1: unset: r: is read only
+#12
+{prog}: 1: export: r: is read only
+#13
+{prog}: 1: local: r: is read only
+#14
+{prog}: 1: r: is read only
+#15
+{prog}: 1: x: is read only
+#16
+#17
+{prog}: 1: readonly: : bad variable name

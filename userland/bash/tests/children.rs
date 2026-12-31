@@ -261,3 +261,24 @@ fn ctrl_c_right_after_a_key_shows_at_once() {
     typed.until("exit\r\n");
     assert!(typed.shell.wait().unwrap().success());
 }
+
+/// Commands come also from input that another program left so that a read with nothing there
+/// fails.
+#[test]
+fn commands_come_from_input_that_does_not_wait() {
+    let (input, mut commands) = std::io::pipe().unwrap();
+    bu_sys::nonblocking(std::os::fd::AsFd::as_fd(&input)).unwrap();
+    let mut child = Command::new(BASH)
+        .stdin(input)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    commands.write_all(b"echo one; ec").unwrap();
+    sleep(Duration::from_millis(100));
+    commands.write_all(b"ho two\nexit 3\n").unwrap();
+    let mut output = String::new();
+    let mut shown = child.stdout.take().unwrap();
+    std::io::Read::read_to_string(&mut shown, &mut output).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(3), "{output}");
+    assert_eq!(output, "one\ntwo\n");
+}

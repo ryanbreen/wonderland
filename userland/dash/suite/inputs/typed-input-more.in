@@ -1,0 +1,90 @@
+readonly x=1; x=2; echo after
+%%
+readonly x=1; unset x; echo after $?
+%%
+readonly x=1; x=3 echo after $?
+%%
+readonly x=1; export x=3; echo after $?
+%%
+echo ${x?}; echo after
+%%
+echo ${x:?bad thing}; echo after
+%%
+echo $((1/0)); echo after
+%%
+echo $((1+)); echo after
+%%
+echo $((1 2)); echo after
+%%
+x=abc; echo $((x)); echo after
+%%
+echo $((08))
+%%
+echo $((0x1F + 010))
+%%
+echo $((2**3))
+%%
+echo $((x=5, x+1))
+%%
+echo $((x++))
+%%
+echo $((9223372036854775807+1)) $((99999999999999999999))
+%%
+echo a >&3; echo $?
+%%
+echo a > /nonexistent/x; echo $?
+%%
+: > /nonexistent/x; echo $?
+%%
+cat < nofile; echo $?
+%%
+{ echo a; } > /nonexistent/x; echo $?
+%%
+exec > /nonexistent/x; echo no
+%%
+exec nosuchcmd; echo no
+%%
+exec 3>f; echo a >&3; exec 3>&-; cat f; echo b >&3; echo $?
+%%
+exec 9>f; echo a >&9; echo x 10>g; cat f; ls; cat g
+%%
+echo a 2>&1 1>/dev/null; echo b >&2 2>&1; echo c >&-; echo $?
+%%
+echo a >&x; echo $?
+%%
+echo a > "a b"; ls; echo b > *b; ls; x='p q'; echo c > $x; ls
+%%
+cat <&5; echo $?; cat 0<&-; echo $?
+%%
+echo a <> rw; cat rw; echo b 1<> rw; cat rw
+%%
+> new; ls new; < new; echo $?; < nosuch; echo $?
+%%
+x=1 > /nonexistent/y; echo $? $x; x=$(echo 5) >/dev/null; echo $x
+%%
+x=$(exit 3); echo $?; x=$(exit 3) y=$(true); echo $?; x=$(exit 4) > /dev/null; echo $?
+%%
+x=5 y=$x; echo $y; x=6 : ; echo $x; x=7 true; echo $x; x=8 eval 'echo $x'; echo $x; f() { echo f$x; x=9; }; x=10 f; echo $x
+%%
+x=1 command :; echo $x; x=2 export y=3; echo $x; x=3 set -- a; echo $x
+%%
+read x; echo $? "[$x]"
+%%
+echo ' a  b c  ' | { read x y; echo "[$x][$y]"; }; echo 'a\ b\
+c' | { read x y; echo "[$x][$y]"; }; echo 'a\ b\n' | { read -r x y; echo "[$x][$y]"; }
+%%
+printf 'a:b:c:' | { IFS=: read x y; echo $? "[$x][$y]"; }; printf 'abc' | { read x; echo $? $x; }; echo | { read x y; echo $? "[$x]"; }
+%%
+printf 'a::b:' | { IFS=: read x y z; echo "[$x][$y][$z]"; }; printf 'a:b\n' | { IFS=: read x y; echo "[$x][$y]"; }; printf 'a:b:\n' | { IFS=: read x y; echo "[$x][$y]"; }; printf 'a:b::\n' | { IFS=: read x y; echo "[$x][$y]"; }
+%%
+read; echo $?
+%%
+read 1x < a; echo $?
+%%
+read -x y; echo $?; read -p 'p> ' x < a; echo $x; read -n 1 x < a; echo $?; read -t 1 x < a; echo $? $x
+%%
+readonly x; echo a | read x; echo $?; read x < a; echo $?
+%%
+f() { echo $#; return 4; echo; }; f a b; echo $?; f() { return; }; false; f; echo $?; unset -f f; f; echo $?
+%%
+if() { :; }

@@ -1,0 +1,60 @@
+#1
+{prog}: 1: Syntax error: EOF in backquote substitution
+#2
+{prog}: 1: Syntax error: end of file unexpected (expecting ")")
+#3
+{prog}: 1: cannot create /nonexistent/y: Directory nonexistent
+#4
+#5
+#6
+{prog}: 1: Syntax error: EOF in backquote substitution
+#7
+{prog}: 1: Syntax error: end of file unexpected (expecting ")")
+#8
+#9
+{prog}: 2: Syntax error: end of file unexpected (expecting ")")
+#10
+{prog}: 2: Syntax error: EOF in backquote substitution
+#11
+{prog}: 2: Syntax error: EOF in backquote substitution
+#12
+b
+#13
+#14
+{prog}: 2: Syntax error: newline unexpected (expecting ")")
+#15
+{prog}: 1: x: not found
+{prog}: 3: x: not found
+{prog}: 3: x: not found
+#16
+{prog}: 3: Syntax error: end of file unexpected (expecting "then")
+#17
+{prog}: 3: Syntax error: ")" unexpected
+#18
+{prog}: 2: Syntax error: end of file unexpected (expecting "then")
+#19
+{prog}: 4: ab: not found
+{prog}: 6: 
+: not found
+{prog}: 8: nosuch: not found
+{prog}: 10: nosuch: not found
+{prog}: 12: nosuch: not found
+{prog}: 11: nosuch1: not found
+{prog}: 13: nosuch: not found
+{prog}: 15: nosuch: not found
+{prog}: 17: nosuch: not found
+#20
+{prog}: 1: nosuch: not found
+{prog}: 5: nosuch: not found
+#21
+#22
+#23
+#24
+{prog}: 1: Syntax error: ")" unexpected (expecting "then")
+#25
+#26
+#27
+#28
+{prog}: 1: Syntax error: Bad fd number
+{prog}: 1: Syntax error: Bad fd number
+{prog}: 1: Syntax error: Bad fd number

@@ -1,0 +1,38 @@
+#1
+{prog}: 1: .: nofile: not found
+#2
+{prog}: 1: .: cannot open ./nofile: No such file
+#3
+{prog}: 1: ./a: a: not found
+#4
+{prog}: 1: eval: Syntax error: end of file unexpected (expecting "then")
+#5
+#6
+#7
+{prog}: 1: ./f: nosuchy: not found
+{prog}: 1: eval: nosuchz: not found
+{prog}: 2: eval: nosuchw: not found
+{prog}: 2: nosuchv: not found
+#8
+#9
+{prog}: 1: exec: nosuch: not found
+#10
+{prog}: 1: .: Illegal option -x
+#11
+{prog}: 1: .: : not found
+#12
+{prog}: 1: cannot create f/x: Directory nonexistent
+{prog}: 1: cannot open f/x: No such file
+{prog}: 1: cannot create f/x: Directory nonexistent
+{prog}: 1: cannot create f/x: Directory nonexistent
+{prog}: 1: .: cannot open f/x: No such file
+#13
+{prog}: 1: .: cannot open ./nosuch: No such file
+#14
+{prog}: 2: ./s: Syntax error: Bad fd number
+#15
+{prog}: 1: ./s: Syntax error: Bad fd number
+{prog}: 1: ./s: Syntax error: Bad fd number
+{prog}: 1: Syntax error: Bad fd number
+#16
+{prog}: 1: eval: Syntax error: Bad fd number

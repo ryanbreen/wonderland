@@ -1,0 +1,64 @@
+#1
+#2
+#3
+#4
+#5
+#6
+#7
+#8
+#9
+#10
+#11
+#12
+#13
+#14
+#15
+#16
+{prog}: 1: @: q
+#17
+{prog}: 1: @: q
+#18
+#19
+{prog}: 1: 1: bad variable name
+#20
+#21
+#22
+{prog}: 1: Bad substitution
+#23
+{prog}: 1: Bad substitution
+#24
+{prog}: 1: Bad substitution
+#25
+{prog}: 1: Bad substitution
+#26
+#27
+#28
+#29
+b
+d
+e
+d
+e
+#30
+#31
+#32
+{prog}: 1: cannot open d: Is a directory
+{prog}: 1: cannot create d: Is a directory
+#33
+{prog}: 1: cannot open d: Is a directory
+#34
+{prog}: 1: cannot open dl: Is a directory
+#35
+{prog}: 1: cannot create l: File exists
+#36
+{prog}: 1: cannot create l: File exists
+#37
+{prog}: 1: cannot open l: No such device or address
+#38
+{prog}: 1: cannot create /nosuch/a: Directory nonexistent
+#39
+{prog}: 1: cannot create f: File exists
+#40
+{prog}: 1: cannot create l: File exists
+#41
+{prog}: 1: cannot create l: File exists

@@ -1,0 +1,81 @@
+#1
+2
+2
+2
+2
+2
+2
+2
+2
+=0
+#2
+[1] + Running                    
+same
+0
+[1] + Done                       
+[2] + Done(1)                    
+[1] + Done                       
+0
+3
+[1] + Done(3)                    
+[1] + Done(4)                    
+127
+=0
+#3
+=137
+#4
+2
+c
+0
+2
+x
+c
+d
+hi
+=0
+#5
+=2
+#6
+0
+0
+=0
+#7
+[1] + Running                    
+=0
+#8
+[2] + Done                       
+[1] + Done                       
+[1] + Running                    
+=0
+#9
+1
+0
+[1] + Done                       
+=0
+#10
+2
+[1] - Running                    
+[1] - Running                    
+[2] + Running                    
+[2] + Running                    
+=2
+#11
+2
+[1] + Running                    
+=2
+#12
+[1] + Done(3)                    
+127
+=0
+#13
+[2] + Done                       
+[1] + Running                    
+[2] + Running                    
+[1] - Running                    
+=0
+#14
+[2] + Running                    
+[1] - Done                       
+[1] + Running                    
+[2] - Running                    
+=0

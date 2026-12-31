@@ -211,6 +211,9 @@ pub fn command_starts(words: &[Bytes], shell: &Shell) -> bool {
 
 /// A built-in of this shell.
 pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
+    if shell.dash {
+        return crate::dash::builtins::find(name);
+    }
     if !shell.disabled.is_empty() && shell.disabled.contains(name) {
         return None;
     }
@@ -265,6 +268,10 @@ pub fn write_out_to(shell: &Shell, name: &[u8], text: &[u8], to: i32) -> Flow<i3
     if let Err(error) = write_all(to, text) {
         if shell.traps.ending() == Some(SIGPIPE) {
             // The signal ends the shell, which is silent then.
+            return Ok(1);
+        }
+        if shell.dash {
+            shell.error_about(name, "I/O error");
             return Ok(1);
         }
         let reason = bu_diag::write_error(&error);
@@ -1429,7 +1436,7 @@ fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.hashed.clear();
     } else if names.is_empty() && !shell.hashed.is_empty() {
         let mut text = b"hits\tcommand\n".to_vec();
-        for (path, uses) in shell.hashed.values() {
+        for (path, uses, _) in shell.hashed.values() {
             text.extend(format!("{uses:4}\t").as_bytes());
             text.extend(path);
             text.push(b'\n');
@@ -1445,7 +1452,7 @@ fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         if !matches!(shell.look_up(name), Found::Path(_)) {
             shell.error_about(&[b"hash: ", &name[..]].concat(), "not found");
             status = 1;
-        } else if let Some((_, uses)) = shell.hashed.get_mut(name) {
+        } else if let Some((_, uses, _)) = shell.hashed.get_mut(name) {
             *uses = 0;
         }
     }

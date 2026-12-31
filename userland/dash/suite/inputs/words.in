@@ -1,0 +1,104 @@
+fi
+%%
+echo )
+%%
+echo "abc
+%%
+echo 'abc
+%%
+echo ;; a
+%%
+{ echo a
+%%
+( echo a
+%%
+f( a
+%%
+[[ a = a ]]
+%%
+a=(1 2)
+%%
+echo $'a\nb' $"abc"
+%%
+echo a{b,c}d
+%%
+function f { echo; }
+%%
+a b c
+%%
+/nonexistent/x
+%%
+./a
+%%
+.; echo after
+%%
+fc -l; echo $?
+%%
+echo a\\cb; echo; echo - -- a; echo 'trailing\'
+%%
+exec nosuchcmd; echo no
+%%
+echo a;; echo b
+%%
+echo a; ; echo b
+%%
+;
+%%
+echo a & & echo b
+%%
+{ }
+%%
+echo a # comment
+echo b#c '#d' #e
+%%
+echo a \
+b; ec\
+ho c; echo "a\
+b" 'a\
+b'
+%%
+# only comment
+%%
+echo a\
+b "c\
+d" 'e\
+f' $\
+HOME x=\
+y; ec\
+ho hi; i\
+f true; then echo t; fi
+%%
+echo a;echo b;;
+%%
+echo a#b #c
+#d
+echo $# '#' \# "#"
+%%
+echo "unclosed
+%%
+( echo a
+echo b ); (echo c;); { echo d;}; {echo e;}; { echo f }
+%%
+}
+%%
+then
+%%
+echo a; do
+%%
+echo a )
+%%
+(echo a
+%%
+$; echo $; echo "$" '$' $/ $% "$%" $= "$'a'" $" a" $'\n'
+%%
+"$n"; echo $?; $n; echo $?; $n echo a; "" a; echo $?
+%%
+echo -n a; echo -n -n b; echo -nn c; echo -e d; echo - ; echo -- e; echo 'a\nb\tc\\d\0101\x41\e[m\cno'; echo done; echo; echo ''; echo a '' b
+%%
+exec -- echo hi
+%%
+exec -a x echo; echo no
+%%
+{
+%%
+(
