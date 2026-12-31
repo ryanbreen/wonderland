@@ -5,7 +5,7 @@
 
 # Debian 13.8, and its packages as they were on a day. The image itself asks Debian's usual servers.
 ARG DEBIAN=debian:trixie@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-ARG SNAPSHOT=20261226T000000Z
+ARG SNAPSHOT=20261230T000000Z
 ARG RUST=rust:1.91-slim-trixie@sha256:f75071363e7f4771769d4cf81b1b7b290e607f4d4459e8731f6abdcee9982dc8
 
 # Every command as a static program of its own, built as the README of the repository says.
@@ -18,9 +18,14 @@ RUN rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
 COPY libs libs
 COPY userland userland
 COPY scripts/install.sh scripts/
+# The compiler takes up to 1 GB for one command, so there is a job for each GB that is free, or one for each
+# processor if those are fewer. What cargo leaves behind is not kept.
 RUN set -eu; \
     case $TARGETARCH in arm64) target=aarch64 ;; amd64) target=x86_64 ;; esac; \
-    sh scripts/install.sh --target $target-unknown-linux-musl --privileged --original-names /programs
+    jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = int($2 / 1048576); print (n < 1 ? 1 : n > most ? most : n) }' /proc/meminfo); \
+    echo "$jobs jobs at once"; \
+    CARGO_BUILD_JOBS=$jobs sh scripts/install.sh --target $target-unknown-linux-musl --privileged --original-names /programs; \
+    rm -rf userland/target
 
 # With a folder that has these programs already, `--build-context wonderland=FOLDER` leaves the stage above out.
 FROM scratch AS wonderland
@@ -63,7 +68,7 @@ RUN set -eu; cd /tmp; \
 
 # Ours in their place.
 FROM originals AS swapped
-COPY README.md container/install.py container/starters.tsv /build/
+COPY README.md userland/names.tsv container/install.py container/starters.tsv /build/
 COPY userland/man/pages /build/man
 COPY --from=wonderland / /build/programs/
 COPY --from=yescrypt /out/ /
@@ -78,9 +83,10 @@ COPY userland/batteries/fresh-scripts/software-engineering-word-counter /usr/lib
 COPY LICENSE-MIT LICENSE-APACHE NOTICE container/README.md /usr/share/doc/wonderland/
 RUN set -eu; \
     cd /usr/lib/wonderland/demos; \
-    chmod 755 demos squeeze fetch steps hosts host gather start; \
+    chmod 755 demos squeeze fetch steps search terminal hosts host gather start; \
     ln -s ../../lib/wonderland/demos/demos ../../lib/wonderland/demos/squeeze ../../lib/wonderland/demos/fetch \
-        ../../lib/wonderland/demos/steps ../../lib/wonderland/demos/hosts /usr/local/bin/
+        ../../lib/wonderland/demos/steps ../../lib/wonderland/demos/search ../../lib/wonderland/demos/terminal \
+        ../../lib/wonderland/demos/hosts /usr/local/bin/
 
 # One layer, because the originals were moved, and the layers below would keep them where they were.
 FROM scratch

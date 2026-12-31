@@ -34,6 +34,8 @@ FOLDERS = ["/usr/sbin", "/usr/bin", "/usr/libexec/man-db", "/usr/libexec/sysstat
 # Commands that are left out of the image, and why.
 LEFT_OUT = {
     "tones": "it plays only on Breenix",
+    **dict.fromkeys(["hostnamectl", "journalctl", "localectl", "service", "systemctl", "timedatectl"],
+                    "it speaks only with the init of Breenix"),
 }
 # Commands whose program is ours by a name of its own.
 ANSWERS = {"nginx": "teapot", "certbot": "waxseal"}
@@ -45,12 +47,16 @@ RENAMED = {
     "tftpd": "/usr/sbin/in.tftpd",
 }
 # Names of Debian's for whatever program does the job. Here they lead to ours.
-JOBS = {"editor": "nano", "infobrowser": "info", "nawk": "gawk", "pager": "less", "pico": "nano"}
-# The originals in packages that cannot be installed beside another one. The Dockerfile unpacks them.
-UNPACKED = {
+JOBS = {"Mail": "mail", "editor": "nano", "infobrowser": "info", "nawk": "gawk", "pager": "less", "pico": "nano"}
+# Originals that are in none of FOLDERS. The package of the first two cannot be installed beside another one, and
+# the Dockerfile unpacks it. fd is there under this name for scripts that ask for it, and on PATH it is fdfind.
+ELSEWHERE = {
     "crond": DEBIAN + "/cronie/usr/sbin/crond",
     "cronnext": DEBIAN + "/cronie/usr/bin/cronnext",
+    "fd": "/usr/lib/cargo/bin/fd",
 }
+# Files of Debian's that a name on PATH leads to, and that start the command. They become ours too.
+ALSO = {"mailq": "/usr/share/sendmail/mailq", "newaliases": "/usr/share/sendmail/newaliases"}
 
 
 @dataclass
@@ -66,16 +72,15 @@ def ask(*words):
     return subprocess.run(words, check=True, capture_output=True, text=True).stdout
 
 
-def commands():
-    """The names in the tables of the README, but the original's where ours has a name of its own."""
-    text = Path(BUILD, "README.md").read_text(encoding="utf-8")
+def commands(readme=BUILD + "/README.md", second=BUILD + "/names.tsv"):
+    """The names in the tables of the README, and the second names that scripts/install.sh links, such as gmake.
+    Where ours has a name of its own, it is the original's."""
+    text = Path(readme).read_text(encoding="utf-8")
     tables = text.split("\n## Every command\n")[1].split("\n## ")[0]
-    names = sorted(set(re.findall(r"\[`([^`]+)`\]\(docs/commands/", tables)))
-    count = int(re.search(r"\*\*(\d+) commands\.\*\*", text)[1])
-    if len(names) != count:
-        sys.exit(f"install.py: the README says {count} commands, and its tables have {len(names)}")
-    originals = {ours: name for name, ours in ANSWERS.items()}
-    return sorted(originals.get(name, name) for name in names)
+    names = set(re.findall(r"\[`([^`]+)`\]\(docs/commands/", tables))
+    rows = [line.split("\t") for line in Path(second).read_text(encoding="utf-8").splitlines()]
+    names |= {row[1] for row in rows if row[0] in ("link", "original")}
+    return sorted(names - set(ANSWERS.values()))
 
 
 def packaged():
@@ -108,12 +113,17 @@ def plan():
         # /usr/sbin/ip is a link to /usr/bin/ip, which is enough to change.
         real = [path for path in paths if not (os.path.islink(path) and os.path.realpath(path) in paths)]
         if len(real) > 1:
+            # /usr/bin/mailq is a choice, and the package has the program in another folder. ALSO has the choice.
+            # Of the two choices of traceroute, one is called traceroute.sbin, and follows the other.
+            real = [path for path in real if path in files or os.readlink(path) == "/etc/alternatives/" + name and
+                    not files.keys() & set(real)]
+        if len(real) > 1:
             sys.exit(f"install.py: {name} is in {' and '.join(real)}")
         if name in RENAMED:
             path = RENAMED[name]
             found.append(Command(name, path, os.path.dirname(path) + "/" + name))
         elif not real:
-            found.append(Command(name, UNPACKED.get(name, ""), place(name)))
+            found.append(Command(name, ELSEWHERE.get(name, ""), place(name)))
         elif real[0] in files:
             found.append(Command(name, real[0], real[0], "divert"))
         else:
@@ -122,7 +132,7 @@ def plan():
             while os.path.islink(target) and not (target in files and os.path.basename(target) in names):
                 target = os.path.join(os.path.dirname(target), os.readlink(target))
             target = target.replace("/bin/", "/usr/bin/", 1) if target.startswith("/bin/") else target
-            how = "link" if os.path.basename(target) in names else "alternative"
+            how = "link" if target in files and os.path.basename(target) in names else "alternative"
             found.append(Command(name, target, path, how))
     return found
 
@@ -140,8 +150,11 @@ def divert(command, target):
         # A link such as addr2line -> aarch64-linux-gnu-addr2line has to lead somewhere from there too.
         leads = os.readlink(command.original)
         there, here = (os.path.join(folder, leads) for folder in (ORIGINALS, os.path.dirname(command.original)))
-        if not leads.startswith("/") and os.path.basename(leads) not in NAMES and not os.path.lexists(there):
-            os.symlink(os.path.normpath(here), there)
+        here = os.path.normpath(here)
+        ours = os.path.basename(here) in NAMES and os.path.dirname(here) in FOLDERS
+        if not leads.startswith("/") and not ours and not os.path.lexists(there):
+            os.makedirs(os.path.dirname(there), exist_ok=True)
+            os.symlink(here, there)
     # When a new version of such a package is installed, its script gives /usr/bin/ssh-agent these rights
     # again. Through our link that would be our program, which has no need of them. The script
     # leaves a file alone that is in dpkg's list of rights, and dpkg gives them to the original.
@@ -171,7 +184,8 @@ def alternatives(names, target):
         words = ["--install", re.search(r"^Link: (.+)$", head, re.M)[1], name, target(name), "1000"]
         for slave, path in follows:
             if slave in links:
-                words += ["--slave", links[slave], slave, target(slave) if slave in names else path]
+                words += ["--slave", links[slave], slave,
+                          target(os.path.basename(links[slave])) if os.path.basename(links[slave]) in names else path]
         ask("update-alternatives", *words)
         ask("update-alternatives", "--set", name, target(name))
 
@@ -185,6 +199,11 @@ def swap(found, target):
             divert(one, target(one.name))
         elif one.how == "new":
             os.symlink(target(one.name), one.ours)
+    for name, path in ALSO.items():
+        kept = path + ".debian"  # in its folder, because it is a link to a file there
+        ask("dpkg-divert", "--local", "--no-rename", "--divert", kept, "--add", path)
+        os.symlink(os.readlink(path), kept)
+        link(target(name), path)
     # Debian's lzma is a link to its xz, which goes by its name. Ours are two programs.
     alternatives([one.name for one in found if one.how == "alternative"
                   or one.how == "link" and os.path.basename(one.original) != one.name], target)
@@ -193,6 +212,11 @@ def swap(found, target):
         if one.original and not os.path.lexists(kept):
             moved = f"{ORIGINALS}/{os.path.basename(one.original)}"
             os.symlink(moved if one.how == "link" else one.original, kept)
+
+
+def folders():
+    """Our at takes only jobs from a folder that root owns. Debian's gets into it by its group, as before."""
+    ask("dpkg-statoverride", "--update", "--add", "root", "daemon", "1770", "/var/spool/cron/atjobs")
 
 
 def is_ours(path):
@@ -226,21 +250,17 @@ def others(known):
         sys.exit(f"install.py: these lead to ours, and are not names of ours: {' '.join(left)}")
 
 
-def starters():
-    """What starters.tsv says that a program needs: NAME to (name or path)."""
-    rows = {}
-    for line in Path(BUILD, "starters.tsv").read_text(encoding="utf-8").splitlines():
-        if line and not line.startswith("#"):
-            name, kind, _ = line.split("\t")
-            rows[name] = kind if kind != "fixed" else ""
-    return rows
+def starters(table=BUILD + "/starters.tsv"):
+    """The rows of starters.tsv: NAME to link, name, path, fixed, or none."""
+    lines = Path(table).read_text(encoding="utf-8").splitlines()
+    return dict(line.split("\t")[:2] for line in lines if line and not line.startswith("#"))
 
 
 def starter(name, kind):
     """The line of shell that starts an original, or nothing if a link does."""
     program = original = f"{ORIGINALS}/{name}"
-    if name in UNPACKED:
-        program = original = UNPACKED[name]
+    if name in ELSEWHERE:
+        program = original = ELSEWHERE[name]
     with open(original, "rb") as file:
         first = file.readline(80)
     if re.match(rb"#! ?/bin/bash\b", first):
@@ -257,16 +277,21 @@ def starter(name, kind):
 
 def debian_names(found):
     kinds = starters()
+    unknown = [one.name for one in found if one.name not in kinds or not one.original and kinds[one.name] != "none"]
+    if unknown:
+        sys.exit(f"install.py: starters.tsv says nothing of these, or Debian has none: {' '.join(unknown)}")
+    # Three names of setarch and kbd have an original on x86-64 alone, and names.py ran on ARM64. A name never hurts.
+    need = {"name": "name", "path": "path", "none": "name"}
     for one in found:
         if not one.original:
             continue
         path = f"{LINKS}/debian-{one.name}"
-        text = starter(one.name, kinds.get(one.name, ""))
+        text = starter(one.name, need.get(kinds[one.name], ""))
         if text:
             Path(path).write_text(text)
             os.chmod(path, 0o755)
         else:
-            os.symlink(UNPACKED.get(one.name) or f"{ORIGINALS}/{one.name}", path)
+            os.symlink(ELSEWHERE.get(one.name) or f"{ORIGINALS}/{one.name}", path)
 
 
 def manuals(found):
@@ -277,8 +302,8 @@ def manuals(found):
         for page in local.glob(f"man*/{ours}.*"):  # teapot.8 and teapot.conf.5
             os.symlink(page.name, page.with_name(name + page.name[len(ours):]))
     for one in found:
-        # An original's page can have the name of its file: ipcalc-ng for ipcalc.
-        for name in dict.fromkeys([one.name, os.path.basename(one.original)]):
+        # An original's page can have the name of its file: ipcalc-ng for ipcalc. That of fd is called fdfind.
+        for name in dict.fromkeys([one.name, os.path.basename(one.original), "fdfind" if one.name == "fd" else one.name]):
             pages = [page for section in "18" for page in Path(f"/usr/share/man/man{section}").glob(f"{glob(name)}.{section}*.gz")]
             if pages:
                 page = pages[0]
@@ -311,12 +336,13 @@ def main():
             os.symlink(f"{OURS}/bin/{ours}", f"{os.path.dirname(one.ours)}/{ours}")
     swap(found, lambda name: f"{OURS}/bin/{name}")
     others(NAMES | set(ANSWERS.values()))
+    folders()
     debian_names(found)
     manuals(found)
     with open(OURS + "/commands.tsv", "w") as out:
         out.write("# Each command: where Wonderland's is, where Debian's is now, and what ours is called if not the same\n")
         for one in found:
-            kept = UNPACKED.get(one.name) or (one.original and f"{ORIGINALS}/{one.name}")
+            kept = ELSEWHERE.get(one.name) or (one.original and f"{ORIGINALS}/{one.name}")
             ours = f"\t{ANSWERS[one.name]}" if one.name in ANSWERS else ""
             out.write(f"{one.name}\t{one.ours}\t{kept or 'Debian has none'}{ours}\n")
     print(f"{len(found)} commands, and {sum(bool(one.original) for one in found)} originals", file=sys.stderr)
