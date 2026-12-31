@@ -878,4 +878,133 @@ mod tests {
             assert_eq!(read(text), Err(code), "{text}");
         }
     }
+    /// Hold a conversation with a client at this address. The answer is what the server said,
+    /// and how many messages came into the queue.
+    fn hold(ip: &str, said: &[u8], name: &str) -> (String, usize) {
+        use std::{io::Read, os::unix::net::UnixStream};
+        let folder = std::env::temp_dir().join(format!("sendmail-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (mut near, far) = UnixStream::pair().unwrap();
+        let said = said.to_vec();
+        let client = std::thread::spawn(move || {
+            let mut other = near.try_clone().unwrap();
+            let sender = std::thread::spawn(move || {
+                let _ = other.write_all(&said);
+                let _ = other.shutdown(std::net::Shutdown::Write);
+            });
+            let mut got = Vec::new();
+            near.read_to_end(&mut got).unwrap();
+            sender.join().unwrap();
+            String::from_utf8(got).unwrap()
+        });
+        let rules = Rules {
+            free: 0,
+            largest: 3000,
+            wrong: usize::MAX,
+            ..Rules::default()
+        };
+        let empty = folder.join("aliases");
+        std::fs::write(&empty, "ann: /dev/null\n").unwrap();
+        let queue = Queue {
+            directory: folder.clone(),
+        };
+        let house = House {
+            site: &Site::read(Some(&empty)).unwrap(),
+            rules: &rules,
+            policy: Ok(Policy::parse(b"friend.example\n", b"spam@x.example REJECT\n")),
+            queue: &queue,
+            door: ip.parse().ok(),
+            own: None,
+            tag: "sendmail",
+            accepted: &|_| Ok(()),
+        };
+        let peer = Peer {
+            ip: ip.parse().ok(),
+            ..Peer::default()
+        };
+        let mut link = Link::new(Box::new(far.try_clone().unwrap()), Box::new(far));
+        link.limit = Duration::from_secs(10);
+        serve(&house, peer, &mut link);
+        drop(link);
+        let got = client.join().unwrap();
+        let count = queue.list().unwrap().len();
+        std::fs::remove_dir_all(folder).unwrap();
+        (got, count)
+    }
+    fn codes(text: &str) -> String {
+        let last = text.lines().filter(|line| line.as_bytes()[3] == b' ');
+        last.map(|line| &line[..3]).collect::<Vec<_>>().join(" ")
+    }
+
+    const LETTER: &str = "EHLO x\r\nMAIL FROM:<>\r\nRCPT TO:<ann@localhost>\r\nDATA\r\n\
+        Subject: s\r\n\r\nbody\r\n.\r\n";
+
+    #[test]
+    fn strangers_reach_this_host_and_nobody_else() {
+        let ask = |text: &str| {
+            let text = format!("HELO x\r\nMAIL FROM:<>\r\n{text}\r\nQUIT\r\n");
+            let (got, _) = hold("192.0.2.1", text.as_bytes(), "strangers");
+            codes(&got)[12..].to_string()
+        };
+        assert_eq!(ask("RCPT TO:<ann@localhost>"), "250 221");
+        assert_eq!(ask("RCPT TO:<ann@[192.0.2.1]>"), "250 221");
+        assert_eq!(ask("RCPT TO:<postmaster>"), "250 221");
+        assert_eq!(ask("RCPT TO:<x@a.friend.example>"), "250 221");
+        assert_eq!(ask("RCPT TO:<x@far.example>"), "550 221");
+        assert_eq!(ask("RCPT TO:<x%far.example@localhost>"), "550 221");
+        assert_eq!(ask("RCPT TO:<\"x@far.example\"@localhost>"), "550 221");
+        assert_eq!(ask("RSET\r\nMAIL FROM:<spam@x.example>\r\nRCPT TO:<ann>"), "250 250 550 221");
+        let (got, _) = hold("127.0.0.1", b"HELO x\r\nMAIL FROM:<>\r\nRCPT TO:<x@far.example>\r\n", "near");
+        assert_eq!(codes(&got), "220 250 250 250");
+    }
+
+    #[test]
+    fn a_message_counts_only_whole() {
+        let letter = |text: &str| hold("192.0.2.1", text.as_bytes(), "whole");
+        let (got, count) = letter(&format!("{LETTER}QUIT\r\n"));
+        assert_eq!((codes(&got).as_str(), count), ("220 250 250 250 354 250 221", 1));
+        // Another server could see a second message in this one.
+        for wrong in ["body\n.\r\nMAIL FROM:<>", "body\r\n.\nMAIL FROM:<>", "body\r.\r\nMAIL"] {
+            let (got, count) = letter(&LETTER.replace("body", wrong));
+            assert_eq!((codes(&got).as_str(), count), ("220 250 250 250 354 421", 0), "{wrong}");
+        }
+        assert_eq!(letter(&LETTER[..LETTER.len() - 3]).1, 0);
+        // A message that is too large is read to its end, and the client can go on.
+        let large = LETTER.replace("body", &"line\r\n".repeat(1000));
+        let (got, count) = letter(&format!("{large}{}QUIT\r\n", &LETTER[8..]));
+        assert_eq!(codes(&got), "220 250 250 250 354 552 250 250 354 250 221");
+        assert_eq!(count, 1);
+        let loops = LETTER.replace("Subject", &format!("{}Subject", "Received: x\r\n".repeat(26)));
+        assert_eq!(codes(&letter(&loops).0), "220 250 250 250 354 554");
+    }
+
+    /// Whatever comes, the server ends, and says nothing that is not a reply.
+    #[test]
+    fn damage_ends_a_conversation_at_worst() {
+        let mut seed = 0x9e37_79b9_u32;
+        let mut next = |most: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % most
+        };
+        let parts: [&[u8]; 9] = [b"\r\n", b"\n", b"\r", b".", b"\0", b"\xff", b"<", b"\"", b"MAIL FROM:<>\r\n"];
+        for _ in 0..200 {
+            let mut text = format!("{LETTER}VRFY ann\r\n{}", &LETTER[8..]).into_bytes();
+            for _ in 0..=next(4) {
+                let at = next(text.len());
+                match next(3) {
+                    0 => text[at] = next(256) as u8,
+                    1 => drop(text.drain(at..(at + next(20)).min(text.len()))),
+                    _ => drop(text.splice(at..at, parts[next(parts.len())].iter().copied())),
+                }
+            }
+            let (got, count) = hold("192.0.2.1", &text, "damage");
+            assert!(count <= 3);
+            for line in got.lines() {
+                let fine = line.len() <= 512 && line.as_bytes()[..3].iter().all(u8::is_ascii_digit);
+                assert!(fine && line.bytes().all(|b| (b' '..=b'~').contains(&b)), "{line:?}");
+            }
+        }
+    }
 }

@@ -73,7 +73,7 @@ impl Policy {
         Ok(Self::parse(&relays?, &access?))
     }
 
-    fn parse(relays: &[u8], access: &[u8]) -> Self {
+    pub fn parse(relays: &[u8], access: &[u8]) -> Self {
         let lines = |text: &[u8]| -> Vec<Vec<u8>> {
             text.split(|&b| b == b'\n')
                 .map(|line| line.trim_ascii().to_vec())
