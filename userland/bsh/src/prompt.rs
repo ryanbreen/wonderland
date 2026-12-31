@@ -682,18 +682,14 @@ fn wait_for_key(
     raw: &mut Raw,
 ) -> io::Result<Waited> {
     // What was typed after the key waits, and what was pasted with it is gone.
-    let after_key = |drawing: &mut Drawing, first: Option<u8>| {
-        let mut seen = false;
-        let pastes = drawing.editor.is_pasting();
-        let rest = after_signal(&raw.modes, first, pastes, || {
-            std::mem::replace(&mut seen, true)
-        })?;
+    let after_key = |drawing: &mut Drawing| {
+        let rest = after_signal(&raw.modes, drawing.editor.is_pasting(), || false)?;
         drawing.editor.drop_paste();
         drawing.editor.queue_all(&rest);
         Ok(Waited::Signal)
     };
     if shell.is_interrupted() {
-        return after_key(drawing, None);
+        return after_key(drawing);
     }
     let pastes = drawing.editor.is_pasting();
     if !pastes && window() != drawing.editor.size {
@@ -730,11 +726,14 @@ fn wait_for_key(
             return Ok(Waited::Again);
         }
     }
+    if shell.is_interrupted() {
+        return after_key(drawing);
+    }
     let mut byte = [0];
     match sys::read(0, &mut byte) {
         Ok(0) => Ok(Waited::End),
-        // It came after the key, and belongs to the next line.
-        Ok(_) if shell.is_interrupted() => after_key(drawing, Some(byte[0])),
+        // It came before Ctrl-C, and is gone with the line.
+        Ok(_) if shell.is_interrupted() => Ok(Waited::Again),
         // A line that is typed ahead can be for a command, so the terminal still makes a newline
         // of a carriage return. Both are Enter.
         Ok(_) if byte[0] == b'\n' && !pastes => Ok(Waited::Key(b'\r')),

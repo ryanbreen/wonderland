@@ -110,68 +110,107 @@ pub fn window() -> (usize, usize) {
     (or(size.ws_row, 24), or(size.ws_col, 80))
 }
 
-/// Read the byte of a key that has come, with the present modes of the terminal. Without a
-/// result, the terminal is gone.
+/// What the terminal had for a read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Key {
+    Byte(u8),
+    /// The terminal is gone.
+    End,
+    /// A key sent a signal. What was typed before it is gone.
+    Signal,
+}
+
+/// Read the byte of a key that has come, with the present modes of the terminal. `signaled`
+/// says whether a key has sent a signal that ends the line.
 ///
 /// The terminal forgets the keys before Ctrl-C, also one that a wait has just told of. The read
 /// would then wait for the next key, and nobody would see the signal. So it does not wait, and
 /// a key that is gone counts as an interrupted read.
-pub fn read_key(modes: &Termios) -> io::Result<Option<u8>> {
+pub fn read_key(modes: &Termios, signaled: &mut dyn FnMut() -> bool) -> io::Result<Key> {
     let mut now = *modes;
     now.c_cc[cc::VMIN] = 0;
     let set = |modes| set_terminal_attributes(io::stdin().as_fd(), TCSANOW, modes);
     // This fails when the connection has ended, and the read then says so.
     let _ = set(&now);
     let mut byte = [0];
-    let mut read = || {
+    let result = in_order(signaled, || {
         // An end stays there, and a key can come between the read and the look.
         for _ in 0..3 {
             if sys::read(0, &mut byte)? > 0 {
-                return Ok(Some(byte[0]));
+                return Ok(Key::Byte(byte[0]));
             }
             if !ready(Duration::ZERO)? {
                 return Err(io::ErrorKind::Interrupted.into());
             }
         }
-        Ok(None)
-    };
-    let result = read();
+        Ok(Key::End)
+    });
     let _ = set(modes);
     result
+}
+
+/// Read a key, but not one from before a signal. The shell can have it already when the signal
+/// comes, and the terminal then has nothing left to forget. So a look right before the read and
+/// one after it tell that key from the first one after the signal, which stays in the terminal.
+fn in_order(
+    signaled: &mut dyn FnMut() -> bool,
+    read: impl FnOnce() -> io::Result<Key>,
+) -> io::Result<Key> {
+    if signaled() {
+        return Ok(Key::Signal);
+    }
+    let key = read();
+    if signaled() {
+        return Ok(Key::Signal);
+    }
+    key
 }
 
 /// Drop the rest of a paste after a key in it sent a signal, because the
 /// terminal dropped its start. Other input comes back.
 pub fn after_signal(
     modes: &Termios,
-    first: Option<u8>,
-    mut pastes: bool,
+    pastes: bool,
     mut signaled: impl FnMut() -> bool,
 ) -> io::Result<Vec<u8>> {
-    let mut text: Vec<u8> = first.into_iter().collect();
+    let read = |signaled: &mut dyn FnMut() -> bool| read_key(modes, signaled);
+    typed_after(pastes, &mut signaled, ready, read)
+}
+
+fn typed_after(
+    mut pastes: bool,
+    signaled: &mut dyn FnMut() -> bool,
+    mut ready: impl FnMut(Duration) -> io::Result<bool>,
+    mut read: impl FnMut(&mut dyn FnMut() -> bool) -> io::Result<Key>,
+) -> io::Result<Vec<u8>> {
+    let mut text: Vec<u8> = Vec::new();
+    let start = |text: &[u8]| text.windows(PASTE.len()).rposition(|part| part == PASTE);
     loop {
-        if text.ends_with(PASTE_END) {
-            let starts = text.windows(PASTE.len()).rposition(|part| part == PASTE);
-            if pastes || starts.is_none() {
-                text.clear();
-                pastes = false;
-            }
+        if text.ends_with(PASTE_END) && (pastes || start(&text).is_none()) {
+            text.clear();
+            pastes = false;
         }
         let time = match (pastes, text.is_empty()) {
             (true, _) => REST[2],
             (_, false) => REST[1],
             _ => REST[0],
         };
-        if !ready(time)? {
-            // The next one in the same paste ends the wait as well.
-            if signaled() {
-                continue;
-            }
+        let key = if ready(time)? {
+            read(signaled)
+        } else if signaled() {
+            Ok(Key::Signal)
+        } else {
             return Ok(if pastes { Vec::new() } else { text });
-        }
-        match read_key(modes) {
-            Ok(None) => return Ok(text),
-            Ok(Some(byte)) => text.push(byte),
+        };
+        match key {
+            Ok(Key::End) => return Ok(text),
+            Ok(Key::Byte(byte)) => text.push(byte),
+            // Another one, for which the terminal forgot the keys since the first. It can be in
+            // a paste that began after that.
+            Ok(Key::Signal) => {
+                pastes |= start(&text).is_some_and(|at| !text[at..].ends_with(PASTE_END));
+                text.clear();
+            }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
@@ -288,5 +327,62 @@ impl Drawing<'_> {
         if !self.out.is_empty() {
             to.show(&std::mem::take(&mut self.out));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{in_order, typed_after, Key};
+    use std::{cell::Cell, collections::VecDeque, time::Duration};
+
+    /// The shell has the first key when Ctrl-C comes, or has yet to read it, or no signal comes.
+    #[test]
+    fn a_key_before_a_signal_is_gone() {
+        let came = Cell::new(false);
+        let mut signaled = || came.replace(false);
+        let late = in_order(&mut signaled, || {
+            came.set(true);
+            Ok(Key::Byte(b'a'))
+        });
+        assert_eq!(late.unwrap(), Key::Signal);
+        came.set(true);
+        let early = in_order(&mut signaled, || panic!("the key is from after the signal"));
+        assert_eq!(early.unwrap(), Key::Signal);
+        let alone = in_order(&mut signaled, || Ok(Key::Byte(b'b')));
+        assert_eq!(alone.unwrap(), Key::Byte(b'b'));
+    }
+
+    /// What stays of the keys after Ctrl-C, where `^` is another one.
+    fn left(pastes: bool, typed: &str) -> String {
+        let keys: Cell<VecDeque<u8>> = Cell::new(typed.bytes().collect());
+        let next = || {
+            let mut all = keys.take();
+            let key = all.pop_front();
+            keys.set(all);
+            key
+        };
+        let ready = |_: Duration| {
+            let all = keys.take();
+            let some = !all.is_empty();
+            keys.set(all);
+            Ok(some)
+        };
+        let read = |_: &mut dyn FnMut() -> bool| {
+            Ok(match next() {
+                Some(b'^') => Key::Signal,
+                key => Key::Byte(key.unwrap()),
+            })
+        };
+        let text = typed_after(pastes, &mut || false, ready, read).unwrap();
+        String::from_utf8(text).unwrap()
+    }
+
+    #[test]
+    fn only_what_comes_after_the_last_signal_stays() {
+        assert_eq!(left(false, "ls"), "ls");
+        assert_eq!(left(false, "ls^pwd"), "pwd");
+        assert_eq!(left(true, "rest\x1b[201~ls"), "ls");
+        assert_eq!(left(false, "\x1b[200~one^two\x1b[201~ls"), "ls");
+        assert_eq!(left(false, "\x1b[200~one\x1b[201~^ls"), "ls");
     }
 }

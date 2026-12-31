@@ -591,7 +591,12 @@ impl Traps {
         self.keys.is_some()
     }
 
-    /// Whether a key has sent a signal since the last call.
+    /// Whether a key has sent a signal that nobody has asked about.
+    pub fn key_signals(&self) -> bool {
+        self.keys.is_some_and(|old| old != KEYS.map(caught))
+    }
+
+    /// The same, and the next call does not count it again.
     pub fn key_signaled(&mut self) -> bool {
         let now = KEYS.map(caught);
         let old = self.keys.as_mut();
@@ -625,7 +630,8 @@ impl Traps {
         if self.actions.contains_key(&EXIT) {
             self.apply_to(FATAL);
         }
-        ends.into_iter().find(|&number| leaving && self.has_come(number))
+        ends.into_iter()
+            .find(|&number| leaving && self.has_come(number))
     }
 
     /// Become a subshell's traps. With `muted`, the keyboard does not reach
