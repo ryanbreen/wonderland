@@ -1,0 +1,58 @@
+debugfs: logdump
+Journal starts at block 1, transaction 1
+Found expected sequence 1, type 1 (descriptor block) at block 1
+Found expected sequence 1, type 2 (commit block) at block 3
+No magic number at block 4: end of journal.
+
+*** Fast Commit Area ***
+tag HEAD, features 0x0, tid 2
+tag INODE, inode 18
+tag ADD_RANGE, inode 18, lblk 0, pblk 1900, len 3
+tag CREAT_DENTRY, parent 13, ino 18, name "new"
+tag INODE, inode 18
+tag TAIL, tid 2
+tag ADD_RANGE, inode 18, lblk 3, pblk 1903, len 9
+tag INODE, inode 18
+tag TAIL, tid 2
+tag ADD_ENTRY, parent 13, ino 14, name "link1"
+tag INODE, inode 14
+tag TAIL, tid 2
+tag ADD_ENTRY, parent 13, ino 15, name "f2new"
+tag DEL_ENTRY, parent 13, ino 15, name "f2"
+tag INODE, inode 15
+tag TAIL, tid 2
+tag ADD_RANGE, inode 18, lblk 1, pblk 1901, len 1
+tag DEL_RANGE, inode 18, lblk 2, len 2147483647
+tag DEL_RANGE, inode 18, lblk -2147483647, len 2147483646
+tag INODE, inode 18
+tag TAIL, tid 2
+debugfs: logdump -a
+Journal starts at block 1, transaction 1
+Found expected sequence 1, type 1 (descriptor block) at block 1
+Dumping descriptor block, sequence 1, at block 1:
+  FS block 5 logged at journal block 2 (flags 0x8)
+Found expected sequence 1, type 2 (commit block) at block 3
+No magic number at block 4: end of journal.
+
+*** Fast Commit Area ***
+tag HEAD, features 0x0, tid 2
+tag INODE, inode 18
+tag ADD_RANGE, inode 18, lblk 0, pblk 1900, len 3
+tag CREAT_DENTRY, parent 13, ino 18, name "new"
+tag INODE, inode 18
+tag TAIL, tid 2
+tag ADD_RANGE, inode 18, lblk 3, pblk 1903, len 9
+tag INODE, inode 18
+tag TAIL, tid 2
+tag ADD_ENTRY, parent 13, ino 14, name "link1"
+tag INODE, inode 14
+tag TAIL, tid 2
+tag ADD_ENTRY, parent 13, ino 15, name "f2new"
+tag DEL_ENTRY, parent 13, ino 15, name "f2"
+tag INODE, inode 15
+tag TAIL, tid 2
+tag ADD_RANGE, inode 18, lblk 1, pblk 1901, len 1
+tag DEL_RANGE, inode 18, lblk 2, len 2147483647
+tag DEL_RANGE, inode 18, lblk -2147483647, len 2147483646
+tag INODE, inode 18
+tag TAIL, tid 2

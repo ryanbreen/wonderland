@@ -188,7 +188,7 @@ fn text(out: &mut impl Write, label: &str, value: &[u8]) -> Result<()> {
 fn amount(mut kilobytes: usize, units: [&str; 5]) -> String {
     let mut unit = 0;
     while kilobytes >= 8192 && unit + 1 < units.len() {
-        kilobytes = (kilobytes + 512) >> 10;
+        kilobytes = kilobytes.wrapping_add(512) >> 10;
         unit += 1;
     }
     format!("{kilobytes}{}", units[unit])
@@ -331,7 +331,7 @@ impl Disk {
         };
         row(out, "Filesystem OS type:", system)?;
         row(out, "Inode count:", long(sb, 0))?;
-        row(out, "Block count:", self.blocks)?;
+        row(out, "Block count:", self.wide(4, 0x150))?;
         row(out, "Reserved block count:", self.wide(8, 0x154))?;
         let some = |out: &mut _, label, value: usize| match value {
             0 => Ok(()),

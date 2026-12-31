@@ -1,0 +1,3 @@
+debugfs 1.47.2 (1-Jan-2025)
+disk: if you specify the superblock, you must also specify the block size
+stats: Filesystem not open

@@ -1,0 +1,63 @@
+debugfs: stat big
+Inode: 12   Type: regular    Mode:  0644   Flags: 0x80000
+Generation: 0    Version: 0x00000000:00000000
+User:     0   Group:     0   Project:     0   Size: 18893
+File ACL: 0
+Links: 1   Blockcount: 38
+Fragment:  Address: 0    Number: 0    Size: 0
+ ctime: 0x6b2e4108:00000000 -- Fri Dec 25 10:10:16 2026
+ atime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+ mtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+crtime: 0x6553f100:00000000 -- Tue Nov 14 22:13:20 2023
+Size of extra inode fields: 32
+Inode checksum: 0x232c736e
+EXTENTS:
+(0-1):17-18, (2-16):20-34, (17-18):43-44
+debugfs: punch big 3 5
+debugfs: ex big
+Level Entries       Logical      Physical Length Flags
+ 0/ 0   1/  4     0 -     1    17 -    18      2 
+ 0/ 0   2/  4     2 -     2    20 -    20      1 
+ 0/ 0   3/  4     6 -    16    24 -    34     11 
+ 0/ 0   4/  4    17 -    18    43 -    44      2 
+debugfs: punch big 9
+debugfs: ex big
+Level Entries       Logical      Physical Length Flags
+ 0/ 0   1/  3     0 -     1    17 -    18      2 
+ 0/ 0   2/  3     2 -     2    20 -    20      1 
+ 0/ 0   3/  3     6 -     8    24 -    26      3 
+debugfs: punch big 5 2
+debugfs: punch none 1
+debugfs: fallocate big x
+debugfs: expand note
+debugfs: expand empty
+debugfs: ls -l empty
+     13   40755 (2)      0      0    2048 14-Nov-2023 22:13 .
+      2   40755 (2)      0      0    1024 14-Nov-2023 22:13 ..
+      0       0 (0)      0      0       0                   
+
+debugfs: freeb 90 3
+debugfs: testb 90 5
+Block 90 not in use
+Block 91 not in use
+Block 92 not in use
+Block 93 not in use
+Block 94 not in use
+debugfs: setb 90 2
+debugfs: testb 90 5
+Block 90 marked in use
+Block 91 marked in use
+Block 92 not in use
+Block 93 not in use
+Block 94 not in use
+debugfs: setb 91
+debugfs: ffb 3 90
+Free blocks found: 92 93 94 
+debugfs: seti <20> 2
+debugfs: testi <21>
+Inode 21 is marked in use
+debugfs: freei <20> 2
+debugfs: testi <21>
+Inode 21 is not in use
+debugfs: ffi
+Free inode found: 17

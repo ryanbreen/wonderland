@@ -308,9 +308,9 @@ impl Wanted {
         }
         if on[0] & ORPHAN_FILE != 0 {
             let usual = crate::make::orphan_blocks(disk.blocks);
-            let given =
-                self.orphans
-                    .map(|(n, bytes)| if bytes { n.div_ceil(disk.size) } else { n });
+            let given = self
+                .orphans
+                .map(|(n, bytes)| if bytes { n.div_ceil(disk.size) } else { n });
             work.orphans = Some(given.unwrap_or(usual));
         }
         if mounted && (checked || work != Work::default() || size.is_some()) {

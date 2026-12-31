@@ -16,7 +16,6 @@ debugfs: undel <2> x
 debugfs: kill_file <2>
 debugfs: clri none
 debugfs: sif note mtime 20231345
-debugfs: sif note checksum 1
 debugfs: sif none uid 1
 debugfs: ls
  2  (12) .    2  (12) ..    11  (20) lost+found    12  (12) big   

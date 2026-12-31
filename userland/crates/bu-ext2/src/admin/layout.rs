@@ -263,6 +263,7 @@ impl Disk {
             given: None,
             saved: None,
             kept: Kept::default(),
+            odd: Default::default(),
             sb,
         };
         disk.known(how)?;
@@ -480,6 +481,15 @@ impl Disk {
             None
         }
     }
+    /// How many blocks a file can have, by how its inode leads to them.
+    pub(super) fn reach(&self, inode: &[u8]) -> usize {
+        let per = self.size / 4;
+        if super::files::has_extents(inode) {
+            u32::MAX as usize
+        } else {
+            12 + per + per.pow(2) + per.pow(3)
+        }
+    }
     /// The blocks of a group, the last of which may be cut short.
     pub(super) fn span(&self, g: usize) -> std::ops::Range<usize> {
         let base = self.base(g);
@@ -569,8 +579,9 @@ impl Disk {
             return Ok(block.clone());
         }
         let origin = self.origin(n);
-        if self.saved.is_some() && origin == n {
-            return Err(SHORT.into());
+        if let Some(saved) = self.saved.as_ref().filter(|_| origin == n) {
+            let data = saved.data.as_ref().ok_or(SHORT)?;
+            return read(&mut data.try_clone()?, n * self.size, self.size);
         }
         read(f, origin * self.size, self.size)
     }
@@ -628,7 +639,7 @@ impl Disk {
     }
     pub(super) fn check_inode(&self, n: usize, inode: &[u8]) -> Result<()> {
         // An inode that was never used has no checksum.
-        if !self.verifies() || inode.iter().all(|&b| b == 0) {
+        if !self.verifies() || self.odd.contains(&n) || inode.iter().all(|&b| b == 0) {
             return Ok(());
         }
         if inode_sum(self.seed, n, inode) == stored_sum(inode) {
@@ -697,6 +708,26 @@ pub(super) fn held(f: &File, size: usize, blocks: usize) -> Result<usize> {
         0 => blocks,
         bytes => bytes.div_ceil(size),
     })
+}
+impl Disk {
+    /// How many blocks an inode says it has, whatever unit it counts in.
+    pub(super) fn held(&self, inode: &[u8]) -> usize {
+        let high = if self.restrict() & HUGE_FILE != 0 {
+            word(inode, 0x74)
+        } else {
+            0
+        };
+        let count = long(inode, 28) | high << 32;
+        if self.whole_blocks(inode) {
+            count
+        } else {
+            count / (self.size / 512)
+        }
+    }
+    /// Whether an inode counts blocks, and not sectors of 512 bytes.
+    pub(super) fn whole_blocks(&self, inode: &[u8]) -> bool {
+        self.restrict() & HUGE_FILE != 0 && long(inode, 32) & 0x4_0000 != 0
+    }
 }
 /// The number that the checksums of metadata start from.
 pub(super) fn seed_of(sb: &[u8]) -> u32 {

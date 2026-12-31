@@ -1,0 +1,6 @@
+debugfs: ls
+debugfs: open disk
+debugfs: pwd
+[pwd]   INODE:      2  PATH: /
+[root]  INODE:      2  PATH: /
+debugfs: xyzzy

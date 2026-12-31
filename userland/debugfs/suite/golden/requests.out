@@ -1,4 +1,12 @@
 debugfs: help
+params
+    Show the open volume, and whether it can be changed (show_debugfs_params, params).
+open [-ciefDw] [-s SUPERBLOCK] [-b BYTES] [-d DEVICE] [-z LOG] IMAGE
+    Open a volume, which -w allows to change (open_filesys, open).
+close [-a]
+    Write what was changed, and close the volume (close_filesys, close).
+init_filesys IMAGE BLOCKS
+    Write a superblock and descriptors for nothing, and lose what IMAGE has (init_filesys).
 stats [-h]
     Show the superblock, and without -h the groups (show_super_stats, stats).
 ncheck [-c] INODE...
@@ -57,12 +65,90 @@ logdump [-acsOS] [-n COUNT] [-b BLOCK] [-i FILE] [-f JOURNAL] [OUTPUT]
     Show what the journal holds (logdump).
 htree_dump DIRECTORY
     Show the index of a directory (htree_dump, htree).
-dx_hash [-v] [-h half_md4|tea] [-s SEED] NAME
+dx_hash [-cv] [-h half_md4|tea] [-s SEED] [-e ENCODING] NAME
     Show the hash of a name, by which an index is in order (dx_hash, hash).
-bmap FILE NUMBER
-    Find where a block of a file is stored (bmap).
+bmap [-a] FILE NUMBER [BLOCK]
+    Find where a block of a file is stored; -a gives it one, and BLOCK sets it (bmap).
 imap FILE
     Find where an inode is stored (imap).
+ea_list FILE
+    List the extended attributes of a file (ea_list).
+ea_get [-rxCV] FILE NAME, or ea_get -f DEST [-r] FILE NAME
+    Show an attribute, or write its value to a file (ea_get).
+ea_set [-r] FILE NAME VALUE, or ea_set -f SOURCE [-r] FILE NAME
+    Give a file an attribute (ea_set).
+ea_rm FILE NAME...
+    Take attributes from a file (ea_rm).
+extents [-ln] FILE
+    Show the tree of extents of a file; -l only the leaves, and -n only the nodes (dump_extents, extents, ex).
+filefrag [-dvr] [FILE]
+    Tell in how many pieces files are stored (filefrag).
+freefrag [-c KIB]
+    Show in what pieces the free space is (freefrag, e2freefrag).
+punch FILE START [END]
+    Free the blocks of a file from START to END, or all from START on (punch, truncate).
+fallocate FILE START [END]
+    Give a file blocks where it has none (fallocate).
+expand DIRECTORY
+    Give a directory one more block (expand_dir, expand).
+dirsearch DIRECTORY NAME
+    Find where an entry of a directory is stored (dirsearch).
+ffb [COUNT [GOAL]]
+    Find blocks that nothing uses, from GOAL on (find_free_block, ffb).
+ffi [DIRECTORY [MODE]]
+    Find an inode that nothing uses (find_free_inode, ffi).
+freeb BLOCK [COUNT]
+    Have the bitmap say that blocks are free (freeb).
+setb BLOCK [COUNT]
+    Have the bitmap say that blocks are in use (setb).
+freei FILE [COUNT]
+    Have the bitmap say that inodes are free (freei).
+seti FILE [COUNT]
+    Have the bitmap say that inodes are in use (seti).
+copy_inode FROM TO
+    Copy one inode over another one (copy_inode).
+mi FILE
+    Ask for new values of the fields of an inode (modify_inode, mi).
+id [-b | -e | -x] FILE
+    Show the bytes of an inode, or its blocks, its end, or its attributes (inode_dump, idump, id).
+bd [-x] [-f FILE] BLOCK
+    Show the bytes of a block, or its attributes (block_dump, bdump, bd).
+zap [-f FILE] [-o OFFSET] [-l LENGTH] [-p PATTERN] [-b BIT] BLOCK
+    Fill a block or a part of it, or flip one bit (zap_block, zap).
+set_bg GROUP FIELD VALUE, or set_bg -l to list the fields
+    Change the descriptor of a group (set_block_group, set_bg).
+feature [[-]NAME...]
+    Show the features, or turn them on and off (feature, features).
+supported_features [NAME]
+    List the features that are known (supported_features).
+dirty [-clean]
+    Have the superblock say that the volume is to be checked, or that it is not (dirty_filesys, dirty).
+orphan
+    List the files that were deleted while they were open (orphan_inodes, orphan).
+dump_unused
+    Show the free blocks that hold something (dump_unused).
+lq user|group|project
+    List what each user, group, or project has, and may have (list_quota, lq).
+gq user|group|project ID
+    Show the same for one of them (get_quota, gq).
+dump_mmp [BLOCK]
+    Show the block that says which host uses the volume (dump_mmp).
+smmp FIELD VALUE, smmp clear, or smmp -l to list the fields
+    Change that block (set_mmp_value, smmp).
+jo [-c] [-v VERSION] [-f JOURNAL]
+    Open the journal to write to it; -c gives it checksums (journal_open, jo).
+jw [-b BLOCKS] [-r BLOCKS] [-c] [SOURCE]
+    Write a transaction with new contents for blocks (-b), or without older ones (-r) (journal_write, jw).
+jc
+    Close the journal (journal_close, jc).
+jr
+    Write what the journal holds to its place (journal_run, jr).
+chroot DIRECTORY
+    Have paths begin at another directory (change_root_directory, chroot).
+lcd DIRECTORY
+    Enter a directory of the system (lcd).
+set_current_time TIME
+    Set what goes for the time (set_current_time).
 help
     List the requests (list_requests, lr, help, ?).
 quit
@@ -98,6 +184,8 @@ Inode fields supported by the set_inode command:
 	faddr                    	unsigned integer
 	frag                     	unsigned integer
 	fsize                    	unsigned integer
+	checksum[_hi|_lo]        	unknown
+	author                   	unsigned integer
 	extra_isize              	unsigned integer
 	ctime_extra              	unsigned integer
 	mtime_extra              	unsigned integer
@@ -105,12 +193,98 @@ Inode fields supported by the set_inode command:
 	crtime[_hi|_lo]          	date/time
 	crtime_extra             	unsigned integer
 	projid                   	unsigned integer
+	bmap[]                   	set physical->logical block map
 debugfs: ssv
 debugfs: ssv -l
-mnt_count       0 to 65535
-max_mnt_count   -32768 to 32767
-volume_name     at most 16 bytes
-last_mounted    at most 64 bytes
+Superblock fields supported by the set_super_value command:
+	inodes_count             	unsigned integer
+	blocks_count[_hi|_lo]    	unsigned integer
+	r_blocks_count[_hi|_lo]  	unsigned integer
+	free_blocks_count[_hi|_lo]	unsigned integer
+	free_inodes_count        	unsigned integer
+	first_data_block         	unsigned integer
+	log_block_size           	unsigned integer
+	log_cluster_size         	integer
+	blocks_per_group         	unsigned integer
+	clusters_per_group       	unsigned integer
+	inodes_per_group         	unsigned integer
+	mtime[_hi|_lo]           	date/time
+	wtime[_hi|_lo]           	date/time
+	mnt_count                	unsigned integer
+	max_mnt_count            	integer
+	state                    	unsigned integer
+	errors                   	unsigned integer
+	minor_rev_level          	unsigned integer
+	lastcheck[_hi|_lo]       	date/time
+	checkinterval            	unsigned integer
+	creator_os               	unsigned integer
+	rev_level                	unsigned integer
+	def_resuid               	unsigned integer
+	def_resgid               	unsigned integer
+	first_ino                	unsigned integer
+	inode_size               	unsigned integer
+	block_group_nr           	unsigned integer
+	feature_compat           	unsigned integer
+	feature_incompat         	unsigned integer
+	feature_ro_compat        	unsigned integer
+	uuid                     	UUID
+	volume_name              	string
+	last_mounted             	string
+	algorithm_usage_bitmap   	unsigned integer
+	prealloc_blocks          	unsigned integer
+	prealloc_dir_blocks      	unsigned integer
+	reserved_gdt_blocks      	unsigned integer
+	journal_uuid             	UUID
+	journal_inum             	unsigned integer
+	journal_dev              	unsigned integer
+	last_orphan              	unsigned integer
+	hash_seed                	UUID
+	def_hash_version         	hash algorithm
+	jnl_backup_type          	unsigned integer
+	desc_size                	unsigned integer
+	default_mount_opts       	unsigned integer
+	first_meta_bg            	unsigned integer
+	mkfs_time[_hi|_lo]       	date/time
+	jnl_blocks[17]           	unsigned integer
+	min_extra_isize          	unsigned integer
+	want_extra_isize         	unsigned integer
+	flags                    	unsigned integer
+	raid_stride              	unsigned integer
+	mmp_interval             	unsigned integer
+	mmp_block                	unsigned integer
+	raid_stripe_width        	unsigned integer
+	log_groups_per_flex      	unsigned integer
+	kbytes_written           	unsigned integer
+	snapshot_inum            	unsigned integer
+	snapshot_id              	unsigned integer
+	snapshot_r_blocks_count  	unsigned integer
+	snapshot_list            	unsigned integer
+	mount_opts               	string
+	usr_quota_inum           	unsigned integer
+	grp_quota_inum           	unsigned integer
+	prj_quota_inum           	unsigned integer
+	overhead_clusters        	unsigned integer
+	backup_bgs[2]            	unsigned integer
+	checksum                 	unsigned integer
+	checksum_type            	unsigned integer
+	encryption_level         	unsigned integer
+	error_count              	unsigned integer
+	first_error_time[_hi|_lo]	date/time
+	first_error_ino          	unsigned integer
+	first_error_block        	unsigned integer
+	first_error_func         	string
+	first_error_line         	unsigned integer
+	last_error_time[_hi|_lo] 	date/time
+	last_error_ino           	unsigned integer
+	last_error_block         	unsigned integer
+	last_error_func          	string
+	last_error_line          	unsigned integer
+	encrypt_algos[4]         	unsigned integer
+	encrypt_pw_salt          	UUID
+	lpf_ino                  	unsigned integer
+	checksum_seed            	unsigned integer
+	encoding                 	encoding
+	orphan_file_inum         	unsigned integer
 debugfs: stats -z
 debugfs: zap_block note
 debugfs: stat <0>

@@ -184,6 +184,11 @@
     {"id":"no-encoding","argv":["-d","-s","LABEL","disk"],"source":"gnu","fixture":"odd-label"},
     {"id":"no-encoding-export","argv":["-d","-o","export","-s","LABEL","disk"],"source":"gnu","fixture":"odd-label"},
     {"id":"low-size","argv":["-p","-O","0","-S","1K","disk"],"source":"gnu","fixture":"odd-label"},
-    {"id":"low-first-fails","argv":["-p","disk","missing",".","disk"],"source":"gnu","fixture":"odd-label"}
+    {"id":"low-first-fails","argv":["-p","disk","missing",".","disk"],"source":"gnu","fixture":"odd-label"},
+    {"id": "others", "argv": ["bcachefs", "second", "crc64", "xxhash", "ddf", "refs", "mac"], "source": "gnu", "fixture": "others"},
+    {"id": "others-low", "argv": ["-p", "-o", "export", "bcachefs", "second", "crc64", "xxhash", "ddf", "refs", "mac"], "source": "gnu", "fixture": "others"},
+    {"id": "others-udev", "argv": ["-p", "-o", "udev", "bcachefs", "second", "crc64", "xxhash", "ddf", "refs", "mac"], "source": "gnu", "fixture": "others"},
+    {"id": "others-damaged", "argv": ["-p", "bad-xxhash", "bad-crc64", "no-header"], "source": "gnu", "fixture": "others"},
+    {"id": "others-raid", "argv": ["-p", "-u", "raid", "ddf", "bcachefs"], "source": "gnu", "fixture": "others"}
   ]
 }

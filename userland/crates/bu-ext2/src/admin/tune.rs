@@ -296,6 +296,7 @@ impl Changes {
                 },
                 // Everything moves, so all of it is looked at first.
                 trusted: false,
+                any: false,
                 stride: None,
                 time: super::now()?,
                 bars: false,
@@ -500,7 +501,7 @@ fn mount(disk: &mut Disk, options: &OsStr) -> Result<()> {
     Ok(())
 }
 
-fn random() -> Result<[u8; 16]> {
+pub(super) fn random() -> Result<[u8; 16]> {
     let mut seed = [0; 16];
     if bu_sys::random_bytes(&mut seed)? != 16 {
         return Err(refused("short random read"));
@@ -822,6 +823,7 @@ fn copies_past_group_65535_are_written() {
         given: None,
         saved: None,
         kept: layout::Kept::default(),
+        odd: Default::default(),
     };
     // By mke2fs, by the lower half, and by nothing. A wrong one stops it.
     for (named, good) in [(65535, true), (last & 65535, true), (0, true), (7, false)] {

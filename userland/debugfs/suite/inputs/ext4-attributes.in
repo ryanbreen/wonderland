@@ -1,0 +1,14 @@
+ea_set note user.a hello
+ea_set note user.long "a value that has more than a few characters, so that it is shown in lines of sixteen"
+ea_list note
+ea_get note user.a
+ea_get -x note user.a
+ea_get -C note user.long
+ea_get -V note user.a
+ea_get -r note user.a
+ea_set note trusted.t y
+ea_set note user. b
+ea_rm note user.a user.none
+ea_get note user.a
+ea_list note
+ea_set none user.a b

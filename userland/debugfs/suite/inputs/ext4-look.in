@@ -1,0 +1,39 @@
+params
+extents numbers
+ex -l parts
+ex -n parts
+filefrag numbers
+filefrag -v parts
+filefrag -r
+filefrag dir
+freefrag
+freefrag -c 4
+dirsearch many none
+dirsearch dir deep
+dirsearch many a-long-name-number-1
+ffb
+ffb 4 9000
+ffi
+ffi dir
+orphan
+ea_list small
+ea_list long
+ea_get small user.none
+id short
+id -b short
+id -e short
+id -x short
+bd 9
+bd -f long 0
+supported_features extents
+supported_features nothing
+feature
+lq user
+dump_mmp
+testb 1 5
+imap many
+bmap parts 0
+set_current_time 20240102030405
+mkdir x
+ea_set small user.a b
+freeb 100

@@ -241,23 +241,24 @@ fn attributes(path: &Path) -> Result<Vec<Attribute>> {
     Ok(found)
 }
 /// The number that ext4 has for the start of a name, by its documentation.
-fn numbered(name: &[u8]) -> Option<(u8, &[u8])> {
-    let known: [(&[u8], u8); 6] = [
+pub(crate) fn numbered(name: &[u8]) -> Option<(u8, &[u8])> {
+    let known: [(&[u8], u8); 8] = [
         (b"system.posix_acl_access", 2),
         (b"system.posix_acl_default", 3),
         (b"user.", 1),
         (b"trusted.", 4),
         (b"security.", 6),
+        (b"system.richacl", 8),
         (b"system.", 7),
+        (b"gnu.", 10),
     ];
     known
         .into_iter()
         .find_map(|(start, number)| Some((number, name.strip_prefix(start)?)))
-        .filter(|(number, rest)| rest.is_empty() == matches!(number, 2 | 3))
 }
 /// An access control list as ext4 has it, where only the entries of a named user or
 /// group have a number, from that of the system.
-fn access_list(list: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn access_list(list: &[u8]) -> Option<Vec<u8>> {
     if list.len() < 4 || long(list, 0) != 2 || (list.len() - 4) % 8 != 0 {
         return None;
     }
