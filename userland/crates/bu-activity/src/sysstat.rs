@@ -254,7 +254,13 @@ impl Reader {
         // The date and the names follow, one field earlier in the first files of this form.
         let after = if tail == 11 { 60 } else { 64 };
         let known = [counts[..5] == [0, 0, 9, 2, 0], counts[6..8] == [36, 24]];
-        if size < 328 || forms[..2] != [1, 1] || !matches!(tail, 11 | 12) || known != [true; 2] {
+        let more = tail == 12 && counts[8] != 0;
+        if size < 328
+            || forms[..2] != [1, 1]
+            || !matches!(tail, 11 | 12)
+            || known != [true; 2]
+            || more
+        {
             return Err(other("in a form that is not known"));
         }
         if start[after + 2] != 8 {

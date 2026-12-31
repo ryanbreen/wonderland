@@ -7,6 +7,13 @@ use history::Record;
 use look::Ink;
 use sar::Text;
 
+/// What a picture says of the file.
+struct Header {
+    line: Vec<u8>,
+    host: Vec<u8>,
+    date: String,
+    zone: String,
+}
 struct Printer<'a, W> {
     w: &'a mut W,
     format: u8,
@@ -14,6 +21,9 @@ struct Printer<'a, W> {
     text: Text<'a>,
     document: Document,
     recorded: Option<System>,
+    /// For -g the readings, and the header of the picture.
+    picture: picture::Picture,
+    header: Option<Header>,
     /// The restart that ends the readings.
     end: Option<Record>,
 }
@@ -26,6 +36,8 @@ impl<'a, W: Write> Printer<'a, W> {
             document: Document::new(format == b'j', options.dec),
             options,
             recorded: None,
+            picture: picture::Picture::default(),
+            header: None,
             end: None,
         }
     }
@@ -73,6 +85,33 @@ impl<'a, W: Write> Printer<'a, W> {
             b'J' => format!("{date} {clock}"),
             _ => format!("{date} {clock} {zone}"),
         })
+    }
+    /// The header of a picture is that of the first record.
+    fn name_picture(&mut self, r: &Record) -> Result<()> {
+        if self.format != b'g' || self.header.is_some() {
+            return Ok(());
+        }
+        let system = self.system(r)?;
+        let date = self.moment(r)?;
+        let mut line = vec![];
+        header(&mut line, &date.date, count(r), &system)?;
+        let [_, host, ..] = system;
+        self.header = Some(Header {
+            line: line.trim_ascii_end().to_vec(),
+            host,
+            date: date.date,
+            zone: date.zone,
+        });
+        Ok(())
+    }
+    /// How far ahead of UTC the clock is that -T, -t, or -U asks for.
+    fn ahead(&self, r: &Record) -> Result<i64> {
+        let clock = self.moment(r)?.clock;
+        let clock = clock.split(':').try_fold(0, |sum, part| {
+            Ok::<_, io::Error>(sum * 60 + parse::<i64>(part.as_bytes())?)
+        })?;
+        let ahead = clock - (r.time % 86400) as i64;
+        Ok((ahead + 43200).rem_euclid(86400) - 43200)
     }
     /// The host, the interval, and the time, which start a line of -d or -p.
     fn lead(&mut self, r: &Record, interval: &str) -> Result<Vec<u8>> {
@@ -573,7 +612,11 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
         }
         // A comment without -C comes first in some files, and says which system it is.
         printer.system(&r)?;
+        printer.name_picture(&r)?;
         let chosen = chosen(o, r.time, &printer.moment(&r)?.clock)?;
+        if !statistics && printer.format == b'g' {
+            break;
+        }
         if document {
             printer
                 .document
@@ -618,6 +661,10 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
             if document && restarted {
                 let time = printer.moment(&r)?;
                 printer.document.restart(&time, r.cpus());
+            } else if printer.format == b'g' {
+                if restarted {
+                    printer.picture.restart();
+                }
             } else if restarted {
                 printer.event(&r, b"LINUX RESTART")?;
             } else if o.has(b'C') || o.extra.debug && printer.format == b'r' {
@@ -717,6 +764,9 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
                 } else if document {
                     let time = printer.moment(&r)?;
                     printer.document.reading(printer.w, &time, dt, &tables)?;
+                } else if printer.format == b'g' {
+                    let ahead = printer.ahead(&r)?;
+                    printer.picture.reading([old.time, r.time], ahead, tables);
                 } else {
                     printer.objects(&r, &tables)?;
                 }
@@ -766,6 +816,17 @@ fn replay(o: &Args, path: &Path, printer: &mut Printer<'_, impl Write>) -> Resul
         printer
             .document
             .finish(printer.w, statistics, o.has(b'C'))?;
+    }
+    if printer.format == b'g' {
+        // A file without a record names this system.
+        printer.name_picture(&Record::new(seconds()?))?;
+        if let Some(header) = &printer.header {
+            let about = [&header.host[..], header.date.as_bytes()];
+            let (line, zone) = (&header.line, &header.zone);
+            printer
+                .picture
+                .draw(printer.w, line, about, zone, &o.extra)?;
+        }
     }
     // What comes before the damage is in the report.
     records.failed.map_or(Ok(()), Err)

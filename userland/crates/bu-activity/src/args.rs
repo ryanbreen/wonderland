@@ -54,7 +54,8 @@ impl Extra {
                     continue;
                 }
                 b"hz" => {
-                    self.hertz = Some(number()?);
+                    let hertz = Some(number()?).filter(|n| *n > 0);
+                    self.hertz = Some(hertz.ok_or_else(bad)?);
                     continue;
                 }
                 b"autoscale" => &mut self.autoscale,

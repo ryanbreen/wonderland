@@ -156,9 +156,10 @@ Without one, the report is `-u`.
 
 ## Files of sysstat
 
-A data file that sar or sadc of sysstat 12 wrote, as in Debian 13, is read like one of Wonderland. No description of these files is published, and what is known of them comes from files of known systems. All 43 reports of sysstat 12.7.5 are known, and these files are refused with an error:
+A data file that sar or sadc of sysstat 11.7 to 12.7 wrote, as in Debian 13, is read like one of Wonderland. No description of these files is published, and what is known of them comes from files of known systems. All 43 reports of sysstat 12.7.5 are known, and these files are refused with an error:
 
-- those in the form of another version, whose number in the first line of the original's `sadf -H` is not 0x2175,
+- those of an older version, which `sadf -c` converts,
+- those of a newer version, if the number of their form is not 0x2175, as `sadf -H` prints it,
 - those of a system with longs of 4 bytes, and
 - those of a system with the other order of bytes.
 

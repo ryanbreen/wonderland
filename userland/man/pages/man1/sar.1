@@ -153,14 +153,18 @@ UTC makes the days of the daily files those of UTC.
 .B SA_DIR
 The folder of the daily files, in place of /var/log/sysstat.
 .SH FILES OF SYSSTAT
-A data file that sar or sadc of sysstat 12 wrote, as in Debian 13, is read like one of
+A data file that sar or sadc of sysstat 11.7 to 12.7 wrote, as in Debian 13, is read like one of
 Wonderland. No description of these files is published, and what is known of them comes
 from files of known systems. All 43 reports of sysstat 12.7.5 are known, and these files are
 refused with an error:
 .IP \(bu 2
-those in the form of another version, whose number in the first line of the original's
+those of an older version, which
+.B sadf \-c
+converts,
+.IP \(bu 2
+those of a newer version, if the number of their form is not 0x2175, as
 .B sadf \-H
-is not 0x2175,
+prints it,
 .IP \(bu 2
 those of a system with longs of 4 bytes, and
 .IP \(bu 2

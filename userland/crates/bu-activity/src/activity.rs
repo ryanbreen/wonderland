@@ -17,7 +17,7 @@ pub(super) struct Activity {
     pub tail: &'static str,
     /// The files that it needs, by the names that `gather` knows.
     pub sources: &'static [&'static str],
-    columns: &'static str,
+    pub columns: &'static str,
     rows: fn(&Interval) -> Vec<Row>,
 }
 const fn activity(

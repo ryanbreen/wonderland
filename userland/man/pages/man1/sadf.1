@@ -2,7 +2,7 @@
 .SH NAME
 sadf \- export recorded system activity
 .SH SYNOPSIS
-.B sadf [\-d | \-j | \-J | \-p | \-x] [OPTION ...] [INTERVAL [COUNT]] [FILE | \-DAYS] [\-\- REPORT ...]
+.B sadf [\-c | \-d | \-g | \-j | \-J | \-p | \-r | \-x] [OPTION ...] [INTERVAL [COUNT]] [FILE | \-DAYS] [\-\- REPORT ...]
 .SH DESCRIPTION
 Print the samples of an activity file for another program. FILE is a file that sar or
 sadc wrote, or a folder with daily files. The files of sysstat are readable too, as
@@ -36,6 +36,23 @@ One JSON document with the host and each sample's reports.
 .B \-x
 The same as an XML document.
 .TP
+.B \-r
+The counters as the file has them, with the time of each sample. A counter that is there
+twice has its value of the sample before too.
+.B \-O debug
+adds the size and the number of the items of each report.
+.TP
+.B \-g
+An SVG picture with a graph for each group of values that go together. Each graph has its
+title, its values with the least and the most of each, and the times along the bottom.
+Parts of a whole, such as the use of a processor, are bars, and other values are lines. A
+line ends where the system started again. \-O chooses more about the pictures.
+.TP
+.B \-c
+Not a report: a file of an older version of sysstat, written to standard output in the
+form that sar and sadf read now, as in
+.BR "sadf \-c sa15 > sa15.new" .
+.TP
 .B \-J
 A JSON object on each line for each report of each sample, and for each restart and,
 with \-C, each comment, whose type is event. This format is an addition.
@@ -49,6 +66,49 @@ Print what the file says about itself: the program that wrote it, the system, th
 which reports it has. With \-j or \-x, print only what the document says about the file, and
 no samples. \-d and \-p have nothing to say about it, and print the same with \-H as
 without.
+.TP
+.B \-O WORD[,WORD ...]
+More about a format. For \-g:
+.RS
+.TP
+.B autoscale
+Draw the values of a graph on one scale: a value that is far less than the largest is
+multiplied by 10, 100, or more, and its name says by how much.
+.TP
+.B bwcol
+Draw in black, white, and grays.
+.TP
+.B customcol
+Draw in the colors of S_COLORS_PALETTE.
+.TP
+.B height=N
+Make the picture N high.
+.TP
+.B oneday
+Make the time axis a whole day.
+.TP
+.B packed
+Put the graphs of one report side by side.
+.TP
+.B showidle
+Draw the idle time of the processors too.
+.TP
+.B showinfo
+Write the date and the host on each graph.
+.TP
+.B showtoc
+Begin with a list of the graphs, each a link to it.
+.TP
+.B skipempty
+Leave out graphs whose values are all zero.
+.RE
+.IP
+For \-r and \-g,
+.B debug
+adds what may help to find an error. For \-c,
+.BI hz= N
+says how many ticks a second the system had that the file is from. Without it, that is the
+number of ticks of the system that sadf runs on.
 .TP
 .B \-T
 Give times as the local time here, not as UTC.
@@ -73,15 +133,29 @@ time zone that these give.
 Print the version, or a summary of the options.
 .SH ENVIRONMENT
 .TP
+.B S_COLORS_PALETTE
+The colors of
+.BR "\-O customcol" ,
+as a list of KEY=RRGGBB with colons between. The digits 0 to 9 and the letters A to F are
+the colors of the values, and G is the grid, H the names in the list of the graphs, I the
+date and the host, K the background, L the lines of the axes, T the titles, W errors, and X
+the numbers and times of the axes.
+.TP
 .B S_TIME_DEF_TIME
 UTC makes the days of the daily files those of UTC.
 .TP
 .B SA_DIR
 The folder of the daily files, in place of /var/log/sysstat.
 .SH LIMITS
-These options of the original are refused with an error: \-c, which converts the files
-of older versions, \-g and its \-O, which draw SVG pictures, \-l, which exports to a
-PCP archive, and \-r, which prints raw counters. \-H with \-J is an error too.
+\-l, which exports to a PCP archive, is refused with an error, as it is by the sadf of
+Debian. \-H with \-J is an error too.
+.PP
+\-c converts files of sysstat 10.2 to 11.6 on Linux with longs of 8 bytes and this system's
+order of bytes. The files of 11.7 and later need no conversion, and older files are refused.
+What a file of Wonderland itself has from Linux is converted too.
+.PP
+The pictures have the graphs, the titles, and the values of the original, and a drawing of
+our own. Interrupts, serial lines, weighted frequencies, and USB devices have no graph.
 .PP
 \-d puts the names of the USB report's columns in the order of its values. The original
 has the maker and the product first in the heading and last in the values.

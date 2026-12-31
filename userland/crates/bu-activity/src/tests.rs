@@ -1282,7 +1282,10 @@ fn a_file_of_sysstat_says_what_it_cannot_give() {
     // after the records.
     let start = 76;
     for (change, why) in [
-        (vec![(0, 0xd5), (1, 0x96), (2, 0x21), (3, 0x75)], "order of bytes"),
+        (
+            vec![(0, 0xd5), (1, 0x96), (2, 0x21), (3, 0x75)],
+            "order of bytes",
+        ),
         (vec![(start + 66, 4)], "32 bits"),
         (vec![(start + 60, 1)], "not known"),
     ] {

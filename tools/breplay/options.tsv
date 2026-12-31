@@ -401,7 +401,7 @@ iostat	-c -d -x -k	-c -d -h -k -m -G -N -s -t -U -V -x -y -z --compact --dec: -f
 pidstat	-p -u -r -d	-d -H -h -I -l -R -r -s -t -U? -u -V -v -w -C: -G: --dec: --human -o: -p: -T: -e:
 sar	-u -r -f -d	-A -B -b -C -D -d -F? -H -h -p -r? -S -t -u? -V -v -W -w -x -y -z --dec: --dev: --fs: --help --human --iface: --int: --pretty --sadc -I? -P: -m: -n: -q? -j: -f? -o? @days-ago -i: -s? -e?
 sadc	-C -F -L -S	-C: -D -F -f -L -V -S:
-sadf	-d -j	-C -c -d -g -J -j -l -p -r -x -H -h -T -t -U -V -O: -P: -s? -e? --dev: --fs: --iface: --int: @days-ago @sar-options
+sadf	-O -c -d -g -j -p -r	-C -c -d -g -J -j -l -p -r -x -H -h -T -t -U -V -O: -P: -s? -e? --dev: --fs: --iface: --int: @days-ago @sar-options
 sa1	--boot --sleep	--boot --rotate --sleep -C: -D -F -f -L -V -S:
 sa2	-A	-A -B -b -C -D -d -F? -H -h -p -r? -S -t -u? -V -v -W -w -x -y -z --dec: --dev: --fs: --help --human --iface: --int: --pretty --sadc -I? -P: -m: -n: -q? -j: -f? -o? @days-ago -i: -s? -e?
 prtstat	-r	-r,--raw -V,--version
