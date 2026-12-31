@@ -466,6 +466,36 @@ fn all_of_it(level: Level, tape: Tape) {
         }
     }
 }
+/// The descriptors of a device whose configurations have these values. The first has a reader at
+/// interface 0, and each further one has it at the next interface and the next pipes.
+fn reader_in(values: &[u8]) -> Vec<u8> {
+    let mut raw = vec![18, 1, 0, 2, 0, 0, 0, 64, 0x50, 0x10, 7, 4, 0, 1, 1, 2, 3, 1];
+    raw[17] = values.len() as u8;
+    for (at, value) in (0..).zip(values) {
+        raw.extend([9, 2, 0x5d, 0, 1, *value, 0, 0x80, 50]);
+        raw.extend([9, 4, at, 0, 3, 11, 0, 0, 0]);
+        raw.extend(bu_testcard::descriptor(Level::Long, 3072));
+        raw.extend([7, 5, 0x81 + at, 2, 64, 0, 0, 7, 5, 2 + at, 2, 64, 0, 0]);
+        raw.extend([7, 5, 0x83, 3, 8, 0, 32]);
+    }
+    raw
+}
+#[test]
+fn only_the_configuration_in_use_has_the_reader() {
+    let two = reader_in(&[1, 7]);
+    let (first, second) = (device::interfaces(&two, 1), device::interfaces(&two, 7));
+    assert_eq!((first.len(), second.len()), (1, 1));
+    assert_eq!(first, device::interfaces(&reader_in(&[1]), 1));
+    assert_ne!(first, second);
+    // One that no configuration has, and that of a device without one.
+    assert!(device::interfaces(&two, 2).is_empty());
+    assert!(device::interfaces(&two, 0).is_empty());
+    // A keyboard in use, and a reader in the other configuration.
+    let mut other = reader_in(&[1, 2]);
+    other[18 + 9 + 5] = 3;
+    assert!(device::interfaces(&other, 1).is_empty());
+    assert_eq!(device::interfaces(&other, 2).len(), 1);
+}
 #[test]
 fn damaged() {
     for level in [Level::Short, Level::Block] {
@@ -489,24 +519,16 @@ fn damaged() {
         &[0x3b, 0x8a, 0x81, 0x31, 0xfe, 0x45][..],
         &[0, 0x31, 0x84, 0x73, 0xc0, 1, 0xe0, 5, 0x90, 0, 0x5a],
     ];
-    let class = bu_testcard::descriptor(Level::Long, 3072);
-    let device = [
-        &[18, 1, 0, 2, 0, 0, 0, 64, 0x50, 0x10, 7, 4, 0, 1, 1, 2, 3, 1][..],
-        &[9, 2, 0x5d, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 3, 11, 0, 0, 0],
-        &class,
-        &[
-            7, 5, 0x81, 2, 64, 0, 0, 7, 5, 2, 2, 64, 0, 0, 7, 5, 0x83, 3, 8, 0, 32,
-        ],
-    ];
-    assert_eq!(device::interfaces(&device.concat()).len(), 1);
+    let device = reader_in(&[1]);
+    assert_eq!(device::interfaces(&device, 1).len(), 1);
     bu_damage::run(
         "bu-card",
         200_000,
         1 << 20,
-        &[hello.concat(), device.concat()],
+        &[hello.concat(), device],
         |raw| {
             let _ = Atr::read(raw).map(|own| own.history().len());
-            device::interfaces(raw);
+            device::interfaces(raw, 1);
             piv::Public::read(raw);
         },
     );
