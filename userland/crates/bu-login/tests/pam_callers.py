@@ -5,7 +5,7 @@ Run it as root in a throwaway Debian 13 container that may mount and trace, with
 libpam-oath, and libpam-google-authenticator (only their folders count):
 
     python3 pam_callers.py OURS [PART OF A NAME]...      OURS is a folder with our programs, and examples/pamtry."""
-import base64, hashlib, hmac, os, pty, re, select, shutil, signal, struct, subprocess, sys, time
+import base64, fcntl, hashlib, hmac, os, pty, re, select, shutil, signal, struct, subprocess, sys, time
 
 OURS = sys.argv[1]
 HASH = subprocess.run(["perl", "-e", "print crypt('good-secret', '$6$salt')"], capture_output=True, text=True).stdout
@@ -124,7 +124,7 @@ def callers():
         status = terminal.status()
         seen = open("/t/seen").read()
         expect(f"{name} by {uid} is out of reach, and still knows who calls", status == 0 and " cannot " in seen and " can " not in seen and (name not in ("su", "sudo") or "ruser=" + ("ann" if uid == 1000 else "bob") in seen), f"{status}\n{seen}{terminal.said}")
-    # It asks no module, but has the lock of the accounts for a moment.
+    # It asks no module.
     terminal = Terminal(["newgrp", "club"])
     is_asked = terminal.wait("Password: ")
     can = run(f"setpriv --reuid 1000 --regid 1000 --clear-groups kill -0 {terminal.pid} && echo can")
@@ -132,6 +132,16 @@ def callers():
     time.sleep(0.5)
     terminal.send("id -gn; id -ru; exit\n")
     expect("newgrp is out of reach too, and its shell is the caller's", is_asked and "can\n" not in can and terminal.wait("club\r\n1000\r\n"), can + terminal.said)
+    # The lock of all accounts, which this test has, is not for whoever has still to answer.
+    rules("auth required pam_unix.so\naccount required pam_unix.so\npassword required pam_unix.so\n")
+    with open("/etc/.pwd.lock", "a") as lock:
+        fcntl.lockf(lock, fcntl.LOCK_EX)
+        for args, question in (["passwd"], "urrent password: "), (["chsh", "-s", "/bin/sh"], "assword: "), (["chfn", "-h", "13"], "assword: "), (["newgrp", "club"], "Password: "):
+            terminal = Terminal(args)
+            is_asked = terminal.wait(question, 5)
+            expect(f"{args[0]} asks without the lock of the accounts", is_asked, terminal.said)
+            os.kill(terminal.pid, signal.SIGKILL)
+            terminal.status()
     rules("auth sufficient pam_rootok.so\nauth required pam_unix.so\naccount required pam_unix.so\nsession optional pam_unix.so\n")
     terminal = Terminal(["su", "bob", "-c", "id -un"])
     is_asked = terminal.wait("assword: ")
@@ -189,9 +199,9 @@ def codes():
     again.send(first + "\n")
     expect("a code is good once", again.status() == 1, again.said)
 
-    def trace(rule, answer):
+    def trace(rule, answer, user="ann"):
         put("/etc/pam.d/t", f"auth required {rule}\n")
-        text = run(f"printf 'start t ann\\nanswer {answer}\\ncall a\\n' | strace -f -y -o /t/trace -e trace=fsync,fdatasync,rename,renameat,renameat2,write,flock {OURS}/examples/pamtry; cat /t/trace")
+        text = run(f"printf 'start t {user}\\nanswer {answer}\\ncall a\\n' | strace -f -y -o /t/trace -e trace=fsync,fdatasync,rename,renameat,renameat2,write,flock {OURS}/examples/pamtry; cat /t/trace")
         found = []
         for line in text.splitlines():
             m = re.search(r"\b(fsync|fdatasync|rename\w*|write)\((.*)\) += (-?\d+)", line)
@@ -212,6 +222,28 @@ def codes():
         steps = [[step for step in found if step != "answer"] for found, _ in (right, wrong)]
         expect(f"{name}: a used code is on the disk before the answer", steps[0] == whole * count and right[0][-1] == "answer" and "a=0" in right[1], right[1])
         expect(f"{name}: a wrong code has the same steps", "a=7" in wrong[1] and [step for step in steps[1] if step != "rename"] == [step for step in whole * count if step != "rename"], wrong[1])
+
+    for user, what in ("ann", "a wrong code"), ("daemon", "a name without a line"):
+        text = trace("pam_oath.so usersfile=/w0/users", "000000", user)[1]
+        expect(f"pam_oath: {what} never has the lock of the file for all", "a=" in text and "fsync" in text and "flock" not in text, text)
+
+    # Many logins at once, each with a password that is no code, which the rule before has taken. Each
+    # one waits a moment before it opens the file again, so all of them have seen it without an attempt.
+    slow = ["strace", "-f", "-o", "/dev/null", "-P", file, "-e", "trace=openat", "-e", "inject=openat:delay_enter=300000:when=2+"]
+    put(file, f'{LETTERS}\n" RATE_LIMIT 3 30\n" HOTP_COUNTER 1\n', 0o600, 1000)
+    put("/etc/pam.d/t", "auth optional pam_unix.so\nauth required pam_google_authenticator.so try_first_pass\n")
+    logins = [subprocess.Popen([*slow, f"{OURS}/examples/pamtry"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in range(50)]
+    for login in logins:
+        login.stdin.write("start t ann\nanswer no-secret\nanswer 000000\n")
+        login.stdin.flush()
+    time.sleep(1)
+    for login in logins:
+        login.stdin.write("call a\n")
+        login.stdin.flush()
+    said = [login.communicate(timeout=90)[0] for login in logins]
+    # Each code that is looked at counts.
+    looked = int(re.search(r"HOTP_COUNTER (\d+)", open(file).read())[1]) - 1
+    expect("of 50 logins at once no more than the limit have a code looked at", 1 <= looked <= 3 and not any("a=0 " in one for one in said), f"{looked}\n{open(file).read()}{said[0]}")
 
     # Whoever kills the program has used up the attempt.
     put("/etc/pam.d/t", "auth required pam_google_authenticator.so\n")

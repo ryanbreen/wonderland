@@ -7,9 +7,9 @@ use bu_time::{Timestamp, Zone};
 
 /// The most codes that a rule can look ahead.
 const FAR: u64 = 10_000;
-/// How far the time zone of the machine can move, in seconds: a day and an hour, from one end of
-/// the world to the other.
-const MOVE: i64 = 25 * 3600;
+/// How far the time zone of the machine can move, in seconds: from UTC-12 to UTC+14, and an hour
+/// more for the summer.
+const MOVE: i64 = (12 + 14 + 1) * 3600;
 
 /// What a type says.
 struct Kind {
@@ -88,7 +88,7 @@ fn used(key: &[u8], size: i64, last: &[u8], time: Option<i64>, how: &How) -> Opt
     near.max().or_else(|| {
         // The time zone was another one, or the window was wider.
         let step = told[0].div_euclid(size);
-        let found = (0..=MOVE / size).flat_map(|far| [step + far, step - far]).find(is);
+        let found = (0..=MOVE / size + window).flat_map(|far| [step + far, step - far]).find(is);
         Some(found.unwrap_or(step + window))
     })
 }
@@ -213,16 +213,25 @@ impl Place {
     }
     /// Take a code out of use. The note of it is on the disk before anybody hears the answer, and
     /// a code that is wrong takes as many steps.
+    ///
+    /// All users can share the file, so only who has a right code gets its lock. Without the lock
+    /// the file is whole too, but another login can take the code before this one has it. So the
+    /// code is looked for again in what the file has then.
     fn take(&self, name: &[u8], pin: Option<&[u8]>, code: &[u8], how: &How) -> io::Result<Result<(), String>> {
         self.with(|| {
-            let held = secrets::hold(&self.path, Self::is_good)?.ok_or(io::ErrorKind::NotFound)?;
-            Ok(match take(&held.text.0, name, pin, code, how) {
-                Ok(text) => Ok(secrets::replace(&self.path, &text.0, 0o600, (held.about.uid(), held.about.gid()))?),
-                Err(why) => {
-                    secrets::pretend(&self.path, held.text.0.len() + 32);
-                    Err(why)
+            let text = secrets::look(&self.path, Self::is_good)?.ok_or(io::ErrorKind::NotFound)?;
+            let why = match take(&text.0, name, pin, code, how) {
+                Err(why) => why,
+                Ok(_) => {
+                    let held = secrets::hold(&self.path, Self::is_good)?.ok_or(io::ErrorKind::NotFound)?;
+                    match take(&held.text.0, name, pin, code, how) {
+                        Err(why) => why,
+                        Ok(text) => return secrets::replace(&self.path, &text.0, 0o600, (held.about.uid(), held.about.gid())).map(Ok),
+                    }
                 }
-            })
+            };
+            secrets::pretend(&self.path, text.0.len() + 32);
+            Ok(Err(why))
         })
     }
 }
@@ -350,7 +359,7 @@ mod tests {
     #[test]
     fn a_code_stays_used_when_the_clock_goes_back() {
         // It is noon at step 1000, and in the zone it is already summer, and seven hours earlier.
-        let zones = [Zone::utc(), Zone::posix("MST7MDT,M3.2.0,M11.1.0").unwrap(), Zone::posix("XXX-14").unwrap()];
+        let zones = [Zone::utc(), Zone::posix("MST7MDT,M3.2.0,M11.1.0").unwrap(), Zone::posix("XXX-14").unwrap(), Zone::posix("XXX12").unwrap()];
         for zone in zones {
             let how = |step: i64| How { zone: zone.clone(), ..at(1_790_000_000 / 30 * 30 + step * 30) };
             let count = |step: i64| (1_790_000_000 / 30 + step) as u64;
@@ -365,12 +374,14 @@ mod tests {
                 }
             }
             // Another zone, and another window, since the last code.
-            let moved = |window| How { window, zone: Zone::posix("YYY-3").unwrap(), ..how(0) };
-            for window in [2, 5] {
-                assert!(take(&text.0, b"ann", None, &code(count(2)), &moved(window)).is_err());
-                assert!(take(&text.0, b"ann", None, &code(count(3)), &moved(window)).is_err());
+            for to in ["YYY-3", "YYY-14", "YYY12"] {
+                let moved = |window| How { window, zone: Zone::posix(to).unwrap(), ..how(0) };
+                for window in [2, 5] {
+                    assert!(take(&text.0, b"ann", None, &code(count(2)), &moved(window)).is_err(), "{to}");
+                    assert!(take(&text.0, b"ann", None, &code(count(3)), &moved(window)).is_err(), "{to}");
+                }
+                assert!(take(&text.0, b"ann", None, &code(count(4)), &moved(5)).is_ok(), "{to}");
             }
-            assert!(take(&text.0, b"ann", None, &code(count(4)), &moved(5)).is_ok());
         }
     }
 

@@ -305,7 +305,15 @@ impl Own {
             let Some(held) = secrets::hold(&self.path, is_good)? else {
                 return Ok(None);
             };
-            what(&mut Disk { own: self, lines: Lines(Secret(held.text.0.clone())) }).map(Some)
+            let mut disk = Disk { own: self, lines: Lines(Secret(held.text.0.clone())), decoy: None };
+            let done = what(&mut disk);
+            let decoy = disk.decoy;
+            // Nobody waits for what changes nothing.
+            drop(held);
+            if let Some(size) = decoy {
+                secrets::pretend(&self.path, size);
+            }
+            done.map(Some)
         })
     }
 }
@@ -313,6 +321,8 @@ impl Own {
 struct Disk<'a> {
     own: &'a Own,
     lines: Lines,
+    /// As much is written for nothing when the file is free again.
+    decoy: Option<usize>,
 }
 impl Disk<'_> {
     /// Whether this was another text, which is on the disk now.
@@ -332,7 +342,10 @@ impl Disk<'_> {
 /// The attempts of one login, which count as one: the word that was there already, and an answer.
 #[derive(Default)]
 struct Login {
+    /// The attempt is on the disk.
     is_counted: bool,
+    /// It was not accepted. That is the end of the login: the next code would not be counted.
+    is_refused: bool,
     /// The counts before and after the attempt was noted.
     counts: Option<(i64, i64)>,
 }
@@ -346,8 +359,9 @@ impl Login {
     fn attempt(&mut self, disk: &mut Disk, given: &[u8], is_tail: bool, host: Option<&str>, now: i64) -> io::Result<Result<usize, String>> {
         let how = &disk.own.how;
         let mut lines = disk.lines.clone();
-        if !std::mem::replace(&mut self.is_counted, true) {
+        if !self.is_counted {
             if let Err(why) = is_counted(&mut lines, now) {
+                self.is_refused = true;
                 disk.write(&lines)?;
                 return Ok(Err(why));
             }
@@ -363,6 +377,7 @@ impl Login {
             after = Some(count + 1);
         }
         disk.write(&noted)?;
+        self.is_counted = true;
         let mut done = (noted, Err("this is no code".to_owned()));
         for (before, code) in parts.into_iter().flatten() {
             let mut lines = lines.clone();
@@ -379,7 +394,7 @@ impl Login {
             _ => {}
         }
         if !disk.write(&lines)? {
-            secrets::pretend(&disk.own.path, lines.0 .0.len());
+            disk.decoy = Some(lines.0 .0.len());
         }
         Ok(result)
     }
@@ -460,10 +475,16 @@ pub fn authenticate(call: &mut Call) -> Code {
             false
         }
     };
+    enum Tried {
+        Right,
+        Wrong,
+        /// There is no other attempt.
+        Refused,
+    }
     let mut login = Login::default();
     let mut attempt = |call: &mut Call, given: &Secret, is_tail: bool, is_last: bool| {
         if !is_there {
-            return false;
+            return Tried::Wrong;
         }
         let taken = own.with(|disk| login.attempt(disk, &given.0, is_tail, host.as_deref(), bu_utmp::now()));
         let taken = match taken {
@@ -478,27 +499,26 @@ pub fn authenticate(call: &mut Call) -> Code {
                     call.pam.token = Some(Secret(given.0[..length].to_vec()));
                 }
                 call.pam.keep(SHOWN, Shown(name.clone()));
-                true
+                Tried::Right
             }
             Err(why) => {
                 // The word that was there can be the password alone, which is no news.
-                call.log(if is_last { WARNING } else { DEBUG }, &format!("no code of {shown} is accepted: {why}"));
-                false
+                call.log(if is_last || login.is_refused { WARNING } else { DEBUG }, &format!("no code of {shown} is accepted: {why}"));
+                if login.is_refused { Tried::Refused } else { Tried::Wrong }
             }
         }
     };
     if is_first || call.has("try_first_pass") {
         let typed = call.pam.token.as_ref().map(|typed| Secret(typed.0.clone()));
-        if typed.is_some_and(|typed| attempt(call, &typed, true, is_first)) {
-            return Code::Success;
-        }
-        if is_first {
-            return Code::AuthErr;
+        match typed.map_or(Tried::Wrong, |typed| attempt(call, &typed, true, is_first)) {
+            Tried::Right => return Code::Success,
+            Tried::Wrong if !is_first => {}
+            _ => return Code::AuthErr,
         }
     }
     let is_both = call.has("forward_pass");
     match ask(call) {
-        Ok(given) if attempt(call, &given, is_both, true) => Code::Success,
+        Ok(given) if matches!(attempt(call, &given, is_both, true), Tried::Right) => Code::Success,
         _ => Code::AuthErr,
     }
 }

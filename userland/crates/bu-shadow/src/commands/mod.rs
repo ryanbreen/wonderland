@@ -2,7 +2,10 @@
 //! fixture binaries have no authority beyond that of the prefix owner.
 use super::*;
 use bu_sys::accounts::session::{self, Secret};
-use std::io::{self, Write};
+use std::{
+    io::{self, Write},
+    time::{Duration, Instant},
+};
 pub(super) mod adduser;
 mod batch;
 mod convert;
@@ -78,6 +81,32 @@ pub(super) fn snapshot(root: &Path) -> Result<Db> {
     let db = ac::Lock::acquire_prefix(root).map_err(Failure::from).and_then(|_lock| Db::load(root));
     waiting.restore().map_err(ioerr)?;
     db
+}
+
+/// How long `peek` waits for a moment when nobody writes.
+const GLANCE: Duration = Duration::from_secs(2);
+
+/// The accounts as they are, for a caller who has still to show who they are, or to answer. This
+/// takes no lock, so that others never wait for such a caller. `guarded` finds out later if
+/// somebody has changed them.
+fn peek(root: &Path) -> Result<Db> {
+    let end = Instant::now() + GLANCE;
+    while Instant::now() < end {
+        // Two readings that are the same, with no writer in the middle of a set, are one set.
+        if !ac::journal::unfinished(root) {
+            let first = Db::load(root);
+            if !ac::journal::unfinished(root) {
+                match (first, Db::load(root)) {
+                    (Ok(first), Ok(second)) if first == second => return Ok(first),
+                    (Err(why), Err(_)) => return Err(why),
+                    _ => {}
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // A writer was lost halfway, and only the holder of the lock can put the files back.
+    snapshot(root)
 }
 
 /// Whether the accounts of the running system are in files at all.
@@ -177,6 +206,8 @@ pub(super) fn execute(tool: &str, a: &Args, rules: Rules) -> Result<()> {
     let mut old = if tool == "groupmems" && !a.has("list") {
         let _lock = ac::Lock::acquire_prefix(&root)?;
         Db::load(&root)?
+    } else if uid != 0 {
+        peek(&root)?
     } else {
         snapshot(&root)?
     };
@@ -301,7 +332,7 @@ pub fn renew(
     trusted(root)?;
     let mask = bu_sys::replace_umask(0o077);
     let mut update = || {
-        let mut before = snapshot(root)?;
+        let mut before = peek(root)?;
         let mut db = before.clone();
         renew_row(root, &mut db, login, quiet, &mut |prompt| ask(prompt).map_err(|()| Kind::Ended.with("")))?;
         rebase(root, &mut before, &mut db, login.as_bytes())?;

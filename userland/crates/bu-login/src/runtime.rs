@@ -92,10 +92,14 @@ fn own_folder(path: &Path, mode: u32) -> io::Result<()> {
         Err(_) => {}
     }
     let about = path.symlink_metadata()?;
-    // Somebody else could put another folder into the place of one in it.
-    match about.is_dir() && about.uid() == bu_sys::user_ids().1 && about.mode() & 0o022 == 0 {
+    // Others could have put something into a folder where only root may look.
+    let was_open = mode & 0o077 == 0 && about.mode() & 0o022 != 0;
+    if !about.is_dir() || about.uid() != bu_sys::user_ids().1 || was_open {
+        return Err(io::Error::other(format!("{} is not root's own", path.display())));
+    }
+    match about.mode() & 0o7777 == mode {
         true => Ok(()),
-        false => Err(io::Error::other(format!("{} is not root's own", path.display()))),
+        false => fs::set_permissions(path, Permissions::from_mode(mode)),
     }
 }
 
@@ -172,7 +176,8 @@ impl Runtime {
         let mounts = current_mounts().ok();
         let own = Self { path, run, uid: account.uid, name: account.name.clone(), holders, mounts, owner };
         // The one before had no end, as when somebody kills what stays behind a session. A file
-        // does not outlive the last session.
+        // does not outlive the last session: if one cannot be removed, there is no folder, because
+        // the ID can be that of another user now.
         let is_first = takes(&own.holders, EXCLUSIVE)?;
         if is_first {
             own.remove()?;
@@ -232,7 +237,8 @@ impl Runtime {
     fn note(&self, mode: u32) -> io::Result<()> {
         self.holders.set_permissions(Permissions::from_mode(mode))
     }
-    /// Take the folder away, if it was made here, and no session is left that needs it.
+    /// Take the folder away, if it was made here, and no session is left that needs it. If something
+    /// is left in it, that is an error, and the next session tries again.
     fn remove(&self) -> io::Result<()> {
         if !self.is_made_here()? || is_elsewhere(&self.run, &self.name) {
             return Ok(());
@@ -249,10 +255,9 @@ impl Runtime {
                 _ => break,
             }
         }
-        // If something is left, the next session tries again.
         match rm::removal::within(REMOVAL, &parent, name) {
             true => self.note(NOT_MADE),
-            false => Ok(()),
+            false => Err(io::Error::other("what the last session left in it cannot be removed")),
         }
     }
     /// Go back to the mounts that there were before a module made others for the session, in which
@@ -336,6 +341,44 @@ mod tests {
             assert!(folder.exists() && !folder.join("old").exists());
             drop(next);
             assert!(!folder.exists());
+        });
+    }
+
+    #[test]
+    fn what_was_left_is_never_the_next_sessions() {
+        within("left", |run, account| {
+            let killed = Runtime::begin_in(run.clone(), &account).unwrap();
+            let (folder, deep) = (killed.path().to_owned(), killed.path().join("d"));
+            fs::create_dir(&deep).unwrap();
+            fs::write(deep.join("old"), "").unwrap();
+            killed.owner.set(None);
+            drop(killed);
+            // Only root can remove what is in here.
+            fs::set_permissions(&deep, Permissions::from_mode(0o500)).unwrap();
+            match Runtime::begin_in(run.clone(), &account) {
+                Ok(_next) => assert_eq!(fs::read_dir(&folder).unwrap().count(), 0),
+                Err(_) => {
+                    assert!(deep.join("old").exists());
+                    fs::set_permissions(&deep, Permissions::from_mode(0o700)).unwrap();
+                }
+            }
+            let _next = Runtime::begin_in(run.clone(), &account).unwrap();
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+        });
+    }
+
+    #[test]
+    fn the_folder_of_all_gets_its_mode_back() {
+        within("mode", |run, account| {
+            let mode = |name: &str| run.join(name).metadata().unwrap().mode() & 0o7777;
+            for found in [0o700, 0o775] {
+                drop(Runtime::begin_in(run.clone(), &account).unwrap());
+                fs::set_permissions(run.join("user"), Permissions::from_mode(found)).unwrap();
+                drop(Runtime::begin_in(run.clone(), &account).unwrap());
+                assert_eq!((mode("user"), mode("user-sessions")), (0o755, 0o700));
+            }
+            fs::set_permissions(run.join("user-sessions"), Permissions::from_mode(0o770)).unwrap();
+            assert!(Runtime::begin_in(run.clone(), &account).is_err());
         });
     }
 

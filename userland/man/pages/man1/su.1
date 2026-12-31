@@ -19,6 +19,7 @@ An expired or inactive account is refused, also when root asks. su says so after
 A refusal is recorded before the delay, so ending su does not hide it.
 .PP
 Only root, and the keys of the terminal, can stop or end su with a signal. The shell that su started can be stopped like any other, with "suspend" or as a job.
+When a user puts timeout(1) in front of su, su goes on until the command ends. Within the command of \-c, timeout works as usual.
 .SS With the rules of PAM
 Where a Linux or Breenix system has the folder /etc/pam.d or /usr/lib/pam.d, or the file /etc/pam.conf, the rules in
 .BR pam.d (5)
