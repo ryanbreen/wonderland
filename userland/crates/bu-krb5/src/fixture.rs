@@ -76,8 +76,7 @@ fn keys(owner: &Principal, kind: Kind) -> Vec<Key> {
 }
 
 /// A server with the keys of these services in this realm.
-#[cfg(test)]
-pub(crate) fn host(realm: &str, services: &[(&str, Kind)]) -> server::Host {
+pub fn host(realm: &str, services: &[(&str, Kind)]) -> server::Host {
     let entries = services.iter().map(|(name, kind)| {
         let names: Vec<&[u8]> = name.split('/').map(str::as_bytes).collect();
         let owner = Principal::new(3, realm.as_bytes(), &names);
@@ -85,6 +84,20 @@ pub(crate) fn host(realm: &str, services: &[(&str, Kind)]) -> server::Host {
         crate::keytab::Entry { owner, key }
     });
     server::Host::of(entries.collect())
+}
+
+/// What a user of this realm shows a service there first, with a ticket to act for the user or
+/// without one.
+pub fn begin(realm: &str, user: &str, service: &str, gives: bool) -> Result<(Context, Vec<u8>), Error> {
+    let kind = Kind::Aes256Sha1;
+    let client = Principal::new(1, realm.as_bytes(), &[user.as_bytes()]);
+    let names: Vec<&[u8]> = service.split('/').map(str::as_bytes).collect();
+    let server = Principal::new(3, realm.as_bytes(), &names);
+    let session = Key::random(kind)?;
+    let own = ticket(&client, &server, &session, kind, bits::TRUSTED)?;
+    let granting = Principal::granting(realm.as_bytes(), realm.as_bytes());
+    let gift = ticket(&client, &granting, &session, kind, bits::FORWARDED)?;
+    Context::new(&own, gives.then_some(&gift), b"", (now(), 0), true)
 }
 
 /// A realm.

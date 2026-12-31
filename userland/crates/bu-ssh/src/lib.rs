@@ -50,6 +50,8 @@ pub mod system;
 #[cfg(test)]
 mod tests;
 pub mod ticket;
+#[cfg(test)]
+mod ticketed;
 mod transport;
 pub mod tunnel;
 mod windows;

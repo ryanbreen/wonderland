@@ -277,7 +277,7 @@ impl Host {
             skew: conf.span("clockskew", 300),
         })
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "fixture"))]
     pub(crate) fn of(keys: Vec<keytab::Entry>) -> Self {
         Self { keys, skew: 300 }
     }
