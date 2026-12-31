@@ -102,6 +102,9 @@ impl Editor {
         }
         self.list_arguments();
     }
+    pub fn first_argument(&self) -> Option<Vec<u8>> {
+        self.arguments.first().cloned()
+    }
     pub(crate) fn show_args(&self, out: &mut dyn Write) -> Result<()> {
         let names: Vec<_> = (self.arguments.iter().enumerate())
             .map(|(i, name)| match i == self.index {

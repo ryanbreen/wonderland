@@ -432,6 +432,14 @@ pub fn run_with_args(
     if silent && visual && !list {
         return diag.error("-s and -v cannot be combined", 1);
     }
+    // The startup files see the names. One of them can go to another folder, or name others.
+    let known = |editor: &mut Editor| {
+        let names = files.iter().map(|s| s.as_bytes().to_vec()).collect();
+        editor.arguments(names, recover);
+    };
+    if !list && tag.is_none() {
+        known(&mut editor);
+    }
     if let Err(e) = editor.initialize(visual, &mut io::stdout()) {
         return diag.error(e, 1);
     }
@@ -474,16 +482,17 @@ pub fn run_with_args(
             };
         }
     }
-    editor.arguments(
-        files.iter().map(|s| s.as_bytes().to_vec()).collect(),
-        recover,
-    );
-    if let Some(file) = files.first().filter(|_| tag.is_none()) {
+    let named = tag.is_none().then(|| editor.first_argument()).flatten();
+    if tag.is_some() {
+        known(&mut editor);
+    }
+    if let Some(file) = named {
         let result = if recover {
-            editor.recover(file.as_bytes(), true)
+            editor.recover(&file, true)
         } else {
-            editor.open(file.as_bytes(), &mut told)
+            editor.open(&file, &mut told)
         };
+        let file = OsStr::from_bytes(&file);
         if let Err(e) = result {
             return match console.end(e) {
                 Some(status) => status,
