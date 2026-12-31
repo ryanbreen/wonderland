@@ -1,7 +1,7 @@
 use super::*;
 
 fn tables(ways: &str, people: &str, senders: &str) -> Tables {
-    let table = |text: &str| Ok(Table::parse(text.as_bytes()));
+    let table = |text: &str| Ok(Table::new(text.into()));
     Tables {
         ways: table(ways),
         people: table(people),
@@ -179,6 +179,30 @@ fn the_answer_of_an_error_line() {
     }
     assert_eq!(refusal(b"errors"), None);
     assert_eq!(refusal("erro\u{e9}:x".as_bytes()), None);
+}
+
+/// A table answers the same before and after its lines are put in order.
+#[test]
+fn a_search_finds_what_the_order_does() {
+    let mut seed = 7_u32;
+    let mut some = |most: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) % most
+    };
+    let mut hits = 0;
+    for _ in 0..3000 {
+        let text = |some: &mut dyn FnMut(u32) -> u32, most: u32, from: &[u8]| -> Vec<u8> {
+            (0..some(most)).map(|_| from[some(from.len() as u32) as usize]).collect()
+        };
+        let table = text(&mut some, 60, b"abAB@#. \t\n\n\n\r");
+        let keys: Vec<_> = (0..4).map(|_| text(&mut some, 4, b"abAB@#. ")).collect();
+        let (new, old) = (Table::new(table.clone()), Table::new(table));
+        old.looks.set(LOOKS);
+        let found = new.first(&keys);
+        assert_eq!(found, old.first(&keys), "{:?} {keys:?}", String::from_utf8_lossy(&new.text));
+        hits += u32::from(found.is_some());
+    }
+    assert!(hits > 500, "{hits}");
 }
 
 /// A table that cannot be read keeps the mail that it is about, and no other.

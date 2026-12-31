@@ -9,13 +9,18 @@ use crate::{
     shown,
 };
 use std::{
+    cell::{Cell, OnceCell},
     collections::BTreeMap,
-    fs, io,
+    fs,
+    io::{self, BufRead},
     path::{Path, PathBuf},
 };
 
 /// How many lines of virtusertable can lead from one to the next.
 const STEPS: usize = 50;
+/// How often a table is searched from its start before its lines are put in order. Most clients
+/// send one message, and to put a large table in order takes longer than some searches.
+const LOOKS: u32 = 24;
 
 /// The names of a class: words of the configuration (C), and files (F), each with whether it may
 /// be absent.
@@ -54,9 +59,14 @@ pub enum Source {
     Other(String),
 }
 
-/// The lines of one file, each with its key in small letters.
+/// The lines of one file.
 #[derive(Debug, Default)]
-struct Table(BTreeMap<Vec<u8>, Vec<u8>>);
+struct Table {
+    text: Vec<u8>,
+    looks: Cell<u32>,
+    /// Each key in small letters, with its value.
+    lines: OnceCell<BTreeMap<Vec<u8>, Vec<u8>>>,
+}
 impl Table {
     fn read(source: &Option<Source>, usual: &str) -> Result<Self, Reply> {
         let (path, optional) = match source {
@@ -67,27 +77,70 @@ impl Table {
             }
         };
         match fs::read(path) {
-            Ok(text) => Ok(Self::parse(&text)),
+            Ok(text) => Ok(Self::new(text)),
             Err(e) if optional && e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(unread(path, &e)),
         }
     }
-    fn parse(text: &[u8]) -> Self {
-        let mut lines = BTreeMap::new();
-        for line in text.split(|&b| b == b'\n') {
-            if line.is_empty() || line[0] == b'#' || line[0].is_ascii_whitespace() {
-                continue;
-            }
-            let end = line.iter().position(u8::is_ascii_whitespace).unwrap_or(line.len());
-            // The first line with a key counts.
-            let line = (line[..end].to_ascii_lowercase(), line[end..].trim_ascii().to_vec());
-            lines.entry(line.0).or_insert(line.1);
+    fn new(text: Vec<u8>) -> Self {
+        Self {
+            text,
+            ..Self::default()
         }
-        Self(lines)
     }
-    /// The value of a key, with these in the place of %1, %2, and so on.
-    fn find(&self, key: &[u8], parts: &[&[u8]]) -> Option<Vec<u8>> {
-        let value = self.0.get(&key.to_ascii_lowercase())?;
+    /// The lines that have a key.
+    fn each(&self) -> impl Iterator<Item = &[u8]> {
+        let mut rest = &self.text[..];
+        let next = move || {
+            let line = rest;
+            let size = rest.skip_until(b'\n').ok().filter(|&size| size > 0)?;
+            Some(line[..size].strip_suffix(b"\n").unwrap_or(&line[..size]))
+        };
+        let has_key = |line: &&[u8]| line.first().is_some_and(|b| *b != b'#' && !b.is_ascii_whitespace());
+        std::iter::from_fn(next).filter(has_key)
+    }
+    /// The number and the value of the first of these keys that has a line. The first line with a
+    /// key counts.
+    fn first<K: AsRef<[u8]>>(&self, keys: &[K]) -> Option<(usize, &[u8])> {
+        if self.looks.get() >= LOOKS {
+            let lines = self.lines.get_or_init(|| {
+                let mut lines = BTreeMap::new();
+                for line in self.each() {
+                    let end = line.iter().position(u8::is_ascii_whitespace).unwrap_or(line.len());
+                    let value = || line[end..].trim_ascii().to_vec();
+                    lines.entry(line[..end].to_ascii_lowercase()).or_insert_with(value);
+                }
+                lines
+            });
+            let find = |key: &K| lines.get(&key.as_ref().to_ascii_lowercase());
+            return keys.iter().enumerate().find_map(|(at, key)| Some((at, &find(key)?[..])));
+        }
+        self.looks.set(self.looks.get() + 1);
+        let mut found = None;
+        let mut left = keys;
+        for line in self.each() {
+            let is = |key: &K| {
+                let key = key.as_ref();
+                line.get(key.len()).is_none_or(u8::is_ascii_whitespace)
+                    && line.get(..key.len()).is_some_and(|start| start.eq_ignore_ascii_case(key))
+                    && !key.iter().any(u8::is_ascii_whitespace)
+            };
+            if let Some(at) = left.iter().position(is) {
+                found = Some((at, line[left[at].as_ref().len()..].trim_ascii()));
+                // Only what counts more can take its place.
+                left = &left[..at];
+                if at == 0 {
+                    break;
+                }
+            }
+        }
+        found
+    }
+    /// The value of the first of these keys that has one, with the parts of the key in the place
+    /// of %1, %2, and so on.
+    fn find<'a, K: AsRef<[u8]>>(&self, keys: &[K], parts: impl Fn(usize) -> Vec<&'a [u8]>) -> Option<Vec<u8>> {
+        let (at, value) = self.first(keys)?;
+        let (key, parts) = (keys[at].as_ref(), parts(at));
         let mut out = Vec::with_capacity(value.len());
         let mut bytes = value.iter();
         while let Some(&b) = bytes.next() {
@@ -188,7 +241,7 @@ impl Tables {
             keys.push([b"+*@", domain].concat());
         }
         keys.push([b"@", domain].concat());
-        let Some(value) = keys.iter().find_map(|key| table.find(key, &parts)) else {
+        let Some(value) = table.find(&keys, |_| parts.to_vec()) else {
             return Ok(None);
         };
         if let Some(text) = refusal(&value) {
@@ -203,11 +256,16 @@ impl Tables {
             return Ok(None);
         };
         let table = self.ways.as_ref().map_err(Clone::clone)?;
-        let dots = domain.iter().enumerate().filter(|(_, &b)| b == b'.').map(|(at, _)| at);
-        let value = table
-            .find(domain, &[])
-            .or_else(|| dots.filter(|&at| at > 0).find_map(|at| table.find(&domain[at..], &[&domain[..at]])))
-            .or_else(|| table.find(b".", &[domain]));
+        // The domain, what follows each of its dots, and all others.
+        let dots = domain.iter().enumerate().filter(|&(at, &b)| b == b'.' && at > 0);
+        let mut keys = vec![domain];
+        keys.extend(dots.map(|(at, _)| &domain[at..]));
+        keys.push(b".");
+        let value = table.find(&keys, |at| match at {
+            0 => Vec::new(),
+            _ if at + 1 == keys.len() => vec![domain],
+            _ => vec![&domain[..domain.len() - keys[at].len()]],
+        });
         let Some(value) = value else {
             return Ok(None);
         };
@@ -244,19 +302,17 @@ impl Tables {
         let table = self.senders.as_ref().map_err(Clone::clone)?;
         let name = simple(name);
         let detail = detail(&name).1.unwrap_or_default();
-        let find = |keys: Vec<Vec<u8>>, part: &[u8]| keys.iter().find_map(|key| table.find(key, &[part]));
-        let value = domain
-            .and_then(|domain| {
-                find(variants(&name, domain), detail).or_else(|| find(vec![[b"@", domain].concat()], &name))
-            })
-            .or_else(|| {
-                let keys = variants(&name, b"").into_iter().map(|mut key| {
-                    key.pop();
-                    key
-                });
-                find(keys.collect(), detail)
-            });
-        let Some(value) = value else {
+        let mut keys = domain.map(|domain| variants(&name, domain)).unwrap_or_default();
+        let all = domain.map(|domain| {
+            keys.push([b"@", domain].concat());
+            keys.len() - 1
+        });
+        keys.extend(variants(&name, b"").into_iter().map(|mut key| {
+            key.pop();
+            key
+        }));
+        let part = |at| vec![if Some(at) == all { &name[..] } else { detail }];
+        let Some(value) = table.find(&keys, part) else {
             return Ok(None);
         };
         let found = one(&value, "genericstable", address)?;
