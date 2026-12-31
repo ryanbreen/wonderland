@@ -1,6 +1,6 @@
 //! The relay, the certificates, and the logins that the administrator names: a few lines of
 //! /etc/mail/sendmail.cf, and /etc/mail/authinfo.
-use crate::{relay::Reply, said, shown};
+use crate::{options::Options, relay::Reply, rules::Rules, said, shown};
 use bu_tls::{Authorities, Identity};
 use std::{
     ffi::OsStr,
@@ -37,6 +37,9 @@ pub struct Settings {
     certificate: Option<PathBuf>,
     key: Option<PathBuf>,
     logins: Option<PathBuf>,
+    pub rules: Rules,
+    /// What is wrong with the options of the mail server, which hinders nobody else.
+    pub wrong: Option<String>,
 }
 
 fn path(text: &[u8]) -> Option<PathBuf> {
@@ -78,12 +81,17 @@ impl Settings {
                 Some(b'O') if line.get(1) == Some(&b' ') => {
                     let end = rest.iter().position(|&b| b == b'=').unwrap_or(rest.len());
                     let value = rest.get(end + 1..).unwrap_or_default().trim_ascii();
-                    match rest[..end].trim_ascii().to_ascii_lowercase().as_slice() {
+                    let name = rest[..end].trim_ascii();
+                    match name.to_ascii_lowercase().as_slice() {
                         b"cacertfile" => set.authorities = path(value),
                         b"cacertpath" => set.folder = path(value),
                         b"clientcertfile" => set.certificate = path(value),
                         b"clientkeyfile" => set.key = path(value),
-                        _ => {}
+                        _ => {
+                            if let Err(why) = set.rules.set(name, value) {
+                                set.wrong.get_or_insert(why);
+                            }
+                        }
                     }
                 }
                 Some(b'K') => {
@@ -130,6 +138,15 @@ impl Settings {
                 words.nth(2).map(<[u8]>::to_vec)
             });
         Ok(set)
+    }
+
+    /// The options of the mail server, with those of the command line.
+    pub fn rules_with(&self, set: &Options) -> io::Result<Rules> {
+        let mut rules = self.rules.clone();
+        for (name, value) in &set.rules {
+            rules.set(name, value).map_err(|why| said(why, 78))?;
+        }
+        Ok(rules)
     }
 
     /// Whom to trust, or None for the authorities of the system.
@@ -299,6 +316,14 @@ mod tests {
         );
         assert_eq!(with("DSlocal:ann"), None);
         assert_eq!(with("DSann@example.org"), None);
+    }
+
+    /// What only the server cannot do leaves the others their mail.
+    #[test]
+    fn a_wrong_option_of_the_server_is_kept() {
+        let set = Settings::parse(b"O MaxMessageSize=9\nO DaemonPortOptions=M=a\nO X=1\n").unwrap();
+        assert_eq!(set.rules.largest, 9);
+        assert!(set.wrong.unwrap().contains("DaemonPortOptions"));
     }
 
     #[test]

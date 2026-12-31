@@ -75,6 +75,11 @@ pub struct Route {
     host: Vec<u8>,
     port: u16,
     settings: Settings,
+    /// Whether somebody named the relay. Otherwise it is only the place where a mail server of
+    /// this host would be.
+    pub named: bool,
+    /// A server that the name servers told of: what this host calls itself there.
+    exchange: Option<Vec<u8>>,
 }
 impl Route {
     /// SMTPHOST and SMTPPORT, the relay of the configuration, or port 25 of this host.
@@ -89,10 +94,21 @@ impl Route {
         };
         let port = get("SMTPPORT").or(port);
         Ok(Self {
+            named: host.is_some() || port.is_some(),
+            exchange: None,
             host: host.unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string().into()),
             port: port.map_or(Ok(25), |name| bu_inet::service(&name, b"tcp"))?,
             settings,
         })
+    }
+    /// The way to a host that takes the mail of a domain.
+    pub fn exchange(&self, host: &[u8], own: &[u8]) -> Self {
+        Self {
+            host: host.to_vec(),
+            port: 25,
+            exchange: Some(own.to_vec()),
+            ..self.clone()
+        }
     }
     /// The host without the period that can end a full name.
     fn name(&self) -> &[u8] {
@@ -101,8 +117,9 @@ impl Route {
     /// Whether the relay is this host's own mail server, which then knows best what to do
     /// with the mail for this host.
     pub fn here(&self) -> bool {
-        self.host.eq_ignore_ascii_case(b"localhost")
-            || bu_inet::parse_ip(&self.host).is_some_and(|ip| ip.is_loopback())
+        self.exchange.is_none()
+            && (self.host.eq_ignore_ascii_case(b"localhost")
+                || bu_inet::parse_ip(&self.host).is_some_and(|ip| ip.is_loopback()))
     }
 }
 impl std::fmt::Display for Route {
@@ -118,13 +135,20 @@ impl std::fmt::Display for Route {
     }
 }
 
+/// A recipient, what the sender wants to hear about it, and its first address, as RFC 3461 writes
+/// both.
+pub struct To {
+    pub address: Vec<u8>,
+    pub notify: Option<String>,
+    pub original: Option<Vec<u8>>,
+}
+
 /// What the envelope says beyond the addresses: whether the body has bytes above 127
 /// (RFC 6152), its size (RFC 1870), and what the sender wants to hear (RFC 3461).
 #[derive(Default)]
 pub struct Extras<'a> {
     pub eight: bool,
     pub size: u64,
-    pub notify: Option<&'a str>,
     pub headers: Option<bool>,
     pub id: &'a [u8],
 }
@@ -142,56 +166,99 @@ pub struct Relay {
 }
 impl Relay {
     pub fn open(route: &Route, talk: bool) -> Result<Self, Reply> {
-        let trouble = |e: io::Error| match e.kind() {
-            io::ErrorKind::ConnectionRefused => {
-                Reply::trouble(&format!("Connection refused by {route}"))
-            }
-            _ => Reply::trouble(&format!("{route}: {}", bu_diag::file_error(&e))),
-        };
-        let reach = || {
-            bu_inet::try_addresses(&bu_inet::endpoints(&route.host, route.port)?, |a| {
-                bu_inet::connect(a, Some(Duration::from_secs(300)))
-            })
-        };
-        let stream = reach().map_err(trouble)?;
-        let identity = match stream.local_addr().map_err(trouble)?.ip() {
-            std::net::IpAddr::V4(ip) => format!("[{ip}]"),
-            std::net::IpAddr::V6(ip) => format!("[IPv6:{ip}]"),
-        };
-        let peer = stream.peer_addr().map_err(trouble)?.ip();
-        // What goes to this host itself does not pass anybody else.
+        let open = |upgrade| Self::reach(route, talk, upgrade);
+        // A server of a domain gets the message in any case, so one whose TLS does not work gets
+        // it without.
+        match open(true) {
+            Err((_, true)) if route.exchange.is_some() => open(false),
+            opened => opened,
+        }
+        .map_err(|(reply, _)| reply)
+    }
+    /// Connect and greet. The second part of an error says that TLS failed.
+    fn reach(route: &Route, talk: bool, upgrade: bool) -> Result<Self, (Reply, bool)> {
+        let first = Self::connect(route, talk).map_err(|reply| (reply, false))?;
+        let (mut relay, identity, login) = first;
         let near = route.here();
-        let address = peer.to_string();
-        let login = route
-            .settings
-            .login([route.name(), address.as_bytes()], near)?;
-        let mut relay = Relay {
-            link: BufReader::new(Box::new(stream)),
-            offers: Vec::new(),
-            talk,
-        };
+        let check = login.is_some() && !near;
+        let trouble =
+            |e: io::Error| (Reply::trouble(&format!("{route}: {}", bu_diag::file_error(&e))), false);
+        // On this port TLS comes before the first word (RFC 8314).
+        let mut secure = route.port == 465;
+        if secure {
+            relay = relay.secure(route, check).map_err(|reply| (reply, true))?;
+        }
         let ready = relay.reply().map_err(trouble)?;
         if ready.code != 220 {
-            return Err(ready);
+            return Err((ready, false));
         }
-        relay.hello(&identity).map_err(trouble)??;
-        let mut secure = false;
-        if relay.offer(b"STARTTLS").is_some()
+        relay.hello(&identity).map_err(trouble)?.map_err(|reply| (reply, false))?;
+        if let Some(own) = &route.exchange {
+            // The first word is what the server calls itself.
+            let name = relay.offers.first().and_then(|line| line.split(|&b| b == b' ').next());
+            if name.is_some_and(|name| name.eq_ignore_ascii_case(own)) {
+                let text = format!("5.4.6 {route}: the mail of this domain leads back to this host");
+                return Err((Reply::ours(554, &text), false));
+            }
+        }
+        if !secure
+            && upgrade
+            && relay.offer(b"STARTTLS").is_some()
             && relay.ask(&[b"STARTTLS"]).map_err(trouble)?.code == 220
         {
-            relay = relay.secure(route, login.is_some() && !near)?;
-            relay.hello(&identity).map_err(trouble)??;
+            relay = relay.secure(route, check).map_err(|reply| (reply, true))?;
+            relay.hello(&identity).map_err(trouble)?.map_err(|reply| (reply, false))?;
             secure = true;
         }
         if let Some(login) = &login {
             // Whoever is between here and the relay can take the offer of TLS out.
             if !secure && !near {
                 let text = format!("{route} has no TLS, and there is a password for it");
-                return Err(Reply::trouble(&text));
+                return Err((Reply::trouble(&text), false));
             }
-            relay.sign_in(route, login)?;
+            relay.sign_in(route, login).map_err(|reply| (reply, false))?;
         }
         Ok(relay)
+    }
+    /// The connection itself, what this host calls itself there, and the login for it.
+    fn connect(route: &Route, talk: bool) -> Result<(Self, String, Option<Login>), Reply> {
+        let trouble = |e: io::Error| match e.kind() {
+            io::ErrorKind::ConnectionRefused => {
+                Reply::trouble(&format!("Connection refused by {route}"))
+            }
+            _ => Reply::trouble(&format!("{route}: {}", bu_diag::file_error(&e))),
+        };
+        // One of the servers of a domain that is silent must not hold up the others for long.
+        let limit = Duration::from_secs(if route.exchange.is_some() { 60 } else { 300 });
+        let reach = || {
+            bu_inet::try_addresses(&bu_inet::endpoints(&route.host, route.port)?, |a| {
+                bu_inet::connect(a, Some(limit))
+            })
+        };
+        let stream = reach().map_err(trouble)?;
+        let patience = Some(Duration::from_secs(300));
+        let waits = stream.set_read_timeout(patience).and(stream.set_write_timeout(patience));
+        waits.map_err(trouble)?;
+        let identity = match &route.exchange {
+            Some(own) if own.contains(&b'.') => String::from_utf8_lossy(own).into_owned(),
+            _ => crate::policy::literal(stream.local_addr().map_err(trouble)?.ip()),
+        };
+        let peer = stream.peer_addr().map_err(trouble)?.ip();
+        // What goes to this host itself does not pass anybody else.
+        let near = route.here();
+        let address = peer.to_string();
+        let login = match route.exchange {
+            Some(_) => None,
+            None => route
+                .settings
+                .login([route.name(), address.as_bytes()], near)?,
+        };
+        let relay = Relay {
+            link: BufReader::new(Box::new(stream)),
+            offers: Vec::new(),
+            talk,
+        };
+        Ok((relay, identity, login))
     }
     /// Greet the relay, and hear what it offers.
     fn hello(&mut self, identity: &str) -> io::Result<Result<(), Reply>> {
@@ -222,7 +289,10 @@ impl Relay {
             true => route.settings.authorities()?,
             false => None,
         };
-        let identity = route.settings.identity()?;
+        let identity = match route.exchange {
+            Some(_) => None,
+            None => route.settings.identity()?,
+        };
         let settings = bu_tls::Settings {
             trust: match &own {
                 _ if !check => Trust::Anyone,
@@ -386,7 +456,7 @@ impl Relay {
     pub fn submit(
         &mut self,
         from: &[u8],
-        to: &[Vec<u8>],
+        to: &[To],
         extras: &Extras<'_>,
         body: impl FnOnce(&mut dyn Write) -> io::Result<()>,
     ) -> io::Result<Vec<(Vec<u8>, Reply)>> {
@@ -397,8 +467,8 @@ impl Relay {
         if extras.eight && self.offers(b"8BITMIME") {
             words.extend(b" BODY=8BITMIME");
         }
-        let mut notify = Vec::new();
-        if self.tells() {
+        let tells = self.tells();
+        if tells {
             match extras.headers {
                 Some(true) => words.extend(b" RET=HDRS"),
                 Some(false) => words.extend(b" RET=FULL"),
@@ -407,18 +477,25 @@ impl Relay {
             if !extras.id.is_empty() {
                 words.extend([b" ENVID=", extras.id].concat());
             }
-            if let Some(wanted) = extras.notify {
-                notify = format!(" NOTIFY={wanted}").into_bytes();
-            }
         }
         let reply = self.ask(&[b"MAIL FROM:<", from, b">", &words])?;
         if reply.code != 250 {
-            return Ok(refuse(to, &reply).collect());
+            let all: Vec<_> = to.iter().map(|one| one.address.clone()).collect();
+            return Ok(refuse(&all, &reply).collect());
         }
         let mut refused = Vec::new();
         let mut accepted = Vec::new();
-        for address in to {
-            let reply = self.ask(&[b"RCPT TO:<", address, b">", &notify])?;
+        for To { address, notify, original } in to {
+            let mut words = Vec::new();
+            if tells {
+                if let Some(wanted) = notify {
+                    words.extend(format!(" NOTIFY={wanted}").bytes());
+                }
+                if let Some(original) = original {
+                    words.extend([b" ORCPT=", &original[..]].concat());
+                }
+            }
+            let reply = self.ask(&[b"RCPT TO:<", address, b">", &words])?;
             match reply.code {
                 250..=252 => accepted.push(address.clone()),
                 _ => refused.push((address.clone(), reply)),

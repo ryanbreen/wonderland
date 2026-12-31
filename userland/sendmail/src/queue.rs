@@ -3,7 +3,9 @@
 //! the second one has its name, and whoever works on it holds a lock on the first.
 use crate::{
     address::{known, Recipient, Stop},
+    options,
     relay::Reply,
+    rights,
     saved::Saved,
 };
 use std::{
@@ -14,7 +16,7 @@ use std::{
         fd::AsFd,
         unix::{
             ffi::OsStrExt,
-            fs::{fchown, DirBuilderExt, MetadataExt, OpenOptionsExt},
+            fs::{chown, fchown, DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         },
     },
     path::{Path, PathBuf},
@@ -22,6 +24,8 @@ use std::{
 };
 
 pub const DIRECTORY: &str = "/var/spool/mqueue-client";
+/// The queue of the mail server. Only root and the user that receives mail have it.
+pub const SERVER: &str = "/var/spool/mqueue";
 const FIRST: &[u8] = b"Wonderland sendmail 1";
 /// The largest envelope. The recipients of a message fill a fourth of a MiB, and the
 /// lists that an alias includes can have more.
@@ -59,6 +63,8 @@ pub struct Envelope {
     pub errors: u8,
     /// Why the message is still here.
     pub reason: String,
+    /// Whether the sender knows that it is still here.
+    pub warned: bool,
 }
 
 fn wrong(text: &str) -> io::Error {
@@ -75,6 +81,8 @@ impl Envelope {
             to.address.len()
                 + 2
                 + 2 * usize::from(to.plain)
+                + to.notify.as_ref().map_or(0, |n| n.len() + 2)
+                + to.original.as_ref().map_or(0, |o| o.len() + 2)
                 + failed.map_or(0, |r| r.to_string().len() + 2)
         };
         let old: usize = self.recipients.iter().map(line).sum();
@@ -107,6 +115,12 @@ impl Envelope {
             if recipient.plain {
                 line(b'I', b"");
             }
+            if let Some(notify) = &recipient.notify {
+                line(b'n', notify.as_bytes());
+            }
+            if let Some(original) = &recipient.original {
+                line(b'o', original);
+            }
             if let Some(reply) = &recipient.failed {
                 line(b'F', reply.to_string().as_bytes());
             }
@@ -136,6 +150,9 @@ impl Envelope {
         }
         line(b'V', &self.key);
         line(b'E', &[self.errors]);
+        if self.warned {
+            line(b'W', b"");
+        }
         line(b'M', self.reason.replace(char::is_control, " ").as_bytes());
         line(b'.', b"");
         out
@@ -157,9 +174,11 @@ impl Envelope {
             key: Vec::new(),
             errors: b'p',
             reason: String::new(),
+            warned: false,
         };
         let string = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
         let (mut failed, mut plain) = (None, false);
+        let (mut notify, mut original) = (None, None);
         for line in lines {
             let Some((key, value)) = line.split_first() else {
                 break;
@@ -173,9 +192,14 @@ impl Envelope {
                     failed: failed.take(),
                     last: *key == b'P',
                     plain: std::mem::take(&mut plain),
+                    notify: notify.take(),
+                    original: original.take(),
                     ..Recipient::new(value.to_vec(), *key != b'R')
                 }),
                 b'I' => plain = true,
+                b'n' => notify = Some(options::notify(value).map_err(|_| wrong("a wrong line"))?),
+                b'o' if options::original(value) => original = Some(value.to_vec()),
+                b'W' => envelope.warned = true,
                 b'F' => {
                     let text = string(value);
                     let (code, text) = text.split_once(' ').unwrap_or((&text, ""));
@@ -253,14 +277,28 @@ impl Queue {
         File::open(&self.directory)?.sync_all()
     }
 
+    /// Make the directory, if root asks for it and there is none. That of the server belongs to
+    /// the user that receives mail too.
+    pub fn prepare(&self) -> io::Result<()> {
+        if self.directory.exists() || bu_sys::user_ids().1 != 0 {
+            return Ok(());
+        }
+        DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(&self.directory)?;
+        if self.directory == Path::new(SERVER) {
+            if let Some(user) = rights::usual() {
+                chown(&self.directory, None, Some(user.gid))?;
+                fs::set_permissions(&self.directory, fs::Permissions::from_mode(0o770))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Keep a message. After this it waits also when the system stops.
     pub fn keep(&self, envelope: &Envelope, message: &mut Saved) -> io::Result<()> {
-        if !self.directory.exists() && bu_sys::user_ids().1 == 0 {
-            DirBuilder::new()
-                .mode(0o700)
-                .recursive(true)
-                .create(&self.directory)?;
-        }
+        self.prepare()?;
         let path = self.path("df", &envelope.id);
         let mut file = OpenOptions::new()
             .write(true)
@@ -440,6 +478,8 @@ mod tests {
                 to("two@b", true),
                 Recipient {
                     plain: true,
+                    notify: Some("SUCCESS,DELAY".into()),
+                    original: Some(b"rfc822;six+2B@b".to_vec()),
                     ..to("six@b", true)
                 },
             ],
@@ -453,6 +493,7 @@ mod tests {
             key: b"k".to_vec(),
             errors: b'm',
             reason: "Connection refused\nX".into(),
+            warned: true,
         };
         // The time that the original's 6BP3qB stands for.
         assert!(envelope.id.starts_with("6BP3qB0"), "{}", envelope.id);
@@ -509,6 +550,7 @@ mod tests {
             key: Vec::new(),
             errors: b'm',
             reason: String::new(),
+            warned: false,
         };
         let first = envelope.room(&found, 0);
         assert!((5 << 20..LIMIT as usize).contains(&first), "{first}");

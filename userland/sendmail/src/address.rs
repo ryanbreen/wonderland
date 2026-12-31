@@ -32,6 +32,10 @@ pub struct Recipient {
     /// Whose alias or .forward file leads here, if only that can say so again. That one waits
     /// in the queue instead, so the queue names no files, no programs, and no users for them.
     pub source: Option<Box<Recipient>>,
+    /// What the sender wants to hear about this one, and its first address, if a mail server
+    /// was told so (RFC 3461). What it leads to has the same.
+    pub notify: Option<String>,
+    pub original: Option<Vec<u8>>,
 }
 impl Recipient {
     pub fn new(address: Vec<u8>, direct: bool) -> Self {
@@ -43,7 +47,13 @@ impl Recipient {
             called: None,
             failed: None,
             source: None,
+            notify: None,
+            original: None,
         }
+    }
+    fn wishes(&mut self, other: &Self) {
+        self.notify.clone_from(&other.notify);
+        self.original.clone_from(&other.original);
     }
     /// Who waits in the queue when this one does.
     pub fn waiting(&self) -> &Self {
@@ -194,6 +204,22 @@ impl Site {
         })
     }
 
+    /// Whether a domain is one of the names of this host.
+    pub fn is_own(&self, domain: &[u8]) -> bool {
+        domain.eq_ignore_ascii_case(&self.host)
+            || self.others.iter().any(|n| n.eq_ignore_ascii_case(domain))
+    }
+
+    /// Whether this host has an alias or a mailbox for the name.
+    pub fn has(&self, name: &[u8]) -> Result<bool, Reply> {
+        let name = unquoted(name);
+        let key = name.to_ascii_lowercase();
+        let detail = key.iter().position(|&b| b == b'+').unwrap_or(key.len());
+        let aliases = self.aliases.as_ref().map_err(Clone::clone)?;
+        Ok([&key[..], &key[..detail]].iter().any(|key| aliases.contains_key(*key))
+            || mailbox(&name).is_some())
+    }
+
     /// Whether the address can be one of this host's.
     pub fn maybe_local(&self, address: &[u8]) -> bool {
         self.known.is_err() || self.local(address).is_some()
@@ -210,10 +236,7 @@ impl Site {
             .and_then(|d| d.strip_suffix(b"]"))
             .and_then(bu_inet::parse_ip)
             .is_some_and(|ip| ip.is_loopback());
-        let ours = literal
-            || domain.eq_ignore_ascii_case(&self.host)
-            || self.others.iter().any(|n| n.eq_ignore_ascii_case(domain));
-        ours.then_some(&address[..at])
+        (literal || self.is_own(domain)).then_some(&address[..at])
     }
 
     /// The address with this host's name, if it has no domain.
@@ -231,8 +254,10 @@ impl Site {
             found.add(recipient.clone(), Err(reply.clone()));
             return;
         }
+        let mut bare = recipient.clone();
+        bare.wishes(&Recipient::new(Vec::new(), false));
         let mut walk = Walk {
-            source: recipient.clone(),
+            source: bare,
             forwarded: false,
             passed: Vec::new(),
             back: false,
@@ -241,8 +266,12 @@ impl Site {
         };
         match self.follow(&recipient.address, recipient, &mut walk) {
             Ok(()) => {
-                for (recipient, place) in walk.found.stops {
-                    found.add(recipient, place);
+                for (mut one, place) in walk.found.stops {
+                    one.wishes(recipient);
+                    if let Some(source) = &mut one.source {
+                        source.wishes(recipient);
+                    }
+                    found.add(one, place);
                 }
             }
             // The whole alias waits, and goes through the aliases again. Those of its

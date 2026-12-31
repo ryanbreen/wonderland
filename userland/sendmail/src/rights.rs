@@ -147,7 +147,7 @@ pub fn start_over() {
     slow().clear();
 }
 
-fn become_user(user: &User) -> io::Result<()> {
+pub fn become_user(user: &User) -> io::Result<()> {
     bu_sys::replace_umask(0o022);
     if bu_sys::user_ids().1 == 0 {
         process::take_account_groups(&user.name, user.gid, &user.group_ids())?;
