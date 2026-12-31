@@ -127,6 +127,19 @@ impl Visual {
         Ok(Some(text))
     }
 
+    /// The place of what is selected, in one line, and where it ends there.
+    pub(crate) fn selected_in_line(&mut self) -> Result<Option<(Pos, usize)>> {
+        let Some((anchor, shape)) = self.anchor else {
+            return Ok(None);
+        };
+        let from = match shape {
+            Shape::Lines => Pos::new(anchor.min(self.pos).row, 0),
+            _ => anchor.min(self.pos),
+        };
+        let length = self.take_selected()?.map_or(0, |text| text.len());
+        Ok(Some((from, from.col + length)))
+    }
+
     /// Run a command of ex for a key: it leaves no text of its own on the message line.
     fn run_for_key(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
         let before = std::mem::take(&mut self.message);
@@ -341,6 +354,7 @@ impl Visual {
         self.follow(self.pos);
         self.take_aim();
         let result = self.go_by(|editor| editor.pick(number, out));
+        self.note_hint();
         self.editor.opened();
         self.fit();
         result

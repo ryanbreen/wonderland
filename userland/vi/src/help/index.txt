@@ -180,6 +180,18 @@ KEYS                                                            *normal-index*
         Go to the start of the change before or behind the cursor.
 |do| |dp|
         Get the change at the cursor from the other text, or put it there.
+|]s| |[s|
+        Go to the next word with a mark, or to the one before.
+|z=|
+        List words that may be meant, and put the one whose number is typed.
+|zg| |zw|
+        Take the word at the cursor, or the selected text, as a good one or as
+        a wrong one, and write that to the file of spellfile.
+|zG| |zW|
+        Do so until vi ends, without a file.
+|CTRL-X_s|
+        While text is inserted, complete the wrong word before the cursor with
+        what may be meant.
 |:w| |:write| |:sav| |:saveas| |:up| |:update| |:wq| |:x| |:xit| |ZZ|
         Save, also over a read-only file, to another file, at the end of one
         that exists, or as the input of a command, save under a new name, save
@@ -299,6 +311,14 @@ COMMANDS                                                        *ex-cmd-index*
         the cursor.
 |:dif| |:diffupdate|
         Look at the texts again.
+|:spe| |:spellgood| |:spellw| |:spellwrong| |:spellra| |:spellrare| |:spellu|
+|:spellundo|
+        Take WORD as good, as wrong, or as rare, or take that back.
+|:spelld| |:spelldump| |:spelli| |:spellinfo|
+        Show all words of the lists in a new window, or which lists are in
+        use.
+|:mksp| |:mkspell|
+        Put the lists FILE together in one, NAME.utf-8.spl.
 |:cq| |:cquit|
         Leave without saving with status 1, or N, so that the program that
         started vi, such as git, knows that you gave up.

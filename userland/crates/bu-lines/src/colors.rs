@@ -162,8 +162,12 @@ pub enum Part {
     DiffChange,
     DiffDelete,
     DiffText,
+    SpellBad,
+    SpellCap,
+    SpellRare,
+    SpellLocal,
 }
-const PARTS: [&str; 45] = [
+const PARTS: [&str; 49] = [
     "Normal",
     "NonText",
     "EndOfBuffer",
@@ -209,6 +213,10 @@ const PARTS: [&str; 45] = [
     "DiffChange",
     "DiffDelete",
     "DiffText",
+    "SpellBad",
+    "SpellCap",
+    "SpellRare",
+    "SpellLocal",
 ];
 
 /// The kinds of words in code, each with the letter that stands for it in the tables of

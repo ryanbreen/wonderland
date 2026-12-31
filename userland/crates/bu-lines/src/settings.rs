@@ -374,6 +374,7 @@ const OPTIONS: &[Entry] = &[
     ("updatetime", "ut", Number(4000)),
     ("varsofttabstop", "vsts", Text(b"")),
     ("vartabstop", "vts", Text(b"")),
+    ("verbose", "vbs", Number(0)),
     ("verbosefile", "vfile", Text(b"")),
     ("viewdir", "vdir", Text(b"~/.vim/view")),
     ("viewoptions", "vop", Text(b"folds,options,cursor,curdir")),
@@ -424,7 +425,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("tagrelative", "tr", &[""]),
     ("tagstack", "tgst", &[""]),
     ("termencoding", "tenc", &["=", "=utf-8", "=utf8"]),
-    ("verbose", "vbs", &["=0"]),
     ("wildoptions", "wop", &["="]),
     ("winminheight", "wmh", &["=1"]),
     ("winminwidth", "wmw", &["=1"]),
@@ -565,12 +565,6 @@ const KEPT: &[&str] = &[
     "showcmdloc",
     "showfulltag",
     "smoothscroll",
-    "spell",
-    "spellcapcheck",
-    "spellfile",
-    "spelllang",
-    "spelloptions",
-    "spellsuggest",
     "tabclose",
     "tagfunc",
     "termbidi",
@@ -969,6 +963,12 @@ const HARMLESS: &[&str] = &[
 /// Why a file cannot set an option in a modeline.
 pub(crate) fn refused_here(setting: &[u8]) -> Option<&'static str> {
     match option_of(setting) {
+        // A list of words that lies in the folder where the editor started is not for a text to choose.
+        Some(("spelllang", ..))
+            if setting.ends_with(b".spl") || setting.windows(5).any(|part| part == b".spl,") =>
+        {
+            Some(super::modelines::NOT_HERE)
+        }
         Some((name, ..)) if HARMLESS.contains(&name) => None,
         Some((name, ..)) if CODE.contains(&name) => Some(super::modelines::NOT_RUN),
         Some(_) => Some(super::modelines::NOT_HERE),
@@ -1973,6 +1973,10 @@ impl Editor {
         if key == "diffopt" {
             self.tell_comparison();
         }
+        let of_words = ["spelllang", "spellfile", "spelloptions", "spellcapcheck"];
+        if key == "spell" || of_words.contains(&key) && self.flag("spell") {
+            self.spelling_changed(key, out)?;
+        }
         if let Some(before) = before {
             self.tell_option(key, self.settings.scope, before);
         }
@@ -2709,9 +2713,14 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "wincolor" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(b)),
-        "spelllang" => value
-            .iter()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.,@".contains(b)),
+        "spelllang" => items(value).iter().all(|part| {
+            let fits = |b: &u8| b.is_ascii_alphanumeric() || b"-_.@".contains(b);
+            part.iter().all(fits)
+        }),
+        "spellfile" => value.is_empty() || items(value).iter().all(|part| part.ends_with(b".add")),
+        "spelloptions" => matches!(value, b"" | b"camel"),
+        "spellcapcheck" => value.is_empty() || super::spell::is_end(value),
+        "spellsuggest" => super::spell::is_method(value),
         "mousemodel" => [&b"extend"[..], b"popup", b"popup_setpos"].contains(&value),
         // The others are of terminals that are long gone.
         "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),

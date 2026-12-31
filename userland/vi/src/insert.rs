@@ -256,6 +256,10 @@ impl Insertion {
 }
 
 impl Visual {
+    /// Whether the insertion has text.
+    pub(crate) fn has_typed(&self) -> bool {
+        !self.insertion.typed.is_empty()
+    }
     /// Start an insertion that Escape repeats up to `copies` times.
     pub(crate) fn begin(&mut self, copies: usize, open: bool) {
         self.anchor = None;

@@ -37,6 +37,8 @@ pub struct Span {
     /// Which one of the concealed places of the line it is in, or 0, and the character for it.
     pub hide: u32,
     pub sign: u32,
+    /// Whether the words of a rule of the user's own are looked up in the lists of words.
+    pub spells: bool,
 }
 
 /// A language, with its names as the option syntax has them.

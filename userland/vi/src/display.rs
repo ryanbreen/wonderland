@@ -893,6 +893,10 @@ impl Visual {
             };
             let kinds = RefCell::new(self.kinds(row));
             let differs = self.marked_line(row).filter(|_| hidden.is_none());
+            let mistakes = match hidden {
+                None => self.mistakes_shown(row),
+                Some(_) => Vec::new(),
+            };
             let part = differs.and_then(|own| own.part);
             let marks: Vec<_> = marked
                 .iter()
@@ -904,7 +908,13 @@ impl Visual {
                 places.any(|&(from, to)| (from..to).contains(&i))
             };
             let look = |i: usize, col: usize, cells: usize| {
-                let text = self.editor.colors.span(&mut kinds.borrow_mut().span(i));
+                let mut text = self.editor.colors.span(&mut kinds.borrow_mut().span(i));
+                let wrong = mistakes
+                    .iter()
+                    .find(|wrong| (wrong.from..wrong.to).contains(&i));
+                if let Some(wrong) = wrong {
+                    text = self.look_of(wrong.kind.part()).under(text);
+                }
                 let asked = asked.is_some_and(|((asked, from), (_, to), _)| {
                     asked == row && (from..to).contains(&i)
                 });

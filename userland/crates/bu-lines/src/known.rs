@@ -329,6 +329,9 @@ const FUNCTIONS: &[Known] = &{
         ("sinh", 1, 1, "f", Nothing),
         ("slice", 2, 3, ".nn", Nothing),
         ("sort", 1, 3, "l.D", Parts),
+        ("soundfold", 1, 1, "s", Nothing),
+        ("spellbadword", 0, 1, "s", Cursor),
+        ("spellsuggest", 1, 3, "snn", Nothing),
         ("split", 1, 3, "ssn", Nothing),
         ("sqrt", 1, 1, "f", Nothing),
         ("srand", 0, 1, "n", Nothing),
@@ -549,7 +552,7 @@ pub(crate) fn has(feature: &[u8]) -> bool {
     const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
         lambda linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
-        path_extra persistent_undo quickfix reltime signs smartindent statusline syntax system termguicolors \
+        path_extra persistent_undo quickfix reltime signs smartindent spell statusline syntax system termguicolors \
         textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
     if feature == b"linux" {

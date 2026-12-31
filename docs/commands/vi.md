@@ -9,7 +9,7 @@ Compared with **Vim 9.1.1230**, the version in Debian 13, in 319 of its [324 tes
 > [!NOTE]
 > **What's missing:** Vim9 script, spelling, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [Comparing texts](#comparing-texts) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [Comparing texts](#comparing-texts) · [Spelling](#spelling) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -546,6 +546,40 @@ The option `diffopt` (dip) says how: `filler` shows the rows for missing lines, 
 
 In a script, `&diff` says whether the text is compared, also in a vimrc for `vi -d`. The event DiffUpdated comes when the changes are known. An alias, `alias vimdiff='vi -d'`, gives the command its usual name.
 
+## Spelling
+
+`:set spell` marks the words that no list has, those that need a capital at the start of a sentence, rare words, and words of another region, each with a color of its own. In a text with colors of its type, only comments and strings are looked at, and in prose all of it. The word that is being typed gets no mark.
+
+- **`]s`**, **`[s`**\
+  Go to the next word with a mark, or to the one before. `]S` and `[S` pass over rare words and those of other regions. `]r` and `[r` stop only at rare ones.
+
+- **`z=`**\
+  List words that may be meant, and put the one whose number is typed. With a count, as in `1z=`, that one is put without a question. `:spellr` does the same with all others of that word.
+
+- **`zg`**, **`zw`**\
+  Take the word at the cursor, or the selected text, as a good one or as a wrong one, and write that to the file of `spellfile`. With a count, as in `2zg`, it is the second one of its files. `zug` and `zuw` take it back.
+
+- **`zG`**, **`zW`**\
+  Do so until vi ends, without a file. `zuG` and `zuW` take it back.
+
+- **`Ctrl-X s`**\
+  While text is inserted, complete the wrong word before the cursor with what may be meant.
+
+- **`:spe WORD`**, **`:spellw WORD`**, **`:spellra WORD`**, **`:spellu WORD`**\
+  Take WORD as good, as wrong, or as rare, or take that back. With `!` this is only until vi ends.
+
+- **`:spelld`**, **`:spelli`**\
+  Show all words of the lists in a new window, or which lists are in use.
+
+- **`:mksp[!] [-ascii] NAME FILE...`**\
+  Put the lists FILE together in one, NAME.utf-8.spl. A FILE is a plain list, or a pair FILE.aff and FILE.dic, and two FILEs that end with `_us` and `_gb` are two regions.
+
+The option `spelllang` (spl) names the languages, as in `en_us,de`. For each one vi reads LL.utf-8.spl of `:mkspell` in a folder spell/ of `runtimepath`, or else LL.dic and LL.aff in it or in a folder of the system: `~/.local/share/hunspell`, `/usr/local/share/hunspell`, `/usr/share/hunspell`, `/usr/share/myspell`, /opt/homebrew/share/hunspell, `~/Library/Spelling`, or /Library/Spelling. Those are the dictionaries of hunspell(1), which most systems have as a package, such as hunspell-en-us. Of `LL_XX.dic` each XX is a region. For English, `/usr/share/dict/american-english`, british-english, and canadian-english do as well. Words in LL.utf-8.add beside the list are added to it. If there is no list, `:set spell` says so.
+
+`spellfile` (spf) names the files of `zg`, which end with `.add`. Without it, the first `zg` makes `~/.vim/spell/LL.utf-8.add`. Such a file has one word in a line, and `/!` behind it makes it wrong, `/?` rare, `/=` needs its case, and `/1` is only for the first region.
+
+`spellcapcheck` (spc) is a pattern for the end of a sentence, and empty asks for no capitals. `spelloptions` (spo) can be `camel`, where each part of "ThisWord" is a word. `spellsuggest` (sps) says how `z=` finds its words: `best`, `double`, or `fast`, a number for how many, `timeout:MS`, `file:NAME` with lines such as `teh/the`, and `expr:EXPRESSION`. With `verbose` above 0, z= shows how far each word is from the wrong one. In rules of your own, `contains=@Spell` and `@NoSpell` say where words are looked at.
+
 ## The mouse
 
 The terminal tells vi of the mouse where `mouse` has the letter for what vi does: `n` for commands, `v` for a selection, `i` for inserting, `c` for the command line, `r` for messages that wait for a key, and `a` for all of these. A user without a startup file has `a` in an xterm or a terminal like it, and `nvi` elsewhere. With a startup file `mouse` is empty until the file sets it, and the mouse is the terminal's own, as it is with Shift held in most terminals.
@@ -1028,7 +1062,7 @@ These keep the value that they are given, so that a script finds it again, and e
   completefuzzycollect, completeitemalign, completepopup, dictionary, infercase, thesaurus, thesaurusfunc.
 
 - **Checking the spelling**\
-  mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions, spellsuggest.
+  mkspellmem.
 
 - **The preview**\
   patchmode, previewheight, previewpopup.
@@ -1068,7 +1102,7 @@ These are for other systems, for windows of a desktop, or for what Vim's own bui
 - **Windows of a desktop**\
   antialias, ballooneval, browsedir, clipboard, guifont, guifontset, guifontwide, guiheadroom, guiligatures, guioptions, guipty, guitablabel, guitabtooltip, linespace, macatsui, mousefocus, mousehide, mousemoveevent, mouseshape, opendevice, renderoptions, scrollfocus, toolbar, toolbariconsize, winaltkeys.
 
-These options have one value here, and another one is taken and changes nothing: `backspace` (indent,eol,start), `cpoptions` (aABceFs), `selection` (inclusive), `splitkeep` (cursor), `ambiwidth` (single), `termencoding` (utf-8), `regexpengine` (0), `verbose` (0), `wildoptions` (empty), `winminheight` and `winminwidth` (1), `emoji`, `esckeys`, `tagbsearch`, `tagrelative`, and `tagstack` (on), and `fileignorecase` (off). `:set OPTION?` shows it. Only `nocompatible` and `encoding=utf-8` say so when they get another value.
+These options have one value here, and another one is taken and changes nothing: `backspace` (indent,eol,start), `cpoptions` (aABceFs), `selection` (inclusive), `splitkeep` (cursor), `ambiwidth` (single), `termencoding` (utf-8), `regexpengine` (0), `wildoptions` (empty), `winminheight` and `winminwidth` (1), `emoji`, `esckeys`, `tagbsearch`, `tagrelative`, and `tagstack` (on), and `fileignorecase` (off). `:set OPTION?` shows it. Only `nocompatible` and `encoding=utf-8` say so when they get another value.
 
 In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: `block`, `insert`, and `all` of `virtualedit`, `k`, `s`, `d`, `t`, and `]` of `complete`, `fuzzy`, `nosort`, `popup`, `popuphidden`, and `preinsert` of `completeopt`, `uhex` of `display`, `list` of `breakindentopt`, `screenline` of `cursorlineopt`, `number` of `signcolumn`, `diff` of `foldmethod`, `stl`, `stlnc`, and `diff` of `fillchars`, `conceal` of `listchars`, a folder with `;` of `path`, `lastused` of `wildmode`, the letters a, b, m, p, v, w, B, M, and ] of `formatoptions`, and the single bells of `belloff`, which can be empty or `all`.
 
@@ -1201,7 +1235,7 @@ A session is a script that brings the windows, the tab pages, and the files back
 - Vim drops what a command for BufWritePost or BufReadPost changed when it closes the file, and vi asks for `:q!` as for all changes. After a command for BufWritePre that goes to another folder, a name given to `:w` is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it sets readonly, `:w` needs a !.
 - These commands of Vim are missing too, and a line fails at one: `:behave`, `:fixdel`, `:iput`, `:intro`, `:language`, `:loadkeymap`, `:options`, `:syncbind`, `:uniq`, `:winpos` and `:winsize`, `:*`, `:checkpath`, `:isearch`, `:ijump`, `:dsearch`, `:djump`, and their relatives, `:hardcopy`, and the l of `:sort`. `:menu` and its relatives are taken and keep nothing, because vi shows no menu, and `:emenu` finds none. Maps for a terminal and for the letters of other languages, `:tmap` and `:lmap`, are kept and do nothing.
 - Of the options of Vim, `-C`, `-g`, `-l`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
-- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, `:terminal`, encryption, and spelling.
+- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, `:terminal`, and encryption.
 - A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
 - The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
 - An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.
@@ -1215,7 +1249,8 @@ A session is a script that brings the windows, the tab pages, and the files back
 - `u` after `p` over a selection brings back the selection of that time for `gv`. Vim does so for every change.
 - incsearch shows no match for the pattern of `:s` and `:g`. After `Ctrl-G` or `Ctrl-T` has gone around the end of the text, no note says so. Tab completes no mappings, and no commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list of names that is longer than the screen shows its end.
 - wildignore has no {A,B}: write a pattern for each. Where wildignore leaves no file, `:e` says so, and Vim says nothing. `:his` lists no expressions, answers, or commands of a debugger.
-- Completion does not take words from tags, a dictionary, a thesaurus, definitions, registers, or spelling. Each of these keys after `Ctrl-X` says so. What a completion function gives as `info` is not shown, as there is no preview. Files that are included are looked for in the folders of the option path.
+- The lists of words that Vim's own `:mkspell` writes, and those that come with Vim, are files of its own kind, which vi does not read, and the other way around: give the same `.dic` and `.aff` to both. `:mkspell` shows no counts of memory, a file `.add` needs no `.add.spl` beside it, and `:spelldump!` shows no counts. For a long word, `z=` takes about a tenth of a second. Of words that are as far from the wrong one as each other, another can come first than in Vim. `:ownsyntax` is missing.
+- Completion does not take words from tags, a dictionary, a thesaurus, definitions, or registers. Each of these keys after `Ctrl-X` says so. What a completion function gives as `info` is not shown, as there is no preview. Files that are included are looked for in the folders of the option path.
 - The registers "+ and "\* are missing, and each says so. After the question of `:ts`, an error shows with the text and not below the list. gf opens no address of the web and no folder, and gd knows the comments of C and of common scripts, whatever the file is.
 - In the window of command lines, Tab completes nothing. ZZ closes it.
 - cinoptions refuses the letters i, J, N, E, P, \*, and #. = and cindent can give another indent than Vim to a line after a JavaScript object, in a macro of several lines that opens more than it closes, and after a case with a conditional expression.

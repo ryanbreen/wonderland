@@ -820,6 +820,7 @@ impl Visual {
                 let back = keys.1 == b';';
                 p = self.go_to_change(if back { n as isize } else { -(n as isize) })?;
             }
+            (b'[' | b']', b's' | b'S' | b'r') => p = self.mistake(keys, n)?,
             (b'[' | b']', b'c') => {
                 for _ in 0..n {
                     let next = self.editor.next_change(p.row, keys.0 == b']');

@@ -209,6 +209,53 @@ impl Rules {
             }
         })
     }
+    /// The number of a cluster that stands for a part of the text with words to check, or
+    /// without them.
+    fn mark(&self, name: &str) -> Option<usize> {
+        let same = |cluster: &Rc<Cluster>| cluster.name.eq_ignore_ascii_case(name);
+        self.clusters.iter().position(same)
+    }
+    fn leads_to(&self, list: &[Wanted], mark: usize, deep: usize) -> bool {
+        list.iter().any(|wanted| match *wanted {
+            Wanted::Cluster(at) if at == mark => true,
+            Wanted::Cluster(at) if deep < 30 => {
+                let cluster = self.clusters.get(at);
+                cluster.is_some_and(|cluster| self.leads_to(&cluster.list, mark, deep + 1))
+            }
+            _ => false,
+        })
+    }
+    /// Whether the spelling of the text in an item is looked at, by what it contains, or that of
+    /// a word: Vim's reference manual, spell-syntax and :syn-spell.
+    fn spells(&self, contains: Option<&Groups>) -> bool {
+        let (spell, not) = (self.mark("Spell"), self.mark("NoSpell"));
+        if (spell, not) == (None, None) {
+            return self.spell != 2;
+        }
+        let Some(contains) = contains else {
+            return spell.is_none();
+        };
+        let these = match contains {
+            Groups::These(list) => Some(list),
+            _ => None,
+        };
+        if not.is_some_and(|not| these.is_some_and(|list| self.leads_to(list, not, 0))) {
+            return false;
+        }
+        spell.is_none_or(|spell| match contains {
+            Groups::These(list) => self.leads_to(list, spell, 0),
+            Groups::AllBut(list) | Groups::Top(list) | Groups::Contained(list) => {
+                !self.leads_to(list, spell, 0)
+            }
+        })
+    }
+    /// The same for the text that is in no item.
+    pub fn spells_outside(&self) -> bool {
+        match self.spell {
+            0 => self.mark("Spell").is_none(),
+            state => state == 1,
+        }
+    }
     /// Whether some groups have an item among them.
     fn holds(&self, groups: &Groups, tag: usize, own: &Traits) -> bool {
         let but = |list: &[Wanted]| own.tag == tag && !self.has(list, own.group, 0);
@@ -878,11 +925,21 @@ impl<'a> Scan<'a> {
         let mut at = from;
         while at < to {
             let face = self.face(at, to, false);
-            self.put(at, face.end, face.group, face.hide);
+            let mut open = self.live.iter().rev().map(|live| self.item(live.item));
+            let top = open.find(|item| !item.traits.transparent);
+            let spells = top.is_none_or(|item| self.rules.spells(item.contains.as_ref()));
+            self.put(at, face.end, face.group, face.hide, spells);
             at = face.end;
         }
     }
-    fn put(&mut self, from: usize, to: usize, group: Option<usize>, hide: Option<(u32, u32)>) {
+    fn put(
+        &mut self,
+        from: usize,
+        to: usize,
+        group: Option<usize>,
+        hide: Option<(u32, u32)>,
+        spells: bool,
+    ) {
         if from >= to || group.is_none() && hide.is_none() {
             return;
         }
@@ -893,11 +950,13 @@ impl<'a> Scan<'a> {
             group: group.map_or(0, |group| group as u32 + 1),
             hide: hide.map_or(0, |hide| hide.0),
             sign: hide.map_or(0, |hide| hide.1),
+            spells,
         };
         match self.out.last_mut() {
             Some(last)
                 if last.to == span.from
-                    && (last.group, last.hide, last.sign) == (span.group, span.hide, span.sign) =>
+                    && (last.group, last.hide, last.sign, last.spells)
+                        == (span.group, span.hide, span.sign, spells) =>
             {
                 last.to = span.to;
             }
@@ -1087,7 +1146,7 @@ impl<'a> Scan<'a> {
             let hides = traits.conceal || self.live.last().is_some_and(|live| live.hides);
             let sign = traits.sign.map_or(0, u32::from);
             let hide = hides.then_some((self.numbers, sign));
-            self.put(from, to, group, hide);
+            self.put(from, to, group, hide, self.rules.spells(None));
         }
         self.next = traits.next.as_ref().map(|_| Next::Word(own));
         // Measured: a region does not end in a word that it contains.

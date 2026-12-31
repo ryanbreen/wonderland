@@ -43,6 +43,8 @@ pub const MAX_COUNT: usize = 100_000;
 const WINDOW: u8 = control(b'W');
 /// Ctrl-W and g after it, as a prefix.
 const WINDOW_G: u8 = WINDOW | 0x80;
+/// zu, for one more key.
+const NOT_WORD: u8 = b'u' | 0x80;
 /// gr, which waits for a character.
 const OVER: u8 = b'r' | 0x80;
 /// g' and g`, as a prefix.
@@ -79,6 +81,7 @@ const SILENT: &[&str] = &[
     "No line to restore",
     "No matching delimiter",
     "No more lines",
+    "No more mistakes",
     "No more paragraphs",
     "No more sections",
     "No more sentences",
@@ -88,6 +91,7 @@ const SILENT: &[&str] = &[
     "No previous find",
     "No selection to make again",
     "No such character",
+    "No word here",
     "No such percentage",
     "No such text object",
     crate::object::NONE,
@@ -101,12 +105,12 @@ pub(crate) const NO_CHARACTER: &str = "This key has no character";
 
 /// The keys of the last change, which dot types again.
 #[derive(Clone, Default)]
-struct Change {
-    keys: Vec<Key>,
+pub(crate) struct Change {
+    pub(crate) keys: Vec<Key>,
     /// Whether they were typed over a selection.
-    over: bool,
+    pub(crate) over: bool,
     /// The size of the selection that the keys changed.
-    size: Option<Size>,
+    pub(crate) size: Option<Size>,
 }
 
 /// What the message line depends on, as it was before a key.
@@ -337,7 +341,7 @@ pub struct Visual {
     pub(crate) trimmed: bool,
     /// Whether the motion ends where it says, also at the start of a line.
     pub(crate) exact: bool,
-    last: Rc<Change>,
+    pub(crate) last: Rc<Change>,
     pub(crate) repeating: bool,
     find: Option<(u8, Vec<u8>)>,
     /// Where from its match a search goes, for n and N too.
@@ -487,9 +491,9 @@ impl Visual {
             return false;
         };
         let known: &[u8] = match before {
-            Key::Byte(b'z') => b"gGuwW=",
+            Key::Byte(b'z') => b"",
             Key::Byte(b'g') => b"QRx",
-            Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiIrsS",
+            Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiI",
             Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a}dDfFgiIPz",
             Key::Byte(b'q') => b":/?",
             _ => b"\x1cK",
@@ -1341,6 +1345,18 @@ impl Visual {
                 result
             }
             (b'z', _) if self.zsize == 0 && FOLDING.contains(&k) => self.command((prefix, k), out),
+            (b'z', b'u') => {
+                self.prefix = Some(NOT_WORD);
+                Ok(())
+            }
+            (b'z' | NOT_WORD, b'g' | b'G' | b'w' | b'W') => {
+                let (_, count) = self.take_count()?;
+                self.say_word(k, prefix == NOT_WORD, count)
+            }
+            (b'z', b'=') => {
+                let (_, count) = self.take_count()?;
+                self.suggest_words(count, out)
+            }
             (b'z', _) => {
                 let (_, count) = self.take_count_to(FARTHEST)?;
                 if self.zsize != 0 {

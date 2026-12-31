@@ -232,6 +232,20 @@ const COMMANDS: &[&str] = &[
     "diffupdate!",
     "let g:a = diff_hlID(1, 1) + diff_filler(2)",
     "tabdo close!",
+    "set spell",
+    "set nospell",
+    "windo set spell",
+    "spellgood! seven",
+    "spellwrong! one",
+    "spellrare! five",
+    "spellundo! one",
+    "spelldump",
+    "spellrepall",
+    "set spelloptions=camel",
+    "let g:a = spellbadword()",
+    "let g:a = spellsuggest('fuor', 3)",
+    "normal! ]s1z=",
+    "normal! 1z=",
 ];
 
 /// What someone types. A letter after < names a special key.
@@ -306,6 +320,22 @@ const KEYS: &[&str] = &[
     "zz",
     "zt",
     "zfj",
+    "z=",
+    "z=2<c",
+    "z=1<c",
+    "2z=",
+    "zG",
+    "zW",
+    "viwzW",
+    "zuG",
+    "zuW",
+    "]s",
+    "[s",
+    "3]S",
+    "d]s",
+    "A<xs",
+    "A<xs<n<e",
+    "afuor<x<s<p<y",
     "do",
     "dp",
     "2do",
@@ -493,6 +523,20 @@ impl Round {
         // Nothing of this may reach a file of the user who runs it.
         round.run("set noswapfile directory= viminfo= undodir= updatetime=0 shell=false");
         round.run("set laststatus=2 title ruler");
+        let words = std::env::temp_dir().join(format!("vi-words-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(words.join("spell"));
+        let _ = std::fs::write(
+            words.join("spell/xx.aff"),
+            "SFX A Y 1\nSFX A 0 s .\nREP 1\nREP fuor four\n",
+        );
+        let _ = std::fs::write(
+            words.join("spell/xx.dic"),
+            "5\none/A\ntwo\nfour/A\nlast\nsix o\n",
+        );
+        round.run(&format!("set runtimepath={} spelllang=xx", words.display()));
+        if round.random.below(2) == 0 {
+            round.run("set spell");
+        }
         for line in ["split two", "vsplit", "tabnew three", "split", "tabfirst"] {
             if round.random.below(3) > 0 {
                 round.run(line);
@@ -659,6 +703,9 @@ fn rounds() {
             round.step();
         }
     }
+    let _ = std::fs::remove_dir_all(
+        std::env::temp_dir().join(format!("vi-words-{}", std::process::id())),
+    );
     if let Ok(mut story) = STORY.lock() {
         story.clear();
     }

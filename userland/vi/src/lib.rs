@@ -31,6 +31,7 @@ mod reindent;
 mod rows;
 mod scripted;
 mod select;
+mod spelling;
 mod status;
 mod styles;
 #[cfg(test)]

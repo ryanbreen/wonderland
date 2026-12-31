@@ -580,6 +580,44 @@ do. \fBalgorithm:NAME\fR is \fBmyers\fR, \fBminimal\fR, \fBpatience\fR, or \fBhi
 \fBdiffexpr\fR (dex) is an expression that finds the changes: it compares the files v:fname_in and v:fname_new, and writes a listing of diff to v:fname_out.
 .PP
 In a script, \fB&diff\fR says whether the text is compared, also in a vimrc for \fBvi \-d\fR. The event DiffUpdated comes when the changes are known. An alias, \fBalias vimdiff=\(aqvi \-d\(aq\fR, gives the command its usual name.
+.SH SPELLING
+\fB:set spell\fR marks the words that no list has, those that need a capital at the start of a sentence, rare words, and words of another region, each with a color of its own.
+In a text with colors of its type, only comments and strings are looked at, and in prose all of it. The word that is being typed gets no mark.
+.TP
+.B ]s, [s
+Go to the next word with a mark, or to the one before. \fB]S\fR and \fB[S\fR pass over rare words and those of other regions. \fB]r\fR and \fB[r\fR stop only at rare ones.
+.TP
+.B z=
+List words that may be meant, and put the one whose number is typed. With a count, as in \fB1z=\fR, that one is put without a question. \fB:spellr\fR does the same with all others of that word.
+.TP
+.B zg, zw
+Take the word at the cursor, or the selected text, as a good one or as a wrong one, and write that to the file of \fBspellfile\fR. With a count, as in \fB2zg\fR, it is the second one of its files. \fBzug\fR and \fBzuw\fR take it back.
+.TP
+.B zG, zW
+Do so until vi ends, without a file. \fBzuG\fR and \fBzuW\fR take it back.
+.TP
+.B Ctrl-X s
+While text is inserted, complete the wrong word before the cursor with what may be meant.
+.TP
+.B :spe WORD, :spellw WORD, :spellra WORD, :spellu WORD
+Take WORD as good, as wrong, or as rare, or take that back. With \fB!\fR this is only until vi ends.
+.TP
+.B :spelld, :spelli
+Show all words of the lists in a new window, or which lists are in use.
+.TP
+.B :mksp[!] [-ascii] NAME FILE...
+Put the lists FILE together in one, NAME.utf-8.spl. A FILE is a plain list, or a pair FILE.aff and FILE.dic, and two FILEs that end with _us and _gb are two regions.
+.PP
+The option \fBspelllang\fR (spl) names the languages, as in \fBen_us,de\fR. For each one vi reads LL.utf-8.spl of :mkspell in a folder spell/ of \fBruntimepath\fR, or else LL.dic and LL.aff in it or in a folder of the system: ~/.local/share/hunspell, /usr/local/share/hunspell, /usr/share/hunspell, /usr/share/myspell, /opt/homebrew/share/hunspell, ~/Library/Spelling, or /Library/Spelling. Those are the dictionaries of
+.BR hunspell (1),
+which most systems have as a package, such as hunspell-en-us. Of LL_XX.dic each XX is a region. For English, /usr/share/dict/american-english, british-english, and canadian-english do as well.
+Words in LL.utf-8.add beside the list are added to it. If there is no list, \fB:set spell\fR says so.
+.PP
+\fBspellfile\fR (spf) names the files of \fBzg\fR, which end with .add. Without it, the first \fBzg\fR makes ~/.vim/spell/LL.utf-8.add. Such a file has one word in a line, and \fB/!\fR behind it makes it wrong, \fB/?\fR rare, \fB/=\fR needs its case, and \fB/1\fR is only for the first region.
+.PP
+\fBspellcapcheck\fR (spc) is a pattern for the end of a sentence, and empty asks for no capitals. \fBspelloptions\fR (spo) can be \fBcamel\fR, where each part of "ThisWord" is a word.
+\fBspellsuggest\fR (sps) says how \fBz=\fR finds its words: \fBbest\fR, \fBdouble\fR, or \fBfast\fR, a number for how many, \fBtimeout:MS\fR, \fBfile:NAME\fR with lines such as \fBteh/the\fR, and \fBexpr:EXPRESSION\fR. With \fBverbose\fR above 0, z= shows how far each word is from the wrong one.
+In rules of your own, \fBcontains=@Spell\fR and \fB@NoSpell\fR say where words are looked at.
 .SH THE MOUSE
 The terminal tells vi of the mouse where \fBmouse\fR has the letter for what vi does: \fBn\fR for commands, \fBv\fR for a
 selection, \fBi\fR for inserting, \fBc\fR for the command line, \fBr\fR for messages that wait for a key, and \fBa\fR for all
@@ -1286,7 +1324,7 @@ Completing words
 completefuzzycollect, completeitemalign, completepopup, dictionary, infercase, thesaurus, thesaurusfunc.
 .TP
 Checking the spelling
-mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions, spellsuggest.
+mkspellmem.
 .TP
 The preview
 patchmode, previewheight, previewpopup.
@@ -1326,7 +1364,7 @@ bioskey, columns, conskey, keyprotocol, lines, printexpr, printmbcharset, printm
 Windows of a desktop
 antialias, ballooneval, browsedir, clipboard, guifont, guifontset, guifontwide, guiheadroom, guiligatures, guioptions, guipty, guitablabel, guitabtooltip, linespace, macatsui, mousefocus, mousehide, mousemoveevent, mouseshape, opendevice, renderoptions, scrollfocus, toolbar, toolbariconsize, winaltkeys.
 .PP
-These options have one value here, and another one is taken and changes nothing: \fBbackspace\fR (indent,eol,start), \fBcpoptions\fR (aABceFs), \fBselection\fR (inclusive), \fBsplitkeep\fR (cursor), \fBambiwidth\fR (single), \fBtermencoding\fR (utf-8), \fBregexpengine\fR (0), \fBverbose\fR (0), \fBwildoptions\fR (empty), \fBwinminheight\fR and \fBwinminwidth\fR (1), \fBemoji\fR, \fBesckeys\fR, \fBtagbsearch\fR, \fBtagrelative\fR, and \fBtagstack\fR (on), and \fBfileignorecase\fR (off). \fB:set OPTION?\fR shows it. Only \fBnocompatible\fR and \fBencoding=utf-8\fR say so when they get another value.
+These options have one value here, and another one is taken and changes nothing: \fBbackspace\fR (indent,eol,start), \fBcpoptions\fR (aABceFs), \fBselection\fR (inclusive), \fBsplitkeep\fR (cursor), \fBambiwidth\fR (single), \fBtermencoding\fR (utf-8), \fBregexpengine\fR (0), \fBwildoptions\fR (empty), \fBwinminheight\fR and \fBwinminwidth\fR (1), \fBemoji\fR, \fBesckeys\fR, \fBtagbsearch\fR, \fBtagrelative\fR, and \fBtagstack\fR (on), and \fBfileignorecase\fR (off). \fB:set OPTION?\fR shows it. Only \fBnocompatible\fR and \fBencoding=utf-8\fR say so when they get another value.
 .PP
 In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBblock\fR, \fBinsert\fR, and \fBall\fR of \fBvirtualedit\fR, \fBk\fR, \fBs\fR, \fBd\fR, \fBt\fR, and \fB]\fR of \fBcomplete\fR, \fBfuzzy\fR, \fBnosort\fR, \fBpopup\fR, \fBpopuphidden\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBdiff\fR of \fBfoldmethod\fR, \fBstl\fR, \fBstlnc\fR, and \fBdiff\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
 .PP
@@ -1536,8 +1574,7 @@ Maps for a terminal and for the letters of other languages, :tmap and :lmap, are
 .IP \(bu 2
 Of the options of Vim, \-C, \-g, \-l, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
 .IP \(bu 2
-These parts of Vim are not here: the preview window of :ptag and :pedit, :terminal, encryption,
-and spelling.
+These parts of Vim are not here: the preview window of :ptag and :pedit, :terminal, and encryption.
 .IP \(bu 2
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens
 an empty text with the name of the file.
@@ -1577,7 +1614,9 @@ of names that is longer than the screen shows its end.
 wildignore has no {A,B}: write a pattern for each. Where wildignore leaves no file, :e says so,
 and Vim says nothing. :his lists no expressions, answers, or commands of a debugger.
 .IP \(bu 2
-Completion does not take words from tags, a dictionary, a thesaurus, definitions, registers, or spelling.
+The lists of words that Vim's own :mkspell writes, and those that come with Vim, are files of its own kind, which vi does not read, and the other way around: give the same .dic and .aff to both. :mkspell shows no counts of memory, a file .add needs no .add.spl beside it, and :spelldump! shows no counts. For a long word, \fBz=\fR takes about a tenth of a second. Of words that are as far from the wrong one as each other, another can come first than in Vim. :ownsyntax is missing.
+.IP \(bu 2
+Completion does not take words from tags, a dictionary, a thesaurus, definitions, or registers.
 Each of these keys after Ctrl-X says so. What a completion function gives as \fBinfo\fR is not shown, as there is no preview. Files that are
 included are looked for in the folders of the option path.
 .IP \(bu 2

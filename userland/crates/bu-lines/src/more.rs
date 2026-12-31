@@ -16,6 +16,7 @@ use super::{
     seen,
     sessions::Saved,
     settings::Scope,
+    spell::{Say, Spell},
     tabs::Tabs,
     tags::Tags,
     windows::Opens,
@@ -165,6 +166,7 @@ pub(crate) enum More {
     Errors(Errors, bool),
     /// Signs beside the lines, in signs.rs.
     Sign,
+    Spell(Spell),
     /// Texts that are compared, in compare.rs.
     Compare(Compare),
     /// Sessions and views, in sessions.rs.
@@ -419,6 +421,14 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("scriptversion", 7, More::Nothing),
     ("scriptnames", 3, More::Scripted),
     ("sign", 3, More::Sign),
+    ("spellgood", 3, More::Spell(Spell::Say(Say::Good))),
+    ("spellwrong", 6, More::Spell(Spell::Say(Say::Wrong))),
+    ("spellrare", 6, More::Spell(Spell::Say(Say::Rare))),
+    ("spellundo", 6, More::Spell(Spell::Say(Say::Nothing))),
+    ("spellrepall", 6, More::Spell(Spell::Everywhere)),
+    ("spelldump", 6, More::Spell(Spell::Dump)),
+    ("spellinfo", 6, More::Spell(Spell::Info)),
+    ("mkspell", 3, More::Spell(Spell::Make)),
     ("diffthis", 5, More::Compare(Compare::This)),
     ("diffoff", 5, More::Compare(Compare::Off)),
     ("diffsplit", 5, More::Compare(Compare::Split)),
@@ -1119,6 +1129,7 @@ impl More {
             | More::Colors(Colors::Match)
             | More::GoTo
             | More::Menu
+            | More::Spell(Spell::Say(_))
             | More::WindowKey => Some(Unit::Count),
             _ => None,
         }
@@ -1179,6 +1190,7 @@ impl More {
             | More::Help(_)
             | More::Nothing => Err(NO_RANGE),
             More::Compare(what) if !matches!(what, Compare::Get | Compare::Put) => Err(NO_RANGE),
+            More::Spell(what) if !matches!(what, Spell::Say(_)) => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
             _ => Ok(()),
@@ -1229,6 +1241,7 @@ impl More {
                 | More::Digraphs
                 | More::Places { .. }
                 | More::Changes
+                | More::Spell(Spell::Info)
                 | More::Tag(Tags::List | Tags::Select | Tags::Jump)
                 | More::SplitTag(Tags::Select | Tags::Jump)
         )
@@ -2012,6 +2025,10 @@ impl Editor {
             },
             More::Help(what) => self.help(what, args, bang, out)?,
             More::Sign => self.sign(args, out)?,
+            More::Spell(what) => {
+                let count = range.map(|range| range.1);
+                return self.spell_commands(what, bang, count, args, input, out);
+            }
             More::Compare(what) => {
                 return self.compare_command(what, bang, range, args, input, out)
             }

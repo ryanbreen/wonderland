@@ -197,6 +197,10 @@ confirm, `digraph_get`, `digraph_getlist`, `digraph_set`, `digraph_setlist`, fee
 
 complete, `complete_add`, `complete_check`, `complete_info`, matchfuzzy, matchfuzzypos, `pum_getpos`, and pumvisible.
 
+### Spelling
+
+soundfold, spellbadword, and spellsuggest.
+
 ### Colors, matches, folds, and the screen
 
 clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, getmatches, getmousepos, hlexists, hlget, hlID, hlset, matchadd, matchaddpos, matcharg, matchdelete, screenchar, screenchars, screencol, screenpos, screenrow, screenstring, setmatches, `sign_define`, `sign_getdefined`, `sign_getplaced`, `sign_jump`, `sign_place`, `sign_placelist`, `sign_undefine`, `sign_unplace`, `sign_unplacelist`, synconcealed, synID, synIDattr, synIDtrans, and synstack.
@@ -204,7 +208,7 @@ clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, ge
 ## Limits
 
 - Vim9 script is missing: `:vim9script` ends the file with a message, and `:def`, `:vim9cmd`, `:import`, `:class`, and `:enum` are errors.
-- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for jobs, channels, terminals, and servers, whose names start with `job_`, `ch_`, `term_`, and `remote_`; pop-up windows, properties of text, prompts, and balloons: `popup_`, `prop_`, `prompt_`, and `balloon_`; spelling and sounds: spellbadword, spellsuggest, soundfold, and `sound_`; other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, `cscope_connection`, and `test_`; and `assert_beeps`, `assert_nobeep`, `autocmd_add`, `autocmd_delete`, `autocmd_get`, bindtextdomain, browse, browsedir, debugbreak, echoraw, `exists_compiled`, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, instanceof, interrupt, lispindent, `listener_add`, `listener_flush`, `listener_remove`, `menu_info`, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.
+- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for jobs, channels, terminals, and servers, whose names start with `job_`, `ch_`, `term_`, and `remote_`; pop-up windows, properties of text, prompts, and balloons: `popup_`, `prop_`, `prompt_`, and `balloon_`; sounds: `sound_`; other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, `cscope_connection`, and `test_`; and `assert_beeps`, `assert_nobeep`, `autocmd_add`, `autocmd_delete`, `autocmd_get`, bindtextdomain, browse, browsedir, debugbreak, echoraw, `exists_compiled`, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, instanceof, interrupt, lispindent, `listener_add`, `listener_flush`, `listener_remove`, `menu_info`, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.
 - `:profile`, `:debug`, `:breakadd`, and the languages behind `:python3`, `:lua`, `:perl`, `:ruby`, and `:tcl` are missing.
 - The groups that `synID()`, `synstack()`, and `hlget()` tell of are the general ones, such as Statement and String, and not those of one language, such as pythonString, and besides them those of rules of your own. `synconcealed()` has the number 0 where nothing is concealed. `hlID()` and `synID()` give other numbers than Vim's.
 - The scores of `matchfuzzypos()` are vi's own, and the order of `matchfuzzy()` can be another one where two texts fit equally well. `undofile()` names the file that vi has for undo.

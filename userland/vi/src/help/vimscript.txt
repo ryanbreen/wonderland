@@ -454,6 +454,10 @@ Completion and fuzzy matches ~
 complete, complete_add, complete_check, complete_info, matchfuzzy,
 matchfuzzypos, pum_getpos, and pumvisible.
 
+                                                          *vimscript-spelling*
+Spelling ~
+soundfold, spellbadword, and spellsuggest.
+
                                *vimscript-colors-matches-folds-and-the-screen*
 Colors, matches, folds, and the screen ~
 
@@ -487,18 +491,17 @@ LIMITS                                                      *vimscript-limits*
   one is the error E117. has() is 1 only for what is here, and exists("*NAME")
   too. They are those for jobs, channels, terminals, and servers, whose names
   start with job_, ch_, term_, and remote_; pop-up windows, properties of
-  text, prompts, and balloons: popup_, prop_, prompt_, and balloon_; spelling
-  and sounds: spellbadword, spellsuggest, soundfold, and sound_; other
-  languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval,
-  rubyeval, mzeval, libcall, libcallnr, cscope_connection, and test_; and
-  assert_beeps, assert_nobeep, autocmd_add, autocmd_delete, autocmd_get,
-  bindtextdomain, browse, browsedir, debugbreak, echoraw, exists_compiled,
-  foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch,
-  getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus,
-  getmouseshape, getstacktrace, gettagstack, instanceof, interrupt,
-  lispindent, listener_add, listener_flush, listener_remove, menu_info,
-  screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist,
-  swapinfo, terminalprops, and windowsversion.
+  text, prompts, and balloons: popup_, prop_, prompt_, and balloon_; sounds:
+  sound_; other languages, libraries, and tests of Vim itself: py3eval,
+  luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, cscope_connection,
+  and test_; and assert_beeps, assert_nobeep, autocmd_add, autocmd_delete,
+  autocmd_get, bindtextdomain, browse, browsedir, debugbreak, echoraw,
+  exists_compiled, foreground, getcellpixels, getcellwidths, getcharmod,
+  getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname,
+  getimstatus, getmouseshape, getstacktrace, gettagstack, instanceof,
+  interrupt, lispindent, listener_add, listener_flush, listener_remove,
+  menu_info, screenattr, setcellwidths, setcharsearch, settagstack,
+  swapfilelist, swapinfo, terminalprops, and windowsversion.
 
 - :profile, :debug, :breakadd, and the languages behind :python3, :lua, :perl,
   :ruby, and :tcl are missing.

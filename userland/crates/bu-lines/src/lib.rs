@@ -76,6 +76,7 @@ mod sessions;
 pub mod settings;
 pub mod signs;
 mod sources;
+pub mod spell;
 mod startup;
 pub mod status;
 mod substitute;
@@ -271,6 +272,7 @@ pub struct Editor {
     /// The quickfix list and the location lists.
     pub(crate) lists: lists::Lists,
     pub(crate) signs: signs::Signs,
+    pub(crate) spelling: spell::Spelling,
     /// The texts that are compared on each tab page, how often that was worked out, and what the
     /// options of this window were before.
     /// Set while an expression finds the changes, and what went wrong then.

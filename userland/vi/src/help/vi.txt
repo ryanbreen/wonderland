@@ -12,6 +12,7 @@ The parts of this page:
     |vi-windows-and-buffers|
     |vi-lists-of-errors|
     |vi-comparing-texts|
+    |vi-spelling|
     |vi-the-mouse|
     |vi-command-line|
     |vi-commands-of-startup-files|
@@ -962,6 +963,87 @@ v:fname_out.
 In a script, &diff says whether the text is compared, also in a vimrc for vi
 -d. The event DiffUpdated comes when the changes are known. An alias, alias
 vimdiff='vi -d', gives the command its usual name.
+
+==============================================================================
+SPELLING                                                         *vi-spelling*
+
+                                                                     *'spell'*
+:set spell marks the words that no list has, those that need a capital at the
+start of a sentence, rare words, and words of another region, each with a
+color of its own. In a text with colors of its type, only comments and strings
+are looked at, and in prose all of it. The word that is being typed gets no
+mark.
+
+                                                                     *]s* *[s*
+]s, [s
+    Go to the next word with a mark, or to the one before. ]S and [S pass over
+    rare words and those of other regions. ]r and [r stop only at rare ones.
+
+                                                                          *z=*
+z=
+                                                      *:spellr* *:spellrepall*
+    List words that may be meant, and put the one whose number is typed. With
+    a count, as in 1z=, that one is put without a question. :spellr does the
+    same with all others of that word.
+
+                                                                     *zg* *zw*
+zg, zw
+    Take the word at the cursor, or the selected text, as a good one or as a
+    wrong one, and write that to the file of spellfile. With a count, as in
+    2zg, it is the second one of its files. zug and zuw take it back.
+
+                                                                     *zG* *zW*
+zG, zW
+    Do so until vi ends, without a file. zuG and zuW take it back.
+
+                                                                    *CTRL-X_s*
+Ctrl-X s
+    While text is inserted, complete the wrong word before the cursor with
+    what may be meant.
+
+                        *:spe* *:spellgood* *:spellw* *:spellwrong* *:spellra*
+                                           *:spellrare* *:spellu* *:spellundo*
+:spe WORD, :spellw WORD, :spellra WORD, :spellu WORD
+    Take WORD as good, as wrong, or as rare, or take that back. With ! this is
+    only until vi ends.
+
+                                 *:spelld* *:spelldump* *:spelli* *:spellinfo*
+:spelld, :spelli
+    Show all words of the lists in a new window, or which lists are in use.
+
+                                                            *:mksp* *:mkspell*
+:mksp[!] [-ascii] NAME FILE...
+    Put the lists FILE together in one, NAME.utf-8.spl. A FILE is a plain
+    list, or a pair FILE.aff and FILE.dic, and two FILEs that end with _us and
+    _gb are two regions.
+
+                                                         *'spelllang'* *'spl'*
+The option spelllang (spl) names the languages, as in en_us,de. For each one
+vi reads LL.utf-8.spl of :mkspell in a folder spell/ of runtimepath, or else
+LL.dic and LL.aff in it or in a folder of the system: ~/.local/share/hunspell,
+/usr/local/share/hunspell, /usr/share/hunspell, /usr/share/myspell,
+/opt/homebrew/share/hunspell, ~/Library/Spelling, or /Library/Spelling. Those
+are the dictionaries of hunspell(1), which most systems have as a package,
+such as hunspell-en-us. Of LL_XX.dic each XX is a region. For English,
+/usr/share/dict/american-english, british-english, and canadian-english do as
+well. Words in LL.utf-8.add beside the list are added to it. If there is no
+list, :set spell says so.
+
+                                                         *'spellfile'* *'spf'*
+spellfile (spf) names the files of zg, which end with .add. Without it, the
+first zg makes ~/.vim/spell/LL.utf-8.add. Such a file has one word in a line,
+and /! behind it makes it wrong, /? rare, /= needs its case, and /1 is only
+for the first region.
+
+                            *'spellcapcheck'* *'spc'* *'spelloptions'* *'spo'*
+                                  *'spellsuggest'* *'sps'* *'verbose'* *'vbs'*
+spellcapcheck (spc) is a pattern for the end of a sentence, and empty asks for
+no capitals. spelloptions (spo) can be camel, where each part of "ThisWord" is
+a word. spellsuggest (sps) says how z= finds its words: best, double, or fast,
+a number for how many, timeout:MS, file:NAME with lines such as teh/the, and
+expr:EXPRESSION. With verbose above 0, z= shows how far each word is from the
+wrong one. In rules of your own, contains=@Spell and @NoSpell say where words
+are looked at.
 
 ==============================================================================
 THE MOUSE                                                       *vi-the-mouse*
@@ -2257,12 +2339,9 @@ Completing words
     completefuzzycollect, completeitemalign, completepopup, dictionary,
     infercase, thesaurus, thesaurusfunc.
 
-                            *'mkspellmem'* *'msm'* *'spell'* *'spellcapcheck'*
-                           *'spc'* *'spellfile'* *'spf'* *'spelllang'* *'spl'*
-                             *'spelloptions'* *'spo'* *'spellsuggest'* *'sps'*
+                                                        *'mkspellmem'* *'msm'*
 Checking the spelling
-    mkspellmem, spell, spellcapcheck, spellfile, spelllang, spelloptions,
-    spellsuggest.
+    mkspellmem.
 
                                 *'patchmode'* *'pm'* *'previewheight'* *'pvh'*
                                                       *'previewpopup'* *'pvp'*
@@ -2360,19 +2439,18 @@ Windows of a desktop
                                   *'regexpengine'* *'re'* *'backspace'* *'bs'*
                                    *'cpoptions'* *'cpo'* *'selection'* *'sel'*
                                   *'splitkeep'* *'spk'* *'ambiwidth'* *'ambw'*
-                                 *'termencoding'* *'tenc'* *'verbose'* *'vbs'*
-                              *'wildoptions'* *'wop'* *'winminheight'* *'wmh'*
-                         *'winminwidth'* *'wmw'* *'emoji'* *'emo'* *'esckeys'*
-                          *'ek'* *'tagbsearch'* *'tbs'* *'tagrelative'* *'tr'*
-                              *'tagstack'* *'tgst'* *'fileignorecase'* *'fic'*
-                                                          *'encoding'* *'enc'*
+                             *'termencoding'* *'tenc'* *'wildoptions'* *'wop'*
+                              *'winminheight'* *'wmh'* *'winminwidth'* *'wmw'*
+                           *'emoji'* *'emo'* *'esckeys'* *'ek'* *'tagbsearch'*
+                          *'tbs'* *'tagrelative'* *'tr'* *'tagstack'* *'tgst'*
+                               *'fileignorecase'* *'fic'* *'encoding'* *'enc'*
 These options have one value here, and another one is taken and changes
 nothing: backspace (indent,eol,start), cpoptions (aABceFs), selection
 (inclusive), splitkeep (cursor), ambiwidth (single), termencoding (utf-8),
-regexpengine (0), verbose (0), wildoptions (empty), winminheight and
-winminwidth (1), emoji, esckeys, tagbsearch, tagrelative, and tagstack (on),
-and fileignorecase (off). :set OPTION? shows it. Only nocompatible and
-encoding=utf-8 say so when they get another value.
+regexpengine (0), wildoptions (empty), winminheight and winminwidth (1),
+emoji, esckeys, tagbsearch, tagrelative, and tagstack (on), and fileignorecase
+(off). :set OPTION? shows it. Only nocompatible and encoding=utf-8 say so when
+they get another value.
 
 In the options that vi has, a word that Vim knows and that means nothing here
 is left out, and the others count: block, insert, and all of virtualedit, k,
@@ -2748,7 +2826,7 @@ LIMITS                                                             *vi-limits*
   --startuptime are refused.
 
 - These parts of Vim are not here: the preview window of :ptag and :pedit,
-  :terminal, encryption, and spelling.
+  :terminal, and encryption.
 
 - A file that you may not read ends vi at the start with a message, and :e and
   :n then keep the text that is shown. Vim opens an empty text with the name
@@ -2817,11 +2895,18 @@ LIMITS                                                             *vi-limits*
   no file, :e says so, and Vim says nothing. :his lists no expressions,
   answers, or commands of a debugger.
 
+- The lists of words that Vim's own :mkspell writes, and those that come with
+  Vim, are files of its own kind, which vi does not read, and the other way
+  around: give the same .dic and .aff to both. :mkspell shows no counts of
+  memory, a file .add needs no .add.spl beside it, and :spelldump! shows no
+  counts. For a long word, z= takes about a tenth of a second. Of words that
+  are as far from the wrong one as each other, another can come first than in
+  Vim. :ownsyntax is missing.
+
 - Completion does not take words from tags, a dictionary, a thesaurus,
-  definitions, registers, or spelling. Each of these keys after Ctrl-X says
-  so. What a completion function gives as info is not shown, as there is no
-  preview. Files that are included are looked for in the folders of the option
-  path.
+  definitions, or registers. Each of these keys after Ctrl-X says so. What a
+  completion function gives as info is not shown, as there is no preview.
+  Files that are included are looked for in the folders of the option path.
 
 - The registers "+ and "* are missing, and each says so. After the question of
   :ts, an error shows with the text and not below the list. gf opens no

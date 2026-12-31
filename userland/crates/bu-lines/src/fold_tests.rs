@@ -254,6 +254,8 @@ fn no_address_ends_the_editor() {
             for range in ranges {
                 for args in ["", " 0", " 18446744073709551615", " s/$/x/"] {
                     let mut e = editor(text);
+                    // Words that :spellgood takes go to no file of the user.
+                    let _ = run(&mut e, "set runtimepath=");
                     let _ = run(&mut e, "1,2fold");
                     let line = format!("{range}{name}{args}");
                     let tried = std::panic::AssertUnwindSafe(|| run(&mut e, &line));
