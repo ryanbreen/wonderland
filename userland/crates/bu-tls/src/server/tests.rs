@@ -192,6 +192,60 @@ fn a_certificate_on_another_curve() {
     }
 }
 
+/// A server and a client with keys of ML-DSA, for one that has them and for one that does not.
+#[test]
+fn keys_against_quantum_computers() {
+    let all = include_str!("../../tests/data/keys.pem");
+    let own = all.split_inclusive("-----END PRIVATE KEY-----\n").last();
+    let own = own.unwrap().as_bytes();
+    let lattice = Rc::new(Identity::read(own, own).unwrap());
+    let site = |more: bool| {
+        let mut all = vec![(Rc::clone(&lattice), None)];
+        all.extend(more.then(|| (curved(), None)));
+        let mut site = Site::new(all);
+        site.protocols = both().protocols;
+        site.ask(Rc::new(
+            Callers::new(own, own, None, 1, Keeps::Good).unwrap(),
+        ));
+        site
+    };
+    let trust = Authorities::read(own).unwrap();
+    for (more, newest, schemes, met) in [
+        (false, Version::Tls13, &[][..], Some(0x904)),
+        (true, Version::Tls13, &[], Some(0x904)),
+        (true, Version::Tls13, &[0x403], Some(0x403)),
+        (true, Version::Tls12, &[], Some(0x403)),
+        (false, Version::Tls13, &[0x403, 0x905], None),
+        (false, Version::Tls12, &[], None),
+    ] {
+        let peer = peer(site(more));
+        let own = Settings {
+            newest,
+            schemes,
+            identity: Some(&lattice),
+            trust: match met {
+                Some(0x904) => Trust::Only(&trust),
+                _ => Trust::Anyone,
+            },
+            unnamed: true,
+            ..settings()
+        };
+        let client = Client::connect(End(&peer), b"localhost", &own);
+        let found = client.as_ref().ok().and_then(|own| own.numbers().0);
+        assert_eq!(
+            found,
+            met,
+            "{more} {newest:?} {schemes:x?} {:?}",
+            client.err()
+        );
+        if met == Some(0x904) {
+            let peer = peer.borrow();
+            let caller = peer.server.agreed.caller.as_ref().unwrap();
+            assert_eq!(caller.certificate, lattice.certificate());
+        }
+    }
+}
+
 struct Fixed;
 impl Keys for Fixed {
     fn keys(&self) -> Vec<TicketKey> {

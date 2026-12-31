@@ -22,6 +22,7 @@ pub mod fixture;
 mod hello;
 mod identity;
 mod keylog;
+mod lattice;
 mod met;
 pub mod names;
 mod older;

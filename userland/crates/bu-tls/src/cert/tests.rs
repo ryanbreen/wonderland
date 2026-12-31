@@ -575,7 +575,7 @@ fn keys_of_every_kind() {
     let every: Vec<&str> = text
         .split_inclusive("-----END PRIVATE KEY-----\n")
         .collect();
-    let schemes: [(&[u16], &[u16]); 7] = [
+    let schemes: [(&[u16], &[u16]); 8] = [
         (&[0x807], &[0x807]),
         (&[0x808], &[0x808]),
         (&[0x603], &[0x303, 0x403, 0x503, 0x603]),
@@ -586,6 +586,7 @@ fn keys_of_every_kind() {
         ),
         (&[0x809, 0x80a, 0x80b], &[0x809, 0x80a, 0x80b]),
         (&[0x80a], &[0x80a]),
+        (&[0x904], &[]),
     ];
     assert_eq!(every.len(), schemes.len());
     for (at, (text, schemes)) in every.iter().zip(schemes).enumerate() {

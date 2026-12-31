@@ -152,7 +152,7 @@ impl Identity {
     pub(super) fn schemes(&self, modern: bool) -> Vec<u16> {
         let own = self.chain.first().and_then(|raw| leaf_key(raw));
         let fits = |scheme: &u16| own.as_ref().and_then(|own| self.fit(*scheme, own, modern));
-        let all = 0x300..0x900;
+        let all = 0x300..0x907;
         all.filter(|scheme| fits(scheme).is_some()).collect()
     }
 

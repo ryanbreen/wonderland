@@ -35,7 +35,7 @@ impl Met {
             Some(0x804..=0x806 | 0x809..=0x80b) => "RSASSA-PSS",
             Some(0x807) => "ED25519",
             Some(0x808) => "ED448",
-            Some(_) => "rsaEncryption",
+            Some(own) => lattice::name(own).unwrap_or("rsaEncryption"),
             None => "UNDEF",
         };
         (suite, names::group(self.session.group), kind)

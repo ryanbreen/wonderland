@@ -3176,7 +3176,6 @@ What is not here is refused with a line that says so, and never passed over.
 - `ocsp` does not judge the certificate of a server that it asks over TLS. The signature of the answer counts.
 - `kdf` has no HMAC-DRBG-KDF, PVKKDF, and PBKDF1, and `mac` none of the codes of BLAKE2.
 - `speed` has no `-primes`, `-mb`, and `-config`, and times nothing that is missing here.
-- Keys against quantum computers sign certificates, requests, lists, and files, and no connections with TLS.
 - A message about an option whose value can be a secret leaves the value out.
 - `-engine`, `-provider`, `-propquery`, and `-rand` are refused by every command.
 - `s_client` keeps no sessions (`-sess_out`), asks for no OCSP answer (`-status`), goes through no proxy, and has no DTLS, QUIC, or keys that both sides know. Of the commands that a line can begin with, it has Q alone. It does not show the secrets of the session.

@@ -113,6 +113,7 @@ pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm>
         (0x401, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(256),
         (0x501, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(384),
         (0x601, Key::Rsa(..)) if !modern => Algorithm::Pkcs1(512),
+        _ if modern => return crate::lattice::fitting(scheme, key),
         _ => return None,
     })
 }

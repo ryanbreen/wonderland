@@ -5,9 +5,29 @@ use super::*;
 
 /// The signatures that verify can check, for the certificate chain too, the
 /// preferred ones first.
-pub(super) const SCHEMES: [u16; 19] = [
-    0x403, 0x503, 0x603, 0x807, 0x808, 0x81a, 0x81b, 0x81c, 0x809, 0x80a, 0x80b, 0x804, 0x805,
-    0x806, 0x401, 0x501, 0x601, 0x303, 0x301,
+pub(super) const SCHEMES: [u16; 22] = [
+    lattice::SCHEMES[0],
+    lattice::SCHEMES[1],
+    lattice::SCHEMES[2],
+    0x403,
+    0x503,
+    0x603,
+    0x807,
+    0x808,
+    0x81a,
+    0x81b,
+    0x81c,
+    0x809,
+    0x80a,
+    0x80b,
+    0x804,
+    0x805,
+    0x806,
+    0x401,
+    0x501,
+    0x601,
+    0x303,
+    0x301,
 ];
 /// The schemes that the settings leave, without those that no version on offer
 /// has.
@@ -18,6 +38,7 @@ pub(super) fn schemes(settings: &Settings) -> Vec<u16> {
     };
     let fits = |scheme: &u16| match scheme {
         0x81a..=0x81c => settings.newest == Version::Tls13,
+        own if lattice::has(*own) => settings.newest == Version::Tls13,
         // No signature with SHA-1 is good enough for anything.
         0x201 | 0x203 => false,
         0x303 | 0x301 => settings.oldest <= Version::Tls12,

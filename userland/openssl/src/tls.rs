@@ -370,8 +370,8 @@ pub fn verdict(code: u8) -> &'static str {
     }
 }
 
-/// Signature schemes that only a list of names has: those of DSA (RFC 5246 section 7.4.1.4.1),
-/// and those of ML-DSA by the numbers that servers send for them.
+/// The names that a list has for some signature schemes: those of DSA (RFC 5246 section 7.4.1.4.1),
+/// which nothing here signs with, and those of ML-DSA.
 const OTHERS: [(&str, u16); 7] = [
     ("DSA+SHA224", 0x302),
     ("DSA+SHA256", 0x402),
@@ -388,10 +388,11 @@ pub fn schemes(list: impl Iterator<Item = u16>) -> String {
         if !out.is_empty() {
             out.push(':');
         }
-        let mut all = names::SCHEMES
-            .iter()
-            .chain(&OTHERS)
-            .filter(|row| row.1 == own);
+        if let Some((name, _)) = OTHERS.iter().find(|row| row.1 == own) {
+            out += name;
+            continue;
+        }
+        let mut all = names::SCHEMES.iter().filter(|row| row.1 == own);
         let first = all.next();
         let short = first
             .filter(|row| row.0.contains('+'))
