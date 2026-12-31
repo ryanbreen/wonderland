@@ -73,8 +73,10 @@ that made them.
 
 ## What is left out, and what is different
 
-- `tones` is left out: it plays only on Breenix. `service`, `systemctl`, `journalctl`, `hostnamectl`,
-  `localectl`, and `timedatectl` are Debian's, because ours speak only with the init of Breenix.
+- `tones` is left out: it plays only on Breenix.
+- No systemd runs in the container. There `systemctl` works on unit files alone, as `enable` and `mask`
+  do, `service` runs the scripts in `/etc/init.d`, and `journalctl` reads files with `--file` and `-D`.
+  `hostnamectl`, `localectl`, and `timedatectl` say that systemd is not there, as Debian's do.
 - Some have no original beside them, because Debian 13 has no such program or not for
   this processor. They are the rows marked `none` in [`starters.tsv`](starters.tsv).
 - The originals of `crond` and `cronnext` are unpacked in `/usr/lib/debian`, and

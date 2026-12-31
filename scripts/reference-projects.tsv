@@ -89,7 +89,8 @@ project	nginx	https://nginx.org/en/CHANGES-1.26	nginx
 project	Certbot	https://eff-certbot.readthedocs.io/	certbot
 project	OpenSSH	https://www.openssh.org/releasenotes.html	openssh-client openssh-server openssh-sftp-server
 project	OpenSSL	https://openssl-library.org/news/	openssl
-project	GnuPG	https://gnupg.org/	gpg gpgv
+project	GnuPG	https://gnupg.org/	gpg gpgv gpg-agent gpgconf
+project	pinentry	https://gnupg.org/software/pinentry/	pinentry-curses
 project	nftables	https://www.netfilter.org/projects/nftables/	nftables
 project	iproute2	https://www.kernel.org/pub/linux/utils/net/iproute2/	iproute2
 project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
@@ -187,7 +188,10 @@ own	fbset	info show mode database timing unknown
 own	fd	help version says-option says-pattern says-slash says-size says-folder says-time says-command says-hidden says-hidden-glob says-apart refuses-hyperlink refuses-gen-completions
 own	fgconsole	active next
 own	halt	operand
-own	gpg	dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-indet message-zcut refused-recv-keys refused-search-keys refused-refresh-keys refused-locate-keys refused-send-keys refused-card-status refused-export-secret-ssh-key refused-quick-add-adsk word-cut word-bad word-flip own-export-word-wrong own-delete-batch quick-uid-back quick-expire-word quick-sign quick-sign-local quick-sign-own open-cut open-bad sign-no-key help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing said-no-sig said-first-missing said-last-missing said-bad-and-missing said-other-signer said-pass-zero-id said-one-too-many said-sig-version-9-of-two said-over-nothing said-text-pass said-zipped-no-sig said-zipped-more-after said-e-no-sig said-e-last-missing said-e-sig-outside said-c-empty-block said-c-no-block said-c-pass-and-sig said-c-sig-and-text said-c-two-last-unsigned said-lent-id said-e-lent-id said-two-ids said-e-two-ids said-zipped-zero-after said-zipped-open-zero-after said-no-sig-guess said-no-sig-verify said-c-empty-block-guess most-less most-word change-word-wrong change-word-nobody
+own	gpg	dearmor-there dearmor-clear form-desig form-evil form-evil2 form-expself form-foreignrev odd-dupuid odd-names trust-key import-form-desig import-form-evil import-form-evil2 import-form-foreignrev verify-revoked verify-subrev message-cut285 message-cut300 message-cut310 message-cut330 message-cut400 message-indet message-zcut refused-card-status refused-export-secret-ssh-key refused-quick-add-adsk word-cut word-bad word-flip own-export-word-wrong own-delete-batch quick-uid-back quick-expire-word quick-sign quick-sign-local quick-sign-own open-cut open-bad sign-no-key help version text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg dearmor-cut dearmor-cut-stdin import-primary-missing said-no-sig said-first-missing said-last-missing said-bad-and-missing said-other-signer said-pass-zero-id said-one-too-many said-sig-version-9-of-two said-over-nothing said-text-pass said-zipped-no-sig said-zipped-more-after said-e-no-sig said-e-last-missing said-e-sig-outside said-c-empty-block said-c-no-block said-c-pass-and-sig said-c-sig-and-text said-c-two-last-unsigned said-lent-id said-e-lent-id said-two-ids said-e-two-ids said-zipped-zero-after said-zipped-open-zero-after said-no-sig-guess said-no-sig-verify said-c-empty-block-guess most-less most-word change-word-wrong change-word-nobody
+own	gpg-agent	help version bogus no-value nobody test-bad no-options nobody-asks
+own	gpg-connect-agent	help version no-server no-program last answers too-long
+own	gpgconf	help version no-name kill-none options
 own	gpgv	key-revoked key-subrev key-form-evil key-form-evil2 key-form-revoked1 clear-after clear-before clear-mess packets-compafter packets-nosig packets-wrongid help version text-end-cr text-end-crcr text-lines-cr text-lines-after text-around text-message-around text-two-clear part-g-cut-asc part-z-cut-asc part-g-junk-asc part-g-nocrc-asc part-cutsig-gpg part-zcut-gpg said-lent-id said-two-ids said-zipped-zero-after said-no-sig said-last-missing said-other-signer said-one-too-many said-zipped-more-after said-c-empty-block
 own	groff	equation-fences equation-matrix picture-boxes picture-down picture-labels picture-loop picture-macros picture-blocks picture-if picture-text equation-places table-places picture-places option help version device-missing
 own	gropdf	page drawings compressed no-output option help version
@@ -215,6 +219,7 @@ own	pgrep	environment
 own	pic	tex tex-tpic tex-dots prints macros copies mistake refuses endless not-ended missing option help version
 own	pidof	separator
 own	pidstat	usage
+own	pinentry	help version
 own	pkill	release
 own	post-grohtml	page page-plain page-old drawings no-output option help version
 own	poweroff	invalid

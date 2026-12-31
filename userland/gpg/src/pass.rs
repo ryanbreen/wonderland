@@ -1,9 +1,9 @@
 //! Passphrases: from an option, from a descriptor, or from whoever is at the terminal.
-use crate::{ask::line, stop, Gpg};
+use crate::{ask::line, stop, Desk, Gpg};
 use bu_pgp::{
     decrypt::{Search, Secrets, SessionKey},
     files,
-    say::{Failure, Result},
+    say::{hex, Failure, Result},
     sealed::Sealed,
 };
 use bu_secret::Secret;
@@ -24,7 +24,7 @@ pub fn first_line(from: &OsStr, special: bool) -> Result<Secret> {
     Ok(own.unwrap_or_else(|| Secret(Vec::new())))
 }
 
-impl Gpg {
+impl Desk {
     fn cancelled(&self) -> Option<Secret> {
         self.con.status("CANCELED_BY_USER");
         None
@@ -109,15 +109,50 @@ impl Gpg {
         }
         Ok(own)
     }
+}
+/// What a message is known by to an agent that remembers its passphrase.
+fn name_of(salt: [u8; 8]) -> String {
+    format!("S{}", hex(&salt))
+}
+impl Gpg {
+    /// The passphrase of a message, from the agent if there is one.
+    fn word_of(&self, salt: [u8; 8], is_new: bool) -> Result<Option<Secret>> {
+        let text = match is_new {
+            true => "New passphrase for this message",
+            false => "Passphrase for this message",
+        };
+        if !self.asks_agent() {
+            return self.secret(text, is_new, 2);
+        }
+        let about = match is_new {
+            true => "Enter passphrase\n",
+            false => "Please enter the passphrase for decryption.",
+        };
+        match self.from_agent(&name_of(salt), about, text, is_new) {
+            Ok(own) => Ok(Some(own)),
+            Err(e) if e.code == crate::STOPPED => Err(e),
+            Err(e) => {
+                let what = &self.con;
+                if e.code & 0xffff == 99 {
+                    what.log("cancelled by user");
+                    what.status("CANCELED_BY_USER");
+                } else {
+                    what.log(format_args!("problem with the agent: {}", e.text));
+                    what.status(format!("ERROR get_passphrase {}", e.code));
+                }
+                Ok(None)
+            }
+        }
+    }
     /// The passphrase for a new message.
-    pub fn new_word(&self) -> Result<Secret> {
+    pub fn new_word(&self, salt: [u8; 8]) -> Result<Secret> {
         let fails = |text: &str, code: u32| {
             let own = Failure::new(text, (2 << 24) + code);
             self.con
                 .error(format_args!("error creating passphrase: {}", own.text));
             Err(own)
         };
-        match self.secret("New passphrase for this message", true, 2)? {
+        match self.word_of(salt, true)? {
             Some(own) if own.is_empty() => {
                 self.con.status("MISSING_PASSPHRASE");
                 fails("Invalid passphrase", 31)
@@ -128,14 +163,19 @@ impl Gpg {
     }
 }
 impl Secrets for Gpg {
-    fn passphrase(&self) -> Result<Option<Secret>> {
-        let own = self.secret("Passphrase for this message", false, 2)?;
+    fn passphrase(&self, salt: [u8; 8]) -> Result<Option<Secret>> {
+        let own = self.word_of(salt, false)?;
         Ok(own.filter(|own| {
             if own.is_empty() {
                 self.con.status("MISSING_PASSPHRASE");
             }
             !own.is_empty()
         }))
+    }
+    fn was_wrong(&self, salt: [u8; 8]) {
+        if self.link.is_there(false) {
+            let _ = self.link.ask(format!("CLEAR_PASSPHRASE {}", name_of(salt)));
+        }
     }
     fn takes_unprotected(&self) -> bool {
         self.set.takes_unprotected

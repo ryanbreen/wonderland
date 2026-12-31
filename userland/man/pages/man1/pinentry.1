@@ -1,0 +1,111 @@
+.TH PINENTRY 1 "December 2026" "Wonderland"
+.SH NAME
+pinentry \- ask for a passphrase on a terminal for another program
+.SH SYNOPSIS
+.B pinentry
+.RI [ option ]...
+.SH DESCRIPTION
+pinentry asks you for a passphrase, or for a yes or no, when a program such as gpg\-agent(1) needs it. You rarely start it yourself. The other program
+writes commands to its standard input, such as SETDESC with a text and GETPIN, and reads the answers from its standard output.
+.PP
+The question comes on the terminal that the other program names with OPTION ttyname, or else on that of
+.BR \-\-ttyname .
+Without a terminal nothing is asked, and the answer is that you gave up. gpg passes on
+.BR GPG_TTY ,
+so set that in the start file of your shell:
+.PP
+.EX
+export GPG_TTY=$(tty)
+.EE
+.PP
+Nothing is shown as you type. Enter ends the passphrase, Backspace takes away one character, Ctrl\-U takes away all, and
+Ctrl\-C gives up. A question with a choice underlines a letter in each answer, and no two answers have the same one. Control characters in the text of a question are left out, so that it cannot
+change what the terminal shows.
+.PP
+The passphrase is in no file, message, or argument, and its memory is overwritten afterwards. There is no core dump of this program, and on Linux and Breenix no other process of
+yours can read its memory. The terminal is as it was before when it ends, also after a signal, or when the other program goes away.
+.SH OPTIONS
+.TP
+.BR \-T ", " \-\-ttyname " \fIfile\fR"
+Ask on this terminal, unless a command names another one.
+.TP
+.BR \-o ", " \-\-timeout " \fIseconds\fR"
+Give up after this time without an answer.
+.TP
+.BR \-\-help ", " \-\-version
+Show a summary, or the version.
+.PP
+These are for windows, and have no effect here:
+.BR \-a ,
+.BR \-\-ttyalert ,
+.BR \-c ,
+.BR \-\-colors ,
+.BR \-C ,
+.BR \-\-lc\-ctype ,
+.BR \-d ,
+.BR \-\-debug ,
+.BR \-D ,
+.BR \-\-display ,
+.BR \-g ,
+.BR \-\-no\-global\-grab ,
+.BR \-M ,
+.BR \-\-lc\-messages ,
+.BR \-N ,
+.BR \-\-ttytype ,
+.BR \-W ,
+and
+.BR \-\-parent\-wid .
+.SH COMMANDS
+Texts have %0A for a new line and %25 for a percent sign. An underscore in the text of a button stands in front of its letter. If another button has that letter, or
+there is no underscore, the next free letter or digit of the text counts, or else one that is put in front of it.
+.TP
+.BR SETTITLE ", " SETDESC ", " SETPROMPT ", " SETERROR
+The title, the text of the question, the word in front of the answer, and what was wrong with the last one.
+.TP
+.BR SETOK ", " SETNOTOK ", " SETCANCEL
+The texts of the buttons.
+.TP
+.BR SETREPEAT ", " SETREPEATERROR
+Ask twice, with this in front of the second time, and say this if the two differ.
+.TP
+.BI "SETTIMEOUT " seconds
+Give up after this time.
+.TP
+.B GETPIN
+Ask for a passphrase.
+.TP
+.BR CONFIRM " [\-\-one\-button], " MESSAGE
+Ask for a yes, or show a text until a key is typed.
+.TP
+.BI "OPTION " name \fR[\fP = value \fR]
+Set the terminal (ttyname) or the usual texts of the buttons (default\-ok, default\-cancel, default\-prompt). Other names are for windows.
+.TP
+.BI "GETINFO " what
+Tell the version, the pid, the flavor, or the ttyinfo.
+.TP
+.BR RESET ", " NOP ", " HELP ", " BYE
+Forget all texts, do nothing, list the commands, or end.
+.PP
+SETKEYINFO, SETQUALITYBAR, SETGENPIN, and SETREPEATOK are accepted, and a terminal shows nothing for them.
+.SH "EXIT STATUS"
+0 when the other program ended the talk, also if a question was not answered, and 1 when standard input or output fails.
+.SH EXAMPLES
+Ask for a passphrase in a script. The answer is in the line that begins with D.
+.EX
+terminal=$(tty)
+printf '%s\en' 'SETDESC The disk of the archive' 'SETPROMPT Passphrase:' GETPIN |
+    gpg\-connect\-agent \-\-exec pinentry \-\-ttyname "$terminal"
+.EE
+.SH LIMITS
+.IP \(bu 2
+There are no windows, neither on a display nor drawn with lines on a terminal.
+.IP \(bu 2
+No passphrase goes to or comes from another store, such as the one of a desktop.
+.IP \(bu 2
+After SIGKILL, which no program can answer, the terminal stays without echo, unless gpg\-agent(1) started pinentry and puts it back. The command
+.B stty sane
+helps there.
+.SH "SEE ALSO"
+gpg\-agent(1), gpg\-connect\-agent(1), gpg(1)
+.PP
+The protocol is that of the manual "Pinentry", in its chapter about the protocol.

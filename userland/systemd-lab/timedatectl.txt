@@ -1,0 +1,30 @@
+timedatectl
+timedatectl status
+timedatectl list-timezones
+timedatectl show -p Timezone
+timedatectl show -p Timezone --value
+timedatectl show -p Foo
+timedatectl show -P Timezone -P NTP
+timedatectl set-timezone Europe/Berlin
+timedatectl status
+timedatectl set-timezone Foo/Bar
+timedatectl set-timezone ""
+timedatectl set-timezone ../x
+timedatectl set-timezone
+timedatectl --no-ask-password set-timezone UTC
+timedatectl set-ntp maybe
+timedatectl set-local-rtc maybe
+timedatectl set-local-rtc 0
+timedatectl set-time foo
+timedatectl set-time ""
+timedatectl set-time
+timedatectl set-ntp 0
+timedatectl ntp-servers
+timedatectl ntp-servers eth0
+timedatectl ntp-servers lo a.b 1.2.3.4
+timedatectl revert
+timedatectl revert lo
+timedatectl revert 1
+timedatectl status a
+timedatectl show a
+timedatectl list-timezones a

@@ -14,10 +14,12 @@ bu-opt = { path = "../crates/bu-opt" }
 bu-page = { path = "../crates/bu-page" }
 bu-pcre = { path = "../crates/bu-pcre" }
 bu-quote = { path = "../crates/bu-quote" }
+bu-sdjournal = { path = "../crates/bu-sdjournal" }
 bu-service = { path = "../crates/bu-service" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-table = { path = "../crates/bu-table" }
 bu-time = { path = "../crates/bu-time" }
+bu-unit = { path = "../crates/bu-unit" }
 
 [lints]
 workspace = true

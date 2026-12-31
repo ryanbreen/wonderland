@@ -190,6 +190,9 @@ getty	link
 gmake	link
 gpasswd	link
 gpg	link
+gpg-agent	link
+gpg-connect-agent	link
+gpgconf	fixed	starts from a place of its own: gpg gpg-agent pinentry
 gpgv	link
 grep	link
 groff	link
@@ -216,6 +219,7 @@ hexedit	link
 host	link
 hostid	link
 hostname	link
+hostnamectl	link
 htop	path	starts lsof
 hugetop	none	no package of Debian 13 has it
 hwclock	link
@@ -243,6 +247,7 @@ iptunnel	link
 irqtop	none	no package of Debian 13 has it
 isosize	link
 join	link
+journalctl	link
 jq	link
 kbd_mode	link
 kbdinfo	link
@@ -267,6 +272,7 @@ ln	link
 loadkeys	link
 loadunimap	link
 locale	link
+localectl	link
 localedef	name	localedef --help: another output
 locate	link
 logger	link
@@ -387,6 +393,7 @@ pic	link
 pidof	name	pidof: as debian-pidof it is killall5, which ends every process
 pidstat	link
 pidwait	name	pidwait --help: another output
+pinentry	link
 ping	link
 ping6	link
 pinky	link
@@ -460,6 +467,7 @@ sdiff	path	starts diff
 sed	link
 sendmail	link
 seq	link
+service	link
 setarch	name	setarch --help: another output
 setfacl	link
 setfattr	link
@@ -523,6 +531,7 @@ switch_root	link
 sync	link
 sysctl	link
 syslogd	link
+systemctl	link
 tabs	link
 tac	link
 tail	link
@@ -539,6 +548,7 @@ tftp	link
 tftpd	link
 tic	link
 time	link
+timedatectl	link
 timeout	link
 tload	link
 tmux	link

@@ -1,5 +1,6 @@
 //! hostnamectl(1): the name of the machine, and what runs on it.
 #![forbid(unsafe_code)]
+mod systemd;
 use bu_json::Json;
 use bu_opt::{Arg, Spec};
 use bu_service::{publish, safe, Program, Release};
@@ -159,25 +160,75 @@ impl Machine {
             ("OperatingSystemReleaseData", Json::Array(lines.collect())),
             ("BootID", text(&self.boot)),
         ];
-        if !pretty {
-            let keys: Vec<_> = keys
-                .iter()
-                .map(|(key, value)| format!("\"{key}\":{value}"))
-                .collect();
-            return format!("{{{}}}\n", keys.join(","));
-        }
-        let value = |value: &Json| match value {
-            Json::Array(items) if !items.is_empty() => {
-                let items: Vec<_> = items.iter().map(|item| format!("\t\t{item}")).collect();
-                format!("[\n{}\n\t]", items.join(",\n"))
-            }
-            other => other.to_string(),
-        };
         let keys: Vec<_> = keys
             .iter()
-            .map(|(key, json)| format!("\t\"{key}\" : {}", value(json)))
+            .map(|(key, value)| format!("\"{key}\":{value}"))
             .collect();
-        format!("{{\n{}\n}}\n", keys.join(",\n"))
+        layout(&format!("{{{}}}", keys.join(",")), pretty) + "\n"
+    }
+}
+
+/// JSON that is right, in one line or with one for each value. The keys keep their order.
+fn layout(json: &str, pretty: bool) -> String {
+    let mut out = String::new();
+    let (mut depth, mut quoted, mut escaped) = (0, false, false);
+    let mut chars = json.chars().peekable();
+    let line = |out: &mut String, depth: usize| {
+        if pretty {
+            out.push('\n');
+            out.extend(std::iter::repeat_n('\t', depth));
+        }
+    };
+    while let Some(c) = chars.next() {
+        if quoted {
+            out.push(c);
+            quoted = escaped || c != '"';
+            escaped = !escaped && c == '\\';
+            continue;
+        }
+        if c.is_ascii_whitespace() {
+            continue;
+        }
+        match c {
+            '{' | '[' => {
+                out.push(c);
+                while chars.next_if(char::is_ascii_whitespace).is_some() {}
+                if let Some(end) = chars.next_if(|&c| c == '}' || c == ']') {
+                    out.push(end);
+                    continue;
+                }
+                depth += 1;
+                line(&mut out, depth);
+            }
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                line(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                line(&mut out, depth);
+            }
+            ':' if pretty => out.push_str(" : "),
+            _ => {
+                quoted = c == '"';
+                out.push(c);
+            }
+        }
+    }
+    out
+}
+
+/// What --json asks for: many lines, one line, or no JSON.
+fn form(value: &str) -> Result<Option<bool>, ExitCode> {
+    match value {
+        "short" => Ok(Some(false)),
+        "pretty" => Ok(Some(true)),
+        "off" => Ok(None),
+        value => {
+            bu_sys::eprintln!("Unknown argument to --json= switch: {}", safe(value));
+            Err(ExitCode::FAILURE)
+        }
     }
 }
 
@@ -220,6 +271,9 @@ fn set(name: &str, fixed: bool, now: bool) -> ExitCode {
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
+    if cfg!(target_os = "linux") && !bu_service::here() {
+        return systemd::main(&args);
+    }
     let line = match PROGRAM.read(&args) {
         Ok(line) => line,
         Err(status) => return status,
@@ -234,15 +288,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             ("static", _) => fixed = true,
             ("transient", _) => now = true,
             ("j", _) => json = Some(io::stdout().is_terminal()),
-            ("json", "short") => json = Some(false),
-            ("json", "pretty") => json = Some(true),
-            ("json", "off") => json = None,
-            ("json", value) => {
-                return wrong(format!(
-                    "Unknown argument to --json= switch: {}",
-                    safe(value)
-                ))
-            }
+            ("json", value) => match form(value) {
+                Ok(form) => json = form,
+                Err(status) => return status,
+            },
             _ => {}
         }
     }

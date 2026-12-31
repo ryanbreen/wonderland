@@ -1,5 +1,6 @@
 //! localectl(1): the locale that sessions begin with.
 #![forbid(unsafe_code)]
+mod systemd;
 use bu_opt::{Arg, Spec};
 use bu_service::{publish, safe, Program};
 use std::{
@@ -168,6 +169,9 @@ fn changed(words: &[String], known: &BTreeSet<String>) -> Result<String, String>
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
+    if cfg!(target_os = "linux") && !bu_service::here() {
+        return systemd::main(&args);
+    }
     let line = match PROGRAM.read(&args) {
         Ok(line) => line,
         Err(status) => return status,

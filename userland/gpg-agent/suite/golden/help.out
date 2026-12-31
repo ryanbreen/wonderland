@@ -1,0 +1,62 @@
+Usage: gpg-agent [OPTION...] --daemon [COMMAND [WORD...]]
+       gpg-agent [OPTION...] --server
+       gpg-agent
+Keep private keys for gpg and ssh, and remember their passphrases for a while.
+
+gpg starts the agent when it needs one. Without --daemon and --server, this
+tells whether one runs. With COMMAND, the agent ends when that does.
+
+  --daemon                      go to the background and listen at sockets
+  --server                      answer on standard input and output
+  --supervised                  listen at sockets that were handed down
+  --no-detach                   listen, but stay in the foreground
+  --steal-socket                take the place of an agent that runs
+  -s, --sh, -c, --csh           write lines for this kind of shell
+  --homedir DIR                 the folder with the keys, not ~/.gnupg
+  --options FILE                read options from FILE, not gpg-agent.conf
+  --no-options                  read no file with options
+  --log-file FILE               write what happens to FILE
+  -v, --verbose                 write more there
+  -q, --quiet                   write less there
+
+How long passphrases stay, in seconds:
+  --default-cache-ttl N         this long after the last use (600)
+  --max-cache-ttl N             never longer than this (7200)
+  --default-cache-ttl-ssh N     the same for the keys of ssh (1800)
+  --max-cache-ttl-ssh N         (7200)
+  --ignore-cache-for-signing    ask for every signature
+  --allow-preset-passphrase     take passphrases from PRESET_PASSPHRASE
+
+New passphrases:
+  --min-passphrase-len N        warn of shorter ones (8)
+  --min-passphrase-nonalpha N   warn of ones with fewer digits and signs (1)
+  --check-passphrase-pattern FILE
+                                warn of ones that FILE has or describes
+  --check-sym-passphrase-pattern FILE
+                                the same for passphrases of messages
+  --enforce-passphrase-constraints
+                                refuse them instead
+  --s2k-count N, --s2k-calibration MS
+                                how much work a guess at one takes
+
+Questions to the user:
+  --pinentry-program FILE       the program that asks
+  --pinentry-timeout N          give up after N seconds
+  --keep-tty, --keep-display    ask where the agent was started
+  --no-allow-loopback-pinentry  no program may answer in the user's place
+  --no-allow-external-cache     no other program is to remember passphrases
+  --no-allow-mark-trusted       trust no more certificates of authorities
+  --batch                       ask nothing
+
+Sockets:
+  --enable-ssh-support          write the line that lets ssh use the agent
+  --ssh-fingerprint-digest NAME show fingerprints of ssh with this hash
+  --extra-socket NAME           the one for other machines, or none
+  --browser-socket NAME         the one for a browser, or none
+
+      --help                    show this help
+      --version                 show the version
+      --warranty                show the license
+      --dump-options            name all options
+
+There is no program for smartcards.

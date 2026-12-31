@@ -1,0 +1,2 @@
+Created symlink '/work/etc/systemd/system/getty.target.wants/getty@tty1.service' → '/usr/lib/systemd/system/getty@.service'.
+Unit /work/usr/lib/systemd/system/getty@.service is added as a dependency to a non-existent unit getty.target.

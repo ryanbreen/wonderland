@@ -1,0 +1,13 @@
+/let a b c
+/echo $a ${a}x $nope|
+/let b $a
+/echo $b
+/subst
+/echo $a ${a}x $nope|
+/let b $a
+/echo $b $$ "$a" \$a
+/nosubst
+/echo $a
+/let a
+/subst
+/echo $a|

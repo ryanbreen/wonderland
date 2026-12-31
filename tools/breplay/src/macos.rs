@@ -164,7 +164,7 @@ pub fn command(
         // -t opens the port of the configuration, and closes it again.
         profile.push_str(r#"(allow network-bind network-inbound (local ip "*:18099"))"#);
     }
-    if matches!(program, "screen" | "ssh-agent" | "tmux") {
+    if matches!(program, "gpg-agent" | "gpg-connect-agent" | "screen" | "ssh-agent" | "tmux") {
         // The agent and the servers listen at a socket in the case's own folder.
         profile.push_str(
             r#"(allow network-bind network-inbound (local unix-socket (subpath (param "CASE"))))
