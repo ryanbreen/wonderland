@@ -312,8 +312,9 @@ pub fn password(call: &mut Call) -> Code {
         }
     };
     let by_root = call.pam.caller() == 0;
-    // Root knows no old password, and needs none, but for one that has just run out at a login.
-    let knows = !by_root || call.flags.expired_only;
+    // Root knows no old password, and needs none, but for one that has just run out at a login. FreeBSD
+    // does not ask for that one again, which let the user in a moment ago.
+    let knows = !by_root || call.flags.expired_only && !call.pam.is_freebsd;
     if is_first_round(call) {
         return if knows { old_password(call, &own) } else { Code::Success };
     }

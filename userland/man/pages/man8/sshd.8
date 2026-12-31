@@ -436,11 +436,10 @@ the limits, the priority, the umask, and the environment, and says when and from
 .B PAM decides there
 with UsePAM yes, and without a UsePAM line, as at the system's own sshd. The rules are those of FreeBSD's pam.conf(5): the first of /etc/pam.d/sshd, /etc/pam.conf,
 /usr/local/etc/pam.d/sshd, and /usr/local/etc/pam.conf that has some, or else those of other. These modules are here, in sshd itself: pam_deny, pam_google_authenticator, pam_group,
-pam_lastlog, pam_login_access, pam_nologin, pam_oath, pam_permit, pam_rootok, pam_self, and pam_unix without NIS. A rule that requires another one, such as pam_radius or pam_krb5, lets nobody
-in, and neither do rules with a mistake. The log says which rule it was. The modules only say who gets in. The limits, the umask, and the variables of a session come from the login class.
-.PP
-.B This part has not run on FreeBSD yet.
-It was built for it, and tests of the rules pass elsewhere. So try it beside the system's sshd first, and keep a session open.
+pam_lastlog, pam_login_access, pam_nologin, pam_oath, pam_permit, pam_rootok, pam_self, pam_unix without NIS, and pam_xdg. A rule that requires another one, such as pam_radius or pam_krb5, lets nobody
+in, and neither do rules with a mistake. The log says which rule it was. A dash before a rule is for a module that may be missing: it does not count when it is neither here nor in
+/usr/lib or /usr/local/lib. The modules only say who gets in, and pam_xdg makes a folder for XDG_RUNTIME_DIR. The limits, the umask, and the variables of a session come from the login class.
+Try your rules beside the system's sshd first, and keep a session open.
 .PP
 With UsePAM no, no rule of /etc/pam.d and /etc/login.access holds, and only PasswordAuthentication yes lets users in with a password. The system's sshd reads the same
 /etc/ssh/sshd_config and would stop asking PAM too, so while it runs, leave that file alone and give this server
