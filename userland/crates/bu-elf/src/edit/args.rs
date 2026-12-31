@@ -359,8 +359,7 @@ impl Args {
     }
     /// Report a problem in the reference's form. The error it returns is already reported.
     pub fn report(&self, message: &[u8]) -> Error {
-        let line = [self.cmd.as_bytes(), b": ", message, b"\n"].concat();
-        let _ = std::io::stderr().lock().write_all(&line);
+        let _ = bu_ar::tell(&[self.cmd.as_bytes(), b": ", message].concat());
         bad("")
     }
     /// A file that an option names cannot be read.

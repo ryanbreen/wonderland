@@ -48,8 +48,8 @@ Debugging data:
 
 What to read:
   -j, --section=NAME       only this section; may be repeated
-  -b, --target=FORMAT      the object format; ELF files tell their own
-  -m, --architecture=NAME  the machine; ELF files tell their own
+  -b, --target=FORMAT      the object format, or binary for plain bytes
+  -m, --architecture=NAME  the machine that the code is for, as with -b binary
   -Z, --decompress         expand compressed sections first
       --start-address=N    leave out what comes before address N
       --stop-address=N     leave out address N and what comes after it
@@ -60,10 +60,16 @@ What to read:
 
 How to write instructions:
   -M, --disassembler-options=WORD,...
-                           aliases, no-aliases, notes, or no-notes
+                           for AArch64: aliases, no-aliases, notes, or no-notes;
+                           for x86: att, intel, att-mnemonic, intel-mnemonic,
+                           suffix, x86-64, i386, i8086, addr64, addr32, addr16,
+                           data32, or data16;
+                           for 32-bit Arm: force-thumb, no-force-thumb, or
+                           reg-names-NAME with gcc, std, raw, apcs, atpcs, or
+                           special-atpcs
   -EB, -EL, --endian=big, --endian=little
-                           the byte order of data between the instructions, which
-                           are always little-endian
+                           the byte order of the data between instructions, and of
+                           32-bit Arm code
   -l, --line-numbers       show the function, the file, and the line
       --inlines            with -l, show the calls that were inlined too
       --file-start-context show a source file from its first line on
@@ -82,7 +88,7 @@ How to write instructions:
 
 Names and layout:
       --special-syms       show mapping symbols in the symbol table
-  -C, --demangle[=STYLE]   decode C++ names; STYLE is none, auto, or gnu-v3
+  -C, --demangle[=STYLE]   decode names; STYLE is none, auto, gnu-v3, or rust
       --no-demangle        show names as they are stored (the default)
       --recurse-limit, --recursion-limit
                            limit the nesting of decoded names (the default)

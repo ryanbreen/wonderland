@@ -135,7 +135,7 @@ fn inspect(e: &Elf, path: &Path, parents: &[PathBuf], a: &Args) -> Result<Librar
                         && entries.contains(&(23, s.addr))
                 }) {
                     for row in e.relocations(rel).map_err(bad)? {
-                        lazy.insert((row.info >> 32) as usize);
+                        lazy.insert(row.index as usize);
                     }
                 }
             }

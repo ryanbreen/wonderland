@@ -1,0 +1,26 @@
+
+two.o:     file format elf64-littleaarch64
+
+
+Disassembly of section .text.first:
+
+0000000000001000 <first>:
+first():
+././two.c:4
+    1000:	0b000400 	add	w0, w0, w0, lsl #1
+    1004:	d65f03c0 	ret
+
+Disassembly of section .text.second:
+
+0000000000001000 <second>:
+second():
+././two.c:7
+    1000:	11001c00 	add	w0, w0, #0x7
+././two.c:8
+    1004:	528aaac1 	mov	w1, #0x5556                	// #21846
+    1008:	72aaaaa1 	movk	w1, #0x5555, lsl #16
+    100c:	9b217c01 	smull	x1, w0, w1
+    1010:	d360fc21 	lsr	x1, x1, #32
+././two.c:9
+    1014:	4b807c20 	sub	w0, w1, w0, asr #31
+    1018:	d65f03c0 	ret

@@ -1,0 +1,25 @@
+inline.debug  :
+section                size     addr
+.note.gnu.build-id     0x24    0x1c8
+.hash                  0x2c    0x1f0
+.gnu.hash              0x38    0x220
+.dynsym                0x90    0x258
+.dynstr                0xdb    0x2e8
+.text                  0x88    0x3e0
+.eh_frame_hdr          0x34    0x468
+.eh_frame              0x7c    0x4a0
+.dynamic               0xc0   0x1f20
+.got                    0x8   0x1fe0
+.got.plt               0x18   0x1fe8
+.comment               0x1f      0x0
+.debug_aranges         0x50      0x0
+.debug_info           0x522      0x0
+.debug_abbrev         0x2e6      0x0
+.debug_line           0x116      0x0
+.debug_str            0x270      0x0
+.debug_line_str         0xc      0x0
+.debug_loclists       0x191      0x0
+.debug_rnglists        0x5b      0x0
+Total                0x1200
+
+

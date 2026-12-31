@@ -51,7 +51,7 @@ impl Archive {
         let (thin, members) = format::read(&mut file, path).map_err(invalid)?;
         let mut first = [0; 2];
         file.seek(io::SeekFrom::Start(8))?;
-        let indexed = file.read_exact(&mut first).is_ok() && &first == b"/ ";
+        let indexed = file.read_exact(&mut first).is_ok() && matches!(&first, b"/ " | b"/S");
         Ok(Input::Archive(Self {
             file: Some(file),
             thin,

@@ -1,0 +1,29 @@
+
+data64.o:     file format elf64-bigaarch64
+
+
+Disassembly of section .text:
+
+0000000000000000 <load>:
+   0:	58000040 	ldr	x0, 8 <literal>
+   4:	d65f03c0 	ret
+
+0000000000000008 <literal>:
+   8:	11223344 	.word	0x11223344
+   c:	Address 0xc is out of bounds.
+
+
+data32.o:     file format elf32-bigarm
+
+
+Disassembly of section .text:
+
+00000000 <load>:
+   0:	e59f0000 	ldr	r0, [pc]	@ 8 <literal>
+   4:	e12fff1e 	bx	lr
+
+00000008 <literal>:
+   8:	11223344 	.word	0x11223344
+   c:	5566      	.short	0x5566
+   e:	77          	.byte	0x77
+	...

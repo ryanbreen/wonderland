@@ -113,14 +113,14 @@ fn strings(sec: &Section, out: Out) -> Res {
     Ok(())
 }
 // DWARF 5 §7.26.
-fn offsets(mut r: Reader, strs: &[u8], generic: bool, out: Out) -> Res {
+fn offsets(mut r: Reader, strs: &[u8], out: Out) -> Res {
     if r.data.starts_with(&[0; 4]) {
         writeln!(
             out,
             "    Length: {:#x}\n       Index   Offset [String]",
             r.data.len()
         )?;
-        return offset_rows(r, 4, strs, generic, out);
+        return offset_rows(r, 4, strs, out);
     }
     while !r.data.is_empty() {
         let (mut u, w) = r.unit()?;
@@ -131,15 +131,14 @@ fn offsets(mut r: Reader, strs: &[u8], generic: bool, out: Out) -> Res {
             u.num(2)?
         )?;
         u.num(2)?;
-        offset_rows(u, w, strs, generic, out)?;
+        offset_rows(u, w, strs, out)?;
     }
     Ok(())
 }
-fn offset_rows(mut u: Reader, w: usize, strs: &[u8], generic: bool, out: Out) -> Res {
+fn offset_rows(mut u: Reader, w: usize, strs: &[u8], out: Out) -> Res {
     let mut i = 0usize;
     while !u.data.is_empty() {
         let off = u.num(w)?;
-        let off = if generic { 0 } else { off };
         write!(out, "{i:12} {off:08x}  ")?;
         out.write_all(string(strs, off)?)?;
         writeln!(out)?;
@@ -163,7 +162,7 @@ fn macros(mut r: Reader, strs: &[u8], line: &[u8], legacy: bool, out: Out) -> Re
             if flags & 2 != 0 {
                 let off = r.num(w)?;
                 writeln!(out, "  Offset into .debug_line:     {}", hex(off))?;
-                paths = line::macro_files(line, off).unwrap_or_default()
+                paths = line::macro_files(line, off, r.big).unwrap_or_default()
             }
             if flags & 4 != 0 {
                 return Err(Bad);
@@ -213,11 +212,11 @@ fn macros(mut r: Reader, strs: &[u8], line: &[u8], legacy: bool, out: Out) -> Re
     Ok(())
 }
 pub(super) fn dump(obj: &Object, sec: &Section, code: u8, out: Out) -> Res {
-    let mut r = Reader::new(&sec.data);
+    let mut r = Reader::new(&sec.data, obj.big);
     let strs = obj.data(".debug_str", sec.name.ends_with(b".dwo"));
     match code {
         b's' => strings(sec, out)?,
-        b'O' => return offsets(r, strs, obj.generic(), out),
+        b'O' => return offsets(r, strs, out),
         b'r' | b'T' => aranges(r, out)?,
         b'p' | b't' => public(
             r,

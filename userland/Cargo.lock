@@ -371,6 +371,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-a32"
+version = "0.1.0"
+dependencies = [
+ "bu-a64",
+]
+
+[[package]]
 name = "bu-a64"
 version = "0.1.0"
 
@@ -684,6 +691,7 @@ dependencies = [
  "bu-flate",
  "bu-frames",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
  "bu-walk",
  "bu-zstd",
@@ -1619,6 +1627,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-x86"
+version = "0.1.0"
+dependencies = [
+ "bu-a64",
+]
+
+[[package]]
 name = "bu-xattr"
 version = "0.1.0"
 dependencies = [
@@ -2173,6 +2188,7 @@ version = "0.1.1"
 dependencies = [
  "bu-demangle",
  "bu-diag",
+ "bu-elf",
  "bu-opt",
  "bu-sys",
 ]
@@ -4913,17 +4929,20 @@ name = "objcopy"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]
 name = "objdump"
 version = "0.1.1"
 dependencies = [
+ "bu-a32",
  "bu-a64",
  "bu-ar",
  "bu-dwarf",
  "bu-elf",
  "bu-sys",
+ "bu-x86",
 ]
 
 [[package]]
@@ -6350,6 +6369,7 @@ name = "strip"
 version = "0.1.1"
 dependencies = [
  "bu-elf",
+ "bu-sys",
 ]
 
 [[package]]

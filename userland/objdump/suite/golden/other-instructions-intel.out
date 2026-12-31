@@ -1,0 +1,2177 @@
+
+isa64.o:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <.text>:
+       0:	fadd   st(7),st
+       2:	maxss  xmm2,xmm4
+       6:	vcvtsh2ss xmm3{k2},xmm1,WORD PTR [rbx]
+       c:	vpcmpistrm xmm6,xmm4,0xe7
+      12:	vpdpwusds xmm4,xmm0,xmm4
+      17:	vsm4key4 xmm1,xmm7,XMMWORD PTR [rbx]
+      1c:	vdivps ymm3,ymm6,YMMWORD PTR [rbx]
+      21:	vcomxsd xmm1{k1},QWORD PTR [rbx]
+      27:	vpsignd ymm4,ymm0,ymm1
+      2c:	vfmadd132ph xmm0{k1},xmm0,xmm4
+      32:	vpshrdvd zmm5,zmm7,DWORD BCST [rbx]
+      38:	vcvtss2sh xmm1,xmm0,DWORD PTR [rbx]
+      3e:	cvtss2sd xmm0,xmm0
+      42:	vcvttps2uqqs zmm4{k1},YMMWORD PTR [rbx]
+      48:	vpopcntw xmm2{k3}{z},xmm6
+      4e:	vbcstnebf162ps xmm5,WORD PTR [rbx]
+      53:	not    QWORD PTR [rbx]
+      56:	vpmaxub xmm3,xmm0,xmm1
+      5b:	aesdec xmm7,xmm6
+      60:	vcvttph2udq xmm3{k2},QWORD PTR [rbx]
+      66:	blendvps xmm4,XMMWORD PTR [rbx],xmm0
+      6b:	vfnmadd213pd xmm0,xmm4,XMMWORD PTR [rbx]
+      70:	vpmovusqb WORD PTR [rbx]{k1},xmm0
+      76:	rep lods eax,DWORD PTR ds:[rsi]
+      78:	cwd
+      7a:	fsubr  st,st(6)
+      7c:	sahf
+      7d:	vpandn ymm4,ymm0,YMMWORD PTR [rbx]
+      82:	vpperm xmm2,xmm0,XMMWORD PTR [rbx],xmm2
+      88:	vucomiss xmm1,DWORD PTR [rbx]
+      8d:	vblendvps xmm7,xmm7,XMMWORD PTR [rbx],xmm12
+      93:	vpcmpestrm xmm5,XMMWORD PTR [rbx],0x9e
+      99:	vpmullw xmm1,xmm0,xmm1
+      9e:	vpmulhrsw ymm1,ymm0,ymm1
+      a3:	vbroadcastf64x2 ymm5{k2},XMMWORD PTR [rbx]
+      a9:	vpmadcswd xmm4,xmm0,xmm3,xmm2
+      af:	jo     0xf5
+      b1:	vcvttpd2dq xmm4,XMMWORD PTR [rbx]
+      b6:	adc    QWORD PTR [rbx],0xffffffffffffff97
+      ba:	vfmsub132sh xmm6{k1},xmm0,xmm5
+      c0:	cmp    QWORD PTR [rbx],0x6f
+      c4:	tdpfp16ps tmm2,tmm5,tmm0
+      c9:	fxsave [rbx]
+      cc:	vmovdqa ymm6,ymm2
+      d1:	cvtdq2pd xmm5,QWORD PTR [rbx]
+      d5:	ud1    ebx,edi
+      d8:	movsx  bx,sp
+      dc:	sqrtps xmm7,xmm7
+      df:	vcmpeq_osph k3{k2},xmm3,XMMWORD PTR [rbx]
+      e6:	invept rax,OWORD PTR [rbx]
+      eb:	vdivsd xmm5,xmm0,xmm0
+      f0:	ptwrite QWORD PTR [rbx]
+      f5:	vcvtudq2ph xmm5,xmm7
+      fb:	vextractps DWORD PTR [rbx],xmm4,0xc3
+     101:	vpandd ymm1{k3}{z},ymm5,YMMWORD PTR [rbx]
+     107:	shl    bh,cl
+     109:	pmuldq xmm2,XMMWORD PTR [rbx]
+     10e:	not    bl
+     110:	vfmadd213bf16 zmm3{k3}{z},zmm3,zmm7
+     116:	vpinsrd xmm4,xmm3,ebx,0x72
+     11c:	vcvtss2si rsi,xmm2
+     121:	addsubpd xmm6,XMMWORD PTR [rbx]
+     125:	vextractf64x4 YMMWORD PTR [rbx]{k1},zmm4,0x9e
+     12c:	ficomp WORD PTR [rbx]
+     12e:	vreducesh xmm2{k3}{z},xmm0,WORD PTR [rbx],0x0
+     135:	movsd  xmm1,QWORD PTR [rbx]
+     139:	vcvtph2psx ymm4{k1},xmm7
+     13f:	nop    DWORD PTR [rbx]
+     142:	vmovups ymm0,ymm4
+     147:	aor    DWORD PTR [rbx],ebp
+     14c:	vcvtuqq2ph xmm7,YMMWORD PTR [rbx]
+     152:	vpdpbusd ymm1{k3}{z},ymm7,ymm5
+     158:	wrmsr
+     15a:	cmpexadd DWORD PTR [rbx],eax,eax
+     15f:	vpunpcklqdq ymm3,ymm0,ymm0
+     164:	vphaddbw xmm0,XMMWORD PTR [rbx]
+     169:	vfmulcph zmm3{k2},zmm2,ZMMWORD PTR [rbx]
+     16f:	fcos
+     171:	rsqrtss xmm1,xmm1
+     175:	vandnpd ymm5,ymm0,YMMWORD PTR [rbx]
+     17a:	vcmpneq_uspd ymm7,ymm4,ymm0
+     180:	vucomxsd xmm7,xmm0{sae}
+     186:	ucomiss xmm2,DWORD PTR [rbx]
+     189:	vfmaddcph zmm7,zmm5,DWORD BCST [rbx]
+     18f:	not    WORD PTR [rbx]
+     192:	setno  BYTE PTR [rbx]
+     195:	vfmadd132sh xmm1{k2},xmm5,xmm0
+     19b:	movabs eax,ds:0xf8bafcc8184aedc8
+     1a4:	fidiv  WORD PTR [rbx]
+     1a6:	vcmpltps xmm2,xmm0,xmm5
+     1ac:	fprem1
+     1ae:	vpaddb xmm3,xmm2,XMMWORD PTR [rbx]
+     1b3:	kshiftld k2,k7,0x66
+     1b9:	vandps xmm6,xmm4,XMMWORD PTR [rbx]
+     1be:	fsubr  QWORD PTR [rbx]
+     1c0:	vfpclassbf16 k0,WORD BCST [rbx]{1to8},0x46
+     1c7:	pandn  mm6,mm6
+     1ca:	vcmpgess xmm4,xmm7,DWORD PTR [rbx]
+     1d0:	skinit
+     1d3:	vgetmantph xmm5{k3}{z},XMMWORD PTR [rbx],0x49
+     1da:	vcmpneq_oqss xmm6,xmm0,DWORD PTR [rbx]
+     1e0:	cmovbe edi,edx
+     1e3:	vcmpnltss xmm5,xmm4,DWORD PTR [rsi+rdx*4+0x2b]
+     1eb:	dec    BYTE PTR [rbx]
+     1ed:	pcmpistrm xmm0,XMMWORD PTR [rbx],0x17
+     1f3:	vpsllvd ymm3,ymm6,YMMWORD PTR [rbx]
+     1f8:	vcmpngesd xmm7,xmm3,QWORD PTR [rbx]
+     1fe:	fadd   DWORD PTR [rbx]
+     200:	cmpbexadd DWORD PTR [rbx],eax,eax
+     205:	vcmpord_ssd xmm0,xmm3,xmm3
+     20b:	fisub  DWORD PTR [rbx]
+     20d:	cmp    WORD PTR [rbx],0xff8e
+     211:	vpsubsb ymm6,ymm6,YMMWORD PTR [rbx]
+     216:	vmovrsb ymm0{k3}{z},YMMWORD PTR [rbx]
+     21c:	retfw
+     21e:	divss  xmm6,DWORD PTR [rbx]
+     222:	vmovdqu16 ymm0{k3}{z},ymm5
+     228:	tilezero tmm0
+     22d:	vpmovusqw xmm4,xmm0
+     233:	vmulsd xmm0,xmm0,QWORD PTR [rbx]
+     238:	vpmovsqb xmm1{k3}{z},xmm4
+     23e:	vcvtuw2ph zmm4,zmm2{rn-sae}
+     244:	vbroadcastf64x4 zmm6,[rbx]{bad}
+     24a:	vfpclassbf16 k2{k1},XMMWORD PTR [rbx],0x52
+     251:	pmullw mm0,mm6
+     254:	t2rpntlvwz1rst1 tmm6,[rsi+rdi*1+0x55]
+     25b:	hsubpd xmm0,xmm6
+     25f:	fiadd  DWORD PTR [rbx]
+     261:	vcomisbf16 xmm0{k3}{z},WORD PTR [rbx]
+     267:	verr   WORD PTR [rbx]
+     26a:	kxnorw k3,k6,k4
+     26f:	vfmsub132bf16 ymm4,ymm0,ymm0
+     275:	iretw
+     277:	iret
+     278:	vperm2f128 ymm7,ymm1,ymm2,0x74
+     27e:	vpmovqd XMMWORD PTR [rbx]{k1},ymm5
+     284:	vrangeps ymm4{k1},ymm4,YMMWORD PTR [rbx],0x5e
+     28b:	rdseed esi
+     28e:	fndisi(8087 only)
+     290:	cmp    ecx,edx
+     292:	uiret
+     296:	vfnmadd231ps ymm2,ymm1,YMMWORD PTR [rbx]
+     29b:	or     QWORD PTR [rbx],0x6b
+     29f:	vcvttpd2udqs xmm1{k1},ymm3
+     2a5:	vpmacswd xmm0,xmm0,xmm4,xmm3
+     2ab:	add    al,BYTE PTR [rbx]
+     2ad:	vbroadcasti64x4 zmm5,[rbx]{bad}
+     2b3:	vfnmsub132sh xmm6,xmm0,xmm0
+     2b9:	fisttp WORD PTR [rbx]
+     2bb:	packssdw mm7,mm6
+     2be:	phaddd mm1,mm1
+     2c2:	pabsw  mm1,QWORD PTR [rbx]
+     2c6:	aesimc xmm4,XMMWORD PTR [rbx]
+     2cb:	psrad  mm1,mm5
+     2ce:	prefetcht2 BYTE PTR [rbx]
+     2d1:	ror    dh,1
+     2d3:	vpmadcsswd xmm3,xmm0,XMMWORD PTR [rbx],xmm9
+     2d9:	lkgs   esp
+     2dd:	cmpxchg BYTE PTR [rbx],ah
+     2e0:	divps  xmm1,xmm5
+     2e3:	invlpg BYTE PTR [rbx]
+     2e6:	vcmpeqph k7{k2},xmm0,XMMWORD PTR [rbx]
+     2ed:	rol    BYTE PTR [rbx],cl
+     2ef:	tdpbuud tmm4,tmm6,tmm0
+     2f4:	vpopcntb zmm1{k3}{z},ZMMWORD PTR [rbx]
+     2fa:	vdivsh xmm3{k2},xmm0,xmm0
+     300:	vpsrldq ymm6,ymm0,0x55
+     306:	vrcpsh xmm4{k2},xmm0,xmm6
+     30c:	vfmsub132pd xmm1,xmm0,xmm4
+     311:	vaddsubps xmm7,xmm0,XMMWORD PTR [rbx]
+     316:	vpmaxud xmm2,xmm2,XMMWORD PTR [rbx]
+     31b:	vcvttpd2uqq ymm3{k2},YMMWORD PTR [rbx]
+     321:	vpand  ymm6,ymm1,ymm4
+     326:	vaddph ymm2,ymm0,WORD BCST [rbx]
+     32c:	fscale
+     32e:	cmpaexadd DWORD PTR [rbx],edi,eax
+     333:	sar    DWORD PTR [rbx],1
+     335:	cmc
+     336:	aesenc xmm2,xmm2
+     33b:	rcl    DWORD PTR [rbx],1
+     33d:	andn   edi,eax,DWORD PTR [rbx]
+     342:	vcvtusi2sd xmm6,xmm2,QWORD PTR [rbx]
+     348:	setne  cl
+     34b:	vpmulld ymm6,ymm0,YMMWORD PTR [rbx]
+     350:	vfmaddsub132ph zmm5{k2},zmm0,zmm7
+     356:	sbb    QWORD PTR [rbx],0x3e
+     35a:	fcmovbe st,st(7)
+     35c:	enqcmd rbx,[rbx]
+     361:	vcvtqq2ps xmm5{k1},XMMWORD PTR [rbx]
+     367:	vpcomq xmm2,xmm5,xmm5,0x94
+     36d:	inc    WORD PTR [rbx]
+     370:	vphsubw xmm1,xmm6,XMMWORD PTR [rbx]
+     375:	vfnmadd231sd xmm5,xmm6,QWORD PTR [rbx]
+     37a:	crc32  ebp,ecx
+     37f:	vcmpnleps ymm3,ymm0,YMMWORD PTR [rax+rdx*1+0x69]
+     387:	bt     DWORD PTR [rbx],0xa5
+     38b:	div    BYTE PTR [rbx]
+     38d:	blcs   rdi,rsi
+     392:	vprolq ymm0{k2},YMMWORD PTR [rbx],0xa4
+     399:	vprolvd zmm4,zmm2,DWORD BCST [rbx]
+     39f:	vfmsub213ph xmm5{k3}{z},xmm5,xmm1
+     3a5:	vcmpbfneq_us16 k7,zmm0,WORD BCST [rbx]
+     3ac:	rmpupdate
+     3b0:	vpermt2b ymm7,ymm3,YMMWORD PTR [rbx]
+     3b6:	movdiri DWORD PTR [rbx],eax
+     3ba:	btc    DWORD PTR [rbx],0xcc
+     3be:	vpmaxsw xmm0,xmm6,xmm0
+     3c3:	vcvttph2dq ymm6{k1},XMMWORD PTR [rbx]
+     3c9:	vfnmsubss xmm1,xmm6,xmm6,DWORD PTR [rbx]
+     3cf:	vcvtps2dq ymm1,YMMWORD PTR [rbx]
+     3d4:	clui
+     3d8:	vbroadcasti32x8 zmm0,YMMWORD PTR [rbx]
+     3de:	movzx  bp,WORD PTR [rbx]
+     3e2:	enterw 0xd213,0x5
+     3e7:	movq2dq xmm1,mm2
+     3eb:	vextractf32x4 XMMWORD PTR [rbx]{k2},ymm1,0x7d
+     3f2:	movmskps esi,xmm0
+     3f5:	vcmpgtpd xmm5,xmm0,XMMWORD PTR [rbx+rdi*1+0xa]
+     3fd:	sha1msg2 xmm5,xmm7
+     401:	vcvtpd2uqq ymm0{k2},YMMWORD PTR [rbx]
+     407:	vcvtph2hf8 xmm5,YMMWORD PTR [rbx]
+     40d:	vpmovm2b xmm5,k5
+     413:	vpermq ymm0{k3}{z},ymm0,YMMWORD PTR [rbx]
+     419:	vphsubsw xmm7,xmm0,XMMWORD PTR [rbx]
+     41e:	movlhps xmm5,xmm0
+     421:	vfnmsub231ss xmm4,xmm0,xmm6
+     426:	pmuludq mm3,QWORD PTR [rbx]
+     429:	pminud xmm3,xmm3
+     42e:	kshiftrq k4,k5,0x52
+     434:	addpd  xmm2,xmm2
+     438:	fmulp  st(4),st
+     43a:	imul   DWORD PTR [rbx]
+     43c:	vandpd ymm2,ymm2,ymm3
+     441:	vphaddubq xmm0,xmm1
+     446:	pclmulqdq xmm4,XMMWORD PTR [rbx],0x13
+     44c:	vpcomgtud xmm6,xmm5,XMMWORD PTR [rcx+rdx*4+0x13]
+     454:	bndstx [rbx],bnd0
+     457:	vpshlb xmm4,xmm0,xmm2
+     45c:	vcvtps2phx xmm6{k2},YMMWORD PTR [rbx]
+     462:	extractps DWORD PTR [rbx],xmm5,0xf8
+     468:	xrstor64 [rbx]
+     46c:	neg    QWORD PTR [rbx]
+     46f:	call   FWORD PTR [rbx]
+     471:	tileloaddt1 tmm2,[rcx+rdx*1+0x11]
+     478:	ktestw k0,k2
+     47d:	fst    DWORD PTR [rbx]
+     47f:	fxch   st(2)
+     481:	vfnmadd231bf16 zmm4,zmm1,WORD BCST [rbx]
+     487:	vpblendd xmm7,xmm2,xmm0,0xd
+     48d:	sbb    WORD PTR [rbx],0xffa2
+     491:	rcl    QWORD PTR [rbx],1
+     494:	vpmovusdw xmm5,ymm5
+     49a:	phsubw mm7,QWORD PTR [rbx]
+     49e:	dec    QWORD PTR [rbx]
+     4a1:	psubd  mm4,mm6
+     4a4:	fist   DWORD PTR [rbx]
+     4a6:	vcvtdq2pd ymm5,XMMWORD PTR [rbx]
+     4ab:	vmread QWORD PTR [rbx],rcx
+     4ae:	por    mm5,mm4
+     4b1:	orps   xmm1,XMMWORD PTR [rbx]
+     4b4:	vpshufhw xmm2,xmm3,0xa2
+     4ba:	t2rpntlvwz0 tmm6,[rbp+rdi*4+0x5]
+     4c1:	movsldup xmm6,xmm1
+     4c5:	or     WORD PTR [rbx],0x30
+     4c9:	vpermt2w xmm0{k1},xmm0,XMMWORD PTR [rbx]
+     4cf:	vcmpeqsd xmm4,xmm0,xmm3
+     4d5:	vmsave
+     4d8:	f2xm1
+     4da:	btr    WORD PTR [rbx],0xfa
+     4df:	vpcmpgtb ymm0,ymm5,YMMWORD PTR [rbx]
+     4e4:	vmovntps YMMWORD PTR [rbx],ymm5
+     4e9:	bswap  esi
+     4eb:	vpmovswb ymm6{k3}{z},zmm7
+     4f1:	vmovss DWORD PTR [rbx],xmm1
+     4f6:	vcvtph2qq xmm4,xmm2
+     4fc:	lea    edx,[rbx]
+     4fe:	vgatherpf0dps DWORD PTR [rbx+zmm6*4+0x1d4]{k2}
+     506:	vcvtudq2ps zmm1{k3}{z},zmm3
+     50c:	nop    WORD PTR [rbx]
+     510:	fld    QWORD PTR [rbx]
+     512:	sha256msg2 xmm6,xmm4
+     516:	vcvttph2uqq ymm7{k1},QWORD PTR [rbx]
+     51c:	shr    WORD PTR [rbx],1
+     51f:	pminuw xmm4,XMMWORD PTR [rbx]
+     524:	fidivr DWORD PTR [rbx]
+     526:	vcmptrue_uspd ymm2,ymm2,ymm2
+     52c:	vpminsd ymm1,ymm0,ymm6
+     531:	vmovq  xmm7,QWORD PTR [rbx]
+     536:	comiss xmm0,xmm1
+     539:	vmovdqu8 xmm6{k2},xmm1
+     53f:	vcmptrue_ussd xmm6,xmm0,QWORD PTR [rbx]
+     545:	movzx  edx,si
+     548:	vfmaddss xmm4,xmm1,xmm4,DWORD PTR [rbx]
+     54e:	vcmpunord_sss xmm4,xmm0,DWORD PTR [rcx+0x347c5]
+     558:	sar    WORD PTR [rbx],1
+     55b:	vminph ymm0{k1},ymm0,ymm5
+     561:	inc    DWORD PTR [rbx]
+     563:	vpexpandb zmm1{k3}{z},zmm5
+     569:	vcvtps2iubs zmm0,DWORD BCST [rbx]
+     56f:	vcvtph2bf8s xmm0{k1},XMMWORD PTR [rbx]
+     575:	vfnmaddss xmm2,xmm7,xmm4,xmm4
+     57b:	vpslldq xmm1,xmm2,0x4d
+     581:	fisttp QWORD PTR [rbx]
+     583:	vcmpnle_uqps k5,ymm0,DWORD BCST [rdi+rdx*1+0x10]
+     58c:	movmskpd edx,xmm2
+     590:	setl   dh
+     593:	vpmulhw ymm1,ymm0,ymm1
+     598:	valignd xmm3{k1},xmm0,XMMWORD PTR [rbx],0x8b
+     59f:	cmpsxadd DWORD PTR [rbx],ecx,ecx
+     5a4:	vpshrdvq zmm1{k3}{z},zmm1,ZMMWORD PTR [rbx]
+     5aa:	vpopcntq ymm1{k2},ymm6
+     5b0:	vcvtusi2sh xmm0,xmm0,DWORD PTR [rbx]
+     5b6:	vshufps ymm3,ymm0,YMMWORD PTR [rbx],0x94
+     5bc:	setle  BYTE PTR [rbx]
+     5bf:	vpermt2d xmm1{k1},xmm0,XMMWORD PTR [rbx]
+     5c5:	pmovmskb ebp,mm7
+     5c8:	vpblendmw ymm3,ymm0,YMMWORD PTR [rbx]
+     5ce:	vcvtusi2sh xmm2,xmm4,QWORD PTR [rbx]
+     5d4:	vpabsb xmm0,xmm5
+     5d9:	setb   BYTE PTR [rbx]
+     5dc:	frstorw [rbx]
+     5df:	maskmovdqu xmm3,xmm3
+     5e3:	bndcu  bnd0,[rbx]
+     5e7:	vfmadd231ps ymm0,ymm7,ymm1
+     5ec:	vucomxss xmm7{k3}{z},DWORD PTR [rbx]
+     5f2:	pmulhrw mm1,mm3
+     5f6:	ttransposed tmm1,tmm6
+     5fb:	sysexitq
+     5fe:	vfnmadd213ph ymm0,ymm7,YMMWORD PTR [rbx]
+     604:	aesdec256kl xmm2,[rbx]
+     609:	cli
+     60a:	vcvttps2dq xmm4,XMMWORD PTR [rbx]
+     60f:	fucom  st(4)
+     611:	ldtilecfg [rbx]
+     616:	out    dx,eax
+     617:	xsaveopt [rbx]
+     61a:	xor    QWORD PTR [rbx],0xffffffffffffff97
+     61e:	maxps  xmm0,XMMWORD PTR [rbx]
+     621:	vcvtdq2ph xmm1{k3}{z},XMMWORD PTR [rbx]
+     627:	vpcomtruew xmm1,xmm4,XMMWORD PTR [rbx+0xb3e2]
+     631:	vpcmpuw k6{k2},ymm2,ymm7,0x3b
+     638:	idiv   BYTE PTR [rbx]
+     63a:	vcvtsh2si ebp,xmm2
+     640:	axor   DWORD PTR [rbx],ebp
+     645:	pushw  fs
+     648:	vpmovzxbq ymm2,xmm2
+     64d:	vcmppd xmm6,xmm5,xmm1,0x2f
+     653:	vpmovsqd xmm4{k1},xmm7
+     659:	vfmsub213pd xmm4,xmm6,XMMWORD PTR [rbx]
+     65e:	movlpd QWORD PTR [rbx],xmm0
+     662:	jp     0x68f
+     664:	vfmaddpd xmm3,xmm1,xmm6,xmm3
+     66a:	vrcp28sd xmm7{k3}{z},xmm0,QWORD PTR [rbx]
+     670:	pdep   rsp,rdi,QWORD PTR [rbx]
+     675:	loop   0x65a
+     677:	vextractf64x2 XMMWORD PTR [rbx]{k1},ymm4,0xe3
+     67e:	pfmax  mm1,mm3
+     682:	vfmaddsd xmm5,xmm0,xmm8,QWORD PTR [rbx]
+     688:	vinsertf32x4 zmm1,zmm0,xmm4,0x86
+     68f:	vpackuswb ymm0,ymm0,ymm2
+     694:	kshiftrb k7,k3,0xc5
+     69a:	vextracti32x4 XMMWORD PTR [rbx]{k1},ymm0,0xb1
+     6a1:	setg   dl
+     6a4:	vpabsd xmm1,xmm4
+     6a9:	lzcnt  eax,esi
+     6ad:	phaddw mm6,QWORD PTR [rbx]
+     6b1:	vgetexpbf16 ymm3{k2},ymm0
+     6b7:	shr    DWORD PTR [rbx],1
+     6b9:	tcvtrowps2phh zmm4,tmm0,edi
+     6bf:	test   WORD PTR [rbx],0x3a79
+     6c4:	lfs    ecx,FWORD PTR [rbx]
+     6c7:	minss  xmm3,DWORD PTR [rbx]
+     6cb:	vxorpd xmm2,xmm0,xmm5
+     6d0:	vmaxsh xmm4{k3}{z},xmm0,xmm5
+     6d6:	vfmadd213sd xmm0,xmm0,QWORD PTR [rbx]
+     6db:	cvtsi2ss xmm5,QWORD PTR [rbx]
+     6e0:	mpsadbw xmm6,xmm2,0x31
+     6e6:	vfnmsub213ph ymm3{k2},ymm3,ymm4
+     6ec:	vpcmpnltud k3,xmm0,xmm2
+     6f3:	vpmovzxwd ymm1,xmm0
+     6f8:	pavgusb mm1,mm3
+     6fc:	vpmovm2q xmm7,k6
+     702:	vpermilpd ymm4,ymm4,YMMWORD PTR [rbx]
+     707:	vexp2ps zmm6{k1},zmm6
+     70d:	vcvtpd2ph xmm5,ZMMWORD PTR [rbx]
+     713:	pextrq rsp,xmm1,0x11
+     71a:	vpor   xmm0,xmm0,XMMWORD PTR [rbx]
+     71f:	vcmptrueps ymm4,ymm5,YMMWORD PTR [rbx]
+     725:	vcvt2ps2phx ymm6{k1},ymm5,ymm5
+     72b:	vcvtph2bf8 xmm3{k1},YMMWORD PTR [rbx]
+     731:	vgetmantpd zmm2{k1},ZMMWORD PTR [rbx],0x4a
+     738:	movaps xmm4,xmm4
+     73b:	pfpnacc mm1,mm3
+     73f:	vscalefsd xmm6{k1},xmm0,QWORD PTR [rbx]
+     745:	pushfw
+     747:	vcmpph k6{k2},ymm0,ymm6,0x5f
+     74e:	vpcmpub k4,zmm2,zmm6,0xd8
+     755:	cmovno esp,ebx
+     758:	lsl    esi,WORD PTR [rbx]
+     75b:	vpsravq ymm1{k3}{z},ymm0,YMMWORD PTR [rbx]
+     761:	tdcall
+     765:	movhps xmm6,QWORD PTR [rbx]
+     768:	leavew
+     76a:	wbnoinvd
+     76d:	crc32  rsi,QWORD PTR [rbx]
+     773:	vcvt2ph2hf8 zmm0,zmm0,WORD BCST [rbx]
+     779:	fcom   DWORD PTR [rbx]
+     77b:	vpcomfalseb xmm3,xmm0,xmm2
+     781:	vminmaxpd zmm4,zmm3,QWORD BCST [rbx],0x9b
+     788:	vpmovw2m k3,zmm0
+     78e:	cmpsd  xmm3,xmm4,0xe4
+     793:	pcmpgtw mm0,mm2
+     796:	vgf2p8affineinvqb xmm6,xmm0,xmm0,0x72
+     79c:	cmplepd xmm2,xmm0
+     7a1:	vplzcntq ymm0,QWORD BCST [rbx]
+     7a7:	ttdpfp16ps tmm3,tmm1,tmm7
+     7ac:	movss  xmm1,xmm4
+     7b0:	vpunpckhdq xmm2,xmm0,XMMWORD PTR [rbx]
+     7b5:	vcvtph2hf8 xmm5{k1},XMMWORD PTR [rbx]
+     7bb:	vcompressps ymm7,ymm5
+     7c1:	ror    DWORD PTR [rbx],cl
+     7c3:	vcvtph2bf8 xmm0{k3}{z},XMMWORD PTR [rbx]
+     7c9:	vcmpfalse_osss xmm6,xmm0,xmm1
+     7cf:	vptestmw k4{k2},ymm4,YMMWORD PTR [rbx]
+     7d5:	vcmpneq_usss xmm5,xmm4,DWORD PTR [rbx]
+     7db:	roundpd xmm7,xmm7,0x92
+     7e1:	cmpoxadd DWORD PTR [rbx],eax,esi
+     7e6:	pshufw mm4,mm5,0xf8
+     7ea:	vsqrtbf16 ymm7,ymm2
+     7f0:	vdivpd xmm5,xmm3,xmm4
+     7f5:	vpminuq zmm7,zmm0,QWORD BCST [rbx]
+     7fb:	vcmpgtsd xmm7,xmm0,QWORD PTR [rcx+0x1aabf]
+     805:	vcmpnlt_uqsd xmm4,xmm6,QWORD PTR [rbx]
+     80b:	vprorvd zmm4,zmm5,zmm4
+     811:	vpmovd2m k0,xmm0
+     817:	vfpclassph k5{k2},YMMWORD PTR [rbx],0x7
+     81e:	cmpaxadd DWORD PTR [rbx],eax,eax
+     823:	vgf2p8mulb ymm2,ymm0,ymm2
+     828:	pextrd DWORD PTR [rbx],xmm7,0x6e
+     82e:	uwrmsr rdi,rdx
+     833:	vpblendvb ymm2,ymm7,ymm7,ymm2
+     839:	movddup xmm5,xmm7
+     83d:	vfnmsubsd xmm2,xmm3,xmm15,xmm4
+     843:	vcvtuqq2ph xmm7{k3}{z},XMMWORD PTR [rbx]
+     849:	movntpd XMMWORD PTR [rbx],xmm5
+     84d:	vpmacsdd xmm5,xmm5,xmm3,xmm1
+     853:	clac
+     856:	vcvtqq2ps xmm0,QWORD BCST [rbx]{1to2}
+     85c:	rsqrtps xmm0,xmm7
+     85f:	vcmpbflt16 k4,zmm0,WORD BCST [rbx]
+     866:	vphaddwd xmm7,xmm5
+     86b:	vphaddubw xmm6,xmm3
+     870:	lmsw   bp
+     873:	pbndkb
+     876:	vpcmpeqw xmm4,xmm0,XMMWORD PTR [rbx]
+     87b:	vrsqrtsh xmm7{k1},xmm0,xmm5
+     881:	erets
+     885:	vcvttpd2udqs xmm2{k3}{z},YMMWORD PTR [rbx]
+     88b:	vrcpps ymm4,ymm2
+     890:	pf2iw  mm1,mm3
+     894:	vsqrtps xmm4,XMMWORD PTR [rbx]
+     899:	xadd   ebp,edi
+     89c:	kandnq k1,k1,k2
+     8a1:	stos   BYTE PTR es:[rdi],al
+     8a2:	vpdpwuud ymm5,ymm0,ymm3
+     8a7:	vcvtph2dq ymm5{k1},xmm6
+     8ad:	vaesenc xmm1,xmm0,XMMWORD PTR [rbx]
+     8b2:	vmovupd xmm2,xmm0
+     8b7:	bsf    esi,DWORD PTR [rbx]
+     8ba:	pinsrq xmm4,rcx,0x2d
+     8c1:	imul   WORD PTR [rbx]
+     8c4:	movq   mm6,mm4
+     8c7:	popcnt ebp,esi
+     8cb:	vcmpnge_uqpd ymm0,ymm4,YMMWORD PTR [rbx+0xb11e]
+     8d5:	vpmacsdqh xmm1,xmm7,xmm5,xmm9
+     8db:	vpermi2q ymm4{k2},ymm3,ymm2
+     8e1:	not    DWORD PTR [rbx]
+     8e3:	cvtps2dq xmm4,xmm3
+     8e7:	vpsrlq ymm7,ymm0,xmm7
+     8ec:	btr    DWORD PTR [rbx],ecx
+     8ef:	vrsqrtss xmm1,xmm2,DWORD PTR [rbx]
+     8f4:	vpmovsxbq xmm1,xmm6
+     8f9:	vpandnd ymm2,ymm4,DWORD BCST [rbx]
+     8ff:	cvttpd2dq xmm5,xmm6
+     903:	cmovs  ebp,DWORD PTR [rbx]
+     906:	vcmpltsd k2,xmm0,QWORD PTR [rbx+rdx*1+0x308]
+     90f:	vminmaxss xmm0{k2},xmm0,xmm6,0x45
+     916:	aesenc128kl xmm4,[rbx]
+     91b:	vrndscalesh xmm1,xmm1,xmm1{sae},0xa0
+     922:	vpermi2d ymm4{k3}{z},ymm0,YMMWORD PTR [rbx]
+     928:	vaddpd ymm4,ymm2,YMMWORD PTR [rbx]
+     92d:	fldpi
+     92f:	vpermi2ps ymm0{k1},ymm0,YMMWORD PTR [rbx]
+     935:	subss  xmm2,xmm5
+     939:	seta   BYTE PTR [rbx]
+     93c:	vpmovmskb ebp,ymm6
+     941:	aadd   DWORD PTR [rbx],ebx
+     945:	vmlaunch
+     948:	vpaddw xmm3,xmm6,XMMWORD PTR [rbx]
+     94d:	vcvtpd2udq ymm0,zmm6
+     953:	vcmpnge_uqps k7,xmm0,DWORD BCST [rdx+0x819a]
+     95e:	xsaves64 [rbx]
+     962:	pmulhuw mm6,mm6
+     965:	vpdpbsud xmm3,xmm0,xmm4
+     96a:	cmovnp ecx,DWORD PTR [rbx]
+     96d:	vrndscaless xmm3{k1},xmm0,DWORD PTR [rbx],0xf
+     974:	psllw  mm1,QWORD PTR [rbx]
+     977:	vcvtph2ps xmm5,xmm3
+     97c:	vscatterdps DWORD PTR [rsi+zmm6*1+0xd4]{k1},zmm7
+     984:	vmovlhps xmm2,xmm0,xmm3
+     989:	vcvtsi2sh xmm7,xmm0,DWORD PTR [rbx]
+     98f:	vphsubd ymm0,ymm5,YMMWORD PTR [rbx]
+     994:	prefetcht1 BYTE PTR [rbx]
+     997:	aesencwide128kl [rbx]
+     99c:	vfnmsub231ps ymm6,ymm0,YMMWORD PTR [rbx]
+     9a1:	vcvttpd2udq xmm0{k3}{z},XMMWORD PTR [rbx]
+     9a7:	fld1
+     9a9:	vtestps ymm5,YMMWORD PTR [rbx]
+     9ae:	vfnmsub213pd xmm7,xmm6,XMMWORD PTR [rbx]
+     9b3:	movzx  rbx,WORD PTR [rbx]
+     9b7:	vfmsub132sd xmm6,xmm0,QWORD PTR [rbx]
+     9bc:	vcvttpd2dq xmm6,YMMWORD PTR [rbx]
+     9c1:	vmovshdup ymm6,ymm5
+     9c6:	t1mskc rax,rsp
+     9cb:	sar    cl,1
+     9cd:	vcomiss xmm4,xmm4
+     9d2:	vpshaq xmm6,xmm0,XMMWORD PTR [rbx]
+     9d7:	fimul  WORD PTR [rbx]
+     9d9:	getsec
+     9db:	pfrsqrt mm1,mm3
+     9df:	cvtps2pi mm5,QWORD PTR [rbx]
+     9e2:	kxnord k1,k0,k0
+     9e7:	vcvtbf162iubs xmm6,WORD BCST [rbx]
+     9ed:	enter  0x12b8,0x4a
+     9f1:	pmovsxwq xmm1,xmm4
+     9f6:	vpgatherqd xmm5,DWORD PTR [rsi+xmm6*4+0x74],xmm0
+     9fd:	vcmpless k4,xmm0,DWORD PTR [rbx]
+     a04:	crc32  edx,DWORD PTR [rbx]
+     a09:	vpmovb2m k3,ymm0
+     a0f:	vcmpnge_uqss xmm0,xmm4,DWORD PTR [rdi+rdx*1+0x4]
+     a17:	fucompp
+     a19:	vcvtneoph2ps xmm6,XMMWORD PTR [rbx]
+     a1e:	sqrtss xmm2,DWORD PTR [rbx]
+     a22:	vfrczpd ymm2,ymm3
+     a27:	rdpkru
+     a2a:	vpermt2pd ymm2,ymm0,ymm3
+     a30:	pavgb  mm6,mm1
+     a33:	vpaddsw xmm5,xmm0,xmm3
+     a38:	vsha512rnds2 ymm7,ymm0,xmm7
+     a3d:	kmovq  QWORD PTR [rbx],k2
+     a42:	vpshrdq ymm2{k2},ymm2,YMMWORD PTR [rbx],0xec
+     a49:	vfnmsub231pd ymm2,ymm0,ymm2
+     a4e:	vcvtuqq2pd ymm2,ymm4
+     a54:	vfmsub213sh xmm2,xmm7,xmm0{rn-sae}
+     a5a:	pfsubr mm1,mm3
+     a5e:	vminpd ymm4,ymm0,ymm4
+     a63:	movzx  rdx,BYTE PTR [rbx]
+     a67:	vfnmsub132sd xmm2,xmm0,QWORD PTR [rbx]
+     a6c:	tdpbf8ps tmm6,tmm3,tmm0
+     a71:	movsxd rdi,DWORD PTR [rbx]
+     a74:	vpdpwsud ymm7,ymm0,YMMWORD PTR [rbx]
+     a79:	vfmsub231ss xmm2,xmm1,DWORD PTR [rbx]
+     a7e:	vscatterqps DWORD PTR [rbx+zmm3*1+0x6c]{k1},ymm3
+     a86:	vcvtph2pd zmm0{k2},xmm2
+     a8c:	jrcxz  0xa99
+     a8e:	vfmadd132pd xmm5,xmm4,XMMWORD PTR [rbx]
+     a93:	pshufhw xmm0,xmm4,0x14
+     a98:	shufpd xmm6,xmm5,0xe7
+     a9d:	vminsd xmm6,xmm0,xmm7
+     aa2:	umwait eax
+     aa6:	prefetchw BYTE PTR [rbx]
+     aa9:	vperm2i128 ymm7,ymm0,ymm5,0x86
+     aaf:	vcvttpd2udq xmm3{k3}{z},YMMWORD PTR [rbx]
+     ab5:	vpandnq ymm7{k3}{z},ymm2,ymm6
+     abb:	pconfig
+     abe:	vcvtpd2udq xmm3,YMMWORD PTR [rbx]
+     ac4:	cmpnsxadd QWORD PTR [rbx],rdi,rax
+     ac9:	punpckhwd mm3,mm6
+     acc:	sbb    DWORD PTR [rbx],0xffffffde
+     acf:	loopne 0xae4
+     ad1:	ptwrite DWORD PTR [rbx]
+     ad5:	vmptrst QWORD PTR [rbx]
+     ad8:	pcmpeqw mm7,mm7
+     adb:	vcmpleps xmm7,xmm6,XMMWORD PTR [rbx]
+     ae1:	ftst
+     ae3:	tilemovrow zmm5{k2},tmm5,ebx
+     ae9:	vrsqrt14sd xmm6{k3}{z},xmm0,xmm6
+     aef:	vextractf128 xmm1,ymm0,0x9e
+     af5:	sm2
+     af9:	vfnmsub231sh xmm4{k2},xmm0,xmm2
+     aff:	enqcmds rsp,[rbx]
+     b04:	vminmaxps xmm4,xmm5,XMMWORD PTR [rbx],0x14
+     b0b:	vpmaskmovq YMMWORD PTR [rbx],ymm0,ymm6
+     b10:	vpshuflw ymm6,YMMWORD PTR [rbx],0x40
+     b16:	fistp  QWORD PTR [rbx]
+     b18:	vfnmadd132sd xmm7,xmm2,QWORD PTR [rbx]
+     b1d:	vpunpckhwd xmm6,xmm7,xmm3
+     b22:	bextr  ebp,ebp,edx
+     b27:	vfnmsubps ymm0,ymm2,ymm13,ymm6
+     b2d:	vpdpwusd ymm7,ymm0,ymm2
+     b32:	pshufb mm2,QWORD PTR [rbx]
+     b36:	and    DWORD PTR [rbx],0x3a
+     b39:	pcmpestriq xmm5,xmm6,0x81
+     b40:	paddusw mm2,mm6
+     b43:	vfrczps ymm4,YMMWORD PTR [rbx]
+     b48:	bt     WORD PTR [rbx],0xf8
+     b4d:	vptestmq k7{k2},ymm0,YMMWORD PTR [rbx]
+     b53:	minps  xmm6,xmm2
+     b56:	vminmaxsh xmm1{k3}{z},xmm1,xmm4,0xd2
+     b5d:	vcmpneqps ymm4,ymm0,YMMWORD PTR [rsi+rbx*4+0x15]
+     b65:	unpcklps xmm2,XMMWORD PTR [rbx]
+     b68:	vpmuldq xmm2,xmm2,XMMWORD PTR [rbx]
+     b6d:	vpaddq xmm2,xmm0,XMMWORD PTR [rbx]
+     b72:	fdivr  st,st(6)
+     b74:	vcvtph2bf8s xmm0{k2},YMMWORD PTR [rbx]
+     b7a:	fcmovnbe st,st(0)
+     b7c:	pmaddubsw mm1,mm1
+     b80:	pswapd mm1,mm3
+     b84:	vrcp28pd ymm0{k1},ymm5
+     b8a:	vrcpbf16 xmm6,WORD BCST [rbx]
+     b90:	vfmaddsub213pd xmm6,xmm7,XMMWORD PTR [rbx]
+     b95:	vpunpckhqdq xmm5,xmm3,xmm6
+     b9a:	vaddps ymm2,ymm0,YMMWORD PTR [rbx]
+     b9f:	rorx   edx,DWORD PTR [rbx],0x3b
+     ba5:	tzcnt  esp,edi
+     ba9:	cmovne ecx,DWORD PTR [rbx]
+     bac:	vcmpgt_oqss k7{k2},xmm2,DWORD PTR [rbx]
+     bb3:	kaddq  k1,k1,k7
+     bb8:	andps  xmm1,XMMWORD PTR [rbx]
+     bbb:	vgatherqps xmm5,DWORD PTR [rbp+xmm6*4+0x71],xmm0
+     bc2:	vucomisd xmm2,QWORD PTR [rbx]
+     bc7:	kunpckwd k4,k7,k6
+     bcc:	rdgsbase esp
+     bd0:	psignb mm7,mm0
+     bd4:	vpmovsdb DWORD PTR [rbx]{k2},xmm1
+     bda:	fchs
+     bdc:	vcvt2ph2hf8s zmm2,zmm0,zmm2
+     be2:	cbw
+     be4:	setp   al
+     be7:	fcmovu st,st(6)
+     be9:	insertq xmm5,xmm7
+     bed:	femms
+     bef:	fldcw  WORD PTR [rbx]
+     bf1:	phminposuw xmm3,xmm2
+     bf6:	fcomp  DWORD PTR [rbx]
+     bf8:	sbb    al,bl
+     bfa:	jle    0xc40
+     bfc:	vzeroupper
+     c00:	movbe  esp,DWORD PTR [rbx]
+     c04:	vfixupimmsd xmm3{k3}{z},xmm4,xmm6,0xca
+     c0b:	fild   WORD PTR [rbx]
+     c0d:	vscalefsh xmm1,xmm7,xmm6
+     c13:	vpmovsdw ymm3{k2},zmm2
+     c19:	ud0    eax,DWORD PTR [rbx]
+     c1c:	fnstenv [rbx]
+     c1e:	stgi
+     c21:	vptestnmd k0,ymm3,DWORD BCST [rbx]
+     c27:	rcl    dl,cl
+     c29:	seamops
+     c2d:	aesdeclast xmm1,XMMWORD PTR [rbx]
+     c32:	xsaves [rbx]
+     c35:	vcvtps2phx xmm2{k2},XMMWORD PTR [rbx]
+     c3b:	fucomip st,st(1)
+     c3d:	vpcmpeqq xmm3,xmm4,xmm1
+     c42:	vcvtusi2ss xmm5,xmm0,DWORD PTR [rbx]
+     c48:	vphminposuw xmm3,XMMWORD PTR [rbx]
+     c4d:	vcvttsd2si edx,QWORD PTR [rbx]
+     c52:	paddusb mm5,mm3
+     c55:	vpdpbsuds ymm5,ymm7,ymm6
+     c5a:	vaddsh xmm0{k3}{z},xmm0,WORD PTR [rbx]
+     c60:	vmwrite rdx,rdx
+     c63:	test   QWORD PTR [rbx],0x5975078a
+     c6a:	vcmpeq_ossd xmm6,xmm0,QWORD PTR [rdx+rbx*1+0x20]
+     c72:	vcvtpd2dq xmm0,XMMWORD PTR [rbx]
+     c77:	minsd  xmm1,QWORD PTR [rbx]
+     c7b:	vpsubd ymm4,ymm0,ymm3
+     c80:	movd   mm3,DWORD PTR [rbx]
+     c83:	vcvtqq2ph xmm5{k1},xmm6
+     c89:	vpcmpnleb k7,xmm0,DWORD BCST [rbx]
+     c90:	sha1nexte xmm2,XMMWORD PTR [rbx]
+     c94:	fcom   st(4)
+     c96:	v4fmaddss xmm6{k2},xmm3,XMMWORD PTR [rbx]
+     c9c:	vsubbf16 ymm6{k3}{z},ymm7,YMMWORD PTR [rbx]
+     ca2:	retfq
+     ca4:	pmovsxbq xmm4,xmm7
+     ca9:	vcvtps2qq ymm6{k3}{z},xmm7
+     caf:	vbroadcastf32x8 zmm5{k1},YMMWORD PTR [rbx]
+     cb5:	vcvtdq2ph ymm2,zmm1{rn-sae}
+     cbb:	xrstors64 [rbx]
+     cbf:	vrsqrtps xmm5,xmm2
+     cc4:	vpsraw xmm5,xmm7,xmm2
+     cc9:	rdsspq rsp
+     cce:	vptestmd k2{k2},zmm7,ZMMWORD PTR [rbx]
+     cd4:	vmovntdq XMMWORD PTR [rbx],xmm6
+     cd9:	fdivr  QWORD PTR [rbx]
+     cdb:	pslld  mm7,mm4
+     cde:	v4fnmaddps zmm1{k2},zmm0,XMMWORD PTR [rbx]
+     ce4:	vmovdqa64 xmm7,[rbx]{bad}
+     cea:	xsetbv
+     ced:	kandnd k6,k0,k6
+     cf2:	sbb    BYTE PTR [rbx],0xd6
+     cf5:	vpcmpud k2{k2},ymm4,ymm4,0x3
+     cfc:	fldl2e
+     cfe:	pfrsqit1 mm1,mm3
+     d02:	vfnmsub231sd xmm4,xmm7,xmm4
+     d07:	ttmmultf32ps tmm2,tmm5,tmm0
+     d0c:	vpcomfalseuq xmm7,xmm0,XMMWORD PTR [rbx]
+     d12:	psmash
+     d16:	xor    bl,BYTE PTR [rbx]
+     d18:	vmulpd xmm7,xmm0,xmm7
+     d1d:	vcvttbf162ibs zmm3{k2},zmm3
+     d23:	str    edx
+     d26:	vcmpordss xmm0,xmm4,DWORD PTR [rbx]
+     d2c:	kaddb  k5,k0,k4
+     d31:	vrndscalesd xmm7{k3}{z},xmm4,xmm6,0xf0
+     d38:	div    ebx
+     d3a:	cvtpi2pd xmm4,mm4
+     d3e:	test   esi,esi
+     d40:	vfmaddsub132ps ymm7,ymm3,YMMWORD PTR [rbx]
+     d45:	adox   esp,ebx
+     d4a:	vpunpckldq ymm1,ymm7,YMMWORD PTR [rbx]
+     d4f:	cvttss2si esi,xmm0
+     d53:	pshufd xmm7,xmm1,0xef
+     d58:	paddb  mm4,mm2
+     d5b:	vcmptrueph k7{k1},zmm5,zmm7
+     d62:	cld
+     d63:	vfmsub213sd xmm7,xmm0,xmm2
+     d68:	mulx   ebx,esp,edx
+     d6d:	vpermil2ps ymm1,ymm0,ymm4,ymm4,0xf
+     d73:	ttdpbf16ps tmm4,tmm1,tmm0
+     d78:	vpscatterdq QWORD PTR [rbp+xmm7*1+0x198]{k2},xmm6
+     d80:	clflush BYTE PTR [rbx]
+     d83:	vfnmadd213ss xmm7,xmm0,xmm4
+     d88:	vcmpeq_uqpd ymm0,ymm2,YMMWORD PTR [rbx]
+     d8e:	urdmsr rdi,rsp
+     d93:	vcmpbfle16 k5{k1},xmm0,xmm4
+     d9a:	vcvtph2bf8 ymm2,WORD BCST [rbx]
+     da0:	vmxon  QWORD PTR [rbx]
+     da4:	vblendvpd xmm3,xmm0,xmm2,xmm5
+     daa:	vgetexpps zmm6{k1},zmm0
+     db0:	fldln2
+     db2:	fld    st(1)
+     db4:	vfmadd231sh xmm5{k1},xmm0,WORD PTR [rbx]
+     dba:	vmovrsw xmm7,XMMWORD PTR [rbx]
+     dc0:	vcvttpd2udqs xmm6,XMMWORD PTR [rbx]
+     dc6:	addss  xmm5,DWORD PTR [rbx]
+     dca:	vrndscalebf16 zmm1{k2},ZMMWORD PTR [rbx],0xe3
+     dd1:	vpexpandw ymm2{k2},ymm2
+     dd7:	ktestb k1,k4
+     ddc:	vpsrad xmm2,xmm0,xmm5
+     de1:	in     eax,dx
+     de2:	vgetexpsd xmm2{k3}{z},xmm3,xmm1
+     de8:	cmpbxadd DWORD PTR [rbx],edx,eax
+     ded:	vpsravd ymm1,ymm2,ymm5
+     df2:	pcmpgtq xmm7,XMMWORD PTR [rbx]
+     df7:	sldt   WORD PTR [rbx]
+     dfa:	vfnmsub132ss xmm7,xmm6,DWORD PTR [rbx]
+     dff:	rstorssp QWORD PTR [rbx]
+     e03:	pmulld xmm7,xmm3
+     e08:	stac
+     e0b:	test   DWORD PTR [rbx],0x573212e7
+     e11:	vaddsubpd ymm6,ymm1,ymm0
+     e16:	unpcklpd xmm7,XMMWORD PTR [rbx]
+     e1a:	vcvttps2udq xmm4{k3}{z},XMMWORD PTR [rbx]
+     e20:	ffreep st(4)
+     e22:	pxor   mm4,mm3
+     e25:	vsubph zmm0,zmm7,ZMMWORD PTR [rbx]
+     e2b:	vphaddbd xmm7,xmm6
+     e30:	vdbpsadbw zmm0{k3}{z},zmm0,ZMMWORD PTR [rbx],0x4e
+     e37:	verw   WORD PTR [rbx]
+     e3a:	vshufpd xmm1,xmm0,XMMWORD PTR [rbx],0x7
+     e40:	vhaddpd ymm5,ymm7,YMMWORD PTR [rbx]
+     e45:	vcmpeq_ospd ymm0,ymm0,YMMWORD PTR [rbx]
+     e4b:	vscalefbf16 xmm6{k2},xmm5,xmm2
+     e51:	vpcompressb xmm1{k1},xmm2
+     e57:	kortestb k1,k0
+     e5c:	tcmmimfp16ps tmm0,tmm7,tmm3
+     e61:	add    BYTE PTR [rbx],0x16
+     e64:	vinsertf64x2 ymm1{k2},ymm0,xmm1,0x77
+     e6b:	vroundss xmm7,xmm0,DWORD PTR [rbx],0xf6
+     e71:	serialize
+     e74:	blcfill eax,DWORD PTR [rbx]
+     e79:	vcvtpd2ph xmm5,zmm7{rn-sae}
+     e7f:	vfnmsub213ss xmm4,xmm0,xmm7
+     e84:	vfmulcsh xmm6{k3}{z},xmm0,xmm1
+     e8a:	vcvttsd2usis ebp,QWORD PTR [rbx]
+     e90:	vcvtpd2udq xmm5{k1},XMMWORD PTR [rbx]
+     e96:	rmpadjust
+     e9a:	pmovzxbq xmm1,xmm6
+     e9f:	cvtsd2si eax,QWORD PTR [rbx]
+     ea3:	cmpss  xmm7,xmm4,0xcc
+     ea8:	vpextrb BYTE PTR [rbx],xmm2,0x29
+     eae:	sqrtpd xmm0,XMMWORD PTR [rbx]
+     eb2:	vpmaddwd ymm2,ymm0,YMMWORD PTR [rbx]
+     eb7:	wbinvd
+     eb9:	pmovzxdq xmm1,xmm6
+     ebe:	minpd  xmm6,xmm3
+     ec2:	vpunpckhbw xmm5,xmm0,xmm4
+     ec7:	vfmsub231sh xmm1,xmm4,WORD PTR [rbx]
+     ecd:	cmovp  esp,edx
+     ed0:	vfpclasspd k4,xmm1,0x35
+     ed7:	vphsubwd xmm0,xmm0
+     edc:	vpmacssww xmm1,xmm1,xmm2,xmm13
+     ee2:	wrmsrns
+     ee5:	frndint
+     ee7:	cmovb  esp,edx
+     eea:	vgatherdpd xmm1,QWORD PTR [rbp+xmm3*4+0x24],xmm5
+     ef1:	btc    WORD PTR [rbx],0x4e
+     ef6:	vpsubusw xmm7,xmm0,xmm4
+     efb:	cmppxadd QWORD PTR [rbx],rax,rax
+     f00:	vmaskmovps ymm0,ymm0,YMMWORD PTR [rbx]
+     f05:	vfpclasssd k1,xmm2,0x1d
+     f0c:	tdpbhf8ps tmm0,tmm5,tmm4
+     f11:	lwpins rax,edx,0xbb1ede5c
+     f1a:	cmpneqpd xmm6,xmm3
+     f1f:	vpermi2b xmm7,xmm7,xmm2
+     f25:	cmpnexadd QWORD PTR [rbx],rdi,rax
+     f2a:	subsd  xmm6,xmm2
+     f2e:	vshufi64x2 ymm2{k3}{z},ymm2,YMMWORD PTR [rbx],0xa2
+     f35:	pmovzxbd xmm6,DWORD PTR [rbx]
+     f3a:	vcvtbf162ibs ymm6{k1},ymm2
+     f40:	vcmpnle_uqsh k3{k2},xmm2,xmm7
+     f47:	btc    DWORD PTR [rbx],esp
+     f4a:	vbroadcastss ymm4,xmm5
+     f4f:	vcvttph2w xmm5,WORD BCST [rbx]
+     f55:	vpxor  ymm7,ymm0,ymm3
+     f5a:	vptestnmq k2{k2},ymm0,ymm7
+     f60:	vfnmaddpd xmm0,xmm4,XMMWORD PTR [rbx],xmm7
+     f66:	vpaddd xmm0,xmm0,xmm0
+     f6b:	div    QWORD PTR [rbx]
+     f6e:	and    BYTE PTR [rbx],0x70
+     f71:	shl    DWORD PTR [rbx],cl
+     f73:	vcmpeq_uqps ymm2,ymm0,ymm3
+     f79:	vmovdqu64 YMMWORD PTR [rbx]{k1},ymm0
+     f7f:	vreducesd xmm6{k3}{z},xmm0,QWORD PTR [rbx],0xf7
+     f86:	vcvtsi2ss xmm7,xmm1,rsi
+     f8b:	vcmpgtps ymm0,ymm6,ymm4
+     f91:	vphsubbw xmm3,xmm4
+     f96:	setge  BYTE PTR [rbx]
+     f99:	vzeroall
+     f9d:	fldenv [rbx]
+     f9f:	fcomp  st(7)
+     fa1:	pcmpeqq xmm3,xmm6
+     fa6:	cvttps2pi mm2,xmm6
+     fa9:	vpcmpb k1,zmm7,DWORD BCST [rbx],0x5d
+     fb0:	sha1msg1 xmm1,XMMWORD PTR [rbx]
+     fb4:	vmovntdqa xmm3,XMMWORD PTR [rbx]
+     fb9:	kxnorb k0,k0,k1
+     fbe:	fxam
+     fc0:	vfnmsub213sh xmm4{k1},xmm0,xmm0
+     fc6:	vfmadd213ph zmm5{k3}{z},zmm0,ZMMWORD PTR [rbx]
+     fcc:	lddqu  xmm6,[rbx]
+     fd0:	sha1rnds4 xmm7,XMMWORD PTR [rbx],0x1c
+     fd5:	fucomp st(6)
+     fd7:	tdphf8ps tmm4,tmm2,tmm3
+     fdc:	vcmpordps k4,zmm0,zmm2{sae}
+     fe3:	movntps XMMWORD PTR [rbx],xmm2
+     fe6:	vcmpunordpd xmm0,xmm5,XMMWORD PTR [rbx]
+     fec:	invvpid rsi,OWORD PTR [rbx]
+     ff1:	vfnmsub231bf16 xmm7{k3}{z},xmm3,xmm5
+     ff7:	vunpckhps xmm2,xmm2,XMMWORD PTR [rbx]
+     ffc:	vpmadd52luq ymm0,ymm5,YMMWORD PTR [rbx]
+    1002:	bts    DWORD PTR [rbx],esp
+    1005:	vpgatherdd xmm4,DWORD PTR [rsi+xmm6*1+0x5a],xmm2
+    100c:	jb     0x108a
+    100e:	vcvtneeph2ps xmm2,XMMWORD PTR [rbx]
+    1013:	vpmadd52huq xmm1{k1},xmm0,XMMWORD PTR [rbx]
+    1019:	vpmovm2w ymm1,k4
+    101f:	psrlw  mm4,QWORD PTR [rbx]
+    1022:	pmovsxwd xmm2,xmm1
+    1027:	mul    QWORD PTR [rbx]
+    102a:	vcvthf82ph xmm6{k1},QWORD PTR [rbx]
+    1030:	vpcomltuq xmm3,xmm0,xmm3
+    1036:	call   DWORD PTR [rbx]
+    1039:	neg    WORD PTR [rbx]
+    103c:	vpblendmb ymm3{k1},ymm0,ymm6
+    1042:	vpminsw ymm6,ymm3,ymm6
+    1047:	vaesimc xmm7,XMMWORD PTR [rbx]
+    104c:	vcvtps2ibs zmm3,zmm2{rn-sae}
+    1052:	vpmovsqw QWORD PTR [rbx],ymm7
+    1058:	jae    0x10d6
+    105a:	cmps   BYTE PTR ds:[rsi],BYTE PTR es:[rdi]
+    105b:	vcmpfalse_osph k6,zmm0,WORD BCST [rax+0x2bd98]
+    1066:	dpps   xmm6,xmm6,0x2a
+    106c:	vcmpeqps k0,zmm4,DWORD BCST [rsp+rsi*4+0x1ec]
+    1075:	and    QWORD PTR [rbx],0xffffffffffffffc3
+    1079:	movdq2q mm0,xmm2
+    107d:	vcmpordsd xmm1,xmm6,QWORD PTR [rbx+rsi*1+0x37]
+    1085:	rcl    BYTE PTR [rbx],1
+    1087:	blsr   esp,DWORD PTR [rbx]
+    108c:	vcvttpd2udq xmm2,xmm6
+    1092:	vpmulhuw ymm1,ymm3,ymm1
+    1097:	vgetmantps zmm1,zmm6,0xec
+    109e:	vrcp14ps zmm1,DWORD BCST [rbx]
+    10a4:	rmpquery
+    10a8:	pext   rsp,rax,QWORD PTR [rbx]
+    10ad:	cmps   DWORD PTR ds:[rsi],DWORD PTR es:[rdi]
+    10ae:	vorpd  xmm4,xmm1,xmm3
+    10b3:	xor    DWORD PTR [rbx],0xfffffff9
+    10b6:	cmovge esi,DWORD PTR [rbx]
+    10b9:	sub    WORD PTR [rbx],0xff88
+    10bd:	vinsertf64x4 zmm2{k3}{z},zmm0,ymm0,0xf6
+    10c4:	vdpbf16ps ymm5{k2},ymm6,YMMWORD PTR [rbx]
+    10ca:	llwpcb ebp
+    10cf:	vfmaddsub231ph ymm0{k2},ymm0,ymm4
+    10d5:	vpsrlw ymm2,ymm0,xmm5
+    10da:	vinsertf128 ymm7,ymm0,xmm6,0x93
+    10e0:	vrcp14sd xmm0{k3}{z},xmm7,QWORD PTR [rbx]
+    10e6:	vrcp28ps xmm1{k3}{z},xmm4
+    10ec:	vtestpd xmm1,XMMWORD PTR [rbx]
+    10f1:	vfmsub132ph ymm4,ymm5,YMMWORD PTR [rbx]
+    10f7:	wrmsrlist
+    10fb:	fnop
+    10fd:	vcmpngtps ymm5,ymm0,YMMWORD PTR [rbx]
+    1103:	fbld   TBYTE PTR [rbx]
+    1105:	vpcmpnltuw k1,xmm0,XMMWORD PTR [rbx]
+    110c:	vp4dpwssd ymm6{k1},ymm2,XMMWORD PTR [rbx]
+    1112:	pabsd  mm1,mm3
+    1116:	bt     QWORD PTR [rbx],0xce
+    111b:	xorps  xmm4,xmm6
+    111e:	vshufi32x4 zmm6{k2},zmm0,ZMMWORD PTR [rbx],0x8
+    1125:	vfmaddsub231ps ymm6,ymm4,ymm3
+    112a:	blsi   rbx,rdx
+    112f:	seto   BYTE PTR [rbx]
+    1132:	punpckhdq mm4,QWORD PTR [rbx]
+    1135:	vfnmadd132ss xmm5,xmm2,xmm3
+    113a:	vminmaxsd xmm4,xmm7,QWORD PTR [rbx],0xae
+    1141:	vreduceph xmm2{k3}{z},xmm0,0x43
+    1148:	movupd xmm1,xmm6
+    114c:	vcvtsh2sd xmm6,xmm0,xmm7
+    1152:	outs   dx,DWORD PTR ds:[rsi]
+    1153:	vcvttpd2dqs ymm5,ZMMWORD PTR [rbx]
+    1159:	shl    WORD PTR [rbx],cl
+    115c:	setae  dh
+    115f:	vsubsh xmm6{k2},xmm1,xmm3
+    1165:	seamcall
+    1169:	vpsubq ymm6,ymm4,ymm4
+    116e:	idiv   QWORD PTR [rbx]
+    1171:	xrstor [rbx]
+    1174:	adc    al,0x4c
+    1176:	rdpru
+    1179:	setbe  ch
+    117c:	fldenvw [rbx]
+    117f:	vinserti64x2 ymm1{k3}{z},ymm3,xmm0,0x81
+    1186:	vpcmpw k7,zmm3,QWORD BCST [rbx],0x88
+    118d:	slwpcb eax
+    1192:	kmovw  edx,k6
+    1197:	vpmullq zmm5{k1},zmm2,ZMMWORD PTR [rbx]
+    119d:	vunpcklps xmm0,xmm4,xmm2
+    11a2:	fcmovne st,st(0)
+    11a4:	xresldtrk
+    11a8:	vcmpgesd xmm6,xmm0,QWORD PTR [rax+0x13db3]
+    11b2:	vphaddubd xmm5,xmm7
+    11b7:	vcmpnle_uqss xmm2,xmm0,DWORD PTR [rbx]
+    11bd:	vmulss xmm7,xmm1,xmm7
+    11c2:	vfpclassps k0{k1},YMMWORD PTR [rbx],0xf8
+    11c9:	vprotq xmm3,XMMWORD PTR [rbx],xmm1
+    11ce:	vpcomud xmm3,xmm0,XMMWORD PTR [rbx],0x16
+    11d4:	umonitor rsi
+    11d8:	vpcmpestriq xmm3,XMMWORD PTR [rbx],0x58
+    11de:	fldz
+    11e0:	vmovaps ymm0,ymm2
+    11e5:	outs   dx,BYTE PTR ds:[rsi]
+    11e6:	movrs  al,BYTE PTR [rbx]
+    11ea:	gf2p8affineinvqb xmm7,xmm3,0x7b
+    11f0:	cmppd  xmm4,xmm7,0xe5
+    11f5:	punpcklwd mm0,DWORD PTR [rbx]
+    11f8:	or     ebx,DWORD PTR [rbx]
+    11fa:	addps  xmm5,XMMWORD PTR [rbx]
+    11fd:	phsubsw mm6,mm0
+    1201:	vpinsrb xmm7,xmm6,BYTE PTR [rbx],0x89
+    1207:	pfnacc mm7,QWORD PTR [rbx]
+    120b:	vfmadd231ph xmm1,xmm3,WORD BCST [rbx]
+    1211:	psadbw mm7,QWORD PTR [rbx]
+    1214:	vxorps ymm7,ymm0,ymm2
+    1219:	fxrstor [rbx]
+    121c:	vgf2p8affineqb ymm0,ymm7,ymm4,0x2d
+    1222:	vcvttps2iubs zmm3{k3}{z},ZMMWORD PTR [rbx]
+    1228:	vfpclasspd k1{k1},XMMWORD PTR [rbx],0x31
+    122f:	mov    DWORD PTR [rbx],0x52e2aa5a
+    1235:	pmaxsw mm2,QWORD PTR [rbx]
+    1238:	fpatan
+    123a:	xsavec64 [rbx]
+    123e:	movntsd QWORD PTR [rbx],xmm6
+    1242:	v4fmaddps xmm4,xmm0,XMMWORD PTR [rbx]
+    1248:	aand   DWORD PTR [rbx],ebx
+    124d:	vaddsd xmm5,xmm5,xmm3
+    1252:	pinsrw mm0,WORD PTR [rbx],0x38
+    1256:	vfmadd231bf16 xmm4,xmm0,WORD BCST [rbx]
+    125c:	lgdt   [rbx]
+    125f:	paddd  mm5,mm5
+    1262:	fild   DWORD PTR [rbx]
+    1264:	vpcmpq k4,zmm4,QWORD BCST [rbx],0x83
+    126b:	vpdpbssds xmm3,xmm0,XMMWORD PTR [rbx]
+    1270:	psignw mm7,mm5
+    1274:	vrcp14ss xmm3{k1},xmm2,xmm0
+    127a:	vblendpd xmm0,xmm0,xmm2,0x44
+    1280:	vcmpsh k3{k2},xmm0,WORD PTR [rbx],0x5b
+    1287:	blendps xmm4,XMMWORD PTR [rbx],0x42
+    128d:	bzhi   esi,DWORD PTR [rbx],eax
+    1292:	vmovddup xmm2,xmm4
+    1297:	vshuff32x4 ymm5,ymm2,YMMWORD PTR [rbx],0x93
+    129e:	rcr    ecx,cl
+    12a0:	movs   BYTE PTR es:[rdi],BYTE PTR ds:[rsi]
+    12a1:	vfmaddsubpd ymm3,ymm3,ymm4,ymm5
+    12a7:	fnsavew [rbx]
+    12aa:	movs   WORD PTR es:[rdi],WORD PTR ds:[rsi]
+    12ac:	haddpd xmm4,xmm1
+    12b0:	ucomisd xmm4,QWORD PTR [rbx]
+    12b4:	kortestq k5,k1
+    12b9:	retw
+    12bb:	vunpckhpd ymm0,ymm6,YMMWORD PTR [rbx]
+    12c0:	vpermt2ps xmm2{k1},xmm0,XMMWORD PTR [rbx]
+    12c6:	vscatterqpd QWORD PTR [rcx+ymm7*4+0x120]{k1},ymm6
+    12ce:	vmovdqu ymm0,YMMWORD PTR [rbx]
+    12d3:	vptest ymm5,ymm2
+    12d8:	vfrczsd xmm7,xmm3
+    12dd:	jns    0x134b
+    12df:	vunpcklpd xmm6,xmm6,XMMWORD PTR [rbx]
+    12e4:	vpshaw xmm0,XMMWORD PTR [rbx],xmm5
+    12e9:	dec    dl
+    12eb:	vfrczss xmm4,DWORD PTR [rbx]
+    12f0:	vpinsrq xmm0,xmm2,QWORD PTR [rbx],0x38
+    12f6:	tmmultf32ps tmm3,tmm5,tmm0
+    12fb:	vmclear QWORD PTR [rbx]
+    12ff:	vpermil2pd ymm7,ymm2,YMMWORD PTR [rbx],ymm5,0xc
+    1305:	vcvtph2hf8s xmm2,XMMWORD PTR [rbx]
+    130b:	vpmaxuq xmm6{k3}{z},xmm0,XMMWORD PTR [rbx]
+    1311:	vfnmsub132ph zmm3{k3}{z},zmm0,ZMMWORD PTR [rbx]
+    1317:	vcmplt_oqss k6{k2},xmm2,DWORD PTR [rbx]
+    131e:	fldl2t
+    1320:	vpcomub xmm3,xmm1,XMMWORD PTR [rbx],0x60
+    1326:	vpbroadcastd xmm7,DWORD PTR [rbx]
+    132b:	fcomp  QWORD PTR [rbx]
+    132d:	vpbroadcastq ymm2,QWORD PTR [rbx]
+    1332:	xend
+    1335:	clrssbsy QWORD PTR [rbx]
+    1339:	vcmpunordps xmm0,xmm0,XMMWORD PTR [rbx+0x2d0ed]
+    1343:	vextracti64x2 XMMWORD PTR [rbx],ymm0,0x4b
+    134a:	vcvttph2qq ymm0,WORD BCST [rbx]
+    1350:	pminsb xmm3,xmm4
+    1355:	push   rsi
+    1356:	vsubpd xmm3,xmm3,xmm3
+    135b:	shlx   rdx,rdi,rax
+    1360:	vaesdeclast xmm1,xmm0,XMMWORD PTR [rbx]
+    1365:	fincstp
+    1367:	vcmpneq_osss xmm5,xmm0,xmm1
+    136d:	vfnmsub213ps xmm0,xmm5,XMMWORD PTR [rbx]
+    1372:	vcvtph2hf8 xmm7{k2},xmm5
+    1378:	fst    st(3)
+    137a:	fisubr WORD PTR [rbx]
+    137c:	pcmpestrmq xmm1,XMMWORD PTR [rbx],0x76
+    1383:	vpavgb ymm4,ymm0,YMMWORD PTR [rbx]
+    1388:	iretq
+    138a:	vcvtbiasph2bf8s xmm4{k2},ymm5,ymm0
+    1390:	vpsllw xmm0,xmm0,XMMWORD PTR [rbx]
+    1395:	lwpval eax,edx,0x6d9cbc1f
+    139e:	punpcklbw mm3,DWORD PTR [rbx]
+    13a1:	vmovd  esi,xmm3
+    13a6:	vcmpbf16 k0,ymm3,WORD BCST [rbx],0x22
+    13ad:	cmovg  eax,DWORD PTR [rbx]
+    13b0:	cvtsi2ss xmm0,DWORD PTR [rbx]
+    13b4:	pvalidate
+    13b8:	ldmxcsr DWORD PTR [rbx]
+    13bb:	vpmaxsq zmm7,zmm1,zmm5
+    13c1:	vcvtusi2sd xmm3,xmm2,DWORD PTR [rbx]
+    13c7:	fistp  WORD PTR [rbx]
+    13c9:	vphaddd xmm5,xmm0,xmm7
+    13ce:	cvtsi2sd xmm2,DWORD PTR [rbx]
+    13d2:	kaddd  k0,k0,k1
+    13d7:	vfmsub213ps ymm3,ymm0,ymm5
+    13dc:	cvttsd2si ebp,xmm7
+    13e0:	emms
+    13e2:	vsha512msg2 ymm4,ymm7
+    13e7:	cvtpd2dq xmm4,XMMWORD PTR [rbx]
+    13eb:	vfnmadd213bf16 xmm0{k2},xmm0,XMMWORD PTR [rbx]
+    13f1:	sete   ah
+    13f4:	vcvtqq2pd xmm2{k2},xmm6
+    13fa:	vcvtps2udq xmm3,XMMWORD PTR [rbx]
+    1400:	add    WORD PTR [rbx],0xff9c
+    1404:	vreduceps xmm5{k3}{z},XMMWORD PTR [rbx],0xb8
+    140b:	vcvttpd2dq xmm4,xmm0
+    1410:	vcvtbiasph2hf8 ymm2,zmm1,WORD BCST [rbx]
+    1416:	pcmpgtb mm7,QWORD PTR [rbx]
+    1419:	vpsravw ymm4{k2},ymm0,ymm6
+    141f:	vcmpltpd ymm0,ymm0,ymm3
+    1425:	t2rpntlvwz0rs tmm7,[rbp+rdi*4+0x2]
+    142c:	kxorq  k4,k0,k0
+    1431:	vbroadcastsd ymm5,QWORD PTR [rbx]
+    1436:	vfmadd231sd xmm2,xmm0,QWORD PTR [rbx]
+    143b:	vrndscaleps zmm3{k1},zmm0,0x79
+    1442:	kaddw  k2,k0,k3
+    1447:	vrangesd xmm2{k1},xmm0,xmm4,0xf1
+    144e:	vpcomb xmm1,xmm0,xmm2,0x9c
+    1454:	encls
+    1457:	inc    QWORD PTR [rbx]
+    145a:	kshiftrw k1,k4,0xe5
+    1460:	vrangess xmm4,xmm1,xmm3,0x88
+    1467:	imul   BYTE PTR [rbx]
+    1469:	neg    BYTE PTR [rbx]
+    146b:	movntdq XMMWORD PTR [rbx],xmm5
+    146f:	vcmpngt_uqsd k0{k1},xmm0,xmm7
+    1476:	add    DWORD PTR [rbx],0xfffffffa
+    1479:	vpinsrw xmm6,xmm6,esp,0x9d
+    147f:	vexpandpd xmm1{k2},xmm3
+    1485:	vcvttsh2si esi,xmm6
+    148b:	loope  0x140d
+    148d:	vgetmantsh xmm5,xmm3,xmm6{sae},0x98
+    1494:	blcmsk eax,DWORD PTR [rbx]
+    1499:	rcl    WORD PTR [rbx],1
+    149c:	ror    BYTE PTR [rbx],1
+    149e:	vprotd xmm6,xmm7,xmm5
+    14a3:	vcvtpd2ps xmm2,XMMWORD PTR [rbx]
+    14a8:	vpabsw ymm0,YMMWORD PTR [rbx]
+    14ad:	vcmpeq_ussh k4{k2},xmm4,WORD PTR [rbx+rdx*1+0x52]
+    14b6:	vpdpwsuds ymm4,ymm6,YMMWORD PTR [rbx]
+    14bb:	vpslld ymm1,ymm1,xmm0
+    14c0:	psubusb mm2,mm0
+    14c3:	rdpmc
+    14c5:	vsqrtsd xmm1,xmm0,xmm3
+    14ca:	vsubsd xmm5,xmm0,QWORD PTR [rbx]
+    14cf:	vpsubsw ymm3,ymm2,ymm5
+    14d4:	vfnmsub132pd ymm1,ymm0,YMMWORD PTR [rbx]
+    14d9:	vhaddps ymm1,ymm5,YMMWORD PTR [rbx]
+    14de:	xtest
+    14e1:	vpmaxuw xmm7,xmm3,XMMWORD PTR [rbx]
+    14e6:	fmul   QWORD PTR [rbx]
+    14e8:	stui
+    14ec:	fstp   DWORD PTR [rbx]
+    14ee:	vcvtbiasph2hf8s xmm2{k2},ymm5,ymm5
+    14f4:	psrldq xmm7,0x66
+    14f9:	vcvtsi2sh xmm0,xmm2,QWORD PTR [rbx]
+    14ff:	vpcmpgtw xmm4,xmm6,xmm3
+    1504:	subps  xmm1,XMMWORD PTR [rbx]
+    1507:	vcvtpd2qq xmm3{k3}{z},XMMWORD PTR [rbx]
+    150d:	vpmacssdd xmm2,xmm0,xmm7,xmm6
+    1513:	vcmpfalsepd xmm0,xmm4,xmm2
+    1519:	vfmsub231bf16 ymm0{k2},ymm2,YMMWORD PTR [rbx]
+    151f:	vpsrld ymm1,ymm5,XMMWORD PTR [rbx]
+    1524:	aesencwide256kl [rbx]
+    1529:	vpcompressq ymm4{k2},ymm1
+    152f:	vcvtss2sd xmm2,xmm0,DWORD PTR [rbx]
+    1534:	mul    BYTE PTR [rbx]
+    1536:	vgatherpf1dps DWORD PTR [rax+zmm7*4+0x1b8]{k1}
+    153e:	ins    DWORD PTR es:[rdi],dx
+    153f:	vpscatterqd DWORD PTR [rdx+zmm3*1+0x28]{k2},ymm5
+    1547:	vexp2pd ymm7{k3}{z},YMMWORD PTR [rbx]
+    154d:	vfmsub213ss xmm0,xmm4,xmm5
+    1552:	bndmk  bnd0,[rbx]
+    1556:	vpgatherdq xmm3,QWORD PTR [rsp+xmm7*1+0x13],xmm2
+    155d:	vpdpwuuds ymm7,ymm0,YMMWORD PTR [rbx]
+    1562:	vcvttps2qqs xmm4{k2},QWORD PTR [rbx]
+    1568:	vcmpneqpd ymm0,ymm0,YMMWORD PTR [rbx+0x1d746]
+    1572:	ficomp DWORD PTR [rbx]
+    1574:	vfnmadd132sh xmm1{k1},xmm3,WORD PTR [rbx]
+    157a:	vcvtsi2sd xmm7,xmm3,QWORD PTR [rbx]
+    157f:	vcvtudq2pd zmm3,DWORD BCST [rbx]
+    1585:	btr    DWORD PTR [rbx],0x13
+    1589:	vfmsub231ps xmm4,xmm0,xmm1
+    158e:	lar    eax,WORD PTR [rbx]
+    1591:	vbroadcasti64x2 ymm3{k1},XMMWORD PTR [rbx]
+    1597:	vinsertf32x8 zmm0{k3}{z},zmm0,YMMWORD PTR [rbx],0xb7
+    159e:	vandnps ymm1,ymm0,YMMWORD PTR [rbx]
+    15a3:	gf2p8mulb xmm0,xmm1
+    15a8:	vphsubdq xmm4,XMMWORD PTR [rbx]
+    15ad:	vcvtneps2bf16 xmm5,xmm1
+    15b3:	jmp    DWORD PTR [rbx]
+    15b6:	vfcmulcph ymm2{k2},ymm4,YMMWORD PTR [rbx]
+    15bc:	seamret
+    15c0:	xsavec [rbx]
+    15c3:	fisubr DWORD PTR [rbx]
+    15c5:	vcvt2ph2bf8s zmm0{k2},zmm0,zmm2
+    15cb:	vpmovzxdq ymm3,XMMWORD PTR [rbx]
+    15d0:	eretu
+    15d4:	vcmpunord_ssh k1{k2},xmm0,xmm1
+    15db:	vrsqrt28ss xmm4{k2},xmm3,xmm1
+    15e1:	vcvtne2ps2bf16 ymm7{k2},ymm5,ymm4
+    15e7:	vpmovusdb DWORD PTR [rbx]{k1},xmm3
+    15ed:	vrsqrtph zmm4{k2},ZMMWORD PTR [rbx]
+    15f3:	vrsqrt28sd xmm7,xmm6,QWORD PTR [rbx]
+    15f9:	sha256msg1 xmm4,XMMWORD PTR [rbx]
+    15fd:	movshdup xmm3,XMMWORD PTR [rbx]
+    1601:	bndcl  bnd2,rsp
+    1605:	vcvtbiasph2bf8 xmm1,xmm7,XMMWORD PTR [rbx]
+    160b:	kshiftlb k5,k0,0x76
+    1611:	vmovsldup ymm2,YMMWORD PTR [rbx]
+    1616:	andnps xmm0,xmm0
+    1619:	vcmpgeps xmm1,xmm0,XMMWORD PTR [rbx]
+    161f:	cmplxadd QWORD PTR [rbx],rax,rax
+    1624:	vcvtneps2bf16 xmm1{k1},XMMWORD PTR [rbx]
+    162a:	enclu
+    162d:	smsw   esi
+    1630:	mwaitx
+    1633:	mcommit
+    1637:	cqo
+    1639:	jnp    0x168f
+    163b:	vcmple_oqss xmm2,xmm0,DWORD PTR [rbx]
+    1641:	vfmadd213pd ymm6,ymm0,YMMWORD PTR [rbx]
+    1646:	cvttps2dq xmm2,xmm2
+    164a:	kshiftrd k4,k1,0xf1
+    1650:	andnpd xmm2,XMMWORD PTR [rbx]
+    1654:	fimul  DWORD PTR [rbx]
+    1656:	ins    BYTE PTR es:[rdi],dx
+    1657:	movdir64b rbx,[rbx]
+    165c:	fsin
+    165e:	jmp    WORD PTR [rbx]
+    1661:	cpuid
+    1663:	vcmplesd xmm4,xmm5,xmm6
+    1669:	sti
+    166a:	rcr    WORD PTR [rbx],cl
+    166d:	js     0x166e
+    166f:	psraw  mm5,mm3
+    1672:	vbroadcasti32x4 zmm2{k2},XMMWORD PTR [rbx]
+    1678:	vpermb xmm2{k3}{z},xmm6,XMMWORD PTR [rbx]
+    167e:	pshuflw xmm3,xmm7,0x14
+    1683:	vmovntpd YMMWORD PTR [rbx],ymm7
+    1688:	vreducess xmm6{k3}{z},xmm6,xmm3,0x52
+    168f:	vfpclasspd k1{k2},ZMMWORD PTR [rbx],0xe
+    1696:	fdecstp
+    1698:	tdpbssd tmm1,tmm3,tmm6
+    169d:	vpdpwssd ymm5{k1},ymm0,YMMWORD PTR [rbx]
+    16a3:	vpcmpltub k4{k2},ymm1,ymm3
+    16aa:	pop    rdi
+    16ab:	vaesenclast ymm7,ymm0,ymm4
+    16b0:	vrndscaleph zmm4,zmm1{sae},0x73
+    16b7:	tzmsk  rdi,rsi
+    16bc:	vmaxps xmm2,xmm0,XMMWORD PTR [rbx]
+    16c1:	punpckhbw mm4,mm4
+    16c4:	vrsqrt28ps xmm2,XMMWORD PTR [rbx]
+    16ca:	cvtsi2sd xmm0,ebp
+    16ce:	vfmadd213ps xmm0,xmm2,xmm6
+    16d3:	movhpd xmm3,QWORD PTR [rbx]
+    16d7:	vpermt2q xmm5{k2},xmm0,XMMWORD PTR [rbx]
+    16dd:	blendpd xmm6,XMMWORD PTR [rbx],0x3
+    16e3:	vcvtph2uqq ymm0{k1},xmm2
+    16e9:	vpmaddubsw xmm6,xmm5,XMMWORD PTR [rbx]
+    16ee:	ror    WORD PTR [rbx],cl
+    16f1:	vcvtsi2sd xmm5,xmm3,DWORD PTR [rbx]
+    16f6:	vbroadcastf32x4 zmm7{k2},XMMWORD PTR [rbx]
+    16fc:	ud2
+    16fe:	vrsqrt14ss xmm2{k3}{z},xmm0,xmm4
+    1704:	clzero
+    1707:	fcomip st,st(7)
+    1709:	cmovae edx,ebp
+    170c:	bndldx bnd0,[rbx]
+    170f:	ffree  st(2)
+    1711:	vcvtsd2si edx,QWORD PTR [rbx]
+    1716:	cmpnpxadd DWORD PTR [rbx],ebx,esi
+    171b:	sha256rnds2 xmm2,xmm1,xmm0
+    171f:	pfacc  mm1,mm3
+    1723:	cmovle edi,edi
+    1726:	vpmovzxwq ymm1,QWORD PTR [rbx]
+    172b:	pblendw xmm4,xmm1,0x0
+    1731:	vbroadcasti32x2 xmm7{k3}{z},xmm0
+    1737:	cvtsi2sd xmm3,QWORD PTR [rbx]
+    173c:	imul   QWORD PTR [rbx]
+    173f:	vmovhlps xmm0,xmm3,xmm3
+    1744:	stc
+    1745:	rsm
+    1747:	vmptrld QWORD PTR [rbx]
+    174a:	vcvttps2uqq zmm6,YMMWORD PTR [rbx]
+    1750:	cmpgexadd DWORD PTR [rbx],ecx,eax
+    1755:	vpdpbuud ymm5,ymm0,ymm2
+    175a:	vpxord ymm7{k3}{z},ymm6,YMMWORD PTR [rbx]
+    1760:	vpsraq xmm4{k1},xmm0,xmm2
+    1766:	vpminsq xmm2{k1},xmm0,XMMWORD PTR [rbx]
+    176c:	vcvtph2hf8s xmm6{k1},YMMWORD PTR [rbx]
+    1772:	insertps xmm0,xmm0,0x1c
+    1778:	adc    WORD PTR [rbx],0x21
+    177c:	fninit
+    177e:	vgetmantss xmm6{k1},xmm0,xmm0,0x85
+    1785:	tcvtrowps2phl zmm5{k1},tmm3,esi
+    178b:	vcvttph2uw ymm2,YMMWORD PTR [rbx]
+    1791:	vpermi2w xmm7{k3}{z},xmm3,XMMWORD PTR [rbx]
+    1797:	vpcomleq xmm5,xmm5,XMMWORD PTR [rcx+0x37835]
+    17a1:	vpblendw xmm5,xmm3,XMMWORD PTR [rbx],0x62
+    17a7:	fxrstor64 [rbx]
+    17ab:	fcomi  st,st(1)
+    17ad:	vfmaddsub231pd xmm3,xmm0,xmm6
+    17b2:	fptan
+    17b4:	lldt   ecx
+    17b7:	sysretq
+    17ba:	ttcmmimfp16ps tmm5,tmm6,tmm0
+    17bf:	vgetexppd zmm5{k1},zmm0
+    17c5:	fbstp  TBYTE PTR [rbx]
+    17c7:	kmovd  eax,k1
+    17cc:	vcvtpd2ph xmm5{k2},XMMWORD PTR [rbx]
+    17d2:	vcmple_oqpd xmm5,xmm0,XMMWORD PTR [rbx]
+    17d8:	divsd  xmm7,QWORD PTR [rbx]
+    17dc:	vrcpss xmm1,xmm0,DWORD PTR [rbx]
+    17e1:	vprold xmm6,xmm1,0x6b
+    17e8:	fiadd  WORD PTR [rbx]
+    17ea:	vextracti64x4 YMMWORD PTR [rbx]{k1},zmm4,0x40
+    17f1:	vprolvq zmm1{k2},zmm0,zmm2
+    17f7:	vpunpcklwd xmm2,xmm2,xmm5
+    17fc:	encodekey256 ebx,esp
+    1801:	vpcmpeqb ymm3,ymm1,ymm5
+    1806:	vfnmadd231ph ymm2{k2},ymm0,ymm0
+    180c:	kortestd k5,k1
+    1811:	vpermilps xmm2,xmm7,xmm3
+    1816:	vcvt2ph2bf8 zmm5{k2},zmm0,ZMMWORD PTR [rbx]
+    181c:	vp2intersectd k5,ymm0,YMMWORD PTR [rbx]
+    1822:	vfpclasspd k1,YMMWORD PTR [rbx],0xec
+    1829:	maxsd  xmm7,QWORD PTR [rbx]
+    182d:	wrssd  [rbx],eax
+    1831:	cdqe
+    1833:	syscall
+    1835:	cmovl  ebp,DWORD PTR [rbx]
+    1838:	vmresume
+    183b:	nop
+    183c:	phaddsw mm2,QWORD PTR [rbx]
+    1840:	vpcmpnleub k5{k1},xmm4,XMMWORD PTR [rsp+rdx*1+0x220]
+    1849:	vcvtph2iubs zmm3,zmm4{rd-sae}
+    184f:	vpcmpnequq k0,xmm0,XMMWORD PTR [rbp+rdx*1+0x760]
+    1858:	stmxcsr DWORD PTR [rbx]
+    185b:	pmaxuw xmm3,xmm2
+    1860:	vfpclassbf16 k3{k1},ZMMWORD PTR [rbx],0x4b
+    1867:	vbcstnesh2ps xmm6,WORD PTR [rbx]
+    186c:	vcomisd xmm3,QWORD PTR [rbx]
+    1871:	vfixupimmss xmm6{k1},xmm2,DWORD PTR [rbx],0xeb
+    1878:	vsubps xmm4,xmm0,xmm6
+    187d:	ktestq k2,k0
+    1882:	tdpbusd tmm5,tmm3,tmm0
+    1887:	fstp   TBYTE PTR [rbx]
+    1889:	pcmpistri xmm7,xmm4,0xe8
+    188f:	kord   k0,k0,k7
+    1894:	psrld  mm0,QWORD PTR [rbx]
+    1897:	not    BYTE PTR [rbx]
+    1899:	vpmovsxdq xmm0,QWORD PTR [rbx]
+    189e:	monitor
+    18a1:	vcvttss2sis ebx,xmm4
+    18a7:	vpcmpestri xmm7,xmm4,0x16
+    18ad:	sar    BYTE PTR [rbx],1
+    18af:	vcvttpd2uqqs zmm1,QWORD BCST [rbx]
+    18b5:	invlpga
+    18b8:	cmpxchg8b QWORD PTR [rbx]
+    18bb:	vptestnmb k5{k2},ymm0,ymm1
+    18c1:	psubw  mm3,QWORD PTR [rbx]
+    18c4:	fcmovnb st,st(2)
+    18c6:	pblendvb xmm0,XMMWORD PTR [rbx],xmm0
+    18cb:	rdmsrlist
+    18cf:	rol    bl,cl
+    18d1:	cmpgxadd DWORD PTR [rbx],edi,esp
+    18d6:	vpscatterqq QWORD PTR [rsi+xmm3*4+0x3a8]{k2},xmm4
+    18de:	vcvtss2usi esi,xmm1
+    18e4:	vgetexpsh xmm1{k1},xmm3,WORD PTR [rbx]
+    18ea:	t2rpntlvwz1rs tmm5,[rsi+rdx*4+0x75]
+    18f1:	vpmovwb xmm2,xmm0
+    18f7:	vpmacsdql xmm4,xmm0,xmm7,xmm10
+    18fd:	fprem
+    18ff:	vexpandps xmm5,XMMWORD PTR [rbx]
+    1905:	bndmov bnd2,bnd0
+    1909:	tcmmrlfp16ps tmm6,tmm1,tmm2
+    190e:	vfmadd132bf16 xmm5{k3}{z},xmm1,xmm2
+    1914:	vpcomd xmm6,xmm0,XMMWORD PTR [rbx],0x9b
+    191a:	mov    BYTE PTR [rbx],0x44
+    191d:	vcvttps2udqs xmm2{k1},XMMWORD PTR [rbx]
+    1923:	fmul   st,st(1)
+    1925:	movhlps xmm3,xmm0
+    1928:	movntdqa xmm3,XMMWORD PTR [rbx]
+    192d:	sttilecfg [rbx]
+    1932:	fdivr  DWORD PTR [rbx]
+    1934:	vpmovm2d zmm4,k1
+    193a:	vpmovsxwd ymm5,XMMWORD PTR [rbx]
+    193f:	mul    WORD PTR [rbx]
+    1942:	vpextrw ecx,xmm1,0x9b
+    1948:	cmpnlepd xmm7,xmm5
+    194d:	call   rbx
+    194f:	crc32  esi,BYTE PTR [rbx]
+    1954:	blendvpd xmm4,XMMWORD PTR [rbx],xmm0
+    1959:	rol    QWORD PTR [rbx],1
+    195c:	vmovlps xmm5,xmm3,QWORD PTR [rbx]
+    1961:	pfcmpgt mm1,mm3
+    1965:	vfnmadd132pd xmm7,xmm5,XMMWORD PTR [rbx]
+    196a:	comisd xmm7,xmm2
+    196e:	pause
+    1970:	xchg   esp,eax
+    1971:	vrangepd zmm5{k1},zmm2,ZMMWORD PTR [rbx],0x3
+    1978:	vgetexpph ymm2,ymm4
+    197e:	vcvtps2phx ymm4,zmm5{ru-sae}
+    1984:	vfpclassph k2,WORD BCST [rbx]{1to8},0x49
+    198b:	vpmovq2m k5,xmm2
+    1991:	vcmptrue_usps xmm0,xmm0,xmm2
+    1997:	cmp    BYTE PTR [rbx],0xdc
+    199a:	vprorvq ymm6{k2},ymm0,YMMWORD PTR [rbx]
+    19a0:	vphaddw ymm5,ymm0,YMMWORD PTR [rbx]
+    19a5:	dppd   xmm3,xmm4,0x29
+    19ab:	vpclmulhqhqdq ymm3,ymm0,ymm3
+    19b1:	vpscatterdd DWORD PTR [rbp+zmm2*4+0x5c]{k2},zmm2
+    19b9:	vpshad xmm3,xmm0,XMMWORD PTR [rbx]
+    19be:	vsha512msg1 ymm4,xmm6
+    19c3:	vgetmantbf16 zmm2,WORD BCST [rbx],0x54
+    19ca:	vcvtudq2ph xmm5{k2},YMMWORD PTR [rbx]
+    19d0:	vinserti128 ymm4,ymm3,XMMWORD PTR [rbx],0xfa
+    19d6:	vcmpgtss xmm2,xmm4,xmm0
+    19dc:	vreducebf16 zmm7,zmm6,0xcf
+    19e3:	faddp  st(6),st
+    19e5:	and    dh,BYTE PTR [rbx]
+    19e7:	ins    WORD PTR es:[rdi],dx
+    19e9:	vpmovzxbw ymm5,xmm3
+    19ee:	movntss DWORD PTR [rbx],xmm7
+    19f2:	vpcmpequd k4{k2},zmm5,ZMMWORD PTR [rsp+rsi*1+0x840]
+    19fb:	idiv   WORD PTR [rbx]
+    19fe:	movntq QWORD PTR [rbx],mm6
+    1a01:	xsusldtrk
+    1a05:	punpcklqdq xmm6,XMMWORD PTR [rbx]
+    1a09:	fcom   QWORD PTR [rbx]
+    1a0b:	rcr    DWORD PTR [rbx],1
+    1a0d:	psubq  mm7,QWORD PTR [rbx]
+    1a10:	fucomi st,st(7)
+    1a12:	vpclmulqdq ymm5,ymm0,YMMWORD PTR [rbx],0xee
+    1a18:	paddsw mm2,QWORD PTR [rbx]
+    1a1b:	xlat   BYTE PTR ds:[rbx]
+    1a1c:	vpexpandq ymm4{k2},YMMWORD PTR [rbx]
+    1a22:	vmload
+    1a25:	invd
+    1a27:	vpcomuw xmm5,xmm2,XMMWORD PTR [rbx],0x58
+    1a2d:	vcvtpd2dq xmm5,xmm1
+    1a32:	vcmpord_sss xmm5,xmm7,DWORD PTR [rbx]
+    1a38:	bts    QWORD PTR [rbx],0xd7
+    1a3d:	vpternlogq zmm7,zmm2,QWORD BCST [rbx],0xff
+    1a44:	popw   gs
+    1a47:	vpminuw ymm4,ymm5,ymm7
+    1a4c:	vpcmov ymm0,ymm6,ymm3,ymm0
+    1a52:	tcvtrowps2bf16l zmm4{k3}{z},tmm3,eax
+    1a58:	encodekey128 edx,edi
+    1a5d:	t2rpntlvwz0rst1 tmm6,[rsi+rbx*1+0x1]
+    1a64:	vcvtusi2ss xmm4,xmm0,QWORD PTR [rbx]
+    1a6a:	senduipi rbp
+    1a6e:	sm4
+    1a72:	vcmpngtsd k2{k1},xmm7,QWORD PTR [rbx]
+    1a79:	vcmplt_oqpd k7{k1},zmm7,ZMMWORD PTR [rbx]
+    1a80:	fsubr  st(2),st
+    1a82:	pfcmpge mm1,mm3
+    1a86:	fneni(8087 only)
+    1a88:	lfence
+    1a8b:	packusdw xmm4,xmm4
+    1a90:	vpshrdd ymm0,ymm5,YMMWORD PTR [rbx],0x74
+    1a97:	rcpss  xmm6,xmm5
+    1a9b:	vshuff64x2 ymm4{k1},ymm5,ymm5,0x36
+    1aa2:	shrd   esi,edi,cl
+    1aa5:	bt     DWORD PTR [rbx],ebx
+    1aa8:	vcvttps2ibs ymm5,YMMWORD PTR [rbx]
+    1aae:	vfnmsubpd xmm1,xmm0,xmm12,xmm5
+    1ab4:	enclv
+    1ab7:	psllq  mm2,QWORD PTR [rbx]
+    1aba:	vpsignw ymm0,ymm0,ymm6
+    1abf:	btc    QWORD PTR [rbx],0xfd
+    1ac4:	vpermd ymm2,ymm5,ymm1
+    1ac9:	vpclmullqhqdq xmm4,xmm2,XMMWORD PTR [rbx]
+    1acf:	vpternlogd zmm3{k3}{z},zmm0,ZMMWORD PTR [rbx],0xdf
+    1ad6:	vpgatherqq ymm3,QWORD PTR [rdx+ymm7*1+0x23],ymm6
+    1add:	fild   QWORD PTR [rbx]
+    1adf:	vminps ymm1,ymm0,ymm6
+    1ae4:	vpackssdw ymm6,ymm0,ymm2
+    1ae9:	vmulph xmm2{k1},xmm0,xmm2
+    1aef:	vfnmadd213ps xmm3,xmm0,xmm2
+    1af4:	vfmaddcsh xmm6,xmm0,xmm1
+    1afa:	maxpd  xmm1,xmm5
+    1afe:	vfmaddps xmm7,xmm0,xmm4,xmm7
+    1b04:	vinserti32x4 ymm5{k1},ymm4,xmm7,0x24
+    1b0b:	vmulps xmm3,xmm7,xmm2
+    1b10:	rdtscp
+    1b13:	vaddbf16 xmm3,xmm7,xmm5
+    1b19:	vroundpd xmm1,xmm4,0x6d
+    1b1f:	vgatherpf0dpd QWORD PTR [rcx+ymm3*4+0xa8]{k2}
+    1b27:	pminsw mm6,mm7
+    1b2a:	vpshab xmm6,XMMWORD PTR [rbx],xmm5
+    1b2f:	ptest  xmm5,xmm0
+    1b34:	pmaxub mm6,QWORD PTR [rbx]
+    1b37:	tdpbsud tmm1,tmm7,tmm3
+    1b3c:	vdpps  ymm0,ymm4,YMMWORD PTR [rbx],0x7
+    1b42:	cvtss2si ebp,DWORD PTR [rbx]
+    1b46:	vcvttps2dqs ymm5{k1},ymm3
+    1b4c:	xgetbv
+    1b4f:	vpshlw xmm7,XMMWORD PTR [rbx],xmm1
+    1b54:	vpord  zmm1{k3}{z},zmm3,ZMMWORD PTR [rbx]
+    1b5a:	xor    BYTE PTR [rbx],0xac
+    1b5d:	vpdpbssd ymm2,ymm3,ymm0
+    1b62:	bsr    eax,DWORD PTR [rbx]
+    1b65:	tdpbf16ps tmm2,tmm0,tmm5
+    1b6a:	kshiftlq k0,k1,0x17
+    1b70:	pmovsxbw xmm7,QWORD PTR [rbx]
+    1b75:	vfcmaddcsh xmm3{k1},xmm0,DWORD PTR [rbx]
+    1b7b:	vcvtph2w zmm2,zmm6
+    1b81:	pmaxud xmm1,XMMWORD PTR [rbx]
+    1b86:	ptwrite ebx
+    1b8a:	vpminsb ymm5,ymm5,ymm5
+    1b8f:	pcmpeqb mm5,mm5
+    1b92:	vmpsadbw xmm6,xmm4,xmm6,0xef
+    1b98:	vpmovsxwq ymm3,xmm5
+    1b9d:	cmovns esp,DWORD PTR [rbx]
+    1ba0:	kandw  k6,k5,k7
+    1ba5:	prefetchrst2 BYTE PTR [rbx]
+    1ba8:	rcr    QWORD PTR [rbx],1
+    1bab:	vcvtps2uqq ymm2,xmm0
+    1bb1:	vscalefpd zmm1,zmm0,ZMMWORD PTR [rbx]
+    1bb7:	sysexitd
+    1bb9:	vcvtph2udq zmm7,ymm6{ru-sae}
+    1bbf:	vcvtqq2ps xmm0{k2},YMMWORD PTR [rbx]
+    1bc5:	vaeskeygenassist xmm4,xmm3,0xbd
+    1bcb:	vscalefss xmm7,xmm0,xmm1{ru-sae}
+    1bd1:	vfmadd213ss xmm0,xmm4,xmm7
+    1bd6:	vpconflictd xmm2{k3}{z},XMMWORD PTR [rbx]
+    1bdc:	vcmpfalse_ossh k7{k2},xmm2,WORD PTR [rcx+0xf0ff]
+    1be7:	vpsrlvw zmm0,zmm0,zmm5
+    1bed:	movdqa xmm1,xmm4
+    1bf1:	vlddqu xmm5,[rbx]
+    1bf6:	kandq  k7,k0,k3
+    1bfb:	blsmsk rax,QWORD PTR [rbx]
+    1c00:	vphaddudq xmm0,XMMWORD PTR [rbx]
+    1c05:	kxord  k2,k0,k5
+    1c0a:	vcmpbfnle_uq16 k6{k2},xmm0,xmm0
+    1c11:	phsubd mm4,mm3
+    1c15:	vfmaddsubps ymm4,ymm5,ymm2,ymm3
+    1c1b:	vmovhpd QWORD PTR [rbx],xmm0
+    1c20:	vminsh xmm1{k2},xmm3,WORD PTR [rbx]
+    1c26:	vextracti128 xmm4,ymm6,0x2d
+    1c2c:	vpcmpd k1,xmm0,XMMWORD PTR [rbx],0x77
+    1c33:	imul   ch
+    1c35:	vcvttph2iubs zmm3,zmm7
+    1c3b:	vpmovsxbd ymm2,QWORD PTR [rbx]
+    1c40:	vfmsub132ss xmm1,xmm3,DWORD PTR [rbx]
+    1c45:	inc    dl
+    1c47:	pfsub  mm1,mm3
+    1c4b:	vmovhps xmm4,xmm0,QWORD PTR [rbx]
+    1c50:	jno    0x1ca6
+    1c52:	vcomxsh xmm1{k3}{z},WORD PTR [rbx]
+    1c58:	lidt   [rbx]
+    1c5b:	hsubps xmm3,xmm1
+    1c5f:	vmovdqa32 xmm5{k3}{z},xmm5
+    1c65:	vporq  ymm4{k3}{z},ymm4,YMMWORD PTR [rbx]
+    1c6b:	vsubss xmm6,xmm4,DWORD PTR [rbx]
+    1c70:	vpmovdb xmm0{k3}{z},ymm5
+    1c76:	vcmptruess xmm4,xmm3,DWORD PTR [rbx]
+    1c7c:	fisub  WORD PTR [rbx]
+    1c7e:	punpckldq mm3,mm0
+    1c81:	vpbroadcastmb2q xmm2,k4
+    1c87:	setns  dh
+    1c8a:	vpsrlvd xmm2,xmm0,XMMWORD PTR [rbx]
+    1c8f:	pushf
+    1c90:	tlbsync
+    1c93:	pcmpestri xmm0,XMMWORD PTR [rbx],0x90
+    1c99:	pmaddwd mm6,QWORD PTR [rbx]
+    1c9c:	vcmpgt_oqsh k2,xmm0,xmm5{sae}
+    1ca3:	vcvtusi2sd xmm7,xmm6,rcx
+    1ca9:	pfrcp  mm1,mm3
+    1cad:	tcvtrowd2ps zmm7{k3}{z},tmm1,eax
+    1cb3:	frstor [rbx]
+    1cb5:	vcvttbf162iubs ymm2{k2},ymm4
+    1cbb:	sarx   ebx,DWORD PTR [rbx],edi
+    1cc0:	vmaxss xmm3,xmm0,DWORD PTR [rbx]
+    1cc5:	vpshlq xmm6,xmm6,xmm5
+    1cca:	fcompp
+    1ccc:	knotq  k6,k5
+    1cd1:	wrssq  [rbx],rdi
+    1cd6:	vsqrtph xmm0{k1},XMMWORD PTR [rbx]
+    1cdc:	vpackusdw ymm0,ymm0,ymm0
+    1ce1:	vcmpordpd k2{k1},xmm4,XMMWORD PTR [rbx]
+    1ce8:	neg    eax
+    1cea:	vpsubw xmm6,xmm0,XMMWORD PTR [rbx]
+    1cef:	fist   WORD PTR [rbx]
+    1cf1:	setssbsy
+    1cf5:	vpcomleud xmm0,xmm5,XMMWORD PTR [rbx]
+    1cfb:	invlpgb
+    1cfe:	vpcmpneqb k5{k1},zmm0,ZMMWORD PTR [rcx+0xf6a1]
+    1d09:	psubb  mm7,mm6
+    1d0c:	fdivrp st(1),st
+    1d0e:	movsx  cx,BYTE PTR [rbx]
+    1d12:	vpdpwssds ymm1,ymm0,ymm6
+    1d18:	vp4dpwssds ymm4{k2},ymm2,XMMWORD PTR [rbx]
+    1d1e:	fidiv  DWORD PTR [rbx]
+    1d20:	vroundps ymm6,ymm6,0xc6
+    1d26:	vpcmpneqq k1{k2},zmm0,ZMMWORD PTR [rsi+rdx*4+0x1880]
+    1d2f:	clwb   BYTE PTR [rbx]
+    1d33:	vfixupimmps zmm0,zmm7,zmm0,0xcc
+    1d3a:	knotb  k5,k0
+    1d3f:	vcvtpd2dq xmm3,YMMWORD PTR [rbx]
+    1d44:	vpmultishiftqb xmm7{k2},xmm0,XMMWORD PTR [rbx]
+    1d4a:	vpcomltud xmm5,xmm5,xmm0
+    1d50:	hlt
+    1d51:	vcmpbfeq_uq16 k1{k1},xmm0,XMMWORD PTR [rcx+rsi*1+0x680]
+    1d5a:	xcrypt-cbc
+    1d5d:	xsave64 [rbx]
+    1d61:	fmul   DWORD PTR [rbx]
+    1d63:	orpd   xmm2,XMMWORD PTR [rbx]
+    1d67:	vcmpunord_ssd xmm7,xmm0,QWORD PTR [rbp+rbx*4+0x32]
+    1d6f:	cdq
+    1d70:	vcvtph2hf8s xmm2,ymm3
+    1d76:	tpause edi
+    1d7a:	vcmpneq_usps ymm7,ymm5,ymm5
+    1d80:	div    WORD PTR [rbx]
+    1d83:	vscatterpf0dps DWORD PTR [rax+zmm2*4+0xd4]{k2}
+    1d8b:	vrcpph zmm1,zmm1
+    1d91:	vpminub xmm6,xmm1,XMMWORD PTR [rbx]
+    1d96:	vprotb xmm0,xmm0,xmm3
+    1d9b:	vcvtudq2ph xmm7,XMMWORD PTR [rbx]
+    1da1:	sub    DWORD PTR [rbx],edx
+    1da3:	clflushopt BYTE PTR [rbx]
+    1da7:	aesenc256kl xmm4,[rbx]
+    1dac:	v4fnmaddss xmm6{k3}{z},xmm4,XMMWORD PTR [rbx]
+    1db2:	vcvttss2usi rdx,[rbx]{bad}
+    1db8:	cmps   WORD PTR ds:[rsi],WORD PTR es:[rdi]
+    1dba:	vcmpngt_uqpd k0,zmm0,QWORD BCST [rbp+rsi*4+0x300]
+    1dc3:	fsqrt
+    1dc5:	vcmpnle_uqsd xmm4,xmm3,xmm0
+    1dcb:	psubsb mm0,mm4
+    1dce:	vpsrlvq ymm1,ymm7,ymm3
+    1dd3:	vcmpss xmm5,xmm4,xmm1,0x6c
+    1dd9:	xor    WORD PTR [rbx],0xffdb
+    1ddd:	pabsb  mm3,QWORD PTR [rbx]
+    1de1:	vpshldvw zmm1{k2},zmm0,ZMMWORD PTR [rbx]
+    1de7:	knotw  k5,k7
+    1dec:	vcvttsh2usi rdx,xmm6{sae}
+    1df2:	fyl2x
+    1df4:	tileloaddrs tmm3,[rsp+rdi*1+0x55]
+    1dfb:	maskmovq mm7,mm0
+    1dfe:	blsic  eax,DWORD PTR [rbx]
+    1e03:	sqrtsd xmm6,QWORD PTR [rbx]
+    1e07:	vfmsub132ps xmm3,xmm6,XMMWORD PTR [rbx]
+    1e0c:	vcvtuqq2ps xmm3{k2},YMMWORD PTR [rbx]
+    1e12:	vrsqrt14pd zmm0,QWORD BCST [rbx]
+    1e18:	vfpclassph k1,ZMMWORD PTR [rbx],0x14
+    1e1f:	vpmacssdql xmm4,xmm0,XMMWORD PTR [rbx],xmm3
+    1e25:	monitorx
+    1e28:	vcvttpd2dqs xmm3,XMMWORD PTR [rbx]
+    1e2e:	psrlq  mm4,mm2
+    1e31:	vprord zmm2,ZMMWORD PTR [rbx],0xd5
+    1e38:	korb   k2,k0,k7
+    1e3d:	fadd   QWORD PTR [rbx]
+    1e3f:	lgs    ebp,FWORD PTR [rbx]
+    1e42:	psignd mm7,mm0
+    1e46:	lss    eax,FWORD PTR [rbx]
+    1e49:	mwait
+    1e4c:	ltr    esi
+    1e4f:	pmulhrsw mm5,mm0
+    1e53:	pminsd xmm5,xmm3
+    1e58:	vpshld xmm3,xmm0,xmm1
+    1e5d:	vpaddusb ymm4,ymm0,ymm4
+    1e62:	vpmacsswd xmm5,xmm2,xmm0,xmm10
+    1e68:	vbroadcastf32x2 zmm5{k2},xmm3
+    1e6e:	cvtsi2ss xmm1,esp
+    1e72:	test   BYTE PTR [rbx],0x7a
+    1e75:	vpcomleuq xmm0,xmm0,XMMWORD PTR [rbx]
+    1e7b:	fcmovb st,st(0)
+    1e7d:	vfmsub231sd xmm0,xmm0,QWORD PTR [rbx]
+    1e82:	vpaddusw ymm5,ymm3,YMMWORD PTR [rbx]
+    1e87:	vbroadcastf128 ymm4,XMMWORD PTR [rbx]
+    1e8c:	fisttp DWORD PTR [rbx]
+    1e8e:	pcmpestrm xmm7,xmm3,0x47
+    1e94:	fld    TBYTE PTR [rbx]
+    1e96:	divpd  xmm0,xmm5
+    1e9a:	vpmaxsb ymm2,ymm0,ymm0
+    1e9f:	shl    QWORD PTR [rbx],cl
+    1ea2:	vpbroadcastmw2d xmm1,k5
+    1ea8:	pcmpgtd mm2,QWORD PTR [rbx]
+    1eab:	shld   esp,esp,cl
+    1eae:	vpmacssdqh xmm3,xmm6,XMMWORD PTR [rbx],xmm7
+    1eb4:	swapgs
+    1eb7:	pmovzxwq xmm0,DWORD PTR [rbx]
+    1ebc:	vpopcntd zmm0{k2},ZMMWORD PTR [rbx]
+    1ec2:	vfcmulcsh xmm3,xmm1,xmm0{ru-sae}
+    1ec8:	pfadd  mm1,mm3
+    1ecc:	kxorw  k6,k0,k6
+    1ed1:	psubusw mm7,QWORD PTR [rbx]
+    1ed4:	vcvtsd2usi rbp,xmm2
+    1eda:	fnstsw WORD PTR [rbx]
+    1edc:	fxtract
+    1ede:	rdsspd edi
+    1ee2:	vpcomtrueub xmm6,xmm0,XMMWORD PTR [rbx]
+    1ee8:	movsx  esp,BYTE PTR [rbx]
+    1eeb:	pmovsxbd xmm6,DWORD PTR [rbx]
+    1ef0:	mov    dl,0xc9
+    1ef2:	vfpclasssh k6{k1},xmm3,0x12
+    1ef9:	cvtpd2pi mm3,XMMWORD PTR [rbx]
+    1efd:	vmaskmovpd YMMWORD PTR [rbx],ymm2,ymm5
+    1f02:	cmpps  xmm0,XMMWORD PTR [rbx],0xc6
+    1f06:	vmovmskpd ebp,ymm1
+    1f0b:	vcvtsi2sh xmm7,xmm6,rbx
+    1f11:	vrsqrtbf16 ymm2{k2},YMMWORD PTR [rbx]
+    1f17:	movsx  rsi,BYTE PTR [rbx]
+    1f1b:	vscalefps xmm5{k2},xmm0,xmm4
+    1f21:	vfmadd132sd xmm6,xmm7,QWORD PTR [rbx]
+    1f26:	kunpckdq k5,k0,k6
+    1f2b:	wrfsbase eax
+    1f2f:	btr    QWORD PTR [rbx],0xe5
+    1f34:	knotd  k5,k4
+    1f39:	vpmovsxbw xmm5,xmm5
+    1f3e:	jge    0x1f43
+    1f40:	invpcid rbx,[rbx]
+    1f45:	vfnmadd231pd xmm3,xmm0,xmm1
+    1f4a:	vpmovqw XMMWORD PTR [rbx]{k2},zmm6
+    1f50:	vminmaxph ymm1{k3}{z},ymm5,ymm3,0x22
+    1f57:	pfrcpit1 mm1,mm3
+    1f5b:	fcmove st,st(0)
+    1f5d:	pinsrb xmm0,ebp,0x3b
+    1f63:	movzx  esp,BYTE PTR [rbx]
+    1f66:	pextrb BYTE PTR [rbx],xmm7,0xe6
+    1f6c:	fstp   QWORD PTR [rbx]
+    1f6e:	vfnmadd132bf16 ymm3{k1},ymm6,YMMWORD PTR [rbx]
+    1f74:	unpckhpd xmm0,xmm6
+    1f78:	xrstors [rbx]
+    1f7b:	addsubps xmm0,XMMWORD PTR [rbx]
+    1f7f:	vcvtqq2ph xmm4{k3}{z},YMMWORD PTR [rbx]
+    1f85:	sub    DWORD PTR [rbx],0xffffff97
+    1f88:	vfnmaddsd xmm3,xmm5,QWORD PTR [rbx],xmm12
+    1f8e:	ja     0x1f8b
+    1f90:	vprorq xmm0{k1},xmm6,0x43
+    1f97:	vcmpnltsh k7{k1},xmm0,xmm2
+    1f9e:	fld    DWORD PTR [rbx]
+    1fa0:	jl     0x1fb5
+    1fa2:	fsubp  st(7),st
+    1fa4:	vcvttsd2usi rcx,xmm1{sae}
+    1faa:	cvtpi2ps xmm3,mm0
+    1fad:	vcmpgt_oqpd ymm4,ymm4,YMMWORD PTR [rsi+rdi*4+0x7d]
+    1fb5:	vpshldvd zmm1{k2},zmm0,zmm7
+    1fbb:	kandnw k7,k1,k0
+    1fc0:	aesdecwide256kl [rbx]
+    1fc5:	cvttpd2pi mm3,XMMWORD PTR [rbx]
+    1fc9:	vfnmsub132ps xmm3,xmm5,XMMWORD PTR [rbx]
+    1fce:	vblendmps zmm0{k2},zmm0,ZMMWORD PTR [rbx]
+    1fd4:	vcvtuqq2ps ymm4,zmm4
+    1fda:	vpcmpgtd xmm4,xmm3,XMMWORD PTR [rbx]
+    1fdf:	vcmpgt_oqsd xmm4,xmm3,QWORD PTR [rbx]
+    1fe5:	bts    DWORD PTR [rbx],0xd4
+    1fe9:	and    WORD PTR [rbx],0x52
+    1fed:	vcmpnlepd xmm3,xmm0,XMMWORD PTR [rax+0x29aa0]
+    1ff7:	vfnmaddps ymm3,ymm1,ymm7,ymm4
+    1ffd:	vphadddq xmm0,xmm1
+    2002:	pi2fd  mm1,mm3
+    2006:	vpcmpeqd xmm2,xmm2,XMMWORD PTR [rbx]
+    200b:	vfmsubss xmm4,xmm7,xmm14,DWORD PTR [rbx]
+    2011:	vcmpgepd xmm2,xmm0,XMMWORD PTR [rdi+rdx*4+0x38]
+    2019:	vcvtpd2ps xmm0,YMMWORD PTR [rbx]
+    201e:	vfmaddsub213ps xmm7,xmm0,xmm2
+    2023:	wrussq [rbx],rsi
+    2029:	pinsrd xmm3,DWORD PTR [rbx],0xd2
+    202f:	vpacksswb xmm2,xmm6,xmm1
+    2034:	vmaxpd ymm0,ymm0,YMMWORD PTR [rbx]
+    2039:	cmp    DWORD PTR [rbx],0x5f
+    203c:	vmovlpd xmm4,xmm1,QWORD PTR [rbx]
+    2041:	vphadduwd xmm3,XMMWORD PTR [rbx]
+    2046:	ttcmmrlfp16ps tmm4,tmm1,tmm6
+    204b:	vextracti32x8 ymm3{k1},zmm1,0x8d
+    2052:	vcmpnltps xmm1,xmm0,XMMWORD PTR [rbx]
+    2058:	vp2intersectq k7,ymm5,ymm2
+    205e:	retf
+    205f:	vstmxcsr DWORD PTR [rbx]
+    2064:	wrpkru
+    2067:	movsxd esi,ecx
+    2069:	palignr mm5,QWORD PTR [rbx],0x28
+    206e:	vcvttpd2qqs xmm2{k1},XMMWORD PTR [rbx]
+    2074:	kandd  k6,k0,k0
+    2079:	vcmpngt_uqps xmm5,xmm0,xmm6
+    207f:	vpblendmd zmm4{k1},zmm0,ZMMWORD PTR [rbx]
+    2085:	pavgw  mm2,mm7
+    2088:	vgetexpss xmm0,xmm0,DWORD PTR [rbx]
+    208e:	rdpid  rdx
+    2092:	fsub   QWORD PTR [rbx]
+    2094:	vdivss xmm2,xmm0,DWORD PTR [rbx]
+    2099:	vpblendmq xmm7,xmm4,xmm7
+    209f:	vcmpngepd xmm6,xmm5,XMMWORD PTR [rcx+0x3a4b3]
+    20a9:	sm3
+    20ad:	vpdpbusds xmm0,xmm7,DWORD BCST [rbx]
+    20b3:	vpshufd ymm6,YMMWORD PTR [rbx],0x7f
+    20b9:	vpmovqb WORD PTR [rbx]{k1},xmm0
+    20bf:	vfmsub231ph zmm2{k3}{z},zmm6,zmm2
+    20c5:	kxnorq k7,k7,k3
+    20ca:	xrelease mov DWORD PTR [rbx],esi
+    20cd:	vcvttsd2sis rcx,xmm4{sae}
+    20d3:	vsqrtss xmm7,xmm0,DWORD PTR [rbx]
+    20d8:	vpsignb ymm4,ymm6,ymm1
+    20dd:	vpmacsww xmm0,xmm6,xmm2,xmm5
+    20e3:	vinsertps xmm7,xmm0,DWORD PTR [rbx],0x1a
+    20e9:	vucomxsh xmm5{k3}{z},xmm6
+    20ef:	t2rpntlvwz1t1 tmm1,[rbp+rdx*1+0x4e]
+    20f6:	vfpclassps k4,DWORD BCST [rbx]{1to16},0xb7
+    20fd:	jbe    0x212a
+    20ff:	vcvtsi2ss xmm6,xmm5,QWORD PTR [rbx]
+    2104:	frstpm(287 only)
+    2106:	vmrun
+    2109:	vinserti64x4 zmm6{k3}{z},zmm6,YMMWORD PTR [rbx],0xa9
+    2110:	korq   k2,k4,k3
+    2115:	pmovzxbw xmm0,xmm4
+    211a:	fistp  DWORD PTR [rbx]
+    211c:	mulpd  xmm1,xmm4
+    2120:	vsm3msg2 xmm4,xmm0,xmm6
+    2125:	vrsqrt28pd ymm5,YMMWORD PTR [rbx]
+    212b:	vfmsub231pd xmm5,xmm2,xmm2
+    2130:	sysretd
+    2132:	rdtsc
+    2134:	vblendps ymm1,ymm0,YMMWORD PTR [rbx],0x50
+    213a:	movs   QWORD PTR es:[rdi],QWORD PTR ds:[rsi]
+    213c:	vpshufb ymm7,ymm0,ymm6
+    2141:	vmovapd ymm3,ymm6
+    2146:	xsave  [rbx]
+    2149:	vpsubusb xmm6,xmm0,xmm0
+    214e:	vmgexit
+    2152:	pfmin  mm2,mm6
+    2156:	vfnmadd132ph zmm6{k3}{z},zmm2,zmm1
+    215c:	vcmpsd xmm5,xmm6,xmm5,0x89
+    2162:	mulsd  xmm7,QWORD PTR [rbx]
+    2166:	vpcomneqq xmm2,xmm5,XMMWORD PTR [rcx+0x8bf8]
+    2170:	shr    BYTE PTR [rbx],cl
+    2172:	fnstcw WORD PTR [rbx]
+    2174:	vcompresspd ZMMWORD PTR [rbx],zmm4
+    217a:	vcmpnless xmm5,xmm0,DWORD PTR [rax+0x74bf]
+    2184:	fyl2xp1
+    2186:	haddps xmm1,xmm3
+    218a:	vpmovusqd xmm4,xmm3
+    2190:	vcvtph2uw ymm1{k1},YMMWORD PTR [rbx]
+    2196:	movsx  esp,WORD PTR [rbx]
+    2199:	fxsave64 [rbx]
+    219d:	vpcompressd zmm6,zmm0
+    21a3:	jmp    FWORD PTR [rbx]
+    21a5:	clgi
+    21a8:	vpclmullqlqdq xmm4,xmm2,XMMWORD PTR [rbx]
+    21ae:	vmxoff
+    21b1:	vcvtps2pd xmm7,QWORD PTR [rbx]
+    21b6:	vcvtqq2ph xmm1,ZMMWORD PTR [rbx]
+    21bc:	popf
+    21bd:	fldlg2
+    21bf:	vcvtsh2usi rax,xmm1
+    21c5:	vpextrq QWORD PTR [rbx],xmm6,0x8b
+    21cb:	incsspd ebx
+    21cf:	movs   DWORD PTR es:[rdi],DWORD PTR ds:[rsi]
+    21d0:	vpexpandd zmm3{k1},zmm4
+    21d6:	vcvtw2ph zmm2,WORD BCST [rbx]
+    21dc:	pextrw esi,mm1,0x69
+    21e0:	vminbf16 ymm6,ymm0,ymm0
+    21e6:	vcvtsi2sd xmm4,xmm0,edi
+    21eb:	packuswb mm7,mm1
+    21ee:	vcvttph2ibs zmm4{k2},ZMMWORD PTR [rbx]
+    21f4:	fsubr  DWORD PTR [rbx]
+    21f6:	ror    QWORD PTR [rbx],cl
+    21f9:	sidt   [rbx]
+    21fc:	pcmpeqd mm1,mm5
+    21ff:	vfmsub213bf16 ymm5{k1},ymm2,ymm5
+    2205:	kmovb  k5,BYTE PTR [rbx]
+    220a:	vphaddsw xmm3,xmm5,xmm4
+    220f:	vpminud ymm7,ymm0,ymm2
+    2214:	cmpnoxadd DWORD PTR [rbx],eax,eax
+    2219:	kxorb  k5,k5,k1
+    221e:	jne    0x224b
+    2220:	fnclex
+    2222:	dec    WORD PTR [rbx]
+    2225:	fnsetpm(287 only)
+    2227:	blcic  rdi,rdi
+    222c:	int    0xdf
+    222e:	rdfsbase esp
+    2232:	vmovrsq xmm7,XMMWORD PTR [rbx]
+    2238:	vldmxcsr DWORD PTR [rbx]
+    223d:	movsx  rcx,si
+    2241:	vcmpltss xmm5,xmm0,DWORD PTR [rbx]
+    2247:	vcmplepd ymm6,ymm0,ymm2
+    224d:	vmovrsd xmm3{k2},XMMWORD PTR [rbx]
+    2253:	vpmuludq xmm4,xmm0,xmm1
+    2258:	vpmaxsd ymm3,ymm4,ymm3
+    225d:	pfrcpit2 mm1,mm3
+    2261:	idiv   DWORD PTR [rbx]
+    2263:	vcmpord_sps xmm0,xmm0,XMMWORD PTR [rsi+rsi*4+0x3e]
+    226b:	neg    DWORD PTR [rbx]
+    226d:	lods   eax,DWORD PTR ds:[rsi]
+    226e:	pmulhw mm5,QWORD PTR [rbx]
+    2271:	vcmpge_oqsd xmm2,xmm3,QWORD PTR [rbx]
+    2277:	vmaskmovdqu xmm5,xmm6
+    227c:	vroundsd xmm2,xmm1,QWORD PTR [rbx],0x87
+    2282:	vorps  xmm7,xmm1,XMMWORD PTR [rbx]
+    2287:	vfnmadd213sd xmm5,xmm5,xmm1
+    228c:	movlps xmm7,QWORD PTR [rbx]
+    228f:	vsm3msg1 xmm5,xmm0,XMMWORD PTR [rbx]
+    2294:	idiv   esi
+    2296:	cwde
+    2297:	vscatterpf1dpd QWORD PTR [rdi+ymm6*1+0x130]{k2}
+    229f:	fnsave [rbx]
+    22a1:	vpshldvq zmm3,zmm7,ZMMWORD PTR [rbx]
+    22a7:	tconjtcmmimfp16ps tmm5,tmm6,tmm0
+    22ac:	korw   k2,k3,k6
+    22b1:	cmova  eax,eax
+    22b4:	wrgsbase esi
+    22b8:	vextractf32x8 YMMWORD PTR [rbx],zmm2,0x19
+    22bf:	vcmpfalse_ossd xmm1,xmm0,xmm2
+    22c5:	vsm4rnds4 ymm0,ymm6,YMMWORD PTR [rbx]
+    22ca:	vreducepd ymm2{k3}{z},ymm6,0xf0
+    22d1:	vdpphps zmm2,zmm7,zmm0
+    22d7:	vfmadd132ss xmm2,xmm0,DWORD PTR [rbx]
+    22dc:	vpermpd ymm0,YMMWORD PTR [rbx],0xc5
+    22e2:	sub    BYTE PTR [rbx],0x6a
+    22e5:	movzx  sp,BYTE PTR [rbx]
+    22e9:	vcvtusi2ss xmm6,xmm6,ebx{ru-sae}
+    22ef:	saveprevssp
+    22f3:	cmpxchg16b OWORD PTR [rbx]
+    22f7:	vcvtneebf162ps xmm2,XMMWORD PTR [rbx]
+    22fc:	fabs
+    22fe:	vfnmadd213sh xmm2,xmm0,xmm7{rd-sae}
+    2304:	vrcp28ss xmm2{k2},xmm1,DWORD PTR [rbx]
+    230a:	vmmcall
+    230d:	kortestw k7,k2
+    2312:	int3
+    2313:	prefetcht0 BYTE PTR [rbx]
+    2316:	xacquire xchg BYTE PTR [rbx],ah
+    2319:	paddq  mm4,mm3
+    231c:	vphaddbq xmm0,XMMWORD PTR [rbx]
+    2321:	vcvtpd2ph xmm7,YMMWORD PTR [rbx]
+    2327:	vcmpunord_spd ymm1,ymm0,YMMWORD PTR [rbx]
+    232d:	clc
+    232e:	vpunpcklbw xmm5,xmm0,xmm7
+    2333:	vsm3rnds2 xmm7,xmm0,xmm2,0x77
+    2339:	cvtdq2ps xmm5,XMMWORD PTR [rbx]
+    233c:	vcvtuqq2ph xmm5,zmm6{ru-sae}
+    2342:	vdivbf16 xmm1{k3}{z},xmm7,xmm0
+    2348:	shl    BYTE PTR [rbx],1
+    234a:	vfpclassps k2{k1},XMMWORD PTR [rbx],0xef
+    2351:	vcvtuqq2ph xmm5,ZMMWORD PTR [rbx]
+    2357:	andpd  xmm2,xmm6
+    235b:	fst    QWORD PTR [rbx]
+    235d:	vphadduwq xmm4,xmm7
+    2362:	aesdec128kl xmm0,[rbx]
+    2367:	vpsubb ymm1,ymm0,ymm7
+    236c:	vfmsubsd xmm5,xmm0,xmm6,xmm11
+    2372:	cmplexadd QWORD PTR [rbx],rbp,rsi
+    2377:	pmaxsb xmm6,XMMWORD PTR [rbx]
+    237c:	vmfunc
+    237f:	pfmul  mm1,mm3
+    2383:	vmovw  xmm0,xmm1
+    2389:	jg     0x236b
+    238b:	vpermw xmm5{k1},xmm0,XMMWORD PTR [rbx]
+    2391:	subpd  xmm3,xmm4
+    2395:	add    QWORD PTR [rbx],0x2c
+    2399:	vdivph ymm6,ymm0,WORD BCST [rbx]
+    239f:	vcmpbfge_oq16 k7{k2},xmm6,xmm7
+    23a6:	vpermi2pd ymm3,ymm0,ymm1
+    23ac:	vpbroadcastw ymm3,xmm7
+    23b1:	prefetch BYTE PTR [rbx]
+    23b4:	prefetchwt1 BYTE PTR [rbx]
+    23b7:	vblendmpd xmm5,xmm7,xmm3
+    23bd:	fdivr  st(1),st
+    23bf:	popfw
+    23c1:	int1
+    23c2:	valignq xmm1{k2},xmm0,xmm3,0xc1
+    23c9:	vpavgw ymm7,ymm0,YMMWORD PTR [rbx]
+    23ce:	vfnmsub213bf16 xmm2{k3}{z},xmm1,xmm2
+    23d4:	paddw  mm4,QWORD PTR [rbx]
+    23d7:	vrndscalepd zmm1{k3}{z},zmm4,0x95
+    23de:	vpaddsb xmm2,xmm4,XMMWORD PTR [rbx]
+    23e3:	nop    QWORD PTR [rbx]
+    23e7:	vsqrtpd xmm7,XMMWORD PTR [rbx]
+    23ec:	vfmaddsub213ph zmm6,zmm6,zmm4{rn-sae}
+    23f2:	vplzcntd xmm1,xmm3
+    23f8:	cmps   QWORD PTR ds:[rsi],QWORD PTR es:[rdi]
+    23fa:	ktestd k1,k1
+    23ff:	incsspq rax
+    2404:	vcvtph2ibs zmm5{k3}{z},zmm2
+    240a:	vfmadd231ss xmm7,xmm3,DWORD PTR [rbx]
+    240f:	cmovo  ebx,DWORD PTR [rbx]
+    2412:	vmovsd xmm3,xmm5,xmm4
+    2417:	vinserti32x8 zmm5{k3}{z},zmm0,ymm5,0x83
+    241e:	movnti DWORD PTR [rbx],eax
+    2421:	cvtpd2ps xmm5,xmm1
+    2425:	extrq  xmm7,xmm2
+    2429:	vfnmadd231ss xmm1,xmm0,xmm4
+    242e:	vcmpneq_oqpd k7,zmm0,QWORD BCST [rbx]
+    2435:	shr    QWORD PTR [rbx],cl
+    2438:	vcmpeqpd k2,zmm7,QWORD BCST [rdx+rsi*1+0x118]
+    2441:	vcmpps xmm5,xmm0,XMMWORD PTR [rbx],0xdb
+    2447:	fdiv   DWORD PTR [rbx]
+    2449:	pslldq xmm2,0x59
+    244e:	vhsubpd ymm6,ymm0,YMMWORD PTR [rbx]
+    2453:	rdrand eax
+    2456:	vfixupimmpd ymm5,ymm7,YMMWORD PTR [rbx],0x4d
+    245d:	outs   dx,WORD PTR ds:[rsi]
+    245f:	vmovdqu32 xmm5{k2},xmm3
+    2465:	vmaxsd xmm0,xmm7,xmm0
+    246a:	vfcmaddcph ymm4{k2},ymm0,ymm7
+    2470:	vfnmsub231ph zmm7{k1},zmm7,ZMMWORD PTR [rbx]
+    2476:	bndcn  bnd0,rbp
+    247a:	xsaveopt64 [rbx]
+    247e:	pmovsxdq xmm6,xmm3
+    2483:	vmulbf16 zmm0{k3}{z},zmm0,ZMMWORD PTR [rbx]
+    2489:	clts
+    248b:	testui
+    248f:	std
+    2490:	cvtsd2ss xmm3,QWORD PTR [rbx]
+    2494:	vfmadd213sh xmm0{k1},xmm4,WORD PTR [rbx]
+    249a:	fcmovnu st,st(6)
+    249c:	adc    DWORD PTR [rbx],0x11
+    249f:	vpcmpgtq xmm6,xmm7,XMMWORD PTR [rbx]
+    24a4:	vfnmadd132ps xmm0,xmm0,xmm6
+    24a9:	xorpd  xmm3,XMMWORD PTR [rbx]
+    24ad:	vpmovdw XMMWORD PTR [rbx],ymm1
+    24b3:	div    DWORD PTR [rbx]
+    24b5:	mul    bh
+    24b7:	vcvtneps2bf16 xmm3{k3}{z},YMMWORD PTR [rbx]
+    24bd:	vcvtsd2ss xmm0,xmm0,QWORD PTR [rbx]
+    24c2:	vpcmpuq k0{k2},ymm1,YMMWORD PTR [rbx],0x57
+    24c9:	or     DWORD PTR [rbx],0xffffff96
+    24cc:	vcmpbftrue16 k4,zmm0,ZMMWORD PTR [rcx+0x69cc]
+    24d7:	pi2fw  mm1,mm3
+    24db:	vpconflictq ymm4,QWORD BCST [rbx]
+    24e1:	vptestnmw k1,zmm0,ZMMWORD PTR [rbx]
+    24e7:	loadiwkey xmm4,xmm3
+    24ec:	pmaxsd xmm3,xmm1
+    24f1:	vpshrdvw ymm2{k3}{z},ymm2,ymm2
+    24f7:	vfpclassbf16 k1,YMMWORD PTR [rbx],0xa7
+    24fe:	vfmadd132ps ymm2,ymm2,ymm6
+    2503:	tconjtfp16 tmm5,tmm2
+    2508:	blsfill rax,rbp
+    250d:	kandb  k4,k3,k2
+    2512:	vfnmsub132bf16 xmm1,xmm1,XMMWORD PTR [rbx]
+    2518:	or     BYTE PTR [rbx],0x49
+    251b:	scas   al,BYTE PTR es:[rdi]
+    251c:	vpmovuswb xmm2{k2},xmm3
+    2522:	vcmple_oqsd xmm5,xmm0,QWORD PTR [rdx+0x174ff]
+    252c:	vcvttpd2dqs xmm2,YMMWORD PTR [rbx]
+    2532:	vmaxbf16 xmm2{k1},xmm6,XMMWORD PTR [rbx]
+    2538:	cvtps2pd xmm5,QWORD PTR [rbx]
+    253b:	vpcmpleub k5,xmm4,DWORD BCST [rbx]
+    2542:	vcmpngt_uqss xmm1,xmm4,xmm6
+    2548:	fsubrp st(2),st
+    254a:	aeskeygenassist xmm0,XMMWORD PTR [rbx],0xb
+    2550:	tilestored [rax+rbx*4+0x5c],tmm1
+    2557:	cldemote BYTE PTR [rbx]
+    255a:	rcpps  xmm6,XMMWORD PTR [rbx]
+    255d:	vcvtuqq2ps xmm2{k2},XMMWORD PTR [rbx]
+    2563:	cmove  ecx,ecx
+    2566:	vcmpnlesd xmm7,xmm3,QWORD PTR [rax+rbx*1+0x11]
+    256e:	vcmpeq_uspd xmm2,xmm0,XMMWORD PTR [rax+rdi*1+0x68]
+    2576:	vpsllq ymm5,ymm0,xmm3
+    257b:	vpcmpistri xmm0,XMMWORD PTR [rbx],0xb7
+    2581:	pminub mm7,mm4
+    2584:	punpckhqdq xmm3,XMMWORD PTR [rbx]
+    2588:	vscalefph xmm5,xmm0,WORD BCST [rbx]
+    258e:	roundsd xmm7,xmm7,0xb7
+    2594:	vprotw xmm7,xmm1,XMMWORD PTR [rbx]
+    2599:	dec    DWORD PTR [rbx]
+    259b:	pand   mm5,mm2
+    259e:	vpmovzxbd ymm3,xmm0
+    25a3:	pmovzxwd xmm7,xmm7
+    25a8:	rdmsr
+    25aa:	vmcall
+    25ad:	vcvtsd2sh xmm6,xmm0,xmm3
+    25b3:	shufps xmm6,xmm4,0x64
+    25b7:	fsincos
+    25b9:	prefetchnta BYTE PTR [rbx]
+    25bc:	vpcmpestrmq xmm3,XMMWORD PTR [rbx],0x64
+    25c2:	vgetmantsd xmm6{k1},xmm1,xmm6,0x18
+    25c9:	vcvtps2ph XMMWORD PTR [rbx],ymm5,0xfe
+    25cf:	vgatherdps xmm1,DWORD PTR [rcx+xmm7*1+0x23],xmm5
+    25d6:	vcmpneq_ospd xmm1,xmm0,XMMWORD PTR [rax+0xfde5]
+    25e0:	vcmpnltsd xmm1,xmm3,QWORD PTR [rdx+0x1075]
+    25ea:	vcmpneq_ossd xmm4,xmm0,QWORD PTR [rbx]
+    25f0:	vcmpeq_uqsd xmm5,xmm0,xmm1
+    25f6:	ret
+    25f7:	vcvttss2usis rdi,DWORD PTR [rbx]
+    25fd:	vmovmskps rax,xmm1
+    2602:	aesdecwide128kl [rbx]
+    2607:	vcomxss xmm2,DWORD PTR [rbx]
+    260d:	vcvttps2qq zmm7{k1},YMMWORD PTR [rbx]
+    2613:	vminss xmm1,xmm7,DWORD PTR [rbx]
+    2618:	ficom  WORD PTR [rbx]
+    261a:	bts    WORD PTR [rbx],0x1e
+    261f:	wrussd [rbx],ebp
+    2624:	kunpckbw k1,k4,k7
+    2629:	movapd xmm2,xmm6
+    262d:	ficom  DWORD PTR [rbx]
+    262f:	call   WORD PTR [rbx]
+    2632:	pfcmpeq mm1,mm3
+    2636:	vpermps ymm7,ymm5,ymm4
+    263b:	addsd  xmm3,QWORD PTR [rbx]
+    263f:	leave
+    2640:	inc    BYTE PTR [rbx]
+    2642:	vhsubps ymm5,ymm1,YMMWORD PTR [rbx]
+    2647:	sysenter
+    2649:	vcvtusi2sh xmm1,xmm1,rsp{ru-sae}
+    264f:	tcvtrowps2bf16h zmm2,tmm0,eax
+    2655:	gf2p8affineqb xmm0,XMMWORD PTR [rbx],0x55
+    265b:	mulps  xmm0,xmm4
+    265e:	mulss  xmm6,xmm0
+    2662:	vpshldq ymm6,ymm3,ymm6,0x74
+    2669:	vcvtsi2ss xmm5,xmm6,DWORD PTR [rbx]
+    266e:	vcvtpd2ps xmm2,ymm0
+    2673:	vmulsh xmm0{k1},xmm6,xmm5
+    2679:	movups xmm0,XMMWORD PTR [rbx]
+    267c:	vcvtdq2ph xmm1{k3}{z},YMMWORD PTR [rbx]
+    2682:	sgdt   [rbx]
+    2685:	vfpclassps k3{k1},ZMMWORD PTR [rbx],0x71
+    268c:	psubsw mm6,mm1
+    268f:	vcvtdq2ps ymm6,ymm7
+    2694:	vaddss xmm7,xmm0,DWORD PTR [rbx]
+    2699:	lahf
+    269a:	fsub   DWORD PTR [rbx]
+    269c:	vpcomw xmm0,xmm4,XMMWORD PTR [rbx],0xa3
+    26a2:	vfmsubpd ymm7,ymm0,ymm7,YMMWORD PTR [rbx]
+    26a8:	jmp    0x266d
+    26aa:	vcvtph2bf8s xmm7{k3}{z},xmm7
+    26b0:	roundss xmm3,xmm4,0x38
+    26b6:	sets   BYTE PTR [rbx]
+    26b9:	tileloaddrst1 tmm2,[rsi+rdx*4+0x44]
+    26c0:	pf2id  mm1,mm3
+    26c4:	vpbroadcastb xmm3,BYTE PTR [rbx]
+    26c9:	fidivr WORD PTR [rbx]
+    26cb:	vphaddwq xmm4,xmm5
+    26d0:	rol    DWORD PTR [rbx],1
+    26d2:	fnstenvw [rbx]
+    26d5:	vcvtqq2ph xmm5,XMMWORD PTR [rbx]
+    26db:	fdivp  st(7),st
+    26dd:	vpabsq xmm2{k2},xmm4
+    26e3:	vpshldd zmm5{k3}{z},zmm0,ZMMWORD PTR [rbx],0x26
+    26ea:	vfnmadd231sh xmm4{k2},xmm0,xmm1
+    26f0:	roundps xmm6,XMMWORD PTR [rbx],0xbc
+    26f6:	vpxorq ymm1{k3}{z},ymm0,YMMWORD PTR [rbx]
+    26fc:	vrcp14pd xmm3{k2},xmm7
+    2702:	fdiv   QWORD PTR [rbx]
+    2704:	vminmaxbf16 ymm4{k2},ymm0,YMMWORD PTR [rbx],0xe3
+    270b:	vmaxph zmm1,zmm1,zmm7{sae}
+    2711:	vptestmb k7{k2},zmm7,zmm6
+    2717:	vfmsubps ymm0,ymm2,ymm1,ymm15
+    271d:	sar    QWORD PTR [rbx],1
+    2720:	vcomish xmm3,WORD PTR [rbx]
+    2726:	mul    DWORD PTR [rbx]
+    2728:	vpandq ymm2{k2},ymm4,YMMWORD PTR [rbx]
+    272e:	fstp   st(6)
+    2730:	vcvttpd2qq ymm3{k3}{z},YMMWORD PTR [rbx]
+    2736:	vpmaskmovd YMMWORD PTR [rbx],ymm7,ymm1
+    273b:	movdqu xmm0,xmm7
+    273f:	blci   ebx,ebp
+    2744:	tileloadd tmm2,[rsp+rsi*1+0x2a]
+    274b:	kandnb k6,k7,k0
+    2750:	tdphbf8ps tmm7,tmm4,tmm0
+    2755:	vscatterdpd QWORD PTR [rbx+ymm2*1+0x1f0]{k1},zmm3
+    275d:	vfnmsub213sd xmm7,xmm3,xmm2
+    2762:	vfpclassph k5,XMMWORD PTR [rbx],0xee
+    2769:	vdppd  xmm3,xmm0,xmm0,0xa
+    276f:	vgatherqpd ymm0,QWORD PTR [rsp+ymm7*1+0x3c],ymm2
+    2776:	adcx   ebx,eax
+    277b:	vpsllvq xmm0,xmm0,XMMWORD PTR [rbx]
+    2780:	shr    esi,1
+    2782:	vsqrtsh xmm2{k1},xmm4,xmm4
+    2788:	aesenclast xmm3,XMMWORD PTR [rbx]
+    278d:	vcvttss2si eax,DWORD PTR [rbx]
+    2792:	t2rpntlvwz1 tmm6,[rbx+rdi*4+0x59]
+    2799:	vbroadcasti128 ymm0,XMMWORD PTR [rbx]
+    279e:	adc    BYTE PTR [rbx],0x3f
+    27a1:	vcvtneobf162ps xmm3,XMMWORD PTR [rbx]
+    27a6:	vaesdec ymm6,ymm0,YMMWORD PTR [rbx]
+    27ab:	paddsb mm7,mm4
+    27ae:	vcmpge_oqps ymm1,ymm0,YMMWORD PTR [rbx]
+    27b4:	unpckhps xmm0,XMMWORD PTR [rbx]
+    27b7:	setnp  cl
+    27ba:	vpextrd DWORD PTR [rbx],xmm2,0xdd
+    27c0:	vpdpbuuds xmm2,xmm2,xmm5
+    27c5:	vfmadd231pd ymm4,ymm3,YMMWORD PTR [rbx]
+    27ca:	je     0x2848
+    27cc:	shrx   rsi,QWORD PTR [rbx],rdx
+    27d1:	kshiftlw k7,k6,0x1
+    27d7:	rol    WORD PTR [rbx],1
+    27da:	sub    QWORD PTR [rbx],0xf
+    27de:	vcmplt_oqps k1,ymm0,DWORD BCST [rbx]
+    27e5:	vfpclassss k7{k1},xmm7,0xe9
+    27ec:	vfmaddsub132pd ymm5,ymm0,ymm6
+    27f1:	vpcomuq xmm4,xmm5,XMMWORD PTR [rbx],0x4e
+    27f7:	vucomish xmm7,xmm2
+    27fd:	vpsadbw ymm1,ymm0,YMMWORD PTR [rbx]
+    2802:	vmovsh xmm6{k2},xmm4,xmm2
+    2808:	t2rpntlvwz0t1 tmm1,[rcx+rdx*4+0x33]
+    280f:	rcr    BYTE PTR [rbx],cl
+    2811:	mov    WORD PTR [rbx],0x5d0b
+    2816:	vpalignr xmm0,xmm0,XMMWORD PTR [rbx],0xa1
+    281c:	packsswb mm5,QWORD PTR [rbx]
+    281f:	vpsllvw zmm6{k2},zmm0,zmm5

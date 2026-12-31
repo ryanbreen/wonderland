@@ -1,10 +1,11 @@
 //! Shared option and byte-oriented I/O for ELF inspection commands.
-use super::Elf;
+use super::{screen::Screen, Elf};
+pub use bu_ar::tell;
 pub use bu_opt::{unlisted, Arg, Spec};
 use std::{
     ffi::{OsStr, OsString},
     fs,
-    io::{self, Read, Write},
+    io::{self, IsTerminal, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
     process::ExitCode,
@@ -130,8 +131,7 @@ pub fn complain(tool: &str, file: &OsStr, e: &io::Error) {
         line.extend(text.bytes());
     }
     line.extend(tail.bytes());
-    line.push(b'\n');
-    let _ = io::stderr().lock().write_all(&line);
+    let _ = tell(&line);
 }
 /// Open a regular file, or say that it is a directory.
 pub fn open(file: &OsStr) -> Result<fs::File> {
@@ -167,7 +167,12 @@ pub fn run(
         }
     };
     drop(err);
-    let mut out = io::BufWriter::new(bu_sys::stdout());
+    let marks = ["disassembler-color", "visualize-jumps", "unicode"];
+    let mut out = Screen {
+        out: io::BufWriter::with_capacity(1 << 16, bu_sys::stdout()),
+        terminal: io::stdout().is_terminal(),
+        colors: a.last(&marks).is_some(),
+    };
     let result = if a.has("help") {
         writeln!(out, "{help}")
     } else if a.has("version") {
@@ -181,30 +186,23 @@ pub fn run(
             let text = bu_diag::file_error(&e);
             if !text.is_empty() {
                 let error = if name == "readelf" { "Error: " } else { "" };
-                bu_sys::eprintln!("{name}: {error}{text}")
+                let _ = tell(format!("{name}: {error}{text}").as_bytes());
             }
             status(&e).into()
         }
     }
 }
-/// The names of the ELF formats that the reference reads. Any of them finds the
-/// file's own format, so only an unknown name matters.
-pub const TARGETS: [&[u8]; 10] = [
-    b"default",
-    b"elf64-littleaarch64",
-    b"elf64-bigaarch64",
-    b"elf32-littleaarch64",
-    b"elf32-bigaarch64",
-    b"elf64-little",
-    b"elf64-big",
-    b"elf32-little",
-    b"elf32-big",
-    b"elf64-x86-64",
-];
-/// Check the value of --target.
+/// Whether --target says to take any file as plain bytes.
+fn raw(a: &Args) -> bool {
+    a.1 != "readelf" && a.get("target") == Some(b"binary")
+}
+/// Check the value of --target. Any known name finds the file's own format, so only an
+/// unknown one matters.
 pub fn target(a: &Args) -> Result {
     match a.get("target") {
-        Some(name) if !TARGETS.contains(&name) => Err(bad("invalid bfd target")),
+        Some(name) if name != b"default" && !raw(a) && crate::targets::named(name).is_none() => {
+            Err(bad("invalid bfd target"))
+        }
         _ => Ok(()),
     }
 }
@@ -229,11 +227,22 @@ pub fn objects(
     files(a, |file| {
         let input = open(file)?;
         target(a)?;
+        if raw(a) {
+            let mut bytes = Vec::new();
+            { input }.read_to_end(&mut bytes)?;
+            // There is no word about an empty file, but the exit status tells.
+            if bytes.is_empty() {
+                return Err(bad(""));
+            }
+            let machine = a.get("architecture").and_then(crate::targets::machine);
+            let wide = a.has("disassemble-all") && machine.is_some_and(|m| m.1);
+            return show(&Elf::raw(&bytes, wide), file.as_bytes(), None, w);
+        }
         match bu_ar::Archive::detect(input, Path::new(file))? {
             bu_ar::Input::Object(mut f) => {
                 let mut bytes = Vec::new();
                 f.read_to_end(&mut bytes)?;
-                match Elf::parse(&bytes) {
+                match read(a, &bytes) {
                     Ok(elf) => show(&elf, file.as_bytes(), None, w),
                     Err(msg) => {
                         w.flush()?;
@@ -270,7 +279,7 @@ pub fn objects(
                     }
                 }
                 let mut failed = None;
-                archive.visit(|name, bytes, header| match Elf::parse(bytes) {
+                archive.visit(|name, bytes, header| match read(a, bytes) {
                     Ok(elf) => show(&elf, name, Some((file.as_bytes(), header)), w),
                     Err(msg) => {
                         if a.1 != "nm" {
@@ -291,6 +300,13 @@ pub fn objects(
         }
     })
 }
+fn read<'a>(a: &Args, bytes: &'a [u8]) -> std::result::Result<Elf<'a>, &'static str> {
+    if a.1 == "readelf" {
+        Elf::parse(bytes)
+    } else {
+        Elf::object(bytes)
+    }
+}
 /// Why a file is not an object, in the reference's words. An error without a text has
 /// been reported. Only a file of its own has a size here.
 fn unreadable(a: &Args, size: Option<usize>, msg: &'static str) -> io::Error {
@@ -299,7 +315,7 @@ fn unreadable(a: &Args, size: Option<usize>, msg: &'static str) -> io::Error {
     }
     match size {
         Some(..8) => bad("Failed to read file's magic number"),
-        Some(..64) => bad("Failed to read file header"),
+        Some(..52) => bad("Failed to read file header"),
         _ => {
             bu_sys::eprintln!(
                 "readelf: Error: Not an ELF file - it has the wrong magic bytes at the start"
@@ -328,8 +344,11 @@ fn files(a: &Args, mut visit: impl FnMut(&OsStr) -> Result) -> Result {
 }
 pub fn field(w: &mut dyn Write, s: &[u8], width: usize) -> Result {
     w.write_all(s)?;
-    for _ in s.len()..width {
-        w.write_all(b" ")?
+    let mut left = width.saturating_sub(s.len());
+    while left > 0 {
+        let n = left.min(16);
+        w.write_all(&[b' '; 16][..n])?;
+        left -= n
     }
     Ok(())
 }

@@ -1,0 +1,25 @@
+
+inline.bin:     file format binary
+inline.bin
+architecture: UNKNOWN!, flags 0x00000000:
+
+start address 0x00000000
+
+Sections:
+Idx Name          Size      VMA       LMA       File off  Algn
+  0 .data         00000088  00000000  00000000  00000000  2**0
+                  CONTENTS, ALLOC, LOAD, DATA
+SYMBOL TABLE:
+no symbols
+
+
+Contents of section .data:
+ 0000 00008052 c0035fd6 c0035fd6 01080011  ...R.._..._.....
+ 0010 207c001b 00781f53 c0035fd6 1f2003d5   |...x.S.._.. ..
+ 0020 ff4300d1 631c0012 e5030091 06008052  .C..c..........R
+ 0030 640080d2 e10b0029 e30b00b9 a10040b9  d......)......@.
+ 0040 a5100091 3f0c0071 8d000054 01084029  ....?..q...T..@)
+ 0050 217c021b 21781f53 c600010b 840400f1  !|..!x.S........
+ 0060 e1feff54 e003062a ff430091 c0035fd6  ...T...*.C...._.
+ 0070 1f2003d5 1f2003d5 1f2003d5 1f2003d5  . ... ... ... ..
+ 0080 20c0208b c0035fd6                     . ..._.        

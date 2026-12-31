@@ -1,0 +1,63 @@
+
+x64.o:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000000000 <helper>:
+   0:	8b 05                	mov    (%di),%ax
+   2:	00 00                	add    %al,(%bx,%si)
+   4:	00 00                	add    %al,(%bx,%si)
+   6:	83 c0 01             	add    $0x1,%ax
+   9:	89 05                	mov    %ax,(%di)
+   b:	00 00                	add    %al,(%bx,%si)
+   d:	00 00                	add    %al,(%bx,%si)
+   f:	01 f8                	add    %di,%ax
+  11:	c3                   	ret
+
+0000000000000012 <entry>:
+  12:	41                   	inc    %cx
+  13:	55                   	push   %bp
+  14:	41                   	inc    %cx
+  15:	54                   	push   %sp
+  16:	55                   	push   %bp
+  17:	53                   	push   %bx
+  18:	48                   	dec    %ax
+  19:	83 ec 08             	sub    $0x8,%sp
+  1c:	8b 2d                	mov    (%di),%bp
+  1e:	00 00                	add    %al,(%bx,%si)
+  20:	00 00                	add    %al,(%bx,%si)
+  22:	85 ff                	test   %di,%di
+  24:	7e 23                	jle    49 <entry+0x37>
+  26:	41                   	inc    %cx
+  27:	89 fd                	mov    %di,%bp
+  29:	bb 00 00             	mov    $0x0,%bx
+  2c:	00 00                	add    %al,(%bx,%si)
+  2e:	41                   	inc    %cx
+  2f:	89 dc                	mov    %bx,%sp
+  31:	44                   	inc    %sp
+  32:	0f af e3             	imul   %bx,%sp
+  35:	89 df                	mov    %bx,%di
+  37:	e8 c4 ff             	call   fffe <entry+0xffec>
+  3a:	ff                   	(bad)
+  3b:	ff 44 01             	incw   0x1(%si)
+  3e:	e0 01                	loopne 41 <entry+0x2f>
+  40:	c5 83 c3 01          	lds    0x1c3(%bp,%di),%ax
+  44:	41                   	inc    %cx
+  45:	39 dd                	cmp    %bx,%bp
+  47:	75 e5                	jne    2e <entry+0x1c>
+  49:	8b 3d                	mov    (%di),%di
+  4b:	00 00                	add    %al,(%bx,%si)
+  4d:	00 00                	add    %al,(%bx,%si)
+  4f:	e8 00 00             	call   52 <entry+0x40>
+  52:	00 00                	add    %al,(%bx,%si)
+  54:	01 e8                	add    %bp,%ax
+  56:	48                   	dec    %ax
+  57:	83 c4 08             	add    $0x8,%sp
+  5a:	5b                   	pop    %bx
+  5b:	5d                   	pop    %bp
+  5c:	41                   	inc    %cx
+  5d:	5c                   	pop    %sp
+  5e:	41                   	inc    %cx
+  5f:	5d                   	pop    %bp
+  60:	c3                   	ret

@@ -1,0 +1,76 @@
+
+File: frame64.o
+Contents of the .eh_frame section:
+
+
+00000000 0000000000000010 00000000 CIE "zR" cf=4 df=-8 ra=30
+   LOC           CFA      
+0000000000000000 sp+0     
+
+00000014 0000000000000050 00000018 FDE cie=00000000 pc=0000000000000000..0000000000000020
+   LOC           CFA      x0    x3    x5    x7    x8    x12   x15   x16   x17   sp    p15   
+0000000000000000 sp+0     u     u     u     u     u     u     u     u     u     u     u     
+0000000000000004 sp+0     u     vexp  u     u     u     u     u     u     u     u     u     
+0000000000000008 sp+0     u     vexp  exp   u     u     u     u     u     u     u     u     
+000000000000000c exp      u     vexp  exp   u     u     u     u     u     u     u     u     
+0000000000000010 exp      c-16  vexp  exp   c-16  u     c-16  c-16  c-16  c-16  c-16  c-16  
+0000000000000014 x3+8     c-16  c+16  exp   c-16  u     c-16  c-16  c-16  c-16  c-16  c-16  
+0000000000000018 x3+8     c-16  c+16  r6 (x6) s     u     c-16  c-16  c-16  c-16  c-16  c-16  
+000000000000001c x3+8     c-16  c+16  exp   c-16  u     c-16  c-16  c-16  c-16  c-16  c-16  
+
+Contents of the .debug_frame section:
+
+
+00000000 000000000000000c ffffffff CIE "" cf=4 df=-8 ra=30
+   LOC           CFA      
+0000000000000000 sp+0     
+
+00000010 0000000000000054 00000000 FDE cie=00000000 pc=0000000000000000..0000000000000020
+   LOC           CFA      x0    x3    x5    x7    x8    x12   x15   x16   x17   sp    p15   
+0000000000000000 sp+0     u     u     u     u     u     u     u     u     u     u     u     
+0000000000000004 sp+0     u     vexp  u     u     u     u     u     u     u     u     u     
+0000000000000008 sp+0     u     vexp  exp   u     u     u     u     u     u     u     u     
+000000000000000c exp      u     vexp  exp   u     u     u     u     u     u     u     u     
+0000000000000010 exp      c-16  vexp  exp   c-16  u     c-16  c-16  c-16  c-16  c-16  c-16  
+0000000000000014 x3+8     c-16  c+16  exp   c-16  u     c-16  c-16  c-16  c-16  c-16  c-16  
+0000000000000018 x3+8     c-16  c+16  r6 (x6) s     u     c-16  c-16  c-16  c-16  c-16  c-16  
+000000000000001c x3+8     c-16  c+16  exp   c-16  u     c-16  c-16  c-16  c-16  c-16  c-16  
+
+
+File: frame32.o
+Contents of the .eh_frame section:
+
+
+00000000 00000014 00000000 CIE "zR" cf=1 df=-4 ra=8
+   LOC   CFA      ra    
+00000000 esp+4    c-4   
+
+00000018 0000004c 0000001c FDE cie=00000000 pc=00000000..00000020
+   LOC   CFA      eax   ebx   ebp   edi   ra    st1   st4   st5   st6   mm2   r63   
+00000000 esp+4    u     u     u     u     c-4   u     u     u     u     u     u     
+00000004 esp+4    u     vexp  u     u     c-4   u     u     u     u     u     u     
+00000008 esp+4    u     vexp  exp   u     c-4   u     u     u     u     u     u     
+0000000c exp      u     vexp  exp   u     c-4   u     u     u     u     u     u     
+00000010 exp      c-8   vexp  exp   c-8   c-4   c-8   c-8   c-8   c-8   c-8   c-8   
+00000014 ebx+8    c-8   c+8   exp   c-8   c-4   c-8   c-8   c-8   c-8   c-8   c-8   
+00000018 ebx+8    c-8   c+8   r6 (esi) s     u     c-8   c-8   c-8   c-8   c-8   c-8   
+0000001c ebx+8    c-8   c+8   exp   c-8   c-4   c-8   c-8   c-8   c-8   c-8   c-8   
+
+Contents of the .debug_frame section:
+
+
+00000000 00000010 ffffffff CIE "" cf=1 df=-4 ra=8
+   LOC   CFA      ra    
+00000000 esp+4    c-4   
+
+00000014 0000004c 00000000 FDE cie=00000000 pc=00000000..00000020
+   LOC   CFA      eax   ebx   ebp   edi   ra    st1   st4   st5   st6   mm2   r63   
+00000000 esp+4    u     u     u     u     c-4   u     u     u     u     u     u     
+00000004 esp+4    u     vexp  u     u     c-4   u     u     u     u     u     u     
+00000008 esp+4    u     vexp  exp   u     c-4   u     u     u     u     u     u     
+0000000c exp      u     vexp  exp   u     c-4   u     u     u     u     u     u     
+00000010 exp      c-8   vexp  exp   c-8   c-4   c-8   c-8   c-8   c-8   c-8   c-8   
+00000014 ebx+8    c-8   c+8   exp   c-8   c-4   c-8   c-8   c-8   c-8   c-8   c-8   
+00000018 ebx+8    c-8   c+8   r6 (esi) s     u     c-8   c-8   c-8   c-8   c-8   c-8   
+0000001c ebx+8    c-8   c+8   exp   c-8   c-4   c-8   c-8   c-8   c-8   c-8   c-8   
+

@@ -60,8 +60,15 @@ impl Art {
         }
     }
 
+    /// The drawing beside the rest of an instruction's bytes: what goes on to a later line.
+    pub fn rest(&self, address: u64) -> String {
+        self.draw(address, true)
+    }
     /// The drawing beside one instruction.
     pub fn row(&self, address: u64) -> String {
+        self.draw(address, false)
+    }
+    fn draw(&self, address: u64, rest: bool) -> String {
         if self.lanes == 0 {
             return String::new();
         }
@@ -72,7 +79,7 @@ impl Art {
             .arrows
             .iter()
             .enumerate()
-            .filter(|(_, a)| a.target == address || a.sources.contains(&address))
+            .filter(|(_, a)| !rest && (a.target == address || a.sources.contains(&address)))
             .collect();
         here.sort_by_key(|(_, a)| column(a));
         let (mut from, mut to) = (false, false);
@@ -96,7 +103,8 @@ impl Art {
         }
         for (i, a) in self.arrows.iter().enumerate() {
             let beside = here.iter().any(|(j, _)| *j == i);
-            if a.top < address && address < a.bottom && !beside {
+            let after = a.top < address || rest && a.top == address;
+            if after && address < a.bottom && !beside {
                 cells[column(a)] = ('|', Some(i))
             }
         }

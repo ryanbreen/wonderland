@@ -3,7 +3,7 @@ use bu_elf::{
     cli::*,
     debug::{self, Request, Tool},
     names::{self as spelling, Names},
-    Elf, Section,
+    targets, Elf, Section,
 };
 use std::{
     borrow::Cow, cell::RefCell, collections::HashSet, ffi::OsStr, ffi::OsString, fs, io::Write,
@@ -110,8 +110,6 @@ const REPORTS: [&str; 23] = [
     "ctf",
     "sframe",
 ];
-const INFO: &str = "Formats: elf64-littleaarch64 and elf64-x86-64, in ELF files and in ar archives.
-Disassembly: aarch64 (the A64 instructions).";
 
 fn options() -> Vec<Spec> {
     [&TABLE[..], &spelling::SPECS, &debug::SPECS].concat()
@@ -141,6 +139,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 struct View<'a, 'e> {
     a: &'e Args<'a>,
     e: &'e Elf<'a>,
+    /// The machine that the code is read for.
+    machine: u16,
     names: &'e Names,
     adjust: u64,
     lo: u64,
@@ -183,7 +183,7 @@ impl<'a> View<'a, '_> {
 
 /// The sections that the reports are about, which leave out the file's own tables.
 fn shown(s: &Section) -> bool {
-    s.visible() || s.kind == 17
+    s.visible()
 }
 
 fn refused(a: &Args, option: &str, message: &str) -> std::io::Error {
@@ -221,6 +221,10 @@ impl Setup {
         View {
             a,
             e,
+            machine: a
+                .get("architecture")
+                .and_then(targets::machine)
+                .map_or(e.machine, |(machine, _)| machine),
             names: &self.names,
             adjust: self.adjust,
             lo: self.lo,
@@ -232,7 +236,7 @@ impl Setup {
 
 fn execute(a: &Args, w: &mut dyn Write) -> Result {
     if a.has("info") {
-        return writeln!(w, "{INFO}");
+        return write!(w, "{}", targets::info());
     }
     let links = a.has("process-links");
     if a.last(&REPORTS).is_none() && !links {
@@ -243,12 +247,6 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
     }
     if a.has("E") && !matches!(a.get("E"), Some(b"B" | b"L")) {
         return Err(refused(a, "E", "unrecognized type"));
-    }
-    // ELF names its own machine, so another one changes nothing.
-    let foreign = a.get("architecture").filter(|m| !m.starts_with(b"aarch64"));
-    if let Some(name) = foreign {
-        let name = String::from_utf8_lossy(name);
-        bu_sys::eprintln!("objdump: can't use supplied machine {name}")
     }
     if let Some(color) = a.get("disassembler-color") {
         code::colors(a, "disassembler-color", Some(color))?;
@@ -284,7 +282,13 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
                 let v = setup.view(a, &linked);
                 failed |= !object(&v, &setup.request, link.name(), None, true, w)?
             } else {
-                debug::report(&setup.request, &linked, Some(link.name()), Tool::Objdump, w)?
+                debug::report(
+                    &setup.request,
+                    (&linked, Some(e)),
+                    Some(link.name()),
+                    Tool::Objdump,
+                    w,
+                )?;
             }
         }
         let v = setup.view(a, e);
@@ -310,7 +314,7 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
         missing = true;
     }
     match result {
-        Ok(()) if missing || foreign.is_some() => Err(bad("")),
+        Ok(()) if missing => Err(bad("")),
         other => other,
     }
 }
@@ -340,7 +344,7 @@ fn object(
     if banner {
         writeln!(w)?;
         w.write_all(file)?;
-        writeln!(w, ":     file format {}", headers::format(e).0)?;
+        writeln!(w, ":     file format {}", targets::of(e).name)?;
     }
     if all || a.has("archive-headers") {
         match &archive {
@@ -380,7 +384,12 @@ fn object(
         writeln!(w, "\n")?
     }
     let origin = titled.then_some(file);
-    debug::report(request, e, origin, Tool::Objdump, w)?;
+    debug::report(request, (e, None), origin, Tool::Objdump, w)?;
+    if e.is_raw() && request.any {
+        w.flush()?;
+        let end = b" does not contain any dwarf debug information";
+        tell(&[b"objdump: Warning: File ", file, end].concat())?;
+    }
     if a.has("ctf") {
         done &= section(v, file, a.get("ctf").unwrap_or(b".ctf"), Kind::Ctf, w)?
     }
@@ -421,8 +430,8 @@ fn object(
         let Some(data) = &data else {
             return Ok(None);
         };
-        let debug = bu_dwarf::Debug::parse(|name| data.get(name));
-        source::Source::new(a, debug, age).map(Some)
+        let debug = bu_dwarf::Debug::parse(!e.layout.little, |name| data.get(name));
+        source::Source::new(a, e, debug, age).map(Some)
     };
     let disassembly = ["disassemble", "disassemble-all", "source", "source-comment"];
     let disassembly = a.last(&disassembly).is_some();
@@ -433,10 +442,8 @@ fn object(
         if e.kind == 1 || !e.sections.iter().any(|s| s.kind == 6) {
             writeln!(w, "DYNAMIC RELOCATION RECORDS")?;
             complain_about(file, "not a dynamic object", w)?;
-            bu_sys::eprintln!(
-                "objdump: failed to read relocs in: {}\nobjdump: error message was: invalid operation",
-                String::from_utf8_lossy(file)
-            );
+            tell(&[b"objdump: failed to read relocs in: ", file].concat())?;
+            bu_sys::eprintln!("objdump: error message was: invalid operation");
             done = false
         } else {
             tables::relocations(v, true, &versions, None, w)?
@@ -446,6 +453,19 @@ fn object(
         tables::contents(v, w)?
     }
     if disassembly {
+        // The code is that of the machine of -m, or of the file's own one without it.
+        let name = a.get("architecture");
+        if let Some(name) = name.filter(|name| targets::machine(name).is_none()) {
+            w.flush()?;
+            let name = String::from_utf8_lossy(name);
+            bu_sys::eprintln!("objdump: can't use supplied machine {name}");
+            done = false
+        }
+        if v.machine == 0 {
+            w.flush()?;
+            bu_sys::eprintln!("objdump: can't disassemble for architecture UNKNOWN!\n");
+            return Ok(false);
+        }
         code::Code::new(v, source()?)?.run(w)?
     }
     Ok(done)
@@ -453,9 +473,7 @@ fn object(
 
 fn complain_about(file: &[u8], message: &str, w: &mut dyn Write) -> Result {
     w.flush()?;
-    let mut err = bu_sys::messages().lock();
-    err.write_all(&[b"objdump: ", file, b": "].concat())?;
-    writeln!(err, "{message}")
+    tell(&[b"objdump: ", file, b": ", message.as_bytes()].concat())
 }
 
 #[derive(PartialEq)]
@@ -492,7 +510,7 @@ fn section(v: &View, file: &[u8], name: &[u8], kind: Kind, w: &mut dyn Write) ->
     };
     w.flush()?;
     if let Some(text) = problem.filter(|t| !t.is_empty()) {
-        bu_sys::eprintln!("objdump: {text}")
+        tell(format!("objdump: {text}").as_bytes())?
     }
     complain_about(file, "file format not recognized", w)?;
     Ok(false)

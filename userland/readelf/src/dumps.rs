@@ -235,7 +235,7 @@ fn ctf(v: &View, index: usize, w: &mut dyn Write) -> Result<bool> {
     )?;
     if let Err(text) = result {
         w.flush()?;
-        bu_sys::eprintln!("readelf: Error: {text}");
+        tell(format!("readelf: Error: {text}").as_bytes())?;
     }
     Ok(true)
 }

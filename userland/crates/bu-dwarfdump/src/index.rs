@@ -3,7 +3,7 @@ use super::*;
 
 // DWARF package format §7.3.5. Version 2 numbers differ from DWARF 5.
 pub(super) fn package(obj: &Object, sec: &Section, out: Out, warn: &mut dyn FnMut(&str)) -> Res {
-    let mut r = Reader::new(&sec.data);
+    let mut r = Reader::new(&sec.data, obj.big);
     if r.data.len() <= 16 {
         warn(&format!(
             "Section {} is too small to contain a CU/TU header",
@@ -25,7 +25,7 @@ pub(super) fn package(obj: &Object, sec: &Section, out: Out, warn: &mut dyn FnMu
     let indices = r.take(slots.checked_mul(4).ok_or(Bad)?)?;
     let stride = cols.checked_mul(4).ok_or(Bad)?;
     let ids = r.take(stride)?;
-    let mut names = Reader::new(ids);
+    let mut names = Reader::new(ids, obj.big);
     let mut columns = String::new();
     while !names.data.is_empty() {
         let id = names.num(4)?;
@@ -45,8 +45,8 @@ pub(super) fn package(obj: &Object, sec: &Section, out: Out, warn: &mut dyn FnMu
     for label in ["Offset", "Size"] {
         let data = r.take(stride.checked_mul(rows).ok_or(Bad)?)?;
         writeln!(out, "  {label} table\n  slot  dwo_id            {columns}")?;
-        let mut hashes = Reader::new(hashes);
-        let mut indices = Reader::new(indices);
+        let mut hashes = Reader::new(hashes, obj.big);
+        let mut indices = Reader::new(indices, obj.big);
         let mut seen = std::collections::BTreeSet::new();
         for slot in 0..slots {
             let hash = hashes.num(8)?;
@@ -57,7 +57,7 @@ pub(super) fn package(obj: &Object, sec: &Section, out: Out, warn: &mut dyn FnMu
             if idx > rows || !seen.insert(idx) {
                 return Err(Bad);
             }
-            let mut row = Reader::at(data, ((idx - 1) * stride) as u64)?;
+            let mut row = Reader::at(data, ((idx - 1) * stride) as u64, obj.big)?;
             write!(out, "  [{slot:3}] {}", hex(hash))?;
             for _ in 0..cols {
                 write!(out, "{:9}", row.num(4)?)?
@@ -72,6 +72,7 @@ pub(super) fn package(obj: &Object, sec: &Section, out: Out, warn: &mut dyn FnMu
 // GDB index format, versions 7 and 8. The constant pool holds both
 // NUL-terminated names and vectors of packed CU references.
 pub(super) fn gdb(mut r: Reader, out: Out) -> Res {
+    r.big = false;
     let version = r.num(4)?;
     writeln!(out, "Version {version}\n")?;
     let mut offsets = [0; 5];
@@ -84,8 +85,10 @@ pub(super) fn gdb(mut r: Reader, out: Out) -> Res {
     r.take(offsets[0] - r.pos)?;
     let mut parts = Vec::new();
     for pair in offsets.windows(2) {
+        // The index has its low bytes first on every machine.
         parts.push(Reader::new(
             r.take(pair[1].checked_sub(pair[0]).ok_or(Bad)?)?,
+            false,
         ))
     }
     let pool = r.data;
@@ -131,7 +134,7 @@ pub(super) fn gdb(mut r: Reader, out: Out) -> Res {
         if name == 0 && vector == 0 {
             continue;
         }
-        let mut entries = Reader::at(pool, vector)?;
+        let mut entries = Reader::at(pool, vector, false)?;
         let n = entries.num(4)?;
         budget = budget.checked_sub(n as usize).ok_or(Bad)?;
         write!(out, "[{i:3}] ")?;
