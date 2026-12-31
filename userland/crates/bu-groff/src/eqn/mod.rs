@@ -339,19 +339,23 @@ impl Eqn<'_> {
                     self.complain(&name, here, "the equation has no '.EN'");
                     self.open = true;
                 }
-                if let Some(equation) = self.equation(&body, &name, here + 1, 0) {
+                let count = body.matches('\n').count();
+                let equation = self.equation(&body, &name, here + 1, 0);
+                if !self.state.markup {
+                    let next = here + count + usize::from(equation.is_none());
+                    if let Some(equation) = &equation {
+                        out += &equation.before;
+                    }
+                    out += &format!(".lf {next}\n");
+                }
+                if let Some(equation) = equation {
                     set = true;
-                    out += &equation.before;
                     if self.state.web {
                         out += &displayed(&equation.text, arguments);
                     } else {
                         out += &equation.text;
                     }
                     out.push('\n');
-                }
-                let count = body.matches('\n').count();
-                if !self.state.markup {
-                    out += &format!(".lf {}\n", here + count + 1);
                 }
                 out += end.unwrap_or(".EN");
                 out.push('\n');

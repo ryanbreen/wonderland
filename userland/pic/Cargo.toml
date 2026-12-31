@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-groff = { path = "../crates/bu-groff" }
+bu-sys = { path = "../crates/bu-sys" }
 
 [lints]
 workspace = true

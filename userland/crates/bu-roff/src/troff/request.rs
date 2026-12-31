@@ -1,6 +1,6 @@
 //! The requests of groff(7).
 use super::{
-    input::{text, Item, Kind, Tok},
+    input::{Item, Kind, Text, Tok},
     layout::{quantum, Env},
     locale,
     page::Diversion,
@@ -337,6 +337,9 @@ impl Troff<'_> {
         let mut name = String::new();
         while let Tok::Char(c) | Tok::Quoted(c) = self.tok {
             name.push(c);
+            if !self.hold {
+                self.plain_run(|c| c > ' ', |c| name.push(c));
+            }
             self.next();
         }
         name
@@ -479,7 +482,33 @@ impl Troff<'_> {
         })
     }
 
+    /// `.nr`
+    fn assign(&mut self) {
+        let name = self.word();
+        self.skip_spaces();
+        if name.is_empty() || self.ended() {
+            return;
+        }
+        let old = self.value(&name);
+        if let Some(value) = self.number_from('u', Some(old)) {
+            self.set_register(&name, value);
+            if let Some(step) = self.optional('u', 0) {
+                self.set_step(&name, step);
+            }
+        }
+    }
+
     fn perform(&mut self, name: &str) {
+        if name == "nr" {
+            return self.assign();
+        }
+        // Most requests in a text are these, and leave the characters as they are.
+        if !matches!(
+            name,
+            "" | "br" | "sp" | "ti" | "in" | "ne" | "ft" | "ps" | "ds" | "if" | "ie" | "el"
+        ) {
+            self.ready.forget();
+        }
         match name {
             "" => (),
             "br" if self.in_link() => self.break_link(),
@@ -913,20 +942,6 @@ impl Troff<'_> {
                     .insert(key, value);
                 }
             }
-            "nr" => {
-                let name = self.word();
-                self.skip_spaces();
-                if name.is_empty() || self.ended() {
-                    return;
-                }
-                let old = self.value(&name);
-                if let Some(value) = self.number_from('u', Some(old)) {
-                    self.set_register(&name, value);
-                    if let Some(step) = self.optional('u', 0) {
-                        self.set_step(&name, step);
-                    }
-                }
-            }
             "af" => {
                 let name = self.word();
                 let format = self.word();
@@ -1158,7 +1173,7 @@ impl Troff<'_> {
                     let mut items = vec![Item::Loop];
                     items.append(&mut self.block());
                     self.tok = Tok::Newline;
-                    self.push(items.into(), Kind::Loop, "", None);
+                    self.push(Text::from(items), Kind::Loop, "", None);
                 }
             }
             "break" | "continue" => {
@@ -1392,7 +1407,7 @@ impl Troff<'_> {
 
     fn call_end(&mut self, end: &str) {
         if !end.is_empty() && self.names.contains_key(end) {
-            self.push_text(text(&format!("{}{end}\n", self.env.control)));
+            self.push_str(format!("{}{end}\n", self.env.control));
         }
     }
 

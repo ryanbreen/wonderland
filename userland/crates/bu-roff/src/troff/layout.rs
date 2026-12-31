@@ -578,6 +578,10 @@ impl Troff<'_> {
 
     /// Add `self.tok` to the line under construction.
     pub(crate) fn add(&mut self) {
+        // Most of a document is this.
+        if let (Tok::Char(c), None, None) = (&self.tok, self.field, self.env.hyphen_char) {
+            return self.add_char(*c);
+        }
         match self.tok.clone() {
             Tok::Char(c) => {
                 if let Some((_, pad)) = self.field.filter(|(delimiter, _)| *delimiter == c) {
@@ -654,7 +658,15 @@ impl Troff<'_> {
         if !self.characters.is_empty() && self.add_defined(c.encode_utf8(&mut [0; 4])) {
             return;
         }
+        let cast = self.cast_of(c);
+        if let Some(glyph) = cast.and_then(|cast| self.ready.get(&cast)) {
+            self.characters_read += 1;
+            return self.append(Node::Glyph(glyph));
+        }
         if let Some(node) = self.character(c) {
+            if let (Some(cast), Node::Glyph(glyph)) = (cast, &node) {
+                self.ready.keep(cast, glyph.clone());
+            }
             self.append(node);
         }
     }
@@ -1131,6 +1143,9 @@ impl Troff<'_> {
     /// A word that is divided keeps its other divisions, although the
     /// patterns would find others in what is left of it.
     fn keep_divisions(&self, rest: &mut Vec<Node>) {
+        if matches!(rest.first(), None | Some(Node::Space { breaks: true, .. })) {
+            return;
+        }
         let mut word: Vec<Node> = self
             .env
             .partial
@@ -1195,7 +1210,8 @@ impl Troff<'_> {
             .iter()
             .take_while(|n| matches!(n, Node::Space { breaks: true, .. } | Node::Break))
             .count();
-        self.env.partial.nodes = rest[skipped..].to_vec();
+        rest.drain(..skipped);
+        self.env.partial.nodes = rest;
         self.env.partial.fresh = self.env.partial.nodes.is_empty();
         self.env.partial.width = width(&self.env.partial.nodes);
         self.finish(line, true, point.hyphen);

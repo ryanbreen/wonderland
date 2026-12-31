@@ -101,12 +101,12 @@ impl Troff<'_> {
             self.fault = Some(Fault::Failed);
             return;
         }
-        let call: Vec<Item> = super::input::text(&format!("{}{name}\n", self.env.control));
+        let call = format!("{}{name}\n", self.env.control);
         let hold = std::mem::take(&mut self.hold);
         let floor = std::mem::replace(&mut self.floor, self.frames.len());
         let tok = self.tok.clone();
         self.nested += 1;
-        self.push(call.into(), Kind::Text, "", None);
+        self.push(call, Kind::Text, "", None);
         self.run();
         self.nested -= 1;
         self.tok = tok;

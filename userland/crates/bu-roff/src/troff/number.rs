@@ -1,10 +1,6 @@
 //! Numeric expressions, registers, and their formats (groff(7), "Numerical
 //! expressions" and "Registers").
-use super::{
-    input::{text, Item, Tok},
-    look::Mount,
-    Troff, POINT,
-};
+use super::{input::Tok, look::Mount, Troff, POINT};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Register {
@@ -200,9 +196,7 @@ impl Troff<'_> {
         scale: char,
         old: Option<i64>,
     ) -> Option<i64> {
-        let mut items = text(expression);
-        items.push(Item::Char('\n'));
-        self.push_text(items);
+        self.push_str(format!("{expression}\n"));
         let tok = self.tok.clone();
         self.next();
         let value = self.number_from(scale, old);
@@ -229,7 +223,7 @@ impl Troff<'_> {
         // of a bad one is text.
         let closed = self.tok == open && self.level == level;
         if !closed && matches!(self.tok, Tok::Newline | Tok::Eof) {
-            self.push_text(text("\n"));
+            self.push_str("\n");
         }
         value
     }
@@ -258,13 +252,13 @@ impl Troff<'_> {
     }
 
     fn register(&mut self, name: &str) -> &mut Register {
-        let index = *self
-            .register_names
-            .entry(name.to_owned())
-            .or_insert_with(|| {
-                self.registers.push(Register::default());
-                self.registers.len() - 1
-            });
+        let known = self.register_names.get(name).copied();
+        let index = known.unwrap_or_else(|| {
+            self.registers.push(Register::default());
+            let index = self.registers.len() - 1;
+            self.register_names.insert(name.to_owned(), index);
+            index
+        });
         &mut self.registers[index]
     }
 
@@ -334,6 +328,10 @@ impl Troff<'_> {
 
     /// The registers that report the formatter's own state.
     fn computed(&self, name: &str) -> Option<String> {
+        // Those of a document seldom begin like these, or are as short and in small letters.
+        if !name.starts_with(['.', '%', '$', 'a', 'n', 't', 'c', 'y', 'm', 'd', 'h', 's']) {
+            return None;
+        }
         let env = &self.env;
         let yes = |b: bool| i64::from(b);
         let flow = self.diversions.last();
@@ -471,6 +469,9 @@ impl Troff<'_> {
 
 /// A number in one of the formats of `.af`: `1`, `01`, `i`, `I`, `a`, or `A`.
 pub(crate) fn formatted(value: i64, format: &str) -> String {
+    if format.is_empty() {
+        return value.to_string();
+    }
     let sign = if value < 0 { "-" } else { "" };
     let n = value.unsigned_abs();
     match format.chars().next() {

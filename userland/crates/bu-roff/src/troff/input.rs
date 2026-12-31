@@ -63,8 +63,57 @@ pub(crate) enum Kind {
     Loop,
 }
 
+/// What a frame reads: stored text, or characters as they came from a file.
+pub(crate) enum Source {
+    Stored(Text),
+    Plain(String),
+}
+
+impl From<Text> for Source {
+    fn from(items: Text) -> Self {
+        Self::Stored(items)
+    }
+}
+
+impl From<String> for Source {
+    fn from(characters: String) -> Self {
+        Self::Plain(characters)
+    }
+}
+
+impl Source {
+    /// The element at a place, and how far it is to the next one.
+    fn at(&self, pos: usize) -> Option<(Item, usize)> {
+        match self {
+            Self::Stored(items) => Some((items.get(pos)?.clone(), 1)),
+            Self::Plain(characters) => {
+                let byte = *characters.as_bytes().get(pos)?;
+                if byte.is_ascii() {
+                    return Some((Item::Char(char::from(byte)), 1));
+                }
+                let c = characters.get(pos..)?.chars().next()?;
+                Some((Item::Char(c), c.len_utf8()))
+            }
+        }
+    }
+
+    /// The same when it is an ASCII character, which is one step long.
+    fn ascii(&self, pos: usize) -> Option<char> {
+        match self {
+            Self::Stored(items) => match items.get(pos)? {
+                Item::Char(c) if c.is_ascii() => Some(*c),
+                _ => None,
+            },
+            Self::Plain(characters) => {
+                let byte = *characters.as_bytes().get(pos)?;
+                byte.is_ascii().then(|| char::from(byte))
+            }
+        }
+    }
+}
+
 pub(crate) struct Frame {
-    items: Text,
+    items: Source,
     pos: usize,
     pub kind: Kind,
     /// The name and arguments of a macro or string call.
@@ -84,14 +133,20 @@ impl Frame {
 }
 
 impl Troff<'_> {
-    pub(crate) fn push(&mut self, items: Text, kind: Kind, name: &str, args: Option<Vec<Text>>) {
+    pub(crate) fn push(
+        &mut self,
+        items: impl Into<Source>,
+        kind: Kind,
+        name: &str,
+        args: Option<Vec<Text>>,
+    ) {
         if self.frames.len() >= DEPTH {
             self.say("fatal error: input stack limit exceeded (probable infinite loop)");
             self.fault = Some(Fault::Failed);
             return;
         }
         self.frames.push(Frame {
-            items,
+            items: items.into(),
             pos: 0,
             kind,
             name: name.to_owned(),
@@ -101,7 +156,11 @@ impl Troff<'_> {
     }
 
     pub(crate) fn push_text(&mut self, items: Vec<Item>) {
-        self.push(items.into(), Kind::Text, "", None);
+        self.push(Text::from(items), Kind::Text, "", None);
+    }
+
+    pub(crate) fn push_str(&mut self, text: impl Into<String>) {
+        self.push(text.into(), Kind::Text, "", None);
     }
 
     /// The next element of the input, before any interpretation.
@@ -111,15 +170,14 @@ impl Troff<'_> {
         }
         while self.frames.len() > self.floor {
             let frame = self.frames.last_mut()?;
-            if let Some(item) = frame.items.get(frame.pos) {
-                frame.pos += 1;
+            if let Some((item, step)) = frame.items.at(frame.pos) {
+                frame.pos += step;
                 if frame.kind == Kind::File {
                     self.line = frame.line;
-                    if *item == Item::Char('\n') {
+                    if item == Item::Char('\n') {
                         frame.line += 1;
                     }
                 }
-                let item = item.clone();
                 self.level = self.frames.len();
                 return Some(item);
             }
@@ -133,15 +191,45 @@ impl Troff<'_> {
     }
 
     /// The element `raw` would return, without taking it.
-    fn peek(&self) -> Option<&Item> {
+    fn peek(&self) -> Option<Item> {
         self.frames[self.floor..]
             .iter()
             .rev()
-            .find_map(|f| f.items.get(f.pos))
+            .find_map(|f| f.items.at(f.pos))
+            .map(|(item, _)| item)
+    }
+
+    /// Take the characters that come next in the frame being read and that `plain`
+    /// accepts. None of them is a newline or an escape character.
+    pub(crate) fn plain_run(
+        &mut self,
+        mut plain: impl FnMut(char) -> bool,
+        mut take: impl FnMut(char),
+    ) {
+        if self.fault.is_some() || self.frames.len() <= self.floor {
+            return;
+        }
+        let Some(frame) = self.frames.last_mut() else {
+            return;
+        };
+        let start = frame.pos;
+        while let Some(c) = frame.items.ascii(frame.pos) {
+            if c == '\n' || Some(c) == self.escape || !plain(c) {
+                break;
+            }
+            take(c);
+            frame.pos += 1;
+        }
+        if frame.pos > start {
+            if frame.kind == Kind::File {
+                self.line = frame.line;
+            }
+            self.level = self.frames.len();
+        }
     }
 
     pub(crate) fn peek_is(&self, c: char) -> bool {
-        self.peek() == Some(&Item::Char(c))
+        self.peek() == Some(Item::Char(c))
     }
 
     /// Skip a comment up to its newline.
@@ -164,7 +252,7 @@ impl Troff<'_> {
                 return Some((item, false));
             }
             let level = self.level;
-            let Some(&Item::Char(next)) = self.peek() else {
+            let Some(Item::Char(next)) = self.peek() else {
                 return Some((item, true));
             };
             match next {
@@ -207,13 +295,13 @@ impl Troff<'_> {
     /// The rest of the line in copy mode, without its newline.
     pub(crate) fn copy_line(&mut self) -> Vec<Item> {
         let mut out = Vec::new();
-        while let Some((item, _)) = self.copy() {
-            if item == Item::Char('\n') {
-                break;
+        loop {
+            self.plain_run(|_| true, |c| out.push(Item::Char(c)));
+            match self.copy() {
+                None | Some((Item::Char('\n'), _)) => return out,
+                Some((item, _)) => out.push(item),
             }
-            out.push(item);
         }
-        out
     }
 
     /// A string request's value: one opening quote keeps leading spaces.
@@ -302,6 +390,7 @@ impl Troff<'_> {
             Some((Item::Char('['), _)) => {
                 let mut name = String::new();
                 let mut depth = 0;
+                self.plain_run(|c| c != '[' && c != ']', |c| name.push(c));
                 while let Some((item, _)) = self.named() {
                     match item {
                         Item::Char('\n') => break,
@@ -328,7 +417,7 @@ impl Troff<'_> {
                 return Some(next);
             }
             self.raw();
-            self.push([next.0].into(), Kind::Text, "", None);
+            self.push(Text::from([next.0]), Kind::Text, "", None);
         }
     }
 
@@ -342,31 +431,31 @@ impl Troff<'_> {
         match code {
             'n' => {
                 let sign = match self.peek() {
-                    Some(&Item::Char(c @ ('+' | '-'))) => {
+                    Some(Item::Char(c @ ('+' | '-'))) => {
                         self.raw();
                         Some(c)
                     }
                     _ => None,
                 };
                 let name = self.name();
-                if !name.is_empty() && !self.has_register(&name) {
+                if !name.is_empty() && self.warnings.has("reg") && !self.has_register(&name) {
                     self.warn_undefined("reg", "register", &name);
                 }
                 if let Some(sign) = sign {
                     self.step(&name, sign);
                 }
                 let value = self.register_text(&name);
-                self.push_text(text(&value));
+                self.push_str(value);
             }
             'g' => {
                 let name = self.name();
                 let format = self.format_of(&name);
-                self.push_text(text(&format));
+                self.push_str(format);
             }
             'V' => {
                 let name = self.name();
                 let value = std::env::var(name).unwrap_or_default();
-                self.push_text(text(&value));
+                self.push_str(value);
             }
             '*' => {
                 let whole = self.name();
@@ -418,9 +507,32 @@ impl Troff<'_> {
 
     /// Read the next token into `self.tok`.
     pub(crate) fn next(&mut self) {
-        if !std::mem::take(&mut self.hold) {
-            self.tok = self.token();
+        if std::mem::take(&mut self.hold) {
+            return;
         }
+        self.tok = match self.plain() {
+            Some(c) => Tok::Char(c),
+            None => self.token(),
+        };
+    }
+
+    /// The next character when it is one that only stands for itself, which most are.
+    fn plain(&mut self) -> Option<char> {
+        let depth = self.frames.len();
+        if self.fault.is_some() || depth <= self.floor {
+            return None;
+        }
+        let frame = self.frames.last_mut()?;
+        let c = frame.items.ascii(frame.pos)?;
+        if c <= ' ' || Some(c) == self.escape {
+            return None;
+        }
+        frame.pos += 1;
+        if frame.kind == Kind::File {
+            self.line = frame.line;
+        }
+        self.level = depth;
+        Some(c)
     }
 
     fn token(&mut self) -> Tok {
@@ -460,7 +572,7 @@ impl Troff<'_> {
         while self.peek_is('E') {
             self.raw();
         }
-        if let Some(&Item::Char('f' | 's' | 'm' | 'M' | 'F' | 'H' | 'S' | 'k')) = self.peek() {
+        if let Some(Item::Char('f' | 's' | 'm' | 'M' | 'F' | 'H' | 'S' | 'k')) = self.peek() {
             self.touched = true;
         }
         let Some(item) = self.raw() else {
@@ -630,19 +742,19 @@ impl Troff<'_> {
                 let nodes = self.delimited_nodes();
                 let width: i64 = nodes.iter().map(Node::width).sum();
                 self.width_registers(&nodes);
-                self.push_text(text(&width.to_string()));
+                self.push_str(width.to_string());
                 return None;
             }
             'A' => {
                 let name = self.delimited_text();
                 let valid = !name.is_empty() && !name.contains([' ', '\t']);
-                self.push_text(text(if valid { "1" } else { "0" }));
+                self.push_str(if valid { "1" } else { "0" });
                 return None;
             }
             'B' => {
                 let text_ = self.delimited_text();
                 let valid = self.measure(&text_, 'u').is_some();
-                self.push_text(text(if valid { "1" } else { "0" }));
+                self.push_str(if valid { "1" } else { "0" });
                 return None;
             }
             'o' => {
@@ -710,7 +822,7 @@ impl Troff<'_> {
         while let Some((item, _)) = self.copy() {
             match item {
                 Item::Char('\n') => {
-                    self.push_text(text("\n"));
+                    self.push_str("\n");
                     break;
                 }
                 Item::Char(c) if c == open && self.level == level => break,
@@ -731,7 +843,7 @@ impl Troff<'_> {
         let (open, level) = (self.tok.clone(), self.level);
         let nodes = self.nodes_until(&open, level);
         if self.tok == Tok::Newline {
-            self.push_text(text("\n"));
+            self.push_str("\n");
         }
         nodes
     }
@@ -985,7 +1097,7 @@ impl Troff<'_> {
                 name = Some(special.clone());
             }
             if matches!(self.tok, Tok::Newline | Tok::Eof) {
-                self.push_text(text("\n"));
+                self.push_str("\n");
                 break;
             }
             self.add();

@@ -68,6 +68,14 @@ impl Troff<'_> {
         self.command(text);
     }
 
+    /// The same for a command with something in it.
+    fn say_all(&mut self, text: std::fmt::Arguments<'_>) {
+        if self.wanted() {
+            let _ = self.out.write_fmt(text);
+            self.out.push(b'\n');
+        }
+    }
+
     /// A command on a line of its own.
     fn command(&mut self, text: &str) {
         if self.wanted() {
@@ -145,39 +153,43 @@ impl Troff<'_> {
             web,
             ..Page::default()
         };
-        self.command(&format!("p{}", self.page_number));
+        let page = self.page_number;
+        self.say_all(format_args!("p{page}"));
     }
 
     /// The page ends, and more follow.
     pub(crate) fn finish_output(&mut self) {
         self.flush_word();
-        self.command(&format!("V{}", self.top.length));
+        let length = self.top.length;
+        self.say_all(format_args!("V{length}"));
     }
 
     fn flush_word(&mut self) {
         if !self.page.word.is_empty() {
-            let word = std::mem::take(&mut self.page.word);
+            let mut word = std::mem::take(&mut self.page.word);
             match self.page.word_track {
-                0 => self.command(&format!("t{word}")),
-                track => self.command(&format!("u{track} {word}")),
+                0 => self.say_all(format_args!("t{word}")),
+                track => self.say_all(format_args!("u{track} {word}")),
             }
+            word.clear();
+            self.page.word = word;
         }
     }
 
     /// Move the driver to a place.
     fn reach(&mut self, h: i64, v: i64) {
         match self.page.at {
-            None => self.command(&format!("V{v}\nH{h}")),
+            None => self.say_all(format_args!("V{v}\nH{h}")),
             Some((x, y)) => {
                 match h - x {
                     0 => (),
-                    d if d > 0 && d < h => self.command(&format!("h{d}")),
-                    _ => self.command(&format!("H{h}")),
+                    d if d > 0 && d < h => self.say_all(format_args!("h{d}")),
+                    _ => self.say_all(format_args!("H{h}")),
                 }
                 match v - y {
                     0 => (),
-                    d if d > 0 && d < v => self.command(&format!("v{d}")),
-                    _ => self.command(&format!("V{v}")),
+                    d if d > 0 && d < v => self.say_all(format_args!("v{d}")),
+                    _ => self.say_all(format_args!("V{v}")),
                 }
             }
         }
@@ -198,9 +210,9 @@ impl Troff<'_> {
                 Some(Some(Mount::Style(name))) => name.to_string(),
                 _ => style.font.name().to_owned(),
             };
-            self.command(&format!("x font {at} {name}"));
+            self.say_all(format_args!("x font {at} {name}"));
         }
-        self.command(&format!("f{at}"));
+        self.say_all(format_args!("f{at}"));
         self.page.font = Some(style.font);
         if self.page.slant != 0 {
             self.command("x Slant 0");
@@ -215,7 +227,7 @@ impl Troff<'_> {
                 true => 10,
                 false => i64::from(style.size),
             };
-            self.command(&format!("s{size}"));
+            self.say_all(format_args!("s{size}"));
             self.page.size = Some(style.size);
             self.page.height = 0;
         }
@@ -223,7 +235,7 @@ impl Troff<'_> {
 
     fn say_shape(&mut self, style: &Style) {
         if self.page.slant != style.slant {
-            self.command(&format!("x Slant {}", style.slant));
+            self.say_all(format_args!("x Slant {}", style.slant));
             self.page.slant = style.slant;
         }
         if self.page.height != style.height {
@@ -232,7 +244,7 @@ impl Troff<'_> {
             } else {
                 style.height
             };
-            self.command(&format!("x Height {height}"));
+            self.say_all(format_args!("x Height {height}"));
             self.page.height = style.height;
         }
     }
@@ -305,8 +317,8 @@ impl Troff<'_> {
                 self.page.at = Some((h + glyph.width, v));
             }
             None => match glyph.text.strip_prefix('\0') {
-                Some(code) => self.command(&format!("N{code}")),
-                None => self.command(&format!("C{}", glyph.text)),
+                Some(code) => self.say_all(format_args!("N{code}")),
+                None => self.say_all(format_args!("C{}", glyph.text)),
             },
         }
     }
@@ -317,7 +329,7 @@ impl Troff<'_> {
         self.say_colors(&shape.style);
         self.say_size(&shape.style);
         let numbers: String = shape.numbers.iter().map(|n| format!(" {n}")).collect();
-        self.command(&format!("D{}{numbers}", shape.kind));
+        self.say_all(format_args!("D{}{numbers}", shape.kind));
         let (h, v) = match shape.kind {
             't' => (h, v),
             _ => (h + shape.width, v + shape.down),
@@ -347,7 +359,7 @@ impl Troff<'_> {
         if self.page.at.is_some() {
             self.reach(h, v);
         }
-        self.command(&format!("n{above} {below}"));
+        self.say_all(format_args!("n{above} {below}"));
         self.page.at = None;
     }
 
@@ -371,7 +383,7 @@ impl Troff<'_> {
                 Node::Glyph(glyph) => self.write_glyph(glyph, h, v, still),
                 Node::Underline(on, style) => {
                     self.prepare(style, h, v);
-                    self.command(&format!("x u {}", i64::from(*on)));
+                    self.say_all(format_args!("x u {}", i64::from(*on)));
                 }
                 Node::Space { breaks, .. } => {
                     self.flush_word();
@@ -414,7 +426,7 @@ impl Troff<'_> {
                 }
                 Node::Special(command, style) => {
                     self.prepare(style, h, v);
-                    self.command(&format!("x X {command}"));
+                    self.say_all(format_args!("x X {command}"));
                 }
                 Node::Link(target) => {
                     let target = target.replace(char::is_control, "");

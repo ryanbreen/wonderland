@@ -121,7 +121,7 @@ struct Source {
     own: bool,
 }
 
-/// The words that mean something, except for the names of macros.
+/// The words that mean something in their order, except for the names of macros.
 const KEYWORDS: &[&str] = &[
     "above",
     "accent",
@@ -411,7 +411,8 @@ impl<'a> Parser<'a> {
     }
 
     fn keyword(&self, word: &str) -> bool {
-        KEYWORDS.contains(&word) && !self.state.undefined.iter().any(|name| name == word)
+        KEYWORDS.binary_search(&word).is_ok()
+            && !self.state.undefined.iter().any(|name| name == word)
     }
 
     fn look(&mut self) -> Parsed<Token> {
@@ -422,9 +423,10 @@ impl<'a> Parser<'a> {
 
     /// Whether the next word is this keyword, which is then taken.
     fn accept(&mut self, word: &str) -> Parsed<bool> {
-        let found = self.look()? == Token::Word(word.into()) && self.keyword(word);
-        if found {
-            self.ahead = None;
+        let token = self.token()?;
+        let found = matches!(&token, Token::Word(it) if it == word) && self.keyword(word);
+        if !found {
+            self.ahead = Some(token);
         }
         Ok(found)
     }

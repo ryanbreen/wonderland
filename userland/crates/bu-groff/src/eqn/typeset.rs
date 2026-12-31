@@ -6,25 +6,15 @@ use super::{
     parse::{Align, Column, Kind, Tree},
     State,
 };
-use std::fmt::Write;
+use std::{collections::HashMap, fmt::Write};
 
 /// What the equations use of roff macros, once in each file.
 ///
-/// `0<` and `0>` keep the font and the size of the text around an equation. `eq*M`
-/// measures a box. `0D` makes a delimiter of the height `0n` around the axis `0a`, from
+/// `0<` and `0>` keep the font and the size of the text around an equation. `0D` makes a delimiter of the height `0n` around the axis `0a`, from
 /// one character or a stack of pieces, which `0P` measures and `0A` adds. `0S` makes a
 /// root sign for what is `0n` high. `eq*X` makes room for an equation in the line.
 pub const MACROS: &str = r#".ds 0< "\R'0f \En[.f]'\fP\R'0F \En[.f]'\R'0p \En[.ps]'\s0\R'0q \En[.ps]'
 .ds 0> "\f[\En[0F]]\f[\En[0f]]\s[\En[0q]u]\s[\En[0p]u]
-.de eq*M
-.nr 0w\\$1 0+\w'\\*[0t\\$1]'
-.nr 0T \\n[rst]-\\n[rsb]
-.nr 0B 0+\\n[rsb]
-.nr 0h\\$1 0>?\\n[rst]
-.nr 0d\\$1 0-\\n[rsb]>?0
-.nr 0k\\$1 0-\\n[ssc]>?0
-.nr 0s\\$1 0+\\n[skw]
-..
 .de 0P
 .nr 0u\\$1 0
 .nr 0v\\$1 0
@@ -38,7 +28,9 @@ pub const MACROS: &str = r#".ds 0< "\R'0f \En[.f]'\fP\R'0F \En[.f]'\R'0p \En[.ps
 .if !'\\$3'-' .as 0t\\$1 \v'\\n[0u\\$2]u'\Z'\[\\$3]'\v'\\n[0v\\$2]u'
 ..
 .de 0D
-.eq*M \\$1
+.nr 0w\\$1 0+\w'\\*[0t\\$1]'
+.nr 0T \\n[rst]-\\n[rsb]
+.nr 0B 0+\\n[rsb]
 .nr 0i 0
 .if \\n[0T]<\\n[0n] .if !'\\$2'-' .if c\[\\$2] .nr 0i 1
 .ie \\n[0i] \{\
@@ -152,6 +144,11 @@ struct Typesetter<'a> {
     /// `mark` is 1 and `lineup` 2.
     marked: usize,
     room: Option<i64>,
+    /// For each box, the box whose registers `0kN` and `0sN` it has as its own. Without
+    /// one, they are 0.
+    leans: HashMap<usize, [Option<usize>; 2]>,
+    /// The size of the next script is wanted in `0zN`.
+    keep: bool,
 }
 
 /// The room between two pieces, as the name of a parameter.
@@ -311,10 +308,29 @@ impl Typesetter<'_> {
     }
 
     fn measure(&mut self, id: usize, exact: bool) {
-        let _ = writeln!(self.out, ".eq*M {id}");
-        if !exact {
-            self.register("k", id, "0");
-            self.register("s", id, "0");
+        let _ = writeln!(
+            self.out,
+            ".nr 0w{id} 0+\\w'\\*[0t{id}]'\n.nr 0h{id} 0>?\\n[rst]\n.nr 0d{id} 0-\\n[rsb]>?0"
+        );
+        if exact {
+            let _ = writeln!(self.out, ".nr 0k{id} 0-\\n[ssc]>?0\n.nr 0s{id} 0+\\n[skw]");
+        }
+        self.leans.insert(id, [Some(id).filter(|_| exact); 2]);
+    }
+
+    /// How far a subscript goes back into a box.
+    fn kern(&self, id: usize) -> String {
+        match self.leans.get(&id) {
+            Some([Some(from), _]) => format!("\\n[0k{from}]"),
+            _ => "0".to_owned(),
+        }
+    }
+
+    /// How far an accent on a box goes to the right.
+    fn skew(&self, id: usize) -> String {
+        match self.leans.get(&id) {
+            Some([_, Some(from)]) => format!("\\n[0s{from}]"),
+            _ => "0".to_owned(),
         }
     }
 
@@ -323,19 +339,18 @@ impl Typesetter<'_> {
         self.register("w", id, width);
         self.register("h", id, height);
         self.register("d", id, depth);
-        self.register("k", id, "0");
-        self.register("s", id, "0");
+        self.leans.insert(id, [None; 2]);
     }
 
     /// The kerning of another box is this one's too.
     fn lean(&mut self, id: usize, from: usize) {
-        self.register("k", id, &format!("\\n[0k{from}]"));
-        self.register("s", id, &format!("\\n[0s{from}]"));
+        let leans = self.leans.get(&from).copied().unwrap_or_default();
+        self.leans.insert(id, leans);
     }
 
     /// Set something in another style, and in the size that goes with it.
-    /// The register `0zN` has the size.
     fn styled(&mut self, tree: &Tree, style: Style, cramped: bool) -> usize {
+        let keep = std::mem::take(&mut self.keep);
         let old = (self.style, self.cramped);
         let steps = (style.max(Style::Text) as usize) - (self.style.max(Style::Text) as usize);
         let steps = match self.state.once {
@@ -356,7 +371,9 @@ impl Typesetter<'_> {
             };
         }
         let id = self.whole(tree);
-        self.register("z", id, "\\n[.ps]");
+        if keep {
+            self.register("z", id, "\\n[.ps]");
+        }
         if steps > 0 {
             let _ = writeln!(self.out, ".ps \\n[0Z{size}]u");
         }
@@ -387,14 +404,16 @@ impl Typesetter<'_> {
             id,
             matches!(items.last(), Some(Item::Glyph(..) | Item::Text(..))),
         );
+        let mut leans = self.leans.get(&id).copied().unwrap_or_default();
         if let Some(Item::Whole(last)) = items.last() {
-            self.register("k", id, &format!("\\n[0k{last}]"));
+            leans[0] = self.leans.get(last).and_then(|leans| leans[0]);
         }
         if items.len() > 1 {
-            self.register("s", id, "0");
+            leans[1] = None;
         }
+        self.leans.insert(id, leans);
         // The boxes in it are as high as they say, which their text need not be.
-        let boxes: Vec<usize> = items
+        let mut boxes: Vec<usize> = items
             .iter()
             .filter_map(|i| match i {
                 Item::Whole(id) => Some(*id),
@@ -414,18 +433,16 @@ impl Typesetter<'_> {
                 let text = self.text(&texts);
                 let part = self.number();
                 self.string(part, &text);
-                let width = format!("\\n[0w{id}]");
                 self.measure(part, false);
-                self.register("w", id, &width);
-                self.register("h", id, &format!("\\n[0h{part}]"));
-                self.register("d", id, &format!("\\n[0d{part}]"));
-            } else {
-                self.register("h", id, "0");
-                self.register("d", id, "0");
+                boxes.insert(0, part);
             }
-            for part in boxes {
-                self.register("h", id, &format!("\\n[0h{id}]>?\\n[0h{part}]"));
-                self.register("d", id, &format!("\\n[0d{id}]>?\\n[0d{part}]"));
+            for side in ["h", "d"] {
+                let of = |part| format!("\\n[0{side}{part}]");
+                let mut all: Vec<String> = boxes.iter().map(of).collect();
+                if !only {
+                    all.insert(0, "0".to_owned());
+                }
+                self.register(side, id, &all.join(">?"));
             }
         }
         id
@@ -552,8 +569,7 @@ impl Typesetter<'_> {
                 );
                 let thick = self.state.get("default_rule_thickness");
                 let _ = writeln!(self.out, ".0S {id} {inner} {} {thick}", self.fonts[0]);
-                self.register("k", id, "0");
-                self.register("s", id, "0");
+                self.leans.insert(id, [None; 2]);
                 id
             }
             Tree::Over(top, bottom, small) => self.fraction(top, bottom, *small),
@@ -654,15 +670,11 @@ impl Typesetter<'_> {
                 let inner = self.whole(inner);
                 let id = self.number();
                 let _ = writeln!(self.out, ".ds 0s \"\\*[0t{inner}]");
-                for (name, of) in [
-                    ("w", "w"),
-                    ("h", "h"),
-                    ("d", "d"),
-                    ("skern", "k"),
-                    ("skew", "s"),
-                ] {
-                    let _ = writeln!(self.out, ".nr 0{name} \\n[0{of}{inner}]");
+                for name in ["w", "h", "d"] {
+                    let _ = writeln!(self.out, ".nr 0{name} \\n[0{name}{inner}]");
                 }
+                let (kern, skew) = (self.kern(inner), self.skew(inner));
+                let _ = writeln!(self.out, ".nr 0skern {kern}\n.nr 0skew {skew}");
                 let _ = writeln!(self.out, ".{name}\n.rn 0s 0t{id}");
                 for (name, of) in [
                     ("w", "w"),
@@ -673,6 +685,7 @@ impl Typesetter<'_> {
                 ] {
                     self.register(of, id, &format!("\\n[0{name}]"));
                 }
+                self.leans.insert(id, [Some(id); 2]);
                 id
             }
             tree => self.whole(tree),
@@ -723,20 +736,10 @@ impl Typesetter<'_> {
         } else {
             (self.em("num1"), self.em("denom1"))
         };
-        self.register("p", id, &up);
-        self.register("b", id, &down);
         let more = format!("({rule}M/2)+{gap}M");
         let (p, b) = (format!("\\n[0p{id}]"), format!("\\n[0b{id}]"));
-        self.register(
-            "p",
-            id,
-            &format!("{p}+((\\n[0d{top}]-{p}+{axis}+{more})>?0)"),
-        );
-        self.register(
-            "b",
-            id,
-            &format!("{b}+((\\n[0h{bottom}]-{b}-{axis}+{more})>?0)"),
-        );
+        self.register("p", id, &format!("{up}>?(\\n[0d{top}]+{axis}+{more})"));
+        self.register("b", id, &format!("{down}>?(\\n[0h{bottom}]-{axis}+{more})"));
         let height = format!("{p}+\\n[0h{top}]");
         let depth = format!("{b}+\\n[0d{bottom}]");
         self.sized(id, [&width, &height, &depth]);
@@ -763,15 +766,19 @@ impl Typesetter<'_> {
             Tree::Prime(under) if single(under) => {
                 let under = self.whole(under);
                 let base = self.whole(base);
-                let prime = format!("\\w'\\f[{}]\\[fm]'+\\n[0k{under}]", self.fonts[1]);
+                let prime = format!("\\w'\\f[{}]\\[fm]'+{}", self.fonts[1], self.kern(under));
                 self.register("k", base, &prime);
+                self.leans.entry(base).or_default()[0] = Some(base);
                 base
             }
             base => self.whole(base),
         };
         let style = self.smaller();
+        self.keep = !close;
         let sub = sub.map(|tree| self.styled(tree, style, true));
+        self.keep = !close;
         let sup = sup.map(|tree| self.styled(tree, style, self.cramped));
+        self.keep = false;
         let id = self.number();
         let x = self.em("x_height");
         let (p, b) = (format!("\\n[0p{id}]"), format!("\\n[0b{id}]"));
@@ -786,8 +793,6 @@ impl Typesetter<'_> {
         };
         let from_top = drop("sup_drop", "h", '-', sup);
         let from_bottom = drop("sub_drop", "d", '+', sub);
-        self.register("p", id, &from_top);
-        self.register("b", id, &from_bottom);
         let space = self.em("script_space");
         let mut wide = "0".to_owned();
         let mut text = format!("\\E*[0t{base}]\\s[\\n[.ps]u]");
@@ -798,18 +803,20 @@ impl Typesetter<'_> {
                 _ => "sup2",
             };
             let least = self.em(least);
-            self.register("p", id, &format!("{p}>?{least}>?(\\n[0d{sup}]+({x}/4))"));
+            let up = format!("{from_top}>?{least}>?(\\n[0d{sup}]+({x}/4))");
+            self.register("p", id, &up);
         }
         if let Some(sub) = sub {
             match sup {
                 None => {
                     let least = self.em("sub1");
-                    self.register("b", id, &format!("{b}>?{least}>?(\\n[0h{sub}]-({x}*4/5))"));
+                    let down = format!("{from_bottom}>?{least}>?(\\n[0h{sub}]-({x}*4/5))");
+                    self.register("b", id, &down);
                 }
                 Some(sup) => {
                     let least = self.em("sub2");
                     let rule = self.em("default_rule_thickness");
-                    self.register("b", id, &format!("{b}>?{least}"));
+                    self.register("b", id, &format!("{from_bottom}>?{least}"));
                     let close = format!("\\n[0d{sup}]-{p}+\\n[0h{sub}]-{b}+(4*{rule})");
                     let _ = writeln!(self.out, ".nr 0i {close}\n.if \\n[0i] \\{{\\");
                     self.register("b", id, &format!("{b}+\\n[0i]"));
@@ -826,8 +833,9 @@ impl Typesetter<'_> {
             wide = format!("{wide}>?\\n[0w{sup}]");
         }
         if let Some(sub) = sub {
-            let _ = write!(text, "\\Z'\\v'{b}u'\\h'-\\n[0k{base}]u'\\E*[0t{sub}]'");
-            wide = format!("{wide}>?(\\n[0w{sub}]-\\n[0k{base}])");
+            let kern = self.kern(base);
+            let _ = write!(text, "\\Z'\\v'{b}u'\\h'-{kern}u'\\E*[0t{sub}]'");
+            wide = format!("{wide}>?(\\n[0w{sub}]-{kern})");
         }
         let width = format!("\\n[0w{base}]+({wide}+{space}>?0)");
         let mut height = format!("\\n[0h{base}]");
@@ -841,7 +849,8 @@ impl Typesetter<'_> {
             let _ = write!(depth, ">?({b}+\\n[0d{sub}])");
         }
         self.sized(id, [&width, &height, &depth]);
-        self.register("s", id, &format!("\\n[0s{base}]"));
+        let skew = self.leans.get(&base).and_then(|leans| leans[1]);
+        self.leans.insert(id, [None, skew]);
         let _ = write!(text, "\\h'\\n[0w{id}]u-\\n[0w{base}]u'");
         self.string(id, &text);
         id
@@ -854,7 +863,7 @@ impl Typesetter<'_> {
         let base = self.whole(base);
         let id = self.number();
         let wide = |part: Option<usize>| part.map(|part| format!("\\n[0w{part}]"));
-        let kern = format!("\\n[0k{base}]");
+        let kern = self.kern(base);
         let mut left = format!("\\n[0w{base}]");
         let mut width = left.clone();
         if let Some(from) = wide(from) {
@@ -902,7 +911,7 @@ impl Typesetter<'_> {
     /// Put an accent above something, or below it.
     fn accented(&mut self, inner: usize, accent: usize, above: bool) -> usize {
         let id = self.number();
-        let skew = format!("\\n[0s{inner}]");
+        let skew = self.skew(inner);
         let (w, a) = (format!("\\n[0w{inner}]"), format!("\\n[0w{accent}]"));
         let (less, more) = if above {
             (format!("-{skew}"), format!("+{skew}"))
@@ -1072,6 +1081,8 @@ pub fn set(state: &State, tree: &Tree, first: usize) -> Set {
         fonts: [state.fonts[0].clone(), state.fonts[1].clone()],
         marked: 0,
         room: None,
+        leans: HashMap::new(),
+        keep: false,
     };
     if let Some(size) = &state.size {
         let _ = writeln!(typesetter.out, ".nr 0Y \\n[.ps]\n.ps {size}");

@@ -98,14 +98,20 @@ fn place_of(h: i64) -> i64 {
 }
 
 impl Sheet {
-    pub fn print(&mut self, h: i64, v: i64, text: &str, look: Attributes) -> Result<(), Outside> {
+    pub fn print(
+        &mut self,
+        h: i64,
+        v: i64,
+        text: &Rc<str>,
+        look: Attributes,
+    ) -> Result<(), Outside> {
         let style = Style {
             font: Font::terminal(look.bold, look.italic),
             color: look.color,
             fill: look.fill,
             ..Style::default()
         };
-        self.cell(h, v, text.into(), style, false)
+        self.cell(h, v, text.clone(), style, false)
     }
 
     pub(crate) fn cell(
@@ -257,12 +263,14 @@ impl Sheet {
         cells.append(&mut self.cells);
         cells.sort_by_key(|c| (c.row, c.column, !c.ink));
         // Text in the same place has its own background.
-        let over: std::collections::HashSet<_> = cells
-            .iter()
-            .filter(|c| !c.link)
-            .map(|c| (c.row, c.column))
-            .collect();
-        cells.retain(|c| !c.ink || !over.contains(&(c.row, c.column)));
+        if cells.iter().any(|c| c.ink) {
+            let over: std::collections::HashSet<_> = cells
+                .iter()
+                .filter(|c| !c.link)
+                .map(|c| (c.row, c.column))
+                .collect();
+            cells.retain(|c| !c.ink || !over.contains(&(c.row, c.column)));
+        }
         if terminal.single {
             cells.reverse();
             cells.dedup_by_key(|c| (c.row, c.column, c.link));

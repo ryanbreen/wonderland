@@ -2,7 +2,7 @@
 use crate::output::{self, Color, Converted, Driver, Figure, Fonts, Input, State};
 use bu_opt::{Arg::*, Spec};
 use bu_roff::{Attributes, Device, Sheet, Terminal};
-use std::{ffi::OsString, process::ExitCode};
+use std::{ffi::OsString, process::ExitCode, rc::Rc};
 
 const NAME: &str = "grotty";
 pub(crate) const SYNOPSIS: &str = "\
@@ -65,6 +65,8 @@ struct Grotty {
     inch: i64,
     out: Vec<u8>,
     errors: Vec<String>,
+    /// What the device prints for an ASCII character, once it was asked.
+    plain: Vec<Option<Rc<str>>>,
 }
 
 /// The number of one of a terminal's colors.
@@ -90,7 +92,7 @@ impl Grotty {
         }
     }
 
-    fn put(&mut self, state: &State, fonts: &Fonts, text: &str) {
+    fn put(&mut self, state: &State, fonts: &Fonts, text: &Rc<str>) {
         let font = fonts.name(state.font);
         let look = Attributes {
             bold: font.starts_with('B'),
@@ -112,6 +114,7 @@ impl Driver for Grotty {
         match Device::named(name) {
             Some(device) if !device.typesets() => {
                 self.device = device;
+                self.plain = vec![None; 128];
                 Ok(())
             }
             _ => Err(format!("cannot load description of '{name}' device")),
@@ -128,7 +131,20 @@ impl Driver for Grotty {
     }
 
     fn glyph(&mut self, state: &State, fonts: &Fonts, name: &str) -> i64 {
-        match bu_roff::printed(self.device, name) {
+        let plain = match name.as_bytes() {
+            [byte] => self.plain.get(usize::from(*byte)).cloned().flatten(),
+            _ => None,
+        };
+        let text = plain.or_else(|| {
+            let text: Rc<str> = bu_roff::printed(self.device, name)?.into();
+            if let [byte] = name.as_bytes() {
+                if let Some(place) = self.plain.get_mut(usize::from(*byte)) {
+                    *place = Some(text.clone());
+                }
+            }
+            Some(text)
+        });
+        match text {
             Some(text) => self.put(state, fonts, &text),
             None => self
                 .errors
@@ -141,7 +157,7 @@ impl Driver for Grotty {
     fn numbered(&mut self, state: &State, fonts: &Fonts, code: i64) -> i64 {
         let c = u32::try_from(code).ok().and_then(char::from_u32);
         if let Some(c) = c {
-            self.put(state, fonts, c.encode_utf8(&mut [0; 4]));
+            self.put(state, fonts, &Rc::from(&*c.encode_utf8(&mut [0; 4])));
         }
         self.inch / 10
     }
@@ -216,8 +232,8 @@ pub fn convert(terminal: Terminal, inputs: &[Input]) -> Result<Converted, String
         sheet: Sheet::default(),
         inch: 240,
         out: Vec::new(),
-
         errors: Vec::new(),
+        plain: Vec::new(),
     };
     for input in inputs {
         output::drive(input, &mut driver)?;

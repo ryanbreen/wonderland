@@ -87,6 +87,9 @@ strip = "symbols"
 [profile.release.package.bu-glob]
 opt-level = 3
 
+[profile.release.package.bu-groff]
+opt-level = 3
+
 [profile.release.package.bu-ignore]
 opt-level = 3
 
@@ -108,6 +111,9 @@ opt-level = 3
 strip = "symbols"
 
 [profile.release.package.bu-prompt]
+opt-level = 3
+
+[profile.release.package.bu-roff]
 opt-level = 3
 
 [profile.release.package.bu-rsync]

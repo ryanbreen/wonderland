@@ -1,6 +1,6 @@
 //! Input files, and the options that the formatter's front ends share.
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsStr,
     fs::File,
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -49,13 +49,27 @@ pub fn latin1(text: &[u8]) -> String {
 
 /// A document's bytes, each as the character with its number, and back.
 pub fn characters(text: &[u8]) -> String {
-    text.iter().map(|&b| char::from(b)).collect()
+    let mut out = String::with_capacity(text.len());
+    for part in text.utf8_chunks() {
+        for piece in part.valid().split_inclusive(|c: char| !c.is_ascii()) {
+            let plain = piece.trim_end_matches(|c: char| !c.is_ascii());
+            out.push_str(plain);
+            out.extend(piece[plain.len()..].bytes().map(char::from));
+        }
+        out.extend(part.invalid().iter().map(|&b| char::from(b)));
+    }
+    out
 }
 
 pub fn bytes(text: &str) -> Vec<u8> {
-    text.chars()
-        .map(|c| u8::try_from(c).unwrap_or(b'?'))
-        .collect()
+    let mut out = Vec::with_capacity(text.len());
+    for piece in text.split_inclusive(|c: char| !c.is_ascii()) {
+        let plain = piece.trim_end_matches(|c: char| !c.is_ascii());
+        out.extend_from_slice(plain.as_bytes());
+        let other = piece[plain.len()..].chars();
+        out.extend(other.map(|c| u8::try_from(c).unwrap_or(b'?')));
+    }
+    out
 }
 
 /// Read a file, or standard input for `-`. A relative name is sought in `folders`

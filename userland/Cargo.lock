@@ -2532,6 +2532,7 @@ name = "eqn"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3135,6 +3136,7 @@ name = "groff"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3142,6 +3144,7 @@ name = "gropdf"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3149,6 +3152,7 @@ name = "grops"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -3156,6 +3160,7 @@ name = "grotty"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -4652,6 +4657,7 @@ name = "neqn"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5024,6 +5030,7 @@ name = "pic"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -5112,6 +5119,7 @@ name = "post-grohtml"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -6542,6 +6550,7 @@ name = "tbl"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]
@@ -6835,6 +6844,7 @@ name = "troff"
 version = "0.1.0"
 dependencies = [
  "bu-groff",
+ "bu-sys",
 ]
 
 [[package]]

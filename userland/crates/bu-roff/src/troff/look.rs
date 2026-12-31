@@ -3,7 +3,7 @@
 use super::{
     faces::{self, face, scaled, Metric, NAMELESS},
     input::Item,
-    layout::Glyph,
+    layout::{Glyph, Style},
     Device, Font, Node, Troff, POINT,
 };
 use std::{collections::HashMap, rc::Rc};
@@ -176,7 +176,65 @@ impl Tuning {
     }
 }
 
+/// Characters as they were set last, which look the same until a request changes that.
+#[derive(Debug, Default)]
+pub(crate) struct Ready {
+    round: u64,
+    kept: Vec<Option<(Cast, Glyph)>>,
+}
+
+/// Everything that a request does not set and that a character's glyph depends on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Cast {
+    c: char,
+    style: Style,
+    face: Font,
+    size: i64,
+    /// The macros of manual pages are there.
+    man: bool,
+    round: u64,
+}
+
+impl Ready {
+    const PLACES: usize = 512;
+
+    pub fn forget(&mut self) {
+        self.round += 1;
+    }
+
+    fn place(cast: &Cast) -> usize {
+        (cast.c as usize + usize::from(cast.style.font.0) * 67) % Self::PLACES
+    }
+
+    pub fn get(&self, cast: &Cast) -> Option<Glyph> {
+        match self.kept.get(Self::place(cast))? {
+            Some((known, glyph)) if known == cast => Some(glyph.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn keep(&mut self, cast: Cast, glyph: Glyph) {
+        if self.kept.is_empty() {
+            self.kept.resize(Self::PLACES, None);
+        }
+        self.kept[Self::place(&cast)] = Some((cast, glyph));
+    }
+}
+
 impl Troff<'_> {
+    /// How a character looks here, unless a request gave some a meaning of their own.
+    pub(crate) fn cast_of(&self, c: char) -> Option<Cast> {
+        let usual = self.translations.is_empty() && self.characters.is_empty() && !self.in_title;
+        usual.then(|| Cast {
+            c,
+            style: self.env.style(),
+            face: self.env.face,
+            size: self.env.size,
+            man: self.man_ready(),
+            round: self.ready.round,
+        })
+    }
+
     /// `.cs`, `.tkf`, `.bd`, and `.fzoom`.
     pub(crate) fn tune(&mut self, request: &str) {
         let name = self.word();
@@ -320,6 +378,7 @@ impl Troff<'_> {
             self.mounts.resize(at + 1, None);
         }
         self.mounts[at] = Some(mount);
+        self.ready.forget();
         self.page.forget_font(at);
         self.settle();
     }

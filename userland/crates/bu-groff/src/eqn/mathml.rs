@@ -36,9 +36,10 @@ fn escaped(text: &str) -> String {
 
 /// A special character by its name.
 fn special(name: &str) -> String {
-    let words: Vec<&str> = ENTITIES.split_whitespace().collect();
-    match words.chunks(2).find(|pair| pair[0] == name) {
-        Some(pair) => format!("&{};", pair[1]),
+    let mut words = ENTITIES.split_ascii_whitespace();
+    let mut pairs = std::iter::from_fn(|| Some((words.next()?, words.next()?)));
+    match pairs.find(|pair| pair.0 == name) {
+        Some(pair) => format!("&{};", pair.1),
         None => escaped(&bu_roff::character(name).unwrap_or_default()),
     }
 }

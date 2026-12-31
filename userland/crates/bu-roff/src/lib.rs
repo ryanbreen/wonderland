@@ -7,6 +7,7 @@ pub mod fonts;
 mod glyphs;
 mod hyphen;
 pub mod paper;
+mod quick;
 pub mod tables;
 mod troff;
 

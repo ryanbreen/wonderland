@@ -1,6 +1,7 @@
 //! The fonts of the ps and pdf devices: the sizes of their glyphs and the
 //! kerning of pairs, from data/faces.txt, which says where they come from.
-use std::{collections::HashMap, sync::OnceLock};
+use crate::quick::Table;
+use std::sync::OnceLock;
 
 const DATA: &str = include_str!("../../data/faces.txt");
 
@@ -32,8 +33,8 @@ pub(crate) struct Face {
     ascender: i64,
     descender: i64,
     metrics: Vec<Option<Metric>>,
-    kerns: HashMap<(u16, u16), i64>,
-    codes: HashMap<u32, Metric>,
+    kerns: Table<(u16, u16), i64>,
+    codes: Table<u32, Metric>,
 }
 
 /// A glyph that no list of names has.
@@ -69,18 +70,18 @@ fn metric(words: &str) -> Metric {
 }
 
 struct Library {
-    names: HashMap<&'static str, u16>,
+    names: Table<&'static str, u16>,
     /// The glyphs by their codes in every font for text.
-    codes: HashMap<u32, u16>,
+    codes: Table<u32, u16>,
     faces: Vec<Face>,
 }
 
 fn library() -> &'static Library {
     static LIBRARY: OnceLock<Library> = OnceLock::new();
     LIBRARY.get_or_init(|| {
-        let mut names = HashMap::new();
+        let mut names = Table::default();
         let mut faces: Vec<Face> = Vec::new();
-        let mut codes = HashMap::new();
+        let mut codes = Table::default();
         let mut at = 0;
         for line in DATA.lines() {
             let mut words = line.split(' ');
@@ -159,7 +160,7 @@ pub(crate) fn glyph_named(name: &str) -> Option<u16> {
 /// The glyphs of the fonts for text by their places.
 pub(crate) fn codes() -> Vec<(u32, &'static str)> {
     let library = library();
-    let mut names: HashMap<u16, &str> = HashMap::new();
+    let mut names: Table<u16, &str> = Table::default();
     for (name, id) in &library.names {
         names.insert(*id, name);
     }
@@ -170,7 +171,7 @@ pub(crate) fn codes() -> Vec<(u32, &'static str)> {
 }
 
 pub(crate) fn code_of(name: &str) -> Option<u8> {
-    static PLACES: OnceLock<HashMap<u16, u8>> = OnceLock::new();
+    static PLACES: OnceLock<Table<u16, u8>> = OnceLock::new();
     let places = PLACES.get_or_init(|| {
         let codes = library().codes.iter();
         codes.map(|(code, id)| (*id, *code as u8)).collect()

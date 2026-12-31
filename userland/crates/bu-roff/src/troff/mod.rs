@@ -21,7 +21,7 @@ mod warning;
 mod web;
 mod www;
 
-use crate::glyphs::GLYPHS;
+use crate::{glyphs::GLYPHS, quick::Table};
 use input::{Item, Kind, Text, Tok};
 use layout::{quantum, Env, Glyph, Node};
 pub use locale::has_locale;
@@ -343,6 +343,7 @@ struct Troff<'a> {
     underline_font: String,
     palette: look::Palette,
     fallbacks: look::Fallbacks,
+    ready: look::Ready,
     /// `.kern` and `.lg`.
     kerning: bool,
     ligatures: bool,
@@ -358,6 +359,18 @@ struct Troff<'a> {
     line_tabs: bool,
     /// `.hcode`
     hyphen_codes: HashMap<char, char>,
+}
+
+/// The forms of a special character in UTF-8, Latin-1, and ASCII.
+fn row_of(name: &str) -> Option<&'static [&'static str; 3]> {
+    static TABLE: OnceLock<Table<&str, [&str; 3]>> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        GLYPHS
+            .iter()
+            .map(|&(name, utf8, latin1, ascii)| (name, [utf8, latin1, ascii]))
+            .collect()
+    });
+    table.get(name)
 }
 
 /// What a terminal shows for a character of the formatter's output.
@@ -550,6 +563,7 @@ impl<'a> Troff<'a> {
             underline_font: "I".into(),
             palette: look::Palette::new(settings.device),
             fallbacks: look::Fallbacks::default(),
+            ready: look::Ready::default(),
             kerning: true,
             ligatures: true,
             page: dit::Page::default(),
@@ -611,17 +625,17 @@ impl<'a> Troff<'a> {
     }
 
     fn push_file(&mut self, document: &str, name: &str) {
-        let mut items: Vec<Item> = document
-            .chars()
-            // C0 controls other than these, which can be delimiters, are not
-            // valid input.
-            .filter(|c| !c.is_ascii_control() || matches!(c, '\u{1}'..='\n' | '\u{c}' | '\u{7f}'))
-            .map(Item::Char)
-            .collect();
-        if items.last().is_some_and(|c| *c != Item::Char('\n')) {
-            items.push(Item::Char('\n'));
+        // C0 controls other than these, which can be delimiters, are not valid input.
+        let valid =
+            |c: char| !c.is_ascii_control() || matches!(c, '\u{1}'..='\n' | '\u{c}' | '\u{7f}');
+        let mut items = document.to_owned();
+        if !items.chars().all(valid) {
+            items.retain(valid);
         }
-        self.push(items.into(), Kind::File, name, None);
+        if !items.is_empty() && !items.ends_with('\n') {
+            items.push('\n');
+        }
+        self.push(items, Kind::File, name, None);
     }
 
     fn renumber(&mut self, line: usize, name: String) {
@@ -683,13 +697,6 @@ impl<'a> Troff<'a> {
     }
 
     fn lookup_in(device: Device, name: &str) -> Option<String> {
-        static TABLE: OnceLock<HashMap<&str, [&str; 3]>> = OnceLock::new();
-        let table = TABLE.get_or_init(|| {
-            GLYPHS
-                .iter()
-                .map(|&(name, utf8, latin1, ascii)| (name, [utf8, latin1, ascii]))
-                .collect()
-        });
         let column = if device == Device::Html {
             0
         } else {
@@ -698,7 +705,7 @@ impl<'a> Troff<'a> {
         if name == "ru" {
             return Some("_".into());
         }
-        if let Some(row) = table.get(name) {
+        if let Some(row) = row_of(name) {
             // Some have no form in ASCII.
             return Some(row[column].to_owned()).filter(|text| !text.is_empty());
         }
@@ -841,7 +848,7 @@ impl<'a> Troff<'a> {
         };
         let device = self.settings.device;
         if glyph.width <= HORIZONTAL && printed(device, name).as_deref() == Some(&*glyph.text) {
-            let known = name.len() == 1 || GLYPHS.iter().any(|row| row.0 == name);
+            let known = name.len() == 1 || row_of(name).is_some();
             glyph.text = match name {
                 _ if known => name.into(),
                 _ => self
@@ -906,8 +913,7 @@ impl<'a> Troff<'a> {
             "aq" | "dq" => ' ',
             _ => {
                 // The utf8 form tells what the character is on any device.
-                let row = GLYPHS.iter().find(|row| row.0 == name);
-                let shown = row.map_or(text.as_str(), |row| row.1);
+                let shown = row_of(name).map_or(text.as_str(), |row| row[0]);
                 shown.chars().next().unwrap_or(' ')
             }
         };

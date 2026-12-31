@@ -414,10 +414,10 @@ impl Troff<'_> {
             // Messages about it say where it is in the file.
             Some(line) => {
                 let name = self.file_name();
-                self.push(text(source).into(), Kind::File, &name, None);
+                self.push(source.to_owned(), Kind::File, &name, None);
                 self.renumber(line, String::new());
             }
-            None => self.push(text(source).into(), Kind::Text, "", None),
+            None => self.push(source.to_owned(), Kind::Text, "", None),
         }
         self.run();
         self.line = before;
