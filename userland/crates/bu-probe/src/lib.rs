@@ -22,7 +22,7 @@ pub use target::{
     image, image_file, image_in_use, image_shared, in_use, is_behind_loop, is_divided, mount_point,
     need_devices, refuse_in_use, reread, sector, size, update, Refused, Use,
 };
-pub use window::Window;
+pub use window::{Source, Window};
 #[derive(Clone, Debug)]
 pub struct Signature {
     pub kind: &'static str,
@@ -322,7 +322,7 @@ fn swap(b: &[u8]) -> Option<Signature> {
 /// one does not count, and where two contradict each other, neither does. On
 /// what is no larger than a floppy disk, the first in the order of KINDS does.
 pub fn identify_as(
-    f: &mut (impl Read + Seek),
+    f: &mut impl Source,
     wanted: impl Fn(&Signature) -> bool,
 ) -> io::Result<Vec<Signature>> {
     let mut found = probe(f)?;
@@ -364,13 +364,13 @@ pub fn identify_as(
 }
 
 /// What a device holds, whatever its kind.
-pub fn identify(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
+pub fn identify(f: &mut impl Source) -> io::Result<Vec<Signature>> {
     identify_as(f, |_| true)
 }
 
 /// Find every signature. This reads the first 80 KiB, labels where the header
 /// says they are, and the places of backups and of headers at the end.
-pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
+pub fn probe(f: &mut impl Source) -> io::Result<Vec<Signature>> {
     let size = f.seek(SeekFrom::End(0))?;
     f.rewind()?;
     let mut b = vec![0; size.min(81920) as usize];
@@ -444,6 +444,11 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
     if whole {
         out.extend(formats::find(f, &b, size)?);
         out.extend(foreign::find(f, &b, size)?);
+        // These controllers have whole disks. At the end of one, the mark is also in the
+        // last partition, whose file system it says nothing about.
+        if !f.is_partition() {
+            out.extend(many::makers(f, size)?);
+        }
     }
     let rank = |s: &Signature| KINDS.iter().position(|kind| *kind == s.kind);
     out.sort_by_key(rank);

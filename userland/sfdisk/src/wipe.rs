@@ -82,15 +82,9 @@ pub struct Found {
     kept: Signed,
 }
 
-/// The signatures in SIZE bytes from START on, a disk or a partition.
-fn all(file: &File, start: u64, size: u64) -> Result<Vec<Signature>> {
-    let mut part = Window::new(file, start, size);
-    bu_probe::probe(&mut part)
-}
-
-/// The same of a partition, and without those of a table.
+/// The signatures in a partition, without those of a table.
 fn probe(file: &File, t: &Table, p: &Partition) -> Result<Vec<Signature>> {
-    let mut found = all(file, bytes(t, p.start), bytes(t, p.size))?;
+    let mut found = bu_probe::probe(&mut Window::partition(file, bytes(t, p.start), bytes(t, p.size)))?;
     found.retain(|s| !s.partition);
     Ok(found)
 }
@@ -123,7 +117,7 @@ fn answer(other: &mut Signed, side: &mut Signed, start: u64, found: Vec<Signatur
 
 impl Found {
     pub fn new(file: &File, old: Option<&Table>, manner: Manner) -> Result<Self> {
-        let mut disk = all(file, 0, bu_probe::size(file)? / 512 * 512)?;
+        let mut disk = bu_probe::probe(&mut Window::new(file, 0, bu_probe::size(file)? / 512 * 512))?;
         let left = old.is_none() && disk.iter().any(|s| s.partition && s.kind == "gpt");
         disk.retain(|s| !s.partition);
         Ok(Self {

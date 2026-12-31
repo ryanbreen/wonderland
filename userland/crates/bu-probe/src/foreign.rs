@@ -25,7 +25,6 @@ pub(crate) fn find(f: &mut (impl Read + Seek), b: &[u8], size: u64) -> io::Resul
     found.extend(ufs(f, size)?);
     found.extend(drbd(f, size)?);
     found.extend(many::ddf(f, size)?);
-    found.extend(many::makers(f, size)?);
     found.extend(many::bcachefs(f, size)?);
     found.extend(many::bitlocker(f, b, size)?);
     let simple = [

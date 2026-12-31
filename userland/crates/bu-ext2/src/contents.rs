@@ -19,6 +19,11 @@ impl Read for Rest<'_> {
         Ok(len)
     }
 }
+impl bu_probe::Source for Rest<'_> {
+    fn is_partition(&self) -> bool {
+        self.file.is_partition()
+    }
+}
 impl Seek for Rest<'_> {
     fn seek(&mut self, to: SeekFrom) -> Result<u64> {
         let at = match to {

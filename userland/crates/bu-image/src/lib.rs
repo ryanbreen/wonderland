@@ -139,7 +139,7 @@ fn root(file: &mut File) -> Result<Part, String> {
         found.push((if plain { PLAIN } else { name }, start, size));
     }
     let mut look = |(start, size): (u64, u64)| -> Result<Option<Part>, String> {
-        let mut window = Window::new(&mut *file, start, size.min(all - start));
+        let mut window = Window::partition(&mut *file, start, size.min(all - start));
         let kind = system(&identify(&mut window).map_err(read)?)?;
         Ok(kind.map(|kind| Part { start, size, kind }))
     };

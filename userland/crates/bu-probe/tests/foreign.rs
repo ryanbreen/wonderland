@@ -560,6 +560,13 @@ fn arrays_with_the_name_of_their_maker() {
     check("promise_fasttrack_raid_member", &promise(63), &[]);
     check("promise_fasttrack_raid_member", &promise(3087), &[]);
     assert!(probe(&mut Cursor::new(promise(62))).unwrap().is_empty());
+    // At the end of a disk, the mark is also in the last partition, whose file system stays.
+    for mut disk in [intel, promise(63)] {
+        disk[(1 << 20) + 1080..][..2].copy_from_slice(&[0x53, 0xef]);
+        let part = |disk: &[u8]| bu_probe::Window::partition(Cursor::new(disk.to_vec()), 1 << 20, 1 << 20);
+        assert_eq!(identify(&mut part(&disk)).unwrap()[0].kind, "ext2");
+        assert_eq!(identify(&mut Cursor::new(&disk)).unwrap()[0].usage(), "raid");
+    }
 }
 
 #[test]

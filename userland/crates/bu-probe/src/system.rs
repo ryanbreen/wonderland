@@ -7,7 +7,10 @@ use std::{
 
 /// The file system in this part of a disk, from its first byte on, as parted names it.
 pub fn system(file: &File, start: u64, size: u64) -> io::Result<Option<&'static str>> {
-    let mut part = Window::new(file, start, size);
+    let mut part = match (start, size == crate::size(file)?) {
+        (0, true) => Window::new(file, start, size),
+        _ => Window::partition(file, start, size),
+    };
     let found = identify(&mut part)?;
     let known = found
         .iter()

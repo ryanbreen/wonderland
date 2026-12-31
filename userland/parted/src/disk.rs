@@ -572,7 +572,7 @@ impl Disk {
         let size = self.shape.sector;
         let left = (self.shape.sectors - at) * size;
         let name = bu_probe::system(&self.file, at * size, left).ok()??;
-        let mut part = bu_probe::Window::new(&self.file, at * size, left);
+        let mut part = bu_probe::Window::partition(&self.file, at * size, left);
         let found = bu_probe::identify(&mut part).ok()?;
         let bytes = found.iter().filter_map(bu_probe::Signature::bytes).max()?;
         let last = at + bytes.div_ceil(size).checked_sub(1)?;

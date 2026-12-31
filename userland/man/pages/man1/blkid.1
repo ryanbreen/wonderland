@@ -96,7 +96,8 @@ crypto_LUKS, DM_verity_hash, linux_raid_member, ddf_raid_member (the arrays of R
 that keep to the format of SNIA), isw_raid_member (Intel), promise_fasttrack_raid_member,
 LVM2_member, DM_snapshot_cow, BitLocker, ceph_bluestore, oracleasm, reiser4, swsuspend (a swap area
 with the memory of a system that sleeps), and the partition tables gpt, dos, mac, sun, sgi, atari,
-aix, and ultrix.
+aix, and ultrix. The marks of the arrays of Intel and Promise are at the end of a disk, and count for
+a whole disk and for an image, but not for a partition, which is named by what it holds.
 .PP
 Other types are not, because we found no description of them that is open to all. Those are VMFS,
 VMFS_volume_member, the arrays of other RAID controllers that have a format of their own (NVIDIA,
