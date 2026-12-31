@@ -124,7 +124,8 @@ pub(super) fn open(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         // Fork goes on from each message, and not from opening the queue.
         let queue = super::socket::trying(ctx, o, || queue(a, reads, writes))?;
         mark(ctx);
-        let mut buffer = vec![0; queue.state()?.0];
+        // The system refuses a block that is too small for the queue, and keeps the message.
+        let mut buffer = vec![0; ctx.block];
         let mut next = |_: &mut Context| match queue.receive(&mut buffer) {
             Ok(size) => Ok(Some(buffer[..size].to_vec())),
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),

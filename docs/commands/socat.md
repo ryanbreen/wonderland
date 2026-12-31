@@ -115,7 +115,7 @@ An address is a name, arguments after colons, and options after commas. Names an
   With `nofork` a program takes the place of socat, and the program of the other address goes on without it, unless this one cannot start.
 
 - **`READLINE`**\
-  Standard input and output, as lines that someone types at a terminal, with the editing, the history, and the init file of readline(3). The last line of the output, when it has no end yet, is the prompt. What comes while a line is typed shows after it. Options: `history=file` to read the history from a file and add each line there, `prompt=text` for a prompt of its own, `noprompt` for none, and `noecho=pattern` for lines that neither the screen nor the history shall have: those whose prompt matches this extended regular expression (regex(7)).
+  Standard input and output, as lines that someone types at a terminal, with the editing, the history, and the init file of readline(3). The last line of the output, when it has no end yet, is the prompt. What comes while a line is typed shows after it. Options: `history=file` to read the history from a file, which only its owner can read when it is new, and add each line there, `prompt=text` for a prompt of its own, `noprompt` for none, and `noecho=pattern` for lines that neither the screen nor the history shall have: those whose prompt matches this extended regular expression (regex(7)). With it, a line that was typed or pasted ahead waits until the other side has been quiet for half a second, or for a tenth after a prompt. A line that starts before the other side has said anything is not in the history, as nobody knows what it answers.
 
 - **`PTY`**\
   Make a pseudo-terminal. Options: `link=file` for a symbolic link to it, `wait-slave`, `pty-interval`, `mode`, `raw`, `rawer`, and `echo=0`.
@@ -133,7 +133,7 @@ An address is a name, arguments after colons, and options after commas. Names an
   Connect or accept with TLS, version 1.2 or 1.3. A client checks the certificate of the server and its name, and a server the certificate of the client, against `cafile` or `capath`. `verify=0` takes any, or none. A listener needs a `cert`.
 
 - **`OPENSSL-DTLS-CLIENT:host:port`**, **`OPENSSL-DTLS-SERVER:port`**\
-  The same over UDP, with DTLS 1.2, and with the same options. Packets that get lost while the two sides greet each other are sent again; what gets lost later is gone, as with UDP. A listener first asks a client to prove its address, and keeps nothing for one that does not.
+  The same over UDP, with DTLS 1.2, and with the same options. Packets that get lost while the two sides greet each other are sent again; what gets lost later is gone, as with UDP. A listener first asks a client to prove its address, and keeps nothing for one that does not. The greeting may take 60 seconds, or the time of `rcvtimeo`, where 0 is no limit. The end of the data is said three times, unless the other side answers. A listener whose client has said nothing after the greeting stays for up to two minutes after the end, since the client may still ask for the last packet of the greeting.
 
 - **`IP-SENDTO:host:protocol`**, **`IP-DATAGRAM`**, **`IP-RECVFROM:protocol`**, **`IP-RECV`**\
   Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and IP6 choose the version. A packet arrives without its header, and is sent without one unless the number is 255. This needs the rights of root.
@@ -154,7 +154,7 @@ An address is a name, arguments after colons, and options after commas. Names an
   Connect a virtual machine and its host.
 
 - **`POSIXMQ:/name`**, **`POSIXMQ-READ`**, **`POSIXMQ-RECV`**, **`POSIXMQ-SEND`**\
-  Exchange messages with a queue of mq\_overview(7), which is made when it is not there: both ways, only read, take one message, or only send. A block is a message, and an empty message is the end. A block has to have room for the longest message of the queue (see `-b`). With `fork`, POSIXMQ-RECV starts a process for each message. Options: `mq-prio=n` for the priority of what is sent, `mq-flush` to drop what the queue has, `mq-maxmsg=n` and `mq-msgsize=n` for the limits of a new queue, `creat=0`, `excl`, `nonblock` to end when POSIXMQ-RECV finds no message, `mode`, `user`, `group`, `unlink-early`, and `unlink-close`. Linux and Breenix have such queues.
+  Exchange messages with a queue of mq\_overview(7), which is made when it is not there: both ways, only read, take one message, or only send. A block is a message, and an empty message is the end. A block has to have room for the longest message of the queue (see `-b`); with a smaller one, socat fails, and the message stays in the queue. When `readbytes` ends inside of a message, the rest of that message is lost, and a warning says so. With `fork`, POSIXMQ-RECV starts a process for each message. Options: `mq-prio=n` for the priority of what is sent, `mq-flush` to drop what the queue has, `mq-maxmsg=n` and `mq-msgsize=n` for the limits of a new queue, `creat=0`, `excl`, `nonblock` to end when POSIXMQ-RECV finds no message, `mode`, `user`, `group`, `unlink-early`, and `unlink-close`. Linux and Breenix have such queues.
 
 - **`ACCEPT-FD:number`**\
   Accept a client of a socket that is open already and listens.
@@ -166,7 +166,7 @@ An address is a name, arguments after colons, and options after commas. Names an
   Connect through a SOCKS server or an HTTP proxy. Options: `socksport`, `socksuser`, `proxyport`, `proxy-auth`, and `resolve`.
 
 - **`SOCKS5-LISTEN:server:host:port`**\
-  Have a SOCKS server listen at this address, and take the first connection that comes there. The port of the server is `socksport`, or a word of its own after the server, as with SOCKS5-CONNECT. With `fork`, socat asks the server again after each connection.
+  Have a SOCKS server listen at this address, and take the first connection that comes there, from whomever the server lets in. The port of the server is `socksport`, or a word of its own after the server, as with SOCKS5-CONNECT. With `fork`, socat asks the server again after each connection.
 
 ## Address options
 

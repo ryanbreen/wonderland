@@ -496,7 +496,25 @@ class Relay(unittest.TestCase):
         code, out, lines = run("-u", "-b4", f"POSIXMQ-READ:{name}", "-")
         self.assertEqual((code, out), (1, b""))
         self.assertIn("Message too long", lines[0])
+        code, out, lines = run("-u", "-b4", f"POSIXMQ-RECV:{name}", "-")
+        self.assertEqual((code, out), (1, b""))
+        self.assertIn("Message too long", lines[0])
         self.assertEqual(read("READ")[1], b"longer than four")
+        for kind in ("READ", "RECV"):
+            send(b"longer than four")
+            code, out, lines = read(kind, ",readbytes=6")
+            self.assertEqual((code, out), (0, b"longer"))
+            self.assertIn("the rest of that is lost", lines[0])
+        # The end has to wait for room as the data does.
+        data = os.urandom(81920)
+        with tempfile.NamedTemporaryFile(dir=".") as file:
+            file.write(data)
+            file.flush()
+            proc = self.server("-u", f"OPEN:{file.name}", f"POSIXMQ-SEND:{name},shut-null")
+            with self.assertRaises(subprocess.TimeoutExpired):
+                proc.wait(timeout=0.5)
+            self.assertEqual(run("-u", f"POSIXMQ-READ:{name}", "-"), (0, data, []))
+            self.assertEqual(proc.wait(timeout=5), 0)
         with tempfile.TemporaryDirectory(dir=".") as work:
             proc = self.server("-u", f"POSIXMQ-RECV:{name},fork", f"SYSTEM:read a; >{work}/$a")
             for text in (b"one", b"two"):
@@ -558,6 +576,78 @@ class Relay(unittest.TestCase):
         proc.stdin = None
         self.assertEqual((got, proc.communicate()[1]), (wanted, b""))
         self.assertGreater(min(seen.values()), 3)
+
+    def path(self, options):
+        """The addresses of two ends with DTLS, and the two sockets of the path between them."""
+        port = free_port(socket.SOCK_DGRAM)
+        near, far = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(2))
+        self.addCleanup(near.close)
+        self.addCleanup(far.close)
+        near.bind((HOST, 0))
+        far.connect((HOST, port))
+        return (
+            f"OPENSSL-DTLS-SERVER:{port},bind={HOST},verify=0,cert={KEYS}/one.pem,key={KEYS}/one.key"
+            + options,
+            f"OPENSSL-DTLS-CLIENT:{HOST}:{near.getsockname()[1]},verify=0",
+            near,
+            far,
+        )
+
+    def test_dtls_one_way(self):
+        # What ends the greeting gets lost once, and so does the end of the data. The side that has
+        # the file does not read, and has to give both again.
+        file = KEYS / "one.pem"
+        for serves in (True, False):
+            with self.subTest(serves=serves):
+                server, client, near, far = self.path("")
+                procs = []
+                for args in (
+                    [f"OPEN:{file}", server] if serves else [server, "-"],
+                    [client, "-"] if serves else [f"OPEN:{file}", client],
+                ):
+                    procs.append(subprocess.Popen(
+                        [SOCAT, "-u", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                    ))
+                    self.addCleanup(procs[-1].communicate)
+                    self.addCleanup(procs[-1].kill)
+                    time.sleep(0.3)
+                peer, lost, limit = None, set(), time.monotonic() + 10
+                while any(proc.poll() is None for proc in procs) and time.monotonic() < limit:
+                    for source in select.select([near, far], [], [], 0.05)[0]:
+                        try:
+                            data, sender = source.recvfrom(65536)
+                            peer = sender if source is near else peer
+                            # A change of keys, and an alert.
+                            if (source is far) == serves and data[0] in {20, 21} - lost:
+                                lost.add(data[0])
+                            elif source is near:
+                                far.send(data)
+                            else:
+                                near.sendto(data, peer)
+                        except ConnectionRefusedError:
+                            pass
+                self.assertEqual([proc.poll() for proc in procs], [0, 0])
+                self.assertEqual(lost, {20, 21} if serves else {21})
+                self.assertEqual(procs[serves].stdout.read(), file.read_bytes())
+
+    def test_a_greeting_that_stops(self):
+        server, client, near, far = self.path(",rcvtimeo=1")
+        proc = self.server("-u", server, "-")
+        time.sleep(0.3)
+        self.server("-u", client, "-")
+        near.settimeout(5)
+        far.settimeout(5)
+        data, peer = near.recvfrom(65536)
+        far.send(data)
+        near.sendto(far.recv(65536), peer)
+        # The cookie is there, and the last ten bytes never come (RFC 6347, sections 4.1 and 4.2.2).
+        data, _ = near.recvfrom(65536)
+        size, piece = (int.from_bytes(data[a:b], "big") - 10 for a, b in ((11, 13), (22, 25)))
+        far.send(data[:11] + size.to_bytes(2, "big") + data[13:22] + piece.to_bytes(3, "big")
+                 + data[25:-10])
+        self.assertIsNone(proc.poll())
+        self.assertIn(b"SSL_accept(): nobody answers", proc.communicate(timeout=5)[1])
+        self.assertEqual(proc.returncode, 1)
 
     def say(self, plain, tls, data, whole, stays=False):
         """Shake hands, and send with the last message of that DATA and, for a WHOLE one, the end.
@@ -830,6 +920,44 @@ class Relay(unittest.TestCase):
             self.assertEqual(history.read_text(), "before\nof\nbefore and after\n")
             self.assertEqual(termios.tcgetattr(far), modes)
             os.close(far)
+
+    def test_a_secret_that_is_pasted_ahead(self):
+        script = (
+            'printf "name: "; read a; sleep 0.3; printf "Password: "; read b; sleep 0.1; '
+            'printf "$a has $b\\n> "; read c; echo "($c)"; printf "more: "; read d'
+        )
+        plain = b"of\rsecret\rlast\r"
+        marked = b"\x1b[200~of\nsecret\nlast\x1b[201~\r"
+        for paste, waits in ((plain, False), (plain, True), (marked, True)):
+            with self.subTest(paste=paste, waits=waits), tempfile.TemporaryDirectory(dir=".") as work:
+                history = Path(work) / "history"
+                (Path(work) / "program").write_text(script)
+                own, far = os.openpty()
+                self.addCleanup(os.close, own)
+                proc = subprocess.Popen(
+                    [SOCAT, f"READLINE,history={history},noecho=^Pass", f"EXEC:sh {work}/program"],
+                    stdin=far, stdout=far, stderr=far,
+                    env={**os.environ, "TERM": "xterm", "INPUTRC": "/dev/null"},
+                )
+                self.addCleanup(proc.wait)
+                self.addCleanup(proc.kill)
+                seen, limit = b"", time.monotonic() + 8
+                if not waits:
+                    # The terminal must not show it itself.
+                    while termios.tcgetattr(far)[3] & termios.ECHO and time.monotonic() < limit:
+                        time.sleep(0.01)
+                    os.write(own, paste)
+                while b"more: " not in seen and time.monotonic() < limit:
+                    if select.select([own], [], [], 0.05)[0]:
+                        seen += os.read(own, 999)
+                    if waits and b"name: " in seen:
+                        os.write(own, paste)
+                        waits = False
+                self.assertIn(b"of has secret", seen)
+                self.assertIn(b"(last)", seen)
+                self.assertNotIn(b"secret", seen.split(b"of has ")[0])
+                self.assertEqual(history.read_text(), "of\nlast\n")
+                os.close(far)
 
     def child(self, *args):
         proc = subprocess.Popen([SOCAT, "-T3", *args], stdin=subprocess.DEVNULL)

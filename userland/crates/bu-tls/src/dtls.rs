@@ -38,6 +38,11 @@ const LAST: Duration = Duration::from_secs(60);
 const TRIES: u8 = 8;
 /// A flight goes out again at most this often because the peer repeats its own.
 const PAUSE: Duration = Duration::from_millis(100);
+/// How long the peer can still ask for the last flight again: twice the longest time between two
+/// repetitions (section 4.2.4).
+const LINGER: Duration = LAST.saturating_mul(2);
+/// The most datagrams that `Stream::attend` takes at once.
+const TURN: usize = 64;
 /// How many blocks of 16 bytes one key seals, as many as in 2^24 full records.
 const WORN: u64 = 1 << 34;
 /// The epoch of the only keys, as the front of the numbers of records.
@@ -353,12 +358,16 @@ struct Layer {
     is_begun: bool,
     next_in: u16,
     parts: BTreeMap<u16, Part>,
-    /// Records ahead of the keys, and data ahead of the end of the handshake.
+    /// Records ahead of the keys, and data, or the end of it, ahead of the end of the handshake.
     early: Vec<(u8, u64, Vec<u8>)>,
-    held: Vec<Vec<u8>>,
+    held: Vec<(u8, Vec<u8>)>,
     window: Window,
     /// Whether the peer finished the handshake.
     is_open: bool,
+    /// Until when the peer may lack the last flight of this side, as far as anybody can tell.
+    lacks: Option<Instant>,
+    /// Whether the peer said its end.
+    is_over: bool,
     /// How often a server asked for a cookie.
     asked: u8,
 
@@ -432,6 +441,7 @@ impl Layer {
             self.answers = self.is_begun.then(|| self.next_in.wrapping_sub(1));
             (self.tries, self.wait, self.resent) = (0, FIRST, None);
             self.due = (!is_last).then(|| now + FIRST);
+            self.lacks = is_last.then(|| now + LINGER);
             out.splice(0..0, self.transmit()?);
         }
         given.clear();
@@ -553,8 +563,8 @@ impl Layer {
             }
         }
         if self.is_open {
-            for data in std::mem::take(&mut self.held) {
-                self.tell(23, &data);
+            for (kind, data) in std::mem::take(&mut self.held) {
+                self.tell(kind, &data);
             }
         }
         Ok(out)
@@ -581,6 +591,10 @@ impl Layer {
             return Ok(Vec::new());
         };
         self.window.add(number);
+        if kind != 22 {
+            // Only whoever has the last flight goes on to this.
+            self.lacks = None;
+        }
         if kind == 23 && self.is_open && (1..=16384).contains(&own.len()) {
             // The header goes right in front of the text, which stays where it is.
             data.truncate(HEADER + own.end);
@@ -591,10 +605,20 @@ impl Layer {
         let data = &data[HEADER + own.start..HEADER + own.end];
         match kind {
             22 => return self.messages(data, EPOCH | number, now),
-            21 if data.len() == 2 => self.tell(21, data),
+            21 if data.len() == 2 => {
+                let ends = data[1] == 0;
+                self.is_over |= ends || data[0] == 2;
+                if ends && !self.is_open {
+                    // The end of the data waits as they do.
+                    self.held.truncate(AHEAD.into());
+                    self.held.push((21, data.to_vec()));
+                } else {
+                    self.tell(21, data);
+                }
+            }
             23 if data.is_empty() => {}
             23 if self.is_open => self.tell(23, data),
-            23 if self.held.len() < usize::from(AHEAD) => self.held.push(data.to_vec()),
+            23 if self.held.len() < usize::from(AHEAD) => self.held.push((23, data.to_vec())),
             _ => {}
         }
         Ok(Vec::new())
@@ -632,6 +656,7 @@ impl Layer {
             if ahead >= 1 << 15 {
                 // The peer repeats the end of its flight, so it did not get this side's.
                 if self.answers == Some(piece.number) && self.is_again(now) {
+                    self.lacks = self.lacks.map(|_| now + LINGER);
                     out.extend(self.transmit()?);
                 }
                 continue;
@@ -799,6 +824,42 @@ impl<C: Carrier> Stream<C> {
     /// From now on reading does not wait.
     pub fn go_on(&mut self) {
         self.waits = false;
+    }
+    /// For how long somebody still has to read or `attend`, because the peer may ask for the end of
+    /// the handshake again.
+    pub fn owes(&self) -> Option<Duration> {
+        let left = self.layer.lacks?.saturating_duration_since(self.carrier.now());
+        (!left.is_zero()).then_some(left)
+    }
+    /// Whether the peer said that no more data follows.
+    pub fn is_over(&self) -> bool {
+        self.layer.is_over
+    }
+    /// Take what came in place of a reader, without a wait, and forget the data. Tells whether the
+    /// end of the handshake went out again.
+    pub fn attend(&mut self) -> io::Result<bool> {
+        let mut has_repeated = false;
+        let ready = self.layer.resume(self.carrier.now())?;
+        self.put(ready)?;
+        for _ in 0..TURN {
+            self.layer.told.clear();
+            match self.carrier.receive(&mut self.buffer, Some(Duration::ZERO)) {
+                Ok(size) => {
+                    let ready = self.layer.receive(&self.buffer[..size], self.carrier.now())?;
+                    has_repeated |= !ready.is_empty();
+                    self.put(ready)?;
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => break,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(has_repeated)
+    }
+    /// Say once more that no more data follows. Nothing else repeats an alert that got lost.
+    pub fn end_again(&mut self) -> io::Result<()> {
+        self.write_all(&[&header(21, 2)[..], &[1, 0]].concat())?;
+        self.flush()
     }
     fn put(&mut self, datagrams: Datagrams) -> io::Result<()> {
         for own in datagrams {

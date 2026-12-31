@@ -31,6 +31,11 @@ const ROOM: usize = 1 << 20;
 const BLOCK: usize = 1 << 16;
 /// The most that one record holds.
 const RECORD: usize = 16384;
+/// How long a handshake over datagrams may take, unless an option says so.
+const GREETING: Duration = Duration::from_secs(60);
+/// How often the end of the data goes out again over datagrams, and the time between.
+const AGAIN: u8 = 2;
+const APART: Duration = Duration::from_millis(100);
 /// How many authorities may come between a client and one that is trusted.
 const DEPTH: usize = 100;
 
@@ -325,6 +330,12 @@ pub(super) struct Secure {
     finished: bool,
     /// The peer ended the connection before TLS did.
     broken: bool,
+    /// Over datagrams, when the end goes out again, and how often.
+    again: Option<(Instant, u8)>,
+    /// Whether the peer had not said its end before this side did, and so answers with it.
+    asks: bool,
+    /// Whether the data ended in an ordinary way.
+    ordinary: bool,
 }
 impl Secure {
     fn wire(&mut self) -> &mut Wire {
@@ -388,6 +399,7 @@ impl Secure {
         if std::mem::replace(&mut self.finished, true) {
             return;
         }
+        self.ordinary = ordinary;
         match &mut self.side {
             Side::Client(own) => {
                 // It would say its end at the latest when it goes, so it always believes that it has.
@@ -403,10 +415,66 @@ impl Secure {
                 let _ = own.wire.put(&mut own.server.out);
             }
         }
+        let serves = matches!(self.side, Side::Server(_));
         let wire = self.wire();
         let _ = wire.push();
-        if let (Wire::Tcp(own), false) = (wire, ordinary) {
-            let _ = own.stream.shutdown(Shutdown::Write);
+        match wire {
+            Wire::Tcp(own) if !ordinary => drop(own.stream.shutdown(Shutdown::Write)),
+            Wire::Datagrams { stream, .. } if ordinary => {
+                self.asks = !stream.is_over();
+                // Once a server has said its end, its listener can be what gets this, for which it
+                // would be from somebody new.
+                if serves || self.asks {
+                    self.again = Some((Instant::now() + APART, AGAIN));
+                }
+            }
+            _ => {}
+        }
+    }
+    /// Do what a connection over datagrams needs beside its data: say the end again. ALONE says that
+    /// nobody reads it. Returns when to come back, or None if there is nothing left to do. Until
+    /// then, `attend` takes what comes to somebody alone.
+    pub fn tend(&mut self, alone: bool) -> Option<Duration> {
+        let (again, asks) = (self.again, self.asks);
+        let Wire::Datagrams { stream, .. } = self.wire() else {
+            return None;
+        };
+        let owes = stream.owes().filter(|_| alone);
+        let now = Instant::now();
+        // The answer to the end is there.
+        let mut again = again.filter(|_| !(asks && stream.is_over()));
+        if let Some((due, times)) = again.filter(|(due, _)| *due <= now) {
+            let _ = stream.end_again();
+            again = (times > 1).then(|| (due.max(now) + APART, times - 1));
+        }
+        self.again = again;
+        let step = again.map(|(due, _)| due.saturating_duration_since(now));
+        [step, owes].into_iter().flatten().min()
+    }
+    /// Take what came where nobody reads, so that a client gets the end of the handshake again if
+    /// it asks for that.
+    pub fn attend(&mut self) -> io::Result<()> {
+        let is_said = self.finished && self.ordinary;
+        if let Wire::Datagrams { stream, .. } = self.wire() {
+            if stream.attend()? && is_said {
+                self.again = Some((Instant::now(), 1 + AGAIN));
+            }
+        }
+        Ok(())
+    }
+    pub fn is_over_datagrams(&mut self) -> bool {
+        matches!(self.wire(), Wire::Datagrams { .. })
+    }
+    /// Stay after the end for as long as the peer may still need something, with datagrams.
+    pub fn linger(&mut self) {
+        while let Some(step) = self.tend(true).filter(|_| self.ordinary) {
+            let Ok(socket) = self.socket() else { return };
+            match wait(socket.as_fd(), true, Some(step)) {
+                Ok(false) => {}
+                Ok(true) if self.attend().is_ok() => {}
+                // It is gone, or a signal came.
+                _ => return,
+            }
         }
     }
     /// End the connection. What has come and nobody reads, such as a ticket for a next session,
@@ -585,7 +653,8 @@ impl Terms {
             site: None,
             size: fragment.map_or(size, |most| size.min(most.into())),
             fragment,
-            limit: o.time("rcvtimeo").filter(|limit| !limit.is_zero()),
+            // Zero is no limit, as with the socket.
+            limit: Some(o.time("rcvtimeo").unwrap_or(GREETING)).filter(|limit| !limit.is_zero()),
         };
         if datagrams {
             own.versions = (Version::Tls12, Version::Tls12);
@@ -809,6 +878,9 @@ impl Secure {
             more: true,
             finished: false,
             broken: false,
+            again: None,
+            asks: false,
+            ordinary: false,
         }
     }
 }

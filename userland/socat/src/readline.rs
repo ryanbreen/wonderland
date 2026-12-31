@@ -13,6 +13,7 @@ use bu_prompt::{
     complete::{Kind, Matches},
     editor::Host,
     file,
+    keys::{PASTE, PASTE_END},
     reader::{self, Signals, Typed},
     settings::Settings,
 };
@@ -25,14 +26,19 @@ use bu_sys::{
 use std::{
     cell::RefCell,
     fs::File,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal, Read, Write},
     os::fd::AsFd,
     path::PathBuf,
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 /// The most bytes of the output that can be a prompt.
 const LONGEST: usize = 4096;
+/// With noecho, how long the other side has to be quiet before the next line starts: after the
+/// start of a line, which can be a prompt, and after anything else.
+const PROMPTED: Duration = Duration::from_millis(100);
+const SILENT: Duration = Duration::from_millis(500);
 
 pub(super) struct Typing {
     reader: reader::Reader,
@@ -44,6 +50,10 @@ pub(super) struct Typing {
     hides: Option<Regex>,
     /// The last line of the output, which has no end yet.
     shown: Vec<u8>,
+    /// When that came, or the last line went to the other side.
+    since: Instant,
+    /// Whether the other side has said something since then.
+    is_answered: bool,
     /// What was typed and has not been read yet.
     typed: Vec<u8>,
     has_ended: bool,
@@ -94,6 +104,7 @@ fn as_prompt(text: &[u8]) -> Vec<u8> {
 impl Typing {
     /// Remember the end of what was written.
     pub fn show(&mut self, text: &[u8]) {
+        (self.since, self.is_answered) = (Instant::now(), true);
         if let Some(at) = text.iter().rposition(|&b| b == b'\n') {
             self.shown.clear();
             self.shown.extend(&text[at + 1..]);
@@ -102,6 +113,19 @@ impl Typing {
         }
         let extra = self.shown.len().saturating_sub(LONGEST);
         self.shown.drain(..extra);
+    }
+    pub fn hides(&self) -> bool {
+        self.hides.is_some()
+    }
+    /// For how long the next line has to wait. What was typed or pasted ahead of a prompt can be
+    /// the secret that it asks for.
+    pub fn holds(&self) -> Option<Duration> {
+        if !self.hides() || !self.typed.is_empty() || self.has_ended {
+            return None;
+        }
+        let quiet = if self.shown.is_empty() { SILENT } else { PROMPTED };
+        let left = quiet.saturating_sub(self.since.elapsed());
+        (!left.is_zero()).then_some(left)
     }
     /// Whether there is something to read before the next key.
     pub fn is_ready(&mut self) -> bool {
@@ -119,6 +143,7 @@ impl Typing {
                 self.typed.push(b'\n');
             }
             self.shown.clear();
+            (self.since, self.is_answered) = (Instant::now(), false);
         }
         let size = buffer.len().min(self.typed.len());
         buffer[..size].copy_from_slice(&self.typed[..size]);
@@ -153,21 +178,34 @@ impl Typing {
         };
         // A blank line is not in the history.
         let is_kept = self.reader.history.len() > before;
-        if let (true, Some(name)) = (is_kept, &self.history) {
+        if is_kept && self.hides() && !self.is_answered {
+            // Nobody can say that no prompt for a secret was on its way.
+            self.reader.history.remove(before);
+        } else if let (true, Some(name)) = (is_kept, &self.history) {
             file::append(name, &[&line[..], b"\n"].concat())?;
         }
         Ok(Some(line))
     }
-    /// Read a line that nobody may see, and that no history gets.
+    /// Read a line that nobody may see, and that no history gets. What is left of a paste comes
+    /// first.
     fn secret(&mut self) -> io::Result<Option<Vec<u8>>> {
         let special = |index: usize| {
             Some(self.modes.c_cc[index]).filter(|&b| b != bu_sys::screen::DISABLED)
         };
         let [erase, kill, end] = [cc::VERASE, cc::VKILL, cc::VEOF].map(special);
         let mut line = Vec::new();
+        let ahead = self.reader.editor.take_queue();
+        let mut ahead = &ahead[..];
         let done = loop {
+            let marked = |text: &'_ [u8]| text.starts_with(PASTE) || text.starts_with(PASTE_END);
+            while marked(ahead) {
+                ahead = &ahead[PASTE.len()..];
+            }
             let mut byte = [0];
-            match read(0, &mut byte) {
+            match ahead.read(&mut byte).and_then(|size| match size {
+                0 => read(0, &mut byte),
+                _ => Ok(size),
+            }) {
                 Ok(1) => {}
                 Ok(_) => break !line.is_empty(),
                 Err(_) if stopping().is_some() => return Err(io::ErrorKind::Interrupted.into()),
@@ -189,6 +227,7 @@ impl Typing {
                 own => line.push(own),
             }
         };
+        self.reader.editor.queue_all(ahead);
         let mut out = io::stdout();
         out.write_all(b"\n").and_then(|()| out.flush())?;
         Ok(done.then_some(line))
@@ -244,6 +283,8 @@ pub(super) fn open(ctx: &mut Context, o: &Options, way: Use) -> Result<End> {
         is_plain: o.on("noprompt"),
         hides,
         shown: Vec::new(),
+        since: Instant::now(),
+        is_answered: false,
         typed: Vec::new(),
         has_ended: false,
     };

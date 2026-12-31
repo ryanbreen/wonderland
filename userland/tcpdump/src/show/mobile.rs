@@ -7,7 +7,7 @@ impl Show {
         // Whether the address of the sender is there too.
         let source = p.u16(0)? & 0x80 != 0;
         let size = if source { 12 } else { 8 };
-        p.need(12)?;
+        p.need(size)?;
         self.o.s(if source { "mobile: [S] " } else { "mobile: [] " });
         if self.opt.verbose > 0 {
             if source {

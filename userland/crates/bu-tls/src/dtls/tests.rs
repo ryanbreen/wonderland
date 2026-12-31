@@ -26,12 +26,17 @@ struct Net {
     under_way: Vec<(Instant, bool, Vec<u8>)>,
     /// All that ever went to the server, for somebody who sends it again.
     heard: Vec<Vec<u8>>,
+    /// How many of the server's last flights still get lost.
+    ends: usize,
 }
 impl Net {
     fn send(&mut self, to_server: bool, datagram: &[u8]) {
         assert!(datagram.len() <= 17_000);
         if to_server {
             self.heard.push(datagram.to_vec());
+        } else if datagram[0] == 20 && self.ends > 0 {
+            self.ends -= 1;
+            return;
         }
         let mut is = |rate: usize| self.random.below(1000) < rate;
         let (lost, twice, damaged) = (
@@ -96,6 +101,8 @@ struct Echo {
     open: Option<(Stream<Far>, Server)>,
     failure: Option<&'static str>,
     got: Vec<Vec<u8>>,
+    /// Whether it does not read once it can send, and says this and the end at once.
+    only_sends: Option<&'static [u8]>,
 }
 impl Echo {
     fn run(&mut self, net: &Rc<RefCell<Net>>) {
@@ -118,6 +125,17 @@ impl Echo {
         };
         let mut buffer = [0; 20_000];
         loop {
+            if server.is_open() && self.only_sends.is_some() {
+                let text = self.only_sends.replace(b"").unwrap_or_default();
+                if !text.is_empty() {
+                    server.send(text, 16384).unwrap();
+                    server.farewell();
+                    stream.write_all(&std::mem::take(&mut server.out)).unwrap();
+                    stream.flush().unwrap();
+                }
+                stream.attend().unwrap();
+                return;
+            }
             match stream.read(&mut buffer) {
                 Ok(size) => {
                     let taken = server.take(&buffer[..size], &self.site);
@@ -189,6 +207,7 @@ impl Talk {
             weather,
             under_way: Vec::new(),
             heard: Vec::new(),
+            ends: 0,
         };
         let echo = Echo {
             cookies: Cookies::new().unwrap(),
@@ -196,6 +215,7 @@ impl Talk {
             open: None,
             failure: None,
             got: Vec::new(),
+            only_sends: None,
         };
         Self {
             net: Rc::new(RefCell::new(net)),
@@ -319,6 +339,38 @@ fn in_all_weathers() {
         // The window is 64 records wide, and the data comes later than that at times.
         assert!(got.len() == count && count > 40, "{seed}: {count}");
     }
+}
+
+/// A server that does not read gives its last flight again all the same, and stops to listen once
+/// the client has it. What came before that flight, even the end, waits for it.
+#[test]
+fn a_server_that_only_sends() {
+    let talk = Talk::new(site(), 1, Weather::default());
+    talk.net.borrow_mut().ends = 2;
+    talk.echo.borrow_mut().only_sends = Some(b"text");
+    let owes = || talk.echo.borrow().open.as_ref().unwrap().0.owes();
+    let mut client = talk.connect(&settings()).unwrap();
+    assert_eq!(talk.net.borrow().ends, 0);
+    assert!(owes().is_some());
+    let mut got = Vec::new();
+    client.read_to_end(&mut got).unwrap();
+    assert_eq!(got, b"text");
+    assert!(client.get_ref().is_over());
+    client.finish().unwrap();
+    talk.net.borrow_mut().now += STEP;
+    talk.echo.borrow_mut().run(&talk.net);
+    assert_eq!(owes(), None);
+    assert!(talk.echo.borrow().open.as_ref().unwrap().0.is_over());
+
+    // A client that is never heard of again does not hold it for good.
+    let talk = Talk::new(site(), 1, Weather::default());
+    talk.echo.borrow_mut().only_sends = Some(b"text");
+    let _client = talk.connect(&settings()).unwrap();
+    let echo = talk.echo.borrow();
+    let stream = &echo.open.as_ref().unwrap().0;
+    assert!(stream.owes().is_some());
+    talk.net.borrow_mut().now += LINGER;
+    assert_eq!(stream.owes(), None);
 }
 
 /// Whoever heard a connection cannot make its data count again.

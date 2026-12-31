@@ -18,6 +18,7 @@ use std::{
         unix::{fs::FileTypeExt, net::UnixDatagram},
     },
     rc::Rc,
+    time::Duration,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +148,16 @@ impl Way {
             own.borrow_mut().hang_up(ordinary);
         }
     }
+    /// Do what is left after that.
+    pub fn linger(&self) {
+        if let Self::Secure(_, own) = self {
+            own.borrow_mut().linger();
+        }
+    }
+    /// Whether both are one connection with TLS.
+    fn is_same(&self, other: &Self) -> bool {
+        matches!((self, other), (Self::Secure(_, a), Self::Secure(_, b)) if Rc::ptr_eq(a, b))
+    }
 }
 
 /// How one side ends its lines, and the other takes them.
@@ -202,6 +213,8 @@ pub(super) struct Reader {
     pub first: Option<Vec<u8>>,
     /// That packet is all there is.
     pub once: bool,
+    /// How much of the last message readbytes did not let through.
+    pub dropped: usize,
     terminal: bool,
 }
 pub(super) enum Input {
@@ -225,6 +238,7 @@ impl Reader {
             null_eof: false,
             first: None,
             once: false,
+            dropped: 0,
         }
     }
     pub fn apply(&mut self, o: &Options) -> Result<()> {
@@ -247,12 +261,22 @@ impl Reader {
         if most == 0 {
             return Ok(Input::End);
         }
-        let buf = &mut buf[..most];
+        let (whole, buf) = match &self.way {
+            // A block has to have room for the longest message of the queue, whatever is still
+            // wanted. The system refuses a smaller one, and the message stays in the queue.
+            Way::Queue(queue, _) if self.first.is_none() && !self.once => {
+                (Some(queue.receive(buf)?), &mut buf[..most])
+            }
+            _ => (None, &mut buf[..most]),
+        };
         let mut n = match &mut self.way {
             _ if self.first.is_some() => {
                 let packet = self.first.take().unwrap_or_default();
                 let n = packet.len().min(buf.len());
                 buf[..n].copy_from_slice(&packet[..n]);
+                if let Way::Queue(..) = self.way {
+                    self.dropped = packet.len() - n;
+                }
                 if n == 0 {
                     return Ok(Input::Nothing);
                 }
@@ -267,7 +291,11 @@ impl Reader {
             },
             Way::Secure(_, own) => own.borrow_mut().read(buf)?,
             // An empty message is the end.
-            Way::Queue(queue, _) => queue.receive(buf)?,
+            Way::Queue(..) => {
+                let size = whole.unwrap_or(0);
+                self.dropped = size.saturating_sub(most);
+                size.min(most)
+            }
             Way::Typed(_, own) => own.borrow_mut().read(buf)?,
             Way::Packets { socket, from, .. } => {
                 let (n, peer) = socket.receive(buf)?;
@@ -310,6 +338,18 @@ impl Reader {
         }
         Ok(if n == 0 { Input::End } else { Input::Data(n) })
     }
+    /// For how long the next line of a terminal has to wait, so that what the other side says
+    /// comes first.
+    pub fn holds(&self) -> Option<Duration> {
+        match &self.way {
+            Way::Typed(_, own) => own.borrow().holds(),
+            _ => None,
+        }
+    }
+    /// Whether what the other side says decides how this is read.
+    pub fn listens(&self) -> bool {
+        matches!(&self.way, Way::Typed(_, own) if own.borrow().hides())
+    }
     /// Whether the next read needs no input.
     pub fn ready(&self) -> bool {
         let more = match &self.way {
@@ -342,6 +382,8 @@ pub(super) struct Writer {
     pub chunk: Option<usize>,
     /// The program that only takes this data.
     pub program: Option<i32>,
+    /// An empty message for the end still has to go into a queue.
+    last: bool,
 }
 impl Writer {
     pub fn new(way: Way, shut: Shut) -> Self {
@@ -365,6 +407,7 @@ impl Writer {
             shut,
             chunk,
             program: None,
+            last: false,
         }
     }
     pub fn apply(&mut self, o: &Options) {
@@ -381,7 +424,24 @@ impl Writer {
     }
     /// Whether something still has to go out that the other side does not have to give again.
     pub fn is_waiting(&self) -> bool {
-        matches!(&self.way, Some(Way::Secure(_, own)) if own.borrow().is_waiting())
+        self.last || matches!(&self.way, Some(Way::Secure(_, own)) if own.borrow().is_waiting())
+    }
+    /// Whether READER reads what this writes to, as only TLS has to know.
+    pub fn is_read_by(&self, reader: &Reader) -> bool {
+        self.way.as_ref().is_some_and(|way| way.is_same(&reader.way))
+    }
+    /// Do what `Secure::tend` does.
+    pub fn tend(&self, alone: bool) -> Option<Duration> {
+        match &self.way {
+            Some(Way::Secure(_, own)) => own.borrow_mut().tend(alone),
+            _ => None,
+        }
+    }
+    pub fn attend(&self) -> io::Result<()> {
+        match &self.way {
+            Some(Way::Secure(_, own)) => own.borrow_mut().attend(),
+            _ => Ok(()),
+        }
     }
     pub fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         match &mut self.way {
@@ -395,6 +455,7 @@ impl Writer {
             }
             Some(Way::Queue(queue, priority)) => {
                 queue.send(data, *priority)?;
+                self.last = false;
                 Ok(data.len())
             }
             Some(Way::Typed(file, own)) => {
@@ -410,6 +471,9 @@ impl Writer {
     /// sees the end of the data where a close alone could reset it.
     pub fn hang_up(&self) {
         if let (Shut::Down, Some(way)) = (self.shut, &self.way) {
+            if matches!(way, Way::Secure(_, own) if own.borrow_mut().is_over_datagrams()) {
+                return;
+            }
             if let Ok(copy) = way.fd().try_clone_to_owned() {
                 let _ = TcpStream::from(copy).shutdown(Shutdown::Both);
             }
@@ -447,8 +511,9 @@ impl Writer {
             Shut::Null => {
                 if let Some(Way::Packets { socket, to, .. }) = &self.way {
                     let _ = socket.send(b"", to.as_ref());
-                } else if let Some(Way::Queue(queue, priority)) = &self.way {
-                    let _ = queue.send(b"", *priority);
+                } else if let Some(Way::Queue(..)) = &self.way {
+                    // It waits for room as the data did, and goes out once.
+                    (self.last, self.shut) = (true, Shut::Nothing);
                 } else if let Some(copy) = self
                     .way
                     .as_ref()

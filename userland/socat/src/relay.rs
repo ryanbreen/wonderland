@@ -16,7 +16,6 @@ use std::{
 
 pub(super) struct Settings {
     pub dumps: [Option<File>; 2],
-    pub block: usize,
     pub idle: Option<Duration>,
     pub grace: Duration,
     pub text: bool,
@@ -179,7 +178,12 @@ pub(super) fn transfer(
             lane.writer.hang_up();
         }
     }
+    for lane in lanes.iter().flatten() {
+        lane.writer.way.iter().chain([&lane.reader.way]).for_each(|way| way.linger());
+    }
     result?;
+    // A signal can have cut that short.
+    ctx.check()?;
     let cut = lanes.iter().flatten().any(|l| l.cut);
     // Only now, for a program at a closed terminal would report an error.
     drop((lanes, keep));
@@ -199,7 +203,7 @@ const POLL: Duration = Duration::from_millis(5);
 const WORK: Duration = Duration::from_secs(1);
 
 fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]) -> Result<()> {
-    let mut buf = vec![0; settings.block];
+    let mut buf = vec![0; ctx.block];
     let mut last = Instant::now();
     let mut asked = ctx.asked();
     loop {
@@ -258,6 +262,20 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
         let mut fds = Vec::with_capacity(2);
         let mut ready = [false; 2];
         let mut places = [None; 2];
+        // Where a peer may still need something, and nobody reads what it says.
+        let mut calls = [None; 2];
+        for (at, lane) in lanes.iter().enumerate() {
+            let Some(lane) = lane else { continue };
+            let other = lanes[1 - at].as_ref();
+            let alone = !other.is_some_and(|l| !l.ended && lane.writer.is_read_by(&l.reader));
+            if let (Some(step), Some(way)) = (lane.writer.tend(alone), &lane.writer.way) {
+                wait = wait.min(step);
+                if alone {
+                    calls[at] = Some(fds.len());
+                    fds.push(Ready::new(way.fd(), true, false));
+                }
+            }
+        }
         for (at, lane) in lanes.iter().enumerate() {
             let Some(lane) = lane.as_ref().filter(|l| open(l)) else {
                 continue;
@@ -268,6 +286,10 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
                 };
                 places[at] = Some(fds.len());
                 fds.push(Ready::new(way.fd(), false, true));
+            } else if lane.reader.listens() && lanes[1 - at].as_ref().is_some_and(Lane::pending) {
+                // What waits to be shown can be the prompt for a secret.
+            } else if let Some(left) = lane.reader.holds() {
+                wait = wait.min(left);
             } else if lane.reader.ready() {
                 ready[at] = true;
             } else if let Some(rest) = lane.rest.filter(|&rest| rest > now) {
@@ -287,7 +309,16 @@ fn run(ctx: &mut Context, settings: &mut Settings, lanes: &mut [Option<Lane>; 2]
         for (ready, place) in ready.iter_mut().zip(places) {
             *ready |= place.is_some_and(|at| fds[at].ready);
         }
+        let calls = calls.map(|place| place.is_some_and(|at: usize| fds[at].ready));
         drop(fds);
+        for at in 0..2 {
+            if let (true, Some(lane)) = (calls[at], &lanes[at]) {
+                let failed = |e| fail(format!("read({}): {}", number(&lane.writer), bu_inet::reason(&e)));
+                lane.writer.attend().map_err(failed)?;
+            }
+            // The other side says something first.
+            ready[at] &= !(ready[1 - at] && lanes[at].as_ref().is_some_and(|l| l.reader.listens()));
+        }
         for at in 0..2 {
             let Some(lane) = lanes[at].as_mut().filter(|_| ready[at]) else {
                 continue;
@@ -389,6 +420,10 @@ fn take(
         }
     };
     lane.rest = None;
+    if std::mem::take(&mut lane.reader.dropped) > 0 {
+        let text = "readbytes ends inside of a message, and the rest of that is lost";
+        ctx.log.say(Warning, text);
+    }
     if let Some(file) = &mut settings.dumps[at] {
         file.write_all(&buf[..size])
             .map_err(|e| fail(format!("write(): {}", bu_inet::reason(&e))))?;

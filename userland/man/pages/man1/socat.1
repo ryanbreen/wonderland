@@ -111,7 +111,8 @@ editing, the history, and the init file of
 The last line of the output, when it has no end yet, is the prompt. What comes
 while a line is typed shows after it. Options:
 .B history=\fIfile\fR
-to read the history from a file and add each line there,
+to read the history from a file, which only its owner can read when it is new, and
+add each line there,
 .B prompt=\fItext\fR
 for a prompt of its own,
 .B noprompt
@@ -120,6 +121,10 @@ for none, and
 for lines that neither the screen nor the history shall have: those whose prompt
 matches this extended regular expression
 .RB ( regex (7)).
+With it, a line that was typed or pasted ahead waits until the other side has been
+quiet for half a second, or for a tenth after a prompt. A line that starts before
+the other side has said anything is not in the history, as nobody knows what it
+answers.
 .TP
 .B PTY
 Make a pseudo-terminal. Options:
@@ -164,7 +169,13 @@ takes any, or none. A listener needs a
 The same over UDP, with DTLS 1.2, and with the same options. Packets that get
 lost while the two sides greet each other are sent again; what gets lost later
 is gone, as with UDP. A listener first asks a client to prove its address, and
-keeps nothing for one that does not.
+keeps nothing for one that does not. The greeting may take 60 seconds, or the
+time of
+.BR rcvtimeo ,
+where 0 is no limit. The end of the data is said three times, unless the other
+side answers. A listener whose client has said nothing after the greeting stays
+for up to two minutes after the end, since the client may still ask for the last
+packet of the greeting.
 .TP
 .BR IP-SENDTO:\fIhost\fR:\fIprotocol\fR ", " IP-DATAGRAM ", " IP-RECVFROM:\fIprotocol\fR ", " IP-RECV
 Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and
@@ -223,7 +234,10 @@ Exchange messages with a queue of
 which is made when it is not there: both ways, only read, take one message, or
 only send. A block is a message, and an empty message is the end. A block has to
 have room for the longest message of the queue (see
-.BR \-b ).
+.BR \-b );
+with a smaller one, socat fails, and the message stays in the queue. When
+.B readbytes
+ends inside of a message, the rest of that message is lost, and a warning says so.
 With
 .BR fork ,
 POSIXMQ-RECV starts a process for each message. Options:
@@ -265,7 +279,7 @@ and
 .TP
 .BR SOCKS5-LISTEN:\fIserver\fR:\fIhost\fR:\fIport\fR
 Have a SOCKS server listen at this address, and take the first connection that
-comes there. The port of the server is
+comes there, from whomever the server lets in. The port of the server is
 .BR socksport ,
 or a word of its own after the server, as with SOCKS5-CONNECT. With
 .BR fork ,
