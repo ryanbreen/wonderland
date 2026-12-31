@@ -243,11 +243,7 @@ impl Disk {
         if long(&sb, 76) > 1 {
             return Err(REVISION.into());
         }
-        let seed = if incompat & SEED != 0 {
-            long(&sb, 0x270) as u32
-        } else {
-            crc32c(u32::MAX, &sb[104..120])
-        };
+        let seed = seed_of(&sb);
         let mut disk = Self {
             held: 0,
             size: 1024,
@@ -633,6 +629,14 @@ pub(super) fn held(f: &File, size: usize, blocks: usize) -> Result<usize> {
         0 => blocks,
         bytes => bytes.div_ceil(size),
     })
+}
+/// The number that the checksums of metadata start from.
+pub(super) fn seed_of(sb: &[u8]) -> u32 {
+    if long(sb, 96) & SEED != 0 {
+        long(sb, 0x270) as u32
+    } else {
+        crc32c(u32::MAX, &sb[104..120])
+    }
 }
 /// The checksum that a superblock should carry.
 pub(super) fn superblock_sum(sb: &[u8]) -> usize {

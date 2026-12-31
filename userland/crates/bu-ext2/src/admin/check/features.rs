@@ -5,21 +5,39 @@ use super::super::layout::*;
 use super::super::*;
 use super::edit::{refuse, Editor};
 use super::volume::End;
-use crate::make::orphan_blocks;
 use crate::make::quota::{FILES, IMMUTABLE};
 
 const JOURNAL_INODE: usize = 8;
 
+/// A journal that is made.
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::admin) struct NewJournal {
+    pub count: usize,
+    /// How many of its blocks are for fast commits.
+    pub fast: usize,
+    /// Where it begins, unless some others there are in use.
+    pub from: Option<usize>,
+}
 /// What has to be done for the features of a volume besides changing their bits.
 #[derive(Clone, Default, PartialEq)]
 pub(in crate::admin) struct Work {
     pub no_journal: bool,
-    /// The number of blocks of a new journal.
-    pub journal: Option<usize>,
+    pub journal: Option<NewJournal>,
+    /// The device of a journal whose list of users changes: this one goes from it, and the
+    /// volume comes, if it still says that it uses it. That is left to the caller.
+    pub apart: Option<(PathBuf, Vec<u8>)>,
     pub no_orphans: bool,
-    pub orphans: bool,
+    /// The number of blocks of a new list of orphans.
+    pub orphans: Option<usize>,
+    /// Indexes of directories become blocks of names.
+    pub flat: bool,
+    /// The volume gets a block that keeps two hosts apart, signed with this name.
+    pub protect: Option<OsString>,
+    pub unprotect: bool,
     /// The descriptors of groups have other checksums.
     pub sums: bool,
+    /// All metadata gets checksums, or loses them, or has them start from another number.
+    pub all_sums: bool,
     /// The journal on another device goes with changes that it still holds, so that the
     /// bitmaps may be wrong.
     pub given_up: bool,
@@ -74,9 +92,17 @@ impl Editor<'_> {
             // The new superblock can say that the volume needs a check.
             self.load()?;
         }
+        let mut moved = false;
         self.change(|ed| {
             ed.sure_of(work)?;
-            let had = ed.v.disk.restrict() & GROUP_SUMS != 0;
+            let had = ed.v.disk.restrict() & (GROUP_SUMS | METADATA_SUMS) != 0;
+            let old = ed.v.disk.clone();
+            let found = if work.all_sums || work.flat {
+                ed.empty_orphans()?;
+                Some(ed.survey()?)
+            } else {
+                None
+            };
             ed.v.disk.sb.copy_from_slice(sb);
             if work.sums {
                 for g in 0..ed.v.count() {
@@ -89,6 +115,19 @@ impl Editor<'_> {
                             d.set(TABLE_ZEROED);
                         }
                     });
+                }
+            }
+            if let Some(found) = found.as_ref().filter(|_| work.flat) {
+                ed.flatten(found)?;
+            }
+            let found = found.filter(|_| work.all_sums);
+            if let Some(found) = &found {
+                ed.v.disk.seed = seed_of(sb);
+                // Until all have the new ones.
+                ed.v.disk.unchecked = true;
+                ed.sum_maps(&old)?;
+                if ed.fit_folders(found)? {
+                    moved = true;
                 }
             }
             if work.no_orphans {
@@ -104,16 +143,23 @@ impl Editor<'_> {
             if work.no_journal {
                 ed.drop_journal()?;
             }
-            if let Some(count) = work.journal {
+            if let Some(journal) = work.journal {
+                let count = journal.count;
                 // Some more lead to them.
                 if ed.v.room() < ed.v.needed(count, count / 64 + 8) {
                     return refuse(FULL);
                 }
-                ed.v.make_journal(count)?;
+                ed.v.make_journal(journal)?;
                 ed.overhead(count as isize);
             }
-            if work.orphans {
-                ed.make_orphan_file()?;
+            if let Some(count) = work.orphans {
+                ed.make_orphan_file(count)?;
+            }
+            if work.unprotect {
+                ed.unprotect()?;
+            }
+            if let Some(name) = &work.protect {
+                ed.protect(name)?;
             }
             let mut new = [None; 3];
             for (kind, (number, _, at)) in FILES.into_iter().enumerate() {
@@ -139,8 +185,36 @@ impl Editor<'_> {
             if new != [None; 3] && !ed.v.make_quotas(new)? {
                 return refuse(FULL);
             }
+            if moved {
+                ed.v.quotas()?;
+            }
+            if let Some(found) = found {
+                if let Some(n) = ed.v.orphan_file() {
+                    let inode = ed.v.inode(n)?;
+                    for at in ed.v.data_blocks(&inode, n)? {
+                        ed.v.empty_list(n, &inode, at);
+                    }
+                }
+                if ed.v.disk.has_sums() {
+                    ed.sum_inodes(&found, old.has_sums())?;
+                }
+            }
             Ok(())
         })
+    }
+    /// The list of orphans is written again, so nothing may be in it.
+    fn empty_orphans(&mut self) -> Result<()> {
+        let Some(n) = self.v.orphan_file() else {
+            return Ok(());
+        };
+        let inode = self.v.inode(n)?;
+        for at in self.v.data_blocks(&inode, n)? {
+            let block = self.v.block(at)?;
+            if block[..block.len() - 8].iter().any(|&b| b != 0) {
+                return refuse("files wait for their end: run e2fsck first");
+            }
+        }
+        Ok(())
     }
     /// The files that go must be what the superblock says that they are. Without checksums
     /// its numbers can be damaged, and lead to a file of someone.
@@ -256,9 +330,39 @@ impl Editor<'_> {
             put32(sb, 0x248, now.saturating_add_signed(more));
         }
     }
-    fn make_orphan_file(&mut self) -> Result<()> {
+    /// Take a block that says which host has the volume.
+    fn protect(&mut self, name: &OsStr) -> Result<()> {
+        self.load()?;
+        if self.v.room() == 0 {
+            return refuse(FULL);
+        }
+        self.v.near = self.v.disk.first;
+        let at = self.v.fresh(1)?.start;
+        let sb = &mut self.v.disk.sb;
+        if word(sb, 0x166) == 0 {
+            put(sb, 0x166, 5);
+        }
+        put32(sb, 0x168, at & 0xffff_ffff);
+        put32(sb, 0x16c, at >> 32);
+        let block = sign::fresh(&self.v.disk, name)?;
+        self.v.stage(at, block);
+        Ok(())
+    }
+    fn unprotect(&mut self) -> Result<()> {
+        self.load()?;
+        let sb = &mut self.v.disk.sb;
+        let at = long(sb, 0x168) | long(sb, 0x16c) << 32;
+        put(sb, 0x166, 0);
+        put32(sb, 0x168, 0);
+        put32(sb, 0x16c, 0);
+        if !self.v.free_blocks(&mut [at])? {
+            return refuse(format!("the bitmap does not fit block {at}: run e2fsck first"));
+        }
+        self.v.blocks.release(at);
+        Ok(())
+    }
+    fn make_orphan_file(&mut self, count: usize) -> Result<()> {
         let n = self.take(2, false)?;
-        let count = orphan_blocks(self.v.disk.blocks);
         if self.v.room() < self.v.needed(count, 8) {
             return refuse(FULL);
         }

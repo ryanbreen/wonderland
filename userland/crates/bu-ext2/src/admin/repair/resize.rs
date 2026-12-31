@@ -1,6 +1,8 @@
 //! What resize2fs(8) says and refuses. `check::resize` changes the size of a volume,
 //! or the kernel does where it is mounted.
-use super::check::{estimate, resize, unmoved, usable, Order, DAMAGED, NO_ROOM, TOO_MANY};
+use super::check::{
+    estimate, resize, unmoved, usable, Order, Shape, DAMAGED, NO_ROOM, TOO_MANY,
+};
 use super::layout::*;
 use super::*;
 use std::os::fd::AsFd;
@@ -79,7 +81,7 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> Result<()> {
         [path] | [path, _] if !flag(&p, "h") => *path,
         _ => return Err(refused(USAGE)),
     };
-    if let Some(o) = p.options.iter().find(|o| "bsd".contains(o.name)) {
+    if let Some(o) = p.options.iter().find(|o| o.name == "d") {
         return Err(Error::other(format!("option -{} is not supported", o.name)));
     }
     let looks = flag(&p, "P");
@@ -149,12 +151,18 @@ fn resized(
     if looks {
         return writeln!(out, "Estimated minimum size of the filesystem: {least}");
     }
+    let wide = p.options.iter().rev().find_map(|o| match o.name {
+        "b" => Some(true),
+        "s" => Some(false),
+        _ => None,
+    });
     let size = disk.size;
     let held = bu_probe::size(f)? as usize;
     // Without a size the original leaves out what is less than a page at the end, also
     // of an image file.
     let (held, whole_pages) = (held / size, held / 4096 * 4096 / size);
     let mut asked = match p.operands.get(1) {
+        _ if wide.is_some() => disk.blocks,
         _ if flag(p, "M") => least,
         Some(arg) => blocks(arg, size)
             .ok_or_else(|| refused(about("resize2fs: Invalid new size: ", arg, "\n\n")))?,
@@ -165,11 +173,12 @@ fn resized(
         return no("New size too large to be expressed in 32 bits".into());
     }
     asked = match usable(&disk, asked) {
+        _ if wide.is_some() => asked,
         Err(e) if Fault::of(&e) == Some(TOO_MANY) => return no(TOO_MANY.to_string()),
         Err(_) | Ok(0) => 0,
         Ok(blocks) => blocks,
     };
-    if asked < least && !flag(p, "f") || asked <= disk.first {
+    if wide.is_none() && asked < least && !flag(p, "f") || asked <= disk.first {
         return no(format!("New size smaller than minimum ({least})"));
     }
     let k = size / 1024;
@@ -203,7 +212,19 @@ fn resized(
         write(f, 1024, &sb)?;
         f.sync_all()
     };
-    if asked == disk.blocks {
+    if let Some(wide) = wide {
+        let no = |text: &str| Err(refused(format!("{text}\n")));
+        let digits = if wide { "64" } else { "32" };
+        if mounted.is_some() {
+            return no("resize2fs: Cannot change the 64bit feature while the filesystem is mounted.\n");
+        } else if wide == (disk.incompat() & WIDE != 0) {
+            return no(&format!("The filesystem is already {digits}-bit.\n"));
+        } else if disk.blocks > u32::MAX as usize {
+            return no("resize2fs: The filesystem has too many blocks for 32 bits.\n");
+        } else if wide && disk.incompat() & EXTENTS == 0 {
+            return no("Please enable the extents feature with tune2fs before enabling the 64bit feature.");
+        }
+    } else if asked == disk.blocks {
         return already(f);
     }
     if asked > held && (device || mounted.is_some()) {
@@ -229,9 +250,18 @@ fn resized(
     let trusted = checked && long(&disk.sb, 232) == 0 && disk.restrict() & ORPHANS == 0;
     let mut size_to = |f: &mut File, blocks: usize, shown: usize, out: &mut dyn Write| {
         let after = format!(" to {shown} ({k}k) blocks.\n");
-        let title = about("Resizing the filesystem on ", path, &after);
-        let order = Order {
+        let title = match wide {
+            Some(true) => b"Converting the filesystem to 64-bit.\n".to_vec(),
+            Some(false) => b"Converting the filesystem to 32-bit.\n".to_vec(),
+            None => about("Resizing the filesystem on ", path, &after),
+        };
+        let shape = Shape {
             blocks,
+            wide: wide.unwrap_or(disk.incompat() & WIDE != 0),
+            ..Shape::of(&disk)
+        };
+        let order = Order {
+            shape,
             trusted,
             stride,
             time,

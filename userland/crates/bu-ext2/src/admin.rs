@@ -19,6 +19,7 @@ use std::{
 };
 
 const VERSION: &str = "1.47.2 (1-Jan-2025)";
+mod apart;
 mod check;
 mod dump;
 mod files;
@@ -29,6 +30,7 @@ mod report;
 mod sign;
 mod tune;
 mod undo;
+pub use apart::Apart;
 pub use check::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request};
 pub use header::{feature, history, unwritten};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
@@ -157,8 +159,8 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let (usage, flags, values) = match name {
         "tune2fs" => (
-            "[-fjl] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-J OPTIONS] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-O FEATURES] [-Q QUOTAS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change them, its features, and its journal.",
-            "fjl", "cCeEgiJLmMoOQrTuUz",
+            "[-fjl] [-c MAX] [-C COUNT] [-e POLICY] [-E OPTIONS] [-g GID] [-i INTERVAL] [-I BYTES] [-J OPTIONS] [-L NAME] [-m PERCENT] [-M PATH] [-o OPTIONS] [-O FEATURES] [-Q QUOTAS] [-r BLOCKS] [-T TIME] [-u UID] [-U UUID] [-z LOG] IMAGE\nList the settings of ext2, ext3, or ext4, or change them, its features, and its journal.",
+            "fjl", "cCeEgiIJLmMoOQrTuUz",
         ),
         "dumpe2fs" => (
             "[-b | -h | -g | -m] [-fix] [-o superblock=BLOCK] [-o blocksize=BYTES] IMAGE\nShow the header (-h), group table (-g), or both with free ranges, or the blocks known as bad (-b), or tell whether another host uses it (-m). Use -x for hexadecimal addresses, and -i for an image that e2image wrote.",
@@ -197,10 +199,6 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     };
     let specs: Vec<_> = short(flags, Arg::Flag)
         .chain(short(values, Arg::Required))
-        .chain(short(
-            if name == "tune2fs" { tune::ABSENT } else { "" },
-            Arg::Required,
-        ))
         .collect();
     if name == "tune2fs" {
         writeln!(out, "{name} {VERSION}")?;
@@ -235,10 +233,6 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
     }
     let mut changes = tune::Changes::default();
     if name == "tune2fs" {
-        let lacks = |o: &&bu_opt::OptionValue<'_>| tune::ABSENT.contains(o.name);
-        if let Some(o) = p.options.iter().find(lacks) {
-            return Err(Error::other(format!("option -{} is not supported", o.name)));
-        }
         changes = tune::Changes::parse(&p)?;
         if p.options.iter().all(|o| o.name == "f") || p.operands.len() != 1 {
             return Err(reported(tune::USAGE.into(), 1));
@@ -428,8 +422,21 @@ fn apply(
     if !mounted && disk.replay(f, log.as_mut(), changes, out)? {
         *disk = open(f, how)?;
     }
+    if changes.widen(f, disk, (mounted, log.as_mut()), out)? {
+        *disk = open(f, how)?;
+    }
     let before = disk.clone();
-    let work = changes.apply(disk, (path, mounted), out)?;
+    let mut work = changes.apply(disk, (path, mounted), out)?;
+    let mut apart = None;
+    if let Some((place, user)) = work.apart.take() {
+        let journal = Apart::open(&place, disk.size)?;
+        let mut users = journal.users();
+        users.retain(|other| other[..] != user[..] && other[..] != disk.sb[104..120]);
+        if disk.compat() & layout::JOURNAL != 0 {
+            users.push(disk.sb[104..120].try_into().unwrap());
+        }
+        apart = Some((journal, users));
+    }
     if work != check::Work::default() {
         before.copies_of(f, &before.sb)?;
         let done = check::rework(f, before.clone(), (&disk.sb, &work), log.as_mut());
@@ -457,6 +464,10 @@ fn apply(
     }
     if let Some(log) = log {
         log.finish(f)?;
+    }
+    // Whoever comes too early for this finds a journal that is not the one of the volume.
+    if let Some((mut journal, users)) = apart {
+        journal.set_users(&users)?;
     }
     Ok(())
 }

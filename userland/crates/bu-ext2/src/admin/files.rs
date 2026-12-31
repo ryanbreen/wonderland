@@ -446,7 +446,7 @@ impl Disk {
             && long(block, tail + 4) == 0xde00_000c)
             .then(|| long(block, tail + 8))
     }
-    fn check_entries(&self, block: &[u8], seed: u32, hashed: bool) -> Result<()> {
+    pub(super) fn check_entries(&self, block: &[u8], seed: u32, hashed: bool) -> Result<()> {
         if !self.verifies() {
             return Ok(());
         }

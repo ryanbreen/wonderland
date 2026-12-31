@@ -7,7 +7,7 @@ use super::super::*;
 use super::maps::seek;
 use super::mend::Part;
 use super::volume::Volume;
-use super::{Mode, Problem};
+use super::{Mode, NewJournal, Problem};
 use crate::make::{journal_blocks, orphan_blocks};
 use std::ops::Range;
 
@@ -222,14 +222,22 @@ impl Volume<'_> {
             ))?;
             return self.drop_orphan_file();
         }
-        self.make_journal(count)?;
+        self.make_journal(NewJournal {
+            count,
+            fast: 0,
+            from: None,
+        })?;
         self.say(&format!(
             "Creating journal ({count} blocks):  Done.\n\n*** journal has been regenerated ***"
         ))
     }
     /// Give the volume a journal of so many blocks, which are free.
-    pub fn make_journal(&mut self, count: usize) -> Result<()> {
-        let data = self.largest(count)?;
+    pub fn make_journal(&mut self, journal: NewJournal) -> Result<()> {
+        let NewJournal { count, fast, from } = journal;
+        let data = match from {
+            Some(at) => self.following(at, count)?,
+            None => self.largest(count)?,
+        };
         let blank = data.iter().map(|part| part.block..part.block + part.count);
         self.blank.extend(blank);
         let size = self.disk.size;
@@ -240,6 +248,7 @@ impl Volume<'_> {
         }
         head[0x30..0x40].copy_from_slice(&self.disk.sb[104..120]);
         head[0x43] = 1;
+        head[0x54..0x58].copy_from_slice(&(fast as u32).to_be_bytes());
         self.stage(data[0].block, head);
         let inode = self.new_inode(0o100600, 1, count * size);
         let sb = &mut self.disk.sb;
@@ -254,6 +263,24 @@ impl Volume<'_> {
         self.stage_inode(JOURNAL_INODE, inode)?;
         self.remake(JOURNAL_INODE, &data, Vec::new(), true)
             .map(|_| ())
+    }
+    /// Take the next free blocks for a file from one on, and go on from the start after the end.
+    fn following(&mut self, from: usize, count: usize) -> Result<Vec<Part>> {
+        let mut parts = Vec::new();
+        let mut first = 0;
+        self.near = from;
+        while first < count {
+            let found = self.fresh(count - first)?;
+            parts.push(Part {
+                first: Some(first),
+                block: found.start,
+                count: found.len(),
+                unwritten: false,
+                leads: None,
+            });
+            first += found.len();
+        }
+        Ok(parts)
     }
     /// Take free blocks for a file, in as few pieces as there can be.
     pub fn largest(&mut self, count: usize) -> Result<Vec<Part>> {

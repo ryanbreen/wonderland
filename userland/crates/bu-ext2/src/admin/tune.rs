@@ -6,19 +6,17 @@ use super::layout::{
 };
 use super::*;
 mod features;
-use features::Wanted;
+use features::{fixed_seed, Wanted};
 
 pub(super) const USAGE: &str =
     "Usage: tune2fs [-f] [-j] [-l] [-c max_mounts_count] [-C mount_count]
 	[-e errors_behavior] [-E extended-option[,...]] [-g group]
-	[-i interval[d|m|s|w]] [-J journal_options] [-L volume_label]
+	[-i interval[d|m|s|w]] [-I new_inode_size] [-J journal_options] [-L volume_label]
 	[-m reserved_blocks_percent] [-M last_mounted_dir]
 	[-o [^]mount_options[,...]] [-O [^]feature[,...]]
 	[-Q quota_options] [-r reserved_blocks_count] [-T last_check_time]
 	[-u user] [-U UUID] [-z undo_file] device
 ";
-/// The option of the original that this one lacks, which has a value.
-pub(super) const ABSENT: &str = "I";
 const EXTENDED: &str = "
 Bad options specified.
 
@@ -26,6 +24,8 @@ Extended options are separated by commas, and may take an argument which
 	is set off by an equals ('=') sign.
 
 Valid extended options are:
+	clear_mmp
+	orphan_file_size=<size of the orphan file>
 	hash_alg=<hash algorithm>
 	mount_opts=<extended default mount options>
 	mmp_update_interval=<mmp update interval in seconds>
@@ -122,6 +122,7 @@ pub(super) struct Changes {
     checked: Option<Timestamp>,
     user: Option<usize>,
     label: Option<Vec<u8>>,
+    inode: Option<usize>,
     directory: Option<Vec<u8>>,
     uuid: Option<OsString>,
     mount: Option<OsString>,
@@ -221,6 +222,14 @@ impl Changes {
                     let n = integer(text).ok_or_else(|| bad("reserved blocks count"))?;
                     changes.reserved = Some(n.cast_unsigned());
                 }
+                "I" => {
+                    let n = integer(text).and_then(|n| usize::try_from(n).ok());
+                    let n = n.ok_or_else(|| bad("inode size"))?;
+                    if !n.is_power_of_two() {
+                        return Err(usage(&format!("Inode size must be a power of two- {n}")));
+                    }
+                    changes.inode = Some(n);
+                }
                 "T" => changes.checked = Some(moment(value)?),
                 "L" => changes.label = Some(value.as_bytes().into()),
                 "M" => changes.directory = Some(value.as_bytes().into()),
@@ -229,7 +238,18 @@ impl Changes {
                     return Err(usage("-o may only be specified once"));
                 }
                 "o" => changes.mount = Some(value.into()),
-                "E" => changes.extended = Some(value.into()),
+                "E" => {
+                    let sizes = text.split(',').filter_map(|w| w.strip_prefix("orphan_file_size="));
+                    for size in sizes {
+                        let found = features::location(size).filter(|size| size.0 > 0);
+                        changes.wanted.orphans = Some(found.ok_or_else(|| {
+                            let size = spelled(size.as_bytes());
+                            let text = format!("Invalid size of orphan file {size}\n{EXTENDED}");
+                            reported(text.into_bytes(), 1)
+                        })?);
+                    }
+                    changes.extended = Some(value.into());
+                }
                 "O" => changes
                     .wanted
                     .features(value.to_str().unwrap_or("\u{fffd}"))?,
@@ -243,6 +263,53 @@ impl Changes {
         Ok(changes)
     }
 
+    /// Give all inodes more bytes, which needs other places for them. The answer says whether
+    /// that was done.
+    pub(super) fn widen(
+        &self,
+        f: &mut File,
+        disk: &Disk,
+        (mounted, log): (bool, Option<&mut Undo>),
+        out: &mut impl Write,
+    ) -> Result<bool> {
+        let Some(bytes) = self.inode else {
+            return Ok(false);
+        };
+        let now = disk.inode_bytes();
+        let text = if bytes == now {
+            format!("The inode size is already {bytes}\n")
+        } else if bytes < now {
+            "Shrinking inode size is not supported\n".into()
+        } else if bytes > disk.size {
+            format!("Invalid inode size {bytes} (max {})\n", disk.size)
+        } else if mounted {
+            "The inode size may only be changed when the filesystem is unmounted.\n".into()
+        } else {
+            let title = format!("Setting inode size {bytes}\n");
+            let order = check::Order {
+                shape: check::Shape {
+                    inode: bytes,
+                    ..check::Shape::of(disk)
+                },
+                // Everything moves, so all of it is looked at first.
+                trusted: false,
+                stride: None,
+                time: super::now()?,
+                bars: false,
+                title: title.as_bytes(),
+                log,
+            };
+            return check::resize(f, order, out).map(|()| true).map_err(|e| {
+                let text = match Fault::of(&e) {
+                    Some(check::DAMAGED) => "Please run e2fsck -f on the filesystem.\n".into(),
+                    Some(why) => format!("tune2fs: {why} while changing the inode size\n"),
+                    None => return e,
+                };
+                reported(text.into_bytes(), 1)
+            });
+        };
+        Err(reported(text.into_bytes(), 1))
+    }
     /// Make the changes in memory, and say so in the order of the original. The answer
     /// is what more is to be done for them. `place` is the path of the disk, and
     /// whether it is mounted.
@@ -322,16 +389,32 @@ impl Changes {
         if let Some(uuid) = &self.uuid {
             let was = disk.sb[104..120].to_vec();
             identify(disk, uuid)?;
-            // The older checksums of the groups start from it.
-            let sums = disk.restrict() & GROUP_SUMS != 0 && !disk.has_sums();
-            if sums && was != disk.sb[104..120] {
+            if disk.journal_is_elsewhere() && was != disk.sb[104..120] && work.apart.is_none() {
                 if place.1 {
                     return Err(refused(
-                        "cannot change the UUID: the checksums of the groups start from it, and the \
+                        "cannot change the UUID: the journal on another device names it, and the \
                          filesystem is mounted",
                     ));
                 }
+                let device = Apart::with(&disk.sb[0xd0..0xe0]).ok_or_else(|| {
+                    refused(
+                        "cannot change the UUID: the journal on another device names it, and is not found",
+                    )
+                })?;
+                work.apart = Some((device, was.clone()));
+            }
+            // Checksums start from it, unless they have a number of their own.
+            let all = disk.has_sums() && disk.incompat() & SEED == 0;
+            let sums = disk.restrict() & GROUP_SUMS != 0 || all;
+            if sums && was != disk.sb[104..120] {
+                if place.1 {
+                    return Err(refused(
+                        "cannot change the UUID: checksums start from it, and the filesystem is \
+                         mounted",
+                    ));
+                }
                 work.sums = true;
+                work.all_sums |= all;
             }
         }
         if let Some(options) = &self.extended {
@@ -439,16 +522,8 @@ fn identify(disk: &mut Disk, value: &OsStr) -> Result<()> {
                     feature flag.\n";
         return Err(reported(text.into(), 1));
     }
-    if disk.has_sums() && disk.incompat() & SEED == 0 {
-        return Err(refused(
-            "cannot change the UUID: checksums start from it, because the filesystem lacks the \
-             metadata_csum_seed feature, which -O metadata_csum_seed gives it",
-        ));
-    }
-    if long(&disk.sb, 0xe4) != 0 {
-        return Err(refused(
-            "cannot change the UUID: the journal on another device names it",
-        ));
+    if disk.incompat() & SEED == 0 {
+        fixed_seed(disk)?;
     }
     disk.sb[104..120].copy_from_slice(&uuid.0);
     Ok(())
@@ -471,11 +546,8 @@ fn extend(disk: &mut Disk, options: &OsStr, out: &mut impl Write) -> Result<()> 
         let shown = spelled(value.unwrap_or_default().as_bytes());
         let missing = || wrong(String::new());
         match name {
-            // This was done before anything else.
-            "clear_mmp" => {}
-            "orphan_file_size" => {
-                return Err(refused(format!("option -E {name} is not supported")));
-            }
+            // This was done before anything else, or with the file itself.
+            "clear_mmp" | "orphan_file_size" => {}
             "stride" => {
                 let n = integer(value.ok_or_else(missing)?).filter(|&n| n >= 0);
                 stride = Some(n.ok_or_else(|| wrong(format!("Invalid RAID stride: {shown}\n")))?);
@@ -598,14 +670,8 @@ impl Disk {
         if self.incompat() & NEEDS_RECOVERY == 0 {
             return Ok(false);
         }
-        if self.journal_is_elsewhere() {
-            if changes.wanted.drops_journal() {
-                return Ok(false);
-            }
-            return Err(refused(
-                "the journal on another device holds changes that are not in their places yet, \
-                 and is not replayed here: mount the filesystem once, which does that",
-            ));
+        if self.journal_is_elsewhere() && changes.wanted.drops_journal() && changes.wanted.force > 1 {
+            return Ok(false);
         }
         writeln!(out, "Recovering journal.")?;
         let request = Request {

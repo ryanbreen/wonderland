@@ -3,7 +3,7 @@
 use super::super::layout::*;
 use super::super::*;
 use super::tests::{asks, image, repair};
-use super::{check, estimate, resize, Event, Mode, Order, Request};
+use super::{check, estimate, resize, Event, Mode, Order, Request, Shape};
 use crate::Format;
 
 const BLOCK: usize = 1024;
@@ -600,8 +600,12 @@ fn renumber(f: &mut File, to: usize) {
 /// in the folder.
 fn resized(f: &mut File, blocks: usize, stride: Option<usize>) -> usize {
     let n = FOLDER + 1;
-    let order = Order {
+    let shape = Shape {
         blocks,
+        ..Shape::of(&Disk::open(f, How::default()).unwrap())
+    };
+    let order = Order {
+        shape,
         trusted: true,
         stride,
         time: 1_700_000_000,

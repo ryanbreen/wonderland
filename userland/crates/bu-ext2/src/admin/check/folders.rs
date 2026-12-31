@@ -425,10 +425,15 @@ impl Volume<'_> {
         long(b, at) == 0 && long(b, at + 4) == TAIL_KIND && !root && !is_node(b)
     }
     /// Give a block of entries its checksum, and stage it.
-    pub fn stage_page(&mut self, at: usize, mut b: Vec<u8>, seed: u32) -> Result<()> {
+    pub fn stage_page(&mut self, at: usize, b: Vec<u8>, seed: u32) -> Result<()> {
         if at >= APART {
             return self.stage_inline(at - APART, b);
         }
+        self.stage(at, self.with_sum(b, seed));
+        Ok(())
+    }
+    /// The block with its checksum, if the volume has some.
+    pub fn with_sum(&self, mut b: Vec<u8>, seed: u32) -> Vec<u8> {
         if self.disk.has_sums() {
             let end = b.len() - TAIL;
             if self.has_tail(&b) {
@@ -441,8 +446,7 @@ impl Volume<'_> {
                 }
             }
         }
-        self.stage(at, b);
-        Ok(())
+        b
     }
 
     pub fn is_indexed(&self, inode: &[u8]) -> bool {

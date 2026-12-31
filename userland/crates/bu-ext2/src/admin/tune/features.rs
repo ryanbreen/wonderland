@@ -1,6 +1,6 @@
 //! What -O, -j, and -J of tune2fs change: the features of a volume, some of which
 //! need a file or other checksums.
-use super::super::check::Work;
+use super::super::check::{NewJournal, Work};
 use super::super::header::feature;
 use super::super::layout::*;
 use super::*;
@@ -13,14 +13,31 @@ const EXTRA_FIELDS: usize = 1 << 6;
 const FROZEN: usize = 1 << 12;
 /// What can be set and cleared, by the words of the superblock.
 const SETTABLE: [usize; 3] = [
-    JOURNAL | INDEXES | FAST_COMMIT | ORPHAN_FILE,
-    FILETYPE | EXTENTS | FLEX | SEED | LARGE_FOLDERS,
-    LARGE_FILE | HUGE_FILE | GROUP_SUMS | MANY_FOLDERS | EXTRA_FIELDS | FROZEN | QUOTA | PROJECT,
+    JOURNAL | INDEXES | FAST_COMMIT | ORPHAN_FILE | STABLE_INODES,
+    FILETYPE
+        | EXTENTS
+        | FLEX
+        | SEED
+        | LARGE_FOLDERS
+        | MMP
+        | EA_INODES
+        | ENCRYPT
+        | CASEFOLD,
+    LARGE_FILE | HUGE_FILE | GROUP_SUMS | MANY_FOLDERS | EXTRA_FIELDS | FROZEN | QUOTA | PROJECT
+        | METADATA_SUMS
+        | VERITY,
 ];
 const CLEARABLE: [usize; 3] = [
     JOURNAL | INDEXES | FAST_COMMIT | ORPHAN_FILE | RESIZE,
-    FILETYPE | SEED,
-    LARGE_FILE | HUGE_FILE | MANY_FOLDERS | EXTRA_FIELDS | FROZEN | QUOTA | PROJECT,
+    FILETYPE | SEED | MMP,
+    LARGE_FILE
+        | HUGE_FILE
+        | MANY_FOLDERS
+        | EXTRA_FIELDS
+        | FROZEN
+        | QUOTA
+        | PROJECT
+        | METADATA_SUMS,
 ];
 /// Files or directories have to be looked at after one of these was cleared.
 const CHECKED: [usize; 3] = [RESIZE, FILETYPE, LARGE_FILE | HUGE_FILE];
@@ -43,19 +60,35 @@ Journal options are separated by commas, and may take an argument which
 
 Valid journal options are:
 \tsize=<journal size in megabytes>
+\tdevice=<journal device>
+\tlocation=<journal location>
+\tfast_commit_size=<fast commit area size in kilobytes>
 
 The journal size must be between 1024 and 10240000 filesystem blocks.
 
 ";
 
+/// What is said of a new journal.
+#[derive(Clone, Default)]
+struct Wish {
+    megabytes: Option<usize>,
+    /// Where it begins: a block, or a byte if there is a unit.
+    from: Option<(usize, bool)>,
+    /// How many KiB of it are for fast commits.
+    fast: Option<usize>,
+    /// The device that has it.
+    device: Option<OsString>,
+}
 #[derive(Default)]
 pub(in crate::admin) struct Wanted {
     /// Which features to have or not to have, in the order of the command line.
     features: Option<Vec<(usize, usize, bool)>>,
-    /// A journal of so many MiB, or of the usual size.
-    journal: Option<Option<usize>>,
+    /// A new journal.
+    journal: Option<Wish>,
     /// Which files of quota to have or not to have.
     quotas: [Option<bool>; 3],
+    /// How long a new file for the list of orphans is: blocks, or bytes if that says so.
+    pub orphans: Option<(usize, bool)>,
     /// How often -f was given.
     pub force: usize,
 }
@@ -148,20 +181,21 @@ impl Wanted {
     }
     pub fn journal(&mut self, text: Option<&str>) -> Result<()> {
         let Some(text) = text else {
-            self.journal.get_or_insert(None);
+            self.journal.get_or_insert_default();
             return Ok(());
         };
         let wrong = || reported(JOURNAL_OPTIONS.into(), 1);
+        let wish = self.journal.get_or_insert_default();
         for word in text.split(',') {
-            let size = match word.split_once('=') {
-                Some(("device" | "location" | "fast_commit_size", _)) => {
-                    let name = word.split('=').next().unwrap_or_default();
-                    return Err(refused(format!("option -J {name} is not supported")));
-                }
-                Some(("size", value)) => value.parse::<usize>().ok().filter(|&n| n > 0),
-                _ => None,
-            };
-            self.journal = Some(Some(size.ok_or_else(wrong)?));
+            let (name, value) = word.split_once('=').ok_or_else(wrong)?;
+            let number = || value.parse::<usize>().ok().filter(|&n| n > 0).ok_or_else(wrong);
+            match name {
+                "size" => wish.megabytes = Some(number()?),
+                "fast_commit_size" => wish.fast = Some(number()?),
+                "location" => wish.from = Some(location(value).ok_or_else(wrong)?),
+                "device" if !value.is_empty() => wish.device = Some(value.into()),
+                _ => return Err(wrong()),
+            }
         }
         Ok(())
     }
@@ -196,9 +230,14 @@ impl Wanted {
                 bits[word] &= !bit;
             }
         }
-        if disk.has_sums() {
+        let sums = disk.has_sums();
+        if bits[2] & METADATA_SUMS != 0 {
             // These take the place of the older ones.
-            bits[2] &= !(GROUP_SUMS & !was[2]);
+            bits[2] &= !GROUP_SUMS;
+        } else if sums {
+            // Groups say which of their inodes were never used, which needs a checksum.
+            bits[2] |= GROUP_SUMS;
+            bits[1] &= !SEED;
         }
         let mut work = Work {
             quotas: self.quota_work(disk, (was[2], &mut bits[2]))?,
@@ -206,29 +245,54 @@ impl Wanted {
         };
         let on: [usize; 3] = std::array::from_fn(|i| bits[i] & !was[i]);
         let off: [usize; 3] = std::array::from_fn(|i| was[i] & !bits[i]);
+        // One kind of checksums of the groups follows the other.
+        let follows = (was[2] ^ bits[2]) & METADATA_SUMS != 0;
         for (changed, known, what) in [(off, CLEARABLE, "Clearing"), (on, SETTABLE, "Setting")] {
-            let unknown = std::array::from_fn(|i| changed[i] & !known[i]);
+            let mut unknown = std::array::from_fn(|i| changed[i] & !known[i]);
+            if follows {
+                unknown[2] &= !GROUP_SUMS;
+            }
             if let Some(name) = super::super::header::names(unknown).first() {
                 let text = format!("{what} filesystem feature '{name}' not supported.\n");
                 return Err(reported(text.into_bytes(), 1));
             }
         }
-        let sums = disk.has_sums();
-        if off[0] & INDEXES != 0 && sums {
-            return Err(refused(
-                "cannot clear dir_index: with metadata_csum the directories that have an index need it",
-            ));
+        // Blocks of an index have checksums that are none for blocks of names.
+        work.flat = off[0] & INDEXES != 0 && sums;
+        if on[1] & MMP != 0 {
+            work.protect = Some(path.into());
         }
-        self.seed(disk, on[1] & SEED != 0, off[1] & SEED != 0)?;
+        work.unprotect = off[1] & MMP != 0;
+        work.all_sums = follows;
+        if on[1] & SEED != 0 && bits[2] & METADATA_SUMS == 0 {
+            let text = "Setting feature 'metadata_csum_seed' is only supported\non filesystems with the metadata_csum feature enabled.\n";
+            return Err(reported(text.into(), 1));
+        }
+        if on[1] & SEED != 0 {
+            // They start from a number of their own.
+            let seed = disk.seed as usize;
+            put32(&mut disk.sb, 0x270, seed);
+        } else if off[1] & SEED != 0 {
+            // They start from the UUID again.
+            put32(&mut disk.sb, 0x270, 0);
+            if crc32c(u32::MAX, &disk.sb[104..120]) != disk.seed {
+                work.all_sums = true;
+                fixed_seed(disk)?;
+            }
+        }
+        if follows {
+            // The kind of the checksums, of which there is one.
+            disk.sb[0x175] = u8::from(!sums);
+        }
         // Entries of directories get the type of their file with it.
         let mut checked = on[1] & FILETYPE != 0 || (0..3).any(|i| off[i] & CHECKED[i] != 0);
-        work.sums = on[2] & GROUP_SUMS != 0 && !sums;
+        work.sums = on[2] & GROUP_SUMS != 0 || work.all_sums;
         work.no_journal = off[0] & JOURNAL != 0;
         let listed = was[0] & ORPHAN_FILE != 0;
         work.no_orphans = off[0] & ORPHAN_FILE != 0;
-        let mut size = self.journal;
+        let mut size = self.journal.clone();
         if on[0] & JOURNAL != 0 {
-            size.get_or_insert(None);
+            size.get_or_insert_default();
         } else if size.is_some() && bits[0] & JOURNAL != 0 {
             return Err(reported(
                 b"The filesystem already has a journal.\n".into(),
@@ -244,7 +308,17 @@ impl Wanted {
             // fault with it.
             work.no_orphans |= listed && work.no_journal;
         }
-        work.orphans = on[0] & ORPHAN_FILE != 0;
+        if on[0] & ORPHAN_FILE != 0 {
+            let usual = crate::make::orphan_blocks(disk.blocks);
+            let given = self.orphans.map(|(n, bytes)| {
+                if bytes {
+                    n.div_ceil(disk.size)
+                } else {
+                    n
+                }
+            });
+            work.orphans = Some(given.unwrap_or(usual));
+        }
         if mounted && (checked || work != Work::default() || size.is_some()) {
             let names = super::super::header::names(std::array::from_fn(|i| on[i] | off[i]));
             let name = match names.first() {
@@ -257,9 +331,10 @@ impl Wanted {
             );
             return Err(reported(text.into_bytes(), 1));
         }
-        if work.no_journal && self.detach(disk)? {
+        if work.no_journal && self.detach(disk, &mut work, out)? {
             let alone = Work {
                 no_journal: true,
+                apart: work.apart.clone(),
                 no_orphans: listed,
                 ..Work::default()
             };
@@ -290,6 +365,14 @@ impl Wanted {
             disk.sb[0xec..0xfc].copy_from_slice(&Uuid::v4(random()?).0);
             disk.sb[0xfc] = 1;
         }
+        if on[1] & CASEFOLD != 0 {
+            // Names are of UTF-8, and what is none is allowed.
+            put32(&mut disk.sb, 0x27c, 1);
+        }
+        if on[1] & ENCRYPT != 0 {
+            // AES-256-XTS for contents, and AES-256-CTS for names.
+            put32(&mut disk.sb, 0x254, 0x0401);
+        }
         // The files bring the bits of these.
         let made = [JOURNAL | ORPHAN_FILE, 0, 0];
         for i in 0..3 {
@@ -301,41 +384,21 @@ impl Wanted {
             put(&mut disk.sb, 58, state);
             writeln!(out, "\nPlease run e2fsck -f on the filesystem.\n")?;
         }
-        if let Some(size) = size {
-            work.journal = blocks(disk, size, out)?;
+        if let Some(wish) = size {
+            match &wish.device {
+                Some(device) => {
+                    work.apart = Some((join(disk, device, out)?, vec![0; 16]));
+                }
+                None => work.journal = blocks(disk, &wish, bits[0] & FAST_COMMIT != 0, out)?,
+            }
         }
         Ok(work)
     }
-    /// Have the checksums start from a number of their own, or from the UUID again.
-    fn seed(&self, disk: &mut Disk, on: bool, off: bool) -> Result<()> {
-        if on {
-            if !disk.has_sums() {
-                let text = "Setting feature 'metadata_csum_seed' is only supported\non filesystems with the metadata_csum feature enabled.\n";
-                return Err(reported(text.into(), 1));
-            }
-            let seed = disk.seed as usize;
-            put32(&mut disk.sb, 0x270, seed);
-        }
-        if off {
-            if crc32c(u32::MAX, &disk.sb[104..120]) != disk.seed {
-                return Err(refused(
-                    "cannot clear metadata_csum_seed: the UUID is another one than that which the checksums start from",
-                ));
-            }
-            put32(&mut disk.sb, 0x270, 0);
-        }
-        Ok(())
-    }
     /// A journal on another device keeps the changes and a list of who uses it. The answer
     /// says whether changes are lost.
-    fn detach(&self, disk: &Disk) -> Result<bool> {
+    fn detach(&self, disk: &Disk, work: &mut Work, out: &mut impl Write) -> Result<bool> {
         if !disk.journal_is_elsewhere() {
             return Ok(false);
-        }
-        if self.force == 0 {
-            return Err(refused(
-                "the journal is on another device, which still names this filesystem: -f gives it up",
-            ));
         }
         let holds = disk.incompat() & NEEDS_RECOVERY != 0;
         if holds && self.force < 2 {
@@ -343,31 +406,103 @@ impl Wanted {
                 "the journal on another device holds changes, which are lost without it: -f -f gives them up",
             ));
         }
+        match Apart::with(&disk.sb[0xd0..0xe0]) {
+            Some(place) => work.apart = Some((place, disk.sb[104..120].to_vec())),
+            None if self.force == 0 => {
+                return Err(refused(
+                    "the journal is on another device, which is not found, and still names this filesystem: -f gives it up",
+                ));
+            }
+            None => {}
+        }
+        writeln!(out, "Journal removed")?;
         Ok(holds)
     }
 }
-/// The blocks of a new journal.
-fn blocks(disk: &Disk, size: Option<usize>, out: &mut impl Write) -> Result<Option<usize>> {
-    write!(out, "Creating journal inode: ")?;
-    let wrong = |text: String| Err(reported(text.into_bytes(), 1));
-    let usual = journal_blocks(disk.blocks);
-    if usual.is_none() {
-        let text = "\nFilesystem too small for a journal\n\ntune2fs: Journal must be at least 1024 blocks \n\twhile trying to create journal file\n";
-        return wrong(text.into());
-    }
-    let Some(size) = size else {
-        return Ok(usual);
-    };
-    let count = size.saturating_mul(1 << 20) / disk.size;
-    if !(1024..=10_240_000).contains(&count) {
-        return wrong(format!(
-            "\nThe total requested journal size is {count} blocks; it must be\nbetween 1024 and 10240000 blocks.  Aborting.\n"
+/// Refuse a volume where values of attributes have files of their own, whose hashes start from
+/// the same number as the checksums.
+pub(super) fn fixed_seed(disk: &Disk) -> Result<()> {
+    if disk.incompat() & EA_INODES != 0 {
+        return Err(refused(
+            "values of attributes that lie in inodes of their own have hashes that start from the UUID",
         ));
     }
-    if count > disk.wide(12, 0x158) / 2 {
+    Ok(())
+}
+/// Where a journal begins, by a block or by the byte in it.
+pub fn location(text: &str) -> Option<(usize, bool)> {
+    let digits = text.trim_end_matches(|c: char| !c.is_ascii_digit());
+    let n = digits.parse::<usize>().ok()?;
+    let log = match text[digits.len()..].to_ascii_lowercase().as_str() {
+        "" => return Some((n, false)),
+        "k" => 10,
+        "m" => 20,
+        "g" => 30,
+        "t" => 40,
+        _ => return None,
+    };
+    Some((n.checked_mul(1 << log)?, true))
+}
+/// Have a journal on another device be that of the volume.
+fn join(disk: &mut Disk, device: &OsStr, out: &mut impl Write) -> Result<PathBuf> {
+    let shown = spelled(device.as_bytes());
+    let place = Apart::place(device)
+        .ok_or_else(|| refused(format!("Unable to resolve '{shown}'")))?;
+    let shown = spelled(place.as_os_str().as_bytes());
+    let failed = |e: Error| {
+        let why = bu_diag::file_error(&e);
+        refused(format!("{why} \n\twhile trying to open journal on {shown}"))
+    };
+    let journal = Apart::open(&place, disk.size).map_err(failed)?;
+    journal
+        .check_for(disk.sb[104..120].try_into().unwrap())
+        .map_err(failed)?;
+    writeln!(out, "Creating journal on device {shown}: done")?;
+    let sb = &mut disk.sb;
+    let features = long(sb, 92) | JOURNAL;
+    put32(sb, 92, features);
+    sb[0xd0..0xe0].copy_from_slice(&journal.uuid);
+    put32(sb, 0xe0, 0);
+    put32(sb, 0xe4, journal.number);
+    sb[0xfd] = 0;
+    Ok(place)
+}
+/// The blocks of a new journal.
+fn blocks(
+    disk: &Disk,
+    wish: &Wish,
+    fast: bool,
+    out: &mut impl Write,
+) -> Result<Option<NewJournal>> {
+    write!(out, "Creating journal inode: ")?;
+    let wrong = |text: String| Err(reported(text.into_bytes(), 1));
+    let Some(usual) = journal_blocks(disk.blocks) else {
+        let text = "\nFilesystem too small for a journal\n\ntune2fs: Journal must be at least 1024 blocks \n\twhile trying to create journal file\n";
+        return wrong(text.into());
+    };
+    let mut count = usual;
+    if let Some(size) = wish.megabytes {
+        count = size.saturating_mul(1 << 20) / disk.size;
+        if !(1024..=10_240_000).contains(&count) {
+            return wrong(format!(
+                "\nThe total requested journal size is {count} blocks; it must be\nbetween 1024 and 10240000 blocks.  Aborting.\n"
+            ));
+        }
+    }
+    let kept = wish.fast.map(|n| n.saturating_mul(1024).div_ceil(disk.size));
+    let fast = if fast { kept.unwrap_or(count / 64) } else { 0 };
+    if count.saturating_add(fast) > disk.wide(12, 0x158) / 2 {
         return wrong("\nTotal journal size too big for filesystem.\n".into());
     }
-    Ok(Some(count))
+    let from = wish.from.map(|(at, bytes)| if bytes { at / disk.size } else { at });
+    if from.is_some_and(|at| at < disk.first || at >= disk.blocks) {
+        return wrong("\nThe location of the journal is not in the filesystem.\n".into());
+    }
+    Ok(Some(NewJournal {
+        count: count + fast,
+        fast,
+        from,
+    }))
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ use super::maps::{Blocks, USED};
 use super::mend::Part;
 use super::volume::{End, Volume};
 use super::{understood, Halt, Mode, Request};
+use crate::crc::inode_sum;
 use crate::make::quota::FILES;
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -74,7 +75,7 @@ impl Room {
 
 /// What is asked for.
 pub(in crate::admin) struct Order<'a> {
-    pub blocks: usize,
+    pub shape: Shape,
     /// The volume was checked, and nobody mounted it since.
     pub trusted: bool,
     pub stride: Option<usize>,
@@ -84,6 +85,24 @@ pub(in crate::admin) struct Order<'a> {
     pub title: &'a [u8],
     /// Keeps what blocks held, before anything is written.
     pub log: Option<&'a mut Undo>,
+}
+/// What a volume gets another number of.
+#[derive(Clone, Copy)]
+pub(in crate::admin) struct Shape {
+    pub blocks: usize,
+    /// The bytes of an inode, which can only be more.
+    pub inode: usize,
+    /// Whether numbers of blocks have 64 bits.
+    pub wide: bool,
+}
+impl Shape {
+    pub fn of(disk: &Disk) -> Self {
+        Self {
+            blocks: disk.blocks,
+            inode: disk.inode_bytes(),
+            wide: disk.incompat() & WIDE != 0,
+        }
+    }
 }
 /// How many blocks of descriptors a number of groups has.
 fn descriptors(disk: &Disk, count: usize) -> usize {
@@ -106,9 +125,22 @@ fn copies(disk: &Disk, g: usize) -> Vec<Range<usize>> {
     found
 }
 
-/// The same volume with another number of blocks, before anything is moved.
-pub(in crate::admin) fn reshaped(old: &Disk, blocks: usize) -> Result<Disk> {
+/// The same volume in another shape, before anything is moved.
+pub(in crate::admin) fn reshaped(old: &Disk, shape: Shape) -> Result<Disk> {
+    let Shape { blocks, inode, wide } = shape;
     let mut sb = old.sb.clone();
+    let desc = match (old.incompat() & WIDE != 0, wide) {
+        (true, false) => 32,
+        (false, true) => 64,
+        _ => old.desc,
+    };
+    if desc != old.desc {
+        put32(&mut sb, 96, old.incompat() ^ WIDE);
+        put(&mut sb, 0xfe, desc);
+    }
+    if inode != old.inode_bytes() {
+        put(&mut sb, 88, inode);
+    }
     let count = (blocks - old.first).div_ceil(old.per);
     if blocks <= old.first || u32::try_from(count * old.ipg).is_err() {
         return Err(TOO_MANY.into());
@@ -118,11 +150,11 @@ pub(in crate::admin) fn reshaped(old: &Disk, blocks: usize) -> Result<Disk> {
     let reserved = (reserved as u128 * blocks as u128 / old.blocks as u128) as usize;
     for (low, high, value) in [(4, 0x150, blocks), (8, 0x154, reserved)] {
         put32(&mut sb, low, value & 0xffff_ffff);
-        if old.incompat() & WIDE != 0 {
+        if wide {
             put32(&mut sb, high, value >> 32);
         }
     }
-    let table = descriptors(old, count);
+    let table = (count * desc).div_ceil(old.size);
     if old.incompat() & META_BG != 0 {
         put32(&mut sb, 0x104, long(&old.sb, 0x104).min(table));
     } else {
@@ -133,7 +165,8 @@ pub(in crate::admin) fn reshaped(old: &Disk, blocks: usize) -> Result<Disk> {
             room = all.saturating_sub(table).min(old.size / 4);
         }
         put(&mut sb, 206, room);
-        if 1 + table + room + 2 + old.table + LAST > old.per {
+        let inodes = (old.ipg * inode).div_ceil(old.size);
+        if 1 + table + room + 2 + inodes + LAST > old.per {
             return Err(TOO_MANY.into());
         }
     }
@@ -158,7 +191,11 @@ pub(in crate::admin) fn reshaped(old: &Disk, blocks: usize) -> Result<Disk> {
 /// it needs for itself.
 pub(in crate::admin) fn usable(old: &Disk, blocks: usize) -> Result<usize> {
     let blocks = blocks / old.ratio * old.ratio;
-    let disk = reshaped(old, blocks)?;
+    let shape = Shape {
+        blocks,
+        ..Shape::of(old)
+    };
+    let disk = reshaped(old, shape)?;
     let rest = (blocks - disk.first) % disk.per;
     let last = disk.count - 1;
     if last > 0 && rest > 0 && rest < needs(&disk, last) + LAST {
@@ -333,7 +370,7 @@ impl Volume<'_> {
         {
             return Err(DAMAGED.into());
         }
-        let mut new = reshaped(&self.disk, order.blocks)?;
+        let mut new = reshaped(&self.disk, order.shape)?;
         if let Some(stride) = order.stride {
             put(&mut new.sb, 0x164, stride);
         }
@@ -431,7 +468,13 @@ impl Volume<'_> {
             let old = std::mem::take(&mut self.disk.staged);
             self.write_blocks(old.into_iter().collect())?;
         }
+        if new.table != self.disk.table {
+            self.widen_inodes(&new, &plan)?;
+        }
         for (g, from, to) in tables {
+            if new.table != self.disk.table {
+                break;
+            }
             let group = self.group(g);
             self.copy(from, to, self.disk.table);
             self.taken.claim(to, self.disk.table, |_| {});
@@ -501,9 +544,10 @@ impl Volume<'_> {
         for g in 0..kept {
             let group = self.group(g);
             let mut found = [group.block_map, group.inode_map, group.table];
-            for (i, count) in [(2, self.disk.table), (0, 1), (1, 1)] {
+            for (i, count) in [(2, new.table), (0, 1), (1, 1)] {
                 let at = found[i];
-                if clear.within(at..at + count).is_empty() {
+                let grows = i == 2 && count != self.disk.table;
+                if !grows && clear.within(at..at + count).is_empty() {
                     continue;
                 }
                 let at = self.place(g, kept, count, &avoid, &held)?;
@@ -943,7 +987,7 @@ impl Volume<'_> {
     fn reshape(&mut self, plan: Plan, order: &mut Order, out: &mut dyn Write) -> Result<()> {
         let (state, held) = (word(&self.disk.sb, 58), self.disk.held * self.disk.size);
         let (old, before) = (self.disk.blocks, self.count());
-        let mut disk = reshaped(&self.disk, order.blocks)?;
+        let mut disk = reshaped(&self.disk, order.shape)?;
         if let Some(stride) = order.stride {
             put(&mut disk.sb, 0x164, stride);
         }
@@ -951,7 +995,17 @@ impl Volume<'_> {
         let (size, desc) = (disk.size, disk.desc);
         let mut table = std::mem::take(&mut self.table);
         // The descriptors of groups that go stay until the superblock is written.
-        let rest = table.split_off((disk.count * desc).min(table.len()));
+        let rest = table.split_off((disk.count * self.disk.desc).min(table.len()));
+        let other = desc != self.disk.desc;
+        if other {
+            // The upper halves are 0 in a volume that can do without them.
+            let whole = |old: &[u8]| {
+                let mut new = vec![0; desc];
+                new[..32].copy_from_slice(&old[..32]);
+                new
+            };
+            table = table.chunks_exact(self.disk.desc).flat_map(whole).collect();
+        }
         table.resize(disk.count * desc, 0);
         (self.disk, self.table) = (disk, table);
         self.written += size * self.disk.count / 1024;
@@ -967,6 +1021,12 @@ impl Volume<'_> {
                 blank.push(places[2]);
             }
             let was = self.group(g);
+            if other && !was.says(INODES_UNUSED) {
+                // Those of bitmaps have an upper half too.
+                let map = self.block(was.inode_map)?;
+                let sum = self.bitmap_sum(&map, ipg / 8);
+                self.describe(g, |d| d.inode_map_sum(sum));
+            }
             if g < before && was.inode_map != places[1] && !was.says(INODES_UNUSED) {
                 // The old place can be past the end of the new volume.
                 let map = read(self.f, was.inode_map * size, size)?;
@@ -1128,6 +1188,40 @@ impl Volume<'_> {
             self.f.sync_all()?;
         }
         Ok(())
+    }
+    /// Write all inodes with more room behind each to the places where they go. The old ones
+    /// count until the superblock says otherwise.
+    fn widen_inodes(&mut self, new: &Disk, plan: &Plan) -> Result<()> {
+        let (from, to) = (self.disk.inode_bytes(), new.inode_bytes());
+        let (size, ipg) = (self.disk.size, self.disk.ipg);
+        self.write_marked()?;
+        let mut old = Vec::new();
+        for g in 0..self.count() {
+            let (table, place) = (self.group(g).table, plan.places[g][2]);
+            self.keep([place..place + new.table])?;
+            for at in (0..self.disk.table).step_by(64) {
+                let count = 64.min(self.disk.table - at);
+                self.run_into(table + at, count, &mut old)?;
+                let mut wide = vec![0; count * size / from * to];
+                let first = g * ipg + at * size / from + 1;
+                for (i, inode) in old.chunks_exact(from).enumerate() {
+                    if inode.iter().all(|&b| b == 0) {
+                        continue;
+                    }
+                    let inode_now = &mut wide[i * to..(i + 1) * to];
+                    inode_now[..from].copy_from_slice(inode);
+                    if self.disk.has_sums() {
+                        let sum = inode_sum(self.disk.seed, first + i, inode_now);
+                        put(inode_now, 0x7c, sum & 0xffff);
+                        if word(inode_now, 128) >= 4 {
+                            put(inode_now, 0x82, sum >> 16);
+                        }
+                    }
+                }
+                write(self.f, place * size + at * size / from * to, &wide)?;
+            }
+        }
+        self.f.sync_all()
     }
     fn bitmap_sum(&self, map: &[u8], bytes: usize) -> usize {
         if self.disk.has_sums() {
