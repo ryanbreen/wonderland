@@ -1584,7 +1584,9 @@ impl Editor {
                 let text = number.to_string();
                 return Err(self.blame(text.as_bytes(), "Buffer not saved"));
             }
-            // The windows that show it go away too, as long as another one stays.
+            // The windows that show it go away too, as long as another one stays. An empty file
+            // without a name can be gone with its window.
+            let was = number == self.number;
             if !self.elsewhere.is_empty() {
                 self.window_command(WindowCommand::Forget(number), out)?;
             }
@@ -1592,11 +1594,13 @@ impl Editor {
                 self.leave_buffer(what, out)?;
             } else {
                 let Some(at) = self.others.iter().position(|o| o.number == number) else {
+                    done += usize::from(was);
                     continue;
                 };
                 let other = &mut self.others[at];
                 let there = other.text.is_some() || what != Deletion::Unload && other.listed;
                 if !there && what != Deletion::Wipe {
+                    done += usize::from(was);
                     continue;
                 }
                 self.empty_other(at, what);

@@ -1,6 +1,7 @@
 //! Command mode: counts, registers, operators, and their motions, as Vim's reference manual
 //! describes them. One command, including any text typed after it, is an undo group. Dot
 //! types the command's keys again at the new cursor, so it is not tied to the old range.
+use crate::ahead::Ahead;
 use crate::digraph::{Pair, Taken};
 use crate::insert::{plain_key, Insertion, Quote};
 use crate::line_window::LineWindow;
@@ -315,6 +316,8 @@ pub struct Visual {
     pub(crate) over: bool,
     /// Keys that a command leaves for insert mode.
     pub(crate) pushed: Vec<Key>,
+    /// Keys that an expression made, and that no mapping changes.
+    pub(crate) following: Vec<u8>,
     pub(crate) count: usize,
     op: Option<(u8, usize)>,
     pub(crate) prefix: Option<u8>,
@@ -338,6 +341,8 @@ pub struct Visual {
     /// Where the cursor was when an operator was typed.
     pub(crate) origin: Pos,
 
+    /// Keys that something typed and that are not used yet.
+    pub(crate) coming: Rc<Ahead>,
     /// Keys that can be the start of a mapping.
     pub(crate) waiting: Vec<Key>,
     /// Whether the keys that come now are not to be mapped.
@@ -702,6 +707,10 @@ impl Visual {
             }
         }
         self.settle_selecting();
+        if !self.following.is_empty() {
+            let keys = std::mem::take(&mut self.following);
+            self.expand(&keys, 1, false, false, out);
+        }
         for key in std::mem::take(&mut self.pushed) {
             self.fire_mode(out);
             self.feed(key, out);
@@ -891,7 +900,18 @@ impl Visual {
             b'f' => vec![b'z', op],
             op => vec![op],
         });
+        if self.editor.given.0 != self.count {
+            self.editor.count_before = self.editor.given.0;
+        }
         self.editor.given = (self.count, self.register, operator);
+    }
+
+    /// The same for a command that starts now, so that the count before it is the one of the
+    /// command before.
+    pub(crate) fn start_count(&mut self) {
+        let before = self.editor.given.0;
+        self.note_count();
+        self.editor.count_before = before;
     }
 
     /// Give the operator that waits a new selection.
@@ -1163,7 +1183,7 @@ impl Visual {
 
     /// Start a command line, with the lines of the selection or of the count on it.
     fn ask_command(&mut self) {
-        self.note_count();
+        self.start_count();
         let count = std::mem::take(&mut self.count);
         let range = if self.anchor.is_some() {
             self.leave_selection();
@@ -1266,7 +1286,7 @@ impl Visual {
                 self.naming = true;
                 Ok(())
             }
-            (b'm', r) if r.is_ascii_alphabetic() || matches!(r, b'\'' | b'`') => {
+            (b'm', r) if r.is_ascii_alphabetic() || b"'`[]<>\"".contains(&r) => {
                 self.count = 0;
                 let r = if r == b'`' { b'\'' } else { r };
                 self.editor.forget_far_marks(|name| name == r);
@@ -2061,6 +2081,7 @@ impl Visual {
                 count = count.max(1).checked_mul(before).ok_or(TOO_LARGE)?
             }
         }
+        self.editor.count_before = std::mem::replace(&mut self.editor.given.0, count);
         if count > most {
             return Err(TOO_LARGE);
         }
@@ -2252,6 +2273,9 @@ impl Visual {
         text: &mut dyn io::BufRead,
         out: &mut dyn io::Write,
     ) -> Result<()> {
+        if self.insertion.stays && self.insertion.once == Some(Some(self.pos.row)) {
+            self.pos.col = self.line(self.pos.row).len();
+        }
         self.locate();
         self.editor.table = false;
         (self.editor.hushed, self.editor.redrawn) = (false, false);

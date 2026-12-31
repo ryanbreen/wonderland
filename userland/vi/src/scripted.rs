@@ -107,7 +107,7 @@ impl Visual {
         let mut left = 1000;
         while self.expansion == 0 && !self.editor.keys_to_type.is_empty() && left > 0 {
             left -= 1;
-            let (keys, mapped) = self.editor.keys_to_type.remove(0);
+            let (keys, mapped, _) = self.editor.keys_to_type.remove(0);
             self.expand(&keys, 1, mapped, false, out);
         }
         self.editor.keys_to_type.clear();
@@ -117,6 +117,11 @@ impl Visual {
     pub(crate) fn command_key(&mut self, key: &Key, out: &mut dyn io::Write) -> bool {
         let Some(mut line) = self.commanding.take() else {
             if *key == COMMAND {
+                if !self.inserting && self.asking.is_none() && !self.is_operating() {
+                    // It is a command like others, which takes the count and the register.
+                    self.start_count();
+                    (self.count, self.register) = (0, None);
+                }
                 self.commanding = Some(Vec::new());
             }
             return *key == COMMAND;
@@ -212,6 +217,12 @@ impl Visual {
             return Ok(());
         }
         if self.inserting {
+            let keys = |b: &u8| *b < b' ' && *b != b'\n' || matches!(b, 127 | 0x80);
+            if !self.insertion.plain && text.iter().any(keys) {
+                // Vim's reference manual, i_CTRL-R: the text is taken as it would be typed.
+                self.following = text;
+                return Ok(());
+            }
             if !text.is_empty() {
                 self.stop_completing();
             }

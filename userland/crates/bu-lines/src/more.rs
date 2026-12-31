@@ -1752,6 +1752,28 @@ impl Editor {
         self.running = running;
         self.typist = Some(typist);
     }
+    /// Type all the keys of feedkeys() at once.
+    pub(crate) fn type_now(&mut self, out: &mut dyn Write) -> Result<()> {
+        let mut left = 1000;
+        while !self.keys_to_type.is_empty() && left > 0 && self.typist.is_some() {
+            left -= 1;
+            let (mut keys, mapped, _) = self.keys_to_type.remove(0);
+            while self
+                .keys_to_type
+                .first()
+                .is_some_and(|next| next.1 == mapped)
+            {
+                keys.extend(self.keys_to_type.remove(0).0);
+            }
+            let held = self.buffer.hold(true);
+            self.type_keys(&keys, false, mapped, out);
+            self.buffer.hold(held);
+            self.typed = true;
+            self.checkpoint()?;
+            self.thrown_by_keys()?;
+        }
+        Ok(())
+    }
     /// A command that keys typed has failed. Says whether some commands try them.
     pub fn throw(&mut self, error: &'static str) -> bool {
         if self.trying > 0 {

@@ -253,6 +253,10 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
             }
         }
         More::Registers | More::Scripted => end(editor, args, 0, Ends::Bar),
+        // A bar before the pattern ends it, one after that is a part of the command.
+        More::Events(Events::Command) if editor.bar_before_pattern(args) => {
+            end(editor, args, 0, Ends::Bar)
+        }
         _ if takes_bars(command) => end(editor, args, 0, Ends::Line),
         _ if command.opens_files() => end(editor, args, after_first(args), Ends::Comment),
         _ => end(editor, args, 0, Ends::Comment),

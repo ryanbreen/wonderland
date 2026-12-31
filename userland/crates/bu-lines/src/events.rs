@@ -170,6 +170,7 @@ const NEVER: &[&str] = &[
 
 pub(crate) const NO_GROUP: &str = "No such group";
 pub(crate) const NO_KIND: &str = "No such group or event";
+pub(crate) const NOT_FOR_ALL: &str = "Cannot define autocommands for ALL events";
 /// How deep events lead to others.
 const DEPTH: usize = 10;
 
@@ -444,6 +445,14 @@ impl Editor {
         Ok(())
     }
 
+    /// Whether a bar comes before :autocmd names a pattern.
+    pub(crate) fn bar_before_pattern(&self, args: &[u8]) -> bool {
+        let mut rest = args.trim_ascii_start();
+        self.group_first(&mut rest);
+        let names = word(&mut rest);
+        names.contains(&b'|') || rest.starts_with(b"|")
+    }
+
     /// The group that a command names first, if it does.
     fn group_first(&self, s: &mut &[u8]) -> Option<Vec<u8>> {
         let mut rest = *s;
@@ -497,6 +506,9 @@ impl Editor {
                 _ => break,
             }
             s = rest;
+        }
+        if names == b"*" && !s.is_empty() {
+            return Err(NOT_FOR_ALL);
         }
         let chosen_all = names.is_empty() || names == b"*";
         if !bang && s.is_empty() && unknown.is_none() {
@@ -1067,6 +1079,12 @@ impl Editor {
                 let mut command = undone(settings);
                 if plugin {
                     command.extend_from_slice(b" commentstring<");
+                }
+                if let Some(pairs) = kinds::pairs(name).filter(|_| plugin) {
+                    // The text is over more than one line there.
+                    let words = pairs.replace("\\\n", "").into_bytes();
+                    self.set_variable(b"b:match_words", Value::Text(words))?;
+                    command.extend_from_slice(b" | unlet! b:match_words");
                 }
                 self.set_variable(undo, Value::Text(command))?;
             }

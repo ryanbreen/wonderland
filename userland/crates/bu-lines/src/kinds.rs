@@ -763,6 +763,38 @@ fn options(name: &str) -> (&'static str, &'static str) {
         .unwrap_or_default()
 }
 /// The options that :filetype plugin gives the files of a type, as :setlocal takes them.
+/// The words of a language that go together, for the plug-ins that go from one to the next: each
+/// pattern of a group has a colon after it, and each group a comma.
+pub(crate) fn pairs(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "vim" => {
+            r"\<fu\%[nction]\>!\=\s\+\S\+(:\<retu\%[rn]\>:\<endf\%[unction]\>,\
+\<\%(wh\%[ile]\|for\)\>:\<\%(brea\%[k]\|con\%[tinue]\)\>:\<end\%(w\%[hile]\|fo\%[r]\)\>,\
+\<if\>:\<el\%[seif]\>:\<en\%[dif]\>,\
+\<try\>:\<\%(cat\%[ch]\|fina\%[lly]\)\>:\<endt\%[ry]\>,\
+\<aug\%[roup]\s\+\%(END\>\)\@!\S:\<aug\%[roup]\s\+END\>"
+        }
+        "sh" | "bash" | "zsh" | "ksh" => {
+            r"\<if\>:\<\%(elif\|else\)\>:\<fi\>,\
+\<\%(for\|while\|until\|select\)\>:\<\%(break\|continue\)\>:\<done\>,\<case\>:\<esac\>"
+        }
+        "c" | "cpp" | "objc" => {
+            r"^\s*#\s*if\%(n\=def\)\=\>:^\s*#\s*el\%(if\|se\)\>:^\s*#\s*endif\>"
+        }
+        "make" => r"\<if\%(n\=def\|n\=eq\)\>:\<else\>:\<endif\>,\<define\>:\<endef\>",
+        "lua" => {
+            r"\<\%(do\|function\|if\)\>:\<\%(return\|else\|elseif\)\>:\<end\>,\<repeat\>:\<until\>"
+        }
+        "ruby" => {
+            r"\<\%(def\|class\|module\|do\|begin\|case\|if\|unless\|while\|until\)\>:\
+\<\%(else\|elsif\|when\|rescue\|ensure\)\>:\<end\>"
+        }
+        "html" | "xhtml" | "xml" | "svg" | "vue" | "svelte" | "php" => {
+            r"<\@<=\([^/!?][^ \t>]*\)\%([^>]*[^/>]\)\=\%(>\|$\):<\@<=/\1>,<!--:-->"
+        }
+        _ => return None,
+    })
+}
 pub(crate) fn settings(name: &str) -> &'static str {
     options(name).0
 }

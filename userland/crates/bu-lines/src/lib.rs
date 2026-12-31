@@ -112,7 +112,7 @@ pub use maps::{
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
 pub use names::{absolute, from_home};
-pub use openers::{Answer, Asks, Opener, REFUSED};
+pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
 pub use script::SAID;
@@ -451,8 +451,9 @@ pub struct Editor {
     counted: Option<value::Value>,
     /// The first line and the first column that the window is to show.
     pub view: Option<(usize, usize)>,
-    /// Keys of feedkeys(), and whether each of them can be mapped.
-    pub keys_to_type: Vec<(Vec<u8>, bool)>,
+    /// Keys of feedkeys(), and whether each of them can be mapped, and comes before the rest of
+    /// a mapping.
+    pub keys_to_type: Vec<(Vec<u8>, bool, bool)>,
     /// The command line that is typed: its kind, its text, and the place in it.
     pub typing: Option<(u8, Vec<u8>, usize)>,
     /// Whether a function changed that.
@@ -477,6 +478,8 @@ pub struct Editor {
     pub last_selection: &'static str,
     /// The count and the register that the keys of a command had, and its operator.
     pub given: (usize, Option<u8>, Vec<u8>),
+    /// The count of the command before the last one.
+    pub count_before: usize,
     pub selected_from: Option<(usize, usize)>,
     /// Whether an error names the whole command already.
     quoted: bool,
@@ -569,6 +572,10 @@ pub struct Editor {
     /// Who asks about a file that another editor has open, how many times that happened, and
     /// whether the last answer ends all that runs.
     pub asker: Option<Rc<dyn openers::Asks>>,
+    /// The keys that come before those of the user.
+    pub coming: Option<Rc<dyn KeysAhead>>,
+    /// The keys that the user typed for getchar() and input(), for a macro that is recorded.
+    pub answers: Vec<u8>,
     pub asked: usize,
     /// :silent runs a command, and what one with :unsilent in it says.
     hushing: bool,

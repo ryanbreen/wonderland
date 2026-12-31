@@ -1768,7 +1768,8 @@ impl Editor {
             b"foldstart" | b"foldend" | b"foldlevel" | b"lnum" => Number(0),
             b"folddashes" => Text(Vec::new()),
             b"scrollstart" | b"termresponse" => Text(Vec::new()),
-            b"prevcount" | b"profiling" | b"windowid" | b"dying" | b"testing" => Number(0),
+            b"prevcount" => Number(self.count_before as i64),
+            b"profiling" | b"windowid" | b"dying" | b"testing" => Number(0),
             b"exiting" => Value::Special(Special::Null),
             b"colornames" => Value::Dict(Shared::new(Default::default())),
             b"argv" => {

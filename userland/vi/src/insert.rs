@@ -2,7 +2,7 @@
 use crate::complete::{Completion, Prefix};
 use crate::digraph::{Pair, Taken};
 use crate::edit::{
-    word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NOT_HERE, NO_CHARACTER, NO_COMMAND,
+    word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NO_CHARACTER, NO_COMMAND,
 };
 use crate::motion::{blank, next, prev, Keys, Pos, Shape};
 use crate::operate::{MOST_TEXT, TOO_LONG};
@@ -31,6 +31,8 @@ pub struct Insertion {
     pub(crate) once: Option<Option<usize>>,
     /// Where that was, and the state of the text then.
     pub(crate) from: (Pos, u64),
+    /// Ctrl-\\ Ctrl-O asked for the command, which finds the cursor past the last character.
+    pub(crate) stays: bool,
     /// The command that Ctrl-O ran was :stopinsert.
     pub(crate) stops: bool,
     pub(crate) start: Pos,
@@ -74,6 +76,10 @@ pub struct Insertion {
     erased: Option<Vec<u8>>,
     /// Ctrl-R has asked for a register, or for one whose text goes in as it is.
     register: Option<bool>,
+    /// The text of the expression that Ctrl-R asked for goes in as it is.
+    pub(crate) plain: bool,
+    /// Ctrl-R was typed twice.
+    whole: bool,
     /// Ctrl-G was typed, and the next key says what to do.
     going: bool,
     /// Ctrl-\ was typed, and the next key can end the insertion.
@@ -461,6 +467,7 @@ impl Visual {
 
     /// Return from the command that Ctrl-O asked for.
     pub(crate) fn resume_insertion(&mut self) {
+        self.insertion.stays = false;
         if let Some(end) = self.insertion.once.take() {
             // After the end of a line, the insertion goes on after its last character.
             let line = self.line(self.pos.row);
@@ -889,8 +896,12 @@ impl Visual {
                     self.keys.push(Key::Escape);
                     self.input_key(Key::Escape, &[])
                 }
-                // In Vim it is a Ctrl-O that leaves the cursor after the end of the line.
-                Key::Byte(15) => self.refuse(NOT_HERE),
+                Key::Byte(15) => {
+                    self.keys.push(key.clone());
+                    self.input_key(key, character)?;
+                    self.insertion.stays = true;
+                    Ok(())
+                }
                 _ => Ok(()),
             };
         }
@@ -899,9 +910,12 @@ impl Visual {
             // Ctrl-O and Ctrl-P before the name put the text in as it is.
             if matches!(name, 15 | 16 | 18) && !plain {
                 self.insertion.register = Some(name != 18);
+                self.insertion.whole = name == 18;
                 return Ok(());
             }
+            let whole = std::mem::take(&mut self.insertion.whole);
             if name == EXPRESSION {
+                self.insertion.plain = plain || whole;
                 self.outer = None;
                 self.asking = Some(EXPRESSION);
                 return Ok(());

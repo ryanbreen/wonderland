@@ -72,6 +72,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (super::events::NO_GROUP, "E367: No such group", true),
     (super::events::NO_KIND, "E216: No such group or event", true),
     (
+        super::events::NOT_FOR_ALL,
+        "E1155: Cannot define autocommands for ALL events",
+        false,
+    ),
+    (
         super::settings::UNSUPPORTED,
         "E519: Option not supported",
         true,

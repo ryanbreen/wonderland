@@ -16,7 +16,7 @@ use super::{
     script::THROWN,
     texts::{self, cells_alone, number_at, text_at, Order},
     value::{counted, fits, Change, Held, List, Still, Value},
-    Editor, Input, Result,
+    Coming, Editor, Input, Result,
 };
 use bu_bytes::ByteSlice;
 use std::{
@@ -1095,6 +1095,7 @@ impl Editor {
                 }
                 let remove = lines.len().min(last + 1 - row);
                 self.change(row - 1, remove, lines)?;
+                self.buffer.leave_ends();
                 Number(0)
             }
             b"append" => {
@@ -1106,6 +1107,7 @@ impl Editor {
                 }
                 if !lines.is_empty() {
                     self.change(row, 0, lines)?;
+                    self.buffer.leave_ends();
                 }
                 Number(0)
             }
@@ -1470,7 +1472,8 @@ impl Editor {
         let back = has(b'b');
         let start = (self.buffer.dot.max(1), self.cursor);
         let end = self.buffer.len().max(1);
-        let around = has(b'w') || !has(b'W') && self.flag("wrapscan");
+        // Measured: a last line keeps it from going around the end of the text.
+        let around = stop == 0 && (has(b'w') || !has(b'W') && self.flag("wrapscan"));
         let mut rows: Vec<(usize, usize)> = Vec::new();
         match back {
             false => {
@@ -2084,7 +2087,12 @@ impl Editor {
             b"pumvisible" => self.menu.into(),
             b"wildmenumode" => self.wild.into(),
             // The keys that wait are not read for input().
-            b"inputsave" | b"inputrestore" => Number(0),
+            b"inputsave" | b"inputrestore" => {
+                if let Some(coming) = &self.coming {
+                    coming.hold(name == b"inputsave");
+                }
+                Number(0)
+            }
             b"isabsolutepath" => {
                 let name = given[0].text()?;
                 (name.starts_with(b"/") || name.starts_with(b"~")).into()
@@ -2144,12 +2152,20 @@ impl Editor {
                     self.unlocked()?;
                 }
                 let keys = given[0].text()?;
-                self.keys_to_type.push((keys, !how.contains(&b'n')));
+                let (mapped, first) = (!how.contains(&b'n'), how.contains(&b'i'));
+                let at = if first { 0 } else { self.keys_to_type.len() };
+                self.keys_to_type.insert(at, (keys, mapped, first));
+                if how.contains(&b'x') {
+                    self.type_now(out)?;
+                }
                 Number(0)
             }
             b"input" | b"inputsecret" | b"inputdialog" | b"inputlist" | b"getchar"
             | b"getcharstr" | b"confirm" => {
                 self.say_pending(out)?;
+                if let Some(value) = self.answer_ahead(name, given)? {
+                    return Ok(Some(value));
+                }
                 let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
                     return Ok(Some(match name {
                         b"input" | b"inputsecret" | b"inputdialog" | b"getcharstr" => {
@@ -2169,6 +2185,7 @@ impl Editor {
                         let text = asker.read(&question.join(&b'\n'), b"").unwrap_or_default();
                         // Measured: nothing but digits can be typed there.
                         let digits: Vec<u8> = text.into_iter().filter(u8::is_ascii_digit).collect();
+                        self.answers.extend([&digits[..], b"\r"].concat());
                         Number(super::value::number_of(&digits))
                     }
                     b"input" | b"inputdialog" => {
@@ -2178,6 +2195,11 @@ impl Editor {
                         let usual = given.get(2).filter(|_| name == b"inputdialog");
                         let usual = usual.map(Value::text).transpose()?;
                         let text = asker.read(&question, &start);
+                        if let Some(text) = &text {
+                            self.answers
+                                .extend(text.strip_prefix(&start[..]).unwrap_or(text));
+                        }
+                        self.answers.push(if text.is_some() { b'\r' } else { 27 });
                         self.answered = text.as_ref().map(|text| [&question, &text[..]].concat());
                         if let Some(text) = text.as_ref().filter(|text| !text.is_empty()) {
                             let kind = super::histories::INPUT;
@@ -2189,15 +2211,8 @@ impl Editor {
                     _ if number_at(given, 0, -1)? == 1 => Number(0),
                     _ => {
                         let key = asker.key(number_at(given, 0, -1)? == -1);
-                        let plain = std::str::from_utf8(&key).ok().and_then(|key| {
-                            let mut all = key.chars();
-                            all.next().filter(|_| all.next().is_none())
-                        });
-                        match plain.filter(|_| name == b"getchar") {
-                            Some(c) => Number(u32::from(c).into()),
-                            None if key.is_empty() && name == b"getchar" => Number(0),
-                            None => Text(key),
-                        }
+                        self.answers.extend_from_slice(&key);
+                        key_value(name, key)
                     }
                 };
                 if asker.stopped() {
@@ -2209,6 +2224,86 @@ impl Editor {
                 answer
             }
             _ => return Ok(None),
+        }))
+    }
+    /// The next key that is there already, of those that something else than the user typed.
+    fn key_ahead(&mut self) -> Coming {
+        let Some(ahead) = self.coming.clone() else {
+            return Coming::Nothing;
+        };
+        let end = match ahead.take() {
+            end @ (Coming::End | Coming::Nothing) if !self.keys_to_type.is_empty() => end,
+            coming => return coming,
+        };
+        let (keys, mapped, _) = self.keys_to_type.remove(0);
+        let (first, rest) = ahead.split(&keys);
+        if !rest.is_empty() {
+            self.keys_to_type.insert(0, (rest, mapped, true));
+        }
+        match first.is_empty() {
+            true => end,
+            false => Coming::Key(first),
+        }
+    }
+    /// What the keys that are there already answer for getchar(), input(), and the like. Measured:
+    /// :normal ends a line as if by Enter, and otherwise types Escape.
+    fn answer_ahead(&mut self, name: &[u8], given: &[Value]) -> Result<Option<Value>> {
+        if name.starts_with(b"getchar") {
+            // Vim's reference manual, getchar(): with 1 the key stays there.
+            if number_at(given, 0, -1)? == 1 {
+                return Ok(None);
+            }
+            return Ok(match self.key_ahead() {
+                Coming::Key(key) => Some(key_value(name, key)),
+                Coming::End => Some(key_value(name, vec![27])),
+                _ => None,
+            });
+        }
+        if name == b"confirm" {
+            return Ok(None);
+        }
+        let mut line = match name {
+            b"inputlist" => Vec::new(),
+            _ => text_at(given, 1)?,
+        };
+        let mut any = false;
+        loop {
+            match (self.key_ahead(), &mut any) {
+                (Coming::Key(key), any) => {
+                    *any = true;
+                    match &key[..] {
+                        b"\r" | b"\n" => break,
+                        b"\x1b" | b"\x03" => {
+                            line.clear();
+                            break;
+                        }
+                        b"\x15" => line.clear(),
+                        b"\x08" | b"\x7f" | b"\x80kb" => {
+                            line.pop();
+                        }
+                        [0x80, _, ..] => (),
+                        key => line.extend_from_slice(key),
+                    }
+                }
+                (Coming::End, true) => break,
+                (_, false) => return Ok(None),
+                (_, true) => {
+                    // The user goes on with it.
+                    let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
+                        break;
+                    };
+                    let question = match name {
+                        b"inputlist" => lines_in(&given[0])?.join(&b'\n'),
+                        _ => given[0].text()?,
+                    };
+                    line = asker.read(&question, &line).unwrap_or_default();
+                    break;
+                }
+            }
+        }
+        Ok(Some(match name {
+            b"inputlist" => Number(super::value::number_of(&line)),
+            _ => Text(line),
         }))
     }
     /// getbufinfo(): what is known of the buffers, or of one.
@@ -2473,4 +2568,16 @@ pub struct Shape {
     /// The folders of the window and of its page.
     pub folder: Folder,
     pub page_folder: Folder,
+}
+/// A key as getchar() or getcharstr() has it.
+fn key_value(name: &[u8], key: Vec<u8>) -> Value {
+    let plain = std::str::from_utf8(&key).ok().and_then(|key| {
+        let mut all = key.chars();
+        all.next().filter(|_| all.next().is_none())
+    });
+    match plain.filter(|_| name == b"getchar") {
+        Some(c) => Number(u32::from(c).into()),
+        None if key.is_empty() && name == b"getchar" => Number(0),
+        None => Text(key),
+    }
 }

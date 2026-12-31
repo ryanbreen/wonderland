@@ -1,4 +1,5 @@
 //! How keys come in: as they are typed, from a mapping, from a register, or from :normal.
+use crate::ahead::End;
 use crate::console::ESCAPE as ESCAPE_WAIT;
 use crate::edit::{word, Cut, Look, Result, Visual, ESCAPE, HELP, MAX_COUNT};
 use crate::motion::Pos;
@@ -314,6 +315,7 @@ impl Visual {
                     rest.push(key);
                 }
             }
+            let rest = self.coming.open(rest, End::Others);
             // Vim's reference manual, recursive_mapping: when the new keys start with the
             // old ones, the first is not mapped again.
             let skip = mapping.keys.starts_with(&bytes[..taken]);
@@ -341,19 +343,23 @@ impl Visual {
             }
             self.settle_selecting();
             if !self.failed {
-                self.feed_all(rest.into_iter(), asked, out);
+                self.feed_all(rest, asked, out);
             }
+            self.coming.close(rest);
             return;
         }
-        if let Some(key) = keys.next() {
-            self.raw_key(key, out);
-        }
-        self.feed_all(keys, asked, out);
+        let Some(key) = keys.next() else {
+            return;
+        };
+        let rest = self.coming.open(keys.collect(), End::Others);
+        self.raw_key(key, out);
+        self.feed_all(rest, asked, out);
+        self.coming.close(rest);
     }
 
     /// Type keys, until there was a question about a file since `asked`.
-    fn feed_all(&mut self, keys: impl Iterator<Item = Key>, asked: usize, out: &mut dyn io::Write) {
-        for key in keys {
+    fn feed_all(&mut self, keys: usize, asked: usize, out: &mut dyn io::Write) {
+        while let Some(key) = self.coming.next(keys) {
             if self.editor.asked != asked {
                 return;
             }
@@ -405,15 +411,24 @@ impl Visual {
         self.expansion += 1;
         // Measured: a question about a file ends the keys, whatever its answer is.
         let asked = self.editor.asked;
+        let keys = self.coming.open(Vec::new(), End::Others);
         'expand: for _ in 0..count {
             if bu_lines::interrupted() {
                 self.fail("Interrupted");
                 break;
             }
-            for (i, key) in decode_all(bytes).into_iter().enumerate() {
+            self.coming.close(keys);
+            self.coming.open(decode_all(bytes), End::Others);
+            let mut first = true;
+            while let Some(key) = self.coming.next(keys) {
                 let other = local && self.waiting.is_empty() && key != SCRIPT;
-                self.literal = !mapped || skip && i == 0 || other;
+                self.literal = !mapped || std::mem::take(&mut first) && skip || other;
                 self.key(key, out);
+                while self.editor.keys_to_type.first().is_some_and(|keys| keys.2) && !self.failed {
+                    // Vim's reference manual, feedkeys(): these come before the rest.
+                    let (keys, mapped, _) = self.editor.keys_to_type.remove(0);
+                    self.expand(&keys, 1, mapped, false, out);
+                }
                 // Measured: here a selection takes closed folds at each key, not under :normal.
                 if !self.normal {
                     self.settle_folds();
@@ -423,6 +438,7 @@ impl Visual {
                 }
             }
         }
+        self.coming.close(keys);
         self.end_command_key();
         self.expansion -= 1;
         self.literal = literal;
@@ -461,7 +477,9 @@ impl Typist for Visual {
         let again = std::mem::take(&mut self.repeating);
         let said = std::mem::take(&mut self.said);
         self.failed = false;
+        let end = self.coming.open(Vec::new(), End::Escape);
         self.expand(keys, 1, mapped, false, out);
+        self.coming.close(end);
         let silent = !self.said || self.failed;
         self.end_keys(out);
         self.fire_mode(out);
@@ -513,6 +531,7 @@ impl Visual {
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         stay(&mut editor);
+        editor.coming = Some(own.coming.clone());
         editor.typist = Some(Box::new(own));
         let result = run(&mut editor);
         let own = editor.typist.take().map(Typist::into_any);
@@ -520,6 +539,10 @@ impl Visual {
             *self = *own;
         }
         self.editor = editor;
+        let answers = std::mem::take(&mut self.editor.answers);
+        if let Some((_, keys)) = &mut self.recording {
+            keys.extend(answers);
+        }
         self.keep_anchor();
         result
     }
@@ -690,7 +713,7 @@ pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
 }
 
 /// The keys that the bytes of a register or of a mapping are.
-fn decode_all(mut bytes: &[u8]) -> Vec<Key> {
+pub(crate) fn decode_all(mut bytes: &[u8]) -> Vec<Key> {
     let mut keys = Vec::new();
     while let Some(unit) = bytes.units().next() {
         // The bytes of a character are its own, also where they look like a key.

@@ -485,6 +485,7 @@ impl Editor {
         let state = (self.typed, self.moved, self.jumped, self.loaded);
         let (starts, note) = (self.starts, std::mem::take(&mut self.note));
         let (redrawn, asker) = (self.redrawn, self.asker.take());
+        let coming = self.coming.take();
         let keys = self.keys_to_type.len();
         // Commands that copy or search set these.
         let marks = b"[]'".map(|key| (key, self.buffer.mark_of(key)));
@@ -495,7 +496,7 @@ impl Editor {
             self.buffer.put_mark(key, mark);
         }
         self.buffer.work_again(span);
-        (self.redrawn, self.asker) = (redrawn, asker);
+        (self.redrawn, self.asker, self.coming) = (redrawn, asker, coming);
         (self.starts, self.note) = (starts, note);
         (self.typed, self.moved, self.jumped, self.loaded) = state;
         (self.buffer.dot, self.cursor, self.went, self.view) = place;

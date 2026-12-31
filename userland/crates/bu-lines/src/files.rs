@@ -9,6 +9,7 @@ use super::{
     interrupted,
     messages::DAMAGED,
     names::{Pattern, Rules},
+    outside::Known,
     seen,
     value::Value,
     Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, RESTRICTED, UNOPENED, UNREADABLE,
@@ -811,7 +812,10 @@ impl Editor {
         self.buffer.load(data, partial);
         self.buffer.passing = super::buffers::is_passing(self.value("buftype"));
         self.disk = Disk::Unread;
-        self.known = Default::default();
+        self.known = match self.options.ex && !name.is_empty() {
+            true => Known::of(name),
+            false => Known::default(),
+        };
         if self.options.ex {
             self.buffer.form = form;
             self.buffer.keep_form();
@@ -1485,7 +1489,7 @@ impl Editor {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
-                        self.known = Default::default();
+                        self.known = Known::of(&name);
                         self.is_in_file(&name, form);
                         self.write_changes(&name);
                         if force && current && !self.compatible {

@@ -437,6 +437,18 @@ impl Editor {
         *next = end.next;
         let plain = end.plain();
         let args = super::commands::trimmed(plain.as_deref().unwrap_or(end.args));
+        // Measured: names of files are worked out before the command gets them, as one name or as
+        // a text with names in it.
+        let files = [&b"file"[..], b"dir", b"shellcmdline"].contains(&&own.completes[..]);
+        let named_files = match own.takes {
+            _ if !files || args.is_empty() => Ok(args.to_vec()),
+            b'1' | b'?' => self.filename(args),
+            _ => self.with_names(args),
+        };
+        let args = &match named_files {
+            Ok(args) => args,
+            Err(error) => return Some(Err(error)),
+        }[..];
         // A number that is no line stays as it is, also at a closed fold.
         let counts = matches!(own.range, Range::Count(_) | Range::Number(_)) || own.address > 0;
         let range = if counts { named } else { range };

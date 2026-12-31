@@ -331,7 +331,7 @@ impl Editor {
             }
             turn = if matches!(kind, b's' | b'g') { 0 } else { own };
             name = match kind {
-                b'p' => absolute(&name),
+                b'p' => complete(&name),
                 b'h' => {
                     cut = true;
                     folder_of(&name).to_vec()
@@ -346,9 +346,11 @@ impl Editor {
                     ending(&whole, endings).to_vec()
                 }
                 b'~' => match std::env::var_os("HOME") {
-                    Some(home) if !cut && !name.starts_with(b"~") => {
-                        let whole = absolute(&name);
+                    Some(home) if name == home.as_bytes() && !home.is_empty() => b"~".to_vec(),
+                    Some(home) if !cut && !name.starts_with(b"~") && !name.starts_with(b"/") => {
+                        let whole = without_slash(complete(&name));
                         match under(&whole, home.as_bytes(), b"~/") {
+                            _ if whole == home.as_bytes() => b"~".to_vec(),
                             changed if changed != whole => changed,
                             _ => name,
                         }
@@ -359,9 +361,9 @@ impl Editor {
                 b'.' => match std::env::current_dir() {
                     Ok(here) => {
                         let here = here.as_os_str().as_bytes();
-                        let whole = match name.strip_prefix(b"~/") {
-                            Some(rest) => under_home(rest),
-                            None => name.clone(),
+                        let whole = match name.starts_with(b"/") {
+                            true => name.clone(),
+                            false => without_slash(complete(&name)),
                         };
                         match under(&whole, here, b"") {
                             changed if changed != whole => changed,
@@ -460,6 +462,59 @@ pub fn from_home(name: Vec<u8>) -> Vec<u8> {
             [b"~", rest].concat()
         }
         _ => name,
+    }
+}
+/// The same without the slash at its end.
+fn without_slash(mut whole: Vec<u8>) -> Vec<u8> {
+    if whole.len() > 1 && whole.ends_with(b"/") {
+        whole.pop();
+    }
+    whole
+}
+/// The whole name of a file, for :p. Measured: a folder in front of a name that is no whole one
+/// is there as it really is, and so is one with ".." in it.
+fn complete(name: &[u8]) -> Vec<u8> {
+    let name = match name {
+        b"~" => under_home(b""),
+        [b'~', b'/', rest @ ..] => under_home(rest),
+        name => name.to_vec(),
+    };
+    if name.is_empty() {
+        return complete(b".");
+    }
+    let mut parts = name.split(|&b| b == b'/');
+    let up = parts.any(|part| matches!(part, b".." | b"."));
+    if is_address(&name) || name.starts_with(b"/") && !up || !up && !name.contains(&b'/') {
+        let mut whole = match name.starts_with(b"/") {
+            true => name,
+            false => absolute(&name),
+        };
+        if !whole.ends_with(b"/") && Path::new(OsStr::from_bytes(&whole)).is_dir() {
+            whole.push(b'/');
+        }
+        return whole;
+    }
+    let at = match name.ends_with(b"/..")
+        || name.ends_with(b"/.")
+        || name[0] == b'.' && up && !name.contains(&b'/')
+    {
+        true => name.len(),
+        false => name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1),
+    };
+    let (folder, last) = name.split_at(at);
+    match std::fs::canonicalize(OsStr::from_bytes(folder)) {
+        Ok(folder) => {
+            let mut whole = folder.into_os_string().as_bytes().to_vec();
+            if !whole.ends_with(b"/") {
+                whole.push(b'/');
+            }
+            whole.extend_from_slice(last);
+            if !last.is_empty() && Path::new(OsStr::from_bytes(&whole)).is_dir() {
+                whole.push(b'/');
+            }
+            whole
+        }
+        Err(_) => absolute(&name),
     }
 }
 pub fn absolute(name: &[u8]) -> Vec<u8> {

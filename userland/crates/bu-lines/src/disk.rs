@@ -187,6 +187,10 @@ fn resolved(name: &[u8]) -> Result<Vec<u8>> {
         left.extend(parts(target));
     }
     let mut out = simplified(&done);
+    // Measured: two slashes in front stay, but not three.
+    if name.starts_with(b"//") && name.get(2) != Some(&b'/') && !out.starts_with(b"//") {
+        out.insert(0, b'/');
+    }
     // Measured: a name that starts with ./ still does, and a slash after a link stays.
     if name.starts_with(b"./") && !out.starts_with(b"/") && !out.starts_with(b".") {
         out.splice(..0, *b"./");
@@ -342,12 +346,23 @@ impl Editor {
             b"globpath" => {
                 let pattern = given[1].text()?;
                 let mut files = Vec::new();
-                for folder in first
-                    .split(|&b| b == b',')
-                    .filter(|folder| !folder.is_empty())
-                {
-                    let mut whole = expanded(folder);
-                    if !whole.ends_with(b"/") {
+                let mut rest = &first[..];
+                while !rest.is_empty() {
+                    // Measured: nothing between two commas is the current folder.
+                    let mut folder = Vec::new();
+                    while let Some((&b, tail)) = rest.split_first() {
+                        rest = tail;
+                        match (b, tail) {
+                            (b'\\', [b',', tail @ ..]) => {
+                                folder.push(b',');
+                                rest = tail;
+                            }
+                            (b',', _) => break,
+                            _ => folder.push(b),
+                        }
+                    }
+                    let mut whole = expanded(&folder);
+                    if !whole.is_empty() && !whole.ends_with(b"/") {
                         whole.push(b'/');
                     }
                     whole.extend(&pattern);
@@ -803,6 +818,32 @@ impl Editor {
             None => (common, None),
         })
     }
+    /// A text with the names of files that %, #, and the like stand for.
+    pub(crate) fn with_names(&mut self, text: &[u8]) -> Result<Vec<u8>> {
+        let mut made = Vec::new();
+        let mut rest = text;
+        while let Some((&b, tail)) = rest.split_first() {
+            rest = tail;
+            match (b, tail.first()) {
+                (b'\\', Some(b @ (b'%' | b'#' | b'<'))) => {
+                    made.push(*b);
+                    rest = &tail[1..];
+                }
+                (b'%' | b'#', _) => made.extend(self.name_or_names(b, &mut rest)?),
+                (b'<', _) if Self::is_special(tail) => {
+                    made.extend(self.name_or_names(b, &mut rest)?)
+                }
+                _ => made.push(b),
+            }
+        }
+        Ok(made)
+    }
+    fn name_or_names(&mut self, b: u8, rest: &mut &[u8]) -> Result<Vec<u8>> {
+        Ok(match self.listed_names(b, rest)? {
+            Some(listed) => listed.join(&b' '),
+            None => self.name_for(b, rest)?,
+        })
+    }
     /// expandcmd(): what stands for names, variables, and what a program says. What cannot be
     /// worked out stays as it is, unless somebody wants to hear of it.
     fn command_expanded(&mut self, text: &[u8], tells: bool) -> Result<Vec<u8>> {
@@ -832,11 +873,7 @@ impl Editor {
                 }
                 _ if special => {
                     let before = rest;
-                    let found = match self.listed_names(b, &mut rest) {
-                        Ok(Some(listed)) => Ok(listed.join(&b' ')),
-                        Ok(None) => self.name_for(b, &mut rest),
-                        Err(error) => Err(error),
-                    };
+                    let found = self.name_or_names(b, &mut rest);
                     match found {
                         Ok(name) if b != b'%' || !name.is_empty() => made.extend(name),
                         _ if tells && b == b'%' && self.name.is_empty() => return Err(NO_CURRENT),
@@ -860,7 +897,10 @@ impl Editor {
     /// What a command of the shell prints.
     fn output_of(&mut self, command: &[u8], input: &[u8]) -> Result<Vec<u8>> {
         self.unrestricted()?;
-        self.expect_changes();
+        // Measured: only :checktime, and what looks at a file, finds out what this changed.
+        if let Some(asker) = &self.asker {
+            asker.lend();
+        }
         self.tell_pending();
         let (mut reader, writer) = io::pipe().map_err(|_| "Cannot open filter pipe")?;
         let errors = writer

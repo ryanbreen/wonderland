@@ -119,6 +119,8 @@ pub(crate) fn ed_suffix(first: Option<u8>, s: &[u8]) -> Result<Option<u8>> {
 }
 /// The commands of POSIX ex: the name, how short it can be, and its letter in `single`.
 /// How many lines of commands run for each other, as measured.
+/// What :mark says of a name that no mark has.
+const NOT_A_MARK: &str = "E191: Argument must be a letter or forward/backward quote";
 const NESTED: usize = 200;
 pub(crate) const TOO_NESTED: &str = "E169: Command too recursive";
 const COMMANDS: &[(&str, usize, u8)] = &[
@@ -1115,6 +1117,7 @@ impl Editor {
             let echoes = bare(part.trim_ascii_start()).starts_with(b"ec");
             let chain = chain && !echoes;
             let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
+            let skipped = self.skips();
             let mut result = self.single(part, &mut next, input, out);
             if let Err(error) = result {
                 result = self.mind(error, part);
@@ -1125,6 +1128,9 @@ impl Editor {
             }
             if self.waits() && self.cannot_wait() {
                 result = Err(Self::NO_ANSWERS);
+            }
+            if self.ask && !self.waits() {
+                self.buffer.mark_ends();
             }
             if self.ask && self.buffer.revision() == before.1 {
                 // The whole line is one change there, and this one has no part in it.
@@ -1149,7 +1155,9 @@ impl Editor {
                     self.buffer.focus(row);
                 }
             }
-            if self.options.ex {
+            if skipped {
+                self.typed |= typed;
+            } else if self.options.ex {
                 let own = part.len() - next.map_or(0, |rest| rest.len() + 1);
                 self.land(&part[..own], before, typed, result.is_ok());
             }
@@ -1745,7 +1753,10 @@ impl Editor {
                     self.buffer.place(named, self.cursor);
                 }
                 self.buffer.replace(hi, 0, data);
-                self.buffer.span_lines(hi + 1, last);
+                // Its last character is the end.
+                let end = self.buffer.line(last).unwrap_or_default();
+                let wide = end.units().next_back().map_or(0, |unit| unit.width());
+                self.buffer.span((hi + 1, 0), (last, end.len() - wide));
             }
             b'j' => {
                 print = self.print_suffix(s)?;
@@ -1784,9 +1795,15 @@ impl Editor {
                     return Err("Invalid command suffix");
                 }
                 let key = take(&mut s)?;
-                if !key.is_ascii_lowercase() && !(ex && key.is_ascii_alphabetic()) {
-                    return Err("Invalid mark character");
+                let more = |key: u8| key.is_ascii_alphabetic() || b"'`[]<>\"".contains(&key);
+                if !key.is_ascii_lowercase() && !(ex && more(key)) {
+                    return Err(if ex {
+                        NOT_A_MARK
+                    } else {
+                        "Invalid mark character"
+                    });
                 }
+                let key = if key == b'`' { b'\'' } else { key };
                 print = self.print_suffix(s)?;
                 self.forget_far_marks(|other| other == key);
                 self.buffer.mark(key, hi, 0)?;
