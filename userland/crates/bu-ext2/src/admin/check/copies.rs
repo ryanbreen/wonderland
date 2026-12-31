@@ -3,6 +3,7 @@
 use super::super::layout::*;
 use super::super::*;
 use super::maps::Blocks;
+use super::switch;
 use super::{understood, Event};
 
 /// How a volume is read.
@@ -14,6 +15,9 @@ pub(in crate::admin) struct Source {
     pub size: Option<usize>,
     /// Look for copies where the first ones are damaged.
     pub seek: bool,
+    /// Go by the copy that a change of all descriptors or of the numbers of inodes left when
+    /// it was cut short. All but a check see no volume there.
+    pub switched: bool,
 }
 pub(in crate::admin) struct Loaded {
     pub disk: Disk,
@@ -23,8 +27,11 @@ pub(in crate::admin) struct Loaded {
     pub copy: Option<usize>,
     /// The descriptors are copies, which say little of what is in use.
     pub old: bool,
+    /// This is from the copy of a change that was cut short, which gives these inodes other
+    /// numbers, or none.
+    pub switch: Option<switch::Numbers>,
 }
-const ANY: How = How {
+pub(super) const ANY: How = How {
     any: true,
     unchecked: false,
     journal: false,
@@ -36,6 +43,14 @@ pub(in crate::admin) fn load(
     source: Source,
     say: &mut dyn FnMut(Event) -> Result<bool>,
 ) -> Result<Loaded> {
+    if source.switched && source.asked.is_none() {
+        if let Some(loaded) = switch::pending(f)? {
+            say(Event::Line(
+                "A change of the inodes or of the group descriptors was cut short.",
+            ))?;
+            return Ok(loaded);
+        }
+    }
     let (disk, copy) = match source.asked {
         Some(block) => asked(f, block, source.size)?,
         None => match Disk::open(f, ANY) {
@@ -84,6 +99,7 @@ pub(in crate::admin) fn load(
         table: table?,
         copy,
         old,
+        switch: None,
     };
     if old {
         loaded.renew(f);
@@ -225,7 +241,8 @@ pub(super) fn descriptors(f: &mut File, disk: &Disk, copy: Option<usize>) -> Res
 }
 /// The blocks for the superblock, the descriptors, and their copies.
 pub(super) fn needs(disk: &Disk) -> Blocks {
-    let mut used = Blocks::new(disk.first, disk.per, disk.count);
+    // Several of them can lie in one cluster.
+    let mut used = Blocks::new(disk.first, disk.per, disk.count, 1);
     for g in 0..disk.count {
         let copies = disk.copies(g);
         let span = disk.span(g);
@@ -320,13 +337,34 @@ pub(super) fn is_sound(disk: &Disk, g: usize, d: &[u8]) -> bool {
         && disk.places(g, group.inode_map, 1)
         && disk.places(g, group.table, disk.table)
 }
+/// Whether the first descriptors can belong to a copy of the superblock. While inodes or
+/// descriptors get another size, those in use are of the old one, or of both.
+fn fits_first(f: &mut File, disk: &Disk) -> bool {
+    let Ok(sb) = read(f, 1024, 1024) else {
+        return false;
+    };
+    let shape = |sb: &[u8]| {
+        let wide = long(sb, 96) & WIDE != 0;
+        (
+            long(sb, 76),
+            word(sb, 88),
+            wide,
+            word(sb, 254) * usize::from(wide),
+        )
+    };
+    !switch::is_marked(&sb) && (word(&sb, 56) != 0xef53 || shape(&sb) == shape(&disk.sb))
+}
 impl Loaded {
     /// Copies of descriptors are from the time when the volume was made. What the
     /// first ones say of the use of a group counts if they are sound. A copy can be
     /// damaged as well, and gets no new checksum then.
     fn renew(&mut self, f: &mut File) {
         let (disk, len) = (&self.disk, self.disk.desc);
-        let first = descriptors(f, disk, None).unwrap_or_default();
+        let first = if fits_first(f, disk) {
+            descriptors(f, disk, None).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let mut others = None;
         for g in 0..disk.count {
             let place = |d: &Group| (d.block_map, d.inode_map, d.table);

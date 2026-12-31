@@ -60,7 +60,12 @@ impl Volume<'_> {
     pub fn names_pass(&mut self) -> Result<()> {
         let again = std::mem::take(&mut self.again);
         let pack = self.pack && !self.looks();
-        if (pack || !again.is_empty()) && self.mode != Mode::Preen {
+        let bare = if pack {
+            Vec::new()
+        } else {
+            self.without_index()?
+        };
+        if (pack || !bare.is_empty() || !again.is_empty()) && self.mode != Mode::Preen {
             self.say("Pass 3A: Optimizing directories")?;
         }
         for n in again {
@@ -68,6 +73,10 @@ impl Volume<'_> {
         }
         if pack {
             self.pack_folders()?;
+        }
+        for n in bare {
+            self.tell_apart(n)?;
+            self.pack_folder(n)?;
         }
         if self.convert && !self.looks() {
             self.convert_files()?;
@@ -97,6 +106,20 @@ impl Volume<'_> {
                 continue;
             }
             let path = self.path(n);
+            if self.policies.get(n).is_some() {
+                // No other name can be made without the key. The file goes to lost+found.
+                let text = format!(
+                    "Duplicate filename entry '{}' in {path} ({n}) found.",
+                    visible(name)
+                );
+                if self.ask(Problem::new(text).clear().stop())? {
+                    let mut b = self.block(blocks[*page])?;
+                    put32(&mut b, *at, 0);
+                    self.stage_page(blocks[*page], b, seed)?;
+                    self.redo = true;
+                }
+                continue;
+            }
             let text = format!(
                 "Entry '{}' in {path} ({n}) has a non-unique filename.",
                 visible(name)
@@ -122,7 +145,7 @@ impl Volume<'_> {
             let mut b = self.block(blocks[*page])?;
             b[at + 6] = new.len() as u8;
             b[at + 8..at + 8 + new.len()].copy_from_slice(&new);
-            self.stage_page(blocks[*page], b, seed);
+            self.stage_page(blocks[*page], b, seed)?;
             taken.insert(new);
         }
         Ok(())

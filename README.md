@@ -475,10 +475,9 @@ either, it isn't here.
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | A second factor by codes, disk quotas at login, and a `/tmp` for each user. Where a rule in `/etc/pam.d` requires one of these, nobody gets in. |
 | [`getent`](docs/commands/getent.md) | The networks that name servers have, and the names `_gateway` and `_outbound`. On Linux the `getent` of the system has to answer for the sources of `/etc/nsswitch.conf` other than `files`, `dns`, `myhostname`, and `compat`. If ours takes its place, accounts on a directory server come only through `systemd-userdbd`. |
 | **Disks and file systems** | |
-| [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
-| [`mke2fs`](docs/commands/mke2fs.md) | Clusters (`bigalloc`), inline data, and journals on another device. |
-| [`tune2fs`](docs/commands/tune2fs.md) | Checksums of metadata (`metadata_csum`) on or off, larger inodes (`-I`), and a journal on another device. |
-| [`blkid`](docs/commands/blkid.md) | Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. |
+| [`e2fsck`](docs/commands/e2fsck.md) | Replaying a journal that has fast commits (`fast_commit`). Linux does that when it mounts the volume. |
+| [`debugfs`](docs/commands/debugfs.md) | Some requests, such as `ea_set`, `punch`, and `freeb`. |
+| [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, ReFS, bcachefs, VMFS, and the arrays of RAID controllers in firmware, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
 | [`parted`](docs/commands/parted.md) | Tables other than GPT and DOS, and the code that a computer starts from in the first sector of a DOS disk. |
 | **Programs and the system** | |
@@ -757,13 +756,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,262 cases. bcapture records the 18,351 marked
-`"source":"gnu"`, and the 1,911 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,570 rows, for 625 commands: 19,428 name a pinned reference
+The suites' manifests hold 20,282 cases. bcapture records the 18,375 marked
+`"source":"gnu"`, and the 1,907 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,594 rows, for 625 commands: 19,452 name a pinned reference
 program (1,134 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 728 of 20,262
-cases have no ORACLE row (728 of the 1,911 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 724 of 20,282
+cases have no ORACLE row (724 of the 1,907 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

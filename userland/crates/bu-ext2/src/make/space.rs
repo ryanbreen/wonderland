@@ -6,19 +6,36 @@ use std::{collections::BTreeMap, ops::Range};
 pub(super) struct Space {
     runs: BTreeMap<usize, usize>,
     end: usize,
+    /// Blocks of a cluster. Runs are of whole ones.
+    ratio: usize,
 }
 impl Space {
-    pub(super) fn new(end: usize) -> Self {
+    pub(super) fn new(end: usize, ratio: usize) -> Self {
         Self {
             runs: BTreeMap::new(),
             end,
+            ratio,
         }
+    }
+    /// Have what is in use take whole clusters of so many blocks from now on.
+    pub(super) fn join(&mut self, ratio: usize) {
+        if ratio > 1 {
+            let runs = std::mem::take(&mut self.runs);
+            self.ratio = ratio;
+            for (start, end) in runs {
+                self.mark(start, end - start);
+            }
+        }
+    }
+    pub(super) fn ratio(&self) -> usize {
+        self.ratio
     }
     pub(super) fn mark(&mut self, start: usize, count: usize) {
         if count == 0 {
             return;
         }
-        let (mut start, mut end) = (start, start + count);
+        let mut end = (start + count).next_multiple_of(self.ratio);
+        let mut start = start - start % self.ratio;
         if let Some((&first, &last)) = self.runs.range(..=start).next_back() {
             if last >= start {
                 start = first;
@@ -33,6 +50,7 @@ impl Space {
     }
     /// The first free run at a block or after it.
     pub(super) fn free(&self, at: usize) -> Option<Range<usize>> {
+        let at = at - at % self.ratio;
         let start = match self.runs.range(..=at).next_back() {
             Some((_, &end)) if end > at => end,
             _ => at,
@@ -77,11 +95,16 @@ impl Space {
         self.mark(run.start, run.len());
         Some(run)
     }
-    /// Take free blocks one after the other.
+    /// Take free blocks one after the other, each with a cluster of its own.
     pub(super) fn take(&mut self, mut at: usize, count: usize) -> Option<Vec<usize>> {
         let mut blocks = Vec::with_capacity(count);
         while blocks.len() < count {
-            let run = self.take_run(at, count - blocks.len())?;
+            let most = if self.ratio == 1 {
+                count - blocks.len()
+            } else {
+                1
+            };
+            let run = self.take_run(at, most)?;
             at = run.end;
             blocks.extend(run);
         }
@@ -95,7 +118,7 @@ mod tests {
 
     #[test]
     fn runs_join_and_wrap() {
-        let mut space = Space::new(20);
+        let mut space = Space::new(20, 1);
         space.mark(0, 2);
         space.mark(5, 3);
         space.mark(2, 1);
@@ -108,5 +131,16 @@ mod tests {
         space.mark(9, 1);
         assert_eq!(space.take(18, 4), Some(vec![18, 19, 8, 10]));
         assert_eq!(space.take(0, 99), None);
+    }
+    #[test]
+    fn clusters_are_in_use_as_a_whole() {
+        let mut space = Space::new(32, 1);
+        space.mark(1, 2);
+        space.mark(9, 1);
+        space.join(4);
+        assert_eq!(space.used(0..32), 8);
+        assert_eq!(space.take(0, 2), Some(vec![4, 12]));
+        assert_eq!(space.take_run(17, 5), Some(16..21));
+        assert_eq!(space.free(20), Some(24..32));
     }
 }

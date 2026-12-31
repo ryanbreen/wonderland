@@ -112,11 +112,17 @@ pub fn group_sum_16(uuid: &[u8], group: usize, d: &[u8]) -> usize {
 
 #[test]
 fn the_instruction_and_the_tables_agree() {
-    let data: Vec<u8> = (0..600u32).map(|i| (i.wrapping_mul(0x9e37_79b1) >> 24) as u8).collect();
+    let data: Vec<u8> = (0..600u32)
+        .map(|i| (i.wrapping_mul(0x9e37_79b1) >> 24) as u8)
+        .collect();
     for start in 0..9 {
         for end in start..data.len() {
             let bytes = &data[start..end];
-            assert_eq!(crc32c(0x1234_5678, bytes), tables(0x1234_5678, bytes), "{start}..{end}");
+            assert_eq!(
+                crc32c(0x1234_5678, bytes),
+                tables(0x1234_5678, bytes),
+                "{start}..{end}"
+            );
         }
     }
 }

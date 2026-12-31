@@ -1,13 +1,15 @@
 //! The second pass: the entries of directories, and the index of a large one.
-use super::super::files::{attribute_block, has_extents, mode};
+use super::super::files::{attribute_block, has_extents, is_inline, mode};
+use super::super::htree::{Flaw, Way, ALL, NODE, ROOT};
 use super::super::layout::*;
 use super::super::*;
 use super::copies::copied_seed;
+use super::inline::{APART, REST};
 use super::inodes::kind;
 use super::maps::{KIND, ODD, USED};
 use super::pages::name_by_room;
 use super::types::begins;
-use super::volume::{Learned, Volume};
+use super::volume::{Hashes, Learned, Volume};
 use super::{visible, Halt, Problem};
 use crate::crc::crc32c;
 use std::ops::Range;
@@ -15,6 +17,9 @@ use std::ops::Range;
 /// The end of a block of entries that has a checksum: an entry of no inode.
 pub(super) const TAIL: usize = 12;
 pub(super) const TAIL_KIND: usize = 0xde00_000c;
+
+/// An encrypted name has at least one block of the cipher.
+pub(super) const SEALED: usize = 16;
 
 /// The entry at a place, if it can be one: its inode, its length, and its name.
 pub(super) fn entry(b: &[u8], at: usize) -> Option<(usize, usize, usize)> {
@@ -63,6 +68,10 @@ struct Named<'a> {
     name: &'a [u8],
 }
 
+fn invalid_count(number: usize, count: usize) -> String {
+    format!("block #{number} has invalid count ({count})")
+}
+
 impl Volume<'_> {
     pub fn folders_pass(&mut self) -> Result<()> {
         self.pass(2)?;
@@ -106,8 +115,8 @@ impl Volume<'_> {
         }
         Ok(())
     }
-    /// Check the way that the index of a large directory leads to its blocks. The
-    /// names behind it are not hashed again.
+    /// Check the way that the index of a large directory leads to its blocks, and that the
+    /// hash of each name is one of those that lead to it.
     fn index(&mut self, n: usize, inode: &[u8]) -> Result<()> {
         let Some(blocks) = self.blocks_of(n, inode) else {
             return Ok(());
@@ -131,6 +140,20 @@ impl Volume<'_> {
         }
         if let Some(text) = flaw {
             self.unindex(n, text)?;
+        } else {
+            let wrong = self.misplaced(n, &blocks)?;
+            if wrong.is_empty() {
+                return Ok(());
+            }
+            for (block, what) in wrong {
+                self.told(&format!(
+                    "Problem in HTREE directory inode {n}: block #{block} has bad {what} hash"
+                ))?;
+            }
+            let text = format!("Invalid HTREE directory inode {n} ({}).", self.path(n));
+            if self.ask(Problem::new(text).index().stop())? {
+                self.drop_index(n)?;
+            }
         }
         Ok(())
     }
@@ -153,13 +176,96 @@ impl Volume<'_> {
     /// Ask whether a directory should do without its index.
     pub fn unindex(&mut self, n: usize, text: String) -> Result<()> {
         if self.ask(Problem::new(text).line().index())? {
-            self.edit_inode(n, |inode| {
-                let flags = long(inode, 32) & !0x1000;
-                put32(inode, 32, flags);
-            })?;
-            self.flatten(n)?;
+            self.drop_index(n)?;
         }
         Ok(())
+    }
+    /// Take the index of a directory away. A new one is made when all names are known.
+    fn drop_index(&mut self, n: usize) -> Result<()> {
+        self.edit_inode(n, |inode| {
+            let flags = long(inode, 32) & !0x1000;
+            put32(inode, 32, flags);
+        })?;
+        self.flatten(n)?;
+        self.rebuild.insert(n);
+        Ok(())
+    }
+    /// The blocks of an index without a flaw that have a name whose hash does not lead there.
+    fn misplaced(&mut self, n: usize, blocks: &[usize]) -> Result<Vec<(usize, &'static str)>> {
+        let Some(hashes) = self.hashes.remove(&n) else {
+            return Ok(Vec::new());
+        };
+        let mut wrong = Vec::new();
+        let root = self.block(blocks[0])?;
+        let mut way = Way::new(blocks);
+        // The nodes that are left to read, and the first hash that is not in each.
+        let mut nodes = vec![(root[30], root, ROOT, ALL, u32::MAX as usize)];
+        while let Some((below, b, at, range, most)) = nodes.pop() {
+            // What was left of a damaged one was asked about before.
+            let Ok(leads) = way.leads(&b, at, range) else {
+                continue;
+            };
+            for lead in leads {
+                let (from, to) = (lead.range.0, lead.next.unwrap_or(most));
+                if below > 0 {
+                    nodes.push((below - 1, self.block(lead.place)?, NODE, lead.range, to));
+                    continue;
+                }
+                let Some(&(low, high)) = hashes
+                    .spans
+                    .get(lead.number)
+                    .filter(|(low, high)| low <= high)
+                else {
+                    continue;
+                };
+                // The lowest bit of a hash says that the block before ends with it as well.
+                for (what, bad) in [
+                    ("min", (low as usize) < from & !1),
+                    ("max", high as usize >= to),
+                ] {
+                    if bad {
+                        wrong.push((lead.number, what));
+                    }
+                }
+            }
+        }
+        wrong.sort_by_key(|&(block, _)| block);
+        Ok(wrong)
+    }
+    /// Remember the hashes of the names in a block of an indexed directory. The first block says
+    /// how they are made, and comes before the others.
+    fn hashes_in(&mut self, n: usize, inode: &[u8], index: usize, b: &[u8]) {
+        if index == 0 {
+            if let Some(kind) = b.get(28).and_then(|&said| self.hash_kind(inode, said)) {
+                self.hashes.insert(
+                    n,
+                    Hashes {
+                        kind,
+                        spans: vec![(1, 0)],
+                    },
+                );
+            }
+            return;
+        }
+        let Some(kind) = self.hashes.get(&n).map(|hashes| hashes.kind) else {
+            return;
+        };
+        let folds = long(inode, 32) & FOLDS_CASE != 0;
+        let (mut at, mut span) = (0, (u32::MAX, 0));
+        while let Some((node, length, len)) = entry(b, at) {
+            let name = &b[at + 8..at + 8 + len];
+            if let Some((major, _)) = self.hash_of(kind, name, folds).filter(|_| node != 0) {
+                span = (span.0.min(major), span.1.max(major));
+            }
+            at += length;
+        }
+        if let Some(hashes) = self.hashes.get_mut(&n) {
+            // The blocks of a directory can lie on the disk in another order.
+            if hashes.spans.len() <= index {
+                hashes.spans.resize(index + 1, (1, 0));
+            }
+            hashes.spans[index] = span;
+        }
     }
     /// Why the first block of a directory cannot be the root of an index.
     pub fn root_flaw(&self, n: usize, root: &[u8]) -> Option<String> {
@@ -204,6 +310,9 @@ impl Volume<'_> {
         Some(runs.into_iter().flatten().collect())
     }
     fn runs_of(&mut self, n: usize, inode: &[u8]) -> Option<Vec<Range<usize>>> {
+        if is_inline(inode) {
+            return Some(vec![APART + n..APART + n + 1]);
+        }
         let (mut runs, mut next) = (Vec::new(), 0);
         for run in self.disk.map(self.f, n, inode).ok()? {
             if let super::super::files::Use::Data(first) = run.place {
@@ -228,71 +337,57 @@ impl Volume<'_> {
         let sound = |b: &[u8], at: usize| {
             !sums || index_sum(b, seed, at).is_some_and(|(sum, tail)| sum == long(b, tail))
         };
-        if !sound(&root, 32) {
+        if !sound(&root, ROOT) {
             return Ok(within("root node fails checksum."));
         }
-        // The nodes that are left to read, with the least hash of each.
-        let mut nodes = vec![(0, root, 32, levels, 0, 0x1_0000_0000)];
-        let mut seen = vec![false; blocks.len()];
-        seen[0] = true;
-        while let Some((number, b, at, below, least, most)) = nodes.pop() {
-            let (limit, count) = (word(&b, at), word(&b, at + 2));
+        let mut way = Way::new(blocks);
+        // The nodes that are left to read, with the hashes of each.
+        let mut nodes = vec![(0, root, ROOT, levels, ALL)];
+        while let Some((number, b, at, below, range)) = nodes.pop() {
+            let limit = word(&b, at);
             if limit != (size - at) / 8 - usize::from(sums) {
                 return Ok(within(&format!(
                     "block #{number} has invalid limit ({limit})"
                 )));
             }
-            if !(1..=limit).contains(&count) {
-                return Ok(within(&format!(
-                    "block #{number} has invalid count ({count})"
-                )));
-            }
-            let mut last = least;
-            for i in 0..count {
-                let hash = if i == 0 { least } else { long(&b, at + 8 * i) };
-                // The lowest bit marks a hash that goes on from the block before.
-                if hash & !1 < last & !1 || hash >= most {
+            let leads = match way.leads(&b, at, range) {
+                Ok(leads) if leads.len() <= limit => leads,
+                Ok(leads) => return Ok(within(&invalid_count(number, leads.len()))),
+                Err(Flaw::Count(count)) => return Ok(within(&invalid_count(number, count))),
+                Err(Flaw::Unordered) => {
                     return Ok(within(&format!(
                         "block #{number} has an unordered hash table"
-                    )));
+                    )))
                 }
-                last = hash;
-                let next = long(&b, at + 8 * i + 4) & 0x0fff_ffff;
-                if next >= seen.len() {
+                Err(Flaw::Number(next)) => {
                     let path = self.path(n);
                     return Ok(Some(format!(
                         "Problem in HTREE directory inode {n} ({path}): bad block number {next}."
                     )));
                 }
-                if std::mem::replace(&mut seen[next], true) {
-                    return Ok(within(&format!("block #{next} referenced twice")));
+                Err(Flaw::Twice(next)) => {
+                    return Ok(within(&format!("block #{next} referenced twice")))
                 }
-                if below > 0 {
-                    let node = self.block(blocks[next])?;
-                    if !is_node(&node) {
-                        return Ok(within(&format!("block #{next} is no part of an index")));
-                    }
-                    if !sound(&node, 8) {
-                        return Ok(within("internal node fails checksum."));
-                    }
-                    let end = if i + 1 < count {
-                        long(&b, at + 8 * (i + 1)) + 1
-                    } else {
-                        most
-                    };
-                    nodes.push((next, node, 8, below - 1, hash, end));
+            };
+            for lead in leads.into_iter().filter(|_| below > 0) {
+                let (next, node) = (lead.number, self.block(lead.place)?);
+                if !is_node(&node) {
+                    return Ok(within(&format!("block #{next} is no part of an index")));
                 }
+                if !sound(&node, NODE) {
+                    return Ok(within("internal node fails checksum."));
+                }
+                nodes.push((next, node, NODE, below - 1, lead.range));
             }
         }
-        Ok(seen
-            .iter()
-            .position(|&seen| !seen)
+        Ok(way
+            .missed()
             .and_then(|block| within(&format!("block #{block} not referenced"))))
     }
     /// Turn the blocks of an index into blocks of entries. The entries are found
     /// without it, only more slowly.
     pub fn flatten(&mut self, n: usize) -> Result<()> {
-        if !self.disk.has_sums() {
+        if !self.disk.has_sums() || is_inline(&self.inode(n)?) {
             // An index looks like entries that hold nothing.
             return Ok(());
         }
@@ -311,7 +406,7 @@ impl Volume<'_> {
             }
             b[size - TAIL..].fill(0);
             put32(&mut b, size - 8, TAIL_KIND);
-            self.stage_page(at, b, seed);
+            self.stage_page(at, b, seed)?;
         }
         Ok(())
     }
@@ -322,7 +417,15 @@ impl Volume<'_> {
         long(b, at) == 0 && long(b, at + 4) == TAIL_KIND && !root && !is_node(b)
     }
     /// Give a block of entries its checksum, and stage it.
-    pub fn stage_page(&mut self, at: usize, mut b: Vec<u8>, seed: u32) {
+    pub fn stage_page(&mut self, at: usize, b: Vec<u8>, seed: u32) -> Result<()> {
+        if at >= APART {
+            return self.stage_inline(at - APART, b);
+        }
+        self.stage(at, self.with_sum(b, seed));
+        Ok(())
+    }
+    /// The block with its checksum, if the volume has some.
+    pub fn with_sum(&self, mut b: Vec<u8>, seed: u32) -> Vec<u8> {
         if self.disk.has_sums() {
             let end = b.len() - TAIL;
             if self.has_tail(&b) {
@@ -335,7 +438,7 @@ impl Volume<'_> {
                 }
             }
         }
-        self.stage(at, b);
+        b
     }
 
     pub fn is_indexed(&self, inode: &[u8]) -> bool {
@@ -348,7 +451,9 @@ impl Volume<'_> {
         let mut sound = true;
         let mut end = b.len();
         let mut again = false;
-        if self.disk.has_sums() {
+        // The inode has the checksum of what lies in it.
+        let sums = self.disk.has_sums() && block < APART;
+        if sums {
             if self.has_tail(&b) {
                 end -= TAIL;
                 sound = crc32c(seed, &b[..end]) as usize == long(&b, end + 8);
@@ -395,6 +500,13 @@ impl Volume<'_> {
             at = next;
         }
         if !whole && !(wide && !self.looks()) {
+            // In an inode the first entry follows the number of the directory above, and the
+            // attribute stands for the next block.
+            let (index, at) = match at {
+                _ if block < APART => (index, at),
+                REST.. => (1, at - REST),
+                _ => (0, at.saturating_sub(20)),
+            };
             let text =
                 format!("Directory inode {n}, block #{index}, offset {at}: directory corrupted");
             if !self.must(Problem::new(text).line().salvage().stop())? {
@@ -422,8 +534,8 @@ impl Volume<'_> {
                 self.flatten(n)?;
             }
             b = self.rewrite(n, index == 0, &b[..end])?;
-            end = b.len() - if self.disk.has_sums() { TAIL } else { 0 };
-            self.stage_page(block, b.clone(), seed);
+            end = b.len() - if sums { TAIL } else { 0 };
+            self.stage_page(block, b.clone(), seed)?;
             sound = true;
         }
         let mut changed = false;
@@ -441,6 +553,9 @@ impl Volume<'_> {
             at += length;
         }
         self.compare_names(n, &b[..end])?;
+        if self.is_indexed(&inode) {
+            self.hashes_in(n, &inode, index, &b[..end]);
+        }
         if !sound && !changed {
             let text = format!(
                 "Directory inode {n}, block #{index}: directory passes checks but fails checksum."
@@ -451,7 +566,7 @@ impl Volume<'_> {
             self.unsure.insert(n);
         }
         if changed {
-            self.stage_page(block, b, seed);
+            self.stage_page(block, b, seed)?;
         }
         Ok(())
     }
@@ -506,7 +621,9 @@ impl Volume<'_> {
             return Ok(changed);
         }
         let mut name = name;
-        if name.is_empty() || name.iter().any(|c| matches!(c, 0 | b'/')) {
+        // Encrypted names have all kinds of bytes.
+        let sealed = self.policies.get(dir).is_some() && !own && !up;
+        if name.is_empty() || !sealed && name.iter().any(|c| matches!(c, 0 | b'/')) {
             let gone = name.is_empty();
             let mut new: Vec<u8> = name
                 .iter()
@@ -564,6 +681,14 @@ impl Volume<'_> {
             }
             return Ok(changed || gone);
         }
+        if !own && !up && self.values.contains_key(&n) {
+            let text = self.about(&named, &format!("references EA inode {n}."));
+            let gone = self.ask(Problem::new(text).line().clear().stop())?;
+            if gone {
+                put32(b, at, 0);
+            }
+            return Ok(changed || gone);
+        }
         self.reached(&named, n)?;
         let (mut state, mut sure) = (self.nodes.state(n), true);
         if state & USED == 0 {
@@ -585,6 +710,17 @@ impl Volume<'_> {
             }
             if kept {
                 self.nodes.set(n, state & !ODD);
+            }
+        }
+        if let Some(what) = self.missealed(dir, &name, n).filter(|_| sealed) {
+            let path = self.path(dir);
+            let text = format!(
+                "Encrypted entry '{}' in {path} ({dir}) {what}",
+                visible(&name)
+            );
+            if self.ask(Problem::new(text).line().clear().stop())? {
+                put32(b, at, 0);
+                return Ok(true);
             }
         }
         if sure || self.looks() {
@@ -637,6 +773,22 @@ impl Volume<'_> {
         }
         self.nodes.link(n);
         Ok(changed)
+    }
+    /// Why an entry cannot be one of an encrypted directory, whose files are all encrypted in
+    /// the same way. Only pipes, devices, and sockets hold nothing to encrypt.
+    fn missealed(&self, dir: usize, name: &[u8], n: usize) -> Option<String> {
+        if name.len() < SEALED {
+            return Some("is too short.".into());
+        }
+        let own = self.policies.get(dir)?;
+        match self.policies.get(n) {
+            Some(policy) if policy == own && own != 0 => None,
+            Some(_) => Some(format!(
+                "references inode {n}, which has a different encryption policy."
+            )),
+            None => matches!(self.nodes.state(n) & KIND, 1 | 2 | 7)
+                .then(|| format!("references unencrypted inode {n}.")),
+        }
     }
     fn about(&mut self, entry: &Named, what: &str) -> String {
         let path = self.path(entry.dir);
@@ -816,18 +968,29 @@ impl Volume<'_> {
     fn settle_link(&mut self, n: usize, inode: Vec<u8>, text: String) -> Result<(bool, bool)> {
         let runs = self.lead(n, &inode)?;
         let first = runs.iter().find(|run| run.first == Some(0));
+        let inline = is_inline(&inode);
         let target = match first {
+            _ if inline => self.disk.inline(&inode)?,
             Some(run) => self.block(run.block)?,
             None if has_extents(&inode) => Vec::new(),
             None => inode[40..100].to_vec(),
         };
-        let size = target.iter().position(|&c| c == 0).unwrap_or(target.len());
+        let sealed = self.policies.get(n).is_some();
+        let size = match target.iter().position(|&c| c == 0) {
+            _ if sealed && target.len() > 1 => word(&target, 0) + 2,
+            end => end.unwrap_or(target.len()),
+        };
         // A short one belongs into the inode.
-        let good = if first.is_some() {
+        let good = if inline {
+            (1..=target.len()).contains(&size)
+        } else if first.is_some() {
             (60..self.disk.size).contains(&size)
         } else {
             (1..60).contains(&size)
         };
+        let good = good
+            && (!sealed
+                || size >= 2 + SEALED && target[size - SEALED..size].iter().any(|&c| c != 0));
         let problem = Problem::new(text).line().stop();
         if !self.ask(if good { problem } else { problem.clear() })? {
             return Ok((!self.looks(), false));

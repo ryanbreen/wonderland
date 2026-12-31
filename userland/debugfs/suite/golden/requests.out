@@ -57,6 +57,8 @@ logdump [-acsOS] [-n COUNT] [-b BLOCK] [-i FILE] [-f JOURNAL] [OUTPUT]
     Show what the journal holds (logdump).
 htree_dump DIRECTORY
     Show the index of a directory (htree_dump, htree).
+dx_hash [-v] [-h half_md4|tea] [-s SEED] NAME
+    Show the hash of a name, by which an index is in order (dx_hash, hash).
 bmap FILE NUMBER
     Find where a block of a file is stored (bmap).
 imap FILE
