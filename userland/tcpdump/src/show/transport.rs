@@ -172,6 +172,12 @@ impl Show {
 
     fn tcp_data(&mut self, from: u16, to: u16, p: Part<'_>) -> Done {
         use app::Text;
+        match self.opt.kind {
+            None => {}
+            Some(Kind::Domain) => return self.dns_over_tcp(p),
+            Some(Kind::Resp) => return self.resp(p),
+            Some(_) => return Ok(()),
+        }
         let has = |port| from == port || to == port;
         if has(22) {
             return self.ssh(p);
@@ -625,6 +631,7 @@ impl Show {
             match kind {
                 Kind::Domain => self.dns(p, false)?,
                 Kind::Radius => self.radius(p)?,
+                Kind::Resp => return Ok(false),
                 Kind::Snmp => self.snmp(p)?,
                 Kind::Tftp => self.tftp(p)?,
                 Kind::Vxlan => self.vxlan(p, "VXLAN")?,

@@ -64,7 +64,8 @@ Showing:
   -S, --absolute-tcp-sequence-numbers  print the numbers of TCP as they are
   -t                          no time; -tt seconds since 1970, -ttt since the line
                               before, -tttt with the date, -ttttt since the first
-  -T TYPE                     what the data are: domain, radius, snmp, tftp, or vxlan
+  -T TYPE                     what the data are: domain, radius, resp, snmp, tftp,
+                              or vxlan
   -v                          print more; -vv and -vvv print still more
   -#, --number                number the packets
       --count                 print only how many packets of a file there are
@@ -267,7 +268,7 @@ pub fn read(args: &[OsString]) -> Result<Asked, Wrong> {
                 None => return wrong(format!("invalid data link type {}", said(&value))),
             },
             "relinquish-privileges" => s.user = Some(value),
-            // Neither has shown anything for a long time.
+            // `-a` has shown nothing for a long time.
             "a" | "b" => look.as_dots |= option.name == "b",
             "A" => more(&mut look.ascii),
             "c" => match number(&value) {

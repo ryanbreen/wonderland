@@ -1,0 +1,155 @@
+22:13:20.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 1000:1148, ack 1, win 500, length 148: BGP
+22:13:21.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:145, ack 1, win 500, length 145: BGP
+22:13:22.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:88, ack 1, win 500, length 88: BGP
+22:13:23.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:86, ack 1, win 500, length 86: BGP
+22:13:24.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:23, ack 1, win 500, length 23: BGP
+22:13:25.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:23, ack 1, win 500, length 23: BGP
+22:13:26.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:23, ack 1, win 500, length 23: BGP
+22:13:27.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:23, ack 1, win 500, length 23: BGP
+22:13:28.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:23, ack 1, win 500, length 23: BGP
+22:13:29.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:23, ack 1, win 500, length 23: BGP
+22:13:30.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:23, ack 1, win 500, length 23: BGP
+22:13:31.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:23, ack 1, win 500, length 23: BGP
+22:13:32.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:26, ack 1, win 500, length 26: BGP
+22:13:33.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:26, ack 1, win 500, length 26: BGP
+22:13:34.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:26, ack 1, win 500, length 26: BGP
+22:13:35.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:27, ack 1, win 500, length 27: BGP
+22:13:36.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:33, ack 1, win 500, length 33: BGP
+22:13:37.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:33, ack 1, win 500, length 33: BGP
+22:13:38.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:33, ack 1, win 500, length 33: BGP
+22:13:39.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:33, ack 1, win 500, length 33: BGP
+22:13:40.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:715, ack 1, win 500, length 715: BGP
+22:13:41.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:715, ack 1, win 500, length 715: BGP
+22:13:42.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:715, ack 1, win 500, length 715: BGP
+22:13:43.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:715, ack 1, win 500, length 715: BGP
+22:13:44.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:45, ack 1, win 500, length 45: BGP
+22:13:45.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:51, ack 1, win 500, length 51: BGP
+22:13:46.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:62, ack 1, win 500, length 62: BGP
+22:13:47.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:43, ack 1, win 500, length 43: BGP
+22:13:48.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:57, ack 1, win 500, length 57: BGP
+22:13:49.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:42, ack 1, win 500, length 42: BGP
+22:13:50.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:53, ack 1, win 500, length 53: BGP
+22:13:51.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:30, ack 1, win 500, length 30: BGP
+22:13:52.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:41, ack 1, win 500, length 41: BGP
+22:13:53.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:89, ack 1, win 500, length 89: BGP
+22:13:54.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:46, ack 1, win 500, length 46: BGP
+22:13:55.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:89, ack 1, win 500, length 89: BGP
+22:13:56.000000 IP 192.0.2.1.40000 > 198.51.100.2.179: Flags [P.], seq 0:68, ack 1, win 500, length 68: BGP
+22:13:57.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: phase 1 ? ident
+22:13:58.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: phase 2/others ? oakley-quick
+22:13:59.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: phase 1 ? ident
+22:14:00.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: phase 1 ? inf
+22:14:01.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: parent_sa ikev2_init[I]
+22:14:02.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: parent_sa inf2[I]
+22:14:03.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: parent_sa ikev2_init[I]
+22:14:04.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: parent_sa inf2[I]
+22:14:05.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: phase 1 ? inf
+22:14:06.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: parent_sa ikev2_init
+22:14:07.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: phase 1 ? ident
+22:14:08.000000 IP 192.0.2.1.500 > 198.51.100.2.500: isakmp: parent_sa inf2
+22:14:09.000000 IP 192.0.2.1.1701 > 198.51.100.2.1701:  l2tp:[TLS](5/0)Ns=1,Nr=2 *MSGTYPE(SCCRQ) *PROTO_VER(1.0) *FRAMING_CAP(AS) *BEARER_CAP(AD) *HOST_NAME(lac.example) *ASSND_TUN_ID(5) *RECV_WIN_SIZE(8) *VENDOR_NAME(vendor) *FIRM_VER(1680)
+22:14:10.000000 IP 192.0.2.1.1701 > 198.51.100.2.1701:  l2tp:[TLS](5/0)Ns=1,Nr=2 *MSGTYPE(CDN) *CALL_ERRORS(CRCErr=1 FrameErr=2 HardOver=3 BufOver=4 Timeout=5 AlignErr=6 )
+22:14:11.000000 IP6 2001:db8::1.1701 > 2001:db8::2.1701:  l2tp:[TLS](5/0)Ns=1,Nr=2 *MSGTYPE(HELLO)
+22:14:12.000000 IP 192.0.2.1.1701 > 198.51.100.2.1701:  l2tp:[TLS](5/0)Ns=1,Nr=2 *MSGTYPE(ICRQ) *TX_CONN_SPEED(AVP too short)
+22:14:13.000000 IP 192.0.2.1.646 > 198.51.100.2.646: LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 58
+22:14:14.000000 IP 192.0.2.1.646 > 198.51.100.2.646: LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 53
+22:14:15.000000 IP 192.0.2.1.646 > 198.51.100.2.646: LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 42
+22:14:16.000000 IP 192.0.2.1.646 > 198.51.100.2.646: LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 50
+22:14:17.000000 IP 192.0.2.1.646 > 198.51.100.2.646: LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 34
+22:14:18.000000 IP 192.0.2.1.646 > 198.51.100.2.646: LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 30
+22:14:19.000000 IP 192.0.2.1.646 > 198.51.100.2.646: LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 40
+22:14:20.000000 IP 192.0.2.1.646 > 198.51.100.2.646: LDP, Label-Space-ID: 10.0.0.1:0, pdu-length: 19
+22:14:21.000000 LACPv1, length 110
+22:14:22.000000 MARKERv1, length 7
+22:14:23.000000 LACP version 2 packet not supported
+22:14:24.000000  (packet is too short)
+22:14:25.000000 CDPv2, ttl: 180s, Device-ID 'R1.lab', length 361
+22:14:26.000000 CDPv2, ttl: 180s, length 8
+22:14:27.000000 CDPv2, ttl: 180s, Device-ID 'R1.lab' (remaining packet length 2 < 4) (invalid)
+22:14:28.000000 CDPv2, ttl: 180s, length 57
+22:14:29.000000 UDLDv1, Code Probe message (1), Flags [none] (0x00), length 75
+22:14:30.000000 UDLDv1, Code Probe message (1), Flags [RT, RSY] (0x03), length 12
+22:14:31.000000 : IPCP, Conf-Request (0x01), id 1, length 26
+22:14:32.000000 : CCP, Conf-Request (0x01), id 1, length 10
+22:14:33.000000 : IP6CP, Prot-Reject (0x08), id 1, length 16
+22:14:34.000000 : BACP, Conf-Ack (0x02), id 1, length 10
+22:14:35.000000 : CCP, Conf-Request (0x01), id 1, length 10
+22:14:36.000000 : CCP, Conf-Request (0x01), id 1, length 10
+22:14:37.000000 : IP6CP, Conf-Request (0x01), id 1, length 10
+22:14:38.000000 : LCP, Conf-Request (0x01), id 1, length 11
+22:14:39.000000 IP 192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 104
+22:14:40.000000 IP 192.0.2.1 > 224.0.0.5: OSPFv2, Hello, length 72
+22:14:41.000000 IP 192.0.2.1 > 224.0.0.5: OSPFv2, LS-Ack, length 604
+22:14:42.000000 IP 192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 120
+22:14:43.000000 IP 192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 100
+22:14:44.000000 IP 192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 64
+22:14:45.000000 IP 192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 60
+22:14:46.000000 IP 192.0.2.1 > 224.0.0.5: OSPFv2, LS-Update, length 60
+22:14:47.000000 IP6 fe80::1 > ff02::5: OSPFv3, Database Description, length 488
+22:14:48.000000 IP6 fe80::1 > ff02::5: OSPFv3, LS-Update, length 100
+22:14:49.000000 IP6 fe80::1 > ff02::5: OSPFv3, Hello, length 36
+22:14:50.000000 IP6 fe80::1 > ff02::5: OSPFv3, LS-Update, length 76
+22:14:51.000000 IP 192.0.2.1 > 224.0.0.13: PIMv2, Join / Prune, length 70
+22:14:52.000000 IP6 2001:db8::1 > ff02::d: PIMv2, Bootstrap, length 72
+22:14:53.000000 IP 192.0.2.1 > 224.0.0.13: PIMv2, DF Election, length 18
+22:14:54.000000 IP 192.0.2.1 > 224.0.0.13: PIMv2, Hello, length 12
+22:14:55.000000 IP 192.0.2.1 > 224.0.0.13: PIMv2, DF Election, length 34
+22:14:56.000000 IP6 2001:db8::1 > ff02::d: PIMv2, Hello, length 10
+22:14:57.000000 IP 192.0.2.1 > 224.0.0.13: PIMv2, Register Stop, length 18
+22:14:58.000000 IP 192.0.2.1 > 224.0.0.13: PIMv2, Join / Prune, length 24
+22:14:59.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: sctp (1) [SACK] [cum ack 1000] [a_rwnd 65535] [#gap acks 2] [#dup tsns 2] 
+		[gap ack block #1: start = 1002, end = 1003] 
+		[gap ack block #2: start = 1005, end = 1006] 
+		[dup TSN #1: 1000] 
+		[dup TSN #2: 1001] 
+22:15:00.000000 IP6 2001:db8::1.5000 > 2001:db8::2.80: sctp (1) [INIT] [init tag: 7] [rwnd: 65535] [OS: 10] [MIS: 2048] [init TSN: 1000] 
+22:15:01.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: sctp (1) [COOKIE ACK] , (2) [DATA] (B)(E) [TSN: 1000] [SID: 0] [SSEQ 0] [PPID 0x0] 
+22:15:02.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: sctp (1) [Bad chunk length 2, < size of chunk descriptor]
+22:15:03.000000 IP 192.0.2.1.2904 > 198.51.100.2.2905: sctp (1) [DATA] (B)(E) [TSN: 5] [SID: 1] [SSEQ 1] [PPID M3UA] 
+22:15:04.000000 IP 192.0.2.1.2904 > 198.51.100.2.2905: sctp (1) [DATA] (B)(E) [TSN: 5] [SID: 1] [SSEQ 1] [PPID M3UA] 
+22:15:05.000000 IP 192.0.2.1.2904 > 198.51.100.2.2905: sctp (1) [DATA] (B)(E) [TSN: 5] [SID: 1] [SSEQ 1] [PPID M3UA] 
+22:15:06.000000 IP 192.0.2.1.2904 > 198.51.100.2.2905: sctp (1) [DATA] (B)(E) [TSN: 5] [SID: 1] [SSEQ 1] [PPID M3UA] 
+22:15:07.000000 IP 192.0.2.1.40000 > 198.51.100.2.88: Flags [P.], seq 1000:1136, ack 1, win 500, length 136
+22:15:08.000000 IP6 2001:db8::1.88 > 2001:db8::2.40000: kerberos
+22:15:09.000000 IP 192.0.2.1 > 198.51.100.2: ESP(spi=0x00001234,seq=0x1), length 12
+22:15:10.000000 IP 192.0.2.1.520 > 198.51.100.2.520: RIPv2, Response, length: 64
+22:15:11.000000 IP 192.0.2.1.520 > 198.51.100.2.520: RIPv2, Response, length: 44
+22:15:12.000000 IP 192.0.2.1.520 > 198.51.100.2.520: RIPv2, Response, length: 34
+22:15:13.000000 IP 192.0.2.1.520 > 198.51.100.2.520: RIPv0, Request, length: 24
+22:15:14.000000 IP6 2001:db8::1.521 > 2001:db8::2.521: ripng [version 0, must be 1] (invalid)
+22:15:15.000000 IP6 2001:db8::1.521 > 2001:db8::2.521:  ripng-resp 4: 2001:db8::/32 [9] (1) fe80::1/0 (255) ::/0 (16) 2001:db8:1::/48 (17)
+22:15:16.000000 IP6 2001:db8::1.521 > 2001:db8::2.521:  ripng-req dump
+22:15:17.000000 IP6 2001:db8::1.521 > 2001:db8::2.521:  ripng-9 ?? 24 (invalid)
+22:15:18.000000 IP 192.0.2.1.1985 > 198.51.100.2.1985: HSRPv0-hello 23: state=active group=1 [reserved=5!] addr=192.0.2.254
+22:15:19.000000 IP 192.0.2.1 > 198.51.100.2: VRRPv2, Advertisement, (ttl 64), vrid 5, prio 100, authtype none, intvl 1s, length 14
+22:15:20.000000 IP6 2001:db8::1 > 2001:db8::2: VRRPv3, Advertisement, (ttl 64), vrid 5, prio 100, intvl 100cs, length 24
+22:15:21.000000 IP 192.0.2.1 > 198.51.100.2: VRRPv2, Advertisement, (ttl 64), vrid 5, prio 100, authtype simple, intvl 1s, length 20
+22:15:22.000000 IP 192.0.2.1 > 198.51.100.2: VRRPv2, unknown type (0), (ttl 64)
+22:15:23.000000 IP 192.0.2.1 > 198.51.100.2: IPComp(cpi=0x1234)
+22:15:24.000000 IP6 2001:db8::1 > 2001:db8::2: IPComp(cpi=0x0003)
+22:15:25.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: DCCP DCCP-Request (service=42) 
+22:15:26.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: DCCP DCCP-Reset (code=bad_init_cookie) (ack=8589936592) 
+22:15:27.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: DCCP DCCP-DataAck (ack=8589936592) 
+22:15:28.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: DCCP DCCP-Data 
+22:15:29.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: DCCP DCCP-DataAck (ack=8589936592) 
+22:15:30.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: DCCP DCCP-DataAck (ack=8589936592) 
+22:15:31.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: DCCP DCCP-DataAck (ack=8589936592) 
+22:15:32.000000 IP 192.0.2.1.5000 > 198.51.100.2.80: DCCP DCCP-DataAck (ack=8589936592) 
+22:15:33.000000 IP 192.0.2.1.40000 > 198.51.100.2.6081: Geneve, Flags [none], vni 0x64, options [12 bytes]: 00:01:08:00:45:00 IP > 00:02:02:00:00:00 Null Information, send seq 0, rcv seq 0, Flags [Response], length 32
+	0x0000:  0007 0000 4001 8e9b c000 0201 c633 6402  ....@........3d.
+	0x0010:  0800 0000 0001 0001 6162 6364 6566 6768  ........abcdefgh
+22:15:34.000000 IP 192.0.2.1.40000 > 198.51.100.2.6081: Geneve, Flags [none], vni 0x64, options [8 bytes]: IP 192.0.2.1 > 198.51.100.2: ICMP echo request, id 1, seq 1, length 16
+22:15:35.000000 IP 192.0.2.1.40000 > 198.51.100.2.6081: Geneve, Flags [none], vni 0x64: IP6 2001:db8::1.1 > 2001:db8::2.2: UDP, length 0
+22:15:36.000000 IP 192.0.2.1.40000 > 198.51.100.2.6081: Geneve, Flags [none], vni 0x64: MPLS (label 398886, tc 1, [S], ttl 100) IP6  [length 3 < 40] (invalid)
+22:15:37.000000 IP 192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], seq 1000:1005, ack 1, win 500, length 5: RESP length negative and not -1
+22:15:38.000000 IP 192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], seq 0:19, ack 1, win 500, length 19: RESP length too large "abc"
+22:15:39.000000 IP 192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], seq 0:35, ack 1, win 500, length 35: RESP "SET" "a b" "c^M^Jd^@eM-^?"
+22:15:40.000000 IP 192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], seq 0:8, ack 1, win 500, length 8: RESP "ab^M" [|resp]
+22:15:41.000000 IP 192.0.2.1.40000 > 198.51.100.2.23: Flags [P.], seq 1000:1012, ack 1, win 500, length 12 [telnet WILL ECHO, DO SUPPRESS GO AHEAD, WONT TERMINAL TYPE, DONT NAWS]
+22:15:42.000000 IP 192.0.2.1.40000 > 198.51.100.2.23: Flags [P.], seq 0:10, ack 1, win 500, length 10 [telnet SB AUTHENTICATION IS KEA_SJ_INTEG 0x3 0x5 0x78 SE]
+22:15:43.000000 IP 192.0.2.1.40000 > 198.51.100.2.23: Flags [P.], seq 0:7, ack 1, win 500, length 7 [telnet SB ENCRYPT END_KEYID DES_CFB64 SE]
+22:15:44.000000 IP 192.0.2.1.40000 > 198.51.100.2.23: Flags [P.], seq 0:10, ack 1, win 500, length 10 [telnet SB AUTHENTICATION SEND NULL 0x3 0x5 0x78 SE]
+22:15:45.000000 IP 192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], seq 0:10, ack 1, win 500, length 10: RESP length negative and not -1 "abc"
+22:15:46.000000 IP 192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], seq 0:4, ack 1, win 500, length 4: RESP empty [|resp]
+22:15:47.000000 IP 192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], seq 0:9, ack 1, win 500, length 9: RESP invalid "bcd"
+22:15:48.000000 IP 192.0.2.1.40000 > 198.51.100.2.6379: Flags [P.], seq 0:6, ack 1, win 500, length 6: RESP "a^Mb"

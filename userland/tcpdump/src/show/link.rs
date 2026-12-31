@@ -167,7 +167,10 @@ impl Show {
             0x8847 | 0x8848 => self.mpls(p)?,
             0x8863 | 0x8864 => self.pppoe(p)?,
             0x8809 => self.slow(p)?,
-            0x880b => self.ppp(p)?,
+            0x880b => {
+                self.o.s(": ");
+                self.ppp(p)?
+            }
             0x888e => self.eapol(p)?,
             0x88cc => self.lldp(p)?,
             0x9000 => self.loopback(p)?,

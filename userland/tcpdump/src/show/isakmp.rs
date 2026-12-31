@@ -479,16 +479,24 @@ impl Show {
             1 => return self.association(p),
             2 => return self.proposal_1(p),
             3 => return self.transform_1(0, p),
-            4 => say!(self, " key len={}", p.len),
+            4 => {
+                say!(self, " key len={}", p.len);
+                self.every_byte(p)?;
+            }
             5 => return self.who(p),
             6 | 7 => {
                 say!(self, " len={} type=", p.len);
                 self.named(CERTIFICATES, p.u8(0)?, "#%");
+                self.every_byte(p)?;
             }
-            8 | 9 | 13 => say!(self, " len={}", p.len),
+            8 | 9 | 13 => {
+                say!(self, " len={}", p.len);
+                self.every_byte(p)?;
+            }
             10 => {
                 say!(self, " n len={}", p.len);
-                if self.opt.verbose > 1 {
+                self.every_byte(p)?;
+                if self.opt.verbose == 2 {
                     self.o.s("  data=(");
                     self.ends(p)?;
                     self.o.c(b')');
@@ -714,7 +722,7 @@ impl Show {
                 self.o.c(b'-');
                 self.ip6(id.array(16)?);
             }
-            _ => {}
+            _ => self.every_byte(id)?,
         }
         Ok(())
     }
@@ -775,9 +783,11 @@ impl Show {
             34 => {
                 say!(self, " len={} group=", p.len.saturating_sub(4));
                 self.named(GROUPS, p.u16(0)?, "#%");
+                self.every_byte(p.skip(4))?;
             }
             35 | 36 => {
                 say!(self, " len={}", p.len);
+                self.every_byte(p)?;
                 let (name, id) = (name_of(NAMES_2, p.u8(0)?.into()), p.skip(4));
                 if let (Some(name), true) = (name, id.len > 0) {
                     say!(self, " {name}:");
@@ -806,8 +816,20 @@ impl Show {
             43 => {
                 say!(self, " len={} vid=", p.len);
                 self.dotted(p.get(0, p.len)?);
+                self.every_byte(p)?;
             }
-            _ => say!(self, " len={}", p.len),
+            _ => {
+                say!(self, " len={}", p.len);
+                self.every_byte(p)?;
+            }
+        }
+        Ok(())
+    }
+    /// With `-vvv`, all that a payload holds.
+    fn every_byte(&mut self, p: Part<'_>) -> Done {
+        if self.opt.verbose > 2 && p.len > 0 {
+            self.o.c(b' ');
+            self.o.hexes(p.get(0, p.len)?);
         }
         Ok(())
     }

@@ -556,7 +556,7 @@ impl Show {
             say!(self, " TLV ({kind}), length {size}, value: ");
             if at + 4 + size > p.len {
                 self.o.s("\n\t    Bogus length ");
-                say!(self, "{size} > remaining LSA length {}", p.len - at - 4);
+                say!(self, "{size} > remaining LSA length {}", p.len.saturating_sub(at + 4));
                 return Err(Cut);
             }
             let value = p.within(at + 4, size);

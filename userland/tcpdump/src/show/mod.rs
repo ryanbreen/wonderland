@@ -140,11 +140,12 @@ pub struct Options {
     pub near: Option<[u32; 2]>,
 }
 
-/// `-T`: what the payload of UDP is, whatever the ports say.
+/// `-T`: what the payload of UDP or TCP is, whatever the ports say.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Domain,
     Radius,
+    Resp,
     Snmp,
     Tftp,
     Vxlan,
@@ -154,7 +155,7 @@ impl Kind {
         Some(match name.to_ascii_lowercase().as_slice() {
             b"domain" => Kind::Domain,
             b"radius" => Kind::Radius,
-
+            b"resp" => Kind::Resp,
             b"snmp" => Kind::Snmp,
             b"tftp" => Kind::Tftp,
             b"vxlan" => Kind::Vxlan,
@@ -452,4 +453,83 @@ pub fn sum(pieces: &[&[u8]]) -> u16 {
         total = (total & 0xffff) + (total >> 16);
     }
     !(total as u16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    /// The files of the suite's fixture, each a pcap file of this machine's kind of numbers.
+    fn files() -> Vec<Vec<u8>> {
+        let digit = |b: u8| (b as char).to_digit(16).unwrap() as u8;
+        include_str!("../../suite/fixtures/protocols.json")
+            .split("\"hex\": \"")
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap().as_bytes())
+            .map(|hex| hex.chunks(2).map(|c| digit(c[0]) << 4 | digit(c[1])).collect())
+            .collect()
+    }
+
+    /// Whatever stands in a packet, or is missing from it, its text comes to an end, and is not
+    /// far longer than that of a whole one.
+    #[test]
+    fn damaged_packets_come_to_an_end() {
+        const LONGEST: usize = 40_000;
+        let mut state = 0x2026_1230_9e37_79b9u64;
+        let mut random = |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as usize % n
+        };
+        let keys = "0x1234@198.51.100.2 3des-cbc:0123456789abcdefghijklmn";
+        for file in files() {
+            let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
+            let link = number(20) as u16;
+            let mut shows = [0, 1, 2, 3].map(|verbose| {
+                let opt = Options {
+                    verbose,
+                    ether: verbose == 1,
+                    numeric: 1,
+                    ..Options::default()
+                };
+                let (stamp, keys) = (Stamp::new(1, false, None), Keys::new(OsStr::new(keys)));
+                Show::new(opt, stamp, Lookup::default(), keys)
+            });
+            let (mut at, mut packets) = (24, 0);
+            while at < file.len() {
+                let size = number(at + 8) as usize;
+                let whole = &file[at + 16..at + 16 + size];
+                at += 16 + size;
+                packets += 1;
+                for round in 0..400 {
+                    let mut data = whole.to_vec();
+                    for _ in 0..random(4) {
+                        let byte = &mut data[random(size)];
+                        *byte = match random(4) {
+                            0 => random(256) as u8,
+                            1 => byte.wrapping_add(1),
+                            2 => byte.wrapping_sub(1),
+                            _ => [0, 1, 128, 255][random(4)],
+                        };
+                    }
+                    let kept = if random(3) == 0 { 1 + random(size) } else { size };
+                    let show = &mut shows[round % 4];
+                    show.packet(
+                        link,
+                        &Packet {
+                            seconds: 0,
+                            fraction: 0,
+                            length: if random(2) == 0 { size } else { kept },
+                            data: &data[..kept],
+                        },
+                    );
+                    let said = std::mem::take(&mut show.o.0).len();
+                    assert!((1..LONGEST).contains(&said), "{said} bytes for {data:02x?}");
+                }
+            }
+            assert!(packets > 3, "{packets}");
+        }
+    }
 }
