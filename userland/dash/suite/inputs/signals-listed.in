@@ -1,0 +1,30 @@
+trap 'echo cleanup' EXIT
+saved=$(trap)
+trap - EXIT
+eval "$saved"
+%%
+trap 'echo cleanup' EXIT
+trap '' INT
+trap 'echo u' USR1
+echo "$(trap)"
+echo ---
+(trap)
+echo ---
+echo "$( (trap) )"
+echo ---
+echo "$(trap 'echo x' TERM; trap)"
+echo ---
+echo "$(trap - USR1; trap)"
+echo ---
+trap | cat
+echo ---
+{ trap; } | cat
+echo ---
+f() { trap; }; echo "$(f)"
+echo ---
+echo "$(eval trap)"
+echo ---
+echo "$(command trap)"
+echo ---
+echo "$(echo a; trap)"
+trap - EXIT

@@ -9,11 +9,13 @@ static BASH: Program = Program {
     version: "",
     help: "",
     bash: true,
+    dash: false,
     loadables: &[],
 };
 static PSH: Program = Program {
     name: "psh",
     bash: false,
+    dash: false,
     ..BASH
 };
 

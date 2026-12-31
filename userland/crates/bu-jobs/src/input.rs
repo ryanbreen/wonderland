@@ -34,13 +34,18 @@ pub enum End {
     Signal,
 }
 
-/// Read through a delimiter and report whether it was there. A command that
+/// Read a command through a delimiter and report whether it was there. A command that
 /// shares the descriptor gets the bytes after it. A signal ends the read if
-/// `stops` says so.
+/// `stops` says so. A file that does not wait for input does so from then on.
 pub fn read_until(delimiter: u8, stops: impl Fn() -> bool) -> io::Result<(Bytes, bool)> {
-    match read_part(delimiter, usize::MAX, None, None, stops)? {
-        (_, End::Signal) => Err(io::ErrorKind::Interrupted.into()),
-        (line, end) => Ok((line, end == End::Delimiter)),
+    let mut line = Vec::new();
+    loop {
+        match read_on(&mut line, delimiter, usize::MAX, None, None, &stops) {
+            Ok(End::Signal) => return Err(io::ErrorKind::Interrupted.into()),
+            Ok(end) => return Ok((line, end == End::Delimiter)),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock && sys::wait_again(0) => {}
+            Err(error) => return Err(error),
+        }
     }
 }
 
@@ -69,6 +74,19 @@ pub fn read_part(
     stops: impl Fn() -> bool,
 ) -> io::Result<(Bytes, End)> {
     let mut line = Vec::new();
+    let end = read_on(&mut line, delimiter, most, deadline, limit, &stops)?;
+    Ok((line, end))
+}
+
+/// The same for a line that has a start.
+fn read_on(
+    line: &mut Bytes,
+    delimiter: u8,
+    most: usize,
+    deadline: Option<Instant>,
+    limit: Option<&TimeLimit>,
+    stops: &dyn Fn() -> bool,
+) -> io::Result<End> {
     let seekable = sys::seek_back(0, 0).is_ok();
     let stops = || stops() || limit.is_some_and(TimeLimit::interrupted);
     while line.len() < most {
@@ -78,10 +96,10 @@ pub fn read_part(
         let part = &mut buffer[..want];
         let read = if let Some(limit) = limit {
             if limit.interrupted() {
-                return Ok((line, End::Signal));
+                return Ok(End::Signal);
             }
             let Some(left) = limit.left() else {
-                return Ok((line, End::Time));
+                return Ok(End::Time);
             };
             // A trap interrupts a wait, but must not split a ready line.
             let pending = stops();
@@ -89,13 +107,13 @@ pub fn read_part(
             match poll_input(Some(io::stdin().as_fd()), wait) {
                 // The wait can end late, with input that came after the time.
                 Ok(true) if limit.left().is_some() => limit.read(part),
-                Ok(false) if pending => return Ok((line, End::Signal)),
+                Ok(false) if pending => return Ok(End::Signal),
                 Ok(_) => continue,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => Err(error),
             }
         } else if deadline.is_some_and(|end| Instant::now() >= end) {
-            return Ok((line, End::Time));
+            return Ok(End::Time);
         } else {
             sys::read(0, part)
         };
@@ -103,14 +121,14 @@ pub fn read_part(
             Ok(count) => count,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                 if stops() {
-                    return Ok((line, End::Signal));
+                    return Ok(End::Signal);
                 }
                 continue;
             }
             Err(error) => return Err(error),
         };
         if count == 0 {
-            return Ok((line, End::File));
+            return Ok(End::File);
         }
         let end = buffer[..count].iter().position(|&b| b == delimiter);
         if let Some(end) = end {
@@ -118,11 +136,11 @@ pub fn read_part(
             if end + 1 < count {
                 sys::seek_back(0, count - end - 1)?;
             }
-            return Ok((line, End::Delimiter));
+            return Ok(End::Delimiter);
         }
         line.extend(&buffer[..count]);
     }
-    Ok((line, End::Full))
+    Ok(End::Full)
 }
 
 /// What `read` was asked for.
@@ -345,6 +363,8 @@ pub struct Separators {
     /// Whether each byte can start a separator.
     starts: [bool; 256],
     charset: Charset,
+    /// Whether escaped bytes after the last separator of a line leave with it, as in dash.
+    pub drops_escaped: bool,
 }
 
 impl Separators {
@@ -360,6 +380,7 @@ impl Separators {
             other: Vec::new(),
             starts: [false; 256],
             charset,
+            drops_escaped: false,
         };
         for (start, unit) in charset.unit_indices(ifs) {
             let text = &ifs[start..start + unit.width()];
@@ -438,7 +459,9 @@ impl Separators {
                 i = skip(i + width);
             }
         }
-        if i < len {
+        if i < len && self.drops_escaped {
+            fields.push(line[i..self.end_of_last(&text, i)].to_vec());
+        } else if i < len {
             let mut end = len;
             while end > i && self.is_blank(&text, end - 1) {
                 end -= 1;
@@ -452,6 +475,41 @@ impl Separators {
             fields.push(line[i..end].to_vec());
         }
         fields
+    }
+}
+
+impl Separators {
+    /// Where the last field of a line ends in dash. It loses the one separator after its only
+    /// word, or the white space at its end, with all escaped bytes that follow.
+    fn end_of_last(&self, text: &Text, start: usize) -> usize {
+        let len = text.bytes.len();
+        // Where these begin, if they are at the end. `closed` says that no other separator
+        // can be part of the only one.
+        let (mut only, mut blanks) = (None, None);
+        let (mut many, mut closed) = (false, false);
+        let mut i = start;
+        while i < len {
+            let mut width = 1;
+            if text.flags[i] != SPLIT {
+                closed = true;
+            } else if self.is_blank(text, i) {
+                blanks = blanks.or(Some(i));
+                if only.is_none() {
+                    (only, closed) = (Some(i), false);
+                }
+            } else if let Some(other) = self.other(text, i) {
+                width = other;
+                blanks = None;
+                many |= only.is_some() && closed;
+                only = only.or(Some(i));
+                closed = true;
+            } else {
+                blanks = None;
+                many |= only.is_some();
+            }
+            i += width;
+        }
+        only.filter(|_| !many).or(blanks).unwrap_or(len)
     }
 }
 

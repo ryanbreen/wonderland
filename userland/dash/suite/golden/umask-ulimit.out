@@ -1,0 +1,226 @@
+#1
+0022
+0077
+u=rwx,g=,o=
+0027
+2
+2
+=0
+#2
+0002
+u=rwx,g=rwx,o=rx
+2
+=0
+#3
+2
+=0
+#4
+2
+=0
+#5
+2
+=0
+#6
+a: dash: 1: umask: Illegal mode: a
+2
+0022
+b: dash: 1: umask: Illegal mode: b
+2
+0022
+ug: dash: 1: umask: Illegal mode: ug
+2
+0022
+a,b: dash: 1: umask: Illegal mode: a,b
+2
+0022
+u,g+w: dash: 1: umask: Illegal mode: u,g+w
+2
+0022
+u+w,: 0
+0022
+,u+w: dash: 1: umask: Illegal mode: ,u+w
+2
+0022
+u+: 0
+0022
+=: 0
+0777
+u=: 0
+0722
+u=g: 0
+0222
+u=u+w: 0
+0022
++x: 0
+0022
++t: dash: 1: umask: Illegal mode: +t
+2
+0022
+g=o,o=g: 0
+0022
+u+s: 0
+0022
+o+X: 0
+0022
+u-X: 0
+0122
+a=X: 0
+0666
++l: dash: 1: umask: Illegal mode: +l
+2
+0022
+u+wg: 0
+0022
+-w: dash: 1: umask: Illegal option -w
+2
+0022
+-rwx: dash: 1: umask: Illegal option -r
+2
+0022
+=rwx,u-w: 0
+0200
+1: 0
+0001
+01: 0
+0001
+001: 0
+0001
+0001: 0
+0001
+7777: 0
+0777
+777: 0
+0777
+9: dash: 1: umask: Illegal number: 9
+2
+0022
+0x1: dash: 1: umask: Illegal number: 0x1
+2
+0022
+: 0
+0022
+ 1: dash: 1: umask: Illegal mode:  1
+2
+0022
+--: 0022
+0
+0022
+g-rwx,o=u: 0
+0070
+=0
+#7
++x: 0
+0022
+=rwx,u-w,g-w,,o=: dash: 1: umask: Illegal mode: =rwx,u-w,g-w,,o=
+2
+0022
++t: dash: 1: umask: Illegal mode: +t
+2
+0022
+g=o,o=g: 0
+0022
+u+s: 0
+0022
+o+X: 0
+0022
+u-X: 0
+0122
+a=X: 0
+0666
++l: dash: 1: umask: Illegal mode: +l
+2
+0022
+u+wg: 0
+0022
+-w: dash: 1: umask: Illegal option -w
+2
+0022
+-rwx: dash: 1: umask: Illegal option -r
+2
+0022
+=rwx,u-w: 0
+0200
+1: 0
+0001
+01: 0
+0001
+001: 0
+0001
+=0
+#8
+0001: 0
+0001
+7777: 0
+0777
+777: 0
+0777
+9: dash: 1: umask: Illegal number: 9
+2
+0022
+0x1: dash: 1: umask: Illegal number: 0x1
+2
+0022
+: 0
+0022
+ 1: dash: 1: umask: Illegal mode:  1
+2
+0022
+--: 0022
+0
+0022
+g-rwx,o=u: 0
+0070
+u,: dash: 1: umask: Illegal mode: u,
+2
+0022
+,: dash: 1: umask: Illegal mode: ,
+2
+0022
+u+w,,: dash: 1: umask: Illegal mode: u+w,,
+2
+0022
+u+w,x: dash: 1: umask: Illegal mode: u+w,x
+2
+0022
+u+w,a: dash: 1: umask: Illegal mode: u+w,a
+2
+0022
+=0
+#9
+0577
+0177
+0537
+0537
+0002
+0446
+=0
+#10
+0577
+0177
+0537
+0537
+0357
+0531
+0455
+0445
+=0
+#11
+0523
+0123
+0533
+0133
+0313
+0131
+0411
+0401
+0001
+0001
+0001
+0000
+=0
+#12
+0022
+0072
+0072
+0072
+=0

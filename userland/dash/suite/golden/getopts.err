@@ -1,0 +1,58 @@
+#1
+Illegal option -c
+#2
+No arg for -b option
+#3
+#4
+#5
+#6
+{prog}: 1: getopts: 1x: bad variable name
+#7
+{prog}: 1: getopts: r: is read only
+{prog}: 1: export: r: is read only
+{prog}: 1: nn: x
+#8
+#9
+Illegal option -o
+Illegal option -e
+#10
+#11
+#12
+#13
+#14
+#15
+{prog}: 1: unset: Illegal number: 
+#16
+{prog}: 1: Illegal number: x
+#17
+#18
+No arg for -b option
+#19
+#20
+#21
+#22
+#23
+No arg for -a option
+#24
+{prog}: 1: getopts: OPTIND: is read only
+#25
+{prog}: 1: getopts: o: is read only
+{prog}: 1: getopts: 1x: bad variable name
+#26
+#27
+{prog}: 1: read: : bad variable name
+{prog}: 1: getopts: : bad variable name
+{prog}: 1: export: a-b: bad variable name
+#28
+Illegal option -x
+#29
+Illegal option -x
+#30
+Illegal option -x
+{prog}: 1: getopts: 1x: bad variable name
+{prog}: 1: getopts: 1x: bad variable name
+#31
+Illegal option -x
+#32
+{prog}: 1: getopts: 1x: bad variable name
+#33

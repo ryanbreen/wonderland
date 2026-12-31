@@ -21,6 +21,7 @@ use crate::{
     Program,
 };
 use bu_collate::Collation;
+use bu_diag::TROUBLE;
 use bu_jobs::input::read_until;
 use bu_locale::places::Places;
 use bu_nls::{Numbers, Reader, Times};
@@ -79,6 +80,10 @@ impl Substitution {
         matches!(self, Self::Named(pipe) if pipe.is_own())
     }
 }
+
+/// The path that the shell remembers for a command, how often it was used, and whether it was
+/// given by hand.
+pub type Hashed = (Bytes, usize, bool);
 
 /// What the locale says of one category, and the values of the variables that
 /// name the locale, with whether each is `inherited`. It is empty before the
@@ -316,6 +321,9 @@ pub struct Shell {
     pub program: &'static Program,
     /// Whether the program is bash.
     pub bash: bool,
+    /// Whether it is dash, and what only that keeps.
+    pub dash: bool,
+    pub own: crate::dash::State,
     /// The working directory by the path that led to it, kept apart
     /// from `PWD`. There is none where nothing can name it.
     pub place: Option<Bytes>,
@@ -439,8 +447,8 @@ pub struct Shell {
     pub mail: Mail,
     /// The status of the last command substitution in this command.
     pub substituted: Option<i32>,
-    /// Remembered command paths and their use counts.
-    pub hashed: BTreeMap<Bytes, (Bytes, usize)>,
+    /// Remembered command paths.
+    pub hashed: BTreeMap<Bytes, Hashed>,
     numbers: RefCell<Localized<Numbers>>,
     times: RefCell<Localized<Times>>,
     collation: RefCell<Localized<Collation>>,
@@ -579,6 +587,8 @@ impl Shell {
         Self {
             program,
             bash: program.bash,
+            dash: program.dash,
+            own: crate::dash::State::default(),
             place: None,
             toggles: Toggles::default(),
             level: LEVEL,
@@ -637,7 +647,7 @@ impl Shell {
             terminal: Terminal::default(),
             gate: None,
             text: Rc::default(),
-            traps: Traps::default(),
+            traps: Traps::new(program.dash),
             trapped: None,
             unwind: None,
             failed_part: None,
@@ -822,6 +832,9 @@ impl Shell {
 
     /// The value of `$-`.
     pub fn flags(&self) -> Bytes {
+        if self.dash {
+            return crate::dash::options::flags(self);
+        }
         let mut flags: Bytes = OPTIONS
             .into_iter()
             .zip(self.options)
@@ -877,7 +890,7 @@ impl Shell {
                     ..Variable::new(value)
                 };
                 self.variables.insert(name, variable);
-            } else if !self.import_function(&name, &value) {
+            } else if !self.dash && !self.import_function(&name, &value) {
                 self.refuse_function(&name, &value);
                 self.foreign
                     .extend(CString::new([&name[..], b"=", &value].concat()));
@@ -911,6 +924,8 @@ impl Shell {
             // have put a program.
             let path: &[u8] = if self.bash {
                 b"/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
+            } else if self.dash {
+                crate::dash::PATH
             } else {
                 crate::builtins::STANDARD_PATH
             };
@@ -919,7 +934,8 @@ impl Shell {
         self.set_default("PPID", sys::parent_id().to_string().as_bytes());
         // Scripts test PS1 to see whether a user is there.
         let prompts = [("PS4", &b"+ "[..]), ("PS1", prompt), ("PS2", b"> ")];
-        let count = if self.interactive { prompts.len() } else { 1 };
+        let all = self.interactive || self.dash;
+        let count = if all { prompts.len() } else { 1 };
         if self.bash && !self.interactive {
             // Scripts, and what they start, see that nobody is there.
             self.variables.remove(&b"PS1"[..]);
@@ -929,7 +945,7 @@ impl Shell {
             // A raised privilege must not run text from the environment. A
             // program that raised its own can have both numbers of root, so
             // root never takes the prompt of a trace from there.
-            let raised = real != effective || effective == 0 && *name == "PS4";
+            let raised = real != effective || effective == 0 && *name == "PS4" && !self.dash;
             if raised || self.value(name.as_bytes()).is_none() {
                 self.variable(name.as_bytes()).value = Value::Text(value.to_vec());
             }
@@ -1032,6 +1048,9 @@ impl Shell {
 
     /// What a character is, by the variables of the shell itself.
     pub fn charset(&self) -> Charset {
+        if self.dash {
+            return Charset::Bytes;
+        }
         Charset::named(|name| self.variables.get(name.as_bytes())?.text())
     }
 
@@ -1055,7 +1074,7 @@ impl Shell {
     pub fn discard(&mut self) -> Unwind {
         // The reference reports 127 for `-c`, which here means only that a
         // command was not found.
-        self.status = 1;
+        self.status = if self.dash { TROUBLE.into() } else { 1 };
         if self.lenient() {
             Unwind::Discard
         } else {
@@ -1144,6 +1163,9 @@ impl Shell {
 
     /// A message with the name of the script and the line.
     pub fn located(&self, message: &[u8]) -> Bytes {
+        if self.dash {
+            return crate::dash::located(self, message);
+        }
         let own = self.bash && self.session;
         let mut text = if own {
             self.short_name()
@@ -1214,7 +1236,7 @@ impl Shell {
         self.status = status;
         let mut text = prompt?;
         // The reference repeats the first character for each level.
-        if let Some(&first) = text.first() {
+        if let Some(&first) = text.first().filter(|_| !self.dash) {
             text.splice(0..0, std::iter::repeat_n(first, self.levels));
         }
         text.extend(words);
@@ -1294,6 +1316,9 @@ impl Shell {
     }
 
     pub fn trace_words(&mut self, words: &[Bytes]) -> Flow {
+        if self.dash {
+            return crate::dash::trace_words(self, words);
+        }
         let mut text = Vec::new();
         for (i, word) in words.iter().enumerate() {
             if i > 0 {
@@ -1328,8 +1353,8 @@ impl Shell {
     /// The value of an assignment for a trace. In bash nothing stands for an
     /// empty one.
     pub fn assigned(&self, text: &[u8]) -> Bytes {
-        if text.is_empty() && self.bash {
-            return Bytes::new();
+        if text.is_empty() && self.bash || self.dash {
+            return text.to_vec();
         }
         self.traced(text)
     }
@@ -1360,10 +1385,11 @@ impl Shell {
         self.trace_scope = None;
         let kept = self.kept_traps(false);
         self.traps.enter_child(muted, self.bash, &kept);
+        self.traps.forget_all();
         self.interactive = false;
         self.control = false;
         self.terminal = Terminal::default();
-        self.jobs.inherited = true;
+        self.jobs.nest(self.dash);
         (self.jobs.ends, self.jobs.only) = (0, None);
         self.forget_loops();
         self.trapped = None;
@@ -1375,8 +1401,8 @@ impl Shell {
 
     /// Leave the loops around a subshell out of what `break` can end.
     pub fn forget_loops(&mut self) {
-        // Up to bash 4.4 it ended the subshell.
-        if !self.acts_as(44) {
+        // In dash, and up to bash 4.4, it ends the subshell.
+        if !self.dash && !self.acts_as(44) {
             self.loops = 0;
         }
     }
@@ -1464,7 +1490,7 @@ impl Shell {
             self.expand_prompt(prompt)
         };
         let prompt = prompt.unwrap_or_default();
-        if first && !self.lenient() && prompt.contains(&b'!') {
+        if first && !self.lenient() && !self.dash && prompt.contains(&b'!') {
             return self.number_prompt(&prompt);
         }
         prompt
@@ -1503,7 +1529,9 @@ impl Shell {
         loop {
             let seen = self.traps.arrivals();
             if prompts {
-                if first && !self.bash {
+                if first && self.dash {
+                    crate::dash::before_prompt(self);
+                } else if first && !self.bash {
                     self.notify();
                 }
                 let prompt = self.plain_prompt(first);
@@ -1573,6 +1601,7 @@ impl Host for Shell {
             // At 42 these two count only when the text is expanded.
             hiding: self.lenient() || self.acts_as(41),
             kept_quotes: false,
+            texts: self.dash && (self.interactive || self.option(Opt::Monitor)),
             charset: if self.bash {
                 self.charset()
             } else {
@@ -1606,6 +1635,10 @@ impl Host for Shell {
                 self.typed_lines += lines.iter().filter(|&&b| b == b'\n').count();
             }
             read
+        } else if self.dash && !self.interactive {
+            crate::dash::read_block(self)
+        } else if self.dash {
+            crate::dash::read_typed(self, first)
         } else if self.interactive && self.can_edit() {
             self.read_edited(first)
         } else {
@@ -1672,6 +1705,11 @@ impl Shell {
     /// Whether one more function no longer fits on the stack.
     pub fn is_too_deep(&self) -> bool {
         self.lacks_stack(CALL_ROOM)
+    }
+
+    /// Count from where the stack of another shell in this process starts.
+    pub fn share_stack(&mut self, outer: &Self) {
+        self.stack.start = outer.stack.start;
     }
 
     fn lacks_stack(&self, room: usize) -> bool {

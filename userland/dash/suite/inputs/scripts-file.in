@@ -1,0 +1,91 @@
+if
+%%
+echo a; if true; then
+%%
+fi
+%%
+echo )
+%%
+echo "abc
+%%
+echo 'abc
+%%
+echo `abc
+%%
+echo $(abc
+%%
+echo ${abc
+%%
+echo $((1+2
+%%
+for x y; do :; done
+%%
+for 1x in a; do echo $1x; done
+%%
+case x in x) echo hi; esac extra
+%%
+case x in
+%%
+cat <<X
+hello
+%%
+echo ;; a
+%%
+&& a
+%%
+{ echo a
+%%
+( echo a
+%%
+f() echo
+f
+%%
+f( a
+%%
+1f() { echo; }
+%%
+echo ${x!y}
+%%
+echo ${x:}
+%%
+echo ${}
+%%
+echo ${x/a/b}
+%%
+echo ${x:1:2}
+%%
+echo ${#}
+%%
+echo ${#x}
+%%
+echo ${##} ${#-} ${#?}
+%%
+x=abc; echo ${x#a} ${x%c} ${x##*b} ${x%%b*}
+%%
+[[ a = a ]]
+%%
+a=(1 2)
+%%
+echo $'a\nb' $"abc"
+%%
+cat <<<abc
+%%
+echo a{b,c}d
+%%
+function f { echo; }
+%%
+echo <(echo a)
+%%
+echo a |& cat
+%%
+echo a &> f; cat f
+%%
+echo a >
+%%
+echo a > ;
+%%
+a b c
+%%
+/nonexistent/x
+%%
+./a

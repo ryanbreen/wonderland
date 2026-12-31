@@ -1,0 +1,23 @@
+mkdir next
+echo 'echo local' >next/cat
+chmod +x next/cat
+PATH=:$PATH
+hash cat
+cd next
+value=$(cat /dev/null)
+printf '<%s>\n' "$value"
+%%
+mkdir d; cd d; mkdir a b a/bin b/bin; for d in a b; do echo "echo $d" >$d/bin/prog; chmod +x $d/bin/prog; done
+PATH=bin:$PATH; 
+cd a; prog; cd ../b; prog; x=$(prog); echo "$x"; cd ../a; x=$(prog); echo "$x"
+%%
+mkdir d; cd d; mkdir a b a/bin b/bin; for d in a b; do echo "echo $d" >$d/prog; chmod +x $d/prog; done
+PATH=$PWD/a:$PWD/b:$PATH; prog; x=$(prog); echo $x; rm a/prog; x=$(prog); echo $x; prog
+%%
+type cat | cat >t; hash >h; wc -l <h
+%%
+nosuch; echo $?; nosuch | cat; (nosuch); echo $?
+%%
+dash -i -c 'nosuch 2>e || echo missing; cat e; nosuch >f; echo $?; ls' 2>/dev/null
+%%
+dash -i -c 'nosuch 2>e <missing; echo $?; ls' 2>/dev/null

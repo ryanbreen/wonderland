@@ -1,0 +1,27 @@
+#1
+=0
+#2
+trap -- '' INT
+---
+trap -- '' INT
+---
+trap -- '' INT
+---
+trap -- '' INT
+trap -- 'echo x' TERM
+---
+trap -- '' INT
+---
+trap -- '' INT
+---
+trap -- '' INT
+---
+trap -- '' INT
+---
+trap -- '' INT
+---
+trap -- '' INT
+---
+a
+trap -- '' INT
+=0

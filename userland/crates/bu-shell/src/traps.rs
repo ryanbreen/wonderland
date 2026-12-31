@@ -16,7 +16,13 @@ use bu_sys::{
         SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIGWINCH, SIG_IGN,
     },
 };
-use std::{borrow::Cow, collections::BTreeMap, io, ops::RangeInclusive, os::fd::AsFd};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    io,
+    ops::RangeInclusive,
+    os::fd::{AsFd, BorrowedFd},
+};
 
 /// The condition `EXIT` in the place of a signal number.
 pub const EXIT: i32 = 0;
@@ -82,7 +88,8 @@ pub struct Traps {
     /// Whether this shell runs a substitution of one with job control. It is in no job, and
     /// neither it nor its programs stop for the keys that stop one.
     pub apart: bool,
-    /// Whether such a shell passes Ctrl-C on to its children, which can have stopped.
+    /// Whether the shell waits, and catches Ctrl-C only for that long. One that is `apart` passes
+    /// it on to its children, which can have stopped, and a script of dash ends after its command.
     relays: bool,
     /// A script cannot trap what it started with ignored.
     pub locked: bool,
@@ -95,17 +102,23 @@ pub struct Traps {
     keys: Option<[u32; 3]>,
     /// How often SIGCHLD had been caught when the shell last looked at its jobs.
     ends: u32,
+    /// How many signals had come when the shell last began an action.
+    begun: u32,
     /// How often SIGTSTP had been caught when nobody waited for a job to have it.
     stops: u32,
-    /// Whether another program is about to take the place of the shell.
+    /// Whether another program is about to take the place of the shell, whose signals are then
+    /// that program's.
     leaving: bool,
     /// The signals with a handler, in two forms.
     numbers: Vec<i32>,
     set: SignalSet,
     /// Whether the action for EXIT has started.
-    exiting: bool,
+    pub exiting: bool,
     /// Whether a signal that ends the shell waits, as with an action for EXIT.
     held: bool,
+    /// Whether a signal that ends the shell does so at once, as in dash, where the action for
+    /// EXIT does not run then.
+    plain: bool,
     /// Whether there is an action for a condition that only bash has.
     pub pseudo: bool,
     /// The ones of those whose action runs.
@@ -218,12 +231,14 @@ impl Default for Traps {
             window: false,
             keys: None,
             ends: 0,
+            begun: 0,
             stops: 0,
             leaving: false,
             numbers: Vec::new(),
             set: SignalSet::default(),
             exiting: false,
             held: false,
+            plain: false,
             pseudo: false,
             busy: Vec::new(),
             deaf: false,
@@ -232,6 +247,13 @@ impl Default for Traps {
 }
 
 impl Traps {
+    pub fn new(plain: bool) -> Self {
+        Self {
+            plain,
+            ..Self::default()
+        }
+    }
+
     /// Let the keyboard reach this process, which is or starts a command of an
     /// asynchronous list.
     pub fn unmute(&mut self) {
@@ -350,12 +372,17 @@ impl Traps {
             _ if self.states[number as usize].muted || self.starts_ignored(number) => {
                 Action::Ignore
             }
-            _ if FATAL.contains(&number) && (self.held || self.actions.contains_key(&EXIT)) => {
+            _ if FATAL.contains(&number) && !self.leaving && (self.held || self.exit_acts()) => {
                 Action::Catch
             }
             SIGINT if self.relays => Action::Catch,
             _ => Action::Default,
         }
+    }
+
+    /// Whether a signal that ends the shell has it run the action for EXIT first.
+    fn exit_acts(&self) -> bool {
+        !self.plain && self.actions.contains_key(&EXIT)
     }
 
     /// Give a signal the action it should have now.
@@ -428,20 +455,44 @@ impl Traps {
         came.into_iter().find(ends)
     }
 
-    /// Let Ctrl-C come to a shell that is `apart` while it waits for a child, or no longer.
-    pub fn relay(&mut self, on: bool) {
-        if self.apart {
-            self.relays = on;
-            self.apply(SIGINT);
-        }
+    /// Whether this is a script of dash. Ctrl-C ends it at once, except while it waits for a
+    /// command, which can go on after the key.
+    pub fn outlasts(&self) -> bool {
+        self.plain && !self.apart && !self.session.interactive
     }
 
-    /// Whether it came and ends the shell, as it would have done without `relay`.
+    /// Catch Ctrl-C while the shell waits for a child, or no longer. True means that it came and
+    /// ends the shell, as it would have done without this. The answer is from after the change, so
+    /// that none is forgotten.
+    pub fn relay(&mut self, on: bool) -> bool {
+        self.relays = on;
+        self.apply(SIGINT);
+        !on && self.is_cut_short()
+    }
+
+    /// Whether Ctrl-C came to a shell that is `apart` in the meantime, and ends it.
     pub fn relayed(&self) -> bool {
-        let own = [SIGINT, EXIT]
-            .iter()
-            .any(|number| self.actions.contains_key(number));
-        self.relays && !own && self.interrupting() == Some(SIGINT)
+        self.apart && self.relays && self.is_cut_short()
+    }
+
+    /// Whether Ctrl-C came that nothing has acted on, and only `relay` caught it.
+    fn is_cut_short(&self) -> bool {
+        !self.actions.contains_key(&SIGINT) && !self.exit_acts() && self.has_come(SIGINT)
+    }
+
+    /// Whether this one was caught, and nothing has acted on it.
+    fn has_come(&self, number: i32) -> bool {
+        caught(number) != self.states[number as usize].seen
+    }
+
+    /// Whether a script has to end now, because Ctrl-C came and has no action. No command may
+    /// start then, which could have a part of its text only.
+    #[inline]
+    pub fn cuts_script(&self) -> bool {
+        self.handles_any()
+            && !self.session.interactive
+            && !self.actions.contains_key(&SIGINT)
+            && self.pending().any(|number| number == SIGINT)
     }
 
     /// Let the end of a child interrupt a wait from now on.
@@ -472,10 +523,10 @@ impl Traps {
         self.children && caught(SIGCHLD) != self.ends
     }
 
-    /// How many signals came to a handler, to compare with a later number.
+    /// How many signals came to a handler, to compare with a later number. It only grows, also
+    /// when one of them has no handler any more.
     pub fn arrivals(&self) -> u32 {
-        let numbers = self.numbers.iter().map(|&number| caught(number));
-        numbers.fold(0, u32::wrapping_add)
+        SIGNALS.map(caught).fold(0, u32::wrapping_add)
     }
 
     /// Wait for a key. A signal ends the wait, also one that came since `seen` of `arrivals`
@@ -496,6 +547,22 @@ impl Traps {
                 Ok(())
             }
         }
+    }
+
+    /// Wait for what a process writes. False means that a signal came that ends the shell.
+    pub fn wait_output(&self, output: BorrowedFd<'_>) -> io::Result<bool> {
+        let old = self.set.block()?;
+        let result = loop {
+            if self.ending().is_some() {
+                break Ok(false);
+            }
+            match old.wait_input(output) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                result => break result.map(|()| true),
+            }
+        };
+        old.restore()?;
+        result
     }
 
     /// Let a new size of the screen interrupt a wait for a key from now on.
@@ -546,12 +613,19 @@ impl Traps {
     }
 
     /// Pass an ignored SIGCHLD on to the program that takes the shell's
-    /// place, or take it back after that failed.
-    pub fn leave(&mut self, leaving: bool) {
+    /// place, and the signals that end it, or take them back after that failed.
+    /// The result is one that came before and ends the shell.
+    pub fn leave(&mut self, leaving: bool) -> Option<i32> {
+        self.leaving = leaving;
+        let mut ends = self.numbers.clone();
+        ends.retain(|number| FATAL.contains(number) && !self.actions.contains_key(number));
         if self.actions.contains_key(&SIGCHLD) {
-            self.leaving = leaving;
             self.apply(SIGCHLD);
         }
+        if self.actions.contains_key(&EXIT) {
+            self.apply_to(FATAL);
+        }
+        ends.into_iter().find(|&number| leaving && self.has_come(number))
     }
 
     /// Become a subshell's traps. With `muted`, the keyboard does not reach
@@ -574,6 +648,8 @@ impl Traps {
         }
         self.children = false;
         self.window = false;
+        self.relays = false;
+        self.held = false;
         self.keys = None;
         self.exiting = false;
         self.busy.retain(|&number| number != SIGCHLD);
@@ -588,6 +664,16 @@ impl Traps {
                 .filter(|&n| self.states[n as usize].now.is_some())
                 .collect::<Vec<_>>(),
         );
+    }
+
+    /// Begin with nothing pending, as a process does that has just started: what came before was
+    /// for its parent.
+    pub fn forget_all(&mut self) {
+        for number in SIGNALS {
+            self.states[number as usize].seen = caught(number);
+        }
+        self.begun = self.arrivals();
+        (self.ends, self.stops) = (caught(SIGCHLD), caught(SIGTSTP));
     }
 
     /// Begin a subshell that this process runs in its own place. It has no
@@ -611,7 +697,7 @@ impl Traps {
     }
 
     /// Set the action of a condition, or go back to the default without one.
-    fn set(&mut self, number: i32, action: Option<&[u8]>) {
+    pub fn set(&mut self, number: i32, action: Option<&[u8]>) {
         self.inherited = None;
         if number >= DEBUG {
             match action {
@@ -651,6 +737,13 @@ impl Traps {
         self.numbers.iter().copied().filter(|&number| {
             caught(number) != self.states[number as usize].seen && !self.is_noticed(number)
         })
+    }
+
+    /// Whether no signal waits.
+    #[inline]
+    pub fn has_none(&self) -> bool {
+        let new = |&number: &i32| caught(number) != self.states[number as usize].seen;
+        !self.numbers.iter().any(new)
     }
 
     /// The next signal that was caught and not yet acted on.
@@ -728,6 +821,12 @@ impl Traps {
             .find(|&number| ![SIGCHLD, SIGWINCH].contains(&number) && !self.has(number))
     }
 
+    /// Whether nothing came since the last action began. Those that waited with it then run after
+    /// it, and not inside it.
+    pub fn is_calm(&self) -> bool {
+        self.arrivals() == self.begun
+    }
+
     /// The signals with an action that has yet to run.
     pub fn waiting(&self) -> impl Iterator<Item = i32> + '_ {
         self.pending().filter(|&number| self.has(number))
@@ -742,13 +841,22 @@ impl Traps {
         })
     }
 
-    /// A signal that interrupts `wait`. The end of a child does so only with
-    /// an action of its own.
+    /// A signal that interrupts `wait`. The end of a child and a new size of the screen do so
+    /// only with an action of their own.
     pub fn ending_wait(&self) -> Option<i32> {
-        let action = self.actions.get(&SIGCHLD);
-        let trapped = action.is_some_and(|action| !action.is_empty());
         self.pending()
-            .find(|&number| number != SIGWINCH && (number != SIGCHLD || trapped))
+            .find(|&number| ![SIGCHLD, SIGWINCH].contains(&number) || self.has(number))
+    }
+
+    /// The same in bash, where only the POSIX mode has the end of a child do so.
+    pub fn ending_bash_wait(&self) -> Option<i32> {
+        self.pending()
+            .find(|&number| number != SIGCHLD && (number != SIGWINCH || self.has(number)))
+    }
+
+    /// The actions of this shell itself, in the order of their numbers.
+    pub fn own_actions(&self) -> impl Iterator<Item = (&i32, &Bytes)> {
+        self.actions.iter()
     }
 
     /// The conditions to list, with their actions.
@@ -787,6 +895,7 @@ impl Shell {
                     continue;
                 }
                 let statuses = self.statuses.clone();
+                self.traps.begun = self.traps.arrivals();
                 self.run_action(action, "trap", 1)?;
                 self.statuses = statuses;
                 continue;
@@ -805,6 +914,16 @@ impl Shell {
             }
         }
         Ok(())
+    }
+
+    /// End the script if the interrupt key came, before anything else starts.
+    #[inline]
+    pub fn heed_interrupt(&mut self) -> Flow {
+        // One that waited with the signal of the action that runs comes after that action.
+        if !self.traps.cuts_script() || self.trapped.is_some() && self.traps.is_calm() {
+            return Ok(());
+        }
+        self.run_traps()
     }
 
     /// Whether a built-in that a signal interrupted reads on. In bash it does
@@ -937,18 +1056,27 @@ impl Shell {
     }
 
     /// Run an action, whose first line has a number.
-    fn run_action(&mut self, action: Bytes, label: &'static str, first: usize) -> Flow {
+    fn run_action(&mut self, action: Bytes, label: &'static str, first_line: usize) -> Flow {
         let (status, line) = (self.status, self.line);
-        let outer = self.trapped.replace((status, self.returns));
+        // In dash, `exit` in an action inside another one has the status of the outer one.
+        let first = self.trapped.filter(|_| self.dash);
+        let known = first.map_or(status, |(status, _)| status);
+        let outer = self.trapped.replace((known, self.returns));
         // `set -e` also ends an action that interrupted a condition.
         let guarded = std::mem::take(&mut self.guarded);
-        let result = self.run_inside(&mut Input::text(action, first), label);
+        let place = self.own.place.take();
+        let result = self.run_inside(&mut Input::text(action, first_line), label);
+        let result = result.and_then(|()| self.check_end());
+        self.own.place = place;
         self.guarded = guarded;
         self.trapped = outer;
         self.line = line;
         self.trap_answer = self.status;
         match result {
             Err(Unwind::Discard) if self.subshells > 0 => result,
+            // In dash each error that ends a script does so from here too.
+            Err(Unwind::Abort) if self.dash => result,
+            Err(Unwind::Return) if self.is_failure() => Err(Unwind::Exit),
             // An error of the action's syntax is written, and no more.
             Ok(()) | Err(Unwind::Abort | Unwind::Discard | Unwind::Restart) => {
                 self.status = status;
@@ -963,14 +1091,34 @@ impl Shell {
         self.loops = 0;
         self.returns = 0;
         self.jobs.forget_waited();
+        self.run_last_actions();
         self.run_exit_action();
+        self.run_last_actions();
+    }
+
+    /// Run the actions of the signals that came with the last command, or in the action for
+    /// EXIT. The other shells have none left, because they look after each command.
+    fn run_last_actions(&mut self) {
+        if self.dash && !self.traps.is_calm() {
+            // One can end with `exit`, which leaves the others out.
+            let _ = self.run_traps();
+        }
+    }
+
+    /// Whether `return` ends an action of dash as a failure after `set -e`, which then ends the
+    /// shell, also from inside a condition.
+    fn is_failure(&self) -> bool {
+        self.dash && self.status != 0 && self.option(Opt::ErrExit)
     }
 
     /// Whether `exit` runs the action for EXIT where it is. In a function, the
     /// action has the local variables, the parameters, and the redirections
     /// that `exit` has, its own included, and so it does in a subshell. Else
-    /// it comes after the end of all commands that run.
+    /// it comes after the end of all commands that run. In dash it always does.
     pub fn ends_in_place(&self) -> bool {
+        if self.dash {
+            return false;
+        }
         !self.frames.is_empty() || self.subshells > 0 && !self.substitutes
     }
 
@@ -985,12 +1133,21 @@ impl Shell {
             return;
         };
         self.guarded = false;
+        self.own.place = None;
         let status = self.status;
         self.trapped = Some((status, self.returns));
         // The trace of a subshell shows it one level deeper.
         self.levels += usize::from(self.bash && self.subshells > 0 && !self.substitutes);
         let result = self.run(&mut Input::text(action, 1), "exit trap");
-        if !matches!(result, Err(Unwind::Exit | Unwind::Fatal | Unwind::Return)) {
+        let result = result.and_then(|()| self.check_end());
+        let ends = match result {
+            Err(Unwind::Exit | Unwind::Fatal) => true,
+            Err(Unwind::Return) => !self.dash || self.is_failure(),
+            // An error in it is the last word.
+            Err(Unwind::Abort) => self.dash,
+            _ => false,
+        };
+        if !ends {
             self.status = status;
         }
     }
@@ -1008,15 +1165,18 @@ impl Shell {
             return;
         }
         if self.subshells == 0 {
-            self.drop_layers();
+            self.drop_layers(0);
         }
         self.run_exit_action();
     }
 
     /// End as the signal would have ended the shell.
     pub fn die(&mut self, number: i32) -> ! {
-        self.run_exit_trap();
-        if number == SIGHUP {
+        // In dash such an end is only the system's.
+        if !self.dash {
+            self.run_exit_trap();
+        }
+        if number == SIGHUP && !self.dash {
             self.hang_up();
             self.save_history();
         }

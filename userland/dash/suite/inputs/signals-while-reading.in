@@ -1,0 +1,7 @@
+trap 'echo usr' USR1; mkfifo f; x=old
+( exec >f; printf par; sleep .2; kill -USR1 "$$"; sleep .2; echo tial ) &
+exec 3<f; read x <&3; echo "$? $x"; read y <&3; echo "$? $y"; wait
+%%
+trap 'echo w' WINCH; mkfifo f; x=old
+( exec >f; printf par; sleep .2; kill -WINCH "$$"; sleep .2; echo tial ) &
+exec 3<f; read x <&3; echo "$? $x"; read y <&3; echo "$? $y"; wait

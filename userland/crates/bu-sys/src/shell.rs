@@ -633,6 +633,15 @@ pub fn set_flags(fd: i32, status: i32) -> io::Result<()> {
     flag_word(fd, FlagWord::SetStatus, status).map(|_| ())
 }
 
+/// Have reads wait for input again where the open file has them fail, as another program can
+/// leave it. False means that this was not so, or cannot change.
+pub fn wait_again(fd: i32) -> bool {
+    let blocked = crate::OpenFlags::NONBLOCK as i32;
+    flags(fd).is_ok_and(|(status, _)| {
+        status & blocked != 0 && set_flags(fd, status & !blocked).is_ok()
+    })
+}
+
 /// Return unread bytes to a seekable file. A pipe or terminal fails.
 pub fn seek_back(fd: i32, count: usize) -> io::Result<()> {
     const SEEK_CUR: i32 = 1;
@@ -774,4 +783,14 @@ pub fn set_limit(which: Limit, values: [Option<u64>; 2]) -> io::Result<()> {
 /// The home directory in a user's account entry.
 pub fn home_directory(name: &[u8]) -> Option<Vec<u8>> {
     Some(crate::accounts::user(name)?.home)
+}
+
+/// End this process at once, as a copy of a shell does. Nothing that std or the C library
+/// keeps for the end runs, so text that a buffer of theirs holds is lost.
+pub fn leave(status: i32) -> ! {
+    extern "C" {
+        fn _exit(status: i32) -> !;
+    }
+    // SAFETY: _exit(2) takes an integer, and runs nothing of the caller's.
+    unsafe { _exit(status) }
 }

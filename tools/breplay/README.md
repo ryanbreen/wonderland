@@ -132,6 +132,7 @@ all before it starts.
 | tar | cat for command, child-ignore, and child-reset, ln for check-link, gzip for filter, and lzop for lzop |
 | vi, ex | tr |
 | bash, psh | cat, env, kill, and sleep, and more for the cases of psh that start with `more` |
+| dash | cat, env, kill, and sleep, and the small tools that scripts use, such as grep, ls, sed, and sort |
 | watch | echo, touch, or cat |
 | kill, renice | cat |
 | split | cat for the two filters that invoke it |

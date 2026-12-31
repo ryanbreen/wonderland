@@ -1,0 +1,53 @@
+#1
+{prog}: 1: shift: can't shift that many
+#2
+#3
+{prog}: 1: shift: Illegal number: abc
+#4
+{prog}: 1: shift: Illegal number: -1
+#5
+#6
+#7
+{prog}: 1: break: Illegal number: 0
+#8
+{prog}: 1: break: Illegal number: x
+#9
+#10
+#11
+{prog}: 1: return: Illegal number: x
+#12
+{prog}: 1: exit: Illegal number: x
+#13
+{prog}: 1: exit: Illegal number: -1
+#14
+#15
+#16
+#17
+#18
+#19
+{prog}: 1: : Permission denied
+#20
+{prog}: 1: shift: can't shift that many
+#21
+{prog}: 1: shift: Illegal number: x
+#22
+#23
+{prog}: 1: exit: Illegal number: abc
+#24
+#25
+{prog}: 1: break: Illegal number: x
+#26
+{prog}: 1: return: Illegal number: x
+#27
+{prog}: 1: shift: Illegal number: -1
+#28
+#29
+{prog}: 1: exit: Illegal number: --
+#30
+{prog}: 1: Syntax error: "!" unexpected
+#31
+2
+#32
+{prog}: 1: Syntax error: word unexpected (expecting "do")
+#33
+#34

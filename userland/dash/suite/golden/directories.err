@@ -1,0 +1,10 @@
+#1
+#2
+{prog}: 1: cd: Illegal option -z
+#3
+{prog}: 1: ./f: Syntax error: "fi" unexpected
+#4
+{prog}: 2: nosuch1: not found
+{prog}: 1: eval: nosuch2: not found
+{prog}: 2: cd: can't cd to /nosuch3
+{prog}: 8: nosuch4: not found
