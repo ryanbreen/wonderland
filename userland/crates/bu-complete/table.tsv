@@ -752,7 +752,7 @@ telinit		-e: --help -t:- --version
 telnet	host	-4 -6 -8 -? -a -b: --binary --binary-output --bind= -c -d --debug --disable-auth= -E -e:- --encrypt --escape=- --help --ipv4 --ipv6 -K -k: -L -l:user --login -n:file --no-escape --no-login --no-rc -r --realm= --rlogin --trace=file --user=user --version -X: -x
 telnetd		-? -a:- --authmode=- -D? --debug? -h --help --no-hostinfo -V --version
 test		-a -b -c -d -e -ef -eq -f -G -g -ge -gt -h --help -k -L -le -lt -N:file -n -ne -nt -O -o -ot -p -r -S -s -t -u --version -w -x -z
-tftp	host	-4 -6 -c --help -m:- -V -v --version
+tftp	host	-4 -6 -c --help -l -m:- -R: -V -v --version
 tftpd		-4 -6 -a: --address= -B:- --blocksize=- -c --create --foreground --help --ipv4 --ipv6 -L -l --listen -m:file --map-file=file -P:file -p --permissive --pidfile=file --port-range= -R: -r: --refuse= --retransmit= -s --secure -T: -t:- --timeout=- -U:- -u:user --umask=- --user=user -V -v --verbose --verbosity=- --version
 tic	=captoinfo
 time	command	-a --append -f:- --format=- --help -o:file --output=file -p --portability -q --quiet -v --verbose --version
