@@ -13,7 +13,7 @@ use bu_pgp::{
     key::PublicKey,
     keyblock::Keyblock,
     private::{first, unpadded, Holder, Make},
-    say::{day, hex, shown, Failure, Result},
+    say::{day, hex, shown, unhex, Failure, Result},
     sexp::{atom, pair, Item},
     store::{self, Loose},
 };
@@ -86,6 +86,10 @@ impl Said {
     pub fn note(&self, name: &str) -> Option<&str> {
         let mut all = self.notes.iter().rev();
         all.find(|own| own.0 == name).map(|own| &own.1[..])
+    }
+    /// All that the agent said on the way.
+    pub fn notes(&self) -> &[(String, String)] {
+        &self.notes
     }
 }
 fn none() -> Failure {
@@ -203,9 +207,16 @@ impl Link {
                 }
                 Heard::Inquire(word @ ("PASSPHRASE" | "NEW_PASSPHRASE"), _) => {
                     let is_new = call.is_new || word == "NEW_PASSPHRASE";
-                    let prompt = match is_new {
-                        true => call.prompt.replacen("Passphrase", "New passphrase", 1),
-                        false => call.prompt.clone(),
+                    // The agent says so where it wants the PIN of a card.
+                    let pin = notes.iter().position(|own| own.0 == "SETPROMPT");
+                    let prompt = match pin.map(|at| notes.remove(at).1) {
+                        Some(own) => {
+                            let mut text = Vec::new();
+                            plain_text(own.as_bytes(), &mut text);
+                            shown(&text)
+                        }
+                        None if is_new => call.prompt.replacen("Passphrase", "New passphrase", 1),
+                        None => call.prompt.clone(),
                     };
                     match desk.secret(&prompt, is_new, 1) {
                         Ok(Some(own)) => Reply::Data(own),
@@ -339,6 +350,12 @@ impl Link {
         self.ask(format!("DELETE_KEY --force {}", hex(&grip)))
             .map(|_| ())
     }
+    /// Which card has a key, by its serial number, as the agent says. None for another key.
+    pub fn card_of(&self, key: &PublicKey) -> Option<Vec<u8>> {
+        let own = self.facts(&hex(&key.keygrip()?));
+        let is_card = own.get(1).is_some_and(|own| own == "T");
+        unhex(own.get(2).filter(|_| is_card)?.as_bytes())
+    }
     /// What the agent says about a key.
     fn facts(&self, grip: &str) -> Vec<String> {
         let own = self.ask(format!("KEYINFO {grip}")).unwrap_or_default();
@@ -413,7 +430,7 @@ impl Held {
         )
     }
     /// A command that names the key itself.
-    fn by_name(&self, line: String) -> Result<Said> {
+    pub fn by_name(&self, line: String) -> Result<Said> {
         self.command(vec![self.about.text.clone(), line], None)
     }
     fn command(&self, lines: Vec<String>, data: Option<(&str, &[u8])>) -> Result<Said> {
@@ -484,6 +501,10 @@ impl Holder for Held {
         let all = ["a", "b"].iter().zip(numbers);
         let all = all.map(|(name, own)| pair(name, positive(own))).collect();
         let own = self.decrypted(name, all)?;
+        // A card takes the bytes away that fill the number up.
+        if own.note("PADDING") == Some("0") {
+            return Ok(Some(own.data));
+        }
         Ok(unpadded(&own.data))
     }
 }
@@ -587,12 +608,35 @@ impl Gpg {
         key: &PublicKey,
         nonce: &mut String,
     ) -> Result<Vec<u8>> {
+        match self.given_away(block, key, nonce, false)? {
+            Loose::Open(own) => {
+                let mut own = own;
+                own.key = key.clone();
+                own.packet(None, store::COUNT)
+            }
+            Loose::Locked(own) => {
+                let mut out = key.body.clone();
+                own.write(&mut out);
+                Ok(out)
+            }
+        }
+    }
+    /// The private part of a key as the agent gives it away: `open`, once its user has said the
+    /// passphrase, or else with the passphrase around it.
+    pub fn given_away(
+        &self,
+        block: &Keyblock,
+        key: &PublicKey,
+        nonce: &mut String,
+        open: bool,
+    ) -> Result<Loose> {
         let link = &self.link;
         let held = Held::new(link, key, self.asked_as("export", block, key))?;
         let wrap_key = link.ask("KEYWRAP_KEY --export".into())?.data;
         // The numbers of a key without a passphrase come as they are.
         let form = match link.facts(&held.grip).get(5).map(|own| &own[..]) {
             Some("C") => "",
+            _ if open => "",
             _ => " --openpgp",
         };
         let cache = match nonce.is_empty() {
@@ -607,21 +651,12 @@ impl Gpg {
         let raw = wrap::unwrap(&Aes::new(&wrap_key), &own.data).map(Secret);
         let list = raw.and_then(|own| Item::read(&own)).ok_or_else(odd)?;
         let (own, part) = store::unpacked(&list)?;
-        if own.numbers != key.numbers {
+        // On a NIST curve nothing says whether the key signs or encrypts, which has a number more.
+        let mut numbers = own.numbers.iter().zip(&key.numbers);
+        if own.numbers.is_empty() || !numbers.all(|(a, b)| a == b) {
             return Err(odd());
         }
-        match part {
-            Loose::Open(own) => {
-                let mut own = own;
-                own.key = key.clone();
-                own.packet(None, store::COUNT)
-            }
-            Loose::Locked(own) => {
-                let mut out = key.body.clone();
-                own.write(&mut out);
-                Ok(out)
-            }
-        }
+        Ok(part)
     }
     /// Ask for a new passphrase of each of these keys. An error names the ones that have it.
     pub fn new_passphrases(&self, block: &Keyblock, keys: &[&PublicKey]) -> Result<()> {

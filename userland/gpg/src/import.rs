@@ -591,7 +591,7 @@ impl Gpg {
     ) -> Result<()> {
         let Some(secret) = secret else { return Ok(()) };
         let id = block.primary.long_id();
-        let (mut new, mut old) = (false, false);
+        let (mut new, mut old, mut carded) = (false, false, false);
         for own in &secret {
             // A subkey that its key does not answer for is not there any more.
             let key = &own.key;
@@ -602,7 +602,10 @@ impl Gpg {
                 private::Part::Open(own) => store::guarded(&own, b"").map(Some),
                 private::Part::Locked(own) => store::kept(key, &own).map(Some),
                 private::Part::Missing => Ok(None),
-                private::Part::Card => Err(Failure::new("the key is in a card", 84)),
+                private::Part::Card => {
+                    carded = true;
+                    Ok(None)
+                }
             });
             let done = raw.and_then(|raw| {
                 let put = |raw: Secret| self.store.put(key, &raw, store::Over::Nothing);
@@ -619,13 +622,20 @@ impl Gpg {
                 )),
             }
         }
+        if carded {
+            self.con.info(format_args!(
+                "key {id}: its private part is in a card, and --card-status makes that card known"
+            ));
+        }
         let count = &mut batch.rings[ring].count;
         count.new_private += usize::from(new);
         count.old_private += usize::from(old);
-        if new || old {
+        if new || old || carded {
             self.checker().look(&block, 0);
             self.con.claim(Some(ring));
-            self.con.info(format_args!("key {id}: secret key imported"));
+            if new || old {
+                self.con.info(format_args!("key {id}: secret key imported"));
+            }
             let flags = 16 + usize::from(new);
             let hex = block.primary.hex();
             self.con.status(format!("IMPORT_OK {flags} {hex}"));

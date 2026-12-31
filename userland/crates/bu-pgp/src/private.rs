@@ -291,6 +291,15 @@ pub fn empty(key: &PublicKey) -> Vec<u8> {
     out.extend(b"\xff\x00\x65\x00GNU\x01");
     out
 }
+/// The body of a packet for a key that is in a card, which has this serial number.
+pub fn in_card(key: &PublicKey, serial: &[u8]) -> Vec<u8> {
+    let mut out = key.body.clone();
+    let serial = &serial[..serial.len().min(16)];
+    out.extend(b"\xff\x00\x65\x00GNU\x02");
+    out.push(serial.len() as u8);
+    out.extend(serial);
+    out
+}
 impl Part {
     /// What is behind the public part of a key.
     pub fn read(key: &PublicKey, raw: &[u8]) -> Result<Self> {

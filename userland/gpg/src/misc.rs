@@ -311,7 +311,7 @@ impl Gpg {
         stop(&self.con, text)
     }
 }
-fn random(count: usize) -> Result<Vec<u8>> {
+pub fn random(count: usize) -> Result<Vec<u8>> {
     let mut own = vec![0; count];
     let mut at = 0;
     while at < count {

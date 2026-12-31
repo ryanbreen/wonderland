@@ -4,6 +4,7 @@ use bu_pgp::{
     files,
     ring::{make, Entry, Kind, Ring, Rings, Who},
     say::{shown, Console, Failure, Result},
+    store::Form,
     trust::{Model, Trust},
 };
 use std::{
@@ -172,6 +173,17 @@ impl Gpg {
     /// Whether the private part of a key is here, or in an agent that runs already.
     pub fn has(&self, key: &bu_pgp::key::PublicKey) -> bool {
         self.store.has(key) || self.link.has(key)
+    }
+    /// Which card has the private part of a key, by its serial number.
+    pub fn card_of(&self, key: &bu_pgp::key::PublicKey) -> Option<Vec<u8>> {
+        match self.store.read(key) {
+            Ok(Some(kept)) => match kept.form {
+                Form::Card(own) => Some(own.serial),
+                _ => None,
+            },
+            Ok(None) if self.link.has(key) => self.link.card_of(key),
+            _ => None,
+        }
     }
     /// Whether there is a private key for any part of a key.
     pub fn has_private(&self, block: &bu_pgp::keyblock::Keyblock) -> bool {

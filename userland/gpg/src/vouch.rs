@@ -1,7 +1,8 @@
 //! Signatures over the names of a key, by which one says whose key it is: --sign-key,
 //! --lsign-key, --quick-sign-key, --quick-lsign-key, and --quick-revoke-sig.
 use crate::{
-    certify::{self, Owner},
+    certify::{self, Owner, Vouch},
+    export::is_local,
     generate,
     signing::Signer,
     unlock::no_private,
@@ -17,10 +18,46 @@ use bu_pgp::{
 use std::ffi::OsString;
 
 /// A new signature: over which name, and whether it takes the place of one for oneself alone.
-struct Vouched {
+pub struct Vouched {
     name: Vec<u8>,
     sig: Signature,
     instead: Option<Vec<u8>>,
+}
+impl Vouched {
+    /// Add it to its key.
+    pub fn put(self, block: &mut Keyblock) {
+        // Somebody else may have deleted the name in the meantime.
+        let user = block.users.iter_mut().find(|own| own.name == self.name);
+        if let Some(user) = user {
+            user.sigs
+                .retain(|own| Some(&own.body) != self.instead.as_ref());
+            user.sigs.push(self.sig);
+        }
+    }
+}
+/// How somebody vouches for a key.
+#[derive(Clone, Default)]
+pub struct How {
+    /// Without a question.
+    pub quick: bool,
+    /// Somebody has to say how far the owner of the key may vouch for others.
+    pub trusts: bool,
+    pub word: Vouch,
+}
+impl How {
+    /// As the name of a command has it.
+    fn of(command: &str, quick: bool) -> Self {
+        let local = command.ends_with("lsign-key");
+        let word = Vouch {
+            local,
+            ..Vouch::default()
+        };
+        Self {
+            quick,
+            trusts: false,
+            word,
+        }
+    }
 }
 
 impl Gpg {
@@ -94,7 +131,7 @@ impl Gpg {
         Ok(())
     }
     /// The names of a key that its owner stands by.
-    fn names_of(&self, block: &Keyblock, state: &State) -> Vec<usize> {
+    pub fn names_of(&self, block: &Keyblock, state: &State) -> Vec<usize> {
         let now = self.rules.now;
         let all = (0..block.users.len()).filter(|at| {
             let own = &state.users[*at];
@@ -104,7 +141,7 @@ impl Gpg {
         all.collect()
     }
     /// The last word of a key about a name of another one.
-    fn last_word<'a>(
+    pub fn last_word<'a>(
         &self,
         block: &'a Keyblock,
         at: usize,
@@ -137,13 +174,33 @@ impl Gpg {
         wanted: &[usize],
         quick: bool,
     ) -> Result<bool> {
+        let how = How::of(self.set.command, quick);
+        let done = self.vouches(block, state, wanted, &how)?;
+        if done.is_empty() {
+            return Ok(false);
+        }
+        self.altered(&block.primary.fingerprint, |_, block| {
+            done.into_iter().for_each(|own| own.put(block));
+            Ok(())
+        })?;
+        self.has_new_word()?;
+        Ok(true)
+    }
+    /// The signatures of all that sign, or none where one of them cannot.
+    pub fn vouches(
+        &self,
+        block: &Keyblock,
+        state: &State,
+        wanted: &[usize],
+        how: &How,
+    ) -> Result<Vec<Vouched>> {
         let Ok(signers) = self.signers(CERTIFIES) else {
             self.con.set_failed();
-            return Ok(false);
+            return Ok(Vec::new());
         };
         let mut done = Vec::new();
         for by in &signers {
-            match self.vouched(block, state, wanted, by, quick) {
+            match self.vouched(block, state, wanted, by, how) {
                 Ok(own) => done.extend(own),
                 Err(e) if e.code == crate::STOPPED => return Err(e),
                 Err(e) => {
@@ -151,30 +208,14 @@ impl Gpg {
                     self.con.error(&text);
                     self.con.status(format!("ERROR keysig {}", e.code));
                     self.con.error(&text);
-                    return Ok(false);
+                    return Ok(Vec::new());
                 }
             }
         }
-        if done.is_empty() {
-            return Ok(false);
-        }
-        self.altered(&block.primary.fingerprint, |_, block| {
-            for new in done {
-                // Somebody else may have deleted the name in the meantime.
-                let user = block.users.iter_mut().find(|own| own.name == new.name);
-                if let Some(user) = user {
-                    user.sigs
-                        .retain(|own| Some(&own.body) != new.instead.as_ref());
-                    user.sigs.push(new.sig);
-                }
-            }
-            Ok(())
-        })?;
-        self.has_new_word()?;
-        Ok(true)
+        Ok(done)
     }
     /// What somebody says of a key decides which others are believed.
-    fn has_new_word(&self) -> Result<()> {
+    pub fn has_new_word(&self) -> Result<()> {
         let is_there = self.trust.borrow().is_there && !self.set.dry_run;
         match is_there {
             true => self.trust.borrow_mut().set_stale(),
@@ -188,9 +229,9 @@ impl Gpg {
         state: &State,
         wanted: &[usize],
         by: &Signer,
-        quick: bool,
+        how: &How,
     ) -> Result<Vec<Vouched>> {
-        let local = self.set.command.ends_with("lsign-key");
+        let (quick, local) = (how.quick, how.word.local);
         let id = by.key().long_id();
         if state.primary.is_expired(self.rules.now) {
             self.con.log("This key has expired!  Unable to sign.");
@@ -234,7 +275,14 @@ impl Gpg {
             false => self.set.cert_level,
         };
         if !quick || self.con.verbose.get() > 0 {
-            self.shown_before(block, state, names.iter().map(|own| own.0), local);
+            self.shown_before(block, state, names.iter().map(|own| own.0), &how.word);
+        }
+        let mut word = how.word.clone();
+        if how.trusts {
+            let Some(own) = self.ask_trust()? else {
+                return Ok(Vec::new());
+            };
+            word.trust = Some(own);
         }
         if !quick && !self.set.yes {
             let name = shown(&by.block.name(&self.state_of(&by.block)));
@@ -253,7 +301,7 @@ impl Gpg {
             let user = &block.users[at];
             let notes = (&self.set.cert_notes[..], &self.set.cert_pages[..]);
             let subs = self.says(by, Some(&block.primary), end, notes);
-            let sig = certify::vouched(block, &owner, user, 0x10 + level, last, subs, local)?;
+            let sig = certify::vouched(block, &owner, user, 0x10 + level, last, subs, &word)?;
             let kind = bu_pgp::algorithm::name(by.key().algorithm);
             self.con.verbose(format_args!(
                 "{kind}/{} signature from: \"{id} {}\"",
@@ -267,6 +315,37 @@ impl Gpg {
             });
         }
         Ok(done)
+    }
+    /// How far the owner of a key may vouch for others: the steps, the weight, and the domain.
+    fn ask_trust(&self) -> Result<Option<(u8, u8, String)>> {
+        self.person(TRUSTS);
+        let amount = loop {
+            let own = self.line("trustsig_prompt.trust_value", "Your choice? ")?;
+            match own.as_deref() {
+                None => return Ok(None),
+                Some("1") => break 60,
+                Some("2") => break 120,
+                Some(_) => self.person("There is no such choice."),
+            }
+        };
+        self.person("\nHow many steps far? With 1, only the keys that this owner signs count. With 2, their\nowners may vouch for others as well, and so on.\n");
+        let depth = loop {
+            let own = self.line("trustsig_prompt.trust_depth", "Steps, from 1 to 255: ")?;
+            let Some(own) = own else { return Ok(None) };
+            match own.parse() {
+                Ok(own @ 1..=255_u8) => break own,
+                _ => self.person("This is no such number."),
+            }
+        };
+        self.person("\nFor mail addresses in one domain alone? Then name it.\n");
+        loop {
+            let own = self.line("trustsig_prompt.trust_regexp", "Domain, or nothing: ")?;
+            let Some(own) = own else { return Ok(None) };
+            match own.contains(char::is_whitespace) || own.contains(char::is_control) {
+                false => return Ok(Some((depth, amount, own))),
+                true => self.person("This is no domain."),
+            }
+        }
     }
     /// How well somebody looked whose key it is.
     fn level(&self) -> Result<u8> {
@@ -290,7 +369,7 @@ impl Gpg {
         block: &Keyblock,
         state: &State,
         names: impl Iterator<Item = usize>,
-        local: bool,
+        how: &Vouch,
     ) {
         let key = &block.primary;
         let end = match state.primary.expires {
@@ -306,8 +385,11 @@ impl Gpg {
         ));
         names.for_each(|at| self.person(format_args!("     {}", shown(&block.users[at].told()))));
         self.person("");
-        if local {
+        if how.local {
             self.person("The signature is for you alone: no export has it.\n");
+        }
+        if how.fixed {
+            self.person("The signature can never be taken back.\n");
         }
     }
 
@@ -382,7 +464,7 @@ impl Gpg {
         let mut done = Vec::new();
         for (at, last) in all {
             let user = &block.users[at];
-            let sig = certify::taken_back(&block, &owner, user, last, is_local(last))?;
+            let sig = certify::taken_back(&block, &owner, user, last, (0, b""))?;
             done.push((user.name.clone(), sig));
         }
         self.altered(&block.primary.fingerprint, |_, block| {
@@ -403,11 +485,13 @@ fn is_called(block: &Keyblock, at: usize, who: &Who) -> bool {
     own.users.push(block.users[at].clone());
     !matches!(who, Who::Id(_) | Who::Exactly(_) | Who::Grip(_)) && who.fits(&own).is_some()
 }
-/// Whether a signature stays with whoever made it.
-fn is_local(sig: &Signature) -> bool {
-    sig.sub(bu_pgp::signature::sub::EXPORTABLE) == Some(&[0])
-}
 
+const TRUSTS: &str = "\
+How far do you trust the owner of this key to check whose keys others are?
+
+  1  a little
+  2  fully
+";
 const LEVELS: &str = "\
 How well did you check that this key belongs to whoever is named on it?
 

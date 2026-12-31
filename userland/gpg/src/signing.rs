@@ -52,6 +52,14 @@ pub struct Note {
     pub name: Vec<u8>,
     pub text: Vec<u8>,
 }
+impl Note {
+    /// Into a signature, with the text as it is there.
+    pub fn write(&self, text: &[u8], to: &mut Subs) {
+        let sizes = [self.name.len() as u16, text.len() as u16].map(u16::to_be_bytes);
+        let body = [&[0x80, 0, 0, 0][..], &sizes.concat(), &self.name, text].concat();
+        to.any(sub::NOTATION, self.critical, &body);
+    }
+}
 /// The digests that the signatures over some data need.
 struct Tally(Vec<(Hash, Beside)>);
 impl Tally {
@@ -287,10 +295,7 @@ impl Gpg {
         }
         let (key, main) = (by.key(), &by.block.primary);
         for own in notes.iter().rev() {
-            let text = expanded(&own.text, over, key, main);
-            let sizes = [own.name.len() as u16, text.len() as u16].map(u16::to_be_bytes);
-            let body = [&[0x80, 0, 0, 0][..], &sizes.concat(), &own.name, &text].concat();
-            subs.any(sub::NOTATION, own.critical, &body);
+            own.write(&expanded(&own.text, over, key, main), &mut subs);
         }
         for own in pages.iter().rev() {
             let text = expanded(&own.text, over, key, main);

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 bu-assuan = { path = "../crates/bu-assuan" }
+bu-card = { path = "../crates/bu-card" }
 bu-cipher = { path = "../crates/bu-cipher" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-dns = { path = "../crates/bu-dns" }
@@ -15,11 +16,13 @@ bu-idn = { path = "../crates/bu-idn" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-pgp = { path = "../crates/bu-pgp" }
 bu-secret = { path = "../crates/bu-secret" }
+bu-ssh = { path = "../crates/bu-ssh" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-tls = { path = "../crates/bu-tls" }
 
 [dev-dependencies]
 bu-damage = { path = "../crates/bu-damage" }
+bu-testcard = { path = "../crates/bu-testcard" }
 gpg-agent = { path = "../gpg-agent" }
 pinentry = { path = "../pinentry" }
 

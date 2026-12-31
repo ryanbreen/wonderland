@@ -1,5 +1,6 @@
 //! New keys: in one step with --quick-generate-key, from a file with --batch, and with questions.
 use crate::{
+    agent::{About, Held},
     certify::{self, Facts, Likes, Owner},
     stop, Gpg, STOPPED,
 };
@@ -8,11 +9,12 @@ use bu_pgp::{
     armor::Writer,
     files,
     key::PublicKey,
-    keyblock::{Keyblock, Subkey, User, AUTHENTICATES, CERTIFIES, ENCRYPTS, SIGNS},
+    keyblock::{merged, Keyblock, Subkey, User, AUTHENTICATES, CERTIFIES, ENCRYPTS, SIGNS},
     packet::{tag, written},
     private::{Holder, Make, Private},
     ring::{Entry, Stored, Who},
     say::{day, now, seconds, shown, unhex, Failure, Result},
+    sexp::{atom, Item},
     store::{self, Over},
 };
 use bu_secret::Secret;
@@ -20,7 +22,7 @@ use std::{
     ffi::{OsStr, OsString},
     io::{Read, Write},
     os::unix::fs::DirBuilderExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
 };
 
@@ -31,7 +33,7 @@ const USUAL: u32 = 3 * 365 * DAY as u32;
 fn value() -> Failure {
     Failure::new("Invalid value", (2 << 24) + 55)
 }
-fn wrong_use() -> Failure {
+pub fn wrong_use() -> Failure {
     Failure::new("Wrong key usage", (2 << 24) + 125)
 }
 fn unknown_curve() -> Failure {
@@ -78,7 +80,7 @@ pub fn end(text: &str, created: u32) -> Result<Option<u32>> {
     }
 }
 /// What a list like "sign,cert" says. None for nothing or a word that is none.
-fn usage(text: &str) -> Option<u8> {
+pub fn usage(text: &str) -> Option<u8> {
     let mut own = 0;
     for word in text.split([',', ' ', '\t']).filter(|own| !own.is_empty()) {
         own |= match &word.to_ascii_lowercase()[..] {
@@ -91,6 +93,16 @@ fn usage(text: &str) -> Option<u8> {
     }
     (own != 0).then_some(own)
 }
+/// Write a file that only its owner can read, whole or not at all.
+pub fn private_file(path: &Path, text: &[u8]) -> Result<()> {
+    let place = bu_pgp::ring::beside(path)?;
+    let (scratch, mut file) = bu_sys::ScratchFile::create(place.clone())?;
+    file.write_all(text)?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&place, path)?;
+    Ok(scratch.keep()?)
+}
 /// What a kind of key can do.
 fn able(make: Make) -> u8 {
     match make {
@@ -101,7 +113,7 @@ fn able(make: Make) -> u8 {
 }
 /// A kind of key by its name, like rsa3072 or nistp256, for this use. A curve that only does one
 /// thing decides itself.
-fn kind(text: &str, uses: Option<u8>) -> Result<Make> {
+pub fn kind(text: &str, uses: Option<u8>) -> Result<Make> {
     let lower = text.to_ascii_lowercase();
     if let Some(own) = lower.strip_prefix("rsa") {
         let own = match own {
@@ -137,16 +149,29 @@ fn size(own: usize) -> usize {
     own.clamp(1024, 4096).next_multiple_of(32)
 }
 
+/// Where the private part of a new key comes from.
+#[derive(Clone)]
+pub enum Source {
+    New(Make),
+    /// The card makes it, in the place with this number.
+    Card(u8),
+    /// A new key that goes into the card, of which a copy stays in a file.
+    Copied(Make, u8),
+    /// It is there already, and this program has a key for it already or none.
+    There(Box<PublicKey>),
+}
+/// A subkey with what it is for.
+pub type Sub = (Source, u8);
 /// What a new key is to be.
-struct Plan {
-    make: Make,
-    usage: u8,
-    sub: Option<(Make, u8)>,
+pub struct Plan {
+    pub make: Source,
+    pub usage: u8,
+    pub subs: Vec<(Source, u8)>,
     created: u32,
-    expires: Option<u32>,
-    sub_expires: Option<u32>,
-    name: Vec<u8>,
-    likes: Likes,
+    pub expires: Option<u32>,
+    pub sub_expires: Option<u32>,
+    pub name: Vec<u8>,
+    pub likes: Likes,
     server: Option<String>,
     revoker: Option<(u8, Vec<u8>, bool)>,
     handle: String,
@@ -159,11 +184,11 @@ fn on(name: &str) -> Make {
     Curve::named(name).map_or(Make::Rsa(3072), make)
 }
 impl Plan {
-    fn new(created: u32) -> Self {
+    pub fn new(created: u32) -> Self {
         Self {
-            make: on("ed25519"),
+            make: Source::New(on("ed25519")),
             usage: SIGNS | CERTIFIES,
-            sub: Some((on("cv25519"), ENCRYPTS)),
+            subs: vec![(Source::New(on("cv25519")), ENCRYPTS)],
             created,
             expires: None,
             sub_expires: None,
@@ -181,7 +206,6 @@ pub fn time() -> u32 {
 }
 /// The kinds and uses that the words of a command name, the second one for a subkey.
 fn algorithms(text: &str, uses: &str) -> Result<(Make, u8, Option<(Make, u8)>)> {
-    let usual = Plan::new(0);
     let wanted = match uses {
         "" | "default" | "-" => None,
         own => Some(usage(own).ok_or_else(wrong_use)?),
@@ -190,10 +214,10 @@ fn algorithms(text: &str, uses: &str) -> Result<(Make, u8, Option<(Make, u8)>)> 
         text,
         "" | "default" | "-" | "future-default" | "futuredefault"
     ) {
-        let sub = usual.sub.filter(|_| wanted.is_none());
-        let own = wanted.unwrap_or(usual.usage) | CERTIFIES;
-        return match own & !able(usual.make) {
-            0 => Ok((usual.make, own, sub)),
+        let sub = wanted.is_none().then_some((on("cv25519"), ENCRYPTS));
+        let own = wanted.unwrap_or(SIGNS) | CERTIFIES;
+        return match own & !able(on("ed25519")) {
+            0 => Ok((on("ed25519"), own, sub)),
             _ => Err(wrong_use()),
         };
     }
@@ -221,6 +245,18 @@ fn algorithms(text: &str, uses: &str) -> Result<(Make, u8, Option<(Make, u8)>)> 
     let (make, own) = one(first, true)?;
     let sub = second.map(|text| one(text, false)).transpose()?;
     Ok((make, own, sub))
+}
+/// A key on a curve that signs or encrypts, as it is used.
+pub fn used(key: PublicKey, usage: u8) -> Result<PublicKey> {
+    if key.algorithm != algorithm::ECDSA || usage & ENCRYPTS == 0 {
+        return Ok(key);
+    }
+    if usage & !ENCRYPTS != 0 {
+        return Err(wrong_use());
+    }
+    let own = store::public(&key).map(|own| Item::List(vec![atom("public-key"), Item::List(own)]));
+    let own = own.and_then(|own| store::dated(&own, key.created, true));
+    own.ok_or_else(wrong_use)
 }
 /// The kind and the use of a subkey.
 pub fn subkey(text: &str, uses: &str) -> Result<(Make, u8)> {
@@ -257,7 +293,7 @@ impl Gpg {
             false => Err(Failure::new("File exists", 33_587_235)),
         }
     }
-    fn made(&mut self, plan: Plan) -> Result<Keyblock> {
+    pub fn made(&mut self, plan: Plan) -> Result<Keyblock> {
         let mut keys = Vec::new();
         let done = self.built(plan, &mut keys);
         if done.is_err() {
@@ -278,13 +314,36 @@ impl Gpg {
         // The agent makes the key itself, and has the passphrase for the next signatures.
         let mut maker = None;
         let mut word = plan.word;
-        if word.is_none() && !self.set.dry_run && self.asks_agent() {
+        let mut all = std::iter::once(&plan.make).chain(plan.subs.iter().map(|own| &own.0));
+        if all.all(|own| matches!(own, Source::Card(_) | Source::There(_))) {
+            word = Some(Secret(Vec::new()));
+        } else if word.is_none() && !self.set.dry_run && self.asks_agent() {
             maker = Some(self.key_maker(format!("Passphrase for the key \"{name}\"")));
         } else if word.is_none() {
             word = Some(self.word_for(&format!("the key \"{name}\""))?);
         }
         let mut privates = Vec::new();
-        let mut make = |make: Make, main: Option<&PublicKey>| -> Result<Rc<dyn Holder>> {
+        let mut make = |from: &Source, usage: u8, main: Option<&PublicKey>| {
+            let make = match from {
+                Source::New(own) => *own,
+                Source::Copied(own, place) => {
+                    let Some(maker) = &mut maker else {
+                        return Err(crate::unlock::no_private());
+                    };
+                    let own = maker.make(*own, plan.created, &name, main)?;
+                    return Ok(self.into_card(own, *place, &name)? as Rc<dyn Holder>);
+                }
+                Source::Card(place) => {
+                    let encrypts = usage & ENCRYPTS != 0;
+                    let key = self.key_of_card(*place, plan.created, encrypts)?;
+                    let about = About::new("unlock", &name, &key, main.unwrap_or(&key));
+                    return Ok(Rc::new(Held::new(&self.link, &key, about)?) as _);
+                }
+                Source::There(key) => {
+                    let about = About::new("unlock", &name, key, main.unwrap_or(key));
+                    return Ok(Rc::new(Held::new(&self.link, key, about)?) as _);
+                }
+            };
             Ok(match &mut maker {
                 Some(own) => {
                     let own = own.make(make, plan.created, &name, main)?;
@@ -298,7 +357,7 @@ impl Gpg {
                 }
             })
         };
-        let primary = make(plan.make, None)?;
+        let primary: Rc<dyn Holder> = make(&plan.make, plan.usage, None)?;
         let by = Owner {
             own: &*primary,
             hash: self.set.cert_hash,
@@ -322,8 +381,8 @@ impl Gpg {
         let sig = certify::name(&block, &by, &user, plan.created, &facts)?;
         user.sigs.push(sig);
         block.users.push(user);
-        if let Some((kind, usage)) = plan.sub {
-            let own = make(kind, Some(primary.key()))?;
+        for (from, usage) in plan.subs {
+            let own = make(&from, usage, Some(primary.key()))?;
             let sig = certify::subkey(&block, &by, &*own, plan.created, usage, plan.sub_expires)?;
             block.subkeys.push(Subkey {
                 key: own.key().clone(),
@@ -340,10 +399,24 @@ impl Gpg {
         }
         let ring = &mut self.rings.0[at];
         ring.lock()?;
+        // A key that is in a card can be in the ring already. Then it gets another name.
+        let print = &block.primary.fingerprint;
+        let is_same = |own: &Entry| matches!(own, Entry::Key(own) if own.block.primary.fingerprint == *print);
+        let same = ring.entries.iter().position(is_same);
+        if let Some(Entry::Key(own)) = same.map(|own| &ring.entries[own]) {
+            let mut whole = own.block.clone();
+            merged(&mut whole, block);
+            block = whole;
+        }
         let new = Stored::new(block.clone(), ring.kind);
-        let new = new.inspect_err(|_| ring.unlock())?;
-        ring.entries.push(Entry::Key(new));
+        let new = Entry::Key(new.inspect_err(|_| ring.unlock())?);
+        match same {
+            Some(own) => ring.entries[own] = new,
+            None => ring.entries.push(new),
+        }
         ring.save()?;
+        // The questions may have taken some time.
+        self.rules.now = now();
         // From here on the key is there, whatever else may fail.
         keys.clear();
         self.trust_owner(&block.primary.fingerprint, bu_pgp::trust::level::ULTIMATE)?;
@@ -378,13 +451,7 @@ impl Gpg {
         text.extend(BEHIND.bytes());
         text.extend(self.revocation_text(&sig.body));
         let path = folder.join(format!("{}.rev", block.primary.hex()));
-        let place = bu_pgp::ring::beside(&path)?;
-        let (scratch, mut file) = bu_sys::ScratchFile::create(place.clone())?;
-        file.write_all(&text)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&place, &path)?;
-        scratch.keep()?;
+        private_file(&path, &text)?;
         let name = shown(path.as_os_str().as_encoded_bytes());
         self.con
             .info(format_args!("revocation certificate stored as '{name}'"));
@@ -394,21 +461,25 @@ impl Gpg {
     pub fn revocation_text(&self, body: &[u8]) -> Vec<u8> {
         let mut raw = Vec::new();
         written(tag::SIGNATURE, body, &mut raw);
+        self.armored_key(&raw, "Comment: This is a revocation certificate")
+    }
+    /// Packets in the armor of a public key, with a line about them.
+    pub fn armored_key(&self, raw: &[u8], note: &str) -> Vec<u8> {
         let mut out = Vec::new();
-        let mut headers = vec!["Comment: This is a revocation certificate".to_owned()];
+        let mut headers = vec![note.to_owned()];
         headers.extend(self.headers());
         let mut own = Writer::new("PUBLIC KEY BLOCK", &headers, &mut out);
-        own.add(&raw, &mut out);
+        own.add(raw, &mut out);
         own.finish(&mut out);
         out
     }
-    fn created(&self, block: &Keyblock, handle: &str) {
+    pub fn created(&self, block: &Keyblock, handle: &str) {
         let kind = if block.subkeys.is_empty() { 'P' } else { 'B' };
         let line = format!("KEY_CREATED {kind} {} {handle}", block.primary.hex());
         self.con.status(line.trim_end());
     }
     /// The new key for whoever is at the terminal.
-    fn presented(&self, block: &Keyblock) {
+    pub fn presented(&self, block: &Keyblock) {
         if self.con.batch.get() || self.con.quiet.get() {
             return;
         }
@@ -458,11 +529,20 @@ impl Gpg {
         plan.name = name.to_vec();
         let algorithm = word(1).filter(|own| !matches!(&own[..], "" | "-" | "default"));
         let algorithm = algorithm.or(self.set.new_algorithm.clone());
-        let own = algorithms(
-            &algorithm.unwrap_or_default(),
-            &word(2).unwrap_or_default().to_ascii_lowercase(),
-        );
-        (plan.make, plan.usage, plan.sub) = own.map_err(|e| fails(self, e))?;
+        let algorithm = algorithm.unwrap_or_default();
+        let uses = word(2).unwrap_or_default().to_ascii_lowercase();
+        if algorithm.eq_ignore_ascii_case("card") {
+            // The keys that the card has already, in their usual places.
+            let first = self.from_card("sign");
+            let (make, usage) = first.map_err(|e| fails(self, e))?;
+            (plan.make, plan.usage) = (make, usage | CERTIFIES);
+            plan.subs = Vec::from_iter(self.from_card("encr").ok());
+        } else {
+            let own = algorithms(&algorithm, &uses);
+            let (make, usage, sub) = own.map_err(|e| fails(self, e))?;
+            (plan.make, plan.usage) = (Source::New(make), usage);
+            plan.subs = Vec::from_iter(sub.map(|own| (Source::New(own.0), own.1)));
+        }
         plan.expires = match word(3) {
             None => Some(USUAL),
             Some(own) => end(&own, plan.created).map_err(|e| fails(self, e))?,
@@ -524,157 +604,308 @@ impl Gpg {
         self.con.status(format!("ERROR key_generate {}", why.code));
         self.con.status(format!("KEY_NOT_CREATED {handle}"));
     }
-    fn asked(&self, full: bool) -> Result<Option<Plan>> {
+    /// The answer to a question as a text. None where there is no more input.
+    pub fn line(&self, word: &str, text: &str) -> Result<Option<String>> {
+        let own = self.ask("GET_LINE", word, text)?;
+        Ok(own.map(|own| own.to_string_lossy().trim().to_owned()))
+    }
+    fn asked(&mut self, full: bool) -> Result<Option<Plan>> {
         let mut plan = Plan::new(time());
         plan.likes = self.likes()?;
         plan.expires = Some(USUAL);
-        let line = |word: &str, text: &str| -> Result<Option<String>> {
-            let own = self.ask("GET_LINE", word, text)?;
-            Ok(own.map(|own| own.to_string_lossy().into_owned()))
-        };
         if full {
-            self.person(KINDS);
-            loop {
-                let Some(own) = line("keygen.algo", "Your choice? ")? else {
-                    return Ok(None);
-                };
-                let rsa = |bits| Make::Rsa(bits);
-                match own.trim() {
-                    "" | "9" => break,
-                    "10" => {
-                        plan.sub = None;
-                        break;
-                    }
-                    "1" => {
-                        (plan.make, plan.sub) = (rsa(3072), Some((rsa(3072), ENCRYPTS)));
-                        break;
-                    }
-                    "4" => {
-                        (plan.make, plan.sub) = (rsa(3072), None);
-                        break;
-                    }
-                    "q" | "Q" => return Ok(None),
-                    _ => self.person("There is no such choice."),
-                }
-            }
-            if let Make::Rsa(usual) = plan.make {
-                let text =
-                    format!("How many bits are the keys to have, from 1024 to 4096? ({usual}) ");
-                let bits = loop {
-                    let Some(own) = line("keygen.size", &text)? else {
-                        return Ok(None);
-                    };
-                    match own.trim() {
-                        "" => break usual,
-                        own => match own.parse::<usize>() {
-                            Ok(own @ 1024..=4096) => break size(own),
-                            _ => self.person("RSA keys have 1024 to 4096 bits here."),
-                        },
-                    }
-                };
-                plan.make = Make::Rsa(bits);
-                plan.sub = plan.sub.map(|own| (Make::Rsa(bits), own.1));
-            } else {
-                self.person(CURVES);
-                loop {
-                    let Some(own) = line("keygen.curve", "Your choice? ")? else {
-                        return Ok(None);
-                    };
-                    let name = match own.trim() {
-                        "" | "1" => break,
-                        "3" => "nistp256",
-                        "4" => "nistp384",
-                        "5" => "nistp521",
-                        "6" => "brainpoolP256r1",
-                        "7" => "brainpoolP384r1",
-                        "8" => "brainpoolP512r1",
-                        "q" | "Q" => return Ok(None),
-                        _ => {
-                            self.person("There is no such choice.");
-                            continue;
-                        }
-                    };
-                    plan.make = kind(name, Some(SIGNS))?;
-                    let sub = kind(name, Some(ENCRYPTS))?;
-                    plan.sub = plan.sub.map(|own| (sub, own.1));
-                    break;
-                }
-            }
-            self.person(ENDS);
-            loop {
-                let Some(own) = line("keygen.valid", "How long is the key to live? (0) ")? else {
-                    return Ok(None);
-                };
-                let Ok(own) = end(own.trim(), plan.created) else {
-                    self.person("This is no time in the form above.");
-                    continue;
-                };
-                let told = match own {
-                    Some(own) => {
-                        let own = u64::from(plan.created) + u64::from(own);
-                        format!("The key ends on {}.", day(own))
-                    }
-                    None => "The key has no end.".into(),
-                };
-                self.person(told);
-                // A script has said it once, which is enough.
-                if self.set.commands.is_none()
-                    && !self.agrees("keygen.valid.okay", "Is this right?")?
-                {
-                    continue;
-                }
-                plan.expires = own;
-                break;
-            }
+            let Some((make, usage, sub)) = self.ask_kind(false)? else {
+                return Ok(None);
+            };
+            (plan.make, plan.usage) = (make, usage | CERTIFIES);
+            plan.subs = Vec::from_iter(sub);
+            let Some(end) = self.ask_end(plan.created)? else {
+                return Ok(None);
+            };
+            plan.expires = end;
         } else {
             self.person("There are more questions in \"gpg --full-generate-key\".");
         }
         plan.sub_expires = plan.expires;
+        let Some(name) = self.ask_name(full)? else {
+            return Ok(None);
+        };
+        plan.name = name;
+        Ok(Some(plan))
+    }
+    /// What kind of key somebody wants, what it is for, and the subkey that goes with it.
+    pub fn ask_kind(&mut self, is_sub: bool) -> Result<Option<(Source, u8, Option<Sub>)>> {
+        self.person(match is_sub {
+            true => SUBKINDS,
+            false => KINDS,
+        });
+        loop {
+            let Some(own) = self.line("keygen.algo", "Your choice? ")? else {
+                return Ok(None);
+            };
+            let own = match &own[..] {
+                "" if is_sub => "12",
+                "" => "9",
+                own => own,
+            };
+            let both = SIGNS | AUTHENTICATES;
+            // The number of the kind, whether it is RSA, what it is for, and whether more is asked.
+            let (is_rsa, usage, asks) = match (own, is_sub) {
+                ("1", false) | ("4", _) => (true, SIGNS, false),
+                ("9", false) | ("10", _) => (false, SIGNS, false),
+                ("6", true) => (true, ENCRYPTS, false),
+                ("12", true) => (false, ENCRYPTS, false),
+                ("8", _) => (true, both | ENCRYPTS, true),
+                ("11", _) => (false, both, true),
+                ("13", _) => match self.ask_grip()? {
+                    None => return Ok(None),
+                    Some(key) => {
+                        let mut can = algorithm::usage(key.algorithm);
+                        if key.algorithm == algorithm::ECDSA {
+                            can |= ENCRYPTS;
+                        }
+                        return self.kind_of(key, can, is_sub);
+                    }
+                },
+                ("14", _) => match self.ask_card_key()? {
+                    None => return Ok(None),
+                    Some((key, can)) => return self.kind_of(key, can, is_sub),
+                },
+                ("q" | "Q", _) => return Ok(None),
+                _ => {
+                    self.person("There is no such choice.");
+                    continue;
+                }
+            };
+            let usage = match asks {
+                false => usage,
+                true => {
+                    let front = if is_sub { 0 } else { CERTIFIES };
+                    let first = SIGNS | if is_rsa { ENCRYPTS } else { 0 };
+                    match self.ask_uses(first | front, usage | front)? {
+                        Some(own) => own,
+                        None => return Ok(None),
+                    }
+                }
+            };
+            let make = |usage: u8| -> Result<Option<(Make, Make)>> {
+                if is_rsa {
+                    let own = self.ask_bits(3072)?.map(Make::Rsa);
+                    return Ok(own.map(|own| (own, own)));
+                }
+                let Some(name) = self.ask_curve()? else {
+                    return Ok(None);
+                };
+                let own = |usage| kind(name, Some(usage));
+                Ok(Some((own(usage)?, own(ENCRYPTS)?)))
+            };
+            let Some((first, second)) = make(usage)? else {
+                return Ok(None);
+            };
+            let has_sub = matches!(own, "1" | "9");
+            let sub = has_sub.then_some((Source::New(second), ENCRYPTS));
+            return Ok(Some((Source::New(first), usage, sub)));
+        }
+    }
+    /// The same for a key that is there, whose user says what it is for.
+    fn kind_of(
+        &self,
+        key: PublicKey,
+        can: u8,
+        is_sub: bool,
+    ) -> Result<Option<(Source, u8, Option<Sub>)>> {
+        let can = match is_sub {
+            true => can & !CERTIFIES,
+            false => can & !ENCRYPTS,
+        };
+        if can & (SIGNS | ENCRYPTS | AUTHENTICATES) == 0 {
+            return Err(wrong_use());
+        }
+        let first = match can & SIGNS {
+            0 => can,
+            _ => can & !AUTHENTICATES & !(if is_sub { ENCRYPTS } else { 0 }),
+        };
+        let Some(own) = self.ask_uses(first, can)? else {
+            return Ok(None);
+        };
+        Ok(Some((Source::There(Box::new(used(key, own)?)), own, None)))
+    }
+    /// A private key that has no public one in a keyring yet, by its keygrip.
+    fn ask_grip(&self) -> Result<Option<PublicKey>> {
+        loop {
+            let Some(own) = self.line("keygen.keygrip", "The keygrip of the key: ")? else {
+                return Ok(None);
+            };
+            if own.is_empty() {
+                return Ok(None);
+            }
+            match unhex(own.as_bytes()).filter(|own| own.len() == 20) {
+                Some(grip) => match self.by_grip(&grip, time()) {
+                    Ok(own) => return Ok(Some(own)),
+                    Err(e) => self.person(format_args!("There is no such key: {}", e.text)),
+                },
+                None => self.person("A keygrip has 40 digits."),
+            }
+        }
+    }
+    /// A key by its keygrip, as if it was made at this time.
+    fn by_grip(&self, grip: &[u8], created: u32) -> Result<PublicKey> {
+        let found = self.rings.keys().flat_map(Keyblock::keys);
+        let mut found = found.filter(|own| own.keygrip().as_deref() == Some(grip));
+        if let Some(own) = found.next() {
+            return Ok(own.clone());
+        }
+        let none = crate::unlock::no_private;
+        if !self.link.is_there(true) {
+            return Err(none());
+        }
+        let own = self.link.ask(format!("READKEY {}", bu_pgp::say::hex(grip)))?;
+        let own = Item::read(&own.data).and_then(|own| store::dated(&own, created, false));
+        own.ok_or_else(none)
+    }
+    fn ask_bits(&self, usual: usize) -> Result<Option<usize>> {
+        let text = format!("How many bits is the key to have, from 1024 to 4096? ({usual}) ");
+        loop {
+            let Some(own) = self.line("keygen.size", &text)? else {
+                return Ok(None);
+            };
+            match own.parse::<usize>() {
+                _ if own.is_empty() => return Ok(Some(usual)),
+                Ok(own @ 1024..=4096) => return Ok(Some(size(own))),
+                _ => self.person("RSA keys have 1024 to 4096 bits here."),
+            }
+        }
+    }
+    pub fn ask_curve(&self) -> Result<Option<&'static str>> {
+        self.person(CURVES);
+        loop {
+            let Some(own) = self.line("keygen.curve", "Your choice? ")? else {
+                return Ok(None);
+            };
+            return Ok(Some(match &own[..] {
+                "" | "1" => "curve25519",
+                "3" => "nistp256",
+                "4" => "nistp384",
+                "5" => "nistp521",
+                "6" => "brainpoolP256r1",
+                "7" => "brainpoolP384r1",
+                "8" => "brainpoolP512r1",
+                "q" | "Q" => return Ok(None),
+                _ => {
+                    self.person("There is no such choice.");
+                    continue;
+                }
+            }));
+        }
+    }
+    /// What a key is for, of what it can do. Each letter turns one use on or off.
+    pub fn ask_uses(&self, now: u8, can: u8) -> Result<Option<u8>> {
+        let all = [(SIGNS, "S", "sign"), (ENCRYPTS, "E", "encrypt")];
+        let all = all.into_iter().chain([(AUTHENTICATES, "A", "log in")]);
+        let all: Vec<_> = all.filter(|own| can & own.0 != 0).collect();
+        let mut now = now;
+        loop {
+            self.person("\nWhat is the key for?\n");
+            if now & CERTIFIES != 0 {
+                self.person("  *     sign other keys, which stays as it is");
+            }
+            for (one, letter, text) in &all {
+                let mark = if now & one != 0 { '*' } else { ' ' };
+                self.person(format_args!("  {mark}  {letter}  {text}"));
+            }
+            self.person("     Q  this is right\n");
+            let Some(own) = self.line("keygen.flags", "Your choice? ")? else {
+                return Ok(None);
+            };
+            // A script may say all of it at once.
+            if let Some(own) = own.strip_prefix('=') {
+                let wanted = |letter: &str| own.to_ascii_uppercase().contains(letter);
+                let some = all.iter().filter(|own| wanted(own.1));
+                now = some.fold(now & CERTIFIES, |all, own| all | own.0);
+                continue;
+            }
+            match own.to_ascii_uppercase().as_str() {
+                "" | "Q" if now != 0 => return Ok(Some(now)),
+                "" | "Q" => self.person("A key has to be for something."),
+                own => match all.iter().find(|one| one.1 == own) {
+                    Some(one) => now ^= one.0,
+                    None => self.person("There is no such choice."),
+                },
+            }
+        }
+    }
+    /// How long a key is to live. The inner None is for a key without an end.
+    pub fn ask_end(&self, created: u32) -> Result<Option<Option<u32>>> {
+        self.person(ENDS);
+        loop {
+            let own = self.line("keygen.valid", "How long is the key to live? (0) ")?;
+            let Some(own) = own else { return Ok(None) };
+            let Ok(own) = end(&own, created) else {
+                self.person("This is no time in the form above.");
+                continue;
+            };
+            let told = match own {
+                Some(own) => {
+                    let own = u64::from(created) + u64::from(own);
+                    format!("The key ends on {}.", day(own))
+                }
+                None => "The key has no end.".into(),
+            };
+            self.person(told);
+            // A script has said it once, which is enough.
+            let asks = self.set.commands.is_none();
+            if asks && !self.agrees("keygen.valid.okay", "Is this right?")? {
+                continue;
+            }
+            return Ok(Some(own));
+        }
+    }
+    /// The name for a key.
+    pub fn ask_name(&self, full: bool) -> Result<Option<Vec<u8>>> {
         self.person("\nWhose key is it? A name, a mail address, or both.\n");
         let bad = |own: &str| own.contains(['<', '>']) || own.chars().any(char::is_control);
         let name = loop {
-            let Some(own) = line("keygen.name", "Name: ")? else {
+            let Some(own) = self.line("keygen.name", "Name: ")? else {
                 return Ok(None);
             };
-            match own.trim() {
-                own if bad(own) => self.person("A name has neither < nor > in it."),
-                own => break own.to_owned(),
+            match own {
+                own if bad(&own) => self.person("A name has neither < nor > in it."),
+                own => break own,
             }
         };
         let mail = loop {
-            let Some(own) = line("keygen.email", "Mail address: ")? else {
+            let Some(own) = self.line("keygen.email", "Mail address: ")? else {
                 return Ok(None);
             };
-            let own = own.trim();
             if own.is_empty() && !name.is_empty() {
                 break String::new();
             }
-            if bu_pgp::signature::mailbox(own.as_bytes()).is_some() && !bad(own) {
-                break own.to_owned();
+            if bu_pgp::signature::mailbox(own.as_bytes()).is_some() && !bad(&own) {
+                break own;
             }
             self.person("This is not a mail address.");
         };
-        let comment = if full {
-            loop {
-                let Some(own) = line("keygen.comment", "Comment (none is best): ")? else {
-                    return Ok(None);
-                };
-                match own.trim() {
-                    own if bad(own) || own.contains(['(', ')']) => {
-                        self.person("A comment has none of < > ( ) in it.");
-                    }
-                    own => break own.to_owned(),
+        let mut comment = String::new();
+        while full {
+            let Some(own) = self.line("keygen.comment", "Comment (none is best): ")? else {
+                return Ok(None);
+            };
+            match own {
+                own if bad(&own) || own.contains(['(', ')']) => {
+                    self.person("A comment has none of < > ( ) in it.");
+                }
+                own => {
+                    comment = own;
+                    break;
                 }
             }
-        } else {
-            String::new()
-        };
-        plan.name = user_id(&name, &comment, &mail);
-        self.person(format!("\nThe key will say: {}\n", shown(&plan.name)));
-        if self.set.commands.is_none() && !self.agrees("keygen.userid.cmd", "Make this key?")? {
+        }
+        let name = user_id(&name, &comment, &mail);
+        self.person(format!("\nThe key will say: {}\n", shown(&name)));
+        if self.set.commands.is_none() && !self.agrees("keygen.userid.cmd", "Is this right?")? {
             return Ok(None);
         }
-        Ok(Some(plan))
+        Ok(Some(name))
     }
 
     /// The keys that a file describes (the manual, "Unattended key generation").
@@ -913,8 +1144,9 @@ impl Block {
         }
         let first = self.make(false)?;
         let (make, own) = first.ok_or((0, "no Key-Type".to_owned()))?;
-        (plan.make, plan.usage) = (make, own);
-        plan.sub = self.make(true)?;
+        (plan.make, plan.usage) = (Source::New(make), own);
+        let sub = self.make(true)?;
+        plan.subs = Vec::from_iter(sub.map(|own| (Source::New(own.0), own.1)));
         if let Some(own) = self.text("expire-date") {
             let own = end(&own, plan.created);
             plan.expires =
@@ -968,8 +1200,25 @@ What kind of key is it to be?
 
    1  RSA, to sign and to encrypt
    4  RSA, only to sign
+   8  RSA, for what you say
    9  on an elliptic curve, to sign and to encrypt (the usual one)
   10  on an elliptic curve, only to sign
+  11  on an elliptic curve, for what you say
+  13  one that is here already
+  14  one that is in a card
+   q  none
+";
+const SUBKINDS: &str = "\
+What kind of subkey is it to be?
+
+   4  RSA, to sign
+   6  RSA, to encrypt
+   8  RSA, for what you say
+  10  on an elliptic curve, to sign
+  11  on an elliptic curve, for what you say
+  12  on an elliptic curve, to encrypt (the usual one)
+  13  one that is here already
+  14  one that is in a card
    q  none
 ";
 const CURVES: &str = "\

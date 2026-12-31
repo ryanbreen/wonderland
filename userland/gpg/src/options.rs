@@ -61,6 +61,10 @@ const OWN: &[Known] = &[
     command("quick-generate-key"),
     command("quick-gen-key"),
     command("quick-add-key"),
+    command("quick-add-adsk"),
+    command("generate-designated-revocation"),
+    command("desig-revoke"),
+    command("export-secret-ssh-key"),
     command("quick-addkey"),
     command("quick-add-uid"),
     command("quick-adduid"),
@@ -84,6 +88,10 @@ const OWN: &[Known] = &[
     command("quick-set-ownertrust"),
     command("edit-key"),
     command("key-edit"),
+    command("card-status"),
+    command("card-edit"),
+    command("edit-card"),
+    command("change-pin"),
     command("print-md"),
     command("print-mds"),
     command("gen-random"),
@@ -302,17 +310,6 @@ const NET: &[Known] = &[
     value("keyserver-options"),
     flag("with-wkd-hash"),
 ];
-/// What is about private keys in cards, for ssh, and for others.
-const SECRET: &[Known] = &[
-    command("quick-add-adsk"),
-    command("generate-designated-revocation"),
-    command("desig-revoke"),
-    command("export-secret-ssh-key"),
-    command("card-status"),
-    command("card-edit"),
-    command("edit-card"),
-    command("change-pin"),
-];
 /// The rest that others have.
 const REST: &[Known] = &[
     command("server"),
@@ -386,7 +383,7 @@ const IDLE_WITH: &[&str] = &[
 ];
 /// All that the program knows.
 fn table() -> Vec<Known> {
-    let mut all = [OWN, NET, SECRET, REST].concat();
+    let mut all = [OWN, NET, REST].concat();
     all.extend(IDLE.iter().map(|own| {
         let own = flag(own);
         match own.name {
@@ -401,9 +398,6 @@ fn table() -> Vec<Known> {
 pub fn why(name: &str) -> &'static str {
     let has = |all: &[Known]| all.iter().any(|own| own.name == name);
     match () {
-        () if has(SECRET) => {
-            "but it knows no smartcards, no keys for ssh, and no keys that revoke others"
-        }
         () if has(REST) => "but it has no more than that yet",
         () => "",
     }
@@ -418,6 +412,7 @@ fn plain(name: &'static str) -> &'static str {
         "dearmour" => "dearmor",
         "enarmour" => "enarmor",
         "key-edit" => "edit-key",
+        "card-edit" => "edit-card",
         "fast-import" => "import",
         "verify-files" => "verify",
         "decrypt-files" => "decrypt",
@@ -429,6 +424,7 @@ fn plain(name: &'static str) -> &'static str {
         "quick-addkey" => "quick-add-key",
         "quick-adduid" => "quick-add-uid",
         "quick-revuid" => "quick-revoke-uid",
+        "desig-revoke" => "generate-designated-revocation",
         "gen-revoke" => "generate-revocation",
         "passwd" => "change-passphrase",
         "receive-keys" => "recv-keys",
@@ -823,7 +819,7 @@ fn message(own: &str) -> Option<usize> {
     at.filter(|at| *at > 0)
 }
 /// Something like `!name@example.org=text`, where `!` asks for a reader who knows what it means.
-fn notation(raw: &[u8]) -> Result<Note, &'static str> {
+pub fn notation(raw: &[u8]) -> Result<Note, &'static str> {
     let (critical, raw) = match raw.strip_prefix(b"!") {
         Some(own) => (true, own),
         None => (false, raw),

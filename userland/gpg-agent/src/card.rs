@@ -361,6 +361,10 @@ struct Asked<'a> {
 }
 impl Asked<'_> {
     fn word(&mut self, about: &str, prompt: &str) -> Result<Secret> {
+        // A program that asks in the place of the agent has to know what it asks for.
+        if self.client.mode == crate::Mode::Loopback {
+            status(self.client, "SETPROMPT", &escaped(prompt.as_bytes(), true))?;
+        }
         let question = Question {
             about,
             prompt,
