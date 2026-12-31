@@ -17,6 +17,7 @@ pub struct Met {
     pub(super) field: usize,
     /// As in the settings.
     pub(super) short: bool,
+    pub(super) exporter: Option<Exporter>,
 }
 impl Met {
     pub fn version(&self) -> Version {
@@ -99,6 +100,10 @@ impl Met {
     /// one: a number of verify(1ssl).
     pub fn trouble(&self) -> io::Result<u8> {
         Ok(cert::verdict(self.certificates(), cert::now()?, self.short))
+    }
+    /// What draws keys for other protocols from the connection, with TLS 1.3.
+    pub fn exporter(&self) -> Option<&Exporter> {
+        self.exporter.as_ref()
     }
     /// The protocol that the server chose from those offered, if any.
     pub fn protocol(&self) -> Option<&[u8]> {

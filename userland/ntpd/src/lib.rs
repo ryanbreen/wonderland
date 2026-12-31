@@ -9,10 +9,12 @@ mod config;
 mod control;
 mod daemon;
 mod discipline;
+mod ke;
 mod keys;
 mod leap;
 mod log;
 mod net;
+mod nts;
 mod packet;
 mod peer;
 mod rtc;
@@ -361,6 +363,7 @@ fn prepare(
     }
     daemon.start()?;
     account::confine(choices.jail.as_deref(), account.as_ref())?;
+    daemon.give_keys()?;
     if child {
         daemon.synchronized = Some(Box::new(|| {
             // -w: the command that waits reads this.

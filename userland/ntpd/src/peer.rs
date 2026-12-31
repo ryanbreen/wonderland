@@ -3,6 +3,7 @@
 //! daemon's own clock, which nothing sets.
 use crate::{
     config::Source,
+    nts::Session,
     packet::{Packet, CLIENT, SERVER},
     stamp::{exp2, Stamp},
 };
@@ -143,7 +144,19 @@ pub(super) struct Peer {
     pub news: Vec<Event>,
     pub flash: u16,
     pub counts: Counts,
+    /// What protects the packets, once a server has given keys.
+    pub nts: Option<Session>,
+    /// A thread is asking for keys. The number is of the times that this was
+    /// done since the last answer that keys vouch for, and the time is the
+    /// one before which it is not done again (RFC 8915 section 4.2).
+    pub asking: bool,
+    pub attempts: u32,
+    pub retry: f64,
 }
+
+/// The first wait between two questions for keys, how much each one is longer
+/// than the last, and the longest: ten seconds, one and a half, and five days.
+const RETRY: (f64, f64, f64) = (10.0, 1.5, 432_000.0);
 
 impl Peer {
     pub fn new(id: u16, source: Source, configured: bool, now: f64) -> Self {
@@ -186,6 +199,10 @@ impl Peer {
             news: Vec::new(),
             flash: 0,
             counts: Counts::default(),
+            nts: None,
+            asking: false,
+            attempts: 0,
+            retry: f64::NEG_INFINITY,
         }
         .cleared()
     }
@@ -219,7 +236,7 @@ impl Peer {
     /// how the selection sees it, the number of events, and the last one.
     pub fn status(&self) -> u16 {
         u16::from(self.configured) << 15
-            | u16::from(self.source.key != 0) << 14
+            | u16::from(self.source.key != 0 || self.source.nts.is_some()) << 14
             | u16::from(self.authentic) << 13
             | u16::from(self.reach != 0) << 12
             | u16::from(self.source.pool) << 11
@@ -247,34 +264,7 @@ impl Peer {
         if self.burst > 0 {
             self.burst -= 1;
         } else {
-            // The first packet of an interval moves the register on.
-            let old = self.reach;
-            self.reach <<= 1;
-            if self.started && self.reach & 7 == 0 {
-                self.shift(DUMMY, now, 0.0);
-            }
-            if old != 0 && self.reach == 0 {
-                self.reached = now;
-                self.note(Event::Unreachable);
-                self.authentic = false;
-                self.unmeasure();
-            }
-            if self.reach == 0 {
-                self.unreach += 1;
-                if self.unreach > UNREACH && self.hpoll < self.source.maxpoll {
-                    self.unreach = 1;
-                    self.hpoll += 1;
-                }
-            } else {
-                self.unreach = 0;
-                self.hpoll = constant.clamp(self.least, self.source.maxpoll.max(self.least));
-            }
-            let first = !std::mem::replace(&mut self.started, true) || old != 0 && self.reach == 0;
-            if self.source.iburst && first {
-                self.burst = IBURST - 1;
-            } else if self.source.burst && self.reach != 0 {
-                self.burst = BURST - 1;
-            }
+            self.turn(now, constant);
         }
         let silent = match &self.request {
             Some(old) if self.tried => old.silent,
@@ -296,6 +286,66 @@ impl Peer {
             transmit: cookie,
             ..Packet::default()
         })
+    }
+    /// The request is sealed now and leaves, which is later than it was made.
+    pub fn leave(&mut self, now: f64) {
+        self.sent = Stamp::now();
+        if let Some(request) = &mut self.request {
+            (request.sent, request.at) = (self.sent, now);
+        }
+    }
+    /// Whether keys are needed before anything can be asked, and whether new
+    /// ones would be good to have.
+    pub fn needs_keys(&self) -> (bool, bool) {
+        let empty = self.nts.as_ref().is_none_or(|session| session.cookies.is_empty());
+        let refused = self.nts.as_ref().and_then(|session| session.refused);
+        // The answer to the request after the refusal may still be good.
+        (empty, empty || refused.is_some_and(|at| self.counts.sent > at))
+    }
+    /// Somebody asks for keys now.
+    pub fn ask_keys(&mut self, now: f64) {
+        let (first, growth, most) = RETRY;
+        self.retry = now + (first * growth.powi(self.attempts.min(100) as i32)).min(most);
+        self.attempts += 1;
+        self.asking = true;
+    }
+    /// It is time to ask, and there are no keys to do that with.
+    pub fn miss(&mut self, now: f64, constant: i8) {
+        if self.started {
+            self.turn(now, constant);
+            self.burst = 0;
+        }
+    }
+    /// A new interval begins.
+    fn turn(&mut self, now: f64, constant: i8) {
+        // The first packet of an interval moves the register on.
+        let old = self.reach;
+        self.reach <<= 1;
+        if self.started && self.reach & 7 == 0 {
+            self.shift(DUMMY, now, 0.0);
+        }
+        if old != 0 && self.reach == 0 {
+            self.reached = now;
+            self.note(Event::Unreachable);
+            self.authentic = false;
+            self.unmeasure();
+        }
+        if self.reach == 0 {
+            self.unreach += 1;
+            if self.unreach > UNREACH && self.hpoll < self.source.maxpoll {
+                self.unreach = 1;
+                self.hpoll += 1;
+            }
+        } else {
+            self.unreach = 0;
+            self.hpoll = constant.clamp(self.least, self.source.maxpoll.max(self.least));
+        }
+        let first = !std::mem::replace(&mut self.started, true) || old != 0 && self.reach == 0;
+        if self.source.iburst && first {
+            self.burst = IBURST - 1;
+        } else if self.source.burst && self.reach != 0 {
+            self.burst = BURST - 1;
+        }
     }
     /// Whether the first burst has ended and its last answer had time to come.
     pub fn exhausted(&self, now: f64) -> bool {

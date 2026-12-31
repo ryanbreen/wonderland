@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     access,
-    config::{line, Fault, Number, Target},
+    config::{line, Fault, Number, Secure, Target},
     discipline::Clock,
     packet::{Packet, CLIENT, SERVER},
     peer::{flash, Event, Peer},
@@ -85,7 +85,6 @@ fn faults_of_a_line() {
     for text in [
         "refclock shm",
         "server 127.127.1.0",
-        "server x nts",
         "server x flag1 1 iburst",
         "server x path /dev/x",
         "tinker huffpuff 7200",
@@ -95,7 +94,10 @@ fn faults_of_a_line() {
     }
     // A host that a broken line would leave open stops the start.
     for text in
-        ["restrict default nomodfy", "restrict 10.0.0.0 mask x", "server x key 0", "trustedkey 1...4",
+        ["server x nts key 1", "server x nts version 3", "server x aead AES_SIV_CMAC_256", "server x:4460",
+            "server x nts ca", "server x nts aead AES", "nts", "nts enabled", "nts cert", "nts maxtls TLS1.2",
+            "nts tlsciphersuites TLS_AES_256_GCM_SHA384:x", "nts tlsecdhcurves x",
+            "restrict default nomodfy", "restrict 10.0.0.0 mask x", "server x key 0", "trustedkey 1...4",
             "interface lisen eth0", "interface listen 192.0.2.1/33", "interface listen"]
     {
         assert!(matches!(line(text.as_bytes()), Err(Fault::Unsafe(_))), "{text}");
@@ -109,6 +111,29 @@ fn faults_of_a_line() {
             Line::Set(Number::StepBack, 0.5),
             Line::Set(Number::Stepout, 300.0)
         ]
+    );
+    let nts = |text: &[u8]| match line(text).unwrap().remove(0) {
+        Line::Source(source) => (source.host, source.port, source.nts.unwrap()),
+        other => panic!("{other:?}"),
+    };
+    for (text, host, port) in [
+        ("server a.example nts", "a.example", 4460),
+        ("server a.example:123 nts", "a.example", 123),
+        ("server [2001:db8::1]:44 nts", "2001:db8::1", 44),
+        ("pool 2001:db8::1 nts port 123", "2001:db8::1", 4460),
+    ] {
+        let (name, time, own) = nts(text.as_bytes());
+        assert_eq!((name, time, own.port, own.anyone), (host.into(), 123, port, false));
+    }
+    assert_eq!(
+        line(b"nts key /k cert /c aead AES_SIV_CMAC_512 mintls TLS1.3 enable").unwrap(),
+        [
+            Secure::Key("/k".into()),
+            Secure::Certificate("/c".into()),
+            Secure::Aead(17),
+            Secure::Serve(true)
+        ]
+        .map(Line::Secure)
     );
     let value = Line::Variable("place".into(), "in a rack".into(), true);
     assert_eq!(line(b"setvar place = \"in a rack\" default").unwrap(), [value]);

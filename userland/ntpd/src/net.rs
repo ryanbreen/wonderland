@@ -19,7 +19,7 @@ pub(super) const PORT: u16 = 123;
 /// not keep the others waiting.
 const TURN: usize = 64;
 /// More than any request or answer that is taken.
-const LARGEST: usize = 1500;
+const LARGEST: usize = 2048;
 
 pub(super) struct Port {
     pub number: usize,

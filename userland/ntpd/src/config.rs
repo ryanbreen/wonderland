@@ -38,6 +38,30 @@ pub(super) struct Source {
     pub maxpoll: i8,
     pub key: u16,
     pub bias: f64,
+    /// How Network Time Security protects what this server says.
+    pub nts: Option<Security>,
+}
+/// Where the keys for a server come from, and what is asked of it.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Security {
+    /// The port of the server that gives keys, whose host is the one of the line.
+    pub port: u16,
+    pub authorities: Option<PathBuf>,
+    /// Take any certificate.
+    pub anyone: bool,
+    pub aead: Option<u16>,
+}
+/// One word of an nts line, and its value.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Secure {
+    Serve(bool),
+    Certificate(PathBuf),
+    Key(PathBuf),
+    Authorities(PathBuf),
+    Cookies(PathBuf),
+    Aead(u16),
+    Suites(Vec<u16>),
+    Groups(Vec<u16>),
 }
 impl Source {
     pub fn new(host: &[u8], pool: bool) -> Self {
@@ -56,6 +80,7 @@ impl Source {
             maxpoll: 10,
             key: 0,
             bias: 0.0,
+            nts: None,
         }
     }
 }
@@ -90,6 +115,9 @@ pub(super) enum Statistic {
     Protocol,
     /// Of reference clocks, so nothing here writes to it.
     Clock,
+    /// What Network Time Security did, and the talks about its keys.
+    Nts,
+    NtsKeys,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Span {
@@ -178,6 +206,7 @@ pub(super) enum Command {
     Variable(String, String, bool),
     Switch(Switch, bool),
     LogConfig(char, u16),
+    Secure(Secure),
     Reset(Counters),
     /// Something to say, which changes nothing.
     Note(String),
@@ -464,10 +493,7 @@ pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
             return Ok(vec![Command::Note(format!("{kind} has no effect"))]);
         }
         "refclock" | "fudge" | "phone" => return Err(lacking("a reference clock")),
-        "nts" => match line.text() {
-            Some("disable") => {}
-            _ => return Err(lacking("Network Time Security (NTS)")),
-        },
+        "nts" => return secure(&mut line),
         "leapsmearinterval" => return Err(lacking("a smeared leap second")),
         _ => return Err(line.wrong()),
     }
@@ -494,7 +520,9 @@ fn statistic(word: &str, line: &Line<'_>) -> Result<Statistic, Fault> {
         "sysstats" => Statistic::System,
         "protostats" => Statistic::Protocol,
         "clockstats" => Statistic::Clock,
-        "usestats" | "ntsstats" | "ntskestats" => return Err(lacking(word)),
+        "ntsstats" => Statistic::Nts,
+        "ntskestats" => Statistic::NtsKeys,
+        "usestats" => return Err(lacking(word)),
         _ => return Err(line.wrong()),
     })
 }
@@ -730,8 +758,11 @@ fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
     if matches!(address(host), Some(IpAddr::V4(ip)) if ip.octets()[..2] == [127, 127]) {
         return Err(lacking("a reference clock (127.127.TYPE.UNIT)"));
     }
-    let inner = host.strip_prefix(b"[").and_then(|h| h.strip_suffix(b"]"));
-    let mut found = Source { v4, ..Source::new(inner.unwrap_or(host), kind == "pool") };
+    let (name, port) = named(host);
+    let mut found = Source { v4, ..Source::new(name, kind == "pool") };
+    let mut security =
+        Security { port: port.unwrap_or(crate::nts::PORT), authorities: None, anyone: false, aead: None };
+    let mut asked = None;
     while let Some(word) = line.text() {
         match word {
             "iburst" => found.iburst = true,
@@ -751,8 +782,22 @@ fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
                 let key = key.map_err(|_| Fault::Unsafe("key needs one from 1 to 65535".into()))?;
                 found.key = key as u16;
             }
-            "nts" | "ca" | "aead" | "noval" => {
-                return Err(lacking("Network Time Security (NTS)"));
+            // Without its line, this server would be asked with no protection, or not at all.
+            "nts" => {
+                asked = Some(true);
+            }
+            "noval" => {
+                security.anyone = true;
+                asked = asked.or(Some(false));
+            }
+            "ca" => {
+                let file = line.path().map_err(|_| Fault::Unsafe("ca needs a file".into()))?;
+                security.authorities = Some(file);
+                asked = asked.or(Some(false));
+            }
+            "aead" => {
+                security.aead = Some(aead(line)?);
+                asked = asked.or(Some(false));
             }
             "mode" | "path" | "ppspath" | "baud" | "flag1" | "flag2" | "flag3" | "flag4"
             | "time1" | "time2" | "stratum" | "refid" | "holdover" | "subtype" => {
@@ -762,7 +807,91 @@ fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
         }
     }
     found.maxpoll = found.maxpoll.max(found.minpoll);
+    match asked {
+        Some(true) if found.key != 0 => {
+            return Err(Fault::Unsafe("a server has nts or a key, and not both".into()));
+        }
+        Some(true) if found.version != 4 => {
+            return Err(Fault::Unsafe("nts is for version 4 alone".into()));
+        }
+        Some(true) => found.nts = Some(security),
+        Some(false) => {
+            return Err(Fault::Unsafe("ca, aead, and noval need the word nts too".into()));
+        }
+        // The time comes from the port of the word port, and only keys from this one.
+        None if port.is_some() => {
+            return Err(Fault::Unsafe("HOST:PORT is for nts. Say port PORT instead".into()));
+        }
+        None => {}
+    }
     Ok(found)
+}
+/// The name and the port of HOST:PORT, [ADDRESS]:PORT, or either without a port. An IPv6 address
+/// without brackets has none.
+fn named(word: &[u8]) -> (&[u8], Option<u16>) {
+    let inner = word.strip_prefix(b"[").and_then(|h| h.strip_suffix(b"]"));
+    if inner.is_some() || bu_inet::parse_ip(word).is_some() {
+        return (inner.unwrap_or(word), None);
+    }
+    let parts = word.iter().rposition(|b| *b == b':').map(|at| (&word[..at], &word[at + 1..]));
+    let port = parts.and_then(|(_, port)| std::str::from_utf8(port).ok()?.parse::<u16>().ok());
+    match (parts, port.filter(|port| *port != 0)) {
+        (Some((name, _)), Some(port)) => {
+            let inner = name.strip_prefix(b"[").and_then(|h| h.strip_suffix(b"]"));
+            (inner.unwrap_or(name), Some(port))
+        }
+        _ => (word, None),
+    }
+}
+
+fn aead(line: &mut Line<'_>) -> Result<u16, Fault> {
+    let word = line.text().unwrap_or_default();
+    let found = crate::nts::AEADS.iter().find(|(name, _)| *name == word);
+    found.map(|(_, id)| *id).ok_or_else(|| {
+        let names = crate::nts::AEADS.map(|(name, _)| name);
+        Fault::Unsafe(format!("aead needs {}, {}, or {}", names[0], names[1], names[2]))
+    })
+}
+/// An nts line. What is wrong with it stops the start: without it, clients that count on this
+/// server would get no keys, or servers would be trusted that the user does not want.
+fn secure(line: &mut Line<'_>) -> Result<Vec<Command>, Fault> {
+    let bad = |why: String| Fault::Unsafe(format!("nts: {why}"));
+    let mut out = Vec::new();
+    while let Some(word) = line.text() {
+        let wrong = bad(line.wrong().to_string());
+        let mut path = || line.path().map_err(|_| bad(format!("{word} needs a file")));
+        out.push(Command::Secure(match word {
+            "enable" | "disable" => Secure::Serve(word == "enable"),
+            "cert" => Secure::Certificate(path()?),
+            "key" => Secure::Key(path()?),
+            "ca" => Secure::Authorities(path()?),
+            "cookie" => Secure::Cookies(path()?),
+            "aead" => Secure::Aead(aead(line)?),
+            // RFC 8915 has no older one, and there is no newer one.
+            "mintls" | "maxtls" => match line.next() {
+                Some(b"TLS1.3") => continue,
+                Some(b"TLS1.2") if word == "mintls" => continue,
+                _ => return Err(bad(format!("{word}: only TLS1.3 is supported"))),
+            },
+            "tlsciphersuites" | "tlsecdhcurves" => {
+                let list = line.next().unwrap_or_default();
+                let one = |name: &[u8]| Some(bu_tls::names::modern_suites(name)?[0]);
+                let found = match word {
+                    "tlsciphersuites" => list.split(|b| *b == b':').map(one).collect(),
+                    _ => bu_tls::names::groups(list).map(|(groups, _)| groups),
+                };
+                let found = found.filter(|all: &Vec<u16>| !all.is_empty());
+                let found =
+                    found.ok_or_else(|| bad(format!("{word}: a name is not known in the list")))?;
+                if word == "tlsciphersuites" { Secure::Suites(found) } else { Secure::Groups(found) }
+            }
+            _ => return Err(wrong),
+        }));
+    }
+    match out.is_empty() && line.words.len() == 1 {
+        true => Err(bad(line.missing().to_string())),
+        false => Ok(out),
+    }
 }
 
 /// The commands of a file and of those that it includes, and then of the
