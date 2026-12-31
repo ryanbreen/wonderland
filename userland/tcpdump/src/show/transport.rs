@@ -210,6 +210,9 @@ impl Show {
         if has(6379) {
             return self.resp(p);
         }
+        if has(6653) || has(6633) {
+            return self.openflow(p);
+        }
         if has(2049) {
             return self.nfs_over_tcp(p, if to == 2049 { from } else { to });
         }
