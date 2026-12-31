@@ -580,13 +580,22 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
             };
             socks::four(&mut talk, place, &name.unwrap_or_default())
         }
-        Kind::Socks5 => {
+        Kind::Socks5 | Kind::Socks5Listen => {
             let login = o.text("socks5username").zip(o.text("socks5password"));
             let place = match bu_inet::parse_ip(bare) {
                 Some(ip) => Place::Address(SocketAddr::new(ip, target)),
                 None => Place::Name(bare, target),
             };
-            socks::five(&mut talk, place, login)
+            if a.kind == Kind::Socks5 {
+                socks::five(&mut talk, place, login)
+            } else {
+                socks::listen(&mut talk, place, login).and_then(|()| {
+                    let at = format!("{}:{target}", show(host));
+                    let text = format!("the proxy listens on {at}, waiting for a connection");
+                    talk.ctx.log.say(Notice, text);
+                    socks::answer(&mut talk)
+                })
+            }
         }
         _ => {
             let to = if o.on("resolve") {
@@ -606,12 +615,13 @@ fn connect(ctx: &mut Context, a: &Address) -> Result<OwnedFd> {
         return Err(stopped);
     }
     done.map_err(|e| fail(format!("{}: {}", a.name, bu_inet::reason(&e))))?;
+    let what = match a.kind {
+        Kind::Socks5Listen => "received a connection on",
+        _ => "successfully connected to",
+    };
     ctx.log.say(
         Notice,
-        format!(
-            "successfully connected to {}:{target} by way of the proxy",
-            show(host)
-        ),
+        format!("{what} {}:{target} by way of the proxy", show(host)),
     );
     Ok(stream.into())
 }

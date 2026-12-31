@@ -89,6 +89,8 @@ pub(super) enum Kind {
     Socks4,
     Socks4a,
     Socks5,
+    /// The proxy listens.
+    Socks5Listen,
     Proxy,
     Secure,
     SecureListen,
@@ -175,6 +177,7 @@ pub(super) const TYPES: &[&str] = &[
     "SOCKETPAIR",
     "SOCKS4:<socks-server>:<host>:<port>, and SOCKS4A",
     "SOCKS5-CONNECT:<socks-server>[:<socks-port>]:<target-host>:<target-port>",
+    "SOCKS5-LISTEN:<socks-server>[:<socks-port>]:<listen-host>:<listen-port>",
     "STDIN, STDOUT, STDERR, and STDIO (-)",
     "SYSTEM:<shell-command>",
     "TCP-CONNECT:<host>:<port>, and TCP4 and TCP6",
@@ -336,6 +339,14 @@ fn named(word: &[u8]) -> Option<Type> {
             "SOCKS5-CONNECT",
             Kind::Socks5,
             "<socks-server>[:<socks-port>]:<target-host>:<target-port>",
+            SOCKS,
+            3,
+            4,
+        ),
+        "SOCKS5-LISTEN" | "SOCKS5-BIND" => far(
+            "SOCKS5-LISTEN",
+            Kind::Socks5Listen,
+            "<socks-server>[:<socks-port>]:<listen-host>:<listen-port>",
             SOCKS,
             3,
             4,
@@ -667,6 +678,7 @@ fn opened(ctx: &mut Context, a: &Address, way: Use) -> Result<End> {
         | Kind::Socks4
         | Kind::Socks4a
         | Kind::Socks5
+        | Kind::Socks5Listen
         | Kind::Proxy
         | Kind::Secure
         | Kind::SecureListen

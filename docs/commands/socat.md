@@ -168,6 +168,9 @@ An address is a name, arguments after colons, and options after commas. Names an
 - **`SOCKS4:server:host:port`**, **`SOCKS4A`**, **`SOCKS5-CONNECT`**, **`PROXY`**\
   Connect through a SOCKS server or an HTTP proxy. Options: `socksport`, `socksuser`, `proxyport`, `proxy-auth`, and `resolve`.
 
+- **`SOCKS5-LISTEN:server:host:port`**\
+  Have a SOCKS server listen at this address, and take the first connection that comes there. The port of the server is `socksport`, or a word of its own after the server, as with SOCKS5-CONNECT. With `fork`, socat asks the server again after each connection.
+
 ## Address options
 
 - **`fork`**, **`max-children=n`**\
@@ -233,7 +236,7 @@ With TLS it also gets `SOCAT_OPENSSL_CIPHER`, `SOCAT_OPENSSL_PROTO_VERSION`, and
 
 ## Notes
 
-A SOCKS5 listener is not supported. Neither are `-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
+`-g`, `-s`, a mask after `-S`, bind with UNIX-CONNECT, and the options for file locks, TCP wrappers, network namespaces, name servers, and other terminal settings are not supported. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for Linux.
 
 TLS and DTLS have no versions before 1.2, and no ciphers without encryption or without a certificate. A certificate that has a list of names is not also known by its common name. When the other side closes the connection before it ends TLS, which someone in between can also do, what came is handed on, and the status is 1 with a message. A peer behind TLS then gets no clean end from socat, and neither does it after any other error of the source.
 

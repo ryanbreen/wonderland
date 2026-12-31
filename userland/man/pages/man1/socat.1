@@ -262,6 +262,14 @@ Connect through a SOCKS server or an HTTP proxy. Options:
 .BR proxy-auth ,
 and
 .BR resolve .
+.TP
+.BR SOCKS5-LISTEN:\fIserver\fR:\fIhost\fR:\fIport\fR
+Have a SOCKS server listen at this address, and take the first connection that
+comes there. The port of the server is
+.BR socksport ,
+or a word of its own after the server, as with SOCKS5-CONNECT. With
+.BR fork ,
+socat asks the server again after each connection.
 .SH "ADDRESS OPTIONS"
 .TP
 .BR fork ", " max-children=\fIn\fR
@@ -339,11 +347,10 @@ as SOCAT_OPENSSL_X509_COMMONNAME.
 0 after a transfer, 1 after an error, and 128 plus its number after a
 signal. A program that fails gives 1, or its own status with nofork.
 .SH NOTES
-A SOCKS5 listener is not supported. Neither are \-g, \-s, a
-mask after \-S, bind with UNIX-CONNECT, and the options for file locks,
-TCP wrappers, network namespaces, name servers, and other terminal
-settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for
-Linux.
+\-g, \-s, a mask after \-S, bind with UNIX-CONNECT, and the options for file
+locks, TCP wrappers, network namespaces, name servers, and other terminal
+settings are not supported. They are refused, never ignored. INTERFACE, TUN, and
+VSOCK are for Linux.
 .PP
 TLS and DTLS have no versions before 1.2, and no ciphers without encryption or
 without a certificate. A certificate that has a list of names is not also known by its
