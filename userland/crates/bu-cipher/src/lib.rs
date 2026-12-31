@@ -41,6 +41,7 @@ pub mod rc2;
 pub mod rsa;
 pub mod signature;
 pub mod slhdsa;
+pub mod sm2;
 pub mod sntrup;
 pub mod umac;
 pub mod wrap;

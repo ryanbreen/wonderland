@@ -198,7 +198,11 @@ const OPTIONS: &[Row] = &[
         Any("NAME:VALUE"),
         "how to sign, such as rsa_padding_mode:pss",
     ),
-    ("vfyopt", Missing, ""),
+    (
+        "vfyopt",
+        Any("NAME:VALUE"),
+        "how to check: distid or hexdistid, the identifier of a signer with SM2",
+    ),
     ("verify", Flag, "check the signature of the request"),
     ("noout", Flag, "write no request and no certificate"),
     ("text", Flag, "show it as text"),
@@ -395,7 +399,7 @@ impl<'a> Req<'a> {
                     let all = old.attributes.iter();
                     let all = all
                         .map(|(oid, values)| der::sequence(&[&value(6, oid), &value(49, values)]));
-                    make::request(&subject, &info, all.collect(), key, self.how)?
+                    make::request(&subject, &info, all.collect(), key, &self.how)?
                 }
                 _ if changed => replaced(old, &subject),
                 _ => raw_of(old),
@@ -432,7 +436,7 @@ impl<'a> Req<'a> {
             let Some(key) = &key else {
                 return fail("There is no key");
             };
-            make::request(&subject, &info, attributes, key, self.how)?
+            make::request(&subject, &info, attributes, key, &self.how)?
         };
         self.show(&result, &info, parts, outs)
     }
@@ -672,7 +676,7 @@ impl<'a> Req<'a> {
             info,
             extensions: &all,
         };
-        draft.signed(&key, self.how)
+        draft.signed(&key, &self.how)
     }
     /// The subject and the attributes that the settings have or ask for.
     fn asked(&self) -> Result<(Vec<u8>, Vec<Vec<u8>>)> {
@@ -758,7 +762,11 @@ impl<'a> Req<'a> {
         let view = View::read(raw).filter(|_| self.certificate);
         if own.has("verify") {
             if let Some(request) = &request {
-                match request.signed.made_by(request.info) {
+                let id = make::named_signer(&own.all("vfyopt")).map_err(|own| {
+                    let line = "Warning: error while verifying CSR self-signature";
+                    fault(format!("{}\n{line}", own.text))
+                })?;
+                match make::is_signed(&request.signed, request.info, id.as_deref()) {
                     Some(true) => {
                         bu_sys::println!("Certificate request self-signature verify OK");
                     }

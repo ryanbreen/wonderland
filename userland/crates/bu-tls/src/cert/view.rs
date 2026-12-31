@@ -2,6 +2,7 @@
 //! them, makes them, or looks for what is wrong with them. Nothing is judged here, and what is
 //! encoded in a way that no client would take is shown too.
 use super::{public_key, Der, Key};
+use bu_cipher::{signature::Salt, sm2};
 
 /// One extension (RFC 5280 section 4.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +57,16 @@ impl<'a> Signed<'a> {
         let algorithm = super::examine::algorithm(self.algorithm)?;
         let key = key(info)?;
         Some(key.made(algorithm, self.text, self.signature))
+    }
+    /// The same with the identifier of whoever signed, which only a key for SM2 has.
+    pub fn made_by_named(&self, info: &[u8], id: &[u8]) -> Option<bool> {
+        let algorithm = super::examine::algorithm(self.algorithm)?;
+        let key = key(info)?;
+        let Key::Sm2(point) = key else {
+            return Some(false);
+        };
+        let digest = sm2::sm3(&[&sm2::front(id, point)?, self.text]);
+        Some(key.made_digest(algorithm, &digest, self.signature, Salt::ANY))
     }
 }
 /// The key of a SubjectPublicKeyInfo, if it can sign.

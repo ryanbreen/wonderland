@@ -144,6 +144,15 @@ impl<'a> Signer<'a> {
                 own if own == bu_cipher::field::Kind::Dsa.oid() => Algorithm::Dsa(digest.bits),
                 _ => x509::algorithm(self.algorithm)?,
             };
+            if let (Algorithm::Sm2, None) = (algorithm, self.signed) {
+                // Without attributes it signs the digest of the content as it is.
+                return Some(key.made_digest(
+                    algorithm,
+                    digest_of_content,
+                    self.signature,
+                    Salt::ANY,
+                ));
+            }
             let Some(bits) = algorithm.bits() else {
                 let set = value(49, self.signed?);
                 return Some(key.made(algorithm, &set, self.signature));
@@ -375,7 +384,7 @@ impl Hand {
         let view = View::read(&self.certificate).ok_or_else(|| fault(""))?;
         let how = How {
             digest: Some(self.digest),
-            ..self.how
+            ..self.how.clone()
         };
         let algorithm = keys::algorithm(&self.key, &how)?;
         let scheme = match algorithm {
@@ -408,7 +417,11 @@ impl Hand {
         set.sort();
         let set = set.concat();
         let signature = match (algorithm.bits(), own.bare) {
-            (None, _) => self.key.sign(algorithm, &value(49, &set)),
+            (None, false) => {
+                let id = self.how.id.as_deref();
+                keys::sign_as(&self.key, algorithm, id, &value(49, &set))
+                    .map(|own| Ok(Some(own)))?
+            }
             (_, true) => self.key.sign_digest(algorithm, content),
             (_, false) => {
                 let hashed = self.digest.of(&[&value(49, &set)]);

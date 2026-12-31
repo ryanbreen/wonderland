@@ -281,23 +281,38 @@ impl<const N: usize> Curve<N> {
     pub fn verify(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
         let q = self.point(key)?;
         let n = &self.order;
-        let scalar = |bytes: &[u8]| {
-            let x = Num::read(bytes);
-            (bytes.len() <= self.size && x != Num::ZERO && x.sub(n.m).1 == 1).then_some(x)
-        };
-        let (r, s) = (scalar(r)?, scalar(s)?);
+        let (r, s) = (self.scalar(r)?, self.scalar(s)?);
         let z = Num::read(&digest[..digest.len().min(self.size)]).reduce(0, n.m);
         let w = n.inverse(n.encode(s));
         // Multiplying ordinary z and r by Montgomery w cancels R.
         let u = n.mul(z, w);
         let v = n.mul(r, w);
-        let Point(x, _, z) = self.both(u, v, q);
+        self.starts(self.both(u, v, q), r)
+    }
+    /// The same for SM2 (draft-shen-sm2-ecdsa-02 section 5.3), whose digest has the key as well.
+    fn verify_sm2(&self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> Option<()> {
+        let q = self.point(key)?;
+        let n = &self.order;
+        let (r, s) = (self.scalar(r)?, self.scalar(s)?);
+        let t = n.add(r, s);
+        if t == Num::ZERO || digest.len() != self.size {
+            return None;
+        }
+        self.starts(self.both(s, t, q), n.sub(r, Num::read(digest).reduce(0, n.m)))
+    }
+    /// A number of a signature, which is from 1 to n-1.
+    fn scalar(&self, bytes: &[u8]) -> Option<Num<N>> {
+        let x = Num::read(bytes);
+        (bytes.len() <= self.size && x != Num::ZERO && x.sub(self.order.m).1 == 1).then_some(x)
+    }
+    /// Whether the first coordinate of a public point leaves `r` modulo the order.
+    fn starts(&self, Point(x, _, z): Point<N>, r: Num<N>) -> Option<()> {
         if z == Num::ZERO {
             return None;
         }
         // The coordinate is X/Z², and r is what is left of it modulo n, which is a
         // little below the size of the field.
-        let f = &self.field;
+        let (f, n) = (&self.field, &self.order);
         let zz = f.square(z);
         let same = |r| f.mul(f.encode(r), zz) == x;
         let above = r.sub(f.m.sub(n.m).0).1 == 1;
@@ -314,18 +329,22 @@ pub enum Name {
     Brainpool256,
     Brainpool384,
     Brainpool512,
+    /// That of SM2 (draft-shen-sm2-ecdsa-02 appendix D). It has its own signatures and its own
+    /// encryption, and ECDSA and ECDH leave it alone.
+    Sm2,
 }
 impl Name {
     /// The curve of an object identifier (RFC 5480 section 2.1.1.1, and RFC
     /// 5639 section 4.1).
     pub fn of(oid: &[u8]) -> Option<Self> {
-        const ALL: [Name; 6] = [
+        const ALL: [Name; 7] = [
             Name::P256,
             Name::P384,
             Name::P521,
             Name::Brainpool256,
             Name::Brainpool384,
             Name::Brainpool512,
+            Name::Sm2,
         ];
         ALL.into_iter().find(|name| name.oid() == oid)
     }
@@ -338,17 +357,20 @@ impl Name {
             Self::Brainpool256 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x07",
             Self::Brainpool384 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0b",
             Self::Brainpool512 => b"\x2b\x24\x03\x03\x02\x08\x01\x01\x0d",
+            Self::Sm2 => b"\x2a\x81\x1c\xcf\x55\x01\x82\x2d",
         }
     }
     /// The bytes of a coordinate.
     pub fn size(self) -> usize {
         match self {
-            Self::P256 | Self::Brainpool256 => 32,
+            Self::P256 | Self::Brainpool256 | Self::Sm2 => 32,
             Self::P384 | Self::Brainpool384 => 48,
             Self::P521 => 66,
             Self::Brainpool512 => 64,
         }
     }
+    /// Whether the key made this signature: one of SM2 for its curve, and one of ECDSA for each
+    /// other.
     pub fn verify(self, key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
         let found = match self {
             Self::P256 => P256.verify(key, digest, r, s),
@@ -357,6 +379,7 @@ impl Name {
             Self::Brainpool256 => BRAINPOOL_P256.verify(key, digest, r, s),
             Self::Brainpool384 => BRAINPOOL_P384.verify(key, digest, r, s),
             Self::Brainpool512 => BRAINPOOL_P512.verify(key, digest, r, s),
+            Self::Sm2 => SM2.verify_sm2(key, digest, r, s),
         };
         found.is_some()
     }
@@ -370,6 +393,7 @@ impl Name {
             Self::Brainpool256 => BRAINPOOL_P256.numbers(),
             Self::Brainpool384 => BRAINPOOL_P384.numbers(),
             Self::Brainpool512 => BRAINPOOL_P512.numbers(),
+            Self::Sm2 => SM2.numbers(),
         }
     }
     /// The public point with both coordinates of one with the first alone. None if the curve has
@@ -382,6 +406,7 @@ impl Name {
             Self::Brainpool256 => BRAINPOOL_P256.whole(point),
             Self::Brainpool384 => BRAINPOOL_P384.whole(point),
             Self::Brainpool512 => BRAINPOOL_P512.whole(point),
+            Self::Sm2 => SM2.whole(point),
         }
     }
     /// A key from a file: a number from 1 to n-1.
@@ -393,6 +418,7 @@ impl Name {
             Self::Brainpool256 => Box::new(Secret::key(bytes, &BRAINPOOL_P256)?),
             Self::Brainpool384 => Box::new(Secret::key(bytes, &BRAINPOOL_P384)?),
             Self::Brainpool512 => Box::new(Secret::key(bytes, &BRAINPOOL_P512)?),
+            Self::Sm2 => Box::new(Secret::key(bytes, &SM2)?),
         })
     }
     /// A key from random bits, of which there are at least 64 more than the
@@ -406,6 +432,7 @@ impl Name {
             Self::Brainpool256 => Box::new(Secret::new(seed, &BRAINPOOL_P256)),
             Self::Brainpool384 => Box::new(Secret::new(seed, &BRAINPOOL_P384)),
             Self::Brainpool512 => Box::new(Secret::new(seed, &BRAINPOOL_P512)),
+            Self::Sm2 => Box::new(Secret::new(seed, &SM2)),
         }
     }
 }
@@ -422,6 +449,11 @@ pub trait Scalar: Send + Sync {
     /// The r and s of FIPS 186-5 section 6.4.1, with the nonce of RFC 6979.
     /// `mac` is HMAC with the hash that made the digest.
     fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)>;
+    /// The r and s of SM2 (draft-shen-sm2-ecdsa-02 section 5.2) with a number that no one else
+    /// may know. None for the rare number that gives none.
+    fn sign_sm2(&self, digest: &[u8], nonce: &[u8]) -> Option<(Vec<u8>, Vec<u8>)>;
+    /// Both coordinates of the shared point. Whoever takes them wipes them.
+    fn product(&self, peer: &[u8]) -> Option<(Vec<u8>, Vec<u8>)>;
 }
 type Mac<'a> = &'a dyn Fn(&[u8], &[u8]) -> Vec<u8>;
 
@@ -566,6 +598,22 @@ impl<const N: usize> Scalar for Secret<N> {
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
         let peer = self.1.point(peer)?;
         Some(self.bytes(self.multiply(peer).0))
+    }
+    fn product(&self, peer: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+        let Affine(x, y) = self.multiply(self.1.point(peer)?);
+        Some((self.bytes(x), self.bytes(y)))
+    }
+    fn sign_sm2(&self, digest: &[u8], nonce: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+        let n = &self.1.order;
+        let k = Self::key(nonce, self.1)?;
+        let r = n.add(Num::read(digest).reduce(0, n.m), k.generated().0.reduce(0, n.m));
+        let mut above = n.encode(n.add(Num::ONE, self.0));
+        let mut inverse = n.inverse(above);
+        let mut rest = n.sub(k.0, n.mul(n.encode(r), self.0));
+        let s = n.mul(rest, inverse);
+        [&mut above.0, &mut inverse.0, &mut rest.0].into_iter().for_each(|own| bu_sys::wipe(own));
+        let fits = r != Num::ZERO && n.add(r, k.0) != Num::ZERO && s != Num::ZERO;
+        fits.then(|| (self.bytes(r), self.bytes(s)))
     }
 
     fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)> {
@@ -726,6 +774,54 @@ pub static SECP256K1: Curve<4> = Curve {
 }
 .ready();
 
+// draft-shen-sm2-ecdsa-02 appendix D.
+pub static SM2: Curve<4> = Curve {
+    size: 32,
+    field: Field::new(Num::hex(
+        "fffffffeffffffffffffffffffffffffffffffff00000000ffffffffffffffff",
+    )),
+    order: Field::new(Num::hex(
+        "fffffffeffffffffffffffffffffffff7203df6b21c6052b53bbf40939d54123",
+    )),
+    a: None,
+    b: Num::hex("28e9fa9e9d9f5e344d5a9e4bcf6509a7f39789f515ab8f92ddbcbd414d940e93"),
+    gx: Num::hex("32c4ae2c1f1981195f9904466a39c9948fe30bbff2660be1715a4589334c74c7"),
+    gy: Num::hex("bc3736a2f4f6779c59bdcee36b692153d0a9877cc62a474002df32e52139f0a0"),
+    uses: AtomicUsize::new(0),
+    multiples: OnceLock::new(),
+}
+.ready();
+
+// The first curve of the examples of draft-shen-sm2-ecdsa-02 appendix A.2.
+#[cfg(test)]
+static EXAMPLE: Curve<4> = Curve {
+    size: 32,
+    field: Field::new(Num::hex(
+        "8542d69e4c044f18e8b92435bf6ff7de457283915c45517d722edb8b08f1dfc3",
+    )),
+    order: Field::new(Num::hex(
+        "8542d69e4c044f18e8b92435bf6ff7dd297720630485628d5ae74ee7c32e79b7",
+    )),
+    a: Some(Num::hex(
+        "787968b4fa32c3fd2417842e73bbfeff2f3c848b6831d7e0ec65228b3937e498",
+    )),
+    b: Num::hex("63e4c6d3b23b0c849cf84241484bfe48f61d59a5b16ba06e6e12d1da27c5249a"),
+    gx: Num::hex("421debd61b62eab6746434ebc3cc315e32220b3badd50bdc4c4e6c147fedd43d"),
+    gy: Num::hex("0680512bcbb42c07d47349d2153b70c4e5d7fdfcbfa36ea1a85841b9e46e09a2"),
+    uses: AtomicUsize::new(0),
+    multiples: OnceLock::new(),
+}
+.ready();
+/// A key of that curve, what the curve is made of, and whether a key made a signature.
+#[cfg(test)]
+pub fn example(secret: &[u8]) -> (Box<dyn Scalar>, [Vec<u8>; 5]) {
+    (Box::new(Secret::key(secret, &EXAMPLE).unwrap()), EXAMPLE.numbers())
+}
+#[cfg(test)]
+pub fn example_verifies(key: &[u8], digest: &[u8], r: &[u8], s: &[u8]) -> bool {
+    EXAMPLE.verify_sm2(key, digest, r, s).is_some()
+}
+
 // RFC 5639 §3.
 pub static BRAINPOOL_P256: Curve<4> = Curve {
     size: 32,
@@ -870,7 +966,7 @@ fn brainpool_of_rfc_7027() {
 #[test]
 fn points_with_one_coordinate() {
     use Name::*;
-    for name in [P256, P384, P521, Brainpool256, Brainpool384, Brainpool512] {
+    for name in [P256, P384, P521, Brainpool256, Brainpool384, Brainpool512, Sm2] {
         let mut signs = [0; 2];
         let mut lost = 0;
         for seed in 1..20 {
@@ -958,6 +1054,7 @@ fn sums_of_two_points() {
     check(&BRAINPOOL_P256);
     check(&BRAINPOOL_P384);
     check(&BRAINPOOL_P512);
+    check(&SM2);
 }
 /// A coordinate can be above the order, and r is then what is left of it.
 #[test]

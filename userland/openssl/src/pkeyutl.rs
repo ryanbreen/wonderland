@@ -10,12 +10,13 @@ use super::{
     text, Result,
 };
 use bu_cipher::{
-    field, kem, mlkem,
+    ec, field, kem, mlkem,
     private::Private,
     pss::Terms,
     quantum::{self, Set},
     rsa::{self, Oaep},
     signature::{filled, Algorithm, Salt},
+    sm2,
 };
 use bu_tls::x509::key;
 use std::{borrow::Cow, ffi::OsString};
@@ -41,7 +42,7 @@ const OPTIONS: &[Row] = &[
     (
         "digest",
         Any("DIGEST"),
-        "the digest to make of it, which is SHA-256 without this",
+        "the digest to make of it, which is SHA-256 without this, and SM3 for SM2",
     ),
     ("sigfile", Any("FILE"), "the signature to check"),
     (
@@ -75,9 +76,9 @@ const OPTIONS: &[Row] = &[
     (
         "encrypt",
         Flag,
-        "encrypt the input with the public part of an RSA key",
+        "encrypt the input with the public part of a key for RSA or SM2",
     ),
-    ("decrypt", Flag, "decrypt it with an RSA key"),
+    ("decrypt", Flag, "decrypt it with the private key"),
     (
         "derive",
         Flag,
@@ -238,6 +239,8 @@ pub struct How {
     wish: Wish,
     pub digest: Option<digests::Kind>,
     quantum: quantum::How,
+    /// What a signature with SM2 hashes ahead of the message.
+    pub front: Option<Vec<u8>>,
 }
 impl How {
     /// Read `options`, and tell of a bad one with `bad`. A digest that is known before stands.
@@ -257,9 +260,14 @@ impl How {
             wish: Wish::default(),
             digest,
             quantum: quantum::How::default(),
+            front: None,
         };
         if let (None, Kind::Pss(_, only @ Some(_))) = (digest, kind) {
             how.digest = Some(pss::digest(*only)?);
+        }
+        if let Kind::Sm2(point) = kind {
+            how.sm2(point, options, &bad)?;
+            return Ok(how);
         }
         let is_rsa = matches!(kind, Kind::Rsa(_));
         for text in options {
@@ -306,6 +314,33 @@ impl How {
         }
         Ok(how)
     }
+    /// The options for a key for SM2. Only a message, and no digest, goes with an identifier.
+    fn sm2(
+        &mut self,
+        point: &[u8],
+        options: &[Cow<str>],
+        bad: &impl Fn(&str) -> super::Fault,
+    ) -> Result<()> {
+        let mut id = Vec::new();
+        for text in options {
+            let own = text.split_once(':');
+            let is_sm3 = own.is_some_and(|(name, value)| {
+                name == "digest" && digests::named(value) == Some(digests::SM3)
+            });
+            if is_sm3 {
+                continue;
+            }
+            let own = own.filter(|_| self.digest.is_some());
+            let own = own.and_then(|(name, value)| super::make::identifier(name, value));
+            id = own.ok_or_else(|| bad(text))?;
+        }
+        if self.digest.is_some() {
+            let long = || fault("The identifier of a signer has at most 8190 bytes");
+            self.front = Some(sm2::front(&id, point).ok_or_else(long)?);
+        }
+        self.digest = Some(digests::SM3);
+        Ok(())
+    }
     /// Take an option for a key against quantum computers.
     fn against(&mut self, set: Set, name: &str, value: &str) -> Option<()> {
         let raw = match name.starts_with("hex") {
@@ -337,6 +372,7 @@ impl How {
         match (own, self.padding) {
             (Kind::Edwards(name), _) => Some(Algorithm::Edwards(*name)),
             (Kind::Quantum(set), _) => Some(Algorithm::Quantum(*set)),
+            (Kind::Sm2(_), _) => Some(Algorithm::Sm2),
             (Kind::Curve, _) => Some(Algorithm::Ec(self.digest.map_or(256, |own| own.bits))),
             (Kind::Rsa(size), Padding::Pss) => {
                 let digest = self.digest.unwrap_or(digests::SHA1);
@@ -365,6 +401,8 @@ pub enum Kind {
     /// The same for RSASSA-PSS alone, and what it may sign.
     Pss(usize, Option<Terms>),
     Curve,
+    /// One for SM2, with its public point.
+    Sm2(Vec<u8>),
     Edwards(bu_cipher::edwards::Name),
     Dsa,
     /// One against quantum computers that signs.
@@ -377,6 +415,9 @@ impl Kind {
         Some(match Public::read(info)? {
             Public::Rsa(n, _) => Self::Rsa(keys::bits(n)),
             Public::Pss(n, _, only) => Self::Pss(keys::bits(n), only),
+            Public::Curve(name @ ec::Name::Sm2, point) => {
+                Self::Sm2(name.whole(point).unwrap_or_else(|| point.to_vec()))
+            }
             Public::Curve(..) => Self::Curve,
             Public::Edwards(name, _) => Self::Edwards(name),
             Public::Field(own, _) if own.kind == field::Kind::Dsa => Self::Dsa,
@@ -393,6 +434,7 @@ impl Kind {
                 let fits = Wish::default().terms(digest.bits, *size, Some(*only));
                 digest.is_signed() && fits.is_some()
             }
+            Self::Sm2(_) => digest == digests::SM3,
             _ => true,
         }
     }
@@ -510,6 +552,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         _ if !raw_in || whole => None,
         None => Some(match kind {
             Kind::Pss(_, only) => pss::digest(only)?,
+            Kind::Sm2(_) => digests::SM3,
             _ => digests::SHA256,
         }),
         Some(own) => match own.filter(|own| kind.allows(*own)) {
@@ -531,7 +574,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
     };
     let mut input = input(&own)?;
     if let (true, Some(digest)) = (raw_in && !whole, how.digest) {
-        input = digest.of(&[&input]);
+        input = digest.of(&[how.front.as_deref().unwrap_or_default(), &input]);
     }
     if !whole && !takes_out && input.len() > LONGEST {
         let size = input.len();
@@ -736,8 +779,13 @@ fn crypt(
     private: Option<&Private>,
     opens: bool,
 ) -> Result<()> {
-    let Some(Public::Rsa(n, e)) = Public::read(info) else {
-        return fail(UNFIT);
+    let (n, e) = match Public::read(info) {
+        Some(Public::Rsa(n, e)) => (n, e),
+        Some(Public::Curve(name @ ec::Name::Sm2, point)) => {
+            let point = name.whole(point).unwrap_or_else(|| point.to_vec());
+            return crypt_sm2(own, options, &point, private.filter(|_| opens));
+        }
+        _ => return fail(UNFIT),
     };
     let how = Sealing::read(options)?;
     if own.has("sigfile") {
@@ -773,6 +821,28 @@ fn crypt(
         };
         own.map_err(|_| super::make::no_random())?
     };
+    let result = Secret(result.ok_or_else(failed)?);
+    write(own, &result.0, false)
+}
+/// Encrypt with SM2, or decrypt with the private key.
+fn crypt_sm2(own: &Args, options: &Options, point: &[u8], private: Option<&Private>) -> Result<()> {
+    let mut digest = digests::SM3;
+    for text in &options.all {
+        let named = text.strip_prefix("digest:").and_then(digests::named);
+        digest = named
+            .filter(|own| !own.is_long())
+            .ok_or_else(|| options.bad(text))?;
+    }
+    if own.has("sigfile") {
+        return fail(NO_SIGNATURE);
+    }
+    let input = Secret(input(own)?);
+    let hash = |parts: &[&[u8]]| digest.of(parts);
+    let result = match private {
+        Some(Private::Curve(ec::Name::Sm2, key)) => sm2::open(&**key, &input.0, &hash),
+        _ => sm2::seal(point, &input.0, &hash).map_err(|_| super::make::no_random())?,
+    };
+    bu_cipher::clear_stack();
     let result = Secret(result.ok_or_else(failed)?);
     write(own, &result.0, false)
 }
@@ -975,6 +1045,7 @@ pub fn check(
     if let Some(Public::Quantum(set, public)) = Public::read(info) {
         return quantum::verify(set, public, input, signature, &how.quantum);
     }
+    let info = &keys::formed(info, false);
     let Some(key) = key(info) else {
         return false;
     };

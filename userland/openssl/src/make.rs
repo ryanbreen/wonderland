@@ -11,6 +11,7 @@ use bu_cipher::{
     private::Private,
     signature::Algorithm,
 };
+use bu_tls::x509::Signed;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DAY: i64 = 86400;
@@ -120,7 +121,7 @@ pub struct Draft<'a> {
     pub extensions: &'a [Own],
 }
 impl Draft<'_> {
-    pub fn signed(&self, key: &Private, how: How) -> Result<Vec<u8>> {
+    pub fn signed(&self, key: &Private, how: &How) -> Result<Vec<u8>> {
         let scheme = how.scheme(key)?;
         let serial = value(2, self.serial);
         let version = match self.extensions.is_empty() {
@@ -150,7 +151,7 @@ pub fn request(
     info: &[u8],
     mut attributes: Vec<Vec<u8>>,
     key: &Private,
-    how: How,
+    how: &How,
 ) -> Result<Vec<u8>> {
     attributes.sort();
     let attributes = value(0xa0, &attributes.concat());
@@ -161,12 +162,41 @@ pub fn request(
 }
 
 /// The digest and the padding of a signature.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct How {
     pub digest: Option<Kind>,
     /// Whether an RSA key makes a signature of RSASSA-PSS, and None when nothing is told.
     pub pss: Option<bool>,
     pub wish: Wish,
+    /// The identifier of the signer, which a signature of SM2 has.
+    pub id: Option<Vec<u8>>,
+}
+/// What an option of a signature with SM2 says about the identifier of the signer.
+pub fn identifier(name: &str, value: &str) -> Option<Vec<u8>> {
+    match name {
+        "distid" => Some(value.as_bytes().to_vec()),
+        "hexdistid" => generate::hex(value),
+        _ => None,
+    }
+}
+/// The identifier that -vfyopt names, which is all that it can say.
+pub fn named_signer(options: &[std::borrow::Cow<str>]) -> Result<Option<Vec<u8>>> {
+    let mut id = None;
+    for text in options {
+        let own = text.split_once(':');
+        id = own.and_then(|(name, value)| identifier(name, value));
+        if id.is_none() {
+            return fail(format!("parameter error \"{text}\""));
+        }
+    }
+    Ok(id)
+}
+/// Whether a key signed something, with this identifier if there is one.
+pub fn is_signed(own: &Signed, info: &[u8], id: Option<&[u8]>) -> Option<bool> {
+    match id {
+        Some(id) => own.made_by_named(info, id),
+        None => own.made_by(info),
+    }
 }
 impl How {
     /// Take what -sigopt says.
@@ -185,9 +215,13 @@ impl How {
                     own.pss = Some(false);
                     Some(())
                 }
-                own_text => own_text
-                    .split_once(':')
-                    .and_then(|(name, value)| own.wish.take(name, value)),
+                own_text => own_text.split_once(':').and_then(|(name, value)| {
+                    if let id @ Some(_) = identifier(name, value) {
+                        own.id = id;
+                        return Some(());
+                    }
+                    own.wish.take(name, value)
+                }),
             };
             if taken.is_none() {
                 return fail(format!("parameter error \"{text}\""));
@@ -195,17 +229,18 @@ impl How {
         }
         Ok(own)
     }
-    fn algorithm(self, key: &Private) -> Result<Algorithm> {
-        keys::algorithm(key, &self)
+    fn algorithm(&self, key: &Private) -> Result<Algorithm> {
+        keys::algorithm(key, self)
     }
     /// The AlgorithmIdentifier of the signature.
-    pub fn scheme(self, key: &Private) -> Result<Vec<u8>> {
+    pub fn scheme(&self, key: &Private) -> Result<Vec<u8>> {
         let own = digests::scheme(self.algorithm(key)?);
         own.ok_or_else(|| fault("A signature with this digest is not built"))
     }
     /// What was signed, how, and the signature.
-    pub fn sign(self, key: &Private, text: Vec<u8>) -> Result<Vec<u8>> {
-        let signature = keys::sign(key, self.algorithm(key)?, &text)?;
+    pub fn sign(&self, key: &Private, text: Vec<u8>) -> Result<Vec<u8>> {
+        let id = self.id.as_deref();
+        let signature = keys::sign_as(key, self.algorithm(key)?, id, &text)?;
         let signature = value(3, &[&[0], &signature[..]].concat());
         Ok(sequence(&[&text, &self.scheme(key)?, &signature]))
     }

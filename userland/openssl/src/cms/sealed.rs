@@ -736,7 +736,7 @@ impl For {
                             sequence(&[&der::integer(&[version]), &who, &how, &value(4, &sealed)]);
                         Ok((version, own))
                     }
-                    Some(Public::Curve(name, point)) if !older => {
+                    Some(Public::Curve(name, point)) if !older && name != ec::Name::Sm2 => {
                         let mut who = signed::who(&view, *keyid, 4).ok_or_else(unnamed)?;
                         if *keyid {
                             who = value(0xa0, &who);

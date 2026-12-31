@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [796 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [811 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
@@ -126,7 +126,7 @@ openssl command [options] [argument]...
 
 Each task has a command of its own, such as `openssl req` for a certificate. The name of a digest or of a cipher is a command too: `openssl sha256` is `openssl dgst -sha256`, and `openssl aes-256-cbc` is `openssl enc -aes-256-cbc`. `openssl help` lists all of them, and `-help` after the name of a command its options.
 
-Keys are RSA of 1024 to 8192 bits, for every use or for RSASSA-PSS alone, on the curves P-256, P-384, P-521, and brainpool (256, 384, and 512 bits, r1), Ed25519, Ed448, X25519, and X448, for DSA and Diffie-Hellman, and against quantum computers ML-KEM (FIPS 203), ML-DSA (FIPS 204), and SLH-DSA (FIPS 205).
+Keys are RSA of 1024 to 8192 bits, for every use or for RSASSA-PSS alone, on the curves P-256, P-384, P-521, brainpool (256, 384, and 512 bits, r1), and that of SM2, Ed25519, Ed448, X25519, and X448, for DSA and Diffie-Hellman, and against quantum computers ML-KEM (FIPS 203), ML-DSA (FIPS 204), and SLH-DSA (FIPS 205).
 
 ### Files
 
@@ -202,7 +202,7 @@ An exponent other than 3 and 65537 is made with `genpkey -pkeyopt rsa_keygen_pub
 Make a private key. The name of a cipher, such as `-aes256`, locks the file with a password.
 
 - **`-algorithm NAME`**\
-  Make a key of this kind: RSA, RSA-PSS, EC, ED25519, ED448, X25519, X448, DSA, DH, or DHX. Against quantum computers there are ML-KEM-512, 768, and 1024, ML-DSA-44, 65, and 87, and SLH-DSA-SHA2 or SLH-DSA-SHAKE with 128s, 128f, 192s, 192f, 256s, or 256f behind them.
+  Make a key of this kind: RSA, RSA-PSS, EC, ED25519, ED448, X25519, X448, SM2, DSA, DH, or DHX. Against quantum computers there are ML-KEM-512, 768, and 1024, ML-DSA-44, 65, and 87, and SLH-DSA-SHA2 or SLH-DSA-SHAKE with 128s, 128f, 192s, 192f, 256s, or 256f behind them.
 
 - **`-pkeyopt NAME:VALUE`**\
   Set one of these. For RSA: `rsa_keygen_bits`, `rsa_keygen_pubexp`. For RSA-PSS those too, and `rsa_pss_keygen_md`, `rsa_pss_keygen_mgf1_md`, and `rsa_pss_keygen_saltlen`. Each of the last three limits what the key signs: to one digest, to one digest for the mask, and to salts of so many bytes or more. What is not told is then SHA-1, SHA-1, and 20. For EC: `ec_paramgen_curve` or group. For DH and DHX: group (such as ffdhe2048, `modp_2048`, or `dh_2048_256`), `dh_paramgen_prime_len`, `dh_paramgen_subprime_len`, `dh_paramgen_generator`, `dh_paramgen_type`, `dh_rfc5114`, `priv_len`. For DSA: `dsa_paramgen_bits`, `dsa_paramgen_q_bits`, `dsa_paramgen_md`. For ML-KEM, ML-DSA, and SLH-DSA: hexseed, which everyone on the machine can see.
@@ -658,6 +658,9 @@ Make or check the signature of a digest, or of a file with `-rawin`, encrypt a s
 - **`EC`**, **`DSA`**\
   digest.
 
+- **`SM2`**\
+  digest, and with `-rawin` distid or hexdistid, the identifier of whoever signs, of at most 8190 bytes. Without one it is empty. The digest is SM3 for a signature. Encryption takes others too, and whoever decrypts has to name the same one.
+
 - **`ML-DSA`**, **`SLH-DSA`**\
   context-string or hexcontext-string, deterministic (0 or 1), message-encoding (0 or 1), test-entropy or hextest-entropy, and for ML-DSA mu (0 or 1).
 
@@ -684,7 +687,7 @@ The options are these.
   The input is no digest, but what one is made of.
 
 - **`-digest DIGEST`**\
-  The digest to make of it, which is SHA-256 without this.
+  The digest to make of it, which is SHA-256 without this, and SM3 for SM2.
 
 - **`-sigfile FILE`**\
   The signature to check.
@@ -720,10 +723,10 @@ The options are these.
   Show the ASN.1 of the result.
 
 - **`-encrypt`**\
-  Encrypt the input with the public part of an RSA key.
+  Encrypt the input with the public part of a key for RSA or SM2.
 
 - **`-decrypt`**\
-  Decrypt it with an RSA key.
+  Decrypt it with the private key.
 
 - **`-derive`**\
   Write what the key and that of `-peerkey` have in common.
@@ -919,7 +922,10 @@ Without `-subj` the names are asked for, as the section `distinguished_name` of 
   The serial number, which is a random one without this.
 
 - **`-sigopt NAME:VALUE`**\
-  How to sign, such as `rsa_padding_mode:pss`.
+  How to sign: `rsa_padding_mode`, `rsa_pss_saltlen`, or `rsa_mgf1_md`, or for SM2 distid or hexdistid, the identifier of whoever signs.
+
+- **`-vfyopt NAME:VALUE`**\
+  How to check: distid or hexdistid, the identifier of a signer with SM2.
 
 - **`-verify`**\
   Check the signature of the request.
@@ -1193,7 +1199,10 @@ The options that show something do so in their order. The exit status of `-check
   Leave out the extensions of the certificate that is read.
 
 - **`-sigopt NAME:VALUE`**\
-  How to sign, such as `rsa_padding_mode:pss`.
+  How to sign: `rsa_padding_mode`, `rsa_pss_saltlen`, or `rsa_mgf1_md`, or for SM2 distid or hexdistid, the identifier of whoever signs.
+
+- **`-vfyopt NAME:VALUE`**\
+  How to check a request: distid or hexdistid, the identifier of a signer with SM2.
 
 ### verify
 
@@ -1220,6 +1229,9 @@ It also takes the options under Trust below. Those under Checks of a certificate
 
 - **`-nameopt LIST`**\
   How names are shown.
+
+- **`-vfyopt NAME:VALUE`**\
+  This takes distid or hexdistid, which changes nothing: certificates name no such identifier.
 
 ### ca
 
@@ -1317,7 +1329,7 @@ One run at a time uses an authority. Others wait until it has ended, with its qu
   Sign with this digest.
 
 - **`-sigopt NAME:VALUE`**\
-  How to sign, such as `rsa_padding_mode:pss`.
+  How to sign: `rsa_padding_mode`, `rsa_pss_saltlen`, or `rsa_mgf1_md`, or for SM2 distid or hexdistid, the identifier of whoever signs.
 
 - **`-days NUMBER`**\
   How long a certificate counts.
@@ -1396,6 +1408,9 @@ One run at a time uses an authority. Others wait until it has ended, with its qu
 
 - **`-updatedb`**\
   Mark what has ended.
+
+- **`-vfyopt NAME:VALUE`**\
+  How to check requests: distid or hexdistid, the identifier of a signer with SM2.
 
 ### crl
 
@@ -1654,7 +1669,7 @@ It also takes the options under Trust below. Those under Checks of a certificate
   Sign with this digest.
 
 - **`-rsigopt NAME:VALUE`**\
-  How to sign, such as `rsa_padding_mode:pss`.
+  How to sign: `rsa_padding_mode`, `rsa_pss_saltlen`, or `rsa_mgf1_md`, or for SM2 distid or hexdistid, the identifier of whoever signs.
 
 - **`-rcid DIGEST`**\
   Name certificates with this digest, and not as the request does.
@@ -2340,7 +2355,7 @@ Show the digests of files, make their HMACs, or sign one. The name of a digest, 
   The signature to check.
 
 - **`-sigopt NAME:VALUE`**\
-  `rsa_padding_mode`, `rsa_pss_saltlen`, or one of ML-DSA and SLH-DSA that pkeyutl has.
+  `rsa_padding_mode`, `rsa_pss_saltlen`, distid for SM2, or one of ML-DSA and SLH-DSA that pkeyutl has.
 
 - **`-keyform FORMAT`**\
   The format of the key: PEM, DER, or P12; any of them without this.
@@ -3286,7 +3301,7 @@ Show one thing that is built in, and nothing beside it.
 
 `openssl speed [OPTION]... [NAME]...`
 
-Time the algorithms: all of them, or those with these names, such as sha256, aes, rsa2048, ecdsap256, or ML-KEM-768.
+Time the algorithms: all of them, or those with these names, such as sha256, aes, rsa2048, ecdsap256, sm2, or ML-KEM-768.
 
 Each line has the thousands of bytes or the operations that one second takes. The time is that of the processor, or with `-elapsed` that of the clock.
 
@@ -3515,9 +3530,9 @@ What is not here is refused with a line that says so, and never passed over.
 - `list` has no `-encoders`, `-decoders`, `-options`, and `-verbose`.
 - The command cmp is missing.
 - Nothing can be loaded, so `engine` shows nothing but its own name, `fipsinstall` only checks the code of a file, and `skeyutl` makes no key.
-- There are no SM2 keys, and no other curves, such as secp256k1.
-- Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3, BLAKE2, and the short forms of SHA-512.
-- `cms` and `smime` encrypt for RSA and EC certificates, and no others. A key for Ed25519, Ed448, or ML-DSA signs with `cms` alone, and only with `-md` and with attributes. They hold a message in memory, which can have 2 GiB.
+- There are no other curves, such as secp256k1. TLS signs nothing with a key for SM2, and no authority with one counts for it. A certificate and a list of revoked ones are signed without an identifier, unless `-sigopt` names one, and a check of such a signature finds it wrong.
+- Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3 (which is for SM2 alone), BLAKE2, and the short forms of SHA-512.
+- `cms` and `smime` encrypt for RSA and EC certificates, and no others. A key for SM2, Ed25519, Ed448, or ML-DSA signs with `cms` alone. All but that for SM2 need `-md` and attributes for it. They hold a message in memory, which can have 2 GiB.
 - `ocsp` does not judge the certificate of a server that it asks over TLS. The signature of the answer counts.
 - `kdf` has no HMAC-DRBG-KDF, PVKKDF, and PBKDF1, and `mac` none of the codes of BLAKE2.
 - `speed` has no `-primes`, `-mb`, and `-config`, and times nothing that is missing here.

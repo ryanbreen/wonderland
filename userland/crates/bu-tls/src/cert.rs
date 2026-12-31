@@ -538,7 +538,11 @@ fn public_key(mut spki: Der<'_>) -> Option<Key<'_>> {
                 return None;
             }
             algorithm.end()?;
-            Some(Key::Ec(curve, data))
+            Some(match curve {
+                // TLS signs nothing with these here, and no authority with one counts for it.
+                crate::ec::Name::Sm2 => Key::Sm2(data),
+                _ => Key::Ec(curve, data),
+            })
         }
         b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" => {
             optional_null(algorithm)?;

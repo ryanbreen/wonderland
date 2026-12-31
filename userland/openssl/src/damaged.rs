@@ -43,6 +43,18 @@ fn with_der(mut all: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     all.extend(more);
     all
 }
+/// What was sealed for a key for SM2, and signatures with it.
+#[test]
+fn sealed_for_sm2() {
+    use bu_cipher::{ec::Name, sm2};
+    let key = Name::Sm2.secret(&[3; 80]);
+    let own = sm2::seal(&key.public(), b"text", &sm2::sm3);
+    run("sm2", 1000, MEMORY, &[own.unwrap().unwrap()], |raw| {
+        if let Some(text) = sm2::open(&*key, raw, &sm2::sm3) {
+            assert_eq!(text, b"text");
+        }
+    });
+}
 fn examine(raw: &[u8], trusted: &[Vec<u8>], others: &[Vec<u8>]) {
     let question = Question {
         trusted,

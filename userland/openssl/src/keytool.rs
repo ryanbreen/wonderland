@@ -323,7 +323,12 @@ pub fn ec(args: &[OsString]) -> Result<()> {
     match key {
         _ if own.has("param_out") => match Public::read(&info) {
             Some(Public::Curve(name, _)) => {
-                keys::put(&mut out, der, "EC PARAMETERS", &der::value(6, name.oid()));
+                keys::put(
+                    &mut out,
+                    der,
+                    keys::curve_label(name),
+                    &der::value(6, name.oid()),
+                );
             }
             _ => return fail("unable to write EC key"),
         },
@@ -681,13 +686,14 @@ const ECPARAM: &[Row] = &[
 ];
 /// The curve in a file.
 pub fn curve_of(path: Option<&OsStr>) -> Result<ec::Name> {
-    const LABEL: &[u8] = b"EC PARAMETERS";
-    let raw = files::first(path, true, |own| keys::has(own, &[LABEL])).ok();
+    const LABELS: &[&[u8]] = &[b"EC PARAMETERS", b"SM2 PARAMETERS"];
+    let raw = files::first(path, true, |own| keys::has(own, LABELS)).ok();
     let oid = |raw: &[u8]| Der(raw).oid().and_then(ec::Name::of);
     let own = raw.and_then(|raw| match raw.first() {
         Some(6) => oid(&raw),
         _ => {
-            let own = pem::blocks(&raw).into_iter().find(|own| own.0 == LABEL);
+            let mut own = pem::blocks(&raw).into_iter();
+            let own = own.find(|own| LABELS.contains(&own.0));
             oid(&own?.1?)
         }
     });
@@ -701,7 +707,10 @@ pub fn curve_of(path: Option<&OsStr>) -> Result<ec::Name> {
 }
 /// The names of a curve, as text.
 pub fn parameters(name: ec::Name) -> String {
-    let mut out = format!("EC-Parameters: ({} bit)\n", keys::curve(name).2);
+    let mut out = match name {
+        ec::Name::Sm2 => String::new(),
+        _ => format!("EC-Parameters: ({} bit)\n", keys::curve(name).2),
+    };
     keys::named_curve(&mut out, name);
     out
 }
@@ -723,6 +732,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
             let who = match keys::curve(name) {
                 ("prime256v1", ..) => "X9.62/SECG",
                 (_, Some(_), _) => "NIST/SECG",
+                ("SM2", ..) => "SM2",
                 _ => "RFC 5639",
             };
             let (name, _, bits) = keys::curve(name);
@@ -756,7 +766,12 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
     }
     // A key in DER stands alone.
     if !(own.has("noout") || der && own.has("genkey")) {
-        keys::put(&mut out, der, "EC PARAMETERS", &der::value(6, curve.oid()));
+        keys::put(
+            &mut out,
+            der,
+            keys::curve_label(curve),
+            &der::value(6, curve.oid()),
+        );
     }
     if own.has("genkey") {
         if short == Some(true) {
@@ -765,7 +780,7 @@ pub fn ecparam(args: &[OsString]) -> Result<()> {
         let key = Plan::Curve(Some(curve)).make("ecparam")?;
         let mut save = Save {
             der,
-            older: true,
+            older: curve != ec::Name::Sm2,
             ..Save::default()
         };
         out.secret(&save.bytes(&key)?.0);

@@ -113,6 +113,7 @@ impl Kind {
 pub const SHA256: Kind = ALL[7];
 pub const SHA1: Kind = ALL[5];
 pub const MD5: Kind = ALL[2];
+pub const SM3: Kind = ALL[18];
 
 /// The digest of a name in any case, such as sha256, SHA2-256, RSA-SHA256, or
 /// sha256WithRSAEncryption.
@@ -211,6 +212,7 @@ pub fn scheme(algorithm: Algorithm) -> Option<Vec<u8>> {
         Algorithm::Pss(own) => sequence(&[&value(6, bu_cipher::pss::OID), &own.der()]),
         Algorithm::Edwards(name) => sequence(&[&value(6, name.oid())]),
         Algorithm::Quantum(set) => sequence(&[&value(6, set.oid())]),
+        Algorithm::Sm2 => sequence(&[&value(6, b"\x2a\x81\x1c\xcf\x55\x01\x83\x75")]),
     })
 }
 

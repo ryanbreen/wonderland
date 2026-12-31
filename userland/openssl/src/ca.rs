@@ -192,7 +192,11 @@ const OPTIONS: &[Row] = &[
     ),
     ("updatedb", Flag, "mark what has ended"),
     ("msie_hack", Missing, ""),
-    ("vfyopt", Missing, ""),
+    (
+        "vfyopt",
+        Any("NAME:VALUE"),
+        "how to check requests: distid or hexdistid, the identifier of a signer with SM2",
+    ),
 ];
 
 pub fn main(args: &[OsString]) -> Result<()> {
@@ -1119,6 +1123,12 @@ impl<'a, 'b> Work<'a, 'b> {
             None => fail("Signature verification problems...."),
         };
         let begin = || bu_sys::eprintln!("Check that the request matches the signature");
+        let signed = |signed: &bu_tls::x509::Signed, info: &[u8]| {
+            let id = make::named_signer(&own.all("vfyopt")).map_err(|own| {
+                fault(format!("{}\nSignature verification problems...", own.text))
+            })?;
+            Ok(make::is_signed(signed, info, id.as_deref()))
+        };
         match option {
             "spkac" => {
                 let (subject, info) = super::spkac::asked(path, own.has("utf8"))?;
@@ -1132,7 +1142,7 @@ impl<'a, 'b> Work<'a, 'b> {
                 let raw = keys::certificate(Some(path), None, None, "certificate")?;
                 let view = View::read(&raw).ok_or_else(|| fault("no certificate"))?;
                 begin();
-                good(view.signed.made_by(view.info))?;
+                good(signed(&view.signed, view.info)?)?;
                 Ok(Some(Asking {
                     subject: view.subject.to_vec(),
                     info: view.info.to_vec(),
@@ -1166,7 +1176,7 @@ impl<'a, 'b> Work<'a, 'b> {
                     bu_sys::eprintln!("Certificate request and CA private key do not match");
                     return Ok(None);
                 }
-                good(request.signed.made_by(request.info))?;
+                good(signed(&request.signed, request.info)?)?;
                 Ok(Some(Asking {
                     subject: request.subject.to_vec(),
                     info: request.info.to_vec(),
@@ -1362,7 +1372,7 @@ impl<'a, 'b> Work<'a, 'b> {
             info: &asking.info,
             extensions: &all,
         };
-        let raw = draft.signed(self.key, self.how)?;
+        let raw = draft.signed(self.key, &self.how)?;
         let view = View::read(&raw);
         let mut view = view.ok_or_else(|| fault("The certificate does not hold"))?;
         view.extensions

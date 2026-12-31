@@ -6,6 +6,7 @@ use super::{
     pem::{decode, texts},
     pss, quantum, random, rsa,
     signature::{self, pkcs1, Algorithm, Key},
+    sm2,
     x25519::x25519_basepoint,
     x448,
 };
@@ -183,7 +184,13 @@ impl Private {
     /// are unknown.
     pub fn older(&self) -> Option<(&'static str, Vec<u8>)> {
         match self {
-            Self::Curve(name, key) => Some(("EC PRIVATE KEY", fresh::sec1(*name, &**key, true))),
+            Self::Curve(name, key) => {
+                let label = match name {
+                    ec::Name::Sm2 => "SM2 PRIVATE KEY",
+                    _ => "EC PRIVATE KEY",
+                };
+                Some((label, fresh::sec1(*name, &**key, true)))
+            }
             Self::Rsa(key) => Some(("RSA PRIVATE KEY", fresh::Rsa::of(key)?.der())),
             Self::Pss(key, _) => Some(("RSA-PSS PRIVATE KEY", fresh::Rsa::of(key)?.der())),
             Self::Field(key) if key.group.kind == field::Kind::Dsa => {
@@ -240,6 +247,7 @@ impl Private {
             (Self::Curve(name, own), Key::Ec(other, point)) => {
                 *name == other && own.public() == point
             }
+            (Self::Curve(ec::Name::Sm2, own), Key::Sm2(point)) => own.public() == point,
             (Self::Edwards(name, seed), Key::Edwards(other, point)) => {
                 *name == other && name.public(seed) == point
             }
@@ -267,6 +275,12 @@ impl Private {
                 Ok(Some(signature))
             }
             (Self::Quantum(own), _) => own.sign(message, &quantum::How::default()),
+            (Self::Curve(ec::Name::Sm2, key), Algorithm::Sm2) => {
+                match sm2::digest(&key.public(), message) {
+                    Some(digest) => self.sign_digest(algorithm, &digest),
+                    None => Ok(None),
+                }
+            }
             _ => match algorithm.bits() {
                 Some(bits) => self.sign_digest(algorithm, &hash(bits, message)),
                 None => Ok(None),
@@ -282,7 +296,8 @@ impl Private {
     #[inline(never)]
     fn signature(&self, algorithm: Algorithm, digest: &[u8]) -> io::Result<Option<Vec<u8>>> {
         Ok(match (self, algorithm) {
-            (Self::Curve(_, key), Algorithm::Ec(bits)) => {
+            (Self::Curve(ec::Name::Sm2, key), Algorithm::Sm2) => sm2::sign(&**key, digest)?,
+            (Self::Curve(name, key), Algorithm::Ec(bits)) if *name != ec::Name::Sm2 => {
                 let pair = key.sign(digest, &|key: &[u8], text: &[u8]| hmac(bits, key, text));
                 pair.map(|(r, s)| der::sequence(&[&der::integer(&r), &der::integer(&s)]))
             }

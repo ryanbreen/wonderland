@@ -180,7 +180,7 @@ impl Plan {
                 exponent: 65537,
                 alone: Some(None),
             },
-            "sm2" => return fail(format!("Keys of the kind {name} are not built")),
+            "sm2" => Self::Curve(Some(ec::Name::Sm2)),
             _ => match Set::named(name) {
                 Some(own) => Self::Quantum(own, None),
                 None => return Ok(None),
@@ -241,6 +241,10 @@ impl Plan {
                 let limits = alone.as_mut();
                 return limits.is_some_and(|own| pss::limit(own, name, value).is_some());
             }
+            // A key for SM2 has its curve, whatever other one is named.
+            (Self::Curve(Some(ec::Name::Sm2)), "ec_paramgen_curve" | "group") => {
+                return keys::curve_named(value).is_some();
+            }
             (Self::Curve(curve), "ec_paramgen_curve" | "group") => {
                 *curve = keys::curve_named(value);
                 return curve.is_some();
@@ -264,6 +268,7 @@ impl Plan {
         match self {
             Self::Rsa { alone: None, .. } => "RSA",
             Self::Rsa { .. } => "RSA-PSS",
+            Self::Curve(Some(ec::Name::Sm2)) => "SM2",
             Self::Curve(_) => "EC",
             Self::Edwards(edwards::Name::Ed25519) => "ED25519",
             Self::Edwards(_) => "ED448",

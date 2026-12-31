@@ -16,7 +16,7 @@ use bu_cipher::{
     pss,
     quantum::Set,
     signature::Algorithm,
-    x25519, x448,
+    sm2, x25519, x448,
 };
 pub use bu_sys::accounts::session::Secret;
 use bu_tls::{
@@ -227,6 +227,14 @@ fn written(raw: &[u8], asked: &mut Asked) -> Option<Result<Option<Private>>> {
     let mut blocks = pem::texts(raw).into_iter();
     blocks.find_map(|(label, body)| written_block(label, body, asked).transpose())
 }
+/// Those of a key without a password, or with one in the older form.
+const LABELS: [&[u8]; 5] = [
+    b"PRIVATE KEY",
+    b"RSA PRIVATE KEY",
+    b"EC PRIVATE KEY",
+    b"DSA PRIVATE KEY",
+    b"SM2 PRIVATE KEY",
+];
 /// What one block of those holds.
 fn written_block(label: &[u8], body: &[u8], asked: &mut Asked) -> Result<Option<Option<Private>>> {
     let own = match (label, pem::decode(body)) {
@@ -242,12 +250,9 @@ fn written_block(label: &[u8], body: &[u8], asked: &mut Asked) -> Result<Option<
             let password = asked.get(None)?;
             locked::Opener::new(&password.0).key(&raw)
         }
-        (
-            b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" | b"DSA PRIVATE KEY",
-            Some(own),
-        ) => Ok(own),
-        (b"PRIVATE KEY" | b"RSA PRIVATE KEY" | b"EC PRIVATE KEY" | b"DSA PRIVATE KEY", None)
-            if body.windows(9).any(|own| own == b"DEK-Info:") =>
+        (label, Some(own)) if LABELS.contains(&label) => Ok(own),
+        (label, None)
+            if LABELS.contains(&label) && body.windows(9).any(|own| own == b"DEK-Info:") =>
         {
             locked::older(body, &asked.get(None)?.0)
         }
@@ -562,6 +567,7 @@ pub fn kind_name(info: &[u8]) -> &'static str {
     match Public::read(info) {
         Some(Public::Rsa(..)) => "RSA",
         Some(Public::Pss(..)) => "RSA-PSS",
+        Some(Public::Curve(ec::Name::Sm2, _)) => "SM2",
         Some(Public::Curve(..)) => "EC",
         Some(Public::Edwards(name, _)) => edwards_name(name),
         Some(Public::Exchange(_)) => "X25519",
@@ -596,21 +602,24 @@ pub fn curve(name: ec::Name) -> (&'static str, Option<&'static str>, usize) {
         ec::Name::Brainpool256 => ("brainpoolP256r1", None, 256),
         ec::Name::Brainpool384 => ("brainpoolP384r1", None, 384),
         ec::Name::Brainpool512 => ("brainpoolP512r1", None, 512),
+        ec::Name::Sm2 => ("SM2", None, 256),
     }
 }
 /// The curves that keys can be on.
-pub const CURVES: [ec::Name; 6] = [
+pub const CURVES: [ec::Name; 7] = [
     ec::Name::P384,
     ec::Name::P521,
     ec::Name::P256,
     ec::Name::Brainpool256,
     ec::Name::Brainpool384,
     ec::Name::Brainpool512,
+    ec::Name::Sm2,
 ];
 /// A curve by any of its names.
 pub fn curve_named(text: &str) -> Option<ec::Name> {
     let other = match text {
         "secp256r1" => "prime256v1",
+        "sm2" => "SM2",
         own => own,
     };
     let own = CURVES.iter().find(|name| {
@@ -905,6 +914,10 @@ pub fn cipher(names: &[String]) -> Result<Option<Cipher>> {
 /// How a key signs with a digest. Without one it is what the key wants, or SHA-256.
 pub fn algorithm(key: &Private, how: &make::How) -> Result<Algorithm> {
     let digest = how.digest;
+    if let (Some(id), false) = (&how.id, matches!(key, Private::Curve(ec::Name::Sm2, _))) {
+        let id = String::from_utf8_lossy(id);
+        return fail(format!("parameter error \"distid:{id}\""));
+    }
     let bits = |own: Option<digests::Kind>| {
         let own = own.unwrap_or(digests::SHA256);
         match own.is_signed() {
@@ -932,6 +945,10 @@ pub fn algorithm(key: &Private, how: &make::How) -> Result<Algorithm> {
             let terms = terms.filter(|_| fits).map(Algorithm::Pss);
             terms.ok_or_else(|| super::fault("This key does not allow such a signature"))
         }
+        Private::Curve(ec::Name::Sm2, _) => match digest.is_none_or(|own| own == digests::SM3) {
+            true => Ok(Algorithm::Sm2),
+            false => fail("A key for SM2 signs with the digest SM3 alone"),
+        },
         Private::Curve(..) => Ok(Algorithm::Ec(bits(digest)?)),
         Private::Edwards(name, _) => Ok(Algorithm::Edwards(*name)),
         Private::Field(own) if own.group.kind == field::Kind::Dsa => {
@@ -951,7 +968,9 @@ pub fn algorithm(key: &Private, how: &make::How) -> Result<Algorithm> {
 /// kind.
 pub fn shared(key: &Private, info: &[u8]) -> Option<Secret> {
     let own = match (key, Public::read(info)?) {
-        (Private::Curve(name, own), Public::Curve(other, point)) if *name == other => {
+        (Private::Curve(name, own), Public::Curve(other, point))
+            if *name == other && other != ec::Name::Sm2 =>
+        {
             let whole = name.whole(point);
             own.shared(whole.as_deref().unwrap_or(point))
         }
@@ -980,6 +999,30 @@ pub fn shared(key: &Private, info: &[u8]) -> Option<Secret> {
     let own = Secret(own?);
     // Points of a small order have nothing but zeros in common (RFC 7748 section 6).
     own.0.iter().any(|b| *b != 0).then_some(own)
+}
+/// The label that a file has for the parameters of a curve.
+pub fn curve_label(name: ec::Name) -> &'static str {
+    match name {
+        ec::Name::Sm2 => "SM2 PARAMETERS",
+        _ => "EC PARAMETERS",
+    }
+}
+/// Sign with it, and with the identifier of the signer if there is one.
+pub fn sign_as(
+    key: &Private,
+    algorithm: Algorithm,
+    id: Option<&[u8]>,
+    message: &[u8],
+) -> Result<Vec<u8>> {
+    let (Private::Curve(ec::Name::Sm2, own), Some(id)) = (key, id) else {
+        return sign(key, algorithm, message);
+    };
+    let Some(front) = sm2::front(id, &own.public()) else {
+        return fail("The identifier of a signer has at most 8190 bytes");
+    };
+    let own = key.sign_digest(algorithm, &sm2::sm3(&[&front, message]));
+    own.map_err(|_| make::no_random())?
+        .ok_or_else(|| super::fault("This key signs nothing"))
 }
 /// Sign with it.
 pub fn sign(key: &Private, algorithm: Algorithm, message: &[u8]) -> Result<Vec<u8>> {

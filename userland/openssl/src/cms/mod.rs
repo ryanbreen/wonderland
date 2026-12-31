@@ -21,7 +21,7 @@ use super::{
 };
 use bu_cipher::{
     der::{self, sequence, value, Der},
-    pem,
+    ec, pem,
     private::Private,
 };
 use bu_flate::Work;
@@ -759,10 +759,11 @@ impl<'a> Task<'a> {
                     );
                 }
                 (None, Private::Pss(_, only)) => with(3, pss::digest(*only))?,
+                (None, Private::Curve(ec::Name::Sm2, _)) => digests::SM3,
                 (None, _) => digests::SHA256,
             };
             match (&key, how.pss) {
-                (Private::Pss(..), _) if self.is_older() => {
+                (Private::Pss(..) | Private::Curve(ec::Name::Sm2, _), _) if self.is_older() => {
                     return end(3, "signing not supported for this key type");
                 }
                 (Private::Rsa(_), _) | (Private::Pss(..), _) | (_, None) => {}

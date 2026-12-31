@@ -799,6 +799,21 @@
     {"id": "srp-broken", "argv": ["srp", "-srpvfile", "bad.txt", "-list"], "source": "gnu", "fixture": "srp"},
     {"id": "srp-two", "argv": ["srp", "-srpvfile", "v.txt", "-list", "-delete", "ann"], "source": "gnu", "fixture": "srp"},
     {"id": "srp-nothing", "argv": ["srp", "-srpvfile", "v.txt", "ann"], "source": "gnu", "fixture": "srp"},
-    {"id": "srp-many", "argv": ["srp", "-srpvfile", "v.txt", "-add", "-passout", "pass:secret", "eve", "fay"], "source": "gnu", "fixture": "srp"}
+    {"id": "srp-many", "argv": ["srp", "-srpvfile", "v.txt", "-add", "-passout", "pass:secret", "eve", "fay"], "source": "gnu", "fixture": "srp"},
+    {"id": "sm2-text", "argv": ["pkey", "-in", "all.pem", "-noout", "-text"], "source": "gnu", "fixture": "sm2"},
+    {"id": "sm2-older", "argv": ["ec", "-in", "older.pem", "-passin", "pass:abcd", "-noout", "-text"], "source": "gnu", "fixture": "sm2"},
+    {"id": "sm2-public", "argv": ["pkey", "-in", "all.pem", "-pubout"], "source": "gnu", "fixture": "sm2"},
+    {"id": "sm2-curve", "argv": ["ecparam", "-name", "sm2", "-text"], "source": "gnu", "fixture": "sm2"},
+    {"id": "sm2-sign-sha256", "argv": ["dgst", "-sha256", "-sign", "all.pem", "msg"], "source": "manual", "fixture": "sm2"},
+    {"id": "sm2-check", "argv": ["dgst", "-sigopt", "distid:me", "-prverify", "all.pem", "-signature", "sig", "msg"], "source": "gnu", "fixture": "sm2"},
+    {"id": "sm2-check-other", "argv": ["dgst", "-prverify", "all.pem", "-signature", "sig", "msg"], "source": "manual", "fixture": "sm2"},
+    {"id": "sm2-certificate", "argv": ["x509", "-in", "all.pem", "-noout", "-text"], "source": "gnu", "fixture": "sm2"},
+    {"id": "sm2-verify", "argv": ["verify", "-CAfile", "all.pem", "-check_ss_sig", "-auth_level", "3", "all.pem"], "source": "gnu", "fixture": "sm2"},
+    {"id": "sm2-request", "argv": ["req", "-in", "all.pem", "-verify", "-noout", "-vfyopt", "hexdistid:6d65"], "source": "gnu", "fixture": "sm2", "env": {"OPENSSL_CONF": "/dev/null"}},
+    {"id": "sm2-request-other", "argv": ["req", "-in", "all.pem", "-verify", "-noout", "-vfyopt", "distid:you"], "source": "manual", "fixture": "sm2", "env": {"OPENSSL_CONF": "/dev/null"}},
+    {"id": "sm2-open", "argv": ["pkeyutl", "-decrypt", "-inkey", "all.pem", "-in", "sealed", "-pkeyopt", "digest:sha256"], "source": "gnu", "fixture": "sm2"},
+    {"id": "sm2-open-other", "argv": ["pkeyutl", "-decrypt", "-inkey", "all.pem", "-in", "sealed"], "source": "manual", "fixture": "sm2"},
+    {"id": "sm2-derive", "argv": ["pkeyutl", "-derive", "-inkey", "all.pem", "-peerkey", "all.pem"], "source": "manual", "fixture": "sm2"},
+    {"id": "sm2-vfyopt", "argv": ["verify", "-CAfile", "all.pem", "-vfyopt", "foo:1", "all.pem"], "source": "gnu", "fixture": "sm2"}
   ]
 }

@@ -47,7 +47,7 @@ const OPTIONS: &[Row] = &[
     (
         "sigopt",
         Any("NAME:VALUE"),
-        "rsa_padding_mode, rsa_pss_saltlen, or one of ML-DSA and SLH-DSA",
+        "rsa_padding_mode, rsa_pss_saltlen, distid for SM2, or one of ML-DSA and SLH-DSA",
     ),
     (
         "keyform",
@@ -213,6 +213,11 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
     } else {
         kind.shown
     };
+    // What a signature with SM2 hashes ahead of the file.
+    let front = match &task {
+        Task::Sign(_, _, how) | Task::Check(_, _, how, _) => how.front.clone(),
+        Task::Show => None,
+    };
     let whole = match &task {
         Task::Sign(_, kind, _) | Task::Check(_, kind, ..) => kind.is_whole(),
         Task::Show => false,
@@ -250,7 +255,11 @@ fn run(command: &'static str, named: Option<digests::Kind>, args: &[OsString]) -
     for path in paths {
         let result = match whole {
             true => files::read(path),
-            false => digest(path, start().expect("it began before")),
+            false => {
+                let mut own = start().expect("it began before");
+                front.iter().for_each(|front| own.update(front));
+                digest(path, own)
+            }
         };
         let raw = match result {
             Ok(own) => own,
@@ -402,6 +411,7 @@ fn task(own: &Args, chosen: Option<digests::Kind>) -> Result<Task> {
         _ if kind.is_whole() && chosen.is_some() => return fail("Error setting context"),
         _ if kind.is_whole() => None,
         Kind::Pss(_, only) if chosen.is_none() => Some(pss::digest(only)?),
+        Kind::Sm2(_) => chosen.or(Some(digests::SM3)),
         _ => chosen.or(Some(digests::SHA256)),
     };
     if digest.is_some_and(|own| !kind.allows(own)) {

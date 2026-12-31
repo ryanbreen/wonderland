@@ -101,6 +101,8 @@ impl Identity {
     ) -> std::result::Result<Self, IdentityError> {
         let size: usize = chain.iter().map(Vec::len).sum();
         let own = chain.first().and_then(|raw| leaf_key(raw));
+        // TLS signs nothing with a key for SM2 here.
+        let own = own.filter(|own| !matches!(own, bu_cipher::signature::Key::Sm2(_)));
         let own = own.filter(|_| chain.len() <= 12 && size <= 1 << 18);
         let own = own.ok_or(IdentityError::Certificate)?;
         let key = key()?;

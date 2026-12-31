@@ -1,7 +1,7 @@
 //! Public-key verification only. All scalars, points, and exponents in this
 //! module are public. The variable-time arithmetic must never handle secrets.
 use super::der::Der;
-use crate::{ct_eq, dh, dsa, ec, edwards, pss::Terms, quantum};
+use crate::{ct_eq, dh, dsa, ec, edwards, pss::Terms, quantum, sm2};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Algorithm {
@@ -12,6 +12,8 @@ pub enum Algorithm {
     Dsa(usize),
     Edwards(edwards::Name),
     Quantum(quantum::Set),
+    /// SM2 with SM3. The digest has the signer's key as well as the message.
+    Sm2,
 }
 
 #[derive(Clone, Copy)]
@@ -25,6 +27,8 @@ pub enum Key<'a> {
     Dsa(dsa::Key<'a>),
     /// One of the keys against quantum computers.
     Quantum(quantum::Set, &'a [u8]),
+    /// A point of the curve of SM2.
+    Sm2(&'a [u8]),
 }
 
 /// The salt that a signature of RSASSA-PSS has to have.
@@ -49,7 +53,7 @@ impl Algorithm {
         match self {
             Self::Ec(bits) | Self::Pkcs1(bits) | Self::Dsa(bits) => Some(bits),
             Self::Pss(own) => Some(own.hash),
-            Self::Edwards(_) | Self::Quantum(_) => None,
+            Self::Edwards(_) | Self::Quantum(_) | Self::Sm2 => None,
         }
     }
 }
@@ -83,6 +87,8 @@ impl Key<'_> {
             (Self::Quantum(set, key), Algorithm::Quantum(other)) if *set == other => {
                 quantum::verify(*set, key, message, signature, &quantum::How::default())
             }
+            (Self::Sm2(key), Algorithm::Sm2) => sm2::digest(key, message)
+                .is_some_and(|own| self.made_digest(algorithm, &own, signature, Salt::ANY)),
             _ => false,
         }
     }
@@ -102,6 +108,8 @@ impl Key<'_> {
                 };
                 curve.verify(key, digest, r, s)
             }
+            (Self::Sm2(key), Algorithm::Sm2) => ecdsa_signature(signature)
+                .is_some_and(|(r, s)| ec::Name::Sm2.verify(key, digest, r, s)),
             (Self::Dsa(key), Algorithm::Dsa(_)) => {
                 ecdsa_signature(signature).is_some_and(|(r, s)| key.verify(digest, r, s))
             }
