@@ -1046,16 +1046,18 @@ impl Editor {
         let kind = self.value("filetype").to_vec();
         if self.colors.on && self.events.plain {
             self.events.bare.insert(self.number);
-        } else if self.colors.on {
+        } else if self.colors.on && !self.colors.manual {
             self.events.bare.remove(&self.number);
             self.set_text("syntax", kind.clone());
         }
         // Measured: what is said of the option itself comes after these.
         let waiting = std::mem::take(&mut self.events.coming);
-        if self.colors.on && !self.events.plain {
+        let mut result = Ok(());
+        if self.colors.on && !self.events.plain && !self.colors.manual {
+            result = self.load_syntax(out);
             self.tell_syntax();
         }
-        let result = self.fire("FileType", &kind, out);
+        let result = result.and(self.fire("FileType", &kind, out));
         for (at, one) in waiting.into_iter().enumerate() {
             self.events.coming.insert(at, one);
         }

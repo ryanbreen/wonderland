@@ -2002,6 +2002,7 @@ impl Editor {
         if !plain && self.events.bare.remove(&self.number) {
             let kind = self.value("filetype").to_vec();
             self.set_text("syntax", kind);
+            return result.and(self.load_syntax(out));
         }
         result
     }

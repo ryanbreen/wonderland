@@ -56,6 +56,8 @@ enum How {
     Value(Vec<u8>),
     Syntax {
         name: String,
+        /// Which rules of the user's own there are.
+        rules: u64,
         most: usize,
         columns: usize,
     },
@@ -259,6 +261,7 @@ impl Editor {
             b"expr" => How::Value(self.value("foldexpr").to_vec()),
             b"syntax" => How::Syntax {
                 name: self.language().unwrap_or_default().to_owned(),
+                rules: self.buffer.rules.as_ref().map_or(0, |rules| rules.version),
                 most: self.num("foldnestmax").min(DEEPEST),
                 columns: self.num("synmaxcol"),
             },
@@ -368,7 +371,11 @@ impl Editor {
             return;
         };
         again |= std::mem::take(&mut folds.moved);
-        let rows = rows.start.min(count)..rows.end.min(count);
+        // With `:syntax foldlevel minimum`, a line goes by the next one too.
+        let rules = self.buffer.rules.as_ref();
+        let more = rules.is_some_and(|rules| rules.minimum && matches!(how, How::Syntax { .. }));
+        let start = rows.start.min(count).saturating_sub(more.into());
+        let rows = start..rows.end.min(count);
         let changed = self.read_folds(&how, rows) || again;
         let folds = self.folds_here();
         if changed {
@@ -443,7 +450,7 @@ impl Editor {
                         _ => Said::Either,
                     }
                 }
-                How::Syntax { .. } => Said::Blocks(u8::MAX),
+                How::Syntax { .. } => Said::Blocks(u64::MAX),
                 _ => Said::Marked,
             };
         }
@@ -457,6 +464,7 @@ impl Editor {
                 name,
                 most,
                 columns,
+                ..
             } = how
             else {
                 return marked(&lines[row].text, words, before);

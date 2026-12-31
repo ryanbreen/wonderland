@@ -54,12 +54,33 @@ pub(crate) struct Depth {
     pub joined: u8,
     pub next: u8,
     /// What else is open there, such as a text.
-    pub mode: u8,
+    pub mode: u64,
 }
 
 impl Buffer {
     /// The blocks at a row, from 0, where some are open before it. `most` is as for kinds.
     pub(crate) fn blocks(&self, name: &str, row: usize, most: usize, before: u8) -> Depth {
+        let mut depth = self.known_blocks(name, row, most, before);
+        let rules = self.rules.as_ref();
+        if rules.is_some_and(|rules| rules.items.iter().any(|item| item.fold)) {
+            // Measured: a line is in as many folds as are open at its start or at that of the
+            // next one, and at the start there can be the fewest that are open in it.
+            let own = self.own_folds(name, row, most);
+            let least = rules.is_some_and(|rules| rules.minimum);
+            let start = |folds: super::own::Folds| if least { folds.least } else { folds.start };
+            let next = match row + 1 < self.len() {
+                true => start(self.own_folds(name, row + 1, most)),
+                false => 0,
+            };
+            let start = start(own);
+            let add = |level: u8, more: usize| level.saturating_add(more.min(100) as u8);
+            depth.level = add(depth.level, start.max(next));
+            depth.joined = add(depth.joined, start);
+            depth.mode |= u64::from(own.state) << 8;
+        }
+        depth
+    }
+    fn known_blocks(&self, name: &str, row: usize, most: usize, before: u8) -> Depth {
         let mut depth = Depth {
             level: before & !OUTER,
             joined: before & !OUTER,
@@ -75,7 +96,7 @@ impl Buffer {
         let Some([mode, after]) = self.read_kinds(name, row, most, &mut spans) else {
             return depth;
         };
-        depth.mode = mode;
+        depth.mode = mode.into();
         let line = self.line(row + 1).unwrap_or_default();
         if own.pairs.is_empty() {
             if line.trim_ascii_start().starts_with(b"[") {

@@ -497,6 +497,7 @@ pub struct Editor {
     own: Vec<own::Own>,
     /// Whether :set gave the option filetype a value.
     kind_set: bool,
+    syntax_set: bool,
     /// What types the keys of :normal.
     pub typist: Option<Box<dyn Typist>>,
     /// Whether the last command left the cursor where it goes, whether it went to a line,
@@ -630,6 +631,8 @@ pub struct Editor {
     prompt: bool,
     numbered: bool,
     ignore_case: bool,
+    /// What a pattern that is read now has to do with others.
+    outer_groups: pattern::Outer,
     in_global: bool,
     /// The other side of an undo in the command list of ed's g, the line where g started, and
     /// whether the rest of its lines have no turn any more.

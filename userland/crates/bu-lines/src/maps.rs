@@ -116,6 +116,8 @@ pub enum WindowCommand {
     Options(usize),
     /// Give a row of the screen to Editor::screen_row.
     Screen(usize),
+    /// Draw the screen while the command goes on.
+    Redraw,
     /// Give the histories to Editor::histories, or take them back from there.
     Histories,
     /// Print the list of jumps, or that of changes.

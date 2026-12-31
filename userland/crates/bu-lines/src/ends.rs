@@ -88,29 +88,34 @@ fn after_pattern(args: &[u8], from: usize, magic: bool) -> usize {
 
 /// Where the last pattern in a rule for the colors ends. Each has one of some names in front of
 /// it, or without a name, there is only one. A quotation mark can delimit it.
-fn after_rule(args: &[u8], mut at: usize, names: &[&str]) -> usize {
-    let named = |rest: &[u8]| {
+fn after_rule(args: &[u8], mut at: usize, mut names: &[&str]) -> usize {
+    let named = |rest: &[u8], names: &[&str]| {
         let name = names
             .iter()
             .find(|name| rest.starts_with(name.as_bytes()))?;
         let sign = *rest.get(name.len())?;
-        let delimits = !sign.is_ascii_alphanumeric() && !b"\\|\n".contains(&sign);
+        let delimits = !sign.is_ascii_alphanumeric() && !b"\\\n".contains(&sign);
         delimits.then_some((name.len(), sign))
     };
     let mut after = at;
     loop {
         at += blanks(&args[at..]);
-        if let Some((name, sign)) = named(&args[at..]) {
+        if let Some((name, sign)) = named(&args[at..], names) {
             let from = at + name + 1;
             at = args
                 .len()
                 .min(from + 1 + super::pattern::end(&args[from..], sign, true));
             after = at;
             if names == [""] {
-                return after;
+                // A pattern comes once.
+                names = &["\n"];
             }
         } else if matches!(args.get(at), None | Some(b'|' | b'"' | b'\n')) {
             return after;
+        } else if args[at..].starts_with(b"cchar=") {
+            // It can be a bar or a quotation mark.
+            at = (at + 7).min(args.len());
+            after = at;
         }
         while at < args.len() && !b" \t|\n".contains(&args[at]) {
             at += 1;

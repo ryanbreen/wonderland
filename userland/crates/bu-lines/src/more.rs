@@ -181,7 +181,6 @@ pub(crate) const VIM9: &str = "Vim9 script is not here";
 const VIM9_FILE: &str = "Vim9 script is not here: nothing more of this file runs";
 /// Measured: what Vim says without the language.
 pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
-pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
 
 /// A command's name, how short it can be, and what it is.
 pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
@@ -1845,6 +1844,9 @@ impl Editor {
             More::Redraw => {
                 (self.redrawn, self.answered) = (true, None);
                 self.say_pending(out)?;
+                if self.ask && self.typist.is_some() && self.aside.is_none() {
+                    self.window_command(super::WindowCommand::Redraw, out)?;
+                }
                 if self.ask && self.redirect.is_none() {
                     out.write_all(super::REDRAWN).map_err(|_| WRITE)?;
                 }

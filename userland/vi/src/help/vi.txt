@@ -648,9 +648,9 @@ has its own. What makes them is the option foldmethod (fdm):
                                                             *'syntax'* *'syn'*
 - syntax is the blocks in braces of C, C++, Objective-C, Java, CSS, Go, Rust,
   TypeScript, and JSON, comments of several lines and what #if 0 takes away in
-  the first five, lists in brackets in the last two, and the sections of an
-  INI file. A block that has no end, as while it is typed, makes no fold, and
-  those in it do.
+  the first five, lists in brackets in the last two, the sections of an INI
+  file, and the items of your own rules with fold. A block that has no end, as
+  while it is typed, makes no fold, and those in it do.
 
                                                                 *zo* *zc* *za*
 zo, zc, za
@@ -1485,6 +1485,51 @@ HTML.
     from the start of the text, or in a place far down from some hundred lines
     above it. These say to read all of the text, or at least N lines.
 
+:sy keyword GROUP WORD..., :sy match GROUP /PATTERN/, :sy region GROUP start=/PATTERN/ end=/PATTERN/
+    Color these words, what fits PATTERN, or all from a start to the next end
+    as :hi and :hi link have GROUP. The rules are for one text, and lie over
+    the colors of its type. Of rules for the same place a keyword counts
+    before the others, and else the last one. A region can have several starts
+    and ends, and skip= for what is no end, and \z( and \z1 carry a part of
+    the start to its end. After a pattern, such as /"/hs=s+1, ms, me, hs, he,
+    rs, re, and lc move where it counts from s or e, its start or its end.
+    matchgroup=OTHER gives what the start and the end fit another group.
+
+                               *contained* *contains=GROUP,...* *containedin=*
+                                                                  *nextgroup=*
+contained, contains=GROUP,..., containedin=, nextgroup=
+    These in a rule say where it counts: only in another item, which items can
+    be in it, in which it can be, and which come right after it, with
+    skipwhite, skipnl, and skipempty after blanks, in the next line, or after
+    empty lines. In place of groups they take ALL, ALLBUT, TOP, CONTAINED, a
+    pattern of names, and @CLUSTER, a name for several groups from :sy cluster
+    CLUSTER contains=GROUP,.... transparent shows the item as the one around
+    it, oneline keeps a region in its line, keepend ends what is in a region
+    with it, extend does not let that happen to an item, excludenl ends a
+    region with a pattern for the end of the line, and fold makes a fold for
+    foldmethod=syntax.
+
+:sy case ignore, :sy iskeyword SET, :sy include @CLUSTER FILE, :sy foldlevel minimum
+    Do not tell capitals from small letters in the rules that follow, have
+    other characters in words for the rules, take the rules of a file into a
+    cluster, and fold a line by the least of its levels.
+
+:sy, :sy list GROUP, :sy clear, :sy clear GROUP
+    List the rules of the text, or take them away. Rules for a type go into a
+    file: ~/.vim/after/syntax/TYPE.vim adds to the colors that vi has for the
+    type, and ~/.vim/syntax/TYPE.vim with :let b:current_syntax = "TYPE"
+    stands in for them.
+
+                                             *conceal* *cchar=C* *concealends*
+conceal, cchar=C, concealends
+    These in a rule let the text of the item, or only the start and the end of
+    a region, be hidden. conceallevel (cole) says how: 0 not at all, 1 with
+    one character in place of each, which is C, that for conceal of listchars,
+    or a blank, 2 only C, and 3 nothing. The line with the cursor shows all,
+    but for the modes in concealcursor (cocu): n, v, i, and c. A match of the
+    group Conceal hides text too: matchadd("Conceal", "->", 10, -1,
+    {"conceal": "→"}).
+
                                                             *:hi* *:highlight*
 :hi, :hi GROUP
     List how groups of words look, or one of them. The groups of code are
@@ -1651,6 +1696,7 @@ smartcase (scs), and wrapscan (ws)
 Screen ~
 
                          *'window'* *'listchars'* *'lcs'* *'scrolloff'* *'so'*
+                          *'conceallevel'* *'cole'* *'concealcursor'* *'cocu'*
                             *'numberwidth'* *'nuw'* *'relativenumber'* *'rnu'*
                                 *'report'* *'ruler'* *'ru'* *'scroll'* *'scr'*
                               *'showcmd'* *'sc'* *'showmode'* *'smd'* *'more'*
@@ -1658,8 +1704,9 @@ list, listchars (lcs), number (nu), numberwidth (nuw), relativenumber (rnu),
 report, ruler (ru), scroll (scr), scrolljump (sj), scrolloff (so), showcmd
 (sc), showmatch (sm), showmode (smd), signcolumn (scl), cursorline (cul),
 cursorlineopt (culopt), cursorcolumn (cuc), colorcolumn (cc), background (bg),
-termguicolors (tgc), t_Co, syntax (syn), synmaxcol (smc), fillchars (fcs),
-title, titlestring, visualbell (vb), t_vb, more, and window.
+termguicolors (tgc), t_Co, syntax (syn), synmaxcol (smc), conceallevel (cole),
+concealcursor (cocu), fillchars (fcs), title, titlestring, visualbell (vb),
+t_vb, more, and window.
 
                                       *'number'* *'nu'* *'cursorline'* *'cul'*
                          *'cursorlineopt'* *'culopt'* *'cursorcolumn'* *'cuc'*
@@ -2115,14 +2162,13 @@ Editing text
     delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions,
     lisp, lispoptions, lispwords, quoteescape, varsofttabstop, vartabstop.
 
-                          *'concealcursor'* *'cocu'* *'conceallevel'* *'cole'*
                                       *'highlight'* *'hl'* *'isprint'* *'isp'*
                                *'messagesopt'* *'mopt'* *'redrawtime'* *'rdt'*
                               *'showcmdloc'* *'sloc'* *'smoothscroll'* *'sms'*
                                 *'titlelen'* *'titleold'* *'wincolor'* *'wcr'*
 The screen
-    aleph, concealcursor, conceallevel, highlight, isprint, messagesopt,
-    redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
+    aleph, highlight, isprint, messagesopt, redrawtime, showcmdloc,
+    smoothscroll, titlelen, titleold, wincolor.
 
                                 *'cdhome'* *'cdh'* *'cdpath'* *'cd'* *'cedit'*
                                   *'eadirection'* *'ead'* *'viewdir'* *'vdir'*
@@ -2196,10 +2242,10 @@ Windows of a desktop
     mouseshape, opendevice, renderoptions, scrollfocus, toolbar,
     toolbariconsize, winaltkeys.
 
-                                    *'backspace'* *'bs'* *'cpoptions'* *'cpo'*
-                                   *'selection'* *'sel'* *'splitkeep'* *'spk'*
-                              *'ambiwidth'* *'ambw'* *'termencoding'* *'tenc'*
-                                   *'regexpengine'* *'re'* *'verbose'* *'vbs'*
+                                  *'regexpengine'* *'re'* *'backspace'* *'bs'*
+                                   *'cpoptions'* *'cpo'* *'selection'* *'sel'*
+                                  *'splitkeep'* *'spk'* *'ambiwidth'* *'ambw'*
+                                 *'termencoding'* *'tenc'* *'verbose'* *'vbs'*
                               *'wildoptions'* *'wop'* *'winminheight'* *'wmh'*
                          *'winminwidth'* *'wmw'* *'emoji'* *'emo'* *'esckeys'*
                           *'ek'* *'tagbsearch'* *'tbs'* *'tagrelative'* *'tr'*
@@ -2430,10 +2476,9 @@ LIMITS                                                             *vi-limits*
   languages.
 
 - A plug-in that needs one of these does not work, or not all of it: Vim9
-  script, rules of its own for the colors, signs, sessions, text that is
-  hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that
-  come with Vim are not here, among them netrw, which shows folders, matchit,
-  and vimball.
+  script, signs, sessions, jobs, terminals, and pop-up windows. The plug-ins
+  that come with Vim are not here, among them netrw, which shows folders,
+  matchit, and vimball.
 
 - The help is that of vi, and has no names of Vim's chapters beyond the common
   ones. :helpfind and help in other languages are missing. :packadd,
@@ -2461,16 +2506,16 @@ LIMITS                                                             *vi-limits*
   options that are named above, and has no keys or commands of its own but
   those of your ftplugin files.
 
-- Rules of your own for the colors, :syntax match, keyword, region, cluster,
-  include, and case, are refused, and Vim colors some hundred more kinds of
-  files, among them configurations of nginx, systemd, and Git, XML, Lua, and
-  assembler. The schemes of Vim that are not named above are missing. Of its
-  groups, those of single languages, such as cComment and pythonString, are
-  not here, so that a look for one of them shows nowhere, and :syntax names
-  only the type. :hi takes ctermul and ctermfont without an effect. Markdown
-  shows the code in a block without the colors of its language, also with
-  g:markdown_fenced_languages. An empty :set syntax= gives the colors of the
-  type and not none.
+- Vim colors some hundred more kinds of files, among them configurations of
+  nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that
+  are not named above are missing. Of its groups, those of single languages,
+  such as cComment and pythonString, are not here, so that a look for one of
+  them shows nowhere, and :syntax lists only your own rules. A rule that names
+  such a group in containedin is taken into what vi has for it: a comment, a
+  string, or the like. :ownsyntax is missing. :hi takes ctermul and ctermfont
+  without an effect. Markdown shows the code in a block without the colors of
+  its language, also with g:markdown_fenced_languages. An empty :set syntax=
+  gives the colors of the type and not none.
 
 - On code as it is written, of 100 letters 98 to 100 have the color that they
   have in Vim. These differ. In shell scripts: options such as -n and
@@ -2567,13 +2612,13 @@ LIMITS                                                             *vi-limits*
   mode is undone apart from it, and in Vim with it. A macro that was recorded
   with clicks has other bytes for them in its register than Vim's.
 
-- Folds of foldmethod=syntax are only for the types of files that FOLDS names,
-  and in C an #if 1 and the lines after the #else of an #if 0 make none. When
-  lines change, folds by indent, expressions, and markers are always what zx
-  would make them, where Vim can keep what they were until then, also after u,
-  :g, and :m. Scrolling counts a closed fold of one line as one row, also
-  where that line would take several. In foldtext, line(".") is the line of
-  the cursor.
+- Without rules of your own, folds of foldmethod=syntax are only for the types
+  of files that FOLDS names, and in C an #if 1 and the lines after the #else
+  of an #if 0 make none. When lines change, folds by indent, expressions, and
+  markers are always what zx would make them, where Vim can keep what they
+  were until then, also after u, :g, and :m. Scrolling counts a closed fold of
+  one line as one row, also where that line would take several. In foldtext,
+  line(".") is the line of the cursor.
 
 - With a closed fold, db, dh, X, d0, and d$ at the end of a line take the
   whole of it, as Vim's help says and as dw does, where Vim takes only the

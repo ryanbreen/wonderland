@@ -646,6 +646,7 @@ impl Visual {
             WindowCommand::Return => return self.end_visit(out),
             WindowCommand::Trails | WindowCommand::Indentation(_) => {}
             WindowCommand::Cells { .. } | WindowCommand::Screen(_) | WindowCommand::Pointer => {}
+            WindowCommand::Redraw => {}
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
             WindowCommand::Declaration { name, local } => {
                 let start = self.pos;
@@ -1093,6 +1094,18 @@ impl Visual {
                 let paged = self.windows.pages.iter().find_map(|page| page.window(id));
                 let window = self.windows.others.get(&id).or(paged);
                 self.editor.options_there = window.map(|window| window.options.clone());
+                true
+            }
+            WindowCommand::Redraw => {
+                let (rows, cols) = self.screen;
+                if rows > 0 && self.pager.is_none() {
+                    let message = self.message.clone();
+                    let (lines, row, col) = self.frame(rows, cols);
+                    self.message = message;
+                    if let Some(asker) = self.editor.asker.clone() {
+                        asker.draw(lines, (row, col));
+                    }
+                }
                 true
             }
             WindowCommand::Screen(row) => {

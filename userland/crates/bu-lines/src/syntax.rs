@@ -15,19 +15,28 @@ use std::{
 pub(crate) mod blocks;
 mod code;
 mod markup;
+pub(crate) mod own;
+#[cfg(test)]
+mod own_tests;
 mod perl;
 mod shell;
 mod typed;
 mod vim;
 mod words;
+use own::{Probe, States};
 use words::LANGUAGES;
 
 /// A part of a line, and the letter of its kind, as colors.rs has them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Span {
     pub from: u32,
     pub to: u32,
     pub kind: u8,
+    /// The group that a rule of the user's own gives it, from 1, or 0.
+    pub group: u32,
+    /// Which one of the concealed places of the line it is in, or 0, and the character for it.
+    pub hide: u32,
+    pub sign: u32,
 }
 
 /// A language, with its names as the option syntax has them.
@@ -243,6 +252,7 @@ impl Scan<'_> {
                 from: from as u32,
                 to: to as u32,
                 kind,
+                ..Span::default()
             });
         }
     }
@@ -435,6 +445,33 @@ const LONG: usize = 2_000_000;
 /// How many lines above such a place the reading starts.
 const NEAR: usize = 400;
 
+/// What is open where a line starts: for the language, and for the rules of the user's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Open {
+    base: u128,
+    own: u32,
+}
+/// A line that is read: its row from 0, how many of its bytes have colors, and who wants to
+/// know what.
+struct Asked<'a> {
+    row: usize,
+    most: usize,
+    out: Option<&'a mut Vec<Span>>,
+    probe: Option<Probe>,
+    folds: own::Folds,
+}
+impl Asked<'_> {
+    fn new(row: usize, most: usize) -> Self {
+        Self {
+            row,
+            most,
+            out: None,
+            probe: None,
+            folds: own::Folds::default(),
+        }
+    }
+}
+
 /// What each line of a text starts in, as far as it is known.
 #[derive(Default)]
 pub(crate) struct Painted {
@@ -442,7 +479,9 @@ pub(crate) struct Painted {
     language: usize,
     /// The first row whose start is known, and what is open there and in the rows after it.
     first: usize,
-    states: Vec<u128>,
+    states: Vec<Open>,
+    /// What the numbers of the states of the user's own rules are.
+    own: States,
     ends: Ends,
     tables: Tables,
     /// How many lines were read, for the looks for Ctrl-C.
@@ -465,12 +504,16 @@ impl Clone for Painted {
 }
 
 /// A row's state that is not known, which no stack of modes has.
-const UNKNOWN: u128 = u128::MAX;
+const UNKNOWN: Open = Open {
+    base: u128::MAX,
+    own: 0,
+};
 
 impl Painted {
     pub fn forget(&mut self) {
         self.name.clear();
         self.states.clear();
+        self.own.clear();
         self.hurried = None;
     }
     /// How many lines above a place far away are looked at.
@@ -480,16 +523,69 @@ impl Painted {
         self.states.clear();
     }
 
+    /// What the first line starts in.
+    fn start(&self) -> Open {
+        let base = LANGUAGES.get(self.language).map_or(0, |own| own.start);
+        Open {
+            base: base.into(),
+            own: 0,
+        }
+    }
     /// What is open after a line that is read for a row below it, or nothing after Ctrl-C.
-    fn after(&mut self, line: &[u8], state: u128, most: usize, row: usize) -> Option<u128> {
+    fn after(
+        &mut self,
+        text: &Buffer,
+        at: usize,
+        state: Open,
+        most: usize,
+        row: usize,
+    ) -> Option<Open> {
         self.lines = self.lines.wrapping_add(1);
         if self.lines % OFTEN == 0 && super::interrupted() {
             self.hurried = Some(row);
             return None;
         }
-        Some(self.scan([line, b""], state, most, None))
+        Some(self.read(text, state, &mut Asked::new(at, most)))
     }
-    /// What is open after a line.
+    /// What is open after a line of a text, and what is in it.
+    fn read(&mut self, text: &Buffer, state: Open, asked: &mut Asked) -> Open {
+        let line = text.line(asked.row + 1).unwrap_or_default();
+        let next = |wanted: bool| text.line(asked.row + 2).filter(|_| wanted);
+        let is_known = self.language < LANGUAGES.len();
+        let Some(rules) = text.rules.as_deref().filter(|rules| !rules.is_empty()) else {
+            let next = next(asked.out.is_some()).unwrap_or_default();
+            let mut base = 0;
+            if is_known {
+                let out = asked.out.as_deref_mut();
+                base = self.scan([line, next], state.base, asked.most, out);
+            }
+            return Open { base, own: 0 };
+        };
+        let (mut spans, mut base) = (Vec::new(), 0);
+        if is_known {
+            let next = next(true).unwrap_or_default();
+            base = self.scan([line, next], state.base, asked.most, Some(&mut spans));
+        }
+        let cut = asked.most > 0 && line.len() > asked.most;
+        let line = if cut { &line[..asked.most] } else { line };
+        let words = rules.iskeyword.as_deref().and_then(super::classes::words);
+        let before = words.map(|words| super::classes::swap_words(Some(words)));
+        let mut scan = own::Scan::new(rules, text, asked.row + 1, line, &spans, is_known);
+        scan.wants = asked.out.is_some();
+        scan.probe = asked.probe.take();
+        let after = scan.line(self.own.state(state.own));
+        (asked.probe, asked.folds) = (scan.probe.take(), scan.folds);
+        asked.folds.state = state.own;
+        if let Some(out) = &mut asked.out {
+            **out = scan.spans();
+        }
+        if let Some(before) = before {
+            super::classes::swap_words(before);
+        }
+        let own = if cut { 0 } else { self.own.number(after) };
+        Open { base, own }
+    }
+    /// What is open after a line for its language.
     fn scan(
         &mut self,
         lines: [&[u8]; 2],
@@ -543,6 +639,7 @@ impl Painted {
             }
         }
         let mut clean = 0;
+        let back = text.rules.as_ref().map_or(0, |rules| rules.back());
         for hunk in hunks {
             let Some(mut at) = hunk.at.checked_sub(self.first).filter(|at| *at >= clean) else {
                 continue;
@@ -550,20 +647,20 @@ impl Painted {
             if at >= self.states.len() {
                 break;
             }
+            let last = at + hunk.new;
+            at = at.saturating_sub(back).max(clean);
             let mut state = self.states[at];
             if state == UNKNOWN {
                 // It is right after the hunk before.
                 continue;
             }
-            let last = at + hunk.new;
             loop {
                 if self.first + at > row {
                     // Nothing below is shown.
                     self.states.truncate(at + 1);
                     return;
                 }
-                let line = text.line(self.first + at + 1).unwrap_or_default();
-                let Some(after) = self.after(line, state, most, row) else {
+                let Some(after) = self.after(text, self.first + at, state, most, row) else {
                     // What is below is found out when it is asked for again.
                     self.states.truncate(at + 1);
                     return;
@@ -582,7 +679,7 @@ impl Painted {
 
     /// Find out what is open where a row starts. After Ctrl-C it is known up to a row before.
     fn reach(&mut self, text: &Buffer, row: usize, most: usize) {
-        let start = u128::from(LANGUAGES[self.language].start);
+        let start = self.start();
         if self.hurried.is_some_and(|at| at.abs_diff(row) > NEAR) {
             // A jump to another place is no longer the one that Ctrl-C ended.
             self.hurried = None;
@@ -593,6 +690,7 @@ impl Painted {
         if row < self.first || self.states.is_empty() {
             self.states.clear();
             self.ends.clear();
+            self.own.clear();
             (self.first, self.states) = (0, vec![start]);
         }
         let mut read = 0;
@@ -613,18 +711,17 @@ impl Painted {
                 from = earlier.rev().find(|row| calm(*row)).unwrap_or(from);
                 (self.first, self.states) = (from, vec![start]);
                 for at in from..row {
-                    let line = text.line(at + 1).unwrap_or_default();
-                    let Some(state) = self.after(line, self.states[at - from], most, row) else {
+                    let before = self.states[at - from];
+                    let Some(state) = self.after(text, at, before, most, row) else {
                         return;
                     };
                     self.states.push(state);
                 }
                 return;
             }
-            let line = text.line(at).unwrap_or_default();
-            read += line.len();
+            read += text.line(at).unwrap_or_default().len();
             let before = *self.states.last().unwrap_or(&start);
-            let Some(state) = self.after(line, before, most, row) else {
+            let Some(state) = self.after(text, at - 1, before, most, row) else {
                 return;
             };
             self.states.push(state);
@@ -632,10 +729,15 @@ impl Painted {
     }
 }
 
+/// Whether the colors of a language are a part of vi.
+pub(crate) fn is_language(name: &str) -> bool {
+    language(name).is_some()
+}
 /// The number of a language, by one of its names.
 fn language(name: &str) -> Option<usize> {
     // Of a type with a point in it the first part counts that is known.
-    name.split('.').find_map(|name| {
+    let mut parts = name.split('.').filter(|name| !name.is_empty());
+    parts.find_map(|name| {
         LANGUAGES
             .iter()
             .position(|own| own.names.split(' ').any(|own| own == name))
@@ -652,6 +754,30 @@ impl Buffer {
         }
         spans
     }
+    /// What is open at a byte of a row, from 0, and the parts of the line.
+    pub(crate) fn open_at(&self, name: &str, row: usize, at: usize) -> (Probe, Vec<Span>) {
+        let mut spans = Vec::new();
+        let mut asked = Asked::new(row, usize::MAX);
+        asked.out = Some(&mut spans);
+        asked.probe = Some(Probe {
+            at,
+            ..Probe::default()
+        });
+        self.ask(name, &mut asked);
+        (asked.probe.unwrap_or_default(), spans)
+    }
+    /// How many folds of the user's own rules are open in a row, from 0.
+    pub(crate) fn own_folds(&self, name: &str, row: usize, most: usize) -> own::Folds {
+        let mut asked = Asked::new(row, most);
+        self.ask(name, &mut asked);
+        asked.folds
+    }
+    /// The rules changed.
+    pub(crate) fn colors_changed(&mut self) {
+        let painted = self.painted.get_mut();
+        painted.states.clear();
+        painted.own.clear();
+    }
     /// The same for a row, from 0, and what is open before and after it, the innermost of it.
     fn read_kinds(
         &self,
@@ -660,6 +786,12 @@ impl Buffer {
         most: usize,
         spans: &mut Vec<Span>,
     ) -> Option<[u8; 2]> {
+        let mut asked = Asked::new(row, most);
+        asked.out = Some(spans);
+        self.ask(name, &mut asked)
+    }
+    fn ask(&self, name: &str, asked: &mut Asked) -> Option<[u8; 2]> {
+        let (row, most) = (asked.row, asked.most);
         let mut painted = self.painted.borrow_mut();
         let painted = &mut *painted;
         if painted.name != name {
@@ -667,7 +799,11 @@ impl Buffer {
             painted.name = name.to_owned();
             painted.language = language(name).unwrap_or(usize::MAX);
         }
-        if painted.language == usize::MAX || row >= self.len() {
+        if name.is_empty() {
+            painted.language = usize::MAX;
+        }
+        let ruled = self.rules.as_ref().is_some_and(|rules| !rules.is_empty());
+        if painted.language == usize::MAX && !ruled || row >= self.len() {
             return None;
         }
         let mut changed = self.lines.since_painted.borrow_mut();
@@ -685,10 +821,8 @@ impl Buffer {
         }
         painted.reach(self, row, most);
         let &state = painted.states.get(row - painted.first)?;
-        let line = self.line(row + 1).unwrap_or_default();
-        let next = self.line(row + 2).unwrap_or_default();
-        let after = painted.scan([line, next], state, most, Some(spans));
-        Some([state as u8, after as u8])
+        let after = painted.read(self, state, asked);
+        Some([state.base as u8, after.base as u8])
     }
 }
 

@@ -6,7 +6,7 @@
 use std::cell::Cell;
 
 /// One bit for each of the first 256 characters.
-type Set = [u64; 4];
+pub(crate) type Set = [u64; 4];
 
 thread_local! {
     /// What iskeyword makes of the first 256 characters, if it is not what it is at first.
@@ -68,6 +68,10 @@ pub(crate) fn words(value: &[u8]) -> Option<Set> {
         };
     }
     Some(set)
+}
+/// Use a set of characters of words from now on. Returns the one before.
+pub(crate) fn swap_words(set: Option<Set>) -> Option<Set> {
+    WORDS.replace(set)
 }
 /// Use a value of iskeyword from now on.
 pub(crate) fn set_words(value: &[u8]) {

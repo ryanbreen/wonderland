@@ -42,6 +42,7 @@ pub(crate) struct Behind {
     pub block: bool,
     pub special: Look,
     pub nothing: Look,
+    pub concealed: Look,
 }
 
 impl Behind {
@@ -72,6 +73,10 @@ pub(crate) struct Kinds {
 }
 impl Kinds {
     pub fn at(&mut self, byte: usize) -> u8 {
+        self.span(byte).kind
+    }
+    /// The part of the line that a byte is in.
+    pub fn span(&mut self, byte: usize) -> Span {
         while self
             .spans
             .get(self.at)
@@ -80,8 +85,8 @@ impl Kinds {
             self.at += 1;
         }
         match self.spans.get(self.at) {
-            Some(span) if span.from as usize <= byte => span.kind,
-            _ => 0,
+            Some(span) if span.from as usize <= byte => *span,
+            _ => Span::default(),
         }
     }
 }
@@ -97,6 +102,16 @@ fn is_text(kind: u8) -> bool {
     b"CSHXhm!".contains(&kind) || kind == 138
 }
 
+/// A part of a line that is concealed: Vim's reference manual, conceal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Concealed {
+    pub from: usize,
+    pub to: usize,
+    /// Which one it is: one character can stand for all of it.
+    pub number: usize,
+    pub sign: Option<char>,
+}
+
 impl Visual {
     pub(crate) fn look_of(&self, part: Part) -> Look {
         self.editor.colors.part(part)
@@ -105,11 +120,75 @@ impl Visual {
     /// What the words of a line are.
     pub(crate) fn kinds(&self, row: usize) -> Kinds {
         let most = self.editor.num("synmaxcol");
-        let spans = match self.editor.language() {
+        let mut spans = match self.editor.colored() {
             Some(name) => self.editor.buffer.kinds(name, row, most),
             None => Vec::new(),
         };
+        for span in spans.iter_mut().filter(|span| span.group > 0) {
+            // As what its brackets count.
+            self.editor.colors.span(span);
+        }
         Kinds { spans, at: 0 }
+    }
+
+    /// The parts of a line that are concealed now, in order. In the line of the cursor and in
+    /// what is selected that depends on the mode: Vim's reference manual, concealcursor.
+    pub(crate) fn concealed(&self, row: usize, here: Pos, current: bool) -> Vec<Concealed> {
+        let level = self.editor.num("conceallevel");
+        if level == 0 {
+            return Vec::new();
+        }
+        let mode = match self.anchor {
+            _ if self.typing_search() => b'c',
+            _ if self.inserting => b'i',
+            Some(_) => b'v',
+            None => b'n',
+        };
+        let near = match self.anchor.filter(|_| mode == b'v') {
+            Some((anchor, _)) => {
+                (anchor.min(self.pos).row..=anchor.max(self.pos).row).contains(&row)
+            }
+            None => row == here.row,
+        };
+        if current && near && !self.editor.value("concealcursor").contains(&mode) {
+            return Vec::new();
+        }
+        let usual = match level {
+            1 => Some(self.list_chars().conceal.unwrap_or(' ')),
+            _ => None,
+        };
+        let sign = |own: Option<char>| own.or(usual).filter(|_| level < 3);
+        let mut found = Vec::new();
+        for span in self.kinds(row).spans {
+            if span.hide > 0 {
+                found.push(Concealed {
+                    from: span.from as usize,
+                    to: span.to as usize,
+                    number: span.hide as usize,
+                    sign: sign(char::from_u32(span.sign).filter(|sign| *sign != '\0')),
+                });
+            }
+        }
+        for mark in self.editor.matches.iter() {
+            if !mark.group.eq_ignore_ascii_case(b"Conceal") {
+                continue;
+            }
+            let places = match &mark.re {
+                Some(re) => self.places_of(re, &[row], |_| true),
+                None => self.places_given(&mark.places, &[row]),
+            };
+            for (from, to) in places.into_iter().flatten() {
+                found.retain(|own: &Concealed| own.to <= from || to <= own.from);
+                found.push(Concealed {
+                    from,
+                    to,
+                    number: usize::MAX - from,
+                    sign: sign(mark.conceal),
+                });
+            }
+        }
+        found.sort_by_key(|own| own.from);
+        found
     }
 
     /// The columns that stand out in this window in every line.

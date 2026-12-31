@@ -850,7 +850,7 @@ impl Editor {
     }
     /// expandcmd(): what stands for names, variables, and what a program says. What cannot be
     /// worked out stays as it is, unless somebody wants to hear of it.
-    fn command_expanded(&mut self, text: &[u8], tells: bool) -> Result<Vec<u8>> {
+    pub(crate) fn command_expanded(&mut self, text: &[u8], tells: bool) -> Result<Vec<u8>> {
         let mut made = Vec::new();
         let mut rest = text;
         while let Some((&b, tail)) = rest.split_first() {

@@ -481,8 +481,6 @@ const KEPT: &[&str] = &[
     "completefuzzycollect",
     "completeitemalign",
     "completepopup",
-    "concealcursor",
-    "conceallevel",
     "cryptmethod",
     "debug",
     "define",
@@ -1164,7 +1162,7 @@ pub(crate) struct Settings {
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Held>,
     /// How often a value was set.
-    version: u64,
+    pub(crate) version: u64,
     shell: Vec<u8>,
     term: Vec<u8>,
     lines: Option<usize>,
@@ -1390,6 +1388,7 @@ impl Editor {
             }
         }
         let kind = std::mem::take(&mut self.kind_set);
+        let syntax = std::mem::take(&mut self.syntax_set);
         if scope == Scope::Global {
             self.set_local(before.0);
             self.buffer.form = before.1;
@@ -1399,6 +1398,9 @@ impl Editor {
         }
         if level {
             self.set_fold_level(self.num("foldlevel"));
+        }
+        if syntax {
+            self.load_syntax(out)?;
         }
         if kind {
             return result.and(self.type_changed(out));
@@ -1897,6 +1899,7 @@ impl Editor {
         let before = self.before_option(key);
         self.change_one(entry, turn, rest, s)?;
         if key == "syntax" {
+            self.syntax_set = true;
             self.tell_syntax();
         }
         if let Some(before) = before {
@@ -2543,7 +2546,6 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
         // Differences between two texts.
         "foldmethod" => part == b"diff",
         "fillchars" => starts(part, &["stl:", "stlnc:", "diff:"]),
-        "listchars" => part.starts_with(b"conceal:"),
         // Folders above one, as in tags.
         "path" => part.contains(&b';'),
         // Either every bell is off, or none is.
@@ -2771,6 +2773,8 @@ pub struct ListChars {
     pub nbsp: Option<char>,
     pub extends: Option<char>,
     pub precedes: Option<char>,
+    /// What stands for concealed text that has no character of its own.
+    pub conceal: Option<char>,
 }
 
 impl ListChars {
@@ -2790,6 +2794,7 @@ impl ListChars {
                 "nbsp" => &mut all.nbsp,
                 "extends" => &mut all.extends,
                 "precedes" => &mut all.precedes,
+                "conceal" => &mut all.conceal,
                 "tab" => {
                     let second = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
                     let mut third = None;

@@ -496,8 +496,9 @@ LIMITS                                                      *vimscript-limits*
 
 - The groups that synID(), synstack(), and hlget() tell of are the general
   ones, such as Statement and String, and not those of one language, such as
-  pythonString. There are no rules of a script's own for them: see |vi|.
-  hlID() and synID() give other numbers than Vim's.
+  pythonString, and besides them those of rules of your own. synconcealed()
+  has the number 0 where nothing is concealed. hlID() and synID() give other
+  numbers than Vim's.
 
 - The scores of matchfuzzypos() are vi's own, and the order of matchfuzzy()
   can be another one where two texts fit equally well. undofile() names the

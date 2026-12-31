@@ -184,6 +184,11 @@ KEYS                                                            *normal-index*
         Leave, and leave without saving.
 |:undol| |:undolist| |:undo| |:u| |:ear| |:ea| |:earlier| |:lat| |:later|
         Changes that were undone stay as a branch when another change follows.
+|contained| |contains=GROUP,...| |containedin=| |nextgroup=|
+        These in a rule say where it counts:
+|conceal| |cchar=C| |concealends|
+        These in a rule let the text of the item, or only the start and the
+        end of a region, be hidden.
 |~/.viminfo|
         The last command lines and searches, the registers, the last pattern
         and substitution, the jumps, the marks in files, and where the cursor

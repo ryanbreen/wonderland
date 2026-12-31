@@ -1,6 +1,6 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
-use super::{format::Form, journal::Source, syntax::Painted, Result, ADDRESS};
+use super::{format::Form, journal::Source, syntax::own::Rules, syntax::Painted, Result, ADDRESS};
 use history::{Change, Edit, History};
 pub(crate) use lines::Lines;
 use std::{
@@ -109,6 +109,8 @@ pub struct Buffer {
     history: History,
     /// Where comments, strings, and the like go on from one line to the next.
     pub(crate) painted: RefCell<Painted>,
+    /// The rules of the user's own for that.
+    pub(crate) rules: Option<Rc<Rules>>,
 }
 
 impl Buffer {

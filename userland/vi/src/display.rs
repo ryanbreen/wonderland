@@ -4,7 +4,7 @@ use crate::complete::covered as with;
 use crate::edit::{Visual, ESCAPE, TEXT};
 use crate::motion::{next, Pos, Shape};
 use crate::pager::{folded, Pager};
-use crate::paint::{dressed, Behind, Layers, Places};
+use crate::paint::{dressed, Behind, Concealed, Layers, Places};
 use crate::rows::Rows;
 use crate::status;
 use bu_bytes::{ByteSlice, Unit};
@@ -58,6 +58,8 @@ struct Painter<'a> {
     behind: &'a Behind,
     /// The columns where text that is above the screen shows as <.
     hidden: usize,
+    /// How many cells the row has fewer than its columns, as text in it is concealed.
+    gone: usize,
 }
 
 /// A row of the screen, and how many of its cells have something.
@@ -88,6 +90,7 @@ impl Painter<'_> {
             row.text = dressed(self.behind.nothing, &self.lead.0);
             row.cells = self.lead.1;
         }
+        self.gone = 0;
         self.col = self.edge + row.cells;
         self.edge += self.rows.width;
         self.out.push(row);
@@ -107,6 +110,33 @@ impl Painter<'_> {
         }
     }
 
+    /// Put a character in one more cell of the row, which has no column for it.
+    fn add(&mut self, text: &[u8]) {
+        if let Some(row) = self.out.last_mut() {
+            row.text.extend_from_slice(text);
+            row.cells += 1;
+            if !self.rows.wrap {
+                self.edge -= 1;
+            }
+        }
+    }
+    /// Go over some cells that show nothing.
+    fn skip(&mut self, mut cells: usize) -> bool {
+        while cells > 0 {
+            if !self.next() {
+                return false;
+            }
+            let some = cells.min(self.edge - self.col);
+            self.col += some;
+            self.gone += some;
+            if !self.rows.wrap {
+                // What comes after it moves to the left, and more of the line is seen.
+                self.edge += some;
+            }
+            cells -= some;
+        }
+        true
+    }
     /// Put a character in some cells of one row.
     fn put(&mut self, text: &[u8], cells: usize, look: Layers) -> bool {
         if !self.next() {
@@ -138,6 +168,7 @@ fn render(
     most: usize,
     hidden: usize,
     behind: &Behind,
+    concealed: &[Concealed],
     look: impl Fn(usize, usize, usize) -> Layers,
 ) -> Vec<Painted> {
     let mut paint = Painter {
@@ -153,7 +184,11 @@ fn render(
         shown: Look::NONE,
         behind,
         hidden: from + hidden,
+        gone: 0,
     };
+    let mut concealed = concealed.iter().copied().peekable();
+    // The last concealed part that something was put for.
+    let mut stood = None;
     paint.begin();
     let nothing = |own: Layers| Layers {
         text: behind.nothing,
@@ -204,6 +239,29 @@ fn render(
                 return paint.out;
             }
         }
+        while concealed.next_if(|own| own.to <= place.at).is_some() {}
+        if let Some(own) = concealed.peek().filter(|own| own.from <= place.at) {
+            let mut left = place.end - paint.col.max(place.start);
+            if let Some(sign) = own.sign.filter(|_| stood != Some(own.number)) {
+                let cells = bu_locale::wcwidth(sign).clamp(1, 2) as usize;
+                let text = sign.encode_utf8(&mut utf8).as_bytes();
+                let look = Layers {
+                    text: behind.concealed,
+                    ..Layers::default()
+                };
+                if !paint.put(text, cells.min(left), look) {
+                    return paint.out;
+                }
+                left -= cells.min(left);
+            }
+            stood = Some(own.number);
+            replaced = true;
+            if !paint.skip(left) {
+                return paint.out;
+            }
+            continue;
+        }
+        stood = None;
         let before = paint.col.saturating_sub(place.start);
         let mut wanted = look(place.at, place.start, place.cells);
         let stands = list.as_ref().and_then(|list| list.blank(place.at, unit));
@@ -274,6 +332,22 @@ fn render(
             if !paint.put(c.encode_utf8(&mut utf8).as_bytes(), 1, wanted) {
                 return paint.out;
             }
+            // Measured: a tab has the cells too that concealed text left.
+            let more = if tab && !rows.columns.list {
+                std::mem::take(&mut paint.gone)
+            } else {
+                0
+            };
+            for _ in 0..more {
+                let fill = match cell + 1 < place.cells {
+                    true => list
+                        .as_ref()
+                        .and_then(|list| list.chars.tab)
+                        .map_or(' ', |tab| tab.1),
+                    false => ' ',
+                };
+                paint.add(fill.encode_utf8(&mut utf8).as_bytes());
+            }
         }
         while paint.col < place.end && paint.col + 1 < paint.edge {
             // The rest of a row before a word that did not fit.
@@ -315,7 +389,7 @@ fn render(
 pub(crate) fn one_row(text: &[u8], from: usize, width: usize) -> Vec<u8> {
     let rows = Rows::plain(width);
     let plain = Behind::default();
-    let mut painted = render(&rows, None, text, from, 1, 0, &plain, |_, _, _| {
+    let mut painted = render(&rows, None, text, from, 1, 0, &plain, &[], |_, _, _| {
         Layers::default()
     });
     painted.pop().unwrap_or_default().text
@@ -608,6 +682,9 @@ impl Visual {
         found
     }
 
+    pub(crate) fn typing_search(&self) -> bool {
+        matches!(self.asking, Some(b'/' | b'?'))
+    }
     /// The pattern of a search that is being typed, with incsearch.
     fn typed_search(&self) -> Option<&[u8]> {
         let line = self.prompt.line();
@@ -728,6 +805,7 @@ impl Visual {
         let columns = self.columns_behind(here);
         let (nothing, special) = (self.look_of(Part::NonText), self.look_of(Part::SpecialKey));
         let visual = self.look_of(Part::Visual);
+        let conceal = self.look_of(Part::Conceal);
         let looks = [Part::Search, Part::CurSearch, Part::IncSearch];
         let [search, current, sought] = looks.map(|part| self.look_of(part));
         // Measured: the cell of the cursor does not look selected.
@@ -809,7 +887,7 @@ impl Visual {
                 places.any(|&(from, to)| (from..to).contains(&i))
             };
             let look = |i: usize, col: usize, cells: usize| {
-                let text = self.editor.colors.kind(kinds.borrow_mut().at(i));
+                let text = self.editor.colors.span(&mut kinds.borrow_mut().span(i));
                 let asked = asked.is_some_and(|((asked, from), (_, to), _)| {
                     asked == row && (from..to).contains(&i)
                 });
@@ -864,9 +942,19 @@ impl Visual {
                 block: block.is_some(),
                 special,
                 nothing,
+                concealed: conceal,
+            };
+            let concealed = match hidden {
+                None => self.concealed(row, here, selecting),
+                Some(_) => Vec::new(),
             };
             let mut painted = match hidden {
-                None => render(&rows, list, text, from, room, above - aside, &behind, look),
+                None => {
+                    let above = above - aside;
+                    render(
+                        &rows, list, text, from, room, above, &behind, &concealed, look,
+                    )
+                }
                 Some(lines) => {
                     let whole = selecting && self.selects_fold(lines);
                     let columns = match block.filter(|_| whole) {
@@ -1025,7 +1113,7 @@ impl Visual {
             selected: selected(col),
         };
         let plain = Rows::plain(rows.width);
-        let mut painted = render(&plain, None, &text, 0, 1, 0, behind, looks);
+        let mut painted = render(&plain, None, &text, 0, 1, 0, behind, &[], looks);
         painted.pop().unwrap_or_default()
     }
 
@@ -1055,14 +1143,64 @@ impl Visual {
     pub(crate) fn cell(&self, rows: &Rows, here: Pos) -> (usize, usize) {
         let col = self.cursor_column(rows, here);
         let number = self.margin();
+        let from = match rows.wrap {
+            true => col - col % rows.width,
+            false => self.left,
+        };
+        let gone = self.gone_before(rows, here, from, col);
         let skip = if here.row == self.top { self.skip } else { 0 };
         match rows.wrap {
             true => (
                 (col / rows.width).saturating_sub(skip),
-                number + col % rows.width,
+                number + col % rows.width - gone,
             ),
-            false => (0, number + col.saturating_sub(self.left)),
+            false => (0, number + col.saturating_sub(self.left + gone)),
         }
+    }
+
+    /// How many cells of its row are missing before the cursor, as text there is concealed.
+    fn gone_before(&self, rows: &Rows, here: Pos, from: usize, col: usize) -> usize {
+        if self.editor.closed_fold(here.row).is_some() {
+            return 0;
+        }
+        let concealed = self.concealed(here.row, here, true);
+        let (mut gone, mut stood) = (0, None);
+        if concealed.is_empty() {
+            return 0;
+        }
+        for (place, unit) in rows.from(self.line(here.row), from) {
+            if place.end <= from {
+                let own = concealed
+                    .iter()
+                    .find(|own| (own.from..own.to).contains(&place.at));
+                stood = own.map(|own| own.number).filter(|_| rows.wrap);
+                continue;
+            }
+            let tab = unit == Unit::Scalar('\t') && !rows.columns.list;
+            if place.start > col || place.start == col && !tab {
+                break;
+            }
+            let own = concealed
+                .iter()
+                .find(|own| (own.from..own.to).contains(&place.at));
+            let Some(own) = own else {
+                if tab && col > place.start {
+                    gone = 0;
+                }
+                stood = None;
+                continue;
+            };
+            let mut cells = place.end.min(col) - place.start.max(from);
+            if stood != Some(own.number) {
+                let sign = own
+                    .sign
+                    .map_or(0, |sign| bu_locale::wcwidth(sign).clamp(1, 2));
+                cells -= cells.min(sign as usize);
+            }
+            stood = Some(own.number);
+            gone += cells;
+        }
+        gone
     }
 
     /// Where the cursor is in its line: at the end of a tab, and at the start of any other

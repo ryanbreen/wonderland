@@ -412,7 +412,7 @@ have the level of a line next to them.
 \fBexpr\fR is the value of \fBfoldexpr\fR (fde) for each line, \fBv:lnum\fR: a level, \fB=\fR, \fBa1\fR, \fBs1\fR, \fB>1\fR, \fB<1\fR, or \fB\-1\fR.
 .IP \(bu 2
 \fBsyntax\fR is the blocks in braces of C, C++, Objective-C, Java, CSS, Go, Rust, TypeScript, and JSON, comments of several lines and what #if 0 takes away
-in the first five, lists in brackets in the last two, and the sections of an INI file. A block that has no end, as while it is typed, makes no fold, and those in it do.
+in the first five, lists in brackets in the last two, the sections of an INI file, and the items of your own rules with \fBfold\fR. A block that has no end, as while it is typed, makes no fold, and those in it do.
 .TP
 .B zo, zc, za
 Open the fold at the cursor, close it, or do what it needs of the two. \fBzO\fR, \fBzC\fR, and \fBzA\fR do so with all folds at the cursor. A count is how many levels.
@@ -892,6 +892,29 @@ Color the text by its type, or no longer. on gives the groups below the looks of
 What is open at the start of the window, such as a long comment, is known from the start of the text, or in a place far down from some hundred lines above it. These
 say to read all of the text, or at least N lines.
 .TP
+.B :sy keyword GROUP WORD..., :sy match GROUP /PATTERN/, :sy region GROUP start=/PATTERN/ end=/PATTERN/
+Color these words, what fits PATTERN, or all from a start to the next end as :hi and :hi link have GROUP. The rules are for one text,
+and lie over the colors of its type. Of rules for the same place a keyword counts before the others, and else the last one. A region can have
+several starts and ends, and \fBskip=\fR for what is no end, and \fB\ez(\fR and \fB\ez1\fR carry a part of the start to its end. After a pattern, such as \fB/"/hs=s+1\fR,
+\fBms\fR, \fBme\fR, \fBhs\fR, \fBhe\fR, \fBrs\fR, \fBre\fR, and \fBlc\fR move where it counts from \fBs\fR or \fBe\fR, its start or its end. \fBmatchgroup=OTHER\fR gives what the
+start and the end fit another group.
+.TP
+.B contained, contains=GROUP,..., containedin=, nextgroup=
+These in a rule say where it counts: only in another item, which items can be in it, in which it can be, and which come right after it, with \fBskipwhite\fR, \fBskipnl\fR, and
+\fBskipempty\fR after blanks, in the next line, or after empty lines. In place of groups they take ALL, ALLBUT, TOP, CONTAINED, a pattern of names, and @CLUSTER, a name for several groups
+from \fB:sy cluster CLUSTER contains=GROUP,...\fR. \fBtransparent\fR shows the item as the one around it, \fBoneline\fR keeps a region in its line, \fBkeepend\fR ends what is
+in a region with it, \fBextend\fR does not let that happen to an item, \fBexcludenl\fR ends a region with a pattern for the end of the line, and \fBfold\fR makes a fold for foldmethod=syntax.
+.TP
+.B :sy case ignore, :sy iskeyword SET, :sy include @CLUSTER FILE, :sy foldlevel minimum
+Do not tell capitals from small letters in the rules that follow, have other characters in words for the rules, take the rules of a file into a cluster, and fold a line by the least of its levels.
+.TP
+.B :sy, :sy list GROUP, :sy clear, :sy clear GROUP
+List the rules of the text, or take them away. Rules for a type go into a file: ~/.vim/after/syntax/TYPE.vim adds to the colors that vi has for the type, and ~/.vim/syntax/TYPE.vim with \fB:let b:current_syntax = "TYPE"\fR stands in for them.
+.TP
+.B conceal, cchar=C, concealends
+These in a rule let the text of the item, or only the start and the end of a region, be hidden. \fBconceallevel\fR (cole) says how: 0 not at all, 1 with one character in place of each, which is C, that for \fBconceal\fR of listchars, or a blank, 2 only C, and
+3 nothing. The line with the cursor shows all, but for the modes in \fBconcealcursor\fR (cocu): \fBn\fR, \fBv\fR, \fBi\fR, and \fBc\fR. A match of the group Conceal hides text too: matchadd("Conceal", "->", 10, -1, {"conceal": "→"}).
+.TP
 .B :hi, :hi GROUP
 List how groups of words look, or one of them. The groups of code are Comment, Constant, String, Character, Number, Boolean, Float, Identifier, Function, Statement, Conditional, Repeat, Label, Operator, Keyword,
 Exception, PreProc, Include, Define, Macro, PreCondit, Type, StorageClass, Structure, Typedef, Special, SpecialChar, Tag, Delimiter, SpecialComment, Debug, Underlined, Error, and Todo. Those of the screen are, among others, Normal, LineNr, CursorLine,
@@ -984,7 +1007,7 @@ Short names are in parentheses.
 .SS Screen
 \fBlist\fR, \fBlistchars\fR (lcs), \fBnumber\fR (nu), \fBnumberwidth\fR (nuw), \fBrelativenumber\fR (rnu), \fBreport\fR, \fBruler\fR (ru), \fBscroll\fR (scr),
 \fBscrolljump\fR (sj), \fBscrolloff\fR (so), \fBshowcmd\fR (sc), \fBshowmatch\fR (sm), \fBshowmode\fR (smd), \fBsigncolumn\fR (scl),
-\fBcursorline\fR (cul), \fBcursorlineopt\fR (culopt), \fBcursorcolumn\fR (cuc), \fBcolorcolumn\fR (cc), \fBbackground\fR (bg), \fBtermguicolors\fR (tgc), \fBt_Co\fR, \fBsyntax\fR (syn), \fBsynmaxcol\fR (smc), \fBfillchars\fR (fcs), \fBtitle\fR, \fBtitlestring\fR, \fBvisualbell\fR (vb), \fBt_vb\fR, \fBmore\fR, and \fBwindow\fR.
+\fBcursorline\fR (cul), \fBcursorlineopt\fR (culopt), \fBcursorcolumn\fR (cuc), \fBcolorcolumn\fR (cc), \fBbackground\fR (bg), \fBtermguicolors\fR (tgc), \fBt_Co\fR, \fBsyntax\fR (syn), \fBsynmaxcol\fR (smc), \fBconceallevel\fR (cole), \fBconcealcursor\fR (cocu), \fBfillchars\fR (fcs), \fBtitle\fR, \fBtitlestring\fR, \fBvisualbell\fR (vb), \fBt_vb\fR, \fBmore\fR, and \fBwindow\fR.
 .IP \(bu 2
 \fBcursorline\fR underlines the line with the cursor, or gives it another background in most color schemes, and \fBcursorcolumn\fR does this for its column.
 \fBcursorlineopt\fR has it do so only for the \fBline\fR, only for the \fBnumber\fR in front of it, or for \fBboth\fR.
@@ -1206,7 +1229,7 @@ Editing text
 delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, lisp, lispoptions, lispwords, quoteescape, varsofttabstop, vartabstop.
 .TP
 The screen
-aleph, concealcursor, conceallevel, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
+aleph, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
 .TP
 Windows and sessions
 cdhome, cdpath, cedit, eadirection, sessionoptions, viewdir, viewoptions.
@@ -1367,7 +1390,7 @@ endif
 .IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script, jobs, pop-up windows, properties of text, and other languages.
 .IP \(bu 2
-A plug-in that needs one of these does not work, or not all of it: Vim9 script, rules of its own for the colors, signs, sessions, text that is hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+A plug-in that needs one of these does not work, or not all of it: Vim9 script, signs, sessions, jobs, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2
@@ -1379,9 +1402,9 @@ In an error that nobody catches, the number in <SNR>12_Name can be another one t
 .IP \(bu 2
 About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own but those of your ftplugin files.
 .IP \(bu 2
-Rules of your own for the colors, :syntax match, keyword, region, cluster, include, and case, are refused, and Vim colors some hundred more kinds of files, among them
+Vim colors some hundred more kinds of files, among them
 configurations of nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them
-shows nowhere, and :syntax names only the type. :hi takes ctermul and ctermfont without an effect. Markdown shows the code in a block without the colors of its language, also with g:markdown_fenced_languages. An empty :set syntax= gives the colors of the type and not none.
+shows nowhere, and :syntax lists only your own rules. A rule that names such a group in \fBcontainedin\fR is taken into what vi has for it: a comment, a string, or the like. :ownsyntax is missing. :hi takes ctermul and ctermfont without an effect. Markdown shows the code in a block without the colors of its language, also with g:markdown_fenced_languages. An empty :set syntax= gives the colors of the type and not none.
 .IP \(bu 2
 On code as it is written, of 100 letters 98 to 100 have the color that they have in Vim. These differ. In shell scripts: options such as \-n and variables in some commands that are in others, signs in (( )), the word after = in test,
 patterns after == in [[ ]], and the names after alias. In CSS: all after transition, functions of grid, and commas and points in the numbers of a color. In SQL: the names of rights after GRANT. In TypeScript: names after a
@@ -1437,7 +1460,7 @@ Later pauses do no harm.
 Text that is typed after the middle button put a selection there in insert mode is undone apart from it, and in Vim with it.
 A macro that was recorded with clicks has other bytes for them in its register than Vim's.
 .IP \(bu 2
-Folds of foldmethod=syntax are only for the types of files that FOLDS names, and in C an #if 1 and the lines after the #else of an #if 0 make none.
+Without rules of your own, folds of foldmethod=syntax are only for the types of files that FOLDS names, and in C an #if 1 and the lines after the #else of an #if 0 make none.
 When lines change, folds by indent, expressions, and markers are always what \fBzx\fR would make them, where Vim can keep what they were until then, also after \fBu\fR, :g, and :m. Scrolling counts a
 closed fold of one line as one row, also where that line would take several. In foldtext, line(".") is the line of the cursor.
 .IP \(bu 2

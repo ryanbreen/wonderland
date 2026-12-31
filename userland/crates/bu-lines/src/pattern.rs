@@ -74,6 +74,7 @@ pub struct Context<'a> {
     pub mark: &'a dyn Fn(u8) -> Option<Place>,
     pub area: Option<Area>,
     pub tabstop: usize,
+    pub outer: Outer,
 }
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -92,7 +93,21 @@ const PERIOD: usize = 1 << 12;
 const DEEPEST: usize = 200;
 const START: usize = 20;
 const END: usize = 21;
-const SLOTS: usize = 22;
+/// Where the groups of `\z(` are, from the first one on.
+const OUTER: usize = 22;
+const SLOTS: usize = 40;
+
+/// What a pattern of a rule for the colors has to do with others: Vim's reference manual,
+/// :syn-ext-match.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Outer {
+    #[default]
+    No,
+    /// `\z(` marks what the other patterns of the rule want again.
+    Start,
+    /// `\z1` is what that was.
+    End,
+}
 
 #[derive(Clone, Debug)]
 struct Set {
@@ -164,6 +179,8 @@ enum Node {
     Behind(Box<Node>, bool, usize),
     Atomic(Box<Node>),
     Back(usize),
+    /// What `\z(` of another pattern matched.
+    Given(usize),
     Slot(usize),
 }
 
@@ -182,6 +199,7 @@ enum Inst {
     Behind(bool, usize, usize),
     Atomic(usize),
     Back(usize),
+    Given(usize),
     /// Remember where a repeated piece starts, and after an empty one go to the place where
     /// the repeat ends.
     Loop(usize),
@@ -209,6 +227,10 @@ pub struct Pattern {
     left: Cell<usize>,
     /// What a search needs for its choices, for the next one.
     spare: RefCell<Vec<Saved>>,
+    /// How many groups of `\z(` there are, and what the last match had in them, or what those
+    /// of another pattern had.
+    outers: usize,
+    outer: RefCell<Vec<Vec<u8>>>,
 }
 
 // ----- Reading a pattern -----
@@ -298,6 +320,7 @@ struct Parser<'a> {
     magic: Magic,
     icase: Option<bool>,
     groups: usize,
+    outers: usize,
     /// How many groups are open.
     depth: usize,
     nested: usize,
@@ -680,7 +703,25 @@ impl Parser<'_> {
             'z' => match self.unit() {
                 Some(Unit::Scalar('s')) => Node::Slot(START),
                 Some(Unit::Scalar('e')) => Node::Slot(END),
-                _ => return Err("\\z( belongs to syntax highlighting"),
+                Some(Unit::Scalar('(')) => {
+                    if self.context.outer != Outer::Start {
+                        return Err("E66: \\z( not allowed here");
+                    }
+                    if self.outers == 9 {
+                        return Err("E50: Too many \\z(");
+                    }
+                    let slot = OUTER + 2 * self.outers;
+                    self.outers += 1;
+                    let inside = self.group()?;
+                    Node::Cat(vec![Node::Slot(slot), inside, Node::Slot(slot + 1)])
+                }
+                Some(Unit::Scalar(c @ '1'..='9')) => {
+                    if self.context.outer != Outer::End {
+                        return Err("E67: \\z1 - \\z9 not allowed here");
+                    }
+                    Node::Given(c as usize - '1' as usize)
+                }
+                _ => return Err("E68: Invalid character after \\z"),
             },
             '_' => return self.with_newline().map(Some),
             'c' | 'C' => {
@@ -996,7 +1037,7 @@ fn longest(node: &Node) -> Option<usize> {
             .try_fold(0usize, |most, node| Some(most.max(longest(node)?))),
         Node::Group(_, node) | Node::Atomic(node) => longest(node),
         Node::Repeat(node, _, high, _) => longest(node)?.checked_mul((*high)?),
-        Node::Back(_) => None,
+        Node::Back(_) | Node::Given(_) => None,
     }
 }
 
@@ -1125,6 +1166,9 @@ impl Compiler {
                 self.back = true;
                 self.add(Inst::Back(*number))?;
             }
+            Node::Given(number) => {
+                self.add(Inst::Given(*number))?;
+            }
             Node::Slot(slot) => {
                 self.add(Inst::Save(*slot))?;
             }
@@ -1145,7 +1189,7 @@ fn outline(node: &Node, out: &mut String) -> bool {
             // Some terminators do not go into a pattern.
             !matches!(c, '\0' | '\n')
         }
-        Node::Char(_) | Node::Back(_) => {
+        Node::Char(_) | Node::Back(_) | Node::Given(_) => {
             // Nothing is known, so anything can stand here.
             out.push_str(".*");
             true
@@ -1513,6 +1557,7 @@ impl<'a> Machine<'a> {
                     false
                 }
                 Inst::Back(number) => self.go_over(*number, &mut place),
+                Inst::Given(number) => self.go_over_given(*number, &mut place),
                 Inst::Match => {
                     if target.is_none_or(|target| target == place) {
                         return Ok(Some(place));
@@ -1584,6 +1629,19 @@ impl<'a> Machine<'a> {
         true
     }
 
+    /// Go over what `\z(` of another pattern matched, if it is here.
+    fn go_over_given(&self, number: usize, place: &mut Place) -> bool {
+        let given = self.pattern.outer.borrow();
+        let text = given.get(number).map_or(&[][..], Vec::as_slice);
+        text.units().all(|wanted| match self.next(*place) {
+            Some((unit, after)) if self.same(wanted, unit) => {
+                *place = after;
+                true
+            }
+            _ => false,
+        })
+    }
+
     /// Whether something that ends here matches, from the nearest start on back to the
     /// start of the line before.
     fn behind(&mut self, start: usize, place: Place, most: usize) -> Result<bool> {
@@ -1625,6 +1683,7 @@ impl Pattern {
             magic: if context.magic { Magic::On } else { Magic::Off },
             icase: None,
             groups: 0,
+            outers: 0,
             depth: 0,
             nested: 0,
             capital: false,
@@ -1663,7 +1722,26 @@ impl Pattern {
             tabstop: context.tabstop,
             left: Cell::new(usize::MAX),
             spare: RefCell::default(),
+            outers: parser.outers,
+            outer: RefCell::default(),
         })
+    }
+
+    /// Whether it has groups for others.
+    pub(crate) fn has_outer(&self) -> bool {
+        self.outers > 0
+    }
+    /// What the groups of `\z(` had in the last match.
+    pub(crate) fn outer(&self) -> Vec<Vec<u8>> {
+        self.outer.borrow().clone()
+    }
+    /// What `\z1` and its relatives are from now on.
+    pub(crate) fn give_outer(&self, texts: &[Vec<u8>]) {
+        self.outer.borrow_mut().clone_from(&texts.to_vec());
+    }
+    /// How many steps are left of a limit.
+    pub(crate) fn left(&self) -> usize {
+        self.left.get()
     }
 
     /// Stop with an error after some work, for a search whose result only shows.
@@ -1759,6 +1837,16 @@ impl Pattern {
                 let slots = &machine.slots;
                 let mut groups = from_fn(|n| slots[n * 2].zip(slots[n * 2 + 1]));
                 groups[0] = Some((from, to));
+                if self.outers > 0 {
+                    // Only what is in one line counts.
+                    let text = |n: usize| {
+                        let (from, to) = slots[OUTER + 2 * n].zip(slots[OUTER + 2 * n + 1])?;
+                        let line = text.line(from.row).filter(|_| from.row == to.row)?;
+                        line.get(from.col..to.col).map(<[u8]>::to_vec)
+                    };
+                    let texts = (0..self.outers).map(|n| text(n).unwrap_or_default());
+                    *self.outer.borrow_mut() = texts.collect();
+                }
                 return Ok(Some(Found { groups, began }));
             }
             if self.anchored {
