@@ -1,0 +1,6 @@
++ a=b c
++ echo b c 1
++ echo b c 2
++ [ 1 = 1 ]
+- PS4=- 
+- : it's

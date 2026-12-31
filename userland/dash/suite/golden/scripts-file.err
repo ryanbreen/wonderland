@@ -1,0 +1,81 @@
+#1
+../script: 2: Syntax error: end of file unexpected (expecting "then")
+#2
+../script: 2: Syntax error: end of file unexpected (expecting "fi")
+#3
+../script: 1: Syntax error: "fi" unexpected
+#4
+../script: 1: Syntax error: ")" unexpected
+#5
+../script: 2: Syntax error: Unterminated quoted string
+#6
+../script: 2: Syntax error: Unterminated quoted string
+#7
+../script: 2: Syntax error: EOF in backquote substitution
+#8
+../script: 2: Syntax error: end of file unexpected (expecting ")")
+#9
+../script: 1: Syntax error: Missing '}'
+#10
+../script: 2: Syntax error: Missing '))'
+#11
+../script: 1: Syntax error: word unexpected (expecting "do")
+#12
+../script: 1: Syntax error: Bad for loop variable
+#13
+../script: 1: Syntax error: word unexpected
+#14
+../script: 2: Syntax error: end of file unexpected (expecting ")")
+#15
+#16
+../script: 1: Syntax error: ";;" unexpected
+#17
+../script: 1: Syntax error: "&&" unexpected
+#18
+../script: 2: Syntax error: end of file unexpected (expecting "}")
+#19
+../script: 2: Syntax error: end of file unexpected (expecting ")")
+#20
+#21
+../script: 1: Syntax error: word unexpected (expecting ")")
+#22
+../script: 1: Syntax error: Bad function name
+#23
+../script: 1: Bad substitution
+#24
+../script: 2: Syntax error: Missing '}'
+#25
+../script: 1: Bad substitution
+#26
+../script: 1: Bad substitution
+#27
+../script: 1: Bad substitution
+#28
+#29
+#30
+#31
+#32
+../script: 1: [[: not found
+#33
+../script: 1: Syntax error: "(" unexpected
+#34
+#35
+../script: 1: Syntax error: redirection unexpected
+#36
+#37
+../script: 1: Syntax error: "}" unexpected
+#38
+../script: 1: Syntax error: "(" unexpected
+#39
+../script: 1: Syntax error: "&" unexpected
+#40
+#41
+../script: 2: Syntax error: newline unexpected
+#42
+../script: 1: Syntax error: ";" unexpected
+#43
+../script: 1: a: not found
+#44
+../script: 1: /nonexistent/x: not found
+#45
+../script: 1: /tmp: Permission denied

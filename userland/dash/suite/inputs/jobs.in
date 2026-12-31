@@ -1,0 +1,28 @@
+kill -l | head -20; echo $?
+%%
+kill -l 9; kill -l 137; kill -l 300; echo $?; kill -l abc; echo $?; kill -l 0; echo $?
+%%
+kill -FOO 1; echo $?
+%%
+kill abc; echo $?
+%%
+kill 99999999; echo $?
+%%
+kill -0 $$; echo $?; kill -s 0 $$; echo $?; kill -sigterm 0
+%%
+kill %1; echo $?
+%%
+kill -s; echo $?; kill -x -l; echo $?
+%%
+(exit 3) & wait $!; echo $?; wait; echo $?; wait 99999; echo $?; wait %3; echo $?; wait abc; echo $?
+%%
+jobs; echo $?; jobs %1; echo $?; jobs -x; echo $?
+%%
+sleep 0.2 & jobs; jobs -l | sed 's/[0-9][0-9]*/N/g'; jobs -p | wc -l; wait; jobs
+%%
+fg; echo $?; bg; echo $?
+%%
+fg %1; echo $?; bg %1; echo $?
+%%
+echo a &
+wait; echo b & wait; sleep 0 & echo ${!:+set}

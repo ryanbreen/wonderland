@@ -1,0 +1,5 @@
+tool ./tool x
+tool ./tool y
+./tool
+tool is a tracked alias for ./tool
+127

@@ -71,6 +71,33 @@ struct Mail {
     sizes: Vec<(Bytes, u64)>,
 }
 
+/// Prompt for a line, and take it from what came with the last one if it is there. A
+/// terminal gives one line at a time, and a pipe or a file as much as it has.
+pub fn read_typed(shell: &mut Shell, first: bool) -> io::Result<Option<Bytes>> {
+    if bu_sys::isatty_fd(0) {
+        return shell.read_plain(first);
+    }
+    if first {
+        before_prompt(shell);
+    }
+    let prompt = shell.plain_prompt(first);
+    shell.error_text(&prompt);
+    let mut text = std::mem::take(&mut shell.own.rest);
+    if !text.contains(&b'\n') {
+        shell.own.rest = text;
+        text = read_block(shell)?.unwrap_or_default();
+        let rest = std::mem::take(&mut shell.own.rest);
+        text.extend(rest);
+    }
+    if let Some(end) = text.iter().position(|&b| b == b'\n') {
+        shell.own.rest = text.split_off(end + 1);
+    }
+    if text.is_empty() {
+        return Ok(None);
+    }
+    shell.entered(text).map(Some)
+}
+
 /// Read commands from the standard input, a block at once as dash does. So a
 /// command that reads there too gets what comes after the block.
 pub fn read_block(shell: &mut Shell) -> io::Result<Option<Bytes>> {
@@ -185,7 +212,8 @@ pub fn run(shell: &mut Shell, input: &mut Input) -> Flow {
                 // The last command of `-c` does not take the shell's place, which
                 // stays to tell how it died.
                 match shell.list(&list, false) {
-                    Err(Unwind::Abort) if typed => {}
+                    // What came with the command that failed is not run.
+                    Err(Unwind::Abort) if typed => shell.own.rest.clear(),
                     result => result?,
                 }
             }
@@ -197,6 +225,7 @@ pub fn run(shell: &mut Shell, input: &mut Input) -> Flow {
                 if !typed {
                     return Err(Unwind::Abort);
                 }
+                shell.own.rest.clear();
                 input.reopen();
             }
         }
@@ -259,13 +288,9 @@ pub fn start(shell: &mut Shell, mut words: Vec<Bytes>) -> i32 {
         control: false,
         own: false,
     });
-    if chosen.monitor.unwrap_or(shell.interactive) {
-        let on = shell.start_control();
-        if !on {
-            shell.error(NO_CONTROL);
-        }
-        shell.set_option(Opt::Monitor as usize, on);
-    }
+    let control = chosen.monitor.unwrap_or(shell.interactive);
+    shell.set_option(Opt::Monitor as usize, control);
+    options::control(shell, Some(control));
     if startup(shell, login).is_ok() {
         read_commands(shell, input, label);
     }
@@ -339,6 +364,15 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         let result = shell.run(&mut input, label);
         if matches!(result, Err(Unwind::Interrupt)) && (input.is_stdin() || !shell.interactive) {
             input.discard_line();
+            shell.own.rest.clear();
+            continue;
+        }
+        if shell.interactive && input.is_text() && matches!(result, Err(Unwind::Interrupt | Unwind::Abort)) {
+            // An interactive shell gives up the string of -c, and reads the
+            // standard input from there on.
+            input = Input::stdin(1);
+            input.own = true;
+            input.ran = true;
             continue;
         }
         if result.is_err() || !shell.interactive || !input.is_stdin() {

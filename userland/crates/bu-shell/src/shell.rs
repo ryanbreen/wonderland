@@ -1632,7 +1632,9 @@ impl Host for Shell {
             read
         } else if self.dash && !self.interactive {
             crate::dash::read_block(self)
-        } else if self.interactive && !self.dash && self.can_edit() {
+        } else if self.dash {
+            crate::dash::read_typed(self, first)
+        } else if self.interactive && self.can_edit() {
             self.read_edited(first)
         } else {
             self.read_plain(first)

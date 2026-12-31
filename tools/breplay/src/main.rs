@@ -173,9 +173,15 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         "strace" if cfg!(target_os = "linux") => &["calls"],
         _ => &[],
     };
-    if matches!(program, "bash" | "psh") {
+    if matches!(program, "bash" | "dash" | "psh") {
         // Scripts name these in their input, not in argv.
         names.extend(["cat", "env", "kill", "sleep"]);
+    }
+    if program == "dash" {
+        names.extend([
+            "chmod", "cut", "echo", "false", "grep", "head", "ln", "ls", "mkdir", "mkfifo", "od", "printf", "pwd", "rm",
+            "sed", "sort", "tail", "touch", "true", "wc",
+        ]);
     }
     if matches!(program, "screen" | "tmux") {
         // The programs in their windows.

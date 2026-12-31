@@ -1,0 +1,52 @@
+read x; echo $? "[$x]"
+%%
+echo ' a  b c  ' | { read x y; echo "[$x][$y]"; }; echo 'a\ b\
+c' | { read x y; echo "[$x][$y]"; }; echo 'a\ b\n' | { read -r x y; echo "[$x][$y]"; }
+%%
+printf 'a:b:c:' | { IFS=: read x y; echo $? "[$x][$y]"; }; printf 'abc' | { read x; echo $? $x; }; echo | { read x y; echo $? "[$x]"; }
+%%
+printf 'a::b:' | { IFS=: read x y z; echo "[$x][$y][$z]"; }; printf 'a:b\n' | { IFS=: read x y; echo "[$x][$y]"; }; printf 'a:b:\n' | { IFS=: read x y; echo "[$x][$y]"; }; printf 'a:b::\n' | { IFS=: read x y; echo "[$x][$y]"; }
+%%
+read; echo $?
+%%
+read 1x < a; echo $?
+%%
+read -x y; echo $?; read -p 'p> ' x < a; echo $x; read -n 1 x < a; echo $?; read -t 1 x < a; echo $? $x
+%%
+x=1; (x=2; echo $x); echo $x; { x=3; }; echo $x; x=4 | true; echo $x; echo 5 | read x; echo $x
+%%
+{ echo a; echo b; } | { read x; echo $x; read y; echo $y; }; echo a | while read x; do y=$x; done; echo [$y]
+%%
+exec 3>f; echo a >&3; exec 3>&-; echo b >&3; cat f; exec 4<f; read x <&4; echo $x; exec <f; cat; echo c <>f >&0; cat f
+%%
+read a
+foo
+echo "[$a]"
+read b
+%%
+read a=b c </dev/null; echo $?; read 1 </dev/null; read a-b </dev/null; read '' </dev/null
+%%
+while :; do x=$(for j in 1 2; do break 2; done; echo d); echo "[$x]"; break; done; for i in 1; do echo a | while read x; do break 2; echo no; done; echo c; done
+%%
+a='' b='\*'
+echo x
+{ eval 'echo a "$b"'|while read b;do echo "$b";done }
+%%
+b='\*'
+{ eval 'echo a "$b"'|while read b;do echo "$b";done }
+%%
+b='\*'; eval 'echo a "$b"'|cat; echo a "$b" | while read b;do echo "$b";done; echo 'a \*' | while read b;do echo "$b";done;  echo 'a \*' | while read b;do echo "[$b]";done; echo '\*' | while read b;do echo "[$b]";done;echo '\*c \* \? \  \a b\ ' | while read b;do echo "[$b]";done
+%%
+echo 'a \*' | { read b; echo "[$b]"; };echo 'a b \*' | { read a b; echo "[$b]"; };echo 'a \b' | { read b; echo "[$b]"; }; echo 'a \b c' | { read a b; echo "[$b]"; }; echo 'a \ ' | { read b; echo "[$b]"; }; echo 'a \\' | { read b; echo "[$b]"; }; echo 'a \*x' | { read b; echo "[$b]"; }; echo 'a x\*' | { read b; echo "[$b]"; }
+%%
+for l in 'a \b' 'a  \b' 'a \b\c' 'a \b ' 'a \b  ' 'a b\ ' 'a b \c' 'a \b c' 'a \b \c' ' \b' '\b' ' \ ' '\ ' 'a \ \ ' 'a \b\ ' 'a \bc' 'a c\b' 'a\ \b' 'a\ ' 'a\ b \c' 'a \ b'; do printf '%s\n' "$l" >l; read x <l; read y z <l; read p q r <l; echo "$l: [$x] [$y,$z] [$p,$q,$r]"; done
+%%
+IFS=:; for l in 'a:\b' 'a::\b' 'a:\b\c' 'a:\b:' 'a:\b::' 'a:b\:' 'a:b:\c' 'a:\b:c' ':\b' '\b' ':\:' '\:' 'a:\:\:' 'a:\:'; do printf '%s\n' "$l" >l; read x <l; read y z <l; read p q r <l; echo "$l: [$x] [$y,$z] [$p,$q,$r]"; done
+%%
+IFS=': '; for l in 'a:\b' 'a :\b' 'a: \b' 'a:\b\c' 'a:\b:' 'a:\b :' 'a:b\:' 'a:b:\c' 'a:\b c' ' \b' '\b' ' \:' '\:' 'a \: :' 'a :\ ' 'a : \c'; do printf '%s\n' "$l" >l; read x <l; read y z <l; read p q r <l; echo "$l: [$x] [$y,$z] [$p,$q,$r]"; done
+%%
+for l in 'a \b' 'a b \e' 'a b \e ' 'a \b \e' 'a \b \e ' ' a b' 'a b  ' '\b a' '\b \a' '\b a \b' 'a\\' 'a b\ \e \f'; do printf '%s\n' "$l" >l; read x <l; read y z <l; read p q r <l; printf '%s\n' "$l: [$x] [$y,$z] [$p,$q,$r]"; done
+%%
+IFS=:; for l in 'a:b:' 'a:b::' 'a::' 'a:::' 'a:' ':' '::' ':a:' '\a:' '\a:b:' 'a:\b:c:\d' 'a:\b\:' 'a:\b:\c' 'a:b\c:\d'; do printf '%s\n' "$l" >l; read x <l; read y z <l; read p q r <l; printf '%s\n' "$l: [$x] [$y,$z] [$p,$q,$r]"; done
+%%
+IFS=': '; for l in 'a:b:' 'a : b : ' 'a : : ' 'a : \b ' 'a \: :' 'a \: : ' 'a \: b : ' 'a :\ ' 'a : \c' ' : a' ' : ' 'a: :b \c' 'a \b : c \d ' 'a :b :' 'a \b :'; do printf '%s\n' "$l" >l; read x <l; read y z <l; read p q r <l; printf '%s\n' "$l: [$x] [$y,$z] [$p,$q,$r]"; done

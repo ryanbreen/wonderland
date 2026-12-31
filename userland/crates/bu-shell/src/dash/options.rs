@@ -176,7 +176,7 @@ pub fn set(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 /// Start or stop job control if an option asked for that.
-fn control(shell: &mut Shell, monitor: Option<bool>) {
+pub fn control(shell: &mut Shell, monitor: Option<bool>) {
     match monitor {
         Some(false) => shell.stop_control(),
         Some(true) if !shell.start_control() || !shell.has_terminal() => {

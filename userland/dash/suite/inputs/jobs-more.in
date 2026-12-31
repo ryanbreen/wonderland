@@ -1,0 +1,31 @@
+dash -c 'kill -9 $$'; echo $?
+%%
+dash -c 'kill -TERM $$'; echo $?
+dash -c 'kill -SEGV $$'; echo $?
+dash -c 'kill -INT $$'; echo $?
+dash -c 'kill -PIPE $$'; echo $?
+dash -c 'kill -HUP $$'; echo $?
+%%
+x=$(dash -c 'kill -9 $$'); echo $?
+%%
+sleep 5 & kill -9 $!; wait $!; echo $?
+%%
+sleep 5 & kill $!; wait; echo $?
+%%
+(kill -9 $(dash -c 'echo $PPID')); echo $?
+%%
+echo a | dash -c 'kill -9 $$'; echo $?
+%%
+dash -c 'kill -9 $$' | cat; echo $?
+%%
+set -m; sleep 0.3 & jobs; jobs -l | sed 's/[0-9][0-9][0-9]*/N/'; wait; jobs
+%%
+set -m; { sleep 0.3; echo "a $x ${y:-b c} $(echo hi)"; } >/dev/null 2>&1 & jobs; wait
+%%
+set -m; for i in a 'b c'; do sleep 0.3; break; done & jobs; wait
+%%
+set -m; if true; then sleep 0.3; else :; fi & jobs; wait
+%%
+set -m; while sleep 0.3; do break; done & jobs; until sleep 0.3; do :; done & jobs; wait
+%%
+set -m; case x in x|y) sleep 0.3;; *) false;; esac & jobs; wait

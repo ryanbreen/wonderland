@@ -1,0 +1,43 @@
+#1
+{prog}: 1: wait: Illegal option -n
+{prog}: 1: wait: No such job: %1
+{prog}: 1: wait: No current job
+{prog}: 1: wait: Illegal number: x
+{prog}: 1: wait: Illegal option -1
+{prog}: 1: wait: Illegal number: 
+#2
+{prog}: 1: jobs: Illegal option -x
+{prog}: 1: jobs: No such job: %1
+{prog}: 1: jobs: No such job: 1
+{prog}: 1: jobs: No such job: x
+{prog}: 1: fg: No current job
+{prog}: 1: bg: No current job
+{prog}: 1: bg: Illegal option -x
+{prog}: 1: fg: Illegal option -x
+{prog}: 1: bg: No such job: %1
+{prog}: 1: fg: No such job: %1
+#3
+#4
+Terminated
+Killed
+#5
+Killed
+#6
+{prog}: 1: cannot create f: File exists
+{prog}: 1: cannot open d: Is a directory
+#7
+{prog}: 1: Syntax error: end of file unexpected
+#8
+#9
+#10
+#11
+{prog}: 1: kill: No such process
+
+#12
+{prog}: 1: jobs: No such job: %sleep
+{prog}: 1: wait: No such job: %3
+{prog}: 1: wait: No such job: %s
+#13
+{prog}: 1: jobs: No previous job
+{prog}: 1: fg: No previous job
+#14

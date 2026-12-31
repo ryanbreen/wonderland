@@ -1,0 +1,98 @@
+trap; trap 'echo hi' EXIT; trap; trap 'echo int' INT 15 usr1; trap; echo $?
+%%
+trap 'echo x' NOSUCH; echo $?
+%%
+trap 'echo x' 99; echo $?; trap 'echo' 0; trap - 0; trap; trap INT; echo $?; trap -- 'echo b' HUP; trap; trap '' QUIT; trap
+%%
+trap 'echo x'; echo $?
+%%
+trap -l; echo $?
+%%
+trap -p; echo $?
+%%
+trap 'echo "a'\''b
+c"' TERM; trap
+%%
+trap SIGINT; echo $?; trap 'echo a' SIGINT; echo $?
+%%
+trap 'echo term; exit 3' TERM; kill -TERM $$; echo no
+%%
+trap 'echo bye $?' EXIT; exit 4
+%%
+trap 'echo bye $?; exit 7' EXIT; exit 4
+%%
+trap 'false' USR1; true; kill -USR1 $$; echo $?
+%%
+trap 'echo usr' USR1; (sleep 0.2; kill -USR1 $$) & sleep 0.6; echo $?
+%%
+trap 'echo x; exit 4' TERM; kill $$; echo no
+%%
+trap 'echo ex $?' EXIT; false; (echo sub; exit 3); echo $?
+%%
+trap 'echo ex $?' EXIT; exit 5
+%%
+trap 'echo ex $?; exit 9' EXIT; exit 5
+%%
+trap 'echo ex $?; false' EXIT; true
+%%
+trap 'echo ex' EXIT; x=${n?bad}
+%%
+trap 'echo ex' EXIT; fi
+%%
+trap 'echo ex' EXIT; exec true
+%%
+trap 'echo ex' EXIT; exec nosuch
+%%
+trap 'echo "a' INT; kill -INT $$; echo $?
+%%
+trap 'nosuch
+nosuch' INT;
+
+kill -INT $$; echo $?
+%%
+f() { trap 'echo f' EXIT; }; f; echo g
+%%
+trap 'echo hi' INT; (trap; kill -INT $(dash -c 'echo $PPID'); echo no); echo $?
+%%
+trap '' INT; (trap; kill -INT $(dash -c 'echo $PPID'); echo yes); trap
+%%
+trap 'echo hi' INT; x=$(trap); echo "$x"; trap | cat
+%%
+set -e; trap 'echo ex $?' EXIT; false; echo no
+%%
+trap 'echo $?; false' EXIT; (exit 3); exit
+%%
+trap 'echo x; exit' EXIT; exit 7
+%%
+trap 'echo in; return 4; echo no' INT; f() { kill -INT $$; echo after; }; f; echo $?
+%%
+trap 'echo $LINENO; nosuch' USR1
+kill -USR1 $$
+echo $?
+%%
+echo a >&-; printf a >&-; pwd >&-; set >&-; type ls >&-; umask >&-; ulimit >&-; times >&-; trap 'x' INT; trap >&-; echo $?; export -p >&-; alias a=b; alias a >&-; echo $?; command -v ls >&-; echo $?; kill -l >&-; echo $?; jobs >&-; hash ls; hash >&-; echo $?; set -o >&-; echo $?; readonly -p >&-; echo $?
+%%
+set -e; trap 'echo exit $?' EXIT; f() { false; }; f; echo no
+%%
+trap 'echo x' EXIT; cat <<E
+${z?bad}
+E
+echo b
+%%
+trap 'echo x' EXIT; kill -TERM $$
+%%
+trap 'echo x' EXIT; kill -TERM $$ >f
+%%
+trap 'echo x' EXIT; kill -TERM $$; echo b
+%%
+trap 'echo x' EXIT; kill -HUP $$ 
+%%
+trap 'echo x' EXIT; (kill -TERM $$); sleep 0.1
+%%
+trap 'echo x' EXIT; kill -INT $$; echo b
+%%
+trap 'echo x' EXIT | cat; (trap 'echo y' EXIT); { trap 'echo z' EXIT; } | cat; { trap 'echo w' EXIT; :; } | cat; f() { trap 'echo v' EXIT; }; f | cat; eval "trap 'echo u' EXIT" | cat; x=$(trap 'echo t' EXIT); echo "$x"; trap 'echo s' EXIT & wait; command trap 'echo r' EXIT | cat; if :; then trap 'echo q' EXIT; fi | cat; (trap 'echo p' EXIT) | cat
+%%
+f() { break; echo x; }; for i in 1 2; do f; echo y; done; g() { continue; echo x; }; for i in 1 2; do g; echo y; done; for i in 1 2; do eval break; echo y; done; for i in 1 2; do trap 'break; echo t' USR1; kill -USR1 $$; echo y; done
+%%
+i1=0;while [ $i1 -lt 1 ];do i1=;if f0(){ trap 'echo ' EXIT;};then "";fi;case { in *)c;esac done; f0; case a in *)f0>2;esac

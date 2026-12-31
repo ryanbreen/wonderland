@@ -1,0 +1,214 @@
+cat <<X
+hello
+%%
+cat <<<abc
+%%
+cat <<E
+${x:-"a b"} ${x:-'c'} ${x:-\}} ${x:-}} "${x:-"q"}"
+E
+%%
+cat <<"E F"
+x
+E F
+echo after
+%%
+f() { cat <<E
+in $1
+E
+}; f a; f b
+%%
+echo $(case x in x) echo y;; esac) $( (echo sub) ) $(echo a # comment )
+) $(cat <<E
+in )
+E
+)
+%%
+cat <<-E
+	a
+		b
+	 c
+	E
+	echo d
+%%
+cat <<E
+abc
+%%
+cat <<E
+${x:-a b "c" 'd' \e}
+${x:-$(echo "a  b")}
+E
+%%
+x='a b'; cat <<E
+$x "$x" ${x#a} ${x%"b"} ${x#'a'}
+E
+%%
+echo 'a b\' > f; echo ' c  d ' >> f; read x y < f; echo "[$x][$y]"; read -r x y <f; echo "[$x][$y]"; read x <f; echo "[$x]"; printf 'no nl' | { read x; echo $? $x; }; read; echo $?; read -p; echo $?; read -t 1 x; echo $?; read -x y; echo $?; IFS=: read a b c <<E
+1::3:4:
+E
+echo "[$a][$b][$c]"; echo ' a\ b\\c ' | { read x y; echo "[$x][$y]"; }; printf 'a\0b\n' | { read x; echo "[$x]"; }; read x <&-; echo $?
+%%
+echo $(cat <<E) after
+body
+E
+%%
+set -- a b c; IFS=:; case $@ in "a b c") echo 1;; "a:b:c") echo 2;; *) echo 3;; esac; case "$@" in "a b c") echo 1;; "a:b:c") echo 2;; *) echo 3;; esac;  x="$@"; echo "$x"; cat <<X
+$@ $* "$@"
+X
+echo ${#@} ${#*} ${n-$@} "${n-$*}"; x=${n-$@}; echo "$x"; x=${n-"$@"}; echo "$x"
+%%
+cat <<E
+${x-a
+E
+echo b
+%%
+cat <<E
+${x
+E
+echo b
+%%
+cat <<E
+a${x?no}b
+E
+echo after $?
+%%
+cat <<E
+${x-"a}b"}c
+E
+%%
+cat <<E
+${x-"a b}c
+E
+echo r
+%%
+cat <<E
+${x-'a}b'}c
+E
+%%
+x=ab; cat <<E
+${x#"a"}c ${x%'b'}c ${x+"q"} ${x+'q'} ${x+\"} ${x+\'} ${x+\a} ${x+\}}
+E
+%%
+echo $(cat <<E
+$$ $PPID
+E
+) $$ >/dev/null; cat <<E
+$(exit 4)
+E
+echo $?
+%%
+false; cat <<E
+$?
+E
+%%
+(exit 3); echo $? <<E
+$(exit 5)
+E
+%%
+f() { cat; }; f <<E
+${z=3}$(echo a >&2)
+E
+echo $z
+%%
+cat <<E
+${z?bad
+q}
+E
+echo b
+%%
+: <<E
+${z?bad}
+E
+echo b $?
+%%
+exec <<E
+${z?bad}
+E
+echo b $?
+%%
+cat <<E
+${x!}
+E
+echo $?
+%%
+set -- ; echo ${@-"a"}; x=${@-"a"}; echo "$x"; case ${@-"a"} in a) echo y;; esac; cat <<E
+${@-"a"} ${@-a}
+E
+%%
+cat <<E
+a\
+b
+E
+nosuch
+%%
+cat <<-E
+	a\
+	b
+
+	E
+nosuch
+%%
+cat <<'E'
+a\
+b
+E
+nosuch
+%%
+: <<-E1
+	\
+E1
+e; echo r
+%%
+cat <<-E1
+	a\
+E1
+E1
+e; echo r
+%%
+cat <<-E1
+	a\
+	b
+	E1
+e; echo r
+%%
+cat <<E1
+a\
+E1
+E1
+e; echo r
+%%
+cat <<E1
+	a
+\
+b
+	E1
+E1
+e; echo r
+%%
+<<-E3
+	\
+E3
+r
+%%
+: <<-E3
+	\
+E3
+r
+%%
+: <<-E3
+	a
+E3
+r
+%%
+: <<-E3
+	a\
+b
+E3
+r
+%%
+(<<#
+%%
+(<<a
+%%
+<<#
+%%
+if <<a

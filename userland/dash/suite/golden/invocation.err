@@ -1,0 +1,33 @@
+#1
+{prog}: 0: -c requires an argument
+{prog}: 0: Illegal option -Z
+{prog}: 0: Illegal option -o nosuch
+{prog}: 0: cannot open ./nofile: No such file
+{prog}: 0: cannot open nofile: No such file
+{prog}: 0: cannot open a.sh: No such file
+{prog}: 0: cannot open -c: No such file
+#2
++ echo a.sh q
++ exit 4
+{prog}: 0: cannot open a.sh: No such file
+#3
+{prog}: 0: can't access tty; job control turned off
+{prog}: 0: Illegal option -o -c
+#4
+#5
+#6
+#7
+echo q
+echo r
+echo q
+echo r
+echo q
+echo r
+#8
+#9
+#10
+#11
+#12
+#13
+#14
+echo becho b#15

@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "# Give each case on the standard input to the shell under test. A line of two\n# percent signs ends a case, and `mode` says how the shell gets it: as the\n# operand of -c, as a file, or on the standard input. Each case has a folder of\n# its own, where `dash` is the shell under test.\nexport LC_ALL=C HOME=/home/me PS1='% '\nhere=$PWD\nmkdir bin\nln -s \"$(command -v -- \"$0\")\" bin/dash\nPATH=$here/bin:$PATH\nnumber=0\nwhile :; do\n  case= more=\n  while IFS= read -r line; do\n    more=1\n    [ \"$line\" = %% ] && break\n    case=$case$line'\n'\n  done\n  [ \"$more\" ] || break\n  number=$((number + 1))\n  mkdir \"$here/$number\"\n  cd \"$here/$number\"\n  for file in a b c.txt .hid; do echo \"$file\" >\"$file\"; done\n  echo \"#$number\"\n  echo \"#$number\" >&2\n  case=${case%?}\n  case $mode in\n  file)\n    printf '%s\\n' \"$case\" >../script\n    dash ../script one 'two three' </dev/null ;;\n  input) printf '%s\\n' \"$case\" >../script; dash <../script ;;\n  *) dash -c \"$case\" dash one 'two three' </dev/null ;;\n  esac\n  echo \"=$?\"\ndone\n"
+    }
+  ]
+}

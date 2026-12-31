@@ -1,0 +1,59 @@
+for x in
+%%
+for x in a; do
+%%
+a |
+%%
+echo r; echo a >&x | cat; echo b
+%%
+echo r; if false; then echo a >&x; fi; echo b
+%%
+echo r; if false; then echo a >&xx; fi; echo b
+%%
+if (:) >f then echo c; fi
+%%
+if (:) then echo c; fi
+%%
+{ if :; then :; fi >f }
+%%
+{ if :; then :; fi }
+%%
+{ (echo a) 2>&1 | cat; }
+%%
+case x in ) ) echo;; esac; echo a
+%%
+case x in ;) echo;; esac; echo a
+%%
+case x in | x) echo r;; esac; echo a
+%%
+case x in <) echo;; esac; echo a
+%%
+case x in (x) echo c;; esac; echo a
+%%
+case x in ((x) echo c;; esac; echo a
+%%
+case x in x|) echo c;; esac; echo a
+%%
+case x in && | x) echo c;; esac; echo a
+%%
+case x in
+) ) echo;; esac; echo a
+%%
+case x in x )echo c ;; ) echo d;; esac; echo a
+%%
+case x in x|y|(x) echo c ;; esac; echo a
+%%
+case x in y) echo;; <) echo;; esac; echo a
+%%
+if a
+%%
+echo
+if :; then
+echo
+(: >&n)
+fi
+echo
+%%
+echo
+echo | : >&n
+echo

@@ -1,0 +1,56 @@
+#1
+{prog}: 1: .: cannot open ./nofile: No such file
+#2
+{prog}: 1: hash: Illegal option -v
+#3
+{prog}: 1: nosuch: not found
+#4
+#5
+#6
+{prog}: 1: Syntax error: Bad function name
+#7
+#8
+{prog}: 1: eval: Syntax error: end of file unexpected (expecting "then")
+{prog}: 1: .: cannot open ./nofile: No such file
+{prog}: 1: eval: Syntax error: end of file unexpected (expecting "then")
+#9
+{prog}: 1: eval: n: x
+#10
+{prog}: 1: exec: /nosuch: not found
+#11
+{prog}: 1: eval: --: not found
+{prog}: 1: eval: --: not found
+{prog}: 1: ./a: a: not found
+#12
+{prog}: 1: s: Permission denied
+#13
+#14
+{prog}: 1: hash: f: not found
+#15
+#16
+{prog}: 1: eval: h: not found
+{prog}: 1: h: not found
+{prog}: 1: eval: h: not found
+{prog}: 1: eval: h: not found
+{prog}: 1: eval: h: not found
+{prog}: 1: .: cannot open ./nosuch2: No such file
+#17
+{prog}: 1: .: cannot open ./nosuch: No such file
+#18
+{prog}: 1: .: cannot open /nosuch: No such file
+{prog}: 1: .: cannot open /nosuch: No such file
+#19
+{prog}: 1: eval: r: is read only
+#20
+{prog}: 1: shift: can't shift that many
+#21
+{prog}: 1: shift: can't shift that many
+#22
+{prog}: 1: eval: Syntax error: end of file unexpected (expecting "then")
+#23
+{prog}: 1: command: command: I/O error
+{prog}: 1: command: command: I/O error
+{prog}: 1: command: command: I/O error
+{prog}: 1: type: type: I/O error
+#24
+#25

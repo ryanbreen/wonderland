@@ -1,0 +1,92 @@
+f() echo
+f
+%%
+1f() { echo; }
+%%
+f() { return 300; }; f; echo $?
+%%
+x=5 y=$x; echo $y; x=6 : ; echo $x; x=7 true; echo $x; x=8 eval 'echo $x'; echo $x; f() { echo f$x; x=9; }; x=10 f; echo $x
+%%
+if() { :; }
+%%
+f() (echo sub; exit 3); f; echo $?; f() if true; then echo i; fi; f; f() for i in 1 2; do echo $i; done; f
+%%
+f() { f2() { echo in; }; }; f; f2; f () { echo sp; } ; f; f()
+{ echo nl; }; f
+%%
+f() { echo a; } > ff; f; cat ff
+%%
+()
+%%
+f() { }
+%%
+f() { echo f $1 $#; return 3; }; f a b; echo $? $#; f() echo simple; f; f() (echo sub; exit 4); f; echo $?; f() if true; then echo i; fi; f; f () { echo sp; } >&2; f
+%%
+f() { f2() { echo inner; }; }; f; f2; f() { return; }; false; f; echo $?; f() { false; return; }; f; echo $?
+%%
+while true; do break; echo no; done; echo $?; while true; do (break); echo in; break; done; while true; do f() { break; }; f; echo no; break; done; echo out
+%%
+f() { g() { nosuch1; }; g; }; eval 'f; nosuch2
+nosuch3'; eval "eval nosuch4"; f; nosuch5
+%%
+f() { eval 'return 4'; echo no; }; f; echo $?; echo 'return 5; echo no' > r; . ./r; echo $?; while :; do eval break; echo no; done; echo 'break' > b; while :; do . ./b; echo no; done; echo end
+%%
+f() { return x; echo no; }; f; echo no
+%%
+f() { return -1; }; f; echo $?
+%%
+f()
+%%
+f() { echo a >&x; }; echo b
+%%
+{ f() { :; } }
+%%
+{ f() { :; } >f }
+%%
+f() {
+
+echo `x` $(x)
+}
+f
+`echo a; x; y`
+%%
+echo
+
+
+if :
+then echo a
+fi >/
+echo b
+while :; do
+break
+done </nosuch
+f() {
+:
+}
+
+f <n
+nosuch <n
+
+
+for i in 1
+do :; done <n
+case a in
+a) ;; esac <n
+f() {
+echo a
+} <n
+
+
+f
+%%
+false; x=$(); echo $?; x=$(exit 3)$(); echo $?; x=$()$(exit 3); echo $?; false; $(); echo $?; x=``; echo $?
+%%
+echo
+f() {
+echo
+: >&n
+}
+echo
+(f)
+echo; echo
+(f)

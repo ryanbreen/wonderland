@@ -1,0 +1,23 @@
+umask; umask 077; umask; umask -S; umask u=rwx,g=rx,o=; umask; umask 999; echo $?; umask zz; echo $?
+%%
+umask 22; umask g+w; umask; umask -S; umask -x; echo $?
+%%
+ulimit -x; echo $?
+%%
+ulimit -n abc; echo $?
+%%
+ulimit -n 1 2; echo $?
+%%
+umask 22; for m in a b ug a,b u,g+w u+w, ,u+w u+ = u= u=g u=u+w +x +t g=o,o=g u+s o+X u-X a=X +l u+wg -w -rwx =rwx,u-w 1 01 001 0001 7777 777 9 0x1 '' ' 1' -- g-rwx,o=u; do echo "$m: $(umask "$m" 2>&1; echo $?; umask)"; done
+%%
+umask 22; for m in +x =rwx,u-w,g-w,,o=  +t g=o,o=g u+s o+X u-X a=X +l u+wg -w -rwx =rwx,u-w 1 01 001; do echo "$m: $(umask "$m" 2>&1; echo $?; umask)"; done
+%%
+umask 22; for m in 0001 7777 777 9 0x1 '' ' 1' -- g-rwx,o=u u, , u+w,, u+w,x u+w,a; do echo "$m: $(umask "$m" 2>&1; echo $?; umask)"; done
+%%
+umask 0777; umask u-r+w; umask; umask u=r+w; umask; umask u+r-r+w,g=u-w; umask; umask u=o+u; umask; umask -S u+r; umask -S 22; umask ug+rw; umask; umask uog-r; umask
+%%
+umask 0777; for m in u-r+w u=r+w u+r-r+w,g=u-w u=o+u u=r,g=u g=r+u,u=g,o=u+g u=wx,go=u u+x,g+u; do umask $m; umask; done
+%%
+umask 0123; for m in u-r+w u=r+w u+r-r+w,g=u-w u=o+u u=r,g=u g=r+u,u=g,o=u+g u=wx,go=u u+x,g+u ug=g g=ug g=u,g+w a=u+o; do umask $m; umask; done
+%%
+umask +s; umask; umask g=s; umask; umask 0=r; umask; umask 8+r; umask
