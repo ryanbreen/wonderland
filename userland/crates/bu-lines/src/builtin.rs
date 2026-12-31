@@ -2480,7 +2480,7 @@ impl Editor {
             }
             [b'#', event @ ..] => self.has_event(event),
             name if name.iter().all(|b| is_name(b) || matches!(b, b':' | b'#')) => {
-                self.has_variable(name)
+                self.has_variable(name) || self.is_own_name(name)
             }
             [b'0'..=b'9' | b'[', ..] => false,
             expression => {

@@ -409,7 +409,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("def", 3, More::Newer(NEWER_COMMAND)),
     ("enddef", 6, More::Newer("E193: :enddef not inside a function")),
     ("defcompile", 4, More::Newer(NEWER_COMMAND)),
-    ("disassemble", 3, More::Newer(NEWER_COMMAND)),
+    ("disassemble", 4, More::Newer(NEWER_COMMAND)),
     ("vim9cmd", 4, More::Newer(NEWER_COMMAND)),
     ("vim9script", 5, More::Newer(NEWER_COMMAND)),
     ("import", 3, More::Newer(NEWER_COMMAND)),

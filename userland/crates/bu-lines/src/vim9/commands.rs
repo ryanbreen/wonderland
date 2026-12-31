@@ -550,6 +550,11 @@ impl Compiler<'_> {
     }
     /// The same for one of a class or a script.
     fn writes_shared(&mut self, slot: &super::code::Slot) -> Result<()> {
+        let kept = self.kept_there.take();
+        if let Some((_, name)) = kept.filter(|(kept, _)| Rc::ptr_eq(kept, slot)) {
+            let name = shown(&name);
+            return self.fail(format!("E46: Cannot change read-only variable \"{name}\""));
+        }
         let Some((class, name)) = self.shared_class.take() else {
             return Ok(());
         };
@@ -1059,13 +1064,13 @@ impl Compiler<'_> {
     /// Fail if a name is one of something else already.
     fn is_new_name(&mut self, name: &[u8]) -> Result<()> {
         if self.loose() {
-            if self.scope.names.borrow().contains_key(name) {
-                return self.fail(format!(
-                    "E1041: Redefining script item: \"{}\"",
-                    shown(name)
-                ));
-            }
-            return Ok(());
+            let there = self.scope.names.borrow().get(name).cloned();
+            let error = match there {
+                None => return Ok(()),
+                Some(Entry::Import(_)) => "E1213: Redefining imported item",
+                Some(_) => "E1041: Redefining script item:",
+            };
+            return self.fail(format!("{error} \"{}\"", shown(name)));
         }
         self.is_new(name)
     }

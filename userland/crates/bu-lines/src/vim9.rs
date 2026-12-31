@@ -123,10 +123,13 @@ fn type_of_callee(callee: &Callee) -> Type {
         .as_ref()
         .and_then(|function| def_of(function));
     let Some(def) = known else {
-        let open = Signature::open(match (&callee.name[..], &callee.function) {
+        let mut open = Signature::open(match (&callee.name[..], &callee.function) {
             (b"", _) | (_, Some(_)) => Type::Unknown,
             (name, None) => builtins::returns_of(name),
         });
+        if crate::known::is_known(&callee.name) {
+            open.params.push(Type::Unknown);
+        }
         return Type::Function(Rc::new(open));
     };
     let whole = def.signature();
@@ -161,6 +164,11 @@ impl Editor {
             .filter(|scope| scope.new)
             .cloned();
         self.speak(scope)
+    }
+    /// Whether the commands that run now see a variable of their script by a name.
+    pub(crate) fn is_own_name(&self, name: &[u8]) -> bool {
+        let found = self.nine.active.as_ref().and_then(|scope| scope.find(name));
+        matches!(found, Some(Entry::Var(_)))
     }
     /// Whether the commands that run now are of this language.
     pub(crate) fn speaks_new(&self) -> bool {

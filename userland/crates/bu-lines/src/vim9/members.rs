@@ -588,6 +588,9 @@ impl Compiler<'_> {
         Ok(match entry {
             Entry::Var(var) => {
                 let kind = self.seen(var.kind.borrow().clone());
+                if var.hold.get() != super::scopes::Hold::Free {
+                    self.kept_there = Some((var.slot.clone(), member));
+                }
                 Typed::new(Expr::Shared(var.slot.clone()), kind)
             }
             Entry::Function(def) => {

@@ -73,6 +73,8 @@ pub(crate) struct Scope {
     /// of the new one.
     pub new: bool,
     pub names: RefCell<HashMap<Vec<u8>, Entry>>,
+    /// Whether an error ended the file.
+    pub wrong: Cell<bool>,
     /// What stands in front of the names that others use, if the file is one of autoload.
     pub prefix: RefCell<Option<Vec<u8>>>,
     /// The variables that it had when it was read the last time, for the functions that have

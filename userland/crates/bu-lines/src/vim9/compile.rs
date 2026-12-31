@@ -98,6 +98,8 @@ pub(crate) struct Compiler<'a> {
     pub holder_kind: Type,
     pub field_class: Option<Rc<Class>>,
     pub shared_class: Option<(Rc<Class>, Vec<u8>)>,
+    /// A variable of another script that stays as it is, and its name.
+    pub kept_there: Option<(super::code::Slot, Vec<u8>)>,
     /// Whether this is a method that makes an object.
     pub maker: bool,
     /// Whether :export is in front of a command.
@@ -134,6 +136,7 @@ impl<'a> Compiler<'a> {
             holder_kind: Type::Any,
             field_class: None,
             shared_class: None,
+            kept_there: None,
             maker: false,
             loops: 0,
             saying: false,

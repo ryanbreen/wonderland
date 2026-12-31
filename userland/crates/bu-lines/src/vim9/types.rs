@@ -65,8 +65,14 @@ impl Signature {
     }
     fn write(&self, out: &mut String, depth: usize) {
         out.push_str("func(");
-        if !self.known {
-            out.push_str("...");
+        match self.params[..] {
+            // One of the editor, whose arguments have no types here.
+            [Type::Unknown] if !self.known => {
+                out.push_str("[unknown]): ");
+                return self.returns.write(out, depth + 1);
+            }
+            _ if !self.known => out.push_str("..."),
+            _ => {}
         }
         for (at, param) in self.params.iter().enumerate() {
             if at > 0 {

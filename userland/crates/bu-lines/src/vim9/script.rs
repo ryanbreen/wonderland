@@ -936,6 +936,9 @@ impl Compiler<'_> {
             )
         );
         let Some(word) = word.filter(|_| known) else {
+            if self.is_over() {
+                return self.fail("E492: Not an editor command: export");
+            }
             return self.fail("E1043: Invalid command after :export");
         };
         if self.scope.around.is_some() {
@@ -1001,34 +1004,35 @@ impl Compiler<'_> {
         }
         self.ends()?;
         let base = file.rsplit(|b| *b == b'/').next().unwrap_or_default();
-        let name = match name {
-            Some(name) => name,
-            None => match base.strip_suffix(b".vim") {
-                Some(name) if !name.is_empty() && name.iter().all(is_word) => name.to_vec(),
-                Some(name) if !name.is_empty() => {
-                    return self.fail(
-                        format!(
-                            "E1258: Imported script must use \"as\" or end in .vim: {}",
-                            shown(&file)
-                        )
-                        .replacen("E1258", "E1257", 1),
-                    );
-                }
-                _ => {
-                    return self.fail(format!(
-                        "E1257: Imported script must use \"as\" or end in .vim: {}",
-                        shown(&file)
-                    ));
-                }
-            },
-        };
-        if self.scope.names.borrow().contains_key(&name) {
-            return self.fail(format!("E1073: Name already defined: {}", shown(&name)));
-        }
         let found = self.editor.imported(&file, late);
         let Some((path, prefix)) = found else {
             return self.fail(format!("E1053: Could not import \"{}\"", shown(&file)));
         };
+        let plain = base
+            .strip_suffix(b".vim")
+            .filter(|name| !name.is_empty() && name.iter().all(is_word));
+        let Some(name) = name.or_else(|| plain.map(<[u8]>::to_vec)) else {
+            return self.fail(format!(
+                "E1257: Imported script must use \"as\" or end in .vim: {}",
+                shown(&file)
+            ));
+        };
+        if self.scope.names.borrow().contains_key(&name) {
+            return self.fail(format!("E1073: Name already defined: {}", shown(&name)));
+        }
+        let own = self.scope.script.checked_sub(1);
+        if own.and_then(|own| self.editor.scripts.get(own)) == Some(&path) {
+            return self.fail("E1088: Script cannot import itself");
+        }
+        let twice = self.scope.names.borrow().values().any(
+            |entry| matches!(entry, Entry::Import(other) if other.file == path && self.scope.new),
+        );
+        if twice {
+            return self.fail(format!(
+                "E1262: Cannot import the same script twice: {}",
+                shown(&file)
+            ));
+        }
         let import = Rc::new(Import {
             script: Cell::new(0),
             file: path,
@@ -1036,7 +1040,12 @@ impl Compiler<'_> {
         });
         self.scope.add(&name, Entry::Import(import.clone()));
         if !late {
-            self.editor.load_import(&import, self.out)?;
+            let script = self.editor.load_import(&import, self.out)?;
+            let scope = self.editor.nine.scripts.get(&script);
+            if scope.is_some_and(|scope| scope.wrong.get()) {
+                // The error was said, and what needs that script does not run either.
+                return Err(ALREADY);
+            }
         }
         Ok(())
     }
@@ -1217,7 +1226,11 @@ impl Editor {
             }
             let scope = self.names_of(self.script);
             let before = self.speak(Some(scope.clone()));
-            let result = self.run_text(args.trim_ascii_start(), &scope, out);
+            let args = args.trim_ascii_start();
+            let result = match args.strip_prefix(b"def") {
+                Some([b' ' | b'!', ..]) => self.define_new(args, input, out),
+                _ => self.run_text(args, &scope, out),
+            };
             self.speak(before);
             return Some(result);
         }
@@ -1229,7 +1242,7 @@ impl Editor {
             let name = bar(args, next);
             return Some(self.compile_all(name, out));
         }
-        if is_command(word, "disassemble", 3) {
+        if is_command(word, "disassemble", 4) {
             let name = bar(args, next);
             return Some(self.disassemble(name, out));
         }
@@ -1367,6 +1380,7 @@ impl Editor {
         let result = Compiler::new(self, out, &lines, place, &scope).script(&[]);
         self.speak(before);
         self.ended = true;
+        scope.wrong.set(result.is_err());
         match result {
             Err(ALREADY) => Ok(()),
             result => result.map(drop),
