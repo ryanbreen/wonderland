@@ -23,7 +23,7 @@ The service script and the log rotation of Debian's nginx package need a server 
 report no error: it is not reloaded or stopped, and after a rotation it still writes to the renamed log. teapot \-s and nginx \-s reach
 it by either name.
 .PP
-teapot is a web server, and stands in front of others. It reads its settings from /etc/nginx/nginx.conf, which
+teapot is a web server, and stands in front of others, also of servers of mail and of any other protocol. It reads its settings from /etc/nginx/nginx.conf, which
 teapot.conf(5) describes, opens the addresses and log files that they name, and
 goes into the background. There it runs as a master, which reads the
 configuration and minds the workers, and as many workers as

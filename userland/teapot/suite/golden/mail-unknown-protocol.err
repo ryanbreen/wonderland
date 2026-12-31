@@ -1,0 +1,2 @@
+{prog}: [emerg] unknown protocol "nntp" in ./mail-unknown-protocol:8
+{prog}: configuration file ./mail-unknown-protocol test failed

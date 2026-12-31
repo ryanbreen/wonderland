@@ -326,6 +326,12 @@ impl Safe {
         self.raw.flush()?;
         Ok(bytes.len())
     }
+    /// Say that nothing more comes.
+    pub fn end(&mut self) {
+        if let State::Open(client) = &mut self.state {
+            let _ = client.finish();
+        }
+    }
     /// Whether something may be there to read, the end included.
     pub fn has_input(&self) -> bool {
         self.late.is_some() || matches!(&self.state, State::Open(client) if client.holds())

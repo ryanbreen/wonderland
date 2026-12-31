@@ -18,6 +18,7 @@ use crate::{
     reads::{Ahead, Crews, Reader},
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
+    session::Talk,
     slice::{Slice, Slices},
     spool::Spool,
     ssi::Shared,
@@ -29,7 +30,7 @@ use crate::{
 use bu_tls::server::Agreed;
 use std::{
     borrow::Cow,
-    cell::{Cell, OnceCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::VecDeque,
     fs::File,
     io,
@@ -59,10 +60,15 @@ pub struct Link {
     pub left: Cell<usize>,
     /// Whose connection it stands for, by the PROXY protocol.
     pub origin: OnceCell<Box<Origin>>,
+    /// What counts for it at a listener that passed it on, as long as it is there.
+    pub held: RefCell<Vec<Rc<Hold>>>,
     /// Whether requests are of HTTP/0.9 over QUIC.
     pub is_plain: Cell<bool>,
     /// What came of the handshake, with TLS.
     pub agreed: OnceCell<Agreed>,
+    /// The same of a handshake with another listener, which passed the client on. The rules of this
+    /// one have to hold for it before it counts here.
+    pub elsewhere: Option<Agreed>,
     /// Whether requests of the client count already, though the handshake is not over.
     pub is_early: Cell<bool>,
     /// What its events have, and the threads that read files for it.
@@ -335,6 +341,8 @@ pub struct Exchange {
     /// What $secure_link says, once somebody asked, and $secure_link_expires.
     pub link_verdict: Option<Option<Vec<u8>>>,
     pub link_end: Option<Vec<u8>>,
+    /// What a stream block has to say of its client, which makes no requests.
+    pub talk: Option<Box<Talk>>,
 }
 
 /// The allocator has blocks up to this size at hand, and asks the system for larger ones.
@@ -426,6 +434,7 @@ impl Exchange {
             under_way: Vec::new(),
             link_verdict: None,
             link_end: None,
+            talk: None,
         }
     }
     pub fn settings(&self) -> Rc<Settings> {
@@ -449,11 +458,17 @@ impl Exchange {
         if !logs.iter().any(|(_, least)| level <= *least) {
             return;
         }
-        let mut line = format!(
-            "{text}, client: {}, server: {}",
-            self.client(),
-            shown(self.server_name())
-        );
+        if let Some(talk) = self.talk.as_ref().filter(|talk| talk.is_mail) {
+            let line = text.to_owned() + &self.mail_tail(talk);
+            let (files, number) = (&self.config.logs, Some(self.link.number));
+            return report(files, &self.clock, logs, level, number, &line);
+        }
+        let server = match self.talk {
+            Some(_) => self.link.address.to_string(),
+            None => shown(self.server_name()),
+        };
+        let kind = self.talk.as_ref().map_or("", |talk| talk.kind());
+        let mut line = format!("{text}, {kind}client: {}, server: {server}", self.client());
         for (name, value) in [
             (
                 "request",
@@ -470,6 +485,9 @@ impl Exchange {
             if let Some(value) = value {
                 line += &format!(", {name}: \"{}\"", shown(value));
             }
+        }
+        if self.talk.as_ref().is_some_and(|talk| talk.is_proxying) {
+            line += &self.moved();
         }
         report(
             &self.config.logs,
@@ -799,6 +817,10 @@ impl Exchange {
         }
     }
 
+    /// Give the variables of a stream block their values.
+    pub fn set_all(&mut self) {
+        let _ = self.steps(self.node);
+    }
     fn steps(&mut self, node: usize) -> Flow {
         let config = Rc::clone(&self.config);
         for step in &config.nodes[node].steps {

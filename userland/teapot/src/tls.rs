@@ -2,7 +2,7 @@
 use crate::{
     callers::{self, Demand, Detail},
     commands::Tuned,
-    conf::{Config, Level, Onward, Protocol, Settings},
+    conf::{Config, Level, Onward, Protocol, Settings, Upgrade, World},
     listen,
     log::{cause, report, Clock},
     names::Match,
@@ -117,7 +117,7 @@ impl Choice<'_> {
         };
         files.pairs.iter().map(read).collect()
     }
-    fn find(&self, name: &[u8]) -> Option<Match<'_, usize>> {
+    pub fn find(&self, name: &[u8]) -> Option<Match<'_, usize>> {
         let small = name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
         self.site.names.find(&small, name)
     }
@@ -127,6 +127,24 @@ impl Choice<'_> {
             Some(Match { value, .. }) => *value,
             None => self.site.default_server(),
         }
+    }
+    /// What the handshake of a client with another listener is for a server here, whose own word
+    /// counts on its certificate. A listener without TLS has no authorities to go by. The error is
+    /// for a server that takes no handshakes at all.
+    pub fn take_over(&self, server: usize, agreed: &Agreed) -> Result<Agreed, &'static str> {
+        let table = self.site.tls.as_ref();
+        let site = table.and_then(|own| own.sites.get(&server));
+        if matches!(site, Some(None)) {
+            return Err("the server takes no handshake");
+        }
+        let mut own = agreed.clone();
+        if self.config.settings(server).ssl_verify_client != Demand::Off {
+            let site = site.and_then(Option::as_ref);
+            let caller = own.caller.take().zip(site);
+            let caller = caller.and_then(|(caller, site)| site.judge_again(&caller));
+            own.caller = caller.map(Rc::new);
+        }
+        Ok(own)
     }
     /// How a server asks about its clients, if it does.
     pub fn checks(&self, server: usize) -> Option<&Rc<Checks>> {
@@ -175,6 +193,8 @@ pub struct Named {
 /// Where the servers of a configuration get their parts from.
 pub struct Maker<'a> {
     pub memory: &'a Memory,
+    /// The block that the servers are in.
+    pub world: World,
 
     /// The certificates that were read, by the paths of both files.
     pub known: HashMap<[Vec<u8>; 2], Rc<Identity>>,
@@ -403,7 +423,7 @@ impl Maker<'_> {
         }
     }
     /// The parts that the settings of a server name, if they are about TLS at all.
-    fn secure(&mut self, settings: &Settings) -> Result<Secure, Fault> {
+    fn secure(&mut self, settings: &Settings, is_used: bool) -> Result<Secure, Fault> {
         let curves = &settings.ssl_ecdh_curve;
         let groups = names::groups(match &curves[..] {
             b"auto" => b"DEFAULT",
@@ -427,7 +447,7 @@ impl Maker<'_> {
             has_plain: settings.http3_hq,
         };
         let (certificates, keys) = (&settings.ssl_certificate, &settings.ssl_certificate_key);
-        if certificates.is_empty() {
+        if certificates.is_empty() || !is_used {
             return Ok(secure);
         }
         if keys.len() < certificates.len() {
@@ -490,9 +510,13 @@ impl Maker<'_> {
             }
             site.field = field;
         }
-        site.protocols = [&b"http/1.1"[..], b"http/1.0", b"http/0.9"]
-            .map(<[u8]>::to_vec)
-            .into();
+        site.protocols = match self.world {
+            World::Http => [&b"http/1.1"[..], b"http/1.0", b"http/0.9"]
+                .map(<[u8]>::to_vec)
+                .into(),
+            World::Stream => settings.stream.ssl_alpn.to_vec(),
+            World::Mail => Vec::new(),
+        };
         site.life = settings.ssl_session_timeout;
         site.has_numbers = settings.ssl_session_cache != Cache::Off;
         site.sessions = self.sessions(&settings.ssl_session_cache)?;
@@ -597,9 +621,25 @@ impl Maker<'_> {
 
     /// Give each address with TLS its servers.
     pub fn furnish(&mut self, sites: &mut [listen::Site], servers: &[Named]) -> Result<(), Fault> {
-        let all = servers.iter().map(|server| self.secure(&server.settings));
+        // A server of mail that never speaks TLS can name files that are not there.
+        let is_used = |number: usize| {
+            let mut sites = sites.iter().filter(|site| site.has_tls);
+            self.world != World::Mail
+                || servers[number].settings.mail.starttls != Upgrade::Never
+                || sites.any(|site| site.servers.contains(&number))
+        };
+        let used: Vec<bool> = (0..servers.len()).map(is_used).collect();
+        let all = servers.iter().zip(used);
+        let all = all.map(|(server, is_used)| self.secure(&server.settings, is_used));
         let all = all.collect::<Result<Vec<_>, _>>()?;
-        for site in sites.iter_mut().filter(|site| site.has_tls) {
+        let upgrades = |site: &listen::Site| {
+            let settings = &servers[site.default_server()].settings;
+            site.world == World::Mail && settings.mail.starttls != Upgrade::Never
+        };
+        for site in sites
+            .iter_mut()
+            .filter(|site| site.has_tls || upgrades(site))
+        {
             let number = site.default_server();
             let (has_h2, is_quic) = (site.has_h2, site.is_quic);
             let kind = if is_quic { "quic" } else { "ssl" };

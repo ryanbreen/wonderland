@@ -4,7 +4,7 @@ use crate::{log::cause, upstream::Net};
 use bu_cipher::random;
 use bu_dns::{
     ask::follow,
-    wire::{self, Message, Name, AAAA},
+    wire::{self, Message, Name, AAAA, PTR},
 };
 use bu_sys::{
     events::{Event, Interest},
@@ -32,7 +32,7 @@ const NAMES: usize = 4096;
 /// can try them all.
 const ADDRESSES: usize = 128;
 /// The code of an answer that says that there is no such name: RFC 1035 section 4.1.1.
-const NO_NAME: u16 = 3;
+pub const NO_NAME: u16 = 3;
 
 /// What a directive says, and what came of the questions so far.
 pub struct Resolver {
@@ -47,18 +47,23 @@ pub struct Resolver {
     /// The server that gets the next question.
     next: Cell<usize>,
 }
-/// The addresses of a name, which take turns in who comes first.
-struct Addresses(Vec<IpAddr>, Cell<usize>);
+/// The addresses of a name, which take turns in who comes first, or the name of an address.
+struct Addresses(Vec<IpAddr>, Cell<usize>, Option<Vec<u8>>);
 impl Addresses {
-    fn turned(&self) -> Vec<IpAddr> {
+    fn answer(&self) -> Answer {
+        if let Some(name) = &self.2 {
+            return Answer::Name(name.clone());
+        }
         let turn = self.1.get() % self.0.len().max(1);
         self.1.set(turn + 1);
-        [&self.0[turn..], &self.0[..turn]].concat()
+        Answer::Addresses([&self.0[turn..], &self.0[..turn]].concat())
     }
 }
 /// What a request gets of its question.
 pub enum Answer {
     Addresses(Vec<IpAddr>),
+    /// The name of an address, without its last dot.
+    Name(Vec<u8>),
     Later(Waiter),
     /// The code of the answer of a server.
     Nothing(u16),
@@ -101,12 +106,24 @@ impl Resolver {
             true => return Answer::Nothing(NO_NAME),
             false => wire::name(&name, &[0]),
         };
-        let Ok(name) = wire else {
-            return Answer::Nothing(NO_NAME);
-        };
+        match wire {
+            Ok(name) => self.look_up(net, name, &self.kinds, owner),
+            Err(_) => Answer::Nothing(NO_NAME),
+        }
+    }
+    /// Look for the name of an address.
+    pub fn ask_name(self: &Rc<Self>, net: &Rc<Net>, address: IpAddr, owner: u64) -> Answer {
+        // In capital letters, it is not what the same name has among the ones with addresses.
+        let name = bu_dns::reverse(address).to_ascii_uppercase();
+        match wire::name(&name, &[0]) {
+            Ok(name) => self.look_up(net, name, &[PTR], owner),
+            Err(_) => Answer::Nothing(NO_NAME),
+        }
+    }
+    fn look_up(self: &Rc<Self>, net: &Rc<Net>, name: Name, kinds: &[u16], owner: u64) -> Answer {
         let now = Instant::now();
         if let Some((_, own)) = self.known.borrow().get(&name).filter(|own| own.0 > now) {
-            return Answer::Addresses(own.turned());
+            return own.answer();
         }
         let present = self.lookups.borrow().get(&name).and_then(Weak::upgrade);
         if let Some(lookup) = present {
@@ -117,6 +134,7 @@ impl Resolver {
             kind: *kind,
             id: None,
             found: None,
+            host: None,
             alias: None,
             talk: None,
         };
@@ -127,7 +145,7 @@ impl Resolver {
             net: Rc::clone(net),
             token: net.next_lookup(),
             work: RefCell::new(Work {
-                questions: self.kinds.iter().map(question).collect(),
+                questions: kinds.iter().map(question).collect(),
                 server,
                 refused: 0,
                 hops: 0,
@@ -207,7 +225,7 @@ struct Work {
     /// How long what is known stays so.
     time: Duration,
 }
-/// A question about the addresses of one kind.
+/// A question about the addresses of one kind, or about the name of one.
 struct Question {
     /// The name, or what it stands for.
     name: Name,
@@ -215,6 +233,7 @@ struct Question {
     /// The number of the message, once there is one.
     id: Option<u16>,
     found: Option<Vec<IpAddr>>,
+    host: Option<Vec<u8>>,
     /// Another name that it stands for, whose addresses the server did not say.
     alias: Option<Name>,
     /// The connection for an answer that was too long for one datagram.
@@ -231,7 +250,7 @@ impl Lookup {
     /// What it found, once it is over.
     pub fn answer(&self) -> Option<Answer> {
         Some(match self.found.get()? {
-            Ok(addresses) => Answer::Addresses(addresses.turned()),
+            Ok(addresses) => addresses.answer(),
             Err(code) => Answer::Nothing(*code),
         })
     }
@@ -334,7 +353,9 @@ impl Lookup {
                 all.push(*address);
             }
         }
-        if code.is_none() && all.is_empty() && work.hops < HOPS {
+        let host = work.questions.iter_mut().find_map(|own| own.host.take());
+        let is_empty = all.is_empty() && host.is_none();
+        if code.is_none() && is_empty && work.hops < HOPS {
             let mut is_open = false;
             for question in &mut work.questions {
                 if let Some(name) = question.alias.take() {
@@ -350,9 +371,9 @@ impl Lookup {
         }
         let found = match code {
             Some(code) => Err(code),
-            None if all.is_empty() => Err(NO_NAME),
+            None if is_empty => Err(NO_NAME),
             None => {
-                let addresses = Rc::new(Addresses(all, Cell::new(0)));
+                let addresses = Rc::new(Addresses(all, Cell::new(0), host));
                 self.resolver.learn(&self.name, &addresses, work.time);
                 Ok(addresses)
             }
@@ -443,7 +464,12 @@ impl Lookup {
             work.time = work.time.min(time.unwrap_or(Duration::MAX));
         }
         question.end(&self.net);
-        question.alias = end.filter(|_| found.is_empty());
+        let host = own.first().filter(|own| own.ty == PTR);
+        question.host = host.map(|own| {
+            let name = wire::name_text(&own.data);
+            wire::undotted(&name).into()
+        });
+        question.alias = end.filter(|_| found.is_empty() && question.host.is_none());
         question.found = Some(found);
         Ok(())
     }

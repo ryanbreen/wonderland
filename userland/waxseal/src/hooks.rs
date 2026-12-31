@@ -28,12 +28,15 @@ const MORE: [&str; 3] = ["/usr/sbin", "/usr/local/bin", "/usr/local/sbin"];
 pub const PRE: (&str, &str, &str) = ("pre_hook", "pre-hook", "pre");
 pub const POST: (&str, &str, &str) = ("post_hook", "post-hook", "post");
 pub const DEPLOY: (&str, &str, &str) = ("renew_hook", "deploy-hook", "deploy");
+/// These two answer challenges, and no folder has them.
+pub const AUTH: (&str, &str, &str) = ("manual_auth_hook", "manual-auth-hook", "");
+pub const CLEANUP: (&str, &str, &str) = ("manual_cleanup_hook", "manual-cleanup-hook", "");
 
 /// Look whether the programs of the hooks are there, and where.
 pub fn validate(options: &Options) -> Result<Hooks, Failure> {
     let mut path = std::env::var("PATH").unwrap_or_default();
     let mut longer = false;
-    for (key, name, _) in [PRE, POST, DEPLOY] {
+    for (key, name, _) in [PRE, POST, DEPLOY, AUTH, CLEANUP] {
         let Some(hook) = options.text(key) else {
             continue;
         };
@@ -118,19 +121,32 @@ fn folder(options: &Options, config: &Path, kind: &str) -> Vec<PathBuf> {
 }
 
 impl Hooks {
-    fn run(&self, talk: &Talk, name: &str, hook: &str, variables: &[(&str, &str)]) {
+    /// Run a hook in a shell, and show what it says. One that answers a challenge has the
+    /// domain, and its output comes back.
+    pub fn run(
+        &self,
+        talk: &Talk,
+        (name, domain): (&str, Option<&str>),
+        hook: &str,
+        variables: &[(&str, &str)],
+    ) -> String {
         talk.info(&format!("Running {name} command: {hook}"));
         let mut command = Command::new("/bin/sh");
         command.arg("-c").arg(hook).stdin(Stdio::inherit());
         command.envs(variables.iter().copied());
         command.envs(self.path.iter().map(|path| ("PATH", path)));
         // A signal that ends the run reaches the hook too, and it ends as it likes.
+        let title = match domain {
+            Some(domain) => format!("Hook '--{name}' for {domain}"),
+            None => format!("Hook '{name}'"),
+        };
         let output = bu_sys::preserve_sigpipe(&mut command).output();
         let output = match output {
             Ok(output) => output,
             Err(error) => {
                 let reason = bu_sys::errno::reason(&error);
-                return talk.error(&format!("Hook '{name}' did not run: {reason}"));
+                talk.error(&format!("{title} did not run: {reason}"));
+                return String::new();
             }
         };
         let indented = |bytes: &[u8]| {
@@ -150,15 +166,16 @@ impl Hooks {
                 || output.status.to_string(),
                 |code| format!("error code {code}"),
             );
-            talk.warning(&format!("Hook '{name}' reported {status}"));
+            talk.warning(&format!("{title} reported {status}"));
         }
         let (out, err) = (indented(&output.stdout), indented(&output.stderr));
         if !out.is_empty() {
-            talk.notice(&format!("Hook '{name}' ran with output:\n{out}"));
+            talk.notice(&format!("{title} ran with output:\n{out}"));
         }
         if !err.is_empty() {
-            talk.warning(&format!("Hook '{name}' ran with error output:\n{err}"));
+            talk.warning(&format!("{title} ran with error output:\n{err}"));
         }
+        String::from_utf8_lossy(&output.stdout).trim().into()
     }
 
     /// Run what comes before the first certificate, and keep in mind what comes after.
@@ -179,7 +196,7 @@ impl Hooks {
         }
         for hook in all(PRE) {
             if !self.before.borrow().contains(&hook) {
-                self.run(talk, PRE.1, &hook, &[]);
+                self.run(talk, (PRE.1, None), &hook, &[]);
                 self.before.borrow_mut().push(hook);
             }
             stop::check()?;
@@ -203,7 +220,7 @@ impl Hooks {
                 ("FAILED_DOMAINS", &failed),
             ];
             variables.extend(live.as_ref().map(|live| ("RENEWED_LINEAGE", &live[..])));
-            self.run(talk, POST.1, &hook, &variables);
+            self.run(talk, (POST.1, None), &hook, &variables);
         }
     }
     /// Run what is there for a new certificate. A new lineage has only the command of its
@@ -231,7 +248,7 @@ impl Hooks {
         for hook in all {
             let variables = [("RENEWED_LINEAGE", &live[..]), ("RENEWED_DOMAINS", &names)];
             *self.live.borrow_mut() = Some(live.clone());
-            self.run(talk, DEPLOY.1, &hook, &variables);
+            self.run(talk, (DEPLOY.1, None), &hook, &variables);
         }
     }
 }

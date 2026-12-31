@@ -1,5 +1,5 @@
 //! The addresses of listen, and the sockets that wait there.
-use crate::{log::cause, names::ServerNames, owned::Owned, quic::Port, tls, units};
+use crate::{conf::World, log::cause, names::ServerNames, owned::Owned, quic::Port, tls, units};
 use bu_sys::{
     shell,
     socket::{self, Kind, Setting},
@@ -59,11 +59,14 @@ pub struct Listen {
     pub has_tls: bool,
     pub has_h2: bool,
     pub is_quic: bool,
+    pub is_datagram: bool,
     pub is_proxied: bool,
 }
 
 /// The servers at one address, the first of which is the one for names that nobody has.
 pub struct Site {
+    /// The block that its servers are in.
+    pub world: World,
     pub address: Address,
     pub options: Options,
     pub servers: Vec<usize>,
@@ -76,6 +79,8 @@ pub struct Site {
     pub has_h2: bool,
     /// Whether it is for QUIC, over UDP. Another site can have the same address over TCP.
     pub is_quic: bool,
+    /// Whether it is for datagrams, each client of which has a session of its own.
+    pub is_datagram: bool,
     /// Whether each connection begins with a header that says whose it is.
     pub is_proxied: bool,
 }
@@ -87,6 +92,7 @@ impl Site {
 
 pub enum Socket {
     Net(TcpListener),
+    /// One for datagrams, those of QUIC or others.
     Quic(Rc<UdpSocket>),
     Local(UnixListener, Rc<Owned>),
 }
@@ -107,12 +113,19 @@ impl Socket {
     }
 }
 
+/// Whose a datagram is: the port and the address that it came to, and who sent it.
+pub type Pair = (u16, Option<IpAddr>, SocketAddr);
+
 /// A connection, of any kind.
 pub enum Stream {
     Net(TcpStream),
     Local(UnixStream),
     /// It has no socket of its own, and its bytes go another way than through here.
     Quic(Rc<Port>),
+    /// Nor has a client that sends datagrams. Here is where they come to, and whose they are.
+    Datagram(Rc<UdpSocket>, SocketAddr, Option<IpAddr>),
+    /// The datagrams of a server that only this side talks to.
+    Packet(UdpSocket),
 }
 impl Stream {
     pub fn fd(&self) -> BorrowedFd<'_> {
@@ -120,13 +133,16 @@ impl Stream {
             Self::Net(stream) => stream.as_fd(),
             Self::Local(stream) => stream.as_fd(),
             Self::Quic(port) => port.socket.as_fd(),
+            Self::Datagram(socket, ..) => socket.as_fd(),
+            Self::Packet(socket) => socket.as_fd(),
         }
     }
     pub fn read(&self, bytes: &mut [u8]) -> io::Result<usize> {
         match self {
             Self::Net(stream) => io::Read::read(&mut &*stream, bytes),
             Self::Local(stream) => io::Read::read(&mut &*stream, bytes),
-            Self::Quic(_) => Err(io::ErrorKind::WouldBlock.into()),
+            Self::Packet(socket) => socket.recv(bytes),
+            Self::Quic(_) | Self::Datagram(..) => Err(io::ErrorKind::WouldBlock.into()),
         }
     }
     /// Put up to so many bytes behind those that are in `out`.
@@ -137,6 +153,14 @@ impl Stream {
         match self {
             Self::Net(stream) => io::Write::write(&mut &*stream, bytes),
             Self::Local(stream) => io::Write::write(&mut &*stream, bytes),
+            Self::Packet(socket) => socket.send(bytes),
+            Self::Datagram(socket, peer, local) => {
+                let sent = udp::send(socket, (*peer, *local), &[bytes.to_vec()], false)?;
+                match sent {
+                    0 => Err(io::ErrorKind::WouldBlock.into()),
+                    _ => Ok(bytes.len()),
+                }
+            }
             Self::Quic(_) => Err(io::ErrorKind::WouldBlock.into()),
         }
     }
@@ -145,7 +169,7 @@ impl Stream {
         let _ = match self {
             Self::Net(stream) => stream.shutdown(std::net::Shutdown::Write),
             Self::Local(stream) => stream.shutdown(std::net::Shutdown::Write),
-            Self::Quic(_) => Ok(()),
+            Self::Quic(_) | Self::Datagram(..) | Self::Packet(_) => Ok(()),
         };
     }
 }
@@ -166,15 +190,47 @@ impl Listener {
     pub fn is_quic(&self) -> bool {
         self.sites[0].is_quic
     }
+    pub fn is_datagram(&self) -> bool {
+        self.sites[0].is_datagram
+    }
+    pub fn world(&self) -> World {
+        self.sites[0].world
+    }
+    /// Whether datagrams come to it, and no connections.
+    fn is_udp(&self) -> bool {
+        self.is_quic() || self.is_datagram()
+    }
     /// Whether this one of another configuration is for the same clients.
     pub fn is_same(&self, other: &Self) -> bool {
-        self.address() == other.address() && self.is_quic() == other.is_quic()
+        self.address() == other.address()
+            && self.is_quic() == other.is_quic()
+            && self.is_datagram() == other.is_datagram()
+    }
+    /// Whether some clients could come to either of the two.
+    pub fn is_in_way(&self, other: &Self) -> bool {
+        self.is_udp() == other.is_udp()
+            && match (self.address(), other.address()) {
+                (Address::Net(own), Address::Net(other)) => {
+                    let is_all = own.ip().is_unspecified() || other.ip().is_unspecified();
+                    own.port() == other.port()
+                        && own.is_ipv4() == other.is_ipv4()
+                        && (is_all || own.ip() == other.ip())
+                }
+                (own, other) => own == other,
+            }
+    }
+    /// The socket for the datagrams of a worker.
+    pub fn datagrams(&self, worker: usize) -> io::Result<Rc<UdpSocket>> {
+        self.with(worker, |socket| match socket {
+            Socket::Quic(socket) => Ok(Rc::clone(socket)),
+            _ => Err(io::ErrorKind::Unsupported.into()),
+        })
     }
     /// The sockets for QUIC that a worker looks after. There can be more than workers, since each
     /// one of before may have clients.
     pub fn ports(&self, worker: usize, workers: usize) -> Vec<Rc<UdpSocket>> {
         let sockets = self.sockets.borrow();
-        let own = sockets.iter().enumerate();
+        let own = sockets.iter().enumerate().filter(|_| self.is_quic());
         let own = own.filter(|(at, _)| self.is_shared() || at % workers.max(1) == worker);
         own.filter_map(|(_, socket)| match socket {
             Some(Socket::Quic(socket)) => Some(Rc::clone(socket)),
@@ -253,7 +309,7 @@ impl Listener {
     }
     fn listen(&self, socket: &Socket) -> io::Result<()> {
         // Whatever comes to a socket of UDP waits there from the beginning.
-        if self.is_quic() {
+        if self.is_udp() {
             return Ok(());
         }
         socket::set_listening(socket.fd(), backlog(&self.sites[0].options))
@@ -297,9 +353,37 @@ impl Listener {
 }
 
 /// Read ADDRESS, ADDRESS:PORT, PORT, or unix:PATH.
-fn addresses(word: &[u8]) -> Result<Vec<Address>, String> {
+fn addresses(word: &[u8], has_ranges: bool) -> Result<Vec<Address>, String> {
     let shown = String::from_utf8_lossy(word);
     let fail = |what: &str| Err(format!("{what} in \"{shown}\" of the \"listen\" directive"));
+    // The last port of a range stands behind the first one.
+    let cut = word.iter().rposition(|byte| *byte == b'-');
+    let cut = cut.filter(|at| has_ranges && *at > 0 && !word.starts_with(b"unix:"));
+    if let Some((first, last)) = cut.map(|at| (&word[..at], &word[at + 1..])) {
+        if !last.is_empty()
+            && last.iter().all(u8::is_ascii_digit)
+            && first.last().is_some_and(u8::is_ascii_digit)
+        {
+            let last = units::number(last).and_then(|port| u16::try_from(port).ok());
+            let Some(last) = last.filter(|last| *last > 0) else {
+                return fail("invalid port");
+            };
+            let Ok(firsts) = addresses(first, false) else {
+                return fail("invalid port");
+            };
+            let mut all = Vec::new();
+            for address in firsts {
+                if let Address::Net(address) = address {
+                    if address.port() > last {
+                        return fail("invalid port range");
+                    }
+                    let ports = address.port()..=last;
+                    all.extend(ports.map(|port| Address::Net((address.ip(), port).into())));
+                }
+            }
+            return Ok(all);
+        }
+    }
     if let Some(path) = word.strip_prefix(b"unix:") {
         if path.is_empty() {
             return fail("no path in the unix domain socket");
@@ -362,15 +446,17 @@ fn addresses(word: &[u8]) -> Result<Vec<Address>, String> {
     }
 }
 
-/// The words of listen, without its name.
-pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
+/// The words of listen, without its name, in one of the three blocks.
+pub fn parse(words: &[Vec<u8>], world: World) -> Result<Listen, String> {
+    let is_http = world == World::Http;
     let mut listen = Listen {
-        addresses: addresses(&words[0])?,
+        addresses: addresses(&words[0], !is_http)?,
         options: Options::default(),
         is_default: false,
         has_tls: false,
         has_h2: false,
         is_quic: false,
+        is_datagram: false,
         is_proxied: false,
     };
     // What only a stream of bytes can have.
@@ -387,7 +473,12 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
             number.and_then(|number| i32::try_from(number).ok())
         };
         match (name, value) {
-            ("default_server" | "default", None) => {
+            ("udp", None) if world == World::Stream => {
+                listen.is_datagram = true;
+                continue;
+            }
+            ("default", None) if !is_http => return Err(format!("invalid parameter \"{text}\"")),
+            ("default_server" | "default", None) if world != World::Mail => {
                 listen.is_default = true;
                 continue;
             }
@@ -396,12 +487,12 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                 other = Some("ssl");
                 continue;
             }
-            ("http2", None) => {
+            ("http2", None) if is_http => {
                 listen.has_h2 = true;
                 other = Some("http2");
                 continue;
             }
-            ("quic", None) => {
+            ("quic", None) if is_http => {
                 listen.is_quic = true;
                 continue;
             }
@@ -413,14 +504,17 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
             ("bind", None) => (),
             // Only these have a call for either.
             ("deferred", None) | ("fastopen", Some(_))
-                if !cfg!(any(target_os = "linux", target_os = "breenix")) =>
+                if world != World::Mail
+                    && !cfg!(any(target_os = "linux", target_os = "breenix")) =>
             {
                 return Err(format!(
                     "the \"{name}\" parameter of the \"listen\" directive is not supported on this platform"
                 ));
             }
-            ("deferred", None) => (options.deferred, other) = (true, Some("deferred")),
-            ("reuseport", None) => options.reuse_port = true,
+            ("deferred", None) if world != World::Mail => {
+                (options.deferred, other) = (true, Some("deferred"))
+            }
+            ("reuseport", None) if world != World::Mail => options.reuse_port = true,
             ("backlog", Some(_)) => {
                 let number = value.and_then(|value| value.parse().ok());
                 let is_whole = |number: &i32| *number > 0 || *number == -1;
@@ -434,7 +528,7 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
             ("sndbuf", Some(_)) => {
                 options.send = Some(number().ok_or(format!("invalid sndbuf \"{text}\""))?);
             }
-            ("fastopen", Some(_)) => {
+            ("fastopen", Some(_)) if world != World::Mail => {
                 options.fast_open = Some(number().ok_or(format!("invalid fastopen \"{text}\""))?);
                 other = Some("fastopen");
             }
@@ -456,7 +550,8 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                     ),
                 });
             }
-            ("setfib" | "accept_filter" | "multipath", _) => {
+            ("accept_filter", Some(_)) if world == World::Stream => (),
+            ("setfib" | "accept_filter" | "multipath", _) if is_http => {
                 return Err(format!(
                     "the \"{name}\" parameter of the \"listen\" directive is not supported"
                 ));
@@ -470,12 +565,19 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
             "\"listen\" directive \"{name}\" parameter is incompatible with \"quic\""
         ));
     }
-    if listen.is_quic && matches!(listen.addresses[..], [Address::Local(_), ..]) {
-        return Err(
-            "the \"quic\" parameter of the \"listen\" directive is not supported for a \
-                    unix domain socket"
-                .into(),
-        );
+    if let Some(name) = other.filter(|_| listen.is_datagram) {
+        return Err(format!(
+            "\"listen\" directive \"{name}\" parameter is incompatible with \"udp\""
+        ));
+    }
+    if (listen.is_quic || listen.is_datagram)
+        && matches!(listen.addresses[..], [Address::Local(_), ..])
+    {
+        let name = if listen.is_quic { "quic" } else { "udp" };
+        return Err(format!(
+            "the \"{name}\" parameter of the \"listen\" directive is not supported for a \
+             unix domain socket"
+        ));
     }
     listen.has_tls |= listen.is_quic;
     Ok(listen)
@@ -511,6 +613,7 @@ pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
                     (Address::Net(wide), Address::Net(address)) => {
                         !site.options.own
                             && listener.sites[0].is_quic == site.is_quic
+                            && listener.sites[0].is_datagram == site.is_datagram
                             && wide.ip().is_unspecified()
                             && wide.port() == address.port()
                             && wide.is_ipv4() == address.is_ipv4()
@@ -578,7 +681,7 @@ pub fn open(
                 let address = listener.address();
                 match bind(
                     address,
-                    listener.is_quic(),
+                    (listener.is_udp(), listener.is_quic()),
                     &listener.sites[0].options,
                     when,
                 ) {
@@ -618,7 +721,7 @@ fn backlog(options: &Options) -> i32 {
 }
 fn bind(
     address: &Address,
-    is_quic: bool,
+    (is_udp, is_quic): (bool, bool),
     options: &Options,
     when: When,
 ) -> Result<Socket, (&'static str, io::Error)> {
@@ -635,13 +738,19 @@ fn bind(
             ready().map_err(|error| ("listen() to", error))?;
             Ok(Socket::Local(socket, Rc::new(name)))
         }
-        Address::Net(address) if is_quic => {
+        Address::Net(address) if is_udp => {
             let fd =
                 socket::create(*address, Kind::Datagram).map_err(|error| ("socket()", error))?;
             prepare(&fd, *address, options).map_err(|error| ("setsockopt()", error))?;
             let socket = UdpSocket::from(fd);
             let six = address.is_ipv6();
-            udp::whole(&socket, six)
+            // QUIC wants to know what fits into one packet.
+            let whole = if is_quic {
+                udp::whole(&socket, six)
+            } else {
+                Ok(())
+            };
+            whole
                 .and_then(|()| udp::tell_local(&socket, six))
                 .map_err(|error| ("setsockopt()", error))?;
             socket::set_local(socket.as_fd(), *address).map_err(|error| ("bind() to", error))?;

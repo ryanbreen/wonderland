@@ -1,7 +1,7 @@
 //! Credential caches as files, which MIT's documentation describes under "Credential
 //! cache file format". Versions 3 and 4 are read, which is what every program since
 //! 1996 writes.
-use crate::{Error, Principal, Ticket};
+use crate::{conf::Conf, kept, Error, Principal, Ticket};
 use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, path::Path};
 
 /// The realm of entries that are no tickets.
@@ -20,11 +20,29 @@ pub struct Cache {
     pub start: Option<Vec<u8>>,
 }
 
-struct Reader<'a> {
+impl Cache {
+    /// Take an entry, which is a ticket or a note about the others.
+    pub(crate) fn add(&mut self, ticket: Option<Ticket>) {
+        let Some(ticket) = ticket else {
+            return;
+        };
+        if ticket.server.realm != NOTES {
+            self.tickets.push(ticket);
+        } else if matches!(ticket.server.names.get(1), Some(name) if name == b"start_realm") {
+            self.start = Some(ticket.bytes);
+        }
+    }
+}
+
+pub(crate) struct Reader<'a> {
     bytes: &'a [u8],
     version: u8,
 }
 impl<'a> Reader<'a> {
+    /// For one part of a cache of version 4.
+    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, version: 4 }
+    }
     fn take(&mut self, size: usize) -> Option<&'a [u8]> {
         let (part, rest) = self.bytes.split_at_checked(size)?;
         self.bytes = rest;
@@ -33,14 +51,14 @@ impl<'a> Reader<'a> {
     fn word(&mut self) -> Option<u16> {
         Some(u16::from_be_bytes(self.take(2)?.try_into().ok()?))
     }
-    fn long(&mut self) -> Option<u32> {
+    pub(crate) fn long(&mut self) -> Option<u32> {
         Some(u32::from_be_bytes(self.take(4)?.try_into().ok()?))
     }
-    fn data(&mut self) -> Option<&'a [u8]> {
+    pub(crate) fn data(&mut self) -> Option<&'a [u8]> {
         let size = self.long()? as usize;
         self.take(size)
     }
-    fn principal(&mut self) -> Option<Principal> {
+    pub(crate) fn principal(&mut self) -> Option<Principal> {
         let kind = self.long()?;
         let count = self.long()? as usize;
         let realm = self.data()?.to_vec();
@@ -52,7 +70,7 @@ impl<'a> Reader<'a> {
             names: names.collect::<Option<_>>()?,
         })
     }
-    fn ticket(&mut self) -> Option<Ticket> {
+    pub(crate) fn ticket(&mut self) -> Option<Ticket> {
         let (client, server) = (self.principal()?, self.principal()?);
         let kind = self.word()?;
         if self.version == 3 {
@@ -104,23 +122,13 @@ pub fn read(bytes: &[u8]) -> Option<Cache> {
     }
     cache.owner = reader.principal()?;
     while !reader.bytes.is_empty() {
-        let ticket = reader.ticket()?;
-        if ticket.server.realm != NOTES {
-            cache.tickets.push(ticket);
-        } else if ticket
-            .server
-            .names
-            .get(1)
-            .is_some_and(|name| name == b"start_realm")
-        {
-            cache.start = Some(ticket.bytes);
-        }
+        cache.add(Some(reader.ticket()?));
     }
     Some(cache)
 }
 
 /// The caches at a name such as `FILE:/tmp/krb5cc_1000`, the one to prefer first.
-pub fn find(name: &[u8]) -> Result<Vec<Cache>, Error> {
+pub fn find(name: &[u8], conf: &Conf) -> Result<Vec<Cache>, Error> {
     let (kind, rest) = match name.iter().position(|b| *b == b':') {
         Some(at) => (&name[..at], &name[at + 1..]),
         None => (&b"FILE"[..], name),
@@ -157,10 +165,15 @@ pub fn find(name: &[u8]) -> Result<Vec<Cache>, Error> {
             }
             Ok(caches)
         }
-        b"KCM" | b"KEYRING" | b"API" | b"MSLSA" | b"MEMORY" => {
+        b"KCM" => kept::daemon(
+            conf.text("kcm_socket").unwrap_or(kept::SOCKET).as_ref(),
+            rest,
+        ),
+        b"KEYRING" => kept::keyrings(rest),
+        b"API" | b"MSLSA" => {
             let kind = String::from_utf8_lossy(kind);
             Err(Error::Refused(format!(
-                "a credential cache of the type {kind} is not supported, only FILE and DIR"
+                "a credential cache of the type {kind} is not supported, only FILE, DIR, KCM, and KEYRING"
             )))
         }
         _ => Err(Error::Without),
