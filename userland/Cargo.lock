@@ -671,6 +671,7 @@ dependencies = [
  "bu-flate",
  "bu-frames",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
  "bu-walk",
  "bu-zstd",

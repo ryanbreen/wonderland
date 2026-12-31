@@ -4,7 +4,7 @@
 
 Display ELF headers, tables, instructions, and bytes.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [76 test cases](../../userland/objdump/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [79 test cases](../../userland/objdump/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

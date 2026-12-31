@@ -100,8 +100,10 @@ impl<'a> Source<'a> {
         address: u64,
         w: &mut dyn Write,
     ) -> Result {
+        // What the file says of its addresses is without --adjust-vma.
+        let address = address.wrapping_sub(v.adjust);
         let place = v.e.spread(section).wrapping_add(address);
-        let frames = self.debug.frames(place.wrapping_sub(v.adjust));
+        let frames = self.debug.frames(place);
         let mut now = Position::default();
         if let Some(f) = frames.first() {
             now = Position {
@@ -118,10 +120,7 @@ impl<'a> Source<'a> {
             }
         }
         // A variable has no code, but it has a declaration.
-        let variable = || {
-            self.debug
-                .declaration(place.wrapping_sub(v.adjust), Some(b""))
-        };
+        let variable = || self.debug.declaration(place, Some(b""));
         if let Some((file, line)) = Some(())
             .filter(|_| frames.is_empty())
             .and_then(|()| variable())
@@ -205,7 +204,7 @@ impl<'a> Source<'a> {
         }
         let Some((path, bytes)) = tried
             .into_iter()
-            .find_map(|p| Some((fs::read(&p).ok()?, p)))
+            .find_map(|p| Some((bu_elf::debug::read(&p, None).ok()??, p)))
             .map(|(bytes, p)| (p, bytes))
         else {
             return Ok(None);

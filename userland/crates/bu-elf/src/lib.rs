@@ -58,6 +58,7 @@ pub mod functions;
 pub mod kinds;
 pub mod layout;
 pub mod names;
+mod screen;
 mod tables;
 pub mod targets;
 pub mod versions;
@@ -229,28 +230,38 @@ impl<'a> Elf<'a> {
         self.sections.iter().find(|s| s.name == name)
     }
     pub fn symbols(&self, s: &Section<'a>) -> Result<Vec<Symbol<'a>>> {
+        read_symbols(self.layout, s.data, self.symbol_names(s)?)
+    }
+    /// One symbol of a table, by its index.
+    fn symbol(&self, s: &Section<'a>, index: usize) -> Result<Symbol<'a>> {
+        let names = self.symbol_names(s)?;
+        let row = s.data.chunks_exact(self.layout.symbol()).nth(index);
+        read_symbol(self.layout, row.ok_or(BAD)?, names)
+    }
+    /// The strings of a table of symbols, whose own form is checked too.
+    fn symbol_names(&self, s: &Section<'a>) -> Result<&'a [u8]> {
         let size = self.layout.symbol() as u64;
         if !matches!(s.kind, 2 | 11) || s.entsize != size || !s.size.is_multiple_of(size) {
             return Err(BAD);
         }
-        let names = self.sections.get(s.link as usize).ok_or(BAD)?.data;
-        read_symbols(self.layout, s.data, names)
+        Ok(self.sections.get(s.link as usize).ok_or(BAD)?.data)
     }
 }
 fn read_symbols<'a>(l: Layout, data: &[u8], names: &'a [u8]) -> Result<Vec<Symbol<'a>>> {
-    use layout::symbol::*;
     data.chunks_exact(l.symbol())
-        .map(|b| {
-            Ok(Symbol {
-                name: string(names, l.word(b, 0) as u64)?,
-                info: b[l.at(INFO)],
-                other: b[l.at(OTHER)],
-                shndx: l.half(b, l.at(SHNDX)),
-                value: l.address(b, l.at(VALUE)),
-                size: l.address(b, l.at(SIZE)),
-            })
-        })
+        .map(|b| read_symbol(l, b, names))
         .collect()
+}
+fn read_symbol<'a>(l: Layout, b: &[u8], names: &'a [u8]) -> Result<Symbol<'a>> {
+    use layout::symbol::*;
+    Ok(Symbol {
+        name: string(names, l.word(b, 0) as u64)?,
+        info: b[l.at(INFO)],
+        other: b[l.at(OTHER)],
+        shndx: l.half(b, l.at(SHNDX)),
+        value: l.address(b, l.at(VALUE)),
+        size: l.address(b, l.at(SIZE)),
+    })
 }
 
 pub fn dynamic_tag(tag: u64) -> &'static str {

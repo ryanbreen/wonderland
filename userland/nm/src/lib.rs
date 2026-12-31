@@ -211,7 +211,7 @@ impl Listing<'_> {
                 continue;
             }
             let mut symbol = symbol;
-            symbol.value = symbol.start(elf.machine);
+            symbol.value = symbol.place(elf.machine).1;
             if symbol.shndx == COMMON {
                 symbol.value = symbol.size;
             }
@@ -384,8 +384,7 @@ impl Listing<'_> {
         let Some(table) = table else {
             if !a.has("quiet") {
                 w.flush()?;
-                let line = [b"nm: ", file, b": no symbols\n"].concat();
-                bu_sys::messages().lock().write_all(&line)?;
+                tell(&[b"nm: ", file, b": no symbols"].concat())?;
             }
             return Ok(());
         };

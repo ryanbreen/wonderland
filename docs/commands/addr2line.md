@@ -4,7 +4,7 @@
 
 Map an ELF address to a source location.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [8 test cases](../../userland/addr2line/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in 9 of its [10 test cases](../../userland/addr2line/suite).
 
 > [!NOTE]
 > **Limits:** The positions come from DWARF data, in the file or in the file that a debugging link names. Stabs are not read. This command does not fetch debug information from servers.
@@ -37,7 +37,7 @@ Supply hexadecimal addresses, symbol names, or symbols followed by a plus sign a
   Read FILE instead of a.out.
 
 - **`-j NAME`**, **`--section=NAME`**\
-  Start counting at the beginning of section NAME.
+  Start counting at the beginning of section NAME. A symbol given by name keeps its own section.
 
 - **`-a`**, **`--addresses`**\
   Print each input address in hexadecimal.

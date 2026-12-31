@@ -10,6 +10,8 @@
     {"id": "other-32-bit", "source": "gnu", "argv": ["-f", "-i", "-e", "i386.so", "230", "24f", "260", "270", "2ae"], "fixture": "other"},
     {"id": "other-big-endian", "source": "gnu", "argv": ["-a", "-p", "-f", "-i", "-e", "big.so", "390", "3a8", "3c4", "3d0", "3f0"], "fixture": "other"},
     {"id": "other-inline", "source": "gnu", "argv": ["-a", "-f", "-i", "-C", "-e", "inline.so", "3e0", "3e8", "3ec", "3f0", "400", "42c", "434", "460"], "fixture": "other-inline"},
-    {"id": "other-inline-pretty", "source": "gnu", "argv": ["-a", "-p", "-f", "-i", "-C", "-e", "inline.so", "0", "3ec", "42c", "3fc"], "fixture": "other-inline"}
+    {"id": "other-inline-pretty", "source": "gnu", "argv": ["-a", "-p", "-f", "-i", "-C", "-e", "inline.so", "0", "3ec", "42c", "3fc"], "fixture": "other-inline"},
+    {"id": "other-thumb", "source": "gnu", "argv": ["-a", "-f", "-e", "thumb.o", "second", "second+2", "4"], "fixture": "other-two"},
+    {"id": "name-of-a-section", "source": "manual", "argv": ["-a", "-f", "-e", "two.o", "second", "second+4", "4"], "fixture": "other-two"}
   ]
 }

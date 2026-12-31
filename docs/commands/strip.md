@@ -73,7 +73,7 @@ Without options, remove the static symbol table and debugging sections. The dyna
   Write archives without dates, owners, and modes (the default), or keep them.
 
 - **`-F FORMAT`**, **`-I FORMAT`**, **`-O FORMAT`**\
-  Name the format of both files, of the input, or of the output: an ELF format such as elf64-littleaarch64, elf32-i386, or elf32-littlearm, or binary, which takes the file as bytes, even an archive. The last option that names a side decides. `--info` lists the names.
+  Name the format of both files, of the input, or of the output: an ELF format such as elf64-littleaarch64, elf32-i386, or elf32-littlearm, or binary, which takes the file as bytes, even an archive. The last option that names a side decides. `--info` lists the names. A linked file keeps its class and its machine.
 
 - **`-v`**, **`--verbose`**\
   Name each file as it is written.

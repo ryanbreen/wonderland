@@ -282,6 +282,9 @@ impl<'a, 'v> Code<'a, 'v> {
             }
         };
         let machine = machine(v)?;
+        // Whether an option says that the high byte comes first.
+        let order = a.last(&["endian", "E"]).and_then(|option| a.get(option));
+        let order = order.map(|v| v == b"B" || v == b"big");
         Ok(Self {
             v,
             labels: Labels::new(v)?,
@@ -297,17 +300,11 @@ impl<'a, 'v> Code<'a, 'v> {
             offsets: a.has("file-offsets"),
             every: a.has("show-all-symbols"),
             wide: a.has("wide"),
-            big: match a.last(&["endian", "E"]) {
-                Some(option) => a.get(option).is_some_and(|v| v == b"B" || v == b"big"),
-                None => v.machine == 40 && !v.e.layout.little,
-            },
-            // EF_ARM_BE8 says that instructions are stored low byte first all the same.
+            big: order.unwrap_or(!v.e.layout.little),
+            // An option speaks of the instructions of 32-bit Arm too, unless EF_ARM_BE8 does.
             big_code: v.machine == 40
-                && match a.last(&["endian", "E"]) {
-                    Some(option) => a.get(option).is_some_and(|v| v == b"B" || v == b"big"),
-                    None => !v.e.layout.little,
-                }
-                && v.e.flags & 0x0080_0000 == 0,
+                && v.e.flags & 0x0080_0000 == 0
+                && order.unwrap_or(!v.e.little_code()),
             fixes: a.has("reloc") || a.has("dynamic-reloc"),
             width: width(a)?.unwrap_or(match machine {
                 Machine::A64(_) | Machine::A32 { .. } => 4,
@@ -455,7 +452,7 @@ impl<'a, 'v> Code<'a, 'v> {
             }
             for r in e.relocations(table).map_err(bad)? {
                 let undefined = r.symbol.as_ref().is_none_or(|s| s.shndx == 0);
-                let value = r.symbol.as_ref().map_or(0, |s| s.start(e.machine));
+                let value = r.symbol.as_ref().map_or(0, |s| s.place(e.machine).1);
                 fixes.push(Fix {
                     address: r.offset.wrapping_add(self.v.adjust),
                     kind: older_name(e.machine, r.code).unwrap_or(r.kind),
@@ -994,8 +991,8 @@ impl<'a, 'v> Code<'a, 'v> {
         if code == 0 {
             return w.write_all(text);
         }
-        write!(w, "\x1b[{start}{code}m")?;
+        w.write_all(format!("\x1b[{start}{code}m").as_bytes())?;
         w.write_all(text)?;
-        write!(w, "\x1b[0m")
+        w.write_all(b"\x1b[0m")
     }
 }

@@ -302,6 +302,13 @@ impl Change {
             _ => number(value)?,
         }))
     }
+    /// The value that takes the place of any other.
+    fn set(self) -> Option<u64> {
+        match self {
+            Self::Set(n) => Some(n),
+            Self::Add(_) => None,
+        }
+    }
     pub fn apply(self, old: u64) -> u64 {
         match self {
             Self::Set(n) => n,
@@ -326,13 +333,23 @@ pub(super) fn address(option: &[u8]) -> Result<(&[u8], Change)> {
 }
 
 /// The later options win, as they do for a repeated `--change-section-address`.
-fn addresses(parts: &mut [Part], args: &Args, l: Layout) -> Result<()> {
+fn addresses(
+    parts: &mut [Part],
+    args: &Args,
+    (from, to): (Layout, Layout),
+    dest: &[u8],
+) -> Result<()> {
+    // Sums have the size of the wider file, and `write` looks whether they fit the output.
+    let sum = |change: Change, old| match from.wide || to.wide {
+        true => change.apply(old),
+        false => change.apply(old) & u64::from(u32::MAX),
+    };
     if let Some(all) = args.get("change-addresses") {
         let change = Change::delta(all)?;
         for p in parts.iter_mut().filter(|p| p.live()) {
             // Sections past the loaded image have no address of their own.
-            p.addr = change.apply(p.addr);
-            p.lma = change.apply(p.lma);
+            p.addr = sum(change, p.addr);
+            p.lma = sum(change, p.lma);
         }
     }
     for (option, vma, lma) in [
@@ -346,11 +363,15 @@ fn addresses(parts: &mut [Part], args: &Args, l: Layout) -> Result<()> {
             for p in parts.iter_mut().filter(|p| p.live()) {
                 if glob(pattern, &p.name) {
                     used = true;
+                    if let Some(n) = change.set().filter(|n| !to.holds(*n)) {
+                        let what = [b"section `", &p.name[..], b"': address"].concat();
+                        return Err(too_large(args, dest, &what, n));
+                    }
                     if vma {
-                        p.addr = change.apply(p.addr)
+                        p.addr = sum(change, p.addr)
                     }
                     if lma {
-                        p.lma = change.apply(p.lma)
+                        p.lma = sum(change, p.lma)
                     }
                 }
             }
@@ -372,18 +393,13 @@ fn addresses(parts: &mut [Part], args: &Args, l: Layout) -> Result<()> {
             }
         }
     }
-    if !l.wide {
-        for p in parts {
-            p.addr &= u64::from(u32::MAX);
-            p.lma &= u64::from(u32::MAX);
-        }
-    }
     Ok(())
 }
 
 impl Part<'_> {
-    /// What the name of a new section says about it (the gABI's "Special Sections").
-    fn known(&mut self, to: Layout) {
+    /// What the name of a new section says about it (the gABI's "Special Sections"). The user
+    /// can have given it other flags, and then those count.
+    fn known(&mut self, to: Layout, given: bool) {
         let word = to.address_size() as u64;
         let of = |stem: &[u8]| match self.name.strip_prefix(stem) {
             Some(rest) => rest.is_empty() || rest[0] == b'.',
@@ -412,7 +428,8 @@ impl Part<'_> {
             return;
         };
         self.kind = kind;
-        self.flags |= flags;
+        // No option speaks of thread-local storage.
+        self.flags |= if given { flags & 0x400 } else { flags };
         self.entsize = entsize;
     }
 }
@@ -500,6 +517,9 @@ fn contents(parts: &mut [Part], args: &Args, from: Layout, to: Layout) -> Result
                 .concat()
                 .into();
         }
+        if from.wide != to.wide {
+            class::turn(p, from, to)?;
+        }
     }
     if let Some(v) = args.get("reverse-bytes") {
         let width = number(v)? as usize;
@@ -553,7 +573,9 @@ pub(super) fn modify(
         }
     }
     for p in &mut parts[old..] {
-        p.known(to)
+        let mut specs = args.values("set-section-flags");
+        let given = specs.any(|s| pair(s).is_ok_and(|(name, _)| glob(name, &p.name)));
+        p.known(to, given)
     }
     for spec in args.values("set-section-alignment") {
         let (name, value) = pair(spec)?;
@@ -567,7 +589,7 @@ pub(super) fn modify(
             p.align = align
         }
     }
-    addresses(parts, args, from)?;
+    addresses(parts, args, (from, to), dest)?;
     for p in parts.iter_mut().filter(|p| p.live()) {
         let mut name = p.name.clone();
         for spec in args.values("rename-section") {

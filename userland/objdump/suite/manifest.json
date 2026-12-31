@@ -498,6 +498,9 @@
     {"id": "other-bytes-headers", "source": "gnu", "argv": ["-x", "-s", "-b", "binary", "inline.bin"], "fixture": "other-bytes"},
     {"id": "other-bytes-no-machine", "source": "gnu", "argv": ["-D", "-b", "binary", "inline.bin"], "fixture": "other-bytes"},
     {"id": "other-machine", "source": "gnu", "argv": ["-d", "-m", "i8086", "x64.o"], "fixture": "other-bytes"},
-    {"id": "other-machine-unknown", "source": "gnu", "argv": ["-D", "-b", "binary", "-m", "pdp7", "inline.bin"], "fixture": "other-bytes"}
+    {"id": "other-machine-unknown", "source": "gnu", "argv": ["-D", "-b", "binary", "-m", "pdp7", "inline.bin"], "fixture": "other-bytes"},
+    {"id": "other-data", "source": "gnu", "argv": ["-d", "data64.o", "data32.o"], "fixture": "other-data"},
+    {"id": "other-adjusted-lines", "source": "gnu", "argv": ["-d", "-l", "--adjust-vma=0x1000", "two.o"], "fixture": "other-two"},
+    {"id": "other-addresses", "source": "gnu", "argv": ["-d", "-M", "addr32", "wide.o"], "fixture": "other-wide"}
   ]
 }

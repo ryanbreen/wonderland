@@ -387,10 +387,8 @@ fn object(
     debug::report(request, (e, None), origin, Tool::Objdump, w)?;
     if e.is_raw() && request.any {
         w.flush()?;
-        let file = String::from_utf8_lossy(file);
-        bu_sys::eprintln!(
-            "objdump: Warning: File {file} does not contain any dwarf debug information"
-        );
+        let end = b" does not contain any dwarf debug information";
+        tell(&[b"objdump: Warning: File ", file, end].concat())?;
     }
     if a.has("ctf") {
         done &= section(v, file, a.get("ctf").unwrap_or(b".ctf"), Kind::Ctf, w)?
@@ -444,10 +442,8 @@ fn object(
         if e.kind == 1 || !e.sections.iter().any(|s| s.kind == 6) {
             writeln!(w, "DYNAMIC RELOCATION RECORDS")?;
             complain_about(file, "not a dynamic object", w)?;
-            bu_sys::eprintln!(
-                "objdump: failed to read relocs in: {}\nobjdump: error message was: invalid operation",
-                String::from_utf8_lossy(file)
-            );
+            tell(&[b"objdump: failed to read relocs in: ", file].concat())?;
+            bu_sys::eprintln!("objdump: error message was: invalid operation");
             done = false
         } else {
             tables::relocations(v, true, &versions, None, w)?
@@ -477,9 +473,7 @@ fn object(
 
 fn complain_about(file: &[u8], message: &str, w: &mut dyn Write) -> Result {
     w.flush()?;
-    let mut err = bu_sys::messages().lock();
-    err.write_all(&[b"objdump: ", file, b": "].concat())?;
-    writeln!(err, "{message}")
+    tell(&[b"objdump: ", file, b": ", message.as_bytes()].concat())
 }
 
 #[derive(PartialEq)]
@@ -516,7 +510,7 @@ fn section(v: &View, file: &[u8], name: &[u8], kind: Kind, w: &mut dyn Write) ->
     };
     w.flush()?;
     if let Some(text) = problem.filter(|t| !t.is_empty()) {
-        bu_sys::eprintln!("objdump: {text}")
+        tell(format!("objdump: {text}").as_bytes())?
     }
     complain_about(file, "file format not recognized", w)?;
     Ok(false)

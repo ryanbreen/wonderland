@@ -48,7 +48,7 @@ impl Functions {
             })
             .map(|(symbol, s)| Entry {
                 section: s.shndx.into(),
-                value: s.start(machine),
+                value: s.place(machine).1,
                 size: s.size.max(1),
                 label: s.kind() == 0,
                 symbol,

@@ -388,13 +388,14 @@ pub(super) fn transform(elf: &Elf, args: &Args, strip: bool, dest: &[u8]) -> Res
         return Err(bad("padding requires binary output"));
     }
     let entries = symbols::select(elf, table, &mut parts, args, &mode, dest)?;
-    let machine = target.map_or(elf.machine, |t| t.machine);
+    let machine = target.and_then(|t| targets::converted(elf, t));
+    let machine = machine.unwrap_or(elf.machine);
     // Both forms of x86-64 files share their relocation types.
     let same = machine == elf.machine && (to == elf.layout || machine == 62);
-    if !same && machine != 0 && parts.iter().any(related) {
+    if !same && parts.iter().any(related) {
         return Err(bad("relocations cannot change to those of another format"));
     }
-    Output::number(elf, parts, entries, to)?.write(elf, args, &gone, machine)
+    Output::number(elf, parts, entries, to)?.write(elf, (args, dest), &gone, machine)
 }
 
 struct Output<'a> {
@@ -460,7 +461,26 @@ impl<'a> Output<'a> {
         })
     }
 
-    fn symbol_table(&self) -> Result<(Vec<u8>, Vec<u8>)> {
+    fn symbol_table(&self, args: &Args, dest: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+        for e in &self.entries {
+            // An address of 32 bits can stand with its sign.
+            let signed = i32::try_from(e.value as i64).is_ok();
+            let (what, n) = match (self.to.holds(e.value) || signed, self.to.holds(e.size)) {
+                (true, true) => continue,
+                (true, _) => (&b"': size"[..], e.size),
+                _ => (&b"': value"[..], e.value),
+            };
+            let name = match e.section {
+                Place::Part(n) if e.name.is_empty() => &self.parts[n].name[..],
+                _ => &e.name,
+            };
+            return Err(too_large(
+                args,
+                dest,
+                &[b"symbol `", name, what].concat(),
+                n,
+            ));
+        }
         let mut strings = Strings::default();
         let names: Vec<usize> = self
             .entries
@@ -527,11 +547,9 @@ impl<'a> Output<'a> {
         Ok(Some(data))
     }
 
-    fn rows(&self, p: &Part) -> Vec<u8> {
-        let mut data = Vec::new();
-        let Some(rows) = &p.rows else {
-            return data;
-        };
+    /// The relocations against a section.
+    fn rows(&self, p: &Part, rows: &parts::Rows, args: &Args, dest: &[u8]) -> Result<Vec<u8>> {
+        let mut data;
         let (to, addend) = (self.to, rows.kind == 4);
         let size = to.address_size();
         data = vec![0; rows.rows.len() * to.relocation(addend)];
@@ -540,17 +558,42 @@ impl<'a> Output<'a> {
             .iter()
             .zip(data.chunks_exact_mut(to.relocation(addend)))
         {
+            let symbol = self.symbols[r.symbol as usize];
+            for (what, n, fits) in [
+                ("offset", r.offset, true),
+                ("symbol", symbol.into(), symbol < 1 << 24),
+                ("type", r.kind.into(), r.kind < 1 << 8),
+                (
+                    "addend",
+                    r.addend,
+                    !addend || i32::try_from(r.addend as i64).is_ok(),
+                ),
+            ] {
+                if to.wide || fits && (what == "addend" || to.holds(n)) {
+                    continue;
+                }
+                let place = format!("+{:x}: relocation {what}", r.offset);
+                let what = [&p.name[..], place.as_bytes()].concat();
+                too_large(args, dest, &what, n);
+                return Err(args.report(&[dest, b": bad value"].concat()));
+            }
             to.put_address(row, 0, r.offset);
-            let info = to.join(self.symbols[r.symbol as usize], r.kind);
+            let info = to.join(symbol, r.kind);
             to.put_address(row, size, info);
             if addend {
                 to.put_address(row, 2 * size, r.addend)
             }
         }
-        data
+        Ok(data)
     }
 
-    fn write(mut self, elf: &Elf, args: &Args, gone: &[bool], machine: u16) -> Result<Edited> {
+    fn write(
+        mut self,
+        elf: &Elf,
+        (args, dest): (&Args, &[u8]),
+        gone: &[bool],
+        machine: u16,
+    ) -> Result<Edited> {
         let to = self.to;
         let head = to.file_header();
         let empty = args.has("extract-symbol");
@@ -559,16 +602,14 @@ impl<'a> Output<'a> {
             elf.bytes[..elf.layout.file_header()].to_vec()
         } else {
             let hollow = args.has("only-keep-debug");
-            if to == elf.layout && !hollow && !empty && !gone.contains(&true) {
+            if !hollow && !empty && !gone.contains(&true) {
                 kept = segments::extent(elf);
             }
-            segments::image(elf, &mut self.parts, gone, hollow, to, &kept)?
+            segments::image(elf, &mut self.parts, gone, hollow, &kept)?
         };
         if to != elf.layout {
-            if elf.programs.is_empty() {
-                data.resize(head, 0);
-                data[16..].fill(0);
-            }
+            data.resize(head, 0);
+            data[16..].fill(0);
             data[4] = if to.wide { 2 } else { 1 };
             data[5] = if to.little { 1 } else { 2 };
             to.put_half(&mut data, 16, elf.kind);
@@ -594,7 +635,13 @@ impl<'a> Output<'a> {
             None if empty => 0,
             None => elf.entry,
         };
-        let entry = args.start.map_or(entry, |change| change.apply(entry));
+        let entry = match args.start.map_or(entry, |change| change.apply(entry)) {
+            sum if args.start.is_some() && !elf.layout.wide && !to.wide => sum as u32 as u64,
+            sum => sum,
+        };
+        if !to.holds(entry) {
+            return Err(too_large(args, dest, b"start address", entry));
+        }
         to.put_address(&mut data, to.at(file::ENTRY), entry);
         if let Some(machine) = args.get("alt-machine-code") {
             let machine = number(machine)? as u16;
@@ -643,7 +690,7 @@ impl<'a> Output<'a> {
         let mut strings = Strings::default();
         let mut names = vec![strings.add(&b""[..]); directory.len()];
         if self.table != 0 {
-            let (records, text) = self.symbol_table()?;
+            let (records, text) = self.symbol_table(args, dest)?;
             let locals = self.entries.iter().filter(|e| e.binding == 0).count() as u64 + 1;
             let t = self.table as usize;
             names[t] = strings.add(&b".symtab"[..]);
@@ -684,6 +731,18 @@ impl<'a> Output<'a> {
                 }
                 _ => p.info,
             };
+            for (what, value) in [
+                (&b"': flags"[..], p.flags),
+                (b"': address", p.addr),
+                (b"': size", p.size),
+                (b"': alignment", p.align),
+                (b"': size of its entries", p.entsize),
+            ] {
+                if !to.holds(value) {
+                    let what = [b"section `", &p.name[..], what].concat();
+                    return Err(too_large(args, dest, &what, value));
+                }
+            }
             directory[n] = [
                 p.kind.into(),
                 p.flags,
@@ -697,7 +756,8 @@ impl<'a> Output<'a> {
                 0,
             ];
             if let (Some(name), Some(rows)) = (p.relocation_name(), &p.rows) {
-                let (n, bytes) = (self.relocations[i] as usize, self.rows(p));
+                let bytes = self.rows(p, rows, args, dest)?;
+                let n = self.relocations[i] as usize;
                 names[n] = strings.add(name);
                 let size = to.address_size() as u64;
                 let at = out.align(size)?;
@@ -931,6 +991,29 @@ mod tests {
             let data = out.section(name).map(|s| s.data);
             assert_eq!(data, Some(b"ZLIB\0\0\0\0".as_slice()), "{form}");
         }
+    }
+
+    // The pinned reference adds the flags that the name stands for.
+    #[test]
+    fn the_flags_of_a_new_section_are_those_that_the_user_gives() {
+        let payload = std::env::temp_dir().join(format!("elf-flags-{}", std::process::id()));
+        fs::write(&payload, b"payload").unwrap();
+        let words = ["-Ibinary", "-Oelf64-littleaarch64"];
+        let bytes = from_binary(b"data", b"asset", &parse(&words), false, b"").unwrap();
+        let elf = Elf::parse(&bytes).unwrap();
+        let add = format!("--add-section=.text.new={}", payload.display());
+        for (flags, expected) in [(None, 6), (Some("alloc,readonly"), 2)] {
+            let set = flags.map(|flags| format!("--set-section-flags=.text.new={flags}"));
+            let words: Vec<&str> = [Some(&add), set.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+                .collect();
+            let out = edited(&elf, &parse(&words), false, b"").unwrap();
+            let out = Elf::parse(&out).unwrap();
+            assert_eq!(out.section(b".text.new").unwrap().flags, expected);
+        }
+        fs::remove_file(payload).unwrap();
     }
 
     // The pinned reference refuses this option.

@@ -91,6 +91,10 @@ impl Layout {
             place.1
         }
     }
+    /// Whether a number has room in a field of the size of an address.
+    pub fn holds(self, n: u64) -> bool {
+        self.wide || n <= u32::MAX.into()
+    }
     /// The size of an address, an offset, or a size.
     pub fn address_size(self) -> usize {
         self.at((8, 4))

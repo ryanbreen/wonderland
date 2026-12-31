@@ -74,3 +74,6 @@ other-bytes-headers	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966
 other-bytes-no-machine	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
 other-machine	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
 other-machine-unknown	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-data	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-adjusted-lines	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3
+other-addresses	sha256:17f0e20f745ba53254e9e2d8c36ce27bcd6c1d9fb5ad21bd3e966dbe4440a9dd objdump	binutils 2.44-3

@@ -66,7 +66,7 @@ impl Index {
                 (&mut kept, *pos)
             }
             Source::File(path) => {
-                external = File::open(path).map_err(|e| Error::file(path, e))?;
+                external = super::named(path).map_err(|e| Error::file(path, e))?;
                 (&mut external, 0)
             }
             Source::Inline(bytes) => {

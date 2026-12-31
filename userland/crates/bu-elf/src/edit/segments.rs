@@ -3,10 +3,7 @@ use super::{
     parts::{Part, ALLOC},
     *,
 };
-use crate::{
-    layout::{file, program::*, Place},
-    Layout,
-};
+use crate::layout::{program::*, Place};
 
 const LOAD: u32 = 1;
 
@@ -21,22 +18,17 @@ pub(super) fn extent(elf: &Elf) -> Range<usize> {
 }
 
 /// Copy the image but for `kept`, with zeros where a section was removed. With `hollow`, only the
-/// sections that kept their contents take space. The program headers have the form of
-/// the output, `to`, whose file header the caller writes.
+/// sections that kept their contents take space.
 pub(super) fn image(
     elf: &Elf,
     parts: &mut [Part],
     gone: &[bool],
     hollow: bool,
-    to: Layout,
     kept: &Range<usize>,
 ) -> Result<Vec<u8>> {
-    let from = elf.layout;
-    let step = to.program_header();
-    let (mut table, mut first) = (
-        elf.phoff as usize,
-        elf.phoff as usize + elf.programs.len() * from.program_header(),
-    );
+    let l = elf.layout;
+    let (table, step) = (elf.phoff as usize, l.program_header());
+    let first = table + elf.programs.len() * step;
     let mut end = extent(elf).end;
     if hollow {
         end = first.max(pack(elf, parts, first as u64)? as usize);
@@ -61,36 +53,6 @@ pub(super) fn image(
             }
         }
     }
-    if from != to {
-        // Headers of the other class take the place of the old ones.
-        let held = parts.iter().filter(|p| p.live() && p.mapped && p.kind != 8);
-        let limit = held.map(|p| p.offset).min().unwrap_or(first as u64);
-        table = to.file_header();
-        first = first.max(table + elf.programs.len() * step);
-        if first as u64 > limit {
-            return Err(bad("the program headers of this format do not fit"));
-        }
-        rewrite::grow(&mut data, first, 0)?;
-        data[from.file_header().min(table)..first].fill(0);
-        to.put_address(&mut data, to.at(file::PHOFF), table as u64);
-        to.put_half(&mut data, to.at(file::PHENTSIZE), step as u16);
-        to.put_half(&mut data, to.at(file::PHNUM), elf.programs.len() as u16);
-        for (i, p) in elf.programs.iter().enumerate() {
-            let row = &mut data[table + i * step..][..step];
-            to.put_word(row, 0, p.kind);
-            to.put_word(row, to.at(FLAGS), p.flags);
-            for (place, value) in [
-                (OFFSET, p.offset),
-                (VADDR, p.addr),
-                (PADDR, p.paddr),
-                (FILESZ, p.filesz),
-                (MEMSZ, p.memsz),
-                (ALIGN, p.align),
-            ] {
-                to.put_address(row, to.at(place), value);
-            }
-        }
-    }
     for (i, p) in elf.programs.iter().enumerate() {
         let members: Vec<usize> = (0..elf.sections.len())
             .filter(|&n| {
@@ -108,7 +70,7 @@ pub(super) fn image(
             .collect();
         let row = table + i * step;
         let mut put = |place: Place, value: u64| {
-            to.put_address(&mut data, row + to.at(place), value);
+            l.put_address(&mut data, row + l.at(place), value);
         };
         let Some(&head) = live.first() else {
             if !members.is_empty() {
@@ -118,7 +80,7 @@ pub(super) fn image(
                     (PADDR, 0),
                     (FILESZ, 0),
                     (MEMSZ, 0),
-                    (ALIGN, to.address_size() as u64),
+                    (ALIGN, l.address_size() as u64),
                 ]
                 .iter()
                 .for_each(|&(at, v)| put(at, v));

@@ -28,6 +28,11 @@ in `dated.a`.
 - `inline.cc` has C++ functions within functions, some with a name of the source only, and
   names with parameter packs, `decltype`, and the short forms of the standard library.
 - `frame.s` has call frame instructions that a compiler seldom writes.
+- `data.s` has data after code, for big-endian files of A64 and of 32-bit Arm.
+- `two.c` has two functions, each in a section of its own in `two.o`.
+- `wide.s` has moves with an absolute address, which takes eight bytes with `-M addr32` too, and
+  an addend that a 32-bit file has no room for.
+- `property.s` has the note of a 32-bit object that tells its properties.
 
 The files of the `other-code`, `other-big`, `other-arm`, and `other-isa` fixtures are for x86
 of 64 and 32 bits, for big-endian A64, and for 32-bit Arm of both byte orders.

@@ -145,6 +145,9 @@ pub(super) fn select<'a>(
             // An executable's symbols hold addresses, so they move with their section.
             let moved = p.addr.wrapping_sub(elf.sections[sym.shndx as usize].addr);
             entry.value = entry.value.wrapping_add(moved);
+            if !elf.layout.wide {
+                entry.value &= u64::from(u32::MAX)
+            }
         }
         if kind != SECTION {
             bind(&mut entry, own, args);

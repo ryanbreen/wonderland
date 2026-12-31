@@ -1,10 +1,11 @@
 //! Shared option and byte-oriented I/O for ELF inspection commands.
-use super::Elf;
+use super::{screen::Screen, Elf};
+pub use bu_ar::tell;
 pub use bu_opt::{unlisted, Arg, Spec};
 use std::{
     ffi::{OsStr, OsString},
     fs,
-    io::{self, Read, Write},
+    io::{self, IsTerminal, Read, Write},
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
     process::ExitCode,
@@ -130,8 +131,7 @@ pub fn complain(tool: &str, file: &OsStr, e: &io::Error) {
         line.extend(text.bytes());
     }
     line.extend(tail.bytes());
-    line.push(b'\n');
-    let _ = io::stderr().lock().write_all(&line);
+    let _ = tell(&line);
 }
 /// Open a regular file, or say that it is a directory.
 pub fn open(file: &OsStr) -> Result<fs::File> {
@@ -167,7 +167,12 @@ pub fn run(
         }
     };
     drop(err);
-    let mut out = io::BufWriter::with_capacity(1 << 16, bu_sys::stdout());
+    let marks = ["disassembler-color", "visualize-jumps", "unicode"];
+    let mut out = Screen {
+        out: io::BufWriter::with_capacity(1 << 16, bu_sys::stdout()),
+        terminal: io::stdout().is_terminal(),
+        colors: a.last(&marks).is_some(),
+    };
     let result = if a.has("help") {
         writeln!(out, "{help}")
     } else if a.has("version") {
@@ -181,7 +186,7 @@ pub fn run(
             let text = bu_diag::file_error(&e);
             if !text.is_empty() {
                 let error = if name == "readelf" { "Error: " } else { "" };
-                bu_sys::eprintln!("{name}: {error}{text}")
+                let _ = tell(format!("{name}: {error}{text}").as_bytes());
             }
             status(&e).into()
         }

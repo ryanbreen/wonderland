@@ -5,11 +5,13 @@ mod archive;
 pub use archive::{Archive, Header, Input};
 mod edit;
 mod elf;
+mod file;
 mod format;
 mod options;
 mod script;
 mod show;
 
+pub use file::{named, settle};
 pub use format::Member;
 use format::Source;
 use options::Options;
@@ -108,7 +110,11 @@ impl<W: Write> Write for Outlet<'_, W> {
 }
 impl Member {
     fn copy_to(&self, archive: &mut Option<File>, out: impl Write, name: &[u8]) -> Result<()> {
-        let mut out = Outlet { out, name, failed: None };
+        let mut out = Outlet {
+            out,
+            name,
+            failed: None,
+        };
         let result = self.copy(archive, &mut out);
         match out.failed {
             Some(e) => Err(Error::at(out.name, &bu_sys::errno::reason(&e))),
@@ -150,15 +156,15 @@ fn publish(
             file.rewind()?;
             let len = io::copy(&mut file, &mut target)?;
             target.set_len(len)?;
+            file::sync(&target)?;
+            bu_sys::server::close_checked(target)?;
             fs::remove_file(&temp)?;
             return Ok(());
         }
         if let Some(mode) = mode {
             file.set_permissions(Permissions::from_mode(mode & 0o777))?;
         }
-        drop(file);
-        fs::rename(&temp, path)?;
-        Ok(())
+        Ok(settle(file, &temp, path)?)
     })();
     if result.is_err() {
         let _ = fs::remove_file(temp);

@@ -31,13 +31,11 @@ impl Symbol<'_> {
             [b'$', b'a' | b'd' | b't' | b'x'] | [b'$', b'a' | b'd' | b't' | b'x', b'.', ..]
         )
     }
-    /// The value without the low bit that marks a function as Thumb code.
-    pub fn start(&self, machine: u16) -> u64 {
-        if machine == 40 && matches!(self.kind(), 2 | 10) {
-            self.value & !1
-        } else {
-            self.value
-        }
+    /// The section, or a reserved index, and the address. The address has no part of the low
+    /// bit that marks a function as Thumb code.
+    pub fn place(&self, machine: u16) -> (u16, u64) {
+        let thumb = machine == 40 && matches!(self.kind(), 2 | 10);
+        (self.shndx, self.value & !u64::from(thumb))
     }
     pub fn bind(&self) -> u8 {
         self.info >> 4
@@ -53,12 +51,12 @@ impl<'a> Elf<'a> {
             9 => false,
             _ => return Err(BAD),
         };
-        let symbols = if s.link == 0 {
-            Vec::new()
-        } else {
-            self.symbols(self.sections.get(s.link as usize).ok_or(BAD)?)?
-        };
-        self.rows(s.data, addend, &symbols)
+        // Many tables share one table of symbols, so each reads the symbols that it names.
+        let link = self.sections.get(s.link as usize).ok_or(BAD)?;
+        self.resolve(s.data, addend, |i| match s.link {
+            0 => Err(BAD),
+            _ => self.symbol(link, i),
+        })
     }
     /// Read a table of relocations. Those of type RELA carry an addend.
     pub fn rows(
@@ -66,6 +64,14 @@ impl<'a> Elf<'a> {
         data: &[u8],
         rela: bool,
         symbols: &[Symbol<'a>],
+    ) -> Result<Vec<Relocation<'a>>> {
+        self.resolve(data, rela, |i| symbols.get(i).copied().ok_or(BAD))
+    }
+    fn resolve(
+        &self,
+        data: &[u8],
+        rela: bool,
+        symbol: impl Fn(usize) -> Result<Symbol<'a>>,
     ) -> Result<Vec<Relocation<'a>>> {
         let l = self.layout;
         let (n, size) = (l.relocation(rela), l.address_size());
@@ -76,10 +82,9 @@ impl<'a> Elf<'a> {
             .map(|r| {
                 let info = l.address(r, size);
                 let (index, code) = l.split(info);
-                let symbol = if index == 0 {
-                    None
-                } else {
-                    Some(*symbols.get(index as usize).ok_or(BAD)?)
+                let symbol = match index {
+                    0 => None,
+                    index => Some(symbol(index as usize)?),
                 };
                 Ok(Relocation {
                     offset: l.address(r, 0),
@@ -162,13 +167,18 @@ impl<'a> Elf<'a> {
             })
             .collect())
     }
+    /// Whether instructions have their low byte first, whatever the order of data is. Those of
+    /// AArch64 always do, and those of 32-bit Arm if EF_ARM_BE8 says so.
+    pub fn little_code(&self) -> bool {
+        self.layout.little
+            || self.machine == 183
+            || self.machine == 40 && self.flags & 0x80_0000 != 0
+    }
     /// Where the entries of a 32-bit Arm table start. The first has five words, and each
     /// other has three or four, after two Thumb instructions if Thumb code jumps to it.
     fn arm_entries(&self, plt: &Section) -> Vec<u64> {
-        // The code of a file with EF_ARM_BE8 has its low bytes first.
-        let little = self.layout.little || self.flags & 0x80_0000 != 0;
         let l = Layout {
-            little,
+            little: self.little_code(),
             wide: false,
         };
         let mut starts = Vec::new();
@@ -339,11 +349,14 @@ fn chains(l: Layout, data: &[u8]) -> Option<(Vec<usize>, usize)> {
     let (buckets, symbols) = (at(0)?, at(1)?);
     data.get(..(2 + buckets + symbols).checked_mul(4)?)?;
     let mut lengths = Vec::new();
+    // Each symbol is in one chain, so all chains together are no longer than the table.
+    let mut left = symbols;
     for bucket in 0..buckets {
         let (mut index, mut length) = (at(2 + bucket)?, 0);
         while index != 0 {
             length += 1;
-            if index >= symbols || length > symbols {
+            left = left.checked_sub(1)?;
+            if index >= symbols {
                 return None;
             }
             index = at(2 + buckets + index)?;
@@ -360,6 +373,8 @@ fn gnu_chains(l: Layout, data: &[u8]) -> Option<(Vec<usize>, usize)> {
     let start = 4 + filter.checked_mul(l.address_size() / 4)?;
     data.get(..start.checked_add(buckets)?.checked_mul(4)?)?;
     let (mut lengths, mut end) = (Vec::new(), first);
+    // Each hash is in one chain.
+    let mut left = data.len() / 4;
     for bucket in 0..buckets {
         let index = at(start + bucket)?;
         let mut length = 0;
@@ -369,6 +384,7 @@ fn gnu_chains(l: Layout, data: &[u8]) -> Option<(Vec<usize>, usize)> {
                 length += 1;
             }
             length += 1;
+            left = left.checked_sub(length)?;
             end = end.max(index + length);
         }
         lengths.push(length);
@@ -379,6 +395,17 @@ fn gnu_chains(l: Layout, data: &[u8]) -> Option<(Vec<usize>, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hash_chains_are_no_longer_than_the_table() {
+        let table = |words: &[u32]| {
+            let bytes: Vec<u8> = words.iter().flat_map(|n| n.to_le_bytes()).collect();
+            chains(Layout::default(), &bytes).map(|t| t.0)
+        };
+        assert_eq!(table(&[2, 4, 1, 3, 0, 2, 0, 0]), Some(vec![2, 1]));
+        // Both chains have the same symbols.
+        assert_eq!(table(&[2, 4, 1, 1, 0, 2, 3, 0]), None);
+    }
 
     #[test]
     fn static_rela_requires_zero_symbol_without_link() {

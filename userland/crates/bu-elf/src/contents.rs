@@ -163,14 +163,14 @@ impl<'a> Elf<'a> {
             .filter(|s| matches!(s.kind, 4 | 9) && s.info as usize == index)
         {
             let links = self.sections.get(table.link as usize).ok_or(BAD)?;
-            let symbols = self.symbols(links)?;
+            self.symbol_names(links)?;
             let addend = table.kind == 4;
             for row in table.data.chunks_exact(l.relocation(addend)) {
                 let (index, code) = l.split(l.address(row, l.address_size()));
                 let Some((width, relative)) = data_relocation(self.machine, l.wide, code) else {
                     continue;
                 };
-                let symbol = symbols.get(index as usize).ok_or(BAD)?;
+                let symbol = self.symbol(links, index as usize)?;
                 let place = l.address(row, 0);
                 let at = usize::try_from(place).map_err(|_| BAD)?;
                 let Some(field) = at

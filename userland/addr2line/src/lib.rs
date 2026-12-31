@@ -53,10 +53,16 @@ fn number(word: &[u8]) -> Option<u64> {
         .unwrap_or(word);
     u64::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
 }
-fn address(word: &[u8], symbols: &[Symbol<'_>], decoder: &Options) -> Option<u64> {
+/// The address that a word means. A symbol has a section too.
+fn address(
+    word: &[u8],
+    symbols: &[Symbol<'_>],
+    decoder: &Options,
+    machine: u16,
+) -> Option<(u64, Option<u16>)> {
     let word = word.trim_ascii();
     if let Some(n) = number(word) {
-        return Some(n);
+        return Some((n, None));
     }
     let mut parts = word.splitn(2, |&b| b == b'+');
     let name = parts.next()?;
@@ -64,7 +70,8 @@ fn address(word: &[u8], symbols: &[Symbol<'_>], decoder: &Options) -> Option<u64
     let symbol = symbols
         .iter()
         .find(|s| s.shndx != 0 && (s.name == name || decoder.decode(s.name) == name))?;
-    symbol.value.checked_add(offset)
+    let (section, start) = symbol.place(machine);
+    Some((start.checked_add(offset)?, Some(section)))
 }
 
 /// The sections that the source positions come from: those of the file, or of the file
@@ -166,11 +173,18 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
     };
     let mut functions = Functions::new(&symbols, source.elf.machine);
     let mut show = |word: &[u8]| -> io::Result<()> {
-        let n = address(word, &symbols, &decoder).unwrap_or(0);
+        let machine = source.elf.machine;
+        let (n, home) = address(word, &symbols, &decoder, machine).unwrap_or_default();
         if a.has("addresses") {
             write!(out, "0x{n:0digits$x}")?;
             out.write_all(if pretty { b": " } else { b"\n" })?
         }
+        // The sections of an object that has not been linked all start at zero.
+        let section = match home {
+            Some(home) if source.elf.kind == 1 => Some(home.into()),
+            Some(_) => None,
+            None => section,
+        };
         let places = source.places(n, section);
         let with = |(i, pc): &(usize, u64)| Some((*i, *pc, debug.frames(*pc)));
         let found = places.iter().filter_map(with).find(|f| !f.2.is_empty());

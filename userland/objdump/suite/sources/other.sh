@@ -28,3 +28,9 @@ objcopy --only-keep-debug inline.so inline.debug
 as frame.s -o frame64.o
 i686-linux-gnu-as frame.s -o frame32.o
 objcopy -O binary -j .text inline.so inline.bin
+as -EB data.s -o data64.o
+arm-linux-gnueabihf-as -EB --defsym ARM=1 data.s -o data32.o
+i686-linux-gnu-as -mx86-used-note=no property.s -o property.o
+x86_64-linux-gnu-as wide.s -o wide.o
+gcc -g -O1 "$map" -ffunction-sections -c two.c -o two.o
+arm-linux-gnueabihf-gcc -g -O1 "$map" -mthumb -c two.c -o thumb.o

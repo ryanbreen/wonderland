@@ -35,6 +35,14 @@ unchanged input. `tests/files.rs` tests what no captured case shows:
 - `--dump-section` refuses a file that is the input or the output under another name.
 - Raw input that starts like an ELF file is still raw.
 
+- A format for any machine, such as `elf64-little`, keeps the machine of the input. The
+  reference writes none, and then nothing can run or disassemble the file.
+- A linked file cannot get the format of another class or machine. The reference writes one that
+  cannot run.
+- A value that a 32-bit file has no room for ends the edit. The reference cuts all but addends.
+- `--set-section-flags` wins over what the name of a new section says. In the reference, the name
+  adds its flags.
+
 `--interleave` refuses to write an ELF object with relocations. The reference crashed on
 the one that we tried.
 

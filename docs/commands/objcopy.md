@@ -4,12 +4,12 @@
 
 Copy ELF objects and transform sections or symbols.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [42 test cases](../../userland/objcopy/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [45 test cases](../../userland/objcopy/suite).
 
 > [!NOTE]
-> **Limits:** This command edits ELF files, of 32 and 64 bits and of both byte orders, and regular archives of them. Input and output must fit in memory. Loading plugins, coalescing notes (`-M`), and writing object formats other than ELF and binary are unsupported. ELF puts no character before symbol names, so `--change-leading-char` and `--remove-leading-char` have no effect.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Usage](#usage) · [Formats](#formats) · [Sections](#sections) · [Addresses](#addresses) · [Symbols](#symbols) · [Files](#files) · [Related](#related)
+**On this page:** [Usage](#usage) · [Limits](#limits) · [Formats](#formats) · [Sections](#sections) · [Addresses](#addresses) · [Symbols](#symbols) · [Files](#files) · [Related](#related)
 
 ## Usage
 
@@ -17,7 +17,11 @@ Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [42
 objcopy [OPTION ...] INPUT [OUTPUT]
 ```
 
-Write the edited image to OUTPUT, or replace INPUT if OUTPUT is absent. The complete file is staged before replacement by rename, so a failure leaves INPUT as it was. Other hard links keep the old contents. An OUTPUT that exists keeps its permissions, and whoever can read it can run it if it is an executable. Loadable segments retain their original positions in executable images. The addresses in the dynamic section do not change, so an executable or a shared library may not load after its dynamic sections are removed or moved. For a regular archive, edit each object and rebuild the symbol index. A member that is not an object is reported and copied as it is. Section names may be patterns. An operand `@FILE` is replaced with the words in FILE.
+Write the edited image to OUTPUT, or replace INPUT if OUTPUT is absent. The complete file is written and synced before it replaces INPUT by rename, so a failure leaves INPUT as it was. Other hard links keep the old contents. An OUTPUT that exists keeps its permissions, and whoever can read it can run it if it is an executable. Loadable segments retain their original positions in executable images. The addresses in the dynamic section do not change, so an executable or a shared library may not load after its dynamic sections are removed or moved. For a regular archive, edit each object and rebuild the symbol index. A member that is not an object is reported and copied as it is. Section names may be patterns. An operand `@FILE` is replaced with the words in FILE.
+
+## Limits
+
+This command edits ELF files, of 32 and 64 bits and of both byte orders, and regular archives of them. Input and output must fit in memory. Relocations of i386 are not translated to those of x86-64, or the other way. Loading plugins, coalescing notes (`-M`), and writing object formats other than ELF and binary are unsupported. ELF puts no character before symbol names, so `--change-leading-char` and `--remove-leading-char` have no effect.
 
 ## Formats
 
@@ -31,7 +35,7 @@ Write the edited image to OUTPUT, or replace INPUT if OUTPUT is absent. The comp
   Produce a flat image in load address order. Use `--gap-fill=N` for the padding byte and `--pad-to=ADDRESS` to extend the last range.
 
 - **`-F FORMAT`**\
-  Name the format of both files. With binary, the copy has the input's bytes, even those of an archive. Of `-F`, `-I`, and `-O`, the last to name a side decides.
+  Name the format of both files. With binary, the copy has the input's bytes, even those of an archive. Of `-F`, `-I`, and `-O`, the last to name a side decides. An object file may take the format of the other class. A value that the new class has no room for is an error that names its symbol, section, or relocation. A linked file keeps its class and its machine, because its code and its tables would not fit: a 64-bit kernel, for one, does not become an elf32-i386 file. A format for any machine, such as elf64-little, keeps the machine of the input.
 
 - **`-i BREADTH`**, **`--interleave[=BREADTH]`**, **`-b OFFSET`**, **`--interleave-width=WIDTH`**\
   Take WIDTH bytes starting at OFFSET in each group of BREADTH bytes. The default group size is four and the default width is one. An object file with relocations needs `-O` binary for this.
@@ -60,7 +64,7 @@ Write the edited image to OUTPUT, or replace INPUT if OUTPUT is absent. The comp
   Put TEXT before every section name, or before those of loaded sections.
 
 - **`--set-section-flags=NAME=FLAGS`**, **`--set-section-alignment=NAME=BYTES`**\
-  Replace the flags or the alignment of a section. The flag large is for x86-64 objects only.
+  Replace the flags or the alignment of a section. These flags also win over those that its name implies. The flag large is for x86-64 objects only.
 
 - **`--decompress-debug-sections`**, **`--compress-debug-sections[=TYPE]`**\
   Expand or compress debugging sections. TYPE is none, zlib, zlib-gabi, zlib-gnu, or zstd. A section that would grow stays as it is. A `.zdebug` section whose compression header is missing or cut short takes the `.debug` name, without a warning, unless TYPE is zlib-gnu. Its bytes stay as they are when expanding, and with none and zlib-gnu. The types zlib, zlib-gabi, and zstd compress the renamed section when that saves space.

@@ -7,7 +7,7 @@ pub use bu_dwarfdump::Tool;
 use std::{
     ffi::OsStr,
     fs,
-    io::Write,
+    io::{ErrorKind, Read, Seek, Write},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
@@ -24,8 +24,7 @@ pub const SPECS: [Spec; 5] = [
 /// Write a warning after what standard output already holds.
 pub fn warn(tool: &str, w: &mut dyn Write, text: impl std::fmt::Display) -> Result {
     w.flush()?;
-    bu_sys::eprintln!("{tool}: Warning: {text}");
-    Ok(())
+    bu_ar::tell(format!("{tool}: Warning: {text}").as_bytes())
 }
 
 /// Which reports to write, and whether to read the files that the object names.
@@ -106,6 +105,32 @@ pub struct Linked {
     pub bytes: Vec<u8>,
 }
 
+/// The contents of a file that the input names, or nothing if they have another checksum.
+/// The checksum is worked out in pieces, before there is room for the whole.
+pub fn read(path: &Path, crc: Option<u32>) -> Result<Option<Vec<u8>>> {
+    let mut file = bu_ar::named(path)?;
+    let size = file.metadata()?.len();
+    if let Some(wanted) = crc {
+        let (mut crc, mut piece) = (0, [0; 1 << 13]);
+        let mut whole = (&mut file).take(size);
+        loop {
+            match whole.read(&mut piece) {
+                Ok(0) => break,
+                Ok(n) => crc = bu_crc::crc32(crc, &piece[..n]),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if crc != wanted {
+            return Ok(None);
+        }
+        file.rewind()?;
+    }
+    let mut bytes = Vec::new();
+    file.take(size).read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
 /// The file that .gnu_debuglink names, if its checksum matches, and the places tried.
 pub fn debuglink(e: &Elf, path: &Path) -> (Option<Linked>, Vec<String>) {
     let mut notes = Vec::new();
@@ -125,11 +150,9 @@ pub fn debuglink(e: &Elf, path: &Path) -> (Option<Linked>, Vec<String>) {
     let mut tried = Vec::new();
     for dir in [dir, &dir.join(".debug"), &below, system] {
         let path = dir.join(name);
-        match fs::read(&path) {
-            Ok(bytes) if bu_crc::crc32(0, &bytes) == crc => {
-                return (Some(Linked { path, bytes }), notes);
-            }
-            Ok(_) => notes.push(format!(
+        match read(&path, Some(crc)) {
+            Ok(Some(bytes)) => return (Some(Linked { path, bytes }), notes),
+            Ok(None) => notes.push(format!(
                 "Separate debug info file {} found, but CRC does not match - ignoring",
                 path.display()
             )),
@@ -185,8 +208,8 @@ pub fn follow(
         } else {
             format!("{dir}/{name}")
         };
-        match fs::read(&target) {
-            Ok(bytes) => {
+        match read(Path::new(&target), None) {
+            Ok(Some(bytes)) => {
                 w.write_all(path)?;
                 writeln!(w, ": Found separate debug object file: {target}\n")?;
                 found.push(Linked {
@@ -194,7 +217,7 @@ pub fn follow(
                     bytes,
                 });
             }
-            Err(_) => warn(tool, w, format!("Unable to load dwo file: {target}"))?,
+            _ => warn(tool, w, format!("Unable to load dwo file: {target}"))?,
         }
     }
     Ok(found)
@@ -343,4 +366,16 @@ fn numbers_end_at_the_first_other_character() {
         [read("0x44"), read("12"), read("010"), read("x"), read("3k")],
         [68, 12, 8, 0, 3]
     );
+}
+
+#[test]
+fn a_named_file_is_a_regular_one_with_the_right_checksum() {
+    assert!(read(Path::new("/dev/zero"), Some(0)).is_err());
+    let path = std::env::temp_dir().join(format!("elf-named-{}", std::process::id()));
+    let bytes = [b'x'; 10_000];
+    fs::write(&path, bytes).unwrap();
+    let crc = bu_crc::crc32(0, &bytes);
+    assert_eq!(read(&path, Some(crc)).unwrap(), Some(bytes.to_vec()));
+    assert_eq!(read(&path, Some(crc ^ 1)).unwrap(), None);
+    fs::remove_file(path).unwrap();
 }

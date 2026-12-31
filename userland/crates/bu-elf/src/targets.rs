@@ -72,10 +72,17 @@ pub fn of(e: &Elf) -> Target {
 pub fn generic(name: &[u8], layout: Layout) -> bool {
     named(name).is_some_and(|t| t.machine == 0 && t.layout == layout)
 }
-/// Whether the files of one processor can take the format of another.
-pub fn converts(from: u16, to: u16) -> bool {
-    let intel = |m| matches!(m, 3 | 6 | 62);
-    from == to || from == 0 || to == 0 || intel(from) && intel(to)
+/// The machine that a file has in another format, if the file can take that format. One for
+/// the files of any processor changes only the class, and the machine stays unless it has no
+/// files of that class.
+pub fn converted(e: &Elf, to: Target) -> Option<u16> {
+    let held = |t: Target| t.machine == e.machine && t.layout == to.layout;
+    match (e.machine, to.machine) {
+        (from, 0) if e.layout == to.layout || ALL.into_iter().any(held) => Some(from),
+        (_, 0) => Some(0),
+        (0 | 3, 62) | (0 | 62, 3) => Some(to.machine),
+        (from, machine) => (from == 0 || from == machine).then_some(machine),
+    }
 }
 
 /// Tag_CPU_arch of the Arm build attributes, from zero (ABI addenda, "Build Attributes").

@@ -76,7 +76,8 @@ impl Labels {
                 versioned: name.len() > bare,
                 name,
                 value: s
-                    .start(e.machine)
+                    .place(e.machine)
+                    .1
                     .wrapping_add(match placed && e.kind == 1 {
                         // --adjust-vma moves the sections of a linked file, not its symbols.
                         true => v.adjust,

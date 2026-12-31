@@ -77,3 +77,37 @@ fn raw_bytes_may_look_like_an_object() {
     assert_eq!(fs::read(dir.join("out")).unwrap(), b"\x7fELF");
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_linked_file_keeps_its_class_and_its_machine() {
+    let (dir, mut bytes) = object("format");
+    bytes[16] = 2;
+    fs::write(dir.join("program"), &bytes).unwrap();
+    for format in ["elf32-littleaarch64", "elf32-little"] {
+        assert!(!objcopy(&dir, &["-O", format, "program"]), "{format}");
+        assert_eq!(fs::read(dir.join("program")).unwrap(), bytes, "{format}");
+    }
+    for input in ["in.o", "program"] {
+        assert!(objcopy(&dir, &["-O", "elf64-little", input, "out"]));
+        let machine = &fs::read(dir.join("out")).unwrap()[18..20];
+        assert_eq!(machine, [183, 0], "{input}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn nothing_is_cut_to_32_bits() {
+    let (dir, _) = object("narrow");
+    let narrow = "-Oelf32-littleaarch64";
+    for option in [
+        "--add-symbol=big=0x100000000",
+        "--change-section-address=.data=0x100000000",
+        "--set-start=0x100000000",
+    ] {
+        assert!(!objcopy(&dir, &[narrow, option, "in.o", "out"]), "{option}");
+        assert!(!dir.join("out").exists(), "{option}");
+        assert!(objcopy(&dir, &[option, "in.o", "wide"]), "{option}");
+    }
+    assert!(objcopy(&dir, &[narrow, "in.o", "out"]));
+    fs::remove_dir_all(dir).unwrap();
+}

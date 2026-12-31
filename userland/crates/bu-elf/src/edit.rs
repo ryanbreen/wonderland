@@ -1,10 +1,10 @@
 //! The three ELF editors validate the entire new image before publishing.
-use crate::{targets, Elf, Section};
+use crate::{targets, Elf, Layout, Section};
 use std::{
     borrow::Cow,
     ffi::{OsStr, OsString},
     fs,
-    io::{Error, Read, Result, Write},
+    io::{Error, IsTerminal, Read, Result, Write},
     ops::Range,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
@@ -15,6 +15,7 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 mod args;
+mod class;
 mod compression;
 mod header;
 mod parts;
@@ -102,13 +103,23 @@ fn publish(
         if in_place.is_some() && file.metadata()?.mode() & 0o7777 != mode {
             return Err(bad("could not preserve mode"));
         }
-        drop(file);
-        fs::rename(&temp, dest)
+        bu_ar::settle(file, &temp, dest)
     })();
     if result.is_err() {
         let _ = fs::remove_file(temp);
     }
     result
+}
+
+/// The error for a number that 32 bits do not hold, and that nothing may cut.
+fn too_large(args: &Args, dest: &[u8], what: &[u8], n: u64) -> Error {
+    args.report(&[dest, b": ", what, format!(" {n:x} too large").as_bytes()].concat())
+}
+
+/// Whether a file is one that can run: an executable or a shared object.
+fn runs(file: &[u8]) -> bool {
+    let kind = |l: Layout| l.half(file, 16);
+    file.len() > 18 && matches!(Layout::of(file).map(kind), Some(2 | 3))
 }
 
 /// Whether two paths lead to one file, which need not exist yet.
@@ -157,6 +168,7 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
         ] {
             line.extend([word, file, b"' [", format, b"]"].concat());
         }
+        let mut line = bu_quote::shown(&line, std::io::stdout().is_terminal()).into_owned();
         line.push(b'\n');
         bu_sys::stdout().write_all(&line)
     };
@@ -180,8 +192,14 @@ fn convert(cmd: &str, args: &Args, data: &[u8], label: &[u8], dest: &[u8]) -> Re
             let text = b"unable to change endianness of '";
             return Err(args.report(&[&text[..], label, b"'"].concat()));
         }
-        if !targets::converts(elf.machine, to.machine) {
-            return Err(bad("cannot convert between machines"));
+        let machine = targets::converted(&elf, to);
+        let machine = machine.ok_or_else(|| bad("cannot convert between machines"))?;
+        // The code, the tables, and the addresses of a linked file are those of its own format.
+        let other = to.layout != elf.layout || machine != elf.machine && elf.machine != 0;
+        if other && (elf.kind != 1 || !elf.programs.is_empty()) {
+            return Err(bad(
+                "cannot give a linked file the format of another class or machine",
+            ));
         }
     }
     if args.has("binary-architecture") {
@@ -289,7 +307,7 @@ fn process(cmd: &str, args: &Args, input: &[u8], dest: &[u8]) -> Result<bool> {
         |f| f.write_all(&result),
         dates,
         in_place,
-        !args.flat() && matches!(result.get(16), Some(2 | 3)),
+        !args.flat() && runs(&result),
     )?;
     Ok(true)
 }
@@ -347,7 +365,7 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
         Err(e) => {
             let text = bu_diag::file_error(&e);
             if !text.is_empty() {
-                let _ = writeln!(std::io::stderr().lock(), "{cmd}: {text}");
+                let _ = bu_ar::tell(format!("{cmd}: {text}").as_bytes());
             }
             ExitCode::FAILURE
         }

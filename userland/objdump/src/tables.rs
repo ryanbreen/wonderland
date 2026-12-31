@@ -40,7 +40,7 @@ pub fn symbols(v: &View, dynamic: bool, versions: &Versions, w: &mut dyn Write) 
             (2, false) => "  F",
             _ => "   ",
         };
-        let value = s.start(e.machine);
+        let value = s.place(e.machine).1;
         // A common symbol has an alignment in place of an address.
         let (value, size) = match (s.shndx, e.sections.get(usize::from(s.shndx))) {
             (0xfff2, _) => (s.size, s.value),
