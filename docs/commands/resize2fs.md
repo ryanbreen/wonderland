@@ -4,15 +4,15 @@
 
 Change the size of an ext2, ext3, or ext4 filesystem.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [8 test cases](../../userland/resize2fs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [11 test cases](../../userland/resize2fs/suite).
 
 > [!NOTE]
-> **What's missing:** Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 ## Usage
 
 ```
-resize2fs [-fFpMP] [-S STRIDE] [-z UNDO] DEVICE [SIZE]
+resize2fs [-fFpMP] [-S STRIDE] [-z UNDO] DEVICE [-b|-s|SIZE]
 ```
 
 Give the filesystem on DEVICE, a block device or an image file, another size. SIZE counts filesystem blocks, or units with a suffix: s for sectors of 512 bytes, and K, M, G, and T for binary multiples of a byte. A leading 0x or 0 makes it hexadecimal or octal. Without SIZE, the filesystem gets the size of its device or image file, rounded down to a multiple of 4 KiB, as in the original. With blocks of 1 or 2 KiB, that can be up to 3 blocks less than it had. An image file is made as long as its filesystem. A device is not changed: make a partition larger before, and smaller only after this.
@@ -24,6 +24,12 @@ A filesystem that is mounted can grow, and the kernel does that. To shrink, it m
 Everything is worked out first. Without room for all files at the new size, an error is shown and the filesystem stays as it was.
 
 ## Options
+
+- **`-b`**\
+  Give the filesystem block numbers of 64 bits, which it needs from 2^32 blocks. Its size stays.
+
+- **`-s`**\
+  Go back to block numbers of 32 bits, when it has fewer blocks than that. Its size stays.
 
 - **`-f`**\
   Go on although the filesystem was not checked, or SIZE is below the estimate of the smallest one. A filesystem with errors is refused all the same, and so is one with a journal to replay.
@@ -48,7 +54,7 @@ Everything is worked out first. Without room for all files at the new size, an e
 
 ## Limits
 
-The options `-b` and `-s`, which convert between block numbers of 32 and 64 bits, and `-d` are refused. So are filesystems with one of these features: bigalloc, casefold, `ea_inode`, encrypt, `inline_data`, mmp, quota, `stable_inodes`, and verity. The kernel can still grow one that it has mounted.
+The option `-d` is refused, and so is a filesystem whose files share blocks (`shared_blocks`), until e2fsck `-E` `unshare_blocks` has given each its own. A filesystem with clusters (bigalloc) changes its size without `-f`, which the original asks for. With `-b` or `-s` it must not be mounted. With `stable_inodes`, it does not get so small that files would need other inodes.
 
 With `flex_bg`, the estimate of `-P` is lower than that of the original, which counts metadata of groups that go away. The groups added to a filesystem that is not mounted keep their bitmaps and inodes in themselves, also with `flex_bg`.
 

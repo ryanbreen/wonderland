@@ -4,10 +4,10 @@
 
 Inspect and edit ext2, ext3, and ext4 images.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 28 of its [33 test cases](../../userland/debugfs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 31 of its [34 test cases](../../userland/debugfs/suite).
 
 > [!NOTE]
-> **What's missing:** Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. [Limits](#limits) has more.
+> **What's missing:** Some requests, such as `ea_set`, `punch`, and `freeb`. [Limits](#limits) has more.
 
 **On this page:** [Usage](#usage) · [Requests](#requests) · [Editing](#editing) · [Other options](#other-options) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
@@ -112,7 +112,7 @@ With `-l` in place of the operands, the last two list their fields. A value that
 
 ln, unlink, `kill_file`, clri, and the last two bypass consistency checks. Keep an independent backup, and run e2fsck afterward.
 
-No edit is possible while the journal holds changes that are not in their places yet, when a group descriptor is damaged, or on an image with a feature that [e2fsck(8)](e2fsck.md) does not know, such as encryption, bigalloc, or `inline_data`. The files that quota keeps are not changed with the others, so a disk that has them is marked for a check, which writes them again. When an image was not closed cleanly, its bitmaps may be wrong, and requests that need free blocks or inodes are refused. Run e2fsck first.
+No edit is possible while the journal holds changes that are not in their places yet, when a group descriptor is damaged, or on an image with a feature that [e2fsck(8)](e2fsck.md) does not know. The files that quota keeps are not changed with the others, so a disk that has them is marked for a check, which writes them again. When an image was not closed cleanly, its bitmaps may be wrong, and requests that need free blocks or inodes are refused. Run e2fsck first.
 
 ## Other options
 

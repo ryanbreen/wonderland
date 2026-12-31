@@ -4,10 +4,10 @@
 
 Check or repair an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 53 of its [56 test cases](../../userland/e2fsck/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 58 of its [59 test cases](../../userland/e2fsck/suite).
 
 > [!NOTE]
-> **What's missing:** Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. [Limits](#limits) has more.
+> **What's missing:** Replaying a journal that has fast commits (`fast_commit`). Linux does that when it mounts the volume. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Journal](#journal) · [Repairs](#repairs) · [Copies](#copies) · [Shared blocks](#shared-blocks) · [Doubtful types](#doubtful-types) · [Link counts of zero](#link-counts-of-zero) · [Exit status](#exit-status) · [Signals](#signals) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
@@ -40,8 +40,8 @@ e2fsck -fck /dev/sdb1
 ## Usage
 
 ```
-e2fsck [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS] [-l|-L FILE]
-       [-z FILE] DEVICE
+e2fsck [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS] [-j DEVICE]
+       [-l|-L FILE] [-z FILE] DEVICE
 ```
 
 Check an ext2, ext3, or ext4 file system on a block device or in an image file. `LABEL=NAME`, `UUID=ID`, and the like name the device that has them. Without a repair mode, ask before each change. e2fsck, fsck.ext2, fsck.ext3, and fsck.ext4 are the same program, and read from the image what it is.
@@ -88,10 +88,16 @@ The repairs are written together at the end of the check. If the image has been 
   - **`ea_ver=2`**\
     The version of attributes that every volume has by now
 
-  `no_optimize_extents`, `inode_count_fullmap`, `no_inode_count_fullmap`, `readahead_kb=SIZE`, `unshare_blocks`, and `check_encoding` change nothing: they choose how the original spends memory, turn off what this check does not do, or are for features whose volumes are refused.
+  - **`unshare_blocks`**\
+    Give each file of a volume whose files share blocks (`shared_blocks`) its own. The volume can then be written. When there is no room for that, nothing is changed
+
+  `no_optimize_extents`, `inode_count_fullmap`, `no_inode_count_fullmap`, `readahead_kb=SIZE`, and `check_encoding` change nothing: they choose how the original spends memory, or turn on or off what this check does not do.
 
 - **`-f`**\
   Inspect even a clean file system
+
+- **`-j DEVICE`**\
+  Find the journal on this device. Without this option a journal that is not on the volume itself is looked for by its UUID.
 
 - **`-k`**\
   With `-c`, keep the damaged blocks that are listed already
@@ -140,6 +146,8 @@ The repairs are written together at the end of the check. If the image has been 
 A volume that was not unmounted has changes in its journal that are not in their places yet. Before anything else they are copied there, except with `-n`, which says so and checks the volume as it is. Transactions are copied up to the last one that was written whole. The checksums of the journal are checked where it has them. A block of data that fails its own is not copied. A transaction whose list of blocks, or of blocks given up, is damaged ends the replay before it. After damage the errors are said, and a full check follows, or with `-p` the check stops with status 4.
 
 When a damaged journal may give up a block that a file has now, copying the older contents there could destroy the file. Then nothing is copied, the journal stays, and the check ends with status 4. The original copies the block. A file with a count of links of zero counts when a directory names it. The journal is also left when it asks for a feature that this check does not know, with status 8, and when the image has been mounted since the check began.
+
+A journal on a device of its own is replayed and emptied in the same way. When the device is not found, or its journal is that of another volume, nothing is changed.
 
 A journal that cannot be read is taken away, and a new one is made. When the superblock says that there are changes in it, or is a copy that is too old to tell, those would be lost. Then `-p` stops with status 4 and changes nothing, and the other modes ask.
 
@@ -234,7 +242,9 @@ SIGUSR1 has a check show how far it is, as `-C` says, and SIGUSR2 has it stop th
 
 ## Limits
 
-A volume with a feature that this check does not know is refused, and nothing is written: bigalloc, casefold, `ea_inode`, encrypt, `inline_data`, `journal_dev`, mmp, `shared_blocks`, `stable_inodes`, and verity, and a journal with fast commits to replay. A journal on another device is not looked for: the status is 12, as that of the original is when it cannot find one.
+A volume with a feature that this check does not know is refused, and nothing is written. So is one whose journal has fast commits (`fast_commit`) that are not in their places yet: Linux copies them there when it mounts the volume. A device that is only a journal is refused too.
+
+The contents of encrypted files, and the trees of hashes of verity, are not looked at. A name that is no UTF-8 is left in a directory without case, also when the volume forbids it.
 
 These are told and left, where the original repairs them:
 
@@ -248,7 +258,7 @@ When a name leads to an inode that its group says was never used, the check begi
 
 When a journal is there that the superblock does not know of, but says has to be replayed, it is replayed. The original takes it away, with the changes in it. When inodes have blocks of attributes and the superblock says that there are none, its flag is set again. The original clears the attributes.
 
-The options `-d`, `-F`, and `-j` are missing, and are refused. So are the words fragcheck, `optimize_extents`, and `ea_ver=1` of `-E`.
+The options `-d` and `-F` are missing, and are refused. So are the words fragcheck, `optimize_extents`, and `ea_ver=1` of `-E`.
 
 An inode above 10 that has blocks, although the superblock counts it among the reserved ones, ends the check with status 4: that count may be what is wrong. The original clears or changes such an inode, which can be a file.
 
@@ -258,7 +268,7 @@ A damaged block that the volume needs for itself, such as one of its maps, is to
 
 The original counts its memory in another way, so the figures of `-t` are not to be compared.
 
-Names are in order in an index by a hash, `half_md4` or tea. The oldest kind, legacy, is published nowhere: an index of that kind is checked without the hashes, and becomes one of `half_md4` when it is made again. The hash of an attribute is not checked: a damaged one stays.
+Names are in order in an index by a hash, `half_md4` or tea. The oldest kind, legacy, is published nowhere: an index of that kind is checked without the hashes, and becomes one of `half_md4` when it is made again.
 
 A journal with a damaged superblock is emptied by the original's `-p`, where this one stops. After a damaged journal its next transaction can have a higher number than the original gives it, and the count of KiB written that the superblock keeps can differ by a few. A volume that the Hurd made is checked by the rules of Linux.
 

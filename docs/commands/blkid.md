@@ -4,10 +4,10 @@
 
 Identify file systems on block devices and in image files.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [40 test cases](../../userland/blkid/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [42 test cases](../../userland/blkid/suite).
 
 > [!NOTE]
-> **What's missing:** Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. [Limits](#limits) has more.
+> **What's missing:** Some types, such as BitLocker, ReFS, bcachefs, VMFS, and the arrays of RAID controllers in firmware, which it does not recognize. [Limits](#limits) has more.
 
 ## Usage
 
@@ -89,7 +89,9 @@ A header whose checksum is wrong does not count, and neither do two that contrad
 
 ## Limits
 
-These are identified: vfat, exfat, ntfs, ext2, ext3, ext4, their journal devices (jbd), xfs, btrfs, f2fs, erofs, squashfs, squashfs3, iso9660, minix, breenfs, swap areas, `crypto_LUKS`, `DM_verity_hash`, `linux_raid_member`, `LVM2_member`, and GPT and DOS partition tables. Other types are not, among them udf, jfs, reiserfs, nilfs2, bcache, `zfs_member`, hfsplus, apfs, BitLocker, the arrays of RAID controllers in firmware, and squashfs, minix, or swap areas in big-endian byte order. A disc with both ISO 9660 and UDF is shown as iso9660. Of the checksums of btrfs only CRC-32C is verified.
+These are identified: vfat, exfat, ntfs, ext2, ext3, ext4, their journal devices (jbd), xfs, its logs on devices of their own (`xfs_external_log`), btrfs, f2fs, erofs, squashfs, squashfs3, cramfs, romfs, ubi, ubifs, iso9660, udf, hfs, hfsplus, apfs, ufs, `zfs_member`, jfs, reiserfs, nilfs2, minix, bfs, gfs2, ocfs2, breenfs, swap areas, bcache, drbd, vdo, `crypto_LUKS`, `DM_verity_hash`, `linux_raid_member`, `LVM2_member`, and GPT and DOS partition tables.
+
+Other types are not, among them BitLocker, ReFS, bcachefs, reiser4, `VMFS_volume_member`, VMFS, `DM_integrity`, stratis, `ceph_bluestore`, befs, hpfs, vxfs, and the arrays of RAID controllers in firmware. Of drbd only version 9 is known. Of the checksums of btrfs only CRC-32C is verified.
 
 A label is whatever somebody wrote on the disk, so three formats of `-o` are stricter than those of the reference. export also puts a backslash before each of ; & | ( and ), which the reference leaves as they are, so a line is one word to a shell. In udev, characters that a shell acts on, controls, and malformed bytes are an underscore in `ID_FS_LABEL` and the like, the `_ENC` form has the exact text, and in every other value they are \\x and two digits. The reference prints the SUBSYSTEM of a `crypto_LUKS` header as it is, so a newline in one adds a property of its own. list shows controls and malformed bytes as \\x and two digits.
 
