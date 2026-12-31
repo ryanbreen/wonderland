@@ -10,6 +10,10 @@ passwd(5) says which hashes can be checked, and which program a yescrypt one nee
 The login, password placeholder, profile, home, and shell must fit in
 1024 bytes including their terminating NULs.
 .PP
+On a Linux or Breenix system with rules in
+.BR pam.d (5),
+those of the service chfn say who the caller is, and whether the account may be used, in place of the question for the password. They are asked for root too, and Debian's own let root in without a password. With \-R they are not asked.
+.PP
 Without an option that sets a field, chfn asks for each one, and shows its value.
 An empty line keeps the value, and a line of blanks clears it.
 Blanks around a new value are left out.

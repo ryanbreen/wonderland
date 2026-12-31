@@ -9,7 +9,7 @@ Compared with **cron 3.0pl1**, the version in Debian 13, in 2 of its [4 test cas
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** PAM, so neither `/etc/environment` nor `/etc/security/limits.conf` reaches a job. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This command has had no outside audit.
@@ -28,6 +28,8 @@ Read the tables, run their `@reboot` entries once after each start of the system
 A table is read again within a minute of a change. A table with a wrong line is logged and ignored as a whole.
 
 Each command runs with its account's IDs and groups, in its home folder, under SHELL or `/bin/sh`. The environment holds HOME, LOGNAME, PATH, SHELL, and the assignments that come before the line. PATH is `/usr/bin:/bin` at first.
+
+On a Linux or Breenix system with rules in [pam.d(5)](pam.d.5.md), those of the service cron are asked before a command runs. If they refuse the account, the command does not run, and the log says why. They need no password. Then they open a session, which is closed after the command. The groups, the limits, the umask, and the variables that the modules set are for the command, so with Debian's own rules `/etc/environment` and `/etc/security/limits.conf` count. SHELL, HOME, PATH, and LOGNAME stay as above, and what the table sets wins.
 
 What a command prints is mailed to the address in MAILTO, or to the account when MAILTO is not set. An empty MAILTO sends nothing, and neither does an address that [crontab(1)](crontab.md) refuses, which the log names. MAILFROM sets the sender, and `CONTENT_TYPE` and `CONTENT_TRANSFER_ENCODING` describe the text. The mail goes through `/usr/sbin/sendmail`. Without that program, the output is dropped and the log says so.
 
@@ -70,6 +72,9 @@ A command that falls in an hour that the clock skips runs right after it, and on
 - **`/var/spool/cron/crontabs`**\
   One table for each account. The folder belongs to root and is closed to others. It is mode 0700, or mode 1730 with a group for [crontab(1)](crontab.md). Each table belongs to root or to its account, and is mode 0600 with one link.
 
+- **`/etc/pam.d/cron`**\
+  The rules, if this system has any. See [pam.d(5)](pam.d.5.md).
+
 - **`/run/crond.pid`**\
   The process ID, locked by the running daemon. It locks the folder `/var/spool/cron` too, so that no second daemon runs when a full disk has no room for this file.
 
@@ -87,7 +92,9 @@ Nothing that cannot be written ends the daemon or keeps a job from running, so a
 
 A folder or a table that cannot be read is logged, and the jobs of the others run. It is tried again every minute, and so its `@reboot` entries run once when it can be read. The start of each such entry is noted just before it. A daemon that starts again before all of them have started goes on with the rest, and no entry starts twice. One is lost only if the system or the daemon ends between the note and the start. The reference makes its mark before the first entry starts, so an entry that it could not read or start then is left out until the next start of the system.
 
-The debugging option `-x` of the reference is refused. PAM is not used, so a command has umask 022, and neither `/etc/environment` nor `/etc/security/limits.conf` takes effect. SELinux contexts are not set.
+The debugging option `-x` of the reference is refused. SELinux contexts are not set. Without rules in [pam.d(5)](pam.d.5.md), a command has umask 022, and neither `/etc/environment` nor `/etc/security/limits.conf` takes effect.
+
+The commands of one table that are due in the same minute for the same account share one session of the modules. With the reference each has its own.
 
 A line that the reference accepts but never runs as written makes its table wrong here: a day of the week over 7, a question mark, a tilde, an empty list item, and a missing command. A range that runs backward, and a step after a single number, match nothing in both.
 
@@ -97,6 +104,6 @@ On macOS the daemon runs as root beside Apple's own. It does not read Apple's ta
 
 ## Related
 
-[crontab(1)](crontab.md), [at(1)](at.md), [mail(1)](mail.md), [anacron(8)](anacron.md)
+[crontab(1)](crontab.md), [at(1)](at.md), [mail(1)](mail.md), [anacron(8)](anacron.md), [pam.d(5)](pam.d.5.md), [pam\_modules(8)](pam_modules.md)
 
 [Manual page](../../userland/man/pages/man8/cron.8) · [All commands](README.md)

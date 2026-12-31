@@ -52,6 +52,8 @@ An account can use this command when `/etc/cron.allow` lists it. Without that fi
 
 `-l` leaves out the three comment lines that Debian writes at the top of an installed table. Set `CRONTAB_NOHEADER` to N to see them. No such lines are written here.
 
+Where the system has rules in [pam.d(5)](pam.d.5.md), those of the service cron say whether an account's commands run. crontab does not ask them, as the original does not. See [cron(8)](cron.md).
+
 ## Limits
 
 A line that the reference accepts and then never runs as written is refused: a day of the week over 7, a question mark, a tilde, an empty list item, a missing command, and a wrong time before a command of more than one word. A step that is longer than its field, and a range or a step that matches nothing, are accepted with a warning.

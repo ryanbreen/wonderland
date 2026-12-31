@@ -4,7 +4,14 @@ use crate::{
     rules::{Action, Find, Kind, Reader, Rule, Stacks, Step, Target},
     Secret,
 };
-use std::{any::Any, collections::BTreeMap, path::Path, time::Duration};
+use bu_accounts::variables::{listed, RISKY};
+use std::{
+    any::Any,
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Duration,
+};
 
 /// LOG_AUTHPRIV of syslog(3), and the priorities.
 const FACILITY: u8 = 10 * 8;
@@ -90,6 +97,21 @@ impl Phase {
     }
 }
 
+/// Variables, by their names.
+type Variables = Vec<(Vec<u8>, Vec<u8>)>;
+fn value<'a>(all: &'a Variables, name: &[u8]) -> Option<&'a [u8]> {
+    all.iter().find(|(known, _)| known == name).map(|(_, value)| value.as_slice())
+}
+fn put(all: &mut Variables, name: &[u8], value: Option<&[u8]>) {
+    let at = all.iter().position(|(known, _)| known == name);
+    match (at, value) {
+        (Some(at), Some(value)) => all[at].1 = value.to_vec(),
+        (None, Some(value)) => all.push((name.to_vec(), value.to_vec())),
+        (Some(at), None) => drop(all.remove(at)),
+        (None, None) => {}
+    }
+}
+
 pub struct Handle {
     /// The service, whose file has the rules.
     service: String,
@@ -99,7 +121,13 @@ pub struct Handle {
     /// The password that the user typed, and the one that it replaces.
     pub(crate) token: Option<Secret>,
     pub(crate) old_token: Option<Secret>,
-    variables: Vec<(Vec<u8>, Vec<u8>)>,
+    /// What the modules and the files of the system set.
+    trusted: Variables,
+    /// The same together with what a user wrote, by the ID of that user. Each is for a session of
+    /// that user alone: a program with the rights of another one never gets it.
+    own: BTreeMap<u32, Variables>,
+    /// The lines that the log has once.
+    noted: RefCell<BTreeSet<String>>,
     data: BTreeMap<&'static str, Box<dyn Any>>,
     stacks: [Stacks; 2],
     /// Whether the rules of auth, and of session, have run, so that the other call of the
@@ -147,7 +175,9 @@ impl Handle {
             items: Default::default(),
             token: None,
             old_token: None,
-            variables: Vec::new(),
+            trusted: Variables::new(),
+            own: BTreeMap::new(),
+            noted: RefCell::default(),
             data: BTreeMap::new(),
             stacks: Default::default(),
             ran: [false; 4],
@@ -186,22 +216,37 @@ impl Handle {
     pub fn set(&mut self, item: Item, value: Option<&[u8]>) {
         self.items[item as usize] = value.map(<[u8]>::to_vec);
     }
-    /// The variables that the modules give the session.
-    pub fn variables(&self) -> &[(Vec<u8>, Vec<u8>)] {
-        &self.variables
+    /// The variables that the modules give a session. What a user wrote is among them only for the
+    /// user with this ID, whose rights, and no more, the programs of the session have to have.
+    pub fn variables(&self, user: Option<u32>) -> &[(Vec<u8>, Vec<u8>)] {
+        self.list(user)
     }
-    pub fn variable(&self, name: &[u8]) -> Option<&[u8]> {
-        self.variables.iter().find(|(known, _)| known == name).map(|(_, value)| value.as_slice())
+    fn list(&self, user: Option<u32>) -> &Variables {
+        user.and_then(|user| self.own.get(&user)).unwrap_or(&self.trusted)
+    }
+    pub(crate) fn variable(&self, user: Option<u32>, name: &[u8]) -> Option<&[u8]> {
+        value(self.list(user), name)
     }
     /// Set a variable, or take it out.
     pub fn set_variable(&mut self, name: &[u8], value: Option<&[u8]>) {
-        let at = self.variables.iter().position(|(known, _)| known == name);
-        match (at, value) {
-            (Some(at), Some(value)) => self.variables[at].1 = value.to_vec(),
-            (None, Some(value)) => self.variables.push((name.to_vec(), value.to_vec())),
-            (Some(at), None) => drop(self.variables.remove(at)),
-            (None, None) => {}
+        put(&mut self.trusted, name, value);
+        for own in self.own.values_mut() {
+            put(own, name, value);
         }
+    }
+    /// The same with what this user wrote.
+    pub(crate) fn set_users_variable(&mut self, user: u32, name: &[u8], value: Option<&[u8]>) {
+        put(self.own.entry(user).or_insert_with(|| self.trusted.clone()), name, value);
+    }
+    /// Whether this user has a part in the value that a session of theirs has for a name.
+    pub(crate) fn is_users(&self, user: Option<u32>, name: &[u8]) -> bool {
+        self.variable(user, name) != value(&self.trusted, name)
+    }
+    /// The variables for a program that a rule starts: nothing that a user wrote, and nothing that
+    /// changes how a program is loaded.
+    pub(crate) fn variables_of_programs(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
+        let all = self.trusted.iter().map(|(name, value)| (&name[..], &value[..]));
+        all.filter(|(name, value)| !value.starts_with(b"()") && !listed(RISKY.iter().map(|name| name.as_bytes()), name, b""))
     }
     /// What a module keeps from one call to the next.
     pub(crate) fn kept<T: Any>(&self, name: &str) -> Option<&T> {
@@ -224,6 +269,13 @@ impl Handle {
     pub(crate) fn log(&self, priority: u8, text: &str) {
         // As with syslog(3), nobody hears of a syslogd that is not there.
         let _ = bu_syslog::local(FACILITY + priority, self.program.as_bytes(), text.as_bytes());
+    }
+
+    /// The same for something that is so at each call. One line tells it.
+    pub(crate) fn log_once(&self, priority: u8, text: &str) {
+        if self.noted.borrow_mut().insert(text.into()) {
+            self.log(priority, text);
+        }
     }
 
     /// Whether the user is who they say.
@@ -429,8 +481,13 @@ impl<'a> Call<'a> {
     }
     /// A line in the log, with the module, the service, and the call.
     pub(crate) fn log(&self, priority: u8, text: &str) {
-        let (service, word) = (self.pam.service.escape_debug(), self.phase.word());
-        self.pam.log(priority, &format!("{}({service}:{word}): {text}", self.module));
+        self.pam.log(priority, &self.line(text));
+    }
+    pub(crate) fn log_once(&self, priority: u8, text: &str) {
+        self.pam.log_once(priority, &self.line(text));
+    }
+    fn line(&self, text: &str) -> String {
+        format!("{}({}:{}): {text}", self.module, self.pam.service.escape_debug(), self.phase.word())
     }
     /// The flags as the number that a module gets there.
     pub(crate) fn bits(&self) -> u32 {
