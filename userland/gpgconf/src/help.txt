@@ -1,0 +1,33 @@
+Usage: gpgconf [OPTION...] [COMMAND]
+Tell where the programs for keys have their files, and change their options.
+
+  -L, --list-dirs [NAME...]     the folders and the sockets, or only these
+      --list-components         the programs (without a command, too)
+      --check-programs          whether each runs, and can read its options
+      --check-options PROGRAM   the same for one
+      --list-options PROGRAM    the options that can be changed here
+      --change-options PROGRAM  change them with lines from standard input:
+                                NAME:0:VALUE, or NAME:16: to take one away
+      --apply-profile FILE      change them with a file that has [PROGRAM] and
+                                the lines of an option file
+
+  -K, --kill PROGRAM            end the agent, or another of the servers
+  -R, --reload [PROGRAM]        make it read its options again
+      --launch PROGRAM          start it, if it does not run
+                                (PROGRAM can be all)
+      --create-socketdir        make the folder for the sockets of this home
+      --remove-socketdir        remove it
+      --unlock NAME             remove the lock that another gpg left at NAME
+  -V, --show-versions           the version of these programs
+  -X, --show-configs            folders and option files in one list
+
+      --homedir DIR             the folder with the keys, not ~/.gnupg
+      --chuid USER              be this user first, which only root can
+  -o, --output FILE             write there
+  -0, --null                    end each line of --list-dirs with a zero byte
+  -n, --dry-run                 change nothing
+  -r, --runtime                 tell the running agent of a change
+      --status-fd N             write SUCCESS or FAILURE to this descriptor
+  -v, --verbose, -q, --quiet    tell more, or less
+  -h, --help                    print this help
+      --version                 print the version

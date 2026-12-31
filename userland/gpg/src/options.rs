@@ -87,6 +87,8 @@ const OWN: &[Known] = &[
     command("print-mds"),
     command("gen-random"),
     command("list-config"),
+    command("gpgconf-list"),
+    command("gpgconf-test"),
     command("help").or('h'),
     command("version"),
     command("warranty"),
@@ -1589,6 +1591,16 @@ impl Settings {
                 bu_diag::LICENSE.trim_end()
             )),
             "warranty" => con.out(bu_diag::LICENSE),
+            // Whoever comes here had no fault in the options.
+            "gpgconf-test" => {}
+            "gpgconf-list" => {
+                let algorithm = self.new_algorithm.as_deref();
+                let algorithm = algorithm.unwrap_or("ed25519/cert,sign+cv25519/encr");
+                con.line("compliance:16:\"openpgp:");
+                con.line(format!("default_pubkey_algo:16:\"{algorithm}:"));
+                con.line("compliance_de_vs:16:0:");
+                con.line("use_keyboxd:16:0:");
+            }
             "dump-options" | "dump-option-table" => {
                 for own in table().iter().filter(|own| why(own.name).is_empty()) {
                     con.line(format!("--{}", own.name));

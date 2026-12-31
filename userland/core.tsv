@@ -184,6 +184,8 @@ getty
 gpasswd
 gpg
 gpg-agent
+gpg-connect-agent
+gpgconf
 gpgv
 grep
 groupadd

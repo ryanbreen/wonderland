@@ -21,7 +21,6 @@ use bu_secret::Secret;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    env,
     os::unix::net::UnixStream,
     path::PathBuf,
     rc::Rc,
@@ -153,33 +152,10 @@ impl Link {
     /// Tell the agent where the user is. What it does not want to know is no fault.
     fn greet(&self) {
         let set = &self.desk.set;
-        let var = |name: &str| env::var(name).ok().filter(|own| !own.is_empty());
-        let mut all = vec!["allow-pinentry-notify".to_owned()];
-        let mut add = |name: &str, usual: Option<String>| {
+        let mut all = place::surroundings(&|name| {
             let mut given = set.agent.around.iter().rev();
-            let given = given.find(|own| own.0 == name).map(|own| own.1.clone());
-            all.extend(given.or(usual).map(|own| format!("{name}={own}")));
-        };
-        let terminal = (0..3).find_map(bu_sys::identity::session::terminal_name);
-        let terminal = terminal.map(|own| format!("/dev/{}", own.to_string_lossy()));
-        add("ttyname", var("GPG_TTY").or(terminal));
-        add("ttytype", var("TERM"));
-        add("display", var("DISPLAY"));
-        add("xauthority", var("XAUTHORITY"));
-        let words = |name: &str| var("LC_ALL").or_else(|| var(name)).or_else(|| var("LANG"));
-        add("lc-ctype", words("LC_CTYPE"));
-        add("lc-messages", words("LC_MESSAGES"));
-        for name in [
-            "WAYLAND_DISPLAY",
-            "XDG_SESSION_TYPE",
-            "DBUS_SESSION_BUS_ADDRESS",
-            "GTK_IM_MODULE",
-            "QT_IM_MODULE",
-            "XMODIFIERS",
-            "PINENTRY_USER_DATA",
-        ] {
-            all.extend(var(name).map(|own| format!("putenv={name}={own}")));
-        }
+            given.find(|own| own.0 == name).map(|own| own.1.clone())
+        });
         all.extend(match set.pinentry {
             Mode::Ask => None,
             Mode::Loopback => Some("pinentry-mode=loopback".into()),

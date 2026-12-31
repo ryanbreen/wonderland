@@ -199,6 +199,28 @@ pub fn program(name: &str) -> Option<PathBuf> {
         is_it.is_some_and(|own| own.is_file() && own.mode() & 0o111 != 0)
     })
 }
+/// A program that listens at a socket for a home.
+pub struct Server {
+    pub name: &'static str,
+    pub socket: &'static str,
+    args: &'static [&'static str],
+}
+pub const GPG_AGENT: Server = Server {
+    name: "gpg-agent",
+    socket: AGENT,
+    args: &["--use-standard-socket", "--daemon"],
+};
+/// Two of other packages, which gpg-connect-agent can talk to.
+pub const DIRMNGR: Server = Server {
+    name: "dirmngr",
+    socket: "S.dirmngr",
+    args: &["--daemon"],
+};
+pub const KEYBOXD: Server = Server {
+    name: "keyboxd",
+    socket: "S.keyboxd",
+    args: &["--daemon"],
+};
 /// The agent of a home. `starts` is the program that becomes it where none runs, by its path, or
 /// the usual one for None within.
 pub fn agent(
@@ -206,26 +228,41 @@ pub fn agent(
     starts: Option<Option<&Path>>,
     tell: &dyn Fn(Step<'_>),
 ) -> Result<Client<UnixStream, UnixStream>> {
+    let own = reach(home, &GPG_AGENT, starts, tell)?;
+    let to = own.try_clone();
+    let to = to.map_err(|e| Fault::system(fault::GNUPG, &e))?;
+    Client::new(own, to)
+}
+/// The same for any of them, before a word was said.
+pub fn reach(
+    home: &Home,
+    server: &Server,
+    starts: Option<Option<&Path>>,
+    tell: &dyn Fn(Step<'_>),
+) -> Result<UnixStream> {
     let none = || Fault::new(fault::GNUPG, fault::NO_AGENT);
-    let path = Sockets::of(home, true).path(AGENT);
+    let path = Sockets::of(home, true).path(server.socket);
     if let Ok(own) = connect(&path) {
-        return talks(own);
+        return Ok(own);
     }
     let starts = starts.ok_or_else(none)?;
     let named = starts.map(Path::to_owned);
-    let own = named.or_else(|| program("gpg-agent")).ok_or_else(none)?;
+    let own = named.or_else(|| program(server.name)).ok_or_else(none)?;
     tell(Step::Starts(&own));
-    let mut command = Command::new(&own);
-    if !home.usual {
-        command.args([OsString::from("--homedir"), home.path.clone().into()]);
-    }
-    command.args(["--use-standard-socket", "--daemon"]);
-    command.stdin(Stdio::null()).stdout(Stdio::null());
+    let command = || {
+        let mut command = Command::new(&own);
+        if !home.usual {
+            command.args([OsString::from("--homedir"), home.path.clone().into()]);
+        }
+        command.stdin(Stdio::null()).stdout(Stdio::null());
+        command
+    };
+    // It stays when we are gone, and whoever reads our messages must not wait for its end.
+    let mut first = command();
+    first.args(server.args).stderr(Stdio::null());
     // The first process of the agent ends when the socket is there, and also where another program
     // was faster.
-    let mut child = command
-        .spawn()
-        .map_err(|e| Fault::system(fault::GNUPG, &e))?;
+    let mut child = first.spawn().map_err(|e| Fault::system(fault::GNUPG, &e))?;
     let start = Instant::now();
     let mut told = None;
     let mut ended = false;
@@ -233,10 +270,12 @@ pub fn agent(
         if let Ok(own) = connect(&path) {
             let _ = child.try_wait();
             tell(Step::Connected);
-            return talks(own);
+            return Ok(own);
         }
         let left = PATIENCE.saturating_sub(start.elapsed().as_secs());
         if left == 0 || ended {
+            // Its options are the usual reason, and here it can tell.
+            let _ = command().arg("--gpgconf-test").status();
             return Err(none());
         }
         // Without a child left to wait for, one more look tells.
@@ -248,10 +287,73 @@ pub fn agent(
         sleep(Duration::from_millis(if ended { 200 } else { 10 }));
     }
 }
-fn talks(own: UnixStream) -> Result<Client<UnixStream, UnixStream>> {
-    let to = own.try_clone();
-    let to = to.map_err(|e| Fault::system(fault::GNUPG, &e))?;
-    Client::new(own, to)
+/// What the agent hears about the terminal and the language of the user, as words for OPTION.
+/// `given` is what options say instead of the environment.
+pub fn surroundings(given: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let var = |name: &str| env::var(name).ok().filter(|own| !own.is_empty());
+    let mut all = vec!["allow-pinentry-notify".to_owned()];
+    let mut add = |name: &str, usual: Option<String>| {
+        all.extend(given(name).or(usual).map(|own| format!("{name}={own}")));
+    };
+    let terminal = (0..3).find_map(bu_sys::identity::session::terminal_name);
+    let terminal = terminal.map(|own| Path::new("/dev").join(own).to_string_lossy().into_owned());
+    add("ttyname", var("GPG_TTY").or(terminal));
+    add("ttytype", var("TERM"));
+    add("display", var("DISPLAY"));
+    add("xauthority", var("XAUTHORITY"));
+    let words = |name: &str| var("LC_ALL").or_else(|| var(name)).or_else(|| var("LANG"));
+    add("lc-ctype", words("LC_CTYPE"));
+    add("lc-messages", words("LC_MESSAGES"));
+    for name in [
+        "WAYLAND_DISPLAY",
+        "XDG_SESSION_TYPE",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "GTK_IM_MODULE",
+        "QT_IM_MODULE",
+        "XMODIFIERS",
+        "PINENTRY_USER_DATA",
+    ] {
+        all.extend(var(name).map(|own| format!("putenv={name}={own}")));
+    }
+    all
+}
+
+/// The folders whose names gpgconf tells: its own is where the programs are.
+pub fn folder(name: &str) -> Option<PathBuf> {
+    let own = || Some(env::current_exe().ok()?.parent()?.to_owned());
+    Some(match name {
+        "sysconfdir" => "/etc/gnupg".into(),
+        "bindir" => own().unwrap_or_else(|| "/usr/bin".into()),
+        "libexecdir" | "libdir" => "/usr/lib/gnupg".into(),
+        "datadir" => "/usr/share/gnupg".into(),
+        _ => return None,
+    })
+}
+
+/// Go on as another user, by name or number, with that user's own home and nothing of the caller's.
+/// Only root can.
+pub fn become_user(name: &OsStr) -> std::result::Result<(), String> {
+    use bu_privilege::{Accounts, System};
+    let shown = name.to_string_lossy();
+    let user = System.user(name).or_else(|| {
+        let id = bu_privilege::id(name).ok()?;
+        System.user_by_id(id)
+    });
+    let user = user.ok_or_else(|| format!("unknown user '{shown}'"))?;
+    if (user.uid, user.uid) == bu_sys::user_ids() {
+        return Ok(());
+    }
+    let failed =
+        |e: io::Error| format!("cannot become user '{shown}': {}", bu_diag::file_error(&e));
+    let groups = System.groups(&user).map_err(failed)?;
+    let (uid, gid) = (user.uid, user.gid);
+    bu_sys::process::setresgid(gid, gid, gid).map_err(failed)?;
+    bu_sys::process::take_account_groups(user.name.as_bytes(), gid, &groups).map_err(failed)?;
+    bu_sys::process::setresuid(uid, uid, uid).map_err(failed)?;
+    env::remove_var("GNUPGHOME");
+    env::set_var("HOME", &user.home);
+    env::set_var("PATH", "/usr/local/bin:/usr/bin:/bin");
+    Ok(())
 }
 
 #[test]
