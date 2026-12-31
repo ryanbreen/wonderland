@@ -470,7 +470,6 @@ either, it isn't here.
 | [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
 | [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
-| [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
 | **Disks and file systems** | |
 | [`blkid`](docs/commands/blkid.md) | Some types, such as BitLocker, VMFS, and the arrays of those RAID controllers that have a format of their own, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | SGI and Sun labels. |
@@ -745,12 +744,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,454 cases. bcapture records the 19,288 marked
+The suites' manifests hold 21,458 cases. bcapture records the 19,292 marked
 `"source":"gnu"`, and the 2,166 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,767 rows, for 643 commands: 20,625 name a pinned reference
+ORACLE files hold 20,771 rows, for 643 commands: 20,629 name a pinned reference
 program (1,388 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,454
+no reference (`none`): Breenix-only cases with no reference golden. 723 of 21,458
 cases have no ORACLE row (723 of the 2,166 marked `manual`).
 <!-- goldens: end -->
 

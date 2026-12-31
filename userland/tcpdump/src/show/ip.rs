@@ -20,6 +20,19 @@ impl Hosts {
     pub fn is_six(&self) -> bool {
         matches!(self.from, Address::Six(_))
     }
+    /// What stands in front of a segment of TCP where its digest is made (RFC 2385, section 2.0).
+    pub fn pseudo(&self, protocol: u8, length: usize) -> Vec<u8> {
+        let length = (length as u32).to_be_bytes();
+        match (&self.from, &self.last) {
+            (Address::Four(from), Address::Four(to)) => {
+                [&from[..], to, &[0, protocol], &length[2..]].concat()
+            }
+            (Address::Six(from), Address::Six(to)) => {
+                [&from[..], to, &length, &[0, 0, 0, protocol]].concat()
+            }
+            _ => Vec::new(),
+        }
+    }
     /// The checksum of `p` with the addresses in front of it (RFC 768, RFC 8200). It is 0 if
     /// the one in the packet is right.
     pub fn sum(&self, protocol: u8, p: Part<'_>, length: usize) -> u16 {

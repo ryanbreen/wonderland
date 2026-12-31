@@ -498,7 +498,7 @@ impl Show {
                     rest = rest.skip(16);
                 }
             }
-            10 if p.len > 0 => self.isis_password(p)?,
+            10 if p.len > 0 => self.isis_password(p, whole, at)?,
             12 if p.len >= 2 => {
                 let said = p.u16(0)?;
                 say!(self, "{LINE}checksum: 0x{said:04x} ");
@@ -688,7 +688,7 @@ impl Show {
     }
 
     /// How a packet proves who sent it. A password is shown, as it is in the packet for all to see.
-    fn isis_password(&mut self, p: Part<'_>) -> Done {
+    fn isis_password(&mut self, p: Part<'_>, whole: Part<'_>, at: usize) -> Done {
         self.o.s("\n\t      ");
         let value = p.skip(1);
         match p.u8(0)? {
@@ -702,7 +702,29 @@ impl Show {
                 if value.len != 16 {
                     return self.invalid();
                 }
-                self.o.s(" (unchecked)");
+                let mut pdu = whole.d.to_vec();
+                if pdu.len() == whole.len {
+                    // What is 0 where the digest is made (RFC 5304, section 2).
+                    pdu[at + 1..at + 17].fill(0);
+                    if matches!(pdu[4] & 31, 18 | 20) {
+                        pdu[10..12].fill(0);
+                        pdu[24..26].fill(0);
+                    }
+                }
+                let proven = if pdu.len() == whole.len {
+                    self.proven(value.d, &[&pdu])
+                } else {
+                    None
+                };
+                match proven {
+                    None => self.o.s(" (unchecked)"),
+                    Some(Ok(())) => self.o.s(" (valid)"),
+                    Some(Err(right)) => {
+                        self.o.c(b' ');
+                        self.o.hexes(&right);
+                        self.invalid()?;
+                    }
+                }
             }
             3 if value.len >= 2 => {
                 say!(self, "Generic Crypto key-id: {}, password: ", value.u16(0)?);

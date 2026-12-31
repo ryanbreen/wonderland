@@ -341,14 +341,14 @@ impl Show {
             whole.skip(8)
         };
         if kind != 12 {
-            return self.rsvp_objects(kind, body, "\n\t  ", "\n\t    ");
+            return self.rsvp_objects(whole, body, "\n\t  ", "\n\t    ");
         }
         let mut rest = body;
         while rest.len > 0 {
             rest.need(8)?;
-            let (kind, size) = (rest.u8(1)?, rest.size(6)?);
+            let size = rest.size(6)?;
             if rest.u8(0)? >> 4 != 1 {
-                say!(self, "RSVP version {} packet not supported", rest.u8(0)? >> 4);
+                say!(self, "ERROR: RSVP version {} packet not supported", rest.u8(0)? >> 4);
                 return Ok(());
             }
             self.rsvp_message(rest, "\n\t  ")?;
@@ -360,7 +360,8 @@ impl Show {
                 say!(self, "ERROR: common header too large {size} > {}", rest.len);
                 return Ok(());
             }
-            self.rsvp_objects(kind, rest.limit(size).skip(8), "\n\t    ", "\n\t      ")?;
+            let whole = rest.limit(size);
+            self.rsvp_objects(whole, whole.skip(8), "\n\t    ", "\n\t      ")?;
             rest = rest.skip(size);
         }
         Ok(())
@@ -376,12 +377,16 @@ impl Show {
         Ok(())
     }
 
-    fn rsvp_objects(&mut self, message: u8, mut p: Part<'_>, line: &str, inner: &str) -> Done {
-        if name_of(MESSAGES, message.into()).is_none() {
+    /// The objects `p` of a message `whole`.
+    fn rsvp_objects(&mut self, whole: Part<'_>, mut p: Part<'_>, line: &str, inner: &str) -> Done {
+        if name_of(MESSAGES, whole.u8(1)?.into()).is_none() {
             // Nothing says that these have objects.
             self.dump_under("\n\t    ", p, p.len);
             return p.need(p.len);
         }
+        // The message, if all of it was captured.
+        let end = 8 + p.len;
+        let whole = if whole.d.len() == end { whole.d } else { &[] };
         while p.len >= 4 {
             p.need(4)?;
             let (size, number, kind) = (p.size(0)?, p.u8(2)?, p.u8(3)?);
@@ -414,7 +419,7 @@ impl Show {
             }
             let body = p.slice(4, size - 4);
             body.need(body.len)?;
-            match self.rsvp_object(number, kind, body, inner)? {
+            match self.rsvp_object(number, kind, body, inner, (whole, end - p.len + 4))? {
                 Seen::Shown if self.opt.verbose > 1 => self.dump_under("\n\t    ", body, body.len),
                 Seen::Shown | Seen::Bad => {}
                 Seen::Short => say!(self, "{line}ERROR: object is too short"),
@@ -425,7 +430,15 @@ impl Show {
         Ok(())
     }
 
-    fn rsvp_object(&mut self, number: u8, kind: u8, p: Part<'_>, line: &str) -> Done<Seen> {
+    /// The object `p`, which stands at a place of a message.
+    fn rsvp_object(
+        &mut self,
+        number: u8,
+        kind: u8,
+        p: Part<'_>,
+        line: &str,
+        (whole, at): (&[u8], usize),
+    ) -> Done<Seen> {
         // The bytes that each one has at least.
         let least = match (number, kind) {
             (1, 1) => 8,
@@ -501,8 +514,22 @@ impl Show {
                 say!(self, ", Sequence 0x{:016x}, Flags ", p.u64(8)?);
                 self.flags(p.u8(0)?.into(), &[(0x80, "Handshake")]);
                 say!(self, "{line}MD5-sum 0x");
-                self.rsvp_hex(p.get(16, 16)?);
-                self.o.s("  (unchecked)");
+                let given = p.get(16, 16)?;
+                self.rsvp_hex(given);
+                // The checksum and the digest are 0 where it is made (RFC 2747, section 2).
+                let proven = whole.get(at + 32..).and_then(|rest| {
+                    let parts = [&whole[..2], &[0; 2], &whole[4..at + 16], &[0; 16], rest];
+                    self.proven(given, &parts)
+                });
+                match proven {
+                    None => self.o.s("  (unchecked)"),
+                    Some(Ok(())) => self.o.s("  (valid)"),
+                    Some(Err(right)) => {
+                        self.o.c(b' ');
+                        self.rsvp_hex(&right);
+                        self.invalid()?;
+                    }
+                }
             }
             (5, _) => say!(self, "Refresh Period: {}ms", p.u32(0)?),
             (6, _) => {

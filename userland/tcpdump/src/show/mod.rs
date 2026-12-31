@@ -153,6 +153,8 @@ pub struct Options {
     pub kind: Option<Kind>,
     /// `-f`: the network and its mask, outside of which IPv4 addresses show as numbers.
     pub near: Option<[u32; 2]>,
+    /// `-M`: what the digests of messages were made with.
+    pub secret: Option<Vec<u8>>,
 }
 
 /// `-T`: what the payload of UDP or TCP is, whatever the ports say.
@@ -210,6 +212,8 @@ pub struct Show {
     header: Option<usize>,
     /// The packet ended where not even its first fields can be read.
     broken: bool,
+    /// How many bytes of this packet digests were made of.
+    hashed: usize,
     /// How many headers there are around the present one.
     depth: u16,
 }
@@ -235,6 +239,7 @@ impl Show {
             count: 0,
             header: None,
             broken: false,
+            hashed: 0,
             depth: 0,
         }
     }
@@ -277,6 +282,7 @@ impl Show {
             len: p.length,
         };
         (self.proto, self.header, self.broken) = ("", None, false);
+        self.hashed = 0;
         let header = match self.link(link, whole) {
             Ok(header) => header,
             Err(Cut) => {
@@ -347,6 +353,19 @@ impl Show {
         self.o.c(b']');
     }
     /// The protocol cannot be what the packet says.
+    /// Whether the digest of a message is right: HMAC-MD5 (RFC 2104) over its parts, with the
+    /// secret of `-M`. A digest that is not right comes back. There is nothing to say without
+    /// a secret, or after so many of them that a packet cannot be a real one.
+    fn proven(&mut self, given: &[u8], parts: &[&[u8]]) -> Option<Result<(), Vec<u8>>> {
+        let secret = self.opt.secret.as_ref()?;
+        self.hashed += parts.iter().map(|part| part.len()).sum::<usize>();
+        if self.hashed > 1 << 20 {
+            return None;
+        }
+        let right = bu_mac::hmac("md5", secret, parts);
+        Some(if right == given { Ok(()) } else { Err(right) })
+    }
+
     fn invalid(&mut self) -> Done {
         self.o.s(" (invalid)");
         Ok(())
@@ -486,9 +505,12 @@ mod tests {
     /// The files of the suite's fixture, each a pcap file of this machine's kind of numbers.
     fn files() -> Vec<Vec<u8>> {
         let digit = |b: u8| (b as char).to_digit(16).unwrap() as u8;
-        include_str!("../../suite/fixtures/protocols.json")
-            .split("\"hex\": \"")
-            .skip(1)
+        [
+            include_str!("../../suite/fixtures/protocols.json"),
+            include_str!("../../suite/fixtures/more.json"),
+        ]
+        .iter()
+        .flat_map(|text| text.split("\"hex\": \"").skip(1))
             .map(|rest| rest.split('"').next().unwrap().as_bytes())
             .map(|hex| hex.chunks(2).map(|c| digit(c[0]) << 4 | digit(c[1])).collect())
             .collect()
@@ -607,6 +629,7 @@ mod tests {
                     verbose,
                     ether: verbose == 1,
                     numeric: 1,
+                    secret: Some(b"sekret".to_vec()),
                     ..Options::default()
                 };
                 let (stamp, keys) = (Stamp::new(1, false, None), Keys::new(OsStr::new(keys)));

@@ -233,6 +233,12 @@ goes for all others. Other users of the host can read the arguments of a
 command, so a file is the better place for keys that matter. It is read before
 root becomes another user, so only root needs to be able to read it.
 .TP
+.BI \-M " secret"
+Check the digests that TCP (RFC 2385), RSVP (RFC 2747), and IS\-IS (RFC 5304)
+make with a shared secret, and say whether they are right. RSVP and IS\-IS need
+\-v. A packet that was not captured whole cannot be checked. Other users of the
+host can read the secret while tcpdump runs.
+.TP
 .BR \-l
 Write each line at once. When tcpdump takes packets from an interface, it does
 that anyway as soon as none are waiting.
@@ -302,21 +308,28 @@ has a wrong hex digit, and 1 otherwise.
 The time zone of the times.
 .SH LIMITS
 .IP \(bu 2
-Of the protocols that the original decodes, these show as an unknown one, with
-its length: AFS (Rx), AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS\-IS, LISP,
-Mobile IP, OpenFlow, PGM, version 1 of PIM, PTP, RSVP, and sFlow. Ethernet OAM
+Version 1 of PIM shows as an unknown protocol, with its length. Ethernet OAM
 and ForCES show their bytes, version 4 of Kerberos its number, and NFS its
-calls and replies without their arguments.
+calls and replies without their arguments. Of what has a number of ISO's,
+IS\-IS and IP are decoded, and CLNP, ES\-IS, Q.933, and PPP show their name and
+their bytes.
+.IP \(bu 2
+OpenFlow is decoded as versions 1.0 and 1.3 describe it. Of 1.3, the messages
+about packets that come in, flows, groups, meters, and statistics show their
+kind and their bytes, as messages of a manufacturer do.
+.IP \(bu 2
+The calls of AFS's services, and the names of services of DECnet and AppleTalk,
+are those that a comparison with the original found, because no document that we
+know lists them all. A number without a name shows as a number.
 .IP \(bu 2
 \-T has none of the other types, such as rtp.
 .IP \(bu 2
 \-E has neither Blowfish, CAST\-128, nor RC3.
 .IP \(bu 2
-\-M (check TCP's MD5 digests), \-H (draft headers of wireless meshes), and \-u
-(NFS handles) are refused.
+\-H (draft headers of wireless meshes) and \-u (NFS handles) are refused.
 .IP \(bu 2
 Packets show for the link types EN10MB, NULL, LOOP, RAW, IPV4, IPV6, PPP,
-PPP_ETHER, LINUX_SLL, LINUX_SLL2, IEEE802_11, and IEEE802_11_RADIO. For the
+PPP_ETHER, LINUX_SLL, LINUX_SLL2, LTALK, IEEE802_11, and IEEE802_11_RADIO. For the
 others there is \-w, and \-r with \-w.
 .IP \(bu 2
 \-I is refused, because no interface is put into monitor mode. An interface
