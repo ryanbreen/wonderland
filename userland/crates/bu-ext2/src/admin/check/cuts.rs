@@ -119,12 +119,20 @@ fn differs(before: &Tree, now: &Tree) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// A path that no other test has, also of those that run at the same time in this process.
+fn own_path(name: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("bu-ext2-{name}-{}-{n}", std::process::id()))
+}
+
 /// A folder with files of each kind.
 pub(super) struct Folder(PathBuf);
 impl Folder {
     pub(super) fn new() -> Self {
         use std::os::unix::fs::{symlink, PermissionsExt};
-        let top = std::env::temp_dir().join(format!("bu-ext2-cuts-{}", std::process::id()));
+        let top = own_path("cuts");
         let _ = fs::remove_dir_all(&top);
         let deep = top.join("a folder/deep/deeper");
         fs::create_dir_all(&deep).unwrap();
@@ -167,7 +175,7 @@ impl Folder {
     }
     /// The files of a crowd: a link has its target in the inode alone, and says which it is.
     fn of(name: &str, crowd: &Crowd) -> Self {
-        let top = std::env::temp_dir().join(format!("bu-ext2-{name}-{}", std::process::id()));
+        let top = own_path(name);
         let _ = fs::remove_dir_all(&top);
         fs::create_dir_all(top.join("a")).unwrap();
         fs::create_dir_all(top.join("b")).unwrap();
@@ -229,8 +237,7 @@ pub(super) struct Image {
 }
 impl Image {
     pub(super) fn new(name: &str) -> Self {
-        let name = format!("bu-ext2-cut-{name}-{}", std::process::id());
-        let path = std::env::temp_dir().join(name);
+        let path = own_path(&format!("cut-{name}"));
         let mut options = fs::OpenOptions::new();
         options.create(true).truncate(true).read(true).write(true);
         let f = options.open(&path).unwrap();
@@ -677,7 +684,7 @@ pub(super) fn made(case: &Case, folder: &Folder, image: &mut Image) -> Tree {
     plan.write(ground).unwrap();
     if case.name.starts_with("less") || case.crowd.is_some() {
         // The last inodes have room before them.
-        let list = std::env::temp_dir().join(format!("{}-{}", case.name, std::process::id()));
+        let list = own_path(&format!("list-{}", case.name));
         let gone = |i: usize| ["", "a folder/deep/deeper/", "many/"][i % 3].to_owned();
         let lines = (0..60).map(|i| format!("rm \"/{}file-{i}\"\n", gone(i)));
         let mut lines: Vec<_> = lines.collect();
