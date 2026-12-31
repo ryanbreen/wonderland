@@ -32,6 +32,8 @@ The policy checks:
 - completions: scripts/completions.py makes the table with which bash and psh complete the
   options and operands of commands from the manual pages as it is now;
 - command pages: scripts/command-pages.py makes docs/commands from the manual pages as it is now;
+- container: the Debian image in container/ has a place for every command
+  (scripts/container.py says how to give it one);
 - stripped: each program with release settings of its own in userland/Cargo.toml asks for
   strip there too, because Cargo does not take that from [profile.release] for it.
 
@@ -367,6 +369,13 @@ def check_command_pages(problems):
         problems.append((run.stdout.strip().splitlines() or ["scripts/command-pages.py failed"])[-1])
 
 
+def check_container(problems):
+    run = subprocess.run([sys.executable, ROOT / "scripts/container.py", "check"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if run.returncode:
+        problems.extend(line.removeprefix("container: ") for line in run.stdout.strip().splitlines())
+
+
 def check_stripped(problems):
     release = tomllib.loads((ROOT / "userland/Cargo.toml").read_text(encoding="utf-8"))["profile"]["release"]
     programs = {data["package"]["name"] for relative, data in manifests()
@@ -381,7 +390,7 @@ def policy():
     problems = []
     for check in (check_licenses, check_crates, check_libbreenix, check_unsafe,
                   check_private_paths, check_goldens, check_manual_pages, check_completions,
-                  check_command_pages, check_stripped):
+                  check_command_pages, check_container, check_stripped):
         before = len(problems)
         check(problems)
         print(f"check: {check.__name__.removeprefix('check_')}: "
