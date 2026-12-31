@@ -44,10 +44,6 @@ Choose gpt, dos, sgi, or sun for a new table. A new sgi or sun one has the parti
 - **`-V`**, **`--version`**\
   Print the compatible util-linux release banner and exit.
 
-## Limits
-
-Supported labels are GPT, of which a new one has 128 entries, DOS, SGI, and Sun. A disk with a BSD label can be edited, and [fdisk(1)](fdisk.md) makes one. Script import is unavailable. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
-
 ## Keys
 
 Use the up and down arrows to select a row. The left and right arrows select a menu entry. Enter runs it. Escape cancels a prompt.
@@ -55,6 +51,10 @@ Use the up and down arrows to select a row. The left and right arrows select a m
 Use n on a free row to add a partition, r to resize one, or d to delete one. Enter a size in bytes or append a binary suffix such as K, MiB, or G. Sizes round up to a sector. An empty response accepts the displayed size. Use t to set the partition type, b to toggle the DOS boot flag, or to choose the partition that an SGI computer starts from, and s to number entries in start order.
 
 Use x for details, h for help, u to export the staged layout to a new sfdisk script, W to save, and q to exit.
+
+## Limits
+
+Supported labels are GPT, of which a new one has 128 entries, DOS, SGI, and Sun. A disk with a BSD label can be edited, and [fdisk(1)](fdisk.md) makes one. Script import is unavailable. A new partition starts behind the label and the code to start from that belongs to it. What u writes has the lines that [sfdisk(8)](sfdisk.md) needs to make a Sun, SGI, or BSD label the same again. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
 
 ## Where it works
 

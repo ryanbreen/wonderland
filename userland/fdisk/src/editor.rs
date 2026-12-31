@@ -672,19 +672,32 @@ impl<'a, W: Write> Editor<'a, W> {
                 true => Ok(usual),
                 false => answer.parse::<usize>(),
             };
-            // A partition of a Sun label starts on a cylinder.
-            let n = n.map(|n| if scheme == Scheme::Sun { n / self.table.step() * self.table.step() } else { n });
             match (n, all) {
                 (Ok(n), Some((at, size))) if n == at => {
-                    return self.make(i, partition(at, size, "5".into())?);
+                    self.make(i, partition(at, size, "5".into())?)?;
+                    return self.warn_of_label(i, !answer.is_empty());
                 }
-                (Ok(n), _) if (usual..end).contains(&n) && sfdisk::is_free(&self.table, n, false) => break n,
+                (Ok(n), _) if (self.table.first..end).contains(&n) && !sfdisk::is_taken(&self.table, n) => {
+                    match sfdisk::misplaced(&self.table, i, &partition(n, 1, kind.into())?) {
+                        Some(why) => self.warn(&why)?,
+                        None => break n,
+                    }
+                }
                 _ => self.warn(RANGE)?,
             }
         };
         let end = self.table.limit(start, false) - 1;
         let last = self.last(start, end, end)?;
-        self.make(i, partition(start, last - start + 1, kind.into())?)
+        self.make(i, partition(start, last - start + 1, kind.into())?)?;
+        self.warn_of_label(i, true)
+    }
+
+    /// Tell that the partition in slot I starts where the label is, if the user has put it there.
+    fn warn_of_label(&mut self, i: usize, is_typed: bool) -> Step<()> {
+        if let Some(text) = self.table.warning(i + 1).filter(|_| is_typed) {
+            self.warn(&text)?;
+        }
+        Ok(())
     }
 
     /// Ask where the new partition in slot I goes, and make it.
@@ -947,6 +960,9 @@ impl<'a, W: Write> Editor<'a, W> {
             return self.refuse(&format!("Cannot open {name}: {}", bu_diag::file_error(&e)));
         }
         self.say("Script successfully saved.")?;
+        if self.outer.is_some() {
+            self.say("It makes this label on a disk of its own, and not in a partition.")?;
+        }
         Ok(())
     }
     fn load_script(&mut self) -> Step<()> {
@@ -1185,7 +1201,10 @@ impl<'a, W: Write> Editor<'a, W> {
                     "82" => "1",
                     _ => "a",
                 };
-                self.change(slot - 1, partition(p.start, p.size, kind.into())?)?;
+                let Some(start) = p.start.checked_sub(self.table.own.base) else {
+                    return self.refuse("This label counts from the start of its partition, and has no number for one that starts before it.");
+                };
+                self.change(slot - 1, partition(start, p.size, kind.into())?)?;
                 self.say(&format!("BSD partition '{}' linked to DOS partition {i}.", call(Scheme::Bsd, slot)))?;
             }
         }
@@ -1544,17 +1563,21 @@ fn partition(start: usize, size: usize, kind: String) -> Result<Partition> {
     })
 }
 
-/// The partitions of a new Sun label: one for the system, swap space of about 50 MiB in the
-/// last cylinders, but at most a third of them, and the whole disk. The numbers of those that
-/// a disk of this size has come back.
+/// The partitions of a new Sun label: one for the system behind the cylinders with the label,
+/// swap space of about 50 MiB in the last cylinders, but at most a third of them, and the whole
+/// disk. The numbers of those that a disk of this size has come back.
 fn usual_sun(t: &mut Table) -> Result<Vec<usize>> {
     let (cylinder, cylinders) = (t.step(), t.own.shape[0]);
+    let first = t.free_from().div_ceil(cylinder);
     if cylinders == 0 {
         return Ok(Vec::new());
     }
     let swap = (50 * 1024 * 1024 / (cylinder * t.sector)).clamp(1, cylinders.div_ceil(3));
     let rest = cylinders - swap;
-    let parts = [(0, rest, "83"), (rest, swap, "82"), (0, cylinders, "5")];
+    let parts = match rest.checked_sub(first) {
+        Some(system) => [(first, system, "83"), (rest, swap, "82"), (0, cylinders, "5")],
+        None => [(0, 0, "83"), (0, 0, "82"), (0, cylinders, "5")],
+    };
     let mut new = Vec::new();
     for (i, (start, size, kind)) in parts.into_iter().enumerate().filter(|(_, p)| p.1 > 0) {
         let mut p = partition(start * cylinder, size * cylinder, kind.into())?;

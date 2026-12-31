@@ -83,7 +83,7 @@ pub struct Found {
 }
 
 /// The signatures in a partition, without those of a table.
-fn probe(file: &File, t: &Table, p: &Partition) -> Result<Vec<Signature>> {
+pub fn probe(file: &File, t: &Table, p: &Partition) -> Result<Vec<Signature>> {
     let mut found = bu_probe::probe(&mut Window::partition(file, bytes(t, p.start), bytes(t, p.size)))?;
     found.retain(|s| !s.partition);
     Ok(found)

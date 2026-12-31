@@ -493,8 +493,12 @@ impl Table {
     pub fn limit(&self, start: usize, logical: bool) -> usize {
         let used = self
             .parts()
-            .filter(|(i, p)| !self.is_dos() && !self.stands_for_all(i - 1, p) || self.is_dos() && (*i > 4) == logical);
+            .filter(|(i, p)| !self.is_dos() && self.takes_room(i - 1, p) || self.is_dos() && (*i > 4) == logical);
         let mut stops: Vec<_> = used.map(|(_, p)| p.start).collect();
+        if start > 0 {
+            // The partition with the volume header holds the files of an SGI disk.
+            stops.extend(self.files().into_iter().map(|file| file.0));
+        }
         let mut end = match self.stop() {
             stop if stop > start => stop,
             _ => self.last + 1,

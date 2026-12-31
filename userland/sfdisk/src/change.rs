@@ -2,7 +2,7 @@
 //! field, and the reports on either side of the write.
 use super::*;
 use crate::wipe::{Found, Manner, Wipe};
-use bu_part::Besides;
+use bu_part::{foreign::Headers, Besides};
 use bu_sys::disk::Block;
 use std::{
     fs::File,
@@ -440,6 +440,8 @@ struct Header {
     unit: Option<usize>,
     /// What partitions are aligned to, in sectors of the disk.
     grain: Option<usize>,
+    /// Those that only some tables have.
+    more: Headers,
 }
 impl Header {
     /// Take a header line, or tell that it is unknown. The sectors of the disk have this many
@@ -467,7 +469,7 @@ impl Header {
             "table-length" => self.length = Some(v.parse().map_err(|_| invalid())?),
             "device" => {}
             "unit" => return Err(invalid()),
-            _ => return Ok(false),
+            _ => return self.more.take(key, v),
         }
         Ok(true)
     }
@@ -527,7 +529,13 @@ impl Header {
             give_up(out, &why, quiet)?;
             return Ok(None);
         }
-        let mut t = Table::new(size[0], kind, size[1])?;
+        let mut t = match self.more.table(size[0], kind, size[1]) {
+            Ok(t) => t,
+            Err(why) => {
+                give_up(out, &[&why.to_string(), "Failed to apply script headers, disk label not created"], quiet)?;
+                return Ok(None);
+            }
+        };
         self.grain.into_iter().for_each(|grain| t.align(grain));
         // One that is no identifier leaves the random one, as in the reference.
         let _ = self.id.as_ref().map(|id| t.set_id(id));
@@ -760,7 +768,12 @@ pub fn script<W: Write>(
         }
         if replace && table.is_none() {
             // A line that says nothing makes no table either.
-            let mut trial = Table::new(size[0], header.label.unwrap_or(other), size[1])?;
+            let kind = header.label.unwrap_or(other);
+            let mut trial = match header.more.table(size[0], kind, size[1]) {
+                Ok(trial) => trial,
+                // This is told below too.
+                Err(_) => Table::new(size[0], kind, size[1])?,
+            };
             // Headers that do not fit are reported below.
             if trial.is_gpt() && unit == size[1] && header.refused(size, true).is_none() {
                 let _ = header.fit(&mut trial);
@@ -1137,7 +1150,7 @@ pub fn action(
                     if !gpt && p.boot {
                         writeln!(out, "80")?;
                     } else if p.attributes != 0 {
-                        writeln!(out, "{}", attribute_names(p.attributes)?)?;
+                        writeln!(out, "{}", attribute_text(p.attributes))?;
                     }
                     return Ok(0);
                 }
@@ -1290,7 +1303,10 @@ fn protective(
 
 /// The areas that no partition and no boot record of a logical one takes. A record that has
 /// only a link to the next one counts too, since the partitions behind it hang on it.
-fn unused(t: &Table) -> Vec<(usize, usize)> {
+///
+/// A partition that stands for the whole disk is one like the others, unless its type says that
+/// it is unused, and nothing is found in it.
+fn unused(t: &Table, file: &File) -> Result<Vec<(usize, usize)>> {
     let cut = |(at, len): (usize, usize)| {
         let records = t.chain.iter().filter(|&&r| (at..at + len).contains(&r));
         let records = records.map(|&r| (r, r + 1)).collect();
@@ -1298,11 +1314,19 @@ fn unused(t: &Table) -> Vec<(usize, usize)> {
     };
     if !t.is_dos() && !t.is_gpt() {
         // A label, and what a machine starts from, are in no partition.
-        let least = t.begin().max((1 << 20) / t.sector);
-        let rest = all_gaps(t).into_iter().map(|(at, len)| (at.max(least), at + len));
-        return rest.filter(|(at, end)| at < end).map(|(at, end)| (at, end - at)).collect();
+        let least = t.begin().max(t.free_from()).max((1 << 20) / t.sector);
+        let mut whole = Vec::new();
+        for (i, p) in t.parts().filter(|(_, p)| p.size > 0) {
+            let is_unused = matches!(t.scheme, Scheme::Sun | Scheme::Bsd) && p.kind == "0";
+            if t.stands_for_all(i - 1, p) && !(is_unused && crate::wipe::probe(file, t, p)?.is_empty()) {
+                whole.push((p.start, p.start + p.size));
+            }
+        }
+        let rest = all_gaps(t).into_iter().filter(|(at, len)| at + len > least);
+        let rest = rest.flat_map(|(at, len)| between(whole.clone(), at.max(least), at + len, 1, |end| end));
+        return Ok(rest.collect());
     }
-    all_gaps(t).into_iter().flat_map(cut).collect()
+    Ok(all_gaps(t).into_iter().flat_map(cut).collect())
 }
 
 /// --discard-free: tell the disk that nobody needs what lies between the partitions.
@@ -1337,7 +1361,7 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
     if !t.is_gpt() && t.parts().next().is_none() {
         return refuse("the table has no partitions; blkdiscard(8) discards a whole disk");
     }
-    let areas = unused(&t);
+    let areas = unused(&t, &f)?;
     // The partitions may be in use, but not the disk as a whole. What nobody uses now is
     // claimed until the end.
     let Some(held) = bu_probe::held(Path::new(path), &f, false) else {
@@ -1384,6 +1408,239 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
     Ok(0)
 }
 
+#[cfg(test)]
+fn tempfile(name: &str) -> File {
+    let path = std::env::temp_dir().join(format!("sfdisk-{name}-{}", std::process::id()));
+    let file = File::options().read(true).write(true).create_new(true).open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    file.set_len(64 << 20).unwrap();
+    file
+}
+
+/// A label whose only partition is the one for the whole disk: with a type, or with a file
+/// system in it, nothing is free, and otherwise all behind the label is.
+#[test]
+fn a_partition_that_is_the_whole_disk_can_be_in_use() {
+    for (kind, is_ext2, is_free) in [("0", false, true), ("7", false, false), ("0", true, false)] {
+        let mut f = tempfile("whole");
+        let mut t = Table::new(131072, Scheme::Bsd, 512).unwrap();
+        let c = t.slots[2].as_mut().unwrap();
+        (c.kind, c.size) = (kind.into(), 131072);
+        t.save(&mut f).unwrap();
+        if is_ext2 {
+            f.seek(io::SeekFrom::Start(1080)).unwrap();
+            f.write_all(&[0x53, 0xef]).unwrap();
+        }
+        let expected = if is_free { vec![(2048, 129024)] } else { vec![] };
+        assert_eq!(unused(&t, &f).unwrap(), expected, "{kind} {is_ext2}");
+    }
+}
+
+/// The table that a script makes on a disk of this many sectors.
+#[cfg(test)]
+fn made(sectors: usize, text: &[u8]) -> Table {
+    let talk = Talk { out: &mut io::sink(), quiet: true, terminal: false, found: &mut Found::default() };
+    let mut text = text;
+    let done = script([sectors, 512], None, Plan::Replace(None), b"d", &mut text, talk);
+    done.unwrap().and_then(|done| done.table).expect("the script makes a table")
+}
+
+/// Tables of every kind, made at random, come back from their dumps: with the same bytes, and
+/// for a DOS table, whose boot records can go elsewhere, with the same partitions.
+#[test]
+fn a_dump_makes_the_same_table_again() {
+    use bu_part::foreign::{ROOT, SWAP};
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut random = |most: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 16) as usize % most
+    };
+    let bytes = |f: &mut File, at: usize, n: usize| {
+        let mut b = vec![0; n];
+        f.seek(io::SeekFrom::Start(at as u64)).unwrap();
+        f.read_exact(&mut b).unwrap();
+        b
+    };
+    for round in 0..200 {
+        let kind = Scheme::USUAL[round % 5];
+        let sectors = 40960 + random(90000);
+        let shape = [1 + random(64), 1 + random(63)];
+        let mut t = Table::shaped(sectors, kind, 512, shape).unwrap();
+        let in_first = kind == Scheme::Bsd && random(3) == 0;
+        if in_first {
+            t.put_in_first_sector();
+            if random(2) == 0 {
+                let whole = Partition { start: 0, size: sectors, kind: "0".into(), boot: false, uuid: Uuid([0; 16]), name: String::new(), attributes: 0, entry: None };
+                t.slots[2] = Some(whole);
+            }
+        } else if kind == Scheme::Bsd && random(3) == 0 {
+            t.slots[2] = None;
+        }
+        if kind == Scheme::Gpt {
+            t.pmbr_boot = random(2) == 0;
+            if random(3) == 0 {
+                t.reserve(1 + random(200)).unwrap();
+            }
+        }
+        if kind == Scheme::Sun && random(2) == 0 {
+            t.add_sun_whole();
+        }
+        if kind == Scheme::Sgi {
+            if random(2) == 0 {
+                t.add_sgi_info();
+            }
+            t.own.marks = [0xffff; 2];
+        }
+        let step = if kind == Scheme::Sun { t.step() } else { 1 };
+        let mut at = match kind {
+            // The first partition of these can start with the disk.
+            Scheme::Sun | Scheme::Bsd if random(2) == 0 => 0,
+            Scheme::Sgi => 4096,
+            _ => t.free_from().max(64),
+        };
+        for i in 0..4.min(t.slots.len()) {
+            if t.slots[i].is_some() || at > 0 && random(3) == 0 {
+                continue;
+            }
+            at = at.next_multiple_of(step);
+            let size = 1 + random(9000);
+            if at + size > t.last.min(t.stop() - 1) {
+                break;
+            }
+            let codes: &[&str] = if kind == Scheme::Bsd { &["1", "7", "8"] } else { &["82", "83", "8e"] };
+            let code = if kind == Scheme::Gpt { sfdisk_kind(random(3)) } else { codes[random(3)].into() };
+            t.slots[i] = Some(Partition {
+                start: at,
+                size,
+                kind: code,
+                boot: kind == Scheme::Dos && random(4) == 0,
+                uuid: random_uuid(),
+                name: if kind == Scheme::Gpt { ["", "one two", "a\"b\\c", "\u{e9}"][random(4)].into() } else { String::new() },
+                attributes: match kind {
+                    Scheme::Gpt => [0, 1, 5, 1 << 7, (1 << 63) | (1 << 40), 1 << 50][random(6)],
+                    Scheme::Sun => [0, 1, 0x10, 0x11][random(4)],
+                    _ => 0,
+                },
+                entry: None,
+            });
+            at += size + random(3000);
+        }
+        if kind == Scheme::Sgi && t.slots[1].is_some() {
+            [t.own.marks[ROOT], t.own.marks[SWAP]] = [[1, 0xffff], [0xffff, 1], [5, 3]][random(3)];
+        }
+        if kind == Scheme::Dos && t.slots[3].is_none() && at + 9000 < t.last {
+            let part = |kind: &str, start, size| Partition { start, size, kind: kind.into(), boot: false, uuid: Uuid([0; 16]), name: String::new(), attributes: 0, entry: None };
+            t.slots[3] = Some(part("5", at, 8000));
+            t.add_logical(part("83", at + 100, 1000)).unwrap();
+            t.add_logical(part("82", at + 1200, 1 + random(5000))).unwrap();
+        }
+        let mut f = tempfile("random");
+        f.set_len(sectors as u64 * 512).unwrap();
+        t.save(&mut f).unwrap_or_else(|e| panic!("{round} {kind:?}: {e}"));
+        // What a label says besides, which nobody here changes: names, speeds, and sizes.
+        let (sector, places): (usize, &[(usize, usize)]) = match kind {
+            Scheme::Sun => (0, &[(0, 128), (176, 188), (420, 432)]),
+            Scheme::Sgi => (0, &[(8, 24), (44, 72)]),
+            Scheme::Bsd => (usize::from(!in_first), &[(4, 40), (72, 132), (156, 160), (161, 164)]),
+            _ => (0, &[]),
+        };
+        let label = if in_first { 64 } else { 0 };
+        let mut m = bytes(&mut f, sector * 512, 512);
+        for &(from, to) in places {
+            if random(2) == 0 {
+                m[label + from..label + to].iter_mut().for_each(|b| *b = random(256) as u8);
+            }
+        }
+        if kind == Scheme::Bsd {
+            if !in_first && random(2) == 0 {
+                m[138] = m[138].max(8);
+            }
+            let words = |m: &[u8]| m.chunks_exact(2).fold([0; 2], |all, w| [all[0] ^ w[0], all[1] ^ w[1]]);
+            m[label + 136..label + 138].fill(0);
+            let sum = words(&m[label..label + 148 + 16 * usize::from(m[label + 138])]);
+            m[label + 136..label + 138].copy_from_slice(&sum);
+        } else if kind == Scheme::Sun {
+            m[510..].fill(0);
+            let sum = m.chunks_exact(2).fold([0; 2], |all, w| [all[0] ^ w[0], all[1] ^ w[1]]);
+            m[510..].copy_from_slice(&sum);
+        } else if kind == Scheme::Sgi {
+            m[504..508].fill(0);
+            let sum = m.chunks_exact(4).fold(0_u32, |all, w| all.wrapping_add(u32::from_be_bytes(w.try_into().unwrap())));
+            m[504..508].copy_from_slice(&sum.wrapping_neg().to_be_bytes());
+        }
+        f.seek(io::SeekFrom::Start(sector as u64 * 512)).unwrap();
+        f.write_all(&m).unwrap();
+
+        let t = load(&mut f, None).unwrap().unwrap();
+        t.changeable().unwrap();
+        // The sum at the end of an Alpha's sector is made again by whoever writes it.
+        let mut text = Vec::new();
+        dump(&mut text, &t, b"d", false).unwrap();
+        let said = String::from_utf8_lossy(&text).into_owned();
+        let new = made(sectors, &text);
+        let mut g = tempfile("restored");
+        g.set_len(sectors as u64 * 512).unwrap();
+        new.save(&mut g).unwrap_or_else(|e| panic!("{e}\n{said}"));
+        let back = load(&mut g, None).unwrap().unwrap();
+        let mut again = Vec::new();
+        dump(&mut again, &back, b"d", false).unwrap();
+        assert_eq!(said, String::from_utf8_lossy(&again), "round {round}");
+        if kind == Scheme::Dos {
+            continue;
+        }
+        let end = if in_first { 504 } else { 34 * 512 };
+        assert!(bytes(&mut f, 0, end) == bytes(&mut g, 0, end), "round {round}: other bytes from\n{said}");
+        let tail = (sectors - 60) * 512;
+        assert!(bytes(&mut f, tail, 60 * 512) == bytes(&mut g, tail, 60 * 512), "round {round}: another end from\n{said}");
+    }
+}
+#[cfg(test)]
+fn sfdisk_kind(i: usize) -> String {
+    let all = ["", "S", "U"];
+    kind(Scheme::Gpt, all[i]).unwrap()
+}
+#[cfg(test)]
+fn random_uuid() -> Uuid {
+    random().unwrap()
+}
+
+/// A start that the table cannot keep, or that is the label's, is refused. Those that the system
+/// of the table has there itself are taken, and no default is there.
+#[test]
+fn a_script_keeps_starts_and_the_label() {
+    let run = |text: &str| {
+        let talk = Talk { out: &mut io::sink(), quiet: true, terminal: false, found: &mut Found::default() };
+        let done = script([409600, 512], None, Plan::Replace(None), b"d", &mut text.as_bytes(), talk).unwrap();
+        done.map(|done| done.table.unwrap().parts().map(|(i, p)| (i, p.start)).collect::<Vec<_>>())
+    };
+    for text in [
+        "label: sun\nstart=20480,size=100\n",
+        "label: bsd\nd1 : start=1,size=100\n",
+        "label: bsd\nd2 : start=0,size=100\n",
+        "label: bsd\nd1 : start=15,size=100\n",
+        "label: sgi\nd1 : start=0,size=100\n",
+        "label: gpt\ngeometry: 25/255/63\n,10\n",
+        "label: sun\nlabel-bytes: 0x1fc=dead\n,10\n",
+    ] {
+        assert_eq!(run(text), None, "{text}");
+    }
+    let all = [
+        ("label: sun\n,100\n", vec![(1, 16065)]),
+        ("label: sun\ngeometry: 100/4/32\nd1 : start=20480,size=100\n", vec![(1, 20480)]),
+        ("label: sun\nd1 : start=0,size=100\n", vec![(1, 0)]),
+        ("label: bsd\n,100\n", vec![(1, 16), (3, 0)]),
+        ("label: bsd\nd1 : start=0,size=100\n", vec![(1, 0), (3, 0)]),
+        ("label: bsd\nd3 : start=0,size=409600\n", vec![(3, 0)]),
+        ("label: sgi\n,100\n", vec![(1, 16065)]),
+        ("label: sgi\nd9 : start=0,size=4096,type=0\nd11 : start=0,size=401625,type=6\n", vec![(9, 0), (11, 0)]),
+    ];
+    for (text, expected) in all {
+        assert_eq!(run(text), Some(expected), "{text}");
+    }
+}
+
 /// The layout that `dos.rs` calls a hole: the first record holds only a link.
 #[test]
 fn a_boot_record_with_only_a_link_is_not_free() {
@@ -1402,7 +1659,7 @@ fn a_boot_record_with_only_a_link_is_not_free() {
     t.slots.push(Some(part("83", 36864, 8192)));
     t.records = vec![22528];
     t.chain = vec![22528, 34816];
-    let areas = unused(&t);
+    let areas = unused(&t, &tempfile("hole")).unwrap();
     assert!(areas.iter().any(|&(at, len)| at < 34816 && at + len == 34816), "{areas:?}");
     assert!(!areas.iter().any(|&(at, len)| (at..at + len).contains(&34816)), "{areas:?}");
 }

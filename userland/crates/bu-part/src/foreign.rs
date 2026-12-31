@@ -20,12 +20,14 @@ use std::{
 mod amiga;
 mod atari;
 mod bsd;
+mod headers;
 mod mac;
 mod pc98;
 mod sgi;
 mod sun;
 pub use atari::{LOGICAL, START};
 pub use bsd::Drive;
+pub use headers::Headers;
 pub use mac::{BOOTSTRAP, MAP};
 pub use pc98::HIDDEN;
 pub use sgi::{BOOT_FILE, HEADER, LENGTH as HEADER_LENGTH, ROOT, SWAP, VOLUME};
@@ -53,6 +55,13 @@ pub struct Own {
     pub shape: [usize; 3],
     /// The first and the last sector of the partition that a BSD label is in.
     pub slice: Option<[usize; 2]>,
+    /// The sector of the disk that a BSD label counts from.
+    pub base: usize,
+    /// The partition, counted from 0, that a new label has by itself, and that a line of a
+    /// script for it replaces.
+    pub made: Option<usize>,
+    /// Fields of the label come from a script, also those of partitions that are to come.
+    is_given: bool,
     /// The partitions, counted from 0, that an SGI table starts from and swaps on. Another
     /// number than one of a partition stands for none.
     pub marks: [usize; 2],
@@ -210,13 +219,77 @@ impl Table {
         Ok(t)
     }
 
+    /// The first sector behind the label and the code to start from that belongs to it. No
+    /// partition starts before it by default.
+    ///
+    /// NetBSD's disklabel(5) has a field for the size of the boot area at the start, which is 8192
+    /// bytes, and FreeBSD's bsdlabel(8) says that the first 16 sectors are reserved. On a Sun and
+    /// on an SGI disk the label is in the first sector, and what starts the machine behind it.
+    pub fn free_from(&self) -> usize {
+        let boot = 8192_usize.div_ceil(self.sector);
+        match self.scheme {
+            Scheme::Bsd => {
+                let start = self.own.slice.map_or(0, |slice| slice[0]);
+                let label = self.own.at / self.sector + 1 - self.own.base;
+                self.first.max(start + boot).max(label)
+            }
+            Scheme::Sun => self.first.max(boot),
+            Scheme::Sgi => self.first.max(1),
+            _ => self.first,
+        }
+    }
+    /// The files in the volume header of an SGI disk, as first sectors and ends.
+    pub(super) fn files(&self) -> Vec<(usize, usize)> {
+        match self.scheme {
+            Scheme::Sgi => sgi::files(self),
+            _ => Vec::new(),
+        }
+    }
+    /// Whether a sector is one of the label, or of what belongs to it.
+    pub fn is_own(&self, at: usize) -> bool {
+        at < self.free_from() || self.files().iter().any(|(from, to)| (*from..*to).contains(&at))
+    }
+    /// Whether a partition in slot I can start in such a sector, since the system that the
+    /// table is of does so itself, and leaves the label alone.
+    pub fn may_cover(&self, i: usize, p: &Partition) -> bool {
+        let start = self.own.slice.map_or(0, |slice| slice[0]);
+        self.stands_for_all(i, p)
+            || match self.scheme {
+                Scheme::Bsd => i == 0 && p.start == start,
+                Scheme::Sgi => i == 8 && p.kind == sgi::HEADER && p.start == 0,
+                // Oracle's guides have root file systems there, which spare the first block.
+                Scheme::Sun => p.start == 0,
+                _ => false,
+            }
+    }
+    /// What to know about partition I, counted from 1, that starts in the label's sectors.
+    pub fn warning(&self, i: usize) -> Option<String> {
+        let p = self.slots.get(i - 1)?.as_ref().filter(|p| self.is_own(p.start))?;
+        let what = match self.scheme {
+            Scheme::Sun => "the Sun disk label and the boot block are",
+            Scheme::Sgi => "the SGI volume header is",
+            Scheme::Bsd => "the BSD disk label and its boot code are",
+            _ => return None,
+        };
+        let name = match self.scheme {
+            Scheme::Bsd => char::from(b'a' + (i - 1) as u8).to_string(),
+            _ => i.to_string(),
+        };
+        Some(format!("Partition {name} starts at sector {}, where {what}. Swap space and most file systems overwrite what is there.", p.start))
+    }
+    /// Whether the sectors of a partition are not free for others. One that stands for the
+    /// whole disk leaves them, but for that of a BSD label with a type, which has a file system.
+    pub fn takes_room(&self, i: usize, p: &Partition) -> bool {
+        !self.stands_for_all(i, p) || self.scheme == Scheme::Bsd && p.kind != "0"
+    }
+
     /// Whether a partition stands for the whole disk, or for free space, and may overlap others.
     pub fn stands_for_all(&self, i: usize, p: &Partition) -> bool {
         match self.scheme {
             Scheme::Sun => matches!(p.kind.as_str(), "0" | "5"),
             Scheme::Sgi => p.kind == sgi::VOLUME,
-            // parted's label has no such custom.
-            Scheme::Bsd if self.own.label != 0 => false,
+            // parted's label has no such custom, but that of a BSD system has it here too.
+            Scheme::Bsd if self.own.label != 0 => matches!(i, 2 | 3) && p.start == 0 && p.size >= self.all(),
             // The fourth one is the whole disk, where the third one is only a part of it.
             Scheme::Bsd if self.own.slice == Some([p.start, p.last()]) => true,
             Scheme::Bsd => i == 2 || i == 3 && p.kind == "0" && (p.start, p.size) == (0, self.all()),
@@ -340,7 +413,7 @@ impl Table {
         let step = self.step();
         // The header of an SGI disk has a partition of its own.
         let least = if self.scheme == Scheme::Sgi { sgi::LENGTH } else { 0 };
-        let areas = self.left(self.stop()).into_iter();
+        let areas = self.left(self.free_from(), self.stop()).into_iter();
         areas
             .map(|(from, to)| (from.max(least).next_multiple_of(step), to))
             .filter_map(|(from, to)| Some((from, to.checked_sub(from).filter(|n| *n > 0)?)))
@@ -441,16 +514,17 @@ impl Table {
         }
     }
 
-    /// The areas that no partition has, as first sectors and ends, up to END.
-    fn left(&self, end: usize) -> Vec<(usize, usize)> {
+    /// The areas from sector AT up to END that no partition has, as first sectors and ends.
+    fn left(&self, mut at: usize, end: usize) -> Vec<(usize, usize)> {
         let mut used: Vec<_> = self
             .parts()
-            .filter(|(i, p)| p.size > 0 && !self.stands_for_all(i - 1, p))
+            .filter(|(i, p)| p.size > 0 && self.takes_room(i - 1, p))
             .map(|(_, p)| (p.start, p.start + p.size))
+            .chain(self.files())
             .collect();
         used.sort_unstable();
         used.push((end, end));
-        let (mut at, mut found) = (self.first, Vec::new());
+        let mut found = Vec::new();
         for (start, stop) in used {
             if start.min(end) > at {
                 found.push((at, start.min(end)))

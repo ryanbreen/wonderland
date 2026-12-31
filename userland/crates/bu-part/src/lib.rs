@@ -505,7 +505,7 @@ impl Table {
         self.validate()?;
         // Only a GPT can end before the disk does, with its second copy.
         let sectors = bu_probe::size(f)? as usize / self.sector;
-        if self.sectors != sectors && !(self.displaced && self.sectors < sectors) {
+        if self.own.base + self.sectors != sectors && !(self.displaced && self.sectors < sectors) {
             return Err(invalid());
         }
         dos::check(f, self)?;

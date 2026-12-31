@@ -529,6 +529,10 @@ impl Session {
         if let Err(text) = add(table, new, part, cylinder) {
             return talk.error(text);
         }
+        let new = table.parts().find(|(i, p)| p.start == span[0] as usize && !table.stands_for_all(i - 1, p));
+        if let Some(text) = new.and_then(|(i, _)| table.warning(i)) {
+            talk.warn(text)?;
+        }
         self.systems.retain(|(at, _)| *at != span[0] as usize);
         self.systems.push((span[0] as usize, system));
         self.write()

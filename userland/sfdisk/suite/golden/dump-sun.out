@@ -3,6 +3,7 @@ device: sun
 unit: sectors
 grain: 512
 sector-size: 512
+geometry: 4/4/32
 
 sun1 : start=           0, size=         255, type=83
 sun2 : start=         256, size=         127, type=3, attrs="u "

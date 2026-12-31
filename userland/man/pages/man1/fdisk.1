@@ -189,13 +189,18 @@ of sectors are not supported, and neither are
 \-\-noauto\-pt, \-\-cylinders, \-\-heads, and \-\-sectors.
 .PP
 A Sun table has 8 partitions, an SGI one 16, and a BSD label up to 16, by letters. A partition of a
-Sun table starts on a cylinder. A Sun or SGI label with a wrong checksum is no label. A size
+Sun table starts on a cylinder, and another start is asked for again. No partition starts by default
+where the label is, or the code to start from that belongs to it. A start that is typed there is refused, but for
+those that the system of the table has there itself, such as partition a of a BSD label at 0, and fdisk
+then says what lies there. A Sun or SGI label with a wrong checksum is no label. A size
 is exact in all of them: +10M makes a partition of 10 MiB, where the reference makes some a sector
 larger. A new SGI partition starts behind the volume header. A Sun disk with more cylinders
 than its label can count gets more sectors for each track. A type, a flag, or a name that such a table can't
 have is refused. In an SGI volume header, the
 file sgilabel is not written, and in a BSD label, i shows a partition and does not install the code
-that starts the system, which needs the files of a BSD system.
+that starts the system, which needs the files of a BSD system. A BSD label in a partition of a DOS disk counts
+from the start of the disk or from that of the partition. Its partition c says which: fdisk shows and
+changes the label in the way that it has, and only shows one whose c is neither.
 .PP
 A type that is not known leaves the partition as it was, where the reference may
 set type 0, which stands for no partition. A UUID that another partition has is

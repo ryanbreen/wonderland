@@ -74,6 +74,12 @@ fn file(m: &[u8], i: usize) -> Option<(usize, usize, String)> {
     (!name.is_empty()).then(|| (be32(e, 8), be32(e, 12), name))
 }
 
+/// The sectors of the files, as first ones and ends.
+pub(super) fn files(t: &Table) -> Vec<(usize, usize)> {
+    let all = (0..MOST).filter_map(|i| file(&t.own.body, i));
+    all.filter(|(_, bytes, _)| *bytes > 0).map(|(start, bytes, _)| (start, start + bytes.div_ceil(t.sector))).collect()
+}
+
 pub(super) fn write(t: &Table) -> Vec<u8> {
     let mut m = t.own.body.clone();
     for (at, mark) in [(4, t.own.marks[ROOT]), (6, t.own.marks[SWAP])] {
@@ -190,6 +196,13 @@ impl Table {
         }
         new
     }
+    /// The names of the files in the header of an SGI disk.
+    pub fn file_names(&self) -> Vec<String> {
+        match self.scheme {
+            Scheme::Sgi => (0..MOST).filter_map(|i| file(&self.own.body, i)).map(|file| file.2).collect(),
+            _ => Vec::new(),
+        }
+    }
     /// The name of the file that an SGI machine starts.
     pub fn boot_file(&self) -> String {
         text(&self.own.body[8..24])
@@ -224,7 +237,7 @@ pub(super) fn problems(t: &Table) -> Vec<String> {
             }
         }
     }
-    for (from, to) in t.left(t.stop()) {
+    for (from, to) in t.left(t.first, t.stop()) {
         found.push(format!("Unused gap of {:8} sectors: sectors {from:8}-{}", to - from, to - 1));
     }
     let marked = |mark: usize| t.slots.get(t.own.marks[mark]).and_then(Option::as_ref);

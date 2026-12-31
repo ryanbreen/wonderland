@@ -214,9 +214,6 @@ impl Disk {
             self.count(table, told.map(|told| told.map(|n| n as u64)));
             table.count_by(table.geometry);
             table.show_files();
-            if table.scheme == Scheme::Bsd {
-                table.spare_label();
-            }
         }
         self.seen = reading.state().clone();
         self.spans = reading.table.as_ref().map(Table::spans).unwrap_or_default();

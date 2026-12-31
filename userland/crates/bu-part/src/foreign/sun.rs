@@ -165,7 +165,7 @@ pub(super) fn problems(t: &Table) -> Vec<String> {
             }
         }
     }
-    for (from, to) in t.left(t.stop()) {
+    for (from, to) in t.left(t.first, t.stop()) {
         found.push(format!("Unused gap - sectors {from}-{to}."));
     }
     found

@@ -148,7 +148,7 @@
     {"id": "toggle-no-words", "argv": ["-s", "disk", "toggle", "1"], "source": "gnu", "fixture": "gpt", "tree": ["disk"]},
     {"id": "free-early", "argv": ["-s", "disk", "unit", "s", "print", "free"], "source": "manual", "fixture": "gpt-early", "tree": ["disk"]},
     {"id": "others-print", "argv": ["-s", "sun", "unit", "s", "print", "select", "dvh", "print", "select", "bsd", "print", "select", "mac", "print", "select", "amiga", "print", "select", "atari", "print", "select", "pc98", "print"], "source": "gnu", "fixture": "others"},
-    {"id": "make-sun", "argv": ["-s", "-a", "none", "disk", "mklabel", "sun", "mkpart", "ext2", "0%", "50%", "mkpart", "linux-swap", "50%", "100%", "set", "1", "root", "on", "unit", "s", "print"], "source": "gnu", "fixture": "blank"},
+    {"id": "make-sun", "argv": ["-s", "-a", "none", "disk", "mklabel", "sun", "mkpart", "ext2", "0%", "50%", "mkpart", "linux-swap", "50%", "100%", "set", "1", "root", "on", "unit", "s", "print"], "source": "manual", "fixture": "blank"},
     {"id": "make-dvh", "argv": ["-s", "-a", "none", "disk", "mklabel", "dvh", "mkpart", "primary", "xfs", "2MiB", "100%", "set", "1", "root", "on", "unit", "s", "print"], "source": "gnu", "fixture": "blank-large"},
     {"id": "make-bsd", "argv": ["-s", "-a", "none", "disk", "mklabel", "bsd", "mkpart", "ext2", "128s", "255s", "mkpart", "linux-swap", "256s", "383s", "unit", "s", "print"], "source": "gnu", "fixture": "blank"},
     {"id": "make-mac", "argv": ["-s", "-a", "none", "disk", "mklabel", "mac", "mkpart", "one", "hfs+", "128s", "255s", "mkpart", "two", "ext2", "256s", "383s", "name", "2", "other", "unit", "s", "print"], "source": "gnu", "fixture": "blank", "tree": ["disk"]},

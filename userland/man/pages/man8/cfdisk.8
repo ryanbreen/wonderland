@@ -65,6 +65,8 @@ sfdisk script, W to save, and q to exit.
 .SH LIMITS
 Supported labels are GPT, of which a new one has 128 entries, DOS, SGI, and Sun. A disk with a BSD
 label can be edited, and fdisk(1) makes one. Script import is unavailable.
+A new partition starts behind the label and the code to start from that belongs to it. What u writes has
+the lines that sfdisk(8) needs to make a Sun, SGI, or BSD label the same again.
 A partition on a free row inside an extended one is a logical one, and one on
 another row is a primary one. The extended partition can't become smaller than its
 logical ones need. A DOS table whose boot record for a logical partition is

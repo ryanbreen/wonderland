@@ -220,7 +220,8 @@ A new msdos table gets code that a PC with a BIOS starts from, as does one that 
 changes. The code is Wonderland's own. It loads the first sector of the partition with the flag boot and starts it,
 or says why it can't. Other code stays, and that of an old table is replaced by mklabel. A new gpt has none.
 .PP
-Partitions of sun, amiga, and pc98 disks are whole cylinders. The number of an amiga partition is its place in the list, so those behind a
+Partitions of sun, amiga, and pc98 disks are whole cylinders. One of a bsd disk starts behind the first 8 KiB, which are
+for the label and the code to start from. One of a sun disk can start with the disk, as its file systems spare the label, and parted warns of it. The number of an amiga partition is its place in the list, so those behind a
 deleted one move up. The extended partition of an atari disk has the number 0, and can be deleted
 and made again, but not changed. The map partition of a mac disk stays. On a dvh disk, rm of the
 volume header deletes the files in it. Where a pc98 partition is depends on the heads and sectors of

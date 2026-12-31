@@ -344,7 +344,20 @@ pub fn is_free(t: &Table, at: usize, logical: bool) -> bool {
         return t.record_for(at).is_some();
     }
     let mut used = t.parts().filter(|(i, p)| !t.is_logical(i - 1) && !t.stands_for_all(i - 1, p));
-    (t.first..=t.last).contains(&at) && !used.any(|(_, p)| (p.start..=p.last()).contains(&at))
+    (t.first..=t.last).contains(&at) && !t.is_own(at) && !used.any(|(_, p)| (p.start..=p.last()).contains(&at))
+}
+/// Whether a partition has this sector, but for one that stands for the whole disk.
+pub fn is_taken(t: &Table, at: usize) -> bool {
+    t.parts().any(|(i, p)| !t.stands_for_all(i - 1, p) && (p.start..=p.last()).contains(&at))
+}
+/// Why partition P in slot I of a table that is neither DOS nor GPT cannot start where it does,
+/// if not because of another partition.
+pub fn misplaced(t: &Table, i: usize, p: &Partition) -> Option<String> {
+    let at = p.start;
+    if t.scheme == Scheme::Sun && at % t.step() != 0 {
+        return Some(format!("Start sector {at} is not the start of a cylinder, which has {} sectors.", t.step()));
+    }
+    (t.is_own(at) && !t.may_cover(i, p)).then(|| format!("Start sector {at} belongs to the disk label."))
 }
 pub const FLAGS: [&str; 3] = [
     "RequiredPartition",
@@ -385,7 +398,7 @@ fn attributes(s: &str) -> Result<usize> {
     Ok(value)
 }
 /// The names of attributes, or all of them as a number when one has no name.
-fn attribute_text(value: usize) -> String {
+pub fn attribute_text(value: usize) -> String {
     attribute_names(value).unwrap_or_else(|_| format!("0x{value:x}"))
 }
 fn attribute_names(value: usize) -> Result<String> {
@@ -525,10 +538,6 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str, u
         }
         Ok(made)
     };
-    if t.scheme == Scheme::Sun {
-        // A partition starts with a cylinder.
-        start = start.map(|at| at / t.step() * t.step());
-    }
     let Some(was) = was else {
         let made = match t.scheme {
             Scheme::Dos | Scheme::Gpt => new(t, slot, p, start, size)?,
@@ -538,6 +547,9 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str, u
     };
     let i = slot.ok_or_else(invalid)?;
     p.start = start.unwrap_or(p.start);
+    if let Some(why) = misplaced(t, i, &p).filter(|_| start.is_some() && p.start != was.start && !t.is_dos() && !t.is_gpt()) {
+        return Ok(Made::No(Some(why), INVALID));
+    }
     if let Some((size, _)) = size {
         p.size = size;
     } else if fill {
@@ -574,10 +586,20 @@ fn new_foreign(
         Some(i) if i < t.slots.len() => i,
         _ => return Ok(Made::No(None, RANGE)),
     };
-    let usual = t.usual_place(i, &p).filter(|(at, _)| t.stands_for_all(i, &p) || is_free(t, *at, false));
+    // The line for a partition that a new label has by itself takes its place.
+    let made = slot.is_some() && t.own.made == Some(i);
+    if made {
+        t.slots[i] = None;
+    }
+    let usual = t.usual_place(i, &p).filter(|(at, _)| *at == 0 || is_free(t, *at, false));
+    (p.start, p.size) = (start.unwrap_or(0), size.unwrap_or(0));
     p.start = match start {
-        Some(at) if is_free(t, at, false) || t.stands_for_all(i, &p) && at <= t.last => at,
-        Some(at) => return Made::no(format!("Start sector {at} out of range."), RANGE),
+        Some(at) if t.stands_for_all(i, &p) && at <= t.last => at,
+        Some(at) => match misplaced(t, i, &p) {
+            Some(why) => return Made::no(why, RANGE),
+            None if (t.first..=t.last).contains(&at) && !is_taken(t, at) => at,
+            None => return Made::no(format!("Start sector {at} out of range."), RANGE),
+        },
         None => match usual.or_else(|| t.areas().into_iter().find(|(_, n)| *n >= size.unwrap_or(1))) {
             Some((at, _)) => at,
             None => return Made::no(full(t), NO_SPACE),
@@ -596,6 +618,13 @@ fn new_foreign(
     let slot = t.slots.get_mut(i).filter(|slot| slot.is_none());
     *slot.ok_or_else(invalid)? = Some(p);
     t.validate()?;
+    if made {
+        t.own.made = None;
+    }
+    // One that takes its place by custom is no surprise.
+    if let Some(text) = t.warning(i + 1).filter(|_| start.is_some()) {
+        paint::warn(&text)?;
+    }
     Ok(Made::Number(i + 1))
 }
 /// Give the new partition P its place: the one asked for, or the default.
@@ -754,6 +783,15 @@ fn unescaped(text: &str) -> Option<String> {
     bytes.extend(rest.bytes());
     String::from_utf8(bytes).ok()
 }
+/// The lines of a dump that its table needs besides those of every table. What no script can
+/// hold is told.
+pub fn headers(t: &Table) -> Result<Vec<(&'static str, String)>> {
+    let names: Vec<_> = t.file_names().iter().map(|name| plain(name)).collect();
+    if !names.is_empty() {
+        paint::warn(&format!("A script does not hold the files in the volume header: {}. Keep a copy of the sectors before the first partition too.", names.join(", ")))?;
+    }
+    t.headers()
+}
 pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<()> {
     let grain = Some(t.grain() * t.sector).filter(|&grain| grain != 1 << 20);
     if json {
@@ -830,6 +868,9 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
             writeln!(out, "grain: {grain}")?
         }
         writeln!(out, "sector-size: {}", t.sector)?;
+        for (key, value) in headers(t)? {
+            writeln!(out, "{key}: {value}")?
+        }
         if t.parts().next().is_some() {
             writeln!(out)?
         }
@@ -857,7 +898,7 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                     )?
                 }
                 if p.attributes != 0 {
-                    write!(out, ", attrs=\"{}\"", attribute_names(p.attributes)?)?
+                    write!(out, ", attrs=\"{}\"", attribute_text(p.attributes))?
                 }
             }
             writeln!(out)?
@@ -1724,9 +1765,9 @@ fn heading(out: &mut impl Write, path: &[u8]) -> Result<()> {
 /// go into each area.
 pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
     let grain = t.grain();
-    let used = t.parts().filter(|(i, p)| p.size > 0 && !t.is_logical(i - 1) && !t.stands_for_all(i - 1, p));
+    let used = t.parts().filter(|(i, p)| p.size > 0 && !t.is_logical(i - 1) && t.takes_room(i - 1, p));
     let taken = used.map(|(_, p)| (p.start, p.start + p.size)).collect();
-    let first = t.begin().next_multiple_of(grain);
+    let first = t.begin().max(t.free_from()).next_multiple_of(grain);
     let mut found = between(taken, first, t.last + 1, grain, |end| end);
     found.retain(|&(start, n)| n >= grain || start + n <= t.last);
     found

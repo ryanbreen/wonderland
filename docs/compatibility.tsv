@@ -395,7 +395,7 @@ od	GNU Coreutils	9.7	coreutils 9.7-3	35	https://ftp.gnu.org/gnu/coreutils/	unkno
 openssl	OpenSSL	3.5.10	openssl 3.5.10-1~deb13u1	856	https://openssl-library.org/news/	unknown	0	macos 1 (unknown)	3.5.10	openssl 3.5.10-1~deb13u1	same
 openvt	kbd	none	none	0	https://www.kernel.org/pub/linux/utils/kbd/	unknown	6	none	2.7.1	kbd 2.7.1-2	not compared
 parted	GNU Parted	3.6	parted 3.6-5+deb13u1	129	https://ftp.gnu.org/gnu/parted/	unknown	25	none	3.6	parted 3.6-5+deb13u1	same
-partprobe	GNU Parted	3.6	parted 3.6-5+deb13u1	7	https://ftp.gnu.org/gnu/parted/	unknown	1	none	3.6	parted 3.6-5+deb13u1	same
+partprobe	GNU Parted	3.6	parted 3.6-5+deb13u1	8	https://ftp.gnu.org/gnu/parted/	unknown	1	none	3.6	parted 3.6-5+deb13u1	same
 partx	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	48	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 passwd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	12	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 paste	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

@@ -9,7 +9,7 @@ use bu_part::{Part, Partition, Scheme, Table};
 /// those outside.
 pub fn shown(shape: &Shape, table: &Table, logical: bool) -> Vec<Free> {
     if is_foreign(table) {
-        return areas(table, logical, table.first as u64, false);
+        return areas(table, logical, least(table), false);
     }
     gaps(shape, table, logical, [table.first as u64, table.last as u64])
 }
@@ -17,6 +17,15 @@ pub fn shown(shape: &Shape, table: &Table, logical: bool) -> Vec<Free> {
 /// Whether the table is that of another computer than a PC.
 fn is_foreign(table: &Table) -> bool {
     !table.is_gpt() && !table.is_dos()
+}
+
+/// The first sector that a partition of another computer's table can have. The file systems of a
+/// Sun spare its label, so that a user who names its cylinder gets it.
+fn least(table: &Table) -> u64 {
+    match table.scheme {
+        Scheme::Sun => table.first as u64,
+        _ => table.free_from() as u64,
+    }
 }
 
 /// The partition that holds the logical ones.
@@ -100,12 +109,12 @@ pub fn room(shape: &Shape, table: &Table, part: Part) -> Room {
         // other starts in its place.
         let low = match (table.scheme, part) {
             (Scheme::Sgi, Part::Primary) => table.begin(),
-            _ => table.first,
+            _ => least(table) as usize,
         };
         let outer = outer(table).filter(|_| logical).map_or(0, |p| p.start as u64);
         return Room {
             free: areas(table, logical, low as u64, true),
-            shown: areas(table, logical, table.first as u64, false),
+            shown: areas(table, logical, least(table), false),
             used,
             sectors: shape.sectors,
             outer,
@@ -185,7 +194,7 @@ fn is_first(table: &Table, start: u64) -> bool {
 
 /// The sectors of the partitions in the extended one, or of the others, in their order.
 fn used(table: &Table, logical: bool) -> Vec<Free> {
-    let is_one = |i: usize, p| (table.part(i) == Part::Logical) == logical && !table.stands_for_all(i, p);
+    let is_one = |i: usize, p| (table.part(i) == Part::Logical) == logical && table.takes_room(i, p);
     let parts = table.parts().filter(|(i, p)| is_one(i - 1, p));
     let apart = table.xgm().filter(|_| !logical);
     let all = parts.map(|(_, p)| p).chain(apart);

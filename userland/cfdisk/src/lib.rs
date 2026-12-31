@@ -166,6 +166,9 @@ fn dump(table: &Table, path: &OsStr) -> Result<()> {
             writeln!(script, "table-length: {}", table.slots.len())?;
         }
     }
+    for (key, value) in sfdisk::headers(table)? {
+        writeln!(script, "{key}: {value}")?;
+    }
     for (index, part) in table.parts() {
         write!(
             script,
@@ -193,30 +196,7 @@ fn dump(table: &Table, path: &OsStr) -> Result<()> {
                 script.push(b'"');
             }
             if part.attributes != 0 {
-                if part.attributes & 0x0000_ffff_ffff_fff8 != 0 {
-                    return Err(Error::other("cannot export reserved GPT attributes"));
-                }
-                let mut attrs = Vec::new();
-                for (bit, name) in [
-                    "RequiredPartition",
-                    "NoBlockIOProtocol",
-                    "LegacyBIOSBootable",
-                ]
-                .iter()
-                .enumerate()
-                {
-                    if part.attributes & (1 << bit) != 0 {
-                        attrs.push(name.to_string());
-                    }
-                }
-                let bits = (48..64)
-                    .filter(|i| part.attributes & (1 << i) != 0)
-                    .map(|i| i.to_string())
-                    .collect::<Vec<_>>();
-                if !bits.is_empty() {
-                    attrs.push(format!("GUID:{}", bits.join(",")));
-                }
-                write!(script, ", attrs=\"{}\"", attrs.join(" "))?;
+                write!(script, ", attrs=\"{}\"", sfdisk::attribute_text(part.attributes))?;
             }
         }
         writeln!(script)?;

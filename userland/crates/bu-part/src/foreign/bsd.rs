@@ -55,6 +55,11 @@ fn alpha(m: &[u8]) -> u64 {
     words.fold(0, |all, b| all.wrapping_add(u64::from_le_bytes(b.try_into().unwrap())))
 }
 
+/// How many partitions the label says that it has.
+pub(super) fn count(t: &Table) -> usize {
+    le16(&t.own.body[t.own.label..], 138)
+}
+
 pub(super) fn begin(t: &mut Table) {
     t.first = 0;
     t.own.at = t.sector;
@@ -68,6 +73,7 @@ pub(super) fn begin(t: &mut Table) {
     t.own.body = m;
     let whole = t.own.slice.map_or([0, t.all()], |[first, last]| [first, last + 1 - first]);
     t.slots[2] = Some(partition(whole[0], whole[1], "0".into()));
+    t.own.made = Some(2);
 }
 
 fn fill(b: &mut [u8], sector: usize, [cylinders, heads, track]: [usize; 3], all: usize) {
@@ -116,7 +122,7 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
     let used = t.parts().last().map_or(0, |(i, _)| i);
     let was = (0..had.min(t.slots.len())).rfind(|i| long(b, FIXED + ENTRY * i) > 0).map_or(0, |i| i + 1);
     // parted counts those that are there, and fdisk never fewer than there were.
-    let count = if t.own.label == 0 || used == was { used.max(had) } else { used };
+    let count = if t.own.label == 0 || used == was || t.own.is_given { used.max(had) } else { used };
     for (i, slot) in t.slots.iter().enumerate() {
         let e = &mut b[FIXED + ENTRY * i..][..ENTRY];
         let is_there = i < had && long(e, 0) > 0;
@@ -126,7 +132,7 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
             }
             continue;
         };
-        if !is_there {
+        if !is_there && !t.own.is_given {
             e.fill(0);
         }
         put32(e, 0, p.size);
@@ -149,7 +155,8 @@ pub(super) fn write(t: &Table) -> Vec<u8> {
 pub(super) fn validate(t: &Table) -> Result<()> {
     let b = &t.own.body[t.own.label..];
     let had = le16(b, 138);
-    let used = t.parts().last().map_or(0, |(i, _)| i);
+    // A script gives all of a new label, which has nothing else.
+    let used = if t.own.is_given { 0 } else { t.parts().last().map_or(0, |(i, _)| i) };
     for i in had..used {
         if b[FIXED + ENTRY * i..][..ENTRY].iter().any(|b| *b != 0) {
             let name = char::from(b'a' + i as u8);
@@ -218,15 +225,12 @@ impl Table {
         self.own.body = m;
         (self.own.at, self.own.label) = (0, SPARE);
         self.slots = vec![None; 8];
-        self.first = 1;
-    }
-    /// Leave the sectors up to a BSD label to it, so that no file system of a new partition
-    /// takes them.
-    pub fn spare_label(&mut self) {
-        self.first = self.first.max(self.own.at / self.sector + 1);
+        self.own.made = None;
     }
 
-    /// The label in a partition of a DOS table, from sector FIRST through LAST.
+    /// The label in a partition of a DOS table, from sector FIRST through LAST. Its partitions
+    /// count from the start of the disk or from that of the partition, and the third one, which
+    /// stands for all of it, says which. FreeBSD's bsdlabel(8) shows one that starts at 0 there.
     pub fn load_nested(f: &mut File, sector: usize, slice: [usize; 2]) -> Result<Option<Self>> {
         let sectors = bu_probe::size(f)? as usize / sector;
         if slice[1] >= sectors || place(f, slice[0], sector, slice[1] + 1)?.is_none() {
@@ -235,6 +239,26 @@ impl Table {
         let mut t = Self::empty(sectors, Scheme::Bsd, sector)?;
         t.loaded = true;
         load(f, &mut t, slice[0])?;
+        let [first, last] = slice;
+        let length = last + 1 - first;
+        match t.slots[2].as_ref().map(|c| (c.start, c.size)) {
+            // One for the whole disk is larger than any partition of it.
+            _ if first == 0 => {}
+            Some((start, size)) if start == first || start == 0 && size > length => {}
+            Some((0, size)) if size == length => {
+                t.own.base = first;
+                t.sectors -= first;
+                t.own.slice = Some([0, length - 1]);
+                [t.first, t.last] = [0, length - 1];
+                t.notes.push("The partitions of this BSD disklabel count from the start of the partition that it is in, and are shown so.".into());
+                return Ok(Some(t));
+            }
+            _ if t.hidden.is_none() => {
+                t.hidden = Some("partition c of the BSD disk label is neither the partition that it is in nor the disk, so where the others start cannot be told; it can only be replaced by a new table, not changed");
+                t.notes.push("Partition c of the BSD disklabel does not say where the others count from. It can only be shown.".into());
+            }
+            _ => {}
+        }
         t.own.slice = Some(slice);
         [t.first, t.last] = slice;
         Ok(Some(t))
@@ -295,6 +319,50 @@ mod tests {
         put(&mut f, 2049, 140, b"x");
         let t = Table::load_nested(&mut f, 512, slice).unwrap().unwrap();
         assert!(t.changeable().is_err());
+    }
+
+    /// The third partition says where the others count from. The label itself is behind the first
+    /// sector of the partition that it is in, whatever it says.
+    #[test]
+    fn the_third_partition_says_where_a_label_counts_from() {
+        let slice = [100000, 299999];
+        let label = |c: (usize, usize)| {
+            let mut f = image("bsd-counts", 409600, |_| ());
+            Table::new_nested(409600, 512, slice).unwrap().save(&mut f).unwrap();
+            let mut m = read(&mut f, 100001 * 512, 512).unwrap();
+            m[FIXED..].fill(0);
+            for (i, (start, size, kind)) in [(16, 1000, 7), (0, 0, 0), (c.0, c.1, 0)].into_iter().enumerate() {
+                put32(&mut m, FIXED + ENTRY * i, size);
+                put32(&mut m, FIXED + ENTRY * i + 4, start);
+                m[FIXED + ENTRY * i + 12] = kind;
+            }
+            put16(&mut m, 138, 8);
+            put16(&mut m, 136, 0);
+            let check = sum(&m, 8);
+            put16(&mut m, 136, check);
+            put(&mut f, 100001, 0, &m);
+            f
+        };
+        let mut f = label((0, 200000));
+        let mut t = Table::load_nested(&mut f, 512, slice).unwrap().unwrap();
+        assert_eq!((t.own.base, t.first, t.last, t.notes.len()), (100000, 0, 199999, 1));
+        assert_eq!(t.areas()[0], (1016, 198984));
+        t.slots[1] = Some(partition(5000, 195000, "1".into()));
+        t.save(&mut f).unwrap();
+        let m = read(&mut f, 100001 * 512, 512).unwrap();
+        assert_eq!([0, 4].map(|at| long(&m, FIXED + ENTRY + at)), [195000, 5000]);
+        t.slots[1].as_mut().unwrap().size += 1;
+        assert!(t.save(&mut f).is_err());
+        assert!(read(&mut f, 512, 512).unwrap().iter().all(|b| *b == 0));
+        // One for the whole disk, or for the partition as the disk counts.
+        for c in [(0, 409600), (100000, 200000)] {
+            let t = Table::load_nested(&mut label(c), 512, slice).unwrap().unwrap();
+            assert_eq!((t.own.base, t.first, t.changeable().is_ok()), (0, 100000, true), "{c:?}");
+        }
+        for c in [(0, 0), (0, 5000), (16, 200000)] {
+            let t = Table::load_nested(&mut label(c), 512, slice).unwrap().unwrap();
+            assert!(t.changeable().is_err(), "{c:?}");
+        }
     }
 
     #[test]

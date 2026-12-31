@@ -109,7 +109,7 @@ pub(super) fn load(f: &mut File, t: &mut Table) -> Result<()> {
 /// The free areas, as entries.
 fn free(t: &Table) -> Vec<Partition> {
     const MOST: usize = u32::MAX as usize;
-    let areas = t.left(t.sectors).into_iter().filter(|area| area.0 <= MOST);
+    let areas = t.left(t.first, t.sectors).into_iter().filter(|area| area.0 <= MOST);
     areas
         .map(|(from, to)| Partition { name: "Extra".into(), ..partition(from, (to - from).min(MOST), FREE.into()) })
         .collect()

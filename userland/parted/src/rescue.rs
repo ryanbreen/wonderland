@@ -60,7 +60,7 @@ pub fn search(
     // Of what the user has seen, and what the partitions have, nothing is offered.
     let mut taken: Vec<Free> = table
         .parts()
-        .filter(|(i, p)| table.part(i - 1) != Part::Extended && !table.stands_for_all(i - 1, p))
+        .filter(|(i, p)| table.part(i - 1) != Part::Extended && table.takes_room(i - 1, p))
         .map(|(_, p)| [p.start as u64, p.last() as u64])
         .collect();
     let outer = table.extended().map(|(_, p)| [p.start as u64, p.last() as u64]);
