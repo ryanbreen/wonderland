@@ -97,6 +97,21 @@ pub fn four(stream: &mut (impl Read + Write), to: Place, user: &[u8]) -> io::Res
 /// Version 5, with the login of RFC 1929. The proxy hears the login only if
 /// it asks for one.
 pub fn five(stream: &mut (impl Read + Write), to: Place, login: Option<Login>) -> io::Result<()> {
+    ask(stream, 1, to, login)?;
+    answer(stream)
+}
+/// Have a proxy of version 5 listen at a place of its own, for one connection. Once it listens,
+/// `answer` waits until that has come.
+pub fn listen(stream: &mut (impl Read + Write), at: Place, login: Option<Login>) -> io::Result<()> {
+    ask(stream, 2, at, login)?;
+    answer(stream)
+}
+fn ask(
+    stream: &mut (impl Read + Write),
+    command: u8,
+    to: Place,
+    login: Option<Login>,
+) -> io::Result<()> {
     let methods: &[u8] = match login {
         Some(_) => &[0, 2],
         None => &[0],
@@ -124,7 +139,7 @@ pub fn five(stream: &mut (impl Read + Write), to: Place, login: Option<Login>) -
         ([5, _], _) => {}
         _ => return Err(Refusal::Reply.into()),
     }
-    let mut ask = vec![5, 1, 0];
+    let mut ask = vec![5, command, 0];
     let port = match to {
         Place::Address(to) => {
             ask.push(if to.is_ipv4() { 1 } else { 4 });
@@ -139,7 +154,10 @@ pub fn five(stream: &mut (impl Read + Write), to: Place, login: Option<Login>) -
     };
     ask.extend(port.to_be_bytes());
     stream.write_all(&ask)?;
-    stream.flush()?;
+    stream.flush()
+}
+/// Read a reply of version 5, which says whether what was asked for is there.
+pub fn answer(stream: &mut (impl Read + Write)) -> io::Result<()> {
     let mut reply = [0; 4];
     stream.read_exact(&mut reply)?;
     if reply[0] != 5 {
@@ -230,6 +248,15 @@ mod tests {
             })
             .unwrap(),
             b"\x05\x02\0\x02\x01\x02me\x02pw\x05\x01\0\x03\x04host\x01\xbb"
+        );
+        // Listening has a reply of its own, before the one for the connection.
+        assert_eq!(
+            run(&[b"\x05\0", &done[..], &named[..]].concat(), |s| {
+                listen(s, four_address, None)?;
+                answer(s)
+            })
+            .unwrap(),
+            b"\x05\x01\0\x05\x02\0\x01\xc0\0\x02\x01\0\x50"
         );
         // A method that was not offered, a wrong password, and a refusal.
         for (reply, login, why) in [

@@ -1,8 +1,13 @@
 //! The two ends of a transfer: where each reads and writes, what happens to
 //! the data on the way, and how each hears that the other has finished.
-use super::{any::Sieve, log::*, options::Options, secure::Secure, socket::Guard};
+use super::{
+    any::Sieve, log::*, options::Options, readline::{Other, Typing}, secure::Secure, socket::Guard,
+};
 use bu_inet::Cidr;
-use bu_sys::any_socket::{self, Place};
+use bu_sys::{
+    any_socket::{self, Place},
+    posix_ipc::Queue,
+};
 use std::{
     cell::RefCell,
     fs::File,
@@ -13,6 +18,7 @@ use std::{
         unix::{fs::FileTypeExt, net::UnixDatagram},
     },
     rc::Rc,
+    time::Duration,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,7 +126,11 @@ pub(super) enum Way {
         from: Filter,
     },
     /// TLS, with its socket to wait for.
-    Secure(TcpStream, Rc<RefCell<Secure>>),
+    Secure(OwnedFd, Rc<RefCell<Secure>>),
+    /// A message queue, and the priority of what goes there.
+    Queue(Rc<Queue>, u32),
+    /// A terminal where someone types lines.
+    Typed(File, Rc<RefCell<Typing>>),
 }
 impl Way {
     pub fn fd(&self) -> BorrowedFd<'_> {
@@ -128,6 +138,8 @@ impl Way {
             Self::Stream(file) => file.as_fd(),
             Self::Packets { socket, .. } => socket.fd(),
             Self::Secure(socket, _) => socket.as_fd(),
+            Self::Queue(queue, _) => queue.as_fd(),
+            Self::Typed(file, _) => file.as_fd(),
         }
     }
     /// End TLS as `Secure::end` does, also on an endpoint that is only read.
@@ -135,6 +147,16 @@ impl Way {
         if let Self::Secure(_, own) = self {
             own.borrow_mut().hang_up(ordinary);
         }
+    }
+    /// Do what is left after that.
+    pub fn linger(&self) {
+        if let Self::Secure(_, own) = self {
+            own.borrow_mut().linger();
+        }
+    }
+    /// Whether both are one connection with TLS.
+    fn is_same(&self, other: &Self) -> bool {
+        matches!((self, other), (Self::Secure(_, a), Self::Secure(_, b)) if Rc::ptr_eq(a, b))
     }
 }
 
@@ -191,6 +213,8 @@ pub(super) struct Reader {
     pub first: Option<Vec<u8>>,
     /// That packet is all there is.
     pub once: bool,
+    /// How much of the last message readbytes did not let through.
+    pub dropped: usize,
     terminal: bool,
 }
 pub(super) enum Input {
@@ -214,6 +238,7 @@ impl Reader {
             null_eof: false,
             first: None,
             once: false,
+            dropped: 0,
         }
     }
     pub fn apply(&mut self, o: &Options) -> Result<()> {
@@ -236,12 +261,22 @@ impl Reader {
         if most == 0 {
             return Ok(Input::End);
         }
-        let buf = &mut buf[..most];
+        let (whole, buf) = match &self.way {
+            // A block has to have room for the longest message of the queue, whatever is still
+            // wanted. The system refuses a smaller one, and the message stays in the queue.
+            Way::Queue(queue, _) if self.first.is_none() && !self.once => {
+                (Some(queue.receive(buf)?), &mut buf[..most])
+            }
+            _ => (None, &mut buf[..most]),
+        };
         let mut n = match &mut self.way {
             _ if self.first.is_some() => {
                 let packet = self.first.take().unwrap_or_default();
                 let n = packet.len().min(buf.len());
                 buf[..n].copy_from_slice(&packet[..n]);
+                if let Way::Queue(..) = self.way {
+                    self.dropped = packet.len() - n;
+                }
                 if n == 0 {
                     return Ok(Input::Nothing);
                 }
@@ -255,6 +290,13 @@ impl Reader {
                 result => result?,
             },
             Way::Secure(_, own) => own.borrow_mut().read(buf)?,
+            // An empty message is the end.
+            Way::Queue(..) => {
+                let size = whole.unwrap_or(0);
+                self.dropped = size.saturating_sub(most);
+                size.min(most)
+            }
+            Way::Typed(_, own) => own.borrow_mut().read(buf)?,
             Way::Packets { socket, from, .. } => {
                 let (n, peer) = socket.receive(buf)?;
                 match (from, &peer) {
@@ -296,9 +338,35 @@ impl Reader {
         }
         Ok(if n == 0 { Input::End } else { Input::Data(n) })
     }
+    /// Do what `Typing::look` does.
+    pub fn look(&self) -> Option<Duration> {
+        match &self.way {
+            Way::Typed(_, own) => own.borrow_mut().look(),
+            _ => None,
+        }
+    }
+    /// Let whoever types here hear what OTHER says.
+    pub fn watch(&self, other: Option<&Self>) {
+        if let Way::Typed(_, own) = &self.way {
+            own.borrow_mut().watch(other.and_then(|other| {
+                Some(Other {
+                    fd: other.way.fd().try_clone_to_owned().ok()?,
+                    is_ready: other.ready(),
+                })
+            }));
+        }
+    }
+    /// Whether what the other side says decides how this is read.
+    pub fn listens(&self) -> bool {
+        matches!(&self.way, Way::Typed(_, own) if own.borrow().hides())
+    }
     /// Whether the next read needs no input.
     pub fn ready(&self) -> bool {
-        let more = matches!(&self.way, Way::Secure(_, own) if own.borrow().is_ready());
+        let more = match &self.way {
+            Way::Secure(_, own) => own.borrow().is_ready(),
+            Way::Typed(_, own) => own.borrow_mut().is_ready(),
+            _ => false,
+        };
         more || self.first.is_some() || self.once || self.left == Some(0)
     }
 }
@@ -324,6 +392,8 @@ pub(super) struct Writer {
     pub chunk: Option<usize>,
     /// The program that only takes this data.
     pub program: Option<i32>,
+    /// An empty message for the end still has to go into a queue.
+    last: bool,
 }
 impl Writer {
     pub fn new(way: Way, shut: Shut) -> Self {
@@ -338,7 +408,8 @@ impl Writer {
                     _ => Some(4096),
                 }
             }
-            Way::Packets { .. } | Way::Secure(..) => Some(usize::MAX),
+            Way::Packets { .. } | Way::Secure(..) | Way::Queue(..) => Some(usize::MAX),
+            Way::Typed(..) => Some(512),
         };
         Self {
             way: Some(way),
@@ -346,6 +417,7 @@ impl Writer {
             shut,
             chunk,
             program: None,
+            last: false,
         }
     }
     pub fn apply(&mut self, o: &Options) {
@@ -362,7 +434,24 @@ impl Writer {
     }
     /// Whether something still has to go out that the other side does not have to give again.
     pub fn is_waiting(&self) -> bool {
-        matches!(&self.way, Some(Way::Secure(_, own)) if own.borrow().is_waiting())
+        self.last || matches!(&self.way, Some(Way::Secure(_, own)) if own.borrow().is_waiting())
+    }
+    /// Whether READER reads what this writes to, as only TLS has to know.
+    pub fn is_read_by(&self, reader: &Reader) -> bool {
+        self.way.as_ref().is_some_and(|way| way.is_same(&reader.way))
+    }
+    /// Do what `Secure::tend` does.
+    pub fn tend(&self, alone: bool) -> Option<Duration> {
+        match &self.way {
+            Some(Way::Secure(_, own)) => own.borrow_mut().tend(alone),
+            _ => None,
+        }
+    }
+    pub fn attend(&self) -> io::Result<()> {
+        match &self.way {
+            Some(Way::Secure(_, own)) => own.borrow_mut().attend(),
+            _ => Ok(()),
+        }
     }
     pub fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         match &mut self.way {
@@ -374,6 +463,17 @@ impl Writer {
                 socket.send(data, to.as_ref())?;
                 Ok(data.len())
             }
+            Some(Way::Queue(queue, priority)) => {
+                queue.send(data, *priority)?;
+                self.last = false;
+                Ok(data.len())
+            }
+            Some(Way::Typed(file, own)) => {
+                own.borrow_mut().hear();
+                let size = file.write(&data[..data.len().min(512)])?;
+                own.borrow_mut().show(&data[..size]);
+                Ok(size)
+            }
             None => Err(io::ErrorKind::BrokenPipe.into()),
         }
     }
@@ -382,6 +482,9 @@ impl Writer {
     /// sees the end of the data where a close alone could reset it.
     pub fn hang_up(&self) {
         if let (Shut::Down, Some(way)) = (self.shut, &self.way) {
+            if matches!(way, Way::Secure(_, own) if own.borrow_mut().is_over_datagrams()) {
+                return;
+            }
             if let Ok(copy) = way.fd().try_clone_to_owned() {
                 let _ = TcpStream::from(copy).shutdown(Shutdown::Both);
             }
@@ -419,6 +522,9 @@ impl Writer {
             Shut::Null => {
                 if let Some(Way::Packets { socket, to, .. }) = &self.way {
                     let _ = socket.send(b"", to.as_ref());
+                } else if let Some(Way::Queue(..)) = &self.way {
+                    // It waits for room as the data did, and goes out once.
+                    (self.last, self.shut) = (true, Shut::Nothing);
                 } else if let Some(copy) = self
                     .way
                     .as_ref()

@@ -10,6 +10,8 @@ bu-cipher = { path = "../crates/bu-cipher" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-netcfg = { path = "../crates/bu-netcfg" }
+bu-prompt = { path = "../crates/bu-prompt" }
+bu-regex = { path = "../crates/bu-regex" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-syslog = { path = "../crates/bu-syslog" }
 bu-time = { path = "../crates/bu-time" }

@@ -104,6 +104,36 @@ With
 a program takes the place of socat, and the program of the other address
 goes on without it, unless this one cannot start.
 .TP
+.B READLINE
+Standard input and output, as lines that someone types at a terminal, with the
+editing, the history, and the init file of
+.BR readline (3).
+The last line of the output, when it has no end yet, is the prompt. What comes
+while a line is typed shows after it. Options:
+.B history=\fIfile\fR
+to read the history from a file, which only its owner can read when it is new, and
+add each line there,
+.B prompt=\fItext\fR
+for a prompt of its own,
+.B noprompt
+for none, and
+.B noecho=\fIpattern\fR
+for lines that neither the screen nor the history shall have: those whose prompt
+matches this extended regular expression
+.RB ( regex (7)).
+With it, what comes while a line is typed shows at once, above the line, and four
+rules hold.
+After a prompt that matches, the line is not shown, and is not in the history. If
+such a prompt comes while a line is typed, that line is taken as the secret, and
+leaves the screen, unless the terminal has no way to erase.
+After any other prompt, the line is shown, and is in the history.
+Without a prompt, the line is shown, but is not in the history.
+A line that was typed or pasted ahead is sent as it is, but is not shown, and is
+not in the history, as nobody knows what it answers. That is a line whose first
+key came before the other side had said anything, or no later than a twentieth of a
+second after the line before it. If the other side echoes what it gets, its echo
+still shows.
+.TP
 .B PTY
 Make a pseudo-terminal. Options:
 .B link=\fIfile\fR
@@ -142,6 +172,18 @@ client, against
 .B verify=0
 takes any, or none. A listener needs a
 .BR cert .
+.TP
+.BR OPENSSL-DTLS-CLIENT:\fIhost\fR:\fIport\fR ", " OPENSSL-DTLS-SERVER:\fIport\fR
+The same over UDP, with DTLS 1.2, and with the same options. Packets that get
+lost while the two sides greet each other are sent again; what gets lost later
+is gone, as with UDP. A listener first asks a client to prove its address, and
+keeps nothing for one that does not. The greeting may take 60 seconds, or the
+time of
+.BR rcvtimeo ,
+where 0 is no limit. The end of the data is said three times, unless the other
+side answers. A listener whose client has said nothing after the greeting stays
+until two minutes after the greeting, since the client may still ask for its last
+packet. Nothing that the client sends makes that longer.
 .TP
 .BR IP-SENDTO:\fIhost\fR:\fIprotocol\fR ", " IP-DATAGRAM ", " IP-RECVFROM:\fIprotocol\fR ", " IP-RECV
 Exchange raw IP packets of the protocol with this number, as with UDP. IP4 and
@@ -194,6 +236,45 @@ Use a socket for packets of any family in the same way.
 .BR VSOCK-CONNECT:\fIcid\fR:\fIport\fR ", " VSOCK-LISTEN:\fIport\fR
 Connect a virtual machine and its host.
 .TP
+.BR POSIXMQ:\fI/name\fR ", " POSIXMQ-READ ", " POSIXMQ-RECV ", " POSIXMQ-SEND
+Exchange messages with a queue of
+.BR mq_overview (7),
+which is made when it is not there: both ways, only read, take one message, or
+only send. A block is a message, and an empty message is the end. A block has to
+have room for the longest message of the queue (see
+.BR \-b );
+with a smaller one, socat fails, and the message stays in the queue. When
+.B readbytes
+ends inside of a message, the rest of that message is lost, and a warning says so.
+What goes into a full queue waits for room, and so does the empty message that
+.B shut-null
+sends at the end. When the reader of the queue is gone, socat therefore waits
+without an end, unless
+.B \-T
+says for how long.
+With
+.BR fork ,
+POSIXMQ-RECV starts a process for each message. Options:
+.B mq-prio=\fIn\fR
+for the priority of what is sent,
+.B mq-flush
+to drop what the queue has,
+.B mq-maxmsg=\fIn\fR
+and
+.B mq-msgsize=\fIn\fR
+for the limits of a new queue,
+.BR creat=0 ,
+.BR excl ,
+.B nonblock
+to end when POSIXMQ-RECV finds no message,
+.BR mode ,
+.BR user ,
+.BR group ,
+.BR unlink-early ,
+and
+.BR unlink-close .
+Linux and Breenix have such queues.
+.TP
 .BR ACCEPT-FD:\fInumber\fR
 Accept a client of a socket that is open already and listens.
 .TP
@@ -209,6 +290,14 @@ Connect through a SOCKS server or an HTTP proxy. Options:
 .BR proxy-auth ,
 and
 .BR resolve .
+.TP
+.BR SOCKS5-LISTEN:\fIserver\fR:\fIhost\fR:\fIport\fR
+Have a SOCKS server listen at this address, and take the first connection that
+comes there, from whomever the server lets in. The port of the server is
+.BR socksport ,
+or a word of its own after the server, as with SOCKS5-CONNECT. With
+.BR fork ,
+socat asks the server again after each connection.
 .SH "ADDRESS OPTIONS"
 .TP
 .BR fork ", " max-children=\fIn\fR
@@ -286,15 +375,13 @@ as SOCAT_OPENSSL_X509_COMMONNAME.
 0 after a transfer, 1 after an error, and 128 plus its number after a
 signal. A program that fails gives 1, or its own status with nofork.
 .SH NOTES
-DTLS (OPENSSL-DTLS-CLIENT and OPENSSL-DTLS-SERVER), POSIXMQ, READLINE, and a
-SOCKS5 listener are not supported. Neither are \-g, \-s, a
-mask after \-S, bind with UNIX-CONNECT, and the options for file locks,
-TCP wrappers, network namespaces, name servers, and other terminal
-settings. They are refused, never ignored. INTERFACE, TUN, and VSOCK are for
-Linux.
+\-g, \-s, a mask after \-S, bind with UNIX-CONNECT, and the options for file
+locks, TCP wrappers, network namespaces, name servers, and other terminal
+settings are not supported. They are refused, never ignored. INTERFACE, TUN, and
+VSOCK are for Linux.
 .PP
-TLS has no versions before 1.2, and no ciphers without encryption or without a
-certificate. A certificate that has a list of names is not also known by its
+TLS and DTLS have no versions before 1.2, and no ciphers without encryption or
+without a certificate. A certificate that has a list of names is not also known by its
 common name. When the other side closes the connection before it ends TLS,
 which someone in between can also do, what came is handed on, and the status is
 1 with a message. A peer behind TLS
@@ -316,6 +403,12 @@ as with CREATE, so the file stays as it is. PIPE does not write to a file that
 is not a named pipe, and trunc does not empty a file that is only read. When a
 program that only takes data fails, or the shell of SHELL is missing, so does
 this socat.
+.PP
+Without a terminal, READLINE passes its lines on as STDIO does, and there is no
+history. Blank lines are not in it.
+.PP
+mq-prio is only for what is sent: a queue tells the priority of a message once
+nobody else can get it any more.
 .PP
 IPv6 listeners also take IPv4 clients where the system is set up so. The
 option ipv6only turns them away.
@@ -339,6 +432,11 @@ Serve a program with TLS, and talk to it.
 .EX
 socat OPENSSL-LISTEN:4433,fork,cert=server.pem,verify=0 EXEC:./handler
 socat \- OPENSSL:server:4433,cafile=authority.pem
+.EE
+.PP
+Type lines for a server, with a history, and keep passwords out of it.
+.EX
+socat READLINE,history=.lines,noecho='[Pp]assword:' TCP:server:23
 .EE
 .PP
 Make a terminal that talks to a Unix socket.
