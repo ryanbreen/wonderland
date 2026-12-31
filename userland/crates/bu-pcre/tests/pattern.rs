@@ -1,4 +1,5 @@
-use bu_pcre::{Error, Regex};
+use bu_bytes::Charset;
+use bu_pcre::{Error, Options, Regex};
 
 #[test]
 fn bounded_repeats_reach_late_delimiters() {
@@ -246,4 +247,20 @@ fn a_text_at_the_start_does_not_hide_what_has_to_follow() {
     // With no c, it does not try a single place.
     let regex = Regex::new("ab[^c]*c").unwrap();
     assert_eq!(regex.find_with_limit(&long, 0), Ok(None));
+}
+
+/// A lookbehind with a limit goes no further back than that, however long the text is.
+#[test]
+fn a_lookbehind_with_a_limit_keeps_it() {
+    let options = Options { charset: Charset::Utf8, icase: false, whole: false };
+    let find = |pattern: &str, text: &str| {
+        Regex::with_any_lookbehind(pattern.as_bytes(), options).unwrap().find(text)
+    };
+    let long = format!("{}ab", "é".repeat(100_000));
+    assert_eq!(find("(?<=a{1,300}).", &long), Ok(Some(200_001..200_002)));
+    assert_eq!(find("(?<!é{1,300})b", &long), Ok(Some(200_001..200_002)));
+    let text = format!("x{}b", "a".repeat(300));
+    assert_eq!(find("(?<=xa{1,299})b", &text), Ok(None));
+    assert_eq!(find("(?<=xa{1,300})b", &text), Ok(Some(301..302)));
+    assert_eq!(find("(?<=xa+)b", &text), Ok(Some(301..302)));
 }

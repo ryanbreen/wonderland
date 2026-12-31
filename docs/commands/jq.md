@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 91 of its [93 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 92 of its [94 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -154,7 +154,7 @@ Letters can be joined, as in `-rc`. A long option is written in full.
 
 The option `--build-configuration`, with the variable `$JQ_BUILD_CONFIGURATION`, is refused.
 
-In a regular expression, \\y, \\Y, and (?\~|...) are errors. With the flag i, the German sharp s matches SS, but not in a class, and not where (?i) stands inside the pattern.
+In a regular expression, \\y, \\Y, and (?\~|...) are errors. With the flag i, ss in a pattern matches the German sharp s, but not where a parenthesis stands between the two, as in (?:s)s.
 
 JSON text can have 256 levels, as in the reference. A number whose exponent is below `-999999999` is read as 0. The last digit of the results of sin, exp, and their kind can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so the last digits can differ from the reference's.
 

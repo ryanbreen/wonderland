@@ -934,6 +934,15 @@
         "def found($p; $f): [match($p; $f) | [.offset, .length, .string, (.captures | map(.string))]];\n(\"abcd abc\" | found(\"ab|abcd|abc\"; \"l\", \"lg\")), (\"aab\" | found(\"(a|ab)(c|bcd)?\"; \"l\")), (\"a bbbb cc\" | found(\"[a-z]+\"; \"l\")),\n(\"xaay\" | found(\"a*?\"; \"gl\")), (\"foobar\" | capture(\"(?<x>foo|foobar)\"; \"l\")), (\"ABab\" | found(\"a|ab\"; \"il\")),\n(\"abc\" | found(\"b|\"; \"ln\")), (\"one three two\" | sub(\"[a-z]+\"; \"-\"; \"l\")),\n(\"aaaaaaa\" | found(\"a**\", \"a{2}{3}\", \"a+??\", \"a+?+\", \"a??*\", \"a+++a\", \"a{1,2}{2}\", \"(a)**\"; \"\")),\n(\"/* a */ */\" | found(\"/\\\\*(?~\\\\*/)\\\\*/\"; \"g\")), (\"xab\" | found(\"(?~ab)\"; \"g\")), (\"aab\" | found(\"(?<=a+)b\", \"(?<!a+)b\"; \"\")),\n(\"Straße STRASSE ﬁn\" | found(\"straße|FIN\"; \"ig\")), (\"ßs\" | found(\"sss\"; \"i\"))"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "other-letters",
+      "argv": [
+        "-c",
+        "-n",
+        "def found($p; $f): [match($p; $f) | [.offset, .length, .string]];\n(\"ÿ aÿ\" | found(\"\\\\x{ff}\", \"\\\\xff\", \"a\\\\x{FF}\"; \"gi\")), (\"\\ufeffx\" | found(\"\\\\x{feff}\"; \"gi\")),\n(\"ß ss SS\" | found(\"(?-i:ss)\", \"(?-i)ss\", \"ss(?-i) ss\", \"(?-i:s)s\", \"\\\\x73s\", \"\\\\Qss\\\\E\", \"[ß]\", \"[^ß]s\", \"[ss]\", \"ß{1,2}\", \"s(?#x)s\", \"(?<!ss) \"; \"gi\")),\n(\"ß ss SS\" | found(\"(?i:ss)\", \"(?i)ss\", \"ss|(?i)ss\", \"(?x) s s # ß(\"; \"g\")),\n(\"aab\" + \"x\" * 5000 + \"ab\" | found(\"(?<=a{1,256})b\", \"(?<=a{2,300}).\"; \"gl\"))"
+      ],
+      "source": "gnu"
     }
   ]
 }

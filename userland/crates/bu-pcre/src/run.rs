@@ -21,8 +21,8 @@ enum Task<'a> {
     Close(usize, usize),
     /// A branch, and after a failure the ones after it.
     Branch(&'a Branches, usize),
-    /// A branch of a lookbehind, from a number of characters back.
-    Back(&'a Look, usize, usize),
+    /// A branch of a lookbehind, from a number of characters back, which is this place.
+    Back(&'a Look, usize, usize, usize),
     /// Settle all choices since there were this many.
     Cut(usize),
     /// The end of an assertion that holds, which goes back to where it started.
@@ -754,22 +754,22 @@ impl<'a> State<'a> {
                     }
                     stack.push(Seq(&branches[i]));
                 }
-                Back(look, i, count) => {
+                Back(look, i, count, from) => {
+                    self.tick()?;
                     let widths = widths(look);
                     if count > widths[i].0 {
-                        stack.save(Back(look, i, count - 1), pos, self.undo.len());
+                        // One character less is one character on.
+                        let next = from + self.charset.first(&self.text[from..]);
+                        stack.save(Back(look, i, count - 1, next), pos, self.undo.len());
                     } else if let Some(width) = widths.get(i + 1) {
-                        let first = self.farthest(width.1, pos);
-                        stack.save(Back(look, i + 1, first), pos, self.undo.len());
+                        let (first, from) = self.farthest(&look.branches[i + 1], width.1, pos);
+                        stack.save(Back(look, i + 1, first, from), pos, self.undo.len());
+                    }
+                    if count < widths[i].0 {
+                        stop = Some(Stop::No);
                     }
                     stack.push(At(pos));
-                    for _ in 0..count {
-                        self.tick()?;
-                        match self.charset.units(&self.text[..pos]).next_back() {
-                            Some(c) => pos -= c.width(),
-                            None => stop = Some(Stop::No),
-                        }
-                    }
+                    pos = from;
                     stack.push(Seq(&look.branches[i]));
                 }
                 Cut(choices) => stack.choices.truncate(choices),
@@ -1084,7 +1084,10 @@ impl<'a> State<'a> {
             });
         }
         stack.push(match widths(look) {
-            [first, ..] => Task::Back(look, 0, self.farthest(first.1, pos)),
+            [first, ..] => {
+                let (count, from) = self.farthest(&look.branches[0], first.1, pos);
+                Task::Back(look, 0, count, from)
+            }
             [] => Task::Branch(&look.branches, 0),
         });
     }
@@ -1104,12 +1107,27 @@ impl<'a> State<'a> {
         }
     }
 
-    /// How many characters to go back for a lookbehind that can be this long.
-    fn farthest(&self, most: usize, pos: usize) -> usize {
-        match most {
-            usize::MAX => self.charset.units(&self.text[..pos]).count(),
-            most => most,
+    /// How many characters there are to go back for a branch of a lookbehind that can be this
+    /// long, and where that is. Where the character before POS cannot be its last one, it is none.
+    fn farthest(&mut self, branch: &[Piece], most: usize, pos: usize) -> (usize, usize) {
+        if let Some(Piece { atom: Atom::Char(set), min: 1.., .. }) = branch.last() {
+            let last = self.before(pos).and_then(|c| super::character(c, self.charset));
+            if !self.verbs && !last.is_some_and(|c| set.matches(c)) {
+                return (0, pos);
+            }
         }
+        let mut before = self.charset.units(&self.text[..pos]);
+        if most == usize::MAX {
+            return (before.count(), 0);
+        }
+        let (mut count, mut from) = (0, pos);
+        while let Some(c) = before.next_back().filter(|_| count < most) {
+            from -= c.width();
+            count += 1;
+        }
+        // The next step says so if this was too much.
+        self.steps = self.steps.saturating_sub(count);
+        (count, from)
     }
     fn revisited(&mut self, id: usize, pos: usize) -> bool {
         let bit = id * (self.text.len() + 1) + pos;

@@ -109,9 +109,12 @@ impl Part {
 }
 
 /// Read FILE from START on into BUFFER by many threads. How many bytes there are is told: fewer than
-/// the file has where something went wrong, which reading on from there will find again.
+/// the file has where something went wrong, which reading on from there will find again. None count
+/// where another program wrote to it meanwhile, as parts from before and after that are no text.
 pub fn fill(file: &File, start: u64, threads: usize, buffer: &mut Vec<u8>) -> usize {
-    let length = file.metadata().map_or(0, |data| data.len().saturating_sub(start));
+    let looks = || file.metadata().map(|data| (data.len(), data.modified().ok())).ok();
+    let before = looks();
+    let length = before.map_or(0, |(length, _)| length.saturating_sub(start));
     let length = usize::try_from(length).unwrap_or(usize::MAX);
     // New memory is zero without a write to it, and one that is not to be had is no reason to end.
     if Vec::<u8>::new().try_reserve_exact(length).is_err() {
@@ -119,7 +122,7 @@ pub fn fill(file: &File, start: u64, threads: usize, buffer: &mut Vec<u8>) -> us
     }
     *buffer = vec![0; length];
     let size = length.div_ceil(threads.min(FILLERS)).max(PART);
-    std::thread::scope(|scope| {
+    let filled = std::thread::scope(|scope| {
         let parts = buffer.chunks_mut(size).enumerate().map(|(i, part)| {
             let full = part.len();
             let at = start + (i * size) as u64;
@@ -135,7 +138,8 @@ pub fn fill(file: &File, start: u64, threads: usize, buffer: &mut Vec<u8>) -> us
             gap |= read < full;
         }
         filled
-    })
+    });
+    if looks() == before { filled } else { 0 }
 }
 
 /// Fill PART with what is in FILE from AT on, if that is enough.

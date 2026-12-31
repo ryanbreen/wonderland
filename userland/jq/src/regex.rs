@@ -15,9 +15,107 @@ struct Translated {
     names: Vec<(String, String)>,
 }
 
+/// How a part of a pattern is read: whether the case of letters counts, whether spaces and
+/// comments are nothing, and whether it is in a look-behind. A group ends with those it began with.
+#[derive(Clone, Copy, Default)]
+struct Modes {
+    icase: bool,
+    extended: bool,
+    behind: bool,
+}
+/// The modes in the words of an option group, `(?i-x)` or `(?i-x:`, and how long those are.
+fn options(after: &str, mut modes: Modes) -> Option<(Modes, usize)> {
+    let letters = after.strip_prefix('?')?;
+    let end = letters.find(|c: char| !c.is_ascii_lowercase() && c != '-')?;
+    if !letters[end..].starts_with([':', ')']) {
+        return None;
+    }
+    let mut on = true;
+    for letter in letters[..end].chars() {
+        match letter {
+            '-' => on = false,
+            'i' => modes.icase = on,
+            'x' => modes.extended = on,
+            _ => {}
+        }
+    }
+    Some((modes, 1 + end))
+}
+
+/// An escape without its backslash: how long it is, and the character that it stands for, if it is
+/// one with a number.
+fn escape(after: &str) -> (usize, Option<char>) {
+    let digits = |from: usize, most: usize, radix: u32| {
+        let digits = after[from..].chars().take(most).take_while(|c| c.is_digit(radix)).count();
+        let value = u32::from_str_radix(&after[from..from + digits], radix);
+        (from + digits, value.ok().and_then(char::from_u32))
+    };
+    let braces = |radix: u32| {
+        let end = after.find('}').map_or(after.len(), |end| end + 1);
+        let value = after.get(2..end - 1).and_then(|text| u32::from_str_radix(text, radix).ok());
+        (end, value.and_then(char::from_u32))
+    };
+    match after.as_bytes() {
+        [b'x', b'{', ..] => braces(16),
+        [b'o', b'{', ..] => braces(8),
+        [b'p' | b'P', b'{', ..] => (braces(16).0, None),
+        [b'x', ..] => digits(1, 2, 16),
+        [b'0', ..] | [b'1'..=b'3', b'0'..=b'7', b'0'..=b'7', ..] => digits(0, 3, 8),
+        [b'c', ..] => (1 + after[1..].chars().next().map_or(0, char::len_utf8), None),
+        _ => (after.chars().next().map_or(0, char::len_utf8), None),
+    }
+}
+/// The first character that a pattern asks for, and what comes after it.
+fn letter(mut rest: &str, extended: bool) -> Option<(char, &str)> {
+    loop {
+        rest = if let Some((_, after)) = rest.strip_prefix("(?#").and_then(|r| r.split_once(')')) {
+            after
+        } else if extended && rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+            &rest[1..]
+        } else if extended && rest.starts_with('#') {
+            rest.split_once('\n')?.1
+        } else {
+            break;
+        }
+    }
+    let first = rest.chars().next()?;
+    let after = &rest[first.len_utf8()..];
+    if first == '\\' {
+        let (length, value) = escape(after);
+        return Some((value?, &after[length..]));
+    }
+    Some((first, after))
+}
+/// A pattern with a backslash before each sign between `\Q` and `\E` instead of those.
+fn unquoted(pattern: &str) -> String {
+    let mut text = String::with_capacity(pattern.len());
+    let mut rest = pattern;
+    while let Some((before, after)) = rest.split_once('\\') {
+        text.push_str(before);
+        if let Some(quoted) = after.strip_prefix('Q') {
+            let (quoted, after) = quoted.split_once("\\E").unwrap_or((quoted, ""));
+            for c in quoted.chars() {
+                if c.is_ascii() && !c.is_ascii_alphanumeric() {
+                    text.push('\\');
+                }
+                text.push(c);
+            }
+            rest = after;
+        } else {
+            text.push('\\');
+            let length = after.chars().next().map_or(0, char::len_utf8);
+            text.push_str(&after[..length]);
+            rest = &after[length..];
+        }
+    }
+    text + rest
+}
+
 /// What the two do not agree on: some letters after a backslash that mean nothing here, the end
 /// of the text, which can be before a newline, and `{,2}`, which is only text.
-fn translated(pattern: &str, icase: bool) -> Result<Translated> {
+fn translated(pattern: &str, mut modes: Modes) -> Result<Translated> {
+    let unquoted = unquoted(pattern);
+    let pattern = unquoted.as_str();
     let mut all = Translated { text: String::with_capacity(pattern.len()), names: Vec::new() };
     let text = &mut all.text;
     // With the option m, the end of each line counts.
@@ -26,6 +124,8 @@ fn translated(pattern: &str, icase: bool) -> Result<Translated> {
         letters.into_iter().any(|letter| letter == b'm')
     });
     let mut class = false;
+    // The ranges of the class, its last character, and whether a dash came after that.
+    let (mut ranges, mut last, mut dash) = (Vec::new(), None, false);
     // Where the last item starts in TEXT, those around it with what comes after them, and
     // whether a quantifier has it already. Another one is for both of them.
     let (mut item, mut around, mut quantified) = (0, Vec::new(), false);
@@ -44,14 +144,36 @@ fn translated(pattern: &str, icase: bool) -> Result<Translated> {
             rest = &rest[length..];
             continue;
         }
+        if modes.extended && !class && (next == '#' || next.is_ascii_whitespace()) {
+            text.push(' ');
+            let comment = || after.split_once('\n').map_or("", |(_, rest)| rest);
+            rest = if next == '#' { comment() } else { after };
+            continue;
+        }
         if !class {
             quantified = false;
             item = text.len();
         }
+        if class {
+            // What is not one character with a name or a number ends a range.
+            let name = next == '[' && after.starts_with([':', '.', '=']);
+            match letter(rest, false).filter(|_| !name) {
+                Some(('-', _)) if last.is_some() && !dash => dash = true,
+                Some((c, _)) if dash => {
+                    ranges.push(last.take().unwrap_or(c)..=c);
+                    dash = false;
+                }
+                Some((c, _)) => {
+                    ranges.push(c..=c);
+                    last = Some(c);
+                }
+                None => (last, dash) = (None, false),
+            }
+        }
         match next {
             ')' if !class => {
-                let (start, end) = around.pop().unwrap_or((item, ")"));
-                item = start;
+                let (start, end, before) = around.pop().unwrap_or((item, ")", modes));
+                (item, modes) = (start, before);
                 quantified = end.ends_with('*');
                 text.push_str(end);
                 rest = after;
@@ -59,19 +181,21 @@ fn translated(pattern: &str, icase: bool) -> Result<Translated> {
             }
             // All up to where the pattern in it would match.
             '(' if !class && after.starts_with("?~") && !after.starts_with("?~|") => {
-                around.push((item, ")(?s:.))*"));
+                around.push((item, ")(?s:.))*", modes));
                 text.push_str("(?:(?!");
                 rest = &after[2..];
                 continue;
             }
-            '\\' if after.starts_with('Q') && !class => {
-                let end = after.find("\\E").map_or(after.len(), |end| end + 2);
-                text.push('\\');
-                text.push_str(&after[..end]);
-                rest = &after[end..];
+            // One that is the start of what a letter can be, such as `\x73` for that of `ss`.
+            '\\' if !class && modes.icase && !modes.behind && letter(rest, false).is_some() => {
+                let whole = 1 + escape(after).0;
+                let (length, same) = in_other_letters(rest, modes.extended).unwrap_or((whole, None));
+                push_ways(text, &rest[..length], same);
+                rest = &rest[length..];
                 continue;
             }
             '\\' => {
+                let (length, _) = escape(after);
                 let Some(letter) = after.chars().next() else {
                     text.push('\\');
                     break;
@@ -107,12 +231,9 @@ fn translated(pattern: &str, icase: bool) -> Result<Translated> {
                     }
                     // Capital letters are those also where the case of others says nothing.
                     'p' | 'P' if !class && after[1..].starts_with('{') => {
-                        let end = after.find('}').map_or(after.len(), |end| end + 1);
                         text.push_str("(?-i:\\");
-                        text.push_str(&after[..end]);
+                        text.push_str(&after[..length]);
                         text.push(')');
-                        rest = &after[end..];
-                        continue;
                     }
                     'v' => text.push_str("\\x0b"),
                     'O' if !class => text.push_str("(?s:.)"),
@@ -120,14 +241,16 @@ fn translated(pattern: &str, icase: bool) -> Result<Translated> {
                     | 'u' | 'U' | 'F' | 'C' => text.push(letter),
                     _ => {
                         text.push('\\');
-                        text.push(letter);
+                        text.push_str(&after[..length]);
                     }
                 }
-                rest = &after[letter.len_utf8()..];
+                rest = &after[length..];
                 continue;
             }
             '[' if !class => {
                 class = true;
+                ranges.clear();
+                (last, dash) = (None, false);
                 // The first one is a member of the class.
                 let start = if after.starts_with('^') { 1 } else { 0 };
                 let start = start + usize::from(after[start..].starts_with(']'));
@@ -143,7 +266,24 @@ fn translated(pattern: &str, icase: bool) -> Result<Translated> {
                 rest = &after[end..];
                 continue;
             }
-            ']' => class = false,
+            ']' if class => {
+                class = false;
+                // Letters for one of its characters count as well, if it is not one of all others.
+                if modes.icase && !modes.behind && !text[item..].starts_with("[^") {
+                    let mut ways = Vec::new();
+                    SPELLED.with(|all| {
+                        let all = all.iter().filter(|(_, c)| ranges.iter().any(|r| r.contains(c)));
+                        ways.extend(all.map(|(letters, _)| letters.clone()));
+                    });
+                    ways.dedup();
+                    if !ways.is_empty() {
+                        text.insert_str(item, "(?:");
+                        text.push_str(&format!("]|{})", ways.join("|")));
+                        rest = after;
+                        continue;
+                    }
+                }
+            }
             '$' if !class && !lines => {
                 text.push_str("\\Z");
                 rest = after;
@@ -154,8 +294,24 @@ fn translated(pattern: &str, icase: bool) -> Result<Translated> {
                 rest = after.split_once(')').map_or("", |(_, rest)| rest);
                 continue;
             }
+            '(' if !class && after.starts_with("?^") => {
+                return fail("Regex failure: undefined group option");
+            }
             '(' if !class => {
-                around.push((item, ")"));
+                let options = options(after, modes);
+                if let Some((new, length)) = options {
+                    let end = length + 1;
+                    text.push('(');
+                    text.push_str(&after[..end]);
+                    if after[..end].ends_with(':') {
+                        around.push((item, ")", modes));
+                    }
+                    modes = new;
+                    rest = &after[end..];
+                    continue;
+                }
+                around.push((item, ")", modes));
+                modes.behind |= after.starts_with("?<=") || after.starts_with("?<!");
                 let name = after.strip_prefix("?<").filter(|name| !name.starts_with(['=', '!']));
                 let name = name.map(|name| (name, '>'));
                 let name = name.or(after.strip_prefix("?'").map(|name| (name, '\'')));
@@ -196,10 +352,9 @@ fn translated(pattern: &str, icase: bool) -> Result<Translated> {
                     continue;
                 }
             }
-            _ if icase && !class => {
-                let end = |length: usize| quantifier(&rest[length..]).is_none();
-                if let Some((length, same)) = in_other_letters(rest).filter(|found| end(found.0)) {
-                    text.push_str(&format!("(?:{}|{same})", &rest[..length]));
+            _ if modes.icase && !modes.behind && !class => {
+                if let Some((length, same)) = in_other_letters(rest, modes.extended) {
+                    push_ways(text, &rest[..length], same);
                     rest = &rest[length..];
                     continue;
                 }
@@ -225,35 +380,46 @@ fn spelled(c: char) -> Option<String> {
     let letters: String = c.to_uppercase().flat_map(char::to_lowercase).collect();
     (has && letters.chars().count() > 1).then_some(letters)
 }
-/// What else can stand for the start of a pattern where the case says nothing, and how much of
-/// it that is.
-fn in_other_letters(rest: &str) -> Option<(usize, String)> {
-    let first = rest.chars().next()?;
-    if let Some(letters) = spelled(first) {
-        return Some((first.len_utf8(), letters));
-    }
-    if !first.is_alphabetic() && !first.is_ascii_punctuation() || rest.len() < 2 {
-        return None;
-    }
-    thread_local!(static SPELLED: Vec<(String, char)> = {
-        let all = "ßŉǰΐΰև".chars().chain('ẖ'..='ẚ').chain('ὐ'..='ῼ').chain('ﬀ'..='ﬗ');
+thread_local! {
+    /// All such characters after their letters, the longest ones first.
+    static SPELLED: Vec<(String, char)> = {
+        let all = "ßẞŉǰΐΰև".chars().chain('ẖ'..='ẚ').chain('ὐ'..='ῼ').chain('ﬀ'..='ﬗ');
         let mut all: Vec<_> = all.filter_map(|c| Some((spelled(c)?, c))).collect();
-        // The longest ones come first.
         all.sort_by_key(|(letters, _)| std::cmp::Reverse(letters.len()));
         all
-    });
+    };
+}
+/// What else can stand for the start of a pattern where the case says nothing, and how much of
+/// it that is. A quantifier after letters is only for the last of them.
+fn in_other_letters(rest: &str, extended: bool) -> Option<(usize, Option<String>)> {
+    let (first, after) = letter(rest, false)?;
+    if let Some(letters) = spelled(first) {
+        return Some((rest.len() - after.len(), Some(letters)));
+    }
+    if !first.is_alphabetic() && !first.is_ascii_punctuation() {
+        return None;
+    }
     SPELLED.with(|all| {
         all.iter().find_map(|(letters, c)| {
-            let mut left = rest.char_indices();
-            let same = |want: char| {
-                left.next().is_some_and(|(_, c)| c.to_lowercase().eq(want.to_lowercase()))
-            };
-            letters.chars().all(same).then(|| {
-                let end = left.next().map_or(rest.len(), |(at, _)| at);
-                (end, c.to_string())
-            })
+            let mut left = rest;
+            for want in letters.chars() {
+                let (c, after) = letter(left, extended)?;
+                if !c.to_lowercase().eq(want.to_lowercase()) {
+                    return None;
+                }
+                left = after;
+            }
+            let length = rest.len() - left.len();
+            quantifier(left).is_none().then(|| (length, Some(c.to_string())))
         })
     })
+}
+/// Write a part of a pattern, with what else can stand for it.
+fn push_ways(text: &mut String, part: &str, same: Option<String>) {
+    match same {
+        Some(same) => text.push_str(&format!("(?:{part}|{same})")),
+        None => text.push_str(part),
+    }
 }
 
 /// The length of the quantifier at the start of a pattern.
@@ -386,7 +552,8 @@ impl Pattern {
         if !inner.is_empty() {
             source.push_str(&format!("(?{inner})"));
         }
-        let translated = translated(text.as_str(), icase || text.as_str().starts_with("(?i)"))?;
+        let modes = Modes { icase, extended: inner.contains('x'), behind: false };
+        let translated = translated(text.as_str(), modes)?;
         source.push_str(&translated.text);
         let options = Options { charset: Charset::Utf8, icase, whole: false };
         let regex = match Regex::with_any_lookbehind(source.as_bytes(), options) {

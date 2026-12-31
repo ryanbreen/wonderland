@@ -301,8 +301,8 @@ A program may have carriage returns at the ends of its lines, and jq says so whe
 .SH LIMITS
 The option \-\-build\-configuration, with the variable $JQ_BUILD_CONFIGURATION, is refused.
 .PP
-In a regular expression, \ey, \eY, and (?~|...) are errors. With the flag i, the German sharp s matches SS, but not in a class, and not where
-(?i) stands inside the pattern.
+In a regular expression, \ey, \eY, and (?~|...) are errors. With the flag i, ss in a pattern matches
+the German sharp s, but not where a parenthesis stands between the two, as in (?:s)s.
 .PP
 JSON text can have 256 levels, as in the reference. A number whose exponent is below \-999999999 is read as 0. The last digit of the results of sin, exp, and their kind
 can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so

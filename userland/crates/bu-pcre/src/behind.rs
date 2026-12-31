@@ -80,8 +80,9 @@ impl<'a> Widths<'a> {
             ));
         }
         let width = self.sequence(seq);
-        if self.any && width.is_none_or(|(least, most)| least != most && most > 255) {
-            return Ok((width.map_or(0, |width| width.0), usize::MAX));
+        if self.any && width.is_none_or(|(least, most)| least != most) {
+            // What has no limit goes back to the start of the text, if it needs to.
+            return Ok(width.unwrap_or((0, usize::MAX)));
         }
         match width.ok_or(Syntax("length of lookbehind assertion is not limited"))? {
             (least, most) if least != most && most > 255 => Err(Syntax(
