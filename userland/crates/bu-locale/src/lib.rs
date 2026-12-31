@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 pub mod charset;
 mod east_asian;
+pub mod extra;
 mod korean;
 pub mod places;
 mod single_byte;

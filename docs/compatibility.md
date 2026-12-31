@@ -55,7 +55,7 @@ the one that these cases were run from.
 | [GNU Make](https://ftp.gnu.org/gnu/make/) | 4.4.1 | same | make 4.4.1-2 | 293 | `gmake make` |
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.21 | same | gnu-which 2.21+dfsg-5+b1 | 12 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | same | time 1.9-0.2+b1 | 4 | `time` |
-| [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 171 | `file` |
+| [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 176 | `file` |
 | [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 64 | `tree` |
 | [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 50 | `pv` |
 | [moreutils](https://tracker.debian.org/pkg/moreutils) | 0.69 | same | moreutils 0.69-1+b1 | 5 | `ts` |
@@ -72,7 +72,7 @@ the one that these cases were run from.
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 325 | `bash rbash` |
 | [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 449 | `ex vi view xxd` |
-| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
+| [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 138 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
 | [GNU less](https://www.greenwoodsoftware.com/less/) | 668 | same | less 668-1 | 193 | `less lessecho lesskey` |
@@ -113,7 +113,7 @@ the one that these cases were run from.
 | [debianutils](https://tracker.debian.org/pkg/debianutils) | 5.23.2 | same | debianutils 5.23.2 | 15 | `run-parts` |
 | [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 13 | `watchdog` |
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 5 | `adjtimex` |
-| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 151 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
+| [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 186 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 107 | `envsubst gettext ngettext` |
 | [curl](https://curl.se/changes.html) | 8.14.1 | same | curl 8.14.1-2+deb13u7 | 1,076 | `curl` |
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 245 | `wget` |
@@ -140,7 +140,7 @@ the one that these cases were run from.
 | [NTPsec](https://ftp.ntpsec.org/pub/releases/) | 1.2.3 | same | ntpsec 1.2.3+dfsg1-8 | 3 | `ntpd` |
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 17 | `rdate` |
 | [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 19 | `mailq newaliases sendmail` |
-| [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 382 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
+| [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 387 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
 | [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 326 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 121 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
 | [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 125 | `parted partprobe` |
@@ -159,8 +159,8 @@ the one that these cases were run from.
 | [fd](https://github.com/sharkdp/fd/releases) | 10.2.0 | same | fd-find 10.2.0-1+b5 | 83 | `fd fdfind` |
 | [dialog](https://invisible-island.net/dialog/dialog.html) | 1.3-20250116 | same | dialog 1.3-20250116-1 | 144 | `dialog` |
 | [newt](https://pagure.io/newt) | 0.52.25 | same | whiptail 0.52.25-1 | 51 | `whiptail` |
-| [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 89 | `jq` |
-| [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
+| [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 92 | `jq` |
+| [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 54 | `screen` |
 | [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 88 | `strace` |
 | [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 61 | `tcpdump` |
 | [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 175 | `rsync rsync-ssl` |

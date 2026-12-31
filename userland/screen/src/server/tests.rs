@@ -31,7 +31,7 @@ impl Tried {
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("1.test");
         let listener = UnixListener::bind(&path).unwrap();
-        let start = Start { name: "test".to_owned(), folder: folder.clone(), utf8: true, size: (80, 24), ..Start::default() };
+        let start = Start { name: "test".to_owned(), folder: folder.clone(), size: (80, 24), ..Start::default() };
         let mut session = Session::new(Poller::new().unwrap(), listener, path, start);
         for name in ["SYSSCREENRC", "SCREENRC"] { session.environment.insert(name.to_owned(), "/dev/null".to_owned()); }
         session.settings.hard_always = true;
@@ -60,7 +60,7 @@ impl Tried {
 
     fn attach(&mut self, size: (usize, usize)) -> Id {
         let id = self.visit();
-        self.session.greet(id, hello(front::ATTACH, front::UTF8, size, &[]));
+        self.session.greet(id, hello(front::ATTACH, crate::encoding::Encoding::UTF8.number() << front::ENCODING, size, &[]));
         id
     }
 
@@ -650,4 +650,59 @@ fn an_ended_window_takes_keys_only_from_who_may_type() {
     }
     own.session.type_to_window(owner, Some(window), b"r");
     assert!(own.session.windows.get(&window).is_some_and(|window| !window.is_zombie));
+}
+
+/// What a display of this encoding types into a window of that one, some bytes at a time.
+#[test]
+fn a_character_comes_whole() {
+    let encoding = |name: &str| crate::encoding::Encoding::named(name).unwrap();
+    for (typist, program, parts, got) in [
+        ("UTF-8", "SJIS", &[&b"\xe6"[..], b"\x97", b"\xa5"][..], &b"\x93\xfa"[..]), ("UTF-8", "eucJP", &[b"a\xe6\x97", b"\xa5b"], b"a\xc6\xfcb"), ("UTF-8", "ISO8859-1", &[b"\xc3", b"\xa9"], b"\xe9"),
+        ("SJIS", "UTF-8", &[b"\x93", b"\xfa"], "日".as_bytes()), ("SJIS", "eucJP", &[b"\x93", b"\xfa"], b"\xc6\xfc"), ("jis", "UTF-8", &[b"\x1b", b"$BF", b"|", b"\x1b(B"], "日".as_bytes()), ("ISO8859-1", "UTF-8", &[b"\xe9"], "é".as_bytes()),
+        // What is no character is one sign, and half a character goes at once to a program that reads UTF-8 itself.
+        ("UTF-8", "SJIS", &[b"\xe6\x97", b"x\xff"], b"?x?"), ("UTF-8", "UTF-8", &[b"\xe6"], b"\xe6"),
+    ] {
+        let mut own = Tried::ready("whole");
+        let id = own.attach((80, 24));
+        let window = own.window();
+        own.session.recode_display(id, encoding(typist));
+        own.session.windows.get_mut(&window).unwrap().encoding = encoding(program);
+        let (mut theirs, ours) = UnixStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        theirs.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        own.session.windows.get_mut(&window).unwrap().program = Some(std::os::fd::OwnedFd::from(ours).into());
+        for part in parts { own.session.typed(id, part); }
+        let mut read = [0; 64];
+        let count = std::io::Read::read(&mut theirs, &mut read).unwrap();
+        assert_eq!(&read[..count], got, "{typist} {program} {parts:?}");
+    }
+}
+
+/// The Escape key alone, on a terminal whose characters begin with it, goes on when its time is over.
+#[test]
+fn escape_is_a_key_too() {
+    let mut own = Tried::ready("escape");
+    let id = own.attach((80, 24));
+    own.session.recode_display(id, crate::encoding::Encoding::named("jis").unwrap());
+    own.command(id, "colon abc");
+    own.session.typed(id, b"\x1b");
+    let has_prompt = |own: &mut Tried| matches!(own.display(id).over(), Some(Over::Prompt(_)));
+    assert!(has_prompt(&mut own));
+    std::thread::sleep(Duration::from_millis(own.session.settings.maptimeout + 20));
+    own.session.ring();
+    assert!(!has_prompt(&mut own));
+}
+
+/// The first program ended in the middle of a character.
+#[test]
+fn a_new_program_begins_with_a_new_character() {
+    let mut own = Tried::ready("anew");
+    own.session.settings.zombie = Some((b'k', Some(b'r')));
+    let window = own.window();
+    own.session.windows.get_mut(&window).unwrap().encoding = crate::encoding::Encoding::named("SJIS").unwrap();
+    own.session.feed_window(window, b"\x93");
+    own.session.program_ended(window);
+    own.session.revive(window);
+    own.session.feed_window(window, b"\r\nA new one");
+    assert!(own.session.window_text(&own.session.windows[&window], true).contains("\nA new one"));
 }

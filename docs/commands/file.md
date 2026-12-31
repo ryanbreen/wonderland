@@ -4,10 +4,7 @@
 
 Say what a file holds.
 
-Compared with **file 5.46**, the version in Debian 13, in 171 of its [199 test cases](../../userland/file/suite).
-
-> [!NOTE]
-> **What's missing:** Some formats, such as Zoo archives, which are only `data`.
+Compared with **file 5.46**, the version in Debian 13, in 176 of its [208 test cases](../../userland/file/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Formats](#formats) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
@@ -143,7 +140,7 @@ Text is described by its character set. Notes follow for line terminators other 
 ### Tests
 
 - **`-e`**, **`--exclude=TEST`**\
-  Skip a test. soft covers the formats and scripts, tar covers the checksum of tar archives, and ascii or text covers text and scripts. json and csv cover these two formats. compress turns off `-z`, elf leaves out the details of ELF files, cdf leaves out the properties of the older office documents, and encoding leaves out the text of scripts and the character set. apptype, simh, and tokens are accepted and change nothing, because there are no such tests.
+  Skip a test. soft covers the formats and scripts, tar covers the checksum of tar archives, and ascii or text covers text and scripts. json and csv cover these two formats. compress turns off `-z`, elf leaves out the details of ELF files, cdf leaves out the properties of the older office documents, simh leaves out the tapes of SIMH, and encoding leaves out the text of scripts and the character set. apptype and tokens are accepted and change nothing, because there are no such tests.
 
 - **`--exclude-quiet=TEST`**\
   The same, but ignore a name that is not known.
@@ -247,11 +244,20 @@ Each format is recognized from its published specification:
 - **`#! scripts`**\
   execve(2), with names for common shells, awk, Lua, Node.js, Perl, PHP, Python, Ruby, and Tcl/Tk
 
+- **`Windows`**\
+  Program groups, the registry of Windows 95 and NT, event logs, crash dumps, help files and their contents, shim databases, backups of NTBackup, InstallShield cabinets, deployment images, and commands of the Explorer
+
+- **`Older computers and consoles`**\
+  Amiga programs, disks, and packed files; MacBinary, AppleSingle, AppleDouble, aliases, resource forks, and DiskCopy images of the Mac; SIMH tapes, fax pages, Zoo, HA, LBR, NuFX, DMS, and Squeeze It archives; tapes and cartridges of the Commodore 64, tapes of the ZX Spectrum, pictures of DEGAS, ROM images of the NES, the Game Boy, and the Mega Drive; the files of Doom, Quake, and Valve's games; Lotus 1-2-3, Word Pro, ClarisWorks, and dBASE
+
+- **`Other data`**\
+  ZFS and its send streams, journals of systemd, recordings of perf, the coverage and precompiled headers of GCC, locales, the cache of gconv, compiled patterns of file, bsdiff, bzip3, DuckDB, Hadoop sequence files, Smile, Java objects, Password Safe, PuTTY keys, InDesign, Blender, glTF, E57, FLIF, and NIfTI
+
 - **`Languages`**\
   JSON, CSV, XML, HTML, SGML, SVG, PHP, mail, news, diffs, commits and trees of git, shell archives, C, C++, Objective-C, Java, JavaScript, Python, Perl, Ruby, Pascal, Fortran, Lisp, Tcl, shell, awk, M4, Makefiles, assembler, TeX, LaTeX, Texinfo, BibTeX, troff, PostScript, DOS batch files, INF files, gettext sources, calendars, contacts, subtitles, uuencoded files, printer descriptions, affix files of Hunspell, manifests of JAR files, tests of PHP, and others. A language is told by lines that its grammar has and prose does not, so a short piece can stay plain text.
 
 - **`Text`**\
-  ASCII (ECMA-6), UTF-8 (RFC 3629), UTF-16 (RFC 2781) and UTF-32 with a byte order mark, ISO 8859, and other 8-bit sets. EBCDIC text is known by its new line or tab.
+  ASCII (ECMA-6), UTF-7, SCSU, UTF-8 (RFC 3629), UTF-16 (RFC 2781) and UTF-32 with a byte order mark, ISO 8859, and other 8-bit sets. EBCDIC text is known by its new line or tab.
 
 The document behind each format is in docs/file-formats.md of the source.
 
@@ -265,7 +271,7 @@ Exit 0 on success. A file that is missing or has no read permission is an answer
 
 ## Notes
 
-Every format that is not known is called data, or text if it is made of characters. Among them are SIMH tapes, fax pages, Lotus Word Pro and WinHelp files, ZFS, Zoo archives, gcov and perf data, resource forks and DiskCopy images of old Macs, programs of OS/2 2.0, precompiled headers of GCC, the cache files of locales and gconv, and compiled databases of patterns.
+A format that is not in the list above is called data, or text if it is made of characters. A pattern of your own can name it: see [magic(5)](magic.5.md).
 
 Text that starts with commit, tree, or blob is an object of git only if a name of at least four hexadecimal digits comes next, so that a note such as "commit all changes" stays plain text.
 

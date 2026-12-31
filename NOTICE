@@ -57,6 +57,27 @@ and that one is there. The sets that none of these sources has were recorded fro
 in runs over every byte and every character. The names are those that this program lists. No source or data file of
 that library was read or copied.
 
+Character sets of a converter
+-----------------------------
+
+The files in userland/crates/bu-locale/src/extra are made by
+userland/crates/bu-locale/generate_extra.py. The code pages of IBM come from the conversion tables
+of its Character Data Representation Architecture
+(https://public.dhe.ibm.com/software/dw/java/cdctables.zip), of which only the tables were
+opened. JIS X 0213 comes from the table of Project X0213
+(https://x0213.org/codetable/jisx0213-2004-std.txt), whose head says:
+
+    Copyright (C) 2001 earthian@tama.or.jp, All Rights Reserved.
+    Copyright (C) 2001 I'O, All Rights Reserved.
+    Copyright (C) 2006, 2009 Project X0213, All Rights Reserved.
+    You can use, modify, distribute this table freely.
+
+The Han characters of ISO-IR-165 come from the Unihan database
+3.2.0, under the Unicode License V3. Where the iconv program of the GNU C Library was seen to
+give another character, generate_extra.py says so, and that one is there. The codes of TSCII
+were recorded from that program, in runs over its bytes and characters. No source or data file
+of that library was read or copied.
+
 Encoding Standard
 -----------------
 

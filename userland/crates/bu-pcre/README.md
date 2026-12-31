@@ -16,7 +16,10 @@ folding and the properties of `\p` use the repository's Unicode data. The
 script runs, scans of a group, the classes of `(?[...])`, and a few settings at the
 start of a pattern. Regenerate both tables with `python3 generate.py` from this directory.
 
-A lookbehind can go back 255 characters. Pattern
+A lookbehind can go back 255 characters. With `Regex::with_any_lookbehind` it can have no
+limit. Then a look from its end back to its start finds the nearest place where its text can
+start, and ends where nothing of the pattern fits. A place from which that led nowhere is kept,
+so that the next look ends there too. Pattern
 nesting is limited to 250 groups. The matcher counts work across candidate
 starts, including failed paths and assertions. `search` accepts an explicit
 step limit. There is also a ceiling on saved frames, choices, and capture

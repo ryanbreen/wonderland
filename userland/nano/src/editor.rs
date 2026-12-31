@@ -4,7 +4,12 @@ use buffer::{Format, Kind, Part};
 use files::History;
 use keymap::{Bound, Code};
 use menus::{Cmd, Toggle};
-use std::{ops::Range, time::Instant};
+use std::{
+    ops::Range,
+    process::{Command, Stdio},
+    time::Instant,
+};
+mod checks;
 
 /// Whether to go on, and what to do with the terminal set aside.
 #[derive(Debug, PartialEq, Eq)]
@@ -46,13 +51,26 @@ pub(super) enum Ask {
         exit: bool,
     },
     Locked(Vec<u8>),
+    /// Whether to save a buffer that its linter would read from the disk.
+    SaveToLint,
+    /// Whether to open the named file, which a linter speaks of.
+    OpenToLint(Vec<u8>),
+    /// What to put in place of a word that the spelling program does not know.
+    Respell,
 }
 impl Ask {
     fn choice(&self) -> bool {
         use Ask::*;
         matches!(
             self,
-            Each(..) | Save | Exists { .. } | Different { .. } | Changed { .. } | Locked(_)
+            Each(..)
+                | Save
+                | Exists { .. }
+                | Different { .. }
+                | Changed { .. }
+                | Locked(_)
+                | SaveToLint
+                | OpenToLint(_)
         )
     }
     /// The list of old answers it adds to.
@@ -180,12 +198,20 @@ pub(super) struct Editor {
     /// Draw the whole screen again, as something else may have written on it.
     pub redraw: bool,
     clicked: Option<usize>,
+    /// The names that Tab found for an answer, to show in place of the text.
+    pub names: Vec<Vec<u8>>,
     /// How many buffers at the front have been checked for a lock.
     checked: usize,
     /// The buffer that was shown before the one now being opened.
     came_from: Option<usize>,
     /// Ring at the next drawing.
     pub bell: bool,
+    linting: Option<checks::Linting>,
+    spelling: Option<checks::Spelling>,
+    /// Run the linter once the buffer is saved.
+    lint_next: bool,
+    /// Wait so long with the message on the screen, and then go on.
+    pub pause: Option<Duration>,
 }
 fn step(text: &[u8], at: usize) -> usize {
     at + text[at..].units().next().map_or(0, |u| u.width())
@@ -243,9 +269,14 @@ impl Editor {
             covered: None,
             redraw: false,
             clicked: None,
+            names: vec![],
             checked: 0,
             came_from: None,
             bell: false,
+            linting: None,
+            spelling: None,
+            lint_next: false,
+            pause: None,
             o,
             bufs,
         };
@@ -400,6 +431,7 @@ impl Editor {
             }
             // The buffers that were open before stay as they are.
             (_, Some(from)) => {
+                self.linting = None;
                 self.bufs.remove(self.checked);
                 self.at = from;
                 self.status = None
@@ -421,6 +453,9 @@ impl Editor {
             _ => return Outcome::Quit,
         }
         self.take_locks();
+        if self.ask.is_none() {
+            self.show_remark()
+        }
         Outcome::Key
     }
     fn welcome(&self) -> String {
@@ -442,6 +477,13 @@ impl Editor {
         let since = status.map_or(Duration::ZERO, |s| s.since.elapsed());
         Some(whole.saturating_sub(since))
     }
+    /// The message goes with the old window, but not what a linter says.
+    pub fn resized(&mut self) {
+        self.status = None;
+        if self.ask.is_none() && self.viewer.is_none() {
+            self.show_remark()
+        }
+    }
     pub fn faded(&mut self) {
         self.spot = None;
         if self.o.zero || self.o.minibar {
@@ -454,6 +496,7 @@ impl Editor {
         self.ask = Some(ask);
         self.old = None;
         self.status = None;
+        self.names.clear();
     }
     /// The text before the answer on the status line.
     pub fn label(&self) -> Vec<u8> {
@@ -530,6 +573,14 @@ impl Editor {
                 b"File was modified since you opened it; continue saving?".to_vec()
             }
             Ask::Locked(text) => text.clone(),
+            Ask::SaveToLint => b"Save modified buffer before linting?".to_vec(),
+            Ask::OpenToLint(name) => [
+                b"This message is for unopened file ",
+                &name[..],
+                b", open it in a new buffer?",
+            ]
+            .concat(),
+            Ask::Respell => b"Edit a replacement: ".to_vec(),
         }
     }
     pub fn menu(&self) -> menus::Menu {
@@ -537,6 +588,8 @@ impl Editor {
         match &self.ask {
             None if self.viewer.is_some() => Menu::Viewer,
             None if self.browser.is_some() => Menu::Browser,
+            None if self.linting.is_some() => Menu::Linter,
+            None if self.spelling.is_some() => Menu::Spell,
             None => Menu::Main {
                 several: self.bufs.len() > 1,
             },
@@ -550,6 +603,7 @@ impl Editor {
             Some(Ask::Insert) => Menu::Insert,
             Some(Ask::Execute) => Menu::Execute,
             Some(Ask::GoTo) => Menu::GoTo,
+            Some(Ask::Respell) => Menu::Spell,
             Some(Ask::Each(..)) => Menu::YesNo { all: true },
             Some(_) => Menu::YesNo { all: false },
         }
@@ -614,9 +668,13 @@ impl Editor {
                 if exit {
                     return self.close();
                 }
+                if std::mem::take(&mut self.lint_next) {
+                    self.lint_file()
+                }
             }
             Err(e) => {
                 b.format = old;
+                self.lint_next = false;
                 self.ring(save_failure(&path, &e))
             }
         }
@@ -772,9 +830,9 @@ impl Editor {
                         at
                     }
                 };
-                sweep.from = kept(sweep.from);
+                sweep.from = b.whole(kept(sweep.from));
                 sweep.end = sweep.end.map(moved);
-                sweep.mark = sweep.mark.map(kept);
+                sweep.mark = sweep.mark.map(|at| b.whole(kept(at)));
                 if let (true, Some(first)) = (sweep.wrapped, &mut sweep.first) {
                     *first = moved(*first)
                 }
@@ -1035,6 +1093,8 @@ impl Editor {
         self.ask = None;
         self.prompt.clear();
         self.caret = 0;
+        self.lint_next = false;
+        self.names.clear();
     }
     fn choice_key(&mut self, key: Key) -> Outcome {
         if key == Key::Escape {
@@ -1065,6 +1125,17 @@ impl Editor {
         let yes = answer == b'y';
         match ask {
             Ask::Locked(_) => return self.answer_lock(answer),
+            Ask::SaveToLint if yes => {
+                self.lint_next = true;
+                return self.save_now(false);
+            }
+            Ask::SaveToLint if answer == b'n' => self.lint_file(),
+            Ask::SaveToLint => {
+                self.leave_prompt();
+                self.quiet("Cancelled")
+            }
+            Ask::OpenToLint(name) => self.answer_open(&name, answer),
+            Ask::Each(..) if self.spelling.is_some() => self.answer_misspelled(answer),
             Ask::Each(_, sweep) => {
                 if answer == 3 {
                     self.leave_prompt();
@@ -1225,6 +1296,7 @@ impl Editor {
                 _ => self.bell = true,
             },
             Key::Enter => return self.accept(ask),
+            Key::Byte(3) if ask == Ask::Respell => self.end_spelling(),
             Key::Byte(3) => {
                 self.leave_prompt();
                 self.quiet("Cancelled")
@@ -1367,12 +1439,13 @@ impl Editor {
         self.prompt.splice(self.caret..self.caret, text.to_vec());
         self.caret += text.len()
     }
-    /// Complete a file name as far as the names that start so agree.
+    /// Complete a file name as far as the names that start so agree, and list them.
     fn complete_name(&mut self) {
         let typed = self.prompt[..self.caret].to_vec();
         let at = typed.iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1);
         let dir = if at == 0 { &b"."[..] } else { &typed[..at] };
         let mut found: Option<Vec<u8>> = None;
+        self.names.clear();
         for e in fs::read_dir(files::real(dir))
             .into_iter()
             .flatten()
@@ -1382,6 +1455,7 @@ impl Editor {
             if !name.starts_with(&typed[at..]) || at == typed.len() && name.starts_with(b".") {
                 continue;
             }
+            self.names.push(name.clone());
             if e.path().is_dir() {
                 name.push(b'/')
             }
@@ -1398,12 +1472,18 @@ impl Editor {
         if let Some(name) = found.filter(|n| n.len() > typed.len() - at) {
             self.type_answer(&name[typed.len() - at..])
         }
+        if self.names.len() < 2 {
+            self.names.clear()
+        }
+        self.names
+            .sort_by_cached_key(|name| (name.to_ascii_lowercase(), name.clone()))
     }
     /// Act on the text given to a prompt.
     fn accept(&mut self, ask: Ask) -> Outcome {
         let text = std::mem::take(&mut self.prompt);
         self.caret = 0;
         self.ask = None;
+        self.names.clear();
         if let Some(which) = ask.history() {
             self.history.add(which, &text)
         }
@@ -1453,6 +1533,7 @@ impl Editor {
             },
             Ask::GoToDirectory => self.enter_directory(files::real(&text)),
             Ask::FindName => self.find_name(&text),
+            Ask::Respell => self.respell(text),
             _ => (),
         }
         Outcome::Key
@@ -1498,6 +1579,7 @@ impl Editor {
             ..Buffer::default()
         });
         self.goal = None;
+        self.spot = None;
         self.status = None;
     }
     /// Choose the first or the last file of the browser, from the prompt for a name.
@@ -1745,6 +1827,9 @@ impl Editor {
         }
         if let Key::Unknown(seq) = &k {
             self.meta = false;
+            if self.menu() == menus::Menu::Linter {
+                return Outcome::Key;
+            }
             self.fade();
             // A key of a keypad, after ESC O, has no meaning, nor has a report of the focus.
             // What else is after ESC [ may be the mouse.
@@ -1755,9 +1840,17 @@ impl Editor {
                 return Outcome::Key;
             };
             if self.o.mouse && !self.o.raw_keys {
-                if let Some((row, col, press)) = mouse(seq) {
-                    if press {
-                        return self.click(row, col);
+                if let Some((row, col, what)) = mouse(seq) {
+                    match what {
+                        Mouse::Click => return self.click(row, col),
+                        Mouse::Wheel(cmd) if self.ask.is_none() && self.browser.is_none() => {
+                            let help = view_geometry(self, self.size).help;
+                            if !help || row + 2 < self.size.0 {
+                                self.scroll(cmd);
+                                self.scroll(cmd)
+                            }
+                        }
+                        _ => (),
                     }
                     return Outcome::Key;
                 }
@@ -1896,6 +1989,12 @@ impl Editor {
         let meta = std::mem::take(&mut self.meta);
         if k == Key::Escape {
             self.meta = !meta;
+            return Outcome::Key;
+        }
+        if self.menu() == menus::Menu::Linter {
+            if !meta {
+                self.lint_key(k)
+            }
             return Outcome::Key;
         }
         self.fade();
@@ -2713,6 +2812,23 @@ impl Editor {
             goes_on && !join,
         )
     }
+    /// Move the window by a row, and the cursor when it would be out of it.
+    fn scroll(&mut self, cmd: Cmd) {
+        let o = self.o.clone();
+        let geo = view_geometry(self, self.size);
+        let b = self.buf();
+        let lay = view::Lay::new(&b.data, &o, geo.width);
+        let by = if cmd == Cmd::ScrollUp { -1 } else { 1 };
+        let (top, _) = lay.step(b.top, by);
+        b.top = top;
+        let cur = lay.spot(b.pos);
+        let bottom = lay.step(top, geo.height as isize - 1).0;
+        if cur < top {
+            self.vertical(1)
+        } else if cur > bottom {
+            self.vertical(-1)
+        }
+    }
     pub fn run(&mut self, cmd: Cmd) -> Outcome {
         use Cmd::*;
         self.typing = false;
@@ -2748,12 +2864,14 @@ impl Editor {
                 Exit | Help => {
                     self.viewer = None;
                     self.status = None;
+                    self.show_remark();
                     if let Some(c) = self.covered.take() {
                         (self.case, self.regex, self.backward) = (c.case, c.regex, c.backward);
                         if let Some(a) = c.asked {
                             self.start_prompt(a.ask, a.prompt);
                             (self.caret, self.old, self.draft) = (a.caret, a.old, a.draft);
-                            self.query = a.query
+                            self.query = a.query;
+                            self.show_word()
                         }
                     }
                     return Outcome::Key;
@@ -2903,20 +3021,7 @@ impl Editor {
             PageDown => self.page(true),
             BlockUp => self.blocks(false),
             BlockDown => self.blocks(true),
-            ScrollUp | ScrollDown => {
-                let b = self.buf();
-                let lay = view::Lay::new(&b.data, &o, geo.width);
-                let by = if cmd == ScrollUp { -1 } else { 1 };
-                let (top, _) = lay.step(b.top, by);
-                b.top = top;
-                let cur = lay.spot(b.pos);
-                let bottom = lay.step(top, geo.height as isize - 1).0;
-                if cur < top {
-                    self.vertical(1)
-                } else if cur > bottom {
-                    self.vertical(-1)
-                }
-            }
+            ScrollUp | ScrollDown => self.scroll(cmd),
             ParagraphStart | ParagraphEnd => {
                 let b = self.buf();
                 let shape = para::Shape::new(&b.data, &o);
@@ -3098,30 +3203,17 @@ impl Editor {
                 self.buf().aim = aim
             }
             Spell => {
-                return match &o.speller {
-                    Some(words) => Outcome::Program {
-                        words: words.clone(),
-                        spell: true,
-                    },
-                    None => {
-                        self.alarm("No spelling program is set; see --speller");
-                        Outcome::Key
-                    }
+                let own = || env::var_os("SPELL").map(OsString::into_vec);
+                match o.speller.clone().or_else(own) {
+                    Some(words) => return Outcome::Program { words, spell: true },
+                    None => self.check_spelling(),
                 }
             }
-            Linter | Formatter => {
+            Linter => self.lint(),
+            Formatter => {
                 let own = self.bufs[self.at].syntax.map(|i| &o.syntaxes[i]);
-                let what = if cmd == Linter { "linter" } else { "formatter" };
-                let words = own.and_then(|s| {
-                    if cmd == Linter {
-                        s.linter.clone()
-                    } else {
-                        s.formatter.clone()
-                    }
-                });
-                match words {
-                    None => self.alarm(format!("No {what} is defined for this type of file")),
-                    Some(_) if cmd == Linter => self.alarm("Running a linter is not supported"),
+                match own.and_then(|s| s.formatter.clone()) {
+                    None => self.alarm("No formatter is defined for this type of file"),
                     Some(words) => {
                         return Outcome::Program {
                             words,
@@ -3227,13 +3319,35 @@ fn code(digits: &[u8]) -> Option<Vec<u8>> {
     let n = u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()?;
     Some(char::from_u32(n)?.to_string().into_bytes())
 }
-/// A mouse report after "ESC [": its row and column from 0, and whether the
-/// left button went down. Xterm Control Sequences, "Mouse Tracking".
-fn mouse(seq: &[u8]) -> Option<(usize, usize, bool)> {
+/// What the mouse did: a button that comes up is a click.
+#[derive(PartialEq, Debug)]
+enum Mouse {
+    Click,
+    Wheel(Cmd),
+    Other,
+}
+impl Mouse {
+    fn of(button: usize, press: bool) -> Self {
+        match (button, press) {
+            (0, false) => Self::Click,
+            (64, true) => Self::Wheel(Cmd::ScrollUp),
+            (65, true) => Self::Wheel(Cmd::ScrollDown),
+            _ => Self::Other,
+        }
+    }
+}
+/// A mouse report after "ESC [": its row and column from 0, and what the mouse did. Xterm
+/// Control Sequences, "Mouse Tracking".
+fn mouse(seq: &[u8]) -> Option<(usize, usize, Mouse)> {
     if let [b'M', button, x, y] = seq {
         let at = |c: u8| usize::from(c.checked_sub(33)?).into();
         let at: (Option<usize>, Option<usize>) = (at(*y), at(*x));
-        return Some((at.0?, at.1?, *button == 32));
+        // This form does not say which button comes up.
+        let what = match button {
+            35 => Mouse::Click,
+            _ => Mouse::of(usize::from(button.checked_sub(32)?), true),
+        };
+        return Some((at.0?, at.1?, what));
     }
     let body = std::str::from_utf8(seq.strip_prefix(b"<")?).ok()?;
     let press = body.ends_with('M');
@@ -3243,24 +3357,53 @@ fn mouse(seq: &[u8]) -> Option<(usize, usize, bool)> {
         parts.next()?.ok()?,
         parts.next()?.ok()?,
     );
-    Some((y.checked_sub(1)?, x.checked_sub(1)?, press && button == 0))
+    Some((
+        y.checked_sub(1)?,
+        x.checked_sub(1)?,
+        Mouse::of(button, press),
+    ))
 }
 /// What a shell command writes, its errors too, or `None` when it fails.
 fn shell(command: &[u8], input: Option<Vec<u8>>) -> io::Result<Option<Vec<u8>>> {
-    use std::process::{Command, Stdio};
     let shell = env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
+    let mut run = Command::new(shell);
+    run.arg("-c").arg(OsStr::from_bytes(command));
+    let (data, good) = collect(run, input, true)?;
+    Ok(good.then_some(data))
+}
+/// What a program writes, with its errors or without, and whether it was content. A signal that
+/// ends the editor ends the wait: the editor sees it at its next look at the keys.
+fn collect(
+    command: Command,
+    input: Option<Vec<u8>>,
+    errors: bool,
+) -> io::Result<(Vec<u8>, bool)> {
+    crate::attended(
+        move || gather(command, input, errors),
+        bu_sys::handlers::guard::stopping,
+    )
+}
+fn gather(
+    mut command: Command,
+    input: Option<Vec<u8>>,
+    errors: bool,
+) -> io::Result<(Vec<u8>, bool)> {
     let (mut out, writer) = io::pipe()?;
-    let mut child = Command::new(shell)
-        .arg("-c")
-        .arg(OsStr::from_bytes(command))
+    let mut child = command
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
         })
-        .stderr(writer.try_clone()?)
+        .stderr(if errors {
+            writer.try_clone()?.into()
+        } else {
+            Stdio::null()
+        })
         .stdout(writer)
         .spawn()?;
+    // It holds the end of the pipe that is written to.
+    drop(command);
     let feed = child.stdin.take().zip(input).map(|(mut pipe, text)| {
         std::thread::spawn(move || {
             // A command that stops reading early is not an error.
@@ -3273,7 +3416,7 @@ fn shell(command: &[u8], input: Option<Vec<u8>>) -> io::Result<Option<Vec<u8>>> 
     if let Some(feed) = feed {
         let _ = feed.join();
     }
-    Ok(status.success().then_some(data))
+    Ok((data, status.success()))
 }
 /// The status line for a failed save, naming any kept copy of the new text.
 pub(super) fn save_failure(path: &Path, e: &io::Error) -> Vec<u8> {

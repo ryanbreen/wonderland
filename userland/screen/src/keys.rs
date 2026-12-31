@@ -1,6 +1,7 @@
 //! What is typed: sequences that stand for commands, the command character with its classes of keys, and all the
 //! rest, which goes to what lies on top in the region with the focus.
 use crate::{
+    encoding::{self, Encoding},
     model::{Action, Context, Id, Over, Session, Timer},
     parse,
 };
@@ -37,6 +38,10 @@ pub struct Keys {
     /// What was typed, and could be the start of something.
     pending: Vec<u8>,
     number: u64,
+    /// The first bytes of a character that did not come whole, for a window that gets it in another encoding.
+    part: Vec<u8>,
+    /// The timer for the rest of an escape sequence that the reader waits for.
+    escape: u64,
     skip: Skip,
     /// The lines of the tables with what the keys of this terminal send, and the bytes that one of them begins with.
     known: Vec<(Vec<u8>, usize, usize)>,
@@ -192,13 +197,44 @@ impl Session {
         let bytes = if self.unblank(id) { self.refit(id); bytes.get(1..).unwrap_or_default() } else { bytes };
         let Some(display) = self.displays.get_mut(&id) else { return };
         display.typed_at = std::time::Instant::now();
-        let bytes = &*if display.utf8 { bytes.into() } else { crate::encoding::widened(bytes) };
-        // No key does anything else before the password was right.
-        if display.pending.is_some() { return self.type_password(id, bytes); }
-        let mut typed = std::mem::take(&mut display.keys.pending);
+        let encoding = display.encoding;
+        let bytes = display.reader.read(encoding, bytes).into_owned();
+        let waits = display.reader.is_in_sequence();
+        let number = if waits { self.counted() } else { 0 };
+        if let Some(display) = self.displays.get_mut(&id) { display.keys.escape = number; }
+        if waits { self.after(Duration::from_millis(self.settings.maptimeout), Timer::Escape(id, number)); }
+        self.take_typed(id, &bytes, false);
+    }
+
+    /// The time for the rest of an escape sequence is over: it was the key alone.
+    pub fn escape_expired(&mut self, id: Id, number: u64) {
+        let Some(display) = self.displays.get_mut(&id).filter(|display| display.keys.escape == number) else { return };
+        let bytes = display.reader.give_up();
+        self.take_typed(id, &bytes, true);
+    }
+
+    /// Characters are given on whole, unless the window has them in UTF-8 too: its program reads bytes.
+    fn whole(&mut self, id: Id, bytes: &[u8]) -> Vec<u8> {
+        let Some(display) = self.displays.get_mut(&id) else { return Vec::new() };
+        let mut typed = std::mem::take(&mut display.keys.part);
         typed.extend_from_slice(bytes);
+        let has_over = display.over().is_some();
+        let window = display.window().and_then(|window| self.windows.get(&window));
+        if !has_over && window.is_none_or(|window| window.encoding == Encoding::UTF8) { return typed; }
+        display.keys.part = typed.split_off(typed.len() - encoding::unfinished(&typed));
+        if has_over { typed } else { encoding::legible(&typed) }
+    }
+
+    /// What was typed, in UTF-8. With `over`, nothing more of it will come.
+    pub fn take_typed(&mut self, id: Id, bytes: &[u8], over: bool) {
+        // No key does anything else before the password was right.
+        if self.displays.get(&id).is_some_and(|display| display.pending.is_some()) { return self.type_password(id, bytes); }
+        let bytes = self.whole(id, bytes);
+        let Some(display) = self.displays.get_mut(&id) else { return };
+        let mut typed = std::mem::take(&mut display.keys.pending);
+        typed.extend_from_slice(&bytes);
         self.pass_message(id);
-        self.decode(id, typed, false);
+        self.decode(id, typed, over);
         // Those that waited behind the one that was there come now.
         if self.displays.get(&id).is_some_and(|display| display.message.is_none()) {
             if let Some(next) = self.displays.get_mut(&id).and_then(|display| display.later.pop_front()) { self.tell(id, &next); }

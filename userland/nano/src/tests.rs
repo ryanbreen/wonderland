@@ -16,6 +16,28 @@ fn character_deletion_and_undo_preserve_invalid_bytes() {
     assert_eq!(b.data, b"a\xff");
 }
 #[test]
+fn the_cursor_never_stands_inside_a_character() {
+    // What is deleted, or put in, can leave bytes that are one character with their neighbors.
+    for (data, range, text, then) in [
+        (&b"\xc3 \xa9x"[..], 1..2, &b""[..], 2),
+        (b"\xa9x", 0..0, b"\xc3", 2),
+        (b"a\xffb", 1..2, b"\xc3\xa9", 3),
+    ] {
+        let mut b = Buffer {
+            data: data.to_vec(),
+            pos: range.start,
+            mark: Some(range.end),
+            ..Buffer::default()
+        };
+        b.change(range, text, Kind::Paste, false);
+        assert_eq!(b.pos, then, "{data:?}");
+        assert!(b.data.is_boundary(b.mark.unwrap()), "{data:?}");
+        b.undo(false);
+        b.undo(true);
+        assert_eq!(b.pos, then, "{data:?}");
+    }
+}
+#[test]
 fn piped_text_goes_on_at_its_end() {
     let o = Config::default();
     let mut b = Buffer::piped(b"one\r\ntwo".to_vec(), &o);
