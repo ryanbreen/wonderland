@@ -1,0 +1,39 @@
+-----BEGIN DSA PARAMETERS-----
+MIIBHwKBgQDUt1UWXd9BafB6OpnP0mv/CosYsOQM0kEbTLOoM0Oyo9j5AyNflw1R
+envWjjMh4fEgYbha+qh8JFIdZNzAis6xSNSnjq9aepujhthAYJo1iVhurUF5tVyc
+OgDbkENSC2AL8yG4dl9QHJjPZEH1Vn8N8YgBn+B5GYkun5+Li0ZvMwIVAKM+qG4W
+P9L8mKt5uFZMl1NmWVQXAoGBAKzlzUgfyGKBFOB5Ikw/l3UKVB/EYlDvFGuZLAst
+jkDbNKp9bu5IOVZ1b5tHQrhnBt03s7iGQXCM86otTEnLnhwS4fpPGgFoLrknCRBC
+1XrfsxHTApBCy7PtYgllmLZ1eTZbO4uMSbwjCI+HMRFONZyNd2ydHtWETVPbmmaM
+e1O5
+-----END DSA PARAMETERS-----
+DSA-Parameters: (1024 bit)
+P:   
+    00:d4:b7:55:16:5d:df:41:69:f0:7a:3a:99:cf:d2:
+    6b:ff:0a:8b:18:b0:e4:0c:d2:41:1b:4c:b3:a8:33:
+    43:b2:a3:d8:f9:03:23:5f:97:0d:51:7a:7b:d6:8e:
+    33:21:e1:f1:20:61:b8:5a:fa:a8:7c:24:52:1d:64:
+    dc:c0:8a:ce:b1:48:d4:a7:8e:af:5a:7a:9b:a3:86:
+    d8:40:60:9a:35:89:58:6e:ad:41:79:b5:5c:9c:3a:
+    00:db:90:43:52:0b:60:0b:f3:21:b8:76:5f:50:1c:
+    98:cf:64:41:f5:56:7f:0d:f1:88:01:9f:e0:79:19:
+    89:2e:9f:9f:8b:8b:46:6f:33
+Q:   
+    00:a3:3e:a8:6e:16:3f:d2:fc:98:ab:79:b8:56:4c:
+    97:53:66:59:54:17
+G:   
+    00:ac:e5:cd:48:1f:c8:62:81:14:e0:79:22:4c:3f:
+    97:75:0a:54:1f:c4:62:50:ef:14:6b:99:2c:0b:2d:
+    8e:40:db:34:aa:7d:6e:ee:48:39:56:75:6f:9b:47:
+    42:b8:67:06:dd:37:b3:b8:86:41:70:8c:f3:aa:2d:
+    4c:49:cb:9e:1c:12:e1:fa:4f:1a:01:68:2e:b9:27:
+    09:10:42:d5:7a:df:b3:11:d3:02:90:42:cb:b3:ed:
+    62:09:65:98:b6:75:79:36:5b:3b:8b:8c:49:bc:23:
+    08:8f:87:31:11:4e:35:9c:8d:77:6c:9d:1e:d5:84:
+    4d:53:db:9a:66:8c:7b:53:b9
+SEED:
+    00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:
+    00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:
+    00:2e
+gindex: 1
+pcounter: 151

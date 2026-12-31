@@ -1,0 +1,33 @@
+    DH Parameters: (1024 bit)
+    P:   
+        00:a1:c7:3c:d7:d3:ec:4b:73:c4:70:b7:5c:48:46:
+        f3:fa:af:1c:99:81:74:f3:23:82:e7:1a:8e:42:b6:
+        3f:bc:77:01:5f:7b:cd:4f:da:d5:16:6b:d8:0f:44:
+        22:04:f5:34:35:48:2d:d5:ca:2c:10:ef:4c:4e:da:
+        ad:ff:c6:c9:f2:72:9e:ee:fb:39:02:f3:cb:eb:f6:
+        cb:d5:e4:33:f6:99:38:36:01:c1:8a:b5:54:60:43:
+        42:ec:8a:f2:55:5b:71:7c:46:b4:1c:3e:bb:7d:76:
+        bb:39:74:dc:de:7d:0d:f0:11:c0:ff:8a:bb:2b:95:
+        80:fa:4e:58:6a:68:0a:69:57
+    Q:   
+        00:a8:e5:fa:9e:64:e4:80:85:fc:f3:d5:21:8d:94:
+        e1:54:6b:ef:21:ee:8e:9e:c2:ad:65:7c:18:37
+    G:   
+        38:68:4f:3f:bb:8c:17:03:0c:9f:37:ab:7e:45:6b:
+        11:a0:de:54:7f:e4:93:a2:48:e4:6b:4d:2e:18:a3:
+        05:bc:d7:5d:76:2a:52:db:b7:18:a4:65:57:ff:5c:
+        08:a5:7c:3f:e0:d2:e8:d6:23:64:72:9e:2b:f2:7d:
+        82:c4:7f:b0:45:12:96:25:8e:d8:c5:b2:3a:8e:66:
+        eb:47:6a:ea:92:6b:6c:d9:e4:67:d0:c9:74:9f:3c:
+        9a:94:85:ed:cd:6f:b8:3f:5e:a4:60:7f:69:2a:1e:
+        d8:91:f4:c5:54:3f:f9:c6:4b:68:23:19:12:91:55:
+        9d:17:e6:a9:71:e6:7c:04
+-----BEGIN X9.42 DH PARAMETERS-----
+MIIBJgKBgQChxzzX0+xLc8Rwt1xIRvP6rxyZgXTzI4LnGo5Ctj+8dwFfe81P2tUW
+a9gPRCIE9TQ1SC3VyiwQ70xO2q3/xsnycp7u+zkC88vr9svV5DP2mTg2AcGKtVRg
+Q0LsivJVW3F8RrQcPrt9drs5dNzefQ3wEcD/irsrlYD6TlhqaAppVwKBgDhoTz+7
+jBcDDJ83q35FaxGg3lR/5JOiSORrTS4YowW81112KlLbtxikZVf/XAilfD/g0ujW
+I2RynivyfYLEf7BFEpYljtjFsjqOZutHauqSa2zZ5GfQyXSfPJqUhe3Nb7g/XqRg
+f2kqHtiR9MVUP/nGS2gjGRKRVZ0X5qlx5nwEAh0AqOX6nmTkgIX889UhjZThVGvv
+Ie6OnsKtZXwYNw==
+-----END X9.42 DH PARAMETERS-----

@@ -1,7 +1,7 @@
 //! Public-key verification only. All scalars, points, and exponents in this
 //! module are public. The variable-time arithmetic must never handle secrets.
 use super::der::Der;
-use crate::{ct_eq, dh, ec, edwards};
+use crate::{ct_eq, dh, dsa, ec, edwards, quantum};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Algorithm {
@@ -9,7 +9,9 @@ pub enum Algorithm {
     Ec(usize),
     Pss(usize),
     Pkcs1(usize),
+    Dsa(usize),
     Edwards(edwards::Name),
+    Quantum(quantum::Set),
 }
 
 #[derive(Clone, Copy)]
@@ -21,6 +23,9 @@ pub enum Key<'a> {
     /// (RFC 4055 section 3.1).
     Pss(&'a [u8], &'a [u8], Option<usize>),
     Edwards(edwards::Name, &'a [u8]),
+    Dsa(dsa::Key<'a>),
+    /// One of the keys against quantum computers.
+    Quantum(quantum::Set, &'a [u8]),
 }
 
 /// The salt that a signature of RSASSA-PSS has to have.
@@ -40,6 +45,7 @@ impl Key<'_> {
     pub fn weak(&self) -> bool {
         match self {
             Self::Rsa(n, _) | Self::Pss(n, ..) => bits(n) < 2048,
+            Self::Dsa(own) => bits(own.p) < 2048 || bits(own.q) < 224,
             _ => false,
         }
     }
@@ -50,12 +56,21 @@ impl Key<'_> {
     /// Whether this key made the signature, even if it is weak.
     pub fn made(&self, algorithm: Algorithm, message: &[u8], signature: &[u8]) -> bool {
         match (self, algorithm) {
-            (_, Algorithm::Ec(bits) | Algorithm::Pss(bits) | Algorithm::Pkcs1(bits)) => {
+            (
+                _,
+                Algorithm::Ec(bits)
+                | Algorithm::Pss(bits)
+                | Algorithm::Pkcs1(bits)
+                | Algorithm::Dsa(bits),
+            ) => {
                 let salt = Salt::Of(bits / 8);
                 self.made_digest(algorithm, &hash(bits, &[message]), signature, salt)
             }
             (Self::Edwards(curve, key), Algorithm::Edwards(other)) if *curve == other => {
                 curve.verify(key, message, signature)
+            }
+            (Self::Quantum(set, key), Algorithm::Quantum(other)) if *set == other => {
+                quantum::verify(*set, key, message, signature, &quantum::How::default())
             }
             _ => false,
         }
@@ -75,6 +90,9 @@ impl Key<'_> {
                     return false;
                 };
                 curve.verify(key, digest, r, s)
+            }
+            (Self::Dsa(key), Algorithm::Dsa(_)) => {
+                ecdsa_signature(signature).is_some_and(|(r, s)| key.verify(digest, r, s))
             }
             (Self::Pss(_, _, Some(only)), Algorithm::Pss(bits)) if *only != bits => false,
             (Self::Rsa(n, e) | Self::Pss(n, e, _), Algorithm::Pss(bits)) => {
@@ -162,7 +180,7 @@ pub fn filled(info: &[u8], size: usize) -> Vec<u8> {
 }
 
 /// Apply MGF1 (RFC 8017 section B.2.1) to a block.
-fn mask(bits: usize, seed: &[u8], block: &mut [u8]) {
+pub(crate) fn mask(bits: usize, seed: &[u8], block: &mut [u8]) {
     for (i, part) in block.chunks_mut(bits / 8).enumerate() {
         let pad = hash(bits, &[seed, &(i as u32).to_be_bytes()]);
         for (byte, mask) in part.iter_mut().zip(pad) {

@@ -4,10 +4,10 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [262 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [731 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
-> **What's missing:** `ca`, `cms`, `ocsp`, `pkcs7`, `smime`, `speed`, `ts`, and some others. Keys for DH and DSA, and those against quantum computers. [Limits](#limits) has more.
+> **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Commands](#commands) · [Configuration](#configuration) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files-1) · [Limits](#limits) · [Related](#related)
 
@@ -59,6 +59,43 @@ openssl pkcs12 -export -inkey key.pem -in cert.pem -out site.p12
 openssl pkcs12 -in site.p12 -noenc -out site.pem
 ```
 
+Be an authority with a list of what it has signed, and answer questions about it. ca.cnf has the settings.
+
+```sh
+openssl ca -config ca.cnf -batch -in request.pem -out cert.pem
+openssl ca -config ca.cnf -revoke cert.pem -crl_reason keyCompromise
+openssl ca -config ca.cnf -gencrl -out list.pem
+openssl ocsp -port 8888 -index index.txt -CA ca.pem -rsigner ca.pem -rkey ca.key &
+openssl ocsp -issuer ca.pem -cert cert.pem -url http://localhost:8888 -CAfile ca.pem
+```
+
+Sign a file and encrypt it for someone, and the way back.
+
+```sh
+openssl cms -sign -in notes.txt -signer me.pem -inkey me.key |
+    openssl cms -encrypt -aes256 -out notes.eml you.pem
+openssl cms -decrypt -in notes.eml -recip you.pem -inkey you.key |
+    openssl cms -verify -CAfile ca.pem
+```
+
+Ask a time stamping authority for the time of a file, and check its answer.
+
+```sh
+openssl ts -query -data notes.txt -sha256 -cert -out query.tsq
+curl -H "Content-Type: application/timestamp-query" --data-binary @query.tsq \
+    -o answer.tsr http://timestamp.example.com
+openssl ts -verify -queryfile query.tsq -in answer.tsr -CAfile ca.pem
+```
+
+Make a key and a signature that hold against quantum computers, and a secret for someone else.
+
+```sh
+openssl genpkey -algorithm ML-DSA-65 -out sign.pem -outpubkey sign.pub
+openssl pkeyutl -sign -rawin -inkey sign.pem -in notes.txt -out notes.sig
+openssl genpkey -algorithm ML-KEM-768 -out kem.pem -outpubkey kem.pub
+openssl pkeyutl -encap -pubin -inkey kem.pub -out sealed.bin -secret secret.bin
+```
+
 Lock a file with a password, and open it.
 
 ```sh
@@ -89,7 +126,7 @@ openssl command [options] [argument]...
 
 Each task has a command of its own, such as `openssl req` for a certificate. The name of a digest or of a cipher is a command too: `openssl sha256` is `openssl dgst -sha256`, and `openssl aes-256-cbc` is `openssl enc -aes-256-cbc`. `openssl help` lists all of them, and `-help` after the name of a command its options.
 
-Keys are RSA of 1024 to 8192 bits, on the curves P-256, P-384, P-521, and brainpool (256, 384, and 512 bits, r1), Ed25519, Ed448, and X25519.
+Keys are RSA of 1024 to 8192 bits, on the curves P-256, P-384, P-521, and brainpool (256, 384, and 512 bits, r1), Ed25519, Ed448, X25519, and X448, for DSA and Diffie-Hellman, and against quantum computers ML-KEM (FIPS 203), ML-DSA (FIPS 204), and SLH-DSA (FIPS 205).
 
 ### Files
 
@@ -165,16 +202,16 @@ An exponent other than 3 and 65537 is made with `genpkey -pkeyopt rsa_keygen_pub
 Make a private key. The name of a cipher, such as `-aes256`, locks the file with a password.
 
 - **`-algorithm NAME`**\
-  Make a key of this kind: RSA, EC, ED25519, ED448, or X25519.
+  Make a key of this kind: RSA, EC, ED25519, ED448, X25519, X448, DSA, DH, or DHX. Against quantum computers there are ML-KEM-512, 768, and 1024, ML-DSA-44, 65, and 87, and SLH-DSA-SHA2 or SLH-DSA-SHAKE with 128s, 128f, 192s, 192f, 256s, or 256f behind them.
 
 - **`-pkeyopt NAME:VALUE`**\
-  Set `rsa_keygen_bits`, `rsa_keygen_pubexp`, or `ec_paramgen_curve`.
+  Set one of these. For RSA: `rsa_keygen_bits`, `rsa_keygen_pubexp`. For EC: `ec_paramgen_curve` or group. For DH and DHX: group (such as ffdhe2048, `modp_2048`, or `dh_2048_256`), `dh_paramgen_prime_len`, `dh_paramgen_subprime_len`, `dh_paramgen_generator`, `dh_paramgen_type`, `dh_rfc5114`, `priv_len`. For DSA: `dsa_paramgen_bits`, `dsa_paramgen_q_bits`, `dsa_paramgen_md`. For ML-KEM, ML-DSA, and SLH-DSA: hexseed, which everyone on the machine can see.
 
 - **`-paramfile FILE`**\
-  Make a key on the curve in this file.
+  Make a key with the parameters in this file. They are tested first: the prime and the order have to be primes that belong together, and the generator has to make a group of that order. Parameters for DH without an order need a prime, and a generator other than 0, 1, and one less than the prime. dhparam `-check` asks for a safe prime too.
 
 - **`-genparam`**\
-  Write the parameters of a curve, and make no key.
+  Write parameters, and make no key.
 
 - **`-out FILE`**\
   Write the key to this file, and not to standard output.
@@ -192,10 +229,10 @@ Make a private key. The name of a cipher, such as `-aes256`, locks the file with
   Show the key as text too.
 
 - **`-quiet`**\
-  Tell nothing, which is so anyway.
+  Tell nothing while parameters are made.
 
 - **`-verbose`**\
-  Tell what is made, which is nothing here.
+  Tell of each number that is tried.
 
 ### rsa
 
@@ -446,11 +483,187 @@ Name an elliptic curve in a file, and make a key on it.
 - **`-no_seed`**\
   Leave the seed out, which a named curve does not have.
 
+### dhparam
+
+`openssl dhparam [OPTION]... [BITS]`
+
+Make parameters for Diffie-Hellman with a prime of so many bits, or read some from a file, and show or check them.
+
+Without a number and without `-in` it reads standard input. A prime of 2048 bits whose half is a prime too takes a few seconds. The groups that a standard names need no such search: genpkey `-algorithm` DH `-pkeyopt` group:ffdhe2048 makes a key for one.
+
+- **`-in FILE`**\
+  Read this file, and not standard input.
+
+- **`-inform FORMAT`**\
+  The format of that: PEM or DER.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-outform FORMAT`**\
+  The format to write: PEM or DER.
+
+- **`-noout`**\
+  Do not write the parameters.
+
+- **`-text`**\
+  Show the numbers.
+
+- **`-verbose`**\
+  Tell what is made.
+
+- **`-quiet`**\
+  Tell nothing.
+
+- **`-check`**\
+  Check that the numbers belong together.
+
+- **`-2`**\
+  Take 2 as the generator, which is the default.
+
+- **`-3`**\
+  Take 3 as the generator.
+
+- **`-5`**\
+  Take 5 as the generator.
+
+- **`-dsaparam`**\
+  Read or make parameters of DSA, and turn them into some of Diffie-Hellman.
+
+### dsaparam
+
+`openssl dsaparam [OPTION]... [BITS [BITS]]`
+
+Make parameters for DSA with a prime of so many bits, and an order of 160, 224, or 256 bits, which has 224 without a number. Or read some from a file, and show them.
+
+- **`-in FILE`**\
+  Read this file, and not standard input.
+
+- **`-inform FORMAT`**\
+  The format of that: PEM or DER.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-outform FORMAT`**\
+  The format to write: PEM or DER.
+
+- **`-noout`**\
+  Do not write the parameters.
+
+- **`-text`**\
+  Show the numbers.
+
+- **`-verbose`**\
+  Tell what is made.
+
+- **`-quiet`**\
+  Tell nothing.
+
+- **`-genkey`**\
+  Make a private key with them too.
+
+### gendsa
+
+`openssl gendsa [OPTION]... FILE`
+
+Make a key for DSA with the parameters in a file, which are tested as genpkey does. The name of a cipher, such as `-aes256`, locks the key with a password.
+
+- **`-out FILE`**\
+  Write the key to this file, and not to standard output.
+
+- **`-passout SOURCE`**\
+  Where the password of the file comes from.
+
+- **`-verbose`**\
+  Tell what is made.
+
+- **`-quiet`**\
+  Tell nothing.
+
+### dsa
+
+`openssl dsa [OPTION]...`
+
+Show a key for DSA, or write it in another form. The name of a cipher, such as `-aes256`, locks the output with a password.
+
+- **`-in FILE`**\
+  Read the key from this file, and not from standard input.
+
+- **`-inform FORMAT`**\
+  The format of that: PEM, DER, or P12; any of them without this.
+
+- **`-passin SOURCE`**\
+  Where the password of the input comes from.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-outform FORMAT`**\
+  The format to write: PEM or DER.
+
+- **`-passout SOURCE`**\
+  Where the password of the output comes from.
+
+- **`-pubin`**\
+  The input is a public key.
+
+- **`-pubout`**\
+  Write the public key.
+
+- **`-noout`**\
+  Write no key.
+
+- **`-text`**\
+  Show the numbers of the key.
+
+- **`-modulus`**\
+  Show the public number in hexadecimal digits.
+
+### pkeyparam
+
+`openssl pkeyparam [OPTION]...`
+
+Show or check the parameters of keys, in PEM.
+
+- **`-in FILE`**\
+  Read this file, and not standard input.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-text`**\
+  Show the numbers.
+
+- **`-noout`**\
+  Do not write the parameters.
+
+- **`-check`**\
+  Check that the numbers belong together.
+
 ### pkeyutl
 
 `openssl pkeyutl [OPTION]...`
 
-Make or check the signature of a digest, or of a file with `-rawin`.
+Make or check the signature of a digest, or of a file with `-rawin`, encrypt a small file, or find what two keys have in common.
+
+`-pkeyopt` takes these names, by the kind of the key:
+
+- **`RSA`**\
+  digest, `rsa_padding_mode` (pkcs1, pss, oaep, or none), `rsa_pss_saltlen`, `rsa_mgf1_md`, `rsa_oaep_md`, `rsa_oaep_label` in hexadecimal digits, and `rsa_pkcs1_implicit_rejection`. A text that does not open gives other bytes and no error with pkcs1, unless the last one is 0.
+
+- **`EC`**, **`DSA`**\
+  digest.
+
+- **`ML-DSA`**, **`SLH-DSA`**\
+  context-string or hexcontext-string, deterministic (0 or 1), message-encoding (0 or 1), test-entropy or hextest-entropy, and for ML-DSA mu (0 or 1).
+
+- **`-kdf`**\
+  The options of the function, as kdf has them, but md for the digest.
+
+`-encap`, `-decap`, and `-secret` work with ML-KEM and RSA keys, and with those of the curves P-256, P-384, P-521, X25519, and X448 (RFC 9180).
+
+The options are these.
 
 - **`-sign`**\
   Sign the input, as it is done without any of these.
@@ -492,7 +705,99 @@ Make or check the signature of a digest, or of a file with `-rawin`.
   The key is that of a certificate.
 
 - **`-pkeyopt NAME:VALUE`**\
-  Digest, `rsa_padding_mode`, or `rsa_pss_saltlen`.
+  One of the names above.
+
+- **`-rev`**\
+  Turn the input around.
+
+- **`-hexdump`**\
+  Write the result as hexadecimal digits.
+
+- **`-asn1parse`**\
+  Show the ASN.1 of the result.
+
+- **`-encrypt`**\
+  Encrypt the input with the public part of an RSA key.
+
+- **`-decrypt`**\
+  Decrypt it with an RSA key.
+
+- **`-derive`**\
+  Write what the key and that of `-peerkey` have in common.
+
+- **`-peerkey FILE`**\
+  The public key of the other one.
+
+- **`-peerform FORMAT`**\
+  The format of that.
+
+- **`-encap`**\
+  Make a secret for the owner of the key, and write what only that key opens.
+
+- **`-decap`**\
+  Find that secret with the private key.
+
+- **`-secret FILE`**\
+  Write the secret to this file.
+
+- **`-kemop NAME`**\
+  RSASVE for an RSA key and DHKEM for one of a curve, as without this.
+
+- **`-kdf NAME`**\
+  Make a key without `-inkey`: HKDF, TLS1-PRF, or scrypt.
+
+- **`-kdflen NUMBER`**\
+  How many bytes that has.
+
+### rsautl
+
+`openssl rsautl [OPTION]...`
+
+Sign, check, encrypt, or decrypt a small file with an RSA key. pkeyutl does the same, and more.
+
+A text can have 11 bytes less than the key with `-pkcs`, and 42 less with `-oaep`. A wrong key or a damaged text gives other bytes with `-pkcs`, and no error.
+
+- **`-sign`**\
+  Sign the input with a private key.
+
+- **`-verify`**\
+  Take out what a signature signs, as it is done without any of these.
+
+- **`-encrypt`**\
+  Encrypt the input with a public key.
+
+- **`-decrypt`**\
+  Decrypt it with a private key.
+
+- **`-in FILE`**\
+  Read this file, and not standard input.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-inkey FILE`**\
+  The key.
+
+- **`-keyform FORMAT`**\
+  The format of that: PEM, DER, or P12; any of them without this.
+
+- **`-passin SOURCE`**\
+  Where the password of the key comes from.
+
+- **`-pubin`**\
+  The key is a public one.
+
+- **`-certin`**\
+  The key is that of a certificate.
+
+- **`-pkcs`**\
+  Pad as PKCS #1 v1.5 does, as without this.
+
+- **`-oaep`**\
+  Pad as PKCS #1 OAEP does, to encrypt.
+
+- **`-raw`**\
+  Do not pad: the input is as long as the key.
 
 - **`-rev`**\
   Turn the input around.
@@ -648,6 +953,50 @@ Without `-subj` the names are asked for, as the section `distinguished_name` of 
 
 - **`-quiet`**\
   Tell nothing about new keys, which is so anyway.
+
+### spkac
+
+`openssl spkac [OPTION]...`
+
+Make, show, and check a signed public key with a challenge (SPKAC).
+
+That is what a browser sends for the element keygen of HTML, and what ca signs with `-spkac`.
+
+- **`-in FILE`**\
+  Read from this file, and not from standard input.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-key FILE`**\
+  Make one with the private key in this file.
+
+- **`-keyform FORMAT`**\
+  The format of that: PEM, DER, or P12.
+
+- **`-passin SOURCE`**\
+  Where the password of the key comes from.
+
+- **`-challenge TEXT`**\
+  The word that it answers.
+
+- **`-digest DIGEST`**\
+  Sign with this digest, and not with MD5.
+
+- **`-spkac NAME`**\
+  Its name in the file, which is SPKAC.
+
+- **`-spksect SECTION`**\
+  The section with that name.
+
+- **`-noout`**\
+  Do not show it.
+
+- **`-pubkey`**\
+  Write its public key.
+
+- **`-verify`**\
+  Check that the private key of that has signed it.
 
 ### x509
 
@@ -869,6 +1218,180 @@ It also takes the options under Trust below. Those under Checks of a certificate
 - **`-nameopt LIST`**\
   How names are shown.
 
+### ca
+
+`openssl ca [OPTION]... [REQUEST]...`
+
+Sign requests for certificates as a small authority, and list what it has revoked.
+
+The section of the settings that the option `-name` or the setting `default_ca` names has the files of the authority: database (the list of all certificates), `new_certs_dir`, certificate, `private_key`, serial or `rand_serial`, and crlnumber. `default_days`, `default_md`, `x509_extensions`, `crl_extensions`, `default_crl_days`, `copy_extensions`, `unique_subject`, preserve, `email_in_dn`, `name_opt`, and `cert_opt` have the values that count without an option. The section that policy names tells for each part of a name whether it is match, supplied, or optional.
+
+It shows each request, and asks before it signs. All files are written beside the old ones, and take their place at the end, each once the one before it is on the disk: the next serial number, the list, and then the certificates. So no number is given out twice, whatever ends the command. The list can then name a certificate that nobody has got.
+
+One run at a time uses an authority. Others wait until it has ended, with its questions too, and say so after two seconds. The lock is on the directory of the list.
+
+- **`-in FILE`**\
+  Sign the request in this file.
+
+- **`-inform FORMAT`**\
+  The format of that: PEM or DER.
+
+- **`-infiles`**\
+  What follows are files with requests.
+
+- **`-ss_cert FILE`**\
+  Sign the key of this certificate, which signs itself.
+
+- **`-spkac FILE`**\
+  Sign the key and the names in this file.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-outdir DIR`**\
+  Also write each certificate into this directory.
+
+- **`-notext`**\
+  Write certificates without their text.
+
+- **`-config FILE`**\
+  Read the settings from this file.
+
+- **`-name SECTION`**\
+  The section with those of the authority.
+
+- **`-section SECTION`**\
+  The same as the option before it.
+
+- **`-cert FILE`**\
+  The certificate of the authority.
+
+- **`-certform FORMAT`**\
+  The format of that: PEM, DER, or P12.
+
+- **`-keyfile FILE`**\
+  Its private key.
+
+- **`-keyform FORMAT`**\
+  The format of that: PEM, DER, or P12.
+
+- **`-passin SOURCE`**\
+  Where the password of the key comes from.
+
+- **`-key PASSWORD`**\
+  The password, for everyone on the machine to see.
+
+- **`-selfsign`**\
+  Each request is signed with the key that it has.
+
+- **`-policy SECTION`**\
+  The section that says which names a request needs.
+
+- **`-preserveDN`**\
+  Keep all names of the request in their order.
+
+- **`-noemailDN`**\
+  Leave the address for mail out of the subject.
+
+- **`-subj NAME`**\
+  Take this subject, and not that of the request.
+
+- **`-utf8`**\
+  Names are in UTF-8, and not in Latin-1.
+
+- **`-multivalue-rdn`**\
+  Nothing: a plus sign always joins two parts of a name.
+
+- **`-extensions SECTION`**\
+  Add the extensions of this section.
+
+- **`-extfile FILE`**\
+  Read them from this file.
+
+- **`-md DIGEST`**\
+  Sign with this digest.
+
+- **`-sigopt NAME:VALUE`**\
+  How to sign, such as `rsa_padding_mode:pss`.
+
+- **`-days NUMBER`**\
+  How long a certificate counts.
+
+- **`-startdate TIME`**\
+  When it begins to count: \[CC]YYMMDDHHMMSSZ or today.
+
+- **`-not_before TIME`**\
+  The same as the option before it.
+
+- **`-enddate TIME`**\
+  When it ends, in the same form.
+
+- **`-not_after TIME`**\
+  The same as the option before it.
+
+- **`-dateopt FORM`**\
+  How dates are shown: `rfc_822` or `iso_8601`.
+
+- **`-create_serial`**\
+  Begin with a random serial number if there is none yet.
+
+- **`-rand_serial`**\
+  Give each certificate a random serial number.
+
+- **`-batch`**\
+  Ask nothing.
+
+- **`-verbose`**\
+  Tell more.
+
+- **`-quiet`**\
+  Tell less, which changes nothing here.
+
+- **`-gencrl`**\
+  Write a list of what is revoked.
+
+- **`-crldays NUMBER`**\
+  The days until the next list.
+
+- **`-crlhours NUMBER`**\
+  The hours until then.
+
+- **`-crlsec NUMBER`**\
+  The seconds until then.
+
+- **`-crl_lastupdate TIME`**\
+  When the list was made.
+
+- **`-crl_nextupdate TIME`**\
+  When the next one is due.
+
+- **`-crlexts SECTION`**\
+  Add the extensions of this section to the list.
+
+- **`-revoke FILE`**\
+  Revoke the certificate in this file.
+
+- **`-crl_reason REASON`**\
+  Why, such as keyCompromise or superseded.
+
+- **`-crl_hold OID`**\
+  It is on hold, and what to do with it.
+
+- **`-crl_compromise TIME`**\
+  Its key is known to others since then.
+
+- **`-crl_CA_compromise TIME`**\
+  That of its authority is.
+
+- **`-valid FILE`**\
+  Add the certificate in this file to what was signed.
+
+- **`-status SERIAL`**\
+  Tell whether the certificate with this number is revoked. The exit status is 1 whatever the answer is, so only the text counts.
+
+- **`-updatedb`**\
+  Mark what has ended.
+
 ### crl
 
 `openssl crl [OPTION]...`
@@ -924,6 +1447,317 @@ It also takes the options under Trust below.
 
 - **`-verify`**\
   Check who signed it, as an option for authorities does too.
+
+### rehash
+
+`openssl rehash [OPTION]... [FOLDER]...`
+
+Name each certificate and each list of revoked ones in a folder by the hash of its subject or issuer, with a link. The files are those that end with `.pem`, `.crt`, `.cer`, or `.crl`.
+
+Programs that use OpenSSL find an authority in such a folder by the name of its link, as `-CApath` does. Without a folder it takes those of `SSL_CERT_DIR`, with colons between them, or else `/etc/ssl/certs`. A link that is right stays, new ones are moved into place, and those that nothing needs go last, so a program that looks meanwhile finds each certificate. The exit status is the number of errors.
+
+Every link whose name has the form of a hash, such as 1b6946b1.0, belongs to this command, whoever made it. A file that is no link stays, whatever its name is.
+
+- **`-h`**\
+  Show this help.
+
+- **`-old`**\
+  Make the names that versions before 1.0.0 look for.
+
+- **`-compat`**\
+  Make both kinds of names.
+
+- **`-n`**\
+  Leave the links that are there.
+
+- **`-v`**\
+  Show each link that is made or removed.
+
+### storeutl
+
+`openssl storeutl [OPTION]... FILE`
+
+Show the certificates, keys, lists, and parameters of a file, or the names in a folder.
+
+FILE can also be a URI such as `file:/etc/ssl/cert.pem`. The exit status is the number of the keys, packages, and files that did not open.
+
+- **`-certs`**\
+  Only the certificates.
+
+- **`-keys`**\
+  Only the private keys.
+
+- **`-crls`**\
+  Only the lists of revoked certificates.
+
+- **`-subject NAME`**\
+  In a folder that rehash made: what has this name, such as /O=Example/CN=a.
+
+- **`-r`**\
+  Read what a folder names too.
+
+- **`-passin SOURCE`**\
+  Where the password of the keys comes from.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-text`**\
+  Show each thing as text.
+
+- **`-noout`**\
+  Do not write the things themselves.
+
+### ocsp
+
+`openssl ocsp [OPTION]...`
+
+Ask whether certificates are revoked, and answer such questions. A digest such as `-sha256` names the certificates behind it.
+
+With `-port` it is a server for such questions, over HTTP, and answers from the list of ca. That is read again when it changes. With `-index` and `-reqin` it answers one question from a file. A certificate whose time is over is unknown to it.
+
+The exit status does not say whether a certificate is good, since it is 0 for a revoked one too: what counts is the text of the answer, with the warnings about a nonce that is missing and times that are not valid.
+
+A server is given 30 seconds to answer, or as many as `-timeout` says.
+
+It also takes the options under Trust below. Those under Checks of a certificate count too.
+
+- **`-issuer FILE`**\
+  The certificate of the issuer of those that follow.
+
+- **`-cert FILE`**\
+  Ask about the certificate in this file.
+
+- **`-serial NUMBER`**\
+  Ask about the one with this number.
+
+- **`-reqin FILE`**\
+  Take the request in this file.
+
+- **`-nonce`**\
+  Add a number that the response has to repeat.
+
+- **`-no_nonce`**\
+  Add none.
+
+- **`-signer FILE`**\
+  Sign the request with this certificate.
+
+- **`-signkey FILE`**\
+  Its private key, which can be in the file of `-signer`.
+
+- **`-no_certs`**\
+  Leave out the certificate of the signer.
+
+- **`-sign_other FILE`**\
+  Add the certificates of this file too.
+
+- **`-url URL`**\
+  The responder: `http://HOST:PORT/PATH`, or with https.
+
+- **`-host HOST:PORT`**\
+  Its host and its port.
+
+- **`-path PATH`**\
+  Its path.
+
+- **`-proxy URL`**\
+  Ask by way of this proxy.
+
+- **`-no_proxy LIST`**\
+  The hosts that are asked without a proxy.
+
+- **`-header NAME=VALUE`**\
+  Add this field to the request of HTTP.
+
+- **`-timeout NUMBER`**\
+  Wait for no more than these seconds.
+
+- **`-respin FILE`**\
+  Take the response in this file.
+
+- **`-req_text`**\
+  Show the request.
+
+- **`-resp_text`**\
+  Show the response.
+
+- **`-text`**\
+  Show both.
+
+- **`-reqout FILE`**\
+  Write the request to this file.
+
+- **`-respout FILE`**\
+  Write the response to this file.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-noverify`**\
+  Look at no signature and at no nonce.
+
+- **`-verify_other FILE`**\
+  Look for the signer in this file too.
+
+- **`-trust_other`**\
+  Trust the certificates of that file.
+
+- **`-VAfile FILE`**\
+  Trust the signers in this file.
+
+- **`-no_intern`**\
+  Do not look for the signer in the response.
+
+- **`-no_signature_verify`**\
+  Do not check the signature.
+
+- **`-no_cert_verify`**\
+  Do not check the certificate of the signer.
+
+- **`-no_chain`**\
+  Do not take what leads to an authority from the response.
+
+- **`-no_cert_checks`**\
+  Do not ask whether the signer may speak for the issuer.
+
+- **`-no_explicit`**\
+  Do not let a trusted root for OCSP speak for others.
+
+- **`-validity_period NUMBER`**\
+  How many seconds the clocks may be apart.
+
+- **`-status_age NUMBER`**\
+  How old a status may be, in seconds.
+
+- **`-index FILE`**\
+  Answer from this database of openssl ca.
+
+- **`-CA FILE`**\
+  The authority whose database it is.
+
+- **`-rsigner FILE`**\
+  The certificate of the responder.
+
+- **`-rkey FILE`**\
+  Its private key, which can be in the file of `-rsigner`.
+
+- **`-passin SOURCE`**\
+  Where the password of that key comes from.
+
+- **`-rmd DIGEST`**\
+  Sign with this digest.
+
+- **`-rsigopt NAME:VALUE`**\
+  How to sign, such as `rsa_padding_mode:pss`.
+
+- **`-rcid DIGEST`**\
+  Name certificates with this digest, and not as the request does.
+
+- **`-rother FILE`**\
+  Add the certificates of this file to responses.
+
+- **`-resp_no_certs`**\
+  Add no certificate.
+
+- **`-resp_key_id`**\
+  Name the responder by the digest of its key.
+
+- **`-nmin NUMBER`**\
+  The minutes until there is more to know.
+
+- **`-ndays NUMBER`**\
+  The days until then.
+
+- **`-badsig`**\
+  Damage the signature, for a test.
+
+- **`-port NUMBER`**\
+  Wait for requests at this port.
+
+- **`-nrequest NUMBER`**\
+  End after so many requests.
+
+- **`-multi NUMBER`**\
+  How many clients can be served at once.
+
+- **`-ignore_err`**\
+  Go on after a damaged request.
+
+### ts
+
+`openssl ts -query|-reply|-verify [OPTION]...`
+
+Get a time for a file from a time stamping authority, answer as one, and check what one has answered. A digest such as `-sha512` is the one of the request or of the signature.
+
+The settings are those of the section that `-section` or the setting `default_tsa` in the section tsa names: serial, `signer_cert`, `signer_key`, certs, `signer_digest`, `default_policy`, `other_policies`, digests, accuracy (secs:1, millisecs:500, microsecs:100), ordering, `tsa_name`, `ess_cert_id_chain`, `ess_cert_id_alg`, and `clock_precision_digits`. The certificate of the signer needs the extended use timeStamping alone, and critical.
+
+A request or an answer whose digest is not as long as its name says is refused.
+
+It also takes the options under Trust below. Those under Checks of a certificate count too.
+
+- **`-query`**\
+  Ask for a time.
+
+- **`-reply`**\
+  Answer as an authority, or show an answer.
+
+- **`-verify`**\
+  Check an answer.
+
+- **`-in FILE`**\
+  Take the request or the answer of this file.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-text`**\
+  Write it as text.
+
+- **`-data FILE`**\
+  The file that gets a time.
+
+- **`-digest DIGITS`**\
+  The digest of that, in place of the file.
+
+- **`-queryfile FILE`**\
+  The request that the answer is for.
+
+- **`-token_in`**\
+  The file of `-in` holds a token alone.
+
+- **`-token_out`**\
+  Write the token of the answer alone.
+
+- **`-tspolicy OID`**\
+  The policy that the authority has to go by, or its usual one.
+
+- **`-no_nonce`**\
+  Leave out the random number.
+
+- **`-cert`**\
+  The answer should have the certificate of its signer.
+
+- **`-config FILE`**\
+  Read the settings from this file.
+
+- **`-section SECTION`**\
+  The section with those of the authority.
+
+- **`-signer FILE`**\
+  The certificate of the authority.
+
+- **`-inkey FILE`**\
+  The private key of the authority.
+
+- **`-chain FILE`**\
+  Certificates to send with that of the authority.
+
+- **`-passin SOURCE`**\
+  Where the password of the private key comes from.
+
+- **`-untrusted FILES`**\
+  Files with certificates that may stand between, with commas between them.
 
 ### pkcs12
 
@@ -1038,6 +1872,427 @@ It also takes the options under Trust below.
 - **`-keysig`**\
   Mark the key as one to sign with.
 
+### pkcs7
+
+`openssl pkcs7 [OPTION]...`
+
+Show a PKCS #7 structure, write it in another format, or take the certificates and lists out of it.
+
+- **`-in FILE`**\
+  Read the structure from this file, and not from standard input.
+
+- **`-inform FORMAT`**\
+  The format of that: PEM or DER.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-outform FORMAT`**\
+  The format to write: PEM or DER.
+
+- **`-noout`**\
+  Do not write the structure.
+
+- **`-print_certs`**\
+  Write the certificates and lists in it, and not the structure.
+
+- **`-text`**\
+  With `-print_certs`: show each certificate as text.
+
+- **`-quiet`**\
+  With `-print_certs`: write the certificates without their names.
+
+- **`-print`**\
+  Show each field of the structure.
+
+### crl2pkcs7
+
+`openssl crl2pkcs7 [OPTION]...`
+
+Put certificates and a list of revoked ones into a PKCS #7 structure that has no signer.
+
+- **`-in FILE`**\
+  Read the list from this file, and not from standard input.
+
+- **`-inform FORMAT`**\
+  The format of that: PEM or DER.
+
+- **`-nocrl`**\
+  Read no list, and put none in.
+
+- **`-certfile FILE`**\
+  Put the certificates of this file in; more than one file can be named.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-outform FORMAT`**\
+  The format to write: PEM or DER.
+
+### nseq
+
+`openssl nseq [OPTION]...`
+
+Take apart a sequence of certificates of the kind that Netscape had, or make one.
+
+- **`-in FILE`**\
+  Read from this file, and not from standard input.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-toseq`**\
+  Make a sequence of certificates, and do not take one apart.
+
+### cms
+
+`openssl cms [OPTION]... [CERTIFICATE]...`
+
+Sign, check, encrypt, decrypt, and show messages.
+
+The certificates behind the options are those of the people who get an encrypted message. `-signer` and `-inkey` can stand several times, for several signers. A message is read and written as S/MIME, with the headers of mail, unless `-inform` and `-outform` say otherwise.
+
+The exit status is 1 for a wrong option, 2 for a file that does not open or a bad certificate, 3 when a message cannot be made, and 4 when one does not open or its signature is wrong. A line tells why. Without `-recip` each certificate in the message is tried, and a wrong key writes nothing.
+
+It also takes the options under Trust below. Those under Checks of a certificate count too.
+
+- **`-encrypt`**\
+  Encrypt a message for recipients.
+
+- **`-decrypt`**\
+  Decrypt a message.
+
+- **`-sign`**\
+  Sign a message.
+
+- **`-resign`**\
+  Add signers to a message that is signed.
+
+- **`-verify`**\
+  Check the signatures of a message.
+
+- **`-sign_receipt`**\
+  Sign a receipt for a message that asks for one.
+
+- **`-verify_receipt FILE`**\
+  Check the receipt in this file against the message.
+
+- **`-digest_create`**\
+  Put a message with its digest.
+
+- **`-digest_verify`**\
+  Check such a digest.
+
+- **`-compress`**\
+  Compress a message.
+
+- **`-uncompress`**\
+  Give a compressed message back.
+
+- **`-EncryptedData_encrypt`**\
+  Encrypt a message with the key of `-secretkey` itself.
+
+- **`-EncryptedData_decrypt`**\
+  Decrypt such a message.
+
+- **`-data_create`**\
+  Put a message as mere data.
+
+- **`-data_out`**\
+  Give such data back.
+
+- **`-cmsout`**\
+  Read a structure and write it again.
+
+- **`-in FILE`**\
+  Read this file, and not standard input.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-inform FORMAT`**\
+  The format of the input: SMIME, PEM, or DER.
+
+- **`-outform FORMAT`**\
+  The format of the output, the same way.
+
+- **`-content FILE`**\
+  The content that a structure signs without having it.
+
+- **`-binary`**\
+  Leave the ends of lines as they are.
+
+- **`-crlfeol`**\
+  End the lines of mail with CR LF.
+
+- **`-text`**\
+  Add headers for plain text, or take them away.
+
+- **`-stream`**\
+  Write lengths that an end mark tells.
+
+- **`-indef`**\
+  The same as `-stream`.
+
+- **`-noindef`**\
+  Nothing, since that is the default.
+
+- **`-to TEXT`**\
+  The header To of the mail.
+
+- **`-from TEXT`**\
+  The header From of the mail.
+
+- **`-subject TEXT`**\
+  The header Subject of the mail.
+
+- **`-config FILE`**\
+  Read the names of objects from this file.
+
+- **`-inkey FILE`**\
+  The private key.
+
+- **`-keyform FORMAT`**\
+  The format of the key: PEM, DER, or P12.
+
+- **`-passin SOURCE`**\
+  Where the password of the key comes from.
+
+- **`-recip FILE`**\
+  The certificate of a recipient.
+
+- **`-certfile FILE`**\
+  More certificates, to send or to look for signers in.
+
+- **`-signer FILE`**\
+  The certificate of a signer, or where to write those.
+
+- **`-md DIGEST`**\
+  The digest, which is SHA-256 else.
+
+- **`-nodetach`**\
+  Put the content in the structure.
+
+- **`-nocerts`**\
+  Do not send the certificates of signers.
+
+- **`-noattr`**\
+  Sign the content and nothing besides.
+
+- **`-nosmimecap`**\
+  Do not say which ciphers the signer can read.
+
+- **`-nosigs`**\
+  Do not check signatures.
+
+- **`-noverify`**\
+  Do not check the certificates of signers.
+
+- **`-nointern`**\
+  Do not look for signers in the message itself.
+
+- **`-rctform FORMAT`**\
+  The format of the receipt.
+
+- **`-asciicrlf`**\
+  Trim spaces and empty lines at the ends, and say so.
+
+- **`-econtent_type NAME`**\
+  The type of the content, which is data else.
+
+- **`-keyid`**\
+  Name certificates by the identifiers of their keys.
+
+- **`-keyopt NAME:VALUE`**\
+  How the key before this signs or gets its message.
+
+- **`-pwri_password TEXT`**\
+  A password for the message.
+
+- **`-secretkey HEX`**\
+  A key that both sides have.
+
+- **`-secretkeyid HEX`**\
+  The identifier of that key.
+
+- **`-originator FILE`**\
+  The certificate of who encrypted it.
+
+- **`-wrap CIPHER`**\
+  How a key on a curve wraps the key.
+
+- **`-aes128-wrap`**\
+  The same with AES and 128 bits.
+
+- **`-aes192-wrap`**\
+  The same with 192 bits.
+
+- **`-aes256-wrap`**\
+  The same with 256 bits.
+
+- **`-des3-wrap`**\
+  The same with Triple DES.
+
+- **`-debug_decrypt`**\
+  Nothing more, since a wrong key is always told.
+
+- **`-digest HEX`**\
+  Sign this digest of a content that is elsewhere.
+
+- **`-cades`**\
+  Sign or check the name of the certificate.
+
+- **`-no_signing_time`**\
+  Do not sign the time.
+
+- **`-receipt_request_all`**\
+  Ask all recipients for a receipt.
+
+- **`-receipt_request_first`**\
+  Ask those who get the message first.
+
+- **`-receipt_request_print`**\
+  Show what a message asks for.
+
+- **`-no_content_verify`**\
+  Do not check the digest of the content.
+
+- **`-no_attr_verify`**\
+  Do not check signatures of attributes.
+
+- **`-verify_retcode`**\
+  End with 32 and the reason if a check fails.
+
+- **`-certsout FILE`**\
+  Write the certificates of the message to this file.
+
+- **`-noout`**\
+  Do not write the structure.
+
+- **`-print`**\
+  Show the structure as text.
+
+- **`-nameopt LIST`**\
+  How names are shown.
+
+### smime
+
+`openssl smime [OPTION]... [CERTIFICATE]...`
+
+Sign, check, encrypt, and decrypt messages in the older format.
+
+It makes the messages of PKCS #7 where cms makes those of CMS, and each reads the other's. The exit status is that of cms.
+
+It also takes the options under Trust below. Those under Checks of a certificate count too.
+
+- **`-encrypt`**\
+  Encrypt a message for recipients.
+
+- **`-decrypt`**\
+  Decrypt a message.
+
+- **`-sign`**\
+  Sign a message.
+
+- **`-resign`**\
+  Add signers to a message that is signed.
+
+- **`-verify`**\
+  Check the signatures of a message.
+
+- **`-pk7out`**\
+  Write the PKCS #7 structure as PEM.
+
+- **`-in FILE`**\
+  Read this file, and not standard input.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-inform FORMAT`**\
+  The format of the input: SMIME, PEM, or DER.
+
+- **`-outform FORMAT`**\
+  The format of the output, the same way.
+
+- **`-content FILE`**\
+  The content that a structure signs without having it.
+
+- **`-binary`**\
+  Leave the ends of lines as they are.
+
+- **`-crlfeol`**\
+  End the lines of mail with CR LF.
+
+- **`-text`**\
+  Add headers for plain text, or take them away.
+
+- **`-stream`**\
+  Write lengths that an end mark tells.
+
+- **`-indef`**\
+  The same as `-stream`.
+
+- **`-noindef`**\
+  Nothing, since that is the default.
+
+- **`-to TEXT`**\
+  The header To of the mail.
+
+- **`-from TEXT`**\
+  The header From of the mail.
+
+- **`-subject TEXT`**\
+  The header Subject of the mail.
+
+- **`-config FILE`**\
+  Read the names of objects from this file.
+
+- **`-inkey FILE`**\
+  The private key.
+
+- **`-keyform FORMAT`**\
+  The format of the key: PEM, DER, or P12.
+
+- **`-passin SOURCE`**\
+  Where the password of the key comes from.
+
+- **`-recip FILE`**\
+  The certificate of a recipient.
+
+- **`-certfile FILE`**\
+  More certificates, to send or to look for signers in.
+
+- **`-signer FILE`**\
+  The certificate of a signer, or where to write those.
+
+- **`-md DIGEST`**\
+  The digest, which is SHA-256 else.
+
+- **`-nodetach`**\
+  Put the content in the structure.
+
+- **`-nocerts`**\
+  Do not send the certificates of signers.
+
+- **`-noattr`**\
+  Sign the content and nothing besides.
+
+- **`-nosmimecap`**\
+  Do not say which ciphers the signer can read.
+
+- **`-nosigs`**\
+  Do not check signatures.
+
+- **`-noverify`**\
+  Do not check the certificates of signers.
+
+- **`-nointern`**\
+  Do not look for signers in the message itself.
+
+- **`-nochain`**\
+  Do not use the certificates of the message as links.
+
 ### dgst
 
 `openssl dgst [OPTION]... [FILE]...`
@@ -1078,7 +2333,7 @@ Show the digests of files, make their HMACs, or sign one. The name of a digest, 
   The signature to check.
 
 - **`-sigopt NAME:VALUE`**\
-  `Rsa_padding_mode` or `rsa_pss_saltlen`.
+  `rsa_padding_mode`, `rsa_pss_saltlen`, or one of ML-DSA and SLH-DSA that pkeyutl has.
 
 - **`-keyform FORMAT`**\
   The format of the key: PEM, DER, or P12; any of them without this.
@@ -1090,10 +2345,86 @@ Show the digests of files, make their HMACs, or sign one. The name of a digest, 
   Make an HMAC with this key, for everyone on the machine to see.
 
 - **`-mac NAME`**\
-  Make an HMAC, whose key `-macopt` has.
+  Make an HMAC, or CMAC, Poly1305, or SipHash. `-macopt` has the key.
 
 - **`-macopt NAME:VALUE`**\
-  Key:TEXT or hexkey:DIGITS.
+  key:TEXT, hexkey:DIGITS, or cipher:NAME.
+
+### mac
+
+`openssl mac [OPTION]... NAME`
+
+Make the code of a file with a key: HMAC, CMAC, GMAC, KMAC128, KMAC256, Poly1305, or SipHash. Everyone on the machine can see the key among the arguments.
+
+`-macopt` takes key:TEXT or hexkey:DIGITS, which every code needs, and digest for HMAC, cipher for CMAC and GMAC, iv or hexiv for GMAC, custom or hexcustom, size, and xof for KMAC, and size, c-rounds, and d-rounds for SipHash.
+
+It writes the code in hexadecimal digits.
+
+- **`-in FILE`**\
+  Read this file, and not standard input.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-binary`**\
+  Write the bytes as they are, and no digits.
+
+- **`-cipher CIPHER`**\
+  The cipher: one in CBC mode for CMAC, and one in GCM for GMAC.
+
+- **`-digest DIGEST`**\
+  The digest for HMAC.
+
+- **`-macopt NAME:VALUE`**\
+  Key, hexkey, iv, hexiv, size, custom, xof, c-rounds, d-rounds, digest, or cipher.
+
+### kdf
+
+`openssl kdf [OPTION]... NAME`
+
+Make a key: HKDF, TLS1-PRF, TLS13-KDF, PBKDF2, SCRYPT, ARGON2ID, ARGON2I, ARGON2D, SSKDF, X963KDF, X942KDF-ASN1, X942KDF-CONCAT, SSHKDF, KBKDF, KRB5KDF, or PKCS12KDF. Everyone on the machine can see a secret among the arguments.
+
+`-kdfopt` takes these names. One with a star can begin with hex, and has hexadecimal digits then:
+
+```
+HKDF           key* salt* info* mode (EXTRACT_ONLY, EXPAND_ONLY)
+TLS1-PRF       secret* seed*
+TLS13-KDF      key* salt* mode prefix* label* data*
+PBKDF2         pass* salt* iter pkcs5
+SCRYPT         pass* salt* n r p maxmem_bytes
+ARGON2ID       pass* salt* secret* ad* iter memcost lanes
+SSKDF          key* salt* info* mac maclen
+X963KDF        key* info*
+X942KDF-CONCAT key* info*
+X942KDF-ASN1   key* cekalg partyu-info* use-keybits
+SSHKDF         key* xcghash* session_id* type (A to F)
+KBKDF          key* salt* info* seed* mode (counter, feedback) use-l use-separator r
+KRB5KDF        key* constant*
+PKCS12KDF      pass* salt* iter id
+```
+
+The digest, the cipher, and the MAC can stand there as digest, cipher, and mac too.
+
+- **`-keylen NUMBER`**\
+  How many bytes to make.
+
+- **`-out FILE`**\
+  Write to this file, and not to standard output.
+
+- **`-binary`**\
+  Write the bytes as they are, and no digits.
+
+- **`-digest DIGEST`**\
+  The digest to make them with.
+
+- **`-cipher CIPHER`**\
+  The cipher, for CMAC and KRB5KDF.
+
+- **`-mac NAME`**\
+  HMAC, CMAC, KMAC128, or KMAC256.
+
+- **`-kdfopt NAME:VALUE`**\
+  What goes in: openssl(1) has the names for each.
 
 ### enc
 
@@ -1586,9 +2917,89 @@ Show the version of the command that this one stands in for, and its own.
 - **`-r`**\
   Where random numbers come from.
 
+### info
+
+`openssl info OPTION`
+
+Show one thing that is built in, and nothing beside it.
+
+- **`-configdir`**\
+  The folder of the settings and the certificates.
+
+- **`-dirnamesep`**\
+  What stands between a folder and a name.
+
+- **`-listsep`**\
+  What stands between the folders of a list.
+
+- **`-seeds`**\
+  Where random numbers come from.
+
+- **`-dsoext`**\
+  How the name of a shared library ends.
+
+- **`-windowscontext`**\
+  A setting of Windows, which nothing has here.
+
+### speed
+
+`openssl speed [OPTION]... [NAME]...`
+
+Time the algorithms: all of them, or those with these names, such as sha256, aes, rsa2048, ecdsap256, or ML-KEM-768.
+
+Each line has the thousands of bytes or the operations that one second takes. The time is that of the processor, or with `-elapsed` that of the clock.
+
+- **`-evp NAME`**\
+  This cipher or digest, whether or not it has a name below.
+
+- **`-hmac DIGEST`**\
+  HMAC with this digest.
+
+- **`-cmac CIPHER`**\
+  CMAC with this cipher.
+
+- **`-decrypt`**\
+  Decrypt with the cipher of `-evp`.
+
+- **`-aead`**\
+  Short sizes, and 13 bytes beside the text, for the cipher of `-evp`.
+
+- **`-kem-algorithms`**\
+  All that hand a secret to the owner of a key.
+
+- **`-signature-algorithms`**\
+  All signatures.
+
+- **`-elapsed`**\
+  Count all of the time, and not that of the processor alone.
+
+- **`-seconds NUMBER`**\
+  How long each of them runs.
+
+- **`-bytes NUMBER`**\
+  One size of the text, and not six.
+
+- **`-misalign NUMBER`**\
+  Begin the text so many bytes behind a round address.
+
+- **`-multi NUMBER`**\
+  Run so many processes at once.
+
+- **`-testmode`**\
+  Run each of them once, and tell of no time.
+
+- **`-mlock`**\
+  Keep the memory out of the swap space.
+
+- **`-mr`**\
+  Write lines for programs.
+
+- **`-async_jobs NUMBER`**\
+  Taken, and without effect: nothing here runs beside the processor.
+
 ### Trust
 
-The authorities that count, for crl, pkcs12, `s_client`, `s_server`, and verify. Without any of these, they are those of the system. Each of the three options with `-no` closes its own source, and leaves the others open. When several authorities have the same name, the one whose key made the signature counts.
+The authorities that count, for cms, crl, ocsp, pkcs12, `s_client`, `s_server`, smime, ts, and verify. Without any of these, they are those of the system. Each of the three options with `-no` closes its own source, and leaves the others open. When several authorities have the same name, the one whose key made the signature counts.
 
 - **`-CAfile FILE`**\
   Trust the certificates of this file.
@@ -1610,7 +3021,7 @@ The authorities that count, for crl, pkcs12, `s_client`, `s_server`, and verify.
 
 ### Checks of a certificate
 
-For `s_client` and verify.
+For cms, ocsp, `s_client`, smime, ts, and verify.
 
 - **`-attime NUMBER`**\
   Judge the dates at this time, in seconds since 1970.
@@ -1717,7 +3128,7 @@ For `s_client` and `s_server`.
 
 ## Configuration
 
-`req` and `x509 -extfile` read settings from a file: `name = value` in sections that begin with `[ name ]`, with `$name`, `${section::name}`, and `$ENV::name` for the values of others, and a number sign before a comment. `.include` reads another file or a directory.
+`ca`, `req`, `ts`, and `x509 -extfile` read settings from a file: `name = value` in sections that begin with `[ name ]`, with `$name`, `${section::name}`, and `$ENV::name` for the values of others, and a number sign before a comment. `.include` reads another file or a directory.
 
 The section `req` names the sections for the names that are asked for (`distinguished_name`), for the extensions of a request (`req_extensions`), and for those of a certificate (`x509_extensions`), and has `default_bits`, `default_md`, `default_keyfile`, `encrypt_key`, `prompt`, `string_mask`, and `utf8`.
 
@@ -1732,7 +3143,7 @@ subjectAltName = DNS:www.example.com, IP:192.0.2.7
 
 ## Exit status
 
-0 when all went well, 1 otherwise, and 2 when `verify` finds something wrong with a certificate.
+0 when all went well, 1 otherwise, and 2 when `verify` finds something wrong with a certificate. `cms` and `smime` have more of them, and `rehash` and `storeutl` count their errors.
 
 ## Environment
 
@@ -1754,10 +3165,15 @@ subjectAltName = DNS:www.example.com, IP:192.0.2.7
 
 What is not here is refused with a line that says so, and never passed over.
 
-- These commands are missing: ca, cmp, cms, crl2pkcs7, dhparam, dsa, dsaparam, engine, errstr, fipsinstall, gendsa, info, kdf, mac, nseq, ocsp, pkcs7, pkeyparam, rehash, rsautl, `s_time`, `sess_id`, skeyutl, smime, speed, spkac, srp, storeutl, and ts.
-- There are no DH, DSA, SM2, and X448 keys, no keys for RSA-PSS alone, no other curves, such as secp256k1, and no keys and signatures against quantum computers.
-- `pkeyutl` signs and checks. It does not encrypt, decrypt, or derive a shared secret.
-- Of the digests, MD4, MD5-SHA1, RIPEMD-160, BLAKE2s, SHA-512/224, and SM3 are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. `dgst` makes no code but HMAC.
+- These commands are missing: cmp, engine, errstr, fipsinstall, `s_time`, `sess_id`, skeyutl, and srp.
+- There are no SM2 keys, no keys for RSA-PSS alone, and no other curves, such as secp256k1.
+- Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3, BLAKE2, and the short forms of SHA-512.
+- `cms` and `smime` take RSA, DSA, and EC certificates, and no others. They hold a message in memory, which can have 2 GiB, and salts for RSA-PSS are as long as the digest.
+- `ocsp` does not judge the certificate of a server that it asks over TLS. The signature of the answer counts.
+- `kdf` has no HMAC-DRBG-KDF, PVKKDF, and PBKDF1, and `mac` none of the codes of BLAKE2.
+- `speed` has no `-primes`, `-mb`, and `-config`, and times nothing that is missing here.
+- Keys against quantum computers sign certificates, requests, lists, and files, and no connections with TLS.
+- A message about an option whose value can be a secret leaves the value out.
 - `-engine`, `-provider`, `-propquery`, and `-rand` are refused by every command.
 - `s_client` keeps no sessions (`-sess_out`), asks for no OCSP answer (`-status`), goes through no proxy, and has no DTLS, QUIC, or keys that both sides know. Of the commands that a line can begin with, it has Q alone. It does not show the secrets of the session.
 - `s_server` speaks TLS 1.2 and 1.3 alone.

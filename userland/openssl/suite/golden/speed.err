@@ -1,1 +1,6 @@
-speed: This command is not built
+Doing sha256 ops for 3s on 16 size blocks: 1 sha256 ops in 0.00s
+Doing sha256 ops for 3s on 64 size blocks: 1 sha256 ops in 0.00s
+Doing sha256 ops for 3s on 256 size blocks: 1 sha256 ops in 0.00s
+Doing sha256 ops for 3s on 1024 size blocks: 1 sha256 ops in 0.00s
+Doing sha256 ops for 3s on 8192 size blocks: 1 sha256 ops in 0.00s
+Doing sha256 ops for 3s on 16384 size blocks: 1 sha256 ops in 0.00s

@@ -1,0 +1,55 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-envelopedData (1.2.840.113549.1.7.3)
+  d.envelopedData: 
+    version: 3
+    originatorInfo: <ABSENT>
+    recipientInfos:
+      d.kekri: 
+        version: 4
+        kekid: 
+          keyIdentifier: 
+            0000 - c0 ff ee                                    ...
+          date: <ABSENT>
+          other: <ABSENT>
+        keyEncryptionAlgorithm: 
+          algorithm: id-aes128-wrap (2.16.840.1.101.3.4.1.5)
+          parameter: <ABSENT>
+        encryptedKey: 
+          0000 - 49 90 8c 62 3c 0f 33 72-50 ae 90 74 5f 6e 72   I..b<.3rP..t_nr
+          000f - 8c fc 4f ac 02 74 f7 14-96 d5 21 e6 84 5c 22   ..O..t....!..\"
+          001e - 93 77 33 33 9b 36 bb b8-f5 50                  .w33.6...P
+
+      d.pwri: 
+        version: 0
+        keyDerivationAlgorithm: 
+          algorithm: PBKDF2 (1.2.840.113549.1.5.12)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  22 cons: SEQUENCE          
+    2:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:64A5D158DC8DEC01C79A381E05E0E3F2
+   20:d=1  hl=2 l=   2 prim:  INTEGER           :0800
+        keyEncryptionAlgorithm: 
+          algorithm: id-alg-PWRI-KEK (1.2.840.113549.1.9.16.3.9)
+          parameter: SEQUENCE:
+    0:d=0  hl=2 l=  29 cons: SEQUENCE          
+    2:d=1  hl=2 l=   9 prim:  OBJECT            :aes-256-cbc
+   13:d=1  hl=2 l=  16 prim:  OCTET STRING      [HEX DUMP]:EF7E470A3986C9F733B285D3C5CBF245
+        encryptedKey: 
+          0000 - 20 c8 fe 6a f4 0d b3 12-58 dd 36 32 a7 06 f9    ..j....X.62...
+          000f - f3 a7 70 6e 28 3b 37 cb-53 5a 80 d2 f0 e0 41   ..pn(;7.SZ....A
+          001e - 20 f8 0c 79 c5 71 80 e9-3b ad 07 a0 ed 56 ad    ..y.q..;....V.
+          002d - 2a ec da                                       *..
+    encryptedContentInfo: 
+      contentType: pkcs7-data (1.2.840.113549.1.7.1)
+      contentEncryptionAlgorithm: 
+        algorithm: aes-256-cbc (2.16.840.1.101.3.4.1.42)
+        parameter: OCTET STRING:
+          0000 - 9a 84 c7 be 73 21 85 5c-6d 67 f2 49 a9 3c f9   ....s!.\mg.I.<.
+          000f - 5f                                             _
+      encryptedContent: 
+        0000 - e4 b3 56 2f 47 a5 ae 11-d7 8c 80 34 07 ee 54   ..V/G......4..T
+        000f - 37 2b 8e c0 62 ec ab a1-87 56 ed d1 7c 72 e5   7+..b....V..|r.
+        001e - 1e ec c1 e4 fc 83 61 1a-28 e0 81 d5 56 ee 73   ......a.(...V.s
+        002d - 7e 56 9d 72 92 0e 82 f8-73 d1 8d 47 b4 90 bc   ~V.r....s..G...
+        003c - 5d 6e 1a 83                                    ]n..
+    unprotectedAttrs:
+      <ABSENT>

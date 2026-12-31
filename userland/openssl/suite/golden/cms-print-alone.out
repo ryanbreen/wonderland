@@ -1,0 +1,129 @@
+CMS_ContentInfo: 
+  contentType: pkcs7-signedData (1.2.840.113549.1.7.2)
+  d.signedData: 
+    version: 3
+    digestAlgorithms:
+        algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+        parameter: <ABSENT>
+    encapContentInfo: 
+      eContentType: pkcs7-data (1.2.840.113549.1.7.1)
+      eContent: <ABSENT>
+    certificates:
+      d.certificate: 
+        cert_info: 
+          version: 2
+          serialNumber: 19
+          signature: 
+            algorithm: sha256WithRSAEncryption (1.2.840.113549.1.1.11)
+            parameter: NULL
+          issuer:           organizationName          = Example
+          commonName                = Mail CA
+          validity: 
+            notBefore: Jan  1 00:00:00 2020 GMT
+            notAfter: Dec 31 23:59:59 2049 GMT
+          subject:           organizationName          = Example
+          commonName                = eve
+          emailAddress              = eve@example.org
+          key:           X509_PUBKEY: 
+            algor: 
+              algorithm: id-ecPublicKey (1.2.840.10045.2.1)
+              parameter: OBJECT:prime256v1 (1.2.840.10045.3.1.7)
+            public_key:  (0 unused bits)
+              0000 - 04 35 45 55 a5 59 26 92-08 a3 a8 33 c8 4c   .5EU.Y&....3.L
+              000e - ea 9a 08 ff 75 a9 39 8f-db 4d 6d c7 e0 49   ....u.9..Mm..I
+              001c - 0e 38 2e 2d 0f 6a 52 dd-4d 9d 16 b8 94 4d   .8.-.jR.M....M
+              002a - 25 cb 4c 9e d7 b6 25 83-7a 96 a6 05 56 d4   %.L...%.z...V.
+              0038 - db e2 cb 5b df ff 24 db-67                  ...[..$.g
+          issuerUID: <ABSENT>
+          subjectUID: <ABSENT>
+          extensions:
+              object: X509v3 Subject Alternative Name (2.5.29.17)
+              critical: FALSE
+              value: 
+                0000 - 30 11 81 0f 65 76 65 40-65 78 61 6d 70   0...eve@examp
+                000d - 6c 65 2e 6f 72 67                        le.org
+
+              object: X509v3 Extended Key Usage (2.5.29.37)
+              critical: FALSE
+              value: 
+                0000 - 30 0a 06 08 2b 06 01 05-05 07 03 04      0...+.......
+
+              object: X509v3 Subject Key Identifier (2.5.29.14)
+              critical: FALSE
+              value: 
+                0000 - 04 14 b6 bc 4b 06 da 9c-b2 61 6f 31 e2   ....K....ao1.
+                000d - 61 ed ce c8 49 5e 8b 0f-35               a...I^..5
+
+              object: X509v3 Authority Key Identifier (2.5.29.35)
+              critical: FALSE
+              value: 
+                0000 - 30 16 80 14 be 32 ab cb-45 6f ed f9 f0   0....2..Eo...
+                000d - c6 7a 0a 21 c1 22 91 37-15 1d f5         .z.!.".7...
+        sig_alg: 
+          algorithm: sha256WithRSAEncryption (1.2.840.113549.1.1.11)
+          parameter: NULL
+        signature:  (0 unused bits)
+          0000 - 14 2f 5e e1 6d eb a0 4c-12 e4 19 8e 89 d0 a6   ./^.m..L.......
+          000f - 05 6e 5b 86 f6 cc be 79-fd 17 20 00 5f 76 fc   .n[....y.. ._v.
+          001e - 11 71 bf d8 5b b7 6a bb-4d a2 3a 0e 9e f2 60   .q..[.j.M.:...`
+          002d - 4b 98 f2 6c b1 9b 19 79-6a 23 14 6c 1f 4b 3a   K..l...yj#.l.K:
+          003c - d7 96 10 94 32 dd 9b e7-a1 ac 8f 73 6a 05 90   ....2......sj..
+          004b - 09 68 5c 47 6c 5b a3 49-af bd 2e 5c ae b6 67   .h\Gl[.I...\..g
+          005a - 7d a7 6d fc e6 64 66 62-0d 9f d2 04 7a 15 98   }.m..dfb....z..
+          0069 - 66 36 14 89 4d af 88 36-b2 b5 8d 22 6d e5 64   f6..M..6..."m.d
+          0078 - f3 f4 16 a6 94 b6 95 73-b7 2b 56 d3 c3 53 16   .......s.+V..S.
+          0087 - a6 74 7d a0 ae c1 a6 a5-85 3a 9f 20 43 8e a0   .t}......:. C..
+          0096 - 66 05 3d 38 e1 d1 f5 d1-58 76 06 bd 07 9c 1f   f.=8....Xv.....
+          00a5 - 44 d4 09 47 3a 26 95 ca-18 7d 10 c0 f4 25 07   D..G:&...}...%.
+          00b4 - 4f 14 ed d3 20 37 20 ec-8b 5e 2a 1e f8 00 37   O... 7 ..^*...7
+          00c3 - 72 06 13 2a 75 00 17 4e-e1 1e 43 54 99 ea cc   r..*u..N..CT...
+          00d2 - f1 28 80 10 1b 86 11 74-34 e8 d3 24 51 7e aa   .(.....t4..$Q~.
+          00e1 - 97 52 b3 a8 13 83 c8 ab-a4 6c e1 7a 07 7c 41   .R.......l.z.|A
+          00f0 - 55 f4 1e b2 e1 7e e9 79-8f 64 89 12 05 b8 a4   U....~.y.d.....
+          00ff - 39                                             9
+    crls:
+      <ABSENT>
+    signerInfos:
+        version: 3
+        d.subjectKeyIdentifier: 
+          0000 - b6 bc 4b 06 da 9c b2 61-6f 31 e2 61 ed ce c8   ..K....ao1.a...
+          000f - 49 5e 8b 0f 35                                 I^..5
+        digestAlgorithm: 
+          algorithm: sha256 (2.16.840.1.101.3.4.2.1)
+          parameter: <ABSENT>
+        signedAttrs:
+            object: contentType (1.2.840.113549.1.9.3)
+            set:
+              OBJECT:pkcs7-data (1.2.840.113549.1.7.1)
+
+            object: signingTime (1.2.840.113549.1.9.5)
+            set:
+              UTCTIME:Dec 30 20:36:31 2026 GMT
+
+            object: messageDigest (1.2.840.113549.1.9.4)
+            set:
+              OCTET STRING:
+                0000 - 95 2e 4d 60 ff 7f 86 c4-d1 f4 6a 14 70   ..M`......j.p
+                000d - cc 83 29 52 a4 1d 97 1e-4b 37 2a 23 a5   ..)R....K7*#.
+                001a - 38 4c 82 2a 1d e5                        8L.*..
+
+            object: id-smime-aa-receiptRequest (1.2.840.113549.1.9.16.2.1)
+            set:
+              SEQUENCE:
+    0:d=0  hl=2 l=  58 cons: SEQUENCE          
+    2:d=1  hl=2 l=  32 prim:  OCTET STRING      [HEX DUMP]:D66D22945FF2A66B0981F4AE7D32F016590FDDC85DC9E067BA5FA3CD5AF20800
+   36:d=1  hl=2 l=   1 prim:  cont [ 0 ]        
+   39:d=1  hl=2 l=  19 cons:  SEQUENCE          
+   41:d=2  hl=2 l=  17 cons:   SEQUENCE          
+   43:d=3  hl=2 l=  15 prim:    cont [ 1 ]        
+        signatureAlgorithm: 
+          algorithm: ecdsa-with-SHA256 (1.2.840.10045.4.3.2)
+          parameter: <ABSENT>
+        signature: 
+          0000 - 30 46 02 21 00 f1 7c 53-cc a0 30 06 44 27 b3   0F.!..|S..0.D'.
+          000f - 36 17 a5 ea 5a 2c 9f ab-e2 07 70 9f 4d 75 a6   6...Z,....p.Mu.
+          001e - 63 70 70 6b b9 9b 86 02-21 00 ce aa e5 d4 65   cppk....!.....e
+          002d - 06 50 ce 4f 61 1c 55 82-7d 08 65 6a 60 03 66   .P.Oa.U.}.ej`.f
+          003c - e9 a8 0c 67 3e 24 27 dd-e0 c4 1f 17            ...g>$'.....
+        unsignedAttrs:
+          <ABSENT>
