@@ -4,7 +4,7 @@
 
 Show and control services.
 
-Compared with **systemd 257.13**, the version in Debian 13, in 97 of its [98 test cases](../../userland/systemctl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in 104 of its [105 test cases](../../userland/systemctl/suite).
 
 **[Where it works](#where-it-works):** Linux: with systemd, and files with `--root` · macOS: only files (`--root`) · FreeBSD: only files (`--root`) · Breenix: yes
 

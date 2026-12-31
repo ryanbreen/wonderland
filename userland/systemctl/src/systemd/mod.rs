@@ -264,7 +264,8 @@ impl Options {
     /// Refuses what a verb cannot do at this place.
     fn allow(&self, verb: &str, on: On, words: &[&str]) -> Did<()> {
         let far = self.far();
-        if far && self.global() {
+        let host = matches!(self.place.machine, Machine::Far(At::Host(_)));
+        if far && self.global() || host && self.user() {
             return fail("Cannot access user instance remotely.");
         }
         if self.root().is_some() && on == Bus {

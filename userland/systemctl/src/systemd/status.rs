@@ -315,6 +315,7 @@ pub fn unit_of(manager: &mut Manager, pid: u32) -> Did<String> {
         {
             fail(format!("PID {pid} doesn't exist or is already gone."))
         }
+        Err(e) if e.name() == "NoUnitForPID" => fail(safe(&e.to_string())),
         Err(e) => refused(format!("Failed to get unit for PID {pid}"), &e),
     }
 }

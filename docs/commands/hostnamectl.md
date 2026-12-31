@@ -4,7 +4,7 @@
 
 Show and set the name of the machine.
 
-Compared with **systemd 257.13**, the version in Debian 13, in all of its [9 test cases](../../userland/hostnamectl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in all of its [8 test cases](../../userland/hostnamectl/suite).
 
 **[Where it works](#where-it-works):** Linux: with systemd · macOS: no · FreeBSD: no · Breenix: yes
 

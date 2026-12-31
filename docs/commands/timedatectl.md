@@ -4,7 +4,7 @@
 
 Show and set the clock, the time zone, and network time.
 
-Compared with **systemd 257.13**, the version in Debian 13, in all of its [14 test cases](../../userland/timedatectl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in all of its [13 test cases](../../userland/timedatectl/suite).
 
 **[Where it works](#where-it-works):** Linux: with systemd · macOS: no · FreeBSD: no · Breenix: yes
 

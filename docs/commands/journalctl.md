@@ -4,7 +4,7 @@
 
 Show the logs of the system in the order in which they were written.
 
-Compared with **systemd 257.13**, the version in Debian 13, in 154 of its [155 test cases](../../userland/journalctl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in 162 of its [163 test cases](../../userland/journalctl/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: only files (`--file` and `-D`) · FreeBSD: only files (`--file` and `-D`) · Breenix: yes
 
