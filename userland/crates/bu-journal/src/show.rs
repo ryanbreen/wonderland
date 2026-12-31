@@ -25,9 +25,10 @@ pub enum Format {
     JsonSeq,
     Cat,
     WithUnit,
+    Export,
 }
 
-pub const FORMATS: [(&str, Format); 14] = [
+pub const FORMATS: [(&str, Format); 15] = [
     ("short", Format::Short),
     ("short-full", Format::Full),
     ("short-iso", Format::Iso),
@@ -42,18 +43,13 @@ pub const FORMATS: [(&str, Format); 14] = [
     ("json-seq", Format::JsonSeq),
     ("cat", Format::Cat),
     ("with-unit", Format::WithUnit),
+    ("export", Format::Export),
 ];
 /// Formats of systemd's command that are not here, and what to use.
-pub const REFUSED: [(&str, &str); 2] = [
-    (
-        "short-delta",
-        "use short-monotonic, which has the same times",
-    ),
-    (
-        "export",
-        "the logs have no cursors, which that format needs; use json",
-    ),
-];
+pub const REFUSED: [(&str, &str); 1] = [(
+    "short-delta",
+    "use short-monotonic, which has the same times",
+)];
 /// JSON has null for longer values, unless all is asked for.
 const LONG: usize = 4096;
 
@@ -93,7 +89,10 @@ impl Look {
     /// Whether the format says where another start of the system begins.
     fn separates(&self) -> bool {
         use Format::*;
-        !matches!(self.format, Cat | Json | JsonPretty | JsonSse | JsonSeq)
+        !matches!(
+            self.format,
+            Cat | Json | JsonPretty | JsonSse | JsonSeq | Export
+        )
     }
 
     pub fn show(&mut self, out: &mut dyn Write, entry: &Entry) -> io::Result<()> {
@@ -115,6 +114,7 @@ impl Look {
                 out.write_all(b"\n")
             }
             Format::Verbose => self.verbose(out, entry),
+            Format::Export => self.export(out, entry),
             Format::Json => writeln!(out, "{}", self.json(entry, "")),
             Format::JsonPretty => writeln!(out, "{}", self.json(entry, "\n\t")),
             Format::JsonSse => writeln!(out, "data: {}\n", self.json(entry, "")),
@@ -227,11 +227,8 @@ impl Look {
     }
 
     fn verbose(&self, out: &mut dyn Write, entry: &Entry) -> io::Result<()> {
-        writeln!(
-            out,
-            "{}",
-            entry.at.map_or_else(|| "-".into(), |at| self.time(at))
-        )?;
+        let at = entry.at.map_or_else(|| "-".into(), |at| self.time(at));
+        writeln!(out, "{at} [{}]", entry.cursor())?;
         for (name, value) in self.chosen(entry) {
             if name.starts_with("__") {
                 continue;
@@ -245,6 +242,23 @@ impl Look {
             out.write_all(b"\n")?;
         }
         Ok(())
+    }
+
+    /// By "Journal Export Format" of systemd.io: a field with a control character has its length
+    /// before it, and an empty line ends the message.
+    fn export(&self, out: &mut dyn Write, entry: &Entry) -> io::Result<()> {
+        for (name, value) in self.chosen(entry) {
+            let text = std::str::from_utf8(&value);
+            if text.is_ok_and(|text| !text.contains(|c: char| c.is_control() && c != '\t')) {
+                write!(out, "{name}=")?;
+            } else {
+                writeln!(out, "{name}")?;
+                out.write_all(&(value.len() as u64).to_le_bytes())?;
+            }
+            out.write_all(&value)?;
+            out.write_all(b"\n")?;
+        }
+        out.write_all(b"\n")
     }
 
     fn json(&self, entry: &Entry, line: &str) -> String {
@@ -293,6 +307,7 @@ impl Entry {
         let mut fields = Vec::new();
         let mut add =
             |name, value: Option<String>| fields.extend(value.map(|v| (name, v.into_bytes())));
+        add("__CURSOR", Some(self.cursor()));
         add("__REALTIME_TIMESTAMP", self.at.map(|at| at.to_string()));
         add(
             "__MONOTONIC_TIMESTAMP",

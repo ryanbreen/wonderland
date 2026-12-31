@@ -1,9 +1,10 @@
 //! All files of a journal as one: which messages are asked for, and in which order they came.
 use crate::file::{Entry, Field, File, Id, Names, ARCHIVED};
+use bu_sys::below::Folder;
 use std::{
     cmp::Ordering,
     collections::{HashSet, VecDeque},
-    fs, io,
+    io,
     path::{Path, PathBuf},
     rc::Rc,
     time::{Duration, SystemTime},
@@ -249,8 +250,8 @@ struct Part {
 }
 
 /// A folder where new files can come.
-struct Folder {
-    path: PathBuf,
+struct Watched {
+    folder: Folder,
     which: Which,
     /// When its names last changed, if they were read long enough after that.
     seen: Option<SystemTime>,
@@ -261,7 +262,7 @@ const TICK: Duration = Duration::from_secs(2);
 
 pub struct Journal {
     parts: Vec<Part>,
-    folders: Vec<Folder>,
+    folders: Vec<Watched>,
     nodes: HashSet<(u64, u64)>,
     back: bool,
     /// The part whose message is the next one, and the best of the others.
@@ -306,9 +307,13 @@ impl Journal {
         self.parts.iter_mut().map(|part| &mut part.file)
     }
 
-    /// Adds a file, unless it is there already. Says whether it was added.
+    /// Adds a file that somebody names, unless it is there already. Says whether it was added.
     pub fn add(&mut self, path: &Path) -> bool {
-        let file = match File::open(path) {
+        self.put(path, File::open(path))
+    }
+
+    fn put(&mut self, path: &Path, file: io::Result<File>) -> bool {
+        let file = match file {
             Ok(file) => file,
             Err(e) => {
                 let (denied, wrong) = (&mut self.denied, &mut self.wrong);
@@ -344,10 +349,10 @@ impl Journal {
     }
 
     /// Adds the files of a folder, and looks there again for new ones.
-    pub fn add_folder(&mut self, folder: &Path, which: &Which) -> io::Result<()> {
+    pub fn add_folder(&mut self, folder: &Folder, which: &Which) -> io::Result<()> {
         self.look(folder, which)?;
-        self.folders.push(Folder {
-            path: folder.to_owned(),
+        self.folders.push(Watched {
+            folder: folder.clone(),
             which: which.clone(),
             seen: None,
         });
@@ -355,31 +360,32 @@ impl Journal {
     }
 
     /// Looks for new files, unless the folder is as it was. Says whether it can have changed.
-    fn look_again(&mut self, folder: &mut Folder) -> bool {
-        let changed = fs::metadata(&folder.path).and_then(|data| data.modified());
+    fn look_again(&mut self, watched: &mut Watched) -> bool {
+        let open = watched.folder.folder(&watched.folder.path);
+        let changed = open.and_then(|open| open.metadata()?.modified());
         let changed = changed.ok();
-        if changed.is_some() && folder.seen == changed {
+        if changed.is_some() && watched.seen == changed {
             return false;
         }
-        let good = self.look(&folder.path, &folder.which).is_ok();
-        folder.seen = changed.filter(|at| good && at.elapsed().is_ok_and(|ago| ago > TICK));
+        let good = self.look(&watched.folder, &watched.which).is_ok();
+        watched.seen = changed.filter(|at| good && at.elapsed().is_ok_and(|ago| ago > TICK));
         true
     }
 
-    fn look(&mut self, folder: &Path, which: &Which) -> io::Result<bool> {
+    fn look(&mut self, folder: &Folder, which: &Which) -> io::Result<bool> {
         let mut paths = Vec::new();
-        for entry in fs::read_dir(folder)? {
-            let name = entry?.file_name();
+        for name in folder.names(&folder.path)? {
             let text = name.to_string_lossy();
             let journal = text.ends_with(".journal") || text.ends_with(".journal~");
             if journal && which.takes(&text) {
-                paths.push(folder.join(&name));
+                paths.push(folder.path.join(&name));
             }
         }
         paths.sort();
         let mut new = false;
         for path in paths {
-            new |= self.add(&path);
+            let file = folder.file(&path);
+            new |= self.put(&path, file.and_then(|disk| File::read(&path, disk)));
         }
         Ok(new)
     }

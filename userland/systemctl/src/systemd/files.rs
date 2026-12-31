@@ -1,14 +1,15 @@
 //! Unit files: enabling, masking, linking, and listing them, over the bus or below --root alone.
 use super::{
-    absolute, act, arrow, fail, is_glob, lists,
+    absolute, act, arrow, fail, init, is_glob, lists,
     manager::{refused, Manager},
     matches, other, page,
     status::Paint,
     Did, Options,
 };
 use crate::{list::table, safe};
-use bu_dbus::Value;
+use bu_dbus::{Properties, Value};
 use bu_json::Json;
+use bu_service::{Service, System};
 use bu_unit::{Change, How, Name, Outcome, Problem, Scope, State, Units};
 use std::{
     fs,
@@ -19,10 +20,102 @@ use std::{
 /// What takes over units that have a script of their own in /etc/init.d.
 const SYSV: &str = "/usr/lib/systemd/systemd-sysv-install";
 
+/// The targets that Breenix's init has itself, without a file.
+const TARGETS: [&str; 35] = [
+    "sysinit",
+    "basic",
+    "multi-user",
+    "graphical",
+    "rescue",
+    "emergency",
+    "network-pre",
+    "network",
+    "network-online",
+    "nss-lookup",
+    "nss-user-lookup",
+    "local-fs-pre",
+    "local-fs",
+    "remote-fs-pre",
+    "remote-fs",
+    "sockets",
+    "timers",
+    "paths",
+    "slices",
+    "swap",
+    "time-set",
+    "time-sync",
+    "getty",
+    "getty-pre",
+    "cryptsetup",
+    "integritysetup",
+    "printer",
+    "sound",
+    "shutdown",
+    "umount",
+    "final",
+    "reboot",
+    "poweroff",
+    "halt",
+    "exit",
+];
+
+/// Other names that init has for some of them.
+const OTHERS: [&str; 9] = [
+    "default",
+    "runlevel0",
+    "runlevel1",
+    "runlevel2",
+    "runlevel3",
+    "runlevel4",
+    "runlevel5",
+    "runlevel6",
+    "ctrl-alt-del",
+];
+/// The one that it starts when nobody has set another.
+const DEFAULT: &str = "graphical.target";
+
+/// Whether the files are those of a Breenix below --root.
+fn is_breenix(o: &Options) -> bool {
+    o.root().is_some_and(System::is_below)
+}
+
+/// The services in the table of the Breenix below --root, whose init has them and no file of the
+/// same name. Another system has none.
+fn in_table(o: &Options) -> Did<System> {
+    let Some(root) = o.root().filter(|root| System::is_below(root)) else {
+        return Ok(System::default());
+    };
+    System::read(root).or_else(|e| {
+        fail(format!(
+            "Failed to read the table of services: {}",
+            safe(&bu_sys::errno::reason(&e))
+        ))
+    })
+}
+
+/// The service of the table that a name stands for, in the order of init: a name in the table, then
+/// a unit file, and then another name of a service in the table.
+fn own<'a>(table: &'a System, units: &Units, name: &str) -> Option<&'a Service> {
+    let exact = table.exact(name.strip_suffix(".service").unwrap_or(name));
+    let has_file = || Name::new(name).is_some_and(|name| units.has(&name).unwrap_or(true));
+    exact.or_else(|| table.find(name).filter(|_| !has_file()))
+}
+
+/// The state of a service in the table, which can be masked as any other unit.
+fn state(units: &Units, service: &Service) -> &'static str {
+    let file = Name::new(&service.unit()).and_then(|name| units.state(&name).ok());
+    match file {
+        Some(state @ (State::Masked | State::MaskedRuntime)) => state.name(),
+        _ => service.enablement(),
+    }
+}
+
 fn units(o: &Options, what: &str) -> Did<Units> {
     // The files of a user are in no other system than this.
     let units = match (o.root(), o.place.scope) {
         (Some(_), Scope::User) => Err(Problem::Argument),
+        (Some(root), scope) if System::is_below(root) => Units::new(Some(root), scope)
+            .map(|units| units.also(TARGETS.map(|name| format!("{name}.target")))),
         (root, scope) => Units::new(root, scope),
     };
     units.or_else(|e| {
@@ -109,7 +202,8 @@ fn last(word: &str) -> &str {
 fn old_scripts(o: &Options, verb: &str, names: Vec<String>) -> Did<(Vec<String>, Vec<bool>)> {
     let skipped = std::env::var("SYSTEMCTL_SKIP_SYSV").is_ok_and(|v| v == "1");
     let known = ["enable", "disable", "is-enabled"].contains(&verb);
-    if skipped || !known || o.place.scope != Scope::System || o.host().is_some() {
+    let elsewhere = o.place.scope != Scope::System || o.host().is_some() || o.breenix();
+    if skipped || !known || elsewhere {
         return Ok((names, Vec::new()));
     }
     rooted(o)?;
@@ -256,14 +350,18 @@ struct Asked {
     body: Vec<Value>,
 }
 
-fn asked(o: &Options, verb: &str, names: &[String], target: &str) -> Asked {
-    let names = Value::strings(names);
-    let (runtime, force) = (Value::from(o.runtime), Value::from(o.force > 0));
-    let mode = match o.preset {
+fn preset_mode(o: &Options) -> &'static str {
+    match o.preset {
         bu_unit::Mode::Full => "full",
         bu_unit::Mode::EnableOnly => "enable-only",
         bu_unit::Mode::DisableOnly => "disable-only",
-    };
+    }
+}
+
+fn asked(o: &Options, verb: &str, names: &[String], target: &str) -> Asked {
+    let names = Value::strings(names);
+    let (runtime, force) = (Value::from(o.runtime), Value::from(o.force > 0));
+    let mode = preset_mode(o);
     let (method, body) = match verb {
         "enable" => ("EnableUnitFiles", vec![names, runtime, force]),
         "disable" => (
@@ -287,6 +385,63 @@ fn asked(o: &Options, verb: &str, names: &[String], target: &str) -> Asked {
         ),
     };
     Asked { method, body }
+}
+
+/// The same as a request to Breenix's init, which changes its table for the services in it.
+fn by_init(o: &Options, verb: &str, names: &[String], target: &str) -> bu_dbus::Result<Outcome> {
+    let mut head = verb.to_owned();
+    for (given, option) in [(o.runtime, " runtime=yes"), (o.force > 0, " force=yes")] {
+        head += if given { option } else { "" };
+    }
+    if verb.starts_with("preset") {
+        head += &format!(" presets={}", preset_mode(o));
+    }
+    // The target is meant for all of the names.
+    let target = Some(target).filter(|target| !target.is_empty());
+    let mut outcome = Outcome {
+        installable: true,
+        changes: Vec::new(),
+    };
+    for line in init::ask_for(&head, target, names, true)? {
+        let words = init::words(&line);
+        if let Some(e) = init::refusal(&words) {
+            return Err(e);
+        }
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let change = match words[..] {
+            ["made", link, to] => Change::Made(link.into(), to.into()),
+            ["removed", path] => Change::Removed(path.into()),
+            ["masked", path] => Change::Ignored(path.into()),
+            ["auxiliary", name] => Change::Auxiliary(name.into()),
+            ["absent", path, name] => Change::Absent(path.into(), name.into()),
+            ["failed", ref why @ ..] => {
+                return Err(bu_dbus::Error::Says("Failed".into(), why.join(" ")))
+            }
+            ["no-install"] => {
+                outcome.installable = false;
+                continue;
+            }
+            [word @ ("enabled" | "disabled"), name] => {
+                switched(o, name, word == "enabled");
+                continue;
+            }
+            _ => continue,
+        };
+        outcome.changes.push(change);
+    }
+    Ok(outcome)
+}
+
+/// Tells what became of a service in the table of init.
+fn switched(o: &Options, name: &str, enabled: bool) {
+    if o.quiet {
+        return;
+    }
+    let (word, starts) = match enabled {
+        true => ("Enabled", "starts it"),
+        false => ("Disabled", "does not start it"),
+    };
+    bu_sys::eprintln!("{word} {}: init {starts} with the system.", safe(name));
 }
 
 fn hook(verb: &str) -> &'static str {
@@ -341,14 +496,18 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
             }
         }
     }
-    let ask = asked(o, verb, &names, &target);
-    let found = match manager.call(ask.method, ask.body) {
-        Ok(found) => found,
-        Err(e) => return refused(format!("Failed to {what}"), &e),
+    let done = if manager.is_init() {
+        by_init(o, verb, &names, &target)
+    } else {
+        let ask = asked(o, verb, &names, &target);
+        manager.call(ask.method, ask.body).map(|found| Outcome {
+            installable: found.first().and_then(Value::truth).unwrap_or(true),
+            changes: changes(&found),
+        })
     };
-    let outcome = Outcome {
-        installable: found.first().and_then(Value::truth).unwrap_or(true),
-        changes: changes(&found),
+    let outcome = match done {
+        Ok(outcome) => outcome,
+        Err(e) => return refused(format!("Failed to {what}"), &e),
     };
     tell(o, &what, &outcome.changes);
     let hangers = verb == "enable" || verb == "disable" || verb == "reenable";
@@ -356,7 +515,8 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
         bu_sys::eprintln!("{PLAIN}");
     }
     still(o, verb, &names);
-    if !o.no_reload {
+    // Breenix's init reads what it changed.
+    if !o.no_reload && !manager.is_init() {
         other::reread(&mut manager, "Reload")?;
     }
     match verb {
@@ -382,13 +542,36 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     if !o.now {
         return Ok(0);
     }
-    let names: Vec<_> = names.iter().map(|name| last(name).to_owned()).collect();
-    act::now(o, &mut manager, then, &names)
+    let mut single = Vec::new();
+    for name in &names {
+        let name = last(name);
+        let template = Name::new(name).filter(|name| name.is_template());
+        let Some((start, end)) = template.and(name.split_once('@')) else {
+            single.push(name.to_owned());
+            continue;
+        };
+        if verb == "enable" {
+            if !o.quiet {
+                bu_sys::eprintln!(
+                    "Template unit is not supported by enable --now, skipping: {}",
+                    safe(name)
+                );
+            }
+            continue;
+        }
+        // Those that were made from it.
+        let made = manager.units(&[], &[format!("{start}@*{end}")])?;
+        single.extend(made.into_iter().map(|row| row.name));
+    }
+    if single.is_empty() {
+        return Ok(0);
+    }
+    act::now(o, &mut manager, then, &single)
 }
 
 /// Tells which units a user has disabled that are enabled for every user.
 fn still<S: AsRef<str>>(o: &Options, verb: &str, names: &[S]) {
-    if verb != "disable" || !o.user() || o.quiet || o.no_warn {
+    if verb != "disable" || !o.user() || o.far() || o.quiet || o.no_warn {
         return;
     }
     let Ok(units) = Units::new(None, Scope::Global) else {
@@ -431,7 +614,31 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
         force: o.force > 0,
     };
     let names: Vec<&str> = names.iter().map(|name| &**name).collect();
+    let hangers = verb == "enable" || verb == "disable" || verb == "reenable";
+    let table = if hangers {
+        in_table(o)?
+    } else {
+        System::default()
+    };
+    let mut services = Vec::new();
+    let mut files = Vec::new();
+    for name in names {
+        match own(&table, &units, name) {
+            Some(_) if o.runtime => return fail(format!(
+                "Failed to {what}: {} is in the table of init, which has no list for one run of the system. Leave --runtime out.",
+                safe(name)
+            )),
+            Some(service) => services.push(service),
+            None => files.push(name),
+        }
+    }
+    let names = files;
     let outcome = match verb {
+        // All of them are in the table.
+        _ if names.is_empty() && !services.is_empty() => Outcome {
+            installable: true,
+            changes: Vec::new(),
+        },
         "enable" => units.enable(&names, how),
         "disable" => units.disable(&names, how),
         "reenable" => units.reenable(&names, how),
@@ -455,7 +662,18 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
     if failed {
         return Err(1);
     }
-    let hangers = verb == "enable" || verb == "disable" || verb == "reenable";
+    for service in services {
+        let on = verb != "disable";
+        if let Err(e) = table.enable(&service.name, on) {
+            return fail(format!(
+                "Failed to {what}: {}",
+                safe(&bu_sys::errno::reason(&e))
+            ));
+        }
+        if service.enabled != on {
+            switched(o, &service.unit(), on);
+        }
+    }
     if hangers && !outcome.installable && !o.quiet && !o.no_warn && !outcome.removed() {
         bu_sys::eprintln!("{PLAIN}");
     }
@@ -483,6 +701,9 @@ fn default(o: &Options) -> Did<u8> {
         let units = units(o, "get default target")?;
         match units.default() {
             Ok(name) => name.to_string(),
+            Err(Problem::Missing(name)) if name == "default.target" && is_breenix(o) => {
+                DEFAULT.into()
+            }
             Err(Problem::Missing(_)) => return fail(format!("{what}: No such file or directory")),
             Err(e) => return fail(format!("{what}: {}", shown(&e))),
         }
@@ -534,18 +755,28 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
     };
     let files = o.direct();
     let units = files.then(|| units(o, "get unit file state")).transpose()?;
+    let table = in_table(o)?;
     let mut manager = (!files && !names.is_empty())
         .then(|| Manager::open(o))
         .transpose()?;
     for name in &names {
+        let service = units.as_ref().and_then(|units| own(&table, units, name));
         let state = match (&units, &mut manager) {
+            (Some(units), _) if service.is_some() => {
+                service.map_or("", |service| state(units, service)).into()
+            }
             (Some(units), _) => {
                 let state = match Name::new(name) {
                     Some(name) => units.state(&name),
                     None => Err(Problem::Argument),
                 };
                 notes(units);
+                let other = |name: &str| {
+                    let name = name.strip_suffix(".target");
+                    name.is_some_and(|name| OTHERS.contains(&name)) && is_breenix(o)
+                };
                 match state {
+                    Ok(State::NotFound) if other(name) => State::Alias.name().to_owned(),
                     Ok(state) => state.name().to_owned(),
                     Err(e) => return failed(name, &e),
                 }
@@ -555,7 +786,10 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
                 Err(e) if ["FileNotFound", "NoSuchUnit", "NoSuchUnitFile"].contains(&e.name()) => {
                     State::NotFound.name().into()
                 }
-                Err(e) => return failed(name, &e),
+                Err(e) => {
+                    init::tell(&e);
+                    return failed(name, &e);
+                }
             },
             _ => break,
         };
@@ -608,7 +842,20 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
     let mut found: Vec<(String, String, Option<String>)> = Vec::new();
     if o.direct() {
         let units = units(o, "get unit file list")?;
+        // Init starts each service of its table that nobody has disabled.
+        for service in in_table(o)?.services {
+            let state = state(&units, &service);
+            // What masks it is in the list of files.
+            let masked = state.starts_with("masked");
+            if service.definition.is_some() && !masked && fits(&service.unit()) {
+                found.push((service.unit(), state.into(), Some("enabled".into())));
+            }
+        }
+        let table = found.len();
         for (name, state, rule) in units.list(fits) {
+            if found[..table].iter().any(|(own, ..)| own == name.as_str()) {
+                continue;
+            }
             let rule = rule.map(|rule| rule.name().to_owned());
             found.push((name.to_string(), state.name().into(), rule));
         }
@@ -620,8 +867,9 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
             Ok(rows) => rows,
             Err(e) => return refused(what, &e),
         };
+        let asked = manager.is_init();
         // The manager does not tell this with a list. The files of this system do.
-        let units = o.here().then(|| Units::new(None, o.place.scope).ok());
+        let units = (o.here() || o.capsule()).then(|| Units::new(None, o.place.scope).ok());
         let units = units.flatten();
         let presets = units.as_ref().map(Units::presets);
         for row in rows.first().map(Value::items).unwrap_or_default() {
@@ -629,6 +877,10 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
             let (name, state) = (last(text(0)), text(1));
             let fixed = ["static", "alias", "generated", "transient"].contains(&state);
             let rule = match (&presets, Name::new(name)) {
+                // Init tells it, but for its table, whose services all start if nobody disables one.
+                _ if asked && !text(2).is_empty() => Some(text(2).into()),
+                _ if asked => (!fixed && !["masked", "masked-runtime"].contains(&state))
+                    .then(|| "enabled".into()),
                 (Some(presets), Some(name)) if !fixed => Some(presets.rule(&name).name().into()),
                 _ => None,
             };
@@ -707,6 +959,34 @@ fn painted(
     out
 }
 
+/// A file that a manager names, which can be one that belongs to somebody else: no pipe that
+/// nobody writes to, and no more than a unit file can have.
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    const MOST: u64 = 16 << 20;
+    // The link that masks a template.
+    if fs::canonicalize(path).is_ok_and(|real| real == Path::new("/dev/null")) {
+        return Ok(Vec::new());
+    }
+    let below = bu_sys::below::Below::new(Path::new("/"))?;
+    below.read(path, MOST)
+}
+
+/// Where the files of a template are, as a manager says it of a unit. One that is masked has the link.
+fn template(o: &Options, name: &Name) -> Did<Properties> {
+    let files = match units(o, "get unit files")?.files(name) {
+        Ok(files) => files,
+        Err(Problem::Masked(link)) => vec![link],
+        Err(_) => Vec::new(),
+    };
+    let mut files = files.iter().map(|path| path.to_string_lossy().into_owned());
+    let main = files.next().unwrap_or_default();
+    let more: Vec<_> = files.collect();
+    Ok(Properties(vec![
+        ("FragmentPath".into(), main.as_str().into()),
+        ("DropInPaths".into(), Value::strings(&more)),
+    ]))
+}
+
 pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
     let mut manager = Manager::open(o)?;
     let names = manager.names(o, words, "service")?;
@@ -714,18 +994,52 @@ pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
     let mut text = String::new();
     let mut status = 0;
     let color = bu_page::colors();
+    // An empty line stands between files alone.
+    let mut some = false;
+    manager.look(&names);
     for name in names {
-        let own = match manager.unit_properties(&name) {
+        // The manager knows only what is made from a template.
+        let own = match Name::new(&name).filter(Name::is_template) {
+            Some(name) => Ok(template(o, &name)?),
+            None => manager.unit_properties(&name),
+        };
+        let own = match own {
             Ok(own) => own,
             Err(e) => {
                 page(o, &text)?;
                 return refused("Failed to get properties", &e);
             }
         };
+        if own.text("LoadState") == "masked" {
+            let line = format!("# Unit {} is masked", safe(&name));
+            text += &match color {
+                true => format!("\x1b[0;35m{line}\x1b[0m.\n"),
+                false => line + ".\n",
+            };
+            continue;
+        }
         let mut paths = own.words("DropInPaths");
         let main = own.text("FragmentPath");
         if !main.is_empty() {
             paths.insert(0, main);
+        }
+        if !own.text("TableState").is_empty() {
+            let gap = if some { "\n" } else { "" };
+            match crate::list::stanza(name.trim_end_matches(".service")) {
+                Ok(stanza) => {
+                    text += &format!("{gap}{stanza}");
+                    some = true;
+                }
+                Err(e) => {
+                    bu_sys::eprintln!(
+                        "No files found for {}: {}",
+                        safe(&name),
+                        bu_sys::errno::reason(&e)
+                    );
+                    status = 1;
+                }
+            }
+            continue;
         }
         if paths.is_empty() {
             bu_sys::eprintln!("No files found for {}.", safe(&name));
@@ -735,24 +1049,26 @@ pub fn cat(o: &Options, words: &[&str]) -> Did<u8> {
         if own.is("NeedDaemonReload") && !o.no_warn {
             let user = if o.user() { " --user" } else { "" };
             bu_sys::eprintln!(
-                "# Warning: {} changed on disk, the version systemd has loaded is outdated.\n\
+                "# Warning: {} changed on disk, the version {} has loaded is outdated.\n\
                  # This output shows the current version of the unit's original fragment and drop-in files.\n\
                  # If fragments or drop-ins were added or removed, they are not properly reflected in this output.\n\
                  # Run 'systemctl{user} daemon-reload' to reload units.",
-                safe(&name)
+                safe(&name),
+                if manager.is_init() { "init" } else { "systemd" }
             );
         }
         for path in paths {
-            if !text.is_empty() {
+            if some {
                 text.push('\n');
             }
+            some = true;
             let head = format!("# {}", safe(path));
             text += &if color {
                 format!("\x1b[0;34m{head}\x1b[0m\n")
             } else {
                 head + "\n"
             };
-            match fs::read(path) {
+            match read(Path::new(path)) {
                 Ok(file) => {
                     text += &String::from_utf8_lossy(&file);
                     if !text.ends_with('\n') {

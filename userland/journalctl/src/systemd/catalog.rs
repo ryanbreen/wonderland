@@ -3,7 +3,11 @@
 //! index of them.
 use super::{fail, Error, Options};
 use bu_sdjournal::{hex, id, Id};
-use std::{collections::BTreeMap, fs, io::IsTerminal, path::Path};
+use bu_sys::below::{read_regular, Folder};
+use std::{collections::BTreeMap, io::IsTerminal, path::Path};
+
+/// A file of explanations is far shorter than this.
+const LONGEST: u64 = 16 << 20;
 
 /// The explanations in the language that is asked for, or in English.
 pub struct Catalog(BTreeMap<Id, String>);
@@ -52,15 +56,24 @@ fn read(text: &str) -> Vec<(Id, String, String)> {
 impl Catalog {
     pub fn load(root: &Path) -> Self {
         let set = std::env::var_os("SYSTEMD_CATALOG_SOURCES").filter(|set| !set.is_empty());
-        let folder = set.map_or_else(|| root.join("usr/lib/systemd/catalog"), Into::into);
-        let files = fs::read_dir(folder).into_iter().flatten().flatten();
-        let mut files: Vec<_> = files.map(|entry| entry.path()).collect();
+        let folder = match &set {
+            Some(folder) => Folder::new(Path::new(folder), Path::new("")),
+            None => Folder::new(root, Path::new("usr/lib/systemd/catalog")),
+        };
+        let Ok(folder) = folder else {
+            return Self(BTreeMap::new());
+        };
+        let files = folder.names(&folder.path).unwrap_or_default().into_iter();
+        let mut files: Vec<_> = files.map(|name| folder.path.join(name)).collect();
         files.retain(|path| path.extension().is_some_and(|end| end == "catalog"));
         files.sort();
         let languages = languages();
         let mut best: BTreeMap<Id, (usize, String)> = BTreeMap::new();
         for path in files {
-            let Ok(text) = fs::read(&path) else { continue };
+            let text = folder.file(&path);
+            let Ok(text) = text.and_then(|file| read_regular(file, LONGEST)) else {
+                continue;
+            };
             // `NAME.LANGUAGE.catalog` has entries of one language, which do not say so.
             let stem = path.file_stem().unwrap_or_default();
             let own = Path::new(stem).extension().unwrap_or_default();

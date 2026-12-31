@@ -1,1 +1,1 @@
-Could not set hostname: Invalid hostname 'my machine': a name has letters, digits, hyphens, and periods, and at most 64 bytes
+Could not set static hostname: Invalid static hostname 'my.ma_chine': a name has letters, digits, hyphens, and periods, and at most 64 bytes

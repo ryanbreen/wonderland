@@ -3,7 +3,7 @@
 use super::{fail, filter, Do, Error, Options};
 use crate::{safe, Lines};
 use bu_sdjournal::{
-    file::{Header, COMPATIBLE, INCOMPATIBLE},
+    file::{Header, COMPATIBLE, INCOMPATIBLE, SEALED},
     hex, verify as check, Form, Id, Journal,
 };
 use std::io::{self, IsTerminal};
@@ -189,8 +189,15 @@ pub fn usage(journal: &mut Journal) -> u8 {
 pub fn verify(journal: &mut Journal) -> u8 {
     let mut status = 0;
     for file in journal.files() {
-        let path = safe(&file.path.display().to_string());
+        let path = super::shown(&file.path);
         match check(file) {
+            Ok(None) if file.header.compatible & SEALED != 0 => {
+                bu_sys::eprintln!(
+                    "Journal file {path} is whole, but it is sealed, and seals are not checked here."
+                );
+                bu_sys::eprintln!("FAIL: {path} (Required key not available)");
+                status = 1;
+            }
             Ok(None) => bu_sys::eprintln!("PASS: {path}"),
             Ok(Some((at, text))) => {
                 let all = file.header.size.saturating_add(file.header.arena).max(1);
@@ -252,7 +259,7 @@ pub fn header(o: &Options, journal: &mut Journal) -> Result<u8, Error> {
             _ => "UNKNOWN",
         };
         let mut lines = vec![
-            ("File path", safe(&file.path.display().to_string())),
+            ("File path", super::shown(&file.path)),
             ("File ID", hex(&header.file)),
             ("Machine ID", hex(&header.machine)),
             ("Boot ID", hex(&header.tail_boot)),

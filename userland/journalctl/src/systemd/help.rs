@@ -77,10 +77,12 @@ Which journal:
   -D, --directory=DIR      the files in this folder
   -i, --file=PATTERN       these files
       --root=DIR           the journal of the system below DIR
+      --image=FILE         the same in a disk image, which only root can mount
+  -M, --machine=NAME       that of a container, for root
   -h, --help
       --version
 
 Refused:
-      --setup-keys, --interval=TIME, --force, --verify-key=KEY  there are no seals here
-  -M, --machine=NAME, --image=FILE, --image-policy=TEXT  use -D, or --root
+      --setup-keys, --interval=TIME, --force, --verify-key=KEY  no seals
+      --image-policy=TEXT  nothing here checks how an image is protected
 ";

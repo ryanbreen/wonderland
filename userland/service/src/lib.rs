@@ -105,7 +105,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         [] => return ExitCode::FAILURE,
     };
     // systemctl says that a service is not there, with the status that belongs to the verb.
-    if system.find(name).is_none() && verb != "--full-restart" && !VERBS.contains(&verb) {
+    let odd = verb != "--full-restart" && !VERBS.contains(&verb);
+    if odd && system.find(name).is_none() && !systemctl::has(name) {
         bu_sys::eprintln!("{}: unrecognized service", safe(name));
         return ExitCode::FAILURE;
     }

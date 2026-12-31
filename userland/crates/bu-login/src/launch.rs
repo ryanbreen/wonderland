@@ -13,6 +13,9 @@ use super::{
 use bu_accounts::{self as accounts, Account};
 use bu_iolog::Tape;
 use bu_sys::{
+    accounts::session::{foreground_group, give_up_terminal, set_foreground_group, take_over_terminal},
+    events::{Interest, Poller},
+    handlers::caught,
     launch,
     shell::{self, Fork, Limit},
     signal::{self, *},
@@ -71,9 +74,13 @@ pub fn raise_limits() -> Limits {
 }
 
 /// How the program relates to the caller's session.
-pub enum Session {
+pub enum Session<'a> {
     /// Replace this process, or stay behind if a session is to be closed.
     Same,
+    /// The same for login(1), which leads the session of its terminal: if it stays behind, the
+    /// program leads a new one there. This gives the terminal to its user, while nobody else can
+    /// have it, and only if the program has it.
+    Login(&'a dyn Fn() -> Result<(), String>),
     /// The same, for a command whose streams go into a log.
     Taped(Theirs),
     /// Run in a session of its own without a controlling terminal.
@@ -319,10 +326,11 @@ impl Start<'_> {
             126
         }
     }
-    pub fn run(&self, session: Session) -> u8 {
+    pub fn run(&self, session: Session<'_>) -> u8 {
         let result = match session {
             Session::Same if self.opened.is_none() => return self.replace(self.command()),
-            Session::Same => self.supervise(false),
+            Session::Same => self.supervise(Place::Here),
+            Session::Login(give) => self.log_in(give),
             Session::Taped(taps) => {
                 // Here a parent stays behind already.
                 self.let_in();
@@ -332,7 +340,7 @@ impl Start<'_> {
                 }
                 return self.replace(command);
             }
-            Session::New => self.supervise(true),
+            Session::New => self.supervise(Place::Apart),
             Session::Pty => self.on_pty(),
             Session::Job(tty, keyboard) => job::run(self, tty, keyboard),
         };
@@ -353,17 +361,69 @@ impl Start<'_> {
             opened.close();
         }
     }
-    /// su(1): stay behind as the parent, pass the program's status on, and end
-    /// it when su itself is told to end. The program is in a session of its own, or
-    /// else it shares the terminal, whose keys are for it alone.
-    fn supervise(&self, apart: bool) -> io::Result<u8> {
+    /// login(1): give the user the terminal, and run the program there.
+    fn log_in(&self, give: &dyn Fn() -> Result<(), String>) -> io::Result<u8> {
+        let stdin = io::stdin();
+        let has_terminal = foreground_group(stdin.as_fd()).is_ok();
+        let give = || give().map_err(io::Error::other);
+        if self.opened.is_none() {
+            // Without the right to a terminal of another session the program has none.
+            if has_terminal || take_over_terminal(stdin.as_fd()).is_ok() {
+                give()?;
+            }
+            return Ok(self.replace(self.command()));
+        }
+        // In a shell of root the session, and its terminal, are those of that shell, which goes on
+        // afterwards.
+        if has_terminal && !leads_session()? {
+            give()?;
+            return self.supervise(Place::Here);
+        }
+        self.supervise(Place::Terminal(&give))
+    }
+    /// Give up the terminal of the session that this process leads, and say whether it had one.
+    /// Every signal waits here.
+    fn leave_terminal(&self) -> io::Result<bool> {
+        let stdin = io::stdin();
+        if foreground_group(stdin.as_fd()).is_err() {
+            return Ok(false);
+        }
+        let hung_up = || launch::wait_signal(signal::sigmask(SIGHUP), Some(Duration::ZERO));
+        let before = hung_up()?;
+        give_up_terminal(stdin.as_fd())?;
+        // This one is of the terminal, and no reason to end the session.
+        hung_up()?;
+        if before.is_some() {
+            signal::kill(std::process::id() as i32, SIGHUP)?;
+        }
+        Ok(true)
+    }
+    /// In the child of login: lead a session on the terminal, and then let its user have it. Until
+    /// then only root can open it. Where login `had` it, there is no session without it. One of
+    /// another session is taken, and without the right to do so, the program has no terminal, and
+    /// that one stays as it is.
+    fn lead(&self, had: bool, give: Give<'_>) -> io::Result<()> {
+        let stdin = io::stdin();
+        bu_sys::process::setsid()?;
+        match take_over_terminal(stdin.as_fd()) {
+            Err(error) if !had && error.kind() == io::ErrorKind::PermissionDenied => return Ok(()),
+            taken => taken?,
+        }
+        // Not every system does it with the request before. SIGTTOU waits here.
+        set_foreground_group(stdin.as_fd(), shell::own_group())?;
+        give()
+    }
+    /// su(1) and login(1): stay behind as the parent, pass the program's status on, and end it when
+    /// this process itself is told to end.
+    fn supervise(&self, place: Place<'_>) -> io::Result<u8> {
         // login has no shell above it that could go on with a stopped job, or that reads a
-        // message or a status. Its line can hang up.
+        // message or a status. Its line can hang up, of which the system tells only the session
+        // that has it, and a program there can take no notice.
         let is_login = self.name == "login";
-        let ending = match apart {
-            true => &ENDING[..],
-            false if is_login => &[Signal::TERM, Signal::HUP],
-            false => &[Signal::TERM],
+        let ending = match place {
+            Place::Apart => &ENDING[..],
+            _ if is_login => &[Signal::TERM, Signal::HUP],
+            _ => &[Signal::TERM],
         };
         let mut watched = SignalSet::default();
         for &signal in ending {
@@ -376,17 +436,41 @@ impl Start<'_> {
         signal::sigaction(SIGCHLD, Some(&Sigaction::counted()), None)?;
         let saved = watched.block()?;
         let mut command = self.command();
-        if apart {
-            launch::new_session(&mut command, false);
+        let mut had = false;
+        match place {
+            Place::Here => {}
+            Place::Apart => launch::new_session(&mut command, false),
+            Place::Terminal(_) => had = self.leave_terminal()?,
+        }
+        let stdin = io::stdin();
+        let mut line = None;
+        if is_login {
+            let mut poller = Poller::new()?;
+            poller.add(stdin.as_fd(), 0, Interest::Nothing)?;
+            line = Some(poller);
         }
         let child = match shell::fork()? {
             Fork::Child => {
+                if let Place::Terminal(give) = place {
+                    if let Err(error) = self.lead(had, give) {
+                        complain(self.name, &[b"the terminal: ", bu_diag::file_error(&error).as_bytes()]);
+                        std::process::exit(1);
+                    }
+                }
                 let _ = saved.restore();
                 self.let_in();
                 std::process::exit(self.replace(command).into())
             }
             Fork::Parent(pid) => pid,
         };
+        if line.is_some() {
+            // The wait for the line lets the signals in.
+            for signal in ending {
+                signal::sigaction(signal.number(), Some(&Sigaction::counted()), None)?;
+            }
+        }
+        let counts = || ending.iter().map(|signal| (signal.number(), caught(signal.number()))).collect::<Vec<_>>();
+        let before = counts();
         let tells = self.opened.is_some() && !is_login;
         let mut ended_by = None;
         let mut kill_at: Option<Instant> = None;
@@ -408,9 +492,20 @@ impl Start<'_> {
                 kill_at = None;
                 continue;
             }
-            match launch::wait_signal(bits, left) {
+            let woken = match &mut line {
+                None => launch::wait_signal(bits, left),
+                Some(poller) => {
+                    let mut events = Vec::new();
+                    poller.wait(&mut events, left, watched)?;
+                    let new = counts().into_iter().zip(&before).find(|(now, before)| now != *before);
+                    Ok(new.map(|((signal, _), _)| signal).or((!events.is_empty()).then_some(SIGHUP)))
+                }
+            };
+            match woken {
                 Ok(Some(SIGCHLD) | None) => {}
                 Ok(Some(sig)) => {
+                    // A line that has hung up stays so.
+                    line = None;
                     if ended_by.is_none() {
                         if tells {
                             bu_sys::eprint!("\nSession terminated, killing shell...");
@@ -480,6 +575,24 @@ impl Start<'_> {
         self.close();
         ended.or_else(|sig| super::input::die(sig))
     }
+}
+
+/// Whether this process leads its session. login(1) in a shell of root does not.
+pub fn leads_session() -> io::Result<bool> {
+    Ok(shell::session_of(0)? == std::process::id() as i32)
+}
+
+type Give<'a> = &'a dyn Fn() -> io::Result<()>;
+
+/// Where the program is of which this process stays the parent.
+#[derive(Clone, Copy)]
+enum Place<'a> {
+    /// In this session, sharing the terminal, whose keys are for the program alone.
+    Here,
+    /// In a session of its own without a terminal.
+    Apart,
+    /// In a session of its own that takes over this terminal, as `Session::Login` has it.
+    Terminal(Give<'a>),
 }
 
 const ENDING: [Signal; 3] = [Signal::INT, Signal::QUIT, Signal::TERM];
