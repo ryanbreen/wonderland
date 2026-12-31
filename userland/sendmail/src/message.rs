@@ -1,5 +1,6 @@
 //! RFC 5322 sections 2.2, 3.4, and 3.6.3. Keep the original field bytes
 //! for transport and unfold a separate copy only for envelope extraction.
+use crate::{relay::Reply, tables::Tables};
 use std::io::{self, BufRead};
 
 pub fn invalid() -> io::Error {
@@ -27,16 +28,42 @@ const ADDRESSES: &[&[u8]] = &[
     b"resent-cc",
 ];
 
+/// Those whose addresses are the sender's.
+const SENDERS: &[&[u8]] = &[
+    b"from",
+    b"sender",
+    b"reply-to",
+    b"errors-to",
+    b"disposition-notification-to",
+    b"resent-from",
+    b"resent-sender",
+    b"resent-reply-to",
+];
+
 impl Message {
     pub fn count(&self, name: &[u8]) -> usize {
         self.headers.iter().filter(|h| key_of(h) == name).count()
     }
     /// Add the host to the addresses of the header that have none.
     pub fn complete(&mut self, host: &[u8]) {
+        self.rewrite(ADDRESSES, &mut |address, whole| (!whole).then(|| [address, b"@", host].concat()));
+    }
+    /// Give the senders the addresses that they have elsewhere.
+    pub fn rename(&mut self, tables: &Tables, host: &[u8]) -> Result<(), Reply> {
+        let mut done = Ok(());
+        self.rewrite(SENDERS, &mut |address, _| {
+            tables.sender(address, host).unwrap_or_else(|reply| {
+                done = Err(reply);
+                None
+            })
+        });
+        done
+    }
+    fn rewrite(&mut self, fields: &[&[u8]], what: &mut dyn FnMut(&[u8], bool) -> Option<Vec<u8>>) {
         for header in &mut self.headers {
             let key = key_of(header);
-            if ADDRESSES.contains(&&key[..]) {
-                let value = crate::address::complete(&header[key.len() + 1..], host);
+            if fields.contains(&&key[..]) {
+                let value = crate::address::rewrite(&header[key.len() + 1..], what);
                 header.truncate(key.len() + 1);
                 header.extend(value);
             }

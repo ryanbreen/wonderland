@@ -114,8 +114,7 @@ impl Route {
             ..self.clone()
         }
     }
-    /// The same way to another port, where a test has its server.
-    #[cfg(test)]
+    /// The same way to another port.
     pub fn at(self, port: u16) -> Self {
         Self { port, ..self }
     }

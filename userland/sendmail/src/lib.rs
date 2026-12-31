@@ -21,6 +21,7 @@ mod sasl;
 mod saved;
 mod session;
 mod settings;
+mod tables;
 #[cfg(test)]
 mod tests;
 use address::{Found, Place, Recipient, Rights, Site, Stop};
@@ -32,6 +33,7 @@ use report::{Fate, Line, Report};
 use rules::Rules;
 use saved::Saved;
 use settings::Settings;
+use tables::{There, Way};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -423,7 +425,40 @@ impl Service {
         self.open.replace(first);
     }
 
-    /// Give the message to the hosts of the recipients' own domains.
+    /// Whether mailertable has a way for the mail of a recipient, or cannot say.
+    fn has_way(&self, recipient: &Recipient) -> bool {
+        !matches!(self.site.tables.way(&recipient.address), Ok(None))
+    }
+
+    /// The ways to the hosts of a line of mailertable, in its order.
+    fn hops(&self, there: &There) -> Result<Vec<Route>, Reply> {
+        let port = match &there.port {
+            Some(port) => {
+                let known = bu_inet::service(port, b"tcp");
+                known.map_err(|_| Reply::ours(451, &format!("4.3.5 no port {}", shown(port))))?
+            }
+            None => 25,
+        };
+        let mut ways = Vec::new();
+        let mut done = Ok(());
+        for (host, records) in &there.hosts {
+            if *records {
+                match self.ways(&host.to_ascii_lowercase()) {
+                    Ok(found) => ways.extend(found),
+                    Err(reply) => done = done.and(Err(reply)),
+                }
+            } else {
+                ways.push(self.route.exchange(host, &self.site.host));
+            }
+        }
+        if ways.is_empty() {
+            done?;
+        }
+        Ok(ways.into_iter().map(|way| way.at(port)).collect())
+    }
+
+    /// Give the message to the hosts of the recipients' own domains, or to those that mailertable
+    /// names for them.
     fn send_out(
         &self,
         envelope: &Envelope,
@@ -432,10 +467,27 @@ impl Service {
         outcome: &mut Outcome,
     ) {
         let mut domains: BTreeMap<Vec<u8>, Vec<Recipient>> = BTreeMap::new();
+        let mut tabled: BTreeMap<There, Vec<Recipient>> = BTreeMap::new();
         for recipient in to {
+            match self.site.tables.way(&recipient.address) {
+                Ok(Some(Way::There(there))) => {
+                    tabled.entry(there).or_default().push(recipient);
+                    continue;
+                }
+                Err(reply) => {
+                    outcome.refused.push((recipient, reply));
+                    continue;
+                }
+                Ok(_) => {}
+            }
             let at = recipient.address.iter().rposition(|&b| b == b'@');
             let domain = at.map_or(&b""[..], |at| &recipient.address[at + 1..]);
             domains.entry(domain.to_ascii_lowercase()).or_default().push(recipient);
+        }
+        for (there, to) in tabled {
+            // No domain has a colon.
+            let key = [&there.mailer[..], b":", &there.place].concat();
+            self.pass_on(&key, || self.hops(&there), envelope, to, message, outcome);
         }
         for (domain, to) in domains {
             self.pass_on(&domain, || self.ways(&domain), envelope, to, message, outcome);
@@ -663,9 +715,13 @@ impl Service {
         }
         if !away.is_empty() {
             let before = outcome.sent.len();
-            if self.role != Role::Client && !self.route.named {
-                self.send_out(envelope, std::mem::take(&mut away), message, &mut outcome);
-            } else {
+            if self.role != Role::Client {
+                let to = std::mem::take(&mut away);
+                let (own, rest) = to.into_iter().partition(|to| !self.route.named || self.has_way(to));
+                away = rest;
+                self.send_out(envelope, own, message, &mut outcome);
+            }
+            if !away.is_empty() {
             match closed.map_or_else(|| self.connect(&away), Err) {
                 Ok(relay) => {
                     let left = self.relay(relay, envelope, away, message, &mut outcome);
@@ -938,7 +994,8 @@ impl Service {
             return Err(invalid());
         }
         let host = &self.site.host;
-        let sender = self.site.qualify(&paths.pop().unwrap_or_default());
+        let short = paths.pop().unwrap_or_default();
+        let sender = self.site.qualify(&short);
         if set.recipients.is_empty() && !set.extract {
             return Err(said("Recipient names must be specified", 64));
         }
@@ -964,6 +1021,13 @@ impl Service {
         let created = seconds();
         let id = queue::id(created)?;
         let hops = set.hops + mail.count(b"received");
+        // A mail server of this host does that itself.
+        let mut renamed = None;
+        if !self.gives() {
+            let trouble = |reply: Reply| said(reply.text, 75);
+            mail.rename(&self.site.tables, host).map_err(trouble)?;
+            renamed = self.site.tables.sender(&short, host).map_err(trouble)?;
+        }
         if !set.gateway {
             mail.complete(host);
         }
@@ -989,10 +1053,10 @@ impl Service {
             added.push(format!("Date: {date}").into_bytes());
         }
         if !mail.has(b"from") {
-            let from = if sender.is_empty() {
-                &self.site.qualify(&user)
-            } else {
-                &sender
+            let from = match &renamed {
+                Some(renamed) => renamed,
+                None if sender.is_empty() => &self.site.qualify(&user),
+                None => &sender,
             };
             let name = match &set.name[..] {
                 b"" if own => &full,
@@ -1354,8 +1418,12 @@ impl Service {
             let found = found.stops;
             // A name that leads to itself is shown as it was given.
             let one = found.len() == 1;
+            // So is one that a line of virtusertable leads elsewhere.
+            let led = self.site.tables.person(&address, |name| self.site.is_own(name));
+            let led = led.ok().flatten().map(|led| self.site.qualify(&led));
             for (recipient, place) in found {
                 let name = match self.site.local(&recipient.address) {
+                    _ if one && led.as_ref().is_some_and(|led| led.eq_ignore_ascii_case(&recipient.address)) => &address,
                     Some(name) if !one || name != self.site.local(&address).unwrap_or(b"") => name,
                     Some(_) => &address,
                     None => &recipient.address,
@@ -1364,6 +1432,7 @@ impl Service {
                     continue;
                 }
                 let name = shown(name);
+                let user = shown(&recipient.address);
                 match place {
                     Ok(Place::Mailbox(user)) => {
                         bu_sys::println!(
@@ -1384,17 +1453,24 @@ impl Service {
                             "\"|{command}\"... deliverable: mailer prog, user \"|{command}\""
                         );
                     }
+                    Ok(Place::Away) if self.role != Role::Client && self.has_way(&recipient) => {
+                        if let Ok(Some(Way::There(there))) = self.site.tables.way(&recipient.address) {
+                            let (mailer, host) = (shown(&there.mailer), shown(&there.place));
+                            bu_sys::println!("{name}... deliverable: mailer {mailer}, host {host}, user {user}");
+                        }
+                    }
                     Ok(Place::Away) if self.role != Role::Client && !self.route.named => {
-                        let at = name.rfind('@').map_or(0, |at| at + 1);
-                        let domain = &name[at..];
-                        bu_sys::println!("{name}... deliverable: mailer esmtp, host {domain}., user {name}");
+                        let at = user.rfind('@').map_or(0, |at| at + 1);
+                        let domain = &user[at..];
+                        bu_sys::println!("{name}... deliverable: mailer esmtp, host {domain}., user {user}");
                     }
                     Ok(Place::Away) => bu_sys::println!(
-                        "{name}... deliverable: mailer relay, host {}, user {name}",
+                        "{name}... deliverable: mailer relay, host {}, user {user}",
                         self.route
                     ),
                     Err(reply) if reply.code == 550 => {
-                        bu_sys::println!("{name}... User unknown");
+                        let text = reply.text.strip_prefix(&reply.status()).unwrap_or(&reply.text);
+                        bu_sys::println!("{name}... {}", text.trim_start());
                         status = 67;
                     }
                     Err(reply) => {

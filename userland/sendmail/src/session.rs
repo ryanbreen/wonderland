@@ -757,10 +757,8 @@ impl Session<'_> {
         let mut keep = true;
         if !post {
             keep = self.lets(letter, &address, is_local)?;
-            if let Some(name) = site.local(&address) {
-                if keep && !site.has(name)? {
-                    return Err(no(550, "5.1.1 User unknown"));
-                }
+            if keep {
+                site.takes(&address)?;
             }
         }
         let recipient = Recipient {
@@ -804,7 +802,9 @@ impl Session<'_> {
         // opened that way for a stranger.
         let at = to.iter().rposition(|&b| b == b'@').unwrap_or(to.len());
         let odd = to[..at].iter().any(|b| b"%!@".contains(b));
-        if !local && (odd || wanted != Some(Verdict::Relay)) {
+        // A line of virtusertable can take such a name to another domain.
+        let led = local && odd && self.house.site.stands_for(to);
+        if led || !local && (odd || wanted != Some(Verdict::Relay)) {
             let text = match self.peer.ip.filter(|_| self.peer.name.is_some() && !self.peer.sure) {
                 Some(ip) => format!("5.7.1 Relaying denied. IP name possibly forged {}", literal(ip)),
                 None => "5.7.1 Relaying denied".into(),
@@ -890,6 +890,7 @@ impl Session<'_> {
             }
         };
         let hops = mail.count(b"received");
+        let renamed = mail.rename(&site.tables, &site.host);
         // Only the names of this host's own users go without a domain.
         if trusted {
             mail.complete(&site.host);
@@ -901,7 +902,10 @@ impl Session<'_> {
                 [b"from ", hello, b" (", self.peer.shown().as_bytes(), b")"].concat()
             }
         };
-        let added = fields(&site.host, &letter, &mail, &from, way, &id, created)?;
+        let sender = site.tables.sender(&letter.sender, &site.host);
+        let renamed = renamed.and_then(|()| Ok(sender?.unwrap_or_else(|| letter.sender.clone())));
+        let shown = renamed.as_ref().unwrap_or(&letter.sender);
+        let added = fields(&site.host, (&letter, shown), &mail, &from, way, &id, created)?;
         let head = head.unwrap_or_default();
         // A body without an empty line before it starts with the last line of this.
         let line = head.strip_suffix(b"\n").unwrap_or(&head);
@@ -948,6 +952,9 @@ impl Session<'_> {
                 return Ok(Err(no(452, &format!("4.3.1 the message cannot be kept: {why}"))));
             }
         };
+        if let Err(reply) = renamed {
+            return Ok(Err(reply));
+        }
         if hops > rules.hops {
             return Ok(Err(no(554, &format!("5.4.6 Too many hops {hops} ({} max)", rules.hops))));
         }
@@ -1067,20 +1074,20 @@ impl Session<'_> {
     /// The address of this host's own that stands for this one.
     fn owner(&self, address: &[u8]) -> Result<Vec<u8>, Reply> {
         let site = self.house.site;
-        let post = site.local(address).is_some_and(|name| name.eq_ignore_ascii_case(b"postmaster"));
-        Ok(match post && !site.has(b"postmaster")? {
-            true => site.qualify(b"root"),
-            false => site.qualify(address),
-        })
+        let whole = site.qualify(address);
+        if site.local(address).is_some_and(|name| name.eq_ignore_ascii_case(b"postmaster")) {
+            match site.takes(&whole) {
+                Err(reply) if reply.later() => return Err(reply),
+                Err(_) => return Ok(site.qualify(b"root")),
+                Ok(()) => {}
+            }
+        }
+        Ok(whole)
     }
     /// A filter adds a recipient, which may be anybody.
     fn more(&self, letter: &mut Letter, address: &[u8], words: &[u8]) -> Result<(), Reply> {
         let address = self.owner(&bare(address)?)?;
-        if let Some(name) = self.house.site.local(&address) {
-            if !self.house.site.has(name)? {
-                return Err(no(550, "5.1.1 User unknown"));
-            }
-        }
+        self.house.site.takes(&address)?;
         let words: Words<'_> = words.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()).collect();
         let (notify, original) = wishes(&words, true)?;
         if !address.is_empty() && !letter.recipients.iter().any(|to| to.address == address) {
@@ -1112,10 +1119,10 @@ impl Session<'_> {
         };
         let full = clean(&site.qualify(&address));
         match site.local(&address) {
-            Some(local) if near => match site.has(local) {
-                Ok(true) => self.say(250, &format!("2.1.5 <{full}>"))?,
-                Ok(false) => self.say(550, &format!("5.1.1 {given}... User unknown"))?,
-                Err(reply) => self.refuse(&reply)?,
+            Some(_) if near => match site.takes(&site.qualify(&address)) {
+                Ok(()) => self.say(250, &format!("2.1.5 <{full}>"))?,
+                Err(reply) if reply.later() => self.refuse(&reply)?,
+                Err(_) => self.say(550, &format!("5.1.1 {given}... User unknown"))?,
             },
             None if near => self.say(252, &format!("2.1.5 <{full}>"))?,
             // The names of this host are nobody else's business.
@@ -1146,7 +1153,7 @@ fn bare(text: &[u8]) -> Result<Vec<u8>, Reply> {
 /// The fields that this server puts before the others.
 fn fields(
     host: &[u8],
-    letter: &Letter,
+    (letter, sender): (&Letter, &[u8]),
     mail: &message::Message,
     from: &[u8],
     way: &str,
@@ -1174,7 +1181,7 @@ fn fields(
         added.push(format!("Date: {date}").into_bytes());
     }
     if !mail.has(b"from") {
-        let from = match &letter.sender[..] {
+        let from = match sender {
             b"" => b"MAILER-DAEMON",
             sender => sender,
         };
@@ -1450,10 +1457,18 @@ mod tests {
         let queue = Queue {
             directory: folder.clone(),
         };
+        let table = folder.join("table");
+        let lines = "ann@virt.example\tann\n@virt.example\t%1@far.example\nno@own.example\terror:5.7.0:550 not here\n\
+            @own.example\t%1@far.example\n@same.example\t%1\n";
+        std::fs::write(&table, lines).unwrap();
+        let mut settings = Settings::default();
+        settings.names.names = vec![b"own.example".to_vec(), b"same.example".to_vec()];
+        settings.hosts.names = vec![b"virt.example".to_vec()];
+        settings.tables[1] = Some(crate::tables::Source::File(table, false));
         let house = House {
-            site: &Site::read(Some(&empty), &Settings::default()).unwrap(),
+            site: &Site::read(Some(&empty), &settings).unwrap(),
             rules: &rules,
-            policy: Ok(Policy::parse(b"friend.example\n", b"spam@x.example REJECT\n")),
+            policy: Ok(Policy::parse(b"friend.example\nvirt.example\n", b"spam@x.example REJECT\n")),
             queue: &queue,
             near: ip.parse().ok(),
             door: Door::default(),
@@ -1516,7 +1531,28 @@ mod tests {
         ] {
             assert_eq!(ask(&format!("RCPT TO:<{odd}>")), "550 221", "{odd}");
         }
-        for wrong in ["x@far.example@friend.example", "x@friend.example@far.example", "x@friend.example,y@far.example"] {
+        // The tables lead to other hosts, and only where they say.
+        for (to, code) in [
+            ("ann@virt.example", "250"),
+            ("ann@own.example", "250"),
+            ("zed@own.example", "250"),
+            ("no@own.example", "550"),
+            ("ann@same.example", "250"),
+            ("nobody-here@same.example", "550"),
+            ("ann@sub.own.example", "550"),
+            ("postmaster@own.example", "250"),
+            ("x%far.example@own.example", "550"),
+            ("far.example!x@own.example", "550"),
+            ("\"x@far.example\"@own.example", "550"),
+            ("@own.example:x%far.example@own.example", "550"),
+            ("\"x@far.example\"@same.example", "550"),
+            ("x%far.example@virt.example", "550"),
+            ("\"x@far.example\"@virt.example", "550"),
+            ("x%own.example@far.example", "550"),
+        ] {
+            assert_eq!(ask(&format!("RCPT TO:<{to}>")), format!("{code} 221"), "{to}");
+        }
+        for wrong in ["x@far.example@own.example", "x@far.example@friend.example", "x@friend.example@far.example", "x@friend.example,y@far.example"] {
             assert_eq!(ask(&format!("RCPT TO:<{wrong}>")), "553 221", "{wrong}");
         }
         assert_eq!(ask("AUTH PLAIN AGFubgBzZWNyZXQ=\r\nRCPT TO:<x@far.example>"), "503 550 221");

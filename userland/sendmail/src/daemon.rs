@@ -532,8 +532,9 @@ fn guest(
     client.set_write_timeout(Some(rules.command))?;
     let mut link = Link::new(Box::new(client.try_clone()?), Box::new(client.try_clone()?));
     // What needs root is done.
-    let site = address::Site::read(set.aliases.as_deref(), &Settings::read(set.settings.as_deref())?)?;
-    let policy = Policy::read();
+    let settings = Settings::read(set.settings.as_deref())?;
+    let site = address::Site::read(set.aliases.as_deref(), &settings)?;
+    let policy = Policy::read(&settings);
     let queue = queue(set);
     let door = guard(set, &rules, port, ip, held, &end)?;
     // Root can reach a filter whose socket is closed to others.

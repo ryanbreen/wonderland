@@ -1,13 +1,13 @@
 //! Who may send through the mail server: /etc/mail/relay-domains, /etc/mail/access, and the
 //! names of the clients.
-use crate::{address, relay::Reply};
+use crate::{address, relay::Reply, settings::Settings};
 use std::{
     fs, io,
     net::{IpAddr, Ipv6Addr},
     path::Path,
 };
 
-const RELAYS: &str = "/etc/mail/relay-domains";
+pub const RELAYS: &str = "/etc/mail/relay-domains";
 const ACCESS: &str = "/etc/mail/access";
 
 /// The other end of a connection.
@@ -64,13 +64,19 @@ pub struct Policy {
 }
 
 impl Policy {
-    pub fn read() -> Result<Self, Reply> {
-        let [relays, access] = [RELAYS, ACCESS].map(|path| match fs::read(path) {
-            Ok(text) => Ok(text),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(e) => Err(Reply::ours(451, &format!("4.3.0 {}", address::named(Path::new(path), &e)))),
-        });
-        Ok(Self::parse(&relays?, &access?))
+    /// The domains of virtusertable are relayed too.
+    pub fn read(set: &Settings) -> Result<Self, Reply> {
+        let (relays, all) = set.relays.read(Some(Path::new(RELAYS)));
+        let (hosts, whole) = set.hosts.read(None);
+        all.and(whole)?;
+        let access = match fs::read(ACCESS) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(address::unread(Path::new(ACCESS), &e)),
+        };
+        let mut policy = Self::parse(b"", &access);
+        policy.relays = [relays, hosts].concat().iter().map(|name| name.to_ascii_lowercase()).collect();
+        Ok(policy)
     }
 
     pub fn parse(relays: &[u8], access: &[u8]) -> Self {
