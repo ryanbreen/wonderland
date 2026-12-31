@@ -9,7 +9,7 @@ Compared with **systemd 257.13**, the version in Debian 13, in 95 of its [96 tes
 **[Where it works](#where-it-works):** Linux: with systemd, and files with `--root` · macOS: only files (`--root`) · FreeBSD: only files (`--root`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** With systemd, the lines of the log in `status`, and containers and disk images (`-M`, `-C`, `-r`, and `--image`). On Breenix, unit files, `mask`, and `edit`, because its init has a table. [Limits](#limits) has more.
+> **What's missing:** With systemd, containers and disk images (`-M`, `-C`, `-r`, and `--image`). On Breenix, unit files, `mask`, and `edit`, because its init has a table. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Commands that show](#commands-that-show) · [Commands that change](#commands-that-change) · [Commands for unit files](#commands-for-unit-files) · [Commands for the manager](#commands-for-the-manager) · [Commands for the system](#commands-for-the-system) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
@@ -67,7 +67,7 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
   Only these properties, only the values, or both.
 
 - **`-n`**, **`--lines=N`**\
-  So many lines of the log in status, 10 without it. On Linux no log is shown yet.
+  So many lines of the log in status, 10 without it, and none with 0.
 
 - **`-o`**, **`--output=FORMAT`**\
   json and json-pretty have lists as JSON. On Breenix, how status shows the log, as `-o` of [journalctl(1)](journalctl.md).
@@ -149,7 +149,7 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
 
 ## Limits
 
-With systemd, status does not show the lines of the log. journalctl `-u` NAME of Debian does. `--machine`, `--capsule`, `--recursive`, `--image`, and `--image-policy` are refused.
+With systemd, `--machine`, `--capsule`, `--recursive`, `--image`, and `--image-policy` are refused.
 
 On Breenix a service has no description, no dependencies but the services, the network, and the random numbers that it waits for, no control group, and no figures of its memory. Those lines and properties are left out.
 

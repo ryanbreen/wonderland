@@ -487,9 +487,9 @@ either, it isn't here.
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`c++filt`](docs/commands/c++filt.md) | C++ names with parameter packs or `decltype`, and the newer names of Rust. It leaves them as they are. |
 | [`crond`](docs/commands/crond.md) | Some options of cronie's, such as `-n`, `-s`, `-m`, and `-p`. |
-| [`systemctl`](docs/commands/systemctl.md) | With systemd, the lines of the log in `status`, and containers and disk images (`-M`, `-C`, `-r`, and `--image`). On Breenix, unit files, `mask`, and `edit`, because its init has a table. |
-| [`journalctl`](docs/commands/journalctl.md) | The files of systemd's journal. It reads the logs of Breenix. |
-| [`timedatectl`](docs/commands/timedatectl.md), [`hostnamectl`](docs/commands/hostnamectl.md), [`localectl`](docs/commands/localectl.md) | The services of systemd. They speak for Breenix. |
+| [`systemctl`](docs/commands/systemctl.md) | With systemd, containers and disk images (`-M`, `-C`, `-r`, and `--image`). On Breenix, unit files, `mask`, and `edit`, because its init has a table. |
+| [`journalctl`](docs/commands/journalctl.md) | With systemd, containers and disk images (`-M` and `--image`), and making and checking the seals of files (`--setup-keys` and `--verify-key`). On Breenix, cursors, and cleaning up (`--vacuum-size`, `--rotate`), because its logs have none and are rotated by themselves. |
+| [`timedatectl`](docs/commands/timedatectl.md), [`hostnamectl`](docs/commands/hostnamectl.md), [`localectl`](docs/commands/localectl.md) | With systemd, containers (`-M`). On Breenix, the names, keyboards, and time servers that only systemd's services keep. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`htop`](docs/commands/htop.md) | Figures for the time spent waiting (`CPUD%`, `IOD%`, and `SWPD%`). |
 | [`strace`](docs/commands/strace.md) | The functions that lead to a call (`-k`), and what is in the structures of `bpf`, `io_uring`, and `perf_event_open`. |
@@ -515,7 +515,8 @@ either, it isn't here.
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`systemctl`](docs/commands/systemctl.md) | with systemd, and files with `--root` | only files (`--root`) | only files (`--root`) | yes |
 | [`service`](docs/commands/service.md) | yes | no | no | yes |
-| [`journalctl`](docs/commands/journalctl.md), [`timedatectl`](docs/commands/timedatectl.md), [`hostnamectl`](docs/commands/hostnamectl.md), [`localectl`](docs/commands/localectl.md) | no | no | no | yes |
+| [`journalctl`](docs/commands/journalctl.md) | yes | only files (`--file` and `-D`) | only files (`--file` and `-D`) | yes |
+| [`timedatectl`](docs/commands/timedatectl.md), [`hostnamectl`](docs/commands/hostnamectl.md), [`localectl`](docs/commands/localectl.md) | with systemd | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
 | [`strace`](docs/commands/strace.md) | yes | no | no | yes |
 | [`watchdog`](docs/commands/watchdog.md) | yes | only without a restart (`-q`) | only without a restart (`-q`) | yes |
@@ -764,13 +765,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,246 cases. bcapture records the 18,328 marked
-`"source":"gnu"`, and the 1,918 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 19,549 rows, for 625 commands: 19,407 name a pinned reference
+The suites' manifests hold 20,316 cases. bcapture records the 18,392 marked
+`"source":"gnu"`, and the 1,924 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 19,619 rows, for 625 commands: 19,477 name a pinned reference
 program (1,136 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,246
-cases have no ORACLE row (733 of the 1,918 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 733 of 20,316
+cases have no ORACLE row (733 of the 1,924 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

@@ -40,7 +40,7 @@ value	PORT TEXT STRING SEP SUFFIX PREFIX PASSWORD PASSPHRASE REGEX RE ERE GLOB P
 value	URL CHAR CHARS CODE LIMIT PROMPT TITLE USEC TTL MARK MASK MODE FORMAT DATA EXPR EXPRESSION	-
 
 list	mountoption	defaults,ro,rw,exec,noexec,suid,nosuid,dev,nodev,auto,noauto,user,nouser,async,sync,atime,noatime,relatime,remount,bind,rbind,loop,discard,nofail,mode=,uid=,gid=
-list	entryform	short,short-full,short-iso,short-precise,short-unix,verbose,json,json-pretty,cat
+list	entryform	short,short-full,short-iso,short-iso-precise,short-precise,short-monotonic,short-delta,short-unix,verbose,export,json,json-pretty,json-sse,json-seq,cat,with-unit
 list	unittype	service,socket,target,timer,mount,path,slice,scope,device,swap,automount
 list	loglevel	emerg,alert,crit,err,warning,notice,info,debug
 list	attribute	mode,ownership,timestamps,context,links,xattr,all
@@ -282,6 +282,21 @@ command	systemctl sleep,systemctl suspend,systemctl hibernate,systemctl hybrid-s
 command	journalctl	-	-u:unitfile --unit=unitfile -f --follow -n:- --lines=- -r --reverse -b? --boot? -k --dmesg -x --catalog -e --pager-end -a --all -q --quiet --no-pager -S:- --since=- -U:- --until=- --list-boots --disk-usage
 command	journalctl		-p:loglevel --priority=loglevel -t:- --identifier=- -g:- --grep=- -D:dir --directory=dir --file=file --help --version
 command	journalctl		-o:entryform --output=entryform
+command	journalctl		--user-unit=unitfile -I --invocation=- -T:- --exclude-identifier=- -c:- --cursor=- --after-cursor=- --cursor-file=file --show-cursor --output-fields=- --truncate-newline
+command	journalctl		--list-invocations --list-namespaces --namespace=- --header --verify --sync --flush --rotate --vacuum-size=- --vacuum-files=- --vacuum-time=- -m --merge --user --system -i:file --root=dir
+without	journalctl	-M --machine --image --image-policy --setup-keys --interval --force --verify-key
+command	hostnamectl	status,hostname,icon-name,chassis,deployment,location	-H:remote --host=remote
+command	hostnamectl chassis	desktop,laptop,convertible,server,tablet,handset,watch,embedded,vm,container
+command	hostnamectl deployment	development,integration,staging,production
+command	hostnamectl status,hostnamectl hostname,hostnamectl icon-name,hostnamectl location	-
+command	localectl	status,set-locale,list-locales,set-keymap,list-keymaps,set-x11-keymap,list-x11-keymap-models,list-x11-keymap-layouts,list-x11-keymap-variants,list-x11-keymap-options	-H:remote --host=remote
+command	localectl status,localectl set-locale,localectl list-locales,localectl list-keymaps,localectl set-x11-keymap,localectl list-x11-keymap-models,localectl list-x11-keymap-layouts,localectl list-x11-keymap-variants,localectl list-x11-keymap-options	-
+command	localectl set-keymap	keymap
+command	timedatectl	status,show,set-time,set-timezone,list-timezones,set-local-rtc,set-ntp,timesync-status,show-timesync,ntp-servers,revert	-H:remote --host=remote
+command	timedatectl set-local-rtc,timedatectl set-ntp	yes,no
+command	timedatectl ntp-servers,timedatectl revert	interface
+command	timedatectl status,timedatectl show,timedatectl set-time,timedatectl set-timezone,timedatectl list-timezones,timedatectl timesync-status,timedatectl show-timesync	-
+without	hostnamectl,localectl,timedatectl	-M --machine
 command	make	target|file	-B --always-make -C:dir --directory=dir -d --debug? -e --environment-overrides -f:file --file=file --makefile=file -h --help -i --ignore-errors -I:dir --include-dir=dir -j? --jobs? -k --keep-going -l? --load-average? -L
 command	make		--check-symlink-times -n --just-print --dry-run --recon -o:file --old-file=file --assume-old=file -O?none,line,target,recurse --output-sync?none,line,target,recurse -p --print-data-base -q --question -r --no-builtin-rules
 command	make		-R --no-builtin-variables -s --silent --quiet -S --no-keep-going --stop -t --touch --trace -v --version -w --print-directory --no-print-directory -W:file --what-if=file --new-file=file --assume-new=file --warn-undefined-variables

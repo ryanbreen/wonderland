@@ -34,8 +34,6 @@ FOLDERS = ["/usr/sbin", "/usr/bin", "/usr/libexec/man-db", "/usr/libexec/sysstat
 # Commands that are left out of the image, and why.
 LEFT_OUT = {
     "tones": "it plays only on Breenix",
-    **dict.fromkeys(["hostnamectl", "journalctl", "localectl", "timedatectl"],
-                    "it speaks only with the init of Breenix"),
 }
 # Commands whose program is ours by a name of its own.
 ANSWERS = {"nginx": "teapot", "certbot": "waxseal"}

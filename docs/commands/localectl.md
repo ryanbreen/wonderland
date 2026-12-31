@@ -2,18 +2,20 @@
 
 # localectl
 
-Show and set the locale that sessions begin with.
+Show and set the locale and the keyboard that sessions begin with.
 
 Compared with **systemd 257.13**, the version in Debian 13, in all of its [6 test cases](../../userland/localectl/suite).
 
-**[Where it works](#where-it-works):** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
+**[Where it works](#where-it-works):** Linux: with systemd · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** The services of systemd. They speak for Breenix.
+> **What's missing:** With systemd, containers (`-M`). On Breenix, the names, keyboards, and time servers that only systemd's services keep.
 >
-> **Limits:** Breenix has no setting for a keyboard map and no X11, so status has no lines for them, and the commands for them are refused. [loadkeys(1)](loadkeys.md) loads a map into the consoles.
+> **Limits:** With systemd, `--machine` is refused. Use `--host`, or run the command in the container.
+>
+> Breenix has no setting for a keyboard map and no X11, so status has no lines for them, and the commands for them are refused. [loadkeys(1)](loadkeys.md) loads a map into the consoles.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Who may set them](#who-may-set-them) · [Exit status](#exit-status) · [Environment](#environment) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -28,21 +30,36 @@ sudo localectl set-locale LANG=en_US.UTF-8 LC_TIME=C.UTF-8
 localectl [OPTION]... [COMMAND]
 ```
 
-Show or set the locale in `/etc/default/locale`, which login programs give to each new session, with the words of systemd's command.
+Show or set the locale that login programs give to each new session. On Linux systemd-localed keeps it, with the keyboard, and the command speaks to it over D-Bus. On Breenix the command writes `/etc/default/locale` itself. What only systemd has is marked with "systemd" below.
 
 - **`status`**\
-  The variables of the file. This is the command if there is none.
+  The variables of the locale. systemd: also the keyboard of the console and of the graphical desktop. This is the command if there is none.
 
 - **`list-locales`**\
   The locales that are installed.
 
 - **`set-locale LOCALE`**\
-  Set LANG, and no other variable.
+  Set LANG.
 
 - **`set-locale NAME=LOCALE...`**\
-  Set these variables, and no others: LANG, LANGUAGE, and those that begin with `LC_`. An empty value leaves one out. Only root can set them, and only a locale that is installed is taken. Sessions that run already keep theirs.
+  Set these variables: LANG, LANGUAGE, and those that begin with `LC_`. On Breenix the others are gone then, and an empty value leaves one out. Only a locale that is installed is taken. Sessions that run already keep theirs.
+
+- **`set-keymap MAP [TOGGLE]`**\
+  systemd: set the keyboard map of the console, and a second one to change to. The desktop gets the keyboard that fits best.
+
+- **`list-keymaps`**\
+  systemd: the keyboard maps for the console.
+
+- **`set-x11-keymap LAYOUT [MODEL [VARIANT [OPTIONS]]]`**\
+  systemd: set the keyboard of the graphical desktop. The console gets the map that fits best.
+
+- **`list-x11-keymap-models`**, **`list-x11-keymap-layouts`**, **`list-x11-keymap-variants [LAYOUT]`**, **`list-x11-keymap-options`**\
+  systemd: what set-x11-keymap takes, and the variants of one layout.
 
 ## Options
+
+- **`--no-convert`**\
+  systemd: set the keyboard of the console or of the desktop alone.
 
 - **`-l`**, **`--full`**\
   Nothing here is cut.
@@ -50,23 +67,34 @@ Show or set the locale in `/etc/default/locale`, which login programs give to ea
 - **`--no-pager`**\
   Do not use a pager.
 
+- **`-H`**, **`--host=[USER@]HOST[:PORT]`**\
+  systemd: do it on another machine, over [ssh(1)](ssh.md). The lists are those of this one.
+
 - **`--no-ask-password`**\
-  Nothing here asks for a password.
+  Do not ask for a password. On Breenix nothing asks for one.
 
 - **`-h`**, **`--help`**, **`--version`**\
   Show the options, or the version.
+
+## Who may set them
+
+Only root on Breenix. With systemd the rules of polkit(8) say who may, and a user on a terminal is asked for the password there. Debian lets nobody set them in this way: its bus refuses the call, and dpkg-reconfigure locales and dpkg-reconfigure keyboard-configuration do it.
 
 ## Exit status
 
 0, or 1 for an error.
 
+## Environment
+
+systemd: `SYSTEMD_KEYMAP_DIRECTORIES` has the folders of the keyboard maps, with colons between them.
+
 ## Where it works
 
-On a system without the init of Breenix the command says so and ends with status 1.
+On a system with neither systemd nor the init of Breenix, status and the commands that set something say so and end with status 1.
 
 ## Files
 
-`/etc/default/locale`, `/usr/lib/locale`
+`/etc/default/locale`, `/etc/locale.conf`, `/usr/lib/locale`, `/usr/share/X11/xkb/rules/base.lst`
 
 ## Related
 

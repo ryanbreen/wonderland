@@ -211,6 +211,7 @@ hexedit	link
 host	link
 hostid	link
 hostname	link
+hostnamectl	link
 htop	path	starts lsof
 hugetop	none	no package of Debian 13 has it
 hwclock	link
@@ -238,6 +239,7 @@ iptunnel	link
 irqtop	none	no package of Debian 13 has it
 isosize	link
 join	link
+journalctl	link
 jq	link
 kbd_mode	link
 kbdinfo	link
@@ -262,6 +264,7 @@ ln	link
 loadkeys	link
 loadunimap	link
 locale	link
+localectl	link
 localedef	name	localedef --help: another output
 locate	link
 logger	link
@@ -530,6 +533,7 @@ tftp	link
 tftpd	link
 tic	link
 time	link
+timedatectl	link
 timeout	link
 tload	link
 tmux	link

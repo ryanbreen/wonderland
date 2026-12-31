@@ -4,12 +4,12 @@
 
 Show the logs of the system in the order in which they were written.
 
-Compared with **systemd 257.13**, the version in Debian 13, in 84 of its [85 test cases](../../userland/journalctl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in 154 of its [155 test cases](../../userland/journalctl/suite).
 
-**[Where it works](#where-it-works):** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
+**[Where it works](#where-it-works):** Linux: yes · macOS: only files (`--file` and `-D`) · FreeBSD: only files (`--file` and `-D`) · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** The files of systemd's journal. It reads the logs of Breenix. [Limits](#limits) has more.
+> **What's missing:** With systemd, containers and disk images (`-M` and `--image`), and making and checking the seals of files (`--setup-keys` and `--verify-key`). On Breenix, cursors, and cleaning up (`--vacuum-size`, `--rotate`), because its logs have none and are rotated by themselves. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Times](#times) · [Order](#order) · [Levels](#levels) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
@@ -36,12 +36,14 @@ journalctl -u cron --since '1h ago' --no-pager
 ## Usage
 
 ```
-journalctl [OPTION]... [FIELD=VALUE]...
+journalctl [OPTION]... [FIELD=VALUE|PATH]...
 ```
 
-Breenix has no journal of systemd. Its logs are files in `/var/log`: the messages of the kernel in kernel.log, the output of each service in NAME.log, and what programs send to [syslogd(8)](syslogd.md) in the folder journal, with a number for each message, its sender, and the time since the start of the system. This command reads them as one, with the options and the formats of systemd's command. Logs of services that were rotated and packed are read in their order too.
+On Linux, show the messages in the files of systemd's journal: those of the kernel, the output of the services, and what programs sent to syslog and to the journal. The files are read directly, whether their long texts are packed with zstd, lz4, or xz, or not at all, and in the compact form too.
 
-Who may read a log is up to the mode of its file. The command says on standard error how many logs it may not read, and shows the others.
+`On Breenix,` the logs are files in `/var/log`: the messages of the kernel in kernel.log, the output of each service in NAME.log, and what programs send to [syslogd(8)](syslogd.md) in the folder journal, with a number for each message, its sender, and the time since the start of the system. This command reads them as one, with the same options and formats. Logs of services that were rotated and packed are read in their order too. What only the journal of systemd has is marked with "systemd" below.
+
+Who may read a log is up to the mode of its file. The command shows what you may read, and says on standard error that there is more.
 
 A message cannot act on the terminal. One that is not plain text appears as its size, as in \[12B blob data]. With `-a` it is written as it is, and on a terminal each control character is a backslash and three octal digits then. `-o` cat does so in any case.
 
@@ -50,7 +52,13 @@ A message cannot act on the terminal. One that is not plain text appears as its 
 ### Which messages
 
 - **`-u`**, **`--unit=NAME`**\
-  Of a service: its output, what init says of it, and what its processes sent to syslogd. The kernel tells who sent a message, and init which processes are the service's, so the name in the text does not count. The option can come more than once, and NAME can be a pattern.
+  Of a service, or with systemd of any unit: its output, what the service manager says of it, and what its processes sent to the log. The kernel tells who sent a message, so the name in the text does not count. The option can come more than once, and NAME can be a pattern.
+
+- **`--user-unit=NAME`**\
+  systemd: of a unit of your own manager.
+
+- **`-I`**, **`--invocation=RUN`**\
+  systemd: of one run of the unit of `-u`: 0 is the last one, as `-I` is, `-1` the one before, 1 the first, or an ID.
 
 - **`-t`**, **`--identifier=NAME`**, **`-T`**, **`--exclude-identifier=NAME`**\
   With this name before the text, or without it. Whoever sends a message chooses that name.
@@ -76,16 +84,28 @@ A message cannot act on the terminal. One that is not plain text appears as its 
 - **`-n`**, **`--lines[=N]`**\
   The last N messages, 10 without a number, the first ones with +N, or all.
 
+- **`-c`**, **`--cursor=CURSOR`**, **`--after-cursor=CURSOR`**\
+  systemd: from this message on, or from the one behind it. `--show-cursor` prints the cursor of the last message.
+
+- **`--cursor-file=FILE`**\
+  systemd: what came since the cursor in FILE, which then gets the last one. So each run of a script shows what is new.
+
 - **`FIELD=VALUE`**\
   With this value in a field, as `-o` json shows them. `_PID`, `_UID`, and `_SYSTEMD_UNIT` are of the sender as the kernel knows it, and `SYSLOG_IDENTIFIER` and `SYSLOG_PID` are what the message says. Two values for one field mean either, two fields mean both, and + between them means or.
+
+- **`PATH`**\
+  systemd: of this program, or of the kernel about this device.
 
 ### How to show them
 
 - **`-o`**, **`--output=FORMAT`**\
-  short, short-full, short-iso, short-iso-precise, short-precise, short-unix, short-monotonic, which has the seconds since the start of the system, with-unit, cat, which is the text alone, verbose, json, json-pretty, json-sse, or json-seq.
+  short, short-full, short-iso, short-iso-precise, short-precise, short-unix, short-monotonic, which has the seconds since the start of the system, with-unit, cat, which is the text alone, verbose, json, json-pretty, json-sse, or json-seq. With systemd also short-delta, which has the time since the message before, and export, which systemd-journal-remote reads.
 
 - **`--output-fields=NAME,...`**\
-  Only these fields in verbose and the forms of json.
+  Only these fields in verbose, export, cat, and the forms of json.
+
+- **`-x`**, **`--catalog`**\
+  systemd: with an explanation, for the messages that have one.
 
 - **`-r`**, **`--reverse`**\
   The newest first.
@@ -101,6 +121,9 @@ A message cannot act on the terminal. One that is not plain text appears as its 
 
 - **`-l`**, **`--full`**, **`--no-full`**\
   Do not cut lines, or cut them at the width of the terminal.
+
+- **`--truncate-newline`**\
+  systemd: only the first line of each message.
 
 - **`--utc`**\
   Times in UTC.
@@ -125,16 +148,50 @@ A message cannot act on the terminal. One that is not plain text appears as its 
 - **`-N`**, **`--fields`**, **`-F`**, **`--field=NAME`**\
   The names of all fields, or the values of one.
 
+- **`--list-invocations`**\
+  systemd: the runs of the unit of `-u`.
+
+- **`--list-namespaces`**\
+  systemd: the namespaces that have a journal.
+
+- **`--header`**, **`--verify`**\
+  systemd: what the files say of themselves, or a check that they are whole.
+
+- **`--list-catalog`**, **`--dump-catalog [ID]...`**\
+  systemd: the explanations that `-x` shows. `--update-catalog` has nothing to do, because their files are read themselves.
+
+### What to do with the journal
+
+All of these are for systemd, and for root.
+
+- **`--sync`**, **`--rotate`**\
+  Have journald write all messages to the disk, or begin new files.
+
+- **`--flush`**, **`--relinquish-var`**, **`--smart-relinquish-var`**\
+  Move the journal from `/run` to `/var`, or write to `/run` again. The last does so only if `/var` is on another disk than /.
+
+- **`--vacuum-size=SIZE`**, **`--vacuum-files=N`**, **`--vacuum-time=TIME`**\
+  Remove the oldest files until the others take no more than SIZE, are no more than N, or began after TIME. Files that journald writes to stay, so `--rotate` goes well with these.
+
 ### Which logs
 
 - **`-D`**, **`--directory=DIR`**\
   The logs in this folder.
 
+- **`-i`**, **`--file=PATTERN`**\
+  systemd: these files of the journal.
+
 - **`--root=DIR`**\
   The logs of the system below DIR.
 
-- **`--system`**\
-  The logs of the system, the only ones here.
+- **`--system`**, **`--user`**\
+  The logs of the system, the only ones on Breenix, or with systemd your own.
+
+- **`-m`**, **`--merge`**\
+  systemd: also what came from other systems.
+
+- **`--namespace=NAME`**\
+  systemd: the journal of a namespace, that and the usual one with +NAME, or all of them with '\*'.
 
 - **`-h`**, **`--help`**, **`--version`**\
   Show the options, or the version.
@@ -145,11 +202,13 @@ A time is a date and a time as in 2026-12-30 18:17:16, one of them alone, now, t
 
 ## Order
 
-Messages come in the order of their numbers, and other lines by the time since the start of the system. Nobody can set that time, so the order holds when the clock is set back, and `-n` shows what was written last. `--since` and `--until` go by the clock. A message says how many before it were lost when the disk was full.
+With systemd, the messages that one journald wrote come in the order of their numbers, others of one start of the system by the time since it, and the rest by the clock.
+
+On Breenix, messages come in the order of their numbers, and other lines by the time since the start of the system. Nobody can set that time, so the order holds when the clock is set back, and `-n` shows what was written last. `--since` and `--until` go by the clock. A message says how many before it were lost when the disk was full.
 
 ## Levels
 
-A line that a service prints has no level, and counts as info. A line of the kernel without a level counts as a warning, as in [dmesg(1)](dmesg.md). Lines in the older form of syslog carry no level, so `-p` leaves them out.
+This is about Breenix. A line that a service prints has no level, and counts as info. A line of the kernel without a level counts as a warning, as in [dmesg(1)](dmesg.md). Lines in the older form of syslog carry no level, so `-p` leaves them out.
 
 ## Exit status
 
@@ -157,7 +216,9 @@ A line that a service prints has no level, and counts as info. A line of the ker
 
 ## Limits
 
-`-x` is refused, because Breenix has no catalog of explanations. So are cursors, namespaces, `--vacuum-size` and its like, because [syslogd(8)](syslogd.md) keeps the journal at no more than 64 MiB by itself, and the formats export and short-delta.
+With systemd, nothing here makes or checks the seals of files, so `--setup-keys`, `--interval`, `--force`, and `--verify-key` are refused. So are `--machine` and `--image`: run the command in the container, or name its folder with `-D` or `--root`.
+
+On Breenix, `-x` is refused, because there is no catalog of explanations. So are cursors, namespaces, `--vacuum-size` and its like, because [syslogd(8)](syslogd.md) keeps the journal at no more than 64 MiB by itself, and the formats export and short-delta.
 
 A line that a service prints has the time of the first one in the same second. A log that a Breenix older than this command wrote has times only where the system started; its lines have the time of the one before.
 
@@ -167,12 +228,12 @@ The journal begins when syslogd first keeps one. The messages from before that a
 
 ## Where it works
 
-The command reads the logs of Breenix. On a system without its init, it says so and ends with status 1, except with `-D` and `--root`. It never reads a journal of systemd.
+On Linux the command reads the journal of systemd, and on Breenix the logs of its init. `--file`, and `-D` with a folder of such files, read them on every system. On one with neither, it says so and ends with status 1.
 
 ## Files
 
-`/var/log/journal`, the messages of programs\
-`/var/log`, the other logs\
+`/var/log/journal`, `/run/log/journal`, the journal, or on Breenix the messages of programs\
+`/var/log`, the other logs of Breenix\
 `/run/breenix/services`, which processes belong to a service
 
 ## Related

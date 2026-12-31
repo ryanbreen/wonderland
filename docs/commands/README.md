@@ -714,7 +714,7 @@ Services, logs, the clock, and names.
 
 - [`hostnamectl`](hostnamectl.md): Show and set the name of the machine
 - [`journalctl`](journalctl.md): Show the logs of the system in the order in which they were written
-- [`localectl`](localectl.md): Show and set the locale that sessions begin with
+- [`localectl`](localectl.md): Show and set the locale and the keyboard that sessions begin with
 - [`systemctl`](systemctl.md): Show and control services
 - [`timedatectl`](timedatectl.md): Show and set the clock, the time zone, and network time
 

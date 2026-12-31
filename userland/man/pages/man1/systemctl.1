@@ -150,7 +150,7 @@ Also units that are not active, and in show also properties without a value.
 Only these properties, only the values, or both.
 .TP
 .B \-n, \-\-lines=N
-So many lines of the log in status, 10 without it. On Linux no log is shown yet.
+So many lines of the log in status, 10 without it, and none with 0.
 .TP
 .B \-o, \-\-output=FORMAT
 json and json\-pretty have lists as JSON. On Breenix, how status shows the log, as \-o of journalctl(1).
@@ -248,7 +248,7 @@ In status, is\-active, is\-failed, and is\-enabled, there is no such unit. In st
 .B 5
 There is no such unit to start, stop, restart, or reload.
 .SH LIMITS
-With systemd, status does not show the lines of the log. journalctl \-u NAME of Debian does. \-\-machine, \-\-capsule, \-\-recursive, \-\-image, and \-\-image\-policy are refused.
+With systemd, \-\-machine, \-\-capsule, \-\-recursive, \-\-image, and \-\-image\-policy are refused.
 .PP
 On Breenix a service has no description, no dependencies but the services, the network, and the random numbers that it waits for, no control group, and no figures of its memory. Those lines and properties are left out.
 .PP
