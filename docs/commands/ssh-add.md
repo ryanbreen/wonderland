@@ -7,7 +7,7 @@ Give private keys to the agent, and list or remove those that it has.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [2 test cases](../../userland/ssh-add/suite).
 
 > [!NOTE]
-> **What's missing:** Security keys work on Linux only, and readers for smart cards not on Breenix. [Limits](#limits) has more.
+> **What's missing:** Security keys work on Linux only. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -150,7 +150,7 @@ A locked key in OpenSSH's own form needs one more program, bcrypt-pbkdf, from `h
 
 ## Limits
 
-A security key works on Linux only, and a reader for smart cards not on Breenix.
+A security key works on Linux only.
 
 It differs from the original here:
 

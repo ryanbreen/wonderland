@@ -7,7 +7,7 @@ Keep private keys in memory, and sign with them for ssh.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [6 test cases](../../userland/ssh-agent/suite).
 
 > [!NOTE]
-> **What's missing:** Security keys work on Linux only, and readers for smart cards not on Breenix. [Limits](#limits) has more.
+> **What's missing:** Security keys work on Linux only. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -129,7 +129,7 @@ SIGTERM, SIGINT, and SIGHUP end the agent, and take the socket away. SIGUSR1 rem
 
 ## Limits
 
-A security key signs on Linux only, and a smart card not on Breenix, except by a socket.
+A security key signs on Linux only.
 
 These differ from the original on purpose:
 

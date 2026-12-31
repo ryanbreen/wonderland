@@ -98,7 +98,8 @@ pub fn readers() -> Vec<Reader> {
     }));
     all
 }
-/// The readers of USB that this system lists. Only Linux lets a program have a device.
+/// The readers of USB that this system lists. Only Linux and Breenix let a program have a
+/// device.
 fn devices() -> Vec<Reader> {
     let list = fs::read_dir("/sys/bus/usb/devices").into_iter().flatten();
     let mut out = Vec::new();

@@ -7,7 +7,7 @@ Log in on another computer, and run commands there.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [24 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Kerberos. Security keys and tunnels work on Linux only, and readers for smart cards not on Breenix. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
+> **What's missing:** Kerberos. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
@@ -384,7 +384,7 @@ This is missing. Each of these options ends ssh with an error that says so.
 
 These are missing too:
 
-- Security keys and tunnels on macOS, FreeBSD, and Breenix, and readers of smart cards on Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
+- Security keys and tunnels on macOS, FreeBSD, and Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
 - Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 - The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
 

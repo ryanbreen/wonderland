@@ -210,3 +210,24 @@ Device Status:     0x000d
 "
     );
 }
+
+#[test]
+fn a_bus_without_a_root_hub_has_a_heading() {
+    let device = |name: &str, port, number| Device {
+        bus: 1,
+        number,
+        port,
+        name: name.into(),
+        speed: "12".into(),
+        ..Device::default()
+    };
+    let devices = [device("1-2", 2, 1), device("1-2.4", 4, 2)];
+    let mut page = Page::default();
+    crate::bus::tree(&mut page, &devices, &Names::default(), 0);
+    let expected = "\
+/:  Bus 001
+    |__ Port 002: Dev 001, 12M
+        |__ Port 004: Dev 002, 12M
+";
+    assert_eq!(String::from_utf8(page.out).unwrap(), expected);
+}

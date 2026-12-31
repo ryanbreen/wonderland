@@ -7,7 +7,7 @@ Make, show, change, convert, and certify keys for SSH, and sign files.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 49 of its [50 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
-> **What's missing:** New keys in security keys, and signatures with them, work on Linux only, and readers for smart cards not on Breenix. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
+> **What's missing:** New keys in security keys, and signatures with them, work on Linux only. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -442,7 +442,7 @@ This is missing. Each of these options ends ssh-keygen with an error that says s
 - Primes for a key exchange (`-M`).
 - `-O` without a task that it is about, and `-U` without `-s` or `-Y` sign.
 
-Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. `-w` and `-D` take no library, which would run in ssh-keygen and see the keys. A smart card has to be one for PIV (NIST SP 800-73), and Breenix has no way to a reader yet. The signatures and certificates of such keys are checked and shown on all systems.
+Security keys work on Linux only, and not when they know only U2F, which came before FIDO2, or are reached over NFC or Bluetooth. `-w` and `-D` take no library, which would run in ssh-keygen and see the keys. A smart card has to be one for PIV (NIST SP 800-73). The signatures and certificates of such keys are checked and shown on all systems.
 
 These differ from the original on purpose, because a key or a file could get lost, or a bad key could pass:
 

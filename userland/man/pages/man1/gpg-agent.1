@@ -105,7 +105,7 @@ shows the card and takes notice of its keys, and
 .B "gpg \-\-edit\-card"
 makes keys in it. A key in a card works for gpg and for ssh as one in a file does, and the question names the card if another one is in the reader.
 .PP
-On Linux, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks
+On Linux and Breenix, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks
 pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts.
 .PP
 The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a
@@ -334,7 +334,7 @@ Smart cards for other things than OpenPGP. Those for identities (PIV) are for ss
 .IP \(bu 2
 The keys of a reader with a display and a keypad. The PIN is typed on the computer.
 .IP \(bu 2
-Readers on Breenix, which gives a program no USB device, and those on FreeBSD that no pcscd has. A socket works on each system.
+Readers on FreeBSD that no pcscd has. A socket works on each system.
 .IP \(bu 2
 New keys of DSA, ElGamal, secp256k1, Ed448, and X448. Such a key that is there is refused by name.
 .IP \(bu 2
