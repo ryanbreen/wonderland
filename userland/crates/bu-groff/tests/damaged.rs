@@ -2,7 +2,7 @@
 //! each preprocessor, then the formatter, then the driver of a device.
 use bu_groff::{
     filters::{Context, Document, ORDER},
-    gropdf, grops, grotty, source,
+    groff, gropdf, grops, grotty, source,
 };
 use bu_roff::{nroff, Device, Settings};
 use std::time::{Duration, Instant};
@@ -55,6 +55,48 @@ two;\\Rx;three
 four;five;six\\
 teen
 .TE
+";
+
+const ENCODED: &str = "\
+.\\\" -*- mode: troff; coding: latin-1 -*-
+.ds a \u{e9}\u{e8} \u{20ac} \u{1f600} e\u{301}
+.so /nothing/x
+\\*a \u{5d0}\u{4e00} -- \u{feff}\u{2028}text
+.de X
+.so x
+..
+.X
+";
+
+const PAGE: &str = "\
+.TH LAMP 1 \"2026-01-02\" \"lamp 1.2\" \"User Commands\"
+.SH NAME
+lamp \\- turn a light on
+.SH DESCRIPTION
+.B lamp
+turns on the \\m[red]lights\\m[] of a \\f[CR]room\\fP, \\s+2see\\s0
+.UR http://example.com/lamps
+the list
+.UE .
+.TP
+.BI \\-b \" LEVEL\"
+How \\u\\(12\\d bright.
+.EX
+lamp \\-b 3 hall
+.EE
+.de NOTE
+\\X'html:<i>x</i>'\\$1\\D'l 1i 0'\\l'2i'
+..
+.NOTE a\\h'1i'b
+.IP \\(bu 2n
+.ce 2
+one
+two
+.SS More
+.RS 2i
+.nf
+a	b
+.RE
 ";
 
 /// Pseudo-random numbers that are the same in every run.
@@ -118,13 +160,13 @@ fn check(option: &str, text: &str, seed: u64) {
             .collect();
         let settings = Settings {
             device,
-            intermediate: device == Device::Ps,
+            intermediate: device != Device::Utf8,
+            man: true,
             ..Settings::default()
         };
         let (output, _) = nroff(&settings, &documents, &mut Vec::new());
-        if device == Device::Ps && !output.is_empty() {
-            let plan = grops::plan(&[]).unwrap();
-            grops::convert(plan, &[("x".into(), output)]).unwrap();
+        if device != Device::Utf8 && !output.is_empty() {
+            groff::convert(device, &[], output).unwrap();
         }
         let took = began.elapsed();
         let shown = String::from_utf8_lossy(&damaged);
@@ -145,6 +187,17 @@ fn damaged_tables_end() {
 #[test]
 fn damaged_pictures_end() {
     check("p", PICTURES, 0x1234_5678_9abc_def2);
+}
+
+#[test]
+fn damaged_characters_end() {
+    check("k", ENCODED, 0x1234_5678_9abc_def4);
+    check("s", ENCODED, 0x1234_5678_9abc_def5);
+}
+
+#[test]
+fn damaged_pages_end() {
+    check("s", PAGE, 0x1234_5678_9abc_def6);
 }
 
 /// Output of the formatter with all that it can say to a driver.

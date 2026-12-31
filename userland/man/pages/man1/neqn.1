@@ -1,0 +1,26 @@
+.TH NEQN 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+neqn \- set equations for a terminal
+.SH SYNOPSIS
+\fBneqn\fR [\fB\-CNrR\fR] [\fB\-d\fR \fIXY\fR] [\fB\-f\fR \fIFONT\fR] [\fB\-m\fR \fISIZE\fR] [\fB\-M\fR \fIFOLDER\fR] [\fB\-p\fR \fISMALLER\fR]
+[\fB\-s\fR \fISIZE\fR] [\fB\-T\fR \fIDEVICE\fR] [\fIFILE\fR...]
+.SH DESCRIPTION
+Copy each FILE, or standard input, and turn the equations between its lines .EQ and .EN
+into requests for nroff(1). neqn is eqn(1) with \-Tascii, and has its language and its
+options. Another \-T counts more than that one.
+.PP
+A terminal has one size of type, so scripts, limits, and the parts of a fraction are on
+lines of their own. Where such a thing needs half a line, it gets one or none.
+.SH "EXIT STATUS"
+0 on success, and 1 when a file could not be read, an equation had a mistake, or the command line did.
+.SH EXAMPLES
+.EX
+neqn notes.roff | nroff | less
+.EE
+.PP
+With the characters of UTF-8, such as Greek letters.
+.EX
+groff \-e \-Tutf8 notes.roff | less \-R
+.EE
+.SH "SEE ALSO"
+eqn(1), groff(1), nroff(1)

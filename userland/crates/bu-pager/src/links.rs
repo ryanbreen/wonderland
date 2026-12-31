@@ -361,6 +361,11 @@ mod tests {
         assert_eq!(&line[links[0].text.clone()], b"one");
         assert_eq!(links[0].id.as_deref(), Some(&b"x"[..]));
         assert_eq!((&line[links[1].text.clone()], &links[1].uri[..]), (&b"three"[..], &b"h:3"[..]));
+        // A line that is cut anywhere has only links that are whole.
+        for (start, end) in (0..line.len()).flat_map(|s| (s..line.len()).map(move |e| (s, e))) {
+            let piece = &line[start..end];
+            assert!(of(piece).iter().all(|link| link.text.end <= piece.len() && link.uri.len() == 3));
+        }
     }
 
     #[test]

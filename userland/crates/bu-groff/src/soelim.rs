@@ -106,13 +106,13 @@ impl Soelim<'_> {
     fn open(&self, name: &OsStr) -> io::Result<(Vec<u8>, Vec<u8>)> {
         let path = Path::new(name);
         if path.is_absolute() {
-            return Ok((name.as_bytes().to_owned(), source::read(name, &[])?));
+            return Ok((name.as_bytes().to_owned(), source::named(name, &[])?));
         }
         let folders = self.folders.iter().map(PathBuf::as_path);
         let mut problem = None;
         for folder in folders.chain([Path::new(".")]) {
             let found = folder.join(path);
-            match source::read(found.as_os_str(), &[]) {
+            match source::named(found.as_os_str(), &[]) {
                 Ok(text) => return Ok((found.into_os_string().into_vec(), text)),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => problem = problem.or(Some(e)),
                 Err(e) => return Err(e),

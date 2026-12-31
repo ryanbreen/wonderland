@@ -395,7 +395,7 @@ impl Grops {
     }
 
     fn included(&mut self, name: &str) -> Option<Vec<u8>> {
-        match source::read(OsStr::new(name), &self.plan.folders) {
+        match source::named(OsStr::new(name), &self.plan.folders) {
             Ok(data) => Some(data),
             Err(e) => {
                 let reason = bu_diag::file_error(&e);

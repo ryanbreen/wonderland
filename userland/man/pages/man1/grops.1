@@ -1,0 +1,88 @@
+.TH GROPS 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+grops \- turn the output of troff into PostScript
+.SH SYNOPSIS
+\fBgrops\fR [\fB\-glm\fR] [\fB\-b\fR \fIFLAGS\fR] [\fB\-c\fR \fICOPIES\fR] [\fB\-I\fR \fIFOLDER\fR] [\fB\-p\fR \fIPAPER\fR]
+[\fB\-P\fR \fIPROLOGUE\fR] [\fB\-w\fR \fITHICKNESS\fR] [\fIFILE\fR...]
+.SH DESCRIPTION
+Read the output of troff \-Tps from each FILE, or from standard input, and write a
+document in PostScript to standard output. groff(1) does this by itself. Options for
+this program go through its \-P.
+.SH OPTIONS
+.TP
+\fB\-b\fR \fIFLAGS\fR
+Work around readers that take less than the standard allows. FLAGS is a sum of these
+numbers: 1 to write no comments about the document's setup, 2 and 4 to leave comments
+out of included files, 8 to say that the file has version 2.0 of the conventions for
+the structure of documents, and 16 to name no size of paper.
+.TP
+\fB\-c\fR \fICOPIES\fR
+Print this many copies of each page.
+.TP
+\fB\-g\fR
+Let the printer say how long its paper is.
+.TP
+\fB\-I\fR \fIFOLDER\fR
+Look for included files in FOLDER before the current one. This option can be repeated.
+.TP
+\fB\-l\fR
+Turn the pages on their sides.
+.TP
+\fB\-m\fR
+Feed the paper by hand.
+.TP
+\fB\-p\fR \fIPAPER\fR
+Use this paper: letter, legal, tabloid, ledger, statement, executive, a0 to a7, b0 to
+b7, c0 to c7, d0 to d7, com10, monarch, dl, the first line of a file that names one of them, or a height and
+a width with their units, such as 11i,8.5i. The usual one is that of /etc/papersize, or
+else letter.
+.TP
+\fB\-P\fR \fIPROLOGUE\fR
+Use the procedures in the file PROLOGUE instead of those of this program.
+.TP
+\fB\-w\fR \fITHICKNESS\fR
+Draw lines this many thousandths of an em thick. The usual number is 40.
+.TP
+\fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.SH "WHAT A DOCUMENT CAN SAY"
+A document can give commands to this driver with \eX'ps: ...':
+.TP
+\fBps: exec\fR \fICODE\fR
+Run CODE, which is PostScript, at this place.
+.TP
+\fBps: def\fR \fICODE\fR
+Put CODE before the first page, where it can define procedures.
+.TP
+\fBps: mdef\fR \fIN CODE\fR
+The same, for CODE that has N definitions.
+.TP
+\fBps: import\fR \fIFILE X1 Y1 X2 Y2 WIDTH\fR [\fIHEIGHT\fR]
+Put the picture in FILE here, whose corners are the four numbers, WIDTH units wide.
+.TP
+\fBps: file\fR \fINAME\fR
+Copy a file of PostScript to this place.
+.TP
+\fBps: invis\fR, \fBps: endinvis\fR
+Leave out what is between them.
+.PP
+The macro .PSPIC of a document for ps puts a picture in the text: .PSPIC [\-L|\-R|\-C|\-I
+\fIINDENT\fR] \fIFILE\fR [\fIWIDTH\fR [\fIHEIGHT\fR]].
+.SH "EXIT STATUS"
+0 on success, 1 after a usage error, and 3 when the input is no output of troff, or is
+for another device.
+.SH ENVIRONMENT
+PAPERCONF, SOURCE_DATE_EPOCH, and TZ mean what groff(1) says.
+.SH EXAMPLES
+.EX
+groff \-Tps \-P\-pa4 \-P\-l \-t table.roff >table.ps
+.EE
+.SH LIMITS
+The document names its fonts, which every printer and viewer for PostScript has, and
+holds none. The procedures in it are of this program's own, so a PROLOGUE of the
+original's does not work with it.
+.SH "SEE ALSO"
+groff(1), gropdf(1), troff(1)

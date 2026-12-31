@@ -66,14 +66,23 @@ pub fn read(file: &OsStr, folders: &[PathBuf]) -> io::Result<Vec<u8>> {
         io::stdin().lock().read_to_end(&mut text)?;
         return Ok(text);
     }
+    File::open(found(file, folders))?.read_to_end(&mut text)?;
+    Ok(text)
+}
+
+/// A file that a document names.
+pub fn named(file: &OsStr, folders: &[PathBuf]) -> io::Result<Vec<u8>> {
+    bu_roff::read_named(&found(file, folders))
+}
+
+fn found(file: &OsStr, folders: &[PathBuf]) -> PathBuf {
     let path = Path::new(file);
-    let found = folders
+    folders
         .iter()
         .filter(|_| path.is_relative())
         .map(|folder| folder.join(path))
-        .find(|path| path.exists());
-    File::open(found.as_deref().unwrap_or(path))?.read_to_end(&mut text)?;
-    Ok(text)
+        .find(|path| path.exists())
+        .unwrap_or_else(|| path.to_owned())
 }
 
 /// What a `.lf` request says of the next line: its number, and the name of its file.

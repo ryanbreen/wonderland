@@ -288,7 +288,7 @@ fn drive(
 }
 
 /// What the device's driver makes of the output of the formatter.
-fn convert(
+pub fn convert(
     device: Device,
     options: &[OptionValue<'_>],
     output: Vec<u8>,

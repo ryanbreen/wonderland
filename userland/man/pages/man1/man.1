@@ -30,7 +30,8 @@ A PAGE with a slash in it is a file.
 .PP
 Options may also follow a PAGE. The original takes them for the names of pages there.
 .PP
-Pages may use the macros of man(7) or mdoc(7), and tables of tbl(1). They may be
+Pages may use the macros of man(7) or mdoc(7), tables of tbl(1), equations of eqn(1), and
+pictures of pic(1). They may be
 compressed with gzip(1), bzip2(1), xz(1), zstd(1), or compress, which their names
 end with, as in ls.1.gz. A link to a page may have a name without that end, or with
 another one: what is in the file counts.
@@ -116,10 +117,23 @@ Leave the right margin ragged.
 \fB\-P\fR, \fB\-\-pager\fR=\fIPAGER\fR
 Show the text with this program, whose options may follow its name.
 .TP
-\fB\-T\fR, \fB\-\-troff\-device\fR=\fINAME\fR
-Write the page as nroff \-T \fINAME\fR formats it, with the sequences for bold and
-underlined text, 80 columns to a line, and without a pager. \fINAME\fR is ascii, latin1,
-or utf8; no other device is available, nor is \-T without a name.
+\fB\-H\fR, \fB\-\-html\fR[=\fIBROWSER\fR]
+Show the page in a web browser: BROWSER, or else the commands in the variable BROWSER.
+In one of these, %s stands for the name of the file with the page, which goes away when
+the browser ends, %c for a colon, and %% for a percent sign.
+.TP
+\fB\-t\fR, \fB\-\-troff\fR
+Write the page for a printer, in PostScript, or for the device of \-T.
+.TP
+\fB\-T\fR, \fB\-\-troff\-device\fR[=\fINAME\fR]
+Write the page for a device of groff(1), without a pager: ps, pdf, html, xhtml, utf8, latin1,
+or ascii. Without NAME it is ps.
+.TP
+\fB\-X\fR, \fB\-\-gxditview\fR[=\fIDPI\fR]
+Show the page in a window with gxditview, which has to be in PATH.
+.TP
+\fB\-Z\fR, \fB\-\-ditroff\fR
+Write what troff(1) writes for the driver of a device, which is ps without \-T.
 .TP
 \fB\-\-warnings\fR[=\fIKIND\fR,...]
 Report problems of these kinds in the page, as \-w of nroff does, and with a ! before
@@ -127,7 +141,9 @@ a kind not those. Without a list the kind is mac. Problems are shown on standard
 when the text does not go to a terminal, or when MAN_KEEP_STDERR is set.
 .TP
 \fB\-p\fR, \fB\-\-preprocessor\fR=\fILIST\fR
-Only t, for tables, is available, and it is always used.
+Prepare the page as these letters say, whatever its first line says: e is for eqn(1), p for pic(1),
+and t for tbl(1), which is always used. The letters g, r, and v, for grap, refer, and
+vgrind, name programs that are not here.
 .TP
 \fB\-r\fR, \fB\-\-prompt\fR=\fIPROMPT\fR
 Set the prompt of less(1).
@@ -148,6 +164,9 @@ Show the synopsis and exit.
 \fB\-V\fR, \fB\-\-version\fR
 Show the version and exit.
 .SH ENVIRONMENT
+.TP
+.B BROWSER
+Commands for \-H, separated by colons. The first one that works shows the page.
 .TP
 .B GROFF_NO_SGR
 When set, show bold and underlined text by overstriking, for a pager that gives
@@ -225,6 +244,8 @@ man \-a printf
 man \-K \-w 5 passwd
 man \-l ./draft.1
 man \-\-nh \-\-nj ls | head
+man \-Tpdf ls >ls.pdf
+man \-H 7 signal
 .EE
 .PP
 Make the index of a hierarchy of your own, and search the summaries in it. Without an
@@ -242,12 +263,13 @@ that could not be read or a wrong expression, 3 when the formatter or the pager
 failed, and 16 when nothing matched. When some pages are missing and others fail,
 the status is that of the failure. With \-l, the status is that of the last file.
 .SH LIMITS
-These options are refused with an error: \-c, \-d, \-H, \-t, \-u, \-W, \-X, \-Z,
-and \-\-location\-cat. Text for a terminal is the only output. Pages
+These options are refused with an error: \-c, \-d, \-u, \-W, and \-\-location\-cat. Pages
 that catman(8) has formatted ahead of time are not used.
 .PP
-Equations, pictures, graphs, bibliographies, and program listings, which other
-systems prepare with eqn, pic, grap, refer, and vgrind, are not formatted. man shows
+There is no device for TeX's dvi, and \-X gives gxditview the page as it is for paper.
+.PP
+Graphs, bibliographies, and program listings, which other
+systems prepare with grap, refer, and vgrind, are not formatted. man shows
 the rest of the page, with their source in it, and names the program on standard
 error.
 .PP
@@ -273,4 +295,4 @@ messages show such characters in a page or in its file name as codes. The prompt
 less(1) does too, and has a question mark for a dollar sign, which would end it. Only
 \-R writes a page's source as it is.
 .SH SEE ALSO
-apropos(1), less(1), manpath(1), nroff(1), whatis(1), manpath(5), mandb(8)
+apropos(1), groff(1), less(1), manpath(1), nroff(1), whatis(1), manpath(5), mandb(8)

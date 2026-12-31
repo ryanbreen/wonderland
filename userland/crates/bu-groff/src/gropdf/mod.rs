@@ -933,7 +933,7 @@ impl Gropdf {
 
     /// The number of a picture in a file, which is kept once, and its size in points.
     fn picture(&mut self, name: &str) -> Result<(usize, [f64; 2]), String> {
-        let data = source::read(OsStr::new(name), &self.plan.folders)
+        let data = source::named(OsStr::new(name), &self.plan.folders)
             .map_err(|e| format!("can't open '{name}': {}", bu_diag::file_error(&e)))?;
         let what = |what: &str| format!("can't use '{name}': {what}");
         let source = import::Source::read(&data).map_err(what)?;

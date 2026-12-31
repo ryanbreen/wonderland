@@ -56,3 +56,19 @@ pub fn columns(text: &[u8]) -> usize {
         })
         .sum()
 }
+
+/// A file that a document names, and not the user. What has no length of its own, such as
+/// a pipe or a device, may give 64 MiB, so that /dev/zero does not fill the memory.
+pub fn read_named(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+
+    const MOST: u64 = 64 << 20;
+    let mut file = std::fs::File::open(path)?;
+    let mut text = Vec::new();
+    if file.metadata()?.is_file() {
+        file.read_to_end(&mut text)?;
+    } else if file.take(MOST + 1).read_to_end(&mut text)? as u64 > MOST {
+        return Err(std::io::Error::other("it is too long"));
+    }
+    Ok(text)
+}

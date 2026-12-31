@@ -10,7 +10,7 @@ mod tex;
 use crate::filters::{Context, Document};
 use draw::View;
 use run::Picture;
-use std::{ffi::OsString, fs, io::Write, process::ExitCode};
+use std::{ffi::OsString, io::Write, process::ExitCode};
 
 /// Why a picture is given up.
 #[derive(Clone, Debug)]
@@ -108,7 +108,7 @@ impl Pic {
         let shown = String::from_utf8_lossy(name);
         let cannot =
             |e: std::io::Error| format!("can't open '{shown}': {}", bu_diag::file_error(&e));
-        let text = fs::read(path).map_err(cannot)?;
+        let text = bu_roff::read_named(path.as_ref()).map_err(cannot)?;
         match text.len() > LARGEST {
             true => Err(format!("'{shown}' is too large").into()),
             false => Ok(text),

@@ -1,0 +1,40 @@
+.TH SOELIM 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+soelim \- put the files that a document names into it
+.SH SYNOPSIS
+\fBsoelim\fR [\fB\-Crt\fR] [\fB\-I\fR \fIFOLDER\fR] [\fIFILE\fR...]
+.SH DESCRIPTION
+Copy each FILE, or standard input, with the text of the file NAME in the place of every
+line .so \fINAME\fR, so that a program such as tbl(1) sees all of a document. A FILE of
+\- is standard input. groff(1) does this with its option \-s.
+.PP
+A backslash and a space stand for a space in a NAME, and \ee for a backslash.
+.SH OPTIONS
+.TP
+\fB\-C\fR
+Know .so whatever follows the name of the request.
+.TP
+\fB\-I\fR \fIFOLDER\fR
+Look for files in FOLDER before the current one, unless their names begin with a slash. This option can be repeated.
+.TP
+\fB\-r\fR
+Do not say in requests which file and line the text comes from.
+.TP
+\fB\-t\fR
+Say it in comments of TeX instead.
+.TP
+\fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.SH "EXIT STATUS"
+0 on success, and 1 when a file could not be read or the command line had a mistake.
+.SH EXAMPLES
+.EX
+soelim \-I chapters book.roff | tbl | nroff
+.EE
+.SH LIMITS
+Files may name each other 100 deep, and all of their text may have 64 MiB.
+.SH "SEE ALSO"
+groff(1), troff(1), zsoelim(1)

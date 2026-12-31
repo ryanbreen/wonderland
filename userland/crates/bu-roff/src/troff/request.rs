@@ -1599,7 +1599,7 @@ impl Troff<'_> {
             let kind = std::io::ErrorKind::InvalidInput;
             return Err(std::io::Error::new(kind, "not a regular file"));
         }
-        std::fs::read(self.found(file))
+        crate::read_named(&self.found(file))
     }
 
     fn cannot_open(&mut self, file: &str, error: &std::io::Error) {

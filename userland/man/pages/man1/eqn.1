@@ -1,0 +1,116 @@
+.TH EQN 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+eqn \- set equations for troff, or as MathML
+.SH SYNOPSIS
+\fBeqn\fR [\fB\-CNrR\fR] [\fB\-d\fR \fIXY\fR] [\fB\-f\fR \fIFONT\fR] [\fB\-m\fR \fISIZE\fR] [\fB\-M\fR \fIFOLDER\fR] [\fB\-p\fR \fISMALLER\fR]
+[\fB\-s\fR \fISIZE\fR] [\fB\-T\fR \fIDEVICE\fR] [\fIFILE\fR...]
+.SH DESCRIPTION
+Copy each FILE, or standard input, and turn the equations between its lines .EQ and .EN
+into requests for troff(1). A FILE of \- is standard input. groff(1) does this with its
+option \-e.
+.PP
+An equation in the text of a line stands between two characters that a line such as
+delim $$ inside of .EQ and .EN names, or \-d. The word off after delim turns them off,
+and on turns them on again.
+.PP
+.EQ I puts an equation to the left, .EQ L does too, and .EQ C puts it in the middle, when
+a package of macros has these requests. A word after that is the equation's number.
+.SH OPTIONS
+.TP
+\fB\-C\fR
+Know .EQ and .EN whatever character follows them.
+.TP
+\fB\-d\fR \fIXY\fR
+Set what stands between the characters X and Y too.
+.TP
+\fB\-f\fR \fIFONT\fR
+Set letters in FONT.
+.TP
+\fB\-m\fR \fISIZE\fR
+Never use type that is smaller than SIZE points.
+.TP
+\fB\-N\fR
+Let no equation between X and Y go past the end of its line. A character that stands
+alone then spoils one line, and not all of the text after it.
+.TP
+\fB\-p\fR \fISMALLER\fR
+Make each script this many points smaller, and not 70% as large.
+.TP
+\fB\-r\fR
+Make only the first of the scripts of scripts smaller.
+.TP
+\fB\-s\fR \fISIZE\fR
+Set equations at SIZE points.
+.TP
+\fB\-T\fR \fIDEVICE\fR
+Write for this device of groff(1). For html it is MathML, inside of the requests of the document. With MathML
+as the DEVICE it is MathML too, for a page of the web that is not made from roff.
+.TP
+\fB\-M\fR \fIFOLDER\fR, \fB\-R\fR
+Accepted for compatibility. The definitions to begin with are built in, and no file is
+read for them.
+.TP
+\fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.SH LANGUAGE
+Words stand apart by spaces or new lines. Braces make one thing of several. A tilde is a
+space in the equation, a circumflex half of one, and a tab goes to the next stop. Text in
+quotation marks is set as it is. Letters are italic, and digits and the names of functions are roman.
+.IP "\fIa\fB sub \fIb\fR, \fIa\fB sup \fIb\fR" 4
+a script below or above
+.IP "\fIa\fB over \fIb\fR, \fIa\fB smallover \fIb\fR" 4
+a fraction
+.IP "\fBsqrt \fIa\fR" 4
+a root
+.IP "\fIa\fB from \fIb\fB to \fIc\fR" 4
+limits below and above, as of sum, prod, int, union, and inter
+.IP "\fBleft \fIc a\fB right \fIc\fR" 4
+fences as high as what is between them: ( ) [ ] { } | || < > floor, ceiling, or """" for none
+.IP "\fBpile\fR, \fBlpile\fR, \fBcpile\fR, or \fBrpile { \fIa\fB above \fIb\fB ... }\fR" 4
+things on top of each other
+.IP "\fBmatrix { ccol { \fIa\fB above \fIb\fB } ... }\fR" 4
+columns whose rows line up, each by ccol, lcol, or rcol
+.IP "\fIa\fR and \fBdot\fR, \fBdotdot\fR, \fBhat\fR, \fBtilde\fR, \fBvec\fR, \fBdyad\fR, \fBbar\fR, \fBunder\fR, or \fButilde\fR" 4
+a mark over or under it. An accent of your own is \fBaccent { \fIc\fB }\fR or \fBuaccent { \fIc\fB }\fR.
+.IP "\fBroman\fR, \fBitalic\fR, \fBbold\fR, \fBfat\fR, \fBfont \fIF\fR, or \fBsize \fIn a\fR" 4
+another font or size, which may be as +2; \fBgfont\fR, \fBgrfont\fR, \fBgbfont\fR, and \fBgsize\fR are for all that follows
+.IP "\fBup\fR, \fBdown\fR, \fBfwd\fR, or \fBback \fIn a\fR" 4
+moved by hundredths of an em
+.IP "\fBmark\fR, \fBlineup\fR" 4
+the place in one equation where the next one lines up
+.IP "\fBtype\fI \(dqkind\(dq a\fR, \fBvcenter \fIa\fR, \fBsplit \fI\(dqtext\(dq\fR, \fBspecial \fImacro a\fR" 4
+the kind of thing that a is, for the space around it; its middle at the height of a
+minus; text as if its letters were typed one by one; and a macro of your own that draws it
+.IP "\fBdefine \fIword\fB % \fItext\fB %\fR" 4
+a word of your own, whose text can use $1 to $9. \fBtdefine\fR is for typesetters,
+\fBndefine\fR for terminals, and \fBsdefine\fR for a word that is not looked into again. \fBundef\fR forgets one,
+\fBifdef \fIword\fB % \fItext\fB %\fR has text for when it is there, and \fBinclude "\fIfile\fB"\fR reads a file.
+.IP "\fBset \fIname value\fR, \fBchartype \fI\(dqkind\(dq characters\fR" 4
+one of the measures of the layout, and the kind of characters
+.PP
+The Greek letters have their names, and those in capitals are capital letters. Other words are
+approx, cdot, cdots, del, dollar, grad, half, inf, ldots, nothing, partial, prime, and
+times, and there are signs such as >=, !=, +-, ->, <<, and ... as well.
+.SH "EXIT STATUS"
+0 on success, and 1 when a file could not be read, an equation had a mistake, or the command line did.
+.SH EXAMPLES
+.EX
+\&.EQ
+x = {-b +- sqrt { b sup 2 - 4ac }} over 2a
+\&.EN
+.EE
+.PP
+An equation for a page of the web.
+.EX
+printf '.EQ\ensum from {k=1} to n k\en.EN\en' | eqn \-TMathML
+.EE
+.SH LIMITS
+MathML has no place for mark and lineup, so equations there do not line up. An equation with a mistake is left
+out, and a message says where it is.
+.PP
+An equation may use 20,000 definitions, and its parts may stand 200 deep in one another.
+.SH "SEE ALSO"
+groff(1), neqn(1), pic(1), tbl(1), troff(1)

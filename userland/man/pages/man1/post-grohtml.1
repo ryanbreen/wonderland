@@ -1,0 +1,80 @@
+.TH POST\-GROHTML 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+post-grohtml \- turn the output of troff into a page of the web
+.SH SYNOPSIS
+\fBpost\-grohtml\fR [\fB\-bCGhlnrVy\fR] [\fB\-F\fR \fIFOLDER\fR] [\fB\-j\fR \fISTEM\fR] [\fB\-s\fR \fISIZE\fR]
+[\fB\-S\fR \fILEVEL\fR] [\fB\-x\fR \fIDIALECT\fR] [\fIFILE\fR...]
+.SH DESCRIPTION
+Read the output of troff \-Thtml from each FILE, or from standard input, and write a
+page of the web in UTF-8. groff(1) does this by itself. Options for this program go
+through its \-P.
+.SH OPTIONS
+.TP
+\fB\-b\fR
+Give the page a white background.
+.TP
+\fB\-C\fR
+Do not write when the page was made.
+.TP
+\fB\-G\fR
+Do not write what made the page.
+.TP
+\fB\-h\fR
+Make headings of bold text in a larger size, not of the marks for headings.
+.TP
+\fB\-j\fR \fISTEM\fR
+Write each section to a file of its own, STEM-1.html, STEM-2.html, and so on, with links
+between them, and the first part to standard output.
+.TP
+\fB\-l\fR
+Do not list the headings at the top.
+.TP
+\fB\-n\fR
+Name the places of headings by their numbers, not by their words.
+.TP
+\fB\-r\fR
+Draw no lines above and below the page.
+.TP
+\fB\-s\fR \fISIZE\fR
+Take text of SIZE points as that of the browser. The usual size is 10.
+.TP
+\fB\-S\fR \fILEVEL\fR
+With \-j, begin a file at headings of LEVEL too. The usual level is 1.
+.TP
+\fB\-V\fR
+Link to a service that checks the page.
+.TP
+\fB\-x\fR \fIDIALECT\fR
+Write HTML for 4, or XHTML for x.
+.TP
+\fB\-y\fR
+With \-V, say what made the page.
+.TP
+\fB\-\-help\fR
+Show the help and exit.
+.TP
+\fB\-v\fR, \fB\-\-version\fR
+Show the version and exit.
+.PP
+\fB\-F\fR \fIFOLDER\fR is accepted and has no effect, as the fonts are the browser's.
+.SH "WHAT BECOMES OF A DOCUMENT"
+Paragraphs, headings, lists, tables, and text in lines that are not filled become the marks
+that HTML has for them. Equations become MathML, and pictures of pic(1) become SVG inside of the page, so
+there are no other files. A picture that .PSPIC or groff_www(7)'s .IMG names is a link to its file.
+.SH "EXIT STATUS"
+0 on success, 1 after a usage error, and 3 when the input is no output of troff.
+.SH ENVIRONMENT
+SOURCE_DATE_EPOCH and TZ mean what groff(1) says.
+.SH EXAMPLES
+.EX
+groff \-Thtml \-P\-l \-man draft.1 >draft.html
+.EE
+.SH LIMITS
+This program works with the output of troff(1) here, which says in it where paragraphs and tables begin. The
+program pre\-grohtml, which the original needs before it, does not exist here, as
+nothing is left for it to do.
+.PP
+A drawing outside of a picture for pic(1) is left out with a warning, but a line across the page
+becomes a rule.
+.SH "SEE ALSO"
+eqn(1), groff(1), pic(1), troff(1)

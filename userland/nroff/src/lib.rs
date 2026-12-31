@@ -31,6 +31,8 @@ Format each FILE, or standard input, for a terminal.
   -h                  use tabs for wide spaces
   -i                  read standard input after the files
   -k, -K ENCODING     read UTF-8, or the encoding a file declares, else ENCODING
+  -m PACKAGE          load another package of macros, a file PACKAGE.tmac
+  -M FOLDER           look for packages in FOLDER
   -n PAGE             number the first page PAGE
   -o PAGES            print only these pages, such as 1,4-6
   -P OPTION           -c, -h, or -i (slanted instead of underlined text)
@@ -39,6 +41,7 @@ Format each FILE, or standard input, for a terminal.
   -r REGISTER=NUMBER  set a register, whose name may have one letter without =
   -t                  lay out tables, which .TS and .TE enclose
   -T DEVICE           print utf8, latin1, or ascii
+  -U                  allow a document to run commands and write files
   -V                  show the equivalent groff command and exit
   -w KIND, -W KIND    give warnings of this kind, or none; w is every kind
   -z                  report errors and print nothing
@@ -53,6 +56,7 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("k", 'k'),
     Spec::short_value("K", 'K'),
     Spec::short_value("m", 'm'),
+    Spec::short_value("M", 'M'),
     Spec::short_value("n", 'n'),
     Spec::short_value("o", 'o'),
     Spec::short_value("P", 'P'),
@@ -61,6 +65,7 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("R", 'R'),
     Spec::short_value("r", 'r'),
     Spec::short_value("T", 'T'),
+    Spec::short_only("U", 'U'),
     Spec::short_only("V", 'V'),
     Spec::short_value("w", 'w'),
     Spec::short_value("W", 'W'),
@@ -68,7 +73,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('v'), Flag),
     Spec::new("help", None, Flag),
     // These choose behavior this formatter always has, or lacks nothing by
-    // ignoring, such as search directories and safer mode.
+    // ignoring, such as safer mode.
     Spec::short_only("b", 'b'),
     Spec::short_only("e", 'e'),
     Spec::short_only("q", 'q'),
@@ -76,8 +81,6 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("C", 'C'),
     Spec::short_only("E", 'E'),
     Spec::short_only("S", 'S'),
-    Spec::short_only("U", 'U'),
-    Spec::short_value("M", 'M'),
 ];
 
 /// The macros that call for refer, which is a program of its own.
@@ -217,27 +220,22 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             ..Terminal::default()
         },
         tables: has("t"),
+        unsafer: has("U"),
         ..Settings::default()
     };
+    let given = parsed.options.iter().filter(|o| o.name == "M");
+    let given = given.map(|o| o.value.unwrap_or_default().into());
+    let packages = source::macro_folders(given.collect());
     let mut fallback = None;
     for option in &parsed.options {
         let value = option.value.unwrap_or_default().to_string_lossy();
         match option.name {
             "K" => fallback = Some(value.into_owned()),
-            "m" => match &*value {
-                "an" | "man" => settings.man = true,
-                "doc" | "mdoc" => settings.mandoc = true,
-                "andoc" | "mandoc" => (settings.man, settings.mandoc) = (true, true),
-                "tty" | "tty-char" => (),
-                language if bu_roff::has_locale(language) => {
-                    settings.locales.push(value.into_owned())
+            "m" => {
+                if let Err(reason) = source::package(&mut settings, &value, &packages) {
+                    return source::fatal(&reason);
                 }
-                package => {
-                    return source::fatal(&format!(
-                        "unable to open macro file for -m argument '{package}'"
-                    ))
-                }
-            },
+            }
             "n" => match value.parse() {
                 Ok(page) => settings.first_page = Some(page),
                 Err(_) => return usage(&format!("invalid page number '{value}'")),
