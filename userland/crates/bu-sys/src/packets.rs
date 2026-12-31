@@ -97,33 +97,27 @@ pub fn open(unit: Option<u32>) -> io::Result<(File, Vec<u8>)> {
     }
 }
 
-/// The device tunN, or tapN for whole frames, or the first of them that nobody uses, and the name of
-/// its interface. The system makes new ones for root alone, so that anybody else gets one that is
-/// there and that its owner lets them open. An IP packet has its family ahead, and a frame has nothing. The interface stays
-/// when the file is closed, and is down then.
+/// The device tunN, or tapN for whole frames, and the name of its interface. Without a number, it is
+/// the first that this program can have from 100 down, as with the ssh of FreeBSD. The system makes a
+/// new one for root alone, and anybody else can use one that an owner has given them. An IP packet has
+/// its family ahead, and a frame has nothing. The interface stays when the file is closed, and is down
+/// then.
 #[cfg(target_os = "freebsd")]
 pub fn open(frames: bool, unit: Option<u32>) -> io::Result<(File, Vec<u8>)> {
     /// For a tap device it has the same number and is called TAPGIFNAME.
     const TUNGIFNAME: usize = 0x4020_745d;
     const TUNSIFHEAD: usize = 0x8004_7460;
     let kind = if frames { "tap" } else { "tun" };
-    let open = |unit: &str| {
+    let open = |unit: u32| {
         let path = format!("/dev/{kind}{unit}");
         OpenOptions::new().read(true).write(true).open(path)
     };
     let file = match unit {
-        Some(unit) => open(&unit.to_string())?,
-        None => open("").or_else(|error| {
-            let there = std::fs::read_dir("/dev").into_iter().flatten().flatten();
-            let number = |name: std::ffi::OsString| {
-                let digits = name.to_str()?.strip_prefix(kind)?;
-                digits.parse::<u32>().ok()
-            };
-            let mut there: Vec<u32> = there.filter_map(|one| number(one.file_name())).collect();
-            there.sort_unstable();
-            let mut own = there.iter().filter_map(|unit| open(&unit.to_string()).ok());
-            own.next().ok_or(error)
-        })?,
+        Some(unit) => open(unit)?,
+        None => (0..=100)
+            .rev()
+            .find_map(|unit| open(unit).ok())
+            .map_or_else(|| open(0), Ok)?,
     };
     // struct ifreq.
     let mut request = [0; 32];

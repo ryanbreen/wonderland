@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Log in to our sshd on FreeBSD in every way, with the system's own ssh and sftp.
 
-    python3 freebsd.py DIRECTORY --throwaway
+    python3 freebsd.py DIRECTORY --throwaway [SCENE...]
 
-DIRECTORY has FreeBSD builds of sshd and sftp-server. This runs as root and by hand: it makes
+DIRECTORY has FreeBSD builds of ssh, sshd, and sftp-server, in a place that every account can read. This runs as root and by hand: it makes
 accounts with passwords of their own, a server on port 2222, and changes /etc/login.conf and
 /usr/local/etc/rc.d, so it is only for a machine that is thrown away afterward. The system's sshd
 goes on beside it.
@@ -21,7 +21,7 @@ import threading
 import time
 import traceback
 
-if len(sys.argv) != 3 or sys.argv[2] != "--throwaway" or os.uname().sysname != "FreeBSD" or os.getuid():
+if len(sys.argv) < 3 or sys.argv[2] != "--throwaway" or os.uname().sysname != "FreeBSD" or os.getuid():
     sys.exit(__doc__)
 BINS = Path(sys.argv[1]).resolve()
 HERE = Path(__file__).resolve().parent
@@ -526,6 +526,130 @@ def forwarding():
     echo.close()
 
 
+class Theirs(Server):
+    """The system's own sshd in the place of ours."""
+
+    def __init__(self, *lines):
+        config = HOME / "theirs"
+        text = [f"Port {PORT}", "ListenAddress 127.0.0.1", "PidFile none", "PerSourcePenalties no", f"HostKey {HOME}/host", *lines]
+        config.write_text("\n".join(text) + "\n")
+        with open(LOG, "wb") as log:
+            self.process = subprocess.Popen(["/usr/sbin/sshd", "-D", "-e", "-f", config], stderr=log, stdin=subprocess.DEVNULL)
+
+    def __exit__(self, *_):
+        self.process.terminate()
+        self.process.wait(10)
+
+
+def interfaces():
+    return {name for name in sh("ifconfig", "-l").stdout.split() if re.match(r"(tun|tap)\d+$", name)}
+
+
+def no_interfaces():
+    for name in interfaces():
+        sh("ifconfig", name, "destroy")
+
+
+def tunnel(program, *words, user="root", key=HOME / "key", **more):
+    """A client of a tunnel, which goes on while it is open, whatever its program does."""
+    here = (program, *OPTIONS, "-o", "IdentitiesOnly=yes", "-i", key, "-p", PORT, *words, f"{user}@127.0.0.1")
+    return subprocess.Popen([str(word) for word in here], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, **more)
+
+
+def ran(client):
+    """Whether the client runs a program there, and what it says when it does not."""
+    try:
+        print("echo in", file=client.stdin, flush=True)
+    except BrokenPipeError:
+        client.stdin = None
+    there = client.stdout.readline() == "in\n"
+    client.terminate()
+    return there, client.communicate(timeout=20)[1]
+
+
+@scene
+def tunnels():
+    """A device at each end, one of them in a jail with a network of its own, and packets of all sizes through both."""
+    yes = ("PermitRootLogin yes", "PermitTunnel yes")
+    sh("jail", "-c", "name=far", "vnet", "persist", "path=/")
+    ours = BINS / "ssh"
+    try:
+        for program, server in ((ours, Server), ("ssh", Server), (ours, Theirs)):
+            for kind, layer in (("tun", "point-to-point"), ("tap", "ethernet")):
+                # The number that "any" gives is that of the ssh of the system.
+                for units, near, far in (("3:4", 3, 4), ("any", 100, 99), ("5:any", 5, 100)):
+                    no_interfaces()
+                    near, far = f"{kind}{near}", f"{kind}{far}"
+                    with server(*yes):
+                        client = tunnel(program, "-o", f"Tunnel={layer}", "-o", "ExitOnForwardFailure=yes", "-w", units)
+                        try:
+                            print("echo $SSH_TUNNEL ready; exec cat", file=client.stdin, flush=True)
+                            line = client.stdout.readline()
+                            assert line.endswith("ready\n"), (line, LOG.read_text())
+                            until(lambda: {near, far} <= interfaces())
+                            if server is Server:
+                                assert line == f"{far} ready\n", line
+                            # The end of the system's sshd stays where it was made, and the other one moves.
+                            here, there = (near, far) if server is Server else (far, near)
+                            sh("ifconfig", there, "vnet", "far")
+                            ends = [(["ifconfig", here], "1", "2"), (["jexec", "far", "ifconfig", there], "2", "1")]
+                            for words, own, other in ends:
+                                if kind == "tun":
+                                    sh(*words, "inet", f"10.78.0.{own}", f"10.78.0.{other}", "netmask", "255.255.255.255", "up")
+                                else:
+                                    sh(*words, "inet", f"10.78.0.{own}/24", "up")
+                                sh(*words, "inet6", f"fd00:78::{own}/64", "-ifdisabled", "no_dad", "up")
+                            for way, address in (("ping", "10.78.0.2"), ("ping6", "fd00:78::2")):
+                                sh(way, "-o", "-c", "8", address)
+                            for size in (16, 1400, 6000):
+                                for way in ("ping", "ping6"):
+                                    address = "fd00:78::2" if way == "ping6" else "10.78.0.2"
+                                    done = sh(way, "-c", "3", "-i", "0.1", "-s", size, address, check=False)
+                                    assert " 0.0% packet loss" in done.stdout, (program, server, kind, units, size, done)
+                        finally:
+                            # An open tunnel keeps a client whose program has ended.
+                            client.terminate()
+                            client.wait(20)
+                    print("  ", "ours" if program == ours else "theirs", server.__name__, kind, units, flush=True)
+                    sh("ifconfig", there, "-vnet", "far", check=False)
+        no_interfaces()
+        for line, layer, there in (("no", "point-to-point", False), ("ethernet", "point-to-point", False),
+                                   ("ethernet", "ethernet", True), ("point-to-point", "ethernet", False)):
+            with Server("PermitRootLogin yes", f"PermitTunnel {line}"):
+                client = tunnel(ours, "-o", f"Tunnel={layer}", "-o", "ExitOnForwardFailure=yes", "-w", "3:4")
+                time.sleep(0.5)
+                assert ran(client)[0] == there, (line, layer)
+        no_interfaces()
+        # A device that somebody else uses.
+        strict = ("-o", "ExitOnForwardFailure=yes", "-w")
+        with Server(*yes):
+            with open("/dev/tun3", "r+b", buffering=0):
+                there, why = ran(tunnel(ours, *strict, "3:4"))
+                assert not there and "/dev/tun3" in why and "busy" in why, why
+        # Only root makes one, and an owner of one needs nothing else.
+        una = [int(sh("id", option, "una").stdout) for option in ("-u", "-g")]
+        key = Path("/home/una/key")
+        key.write_bytes((HOME / "key").read_bytes())
+        key.chmod(0o600)
+        os.chown(key, *una)
+        as_una = {"key": key, "user": "una", "preexec_fn": lambda: (os.setgid(una[1]), os.setuid(una[0]))}
+        with Server(*yes):
+            for owned in (False, True):
+                no_interfaces()
+                if owned:
+                    for unit in (6, 7):
+                        sh("ifconfig", f"tun{unit}", "create")
+                        os.chown(f"/dev/tun{unit}", *una)
+                for units in ("any:any", "6:any", "any:6", "6:7"):
+                    there, why = ran(tunnel(ours, *strict, units, **as_una))
+                    assert there == owned and ("/dev/tun" in why) != owned, (units, why, LOG.read_text())
+    finally:
+        Path("/home/una/key").unlink(missing_ok=True)
+        sh("jail", "-r", "far", check=False)
+        no_interfaces()
+
+
 @scene
 def the_service():
     """The rc.d script, beside the system's sshd, which goes on."""
@@ -560,6 +684,7 @@ def the_service():
         assert pid.read_text() == first
         inside(ssh("una", WHO), "una")
         # The configuration, which can be the system's too, stays as it is with the line in rc.conf.
+        config.write_text(f"HostKey {HOME}/host\nPerSourcePenalties no\nPort {PORT}\n")
         sh("sysrc", "wonderland_sshd_flags=-o UsePAM=no")
         sh("service", "wonderland_sshd", "configtest")
         sh("service", "wonderland_sshd", "restart")
@@ -586,7 +711,8 @@ def main():
     ask.write_text(f"#!/bin/sh\nhead -n 1 {HOME}/answers\nsed -i '' 1d {HOME}/answers\n")
     ask.chmod(0o755)
     failed = 0
-    for one in SCENES:
+    names = sys.argv[3:]
+    for one in [one for one in SCENES if not names or one.__name__ in names]:
         reset()
         try:
             one()
@@ -595,7 +721,8 @@ def main():
             failed += 1
             print("FAIL", one.__name__, flush=True)
             traceback.print_exc(file=sys.stdout)
-    print(f"{len(SCENES) - failed} of {len(SCENES)} pass")
+    count = len(names or SCENES)
+    print(f"{count - failed} of {count} pass")
     return failed != 0
 
 
