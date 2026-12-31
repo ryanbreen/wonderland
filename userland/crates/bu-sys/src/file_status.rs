@@ -277,6 +277,41 @@ pub fn known(path: &std::path::Path) -> io::Result<Option<Known>> {
         mount: r[18],
     }))
 }
+/// The number of the mount that an open file is reached by, as in proc_pid_mountinfo(5). A bind
+/// mount of the same file system has another one, while its device is the same. None where the
+/// system does not tell.
+pub fn mount_of(file: &std::fs::File) -> io::Result<Option<u64>> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        const AT_EMPTY_PATH: i32 = 0x1000;
+        // Whoever serves the file system is not asked: it can be a user, who does not answer.
+        const DONT_SYNC: i32 = 0x4000;
+        const MNT_ID: u32 = 0x1000;
+        let told = statx(file.as_raw_fd(), b"", AT_EMPTY_PATH | DONT_SYNC, MNT_ID);
+        if let Some(r) = told.ok().filter(|r| r[0] as u32 & MNT_ID != 0) {
+            return Ok(Some(r[18]));
+        }
+    }
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    {
+        use std::os::fd::AsRawFd;
+        let text = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
+        Ok(text.lines().find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok()))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+    {
+        let _ = file;
+        Ok(None)
+    }
+}
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[test]
+fn a_file_tells_its_mount() {
+    let mount = |path: &str| mount_of(&fs::File::open(path).unwrap()).unwrap().unwrap();
+    assert_eq!(mount("/proc/self"), mount("/proc"));
+    assert_ne!(mount("/proc"), mount("/"));
+}
 #[cfg(target_os = "linux")]
 #[test]
 fn what_the_kernel_knows_of_a_file() {

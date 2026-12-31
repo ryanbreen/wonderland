@@ -171,7 +171,7 @@ TASKS = {
     "strace": "{0} ./given", "jq": "echo 1 | {0} .", "ncdu": "{0} -o- .", "openssl": "{0} sha256 text", "gpg": "{0} --list-keys", "gpg-agent": "{0} --daemon ./given",
     "gpg-connect-agent": "{0} /bye", "gpgconf": "{0} --check-programs", "pinentry": "echo GETINFO pid | {0}",
     "htop": "(sleep 1; printf l; sleep 1; printf q; printf q) | TERM=xterm script -qc '{0}' /dev/null",
-    "parted": "{0} -s empty.img mklabel gpt print", "nft": "{0} list ruleset", "tcpdump": "{0} -D", "faillock": "{0}",
+    "parted": "{0} -s empty.img mklabel gpt print", "nft": "{0} list ruleset", "tcpdump": "{0} -D", "faillock": "{0}", "google-authenticator": "{0} -t -d -f -C -q -u -w 3 -s secret",
     "lsb_release": "{0} -a", "rbash": "{0} -c ./given",
     "vlock": "{0} --help", "agetty": "{0} --help", "sulogin": "{0} --help", "tftpd": "{0} -V", "ftpd": "{0} --version", "telnetd": "{0} --version", "inetd": "{0} --version",
 }

@@ -182,6 +182,7 @@ getopt
 getsubids
 gettext
 getty
+google-authenticator
 gpasswd
 gpg
 gpg-agent

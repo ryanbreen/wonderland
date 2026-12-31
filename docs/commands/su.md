@@ -9,8 +9,6 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 19 of its [20 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes, without PAM · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** A second factor by codes, disk quotas at login, and a `/tmp` for each user. Where a rule in `/etc/pam.d` requires one of these, nobody gets in.
->
 > **Limits:** Without rules in [pam.d(5)](pam.d.5.md), the other files in `/etc/security` do not take effect. With them, their modules read them.
 
 > [!WARNING]
@@ -51,6 +49,8 @@ su checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES
 An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. An account without a password gets none this way: only root can set the first one, with passwd. Debian's su lets the next caller choose it. su warns in the days before a change is due, on standard output as in Debian.
 
 A refusal is recorded before the delay, so ending su does not hide it.
+
+Only root, and the keys of the terminal, can stop or end su with a signal. The shell that su started can be stopped like any other, with "suspend" or as a job. When a user puts [timeout(1)](timeout.md) in front of su, su goes on until the command ends. Within the command of `-c`, timeout works as usual.
 
 ### With the rules of PAM
 

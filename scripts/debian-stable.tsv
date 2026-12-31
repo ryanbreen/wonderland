@@ -74,6 +74,7 @@ package	jq	jq	1.7.1-6+deb13u4	jq
 package	kbd	kbd	2.7.1-2	chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn openvt psfaddtable psfgettable psfstriptable psfxtable setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop
 package	GNU less	less	668-1	less lessecho lesskey
 package	GNU C Library	libc-bin	2.41-12+deb13u6	getconf getent iconv ldd locale localedef tzselect zdump zic
+package	Google Authenticator	libpam-google-authenticator	20191231-2.1+b1	google-authenticator
 package	Linux-PAM	libpam-modules-bin	1.7.0-5	faillock
 package	GNU Findutils	locate	4.10.0-3	locate updatedb
 package	util-linux	login	1:4.16.0-2+really2.41.5-0+deb13u1	login newgrp nologin sg

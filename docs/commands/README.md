@@ -440,7 +440,7 @@ Documents for paper, terminals, and the web.
 
 ## Processes, users, and the running system
 
-[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [htop](#htop) · [psmisc](#psmisc) · [lsof](#lsof) · [strace](#strace) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [Linux-PAM](#linux-pam) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [systemd](#systemd) · [init-system-helpers](#init-system-helpers) · [lsb-release](#lsb-release) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
+[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [htop](#htop) · [psmisc](#psmisc) · [lsof](#lsof) · [strace](#strace) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [Linux-PAM](#linux-pam) · [Google Authenticator](#google-authenticator) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [at](#at) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [systemd](#systemd) · [init-system-helpers](#init-system-helpers) · [lsb-release](#lsb-release) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
 
 ### util-linux
 
@@ -682,6 +682,12 @@ Accounts, groups, and passwords.
 ### Linux-PAM
 
 - [`faillock`](faillock.md): Show failed logins, and end the locks that they lead to
+
+### Google Authenticator
+
+A second factor for logins.
+
+- [`google-authenticator`](google-authenticator.md): Make a secret for one-time codes, and show it to the app on a phone
 
 ### cron
 
@@ -1147,6 +1153,7 @@ Commands of our own, with no counterpart package.
 - [`limits.conf`](limits.conf.5.md): The limits of sessions, for each user
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)
 - [`manpath`](manpath.5.md): Configuration of the manual page path
+- [`namespace.conf`](namespace.conf.5.md): Which folders each user has for themselves
 - [`pam.d`](pam.d.5.md): The rules for who gets in, and for what a session gets
 - [`passwd`](passwd.5.md): Account names and login settings
 - [`pwquality.conf`](pwquality.conf.5.md): What a new password must be like
