@@ -327,7 +327,8 @@ impl Manager {
         let mut names = Vec::new();
         for word in plain {
             if word.is_empty() {
-                return fail("Failed to mangle name: Invalid argument");
+                bu_sys::eprintln!("Failed to mangle name: Invalid argument");
+                return fail("Failed to expand names: Invalid argument");
             }
             let name = super::meant(o, word, kind);
             if !names.contains(&name) {
@@ -335,10 +336,7 @@ impl Manager {
             }
         }
         if !globs.is_empty() {
-            let globs: Vec<_> = globs
-                .iter()
-                .map(|glob| super::meant(o, glob, kind))
-                .collect();
+            let globs: Vec<_> = globs.iter().map(|&glob| glob.to_owned()).collect();
             let mut found = self.units(&o.states, &globs)?;
             found.retain(|row| super::lists::shown(o, row));
             found.sort_by(super::lists::order);
@@ -371,6 +369,15 @@ impl Manager {
     /// The unit that a process belongs to, by its object.
     pub fn of_process(&mut self, pid: u32) -> bu_dbus::Result<String> {
         self.word("GetUnitByPID", vec![pid.into()])
+    }
+
+    /// Keeps a unit in the manager's memory. Without a bus the manager does not know for whom.
+    pub fn hold(&mut self, name: &str, wanted: bool) -> bu_dbus::Result<()> {
+        if self.alone {
+            return Ok(());
+        }
+        let member = if wanted { "RefUnit" } else { "UnrefUnit" };
+        self.call(member, vec![name.into()]).map(|_| ())
     }
 
     /// A connection to the bus with the other services of the system.

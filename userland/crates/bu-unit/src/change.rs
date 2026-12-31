@@ -1,7 +1,7 @@
 //! The links that enable, disable, mask, and link units, by systemctl(1).
 use crate::{
     preset::Presets, specifiers, state::hooks, Entry, Found, Mode, Name, Place, Problem, Rule,
-    State, Units, NULL,
+    Units, NULL,
 };
 use std::{
     collections::{HashSet, VecDeque},
@@ -214,10 +214,8 @@ impl Units {
             }
             let install = match self.install(&unit) {
                 Ok(install) => install,
-                Err(problem) => {
-                    out.wrong(problem);
-                    continue;
-                }
+                // Without it nothing says what comes after it.
+                Err(problem) => return out.wrong(problem),
             };
             if unit.linked {
                 let path = self.at(how).join(unit.name.as_str());
@@ -330,7 +328,7 @@ impl Units {
             .iter()
             .filter(|name| matches!(self.find(name, false), Err(Problem::Missing(_))))
             .collect();
-        if self.disable_all(&mut out, &names, how) {
+        if self.disable_all(&mut out, &names, how, true) {
             // Once from the search for links, and once from the one for what the files say.
             for name in missing {
                 out.wrong(Problem::Missing(name.to_string()));
@@ -339,8 +337,9 @@ impl Units {
         out
     }
 
-    /// Removes the links of the units. False if one of them could not be looked at.
-    fn disable_all(&self, out: &mut Outcome, names: &[Name], how: How) -> bool {
+    /// Removes the links of the units, and with `also` of those that their files name. False if one
+    /// of them could not be looked at.
+    fn disable_all(&self, out: &mut Outcome, names: &[Name], how: How, also: bool) -> bool {
         let mut queue: VecDeque<_> = names.iter().map(|name| (name.clone(), true)).collect();
         let mut gone = HashSet::new();
         while let Some((name, asked)) = queue.pop_front() {
@@ -363,11 +362,14 @@ impl Units {
             if !gone.insert(unit.name.to_string()) {
                 continue;
             }
+            if !also {
+                continue;
+            }
             let install = match self.install(&unit) {
                 Ok(install) => install,
                 Err(problem) => {
                     out.wrong(problem);
-                    continue;
+                    return false;
                 }
             };
             out.installable |= install.links() || !install.also.is_empty();
@@ -448,6 +450,9 @@ impl Units {
     pub fn reenable(&self, words: &[&str], how: How) -> Outcome {
         let names: Vec<_> = words.iter().map(|word| base(word)).collect();
         let mut out = self.disable(&names, how);
+        if out.failed() {
+            return out;
+        }
         let on = self.enable(words, how);
         out.installable = on.installable;
         out.changes.extend(on.changes);
@@ -575,18 +580,20 @@ impl Units {
                 Err(problem) => return Outcome::fail(problem),
             }
         }
-        self.preset_names(&mut out, &presets, &names, mode, how);
+        self.preset_names(&mut out, &presets, &names, mode, how, false);
         out
     }
 
-    /// Whether a preset can say something of a unit. It says nothing of aliases.
+    /// Whether a preset can say something of a unit. It says nothing of aliases. The file itself is
+    /// read only if the preset enables the unit.
     fn looked(&self, name: &Name) -> Result<bool, Problem> {
-        match self.state(name) {
-            Ok(State::NotFound) => Err(Problem::Missing(name.to_string())),
-            Ok(State::Alias | State::Generated | State::Transient) => Ok(false),
-            Ok(_) => Ok(true),
+        let alias = matches!(self.entry(name)?, Some((Entry::Inside(_), ..)));
+        let alias = alias && name.instance().is_none();
+        match self.find(name, false) {
+            Err(Problem::Masked(_)) => Ok(!alias),
             Err(Problem::Loop) => Err(Problem::Linked(name.to_string())),
             Err(problem) => Err(problem),
+            Ok(unit) => Ok(!alias && !matches!(unit.place, Place::Transient | Place::Generated)),
         }
     }
 
@@ -597,10 +604,11 @@ impl Units {
         names: &[Name],
         mode: Mode,
         how: How,
+        all: bool,
     ) {
         let mut on = VecDeque::new();
         let mut off = Vec::new();
-        let mut wrong = Vec::new();
+        let mut masked = Vec::new();
         for name in names {
             let instances = match presets.rule(name) {
                 Rule::Disable if mode != Mode::EnableOnly => {
@@ -617,15 +625,26 @@ impl Units {
                 vec![name.clone()]
             };
             for unit in units {
-                match self.wanted(unit.as_str()) {
-                    Ok(unit) => on.push_back(unit),
-                    Err(problem) => wrong.push(problem),
+                let unit = self.wanted(unit.as_str());
+                match unit.and_then(|unit| Ok((self.install(&unit)?, unit))) {
+                    Ok((_, unit)) => on.push_back(unit),
+                    // With a list of names, one that is wrong stops everything.
+                    Err(problem) if !all => return out.wrong(problem),
+                    Err(problem) => {
+                        if let Problem::Masked(path) = &problem {
+                            masked.push(Change::Ignored(path.clone()));
+                        }
+                        out.wrong(problem);
+                    }
                 }
             }
         }
-        self.disable_all(out, &off, how);
-        out.changes.extend(wrong.into_iter().map(Change::Failed));
+        self.disable_all(out, &off, how, false);
+        out.changes.extend(masked);
         self.enable_all(out, on, how);
+        // A template that has no instance to enable is no mistake here.
+        let template = |change: &Change| matches!(change, Change::Failed(Problem::Template(..)));
+        out.changes.retain(|change| !template(change));
     }
 
     pub fn preset_all(&self, mode: Mode, how: How) -> Outcome {
@@ -651,7 +670,7 @@ impl Units {
                 }
             }
         }
-        self.preset_names(&mut out, &presets, &names, mode, how);
+        self.preset_names(&mut out, &presets, &names, mode, how, true);
         out
     }
 

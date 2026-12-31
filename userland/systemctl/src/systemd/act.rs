@@ -195,7 +195,7 @@ fn refused(o: &Options, verb: &str, name: &str, e: &Error) -> u8 {
     match e.name() {
         "NoSuchUnit" => 5,
         "JobTypeNotApplicable" => 3,
-        "NoIsolation" | "OnlyByDependency" => 4,
+        "NoIsolation" | "OnlyByDependency" | "TransactionIsDestructive" => 4,
         _ => 1,
     }
 }

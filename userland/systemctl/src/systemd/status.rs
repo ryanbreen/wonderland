@@ -374,11 +374,12 @@ impl Shown<'_> {
             let mut lines = Vec::new();
             for name in own.words(property) {
                 let state = manager.active(name).unwrap_or("inactive".into());
-                lines.push(format!(
-                    "{} {}",
-                    self.paint.state(&state, mark(&state)),
-                    safe(name)
-                ));
+                // What is triggered has the same sign in every state.
+                let sign = match property {
+                    "Triggers" => super::dot(),
+                    _ => mark(&state),
+                };
+                lines.push(format!("{} {}", self.paint.state(&state, sign), safe(name)));
             }
             self.all(label, lines);
         }
@@ -467,10 +468,11 @@ impl Shown<'_> {
         let (active, sub) = (own.text("ActiveState"), own.text("SubState"));
         let result = own.text("Result");
         let mut word = active.to_owned();
-        if active == "failed" && !matches!(result, "" | "success") {
-            word += &format!(" (Result: {result})");
-        } else if sub != active && !sub.is_empty() {
+        if sub != active && !sub.is_empty() {
             word += &format!(" ({sub})");
+        }
+        if !matches!(result, "" | "success") {
+            word += &format!(" (Result: {result})");
         }
         if own.text("FreezerState") == "frozen" {
             word += " (frozen)";
@@ -618,7 +620,7 @@ impl Shown<'_> {
         }
         let kept = own.number("NFileDescriptorStore").unwrap_or(0);
         let most = own.number("FileDescriptorStoreMax").unwrap_or(0);
-        if kept > 0 {
+        if kept > 0 || most > 0 {
             self.add("FD Store", format!("{kept} (limit: {most})"));
         }
         self.memory();

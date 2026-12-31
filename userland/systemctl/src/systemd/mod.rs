@@ -137,15 +137,32 @@ fn list(value: &str) -> impl Iterator<Item = String> + '_ {
         .map(str::to_owned)
 }
 
-fn truth(option: &str, value: &str) -> Did<bool> {
-    match value {
-        "yes" | "true" | "1" | "on" | "y" | "t" => Ok(true),
-        "no" | "false" | "0" | "off" | "n" | "f" => Ok(false),
-        _ => fail(format!(
-            "Failed to parse boolean argument to --{option}: {}.",
-            safe(value)
-        )),
+/// An option whose list may not be empty.
+fn some(option: &str, value: &str) -> Did<()> {
+    if value.is_empty() {
+        return fail(format!("--{option}= requires arguments."));
     }
+    Ok(())
+}
+
+fn bool_of(value: &str) -> Option<bool> {
+    match value {
+        "yes" | "true" | "1" | "on" | "y" | "t" => Some(true),
+        "no" | "false" | "0" | "off" | "n" | "f" => Some(false),
+        _ => None,
+    }
+}
+
+fn truth(option: &str, value: &str) -> Did<bool> {
+    bool_of(value).map_or_else(
+        || {
+            fail(format!(
+                "Failed to parse boolean argument to --{option}: {}.",
+                safe(value)
+            ))
+        },
+        Ok,
+    )
 }
 
 const MODES: &[&str] = &[
@@ -211,6 +228,7 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
                 return Err(crate::told(version));
             }
             "type" => {
+                some("type", value)?;
                 for word in list(value) {
                     if word == "help" {
                         bu_sys::println!("Available unit types:\n{}", crate::TYPES.join("\n"));
@@ -229,6 +247,7 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
                 }
             }
             "state" => {
+                some("state", value)?;
                 if list(value).any(|word| word == "help") {
                     lists::states();
                     return Err(0);
@@ -260,6 +279,10 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
             "plain" => o.plain = true,
             "legend" => o.legend = Some(truth("legend", value)?),
             "no-legend" => o.legend = Some(false),
+            "timestamp" if value == "help" => {
+                bu_sys::println!("pretty\nus\nutc\nus+utc\nunix");
+                return Err(0);
+            }
             "timestamp" => match Stamp::parse(value) {
                 Some(stamp) => o.stamp = stamp,
                 None => return fail(format!("Invalid value: {}.", safe(value))),
@@ -274,9 +297,15 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
             "no-warn" => o.no_warn = true,
             "i" => o.inhibitors = Some(false),
             "check-inhibitors" => {
-                o.inhibitors = match value {
-                    "auto" => None,
-                    _ => Some(truth("check-inhibitors", value)?),
+                o.inhibitors = match (value, bool_of(value)) {
+                    ("auto", _) => None,
+                    (_, Some(wanted)) => Some(wanted),
+                    _ => {
+                        return fail(format!(
+                            "Failed to parse --check-inhibitors= argument: {}",
+                            safe(value)
+                        ))
+                    }
                 }
             }
             "root" => {
@@ -472,7 +501,7 @@ const VERBS: &[(&str, usize, usize, On)] = &[
     ("add-requires", 2, MANY, Files),
     ("edit", 1, MANY, Bus),
     ("bind", 2, 3, Bus),
-    ("mount-image", 2, 4, Bus),
+    ("mount-image", 3, 4, Bus),
     ("whoami", 0, MANY, Bus),
 ];
 const MANY: usize = usize::MAX;
@@ -528,7 +557,9 @@ fn run(o: &Options, words: &[String]) -> Did<u8> {
             .iter()
             .map(|(known, ..)| (distance(verb, known), known))
             .filter(|(far, known)| *far <= 5 && *far < known.len().max(verb.len()));
-        let hint = near.min_by_key(|(far, _)| *far);
+        let begun = VERBS.iter().find(|(known, ..)| known.starts_with(verb));
+        let begun = begun.map(|(known, ..)| (0, known));
+        let hint = begun.or_else(|| near.min_by_key(|(far, _)| *far));
         let hint = hint.map_or(String::new(), |(_, known)| {
             format!(", did you mean '{known}'?")
         });
@@ -656,14 +687,25 @@ fn distance(a: &str, b: &str) -> usize {
 /// The name of the unit that a word of the command line means.
 fn meant(o: &Options, word: &str, kind: &str) -> String {
     let found = bu_unit::meant(word, kind);
-    let glob = is_glob(word);
-    if let Some(escaped) = found.escaped.filter(|_| !glob && !o.quiet) {
+    if let Some(escaped) = found.escaped.filter(|_| !o.quiet) {
+        let hint = match is_glob(word) {
+            true => "",
+            false => " (maybe you should use systemd-escape?)",
+        };
         bu_sys::eprintln!(
-            "Invalid unit name \"{}\" escaped as \"{escaped}\" (maybe you should use systemd-escape?).",
+            "Invalid unit name \"{}\" escaped as \"{escaped}\"{hint}.",
             safe(word)
         );
     }
     found.name
+}
+
+/// The same for a verb that takes one unit.
+fn single(o: &Options, word: &str, kind: &str) -> Did<String> {
+    if word.is_empty() {
+        return fail("Failed to mangle unit name: Invalid argument");
+    }
+    Ok(meant(o, word, kind))
 }
 
 fn is_glob(word: &str) -> bool {

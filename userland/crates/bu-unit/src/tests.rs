@@ -42,7 +42,10 @@ fn escapes_go_both_ways() {
     assert_eq!(said("/dev/sda1"), "dev-sda1.device");
     assert_eq!(said("/home/a b"), "home-a\\x20b.mount");
     assert_eq!(said("a b.timer"), "a\\x20b.timer");
-    assert!(meant("a b.timer", "service").escaped);
+    assert_eq!(
+        meant("a b.timer", "service").escaped.as_deref(),
+        Some("a\\x20b.timer")
+    );
 }
 
 /// The example of systemd.syntax(7).

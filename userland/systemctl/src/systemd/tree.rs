@@ -97,8 +97,8 @@ struct Tree<'a> {
     plain: bool,
     /// The units above the one that is shown.
     above: Vec<String>,
-    /// Those that a plain list has already.
-    listed: HashSet<String>,
+    /// Those whose needs a plain list has already.
+    followed: HashSet<String>,
     out: String,
 }
 
@@ -107,38 +107,39 @@ impl Tree<'_> {
         self.above.push(name.into());
         let needs = self.known.needs(manager, self.o, name)?;
         let last = needs.len().saturating_sub(1);
+        let mut loops = false;
         for (n, name) in needs.iter().enumerate() {
-            if self.plain && !self.listed.insert(name.clone()) {
+            // A plain list has each unit once that was followed, and a tree has none below itself.
+            if self.above.contains(name) || self.followed.contains(name) {
+                loops = true;
                 continue;
             }
             let state = self.known.state(manager, self.o, name);
-            if self.wanted(name, &state) {
-                self.line(name, &state[0], edge, n == last);
-            }
-            let deeper = self.o.all || name.ends_with(".target");
-            if !deeper {
+            if !self.wanted(name, &state) {
                 continue;
             }
-            let bars = match (super::unicode(), n == last) {
-                (_, true) => "  ",
-                (true, false) => "│ ",
-                (false, false) => "| ",
+            self.line(name, &state[0], edge, n == last && !loops);
+            if self.o.all || name.ends_with(".target") {
+                let bars = match (super::unicode(), n == last) {
+                    (_, true) => "  ",
+                    (true, false) => "│ ",
+                    (false, false) => "| ",
+                };
+                self.below(manager, name, &format!("{edge}{bars}"))?;
+            }
+        }
+        if loops && !self.plain {
+            let branch = if super::unicode() {
+                "└─..."
+            } else {
+                "`-..."
             };
-            let edge = format!("{edge}{bars}");
-            if self.above.contains(name) {
-                if !self.plain {
-                    let branch = if super::unicode() {
-                        "└─..."
-                    } else {
-                        "`-..."
-                    };
-                    self.out += &format!("  {edge}{branch}\n");
-                }
-                continue;
-            }
-            self.below(manager, name, &edge)?;
+            self.out += &format!("  {edge}{branch}\n");
         }
         self.above.pop();
+        if self.plain {
+            self.followed.insert(name.into());
+        }
         Ok(())
     }
 
@@ -181,7 +182,7 @@ pub fn dependencies(o: &Options, words: &[&str]) -> Did<u8> {
             || !o.states.is_empty()
             || o.output.starts_with("json"),
         above: Vec::new(),
-        listed: HashSet::new(),
+        followed: HashSet::new(),
         out: String::new(),
     };
     for (n, name) in names.iter().enumerate() {
@@ -190,6 +191,7 @@ pub fn dependencies(o: &Options, words: &[&str]) -> Did<u8> {
         }
         tree.out += &format!("{}\n", safe(name));
         tree.above.clear();
+        tree.followed.clear();
         tree.below(&mut manager, name, "")?;
     }
     page(o, &tree.out)?;

@@ -228,6 +228,20 @@ pub fn print_json(o: &Options, rows: &[Vec<(&str, Json)>]) -> Did<u8> {
     Ok(0)
 }
 
+/// Names with values, as one object.
+pub fn print_object(o: &Options, pairs: &[(&str, Json)]) -> Did<u8> {
+    let (line, deep, colon) = match &*o.output {
+        "json-pretty" => ("\n", "\t", " : "),
+        _ => ("", "", ":"),
+    };
+    let pairs = pairs
+        .iter()
+        .map(|(name, value)| format!("{deep}{}{colon}{value}", Json::from(*name)));
+    let pairs = pairs.collect::<Vec<_>>().join(&format!(",{line}"));
+    page(o, &format!("{{{line}{pairs}{line}}}\n"))?;
+    Ok(0)
+}
+
 /// A table with the count below it, and what else there is.
 fn show(o: &Options, heads: &[&str], right: &[usize], rows: &[Vec<String>], what: &str) -> Did<u8> {
     let mut out = Vec::new();
@@ -260,12 +274,12 @@ pub fn units(o: &Options, words: &[&str]) -> Did<u8> {
         let names = manager.names(o, words, "service")?;
         manager.with_dependencies(o, names)?
     } else {
-        let meant = words.iter().map(|word| super::meant(o, word, "service"));
-        meant.collect()
+        words.iter().map(|&word| word.to_owned()).collect()
     };
     let mut found = manager.units(&o.states, &patterns)?;
     found.retain(|row| shown(o, row));
     found.sort_by(order);
+    let jobs = found.iter().any(|row| row.job > 0);
     if json(o) {
         let row = |row: &Row| {
             let mut fields = vec![
@@ -274,7 +288,7 @@ pub fn units(o: &Options, words: &[&str]) -> Did<u8> {
                 ("active", Json::from(&*row.active)),
                 ("sub", Json::from(&*row.sub)),
             ];
-            if row.job > 0 {
+            if jobs {
                 fields.push(("job", Json::from(&*row.job_type)));
             }
             fields.push(("description", Json::from(&*row.description)));
@@ -282,7 +296,6 @@ pub fn units(o: &Options, words: &[&str]) -> Did<u8> {
         };
         return print_json(o, &found.iter().map(row).collect::<Vec<_>>());
     }
-    let jobs = found.iter().any(|row| row.job > 0);
     let paint = super::status::Paint::new();
     let mark = |row: &Row| {
         let bad = ["not-found", "bad-setting", "error", "masked"].contains(&&*row.load);
@@ -405,7 +418,10 @@ fn fit(o: &Options, rows: &mut [Vec<String>], heads: &[&str], edge: usize) {
 /// The units of one type with their properties, for the lists of what they do.
 fn typed(o: &Options, words: &[&str], kind: &str) -> Did<(Manager, Vec<Row>)> {
     let mut manager = Manager::open(o)?;
-    let meant = words.iter().map(|word| super::meant(o, word, kind));
+    let meant = words.iter().map(|&word| match super::is_glob(word) {
+        true => word.to_owned(),
+        false => super::meant(o, word, kind),
+    });
     let mut found = manager.units(&o.states, &meant.collect::<Vec<_>>())?;
     found.retain(|row| row.kind() == kind && shown(o, row));
     found.sort_by(order);
@@ -447,7 +463,17 @@ fn watched(o: &Options, words: &[&str], kind: &str, property: &str) -> Did<Vec<[
             rows.push([safe(&what), how, safe(&unit.name), triggers.clone()]);
         }
     }
-    rows.sort_by(|a, b| (&a[0], &a[1], &a[2]).cmp(&(&b[0], &b[1], &b[2])));
+    // Paths come after everything else, in the order of their parts.
+    let key = |row: &[String; 4]| {
+        let parts = row[0].split('/').map(str::to_owned).collect::<Vec<_>>();
+        (
+            row[0].starts_with('/'),
+            parts,
+            row[1].clone(),
+            row[2].clone(),
+        )
+    };
+    rows.sort_by_key(key);
     Ok(rows)
 }
 
@@ -624,24 +650,10 @@ pub fn jobs(o: &Options, words: &[&str]) -> Did<u8> {
         Ok(found) => job_rows(&found),
         Err(e) => return refused("Failed to list jobs", &e),
     };
-    let patterns: Vec<_> = words
-        .iter()
-        .map(|w| super::meant(o, w, "service"))
-        .collect();
-    let wanted = |unit: &str| patterns.iter().any(|pattern| super::matches(pattern, unit));
-    found.retain(|(_, unit, ..)| patterns.is_empty() || wanted(unit));
+    let wanted = |unit: &str| words.iter().any(|pattern| super::matches(pattern, unit));
+    found.retain(|(_, unit, ..)| words.is_empty() || wanted(unit));
     found.sort();
-    if json(o) {
-        let row = |(id, unit, kind, state): &(u64, String, String, String)| {
-            vec![
-                ("job", Json::number(id)),
-                ("unit", Json::from(&**unit)),
-                ("type", Json::from(&**kind)),
-                ("state", Json::from(&**state)),
-            ]
-        };
-        return print_json(o, &found.iter().map(row).collect::<Vec<_>>());
-    }
+
     if found.is_empty() {
         let which = if words.is_empty() {
             "running"
@@ -653,41 +665,41 @@ pub fn jobs(o: &Options, words: &[&str]) -> Did<u8> {
         }
         return Ok(0);
     }
-    let rows = found.iter().map(|(id, unit, kind, state)| {
-        vec![id.to_string(), safe(unit), kind.clone(), state.clone()]
-    });
-    let rows: Vec<_> = rows.collect();
-    let mut out = Vec::new();
-    let heads = ["JOB", "UNIT", "TYPE", "STATE"];
-    if table(&mut out, legend(o).then_some(&heads), &[], &rows).is_err() {
-        return Err(1);
-    }
-    let text = String::from_utf8_lossy(&out).into_owned();
-    let skip = usize::from(legend(o));
-    let mut all = String::new();
-    for (n, line) in text.lines().enumerate() {
-        all += line;
-        all.push('\n');
-        let Some((id, ..)) = n.checked_sub(skip).and_then(|n| found.get(n)) else {
-            continue;
-        };
+    /// Takes the columns of a tab, until the table has its widths.
+    const TAB: &str = "\u{1}\u{1}\u{1}\u{1}\u{1}\u{1}\u{1}\u{1}";
+    let mut rows = Vec::new();
+    for (id, unit, kind, state) in &found {
+        rows.push(vec![
+            id.to_string(),
+            safe(unit),
+            kind.clone(),
+            state.clone(),
+        ]);
         for (wanted, method, word) in [
-            (o.after, "GetJobAfter", "waiting for job"),
-            (o.before, "GetJobBefore", "blocking job"),
+            (o.before, "GetJobBefore", "waiting for job"),
+            (o.after, "GetJobAfter", "blocking job"),
         ] {
+            if !wanted {
+                continue;
+            }
             let id = u32::try_from(*id).unwrap_or(0);
-            let found = if wanted {
-                manager.call(method, vec![id.into()]).unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            for (id, unit, kind, _) in job_rows(&found) {
+            let others = manager.call(method, vec![id.into()]).unwrap_or_default();
+            for (id, unit, kind, _) in job_rows(&others) {
                 let branch = if super::unicode() { "└─" } else { "`-" };
-                all += &format!("{branch} {word} {id} ({}/{kind})\n", safe(&unit));
+                let what = format!("{TAB}{word} {id} ({}/{kind})", safe(&unit));
+                rows.push(vec![branch.into(), what, "-".into(), "-".into()]);
             }
         }
     }
-    if legend(o) {
+    let mut out = Vec::new();
+    let heads = ["JOB", "UNIT", "TYPE", "STATE"];
+    // As JSON is asked for, only the head and the count are left out.
+    let legend = legend(o) && !json(o);
+    if table(&mut out, legend.then_some(&heads), &[], &rows).is_err() {
+        return Err(1);
+    }
+    let mut all = String::from_utf8_lossy(&out).replace(TAB, "\t");
+    if legend {
         all += &format!("\n{} jobs listed.\n", found.len());
     }
     page(o, &all)?;
@@ -726,7 +738,12 @@ pub fn machines(o: &Options, words: &[&str]) -> Did<u8> {
         );
     }
     let paint = super::status::Paint::new();
-    let mark = if o.plain { "" } else { super::dot() };
+    // Only a machine where something is wrong has a sign.
+    let mark = match () {
+        () if o.plain => "",
+        () if state == "running" => " ",
+        () => super::dot(),
+    };
     let gap = if o.plain { "" } else { " " };
     let row = vec![
         format!("{mark}{gap}{name}"),
@@ -742,13 +759,8 @@ pub fn machines(o: &Options, words: &[&str]) -> Did<u8> {
         return Err(1);
     }
     let mut text = String::from_utf8_lossy(&out).into_owned();
-    if paint.on() && !mark.is_empty() {
-        let state = if state == "running" {
-            "active"
-        } else {
-            "failed"
-        };
-        text = text.replacen(mark, &paint.state(state, mark), 1);
+    if paint.on() && !mark.trim().is_empty() {
+        text = text.replacen(mark, &paint.state("failed", mark), 1);
     }
     if legend(o) {
         text += &format!("\n{} machines listed.\n", rows.len());
@@ -808,7 +820,7 @@ pub fn running(o: &Options) -> Did<u8> {
         }
         Ok(u8::from(state != "running"))
     };
-    if !o.user && o.host.is_none() && (super::offline() || !super::booted()) {
+    if o.root.is_some() || !o.user && o.host.is_none() && !super::booted() {
         return say("offline");
     }
     let mut manager = Manager::open(o)?;

@@ -7,6 +7,7 @@ use super::{
 };
 use crate::safe;
 use bu_dbus::{Bus, Object, Value};
+use bu_json::Json;
 use std::ffi::OsStr;
 
 /// A number for a signal, as decimal, or with 0x as hexadecimal.
@@ -211,11 +212,11 @@ fn held(
 ) -> Did<u8> {
     each(names, |name| {
         let shown = safe(name);
-        if let Err(e) = manager.call("RefUnit", vec![name.into()]) {
+        if let Err(e) = manager.hold(name, true) {
             return refused(format!("Failed to add reference to unit {shown}"), &e);
         }
         let done = work(manager, name);
-        let _ = manager.call("UnrefUnit", vec![name.into()]);
+        let _ = manager.hold(name, false);
         done.or_else(|e| refused(format!("Failed to {verb} unit {shown}"), &e))
     })
 }
@@ -293,8 +294,8 @@ pub fn log(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
 
 pub fn service_log(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     let what = verb.trim_start_matches("service-log-");
+    let name = super::single(o, words[0], "service")?;
     let mut manager = Manager::open(o)?;
-    let name = super::meant(o, words[0], "service");
     let own = match manager.unit_properties(&name) {
         Ok(own) => own,
         Err(e) => return refused("Failed to get properties", &e),
@@ -377,6 +378,11 @@ pub fn environment(o: &Options) -> Did<u8> {
         Ok(found) => found,
         Err(e) => return refused("Failed to get environment", &e),
     };
+    if o.output.starts_with("json") {
+        let pairs = found.words().into_iter().filter_map(|w| w.split_once('='));
+        let pairs = pairs.map(|(name, value)| (name, Json::from(value)));
+        return super::lists::print_object(o, &pairs.collect::<Vec<_>>());
+    }
     let lines = found.words().into_iter().map(assignment);
     let lines: String = lines.map(|line| line + "\n").collect();
     super::page(o, &lines)?;
@@ -453,7 +459,7 @@ pub fn import_environment(o: &Options, words: &[&str]) -> Did<u8> {
 }
 
 pub fn bind(o: &Options, words: &[&str]) -> Did<u8> {
-    let name = super::meant(o, words[0], "service");
+    let name = super::single(o, words[0], "service")?;
     let from = words[1];
     let to = words.get(2).copied().unwrap_or(from);
     let mut manager = Manager::open(o)?;
@@ -472,7 +478,7 @@ pub fn bind(o: &Options, words: &[&str]) -> Did<u8> {
 }
 
 pub fn mount_image(o: &Options, words: &[&str]) -> Did<u8> {
-    let name = super::meant(o, words[0], "service");
+    let name = super::single(o, words[0], "service")?;
     let from = words[1];
     let to = words.get(2).copied().unwrap_or(from);
     // PARTITION:OPTIONS for one partition, and options alone for the first one.

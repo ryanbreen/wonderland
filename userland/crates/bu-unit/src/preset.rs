@@ -55,9 +55,15 @@ impl Presets {
 
 /// A line that says something, or None.
 fn line(text: &str) -> Option<(String, Rule)> {
-    let mut words = text.split_ascii_whitespace();
-    let verb = words.next()?;
-    let unit = words.next()?;
+    let (verb, rest) = text.split_once(|c: char| c.is_ascii_whitespace())?;
+    let rest = rest.trim();
+    // Only `enable` takes more than one word after it.
+    let mut words = rest.split_ascii_whitespace();
+    let unit = if verb == "enable" {
+        words.next()?
+    } else {
+        rest
+    };
     let named: Vec<_> = words.map(str::to_owned).collect();
     let rule = match verb {
         "enable" => {

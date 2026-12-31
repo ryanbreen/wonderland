@@ -163,7 +163,7 @@ impl Units {
     }
 
     /// All units with their states and presets, by type and name.
-    pub fn list(&self) -> Vec<(Name, State, Option<Rule>)> {
+    pub fn list(&self, wanted: impl Fn(&str) -> bool) -> Vec<(Name, State, Option<Rule>)> {
         let links = self.links();
         let presets = self.presets();
         let mut seen = HashSet::new();
@@ -177,7 +177,7 @@ impl Units {
                 if !self.metadata(&path).is_ok_and(|data| !data.is_dir()) {
                     continue;
                 }
-                if !seen.insert(name.clone()) {
+                if !wanted(name.as_str()) || !seen.insert(name.clone()) {
                     continue;
                 }
                 let state = match self.state_by(&name, &links) {

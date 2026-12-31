@@ -42,7 +42,15 @@ fn units(o: &Options, what: &str) -> Did<Units> {
         (Some(_), Scope::User) => Err(Problem::Argument),
         (root, scope) => Units::new(root.as_deref(), scope),
     };
-    units.or_else(|e| fail(format!("Failed to {what}: {}", shown(&e))))
+    units.or_else(|e| {
+        let why = shown(&e);
+        // Only what was to change something ends with a dot.
+        let end = if what.starts_with("get ") { "" } else { "." };
+        fail(format!(
+            "Failed to {what}: {}{end}",
+            why.trim_end_matches('.')
+        ))
+    })
 }
 
 fn shown(problem: &Problem) -> String {
@@ -70,7 +78,10 @@ pub fn run(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
 fn meant(o: &Options, verb: &str, words: &[&str], kind: &str) -> Did<Vec<String>> {
     let mut names = Vec::new();
     for word in words {
-        if word.contains('/') {
+        if kind == "target" && word.is_empty() {
+            return fail("Failed to mangle unit name: Invalid argument");
+        }
+        if word.contains('/') && kind != "target" {
             let path = absolute(word);
             if verb == "disable" {
                 bu_sys::eprintln!("Warning: Can't execute disable on the unit file path. Proceeding with the unit name.");
@@ -83,6 +94,8 @@ fn meant(o: &Options, verb: &str, words: &[&str], kind: &str) -> Did<Vec<String>
         if is_glob(word) && !o.quiet {
             let as_what = if verb.starts_with("add-") && kind == "target" {
                 "as target".to_owned()
+            } else if verb == "is-enabled" {
+                "to check".to_owned()
             } else {
                 format!("to {verb}")
             };
@@ -368,6 +381,7 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
         "enable" => "start",
         "disable" | "mask" => "stop",
         "reenable" => "try-restart",
+        _ if o.now => return alone(verb),
         _ => return Ok(0),
     };
     if !o.now {
@@ -375,6 +389,14 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     }
     let names: Vec<_> = names.iter().map(|name| last(name).to_owned()).collect();
     act::now(o, &mut manager, then, &names)
+}
+
+/// What --now does for the other verbs.
+fn alone(verb: &str) -> Did<u8> {
+    if ["preset-all", "set-default", "add-wants", "add-requires"].contains(&verb) {
+        return Ok(0);
+    }
+    fail("--now can only be used with verb enable, disable, reenable, or mask.")
 }
 
 /// The same with the files alone.
@@ -427,7 +449,10 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
             _ => {}
         }
     }
-    if o.now && (hangers || verb == "mask") {
+    if o.now && !hangers && verb != "mask" {
+        return alone(verb);
+    }
+    if o.now {
         return fail("--now cannot be used when systemd is not running or in conjunction with --root=/--global, refusing.");
     }
     Ok(0)
@@ -479,7 +504,7 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
         fail(format!(
             "Failed to get unit file state for {}: {}",
             safe(name),
-            safe(&why.to_string())
+            safe(why.to_string().trim_end_matches('.'))
         ))
     };
     let files = direct(o);
@@ -541,14 +566,18 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
 }
 
 fn list(o: &Options, words: &[&str]) -> Did<u8> {
-    let patterns = words.iter().map(|word| super::meant(o, word, "service"));
-    let patterns: Vec<_> = patterns.collect();
+    let patterns: Vec<_> = words.iter().map(|&word| word.to_owned()).collect();
     let what = "Failed to get unit file list";
+    let fits = |name: &str| {
+        let kind = name.rsplit('.').next().unwrap_or_default();
+        (o.types.is_empty() || o.types.iter().any(|t| t == kind))
+            && (patterns.is_empty() || patterns.iter().any(|p| matches(p, name)))
+    };
     // The name, the state, and what a preset says, if one can say anything.
     let mut found: Vec<(String, String, Option<String>)> = Vec::new();
     if direct(o) {
         let units = units(o, "get unit file list")?;
-        for (name, state, rule) in units.list() {
+        for (name, state, rule) in units.list(fits) {
             let rule = rule.map(|rule| rule.name().to_owned());
             found.push((name.to_string(), state.name().into(), rule));
         }
@@ -577,12 +606,8 @@ fn list(o: &Options, words: &[&str]) -> Did<u8> {
             found.push((name.into(), state.into(), rule));
         }
     }
-    found.retain(|(name, state, _)| {
-        let kind = name.rsplit('.').next().unwrap_or_default();
-        (o.types.is_empty() || o.types.iter().any(|t| t == kind))
-            && (o.states.is_empty() || o.states.contains(state))
-            && (patterns.is_empty() || patterns.iter().any(|p| matches(p, name)))
-    });
+    found
+        .retain(|(name, state, _)| fits(name) && (o.states.is_empty() || o.states.contains(state)));
     found.sort_by(|a, b| lists::by_name(&a.0, &b.0));
     if o.output.starts_with("json") {
         let row = |(name, state, rule): &(String, String, Option<String>)| {
