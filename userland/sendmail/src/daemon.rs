@@ -2,6 +2,7 @@
 //! the rights of root, and delivers what they leave in the queue.
 use crate::{
     address, exchange,
+    filter::{self, Filters},
     link::{Link, Own},
     logins::{self, Guard, Logins},
     options::{Options, Run},
@@ -11,7 +12,7 @@ use crate::{
     rules::{Port, Rules},
     sasl::Way,
     said,
-    session::{self, House},
+    session::{self, Ends, House},
     settings::Settings,
     Service,
 };
@@ -215,7 +216,7 @@ fn deliver(set: &Options, ids: &[String], all: bool) {
         Err(e) => return log(&set.tag, &format!("the queue waits: {}", bu_diag::file_error(&e))),
     };
     for id in ids {
-        service.one(id);
+        service.one(id, false);
     }
     service.close();
     if all {
@@ -535,6 +536,9 @@ fn guest(
     let policy = Policy::read();
     let queue = queue(set);
     let door = guard(set, &rules, port, ip, held, &end)?;
+    // Root can reach a filter whose socket is closed to others.
+    let filters = rules.filters(port).map_err(|why| said(why, 78))?;
+    let filters = Filters::open(&filters, &rules.macros);
     receiver(&queue)?;
     if port.tls {
         link.limit = rules.command;
@@ -546,7 +550,13 @@ fn guest(
         policy,
         queue: &queue,
         near: client.local_addr().ok().map(|near| near.ip().to_canonical()),
+        ends: Ends {
+            port: port.name.clone(),
+            near: port.number,
+            far: client.peer_addr().map_or(0, |far| far.port()),
+        },
         door,
+        filters: RefCell::new(filters),
         own: own.filter(|_| port.upgrade),
         tag: &set.tag,
         accepted: &|id| {
@@ -614,6 +624,8 @@ pub fn stand(set: &Options) -> io::Result<u8> {
     }
     drop(client);
     let rules = rules(set)?;
+    let filters = filter::chosen(&rules.filters, &rules.order).map_err(|why| said(why, 78))?;
+    let filters = Filters::open(&filters, &rules.macros);
     let service = Service::new(set)?;
     let mut link = Link::new(Box::new(input), Box::new(output));
     let house = House {
@@ -621,13 +633,15 @@ pub fn stand(set: &Options) -> io::Result<u8> {
         rules: &rules,
         policy: Ok(Policy::default()),
         near: None,
+        ends: Ends::default(),
         door: session::Door::default(),
+        filters: RefCell::new(filters),
         queue: &service.queue,
         own: None,
         tag: &set.tag,
         accepted: &|id| {
             if !set.wait {
-                service.one(id);
+                service.one(id, false);
             }
             Ok(())
         },

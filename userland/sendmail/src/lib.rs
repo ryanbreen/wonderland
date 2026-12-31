@@ -5,6 +5,7 @@
 mod address;
 mod daemon;
 mod exchange;
+mod filter;
 mod link;
 mod local;
 mod logins;
@@ -808,6 +809,7 @@ impl Service {
             // Nobody waits for a report.
             warned: true,
             owed: Vec::new(),
+            held: None,
         };
         loop {
             let settled = self.attempt(&own, self.expand(&own), &mut text);
@@ -1060,6 +1062,7 @@ impl Service {
             reason: String::new(),
             warned: false,
             owed: Vec::new(),
+            held: None,
         };
         let lost = hops > self.rules.hops;
         if set.wait && !lost {
@@ -1151,15 +1154,36 @@ impl Service {
             let path = self.queue.directory.join(id);
             let place = format!("(sequence {} of {})", i + 1, ids.len());
             self.say(format_args!("\nRunning {} {place}", path.display()));
-            self.one(id);
+            self.one(id, run.held);
         }
         self.close();
         Ok(())
     }
 
-    /// Try one message of the queue, if nobody else does.
-    fn one(&self, id: &str) {
+    /// Hold the messages of the queue that the run would take, or let them go.
+    fn hold(&self, run: &Run, reason: Option<&str>) -> io::Result<()> {
+        let ids = match self.queue.list() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
+        };
+        for id in ids {
+            // One that somebody works on is on its way already.
+            let Some((mut envelope, _, _lock)) = self.queue.take(&id)? else {
+                continue;
+            };
+            if run.takes(&envelope) && envelope.held.as_deref() != reason {
+                envelope.held = reason.map(String::from);
+                self.queue.write(&envelope)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Try one message of the queue, if nobody else does. One that is held goes only if that is
+    /// what the run is for.
+    fn one(&self, id: &str, held: bool) {
         let done = match self.queue.take(id) {
+            Ok(Some((envelope, ..))) if envelope.held.is_some() != held => Ok(()),
             Ok(Some((envelope, message, _held))) => self.again(envelope, message),
             Ok(None) => Ok(()),
             // Somebody else was faster.
@@ -1252,7 +1276,9 @@ impl Service {
             ids => ids.map_err(|e| address::named(&self.queue.directory, &e))?,
         };
         // One that cannot be read is shown with the reason.
-        let chosen = |id: &String| run.is_none_or(|run| self.queue.envelope(id).map_or(true, |one| run.takes(&one)));
+        let all = Run::default();
+        let run = run.unwrap_or(&all);
+        let chosen = |id: &String| self.queue.envelope(id).map_or(true, |one| run.takes(&one));
         ids.retain(chosen);
         let mut out = bu_sys::stdout();
         if ids.is_empty() {
@@ -1284,6 +1310,9 @@ impl Service {
                 "{id}{busy}{size:>8} {date} <{}>",
                 shown(&envelope.sender)
             )?;
+            if let Some(reason) = &envelope.held {
+                writeln!(out, "     QUARANTINE: {reason}")?;
+            }
             if !envelope.reason.is_empty() {
                 writeln!(out, "{:17}({})", "", envelope.reason)?;
             }
@@ -1512,11 +1541,15 @@ fn has_two(set: &Options) -> bool {
     !set.chosen && set.queue.is_none() && Path::new(queue::SERVER).is_dir()
 }
 
-/// Run the queue, and that of the mail server as well when root does it.
+/// Run the queue, and that of the mail server as well when root does it. With -Q nothing is sent.
 fn run_all(set: &Options, run: &Run) -> io::Result<()> {
-    Service::new(set)?.run(run)?;
+    let work = |service: Service| match &set.hold {
+        Some(reason) => service.hold(run, reason.as_deref()),
+        None => service.run(run),
+    };
+    work(Service::new(set)?)?;
     if has_two(set) && bu_sys::user_ids().0 == 0 {
-        Service::server(set)?.run(run)?;
+        work(Service::server(set)?)?;
     }
     Ok(())
 }
@@ -1528,6 +1561,9 @@ fn start(argv: Vec<OsString>) -> io::Result<u8> {
     if let Some(name) = &set.login {
         let settings = Settings::read(set.settings.as_deref())?;
         return logins::add(name, settings.people.as_deref());
+    }
+    if set.hold.is_some() && !matches!((set.mode, &set.run), (Mode::Deliver, Some(Run { every: None, .. }))) {
+        return Err(usage("-Q needs -q, and what follows it, to name the messages".into()));
     }
     match set.mode {
         Mode::Aliases => count_aliases(set.aliases.as_deref()),

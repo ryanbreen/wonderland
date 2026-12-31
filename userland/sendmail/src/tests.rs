@@ -121,6 +121,7 @@ fn envelope(to: &[&str], notify: Option<&str>, age: i64) -> Envelope {
         reason: String::new(),
         warned: false,
         owed: Vec::new(),
+        held: None,
     }
 }
 

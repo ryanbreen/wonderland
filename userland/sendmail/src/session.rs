@@ -2,6 +2,7 @@
 use crate::{
     address::{Recipient, Site},
     exchange::{self, Said},
+    filter::{self, Change, Field, Filters, Look},
     link::{Body, Link, Odd, Own, Trouble},
     logins::{self, Answer, Guard},
     message, moment, options,
@@ -41,6 +42,14 @@ pub struct Door {
     pub guard: RefCell<Option<Guard>>,
 }
 
+/// Where the client came to, and its own port.
+#[derive(Default)]
+pub struct Ends {
+    pub port: String,
+    pub near: u16,
+    pub far: u16,
+}
+
 /// What the server knows before the first word.
 pub struct House<'a> {
     pub site: &'a Site,
@@ -49,12 +58,24 @@ pub struct House<'a> {
     pub queue: &'a Queue,
     /// The address that the client reached.
     pub near: Option<IpAddr>,
+    pub ends: Ends,
     pub door: Door,
+    pub filters: RefCell<Filters>,
     /// The certificate for STARTTLS.
     pub own: Option<Rc<Own>>,
     pub tag: &'a str,
     /// Hand on a message that is in the queue now.
     pub accepted: &'a dyn Fn(&str) -> io::Result<()>,
+}
+
+/// What the filters can ask about, besides what the session knows.
+#[derive(Default)]
+struct About {
+    /// The mailer, the host, and the address of a recipient.
+    to: Option<[Vec<u8>; 3]>,
+    /// The Message-Id field, and the size of the message.
+    key: Option<Vec<u8>>,
+    size: Option<u64>,
 }
 
 /// Why a connection is over.
@@ -85,14 +106,37 @@ impl From<io::Error> for End {
 
 /// The message that a client is about to send.
 struct Letter {
+    id: String,
     sender: Vec<u8>,
     recipients: Vec<Recipient>,
     headers: Option<bool>,
     key: Vec<u8>,
-    /// Take the message, and forget it.
+    /// Take the message, and forget it, because all of its recipients want that, or a filter.
     discard: bool,
+    dropped: bool,
+    /// How many recipients were refused.
+    bad: usize,
     /// Why nobody of this sender's gets in, once that is known.
     known: Option<Result<(), Reply>>,
+}
+
+impl Letter {
+    /// What the sender wants of the reports.
+    fn wish(&mut self, name: &[u8], value: &[u8]) -> Result<(), Reply> {
+        match (name, value.to_ascii_uppercase().as_slice()) {
+            (b"RET", b"FULL") => self.headers = Some(false),
+            (b"RET", b"HDRS") => self.headers = Some(true),
+            (b"RET", _) => {
+                let text = format!("5.5.4 Bad argument \"{}\" to RET", clean(value));
+                return Err(no(501, &text));
+            }
+            _ if value.is_empty() || value.len() > 100 || !options::xtext(value) => {
+                return Err(no(501, "5.5.4 Syntax error in ENVID parameter value"));
+            }
+            _ => self.key = value.to_vec(),
+        }
+        Ok(())
+    }
 }
 
 struct Session<'a> {
@@ -103,8 +147,11 @@ struct Session<'a> {
     /// What the client calls itself, and whether it did so with EHLO.
     hello: Option<Vec<u8>>,
     modern: bool,
-    /// Who logged in.
+    /// Who logged in, and how.
     login: Option<String>,
+    way: &'static str,
+    /// What the filters answer to everything that this client wants.
+    barred: Option<Reply>,
     letter: Option<Letter>,
     wrong: usize,
     strangers: usize,
@@ -126,6 +173,8 @@ pub fn serve(house: &House<'_>, peer: Peer, link: &mut Link) {
         hello: None,
         modern: false,
         login: None,
+        way: "",
+        barred: None,
         letter: None,
         wrong: 0,
         strangers: 0,
@@ -133,6 +182,7 @@ pub fn serve(house: &House<'_>, peer: Peer, link: &mut Link) {
     if let Err(End::Said(code, text)) = session.talk() {
         let _ = session.say(code, &text);
     }
+    house.filters.take().close();
     link.close();
 }
 
@@ -162,7 +212,11 @@ impl Session<'_> {
         let host = clean(&self.house.site.host);
         let date = moment(seconds(), DATE, false).unwrap_or_default();
         let version = env!("CARGO_PKG_VERSION");
-        self.say(220, &format!("{host} ESMTP Wonderland sendmail {version}; {date}"))?;
+        self.meet()?;
+        match &self.barred {
+            Some(reply) if reply.code >= 500 => self.say(554, &format!("{host} ESMTP not accepting messages"))?,
+            _ => self.say(220, &format!("{host} ESMTP Wonderland sendmail {version}; {date}"))?,
+        }
         let mut text = Vec::new();
         self.link.end = Instant::now() + STAY;
         loop {
@@ -176,18 +230,19 @@ impl Session<'_> {
             let (verb, rest) = (line[..end].to_ascii_uppercase(), line[end..].trim_ascii());
             match verb.as_slice() {
                 b"HELO" | b"EHLO" => self.hello(&verb, rest)?,
+                b"MAIL" | b"RCPT" | b"DATA" if self.barred.is_some() => {
+                    self.wrong += 1;
+                    let reply = self.barred.clone();
+                    reply.map_or(Ok(()), |reply| self.deny(&reply, ""))?;
+                }
                 b"MAIL" => match self.mail(rest) {
-                    Ok(letter) => {
-                        let sender = clean(&letter.sender);
-                        self.letter = Some(letter);
-                        self.say(250, &format!("2.1.0 <{sender}>... Sender ok"))?;
-                    }
+                    Ok(letter) => self.begin(letter, rest)?,
                     Err(reply) => self.refuse(&reply)?,
                 },
                 b"RCPT" => self.recipient(rest)?,
                 b"DATA" => self.data()?,
                 b"RSET" => {
-                    self.letter = None;
+                    self.drop_letter();
                     self.say(250, "2.0.0 Reset state")?;
                 }
                 b"NOOP" => self.say(250, "2.0.0 OK")?,
@@ -212,7 +267,12 @@ impl Session<'_> {
                 _ => {
                     self.wrong += 1;
                     let verb = clean(&line);
-                    self.say(500, &format!("5.5.1 Command unrecognized: \"{verb}\""))?;
+                    let usual = no(500, &format!("5.5.1 Command unrecognized: \"{verb}\""));
+                    let letter = self.letter.take();
+                    let verdict = self.ask(letter.as_ref(), &About::default(), |all, look| all.unknown(&line, look));
+                    self.letter = letter;
+                    let reply = if let filter::Verdict::No(reply) = verdict { reply } else { usual };
+                    self.deny(&reply, "")?;
                 }
             }
             if self.wrong > WRONG {
@@ -220,6 +280,171 @@ impl Session<'_> {
                 return Err(End::Said(421, text.into()));
             }
         }
+    }
+
+    /// Ask the filters something.
+    fn ask<T>(&self, letter: Option<&Letter>, about: &About, what: impl FnOnce(&mut Filters, Look<'_>) -> T) -> T {
+        let mut filters = self.house.filters.take();
+        let done = what(&mut filters, &|name| self.value(name, letter, about));
+        for text in filters.troubles() {
+            self.log(&text);
+        }
+        self.house.filters.replace(filters);
+        done
+    }
+
+    /// What a macro of the original stands for (the Installation and Operation Guide, section 5.2).
+    fn value(&self, name: &str, letter: Option<&Letter>, about: &About) -> Option<String> {
+        let text = |text: &[u8]| Some(clean(text));
+        let peer = &self.peer;
+        let bare = |ip: IpAddr| match ip {
+            IpAddr::V4(ip) => ip.to_string(),
+            IpAddr::V6(ip) => format!("IPv6:{ip}"),
+        };
+        let part = |at: usize| about.to.as_ref().map(|to| clean(&to[at]));
+        let from = |at: usize| letter.map(|letter| clean(&self.mailer(&letter.sender)[at]));
+        let (version, suite) = self.link.agreed().unzip();
+        let count = |count: usize| Some(count.to_string());
+        match name {
+            "j" => text(&self.house.site.host),
+            "_" => Some(peer.shown()),
+            "b" => moment(seconds(), DATE, false).ok(),
+            "f" => letter.and_then(|letter| text(&letter.sender)),
+            "i" => letter.map(|letter| letter.id.clone()),
+            "r" => Some(self.protocol().into()),
+            "s" => self.hello.as_deref().and_then(text),
+            "v" => Some(env!("CARGO_PKG_VERSION").into()),
+            "{daemon_name}" => Some(self.house.ends.port.clone()),
+            "{daemon_addr}" | "{if_addr}" => self.house.near.map(bare),
+            "{daemon_port}" if self.house.ends.near > 0 => count(self.house.ends.near.into()),
+            "{if_name}" => text(&self.house.site.host),
+            "{client_addr}" => peer.ip.map(bare),
+            "{client_port}" if peer.ip.is_some() => count(self.house.ends.far.into()),
+            "{client_name}" => text(&self.known()),
+            "{client_ptr}" => peer.name.clone().or_else(|| peer.ip.map(|ip| literal(ip).into_bytes())).as_deref().and_then(text),
+            "{client_resolve}" => peer.ip.map(|_| {
+                match (&peer.name, peer.sure) {
+                    (None, _) => "FAIL",
+                    (_, true) => "OK",
+                    _ => "FORGED",
+                }
+                .into()
+            }),
+            "{tls_version}" => version.map(String::from),
+            "{cipher}" => suite.map(String::from),
+            "{cipher_bits}" => suite.map(|suite| if suite.contains("128") { "128" } else { "256" }.into()),
+            "{verify}" => suite.map(|_| "NO".into()),
+            "{auth_type}" => self.login.as_ref().map(|_| self.way.into()),
+            "{auth_authen}" => self.login.as_ref().and_then(|name| text(name.as_bytes())),
+            "{mail_mailer}" => from(0),
+            "{mail_host}" => from(1),
+            "{mail_addr}" => from(2),
+            "{mail_from}" => letter.map(|letter| format!("<{}>", clean(&letter.sender))),
+            "{rcpt_mailer}" => part(0),
+            "{rcpt_host}" => part(1),
+            "{rcpt_addr}" => part(2),
+            "{nrcpts}" => letter.and_then(|letter| count(letter.recipients.len())),
+            "{nbadrcpts}" => letter.and_then(|letter| count(letter.bad)),
+            "{msg_id}" => about.key.as_deref().and_then(text),
+            "{msg_size}" => about.size.map(|size| size.to_string()),
+            _ => None,
+        }
+    }
+    /// The name of the client, or its address when no name is sure.
+    fn known(&self) -> Vec<u8> {
+        match (&self.peer.name, self.peer.ip) {
+            (Some(name), Some(_)) if self.peer.sure => name.clone(),
+            (_, Some(ip)) => literal(ip).into_bytes(),
+            _ => b"localhost".to_vec(),
+        }
+    }
+    /// What the original calls the way to an address: its mailer, its host, and the address there.
+    fn mailer(&self, address: &[u8]) -> [Vec<u8>; 3] {
+        let site = self.house.site;
+        let whole = site.qualify(address);
+        match site.local(&whole) {
+            _ if address.is_empty() => [b"local".to_vec(), Vec::new(), Vec::new()],
+            Some(name) => [b"local".to_vec(), Vec::new(), name.to_vec()],
+            None => {
+                let at = whole.iter().rposition(|&b| b == b'@').map_or(whole.len(), |at| at + 1);
+                [b"esmtp".to_vec(), [&whole[at..], b"."].concat(), whole]
+            }
+        }
+    }
+    /// RFC 3848.
+    fn protocol(&self) -> &'static str {
+        match (self.modern, self.link.is_secure()) {
+            (true, true) if self.login.is_some() => "ESMTPSA",
+            (true, true) => "ESMTPS",
+            (true, false) => "ESMTP",
+            (false, _) => "SMTP",
+        }
+    }
+
+    /// Say no in the words of a filter. `given` is what it is about.
+    fn deny(&mut self, reply: &Reply, given: &str) -> Step {
+        if reply.code == 421 {
+            return Err(End::Said(421, reply.text.replace('\n', " ")));
+        }
+        let mut lines: Vec<String> = reply.text.split('\n').map(String::from).collect();
+        if let ([one], 500.., false) = (&mut lines[..], reply.code, given.is_empty()) {
+            let (status, text) = one.split_once(' ').unwrap_or((one, ""));
+            *one = format!("{status} {given}... {text}");
+        }
+        self.lines(reply.code, &lines)?;
+        Ok(())
+    }
+
+    /// Tell the filters of the client.
+    fn meet(&mut self) -> Step {
+        let name = self.known();
+        let far = self.house.ends.far;
+        let address = self.peer.ip.map(|ip| match ip {
+            IpAddr::V4(ip) => (false, far, ip.to_string()),
+            IpAddr::V6(ip) => (true, far, format!("IPv6:{ip}")),
+        });
+        let address = address.as_ref().map(|(six, port, text)| (*six, *port, &text[..]));
+        let verdict = self.ask(None, &About::default(), |all, look| all.connect(&name, address, look));
+        self.bar(verdict)
+    }
+    /// The filters want nothing of this client if they say so.
+    fn bar(&mut self, verdict: filter::Verdict) -> Step {
+        if let filter::Verdict::No(reply) = verdict {
+            let peer = self.peer.shown();
+            self.log(&format!("refused by a filter: relay={peer}, reply={}", shown(&reply)));
+            self.house.filters.take().close();
+            if reply.code == 421 {
+                return self.deny(&reply, "");
+            }
+            // This is not about one message.
+            let text = reply.text.replace("5.7.1 Command rejected", "5.0.0 Command rejected");
+            self.barred = Some(Reply { text, ..reply });
+        }
+        Ok(())
+    }
+
+    /// The message that the client began, if there is one, is over.
+    fn drop_letter(&mut self) {
+        if self.letter.take().is_some() {
+            self.ask(None, &About::default(), |all, _| all.abort());
+        }
+    }
+
+    /// The server takes this sender. The filters can still say no.
+    fn begin(&mut self, mut letter: Letter, rest: &[u8]) -> Step {
+        let sender = clean(&letter.sender);
+        let words = spoken(rest, b"FROM:");
+        match self.ask(Some(&letter), &About::default(), |all, look| all.mail(&words, look)) {
+            filter::Verdict::No(reply) => {
+                self.wrong += 1;
+                return self.deny(&reply, &format!("<{sender}>"));
+            }
+            filter::Verdict::Discard => letter.dropped = true,
+            filter::Verdict::Go => {}
+        }
+        self.letter = Some(letter);
+        self.say(250, &format!("2.1.0 <{sender}>... Sender ok"))?;
+        Ok(())
     }
 
     /// Answer with a refusal. Each one counts, so that nobody can go on with them for ever.
@@ -237,9 +462,13 @@ impl Session<'_> {
             self.say(501, &format!("5.0.0 {verb} requires domain address"))?;
             return Ok(());
         }
+        self.drop_letter();
         self.hello = Some(name.to_vec());
         self.modern = verb == b"EHLO";
-        self.letter = None;
+        if self.barred.is_none() {
+            let verdict = self.ask(None, &About::default(), |all, look| all.hello(name, look));
+            self.bar(verdict)?;
+        }
         let host = clean(&self.house.site.host);
         let mut lines = vec![format!("{host} Hello {}, pleased to meet you", self.peer.shown())];
         if self.modern {
@@ -285,6 +514,7 @@ impl Session<'_> {
         }
         self.say(220, "2.0.0 Ready to start TLS")?;
         self.link.secure(own).map_err(|_| End::Gone)?;
+        self.drop_letter();
         (self.hello, self.modern, self.letter) = (None, false, None);
         Ok(())
     }
@@ -330,6 +560,7 @@ impl Session<'_> {
             let ask = match answer {
                 Ok(Answer::Ask(ask)) => ask,
                 Ok(Answer::Done(name)) => {
+                    self.way = way.name();
                     let (way, peer) = (way.name(), self.peer.shown());
                     self.log(&format!("login: user={}, mech={way}, relay={peer}", clean(name.as_bytes())));
                     self.login = Some(name);
@@ -395,13 +626,17 @@ impl Session<'_> {
         }
         let (address, words) = path(rest, b"FROM:")?;
         let mut letter = Letter {
+            id: String::new(),
             sender: address,
             recipients: Vec::new(),
             headers: None,
             key: Vec::new(),
             discard: false,
+            dropped: false,
+            bad: 0,
             known: None,
         };
+        letter.id = queue::id(seconds()).map_err(|e| no(451, &format!("4.3.0 {}", bu_diag::file_error(&e))))?;
         let mut size = 0;
         for word in words {
             let (name, value) = pair(word);
@@ -416,23 +651,7 @@ impl Session<'_> {
                     let text = format!("5.5.4 Unknown BODY type {}", clean(value));
                     return Err(no(501, &text));
                 }
-                b"RET" if !rules.privacy.no_receipts => {
-                    letter.headers = match value.to_ascii_uppercase().as_slice() {
-                        b"FULL" => Some(false),
-                        b"HDRS" => Some(true),
-                        _ => {
-                            let text = format!("5.5.4 Bad argument \"{}\" to RET", clean(value));
-                            return Err(no(501, &text));
-                        }
-                    }
-                }
-                b"ENVID" if !rules.privacy.no_receipts => {
-                    if value.is_empty() || value.len() > 100 || !options::xtext(value) {
-                        let text = "5.5.4 Syntax error in ENVID parameter value";
-                        return Err(no(501, text));
-                    }
-                    letter.key = value.to_vec();
-                }
+                b"RET" | b"ENVID" if !rules.privacy.no_receipts => letter.wish(&name, value)?,
                 // Who logged in where the message came from (RFC 4954, section 5). Nothing here
                 // depends on it, and it goes no further.
                 b"AUTH" if !self.house.door.ways.is_empty() && self.link.is_secure() => {
@@ -471,14 +690,33 @@ impl Session<'_> {
         };
         let given = clean(rest.splitn(2, |&b| b == b':').nth(1).unwrap_or(rest).trim_ascii());
         let given = given.split(' ').next().unwrap_or_default().to_string();
-        let done = self.add(&mut letter, rest);
+        let before = letter.recipients.len();
+        let mut done = self.add(&mut letter, rest);
+        let words = spoken(rest, b"TO:");
+        if !words.is_empty() && !letter.dropped && done.as_ref().map_or_else(|reply| reply.code == 550, |()| true) {
+            let address = words[0][1..words[0].len() - 1].to_vec();
+            let mut to = self.mailer(&address);
+            if done.is_err() {
+                letter.bad += 1;
+                to[0] = b"error".to_vec();
+            }
+            let about = About { to: Some(to), ..About::default() };
+            match self.ask(Some(&letter), &about, |all, look| all.recipient(&words, done.is_ok(), look)) {
+                filter::Verdict::No(reply) if reply.code == 421 => return self.deny(&reply, ""),
+                filter::Verdict::No(reply) => {
+                    letter.recipients.truncate(before);
+                    done = Err(reply);
+                }
+                filter::Verdict::Discard => letter.dropped = true,
+                filter::Verdict::Go => {}
+            }
+        }
         self.letter = Some(letter);
         match done {
             Ok(()) => self.say(250, &format!("2.1.5 {given}... Recipient ok"))?,
             Err(reply) => {
-                let (status, text) = reply.text.split_once(' ').unwrap_or((&reply.text, ""));
                 let peer = self.peer.shown();
-                self.log(&format!("refused: to={given}, relay={peer}, reply={reply}"));
+                self.log(&format!("refused: to={given}, relay={peer}, reply={}", shown(&reply)));
                 self.strangers += 1;
                 if self.strangers > self.house.rules.wrong {
                     // Whoever tries many names gets few answers.
@@ -488,7 +726,7 @@ impl Session<'_> {
                 if self.strangers > 1000 {
                     return Err(End::Said(421, "4.7.0 Too many wrong recipients".into()));
                 }
-                self.say(reply.code, &format!("{status} {given}... {text}"))?;
+                self.deny(&reply, &given)?;
             }
         }
         Ok(())
@@ -504,27 +742,7 @@ impl Session<'_> {
         if address.is_empty() {
             return Err(no(553, "5.1.3 User address required"));
         }
-        let (mut notify, mut original) = (None, None);
-        for word in words {
-            let (name, value) = pair(word);
-            match name.as_slice() {
-                b"NOTIFY" if !rules.privacy.no_receipts => {
-                    let wrong = |_| {
-                        let text = format!("5.5.4 Bad argument \"{}\" to NOTIFY", clean(value));
-                        no(501, &text)
-                    };
-                    notify = Some(options::notify(value).map_err(wrong)?);
-                }
-                b"ORCPT" if !rules.privacy.no_receipts => {
-                    if !options::original(value) {
-                        let text = "5.5.4 Syntax error in ORCPT parameter value";
-                        return Err(no(501, text));
-                    }
-                    original = Some(value.to_vec());
-                }
-                _ => return Err(unknown(&name)),
-            }
-        }
+        let (notify, original) = wishes(&words, !rules.privacy.no_receipts)?;
         // The address of this host that the client reached is this host.
         let near = self.house.near.map(|ip| format!("@{}", literal(ip)).into_bytes());
         let address = match near.and_then(|near| address.to_ascii_lowercase().strip_suffix(&near.to_ascii_lowercase()[..]).map(<[u8]>::len)) {
@@ -534,15 +752,12 @@ impl Session<'_> {
         // The one who looks after the mail hears everybody (RFC 5321, section 4.5.1).
         let local = site.local(&address);
         let post = local.is_some_and(|name| name.eq_ignore_ascii_case(b"postmaster"));
-        let mut address = site.qualify(&address);
+        let is_local = local.is_some();
+        let address = self.owner(&address)?;
         let mut keep = true;
-        if post {
-            if !site.has(b"postmaster")? {
-                address = site.qualify(b"root");
-            }
-        } else {
-            keep = self.lets(letter, &address, local.is_some())?;
-            if let Some(name) = local {
+        if !post {
+            keep = self.lets(letter, &address, is_local)?;
+            if let Some(name) = site.local(&address) {
                 if keep && !site.has(name)? {
                     return Err(no(550, "5.1.1 User unknown"));
                 }
@@ -602,29 +817,42 @@ impl Session<'_> {
     }
 
     fn data(&mut self) -> Step {
-        let Some(letter) = self.letter.take() else {
+        let Some(mut letter) = self.letter.take() else {
             self.wrong += 1;
             self.say(503, "5.0.0 Need MAIL command")?;
             return Ok(());
         };
-        if letter.recipients.is_empty() && !letter.discard {
+        if letter.recipients.is_empty() && !letter.discard && !letter.dropped {
             self.letter = Some(letter);
             self.wrong += 1;
             self.say(503, "5.0.0 Need RCPT (recipient)")?;
             return Ok(());
         }
+        if !letter.dropped {
+            match self.ask(Some(&letter), &About::default(), |all, look| all.data(look)) {
+                filter::Verdict::No(reply) => {
+                    self.wrong += 1;
+                    return self.deny(&reply, "");
+                }
+                filter::Verdict::Discard => letter.dropped = true,
+                filter::Verdict::Go => {}
+            }
+        }
         self.say(354, "End data with <CR><LF>.<CR><LF>")?;
         self.link.flush()?;
         self.link.limit = self.house.rules.block;
-        match self.take(letter)? {
+        let taken = self.take(letter)?;
+        // Whoever did not hear the end of it hears that there is none.
+        self.ask(None, &About::default(), |all, _| all.abort());
+        match taken {
             Ok(id) => {
                 self.link.end = Instant::now() + STAY;
                 self.say(250, &format!("2.0.0 {id} Message accepted for delivery"))?;
             }
             Err(reply) => {
                 let peer = self.peer.shown();
-                self.log(&format!("refused: relay={peer}, reply={reply}"));
-                self.say(reply.code, &reply.text)?;
+                self.log(&format!("refused: relay={peer}, reply={}", shown(&reply)));
+                self.deny(&reply, "")?;
             }
         }
         Ok(())
@@ -636,14 +864,8 @@ impl Session<'_> {
         letter.sender = site.qualify(&letter.sender);
         let strict = self.peer.ip.is_some();
         let created = seconds();
-        let id = queue::id(created)?;
-        // RFC 3848.
-        let way = match (self.modern, self.link.is_secure()) {
-            (true, true) if self.login.is_some() => "ESMTPSA",
-            (true, true) => "ESMTPS",
-            (true, false) => "ESMTP",
-            (false, _) => "SMTP",
-        };
+        let id = letter.id.clone();
+        let way = self.protocol();
         let most = match rules.largest {
             0 => u64::MAX,
             most => most,
@@ -689,14 +911,11 @@ impl Session<'_> {
         };
         let mut size = head.len() as u64;
         let mut ended = Ok(());
+        let headers = mail.headers.into_iter().map(|field| Field::new(field, false));
+        let mut fields: Vec<Field> = added.into_iter().map(|field| Field::new(field, true)).chain(headers).collect();
+        let top = top(&fields);
         let saved = Saved::new(false, |out| {
-            for field in added.iter().chain(&mail.headers) {
-                for part in field.split(|&b| b == b'\n') {
-                    out.write_all(part.strip_suffix(b"\r").unwrap_or(part))?;
-                    out.write_all(b"\n")?;
-                }
-            }
-            out.write_all(b"\n")?;
+            out.write_all(&top)?;
             out.write_all(&head[start..])?;
             loop {
                 match body.next(&mut text) {
@@ -732,14 +951,25 @@ impl Session<'_> {
         if hops > rules.hops {
             return Ok(Err(no(554, &format!("5.4.6 Too many hops {hops} ({} max)", rules.hops))));
         }
+        let mut held = None;
+        if !letter.dropped && !letter.recipients.is_empty() {
+            let filtered = self.filter(&mut letter, &mut fields, saved, top.len() as u64, (size, most));
+            match filtered {
+                Ok((text, reason)) => (saved, held) = (text, reason),
+                Err(reply) => return Ok(Err(reply)),
+            }
+        }
         let (from, peer) = (clean(&letter.sender), self.peer.shown());
         let count = letter.recipients.len();
         let user = self.login.as_ref().map(|name| format!(", user={}", clean(name.as_bytes())));
         let user = user.unwrap_or_default();
         self.log(&format!("{id}: from=<{from}>, size={size}, nrcpts={count}, relay={peer}{user}"));
-        if letter.recipients.is_empty() {
+        if letter.recipients.is_empty() || letter.dropped {
             self.log(&format!("{id}: discarded"));
             return Ok(Ok(id));
+        }
+        if let Some(reason) = &held {
+            self.log(&format!("{id}: quarantine={}", clean(reason.as_bytes())));
         }
         let envelope = Envelope {
             id: id.clone(),
@@ -754,6 +984,7 @@ impl Session<'_> {
             reason: String::new(),
             warned: false,
             owed: Vec::new(),
+            held,
         };
         let kept = self.house.queue.keep(&envelope, &mut saved).and_then(|()| (self.house.accepted)(&id));
         Ok(match kept {
@@ -764,6 +995,110 @@ impl Session<'_> {
                 Err(no(451, "4.3.0 the message cannot be kept"))
             }
         })
+    }
+
+    /// Give the message to each filter, and do what they want. `start` is where its text begins. The
+    /// answer has the message again, and why it is to be held, if it is.
+    fn filter(
+        &mut self,
+        letter: &mut Letter,
+        fields: &mut Vec<Field>,
+        mut text: Saved,
+        mut start: u64,
+        (size, most): (u64, u64),
+    ) -> Result<(Saved, Option<String>), Reply> {
+        let count = self.house.filters.borrow().count();
+        let (mut touched, mut held) = (false, None);
+        for at in 0..count {
+            let name = b"message-id:";
+            let key = fields.iter().find(|field| field.text.get(..name.len()).is_some_and(|head| head.eq_ignore_ascii_case(name)));
+            let key = key.map(|field| field.text[name.len()..].trim_ascii().to_vec());
+            let about = About { key, size: Some(size), to: None };
+            let (verdict, work) = self.ask(Some(letter), &about, |all, look| all.message(at, fields, (&mut text, start), most, look));
+            match verdict {
+                filter::Verdict::Go => {}
+                filter::Verdict::No(reply) => return Err(reply),
+                filter::Verdict::Discard => {
+                    letter.dropped = true;
+                    return Ok((text, None));
+                }
+            }
+            if let Some(body) = work.body {
+                (text, start, touched) = (body, 0, true);
+            }
+            let blanks = self.house.filters.borrow().has_blanks(at);
+            for change in work.changes {
+                let done = match change {
+                    Change::Add(..) | Change::Set(..) => {
+                        touched = true;
+                        filter::alter(fields, &change, blanks)
+                    }
+                    Change::To(address, words) => self.more(letter, &address, &words).is_ok(),
+                    Change::NotTo(address) => {
+                        let gone = bare(&address).and_then(|address| self.owner(&address));
+                        letter.recipients.retain(|to| gone.as_ref() != Ok(&to.address));
+                        gone.is_ok()
+                    }
+                    Change::From(address, words) => self.other(letter, &address, &words).is_ok(),
+                    Change::Hold(reason) => {
+                        held = Some(reason);
+                        true
+                    }
+                };
+                if !done {
+                    self.log(&format!("{}: a change that a filter wanted cannot be made", letter.id));
+                }
+            }
+            fields.retain(|field| !field.gone);
+        }
+        if touched {
+            if !filter::fits(fields) {
+                return Err(no(552, "5.6.0 Headers too large"));
+            }
+            let top = top(fields);
+            let whole = Saved::new(false, |out| {
+                out.write_all(&top)?;
+                text.rest(start, out)
+            });
+            text = whole.map_err(|e| no(452, &format!("4.3.1 the message cannot be kept: {}", bu_diag::file_error(&e))))?;
+        }
+        Ok((text, held))
+    }
+    /// The address of this host's own that stands for this one.
+    fn owner(&self, address: &[u8]) -> Result<Vec<u8>, Reply> {
+        let site = self.house.site;
+        let post = site.local(address).is_some_and(|name| name.eq_ignore_ascii_case(b"postmaster"));
+        Ok(match post && !site.has(b"postmaster")? {
+            true => site.qualify(b"root"),
+            false => site.qualify(address),
+        })
+    }
+    /// A filter adds a recipient, which may be anybody.
+    fn more(&self, letter: &mut Letter, address: &[u8], words: &[u8]) -> Result<(), Reply> {
+        let address = self.owner(&bare(address)?)?;
+        if let Some(name) = self.house.site.local(&address) {
+            if !self.house.site.has(name)? {
+                return Err(no(550, "5.1.1 User unknown"));
+            }
+        }
+        let words: Words<'_> = words.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()).collect();
+        let (notify, original) = wishes(&words, true)?;
+        if !address.is_empty() && !letter.recipients.iter().any(|to| to.address == address) {
+            letter.recipients.push(Recipient { notify, original, ..Recipient::new(address, false) });
+        }
+        Ok(())
+    }
+    /// A filter names another sender.
+    fn other(&self, letter: &mut Letter, address: &[u8], words: &[u8]) -> Result<(), Reply> {
+        letter.sender = self.house.site.qualify(&bare(address)?);
+        for word in words.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
+            let (name, value) = pair(word);
+            // The others say how the message came, which is over.
+            if matches!(&name[..], b"RET" | b"ENVID") {
+                letter.wish(&name, value)?;
+            }
+        }
+        Ok(())
     }
 
     fn verify(&mut self, name: &[u8]) -> Step {
@@ -788,6 +1123,24 @@ impl Session<'_> {
         }
         Ok(())
     }
+}
+
+/// The header as the queue has it, with the empty line after it.
+fn top(fields: &[Field]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for field in fields {
+        for part in field.text.split(|&b| b == b'\n') {
+            out.extend(part.strip_suffix(b"\r").unwrap_or(part));
+            out.push(b'\n');
+        }
+    }
+    out.push(b'\n');
+    out
+}
+/// The address that a filter names, in angle brackets or without them.
+fn bare(text: &[u8]) -> Result<Vec<u8>, Reply> {
+    let text = text.trim_ascii();
+    address(text.strip_prefix(b"<").and_then(|text| text.strip_suffix(b">")).unwrap_or(text))
 }
 
 /// The fields that this server puts before the others.
@@ -886,6 +1239,48 @@ fn no(code: u16, text: &str) -> Reply {
 }
 fn unknown(name: &[u8]) -> Reply {
     no(555, &format!("5.5.4 {} parameter unrecognized", clean(name)))
+}
+
+/// A reply that can have several lines, for the log.
+fn shown(reply: &Reply) -> String {
+    clean(format!("{} {}", reply.code, reply.text.replace('\n', " / ")).as_bytes())
+}
+
+/// What a sender wants to hear of a recipient (RFC 3461, section 4).
+fn wishes(words: &[&[u8]], known: bool) -> Result<(Option<String>, Option<Vec<u8>>), Reply> {
+    let (mut notify, mut original) = (None, None);
+    for word in words {
+        let (name, value) = pair(word);
+        match name.as_slice() {
+            b"NOTIFY" if known => {
+                let wrong = |_| {
+                    let text = format!("5.5.4 Bad argument \"{}\" to NOTIFY", clean(value));
+                    no(501, &text)
+                };
+                notify = Some(options::notify(value).map_err(wrong)?);
+            }
+            b"ORCPT" if known => {
+                if !options::original(value) {
+                    let text = "5.5.4 Syntax error in ORCPT parameter value";
+                    return Err(no(501, text));
+                }
+                original = Some(value.to_vec());
+            }
+            _ => return Err(unknown(&name)),
+        }
+    }
+    Ok((notify, original))
+}
+
+/// The address of MAIL or RCPT and its parameters, as the filters get them, or nothing if they are
+/// wrong.
+fn spoken(rest: &[u8], tag: &[u8]) -> Vec<Vec<u8>> {
+    let Ok((address, words)) = path(rest, tag) else {
+        return Vec::new();
+    };
+    let mut out = vec![[b"<", &address[..], b">"].concat()];
+    out.extend(words.into_iter().map(<[u8]>::to_vec));
+    out
 }
 
 /// A parameter of MAIL or RCPT: its name in capitals, and its value.
@@ -1065,6 +1460,8 @@ mod tests {
             own: None,
             tag: "sendmail",
             accepted: &|_| Ok(()),
+            ends: Ends::default(),
+            filters: RefCell::default(),
         };
         let peer = Peer {
             ip: ip.parse().ok(),

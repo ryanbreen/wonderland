@@ -1,6 +1,6 @@
 //! The relay, the certificates, and the logins that the administrator names: a few lines of
 //! /etc/mail/sendmail.cf, and /etc/mail/authinfo.
-use crate::{address::NAMES, options::Options, relay::Reply, rules::Rules, said, shown};
+use crate::{address::NAMES, filter::Filter, options::Options, relay::Reply, rules::Rules, said, shown};
 use bu_tls::{Authorities, Identity};
 use std::{
     ffi::OsStr,
@@ -100,6 +100,12 @@ impl Settings {
                         }
                     }
                 }
+                Some(b'X') => match Filter::parse(rest) {
+                    Ok(filter) => set.rules.filters.push(filter),
+                    Err(why) => {
+                        set.wrong.get_or_insert(why);
+                    }
+                },
                 Some(kind @ (b'C' | b'F')) => {
                     let list = rest.strip_prefix(b"{w}").or_else(|| rest.strip_prefix(b"w"));
                     let list = list.unwrap_or_default();

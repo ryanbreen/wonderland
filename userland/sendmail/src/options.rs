@@ -30,6 +30,8 @@ or else /etc/mail/sendmail.cf does.
   -q[TIME]       try the waiting messages now, or every TIME in the background
   -qI, -qR, -qS  try only those with an ID, a recipient, or a sender like this;
                  with ! before the letter, only the others
+  -qQ[PART]      take only the messages that a filter or -Q holds, for this reason
+  -Q[REASON]     hold the messages that -q names, or without a reason let them go
   -qf            stay in the foreground
   -odb, -odi     deliver at once, as without them; -odq and -odd only queue
   -oeX           on a refusal, mail a report (m, p, or w), do so and end with
@@ -71,15 +73,18 @@ pub struct Run {
     pub every: Option<Duration>,
     /// Stay in the foreground.
     pub here: bool,
+    /// Take the messages that are held, and no others.
+    pub held: bool,
     /// The letter, whether it is an exclusion, and the text to look for.
     only: Vec<(u8, bool, OsString)>,
 }
 impl Run {
     pub fn takes(&self, envelope: &queue::Envelope) -> bool {
-        self.only.iter().all(|(letter, not, part)| {
+        envelope.held.is_some() == self.held && self.only.iter().all(|(letter, not, part)| {
             let found = match letter {
                 b'I' => queue::has(envelope.id.as_bytes(), part),
                 b'S' => queue::has(&envelope.sender, part),
+                b'Q' => queue::has(envelope.held.as_deref().unwrap_or_default().as_bytes(), part),
                 // Only a report is left then, and it is for the sender.
                 _ if envelope.recipients.is_empty() => queue::has(&envelope.sender, part),
                 _ => envelope
@@ -97,6 +102,8 @@ pub struct Options {
     /// --login: whom to give a password for mail.
     pub login: Option<String>,
     pub run: Option<Run>,
+    /// -Q: why to hold the messages of the queue that -q names, or that they can go again.
+    pub hold: Option<Option<String>>,
     pub extract: bool,
     pub ignore_dot: bool,
     pub seven: bool,
@@ -140,6 +147,7 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
         mode,
         login: None,
         run: None,
+        hold: None,
         extract: false,
         ignore_dot: false,
         seven: false,
@@ -212,10 +220,14 @@ pub fn read(argv: &[OsString]) -> io::Result<Option<Options>> {
             }
             // Their values are optional, so they are never the next word.
             if matches!(flag, b'q' | b'd' | b'Q') {
-                if flag != b'q' {
-                    return Err(unsupported(flag, rest));
+                match flag {
+                    b'q' => set.queue_run(rest)?,
+                    b'Q' => {
+                        let reason = String::from_utf8_lossy(rest).replace(char::is_control, " ");
+                        set.hold = Some(Some(reason).filter(|reason| !reason.is_empty()));
+                    }
+                    _ => return Err(unsupported(flag, rest)),
                 }
-                set.queue_run(rest)?;
                 break;
             }
             match flag {
@@ -301,7 +313,13 @@ impl Options {
             // One process that runs the queue again and again is all that there is here.
             [b'p'] if !not => run.every = Some(Duration::from_secs(1)),
             [b'p', time @ ..] if !not => run.every = Some(interval(time)?),
-            [b'G' | b'Q', ..] => return Err(unsupported(b'q', value)),
+            [b'Q', part @ ..] => {
+                run.held = true;
+                if !part.is_empty() {
+                    run.only.push((b'Q', not, OsStr::from_bytes(part).to_owned()));
+                }
+            }
+            [b'G', ..] => return Err(unsupported(b'q', value)),
             time => run.every = Some(interval(time)?),
         }
         Ok(())

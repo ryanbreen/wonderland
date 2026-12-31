@@ -1,5 +1,9 @@
 //! The options of the mail server, which are those lines of the configuration that begin with O.
-use crate::{sasl::Way, shown};
+use crate::{
+    filter::{self, Filter, Macros},
+    sasl::Way,
+    shown,
+};
 use std::{net::IpAddr, path::PathBuf, time::Duration};
 
 /// A port where the server waits for others.
@@ -17,6 +21,8 @@ pub struct Port {
     /// Whether logins are on offer, and whether nobody sends without one.
     pub logins: bool,
     pub closed: bool,
+    /// The filters of this port, if it does not have those of all.
+    pub filters: Option<Vec<String>>,
 }
 
 /// What the server does not answer (PrivacyOptions), and what it does not tell.
@@ -57,6 +63,10 @@ pub struct Rules {
     pub privacy: Privacy,
     pub free: u64,
     pub pid: PathBuf,
+    /// The lines with X, the names of those that count, in their order, and what they are told.
+    pub filters: Vec<Filter>,
+    pub order: Vec<String>,
+    pub macros: Macros,
 }
 
 impl Default for Rules {
@@ -84,6 +94,9 @@ impl Default for Rules {
             },
             free: 100,
             pid: "/run/sendmail.pid".into(),
+            filters: Vec::new(),
+            order: Vec::new(),
+            macros: Macros::default(),
         }
     }
 }
@@ -99,6 +112,7 @@ fn usual() -> Port {
         optional: false,
         logins: true,
         closed: false,
+        filters: None,
     }
 }
 
@@ -109,6 +123,11 @@ impl Rules {
         } else {
             self.ports.clone()
         }
+    }
+
+    /// The filters that the clients of a port pass.
+    pub fn filters(&self, port: &Port) -> Result<Vec<Filter>, String> {
+        filter::chosen(&self.filters, port.filters.as_ref().unwrap_or(&self.order))
     }
 
     /// What is wrong with the options together.
@@ -124,6 +143,7 @@ impl Rules {
                 let what = "needs AuthMechanisms, ServerCertFile, ServerKeyFile, and TLS";
                 return Err(format!("the modifier a of port {} {what}", port.number));
             }
+            self.filters(&port)?;
         }
         Ok(())
     }
@@ -171,6 +191,17 @@ impl Rules {
             }
             b"timeout.command" => self.command = span(seconds(60)?),
             b"timeout.datablock" => self.block = span(seconds(60)?),
+            b"inputmailfilters" => self.order = filter::names(&text()),
+            // The log has each refusal and each failure in any case.
+            b"milter.loglevel" => {
+                number()?;
+            }
+            [b'm', b'i', b'l', b't', b'e', b'r', b'.', b'm', b'a', b'c', b'r', b'o', b's', b'.', stage @ ..] => {
+                // In the order of the numbers that the filters have for them.
+                let all = [&b"connect"[..], b"helo", b"envfrom", b"envrcpt", b"data", b"eom", b"eoh"];
+                let stage = all.iter().position(|one| *one == stage).ok_or_else(wrong)?;
+                self.macros[stage] = filter::names(&text());
+            }
             b"privacyoptions" => self.privacy = privacy(value)?,
             _ => return Ok(false),
         }
@@ -256,6 +287,9 @@ fn port(value: &[u8]) -> Result<Port, String> {
                         _ => return Err(format!("the modifier {} is not supported", letter.escape_debug())),
                     }
                 }
+            }
+            "inputmailfilters" | "inputfilters" | "i" => {
+                port.filters = Some(value.split(';').map(|name| name.trim().into()).filter(|name: &String| !name.is_empty()).collect());
             }
             // The system has its own size for these.
             "listen" | "l" => {}
