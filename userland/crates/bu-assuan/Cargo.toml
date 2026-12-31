@@ -1,0 +1,17 @@
+[package]
+name = "bu-assuan"
+version = "0.1.0"
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+bu-hash = { path = "../bu-hash" }
+bu-secret = { path = "../bu-secret" }
+bu-sys = { path = "../bu-sys" }
+
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }
+
+[lints]
+workspace = true

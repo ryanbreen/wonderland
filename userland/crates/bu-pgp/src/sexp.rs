@@ -148,12 +148,19 @@ fn item(rest: &mut &[u8], depth: usize) -> Option<Item> {
             *rest = &after[end + 1..];
             half.is_none().then_some(Item::Atom(own))
         }
-        // No name or number of a key needs an escape.
         b'"' => {
-            let end = until(b'"')?;
-            let own = &after[..end];
-            *rest = &after[end + 1..];
-            (!own.contains(&b'\\')).then(|| atom(own))
+            let mut own = Secret(Vec::with_capacity(until(b'"')?));
+            let mut left = after.iter();
+            loop {
+                let b = match *left.next()? {
+                    b'"' => break,
+                    b'\\' => escape(&mut left)?,
+                    b => b,
+                };
+                own.0.push(b);
+            }
+            *rest = left.as_slice();
+            Some(Item::Atom(own))
         }
         b'0'..=b'9' => {
             let end = rest.iter().position(|b| !b.is_ascii_digit())?;
@@ -173,6 +180,29 @@ fn item(rest: &mut &[u8], depth: usize) -> Option<Item> {
     }
 }
 
+/// The byte that stands behind a backslash in a quoted text (RFC 9804, 4.3).
+fn escape(left: &mut std::slice::Iter<'_, u8>) -> Option<u8> {
+    let b = *left.next()?;
+    let mut digits = |first: u32, base: u32| {
+        let two = [left.next()?, left.next()?];
+        two.iter().try_fold(first, |own, b| {
+            Some(own * base + char::from(**b).to_digit(base)?)
+        })
+    };
+    Some(match b {
+        b'n' => b'\n',
+        b'r' => b'\r',
+        b't' => b'\t',
+        b'v' => 11,
+        b'b' => 8,
+        b'f' => 12,
+        b'"' | b'\'' | b'\\' => b,
+        b'x' => digits(0, 16)? as u8,
+        b'0'..=b'3' => digits(u32::from(b - b'0'), 8)? as u8,
+        _ => return None,
+    })
+}
+
 #[test]
 fn any_form_is_the_same_list() {
     let raw = b"(a (b #00 FF\n 0 1#)(c \"12\") 3:x y)";
@@ -188,7 +218,10 @@ fn any_form_is_the_same_list() {
         Item::read(form).unwrap().canonical(&mut again);
         assert_eq!(again, canonical);
     }
-    for bad in [&b"(a"[..], b"(#1#)", b"(9:a)", b"()x", b"", &[b'('; 99]] {
+    let text = Item::read(br#""a\"\x41\101\n""#).unwrap();
+    assert_eq!(text.bytes(), Some(&b"a\"AA\n"[..]));
+    let all = [&b"(a"[..], b"(#1#)", b"(9:a)", b"()x", b"", &[b'('; 99]];
+    for bad in all.into_iter().chain([&br#""\"#[..], br#""\q""#]) {
         assert!(Item::read(bad).is_none());
     }
 }

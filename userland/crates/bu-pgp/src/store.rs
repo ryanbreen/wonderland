@@ -5,7 +5,7 @@
 //! A new file is whole and on the disk before it has its name, so a key is never half there, and
 //! an old one stays until the new one is.
 use crate::{
-    algorithm::{self, plain, Hash},
+    algorithm::{self, plain, Curve, Doing, Hash},
     cipher::{bytes, Cipher, Stretch},
     key::PublicKey,
     private::{Locked, Private},
@@ -36,6 +36,8 @@ pub struct Store {
 pub struct Kept {
     /// What stands in it besides the key, which stays there.
     lines: Vec<Vec<u8>>,
+    /// What stands behind the key in its list.
+    pub remark: Option<Vec<u8>>,
     pub form: Form,
 }
 pub enum Form {
@@ -74,8 +76,10 @@ fn names(algorithm: u8) -> (&'static str, &'static str, &'static str) {
 }
 /// The name of a curve as a file has it.
 fn curve(key: &PublicKey) -> Option<&'static str> {
-    let own = key.curve()?;
-    Some(match own.name {
+    key.curve().map(list_name)
+}
+fn list_name(own: &Curve) -> &'static str {
+    match own.name {
         "ed25519" => "Ed25519",
         "ed448" => "Ed448",
         "cv25519" => "Curve25519",
@@ -84,7 +88,7 @@ fn curve(key: &PublicKey) -> Option<&'static str> {
         "nistp384" => "NIST P-384",
         "nistp521" => "NIST P-521",
         own => own,
-    })
+    }
 }
 /// A number with a zero in front where it would be below zero otherwise.
 fn signed(raw: &[u8]) -> Secret {
@@ -99,7 +103,7 @@ fn number(name: &str, raw: &[u8]) -> Item {
     Item::List(vec![atom(name), Item::Atom(signed(raw))])
 }
 /// The public part of a list, without the end where the private numbers follow.
-fn public(key: &PublicKey) -> Option<Vec<Item>> {
+pub fn public(key: &PublicKey) -> Option<Vec<Item>> {
     let (name, letters, _) = names(key.algorithm);
     let mut all = vec![atom(name)];
     if name == "ecc" {
@@ -134,6 +138,57 @@ fn secrets(own: &Private) -> Vec<Item> {
     };
     letters.chars().zip(own.numbers()).map(one).collect()
 }
+/// The public key of a list that has one, private or not. It is one of no known time.
+pub fn known(own: &Item) -> Option<PublicKey> {
+    let inner = own.list()?.get(1)?;
+    let mut body = vec![4, 0, 0, 0, 0];
+    let mut add = |own: &[u8]| {
+        body.extend((algorithm::bits(own) as u16).to_be_bytes());
+        body.extend(plain(own));
+    };
+    let algorithm = match inner.name() {
+        b"rsa" => algorithm::RSA,
+        b"dsa" => algorithm::DSA,
+        b"elg" => algorithm::ELGAMAL,
+        b"ecc" | b"ecdsa" | b"ecdh" | b"eddsa" => {
+            let name = inner.find("curve")?.list()?.get(1)?.text()?;
+            let own = by_name(name)?;
+            let point = inner.value("q")?;
+            let algorithm = match own.does() {
+                Doing::Edwards(_) => algorithm::EDDSA,
+                Doing::X25519 | Doing::X448 => algorithm::ECDH,
+                _ => algorithm::ECDSA,
+            };
+            let is_plain = algorithm != algorithm::ECDSA && point.len() % 2 == 0;
+            // A number of its own form keeps its zeros behind a sign for that.
+            let front = if is_plain { &b"\x40"[..] } else { b"" };
+            add(&[front, point].concat());
+            let mut own_part = vec![own.oid().len() as u8];
+            own_part.extend(own.oid());
+            body.splice(5..5, own_part);
+            if algorithm == algorithm::ECDH {
+                let (hash, cipher) = own.wraps();
+                body.extend([3, 1, hash.0, cipher.0]);
+            }
+            body.insert(5, algorithm);
+            return PublicKey::read(&body).ok().map(|own| own.0);
+        }
+        _ => return None,
+    };
+    let (_, letters, _) = names(algorithm);
+    for name in letters.chars() {
+        add(inner.value(&name.to_string())?);
+    }
+    body.insert(5, algorithm);
+    PublicKey::read(&body).ok().map(|own| own.0)
+}
+/// The curve that a list calls by this name.
+pub fn by_name(name: &str) -> Option<&'static Curve> {
+    let own = Curve::names().filter_map(Curve::named);
+    own.into_iter()
+        .find(|own| list_name(own) == name)
+        .or_else(|| Curve::named(name))
+}
 fn told(kind: &str, own: Vec<Item>) -> Item {
     Item::List(vec![atom(kind), Item::List(own)])
 }
@@ -154,14 +209,29 @@ fn sealing(word: &[u8], salt: &[u8], total: usize) -> Option<Ocb> {
     let own = crate::cipher::stretched(Hash::SHA1, salt, word, total, 16)?;
     Some(Ocb::new(Core::Aes(Aes::new(&own))))
 }
+/// The whole key as a list, whose numbers are in the open.
+pub fn opened(own: &Private) -> Result<Item> {
+    let all = public(&own.key).ok_or_else(|| not("Unsupported algorithm"));
+    let mut all = all?;
+    all.extend(secrets(own));
+    Ok(told("private-key", all))
+}
 /// The text of a file with a key under a passphrase, or in the open without one.
 pub fn guarded(own: &Private, word: &[u8]) -> Result<Secret> {
+    noted(own, word, None)
+}
+/// The same with a remark in the list, which a key for SSH has.
+pub fn noted(own: &Private, word: &[u8], remark: Option<&[u8]>) -> Result<Secret> {
     let unusable = || not("Unsupported algorithm");
-    let mut all = public(&own.key).ok_or_else(unusable)?;
+    let remark = remark.map(|own| pair("comment", own));
     if word.is_empty() {
-        all.extend(secrets(own));
-        return Ok(form(&told("private-key", all)));
+        let mut all = opened(own)?;
+        if let Item::List(all) = &mut all {
+            all.extend(remark);
+        }
+        return Ok(form(&all));
     }
+    let mut all = public(&own.key).ok_or_else(unusable)?;
     all.push(pair("protected-at", time()));
     let mut about = Vec::new();
     Item::List(all).canonical(&mut about);
@@ -180,25 +250,44 @@ pub fn guarded(own: &Private, word: &[u8]) -> Result<Secret> {
         data: data.to_vec(),
         about,
     };
-    own.told().ok_or_else(unusable)
+    own.told(remark).ok_or_else(unusable)
 }
 /// The same for the numbers as they came in a packet, whose passphrase nobody has to know.
 pub fn kept(key: &PublicKey, own: &Locked) -> Result<Secret> {
     let unusable = || not("Unsupported algorithm");
     let mut all = public(key).ok_or_else(unusable)?;
-    let name = match key.algorithm {
+    let own = parts(key, own, false).ok_or_else(unusable)?;
+    all.push(Item::List(vec![
+        atom("protected"),
+        atom("openpgp-native"),
+        own,
+    ]));
+    Ok(form(&told("protected-private-key", all)))
+}
+/// The parts of a packet as a list. The names of algorithms are smaller where the list goes to a
+/// program than where it stays in a file.
+fn parts(key: &PublicKey, own: &Locked, is_sent: bool) -> Option<Item> {
+    let algorithm = match key.algorithm {
         algorithm::RSA | algorithm::RSA_ENCRYPTS | algorithm::RSA_SIGNS => "RSA",
         algorithm::ELGAMAL => "ELG",
         algorithm::DSA => "DSA",
         algorithm::ECDH => "ECDH",
         algorithm::ECDSA => "ECDSA",
         algorithm::EDDSA => "EDDSA",
-        _ => return Err(unusable()),
+        _ => return None,
+    };
+    let algorithm = match is_sent {
+        true => names(key.algorithm).0,
+        false => algorithm,
+    };
+    let small = |own: &'static str| match is_sent {
+        true => atom(own.to_ascii_lowercase()),
+        false => atom(own),
     };
     let mut parts = vec![
         atom("openpgp-private-key"),
         pair("version", "4"),
-        pair("algo", name),
+        pair("algo", algorithm),
     ];
     let mut numbers = vec![atom("skey")];
     if let Some(own) = curve(key) {
@@ -211,24 +300,64 @@ pub fn kept(key: &PublicKey, own: &Locked) -> Result<Secret> {
     }
     numbers.extend([atom("e"), atom(&own.data)]);
     parts.push(Item::List(numbers));
-    parts.push(pair("csum", "0"));
+    if !is_sent {
+        parts.push(pair("csum", "0"));
+    }
     let how = &own.stretch;
     parts.push(Item::List(vec![
         atom("protection"),
         atom(if own.sums { "sum" } else { "sha1" }),
-        atom(own.cipher.name()),
+        small(own.cipher.name()),
         atom(&own.iv),
         atom(how.mode.to_string()),
-        atom(how.hash.name()),
+        small(how.hash.name()),
         atom(how.salt),
         atom(how.count.to_string()),
     ]));
-    all.push(Item::List(vec![
-        atom("protected"),
-        atom("openpgp-native"),
-        Item::List(parts),
-    ]));
-    Ok(form(&told("protected-private-key", all)))
+    Some(Item::List(parts))
+}
+/// The key as the parts of a packet, with a passphrase around it, for a program that writes one.
+pub fn packed(own: &Private, word: &[u8]) -> Result<Item> {
+    let key = &own.key;
+    let raw = own.packet(Some(word), COUNT)?;
+    let part = crate::private::Part::read(key, &raw[key.body.len()..])?;
+    let crate::private::Part::Locked(part) = part else {
+        return Err(not("Unsupported algorithm"));
+    };
+    parts(key, &part, true).ok_or_else(|| not("Unsupported algorithm"))
+}
+/// The private part of a packet, from a list with its parts.
+pub enum Loose {
+    Open(Private),
+    Locked(Locked),
+}
+/// What a program sends that read a packet: the key and its private part.
+pub fn unpacked(own: &Item) -> Result<(PublicKey, Loose)> {
+    let broken = || Failure::new("Invalid S-expression", 83);
+    if own.name() != b"openpgp-private-key" {
+        return Err(Failure::new("Unknown S-expression", 104));
+    }
+    let name = own.value("algo").unwrap_or_default().to_ascii_lowercase();
+    let (name, letters) = match &name[..] {
+        b"rsa" => ("rsa", "ne"),
+        b"dsa" => ("dsa", "pqgy"),
+        b"elg" | b"openpgp-elg" => ("elg", "pgy"),
+        b"ecc" | b"ecdsa" | b"ecdh" | b"eddsa" => ("ecc", "q"),
+        _ => return Err(not("Unsupported algorithm")),
+    };
+    let mut list = vec![atom(name)];
+    if let Some(own) = own.value("curve") {
+        list.push(pair("curve", own));
+    }
+    let numbers = own.find("skey").and_then(Item::list);
+    let numbers = numbers.ok_or_else(broken)?[1..].chunks(2);
+    for (name, own) in letters.chars().zip(numbers) {
+        let own = own.get(1).and_then(Item::bytes);
+        list.push(pair(&name.to_string(), own.ok_or_else(broken)?));
+    }
+    let key = known(&told("public-key", list)).ok_or_else(broken)?;
+    let part = native(&key, own)?.ok_or_else(broken)?;
+    Ok((key, part))
 }
 impl Form {
     /// What is in a list, for a key whose public part is known.
@@ -248,8 +377,11 @@ impl Form {
                 let guard = guard.ok_or_else(broken)?;
                 match guard.get(1).and_then(Item::bytes) {
                     Some(b"openpgp-native") => {
-                        let own = guard.get(2).and_then(native);
-                        Ok(Self::Locked(own.ok_or_else(broken)?))
+                        let own = native(key, guard.get(2).ok_or_else(broken)?)?;
+                        Ok(match own.ok_or_else(broken)? {
+                            Loose::Open(own) => Self::Open(own),
+                            Loose::Locked(own) => Self::Locked(own),
+                        })
                     }
                     Some(own) if own == SEAL.as_bytes() => {
                         let own = Sealed::read(inner, guard).ok_or_else(broken)?;
@@ -282,14 +414,32 @@ impl Form {
     }
 }
 /// The bytes of a list for a file.
-fn form(own: &Item) -> Secret {
+pub fn form(own: &Item) -> Secret {
     // More than any form of it takes, so that no copy stays behind when it grows.
     let mut out = Secret(Vec::with_capacity(own.size() * 3 + 64));
     own.told(&mut out.0);
     out
 }
-/// The parts of a packet, from the list that keeps them.
-fn native(own: &Item) -> Option<Locked> {
+/// The private part of a packet, from the list that keeps its parts.
+fn native(key: &PublicKey, own: &Item) -> Result<Option<Loose>> {
+    if own.value("protection") != Some(b"none") {
+        return Ok(locked(own).map(Loose::Locked));
+    }
+    let all = own.find("skey").and_then(Item::list).unwrap_or_default();
+    let all: Vec<_> = all.iter().skip(2).step_by(2).collect();
+    // The private numbers are the last ones.
+    let from = all.len().checked_sub(crate::private::count(key.algorithm));
+    let own = from.map(|from| {
+        let own = all[from..].iter().map(|own| own.bytes());
+        own.map(|own| Some(Secret(own?.to_vec())))
+            .collect::<Option<Vec<_>>>()
+    });
+    match own.flatten() {
+        Some(own) => Private::new(key, own).map(|own| Some(Loose::Open(own))),
+        None => Ok(None),
+    }
+}
+fn locked(own: &Item) -> Option<Locked> {
     let guard = own.find("protection")?.list()?;
     let part = |at: usize| guard.get(at)?.bytes();
     let small = |at: usize| guard.get(at)?.text()?.parse::<u8>().ok();
@@ -347,7 +497,8 @@ impl Sealed {
         let sound = own.nonce.len() == 12 && own.data.len() >= 16 && total <= u32::MAX as usize;
         sound.then_some(own)
     }
-    fn told(&self) -> Option<Secret> {
+    /// The text of the file, with a list more behind what the passphrase guards.
+    fn told(&self, more: Option<Item>) -> Option<Secret> {
         let mut all = Item::read(&self.about)?;
         let hash = Item::List(vec![
             atom("sha1"),
@@ -365,7 +516,9 @@ impl Sealed {
             own.insert(own.len() - 1, guard);
         }
         let Item::List(all) = all else { return None };
-        Some(form(&told("protected-private-key", all)))
+        let all = [atom("protected-private-key"), Item::List(all)];
+        let all = all.into_iter().chain(more);
+        Some(form(&Item::List(all.collect())))
     }
     fn text(&self, word: &[u8]) -> Option<Secret> {
         let seal = sealing(word, &self.salt, self.total)?;
@@ -412,12 +565,41 @@ impl Store {
         let Some(grip) = key.keygrip() else {
             return Ok(None);
         };
-        let raw = match std::fs::read(self.path(&grip)) {
-            Ok(own) => Secret(own),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
-        Kept::read(key, &raw).map(Some)
+        let raw = self.raw(&grip)?;
+        raw.map(|raw| Kept::read(key, &raw)).transpose()
+    }
+    /// The bytes of the file with this keygrip.
+    pub fn raw(&self, grip: &[u8]) -> Result<Option<Secret>> {
+        match std::fs::read(self.path(grip)) {
+            Ok(own) => Ok(Some(Secret(own))),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+    /// The key with this keygrip, of which nothing else is known.
+    pub fn find(&self, grip: &[u8]) -> Result<Option<(PublicKey, Kept)>> {
+        let raw = self.raw(grip)?;
+        let own = raw.map(|raw| Kept::alone(&raw)).transpose()?;
+        let right = |own: &(PublicKey, Kept)| own.0.keygrip().as_deref() == Some(grip);
+        match own {
+            // Whoever could write the file would have this key do what another one is asked for.
+            Some(own) if !right(&own) => Err(Failure::new("Invalid secret key file", 0)),
+            own => Ok(own),
+        }
+    }
+    /// The keygrips of all keys that have a file.
+    pub fn grips(&self) -> Vec<Vec<u8>> {
+        let all = std::fs::read_dir(&self.folder).into_iter().flatten();
+        let mut all: Vec<_> = all
+            .flatten()
+            .filter_map(|own| {
+                let name = own.file_name();
+                let own = name.as_bytes().strip_suffix(b".key")?;
+                crate::say::unhex(own).filter(|own| own.len() == 20)
+            })
+            .collect();
+        all.sort_unstable();
+        all
     }
     /// Put a key into a file. Without `over`, one that is there stays, which gives false.
     pub fn put(&self, key: &PublicKey, raw: &[u8], old: Option<&Kept>, over: bool) -> Result<bool> {
@@ -499,6 +681,7 @@ impl Store {
         let mut out = Secret(Vec::with_capacity(raw.len() + 4096));
         match old {
             Some(old) => old.lines.iter().for_each(|own| out.0.extend(own)),
+            None if key.created == 0 => {}
             None => {
                 let made = crate::say::stamp(key.created.into());
                 out.0.extend(format!("Created: {made}\n").bytes());
@@ -517,10 +700,11 @@ impl Store {
     }
     /// Delete the file of a key. False where there is none.
     pub fn remove(&self, key: &PublicKey) -> Result<bool> {
-        let Some(grip) = key.keygrip() else {
-            return Ok(false);
-        };
-        match std::fs::remove_file(self.path(&grip)) {
+        let grip = key.keygrip();
+        grip.map_or(Ok(false), |grip| self.remove_file(&grip))
+    }
+    pub fn remove_file(&self, grip: &[u8]) -> Result<bool> {
+        match std::fs::remove_file(self.path(grip)) {
             Ok(()) => {
                 self.settled();
                 Ok(true)
@@ -540,15 +724,59 @@ impl Store {
 }
 impl Kept {
     pub fn read(key: &PublicKey, raw: &[u8]) -> Result<Self> {
+        let (lines, own) = Self::split(raw)?;
+        Self::made(key, lines, &own)
+    }
+    /// The same for a file that is all there is of a key.
+    pub fn alone(raw: &[u8]) -> Result<(PublicKey, Self)> {
+        let (lines, own) = Self::split(raw)?;
+        let key = known(&own).ok_or_else(|| Failure::new("Invalid secret key file", 0))?;
+        let own = Self::made(&key, lines, &own)?;
+        Ok((key, own))
+    }
+    fn made(key: &PublicKey, lines: Vec<Vec<u8>>, own: &Item) -> Result<Self> {
+        Ok(Self {
+            lines,
+            remark: own.value("comment").map(<[u8]>::to_vec),
+            form: Form::read(key, own)?,
+        })
+    }
+    /// A file with nothing in it yet but these lines.
+    pub fn fresh(lines: Vec<Vec<u8>>) -> Self {
+        Self {
+            lines,
+            remark: None,
+            form: Form::Card,
+        }
+    }
+    fn is_named(line: &[u8], name: &str) -> bool {
+        let end = line.iter().position(|b| *b == b':');
+        end.is_some_and(|end| line[..end].eq_ignore_ascii_case(name.as_bytes()))
+    }
+    /// The first word behind a name in the file.
+    pub fn attribute(&self, name: &str) -> Option<&[u8]> {
+        let line = self.lines.iter().find(|own| Self::is_named(own, name))?;
+        Some(line[name.len() + 1..].trim_ascii())
+    }
+    /// The same lines, but for this one, which is new or gone.
+    pub fn changed(&self, name: &str, value: Option<&[u8]>) -> Self {
+        let mut lines = self.lines.clone();
+        let at = lines.iter().position(|own| Self::is_named(own, name));
+        let new = value.map(|own| [name.as_bytes(), b": ", own, b"\n"].concat());
+        match (at, new) {
+            (Some(at), Some(new)) => lines[at] = new,
+            (Some(at), None) => drop(lines.remove(at)),
+            (None, new) => lines.extend(new),
+        }
+        Self::fresh(lines)
+    }
+    /// The lines besides the key, and the list with the key.
+    pub fn split(raw: &[u8]) -> Result<(Vec<Vec<u8>>, Item)> {
         let broken = || Failure::new("Invalid secret key file", 0);
         // The oldest files have nothing but the list.
         if raw.trim_ascii_start().starts_with(b"(") {
             let own = Item::read(raw).ok_or_else(broken)?;
-            let form = Form::read(key, &own)?;
-            return Ok(Self {
-                lines: Vec::new(),
-                form,
-            });
+            return Ok((Vec::new(), own));
         }
         let mut lines: Vec<Vec<u8>> = Vec::new();
         let mut list: Option<Secret> = None;
@@ -581,19 +809,18 @@ impl Kept {
         }
         let list = list.ok_or_else(broken)?;
         let own = Item::read(&list).ok_or_else(broken)?;
-        let form = Form::read(key, &own)?;
         // A line without its end would run into the next one.
         if let Some(own) = lines.last_mut().filter(|own| !own.ends_with(b"\n")) {
             own.push(b'\n');
         }
-        Ok(Self { lines, form })
+        Ok((lines, own))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{algorithm::Curve, private::Make};
+    use crate::private::Make;
 
     /// The two keys of a key that Debian's program made for this test, and the files of its agent.
     const KEYS: [&str; 3] = [
@@ -660,6 +887,39 @@ Key: (protected-private-key (ecc (curve "NIST P-256")(q
         let kept = Kept::read(&one, odd.as_bytes()).unwrap();
         assert!(kept.form.open(&one, b"abc").unwrap().is_none());
     }
+    /// A file is enough to know the key, but for its time, and whatever is changed in one is no
+    /// other key.
+    #[test]
+    fn a_file_alone_is_a_key() {
+        let own = [
+            // What a program stored that had no passphrase to guard it with.
+            r##"Created: 20261231T025905
+Key: (protected-private-key (ecc (curve Ed25519)(flags eddsa)(q
+  #403BF2D644B6D229087BD52A8DEA61E4A807EA741A8D457ABC4F46E2D133FDF925#)
+ (protected openpgp-native (openpgp-private-key (version "4")(algo
+  EDDSA)(curve Ed25519)(skey _ #403BF2D644B6D229087BD52A8DEA61E4A807EA7
+ 41A8D457ABC4F46E2D133FDF925# _ #49130A7673C3AD36D1780101A81406DDA9F577
+ DFC135FF03AE95040089410536#)(csum "3606")(protection none)))))
+"##,
+        ];
+        let all: Vec<_> = FILES
+            .iter()
+            .chain(&own)
+            .map(|own| own.as_bytes().to_vec())
+            .collect();
+        let grips = KEYS.map(|own| key(own).keygrip());
+        for (file, grip) in all.iter().zip([0, 1, 0, 2]) {
+            assert_eq!(Kept::alone(file).unwrap().0.keygrip(), grips[grip]);
+        }
+        let (_, kept) = Kept::alone(&all[4]).unwrap();
+        assert!(matches!(kept.form, Form::Open(_)));
+        assert_eq!(kept.attribute("created"), Some(&b"20261231T025905"[..]));
+        let kept = kept.changed("Label", Some(b"x")).changed("Created", None);
+        assert_eq!(kept.lines, [b"Label: x\n"]);
+        bu_damage::run("key files", 20_000, 1 << 20, &all, |raw| {
+            let _ = Kept::alone(raw);
+        });
+    }
     #[test]
     fn what_is_written_is_read() {
         let home = std::env::temp_dir().join(format!("bu-pgp-store-{}", std::process::id()));
@@ -675,6 +935,16 @@ Key: (protected-private-key (ecc (curve "NIST P-256")(q
         let curves = curves.map(|own| Make::Curve(Curve::named(own).unwrap(), own == "cv25519"));
         for make in curves.into_iter().chain([Make::Rsa(1024)]) {
             let own = make.key(7).unwrap();
+            let remarked = noted(&own, b"word", Some(b"some \"\\ text")).unwrap();
+            let (found, kept) = Kept::alone(&remarked).unwrap();
+            assert_eq!(found.keygrip(), own.key.keygrip(), "{make:?}");
+            assert_eq!(kept.remark.as_deref(), Some(&b"some \"\\ text"[..]));
+            let (found, part) = unpacked(&packed(&own, b"word").unwrap()).unwrap();
+            assert_eq!(found.keygrip(), own.key.keygrip(), "{make:?}");
+            let Loose::Locked(part) = part else {
+                panic!("{make:?}");
+            };
+            assert!(part.open(&found, b"word").unwrap().is_some(), "{make:?}");
             let same = |other: &Private| {
                 let mut all = own.numbers().iter().zip(other.numbers());
                 assert!(all.all(|(a, b)| a[..] == b[..]), "{make:?}");

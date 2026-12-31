@@ -369,6 +369,7 @@ pgrep
 pidof
 pidstat
 pidwait
+pinentry
 ping
 ping6
 pinky
@@ -638,6 +639,7 @@ crates/bu-activity
 crates/bu-ar
 crates/bu-answer
 crates/bu-archive
+crates/bu-assuan
 crates/bu-bytes
 crates/bu-bzip2
 crates/bu-case
