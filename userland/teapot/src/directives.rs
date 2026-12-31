@@ -1038,13 +1038,13 @@ fn secret(
         None => Err(format!("empty name in \"{name}\"").into()),
     }
 }
-/// The versions to take. Those before TLS 1.2 have a name, but no client gets one.
+/// The versions to take. Those of SSL have a name, but no client gets one.
 fn protocols(name: &str, words: Words<'_>) -> Result<Rc<Vec<Version>>, String> {
     let kinds = [
         ("SSLv2", None),
         ("SSLv3", None),
-        ("TLSv1", None),
-        ("TLSv1.1", None),
+        ("TLSv1", Some(Version::Tls10)),
+        ("TLSv1.1", Some(Version::Tls11)),
         ("TLSv1.2", Some(Version::Tls12)),
         ("TLSv1.3", Some(Version::Tls13)),
     ];
@@ -1053,7 +1053,7 @@ fn protocols(name: &str, words: Words<'_>) -> Result<Rc<Vec<Version>>, String> {
         versions.extend(choice(word, &kinds)?);
     }
     if versions.is_empty() {
-        return Err(format!("\"{name}\" needs \"TLSv1.2\" or \"TLSv1.3\""));
+        return Err(format!("\"{name}\" needs a version of TLS"));
     }
     Ok(Rc::new(versions))
 }

@@ -436,11 +436,13 @@ impl Maker<'_> {
             ));
         };
         let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, true)?;
+        let named = names::older_suites(&settings.ssl_ciphers);
+        let level = named.as_ref().map_or(2, |(_, level)| *level);
         let mut secure = Secure {
             site: None,
             files: None,
             rejects: settings.ssl_reject_handshake,
-            versions: tuned.versions(),
+            versions: tuned.versions(level),
             groups: tuned.groups.unwrap_or(groups),
             has_h2: settings.http2,
             has_h3: settings.http3,
@@ -483,7 +485,7 @@ impl Maker<'_> {
         };
         let mut site = server::Site::new(identities);
         let list = &settings.ssl_ciphers;
-        let Some((suites, _)) = names::older_suites(list) else {
+        let Some((suites, _)) = named else {
             let list = text(list);
             return fail(format!(
                 "SSL_CTX_set_cipher_list(\"{list}\") failed (no cipher match)"
@@ -534,7 +536,7 @@ impl Maker<'_> {
             return Ok(Rc::clone(own));
         }
         let list = &settings.ssl_ciphers;
-        let Some((suites, is_short)) = outward::suites(list) else {
+        let Some((suites, level)) = outward::suites(list) else {
             let list = text(list);
             return fail(format!(
                 "SSL_CTX_set_cipher_list(\"{list}\") failed (no cipher match)"
@@ -564,7 +566,8 @@ impl Maker<'_> {
             }
         };
         let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, false)?;
-        let versions = tuned.versions();
+        let versions = tuned.versions(level);
+        let is_short = level < 2;
         let (suites, is_short) = match (tuned.modern, tuned.older) {
             (None, None) => (suites, is_short),
             (modern, older) => outward::chosen(modern, older, (suites, is_short)),
@@ -820,7 +823,9 @@ impl Fact {
         let value = match self {
             Self::Protocol => match agreed.version? {
                 Version::Tls13 => "TLSv1.3",
-                _ => "TLSv1.2",
+                Version::Tls12 => "TLSv1.2",
+                Version::Tls11 => "TLSv1.1",
+                Version::Tls10 => "TLSv1",
             }
             .into(),
             Self::Cipher => agreed.suite()?.into(),

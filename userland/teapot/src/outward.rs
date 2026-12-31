@@ -367,13 +367,14 @@ pub fn trouble(error: &io::Error) -> String {
         None => format!("SSL: {error}"),
     }
 }
-/// The suites of a list, and whether it lets short keys count. Nothing means that it names none.
-pub fn suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
+/// The suites of a list, and its level, below 2 of which short keys count. Nothing means that it
+/// names none.
+pub fn suites(list: &[u8]) -> Option<(Vec<u16>, u8)> {
     if list == b"DEFAULT" {
-        return Some((Vec::new(), false));
+        return Some((Vec::new(), 2));
     }
     let (older, level) = names::older_suites(list)?;
-    Some(([names::usual(Version::Tls13), older].concat(), level < 2))
+    Some(([names::usual(Version::Tls13), older].concat(), level))
 }
 
 /// The suites where commands name some, next to what the directive has.

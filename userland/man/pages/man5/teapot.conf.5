@@ -980,7 +980,7 @@ the names, a worker reads all three for each new connection, with its own rights
 own, and a connection that is kept goes on with the one that it began with. A certificate or a key can also be data:TEXT or, for the key, store:file:FILE, as with ssl_certificate.
 .TP
 .BR proxy_ssl_protocols " VERSION ..., " proxy_ssl_ciphers " LIST"
-The versions of TLS, of TLSv1.2 and TLSv1.3 (the default is both), and the suites for TLS 1.2, as in ssl_ciphers (default DEFAULT).
+The versions of TLS, of TLSv1.2 and TLSv1.3 (the default is both), and the suites for TLS 1.2, as in ssl_ciphers (default DEFAULT). TLSv1.1 and TLSv1 work as in ssl_protocols, for a server that no one can update.
 .TP
 .BR proxy_ssl_conf_command " NAME VALUE"
 Set something by its name in SSL_CONF_cmd(3ssl), as ssl_conf_command does, for connections to servers. SignatureAlgorithms is there too, and of Options only what this side does anyway.
@@ -1028,8 +1028,23 @@ A key can also be store:file:FILE, a file in the words of the stores of OpenSSL,
 The passwords of the keys, one on each line, which are tried one after the other.
 .TP
 .BR ssl_protocols " VERSION ..."
-The versions of TLS that clients may use, of TLSv1.2 and TLSv1.3 (the default is both). SSLv2, SSLv3, TLSv1, and TLSv1.1 are names
-too, but no client gets them, and at least one of the other two has to be there.
+The versions of TLS that clients may use, of TLSv1.2 and TLSv1.3 (the default is both). SSLv2 and SSLv3 are names
+too, but no client gets them, and at least one other has to be there.
+.IP
+TLSv1.1 and TLSv1 are for old devices alone. Their signatures and their checks rest on MD5 and SHA\-1, and RFC 8996 forbids them. No client gets one of them unless it is named here and the list of ssl_ciphers has
+@SECLEVEL=0. Without that they are names without an effect, so a configuration of earlier years stays at TLS 1.2 and 1.3. Name TLSv1.2 and TLSv1.3 beside them: a client that has a newer version still gets it, and one that was made to take less can tell.
+For a server of its own:
+.IP
+.nf
+server {
+    listen 8443 ssl;
+    server_name old.example.org;
+    ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;
+}
+.fi
+.IP
+Where several servers share an address, the word of its default server counts for all of them.
 .TP
 .BR ssl_ciphers " LIST"
 The cipher suites for TLS 1.2, in the form of openssl\-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 has three others:
@@ -1082,7 +1097,7 @@ Look whether the issuer of the certificate signed the answer, or someone who may
 .TP
 .BR ssl_conf_command " NAME VALUE"
 Set something that has no directive, or that one of the others says, by its name in SSL_CONF_cmd(3ssl). It can be there several times, and counts more than the directives. These are there: Ciphersuites
-(those of TLS 1.3, with colons between them), CipherString (as ssl_ciphers), Groups and Curves (as ssl_ecdh_curve), ECDHParameters (one group, or Automatic), DHParameters (a file, as ssl_dhparam), MinProtocol and MaxProtocol, Protocol (as in \-TLSv1.2, with commas),
+(those of TLS 1.3, with colons between them), CipherString (as ssl_ciphers), Groups and Curves (as ssl_ecdh_curve), ECDHParameters (one group, or Automatic), DHParameters (a file, as ssl_dhparam), MinProtocol and MaxProtocol, Protocol (as in \-TLSv1.2, with commas, where ALL does not bring TLSv1 and TLSv1.1 back),
 SignatureAlgorithms (the schemes that this server signs with, such as RSA\-PSS+SHA256:ECDSA+SHA256, and that its clients may sign with), ClientSignatureAlgorithms (another list for the clients), NumTickets (how many sessions a new client of TLS 1.3 gets, from 0 to 255, where 2 is usual; one that goes on with a session gets one), and
 Options, whose words have commas between them and a \- where they are off:
 SessionTicket, ServerPreference, and PrioritizeChaCha, which gives ChaCha20 to a client that has it first while ssl_prefer_server_ciphers is on. KTLS, Compression, and others are taken where they ask for what this server does anyway. LIMITS names the rest, which is an error.
@@ -1093,7 +1108,7 @@ Each server says so for itself, also one that shows the certificate of the serve
 $ssl_early_data is 1 for a request that is answered before the handshake is over. Over HTTP/1 and HTTP/2, that is up to 16384 bytes for a client, and over HTTP/3 as much as the limits there allow. Debian's nginx takes none over HTTP/3.
 .IP
 Until the handshake is over, nobody knows that it is the client who speaks. Someone who hears the first message on its way can send it again, as often as he likes, and each copy would have its requests done once more: a second order, or a second payment.
-This server therefore takes the same first message only once, whichever worker it comes to, and only within ten seconds of the time that it tells. The data of a copy do not count, and neither do those of any client while a part of the table for that is full. The original answers every copy.
+This server therefore takes the same first message only once, whichever worker it comes to, and only within ten seconds of the time that it tells. The data of a copy do not count, and neither do those of any client while a part of the table for that is full.
 Two ways are left, which no server can close alone. Another machine with the same file in ssl_session_ticket_key knows nothing of this one, and takes the copy too. And a client whose connection is cut asks once more over a new one, though this server may have done what it asked.
 So leave it off where a request that is done twice does harm, or refuse such requests with 425 (Too Early), which tells the client to ask again after the handshake (RFC 8470), as in the example.
 A server behind this one has to hear of it as well, since it sees no difference otherwise: it can answer 425 itself, which the client gets.
@@ -2008,7 +2023,7 @@ mp4_limit_rate and mp4_limit_rate_after, which Debian's nginx does not know eith
 .IP \(bu 2
 ssl_engine, because there are no engines
 .PP
-TLS 1.1 and older versions are missing, and so are the suites with ARIA or PSK, those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and
+TLS 1.1 and 1.0 have to be named in ssl_protocols, also beside @SECLEVEL=0. The suites with ARIA or PSK are missing, and so are those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and
 HIGH of the original have them too. Those with CCM_8 need their own name, AESCCM8, or AESCCM, and @SECLEVEL=0 beside it, where ALL:@SECLEVEL=0
 of the original has them too.
 LIST can have the names of missing suites, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs
