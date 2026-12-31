@@ -10,6 +10,7 @@
 # The names that systems install set-user-ID or set-group-ID are left out, unless --privileged
 # asks for them, and so are the object tools on macOS, unless --object-tools does.
 # --original-names adds nginx and certbot, as links to teapot and waxseal.
+# It fails if a program names a folder of this machine (build-paths.sh).
 # At the end it says where another program belongs, yescrypt-hash, which passwords of Debian need.
 set -eu
 fail() { echo "install.sh: $*" >&2; exit 1; }
@@ -57,9 +58,14 @@ case $target in *-linux-musl)
         set -- "$@" --config .cargo/static.toml
     fi ;;
 esac
+# ntpd keeps the time when it was built. That of the commit gives the same program every time.
+if [ -z "${SOURCE_DATE_EPOCH:-}" ] && made=$(git log -1 --format=%ct 2>/dev/null); then
+    export SOURCE_DATE_EPOCH="$made"
+fi
 cargo build "$@" $(printf ' -p %s' $names)
 
 (cd "userland/target/${target:+$target/}release" && cp $names "$dir/")
+sh scripts/build-paths.sh "$dir"
 { listed link; [ -z "$originals" ] || listed original; } | while read -r link name; do
     ln -s "$name" "$dir/$link"
 done
