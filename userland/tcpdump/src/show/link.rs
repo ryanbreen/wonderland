@@ -180,6 +180,7 @@ impl Show {
             0x6003 => self.decnet(p)?,
             0x809b => self.ethertalk(p)?,
             0x80f3 => self.aarp(p)?,
+            0x8137 => self.ipx(p, "(NOV-ETHII) ")?,
             0x9000 => self.loopback(p)?,
             _ => return Ok(false),
         }
@@ -200,7 +201,7 @@ impl Show {
         let (dsap, ssap) = (p.u8(0)?, p.u8(1)?);
         // Novell puts its packets into frames without LLC.
         if (dsap, ssap) == (0xff, 0xff) {
-            return Ok(self.llc_unknown(p, frame, dsap, ssap, 0));
+            return self.ipx(p, "IPX 802.3: ").map(|()| true);
         }
         let first = p.u8(2)?;
         let unnumbered = first & 3 == 3;
@@ -249,6 +250,10 @@ impl Show {
             (0x42, 0x42, 3) => {
                 self.behind(size);
                 self.stp(inner).map(|()| true)
+            }
+            (0xe0, 0xe0, 3) => {
+                self.behind(size);
+                self.ipx(inner, "IPX 802.2: ").map(|()| true)
             }
             (0x06, 0x06, 3) => {
                 self.behind(size);
