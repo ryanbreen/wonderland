@@ -1,0 +1,3 @@
+Using configuration from /dev/null
+Warning: certificate from 'tsa.pem' with subject '/O=Example/CN=stamps' is not a CA cert
+ts: The signer is not trusted: unable to get local issuer certificate

@@ -1,0 +1,15 @@
+Version: 1
+Policy OID: 1.2.3.4.5.6
+Hash Algorithm: sha512
+Message data:
+    0000 - 73 65 1d 65 4c 5b a7 3d-d4 b6 87 f9 db bb df c0   se.eL[.=........
+    0010 - 08 84 bf 3d c1 67 4e 4c-dc f7 62 ff 31 77 8b 29   ...=.gNL..b.1w.)
+    0020 - 11 e6 1e 02 b2 a9 7c 40-55 52 3e ed 2c 4e 60 51   ......|@UR>.,N`Q
+    0030 - b9 90 2b 0f 91 b4 ca 5b-95 e4 c5 3c df 94 0b 3d   ..+....[...<...=
+Serial number: 0x11
+Time stamp: Dec 30 23:30:36 2026 GMT
+Accuracy: 0x01 seconds, 0x01F4 millis, 0x64 micros
+Ordering: yes
+Nonce: 0xB04F94F534B8ECE8
+TSA: DirName:/O=Example/CN=stamps
+Extensions:

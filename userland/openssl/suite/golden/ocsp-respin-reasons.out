@@ -1,0 +1,100 @@
+OCSP Response Data:
+    OCSP Response Status: successful (0x0)
+    Response Type: Basic OCSP Response
+    Version: 1 (0x0)
+    Responder Id: 00112233445566778899AABBCCDDEEFF00112233
+    Produced At: Jan  2 03:04:05 2025 GMT
+    Responses:
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 00
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: unspecified (0x0)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 01
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: keyCompromise (0x1)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 03
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: affiliationChanged (0x3)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 05
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: cessationOfOperation (0x5)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 07
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: (UNKNOWN) (0x7)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 08
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: removeFromCRL (0x8)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 09
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: privilegeWithdrawn (0x9)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 0A
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: aACompromise (0xa)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Certificate ID:
+      Hash Algorithm: 1.2.3.4
+      Issuer Name Hash: 0011223344556677889900112233445566778899
+      Issuer Key Hash: 0011223344556677889900112233445566778899
+      Serial Number: 0B
+    Cert Status: revoked
+    Revocation Time: Jan  2 03:04:05 2025 GMT
+    Revocation Reason: (UNKNOWN) (0xb)
+    This Update: Jan  2 03:04:05 2025 GMT
+
+    Signature Algorithm: sha256WithRSAEncryption
+    Signature Value:
+        00:11

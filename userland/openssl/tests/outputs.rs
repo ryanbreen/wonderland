@@ -1,6 +1,7 @@
 //! What others can see of an output file, and what is left of it when a command is ended.
 use bu_sys::signal::{kill, SIGINT};
 use std::{
+    collections::HashSet,
     fs::{self, Permissions},
     os::unix::{
         fs::{MetadataExt, PermissionsExt},
@@ -48,29 +49,34 @@ fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().mode() & 0o777
 }
 
-/// Another process looks at the folder all the time while a private key is written there.
+/// Another process looks at the folder all the time while a private key is written there. The name
+/// of the file is nothing but chance: 32 digits, never the same ones, and not a small number.
 #[test]
 fn nobody_can_open_a_key_that_is_being_written() {
     let folder = Folder::new("watch");
-    let (mut seen, mut guessed) = (0, 0);
+    let mut names = HashSet::new();
     for n in 0..300 {
         let line = format!("genpkey -algorithm ED25519 -out {n}.key");
         let mut child = openssl(&folder, &line).spawn().unwrap();
-        let number = format!("{:x}", child.id());
+        let mut own = HashSet::new();
         while child.try_wait().unwrap().is_none() {
             for path in folder.waiting() {
-                guessed += usize::from(path.to_str().unwrap().contains(&number));
                 if let Ok(own) = fs::metadata(&path) {
                     assert_eq!(own.mode() & 0o777, 0o600, "after {n} keys");
-                    seen += 1;
                 }
+                own.insert(path);
             }
+        }
+        for path in own {
+            let digits = path.to_str().unwrap().rsplit("/.openssl-").next().unwrap();
+            assert!(digits.len() == 32 && !digits.starts_with("00000000"));
+            assert!(digits.bytes().all(|b| b.is_ascii_hexdigit()), "{digits}");
+            assert!(names.insert(digits.to_string()), "{digits} again");
         }
         good(child.wait_with_output().unwrap());
         assert_eq!(mode(&folder.0.join(format!("{n}.key"))), 0o600);
     }
-    assert!(seen > 0);
-    assert_eq!(guessed, 0);
+    assert!(!names.is_empty());
     let line = "x509 -in new.pem -out copy.pem";
     good(
         openssl(

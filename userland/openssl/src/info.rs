@@ -218,7 +218,7 @@ const VERSION: &[Row] = &[
 ];
 /// The version whose interface this is, since scripts take the number out of this line, and then
 /// our own.
-const INTERFACE: &str = "OpenSSL 3.5.0";
+pub const INTERFACE: &str = "OpenSSL 3.5.0";
 pub fn version(args: &[OsString]) -> Result<()> {
     let tables = &[VERSION];
     let own = match Args::read("version", tables, Rest::None, 0, args)? {
@@ -252,6 +252,56 @@ pub fn version(args: &[OsString]) -> Result<()> {
     out.close()
 }
 
+const INFO: &[Row] = &[
+    (
+        "configdir",
+        Flag,
+        "the folder of the settings and the certificates",
+    ),
+    (
+        "dirnamesep",
+        Flag,
+        "what stands between a folder and a name",
+    ),
+    ("listsep", Flag, "what stands between the folders of a list"),
+    ("seeds", Flag, "where random numbers come from"),
+    ("dsoext", Flag, "how the name of a shared library ends"),
+    (
+        "windowscontext",
+        Flag,
+        "a setting of Windows, which nothing has here",
+    ),
+    ("enginesdir", Missing, ""),
+    ("modulesdir", Missing, ""),
+    ("cpusettings", Missing, ""),
+];
+pub fn info(args: &[OsString]) -> Result<()> {
+    let tables = &[INFO];
+    let own = match Args::read("info", tables, Rest::None, 0, args)? {
+        Asked::Run(own) => own,
+        Asked::Help => {
+            let about = "Show one thing that is built in, and nothing beside it.";
+            return super::help("info OPTION", about, tables);
+        }
+    };
+    let name = match own.given[..] {
+        [(name, _)] => name,
+        [] => return Err(own.wrong("No items chosen")),
+        _ => return Err(own.wrong("Only one item allowed")),
+    };
+    let mut out = Out::standard();
+    out.line(match name {
+        "configdir" => "/etc/ssl",
+        "dirnamesep" => "/",
+        "listsep" => ":",
+        "seeds" => "os-specific",
+        "dsoext" if cfg!(target_os = "macos") => ".dylib",
+        "dsoext" => ".so",
+        _ => "Undefined",
+    });
+    out.close()
+}
+
 /// Names in four columns, and an empty line behind them.
 fn columns(names: &[String]) -> String {
     let mut out = String::new();
@@ -262,13 +312,17 @@ fn columns(names: &[String]) -> String {
     out
 }
 fn commands() -> Vec<String> {
-    let own = COMMANDS.iter().filter(|own| own.0 != "speed");
-    own.map(|own| own.0.to_string()).collect()
+    COMMANDS.iter().map(|own| own.0.to_string()).collect()
 }
 fn digest_commands() -> Vec<String> {
     digests::ALL
         .iter()
-        .map(|own| own.name.to_string())
+        .filter(|own| own.name != "md5-sha1")
+        .map(|own| match own.name {
+            // The command of the original has this one alone.
+            "ripemd160" => "rmd160".into(),
+            own => own.to_string(),
+        })
         .collect()
 }
 fn cipher_commands() -> Vec<String> {
@@ -278,8 +332,26 @@ fn cipher_commands() -> Vec<String> {
 }
 
 pub fn help(args: &[OsString]) -> Result<()> {
-    if let Some(name) = args.first() {
-        return super::run(&[name.clone(), "-help".into()]);
+    let bad = |text: String| {
+        let own = "help: Use -help for summary.";
+        fail(format!("help: {text}\n{own}"))
+    };
+    match args {
+        [] => {}
+        [_, extra, ..] => {
+            return bad(format!("Extra option: \"{}\"", extra.to_string_lossy()));
+        }
+        // This command among them, which would ask itself without an end.
+        [name] => {
+            return match &name.to_string_lossy()[..] {
+                "help" | "-help" | "--help" | "-h" => {
+                    let about = "List the commands, or show the options of one.";
+                    super::help("help [COMMAND]", about, &[])
+                }
+                name if name.starts_with('-') => bad(format!("Unknown option: {name}")),
+                _ => super::run(&[name.clone(), "-help".into()]),
+            };
+        }
     }
     let mut out = Out::standard();
     out.line("Usage: openssl COMMAND [OPTION]...\nEach command tells its options with -help.\n");

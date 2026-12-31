@@ -1,0 +1,2 @@
+ocsp: Digest must be before -cert or -serial
+ocsp: Use -help for summary.

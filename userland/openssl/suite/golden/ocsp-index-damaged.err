@@ -1,0 +1,2 @@
+ocsp: wrong number of fields on line 1 (looking for field 6, got 1)
+Problem with index file: ca.pem (could not load/parse file)

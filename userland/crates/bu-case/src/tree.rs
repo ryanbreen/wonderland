@@ -121,7 +121,10 @@ impl Listing<'_> {
         };
         // Directory st_size describes the filesystem's own directory encoding.
         let size = if ty.is_dir() { 0 } else { metadata.len() };
-        let mode = metadata.mode() & 0o7777;
+        // macOS and FreeBSD take the mask of the process from a new link too. Linux does not, and no
+        // system looks at that mode.
+        let masked = cfg!(any(target_os = "macos", target_os = "freebsd")) && ty.is_symlink();
+        let mode = if masked { 0o777 } else { metadata.mode() & 0o7777 };
         let uid = owner(metadata.uid(), self.local.uid());
         let gid = owner(metadata.gid(), self.local.gid());
         let stamp = if time {

@@ -1,0 +1,17 @@
+good.pem: good
+	This Update: Dec 30 21:05:05 2026 GMT
+	Next Update: Aug 21 21:05:05 2051 GMT
+reason.pem: revoked
+	This Update: Dec 30 21:05:05 2026 GMT
+	Next Update: Aug 21 21:05:05 2051 GMT
+	Revocation Time: Mar  1 12:00:00 2024 GMT
+0xC0FFEE: revoked
+	This Update: Dec 30 21:05:05 2026 GMT
+	Next Update: Aug 21 21:05:05 2051 GMT
+	Reason: keyCompromise
+	Revocation Time: Mar  3 12:00:00 2024 GMT
+0x14: revoked
+	This Update: Dec 30 21:05:05 2026 GMT
+	Next Update: Aug 21 21:05:05 2051 GMT
+	Reason: certificateHold
+	Revocation Time: Mar  4 12:00:00 2024 GMT

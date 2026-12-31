@@ -1,0 +1,14 @@
+Parameters are valid
+-----BEGIN DH PARAMETERS-----
+MEkCQQDiiMFO/ngtYC66yMPPUdgA1SQWVMQ2lbGicj4zKgS8RFwPKvTn0kNfU2zt
+SYJFel10N3H0Oz2SSsHsEbT8UJ1PAgEFAgF9
+-----END DH PARAMETERS-----
+DH Parameters: (512 bit)
+P:   
+    00:e2:88:c1:4e:fe:78:2d:60:2e:ba:c8:c3:cf:51:
+    d8:00:d5:24:16:54:c4:36:95:b1:a2:72:3e:33:2a:
+    04:bc:44:5c:0f:2a:f4:e7:d2:43:5f:53:6c:ed:49:
+    82:45:7a:5d:74:37:71:f4:3b:3d:92:4a:c1:ec:11:
+    b4:fc:50:9d:4f
+G:    5 (0x5)
+recommended-private-length: 125 bits
