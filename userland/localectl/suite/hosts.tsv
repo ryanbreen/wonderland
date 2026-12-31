@@ -1,2 +1,4 @@
 keymap	linux-unsupported	host lacks the facility
 layouts	linux-unsupported	host lacks the facility
+keymap	macos-unsupported	host lacks the facility
+keymap	freebsd-unsupported	host lacks the facility

@@ -463,7 +463,9 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     if !has("no-unixaf") {
         let main = value("socket").unwrap_or(OsStr::new(bu_syslog::SOCKET));
         later.sockets.push(main.into());
-        later.sockets.extend(values("more-sockets").map(PathBuf::from));
+        later
+            .sockets
+            .extend(values("more-sockets").map(PathBuf::from));
     }
     let missing = only_full(later.open_sockets(&mut local))?;
     let mut udp = Vec::new();
@@ -487,7 +489,9 @@ fn run(p: &Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     let mut daemon = Daemon {
         outputs,
         journal: None,
-        place: value("journal").map(|folder| (folder.into(), None)).or(system),
+        place: value("journal")
+            .map(|folder| (folder.into(), None))
+            .or(system),
         sync: has("sync"),
         names: Names::new(list("short-hosts"), list("strip-domains"))?,
         own_time: has("local-time"),
@@ -613,7 +617,13 @@ fn is_full(e: &io::Error) -> bool {
 }
 /// The program starts without what a full disk has no room for. Any other error ends it.
 fn only_full(errors: Vec<io::Error>) -> io::Result<Vec<String>> {
-    let text = |e| if is_full(&e) { Ok(bu_diag::file_error(&e)) } else { Err(e) };
+    let text = |e| {
+        if is_full(&e) {
+            Ok(bu_diag::file_error(&e))
+        } else {
+            Err(e)
+        }
+    };
     errors.into_iter().map(text).collect()
 }
 
@@ -647,6 +657,10 @@ fn serve(
         let caught = bu_sys::handlers::caught(SIGHUP);
         if hangups != caught {
             hangups = caught;
+            // What comes from now on goes to a new file, and the one before it can be removed.
+            if let Some(journal) = &mut daemon.journal {
+                journal.rotate();
+            }
             match daemon.outputs.reload() {
                 Ok(wrong) => {
                     daemon.started(false);
@@ -872,12 +886,20 @@ mod tests {
         let other = Local::bind(&at("socket")).unwrap();
         fs::write(at("pid"), "other\n").unwrap();
         later.again(&mut local, &mut daemon).unwrap();
-        let before = (local.len(), daemon.journal.is_some(), fs::read_to_string(at("pid")).unwrap());
+        let before = (
+            local.len(),
+            daemon.journal.is_some(),
+            fs::read_to_string(at("pid")).unwrap(),
+        );
 
         drop(other);
         later.tried = None;
         later.again(&mut local, &mut daemon).unwrap();
-        let after = (local.len(), daemon.journal.is_some(), fs::read_to_string(at("pid")).unwrap());
+        let after = (
+            local.len(),
+            daemon.journal.is_some(),
+            fs::read_to_string(at("pid")).unwrap(),
+        );
         let files = bu_journal::record::files(&at("journal")).unwrap();
         let log = fs::read_to_string(at("log")).unwrap();
         drop(local);

@@ -157,7 +157,7 @@ A caller whose account has expired, or whose password is past its grace period, 
 
 A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command. With rules in [pam.d(5)](pam.d.5.md), `pam_unix` lets such a caller in with nullok, as there.
 
-A command does not run if the rules refuse the credentials or the session. SIGINT at the question for the password ends sudo by that signal.
+Once the rules have let the caller in, credentials that a module cannot give do not keep the command from running, as with the original. It then runs without them. If a required module of the session fails, for whatever reason, the command does not run. SIGINT at the question for the password ends sudo by that signal.
 
 A command of which there is no record at all does not run. The original runs it when the log file cannot be written and there is no syslogd.
 

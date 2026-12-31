@@ -50,7 +50,7 @@ An expired or inactive account is refused, also when root asks. su says so after
 
 A refusal is recorded before the delay, so ending su does not hide it.
 
-Only root, and the keys of the terminal, can stop or end su with a signal. The shell that su started can be stopped like any other, with "suspend" or as a job. When a user puts [timeout(1)](timeout.md) in front of su, su goes on until the command ends. Within the command of `-c`, timeout works as usual.
+Only root, and the keys of the terminal, can stop or end su with a signal. One that ends it at the question for the password first ends the line of the question. The shell that su started can be stopped like any other, with "suspend" or as a job. When a user puts [timeout(1)](timeout.md) in front of su, su goes on until the command ends. Within the command of `-c`, timeout works as usual.
 
 ### With the rules of PAM
 

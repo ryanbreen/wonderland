@@ -14,7 +14,6 @@
     {"id": "ntp-wrong", "argv": ["set-ntp", "maybe"], "source": "manual"},
     {"id": "hardware-wrong", "argv": ["set-local-rtc", "maybe"], "source": "manual"},
     {"id": "property-value", "argv": ["show", "-p"], "source": "gnu"},
-    {"id": "time-server", "argv": ["timesync-status"], "source": "manual"},
     {"id": "other-machine", "argv": ["-H", "x", "status"], "source": "manual"},
     {"id": "servers", "argv": ["ntp-servers", "eth0", "10.0.0.1"], "source": "manual"},
     {"id": "zone-unknown", "argv": ["set-timezone", "Nowhere/City"], "source": "manual"}

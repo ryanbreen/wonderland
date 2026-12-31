@@ -1,8 +1,9 @@
-//! localectl(1): the locale that sessions begin with.
+//! localectl(1): the locale that sessions begin with, and the keymap of the consoles.
 #![forbid(unsafe_code)]
 mod systemd;
+use bu_keyboard::map::{builtin, Map, BUILTIN};
 use bu_opt::{Arg, Spec};
-use bu_service::{publish, safe, Program};
+use bu_service::{change_settings, safe, settings as read_settings, Program, Release};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
@@ -14,13 +15,16 @@ use std::{
 
 const HELP: &str = "\
 Usage: localectl [OPTION]... [COMMAND]
-Show and set the locale that sessions begin with.
+Show and set the locale that sessions begin with, and the keymap of the consoles.
 
-  status                the locale of the system, as without a command
+  status                both of them, as without a command
   list-locales          the locales that are installed
   set-locale LOCALE     set LANG for the sessions that begin from now on
   set-locale NAME=LOCALE...  set LANG, LANGUAGE, and the LC_ variables, and no others
+  list-keymaps          the keymaps for the consoles
+  set-keymap MAP        set the keymap of the consoles, from now on
 
+      --no-convert      nothing here converts a keymap
   -l, --full            nothing here is cut
       --no-pager        no pager
       --no-ask-password  nothing here asks for one
@@ -34,15 +38,14 @@ const PROGRAM: Program = Program {
     help: HELP,
     options: &[
         Spec::new("full", Some('l'), Arg::Flag),
+        Spec::new("no-convert", None, Arg::Flag),
         Spec::new("no-pager", None, Arg::Flag),
         Spec::new("no-ask-password", None, Arg::Flag),
         Spec::new("help", Some('h'), Arg::Flag),
         Spec::new("version", None, Arg::Flag),
     ],
-    foreign: &[(Spec::new("no-convert", None, Arg::Flag), KEYS)],
+    foreign: &[],
     refused: &[
-        ("set-keymap", KEYS),
-        ("list-keymaps", KEYS),
         ("set-x11-keymap", X11),
         ("list-x11-keymap-models", X11),
         ("list-x11-keymap-layouts", X11),
@@ -53,14 +56,16 @@ const PROGRAM: Program = Program {
         ("status", 0, 0),
         ("list-locales", 0, 0),
         ("set-locale", 1, usize::MAX),
+        ("list-keymaps", 0, 0),
+        ("set-keymap", 1, 2),
     ],
 };
-const KEYS: &str =
-    "Breenix has no setting for a keyboard map; loadkeys(1) loads one into the consoles";
 const X11: &str = "Breenix has no X11";
 
 /// Where login programs find the locale.
 const FILE: &str = "/etc/default/locale";
+/// vconsole.conf(5): the keymap that the start of the system loads.
+const CONSOLE: &str = "/etc/vconsole.conf";
 const INSTALLED: &str = "/usr/lib/locale";
 const NAMES: &[&str] = &[
     "LANG",
@@ -81,21 +86,9 @@ const NAMES: &[&str] = &[
 
 /// The variables of the file, in the order of `NAMES`.
 fn settings(text: &str) -> Vec<(&'static str, String)> {
-    let value = |name: &str| {
-        let lines = text
-            .lines()
-            .rev()
-            .map(|line| line.trim().trim_start_matches("export "));
-        let value = lines
-            .filter_map(|line| line.split_once('='))
-            .find(|(key, _)| *key == name)?
-            .1;
-        Some(value.trim_matches(['"', '\'']).to_owned()).filter(|value| !value.is_empty())
-    };
-    NAMES
-        .iter()
-        .filter_map(|name| Some((*name, value(name)?)))
-        .collect()
+    let set = Release::parse(text);
+    let pairs = NAMES.iter().map(|name| (*name, set.get(name).to_owned()));
+    pairs.filter(|(_, value)| !value.is_empty()).collect()
 }
 
 /// The common spelling of a locale: en_US.utf8 is en_US.UTF-8.
@@ -125,8 +118,11 @@ fn installed(folder: &Path) -> BTreeSet<String> {
     found
 }
 
-/// The new text of the file, or why there is none.
-fn changed(words: &[String], known: &BTreeSet<String>) -> Result<String, String> {
+/// All variables with their new values, or why there are none. One that is not named has none then.
+fn changed<'a>(
+    words: &'a [String],
+    known: &BTreeSet<String>,
+) -> Result<Vec<(&'static str, String)>, String> {
     let mut set = Vec::new();
     for word in words {
         let (name, value) = match word.split_once('=') {
@@ -157,13 +153,41 @@ fn changed(words: &[String], known: &BTreeSet<String>) -> Result<String, String>
                 safe(&value)
             ));
         }
-        set.push(format!("{name}={value}"));
+        set.push((name, value));
     }
-    let set = settings(&set.join("\n"));
-    Ok(set
-        .iter()
-        .map(|(name, value)| format!("{name}={value}\n"))
-        .collect())
+    let value = |name: &str| {
+        let last = set.iter().rev().find(|(known, _)| *known == name);
+        last.map_or(String::new(), |(_, value)| value.clone())
+    };
+    Ok(NAMES.iter().map(|name| (*name, value(name))).collect())
+}
+
+/// Keep the name of a keymap for each start, and load it now. No name is the keymap that the kernel begins with.
+fn set_keymap(words: &[String]) -> Result<(), String> {
+    let name = &*words[0];
+    let text = builtin(if name.is_empty() { "us" } else { name }.as_bytes());
+    let Some(text) = text.filter(|_| name.is_empty() || BUILTIN.contains(&name)) else {
+        return Err(format!(
+            "no keymap '{}' is installed; 'localectl list-keymaps' has those that are",
+            safe(name)
+        ));
+    };
+    if words.get(1).is_some_and(|toggle| !toggle.is_empty()) {
+        return Err("a console of Breenix has one keymap, and none to change to".into());
+    }
+    change_settings(Path::new(CONSOLE), &[("KEYMAP", name)]).map_err(|e| match e.kind() {
+        ErrorKind::PermissionDenied => "Access denied: only root can set it".into(),
+        _ => format!("{CONSOLE}: {}", bu_sys::errno::reason(&e)),
+    })?;
+    let load = || {
+        let mut map = Map::default();
+        map.parse(text)?;
+        map.install(&bu_keyboard::keyboard(None)?)
+    };
+    load().map_err(|e| {
+        let why = bu_sys::errno::reason(&e);
+        format!("{CONSOLE} has it, and the consoles do not until the next start: {why}")
+    })
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -185,11 +209,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     let text = match line.verb {
         "set-locale" => {
-            let text = match changed(&line.words, &installed(Path::new(INSTALLED))) {
-                Ok(text) => text,
+            let set = match changed(&line.words, &installed(Path::new(INSTALLED))) {
+                Ok(set) => set,
                 Err(why) => return wrong(format!("Failed to set locale: {why}")),
             };
-            return match publish(Path::new(FILE), text.as_bytes()) {
+            let set: Vec<_> = set.iter().map(|(name, value)| (*name, &**value)).collect();
+            return match change_settings(Path::new(FILE), &set) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) if e.kind() == ErrorKind::PermissionDenied => {
                     wrong("Failed to set locale: Access denied: only root can set it".into())
@@ -200,6 +225,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 )),
             };
         }
+        "set-keymap" => {
+            return match set_keymap(&line.words) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(why) => wrong(format!("Failed to set keymap: {why}")),
+            }
+        }
+        "list-keymaps" => BUILTIN.map(|name| format!("{name}\n")).concat(),
         "list-locales" => installed(Path::new(INSTALLED))
             .iter()
             .map(|name| safe(name) + "\n")
@@ -208,7 +240,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Err(e) if e.kind() != ErrorKind::NotFound => {
                 return bu_sys::finish(PROGRAM.name, Err(e))
             }
-            text => status(&settings(&text.unwrap_or_default())),
+            text => {
+                let keys = match read_settings(Path::new(CONSOLE)) {
+                    Ok(keys) => keys,
+                    Err(e) => return bu_sys::finish(PROGRAM.name, Err(e)),
+                };
+                status(&settings(&text.unwrap_or_default()), keys.get("KEYMAP"))
+            }
         },
     };
     let pager = !line.options.iter().any(|(name, _)| *name == "no-pager");
@@ -216,7 +254,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::finish(PROGRAM.name, bu_page::show(pager, write))
 }
 
-fn status(set: &[(&str, String)]) -> String {
+fn status(set: &[(&str, String)], keymap: &str) -> String {
     let rows: Vec<_> = set
         .iter()
         .map(|(name, value)| format!("{name}={}", safe(value)))
@@ -226,7 +264,12 @@ fn status(set: &[(&str, String)]) -> String {
     } else {
         rows.join(&format!("\n{:15}", ""))
     };
-    format!("System Locale: {rows}\n")
+    let keymap = if keymap.is_empty() {
+        "(unset)".into()
+    } else {
+        safe(keymap)
+    };
+    format!("System Locale: {rows}\n    VC Keymap: {keymap}\n")
 }
 
 #[cfg(test)]
@@ -245,10 +288,11 @@ mod tests {
     fn locales_are_set_if_they_are_installed() {
         let known = BTreeSet::from(["C.UTF-8".to_owned(), "en_US.UTF-8".into()]);
         let set = |words: &[&str]| {
-            changed(
-                &words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>(),
-                &known,
-            )
+            let words: Vec<_> = words.iter().map(|w| (*w).to_owned()).collect();
+            let set = changed(&words, &known)?;
+            let some = set.iter().filter(|(_, value)| !value.is_empty());
+            let lines = some.map(|(name, value)| format!("{name}={value}\n"));
+            Ok::<String, String>(lines.collect())
         };
         assert_eq!(set(&["en_US.utf8"]).unwrap(), "LANG=en_US.UTF-8\n");
         assert_eq!(
@@ -271,9 +315,29 @@ mod tests {
     fn the_status_has_one_line_for_each_variable() {
         let set = settings("# text\nLC_TIME=\"C.UTF-8\"\nLANG=en_US.UTF-8\nLC_NAME=\n");
         assert_eq!(
-            status(&set),
-            "System Locale: LANG=en_US.UTF-8\n               LC_TIME=C.UTF-8\n"
+            status(&set, "de"),
+            "System Locale: LANG=en_US.UTF-8\n               LC_TIME=C.UTF-8\n    VC Keymap: de\n"
         );
-        assert_eq!(status(&[]), "System Locale: (unset)\n");
+        assert_eq!(
+            status(&[], ""),
+            "System Locale: (unset)\n    VC Keymap: (unset)\n"
+        );
+    }
+
+    #[test]
+    fn each_keymap_of_the_list_is_there() {
+        for name in BUILTIN {
+            let mut map = Map::default();
+            map.parse(builtin(name.as_bytes()).unwrap()).unwrap();
+            assert!(!map.keys.is_empty(), "{name}");
+        }
+        for (words, why) in [
+            (&["xx"][..], "no keymap 'xx'"),
+            (&["../us"], "no keymap"),
+            (&["us", "de"], "one keymap"),
+        ] {
+            let words: Vec<_> = words.iter().map(|&word| word.to_owned()).collect();
+            assert!(set_keymap(&words).unwrap_err().contains(why), "{words:?}");
+        }
     }
 }

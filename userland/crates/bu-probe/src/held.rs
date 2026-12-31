@@ -103,6 +103,28 @@ fn partitions(dir: &Path) -> Option<Vec<Part>> {
     Some(found)
 }
 
+/// The loop devices over an open image or disk, or over a partition of that disk: the number of each,
+/// and whether it can be written to. The last value says whether there is surely no other.
+pub fn loops_over(file: &File) -> io::Result<(Vec<(Number, bool)>, bool)> {
+    let meta = file.metadata()?;
+    let mut below = vec![Under::of(&meta)];
+    if let Under::Device((major, minor)) = below[0] {
+        let parts = partitions(&entry::sysfs(Path::new("/"), major, minor));
+        below.extend(parts.into_iter().flatten().map(|p| Under::Device(p.number)));
+    }
+    let (loops, bytes) = (Loops::system(), target::size(file)?);
+    let (mut found, mut sure) = (Vec::new(), true);
+    for what in below {
+        let (over, all) = loops.over(what, bytes);
+        sure &= all;
+        found.extend(over.into_iter().map(|one| {
+            let flags = one.status.as_ref().map_or(0, |status| status.flags);
+            (one.whole, flags & bu_sys::loopdev::READ_ONLY == 0)
+        }));
+    }
+    Ok((found, sure))
+}
+
 /// Claim a device. The kernel refuses that while anyone else has a claim on it, or on a part
 /// of it, as a mount has.
 fn claim(node: &Path, number: Number) -> Option<File> {

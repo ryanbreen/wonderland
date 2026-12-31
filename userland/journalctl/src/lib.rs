@@ -13,7 +13,10 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
+use systemd::Limits;
 
+mod cursors;
+mod keep;
 mod output;
 mod systemd;
 
@@ -34,6 +37,9 @@ Which messages:
   -p, --priority=LEVEL     of this level and those above: emerg, alert, crit, err,
                            warning, notice, info, debug, or 0 to 7, or a range A..B
       --facility=NAME,...  of these facilities; help lists them
+  -c, --cursor=CURSOR      from this message on
+      --after-cursor=CURSOR  from the next one on
+      --cursor-file=FILE   after the cursor in FILE, which then gets the last one
   -g, --grep=PATTERN       whose text matches this pattern of Perl
       --case-sensitive[=yes|no]  for -g, where only capitals make it so
   -n, --lines[=N]          the last N (10), the first with +N, or all
@@ -42,8 +48,9 @@ Which messages:
 How to show them:
   -o, --output=FORMAT      short, short-full, short-iso, short-iso-precise,
                            short-precise, short-unix, short-monotonic, verbose, json,
-                           json-pretty, json-sse, json-seq, cat, or with-unit
-      --output-fields=NAME,...  only these fields in verbose and json
+                           json-pretty, json-sse, json-seq, cat, with-unit, or export
+      --output-fields=NAME,...  only these fields in verbose, json, and export
+      --show-cursor        the cursor of the last message
   -r, --reverse            the newest first
   -f, --follow             wait for more, also when a log is rotated
       --no-tail            all lines with -f, and not the last 10
@@ -61,8 +68,15 @@ Instead:
   -N, --fields             the fields there are
   -F, --field=NAME         the values of a field
 
+The files of the logs, which only root can change:
+      --rotate             begin new files
+      --vacuum-size=SIZE   remove old files until they take no more than this, as 20M
+      --vacuum-files=N     until there are no more than this
+      --vacuum-time=TIME   those that began earlier, as 2weeks
+
   -D, --directory=DIR      the logs in this folder
       --root=DIR           the logs of the system below DIR
+      --image=FILE         the same in a disk image, which only root can mount
       --system             the logs of the system, the only ones here
   -h, --help
       --version
@@ -100,6 +114,15 @@ const OPTIONS: &[Spec] = &[
     Spec::new("field", Some('F'), Arg::Required),
     Spec::new("directory", Some('D'), Arg::Required),
     Spec::new("root", None, Arg::Required),
+    Spec::new("image", None, Arg::Required),
+    Spec::new("cursor", Some('c'), Arg::Required),
+    Spec::new("after-cursor", None, Arg::Required),
+    Spec::new("cursor-file", None, Arg::Required),
+    Spec::new("show-cursor", None, Arg::Flag),
+    Spec::new("rotate", None, Arg::Flag),
+    Spec::new("vacuum-size", None, Arg::Required),
+    Spec::new("vacuum-files", None, Arg::Required),
+    Spec::new("vacuum-time", None, Arg::Required),
     Spec::new("system", None, Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", None, Arg::Flag),
@@ -134,17 +157,9 @@ const FOREIGN: &[(Spec, &str)] = &[
         "use -D with the folder of the logs",
     ),
     (
-        Spec::new("image", None, Arg::Required),
-        "use --root for a mounted system",
-    ),
-    (
         Spec::new("image-policy", None, Arg::Required),
-        "use --root for a mounted system",
+        "nothing here checks how an image is protected",
     ),
-    (Spec::new("cursor", Some('c'), Arg::Required), CURSOR),
-    (Spec::new("after-cursor", None, Arg::Required), CURSOR),
-    (Spec::new("cursor-file", None, Arg::Required), CURSOR),
-    (Spec::new("show-cursor", None, Arg::Flag), CURSOR),
     (Spec::new("invocation", None, Arg::Required), RUNS),
     (Spec::short_only("I", 'I'), RUNS),
     (Spec::new("list-invocations", None, Arg::Flag), RUNS),
@@ -152,10 +167,6 @@ const FOREIGN: &[(Spec, &str)] = &[
         Spec::new("truncate-newline", None, Arg::Flag),
         "a message here is one line",
     ),
-    (Spec::new("vacuum-size", None, Arg::Required), ROTATE),
-    (Spec::new("vacuum-files", None, Arg::Required), ROTATE),
-    (Spec::new("vacuum-time", None, Arg::Required), ROTATE),
-    (Spec::new("rotate", None, Arg::Flag), ROTATE),
     (
         Spec::new("sync", None, Arg::Flag),
         "the logs are files, and sync(1) writes files to the disk",
@@ -185,9 +196,7 @@ const FOREIGN: &[(Spec, &str)] = &[
 const CATALOG: &str =
     "there is no catalog of explanations; use man(1) with the name of the program";
 const USER: &str = "programs of users write to the one system log; use -t NAME";
-const CURSOR: &str = "the logs have no cursors; use --since with a time of -o short-iso-precise";
 const RUNS: &str = "the logs do not number the runs of a service; use --since";
-const ROTATE: &str = "syslogd and blogd begin new logs and remove old ones by themselves";
 const SEAL: &str = "the logs are text without seals";
 
 const LEVELS: [&str; 8] = [
@@ -198,7 +207,8 @@ const FACILITIES: [&str; 24] = [
     "ftp", "12", "13", "14", "15", "local0", "local1", "local2", "local3", "local4", "local5",
     "local6", "local7",
 ];
-const FIELDS: [&str; 14] = [
+const FIELDS: [&str; 15] = [
+    "__CURSOR",
     "__REALTIME_TIMESTAMP",
     "__MONOTONIC_TIMESTAMP",
     "__SEQNUM",
@@ -228,6 +238,8 @@ enum Do {
     Usage,
     Fields,
     Values(String),
+    /// Begin new files, and remove old ones.
+    Keep,
 }
 
 struct Options {
@@ -255,6 +267,12 @@ struct Options {
     pager: bool,
     end: bool,
     what: Do,
+    /// A place in the logs, and whether the message there is one of those that are asked for.
+    from: Option<(String, bool)>,
+    cursor_file: Option<PathBuf>,
+    show_cursor: bool,
+    rotate: bool,
+    limits: Limits,
     folder: Option<PathBuf>,
     root: Option<PathBuf>,
     /// Alternatives, each with the values that fields must have.
@@ -393,12 +411,19 @@ fn options(args: &[OsString]) -> Result<Options, Wrong> {
         pager: true,
         end: false,
         what: Do::Show,
+        from: None,
+        cursor_file: None,
+        show_cursor: false,
+        rotate: false,
+        limits: Limits::default(),
         folder: None,
         root: None,
         matches: Vec::new(),
     };
     let says = |text: String| Err(Wrong::Says(text));
     let (mut pattern, mut sensitive, mut tail) = (None, None, true);
+    let mut places = [false; 3];
+    let mut vacuum = false;
     let now = bu_service::now() as i64 * 1000;
     let local = zone(false);
     for option in &parsed.options {
@@ -510,11 +535,32 @@ fn options(args: &[OsString]) -> Result<Options, Wrong> {
             "disk-usage" => o.what = Do::Usage,
             "fields" => o.what = Do::Fields,
             "field" => o.what = Do::Values(value.into()),
+            "cursor" | "after-cursor" => {
+                let inclusive = option.name == "cursor";
+                places[usize::from(inclusive)] = true;
+                o.from = Some((value.into(), inclusive));
+            }
+            "cursor-file" => {
+                places[2] = true;
+                o.cursor_file = path();
+            }
+            "show-cursor" => o.show_cursor = true,
+            "rotate" => o.rotate = true,
+            "vacuum-size" | "vacuum-files" | "vacuum-time" => {
+                if !o.limits.set(option.name, &value) {
+                    let what = option.name.trim_start_matches("vacuum-");
+                    return says(format!("Failed to parse vacuum {what}: {}", safe(&value)));
+                }
+                vacuum = true;
+            }
             "directory" => o.folder = path(),
             "root" => o.root = path(),
-            // --system: there are no others.
+            // --system: there are no others. --image: it is mounted by now, and --root names it.
             _ => {}
         }
+    }
+    if o.follow && matches!(o.lines, Some(Lines::First(_))) {
+        return says(FIRST.into());
     }
     if o.follow && o.reverse {
         return says("Please specify either --reverse or --follow, not both.".into());
@@ -524,6 +570,16 @@ fn options(args: &[OsString]) -> Result<Options, Wrong> {
         .is_some_and(|(since, until)| since > until)
     {
         return says("--since= must be before --until=.".into());
+    }
+    let places = places.iter().filter(|&&given| given).count();
+    if places + usize::from(o.since.is_some()) > 1 {
+        return says(
+            "Please specify only one of --since=, --cursor=, --cursor-file=, and --after-cursor=."
+                .into(),
+        );
+    }
+    if (o.rotate || vacuum) && matches!(o.what, Do::Show) {
+        o.what = Do::Keep;
     }
     if let Some(pattern) = pattern {
         let icase = !sensitive.unwrap_or_else(|| pattern.chars().any(char::is_uppercase));
@@ -535,7 +591,7 @@ fn options(args: &[OsString]) -> Result<Options, Wrong> {
     if o.end && o.lines.is_none() {
         o.lines = Some(Lines::Last(1000));
     }
-    if let (Do::Values(_), Some(word)) = (&o.what, parsed.operands.first()) {
+    if let (Do::Values(_) | Do::Keep, Some(word)) = (&o.what, parsed.operands.first()) {
         return says(format!(
             "Extraneous arguments starting with '{}'",
             safe(&word.to_string_lossy())
@@ -598,14 +654,27 @@ fn told(code: ExitCode) -> u8 {
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    let args = joined(argv.skip(1).collect());
+    let mut args = joined(argv.skip(1).collect());
+    // Only --vacuum-size and the like change something in it. It is mounted until this function ends.
+    let writes = |parsed: &bu_opt::Parsed<'_>| {
+        let mut options = parsed.options.iter();
+        options.any(|option| option.name.starts_with("vacuum-"))
+    };
+    let _image = match bu_image::given(&systemd::table(), &mut args, writes) {
+        Ok(image) => image,
+        Err(text) => {
+            bu_sys::eprintln!("{text}");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = if systemd::speaks(&args) {
         systemd::main(&args)
     } else {
         options(&args).and_then(|options| {
-            run(options).or_else(|e| match e.kind() {
-                io::ErrorKind::BrokenPipe => Ok(0),
-                _ => Err(Wrong::Said(told(bu_sys::finish(NAME, Err(e))))),
+            run(options).or_else(|e| match e {
+                Failed::Says(wrong) => Err(wrong),
+                Failed::Io(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(0),
+                Failed::Io(e) => Err(Wrong::Said(told(bu_sys::finish(NAME, Err(e))))),
             })
         })
     };
@@ -690,20 +759,40 @@ impl Options {
     }
 }
 
-fn run(mut o: Options) -> io::Result<u8> {
+/// Why -f takes no `-n +N`.
+const FIRST: &str = "--lines=+N is unsupported when --reverse or --follow is specified.";
+
+/// Why a call ends early.
+enum Failed {
+    Says(Wrong),
+    Io(io::Error),
+}
+impl From<Wrong> for Failed {
+    fn from(wrong: Wrong) -> Self {
+        Self::Says(wrong)
+    }
+}
+impl From<io::Error> for Failed {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+fn run(mut o: Options) -> Result<u8, Failed> {
     let root = o.root.as_deref().unwrap_or(Path::new("/"));
-    let (folder, system) = match &o.folder {
-        Some(folder) => (folder.clone(), None),
+    let (folder, journal, system) = match &o.folder {
+        Some(folder) => (folder.clone(), Journal::open(folder), None),
         None if o.root.is_none() && !bu_service::here() => {
             bu_sys::eprintln!("{}", bu_service::stranger(NAME));
             return Ok(1);
         }
         None => (
             bu_service::below(root, bu_journal::LOGS),
+            Journal::of(root),
             Some(bu_service::System::read(root)?),
         ),
     };
-    let mut journal = match Journal::open(&folder) {
+    let mut journal = match journal {
         Ok(journal) => journal,
         Err(e) => {
             bu_sys::eprintln!(
@@ -714,6 +803,12 @@ fn run(mut o: Options) -> io::Result<u8> {
             return Ok(1);
         }
     };
+    if matches!(o.what, Do::Keep) || o.rotate || !o.limits.none() {
+        let status = keep::keep(&o, &mut journal, &folder)?;
+        if matches!(o.what, Do::Keep) || status != 0 {
+            return Ok(status);
+        }
+    }
     if journal.refused() {
         bu_sys::eprintln!("No journal files were opened due to insufficient permissions.");
         if !o.quiet {

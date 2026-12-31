@@ -1,0 +1,2 @@
+Created symlink '/work/etc/systemd/system/blue.service' → '/usr/lib/systemd/system/app-web-blue.service'.
+Created symlink '/work/etc/systemd/system/multi-user.target.wants/app-web-blue.service' → '/usr/lib/systemd/system/app-web-blue.service'.

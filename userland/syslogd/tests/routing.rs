@@ -218,7 +218,8 @@ fn a_log_keeps_the_lines_of_others() {
     fs::write(&log, "a part").unwrap();
     fs::write(dir.join("rules"), format!("*.* {}\n", log.display())).unwrap();
     // The limit is 512 or 1024 bytes, and holds for syslogd alone.
-    let limited = "trap '' XFSZ; ulimit -f 1; exec \"$0\" -n -p sock -f rules -D none -P pid --no-klog";
+    let limited =
+        "trap '' XFSZ; ulimit -f 1; exec \"$0\" -n -p sock -f rules -D none -P pid --no-klog";
     let mut child = Command::new("sh")
         .args(["-c", limited, env!("CARGO_BIN_EXE_syslogd")])
         .current_dir(&dir)
@@ -231,10 +232,15 @@ fn a_log_keeps_the_lines_of_others() {
     for n in 0..5_000 {
         if n % 25 == 0 {
             // macOS refuses one when its reader is slow.
-            let _ = local.send_to(format!("<13>job {n}: {:200}", "").as_bytes(), dir.join("sock"));
+            let _ = local.send_to(
+                format!("<13>job {n}: {:200}", "").as_bytes(),
+                dir.join("sock"),
+            );
         }
         // At once, and not in parts as writeln! does.
-        other.write_all(format!("line {n} of another\n").as_bytes()).unwrap();
+        other
+            .write_all(format!("line {n} of another\n").as_bytes())
+            .unwrap();
     }
     child.kill().unwrap();
     child.wait().unwrap();
@@ -251,7 +257,11 @@ fn a_log_says_where_messages_are_missing() {
     let folder = dir.join("later");
     let log = folder.join("log");
     fs::write(dir.join("rules"), format!("*.* {}\n", log.display())).unwrap();
-    let mut child = daemon(&dir).args(["-P", "pid"]).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = daemon(&dir)
+        .args(["-P", "pid"])
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     wait_for(&dir.join("pid"), "\n");
     let local = UnixDatagram::unbound().unwrap();
     let say = |text: &[u8]| local.send_to(text, dir.join("sock")).unwrap();
@@ -267,7 +277,10 @@ fn a_log_says_where_messages_are_missing() {
     let text = fs::read_to_string(&log).unwrap();
     let lines: Vec<_> = text.lines().collect();
     assert_eq!(lines.len(), 3, "{text}");
-    assert!(lines[0].starts_with("Dec 19 01:02:04 ") && lines[0].contains(" syslogd: messages are missing here: "));
+    assert!(
+        lines[0].starts_with("Dec 19 01:02:04 ")
+            && lines[0].contains(" syslogd: messages are missing here: ")
+    );
     assert!(lines[1].ends_with(" job: there") && lines[2].ends_with(" job: again"));
     fs::remove_dir_all(dir).unwrap();
 }

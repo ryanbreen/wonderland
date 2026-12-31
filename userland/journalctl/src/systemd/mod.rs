@@ -7,6 +7,7 @@ use bu_sdjournal::{Form, Journal, Namespace, Places, Which};
 use std::{
     ffi::OsString,
     fs, io,
+    os::fd::{AsFd, AsRawFd},
     path::{Path, PathBuf},
 };
 
@@ -22,6 +23,8 @@ type Did<T> = Result<T, Wrong>;
 fn fail<T>(text: impl Into<String>) -> Did<T> {
     Err(Wrong::Says(text.into()))
 }
+pub use keep::{vacuum, Limits};
+
 fn failed<T>(what: &str, e: &io::Error) -> Did<T> {
     fail(format!("{what}: {}", bu_sys::errno::reason(e)))
 }
@@ -57,6 +60,8 @@ struct Options {
     folder: Option<PathBuf>,
     files: Vec<String>,
     root: Option<PathBuf>,
+    /// The root of a container, which `root` names by its descriptor.
+    container: Option<fs::File>,
     namespace: Namespace,
     // Which ones.
     since: Option<u64>,
@@ -96,17 +101,16 @@ struct Options {
     limits: keep::Limits,
 }
 
-fn table() -> Vec<Spec> {
+pub fn table() -> Vec<Spec> {
     let foreign = FOREIGN.iter().map(|(spec, _)| *spec);
     OPTIONS.iter().copied().chain(foreign).collect()
 }
 
 /// Whether a folder has files of systemd's journal, itself or for a machine.
 fn has_files(folder: &Path) -> bool {
-    let journal = |folder: &Path| {
-        let mut names = fs::read_dir(folder).into_iter().flatten().flatten();
-        names.any(|entry| {
-            let name = entry.file_name();
+    let journal = |folder: &bu_sys::below::Folder| {
+        let names = folder.names(&folder.path).unwrap_or_default();
+        names.iter().any(|name| {
             let name = name.to_string_lossy();
             name.ends_with(".journal") || name.ends_with(".journal~")
         })
@@ -117,7 +121,7 @@ fn has_files(folder: &Path) -> bool {
         ..Places::of("/")
     };
     let folders = places.folders().unwrap_or_default();
-    folders.iter().any(|folder| journal(folder))
+    folders.iter().any(journal)
 }
 
 /// Whether these arguments are about the journal of systemd, and not about the logs of Breenix.
@@ -149,6 +153,57 @@ pub fn speaks(args: &[OsString]) -> bool {
     linux
 }
 
+/// A path for people: one in a container is told as it is there.
+fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    let inside = text.strip_prefix("/proc/self/fd/").and_then(|rest| {
+        let (_, path) = rest.split_at(rest.find('/')?);
+        let journal = ["/run/log/journal", "/var/log/journal"];
+        journal
+            .iter()
+            .any(|folder| path.starts_with(folder))
+            .then_some(path)
+    });
+    safe(inside.unwrap_or(&text))
+}
+
+/// The root of a container that runs here, and its name for this process.
+fn container(name: &str) -> Did<(Option<PathBuf>, Option<fs::File>)> {
+    let shown = safe(name);
+    if !bu_dbus::place::valid(name) {
+        return fail(format!("Bad --machine= argument \"{shown}\"."));
+    }
+    if bu_sys::user_ids().1 != 0 {
+        return fail("Using the --machine= switch requires root privileges.");
+    }
+    let root = match bu_dbus::place::root(name) {
+        Ok(root) => root,
+        Err(e) => {
+            return fail(format!(
+                "Failed to open the root of machine '{shown}': {}",
+                safe(&e.to_string())
+            ))
+        }
+    };
+    let path = PathBuf::from(format!("/proc/self/fd/{}", root.as_raw_fd()));
+    for part in [
+        "run",
+        "run/log",
+        "run/log/journal",
+        "var",
+        "var/log",
+        "var/log/journal",
+    ] {
+        // The container could send root to any folder of this system.
+        if fs::symlink_metadata(path.join(part)).is_ok_and(|meta| meta.is_symlink()) {
+            return fail(format!(
+                "/{part} of machine '{shown}' is a link, which is not followed"
+            ));
+        }
+    }
+    Ok((Some(path), Some(root)))
+}
+
 fn truth(value: &str) -> Option<bool> {
     match value.to_ascii_lowercase().as_str() {
         "1" | "yes" | "y" | "true" | "t" | "on" => Some(true),
@@ -168,6 +223,7 @@ fn options(args: &[OsString]) -> Did<Options> {
     let now = bu_service::now() as i64 * 1000;
     let zone = crate::zone(false);
     let mut sources = Vec::new();
+    let mut machine = None;
     for option in &parsed.options {
         let raw = option.value.unwrap_or_default();
         let value = raw.to_string_lossy();
@@ -202,14 +258,12 @@ fn options(args: &[OsString]) -> Did<Options> {
                 o.files.push(text());
             }
             "machine" => {
-                return fail(format!(
-                    "{NAME}: no --machine: run {NAME} in the container, or name the folder of its journal with -D"
-                ))
+                sources.push(option.name);
+                machine = Some(text());
             }
-            "image" | "image-policy" => {
+            "image-policy" => {
                 return fail(format!(
-                    "{NAME}: no --{}: mount the image, and use --root",
-                    option.name
+                    "{NAME}: no --image-policy: nothing here checks how an image is protected"
                 ))
             }
             "namespace" => {
@@ -306,7 +360,12 @@ fn options(args: &[OsString]) -> Did<Options> {
                 // These are for programs, which want no hints.
                 o.quiet |= matches!(
                     form,
-                    Form::Export | Form::Json | Form::JsonPretty | Form::JsonSse | Form::JsonSeq | Form::Cat
+                    Form::Export
+                        | Form::Json
+                        | Form::JsonPretty
+                        | Form::JsonSse
+                        | Form::JsonSeq
+                        | Form::Cat
                 );
             }
             "output-fields" => {
@@ -341,7 +400,8 @@ fn options(args: &[OsString]) -> Did<Options> {
             }
             "verify-key" => {
                 return fail(format!(
-                    "{NAME}: no --verify-key: this one checks that files are whole, and not their seals"
+                    "{NAME}: no --verify-key: how the keys follow from it is not in the published \
+                     format, so --verify checks that files are whole, and not their seals"
                 ))
             }
             // Only --setup-keys asks for it.
@@ -377,8 +437,19 @@ fn options(args: &[OsString]) -> Did<Options> {
             _ => {}
         }
     }
+    if let Some(name) = machine.filter(|name| name != ".host") {
+        (o.root, o.container) = container(&name)?;
+    }
     if (!o.requests.is_empty() || vacuum) && o.what == Do::Show {
         o.what = Do::Keep;
+    }
+    if let Some(root) = o.container.as_ref().filter(|_| o.what == Do::Keep) {
+        // What removes files goes there itself, so that no link of the container leads it out.
+        let there = bu_sys::change_directory(root.as_fd());
+        if let Err(e) = there.and_then(|()| bu_sys::process::chroot(c".")) {
+            return failed("Failed to go to the root of the machine", &e);
+        }
+        o.root = Some("/".into());
     }
     sources.dedup();
     if sources.len() > 1 {
@@ -398,6 +469,9 @@ fn options(args: &[OsString]) -> Did<Options> {
         return fail(
             "Please specify only one of --since=, --cursor=, --cursor-file=, and --after-cursor=.",
         );
+    }
+    if o.follow && matches!(o.lines, Some(Lines::First(_))) {
+        return fail(crate::FIRST);
     }
     if o.follow && o.reverse {
         return fail("Please specify either --reverse or --follow, not both.");
@@ -505,7 +579,7 @@ fn run(o: &Options) -> Result<u8, Error> {
     match o.what {
         Do::Keys => {
             fail::<u8>(format!(
-                "{NAME}: no --setup-keys: this one makes no keys, and files are not sealed without them"
+                "{NAME}: no --setup-keys: how sealing keys are made is not in the published format"
             ))?;
         }
         Do::ListCatalog | Do::DumpCatalog => return catalog::list(o),
@@ -546,7 +620,7 @@ fn open(o: &Options) -> Did<Journal> {
             Ok(journal) => journal,
             Err(e) => {
                 let folder = o.folder.as_deref().unwrap_or(o.root());
-                let folder = safe(&folder.display().to_string());
+                let folder = shown(folder);
                 return failed(&format!("Failed to open {folder}"), &e);
             }
         }
@@ -558,11 +632,11 @@ fn open(o: &Options) -> Did<Journal> {
             }
             // One that somebody names has to be there.
             if let Some(path) = journal.denied.first() {
-                let path = safe(&path.display().to_string());
+                let path = shown(path);
                 return fail(format!("Failed to open files: {path}: Permission denied"));
             }
             if let Some((path, e)) = journal.wrong.first() {
-                let path = safe(&path.display().to_string());
+                let path = shown(path);
                 return fail(format!("Failed to open files: {path}: {}", reason(e)));
             }
             if journal.is_empty() || filter::paths(pattern).is_empty() {
@@ -572,7 +646,7 @@ fn open(o: &Options) -> Did<Journal> {
         journal
     };
     for (path, e) in journal.wrong.drain(..) {
-        let path = safe(&path.display().to_string());
+        let path = shown(&path);
         bu_sys::eprintln!("{NAME}: {path} is left out: {}", reason(&e));
     }
     if journal.denied.is_empty() {

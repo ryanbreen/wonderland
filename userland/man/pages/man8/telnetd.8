@@ -18,6 +18,8 @@ The server starts /bin/login on a pseudoterminal with the peer address
 for the login records. Login checks the password and the account policy,
 records accepted and refused logins, and starts the user's shell.
 Telnetd records the logout when the session ends.
+When the client goes, the line hangs up. That ends the shell and its jobs, and login closes the session.
+A login that has not ended after 15 seconds gets SIGTERM, and SIGKILL after 15 more, so the line is always free again.
 .SH OPTIONS
 .TP
 .B \-a MODE, \-\-authmode=MODE
