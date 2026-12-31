@@ -731,6 +731,13 @@ pub(super) fn run(name: &str, o: &Args, w: &mut impl Write) -> Result<u8> {
         } else {
             path
         };
-        history::append(&path, daily, day, o, history::EVERY, |_| Ok(r.clone()))
+        history::append(
+            &path,
+            daily,
+            day,
+            o,
+            &history::Wanted::everything(),
+            |_, _| Ok((r.clone(), None)),
+        )
     })
 }

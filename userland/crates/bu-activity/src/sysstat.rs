@@ -17,20 +17,20 @@ use std::{
     io::Read,
 };
 
-const MAGIC: [u8; 2] = 0xd596_u16.to_le_bytes();
+pub(super) const MAGIC: [u8; 2] = 0xd596_u16.to_le_bytes();
 /// The version of the format.
-const FORMAT: u16 = 0x2175;
+pub(super) const FORMAT: u16 = 0x2175;
 /// More than a system has, so that a damaged number does not take all memory.
-const LIMIT: usize = 16 * 1024 * 1024;
+pub(super) const LIMIT: usize = 16 * 1024 * 1024;
 
 /// A report in a file: its number, the version of its form, the length of an item, and how
 /// many of an item's fields are `unsigned long long`, `unsigned long`, and `unsigned int`.
 /// They are in that order, and text comes after them.
-type Form = (u32, u32, u32, [u32; 3]);
+pub(super) type Form = (u32, u32, u32, [u32; 3]);
 /// The forms that this program knows, with the reports that they are for and the names that
 /// the original has for those.
 #[rustfmt::skip]
-const FORMS: [(Form, &str, &str); 43] = [
+pub(super) const FORMS: [(Form, &str, &str); 43] = [
     ((1, 0x8b, 80, [10, 0, 0]), "CPU", "A_CPU"),
     ((2, 0x8b, 16, [1, 1, 0]), "tasks", "A_PCSW"),
     ((3, 0x8c, 12, [0, 0, 1]), "intr", "A_IRQ"),
@@ -76,6 +76,32 @@ const FORMS: [(Form, &str, &str); 43] = [
     ((43, 0x8a, 3, [0, 0, 0]), "battery", "A_PWR_BAT"),
 ];
 
+/// The order of the memory's amounts, by their names in proc(5).
+pub(super) const MEMORY: [&str; 17] = [
+    "MemFree",
+    "Buffers",
+    "Cached",
+    "MemTotal",
+    "SwapFree",
+    "SwapTotal",
+    "SwapCached",
+    "Committed_AS",
+    "Active",
+    "Inactive",
+    "Dirty",
+    "AnonPages",
+    "Slab",
+    "KernelStack",
+    "PageTables",
+    "VmallocUsed",
+    "MemAvailable",
+];
+/// The places in a line of net/dev of what an interface did, and of what went wrong.
+pub(super) const IFACE: [usize; 7] = [1, 9, 0, 8, 6, 15, 7];
+pub(super) const EDEV: [usize; 9] = [13, 2, 10, 3, 11, 4, 12, 5, 14];
+/// What a battery does, by its number.
+pub(super) const STATES: [&str; 5] = ["Unknown", "Charging", "Discharging", "Not charging", "Full"];
+
 /// Our report for a name of the original's, such as A_CPU.
 pub fn kind(name: &[u8]) -> Option<&'static str> {
     let of = |(_, _, known): &&(Form, &str, &str)| known.as_bytes() == name;
@@ -91,21 +117,23 @@ fn shown(kind: &'static str) -> &'static [&'static str] {
     }
 }
 /// A report of a file.
-struct Listed {
-    form: Form,
+pub(super) struct Listed {
+    pub form: Form,
     /// How many items it has, and of how many parts each is.
-    count: [u32; 2],
+    pub count: [u32; 2],
     /// Whether each record says how many items it has.
-    counted: bool,
+    pub counted: bool,
 }
 impl Listed {
-    fn known(&self) -> Option<&'static str> {
+    pub fn known(&self) -> Option<&'static str> {
         let mut known = FORMS.iter().filter(|(form, ..)| *form == self.form);
         known.next().map(|(_, kind, _)| *kind)
     }
 }
 /// A file, after its start.
 pub(super) struct Reader {
+    /// Such as 202612.
+    month: String,
     /// The time of the start of the file.
     time: u64,
     version: [u8; 4],
@@ -188,12 +216,10 @@ impl Reader {
         // The date of the start is a local one, so a time of day with it says how far ahead
         // of UTC the clock was. The first record gives that time.
         let (day, month) = (start[64], start[65]);
-        let date = days(
-            i64::from(u32_at(&start, 24)) + 1900,
-            i64::from(month) + 1,
-            day.into(),
-        );
+        let year = i64::from(u32_at(&start, 24)) + 1900;
+        let date = days(year, i64::from(month) + 1, day.into());
         Ok(Self {
+            month: format!("{year:04}{:02}", u16::from(month) + 1),
             time,
             version: array::from_fn(|n| head[4 + n]),
             hertz: u64_at(&start, 8),
@@ -205,6 +231,10 @@ impl Reader {
             ahead: (date * 86400 + 43199).saturating_sub_unsigned(time),
             disks: BTreeMap::new(),
         })
+    }
+    /// The year and the month of the file, and its reports.
+    pub fn reports(self) -> (String, Vec<Listed>) {
+        (self.month, self.reports)
     }
     /// What sadf -H says of a file, before and after its host and its time.
     pub fn about(&self, path: &Path) -> [String; 2] {
@@ -495,8 +525,7 @@ impl Fields {
                     self.add("io", format_args!("{}", counts.join(" ")));
                 }
                 "memory" => {
-                    let names = "MemFree Buffers Cached MemTotal SwapFree SwapTotal SwapCached Committed_AS Active Inactive Dirty AnonPages Slab KernelStack PageTables VmallocUsed MemAvailable";
-                    for (k, name) in names.split(' ').enumerate() {
+                    for (k, name) in MEMORY.iter().enumerate() {
                         self.add("meminfo", format_args!("{name}: {} kB", n(k)));
                     }
                 }
@@ -553,9 +582,9 @@ impl Fields {
                     let duplex = ["unknown", "half", "full"];
                     let duplex = duplex[usize::from(i.data[76]).min(3) % 3];
                     self.add("net/speed", format_args!("{name}\t{}\t{duplex}", u(0)));
-                    self.interface(name, &[1, 9, 0, 8, 6, 15, 7], i);
+                    self.interface(name, &IFACE, i);
                 }
-                "net-edev" => self.interface(i.text(72), &[13, 2, 10, 3, 11, 4, 12, 5, 14], i),
+                "net-edev" => self.interface(i.text(72), &EDEV, i),
                 "net-nfs" => {
                     let [calls, again, read, write, access, about] = array::from_fn(u);
                     self.add(
@@ -645,8 +674,7 @@ impl Fields {
                     );
                 }
                 "battery" => {
-                    let states = ["Unknown", "Charging", "Discharging", "Not charging", "Full"];
-                    let state = states.get(usize::from(i.data[2])).unwrap_or(&states[0]);
+                    let state = STATES.get(usize::from(i.data[2])).unwrap_or(&STATES[0]);
                     self.add(
                         "battery",
                         format_args!("{}\t{}\t{state}", i.data[0], i.data[1]),

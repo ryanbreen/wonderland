@@ -166,9 +166,9 @@ If a version of sysstat has another form for a report, a warning names that repo
 
 Such a file has the numbers of the disks and not their names. The names are those that the numbers have on the system that reads the file, or else those of the kernel's fixed numbers, or else as in dev259-0.
 
-## Limits
+On Linux `-o` writes such a file too, and adds to one, as [sadc(8)](sadc.md) says.
 
-sar does not add to a file of sysstat with `-o`, which is an error.
+## Limits
 
 `--sadc`, which prints where the original finds its collector, is refused: here sar collects by itself. With `-o` the options of sadc `-S` are not needed.
 

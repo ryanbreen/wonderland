@@ -172,9 +172,11 @@ others are shown.
 Such a file has the numbers of the disks and not their names. The names are those that the
 numbers have on the system that reads the file, or else those of the kernel's fixed numbers,
 or else as in dev259\-0.
-.SH LIMITS
-sar does not add to a file of sysstat with \-o, which is an error.
 .PP
+On Linux \-o writes such a file too, and adds to one, as
+.BR sadc (8)
+says.
+.SH LIMITS
 \-\-sadc, which prints where the original finds its collector, is refused: here sar
 collects by itself. With \-o the options of sadc \-S are not needed.
 .PP

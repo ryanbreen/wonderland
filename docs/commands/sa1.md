@@ -7,7 +7,7 @@ Collect the daily activity log.
 Not compared with an original yet. It has [3 test cases](../../userland/sa1/suite).
 
 > [!NOTE]
-> **Limits:** A daily file that is not of this program is an error, also one that sadc of another sysstat wrote. The original replaces it, and what it had is lost. Move it away, or replace it with `-F`.
+> **Limits:** A daily file that is not a data file, or that has the form of another version of sysstat, is an error, where the original replaces it. Move it away, or replace it with `-F`.
 >
 > A folder that does not exist is an error, where the original does nothing and reports success.
 

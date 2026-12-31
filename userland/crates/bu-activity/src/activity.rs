@@ -50,6 +50,45 @@ pub(super) const IP6_ERRORS: &str = "InHdrErrors InAddrErrors InUnknownProtos In
 pub(super) const ICMP6: &str = "InMsgs OutMsgs InEchos InEchoReplies OutEchoReplies InGroupMembQueries InGroupMembResponses OutGroupMembResponses InGroupMembReductions OutGroupMembReductions InRouterSolicits OutRouterSolicits InRouterAdvertisements InNeighborSolicits OutNeighborSolicits InNeighborAdvertisements OutNeighborAdvertisements";
 pub(super) const ICMP6_ERRORS: &str = "InErrors InDestUnreachs OutDestUnreachs InTimeExcds OutTimeExcds InParmProblems OutParmProblems InRedirects OutRedirects InPktTooBigs OutPktTooBigs";
 /// The reports in the order that they are shown.
+/// The counters of paging, for `total`.
+pub(super) const PAGING: [&str; 10] = [
+    "pgpgin",
+    "pgpgout",
+    "pgfault",
+    "pgmajfault",
+    "pgfree",
+    "pgscan_kswapd",
+    "pgscan_direct*",
+    "pgsteal_*",
+    "pgpromote_success",
+    "pgdemote_*",
+];
+/// A line of the files of NFS, and the place in it. The first number of a line for a version
+/// is how many follow.
+pub(super) type Call = (&'static str, usize);
+/// The calls of a client and of a server, those of NFS versions 3 and 4 together.
+pub(super) const NFS: [&[Call]; 6] = [
+    &[("rpc", 0)],
+    &[("rpc", 1)],
+    &[("proc3", 7), ("proc4", 2)],
+    &[("proc3", 8), ("proc4", 3)],
+    &[("proc3", 5), ("proc4", 18)],
+    &[("proc3", 2), ("proc4", 19)],
+];
+pub(super) const NFSD: [&[Call]; 11] = [
+    &[("rpc", 0)],
+    &[("rpc", 1)],
+    &[("net", 0)],
+    &[("net", 1)],
+    &[("net", 2)],
+    &[("rc", 0)],
+    &[("rc", 1)],
+    &[("proc3", 7), ("proc4ops", 26)],
+    &[("proc3", 8), ("proc4ops", 39)],
+    &[("proc3", 5), ("proc4ops", 4)],
+    &[("proc3", 2), ("proc4ops", 10)],
+];
+
 pub(super) static ACTIVITIES: &[Activity] = &[
     activity(
         ["CPU", "-u", "CPU", ""],
@@ -69,21 +108,7 @@ pub(super) static ACTIVITIES: &[Activity] = &[
         &["vmstat"],
         "pgpgin/s pgpgout/s fault/s majflt/s pgfree/s pgscank/s pgscand/s pgsteal/s pgprom/s pgdem/s",
         |i| {
-            i.rates(
-                "vmstat",
-                &[
-                    "pgpgin",
-                    "pgpgout",
-                    "pgfault",
-                    "pgmajfault",
-                    "pgfree",
-                    "pgscan_kswapd",
-                    "pgscan_direct*",
-                    "pgsteal_*",
-                    "pgpromote_success",
-                    "pgdemote_*",
-                ],
-            )
+            i.rates("vmstat", &PAGING)
         },
     ),
     activity(
@@ -516,13 +541,85 @@ pub(super) struct Table {
 }
 type Map = BTreeMap<Vec<u8>, Vec<u64>>;
 /// The counters of a file by the words that start its lines.
-fn counters(data: &[u8]) -> Map {
+pub(super) fn counters(data: &[u8]) -> Map {
     lines(data)
         .filter_map(|line| {
             let mut words = words(line);
             let name = words.next()?;
             let name = name.strip_suffix(b":").unwrap_or(name).to_vec();
             Some((name, words.map_while(|word| parse(word).ok()).collect()))
+        })
+        .collect()
+}
+/// The first number after a name, or for one that ends in * the sum of what starts with it.
+pub(super) fn total(map: &Map, name: &str) -> Option<u64> {
+    let first = |values: &Vec<u64>| values.first().copied();
+    let Some(start) = name.strip_suffix('*') else {
+        return map.get(name.as_bytes()).and_then(first);
+    };
+    let found = map
+        .iter()
+        .filter(|(key, _)| key.starts_with(start.as_bytes()));
+    let found = found.filter_map(|(_, values)| first(values));
+    found.reduce(u64::saturating_add)
+}
+/// The counters of a protocol in proc_net(5)'s snmp, which has a line of names and then one
+/// of values.
+pub(super) fn protocol(data: &[u8], protocol: &str) -> BTreeMap<Vec<u8>, u64> {
+    let mut rows = lines(data).filter_map(|line| {
+        let rest = line.strip_prefix(protocol.as_bytes())?;
+        rest.strip_prefix(b":")
+    });
+    let (names, values) = (
+        rows.next().unwrap_or_default(),
+        rows.next().unwrap_or_default(),
+    );
+    words(names)
+        .zip(words(values))
+        .filter_map(|(name, value)| Some((name.to_vec(), parse(value).ok()?)))
+        .collect()
+}
+/// How many sockets there are, from a line and the name of the number in it.
+pub(super) fn sockets(data: &[u8], name: &str, key: &str) -> Option<u64> {
+    let start = |line: &&[u8]| words(line).next() == Some(format!("{name}:").as_bytes());
+    let line = lines(data).find(start)?;
+    let mut words = words(line).skip_while(|word| *word != key.as_bytes());
+    parse(words.nth(1)?).ok()
+}
+/// The serial ports that have hardware, with what each received, sent, and lost.
+pub(super) fn ports(data: &[u8]) -> impl Iterator<Item = (Vec<u8>, [u64; 6])> + '_ {
+    lines(data).filter_map(|line| {
+        let mut fields = words(line);
+        let port = fields.next()?.strip_suffix(b":")?.to_vec();
+        let fields: Vec<_> = fields.collect();
+        let count = |name: &str| {
+            fields
+                .iter()
+                .find_map(|field| parse(field.strip_prefix(name.as_bytes())?).ok())
+        };
+        // A port without these has no hardware.
+        count("tx:")?;
+        Some((
+            port,
+            ["rx:", "tx:", "fe:", "pe:", "brk:", "oe:"].map(|name| count(name).unwrap_or(0)),
+        ))
+    })
+}
+/// The packets that each processor had from the network.
+pub(super) fn queues(data: &[u8]) -> BTreeMap<u32, [u64; 6]> {
+    lines(data)
+        .enumerate()
+        .map(|(place, line)| {
+            let hex = |text: &[u8]| {
+                std::str::from_utf8(text)
+                    .ok()
+                    .and_then(|text| u64::from_str_radix(text, 16).ok())
+            };
+            let fields: Vec<_> = words(line).map(|text| hex(text).unwrap_or(0)).collect();
+            // An older kernel does not say whose line it is.
+            let cpu = fields.get(12).map_or(place as u32, |&n| n as u32);
+            let field = |n: usize| fields.get(n).copied().unwrap_or(0);
+            (cpu, [0, 1, 2, 9, 10, 11].map(field))
         })
         .collect()
 }
@@ -605,47 +702,17 @@ impl Interval<'_> {
     fn maps(&self, source: &str) -> [Map; 2] {
         [self.now, self.old].map(|record| counters(record.get(source.as_bytes())))
     }
-    /// A row of rates. A name that ends in * is the sum of what starts with it.
+    /// A row of rates, by names that `total` takes.
     fn rates(&self, source: &str, names: &[&str]) -> Vec<Row> {
         let maps = self.maps(source);
         let rate = |name: &&str| {
-            let [now, old] = maps.each_ref().map(|map| {
-                let found: Vec<u64> = match name.strip_suffix('*') {
-                    Some(start) => map
-                        .iter()
-                        .filter(|(key, _)| key.starts_with(start.as_bytes()))
-                        .filter_map(|(_, values)| values.first().copied())
-                        .collect(),
-                    None => map
-                        .get(name.as_bytes())
-                        .and_then(|values| values.first().copied())
-                        .into_iter()
-                        .collect(),
-                };
-                found.into_iter().reduce(u64::saturating_add)
-            });
+            let [now, old] = maps.each_ref().map(|map| total(map, name));
             self.gained(now, old)
         };
         vec![Row::new(b"", names.iter().map(rate).collect())]
     }
-    /// The rates of a protocol's counters in proc_net(5)'s snmp, which has a line of names
-    /// and then one of values.
     fn protocol(&self, protocol: &str, names: &str) -> Vec<Row> {
-        let read = |record: &Record| {
-            let data = record.get(b"net/snmp");
-            let mut rows = lines(data).filter_map(|line| {
-                let rest = line.strip_prefix(protocol.as_bytes())?;
-                rest.strip_prefix(b":")
-            });
-            let (names, values) = (
-                rows.next().unwrap_or_default(),
-                rows.next().unwrap_or_default(),
-            );
-            words(names)
-                .zip(words(values))
-                .filter_map(|(name, value)| Some((name.to_vec(), parse::<u64>(value).ok()?)))
-                .collect::<BTreeMap<_, _>>()
-        };
+        let read = |record: &Record| self::protocol(record.get(b"net/snmp"), protocol);
         let [now, old] = [self.now, self.old].map(read);
         let rate = |name: &str| {
             let [now, old] = [&now, &old].map(|map| map.get(name.as_bytes()).copied());
@@ -663,15 +730,10 @@ impl Interval<'_> {
             &names.iter().map(String::as_str).collect::<Vec<_>>(),
         )
     }
-    /// How many sockets there are, from the pairs of names and numbers in the lines.
     fn sockets(&self, source: &str, list: &[(&str, &str)]) -> Vec<Row> {
         let data = self.now.get(source.as_bytes());
         let count = |&(name, key): &(&str, &str)| {
-            let line =
-                lines(data).find(|line| words(line).next() == Some(format!("{name}:").as_bytes()));
-            let mut words =
-                words(line.unwrap_or_default()).skip_while(|word| *word != key.as_bytes());
-            number(words.nth(1).as_ref())
+            self::sockets(data, name, key).map_or(f64::NAN, |n| n as f64)
         };
         vec![Row::new(b"", list.iter().map(count).collect())]
     }
@@ -898,7 +960,7 @@ fn whole_counters(record: &Record, source: &'static str) -> Vec<(Vec<u8>, Vec<u6
 /// A counter that the system does not have, which is a - in its table.
 const UNCOUNTED: u64 = u64::MAX;
 /// A line of an interface with its counters, a name being all before the last colon.
-fn interface(line: &[u8]) -> Option<(Vec<u8>, Vec<u64>)> {
+pub(super) fn interface(line: &[u8]) -> Option<(Vec<u8>, Vec<u64>)> {
     let end = line.iter().rposition(|&b| b == b':')?;
     let values: Vec<_> = words(&line[end + 1..])
         .map_while(|n| match n {
@@ -1258,25 +1320,7 @@ fn queue(i: &Interval) -> Vec<Row> {
     vec![Row::new(b"", values)]
 }
 fn serial(i: &Interval) -> Vec<Row> {
-    let read = |record: &Record| -> Vec<(Vec<u8>, [u64; 6])> {
-        let ports = lines(record.get(b"tty/driver/serial")).filter_map(|line| {
-            let mut fields = words(line);
-            let port = fields.next()?.strip_suffix(b":")?.to_vec();
-            let fields: Vec<_> = fields.collect();
-            let count = |name: &str| {
-                fields
-                    .iter()
-                    .find_map(|field| parse(field.strip_prefix(name.as_bytes())?).ok())
-            };
-            // A port without these has no hardware.
-            count("tx:")?;
-            Some((
-                port,
-                ["rx:", "tx:", "fe:", "pe:", "brk:", "oe:"].map(|name| count(name).unwrap_or(0)),
-            ))
-        });
-        ports.collect()
-    };
+    let read = |record: &Record| ports(record.get(b"tty/driver/serial")).collect::<Vec<_>>();
     let old = read(i.old);
     let mut rows = Vec::new();
     for (port, now) in read(i.now) {
@@ -1291,83 +1335,29 @@ fn serial(i: &Interval) -> Vec<Row> {
     }
     rows
 }
-/// The calls of NFS versions 3 and 4 together. The first number of a line is how many follow.
 fn nfs(i: &Interval) -> Vec<Row> {
-    let [now, old] = i.maps("net/rpc/nfs");
-    calls(
-        i,
-        [&now, &old],
-        &[&[("rpc", 0)], &[("rpc", 1)]],
-        [
-            [("proc3", 7), ("proc4", 2)],
-            [("proc3", 8), ("proc4", 3)],
-            [("proc3", 5), ("proc4", 18)],
-            [("proc3", 2), ("proc4", 19)],
-        ],
-    )
+    calls(i, "net/rpc/nfs", &NFS)
 }
 fn nfsd(i: &Interval) -> Vec<Row> {
-    let [now, old] = i.maps("net/rpc/nfsd");
-    let server: [&[(&str, usize)]; 7] = [
-        &[("rpc", 0)],
-        &[("rpc", 1)],
-        &[("net", 0)],
-        &[("net", 1)],
-        &[("net", 2)],
-        &[("rc", 0)],
-        &[("rc", 1)],
-    ];
-    calls(
-        i,
-        [&now, &old],
-        &server,
-        [
-            [("proc3", 7), ("proc4ops", 26)],
-            [("proc3", 8), ("proc4ops", 39)],
-            [("proc3", 5), ("proc4ops", 4)],
-            [("proc3", 2), ("proc4ops", 10)],
-        ],
-    )
+    calls(i, "net/rpc/nfsd", &NFSD)
 }
-fn calls(
-    i: &Interval,
-    [now, old]: [&Map; 2],
-    first: &[&[(&str, usize)]],
-    more: [[(&str, usize); 2]; 4],
-) -> Vec<Row> {
-    let count = |map: &Map, &(line, n): &(&str, usize)| {
+fn calls(i: &Interval, source: &str, list: &[&[Call]]) -> Vec<Row> {
+    let [now, old] = i.maps(source);
+    let count = |map: &Map, &(line, n): &Call| {
         let values = map.get(line.as_bytes());
         values
             .and_then(|values| values.get(n))
             .copied()
             .unwrap_or(0)
     };
-    let sum = |list: &[(&str, usize)]| {
-        let change = |item| count(now, item).saturating_sub(count(old, item));
+    let sum = |list: &&[Call]| {
+        let change = |item| count(&now, item).saturating_sub(count(&old, item));
         list.iter().map(|item| change(item) as f64).sum::<f64>() / i.dt
     };
-    let mut values: Vec<_> = first.iter().map(|list| sum(list)).collect();
-    values.extend(more.iter().map(|list| sum(list)));
-    vec![Row::new(b"", values)]
+    vec![Row::new(b"", list.iter().map(sum).collect())]
 }
 fn softnet(i: &Interval) -> Vec<Row> {
-    let read = |record: &Record| -> BTreeMap<u32, [u64; 6]> {
-        lines(record.get(b"net/softnet_stat"))
-            .enumerate()
-            .map(|(place, line)| {
-                let hex = |text: &[u8]| {
-                    std::str::from_utf8(text)
-                        .ok()
-                        .and_then(|text| u64::from_str_radix(text, 16).ok())
-                };
-                let fields: Vec<_> = words(line).map(|text| hex(text).unwrap_or(0)).collect();
-                // An older kernel does not say whose line it is.
-                let cpu = fields.get(12).map_or(place as u32, |&n| n as u32);
-                let field = |n: usize| fields.get(n).copied().unwrap_or(0);
-                (cpu, [0, 1, 2, 9, 10, 11].map(field))
-            })
-            .collect()
-    };
+    let read = |record: &Record| queues(record.get(b"net/softnet_stat"));
     let (now, old) = (read(i.now), read(i.old));
     let mut all = vec![0.; 6];
     let mut rows = Vec::new();

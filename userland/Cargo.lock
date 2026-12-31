@@ -409,6 +409,7 @@ dependencies = [
 name = "bu-activity"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-proc",
  "bu-regex",

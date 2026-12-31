@@ -39,6 +39,8 @@ pub(super) enum FileError {
     Torn,
     /// The file has none of the reports.
     Absent(PathBuf),
+    /// Nothing can be added to the file as it is.
+    Fixed(PathBuf),
 }
 impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -56,6 +58,7 @@ impl FileError {
                 let start = "Requested activities not available in file ";
                 (start, Some(path), "", 1)
             }
+            Self::Fixed(path) => ("Cannot append data to that file (", Some(path), ")", 1),
         };
         let path = path.map_or(&b""[..], |path| path.as_os_str().as_bytes());
         let line = [start.as_bytes(), path, end.as_bytes(), b"\n"].concat();
@@ -167,18 +170,18 @@ impl Record {
         let mut rec = Self::new(time);
         rec.fields.insert(SYSTEM.to_vec(), live_system()?.join(&0));
         rec.place()?;
-        let stat = match root().read("stat") {
-            Ok(stat) => stat,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(rec),
+        match root().read("stat") {
+            Ok(_) => rec.count(&root())?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e),
-        };
-        let cpus = lines(&stat)
-            .filter(|l| l.starts_with(b"cpu"))
-            .count()
-            .saturating_sub(1);
-        rec.fields
-            .insert(CPUS.to_vec(), cpus.to_string().into_bytes());
+        }
         Ok(rec)
+    }
+    /// Keeps how many processors there are.
+    fn count(&mut self, p: &Proc) -> Result<()> {
+        let cpus = source::processors(p)?.to_string();
+        self.fields.insert(CPUS.to_vec(), cpus.into_bytes());
+        Ok(())
     }
     /// Takes what this record does not say of its system from another of the same file.
     pub fn complete(&mut self, other: &Self, cpus: Option<usize>) {
@@ -210,6 +213,7 @@ impl Record {
         for file in ["stat", "uptime"] {
             rec.fields.insert(file.as_bytes().to_vec(), p.read(file)?);
         }
+        rec.count(p)?;
         for source in sources.iter().filter(|source| **source != "stat") {
             if let Some(data) = activity::gather(p, source) {
                 rec.fields.insert(source.as_bytes().to_vec(), data);
@@ -462,7 +466,7 @@ fn write_header(w: &mut impl Write, date: &str, flags: u8) -> Result<()> {
 /// The group of sadc -S that a source belongs to, or 0 if every sample has it.
 fn group(source: &str) -> u8 {
     match source {
-        "diskstats" | "physical" => DISK,
+        "diskstats" | "physical" | "fc" => DISK,
         "interrupts" => INT,
         "net/snmp" => SNMP,
         "net/snmp6" | "net/sockstat6" => IPV6,
@@ -471,42 +475,157 @@ fn group(source: &str) -> u8 {
         _ => 0,
     }
 }
-/// What sadc -S asks for.
-pub fn metrics(o: &Args) -> Result<u8> {
-    let mut flags = 0;
-    if let Some(keys) = o.value(b'S') {
-        if keys.is_empty() {
-            return Err(bad());
-        }
-        for key in keys.split(|&x| x == b',').filter(|key| !key.is_empty()) {
-            flags |= match key {
-                b"ALL" => EVERY - VOLUMES,
-                b"XALL" => EVERY,
-                b"DISK" => DISK,
-                b"XDISK" => DISK | VOLUMES,
-                b"POWER" => POWER,
-                b"INT" => INT,
-                b"SNMP" => SNMP,
-                b"IPV6" => IPV6,
-                // A single report, by the name that the original has for it, brings its group.
-                name => {
-                    let kind = sysstat::kind(name).ok_or_else(bad)?;
-                    let of = activity::ACTIVITIES.iter().filter(|a| a.kind == kind);
-                    of.flat_map(|a| a.sources)
-                        .fold(0, |all, source| all | group(source))
-                }
-            };
+/// The group of sadc -S that a report belongs to, or 0 if every file has it.
+fn group_of(activity: &activity::Activity) -> u8 {
+    match activity.kind {
+        // The sum of what the disks did is not about each of them.
+        "io" => 0,
+        _ => {
+            let sources = activity.sources.iter();
+            sources.fold(0, |all, source| all | group(source))
         }
     }
-    Ok(flags)
 }
+fn every() -> BTreeSet<&'static str> {
+    activity::ACTIVITIES.iter().map(|a| a.kind).collect()
+}
+/// The sources of these reports, but for what only the files of another program have.
+pub(super) fn sources(kinds: &BTreeSet<&'static str>) -> BTreeSet<&'static str> {
+    let list = activity::ACTIVITIES.iter();
+    let list = list.filter(|a| kinds.contains(a.kind));
+    list.flat_map(|a| a.sources)
+        .copied()
+        .filter(|source| *source != "io")
+        .collect()
+}
+/// What sadc -S asks for.
+pub(super) struct Wanted {
+    /// Its groups.
+    pub flags: u8,
+    /// All reports, those among them that every file has.
+    pub kinds: BTreeSet<&'static str>,
+}
+impl Wanted {
+    pub fn new(o: &Args) -> Result<Self> {
+        let mut flags = 0;
+        let mut single = BTreeSet::new();
+        if let Some(keys) = o.value(b'S') {
+            if keys.is_empty() {
+                return Err(bad());
+            }
+            for key in keys.split(|&x| x == b',').filter(|key| !key.is_empty()) {
+                flags |= match key {
+                    b"ALL" => EVERY - VOLUMES,
+                    b"XALL" => EVERY,
+                    b"DISK" => DISK,
+                    b"XDISK" => DISK | VOLUMES,
+                    b"POWER" => POWER,
+                    b"INT" => INT,
+                    b"SNMP" => SNMP,
+                    b"IPV6" => IPV6,
+                    // A single report, by the name that the original has for it.
+                    name => {
+                        single.insert(sysstat::kind(name).ok_or_else(bad)?);
+                        0
+                    }
+                };
+            }
+        }
+        let list = activity::ACTIVITIES.iter();
+        let mut kinds: BTreeSet<_> = list
+            .clone()
+            .filter(|a| group_of(a) == 0 || group_of(a) & flags != 0)
+            .map(|a| a.kind)
+            .collect();
+        // Our own form has only groups.
+        let named = list.filter(|a| single.contains(a.kind));
+        flags |= named.fold(0, |all, a| all | group_of(a));
+        kinds.extend(single);
+        Ok(Self { flags, kinds })
+    }
+    pub fn everything() -> Self {
+        Self {
+            flags: EVERY,
+            kinds: every(),
+        }
+    }
+    /// Whether the partitions are among the disks.
+    fn partitions(&self) -> bool {
+        self.flags & VOLUMES != 0
+    }
+}
+/// The form of a file, with what its samples have.
+pub(super) enum Form {
+    /// Ours, with the groups of sadc -S.
+    Own(u8),
+    /// That of sysstat.
+    Shared(store::Table),
+}
+impl Form {
+    /// The form of a new file, and its start. `sample` says what the system counts where the
+    /// file does not begin with one.
+    fn new(
+        rec: &Record,
+        sample: Option<&Record>,
+        wanted: &Wanted,
+        day: &str,
+    ) -> Result<(Self, Vec<u8>)> {
+        let sample = sample.unwrap_or(rec);
+        if !store::fits(sample) {
+            let mut start = vec![];
+            write_header(&mut start, day, wanted.flags)?;
+            return Ok((Self::Own(wanted.flags), start));
+        }
+        let table = store::Table::new(sample, &wanted.kinds, wanted.partitions());
+        let start = table.start(rec, sample)?;
+        Ok((Self::Shared(table), start))
+    }
+    /// The form of a file that is there, and the year and the month that it is of.
+    pub fn read(file: &mut impl Read, path: &Path) -> Result<(Self, String)> {
+        let mut file = io::BufReader::new(file);
+        if !sysstat::begins(io::BufRead::fill_buf(&mut file)?) {
+            let (day, flags) = read_header(&mut file)?;
+            return Ok((Self::Own(flags), String::from_utf8_lossy(&day[..6]).into()));
+        }
+        let (month, reports) = sysstat::Reader::new(&mut file)?.reports();
+        let table = store::Table::of(reports);
+        let table = table.ok_or_else(|| io::Error::other(FileError::Fixed(path.into())))?;
+        Ok((Self::Shared(table), month))
+    }
+    /// The sources that a sample for it needs.
+    fn sources(&self) -> BTreeSet<&'static str> {
+        match self {
+            Self::Own(flags) => Record::sources(*flags),
+            Self::Shared(table) => sources(&table.kinds()),
+        }
+    }
+    pub fn record(&self, rec: &Record, wanted: &Wanted) -> Result<Vec<u8>> {
+        match self {
+            Self::Shared(table) => table.record(rec, wanted.partitions()),
+            Self::Own(flags) => {
+                // The first sample was taken before the form was known.
+                let mut rec = rec.clone();
+                let own = Record::sources(*flags);
+                let all = sources(&every());
+                let more: Vec<_> = all.difference(&own).collect();
+                rec.fields
+                    .retain(|name, _| !more.iter().any(|source| source.as_bytes() == name));
+                let mut bytes = vec![];
+                rec.write(&mut bytes)?;
+                Ok(bytes)
+            }
+        }
+    }
+}
+/// Adds a record to a file. `build` takes it, with the sources that it is given. For a new
+/// file it also says what the system counts, if the record does not.
 pub(super) fn append(
     path: &Path,
     daily: bool,
     local: u64,
     o: &Args,
-    mut flags: u8,
-    build: impl Fn(u8) -> Result<Record>,
+    wanted: &Wanted,
+    build: impl Fn(&BTreeSet<&'static str>, bool) -> Result<(Record, Option<Record>)>,
 ) -> Result<()> {
     let mut file = OpenOptions::new()
         .create(true)
@@ -514,16 +633,17 @@ pub(super) fn append(
         .read(true)
         .open(path)?;
     let day = export::at(local, "%Y%m%d")?;
-    // Whether the file is to begin again, and otherwise what its samples have.
+    // The form of the file, unless it is to begin again.
     let begin = |file: &mut fs::File| {
         file.rewind()?;
         if file.metadata()?.len() == 0 {
             return Ok(None);
         }
-        match read_header(file) {
-            Ok((prev, _)) if daily && prev[..6] != day.as_bytes()[..6] => Ok(None),
-            Ok((_, saved)) => Ok(Some(saved)),
+        match Form::read(file, path) {
+            Ok((_, month)) if daily && month != day[..6] => Ok(None),
+            Ok((form, _)) => Ok(Some(form)),
             Err(_) if o.has(b'F') => Ok(None),
+            Err(e) if e.kind() == io::ErrorKind::Other => Err(e),
             Err(_) => Err(failure(path, true)),
         }
     };
@@ -547,21 +667,24 @@ pub(super) fn append(
         tries += 1;
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let (replace, rec) = loop {
+    let (replace, bytes) = loop {
         let before = file.metadata()?.len();
-        let saved = begin(&mut file)?;
-        flags = saved.unwrap_or(flags);
-        let rec = build(flags)?;
+        if let Some(form) = begin(&mut file)? {
+            let (rec, _) = build(&form.sources(), false)?;
+            // Such a file is of one system, and has no way to say that another has no count.
+            if matches!(form, Form::Shared(_)) && !store::fits(&rec) {
+                return Err(io::Error::other(FileError::Fixed(path.into())));
+            }
+            break (false, form.record(&rec, wanted)?);
+        }
+        let (rec, sample) = build(&sources(&wanted.kinds), true)?;
         // Without a lock another may have begun the file while this one read the counters.
-        if saved.is_some() || file.metadata()?.len() == before {
-            break (saved.is_none(), rec);
+        if file.metadata()?.len() == before {
+            let (form, mut bytes) = Form::new(&rec, sample.as_ref(), wanted, &day)?;
+            bytes.extend(form.record(&rec, wanted)?);
+            break (true, bytes);
         }
     };
-    let mut bytes = vec![];
-    if replace {
-        write_header(&mut bytes, &day, flags)?
-    }
-    rec.write(&mut bytes)?;
     if replace {
         file.set_len(0)?
     }
@@ -596,7 +719,8 @@ pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Wri
     {
         return Err(bad());
     }
-    let flags = metrics(o)?;
+    let wanted = Wanted::new(o)?;
+    let mut form = None;
     let yesterday = daily.as_ref().is_some_and(|(_, yesterday)| *yesterday);
     let mut is_daily = daily.is_some();
     let dest = daily.map(|(dir, _)| dir).or_else(|| {
@@ -615,17 +739,17 @@ pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Wri
         }
         let now = seconds()?;
         let day = local(now, yesterday.into())?;
-        let build = |bits| {
+        let build = |sources: &_, first: bool| {
+            let sample = || Record::sample(&root(), now, sources);
             if !marker {
-                return Record::sample(&root(), now, &Record::sources(bits));
+                return Ok((sample()?, None));
             }
-            let Some(v) = o.value(b'C') else {
-                return Record::restart(now);
-            };
             // A file may begin with a comment, which then says whose file it is.
             let mut rec = Record::restart(now)?;
-            rec.fields.insert(b"comment".to_vec(), v.to_vec());
-            Ok(rec)
+            if let Some(v) = o.value(b'C') {
+                rec.fields.insert(b"comment".to_vec(), v.to_vec());
+            }
+            Ok((rec, first.then(sample).transpose()?))
         };
         if let Some(ref dst) = dest {
             let path = if is_daily {
@@ -633,7 +757,7 @@ pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Wri
             } else {
                 dst.clone()
             };
-            if let Err(e) = append(&path, is_daily, day, o, flags, build) {
+            if let Err(e) = append(&path, is_daily, day, o, &wanted, build) {
                 if !(o.has(b'L')
                     && !marker
                     && e.kind() == io::ErrorKind::WouldBlock
@@ -643,10 +767,20 @@ pub(super) fn collect(o: &Args, daily: Option<(PathBuf, bool)>, w: &mut impl Wri
                 }
             }
         } else {
-            if i == 0 {
-                write_header(w, &export::at(day, "%Y%m%d")?, flags)?
+            let need = match &form {
+                Some(form) => Form::sources(form),
+                None => sources(&wanted.kinds),
+            };
+            let (rec, sample) = build(&need, form.is_none())?;
+            if form.is_none() {
+                let day = export::at(day, "%Y%m%d")?;
+                let (new, start) = Form::new(&rec, sample.as_ref(), &wanted, &day)?;
+                w.write_all(&start)?;
+                form = Some(new);
             }
-            build(flags)?.write(w)?;
+            if let Some(form) = &form {
+                w.write_all(&form.record(&rec, &wanted)?)?;
+            }
             w.flush()?
         }
     }

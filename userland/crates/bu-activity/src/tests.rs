@@ -170,6 +170,99 @@ fn every_report_is_that_of_the_reference() {
     fs::remove_dir_all(dir).unwrap();
     assert!(wrong.is_empty(), "{wrong}");
 }
+/// The records of a data file of the made-up system, and its table of reports. These are the
+/// lengths and the sums (FNV-1a) of what sadc -S XALL of sysstat 12.7.5 (Debian 13) writes of
+/// it, without the times, and without what it leaves after the name of a Fibre Channel adapter.
+const STORED: [(usize, u64); 4] = [
+    (1512, 0x44db_19ee_7b25_7b64),
+    (4403, 0xd530_9b5a_e036_c6a6),
+    (4403, 0x6432_3f48_51be_13cd),
+    (4403, 0xe2ef_bcfb_5efa_acd8),
+];
+fn fnv(bytes: &[u8]) -> u64 {
+    let step = |sum: u64, &b: &u8| (sum ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, step)
+}
+/// The three readings as records of Linux, and a data file in the form of sysstat with them.
+fn stored(folders: &[PathBuf]) -> (Vec<history::Record>, store::Table, Vec<u8>) {
+    let mut wanted = history::Wanted::everything();
+    // The file systems are those of the system that runs this.
+    wanted.kinds.remove("filesystems");
+    let sources = history::sources(&wanted.kinds);
+    let records: Vec<_> = (0..)
+        .zip(folders)
+        .map(|(n, folder)| {
+            let time = 1_798_000_000 + n;
+            let mut rec = history::Record::sample(&Proc::new(folder), time, &sources).unwrap();
+            rec.is_from(b"Linux\0host\x006.1\0aarch64", 0, b"UTC", 3);
+            rec
+        })
+        .collect();
+    let table = store::Table::new(&records[0], &wanted.kinds, true);
+    let mut file = table.start(&records[0], &records[0]).unwrap();
+    for rec in &records {
+        file.extend(table.record(rec, true).unwrap());
+    }
+    (records, table, file)
+}
+#[test]
+fn a_data_file_is_that_of_the_reference() {
+    let (dir, folders) = unpack("stored");
+    let (records, table, file) = stored(&folders);
+    let list = &table.start(&records[0], &records[0]).unwrap()[76 + 336..];
+    let mut ours = vec![(list.len(), fnv(list))];
+    for rec in &records {
+        let mut bytes = table.record(rec, true).unwrap();
+        bytes[8..16].fill(0);
+        bytes[21..24].fill(0);
+        ours.push((bytes.len(), fnv(&bytes)));
+    }
+    assert_eq!(ours, STORED);
+    // The reports of what is read back are those of the reference too.
+    let path = dir.join("day");
+    fs::write(&path, &file).unwrap();
+    let mut wrong = String::new();
+    for part in include_str!("../fixture/reports.txt").split("### ").skip(1) {
+        let (line, expected) = part.split_once('\n').unwrap();
+        let Some(asked) = line.strip_prefix("sadf ") else {
+            continue;
+        };
+        let mut words: Vec<_> = asked.split(' ').map(OsString::from).collect();
+        words.insert(1, path.clone().into());
+        let mut read = vec![];
+        report::run("sadf", &Args::parse("sadf", words).unwrap(), &mut read).unwrap();
+        // The file has only the numbers of a disk, which are nobody's here.
+        let read = String::from_utf8(read).unwrap();
+        let read = read.replace("dev259-0", "nvme0n1").replace("dev253-0", "dm-0");
+        let read = masked(&read);
+        let expected = masked(expected);
+        let first = (0..read.len().max(expected.len())).find(|&n| read.get(n) != expected.get(n));
+        if let Some(n) = first {
+            let [read, expected] = [&read, &expected].map(|lines| lines.get(n));
+            wrong += &format!("{line}: line {n}\n{read:?}\n{expected:?}\n");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+    assert!(wrong.is_empty(), "{wrong}");
+}
+/// Neither reading a data file nor adding to it fails badly.
+#[test]
+fn a_damaged_data_file_is_refused_or_added_to() {
+    let (dir, folders) = unpack("damaged");
+    let (records, _, file) = stored(&folders[..2]);
+    fs::remove_dir_all(dir).unwrap();
+    let wanted = history::Wanted::everything();
+    bu_damage::run("sadc-file", 3000, 64 << 20, &[file], |bytes| {
+        let path = Path::new("file");
+        if let Ok((form, _)) = history::Form::read(&mut &*bytes, path) {
+            form.record(&records[1], &wanted).unwrap();
+        }
+        let mut rest = bytes;
+        if let Ok(mut reader) = sysstat::Reader::new(&mut rest) {
+            while let Ok(Some(_)) = reader.read(&mut rest) {}
+        }
+    });
+}
 /// What sysstat 12.7.5 (Debian 13) prints when processor 1 comes on line before the last
 /// reading: it has no line and no column yet, and its interrupts are in the sum.
 const COMING: &str = "
@@ -922,7 +1015,7 @@ fn a_damaged_file_does_not_replace_the_report_of_the_whole_day() {
 fn sadc_takes_the_name_of_one_report() {
     let flags = |list: &str| {
         let o = Args::parse("sadc", vec!["-S".into(), list.into()])?;
-        history::metrics(&o)
+        history::Wanted::new(&o).map(|wanted| wanted.flags)
     };
     assert_eq!(flags("A_CPU,").unwrap(), 0);
     assert_eq!(flags("A_CPU,A_DISK").unwrap(), flags("DISK").unwrap());
@@ -942,10 +1035,11 @@ fn two_collectors_can_begin_a_file_together() {
         fs::write(&path, start).unwrap();
         let append = |time: u64, wait: u64, ready: &dyn Fn()| {
             let o = Args::parse("sadc", vec!["1".into(), "1".into()]).unwrap();
-            history::append(&path, true, now, &o, 0, |_| {
+            let wanted = history::Wanted::new(&o).unwrap();
+            history::append(&path, true, now, &o, &wanted, |_, _| {
                 ready();
                 std::thread::sleep(std::time::Duration::from_millis(wait));
-                Ok(one_cpu(time, time * 100))
+                Ok((one_cpu(now + time, time * 100), None))
             })
         };
         std::thread::scope(|scope| {
@@ -959,7 +1053,7 @@ fn two_collectors_can_begin_a_file_together() {
         let mut samples = history::Samples::open(&path).unwrap();
         let mut times = vec![];
         while let Some(r) = samples.read().unwrap() {
-            times.push(r.time);
+            times.push(r.time - now);
         }
         assert_eq!(times, [10, 20], "{name}");
     }

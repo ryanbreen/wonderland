@@ -24,6 +24,7 @@ mod look;
 mod report;
 mod sar;
 mod source;
+mod store;
 mod sysstat;
 mod task;
 #[cfg(test)]

@@ -17,5 +17,8 @@ bu-regex = { path = "../bu-regex" }
 bu-sys = { path = "../bu-sys" }
 bu-time = { path = "../bu-time" }
 
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }
+
 [lints]
 workspace = true
