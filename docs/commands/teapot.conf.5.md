@@ -544,7 +544,7 @@ A size is a number of bytes, or one with k or m behind it. Only `client_max_body
 
 A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
 
-A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` for something other than mail and streams. Nothing is left out without a word.
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` for something other than mail, streams, and pictures. Nothing is left out without a word.
 
 ### Blocks
 
@@ -638,7 +638,7 @@ These stand at the top of the file.
   Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the answer. The pool default is there without this line, with 32 threads.
 
 - **`load_module FILE`**\
-  What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so` and `ngx_mail_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
+  What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so`, `ngx_mail_module.so`, and `ngx_http_image_filter_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
 
 These stand in events.
 
@@ -755,6 +755,51 @@ These stand in events.
 
 - **`flv`**\
   In a location: the argument start of a file in FLV is the byte from which on the client gets it, behind the head that such a file begins with. A player finds the byte in the index of the film.
+
+### Pictures
+
+- **`image_filter off|test|size|rotate ANGLE|resize WIDTH HEIGHT|crop WIDTH HEIGHT`**\
+  In a location: change the pictures that it answers with, from files or from another server, in JPEG, PNG, GIF, or WebP. The answer is a picture of the same kind. The words are:
+
+  - **`off`**\
+    Leave answers as they are (the default). It takes away what the block around says.
+
+  - **`test`**\
+    Let only pictures through. The first bytes count.
+
+  - **`size`**\
+    Say the width, the height, and the kind of the picture in JSON, as in { "img" : { "width": 640, "height": 480, "type": "png" } }, and {} of what is no picture.
+
+  - **`rotate`**\
+    Turn the picture to the left by 90, 180, or 270 degrees. This goes with resize or crop as a line of its own.
+
+  - **`resize`**\
+    Make a picture that is larger smaller, so that it fits into WIDTH and HEIGHT and keeps its form. No picture becomes larger.
+
+  - **`crop`**\
+    Make the picture smaller until one side is as asked for, and cut off what the other one has too much of, the same at both ends.
+
+  WIDTH or HEIGHT can be `-`, which leaves it to the other one. The numbers can have variables, as in `image_filter` resize `$arg_width` `-`. An answer that is no such picture, is damaged, or is too large, and a number that is none, become an error (415), which `error_page` can answer with a picture of its own. A picture that has nothing to change goes out as it came. Of an animated GIF or WebP, a changed picture shows the first image.
+
+- **`image_filter_buffer SIZE`**\
+  The largest answer to take as a picture (default 1M). A larger one becomes 415.
+
+- **`image_filter_max_pixels NUMBER`**\
+  The most points that a picture may have, its width by its height, before it is read (default 67108864, and 0 for no limit). A small file can stand for a very large picture, and a worker does nothing else while it changes one, for some 30 milliseconds with a photo of a million points. The original has no such directive.
+
+- **`image_filter_jpeg_quality NUMBER`**, **`image_filter_webp_quality NUMBER`**\
+  From 1 to 100, how close a changed picture stays to the first one, and so how large it is (default 75 and 80). It can have variables.
+
+- **`image_filter_sharpen PERCENT`**\
+  Make a picture sharper once it is smaller (default 0). More than 100 is fine. It can have variables.
+
+- **`image_filter_interlace on|off`**\
+  Write a changed JPEG as a progressive one, and a PNG or GIF in passes, so that a client sees all of it early (default off).
+
+- **`image_filter_transparency on|off`**\
+  Keep what one can see through in a GIF, or in a PNG with a palette (default on). off can give better colors. The transparency of other pictures always stays.
+
+A changed picture has no parts to ask for, and its ETag is a weak one. To change each picture once, let another server of the same configuration do it, and keep its answers with `proxy_cache`.
 
 ## Answers
 
@@ -1148,7 +1193,7 @@ teapot can give the requests of a location to another server that speaks HTTP, s
   How many bytes of an answer are read from the server in a second (default 0 for any number), with `proxy_buffering` on.
 
 - **`proxy_bind ADDRESS [transparent]|off`**\
-  The address that connections to the server come from. transparent is refused.
+  The address that connections to the server come from. With transparent it can be one that this system does not have, such as `$remote_addr`, and then the way back from the server has to lead through this system. Linux asks for the right `CAP_NET_ADMIN` or `CAP_NET_RAW`. teapot starts with it as root, and its workers keep `CAP_NET_RAW` and nothing else when they become another user. Without the right, a request gets 500. The kernel of Breenix does not have `IP_TRANSPARENT` yet, and neither does macOS, so there transparent is an error in the configuration.
 
 - **`proxy_socket_keepalive on|off`**, **`proxy_force_ranges on|off`**\
   Have the system look whether the server is still there (default off), and give parts of an answer whatever the server says of them (default off).
@@ -1617,8 +1662,8 @@ These are for both kinds:
 - **`proxy_next_upstream on|off`**, **`proxy_next_upstream_tries NUMBER`**, **`proxy_next_upstream_timeout TIME`**\
   Whether the next server gets a client that one does not take (default on), and up to how many are asked, and for how long (default without an end).
 
-- **`proxy_bind ADDRESS|off`**\
-  The address that the connections to servers come from.
+- **`proxy_bind ADDRESS [transparent]|off`**\
+  The address that the connections to servers come from, with transparent as in http.
 
 - **`proxy_protocol on|off`**\
   Tell the server the address of the client first, in a header of the PROXY protocol (default off).
@@ -1797,10 +1842,10 @@ These are missing, and stop the start:
 
 - of TLS: engine:, and store: except for store:file:, in `ssl_certificate_key`
 - of `ssl_conf_command`: RecordPadding, VerifyMode, all that name files except DHParameters, and of `proxy_ssl_conf_command` and those like it DHParameters and ClientSignatureAlgorithms too, and of Options: Bugs, CANames, StrictCertCheck, AllowNoDHEKEX, PreferNoDHEKEX, UnsafeLegacyRenegotiation, UnsafeLegacyServerConnect, KTLSTxZerocopySendfile, TxCertificateCompression, and RxCertificateCompression, and `-NoRenegotiation`, `-EncryptThenMac`, `-ExtendedMasterSecret`, `-MiddleboxCompat`, and `-AntiReplay`
-- of proxying: engine:, and store: except for store:file:, in `proxy_ssl_certificate_key`, purger= in `proxy_cache_path`, and transparent in `proxy_bind`
+- of proxying: engine: and store:, except for store:file:, in `proxy_ssl_certificate_key`, and purger= in `proxy_cache_path`
 - of upstream: the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
 - of FastCGI, uwsgi, SCGI, gRPC, and memcached: the same words of their directives
-- `image_filter`, xslt, and perl
+- xslt, and perl
 - `mp4_limit_rate` and `mp4_limit_rate_after`, which Debian's nginx does not know either
 - `ssl_engine`, because there are no engines
 

@@ -25,7 +25,7 @@ them. Directives that can be there several times, such as add_header, error_page
 access_log, come in place of all of those further out.
 .PP
 A directive that is not on this page stops the start, with an error that names the file and the
-line. So does a value that this page does not name. Only send_lowat, proxy_send_lowat, and fastcgi_send_lowat are passed over, with a warning that they are not supported, and so is a load_module for something other than mail and streams. Nothing is left out without a word.
+line. So does a value that this page does not name. Only send_lowat, proxy_send_lowat, and fastcgi_send_lowat are passed over, with a warning that they are not supported, and so is a load_module for something other than mail, streams, and pictures. Nothing is left out without a word.
 .SS Blocks
 .TP
 .B events { }
@@ -142,7 +142,7 @@ Threads of each worker that read files, for aio, and how many reads may wait for
 answer. The pool default is there without this line, with 32 threads.
 .TP
 .BR load_module " FILE"
-What the modules of nginx do is a part of this program, as far as this page has it. ngx_stream_module.so and ngx_mail_module.so are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such
+What the modules of nginx do is a part of this program, as far as this page has it. ngx_stream_module.so, ngx_mail_module.so, and ngx_http_image_filter_module.so are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such
 lines in /etc/nginx/modules\-enabled.
 .PP
 These stand in events.
@@ -277,6 +277,47 @@ How large the index of a film may be (default 512k and 10m). The larger of the t
 .TP
 .BR flv
 In a location: the argument start of a file in FLV is the byte from which on the client gets it, behind the head that such a file begins with. A player finds the byte in the index of the film.
+.SS Pictures
+.TP
+.BR image_filter " off|test|size|rotate ANGLE|resize WIDTH HEIGHT|crop WIDTH HEIGHT"
+In a location: change the pictures that it answers with, from files or from another server, in JPEG, PNG, GIF, or WebP. The answer is a picture of the same kind. The words are:
+.RS
+.IP off
+Leave answers as they are (the default). It takes away what the block around says.
+.IP test
+Let only pictures through. The first bytes count.
+.IP size
+Say the width, the height, and the kind of the picture in JSON, as in { "img" : { "width": 640, "height": 480, "type": "png" } }, and {} of what is no picture.
+.IP rotate
+Turn the picture to the left by 90, 180, or 270 degrees. This goes with resize or crop as a line of its own.
+.IP resize
+Make a picture that is larger smaller, so that it fits into WIDTH and HEIGHT and keeps its form. No picture becomes larger.
+.IP crop
+Make the picture smaller until one side is as asked for, and cut off what the other one has too much of, the same at both ends.
+.RE
+.IP
+WIDTH or HEIGHT can be \-, which leaves it to the other one. The numbers can have variables, as in image_filter resize $arg_width \-. An answer that is no such picture, is damaged, or is too large, and a number that is none, become an error (415), which error_page can answer with a picture of its own.
+A picture that has nothing to change goes out as it came. Of an animated GIF or WebP, a changed picture shows the first image.
+.TP
+.BR image_filter_buffer " SIZE"
+The largest answer to take as a picture (default 1M). A larger one becomes 415.
+.TP
+.BR image_filter_max_pixels " NUMBER"
+The most points that a picture may have, its width by its height, before it is read (default 67108864, and 0 for no limit). A small file can stand for a very large picture, and a worker does nothing else while it changes one, for some 30 milliseconds with a photo of a million points. The original has no such directive.
+.TP
+.BR image_filter_jpeg_quality " NUMBER, " image_filter_webp_quality " NUMBER"
+From 1 to 100, how close a changed picture stays to the first one, and so how large it is (default 75 and 80). It can have variables.
+.TP
+.BR image_filter_sharpen " PERCENT"
+Make a picture sharper once it is smaller (default 0). More than 100 is fine. It can have variables.
+.TP
+.BR image_filter_interlace " on|off"
+Write a changed JPEG as a progressive one, and a PNG or GIF in passes, so that a client sees all of it early (default off).
+.TP
+.BR image_filter_transparency " on|off"
+Keep what one can see through in a GIF, or in a PNG with a palette (default on). off can give better colors. The transparency of other pictures always stays.
+.PP
+A changed picture has no parts to ask for, and its ETag is a weak one. To change each picture once, let another server of the same configuration do it, and keep its answers with proxy_cache.
 .SH ANSWERS
 .TP
 .BR add_header " NAME VALUE [always]"
@@ -2019,7 +2060,7 @@ of upstream: the words resolve, service, slow_start, route, and drain of server,
 .IP \(bu 2
 of FastCGI, uwsgi, SCGI, gRPC, and memcached: the same words of their directives
 .IP \(bu 2
-image_filter, xslt, and perl
+xslt, and perl
 .IP \(bu 2
 mp4_limit_rate and mp4_limit_rate_after, which Debian's nginx does not know either
 .IP \(bu 2

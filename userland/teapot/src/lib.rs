@@ -37,6 +37,7 @@ mod opened;
 mod outward;
 mod owned;
 mod pages;
+mod pictures;
 mod proxied;
 mod proxy;
 mod quic;
@@ -67,6 +68,7 @@ mod upstream;
 mod userid;
 mod value;
 mod vars;
+mod whole;
 mod worker;
 
 use conf::Level;

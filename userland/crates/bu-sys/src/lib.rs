@@ -51,6 +51,7 @@ pub mod heap;
 pub mod held;
 pub mod helper;
 pub mod keyring;
+pub mod lane;
 pub mod hoard;
 #[cfg(all(feature = "faults", target_os = "linux"))]
 mod faults;

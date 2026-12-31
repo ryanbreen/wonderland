@@ -1297,6 +1297,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-picture"
+version = "0.1.0"
+dependencies = [
+ "bu-crc",
+ "bu-damage",
+ "bu-flate",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-privilege"
 version = "0.1.0"
 dependencies = [
@@ -6826,6 +6836,7 @@ dependencies = [
  "bu-inet",
  "bu-nls",
  "bu-pcre",
+ "bu-picture",
  "bu-quic",
  "bu-sys",
  "bu-syslog",

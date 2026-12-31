@@ -6,6 +6,7 @@ mod client;
 mod files;
 mod logs;
 pub mod mail;
+mod pictures;
 mod process;
 mod program;
 pub mod proxy;
@@ -436,6 +437,20 @@ table! {
     "gzip" WITH_IF, 1..1, Flag(|s| &mut s.gzip);
     "gzip_static" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().gzip_static, "gzip_static", extent(&w[0])?)
+    });
+    "image_filter" LOCATION, 1..3, Simple(pictures::filter);
+    "image_filter_buffer" ALL_PLACES, 1..1, Bytes(|s| &mut s.image_filter_buffer);
+    "image_filter_interlace" ALL_PLACES, 1..1, Flag(|s| &mut s.image_filter_interlace);
+    "image_filter_jpeg_quality" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        pictures::value(r, w, true, |s| &mut s.image_filter_jpeg_quality)
+    });
+    "image_filter_max_pixels" ALL_PLACES, 1..1, Number(|s| &mut s.image_filter_max_pixels);
+    "image_filter_sharpen" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        pictures::value(r, w, false, |s| &mut s.image_filter_sharpen)
+    });
+    "image_filter_transparency" ALL_PLACES, 1..1, Flag(|s| &mut s.image_filter_transparency);
+    "image_filter_webp_quality" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        pictures::value(r, w, true, |s| &mut s.image_filter_webp_quality)
     });
     "gzip_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
         let buffers = buffers("gzip_buffers", w)?;

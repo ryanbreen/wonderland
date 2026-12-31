@@ -31,7 +31,12 @@ pub fn pool(reader: &mut Reader<'_>, name: &'static str, words: Words<'_>) -> Ou
 pub fn load_module(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
     let path = reader.path(&words[0], false);
     let name = path.rsplit(|byte| *byte == b'/').next();
-    if matches!(name, Some(b"ngx_stream_module.so" | b"ngx_mail_module.so")) {
+    let ours = [
+        &b"ngx_stream_module.so"[..],
+        b"ngx_mail_module.so",
+        b"ngx_http_image_filter_module.so",
+    ];
+    if name.is_some_and(|name| ours.contains(&name)) {
         return Ok(());
     }
     let shown = text(&path);

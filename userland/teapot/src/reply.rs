@@ -740,7 +740,7 @@ impl Exchange {
     }
     /// The answer gets another body, whose size nobody knows, and whose parts no client can
     /// ask for. Its tag is weak: RFC 9110 section 8.8.1.
-    fn become_another(&mut self, reply: &mut Reply, etag: &mut Option<Vec<u8>>) {
+    pub fn become_another(&mut self, reply: &mut Reply, etag: &mut Option<Vec<u8>>) {
         let weaken = |etag: &mut Vec<u8>| {
             if etag.starts_with(b"\"") {
                 etag.splice(..0, *b"W/");

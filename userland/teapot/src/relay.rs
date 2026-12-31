@@ -412,6 +412,9 @@ impl Exchange {
     /// Go on with the request at the other server until its answer begins. Nothing means that
     /// something has to happen first.
     pub fn fetch(&mut self, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
+        if let Some(whole) = self.whole.take() {
+            return self.go_on_whole(*whole);
+        }
         if let Some(outcome) = self.go_first(net, owner) {
             return outcome;
         }

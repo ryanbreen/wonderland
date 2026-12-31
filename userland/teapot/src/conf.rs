@@ -200,6 +200,25 @@ pub type Types = HashMap<Vec<u8>, Vec<u8>>;
 /// Files that a directive names, which can come more than once.
 pub type Paths = Rc<Vec<Vec<u8>>>;
 
+/// What image_filter does with a picture.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum PictureWork {
+    #[default]
+    Off,
+    Test,
+    Size,
+    Rotate,
+    Resize,
+    Crop,
+}
+#[derive(Clone, Default)]
+pub struct Pictures {
+    pub does: PictureWork,
+    pub width: Value,
+    pub height: Value,
+    pub angle: Option<Value>,
+}
+
 macro_rules! settings {
     (
         $said:ident, $settings:ident;
@@ -534,6 +553,14 @@ settings! {
     override_charset: bool = false;
     charset_types: Rc<Kinds> = kinds(&["text/html", "text/xml", "text/plain",
         "text/vnd.wap.wml", "application/javascript", "application/rss+xml"]);
+    image_filter: Option<Rc<Pictures>> = None;
+    image_filter_buffer: usize = 1 << 20;
+    image_filter_interlace: bool = false;
+    image_filter_jpeg_quality: Value = Value::text(b"75");
+    image_filter_max_pixels: usize = 1 << 26;
+    image_filter_sharpen: Value = Value::text(b"0");
+    image_filter_transparency: bool = true;
+    image_filter_webp_quality: Value = Value::text(b"80");
     gzip: bool = false;
     gzip_static: Extent = Extent::Off;
     gzip_buffers: (usize, usize) = (32, 4096);
