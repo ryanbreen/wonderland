@@ -232,6 +232,7 @@ impl Editor {
                 let kind = match shape {
                     None => "unknown",
                     Some(shape) if shape.current && self.aside.is_some() => "command",
+                    Some(shape) if self.kind_of(shape.file, "buftype") == b"quickfix" => "quickfix",
                     Some(_) => "",
                 };
                 Text(kind.into())

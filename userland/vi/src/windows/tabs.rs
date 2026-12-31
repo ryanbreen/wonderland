@@ -258,9 +258,6 @@ impl Visual {
 
     /// Whether a page can be closed without a loss.
     fn check_page(&self, at: usize) -> Result<()> {
-        if self.editor.flag("hidden") {
-            return Ok(());
-        }
         let page = &self.windows.pages[at];
         let here = at == self.windows.page;
         let own = here.then(|| self.editor.number());
@@ -274,7 +271,8 @@ impl Visual {
         all.push(self.editor.number());
         let count = |files: &[usize], file| files.iter().filter(|&&n| n == file).count();
         let lost = |&&file: &&usize| {
-            self.editor.is_unsaved(file) && count(&all, file) <= count(&files, file)
+            let last = count(&all, file) <= count(&files, file);
+            last && self.editor.is_unsaved(file) && !self.editor.hides(file)
         };
         match files.iter().find(lost) {
             Some(_) => Err(bu_lines::MODIFIED),
@@ -601,8 +599,7 @@ impl Visual {
     }
 
     fn page_name(&self, file: usize) -> Vec<u8> {
-        let name = self.editor.name_of(file).filter(|name| !name.is_empty());
-        name.unwrap_or(b"[No Name]").to_vec()
+        self.editor.called(file).to_vec()
     }
 
     fn list_pages(&mut self, out: &mut dyn io::Write) -> Result<()> {

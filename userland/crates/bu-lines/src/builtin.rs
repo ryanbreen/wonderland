@@ -1675,26 +1675,29 @@ impl Editor {
             b"" | b"%" => Some(self.number),
             b"#" => self.alternate(),
             b"$" => Some(self.last_number),
-            text if text.iter().all(u8::is_ascii_digit) => {
-                there(super::value::number_of(text).max(0) as usize)
-            }
             text => {
                 let name = expanded(text);
                 let exact = self.number_of(&name);
                 exact.or_else(|| {
-                    // Else the only one whose name has the text in it.
-                    let all = (1..=self.last_number).filter(|&number| {
-                        let known = self.name_of(number).unwrap_or_default();
-                        known.windows(name.len().max(1)).any(|part| part == name)
+                    let listed = self.listed();
+                    let others = (1..=self.last_number).filter(|number| !listed.contains(number));
+                    let others: Vec<_> = others.filter(|n| self.name_of(*n).is_some()).collect();
+                    let found = self.named_like(&name, &listed);
+                    let found = found.and_then(|found| match found {
+                        None => self.named_like(&name, &others),
+                        found => Ok(found),
                     });
-                    let all: Vec<_> = all.collect();
-                    let [one] = all[..] else {
-                        return None;
-                    };
-                    Some(one)
+                    found.ok().flatten()
                 })
             }
         })
+    }
+    /// The same for what takes the name of a file as it is, and no pattern.
+    fn buffer_exactly(&self, value: &Value) -> Result<Option<usize>> {
+        match value {
+            Number(_) => self.buffer_named(value),
+            text => Ok(self.number_of(&expanded(&text.text()?))),
+        }
     }
     /// Ask the screen where the windows are.
     pub(crate) fn windows_now(&mut self, out: &mut dyn Write) -> Result<Vec<Shape>> {
@@ -1758,9 +1761,9 @@ impl Editor {
                         .to_vec(),
                 )
             }
-            b"bufexists" => self.buffer_named(&given[0])?.is_some().into(),
+            b"bufexists" => self.buffer_exactly(&given[0])?.is_some().into(),
             b"buflisted" | b"bufloaded" => {
-                let file = self.buffer_named(&given[0])?;
+                let file = self.buffer_exactly(&given[0])?;
                 let known = match name {
                     b"buflisted" => self.listed(),
                     _ => self.loaded(),
@@ -1940,7 +1943,7 @@ impl Editor {
                     let value = match letter {
                         b'b' if number == self.number => self.option_in(b"", option),
                         b'b' => self
-                            .within(number, |editor| editor.option_in(b"", option))
+                            .with_options_of(number, |editor| editor.option_in(b"", option))
                             .flatten(),
                         b'w' => match self.window_named(&Value::from(number), out)? {
                             Some(shape) => self.option_there(&shape, option, out)?,
@@ -1981,7 +1984,7 @@ impl Editor {
                         b'b' if number == self.number => self.set_value(&name, &given[2])?,
                         b'b' => {
                             let set = |editor: &mut Self| editor.set_value(&name, &given[2]);
-                            self.within(number, set).unwrap_or(Ok(()))?;
+                            self.with_options_of(number, set).unwrap_or(Ok(()))?;
                         }
                         b'w' => {
                             if let Some(shape) = self.window_named(&Value::from(number), out)? {

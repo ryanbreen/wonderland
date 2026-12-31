@@ -1788,3 +1788,33 @@ fn completion_by_a_function() {
     assert_eq!(typed(b"oal\x18\x15\x05\x1b"), b"\nal\n");
     assert_eq!(typed(b"ozz\x18\x15y\x1b"), b"\nzzy\n");
 }
+
+#[test]
+fn a_text_that_is_no_file_goes_as_its_options_say() {
+    let said = |script: &[u8], shown: &[u8]| {
+        let start: &[u8] = b":new|setlocal noswapfile\r:call setline(1, 'text')\r:";
+        let end: &[u8] = b"\r:silent! only!\r:silent! %d _\r:call setline(1, ";
+        edit(b"", &[start, script, end, shown, b")\r"].concat())
+            .editor
+            .buffer
+            .bytes()
+    };
+    let state = b"[bufexists(2), bufloaded(2), buflisted(2), winnr('$')]";
+    // Nobody saves it, and nobody is asked.
+    assert_eq!(said(b"setl bt=nofile bh=wipe|q", state), b"0\n0\n0\n1\n");
+    assert_eq!(said(b"setl bt=nofile bh=hide|q", state), b"1\n1\n1\n1\n");
+    assert_eq!(
+        said(b"setl bt=nofile bh=delete|hide", state),
+        b"1\n0\n0\n1\n"
+    );
+    assert_eq!(said(b"setl bh=unload|hide", state), b"1\n0\n0\n1\n");
+    // Text that would be lost keeps its window, and so does the kind of the text.
+    assert_eq!(said(b"setl bh=wipe|q", b"[&bh, winnr('$')]"), b"wipe\n1\n");
+    let error = b"setl bt=nofile|try|w|catch|let g:e = v:exception|endtry";
+    assert_eq!(
+        said(error, b"g:e"),
+        b"Vim(write):E382: Cannot write, 'buftype' option is set\n"
+    );
+    // A new text is never of that kind.
+    assert_eq!(said(b"setl bt=nofile|enew", b"'<' . &bt . '>'"), b"<>\n");
+}

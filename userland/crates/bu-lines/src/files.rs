@@ -104,6 +104,8 @@ impl Reading {
 }
 
 pub(crate) const UNWRITTEN: &str = "The option write is off";
+pub(crate) const APART: &str = "The option buftype says that this text is no file";
+pub(crate) const NO_WRITER: &str = "No commands for BufWriteCmd write this text";
 pub(crate) const UNFIT: &str = "The encoding of the file lacks a character";
 pub(crate) const IGNORED: &str = "No file that wildignore leaves";
 
@@ -807,6 +809,7 @@ impl Editor {
         self.loaded = true;
         let partial = !self.options.ex && !data.is_empty() && !data.ends_with(b"\n");
         self.buffer.load(data, partial);
+        self.buffer.passing = super::buffers::is_passing(self.value("buftype"));
         self.disk = Disk::Unread;
         self.known = Default::default();
         if self.options.ex {
@@ -1089,6 +1092,10 @@ impl Editor {
         } else {
             self.filename(arg)?
         };
+        let writes = self.options.ex && !pipe && !matches!(cmd, b'e' | b'E' | b'f' | b'r');
+        if writes && arg.is_empty() && self.is_apart() {
+            return Err(APART);
+        }
         // :f alone also describes a text that has no name.
         let nameless = self.options.ex && cmd == b'f' && name.is_empty();
         if !nameless {
@@ -1278,6 +1285,9 @@ impl Editor {
                     }
                     return Ok(());
                 }
+                if self.options.ex && self.name == name && self.value("buftype") == b"acwrite" {
+                    return Err(NO_WRITER);
+                }
                 if !fires && self.awaits(events[1]) {
                     self.run_for_file(events[1], &name, force, out)?;
                 }
@@ -1428,7 +1438,12 @@ impl Editor {
                         self.io_error(&name, e);
                         self.blame(&name, super::messages::UNWRITABLE)
                     })?;
-                    if full && (!self.options.ex || !adds && (current || self.name.is_empty())) {
+                    if full
+                        && (!self.options.ex
+                            || !adds
+                                && (current
+                                    || self.name.is_empty() && self.value("buftype").is_empty()))
+                    {
                         self.buffer.written();
                     }
                     if self.options.ex {
@@ -1464,6 +1479,7 @@ impl Editor {
                     // Measured: a file that has other text too is not the one of this text.
                     // Where Vim is compatible it is, but only :w! writes it.
                     let adopts = self.name.is_empty()
+                        && [&b""[..], b"help", b"nowrite"].contains(&self.value("buftype"))
                         && (!self.options.ex || full && (!adds || self.compatible));
                     if refused {
                         // What it holds is still not in the text.

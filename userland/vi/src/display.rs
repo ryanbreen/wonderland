@@ -1390,7 +1390,7 @@ impl Visual {
         }
         let name = self.editor.current_name();
         let mut title = match name {
-            b"" => b"[No Name]".to_vec(),
+            b"" => self.editor.called(self.editor.number()).to_vec(),
             _ => name[name.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1)..].to_vec(),
         };
         let locked = !self.editor.flag("modifiable");

@@ -127,7 +127,7 @@ impl Editor {
             if shown {
                 self.find_window(file, true, out)?;
             } else {
-                let kept = self.flag("hidden") || self.elsewhere.contains(&self.number);
+                let kept = self.hides(self.number) || self.elsewhere.contains(&self.number);
                 if self.buffer.modified() && !kept && !force {
                     self.make_window(false, None, b"", out)?;
                 }

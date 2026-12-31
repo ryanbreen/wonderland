@@ -91,6 +91,9 @@ impl Editor {
     }
 
     fn change_of_file(&mut self) -> Option<Change> {
+        if !self.value("buftype").is_empty() {
+            return None;
+        }
         let before = self.known.disk.unwrap_or(self.disk);
         let mode = self.known.mode.take();
         if !matches!(before, Disk::File(..) | Disk::Missing) {

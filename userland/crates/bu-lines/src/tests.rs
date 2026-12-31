@@ -2570,3 +2570,37 @@ fn a_pattern_of_an_event_matches_all_that_its_braces_stand_for() {
         assert!(run(e, "autocmd User a,b} let g:n += 1").is_err());
     });
 }
+
+#[test]
+fn a_file_is_found_by_a_pattern_of_its_name() {
+    let mut editor = Editor::new(Options {
+        ex: true,
+        ..Options::default()
+    });
+    let names: [&[u8]; 4] = [b"b.txt", b"ab.txt", b"[Plugins]", b"__List__"];
+    for name in names {
+        editor.expect(name, None);
+    }
+    let found = |pattern: &[u8]| {
+        let numbers = editor.listed();
+        let number = editor.named_like(pattern, &numbers).ok().flatten();
+        number.and_then(|number| Some(editor.name_of(number)?.to_vec()))
+    };
+    let known: [(&[u8], &[u8]); 7] = [
+        (b"^b.txt$", b"b.txt"),
+        (b"ab*", b"ab.txt"),
+        (b"b", b"b.txt"),
+        (b"^\\[Plugins]$", b"[Plugins]"),
+        (b"List", b"__List__"),
+        (b"^__List__$", b"__List__"),
+        (b"?b.t{x,y}t", b"ab.txt"),
+    ];
+    for (pattern, name) in known {
+        assert_eq!(found(pattern).as_deref(), Some(name));
+    }
+    for pattern in [&b"^List$"[..], b"*.txt", b"^", b"$", b"\\", b"[", b"{", b""] {
+        found(pattern);
+    }
+    assert_eq!(found(b"^List$"), None);
+    assert_eq!(found(b"txt$"), None);
+}

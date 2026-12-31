@@ -296,7 +296,7 @@ fn fits(pattern: &[u8], name: &[u8], full: &[u8]) -> bool {
 }
 /// Whether a pattern fits all of a name. All the ways to match go on side by side, so that
 /// braces do not multiply the work, however many alternatives they make together.
-fn fits_all(pattern: &[u8], name: &[u8]) -> bool {
+pub(crate) fn fits_all(pattern: &[u8], name: &[u8]) -> bool {
     // Where in the name the pattern can be so far.
     let mut here = vec![false; name.len() + 1];
     here[0] = true;

@@ -52,7 +52,9 @@ const OPTIONS: &[Entry] = &[
     ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
     ("breakindent", "bri", Flag(false)),
     ("breakindentopt", "briopt", Text(b"")),
+    ("bufhidden", "bh", Text(b"")),
     ("buflisted", "bl", Flag(true)),
+    ("buftype", "bt", Text(b"")),
     ("casemap", "cmp", Text(b"internal,keepascii")),
     ("cdhome", "cdh", Flag(false)),
     ("cdpath", "cd", Text(b",,")),
@@ -405,8 +407,6 @@ const OPTIONS: &[Entry] = &[
 const FIXED: &[(&str, &str, &[&str])] = &[
     ("ambiwidth", "ambw", &["=single"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
-    ("bufhidden", "bh", &["="]),
-    ("buftype", "bt", &["="]),
     ("compatible", "cp", &["no"]),
     ("cpoptions", "cpo", &["=aABceFs"]),
     ("emoji", "emo", &[""]),
@@ -759,6 +759,8 @@ fn lookup(key: &[u8]) -> Option<Entry> {
 /// form is not here, because a text has its own wherever it is.
 const LOCAL: &[&str] = &[
     "arabic",
+    "bufhidden",
+    "buftype",
     "completefunc",
     "concealcursor",
     "conceallevel",
@@ -1029,6 +1031,9 @@ pub struct Local {
 }
 
 impl Local {
+    pub(crate) fn text(&self, name: &str) -> &[u8] {
+        self.strings.get(name).map_or(b"", |held| &held.text)
+    }
     pub(crate) fn is_readonly(&self) -> bool {
         self.flag("readonly").unwrap_or(false)
     }
@@ -1122,7 +1127,7 @@ impl Settings {
         let mut fresh = self.fresh.clone();
         fresh.flags.insert("readonly", self.only_read);
         // The kind of a text is found out for each one.
-        for name in ["filetype", "syntax"] {
+        for name in ["bufhidden", "buftype", "filetype", "syntax"] {
             fresh.strings.remove(name);
         }
         fresh
@@ -1467,6 +1472,10 @@ impl Editor {
         match key {
             "fileformat" => form.ends = Format::from_name(&held.text).unwrap_or_default(),
             "fileencoding" => form.encoding = Encoding::from_name(&held.text).unwrap_or_default(),
+            "buftype" => {
+                self.buffer.passing = super::buffers::is_passing(&held.text);
+                self.settings.strings_mut().insert(key, held);
+            }
             "background" => {
                 self.settings.strings_mut().insert(key, held);
                 self.background_changed();
@@ -2450,7 +2459,11 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
         "fileformat" => Format::from_name(value).is_some(),
         "fileformats" => formats(value).is_some(),
-
+        "bufhidden" => [&b""[..], b"hide", b"unload", b"delete", b"wipe"].contains(&value),
+        "buftype" => {
+            let own: [&[u8]; 4] = [b"", b"acwrite", b"help", b"quickfix"];
+            super::buffers::is_passing(value) || value == b"prompt" || own.contains(&value)
+        }
         "filetype" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),

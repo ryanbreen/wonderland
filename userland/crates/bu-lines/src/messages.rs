@@ -128,6 +128,16 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E142: File not written: Writing is disabled by 'write' option",
         false,
     ),
+    (
+        super::files::APART,
+        "E382: Cannot write, 'buftype' option is set",
+        false,
+    ),
+    (
+        super::files::NO_WRITER,
+        "E676: No matching autocommands for buftype=acwrite buffer",
+        false,
+    ),
     (super::format::NO_ENCODING, super::format::NO_ENCODING, true),
     (super::status::ILLEGAL, "E539: Illegal character", true),
     (super::status::UNBALANCED, "E542: Unbalanced groups", true),
@@ -845,7 +855,8 @@ impl Editor {
     /// The file's name, its size, and where the cursor is in it, as Ctrl-G shows them.
     pub fn describe(&self) -> String {
         let name = if self.name.is_empty() {
-            "\"[No Name]\"".to_owned()
+            let name = String::from_utf8_lossy(self.called(self.number));
+            format!("\"{name}\"")
         } else {
             Self::quoted(&self.name)
         };

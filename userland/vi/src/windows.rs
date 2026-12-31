@@ -567,7 +567,7 @@ impl Visual {
             let file = window.file;
             let shown = self.editor.elsewhere.iter().filter(|&&n| n == file).count() > 1
                 || file == self.editor.number();
-            let keeps = shown || force || self.editor.flag("hidden");
+            let keeps = shown || force || self.editor.hides(file);
             if !keeps && self.editor.is_unsaved(file) {
                 result = Err(CHANGED);
                 continue;
@@ -763,7 +763,7 @@ impl Visual {
         for (id, file) in self.shown_files() {
             let shown = self.editor.elsewhere.iter().filter(|&&n| n == file).count();
             let twice = shown > usize::from(file != self.editor.number());
-            let lost = !twice && self.editor.is_unsaved(file) && !self.editor.flag("hidden");
+            let lost = !twice && self.editor.is_unsaved(file) && !self.editor.hides(file);
             if lost || files.contains(&file) && !seen.contains(&file) {
                 seen.push(file);
                 kept.push(id);
@@ -1356,7 +1356,7 @@ impl Visual {
         let editor = &self.editor;
         let name = editor.name_of(editor.number()).unwrap_or_default();
         let name = |full: bool| match name {
-            b"" => b"[No Name]".to_vec(),
+            b"" => editor.called(editor.number()).to_vec(),
             _ if full => bu_lines::without_controls(&bu_lines::from_home(bu_lines::absolute(name))),
             _ => bu_lines::without_controls(name),
         };
@@ -1515,9 +1515,7 @@ impl Visual {
 
     /// The line below a window: Vim's reference manual, status-line.
     fn status_line(&self, width: usize, ruler: Option<&Ruler>) -> Shown {
-        let name = self.editor.name_of(self.editor.number());
-        let name = name.filter(|name| !name.is_empty());
-        let mut name = name.unwrap_or(b"[No Name]").to_vec();
+        let mut name = self.editor.called(self.editor.number()).to_vec();
         let (modified, readonly) = (self.editor.buffer.modified(), self.editor.readonly());
         if modified || readonly {
             name.push(b' ');

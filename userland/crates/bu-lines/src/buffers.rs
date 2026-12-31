@@ -147,6 +147,21 @@ pub(crate) struct Leaving {
     pub write: bool,
 }
 
+/// Whether the option buftype says that nobody saves a text. Measured.
+pub(crate) fn is_passing(kind: &[u8]) -> bool {
+    [&b"nofile"[..], b"nowrite", b"popup", b"terminal"].contains(&kind)
+}
+/// What stands for the name of a text that has none. Measured.
+fn unnamed(kind: &[u8]) -> &'static [u8] {
+    match kind {
+        b"acwrite" | b"nofile" | b"terminal" => b"[Scratch]",
+        b"popup" => b"[Popup]",
+        b"prompt" => b"[Prompt]",
+        b"quickfix" => b"[Location List]",
+        _ => b"[No Name]",
+    }
+}
+
 /// What a command that deletes buffers leaves of them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Deletion {
@@ -239,6 +254,41 @@ impl Editor {
         self.name_of(self.other).unwrap_or_default()
     }
     /// A file's name, if there is a file with this number.
+    /// The value of bufhidden or of buftype that a file has.
+    pub(crate) fn kind_of(&self, number: usize, option: &str) -> &[u8] {
+        match self.other_file(number) {
+            Some(other) => other.local.text(option),
+            None if number == self.number => self.value(option),
+            None => b"",
+        }
+    }
+    /// A name for people, also for a text that has none.
+    pub fn called(&self, number: usize) -> &[u8] {
+        let name = self.name_of(number).filter(|name| !name.is_empty());
+        name.unwrap_or_else(|| unnamed(self.kind_of(number, "buftype")))
+    }
+    /// Whether the text is one that :write writes nowhere by itself.
+    pub(crate) fn is_apart(&self) -> bool {
+        let kind = self.value("buftype");
+        is_passing(kind) || kind == b"prompt"
+    }
+    /// Whether the text of a file stays, also one that is not saved, when no window shows it any
+    /// more: Vim's reference manual, bufhidden and hidden.
+    pub fn hides(&self, number: usize) -> bool {
+        match self.kind_of(number, "bufhidden") {
+            b"" => self.flag("hidden"),
+            kind => kind == b"hide",
+        }
+    }
+    /// What bufhidden wants of a text that no window shows any more, also after :hide.
+    fn farewell(&self, number: usize) -> Option<Deletion> {
+        match self.kind_of(number, "bufhidden") {
+            b"unload" => Some(Deletion::Unload),
+            b"delete" => Some(Deletion::Delete),
+            b"wipe" => Some(Deletion::Wipe),
+            _ => None,
+        }
+    }
     pub fn name_of(&self, number: usize) -> Option<&[u8]> {
         if let Some(at) = number.checked_sub(KNOWN) {
             return self.session.files.get(at).map(Vec::as_slice);
@@ -357,9 +407,17 @@ impl Editor {
             Err(_) if unsaved && !force && !name.is_empty() => Err(MODIFIED),
             whole => Ok(whole.ok().filter(|_| !name.is_empty())),
         };
-        let own = whole(&self.name, self.buffer.modified())?;
+        // Measured: a text that is no file keeps its name.
+        let fixed = |kind: &[u8]| kind == b"nofile";
+        let own = match fixed(self.value("buftype")) {
+            true => None,
+            false => whole(&self.name, self.buffer.modified())?,
+        };
         let others = self.others.iter();
-        let others = others.map(|other| whole(&other.name, other.is_modified()));
+        let others = others.map(|other| match fixed(other.local.text("buftype")) {
+            true => Ok(None),
+            false => whole(&other.name, other.is_modified()),
+        });
         let others = others.collect::<Result<Vec<_>>>()?;
         let arguments = self.arguments.iter().map(|name| whole(name, false));
         let arguments = arguments.collect::<Result<Vec<_>>>()?;
@@ -436,8 +494,13 @@ impl Editor {
     /// Decide whether the text stays when another file takes its place, or fail.
     fn parting(&mut self, how: Leaving) -> Result<bool> {
         self.can_leave()?;
-        if how.hide || self.flag("hidden") || self.elsewhere.contains(&self.number) {
+        let goes = self.farewell(self.number).is_some();
+        let shown = self.elsewhere.contains(&self.number);
+        if shown || !goes && (how.hide || self.hides(self.number)) {
             return Ok(true);
+        }
+        if how.hide {
+            return Ok(false);
         }
         self.save_or_fail(how)?;
         Ok(false)
@@ -731,6 +794,7 @@ impl Editor {
         let disk = Disk::now(name);
         let readonly = std::mem::replace(&mut self.options.readonly, self.settings.only_read);
         let read = match name {
+            _ if options.text("buftype") == b"nofile" => Ok(None),
             b"" => Ok(None),
             _ => self.read(name, true, false, out).map(Some),
         };
@@ -876,6 +940,10 @@ impl Editor {
             Some(at) => self.others.remove(at),
             None if self.is_vacant() => {
                 self.place = None;
+                if !name.is_empty() {
+                    // It is a file of its own from now on.
+                    self.events.passing = None;
+                }
                 self.name = name.to_vec();
                 // Measured: what :setlocal gave the text without a name goes with it.
                 self.set_local(self.settings.fresh());
@@ -892,13 +960,24 @@ impl Editor {
             self.left_at.insert(self.number, row);
         }
         let left = self.stash(keep);
+        let goes = match left.local.text("bufhidden") {
+            _ if keep => None,
+            b"delete" => Some(Deletion::Delete),
+            b"wipe" => Some(Deletion::Wipe),
+            _ => None,
+        };
+        let number = left.number;
         self.other = left.number;
-        if left.listed && !self.elsewhere.contains(&left.number) && self.homes.is_empty() {
+        if !self.elsewhere.contains(&left.number) && self.homes.is_empty() {
             let event = if keep { "BufHidden" } else { "BufUnload" };
             self.tell(event, &left.name, left.number);
         }
         self.add(left);
         self.adopt(next);
+        let at = self.others.iter().position(|other| other.number == number);
+        if let (Some(at), Some(what)) = (at, goes) {
+            self.empty_other(at, what);
+        }
     }
     /// Where the cursor is, if there is a text.
     fn here(&self) -> Option<(usize, usize)> {
@@ -1294,29 +1373,47 @@ impl Editor {
         if let Some(number) = self.number_of(&name) {
             return Ok(number);
         }
+        match self.named_like(&name, &self.listed()) {
+            Ok(Some(number)) => Ok(number),
+            Ok(None) => Err(self.blame(arg, "No matching buffer")),
+            Err(error) => Err(self.blame(arg, error)),
+        }
+    }
+    /// The only one of some files whose name fits a pattern: Vim's reference manual, bufname().
+    /// Fails if there are several.
+    pub(crate) fn named_like(&self, pattern: &[u8], numbers: &[usize]) -> Result<Option<usize>> {
         // A match at the end of a name counts more than one at its start, and that more than
         // one in its middle. The folders before a name count too.
         let mut all: Vec<(&[u8], Vec<u8>, usize)> = Vec::new();
-        for number in self.listed() {
+        for &number in numbers {
             let known = self.name_of(number).unwrap_or_default();
             if !known.is_empty() {
-                all.push((known, recovery::key(known)?, number));
+                all.push((known, recovery::key(known).unwrap_or_default(), number));
             }
         }
-        let within = |known: &[u8]| known.windows(name.len()).any(|w| w == name);
-        let ends = |known: &[u8]| known.ends_with(&name);
-        let starts = |known: &[u8]| known.starts_with(&name);
-        let whole = |known: &[u8]| known == name;
-        let tests: [&dyn Fn(&[u8]) -> bool; 4] = [&whole, &ends, &starts, &within];
-        for test in tests {
-            let mut found = all.iter().filter(|(own, full, _)| test(own) || test(full));
+        let body = pattern.strip_prefix(b"^").unwrap_or(pattern);
+        let tied = body.len() < pattern.len();
+        let start = body.len();
+        let body = match body {
+            [.., b'\\', b'$'] => body,
+            _ => body.strip_suffix(b"$").unwrap_or(body),
+        };
+        let ended = body.len() < start;
+        for (before, after) in [(false, false), (true, false), (false, true), (true, true)] {
+            if before && tied || after && ended {
+                continue;
+            }
+            let star = |on: bool| if on { &b"*"[..] } else { b"" };
+            let whole = [star(before), body, star(after)].concat();
+            let fits = |name: &[u8]| super::events::fits_all(&whole, name);
+            let mut found = all.iter().filter(|(own, full, _)| fits(own) || fits(full));
             match (found.next(), found.next()) {
-                (Some(&(.., number)), None) => return Ok(number),
-                (Some(_), Some(_)) => return Err(self.blame(arg, "More than one match")),
+                (Some(&(.., number)), None) => return Ok(Some(number)),
+                (Some(_), Some(_)) => return Err("More than one match"),
                 _ => {}
             }
         }
-        Err(self.blame(arg, "No matching buffer"))
+        Ok(None)
     }
     /// The buffer that a command goes to, from its argument or the number before it.
     pub(crate) fn wanted_buffer(&mut self, count: Option<usize>, arg: &[u8]) -> Result<usize> {
@@ -1371,8 +1468,7 @@ impl Editor {
                 mark(modified, '+'),
             )
             .into_bytes();
-            let name = if name.is_empty() { b"[No Name]" } else { name };
-            text.extend(super::without_controls(name));
+            text.extend(super::without_controls(self.called(number)));
             text.push(b'"');
             let width = String::from_utf8_lossy(&text).chars().count();
             text.resize(text.len() + 40usize.saturating_sub(width).max(1), b' ');
@@ -1535,8 +1631,8 @@ impl Editor {
         match what {
             Deletion::Unload => {}
             Deletion::Delete => {
-                self.others[at].listed = false;
                 self.others[at].place.get_or_insert((1, 0));
+                self.clear(at);
             }
             Deletion::Wipe => self.forget(at),
         }
@@ -1548,6 +1644,22 @@ impl Editor {
         }
         if what == Deletion::Wipe {
             self.tell("BufWipeout", &name, number);
+        }
+    }
+    /// Measured: a file that is deleted has nothing of its own any more.
+    fn clear(&mut self, at: usize) {
+        let number = self.others[at].number;
+        self.others[at].listed = false;
+        self.others[at].local = self.settings.fresh();
+        self.maps.forget(number);
+        // The commands for the events that came meanwhile can still look at them.
+        if !self
+            .events
+            .coming
+            .iter()
+            .any(|coming| coming.number == number)
+        {
+            self.scopes.borrow_mut().remove(&(b'b', number));
         }
     }
     fn forget(&mut self, at: usize) {
@@ -1570,6 +1682,7 @@ impl Editor {
         let place = self.others.iter().position(|other| other.number == new);
         if let Some(at) = place {
             self.empty_other(at, Deletion::Wipe);
+            self.events.passing = None;
             self.last_number -= 1;
             self.other = from;
         }
@@ -1610,7 +1723,7 @@ impl Editor {
             self.tell_deletion(at, what);
             match what {
                 Deletion::Unload => {}
-                Deletion::Delete => self.others[at].listed = false,
+                Deletion::Delete => self.clear(at),
                 Deletion::Wipe => self.forget(at),
             }
         }
@@ -1820,7 +1933,7 @@ impl Editor {
     pub fn open_aside(&mut self, name: &[u8], text: &[u8]) {
         self.make_room(0, name, true);
         self.load(b"", text, Default::default());
-        self.buffer.passing = true;
+        self.set_text_here("buftype", b"nofile".to_vec());
         (self.loaded, self.went) = (false, None);
         self.unlisted = false;
         (self.aside, self.aside_closes) = (Some(self.number), false);
@@ -1848,7 +1961,7 @@ impl Editor {
         let shown = self.elsewhere.contains(&self.number);
         // Measured: with ! the text that is not saved stays, and nothing is lost.
         let hide = hide || force && self.buffer.modified();
-        if !(force || hide || self.flag("hidden") || shown) {
+        if !(force || hide || self.hides(self.number) || shown) {
             let how = Leaving {
                 write: true,
                 ..Default::default()
@@ -1950,7 +2063,9 @@ impl Editor {
         if number == self.number {
             return Ok(());
         }
-        let kept = hide || !force && (self.flag("hidden") || self.buffer.modified());
+        let goes = self.farewell(self.number).is_some();
+        let stays = self.hides(self.number) || self.buffer.modified();
+        let kept = !goes && (hide || !force && stays);
         let keep = kept || self.elsewhere.contains(&self.number);
         let name = self.name_of(number).ok_or(UNKNOWN)?.to_vec();
         let jumping = std::mem::replace(&mut self.jumping, true);
@@ -1976,7 +2091,11 @@ impl Editor {
         if self.elsewhere.contains(&number) {
             return modified;
         }
-        if !modified && !self.flag("hidden") {
+        if let Some(what) = self.farewell(number) {
+            self.empty_other(at, what);
+            return false;
+        }
+        if !modified && !self.hides(number) {
             self.empty_other(at, Deletion::Unload);
         } else {
             let name = self.others[at].name.clone();
@@ -2023,6 +2142,26 @@ impl Editor {
         }
         (self.other, self.cursor, self.place, self.jumping) = own;
         Some(result)
+    }
+    /// Read or set the options of another file, whose text does not have to be here.
+    pub(crate) fn with_options_of<T>(
+        &mut self,
+        number: usize,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
+        let at = self.others.iter().position(|o| o.number == number)?;
+        let other = &mut self.others[at];
+        if other.text.is_some() {
+            return self.within(number, run);
+        }
+        other.text = Some(Buffer::default());
+        let kept = (std::mem::take(&mut other.left), other.place, other.disk);
+        let result = self.within(number, run);
+        if let Some(other) = self.others.iter_mut().find(|other| other.number == number) {
+            other.text = None;
+            (other.left, other.place, other.disk) = kept;
+        }
+        result
     }
     /// Make a file known that no list shows, and tell its number.
     pub(crate) fn new_file(&mut self, name: &[u8]) -> usize {
@@ -2165,7 +2304,10 @@ impl Editor {
     }
 
     pub(crate) fn blame_file(&mut self, name: &[u8]) -> &'static str {
-        let name = if name.is_empty() { b"[No Name]" } else { name };
+        let name = match name.is_empty() {
+            true => unnamed(self.value("buftype")),
+            false => name,
+        };
         self.blame(name, UNSAVED)
     }
     /// Write every file that has unsaved text. Fails if one could not be written.

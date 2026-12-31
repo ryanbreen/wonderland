@@ -611,7 +611,7 @@ impl Editor {
         if modified && self.flag("autowriteall") && !self.name.is_empty() {
             self.save(out)?;
             settled = true;
-        } else if modified && !self.flag("hidden") && (!self.warned || self.options.ex) {
+        } else if modified && !self.hides(self.number) && (!self.warned || self.options.ex) {
             settled = self.asks_to_save(out)?;
             if !settled {
                 return Err(MODIFIED);
