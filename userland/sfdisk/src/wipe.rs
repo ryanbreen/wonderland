@@ -1,6 +1,6 @@
 //! What else a disk and its new partitions seem to hold: the signatures of file systems,
 //! RAID members, and swap areas, which --wipe and --wipe-partitions remove.
-use bu_part::{Partition, Table};
+use bu_part::{Partition, Scheme, Table};
 use bu_probe
 ::{Signature, Window};
 use std::{
@@ -71,7 +71,7 @@ pub struct Found {
     file: Option<File>,
     disk: Vec<Signature>,
     /// The kind of the table that was there.
-    old: Option<bool>,
+    old: Option<Scheme>,
     /// There was none, but one copy of a GPT is left.
     left: bool,
     /// The bytes of the partitions of that table, each from the first to the end.
@@ -146,7 +146,7 @@ impl Found {
             file: Some(file.try_clone()?),
             disk,
             left,
-            old: old.map(|t| t.gpt),
+            old: old.map(|t| t.scheme),
             held: old.map_or_else(Vec::new, |t| {
                 let place = |(_, p): (_, &Partition)| (bytes(t, p.start), bytes(t, p.start + p.size));
                 t.parts().map(place).collect()
@@ -183,7 +183,7 @@ impl Found {
     /// is `replaced` has none. A new table can also be of another kind than the one that was
     /// there. Only the first thing that is found is told, as in the original. The result is the
     /// number of warnings.
-    pub fn warn(&self, out: &mut dyn Write, new: Option<bool>, replaced: bool) -> Result<usize> {
+    pub fn warn(&self, out: &mut dyn Write, new: Option<Scheme>, replaced: bool) -> Result<usize> {
         let Manner { editor, quiet, .. } = self.manner;
         if quiet {
             return Ok(0);
@@ -212,8 +212,8 @@ impl Found {
         // A table of another kind goes, but for --wipe never.
         let never = self.manner.disk == Wipe::Never;
         let other = self.old.filter(|&old| new.is_some_and(|new| new != old));
-        match other.or(self.left.then_some(true)) {
-            Some(old) if editor || never => tell(if old { "gpt" } else { "dos" }, !never),
+        match other.or(self.left.then_some(Scheme::Gpt)) {
+            Some(old) if editor || never => tell(old.name(), !never),
             _ => Ok(0),
         }
     }
@@ -222,7 +222,7 @@ impl Found {
     /// warnings.
     pub fn label(&mut self, out: &mut dyn Write, new: &mut Table) -> Result<usize> {
         self.replace(new)?;
-        self.warn(out, Some(new.gpt), true)
+        self.warn(out, Some(new.scheme), true)
     }
 
     /// The same without a word, as for a script that the editor loads.
@@ -341,7 +341,7 @@ mod tests {
         let magic = [0xfc, 0x4e, 0x2b, 0xa9, 0, 0, 0, 0, 90];
         file.seek(SeekFrom::Start(at)).unwrap();
         file.write_all(&magic).unwrap();
-        let mut t = Table::new(83968, false, 512).unwrap();
+        let mut t = Table::new(83968, Scheme::Dos, 512).unwrap();
         let new = |kind: &str, start, size| Partition {
             start,
             size,

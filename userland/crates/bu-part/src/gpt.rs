@@ -1,6 +1,6 @@
 //! A GUID partition table, which has two copies: one behind the MBR, and one
 //! that ends at the end of the disk. A damaged one is made good by the other.
-use super::{crc32, guid, intact, invalid, long, quad, read, Partition, Table};
+use super::{crc32, guid, intact, invalid, long, quad, read, Partition, Scheme, Table};
 use std::{
     fs::File,
     io::{Error, Result},
@@ -94,7 +94,7 @@ fn second(f: &mut File, sectors: usize, sector: usize) -> Result<Option<(usize, 
 
 /// Read the table behind the protective MBR M.
 pub(super) fn load(f: &mut File, m: &[u8], sectors: usize, sector: usize) -> Result<Table> {
-    let mut t = Table::empty(sectors, true, sector)?;
+    let mut t = Table::empty(sectors, Scheme::Gpt, sector)?;
     t.loaded = true;
     // Replacing a hybrid MBR would silently discard its other slots.
     if m[450] != 238 || m[462..510].iter().any(|&v| v != 0) {
@@ -183,7 +183,7 @@ impl Table {
     /// Let the table have all SECTORS of a disk that has grown since the table
     /// was written.
     pub fn grow(&mut self, sectors: usize) {
-        if !self.gpt || self.sectors >= sectors {
+        if !self.is_gpt() || self.sectors >= sectors {
             return;
         }
         self.sectors = sectors;
@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn a_table_has_as_many_entries_as_its_header_says() {
         let mut f = image("short-gpt", 65536, |_| ());
-        let mut t = Table::new(65536, true, 512).unwrap();
+        let mut t = Table::new(65536, Scheme::Gpt, 512).unwrap();
         t.reserve(6).unwrap();
         assert_eq!((t.first, t.last), (2048, 65532));
         let part = |start| Partition {
@@ -264,7 +264,7 @@ mod tests {
         t.grow(65536);
         assert_eq!((t.last, t.displaced), (65502, false));
         assert!(t.reserve(200_000).is_err());
-        let mut large = Table::new(1 << 22, true, 512).unwrap();
+        let mut large = Table::new(1 << 22, Scheme::Gpt, 512).unwrap();
         assert!(large.reserve(MOST).is_ok() && large.reserve(MOST + 1).is_err());
     }
 }

@@ -4,13 +4,13 @@ use crate::{
     help, kind,
     place::{place, Grain, Old, Refused, Room, Span},
     rescue,
-    room::{resized, room},
+    room::{outer, resized, room, whole},
     show::{self, plain, Form, Systems},
     talk::{Answer, Result, Stop, Talk, Word},
     unit::{self, Place, Unit, Wrong},
     words,
 };
-use bu_part::{Partition, Table};
+use bu_part::{foreign, Part, Partition, Scheme, Table};
 use bu_uuid::Uuid;
 use std::{
     ffi::{OsStr, OsString},
@@ -37,18 +37,19 @@ impl Align {
         })
     }
     fn grain(self, disk: &Disk, table: &Table, logical: bool) -> Grain {
-        match self {
-            Self::Cylinder if !table.gpt => {
+        let grain = match self {
+            Self::Cylinder if table.is_dos() => {
                 let track = disk.shape.track;
                 let outer = table.extended().filter(|_| logical);
                 let least = outer.map_or(0, |(_, p)| p.start as u64 + 2 * track);
-                Grain { offset: 0, size: disk.shape.cylinder(), old: Some(Old { track, least, logical }) }
+                Grain { size: disk.shape.cylinder(), old: Some(Old { track, least, logical }), ..Grain::NONE }
             }
-            // A GPT knows no cylinders.
+            // The others know no cylinders, or have nothing else.
             Self::None | Self::Cylinder => Grain::NONE,
             Self::Minimal => disk.least,
             Self::Optimal => disk.best,
-        }
+        };
+        Grain { whole: whole(table), ..grain }
     }
 }
 
@@ -90,13 +91,14 @@ fn failed(stop: Stop) -> Stop {
     }
 }
 
-/// The first 36 characters of a name, which is what a GPT has room for.
-fn name_that_fits(talk: &mut Talk, name: &str) -> Result<String> {
+/// The start of a name that the table has room for.
+fn name_that_fits(talk: &mut Talk, name: &str, scheme: Scheme) -> Result<String> {
     if name.contains(char::REPLACEMENT_CHARACTER) {
         return talk.error("Invalid or incomplete multibyte or wide character in a partition name.");
     }
-    let mut left = 36_usize;
-    let mut fits = |c: &char| match left.checked_sub(c.len_utf16()) {
+    let is_gpt = scheme == Scheme::Gpt;
+    let mut left = if is_gpt { 36 } else { kind::room_for_name(scheme) };
+    let mut fits = |c: &char| match left.checked_sub(if is_gpt { c.len_utf16() } else { c.len_utf8() }) {
         Some(rest) => {
             left = rest;
             true
@@ -362,7 +364,7 @@ impl Session {
         };
         let (_, talk, table) = self.table()?;
         let slot = word.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
-        match slot.filter(|i| matches!(table.slots.get(*i), Some(Some(_)))) {
+        match slot.filter(|i| matches!(table.slots.get(*i), Some(Some(_))) && !kind::is_whole(table, *i)) {
             Some(slot) => Ok(slot),
             None => talk.error("Partition doesn't exist."),
         }
@@ -434,12 +436,15 @@ impl Session {
         }
         self.forget();
         let disk = self.disk.as_mut().ok_or(Stop::Failed)?;
-        let shape = disk.shape;
-        let table = Table::new(shape.sectors as usize, kind == "gpt", shape.sector as usize);
-        let Ok(mut table) = table else {
-            return self.talk.error(format!("{shown} is too small for a table of the type {kind}."));
+        let scheme = Scheme::ALL.into_iter().find(|scheme| scheme.parted_name() == kind);
+        let Ok(mut table) = disk.new_table(scheme.ok_or(Stop::Failed)?) else {
+            let why = match disk.shape {
+                shape if kind == "atari" && shape.sectors > i32::MAX as u64 => "large",
+                shape if kind == "atari" && shape.sector != 512 => return self.talk.error("An atari table needs sectors of 512 bytes."),
+                _ => "small",
+            };
+            return self.talk.error(format!("{shown} is too {why} for a table of the type {kind}."));
         };
-        table.first = table.low();
         let result = disk.write_new(&mut table, &remains, is_used, &mut self.talk);
         self.changed |= disk.transport != "file" && disk.is_changed;
         result?;
@@ -465,13 +470,13 @@ impl Session {
 
     fn mkpart(&mut self) -> Result<()> {
         let (_, _, table) = self.changing()?;
-        let gpt = table.gpt;
+        let scheme = table.scheme;
         let (mut name, mut part) = (String::new(), "primary");
-        if gpt {
+        if kind::has_names(scheme) {
             name = self.talk.text_for("Partition name?", "").map_err(failed)?.unwrap_or_default();
-        } else {
-            let room = table.slots[..4].iter().any(Option::is_none);
-            let outer = table.extended().is_some();
+        } else if kind::has_parts(scheme) {
+            let room = free_slot(table).is_some();
+            let outer = outer(table).is_some();
             let mut types = Vec::new();
             types.extend(room.then_some("primary"));
             types.extend((room && !outer).then_some("extended"));
@@ -488,7 +493,13 @@ impl Session {
                 None => return self.talk.error("Expecting a partition type."),
             };
         }
-        let system = if part == "extended" { None } else { self.system()? };
+        let part = match part {
+            "extended" => Part::Extended,
+            "logical" => Part::Logical,
+            _ => Part::Primary,
+        };
+        let logical = part == Part::Logical;
+        let system = if part == Part::Extended { None } else { self.system()? };
         let word = self.talk.text("Start?").map_err(failed)?;
         let start = self.place(&word)?;
         let word = self.talk.text("End?").map_err(failed)?;
@@ -497,18 +508,21 @@ impl Session {
 
         let align = self.align;
         let (disk, _, table) = self.table()?;
-        let room = room(&disk.shape, table, part == "logical");
-        let grain = align.grain(disk, table, part == "logical");
+        let room = room(&disk.shape, table, part);
+        let grain = align.grain(disk, table, logical);
         let span = self.settle(&room, &start, &end, grain)?;
         let (disk, talk, table) = self.table()?;
         let cylinder = disk.shape.cylinder() as usize;
-        let kind = match part {
-            "extended" => "f".into(),
-            _ => kind::type_for(gpt, system),
-        };
-        let mut new = partition(gpt, span, kind)?;
-        new.name = name_that_fits(talk, &name)?;
-        if let Err(text) = add(table, new, part == "logical", cylinder) {
+        let mut new = new_partition(scheme, span, part, system)?;
+        if scheme == Scheme::Mac && system.is_some_and(|system| system.starts_with("linux-swap")) {
+            // Linux knows the partition to swap on by its name.
+            name = "swap".into();
+        }
+        if !new.name.is_empty() {
+            name = std::mem::take(&mut new.name);
+        }
+        new.name = name_that_fits(talk, &name, scheme)?;
+        if let Err(text) = add(table, new, part, cylinder) {
             return talk.error(text);
         }
         self.systems.retain(|(at, _)| *at != span[0] as usize);
@@ -531,7 +545,8 @@ impl Session {
     /// The sectors for a new partition. Where it cannot be as the user wants, or is slow there,
     /// the user is asked, and a script gets an error or a warning.
     fn settle(&mut self, room: &Room, start: &Place, end: &Place, grain: Grain) -> Result<Span> {
-        let gpt = matches!(&self.label, Some(Label::Table(table)) if table.gpt);
+        let scheme = self.table()?.2.scheme;
+        let gpt = scheme == Scheme::Gpt;
         let span = match place(room, start, end, grain) {
             Ok(span) => span,
             Err(Refused::Taken) if gpt || !room.used.iter().any(|p| p[0] <= start.at && start.at <= p[1]) => {
@@ -539,7 +554,7 @@ impl Session {
             }
             Err(Refused::Taken) => return self.talk.error("Can't have overlapping partitions."),
             Err(Refused::Closest(span)) => {
-                self.need_fit(gpt, span)?;
+                self.need_fit(scheme, span)?;
                 let disk = self.disk.as_ref().ok_or(Stop::Failed)?;
                 let range = |[from, to]: Span| {
                     let [a, b] = [from, to].map(|at| disk.shape.show(at, self.unit));
@@ -560,7 +575,7 @@ impl Session {
                 span
             }
         };
-        self.need_fit(gpt, span)?;
+        self.need_fit(scheme, span)?;
         let told = matches!(self.align, Align::Minimal | Align::Optimal);
         if told && !grain.fits(span[0]) {
             let text = format!(
@@ -574,10 +589,12 @@ impl Session {
         Ok(span)
     }
 
-    /// Refuse sectors that a DOS table cannot name: it has 32 bits for a start and for a length.
-    fn need_fit(&mut self, gpt: bool, [first, last]: Span) -> Result<()> {
+    /// Refuse sectors that the table cannot name: all but a GPT have 32 bits for a start and for
+    /// a length.
+    fn need_fit(&mut self, scheme: Scheme, [first, last]: Span) -> Result<()> {
         const MOST: u64 = u32::MAX as u64;
-        let limit = format!("exceeds the msdos-partition-table-imposed maximum of {MOST}");
+        let limit = format!("exceeds the {}-partition-table-imposed maximum of {MOST}", scheme.parted_name());
+        let gpt = scheme == Scheme::Gpt;
         if !gpt && last - first >= MOST {
             let length = last - first + 1;
             return self.talk.error(format!("partition length of {length} sectors {limit}"));
@@ -616,8 +633,8 @@ impl Session {
                 return Err(Stop::Failed);
             }
         }
-        let gpt = table.gpt;
-        self.need_fit(gpt, [old[0], last])?;
+        let scheme = table.scheme;
+        self.need_fit(scheme, [old[0], last])?;
         let (_, _, table) = self.table()?;
         if let Some(Some(p)) = table.slots.get_mut(slot) {
             p.size = (last - old[0] + 1) as usize;
@@ -626,26 +643,51 @@ impl Session {
     }
 
     fn rm(&mut self) -> Result<()> {
-        self.changing()?;
+        let (disk, talk, table) = self.changing()?;
+        // The one that holds the logical partitions of an atari table has the number 0.
+        let number = talk.queue.front().and_then(|word| word.parse::<usize>().ok());
+        if let (Some(0), Some(p)) = (number, table.xgm()) {
+            let span = [p.start as u64, p.last() as u64];
+            talk.queue.pop_front();
+            if disk.is_used(span) {
+                return talk.error("A partition in the extended one is being used.");
+            }
+            table.set_xgm(None);
+            return self.write();
+        }
         let slot = self.number()?;
         self.may_change(slot)?;
         let (_, _, table) = self.table()?;
+        if table.scheme == Scheme::Sgi {
+            // The header leads to no partition that is gone, and its files go with it.
+            table.set_flags(slot, "").map_err(|_| Stop::Failed)?;
+            if table.part(slot) == Part::Extended {
+                table.slots[16..].fill(None);
+            }
+        }
         table.remove(slot);
         self.write()
     }
 
     fn name(&mut self) -> Result<()> {
         let (_, talk, table) = self.changing()?;
-        if !table.gpt {
-            return talk.error("msdos disk labels do not support partition name.");
+        let scheme = table.scheme;
+        if !kind::has_names(scheme) && scheme != Scheme::Sgi {
+            return talk.error(format!("{} disk labels do not support partition name.", scheme.parted_name()));
         }
         let slot = self.number()?;
         let (_, talk, table) = self.table()?;
+        if scheme == Scheme::Sgi && table.part(slot) != Part::Logical {
+            return talk.error("Only logical partitions (boot files) have a name.");
+        }
         let old = Self::part(table, slot)?.name.clone();
         let name = match talk.text_for("Partition name?", &plain(&old))? {
-            Some(name) => name_that_fits(talk, &name)?,
-            None => old,
+            Some(name) => name_that_fits(talk, &name, scheme)?,
+            None => old.clone(),
         };
+        if name != old && ["root", "swap"].iter().any(|flag| kind::is_set(table, slot, flag)) && scheme == Scheme::Mac {
+            talk.warn("Changing the name of a root or swap partition will prevent Linux from recognising it as such.")?;
+        }
         if let Some(Some(p)) = table.slots.get_mut(slot) {
             p.name = name;
         }
@@ -679,19 +721,26 @@ impl Session {
         self.changing()?;
         let slot = self.number()?;
         let (_, talk, table) = self.table()?;
-        let p = Self::part(table, slot)?;
-        let flags: Vec<_> = kind::flags(table.gpt, p).collect();
+        let flags = kind::flags(table, slot);
         if talk.script && talk.queue.is_empty() {
             return Err(Stop::Failed);
         }
-        let (flag, on) = Self::flag_of(talk, asks, &flags, |flag| kind::is_set(table.gpt, p, flag))?;
-        kind::set(table, slot, flag, on);
+        let (flag, on) = Self::flag_of(talk, asks, &flags, |flag| kind::is_set(table, slot, flag))?;
+        if let Err(why) = kind::set(table, slot, flag, on) {
+            return talk.error(why);
+        }
+        if table.scheme == Scheme::Bsd && on {
+            talk.warn("A bsd disk label has no place for flags.")?;
+        }
         self.write()
     }
 
     fn disk_flag(&mut self, asks: bool) -> Result<()> {
         let (disk, talk, table) = self.changing()?;
-        if !table.gpt {
+        if !table.is_gpt() && !table.is_dos() {
+            return talk.error("No flags supported");
+        }
+        if !table.is_gpt() {
             // This one says how the option --align is, and changes nothing on the disk.
             Self::flag_of(talk, asks, &["cylinder_alignment"], |_| disk.cylinders)?;
             return Ok(());
@@ -702,16 +751,20 @@ impl Session {
     }
 
     fn kind(&mut self) -> Result<()> {
-        self.changing()?;
+        let (_, talk, table) = self.changing()?;
+        if !table.is_gpt() && !table.is_dos() {
+            let text = format!("{} disk labels do not support partition type.", table.scheme.parted_name());
+            return talk.error(text);
+        }
         let slot = self.number()?;
         let (_, talk, table) = self.table()?;
         let old = &Self::part(table, slot)?.kind;
-        let (question, usual) = match table.gpt {
+        let (question, usual) = match table.is_gpt() {
             true => ("Partition type-uuid?", old.to_ascii_lowercase()),
             false => ("Partition type-id?", format!("0x{old:0>2}")),
         };
         let word = talk.text_for(question, &usual)?.unwrap_or(usual);
-        let new = if table.gpt {
+        let new = if table.is_gpt() {
             let id = Uuid::parse(word.as_bytes()).filter(|id| id.0 != [0; 16]);
             id.map(|id| id.to_string().to_ascii_uppercase())
         } else {
@@ -720,9 +773,9 @@ impl Session {
             id.filter(|id| *id != 0).map(|id| format!("{id:x}"))
         };
         let Some(new) = new else {
-            return talk.error(if table.gpt { "Invalid type-uuid." } else { "Invalid type-id." });
+            return talk.error(if table.is_gpt() { "Invalid type-uuid." } else { "Invalid type-id." });
         };
-        if !table.gpt {
+        if !table.is_gpt() {
             if let Err(e) = table.retype(slot, &new) {
                 return talk.error(bu_diag::file_error(&e));
             }
@@ -894,9 +947,13 @@ impl Session {
         let Some(found) = rescue::search(disk, talk, table, [start.range[0], end.range[1]], unit)? else {
             return Ok(());
         };
-        let kind = kind::type_for(table.gpt, Some(found.system));
-        let new = partition(table.gpt, found.span, kind)?;
-        if let Err(text) = add(table, new, found.logical, disk.shape.cylinder() as usize) {
+        let part = if found.logical { Part::Logical } else { Part::Primary };
+        // It has to have whole cylinders where the table has nothing else.
+        let whole = whole(table);
+        let [first, last] = found.span;
+        let end = ((last + 1).next_multiple_of(whole) - 1).min(table.last as u64);
+        let new = new_partition(table.scheme, [first, end], part, Some(found.system))?;
+        if let Err(text) = add(table, new, part, disk.shape.cylinder() as usize) {
             return talk.error(text);
         }
         self.systems.push((found.span[0] as usize, Some(found.system)));
@@ -904,18 +961,75 @@ impl Session {
     }
 }
 
-/// Give a new partition a place in the table.
-fn add(table: &mut Table, new: Partition, logical: bool, cylinder: usize) -> std::result::Result<(), String> {
-    if logical {
-        let added = table.insert_logical(new, cylinder);
-        return added.map(drop).map_err(|e| bu_diag::file_error(&e));
+/// A partition for this file system.
+fn new_partition(scheme: Scheme, span: Span, part: Part, system: Option<&'static str>) -> io::Result<Partition> {
+    let kind = match (scheme, part) {
+        (Scheme::Dos, Part::Extended) => "f".into(),
+        (Scheme::Atari, Part::Extended) => "XGM".into(),
+        (Scheme::Sgi, Part::Extended) => foreign::HEADER.into(),
+        (Scheme::Sgi, Part::Logical) => kind::FILE.into(),
+        _ => kind::type_for(scheme, system, span[1] - span[0] + 1),
+    };
+    let mut new = partition(scheme == Scheme::Gpt, span, kind)?;
+    match (scheme, part) {
+        (Scheme::Atari, Part::Logical) => new.attributes = foreign::LOGICAL,
+        // A file in the volume header needs a name.
+        (Scheme::Sgi, Part::Logical) => new.name = system.unwrap_or("file").chars().take(8).collect(),
+        // One with a system can be started, by custom.
+        (Scheme::Pc98, _) => new.boot = system.is_some() && new.kind == "2062",
+        _ => {}
     }
-    let count = if table.gpt { table.slots.len() } else { 4 };
-    match table.slots[..count].iter_mut().find(|slot| slot.is_none()) {
-        Some(slot) => {
-            *slot = Some(new);
-            Ok(())
+    Ok(new)
+}
+
+/// The place in the table for a new partition that is no logical one. One that is not there yet
+/// can be added.
+fn free_slot(table: &Table) -> Option<usize> {
+    let (count, custom): (_, &[usize]) = match table.scheme {
+        Scheme::Dos => (4, &[]),
+        Scheme::Sgi => (16, &[8, 10]),
+        Scheme::Sun => (8, &[2]),
+        Scheme::Atari if table.xgm().is_some() => {
+            let primary = table.parts().filter(|(i, _)| table.part(i - 1) == Part::Primary).count();
+            (if primary < 3 { table.slots.len() + 1 } else { 0 }, &[])
         }
-        None => Err("Can't create any more partitions.".into()),
+        Scheme::Atari => (12, &[]),
+        _ => (table.slots.len(), &[]),
+    };
+    (0..count).find(|i| table.slots.get(*i).is_none_or(Option::is_none) && !custom.contains(i))
+}
+
+/// Give a new partition a place in the table.
+fn add(table: &mut Table, new: Partition, part: Part, cylinder: usize) -> std::result::Result<(), String> {
+    let full = || "Can't create any more partitions.".to_owned();
+    let slot = match (table.scheme, part) {
+        (Scheme::Dos, Part::Logical) => {
+            let added = table.insert_logical(new, cylinder);
+            return added.map(drop).map_err(|e| bu_diag::file_error(&e));
+        }
+        (Scheme::Atari, Part::Extended) => {
+            let primary = table.parts().count();
+            if primary > 3 {
+                return Err("An extended partition needs one of the first four entries of the table.".into());
+            }
+            table.set_xgm(Some(new));
+            return Ok(());
+        }
+        (Scheme::Atari, Part::Logical) => table.slots.len(),
+        (Scheme::Sgi, Part::Extended) => 8,
+        // The volume header has room for 15 files.
+        (Scheme::Sgi, Part::Logical) => {
+            let free = (16..31).find(|i| table.slots.get(*i).is_none_or(Option::is_none));
+            free.ok_or_else(full)?
+        }
+        _ => free_slot(table).ok_or_else(full)?,
+    };
+    if slot >= table.slots.len() {
+        table.slots.resize(slot + 1, None);
     }
+    if table.slots[slot].is_some() {
+        return Err(full());
+    }
+    table.slots[slot] = Some(new);
+    Ok(())
 }

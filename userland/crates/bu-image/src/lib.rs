@@ -125,17 +125,17 @@ fn root(file: &mut File) -> Result<Part, String> {
     let mut found = Vec::new();
     for (_, part) in table.parts() {
         // Bit 63 says that nobody is to use the partition on his own.
-        if table.gpt && part.attributes as u64 >> 63 == 1 {
+        if table.is_gpt() && part.attributes as u64 >> 63 == 1 {
             continue;
         }
         let (start, size) = (part.start as u64 * sector, part.size as u64 * sector);
         if start >= all || size == 0 {
             continue;
         }
-        let of = types::GPT.iter().filter(|_| table.gpt);
+        let of = types::GPT.iter().filter(|_| table.is_gpt());
         let mut of = of.filter(|(id, _)| part.kind.eq_ignore_ascii_case(id));
         let name = of.next().map_or("", |(_, name)| name);
-        let plain = !table.gpt && part.kind == "83";
+        let plain = !table.is_gpt() && part.kind == "83";
         found.push((if plain { PLAIN } else { name }, start, size));
     }
     let mut look = |(start, size): (u64, u64)| -> Result<Option<Part>, String> {

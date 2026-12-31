@@ -191,19 +191,17 @@ pub fn reread_failed(e: &Error) -> Result<()> {
 pub fn added(t: &Table, number: usize, p: &Partition) -> String {
     format!(
         "Created a new partition {number} of type '{}' and of size {}.",
-        description(t.gpt, &p.kind),
+        description(t.scheme, &p.kind),
         bu_part::units::long((p.size * t.sector) as u64)
     )
 }
 
 pub fn created(t: &Table) -> String {
-    if t.gpt {
-        format!("Created a new GPT disklabel (GUID: {}).\n", t.id)
-    } else {
-        format!(
-            "Created a new DOS (MBR) disklabel with disk identifier {}.\n",
-            t.id
-        )
+    match t.scheme {
+        Scheme::Gpt => format!("Created a new GPT disklabel (GUID: {}).\n", t.id),
+        Scheme::Dos => format!("Created a new DOS (MBR) disklabel with disk identifier {}.\n", t.id),
+        Scheme::Sun => "Created a new Sun disklabel.\n".into(),
+        _ => format!("Created a new {} disklabel.\n", t.label().to_uppercase()),
     }
 }
 
@@ -212,7 +210,7 @@ pub fn changeable(name: &str, path: &OsStr, table: Option<&Table>, n: usize) -> 
     let why = match table {
         None => "no partition table was found".to_string(),
         // The next logical partition can be made, after the four primary ones.
-        Some(t) if n > t.slots.len() + usize::from(!t.gpt) => {
+        Some(t) if n > t.slots.len() + usize::from(t.is_dos()) => {
             let most = t.slots.len();
             format!("partition table contains only {most} partitions")
         }
@@ -257,7 +255,7 @@ pub fn from_script(
     let mut found = Found::new(f, old.as_ref(), manner)?;
     found.warn(out, None, matches!(plan, Plan::Replace(_)))?;
     if !mode.quiet {
-        head(out, path, [bytes, sector])?;
+        head(out, path, [bytes, sector], old.as_ref(), View::default())?;
         if let Some(t) = &old {
             identity(out, t)?;
             writeln!(out, "\nOld situation:")?;
@@ -267,7 +265,7 @@ pub fn from_script(
         if terminal {
             if old.is_none() {
                 let kind = match plan {
-                    Plan::Replace(Some(true)) => "gpt",
+                    Plan::Replace(Some(kind)) => kind.name(),
                     _ => "dos",
                 };
                 writeln!(out, "sfdisk is going to create a new '{kind}' disk label.\nUse 'label: <name>' before you define a first partition\nto override the default.\n")?;
@@ -388,7 +386,7 @@ fn agreed(input: &mut impl BufRead, out: &mut impl Write, text: &str) -> Result<
 #[derive(Clone, Copy)]
 pub enum Plan {
     /// A new table, of this kind when the script does not name one.
-    Replace(Option<bool>),
+    Replace(Option<Scheme>),
     /// The partitions already there stay.
     Append,
     /// Only this partition changes, and what a line leaves out is kept.
@@ -432,7 +430,7 @@ pub struct Done {
 /// What the headers of a script say of the table it makes.
 #[derive(Default)]
 struct Header {
-    label: Option<bool>,
+    label: Option<Scheme>,
     id: Option<String>,
     first: Option<usize>,
     last: Option<usize>,
@@ -448,13 +446,7 @@ impl Header {
     /// bytes.
     fn take(&mut self, key: &str, v: &str, sector: usize) -> Result<bool> {
         match key {
-            "label" => {
-                self.label = Some(match v {
-                    "gpt" => true,
-                    "dos" | "mbr" => false,
-                    _ => return Err(invalid()),
-                })
-            }
+            "label" => self.label = Some(Scheme::named(v).ok_or_else(invalid)?),
             "label-id" => self.id = Some(v.to_owned()),
             "unit" if v == "sectors" => {}
             "sector-size" => {
@@ -517,12 +509,13 @@ impl Header {
     fn table(
         &mut self,
         size: [usize; 2],
-        other: bool,
+        other: Scheme,
         quiet: bool,
         out: &mut impl Write,
         found: &mut Found,
     ) -> Result<Option<Table>> {
-        let gpt = self.label.unwrap_or(other);
+        let kind = self.label.unwrap_or(other);
+        let gpt = kind == Scheme::Gpt;
         if self.unit.is_some_and(|unit| unit != size[1]) {
             for (key, value) in [("first-lba", &mut self.first), ("last-lba", &mut self.last)] {
                 if value.take().is_some() && !quiet {
@@ -534,7 +527,7 @@ impl Header {
             give_up(out, &why, quiet)?;
             return Ok(None);
         }
-        let mut t = Table::new(size[0], gpt, size[1])?;
+        let mut t = Table::new(size[0], kind, size[1])?;
         self.grain.into_iter().for_each(|grain| t.align(grain));
         // One that is no identifier leaves the random one, as in the reference.
         let _ = self.id.as_ref().map(|id| t.set_id(id));
@@ -562,7 +555,7 @@ impl Header {
 /// Whether no partition can be added, not even a logical one.
 fn is_full(t: &Table) -> bool {
     let mut slots = t.slots.iter();
-    slots.all(|slot| slot.as_ref().is_some_and(|p| !p.extended()))
+    slots.all(|slot| slot.as_ref().is_some_and(|p| !t.is_outer(p)))
 }
 
 /// Run a script. `None` means that it gave up, and that nothing may be
@@ -585,8 +578,8 @@ pub fn script<W: Write>(
     } = talk;
     let replace = matches!(plan, Plan::Replace(_));
     let other = match plan {
-        Plan::Replace(Some(gpt)) => gpt,
-        _ => old.as_ref().is_some_and(|t| t.gpt),
+        Plan::Replace(Some(kind)) => kind,
+        _ => old.as_ref().map_or(Scheme::Dos, |t| t.scheme),
     };
     let mut next = match plan {
         Plan::One(i) => i,
@@ -769,7 +762,7 @@ pub fn script<W: Write>(
             // A line that says nothing makes no table either.
             let mut trial = Table::new(size[0], header.label.unwrap_or(other), size[1])?;
             // Headers that do not fit are reported below.
-            if trial.gpt && unit == size[1] && header.refused(size, true).is_none() {
+            if trial.is_gpt() && unit == size[1] && header.refused(size, true).is_none() {
                 let _ = header.fit(&mut trial);
             }
             if matches!(add(&mut trial, slot, None, line, unit), Err(e) if is_invalid(&e)) {
@@ -832,7 +825,7 @@ pub fn script<W: Write>(
             if terminal {
                 let name = String::from_utf8_lossy(&node(path, i)).into_owned();
                 let size = bu_part::units::short((p.size * t.sector) as u64);
-                let kind = description(t.gpt, &p.kind);
+                let kind = description(t.scheme, &p.kind);
                 writeln!(out, "{name:>12} : {:12} {:12} ({size}) {kind}", p.start, p.last())?;
             }
         }
@@ -894,6 +887,7 @@ fn hits(areas: &[(usize, usize)], sector: usize, [from, to]: [u64; 2]) -> bool {
     areas.iter().any(hit)
 }
 
+const NO_FLAG: &[u8] = b"toggle boot flags is supported for MBR or PMBR only";
 const IN_USE: &str = "a partition that would go is in use; nothing was changed, and --force deletes it all the same";
 
 /// --delete, --activate, --disk-id, and --part-*: change the table that is
@@ -943,7 +937,7 @@ pub fn action(
     };
     let Some(mut t) = table else {
         if what == "activate" {
-            report(name, &[b"toggle boot flags is supported for MBR or PMBR only"])?;
+            report(name, &[NO_FLAG])?;
             return Ok(1);
         }
         return refuse(&[match what.starts_with("part-") {
@@ -1002,7 +996,7 @@ pub fn action(
             return Ok(1);
         }
         // The table was given the whole disk above.
-        "relocate" if mode.mini && t.gpt => match t.shrink() {
+        "relocate" if mode.mini && t.is_gpt() => match t.shrink() {
             Ok(old) => stale = Some(old).filter(|_| t.displaced),
             Err(why) => return refuse(&[why.to_string().as_bytes()]),
         },
@@ -1018,8 +1012,12 @@ pub fn action(
             }
         }
         "activate" => {
-            if t.gpt {
+            if t.is_gpt() {
                 return protective(name, &mut f, operands, mode, out);
+            }
+            if !t.is_dos() {
+                report(name, &[NO_FLAG])?;
+                return Ok(1);
             }
             if !modify {
                 for (i, _) in t.parts().filter(|(_, p)| p.boot) {
@@ -1066,10 +1064,11 @@ pub fn action(
             };
             let before = t.id.clone();
             if t.set_id(value.to_str().unwrap_or_default()).is_err() {
-                paint::warn(match t.gpt {
-                    true => "Failed to parse your UUID.",
-                    false => "Incorrect value.",
-                })?;
+                match t.scheme {
+                    Scheme::Gpt => paint::warn("Failed to parse your UUID.")?,
+                    Scheme::Dos => paint::warn("Incorrect value.")?,
+                    _ => {}
+                }
                 return refuse(&[b"failed to set disklabel ID"]);
             }
             say(
@@ -1090,17 +1089,33 @@ pub fn action(
             let Some(n) = chosen(name, &[number])?.and_then(|list| list.first().copied()) else {
                 return Ok(1);
             };
-            let gpt = t.gpt;
+            let scheme = t.scheme;
+            let gpt = t.is_gpt();
+            let foreign = !gpt && !t.is_dos();
             let refuse = |text: &str| refuse(&[format!("partition {n}: {text}").as_bytes()]);
             let most = t.slots.len();
             if n > most {
                 return refuse(&format!("partition table contains only {most} partitions"));
             }
-            if let ("part-type", Some(Ok(kind))) = (what, value.map(|v| kind(gpt, v))) {
+            if let ("part-type", Some(Ok(kind))) = (what, value.map(|v| kind(scheme, v))) {
                 if let Err(e) = t.retype(n - 1, &kind) {
                     paint::warn(&e.to_string())?;
                     return refuse("failed to set partition type");
                 }
+            }
+            if what == "part-attrs" && foreign && t.slots[n - 1].is_some() {
+                let Some(value) = value else {
+                    let flags = t.flags(n - 1);
+                    if !flags.is_empty() {
+                        writeln!(out, "{flags}")?
+                    }
+                    return Ok(0);
+                };
+                if t.set_flags(n - 1, value).is_err() {
+                    return refuse("failed to set partition attributes");
+                }
+                write(&t, &mut f, mode, out)?;
+                return Ok(0);
             }
             let Some(p) = t.slots.get_mut(n - 1).and_then(Option::as_mut) else {
                 return refuse("partition is unused");
@@ -1111,7 +1126,7 @@ pub fn action(
                     writeln!(out, "{:>2}", p.kind)?;
                     return Ok(0);
                 }
-                ("part-type", Some(v)) => match kind(gpt, v) {
+                ("part-type", Some(v)) => match kind(scheme, v) {
                     Ok(kind) => p.kind = kind,
                     Err(_) => {
                         let text = format!("failed to parse partition type '{v}'");
@@ -1178,7 +1193,7 @@ pub fn action(
         let stays = |[from, end]: [u64; 2]| {
             let at = |n: usize| (n * t.sector) as u64;
             t.parts().any(|(_, p)| {
-                at(p.start) == from && (p.extended() || at(p.start + p.size) == end)
+                at(p.start) == from && (t.is_outer(p) || at(p.start + p.size) == end)
             })
         };
         let goes = |part| hits(&areas, t.sector, part) && !stays(part);
@@ -1290,6 +1305,12 @@ fn unused(t: &Table) -> Vec<(usize, usize)> {
         let records = records.map(|&r| (r, r + 1)).collect();
         between(records, at, at + len, t.grain(), |end| end)
     };
+    if !t.is_dos() && !t.is_gpt() {
+        // A label, and what a machine starts from, are in no partition.
+        let least = t.begin().max((1 << 20) / t.sector);
+        let rest = all_gaps(t).into_iter().map(|(at, len)| (at.max(least), at + len));
+        return rest.filter(|(at, end)| at < end).map(|(at, end)| (at, end - at)).collect();
+    }
     all_gaps(t).into_iter().flat_map(cut).collect()
 }
 
@@ -1322,8 +1343,8 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
     if let Some(kind) = Found::new(&f, Some(&t), Manner::default())?.first() {
         return refuse(&format!("the disk itself has a {kind} signature, which wipefs(8) can erase"));
     }
-    if !t.gpt && t.parts().next().is_none() {
-        return refuse("the DOS table has no partitions; blkdiscard(8) discards a whole disk");
+    if !t.is_gpt() && t.parts().next().is_none() {
+        return refuse("the table has no partitions; blkdiscard(8) discards a whole disk");
     }
     let areas = unused(&t);
     // The partitions may be in use, but not the disk as a whole. What nobody uses now is
@@ -1375,7 +1396,7 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
 /// The layout that `dos.rs` calls a hole: the first record holds only a link.
 #[test]
 fn a_boot_record_with_only_a_link_is_not_free() {
-    let mut t = Table::new(131072, false, 512).unwrap();
+    let mut t = Table::new(131072, Scheme::Dos, 512).unwrap();
     let part = |kind: &str, start, size| Partition {
         start,
         size,

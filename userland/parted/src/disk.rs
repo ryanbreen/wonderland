@@ -7,7 +7,7 @@ use crate::{
 };
 use bu_part::{
     reader::{Damage, Reading, State},
-    Table,
+    Part, Scheme, Table,
 };
 use bu_probe::{Held, Lock};
 use bu_sys::disk::Block;
@@ -153,7 +153,7 @@ impl Disk {
         let least = read(Block::LeastRequest).unwrap_or(physical).max(physical) / sector;
         let best = read(Block::BestRequest).unwrap_or(0) / sector;
         let best = if best == 0 || usual % best == 0 { usual } else { best };
-        let grain = |size: u64| Grain { offset: offset % size.max(1), size: size.max(1), old: None };
+        let grain = |size: u64| Grain { offset: offset % size.max(1), size: size.max(1), ..Grain::NONE };
         Ok(Self {
             path,
             file,
@@ -174,6 +174,27 @@ impl Disk {
         })
     }
 
+    /// A new table without partitions. One that counts cylinders has those of this disk.
+    pub fn new_table(&self, scheme: Scheme) -> io::Result<Table> {
+        let mut table = Table::new(self.shape.sectors as usize, scheme, self.shape.sector as usize)?;
+        if matches!(scheme, Scheme::Dos | Scheme::Gpt) {
+            table.first = table.low();
+            return Ok(table);
+        }
+        table.shape_near(self.own.map(|n| n as usize))?;
+        match scheme {
+            Scheme::Sun => table.add_sun_whole(),
+            Scheme::Sgi => {
+                table.add_sgi_info();
+                table.own.marks = [crate::kind::NO_MARK; 2];
+                table.set_boot_file("")?;
+            }
+            Scheme::Bsd => table.put_in_first_sector(),
+            _ => {}
+        }
+        Ok(table)
+    }
+
     /// The name of the disk as a message shows it.
     pub fn name(&self) -> String {
         plain(&self.path.to_string_lossy())
@@ -181,10 +202,20 @@ impl Disk {
 
     /// See what the disk has, and count as its table does. A change starts from this.
     fn look(&mut self) -> io::Result<Reading> {
-        let mut reading = Reading::read(&mut self.file)?;
+        let mut reading = Reading::read(&mut self.file, &Scheme::ALL)?;
         if let Some(table) = &mut reading.table {
-            let told = table.told_geometry().filter(|_| !table.gpt);
+            let told = match table.scheme {
+                Scheme::Dos => table.told_geometry(),
+                Scheme::Sun | Scheme::Amiga => Some([table.own.shape[1], table.own.shape[2]]),
+                _ => None,
+            };
+            let told = told.filter(|told| !told.contains(&0));
             self.count(table, told.map(|told| told.map(|n| n as u64)));
+            table.count_by(table.geometry);
+            table.show_files();
+            if table.scheme == Scheme::Bsd {
+                table.spare_label();
+            }
         }
         self.seen = reading.state().clone();
         self.spans = reading.table.as_ref().map(Table::spans).unwrap_or_default();
@@ -250,7 +281,7 @@ impl Disk {
         // One who made the disk longer knows it. A table that also ends early is odd.
         let is_odd = table.displaced && last as u64 + room != old as u64;
         let moves = is_odd && fix("Error: The backup GPT table is not at the end of the disk, as it should be.  Fix, by moving the backup to the end (and removing the old backup)?")?;
-        let more = if table.gpt { end.saturating_sub(last) } else { 0 };
+        let more = if table.is_gpt() { end.saturating_sub(last) } else { 0 };
         let text = format!("Warning: Not all of the space available to {shown} appears to be used, you can fix the GPT to use all of the space (an extra {more} blocks) or continue with the current setting? ");
         let grows = more > 0 && fix(&text)?;
         if moves || grows {
@@ -433,7 +464,7 @@ impl Disk {
         let (lock, held) = self.claim(talk)?;
         let agreed = std::mem::take(&mut self.agreed);
         let seen = std::mem::take(&mut self.seen);
-        let other = Reading::read(&mut self.file)?;
+        let other = Reading::read(&mut self.file, &Scheme::ALL)?;
         if *other.state() != seen {
             return self.changed(talk);
         }
@@ -493,7 +524,9 @@ impl Disk {
     /// Write a new table, and clear what the old one leaves, so that no one takes the disk for
     /// what it was. IS_AGREED tells that the user knows of partitions in use.
     pub fn write_new(&mut self, table: &mut Table, remains: &[bu_part::reader::Run], is_agreed: bool, talk: &mut Talk) -> Result<()> {
-        self.count(table, None);
+        if table.is_dos() || table.is_gpt() {
+            self.count(table, None);
+        }
         // What is left of a GPT is among the remains, unless a partition has it.
         table.spare = true;
         let size = self.shape.sector;
@@ -510,7 +543,10 @@ impl Disk {
             let found = bu_probe::system(&self.file, p.start as u64 * size, p.size as u64 * size);
             (p.start, found.unwrap_or(None))
         };
-        table.parts().filter(|(_, p)| !p.extended()).map(|(_, p)| one(p)).collect()
+        // The files of a volume header are too small for one.
+        let is_file = |i: usize| table.scheme == Scheme::Sgi && i > 16;
+        let parts = table.parts().filter(|(i, _)| table.part(i - 1) != Part::Extended && !is_file(*i));
+        parts.map(|(_, p)| one(p)).collect()
     }
 
     /// The file system that starts at this sector, and its last sector.

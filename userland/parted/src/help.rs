@@ -18,7 +18,7 @@ const fn command(
     Command { name, words, about, more }
 }
 
-pub const LABELS: [&str; 2] = ["gpt", "msdos"];
+pub const LABELS: [&str; 9] = ["amiga", "atari", "bsd", "dvh", "gpt", "mac", "msdos", "pc98", "sun"];
 
 pub const COMMANDS: [Command; 19] = [
     command(
@@ -30,18 +30,18 @@ pub const COMMANDS: [Command; 19] = [
     command("help", "[COMMAND]", "list the commands, or explain one", ""),
     command(
         "mklabel",
-        "gpt|msdos",
+        "KIND",
         "write a new, empty partition table",
-        "All partitions of the old table are gone then.",
+        "All partitions of the old table are gone then. KIND is gpt or msdos, or that of a computer\nthat is no PC: amiga, atari, bsd, dvh for SGI, mac, pc98, or sun.",
     ),
-    command("mktable", "gpt|msdos", "the same as mklabel", ""),
+    command("mktable", "KIND", "the same as mklabel", ""),
     command(
         "mkpart",
-        "NAME|TYPE [FS] START END",
+        "[NAME|TYPE] [FS] START END",
         "make a partition",
-        "On a gpt disk the first word is the name of the partition. On an msdos disk it is primary,\nextended, or logical. FS only chooses the type of the partition: make the file system with\nmkfs(1).",
+        "On a gpt, amiga, mac, or pc98 disk the first word is the name of the partition. On an msdos,\natari, or dvh disk it is primary, extended, or logical. On a bsd or sun disk there is none. FS\nonly chooses the type of the partition: make the file system with mkfs(1).",
     ),
-    command("name", "N NAME", "name partition N of a gpt disk", "Quote a name with blanks twice on the command line of a shell."),
+    command("name", "N NAME", "name partition N", "Quote a name with blanks twice on the command line of a shell. The partitions of msdos, atari,\nbsd, and sun disks have no names. On a dvh disk, the files in the volume header have some."),
     command(
         "print",
         "[devices|free|list|all|N]",
@@ -93,7 +93,7 @@ pub fn follows(command: &str) -> Vec<&'static str> {
         }
         Some("print") => vec!["devices", "free", "list", "all"],
         Some("disk_set" | "disk_toggle") => vec!["pmbr_boot", "on", "off"],
-        Some("set" | "toggle") => kind::names().chain(["on", "off"]).collect(),
+        Some("set" | "toggle") => kind::names().into_iter().chain(["on", "off"]).collect(),
         Some("unit") => unit::UNITS.iter().map(|(name, _)| *name).collect(),
         _ => Vec::new(),
     }
@@ -130,7 +130,7 @@ pub fn explain(name: &str, out: &mut impl Write) -> io::Result<()> {
     };
     match name {
         "mkpart" => list(out, "FS is one of", kind::systems()),
-        "set" | "toggle" => list(out, "The flags are, as far as the table has them", kind::names().collect()),
+        "set" | "toggle" => list(out, "The flags are, as far as the table has them", kind::names()),
         "unit" => list(out, "UNIT is one of", unit::UNITS.iter().map(|(name, _)| *name).collect()),
         _ => Ok(()),
     }

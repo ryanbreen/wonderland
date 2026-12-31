@@ -1,5 +1,5 @@
 //! Stage all edits in bu-part. A separate confirmation is required for each save.
-use bu_part::{Partition, Table};
+use bu_part::{Partition, Scheme, Table};
 use bu_screen::{Decoder, Input, InputMode, Key, Prompt, Screen, Terminal};
 use std::{
     ffi::OsStr,
@@ -21,6 +21,16 @@ fn rows(t: &Table) -> Vec<Row> {
     let mut parts: Vec<_> = t.parts().collect();
     parts.sort_by_key(|(_, p)| p.start);
     let mut rows = Vec::new();
+    if !t.is_dos() && !t.is_gpt() {
+        // The one that is the whole disk overlaps the others.
+        rows.extend(parts.iter().map(|(i, p)| Row { slot: Some(i - 1), start: p.start, size: p.size }));
+        rows.extend(t.areas().into_iter().map(|(start, size)| Row { slot: None, start, size }));
+        rows.sort_by_key(|row| row.start);
+        if rows.is_empty() {
+            rows.push(Row { slot: None, start: t.first, size: t.last + 1 - t.first });
+        }
+        return rows;
+    }
     let mut next = t.first;
     let gap = |rows: &mut Vec<Row>, start: usize, end: usize| {
         let aligned = start.next_multiple_of(t.grain());
@@ -83,6 +93,36 @@ fn sectors(input: &[u8], default: usize, sector: usize) -> Result<usize> {
         .filter(|&v| v > 0)
         .ok_or_else(invalid)?;
     bytes.div_ceil(sector as u128).try_into().map_err(|_| invalid())
+}
+
+// The first slot for a new partition. Those that are the whole disk, or a header, by custom are
+// not for others.
+fn free_slot(t: &Table) -> Option<usize> {
+    let custom: &[usize] = match t.scheme {
+        Scheme::Sun => &[2],
+        Scheme::Sgi => &[8, 10],
+        _ => &[],
+    };
+    (0..t.slots.len()).find(|i| t.slots[*i].is_none() && !custom.contains(i))
+}
+
+// The partitions that a new label of this kind has by custom.
+fn begin(t: &mut Table) -> Result<()> {
+    if t.scheme == Scheme::Sgi {
+        t.add_sgi_info();
+    }
+    let whole = part(0, 1, "5".into())?;
+    if let (Scheme::Sun, Some((start, size))) = (t.scheme, t.usual_place(2, &whole)) {
+        t.slots[2] = Some(Partition { start, size, ..whole });
+    }
+    Ok(())
+}
+
+fn part(start: usize, size: usize, kind: String) -> Result<Partition> {
+    Ok(Partition {
+        start, size, boot: false, kind,
+        uuid: bu_part::random()?, name: String::new(), attributes: 0, entry: None,
+    })
 }
 
 // Validate a staged edit before exposing the new layout to the cursor.
@@ -178,7 +218,7 @@ impl Ui {
                     let p = table.slots[s].as_ref().unwrap();
                     (
                         (s + 1).to_string(),
-                        if p.boot { '*' } else { ' ' },
+                        if p.boot || table.flags(s) == "boot" { '*' } else { ' ' },
                         p.kind.as_str(),
                     )
                 }
@@ -195,11 +235,16 @@ impl Ui {
             );
         }
         if extra {
-            let mut detail = format!("Disk ID {}", table.id);
+            let mut detail = match table.id.is_empty() {
+                true => format!("Heads {}  Sectors of a track {}", table.own.shape[1], table.own.shape[2]),
+                false => format!("Disk ID {}", table.id),
+            };
             if let Some(s) = layout[cursor].slot {
                 let p = table.slots[s].as_ref().unwrap();
-                if table.gpt {
+                if table.is_gpt() {
                     detail = format!("{}  Name {:?}  Flags {:#x}", p.uuid, p.name, p.attributes);
+                } else if !table.is_dos() {
+                    detail = format!("{}  Flags {:?}", sfdisk::description(table.scheme, &p.kind), table.flags(s));
                 }
             }
             self.lines.push(detail.into_bytes());
@@ -228,8 +273,7 @@ impl Ui {
         match key {
             b'n' if row.slot.is_none() => {
                 let logical = table.extended().is_some_and(|(_, p)| (p.start..=p.last()).contains(&row.start));
-                let free = table.slots.iter().position(Option::is_none);
-                let slot = free.filter(|_| !logical);
+                let slot = free_slot(table).filter(|_| !logical);
                 if !logical && slot.is_none() {
                     return Err(Error::other("no free partition slots"));
                 }
@@ -238,10 +282,11 @@ impl Ui {
                     if size > row.size {
                         return Err(Error::other("partition exceeds free space"));
                     }
-                    let part = Partition {
-                        start: row.start, size, boot: false, kind: sfdisk::kind(table.gpt, "L")?,
-                        uuid: bu_part::random()?, name: String::new(), attributes: 0, entry: None,
+                    let kind = match table.scheme {
+                        Scheme::Dos | Scheme::Gpt => sfdisk::kind(table.scheme, "L")?,
+                        _ => table.usual_kind(slot.unwrap_or(0)).into(),
                     };
+                    let part = part(row.start, size, kind)?;
                     match slot {
                         Some(slot) => replace(table, slot, part)?,
                         None => { table.add_logical(part)?; }
@@ -256,7 +301,11 @@ impl Ui {
                         table.remove(slot);
                         return Ok("Deleted in memory");
                     }
-                    b'b' if table.gpt => return Ok("Boot flags require a DOS label"),
+                    b'b' if table.scheme == Scheme::Sgi => {
+                        table.set_flags(slot, "boot")?;
+                        return Ok("IRIX starts from this partition now");
+                    }
+                    b'b' if !table.is_dos() => return Ok("Boot flags require a DOS label"),
                     b'b' => part.boot = !part.boot,
                     b'r' => {
                         if let Some(input) = self.prompt(&format!("New size [{} bytes]: ", part.size * table.sector))? {
@@ -266,7 +315,7 @@ impl Ui {
                     _ => if let Some(input) = self.prompt("Type (linux, swap, uefi, lvm, raid, or code): ")? {
                         let code = std::str::from_utf8(input.trim_ascii()).map_err(|_| Error::other("invalid type"))?;
                         if !code.is_empty() {
-                            part.kind = sfdisk::kind(table.gpt, code)?;
+                            part.kind = sfdisk::kind(table.scheme, code)?;
                         }
                     },
                 }
@@ -347,16 +396,20 @@ pub(super) fn run(
             }
             ui.lines
                 .push(b"Choose a label for the new partition table.".to_vec());
-            let Some(label) = ui.prompt("Label (gpt or dos, q quits): ")? else {
+            let Some(label) = ui.prompt("Label (gpt, dos, sgi, or sun, q quits): ")? else {
                 return Ok(());
             };
-            let gpt = match label.to_ascii_lowercase().as_slice() {
-                b"g" | b"gpt" | b"" => true,
-                b"d" | b"dos" | b"mbr" => false,
+            let kind = match label.to_ascii_lowercase().as_slice() {
+                b"g" | b"gpt" | b"" => Scheme::Gpt,
+                b"d" | b"dos" | b"mbr" => Scheme::Dos,
+                b"sgi" => Scheme::Sgi,
+                b"sun" => Scheme::Sun,
                 b"q" => return Ok(()),
                 _ => return Err(Error::other("unknown label")),
             };
-            Table::new(sectors, gpt, sector)?
+            let mut table = Table::new(sectors, kind, sector)?;
+            begin(&mut table)?;
+            table
         }
     };
     let mut cursor = 0;

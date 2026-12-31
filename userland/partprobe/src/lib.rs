@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
-use bu_part::reader::{Damage, Reading};
+use bu_part::{
+    reader::{Damage, Reading},
+    Part, Scheme,
+};
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
@@ -70,7 +73,9 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         // a loop device has changed. Without the right to drop it, it still serves.
         let _ = Block::Flush.apply(f.as_fd());
     }
-    let reading = Reading::read(&mut f)?;
+    // Where the partitions of a PC-98 are depends on the drive.
+    let kinds: Vec<_> = Scheme::ALL.into_iter().filter(|kind| *kind != Scheme::Pc98 || dry).collect();
+    let reading = Reading::read(&mut f, &kinds)?;
     if let (None, Some(damage)) = (&reading.table, &reading.damage) {
         return Err(io::Error::other(match damage {
             Damage::Because(why) => why,
@@ -88,14 +93,14 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if let Some(table) = &table {
         table.readable()?;
     }
-    let problems = table.iter().flat_map(|t| match t.gpt {
+    let problems = table.iter().flat_map(|t| match t.is_gpt() {
         true => Vec::new(),
         false => t.problems(),
     });
     if let Some(problem) = problems.into_iter().next() {
         return Err(io::Error::other(problem));
     }
-    if let Some(t) = table.as_ref().filter(|t| t.gpt) {
+    if let Some(t) = table.as_ref().filter(|t| t.is_gpt()) {
         for note in t.notes.iter().filter(|note| note.contains("corrupt")) {
             writeln!(bu_sys::messages(), "Error: {note}")?;
         }
@@ -144,27 +149,37 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if summary {
         out.write_all(std::fs::canonicalize(path)?.as_os_str().as_bytes())?;
         let kind = match &table {
-            Some(table) if table.gpt => "gpt",
+            Some(table) => table.scheme.parted_name(),
             // Without a table, a file system is one partition over the whole disk.
             None if is_loop => "loop",
-            _ => "msdos",
+            None => "msdos",
         };
         write!(out, ": {kind} partitions")?;
-        let Some(table) = table else {
+        let Some(mut table) = table else {
             writeln!(out, "{}", if kind == "loop" { " 1" } else { "" })?;
             return Ok(true);
         };
-        // A protective entry covers the disk, and one of type 0 is empty.
-        let shown = |&(i, p): &(usize, &bu_part::Partition)| {
-            table.gpt || i <= 4 && !matches!(p.kind.as_str(), "0" | "ee")
+        table.show_files();
+        // The partitions in another one, in brackets behind it.
+        let inner = || {
+            let all = table.parts().filter(|(i, _)| table.part(i - 1) == Part::Logical);
+            let all: Vec<_> = all.map(|(i, _)| i.to_string()).collect();
+            format!(" <{}>", all.join(" "))
         };
-        for (i, p) in table.parts().filter(shown) {
-            write!(out, " {i}")?;
-            if table.gpt || !p.extended() || table.records.is_empty() {
+        if table.xgm().is_some() {
+            write!(out, " 0{}", inner())?;
+        }
+        // A protective entry covers the disk, and one of type 0 is empty.
+        let is_empty = |p: &bu_part::Partition| table.is_dos() && matches!(p.kind.as_str(), "0" | "ee");
+        for (i, p) in table.parts().filter(|(i, p)| !is_empty(p) && table.part(i - 1) != Part::Logical) {
+            // The one that stands for the whole disk has no number of its own.
+            if table.scheme != Scheme::Bsd && table.stands_for_all(i - 1, p) {
                 continue;
             }
-            let logical: Vec<_> = (5..=table.slots.len()).map(|i| i.to_string()).collect();
-            write!(out, " <{}>", logical.join(" "))?;
+            write!(out, " {i}")?;
+            if table.part(i - 1) == Part::Extended && !(table.is_dos() && table.records.is_empty()) {
+                write!(out, "{}", inner())?;
+            }
         }
         writeln!(out)?;
     }

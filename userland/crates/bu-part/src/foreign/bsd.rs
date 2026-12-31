@@ -1,0 +1,288 @@
+//! The disk label of the BSDs: little-endian numbers, a magic at both ends of its fixed part, up
+//! to sixteen partitions, and a checksum that makes the XOR of all 16-bit words up to the last
+//! partition zero. On a PC it is in the second sector of the disk, or of a partition of a DOS
+//! table, and its partitions count from the start of the disk all the same. parted has it in
+//! the first sector, 64 bytes from its start, as an Alpha wants it, with a sum of its own at the
+//! end of the sector.
+use super::*;
+use crate::{long, put32};
+
+pub(super) const MAGIC: [u8; 4] = [0x57, 0x45, 0x56, 0x82];
+/// Where the label is in the first sector.
+pub(super) const SPARE: usize = 64;
+/// The bytes before the partitions, and of each.
+const FIXED: usize = 148;
+const ENTRY: usize = 16;
+
+fn le16(b: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([b[at], b[at + 1]]).into()
+}
+fn put16(b: &mut [u8], at: usize, n: usize) {
+    b[at..at + 2].copy_from_slice(&(n as u16).to_le_bytes())
+}
+
+/// The byte where a sector with a label starts, and the place of the label in it, on a disk
+/// or in the partition that starts in sector FROM.
+pub(super) fn place(f: &mut File, from: usize, sector: usize, end: usize) -> Result<Option<(usize, usize)>> {
+    if from + 1 >= end {
+        return Ok(None);
+    }
+    for (at, label) in [((from + 1) * sector, 0), (from * sector, SPARE)] {
+        let m = read(f, at, 512)?;
+        if m[label..label + 4] == MAGIC && m[label + 132..label + 136] == MAGIC {
+            return Ok(Some((at, label)));
+        }
+    }
+    Ok(None)
+}
+
+/// The most partitions that the label has room for.
+fn most(label: usize) -> usize {
+    match label {
+        0 => 16,
+        // The sum is behind them.
+        _ => 8,
+    }
+}
+
+fn sum(b: &[u8], count: usize) -> usize {
+    b[..FIXED + count * ENTRY].chunks_exact(2).fold(0, |all, b| all ^ le16(b, 0))
+}
+
+/// The sum of the 64-bit words of an Alpha's first sector, which is its last one.
+fn alpha(m: &[u8]) -> u64 {
+    let words = m[..504].chunks_exact(8);
+    words.fold(0, |all, b| all.wrapping_add(u64::from_le_bytes(b.try_into().unwrap())))
+}
+
+pub(super) fn begin(t: &mut Table) {
+    t.first = 0;
+    t.own.at = t.sector;
+    t.own.label = 0;
+    let [cylinders, heads, track] = t.own.shape;
+    let mut m = vec![0; 512];
+    fill(&mut m, t.sector, [cylinders, heads, track], cylinders * heads * track);
+    // ST506, as fdisk has it.
+    put16(&mut m, 4, 6);
+    put16(&mut m, 72, 3600);
+    t.own.body = m;
+    let whole = t.own.slice.map_or([0, t.all()], |[first, last]| [first, last + 1 - first]);
+    t.slots[2] = Some(partition(whole[0], whole[1], "0".into()));
+}
+
+fn fill(b: &mut [u8], sector: usize, [cylinders, heads, track]: [usize; 3], all: usize) {
+    b[..4].copy_from_slice(&MAGIC);
+    for (at, n) in [(40, sector), (44, track), (48, heads), (52, cylinders), (56, heads * track), (60, all)] {
+        put32(b, at, n);
+    }
+    put16(b, 74, 1);
+    b[132..136].copy_from_slice(&MAGIC);
+    put32(b, 140, 8192);
+    put32(b, 144, 8192);
+}
+
+pub(super) fn load(f: &mut File, t: &mut Table, from: usize) -> Result<()> {
+    let (at, label) = place(f, from, t.sector, t.sectors)?.ok_or_else(invalid)?;
+    let m = read(f, at, 512)?;
+    let b = &m[label..];
+    (t.own.at, t.own.label) = (at, label);
+    t.own.shape = [52, 48, 44].map(|at| long(b, at));
+    let count = le16(b, 138);
+    // The sum of parted's label is one of something else, and only that of the sector holds.
+    let whole = label == SPARE && alpha(&m).to_le_bytes() == m[504..];
+    let good = count <= most(label) && (whole || sum(b, count) == 0);
+    if !good {
+        t.hidden = Some("the checksum of the BSD disk label is wrong; it can only be replaced by a new table, not changed");
+        t.notes.push("Detected a BSD disklabel with wrong checksum. It can only be replaced.".into());
+    } else if long(b, 40) != t.sector {
+        t.hidden = Some("the BSD disk label counts sectors of another size; it can only be replaced by a new table, not changed");
+        t.notes.push("The BSD disklabel counts sectors of another size.".into());
+    }
+    t.slots = vec![None; most(label)];
+    for i in 0..count.min(most(label)) {
+        let e = &b[FIXED + ENTRY * i..][..ENTRY];
+        if long(e, 0) > 0 {
+            t.slots[i] = Some(partition(long(e, 4), long(e, 0), format!("{:x}", e[12])));
+        }
+    }
+    t.own.body = m;
+    Ok(())
+}
+
+pub(super) fn write(t: &Table) -> Vec<u8> {
+    let mut m = t.own.body.clone();
+    let b = &mut m[t.own.label..];
+    let had = le16(b, 138);
+    let used = t.parts().last().map_or(0, |(i, _)| i);
+    // parted counts those that are there, and fdisk never fewer than there were.
+    let count = if t.own.label == 0 { used.max(had) } else { used };
+    for (i, slot) in t.slots.iter().enumerate() {
+        let e = &mut b[FIXED + ENTRY * i..][..ENTRY];
+        let Some(p) = slot else {
+            e.fill(0);
+            continue;
+        };
+        if (long(e, 0), long(e, 4)) == (0, 0) {
+            e.fill(0);
+        }
+        put32(e, 0, p.size);
+        put32(e, 4, p.start);
+        e[12] = u8::from_str_radix(&p.kind, 16).unwrap_or(0);
+    }
+    put16(b, 138, count);
+    put16(b, 136, 0);
+    let check = sum(b, count);
+    put16(b, 136, check);
+    if t.own.label == SPARE {
+        let check = alpha(&m);
+        m[504..].copy_from_slice(&check.to_le_bytes());
+    }
+    m
+}
+
+/// What a BSD label says of the drive.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drive {
+    pub kind: usize,
+    pub name: String,
+    pub pack: String,
+    pub flags: usize,
+    /// The bytes of a sector, the sectors of a track, the tracks of a cylinder, the cylinders,
+    /// and the sectors of a cylinder and of the disk.
+    pub sizes: [usize; 6],
+    /// The rotation speed, the interleave, and the skew of the tracks and of the cylinders.
+    pub turns: [usize; 4],
+    /// The times to switch heads, and to go to the next track.
+    pub times: [usize; 2],
+}
+
+impl Table {
+    pub fn drive(&self) -> Drive {
+        let b = &self.own.body[self.own.label..];
+        Drive {
+            kind: le16(b, 4),
+            name: text(&b[8..24]),
+            pack: text(&b[24..40]),
+            flags: long(b, 88),
+            sizes: [40, 44, 48, 52, 56, 60].map(|at| long(b, at)),
+            turns: [72, 74, 76, 78].map(|at| le16(b, at)),
+            times: [80, 84].map(|at| long(b, at)),
+        }
+    }
+    /// Change the numbers of the drive, but for the bytes of a sector.
+    pub fn set_drive(&mut self, drive: &Drive) {
+        let b = &mut self.own.body[self.own.label..];
+        for (at, n) in [44, 48, 52, 56, 60].into_iter().zip(&drive.sizes[1..]) {
+            put32(b, at, *n);
+        }
+        for (at, n) in [72, 74, 76, 78].into_iter().zip(drive.turns) {
+            put16(b, at, n);
+        }
+        for (at, n) in [80, 84].into_iter().zip(drive.times) {
+            put32(b, at, n);
+        }
+        self.own.shape = [drive.sizes[3], drive.sizes[2], drive.sizes[1]];
+    }
+    /// The bytes of a fragment and of a block of the file system in partition I, and the
+    /// cylinders of a group.
+    pub fn fragments(&self, i: usize) -> [usize; 3] {
+        let e = &self.own.body[self.own.label + FIXED + ENTRY * i..][..ENTRY];
+        let size = long(e, 8);
+        [size, size.saturating_mul(e[13].into()), le16(e, 14)]
+    }
+    /// Give a new BSD label the place and the numbers that parted gives it.
+    pub fn put_in_first_sector(&mut self) {
+        let mut m = vec![0; 512];
+        fill(&mut m[SPARE..], self.sector, self.own.shape, self.sectors);
+        put16(&mut m, SPARE + 4, 4);
+        put16(&mut m, SPARE + 72, 3600);
+        self.own.body = m;
+        (self.own.at, self.own.label) = (0, SPARE);
+        self.slots = vec![None; 8];
+        self.first = 1;
+    }
+    /// Leave the sectors up to a BSD label to it, so that no file system of a new partition
+    /// takes them.
+    pub fn spare_label(&mut self) {
+        self.first = self.first.max(self.own.at / self.sector + 1);
+    }
+
+    /// The label in a partition of a DOS table, from sector FIRST through LAST.
+    pub fn load_nested(f: &mut File, sector: usize, slice: [usize; 2]) -> Result<Option<Self>> {
+        let sectors = bu_probe::size(f)? as usize / sector;
+        if slice[1] >= sectors || place(f, slice[0], sector, slice[1] + 1)?.is_none() {
+            return Ok(None);
+        }
+        let mut t = Self::empty(sectors, Scheme::Bsd, sector)?;
+        t.loaded = true;
+        load(f, &mut t, slice[0])?;
+        t.own.slice = Some(slice);
+        [t.first, t.last] = slice;
+        Ok(Some(t))
+    }
+    /// A new one there.
+    pub fn new_nested(sectors: usize, sector: usize, slice: [usize; 2]) -> Result<Self> {
+        let mut t = Self::empty(sectors, Scheme::Bsd, sector)?;
+        t.own.shape = [sectors / (GEOMETRY[0] * GEOMETRY[1]), GEOMETRY[0], GEOMETRY[1]];
+        t.own.slice = Some(slice);
+        begin(&mut t);
+        [t.first, t.last] = slice;
+        t.own.at = (slice[0] + 1) * sector;
+        t.slots[3] = Some(partition(0, t.all(), "0".into()));
+        Ok(t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::list::tests::{image, put};
+
+    /// What parted 3.6 wrote for two partitions, on a disk of 4 heads and 32 sectors.
+    #[test]
+    fn a_label_in_the_first_sector_is_the_one_that_parted_makes() {
+        let mut f = image("bsd-alpha", 409600, |_| ());
+        let mut t = Table::new(409600, Scheme::Bsd, 512).unwrap();
+        t.shape([4, 32]).unwrap();
+        t.put_in_first_sector();
+        t.slots[0] = Some(partition(98304, 77824, "8".into()));
+        t.slots[1] = Some(partition(176128, 57344, "1".into()));
+        t.save(&mut f).unwrap();
+        let m = read(&mut f, 0, 512).unwrap();
+        // parted's own has another sum, and one partition more than there are.
+        let mut own = m.clone();
+        own[200..204].copy_from_slice(&[0x36, 0x87, 3, 0]);
+        own[504..].copy_from_slice(&[0x2a, 0x2d, 0x5f, 0x82, 0xfb, 0xc1, 0x5e, 0x82]);
+        for bytes in [m, own] {
+            put(&mut f, 0, 0, &bytes);
+            let t = Table::load(&mut f).unwrap().unwrap();
+            assert_eq!((t.scheme, t.parts().count(), t.changeable().is_ok()), (Scheme::Bsd, 2, true));
+        }
+    }
+
+    #[test]
+    fn a_label_in_a_partition_counts_from_the_start_of_the_disk() {
+        let slice = [2048, 206847];
+        let mut f = image("bsd-nested", 409600, |_| ());
+        assert!(Table::load_nested(&mut f, 512, slice).unwrap().is_none());
+        let mut t = Table::new_nested(409600, 512, slice).unwrap();
+        t.slots[0] = Some(partition(2048, 20480, "7".into()));
+        t.save(&mut f).unwrap();
+        assert_eq!(read(&mut f, 2049 * 512, 4).unwrap(), MAGIC);
+        let mut t = Table::load_nested(&mut f, 512, slice).unwrap().unwrap();
+        assert_eq!(t.parts().map(|(i, p)| (i, p.start, p.size)).collect::<Vec<_>>(), [(1, 2048, 20480), (3, 2048, 204800), (4, 0, 401625)]);
+        t.slots[1] = Some(partition(2000, 100, "1".into()));
+        assert!(t.validate().is_err());
+        put(&mut f, 2049, 140, b"x");
+        let t = Table::load_nested(&mut f, 512, slice).unwrap().unwrap();
+        assert!(t.changeable().is_err());
+    }
+
+    #[test]
+    fn damage_is_survived() {
+        shake("bsd-damage", Scheme::Bsd, |t| {
+            t.slots[0] = Some(partition(100, 16065, "7".into()));
+            t.slots[7] = Some(partition(32130, 5000, "1".into()));
+        });
+    }
+}

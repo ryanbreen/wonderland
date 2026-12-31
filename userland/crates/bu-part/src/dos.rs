@@ -2,7 +2,7 @@
 //! with the boot record of its first logical partition, and each record links
 //! to the next. Nothing is refused for being odd, since a table that has to
 //! be repaired has to be seen first; [`Table::validate`] judges what is saved.
-use super::{invalid, long, put32, read, write, Partition, Table};
+use super::{invalid, long, put32, read, write, Partition, Scheme, Table};
 use bu_uuid::Uuid;
 use std::{
     fs::File,
@@ -148,7 +148,7 @@ fn chain(f: &mut File, base: usize, t: &mut Table) -> Result<Vec<usize>> {
 /// boot records in free sectors of the extended partition, each one before its
 /// partition.
 pub(super) fn validate(t: &Table) -> Result<()> {
-    if t.gpt || t.slots.len() == 4 {
+    if t.is_gpt() || t.slots.len() == 4 {
         return Ok(());
     }
     let wrong = |i: usize, what: &str| Err(Error::other(format!("logical partition {i} {what}")));
@@ -350,7 +350,7 @@ fn records(
 /// first sector of what the disk still calls a partition with data, unless a
 /// new table takes the place of all of them.
 pub(super) fn check(f: &mut File, t: &Table) -> Result<()> {
-    for (i, p) in t.parts().filter(|(i, p)| !t.gpt && *i <= 4 && p.extended()) {
+    for (i, p) in t.parts().filter(|(i, p)| *i <= 4 && t.is_outer(p)) {
         let sector = read(f, p.start * t.sector, 512)?;
         if sector.iter().all(|&b| b == 0) {
             continue;
@@ -423,21 +423,24 @@ impl Table {
     /// The extended partition of a DOS table and its place among the slots. It
     /// is the first one of that type.
     pub fn extended(&self) -> Option<(usize, &Partition)> {
-        let mut primary = self.parts().take_while(|(i, _)| !self.gpt && *i <= 4);
+        let mut primary = self.parts().take_while(|(i, _)| self.is_dos() && *i <= 4);
         primary.find(|(_, p)| p.extended()).map(|(i, p)| (i - 1, p))
     }
     /// Whether slot I is for a logical partition.
     pub fn is_logical(&self, i: usize) -> bool {
-        !self.gpt && i >= 4
+        self.is_dos() && i >= 4
     }
     /// The sector after the last one that a partition from START on can have:
     /// that is where the next partition starts, or the next boot record.
     pub fn limit(&self, start: usize, logical: bool) -> usize {
         let used = self
             .parts()
-            .filter(|(i, _)| self.gpt || (*i > 4) == logical);
+            .filter(|(i, p)| !self.is_dos() && !self.stands_for_all(i - 1, p) || self.is_dos() && (*i > 4) == logical);
         let mut stops: Vec<_> = used.map(|(_, p)| p.start).collect();
-        let mut end = self.last + 1;
+        let mut end = match self.stop() {
+            stop if stop > start => stop,
+            _ => self.last + 1,
+        };
         if logical {
             stops.extend(&self.records);
             end = self.extended().map_or(0, |(_, p)| p.last() + 1).min(end);
@@ -588,8 +591,11 @@ impl Table {
             }
             true
         };
-        if self.gpt {
-            return sort(&mut self.slots, true);
+        match self.scheme {
+            Scheme::Dos => {}
+            Scheme::Gpt => return sort(&mut self.slots, true),
+            // The number of a partition has a meaning there.
+            _ => return false,
         }
         let (primary, logical) = self.slots.split_at_mut(4);
         let moved = sort(logical, false);
@@ -598,8 +604,11 @@ impl Table {
         }
         sort(primary, false) || moved
     }
-    /// What a check finds wrong with the partitions of a DOS table.
+    /// What a check finds wrong with the partitions of a table that is no GPT.
     pub fn problems(&self) -> Vec<String> {
+        if !self.is_dos() {
+            return self.problems_of_foreign();
+        }
         let mut found = Vec::new();
         let used = || self.parts().filter(|(_, p)| !p.extended() && p.size != 0);
         for (i, p) in used() {
@@ -988,7 +997,7 @@ mod tests {
     #[test]
     fn a_gpt_behind_a_damaged_mbr_is_not_a_dos_table() {
         let mut f = image("hidden", 131072, |_| ());
-        let mut t = Table::new(131072, true, 512).unwrap();
+        let mut t = Table::new(131072, Scheme::Gpt, 512).unwrap();
         t.slots[0] = Some(Partition {
             start: 2048,
             size: 2048,
@@ -1017,7 +1026,7 @@ mod tests {
             }
             let before = bytes(&mut f);
             let mut t = Table::load(&mut f).unwrap().unwrap();
-            assert!(!t.gpt && t.notes.len() == 1);
+            assert!(!t.is_gpt() && t.notes.len() == 1);
             assert!(t.set_id("0x1").is_ok() && t.changeable().is_err());
             assert!(t.save(&mut f).is_err());
             t.clear();
@@ -1032,7 +1041,7 @@ mod tests {
         t.set_id("0x1").unwrap();
         t.save(&mut f).unwrap();
         assert_eq!(read(&mut f, 512, 512).unwrap(), header);
-        Table::new(131072, false, 512).unwrap().save(&mut f).unwrap();
+        Table::new(131072, Scheme::Dos, 512).unwrap().save(&mut f).unwrap();
         for at in [1, 131071] {
             assert_eq!(read(&mut f, at * 512, 8).unwrap(), [0; 8]);
         }
@@ -1042,10 +1051,10 @@ mod tests {
     #[test]
     fn a_disk_that_ends_before_its_gpt_cannot_be_changed() {
         let mut f = image("cut", 131072, |_| {});
-        Table::new(131072, true, 512).unwrap().save(&mut f).unwrap();
+        Table::new(131072, Scheme::Gpt, 512).unwrap().save(&mut f).unwrap();
         f.set_len(1000 * 512).unwrap();
         let t = Table::load(&mut f).unwrap().unwrap();
-        assert!(!t.gpt && t.readable().is_err() && t.changeable().is_err());
+        assert!(!t.is_gpt() && t.readable().is_err() && t.changeable().is_err());
         assert!(crate::list::read(&mut f, 512, 1000, None).is_err());
         // Its protective entry alone stands for nothing.
         put(&mut f, 1, 0, &[0; 512]);
@@ -1102,7 +1111,7 @@ mod tests {
                 let mut p = partition(&slot(0, 0x83, start, size), 0).unwrap();
                 let packed = positions(&Partition { entry: None, ..p.clone() }, geometry);
                 p.entry = p.entry.map(|e| Entry { packed, ..e });
-                let mut t = Table::new(1 << 24, false, 512).unwrap();
+                let mut t = Table::new(1 << 24, Scheme::Dos, 512).unwrap();
                 t.slots[0] = Some(p);
                 t.told_geometry()
             };

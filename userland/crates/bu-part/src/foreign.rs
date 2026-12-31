@@ -1,0 +1,505 @@
+//! The tables of machines that are no PCs: the disk labels of SunOS and the BSDs, the volume
+//! header of IRIX, the Apple partition map, the rigid disk block of the Amiga, the root sector
+//! of the Atari, and the table of the PC-98. A table is kept as the sectors that it was read
+//! from. A change goes into them, so that what this does not know about stays. One that does
+//! not hold together is shown as far as it goes, and never written.
+//!
+//! The layouts are those of tables that fdisk 2.41.5 and parted 3.6 made, with one field changed
+//! at a time.
+use super::{invalid, read, write, Partition, Scheme, Table};
+use bu_uuid::Uuid;
+use std::{
+    fs::File,
+    io::{Error, Result},
+};
+
+mod amiga;
+mod atari;
+mod bsd;
+mod mac;
+mod pc98;
+mod sgi;
+mod sun;
+pub use atari::{LOGICAL, START};
+pub use bsd::Drive;
+pub use mac::{BOOTSTRAP, MAP};
+pub use pc98::HIDDEN;
+pub use sgi::{BOOT_FILE, HEADER, LENGTH as HEADER_LENGTH, ROOT, SWAP, VOLUME};
+pub use sun::{READ_ONLY, UNMOUNTABLE};
+
+/// The heads of a disk and the sectors of a track, as fdisk gives them to every disk.
+const GEOMETRY: [usize; 2] = [255, 63];
+
+/// What a table has that is neither DOS nor GPT.
+#[derive(Clone, Default)]
+pub struct Own {
+    /// The sectors of the table.
+    body: Vec<u8>,
+    /// The byte of the disk where they start.
+    at: usize,
+    /// The place of a BSD label in them, or the sector of the block of an Amiga's disk. For an
+    /// Atari it tells that code to start from is where more entries could be.
+    label: usize,
+    /// The sectors of the blocks of an Amiga's partitions, in the order of their list.
+    blocks: Vec<usize>,
+    /// The partition of an Atari that holds the logical ones.
+    outer: Option<Partition>,
+    /// Cylinders, heads, and sectors of a track.
+    pub shape: [usize; 3],
+    /// The first and the last sector of the partition that a BSD label is in.
+    pub slice: Option<[usize; 2]>,
+    /// The partitions, counted from 0, that an SGI table starts from and swaps on. Another
+    /// number than one of a partition stands for none.
+    pub marks: [usize; 2],
+}
+impl Own {
+    pub fn cylinder(&self) -> usize {
+        (self.shape[1] * self.shape[2]).max(1)
+    }
+}
+
+fn be16(b: &[u8], at: usize) -> usize {
+    u16::from_be_bytes([b[at], b[at + 1]]).into()
+}
+fn be32(b: &[u8], at: usize) -> usize {
+    u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) as usize
+}
+fn set16(b: &mut [u8], at: usize, n: usize) {
+    b[at..at + 2].copy_from_slice(&(n as u16).to_be_bytes())
+}
+fn set32(b: &mut [u8], at: usize, n: usize) {
+    b[at..at + 4].copy_from_slice(&(n as u32).to_be_bytes())
+}
+/// The text before the first zero.
+fn text(b: &[u8]) -> String {
+    let end = b.iter().position(|b| *b == 0).unwrap_or(b.len());
+    String::from_utf8_lossy(&b[..end]).into_owned()
+}
+/// Put a text into a field, with a zero behind it.
+fn set_text(field: &mut [u8], text: &str) {
+    field.fill(0);
+    let most = field.len() - 1;
+    for (to, from) in field[..most].iter_mut().zip(text.bytes()) {
+        *to = from
+    }
+}
+
+fn partition(start: usize, size: usize, kind: String) -> Partition {
+    Partition {
+        start,
+        size,
+        kind,
+        boot: false,
+        uuid: Uuid([0; 16]),
+        name: String::new(),
+        attributes: 0,
+        entry: None,
+    }
+}
+
+/// The first sector that such a table, or that of a PC, leaves to partitions.
+pub(super) fn first(scheme: Scheme) -> usize {
+    usize::from(!matches!(scheme, Scheme::Sun | Scheme::Sgi | Scheme::Bsd))
+}
+
+pub(super) fn slots(scheme: Scheme) -> usize {
+    match scheme {
+        Scheme::Sun => 8,
+        Scheme::Sgi | Scheme::Bsd => 16,
+        Scheme::Mac => mac::ENTRIES,
+        Scheme::Amiga => amiga::SLOTS,
+        Scheme::Pc98 => pc98::SLOTS,
+        _ => 4,
+    }
+}
+
+/// The kind of the table on this disk, if it is one of KINDS, by its marks. Those of a DOS table
+/// are not looked at, but for one that has partitions where a BSD label could be too.
+pub(super) fn find(f: &mut File, sector: usize, sectors: usize, kinds: &[Scheme]) -> Result<Option<Scheme>> {
+    let m = read(f, 0, 512)?;
+    let is_dos = m[510..] == [85, 170];
+    let has_parts = is_dos && m[446..510].iter().any(|b| *b != 0);
+    for &kind in kinds {
+        let found = match kind {
+            Scheme::Sun => sun::is_there(&m) && (sun::is_good(&m) || !is_dos),
+            Scheme::Sgi => sgi::is_there(&m),
+            Scheme::Bsd => !has_parts && bsd::place(f, 0, sector, sectors)?.is_some(),
+            Scheme::Mac => mac::is_there(f, sector)?,
+            Scheme::Amiga => !has_parts && amiga::place(f, sector, sectors)?.is_some(),
+            Scheme::Pc98 => pc98::is_there(&m),
+            Scheme::Atari => atari::is_there(&m, sectors),
+            _ => false,
+        };
+        if found {
+            return Ok(Some(kind));
+        }
+    }
+    Ok(None)
+}
+
+/// A new table takes the place of one of these: take the marks off that are not where it
+/// writes. M is the first sector, which is written later.
+fn clear(f: &mut File, m: &mut [u8], sector: usize) -> Result<()> {
+    let is_label = sgi::is_there(m) || m[bsd::SPARE..bsd::SPARE + 4] == bsd::MAGIC || pc98::is_there(m);
+    if is_label || &m[..2] == b"ER" && mac::is_there(f, sector)? {
+        m[..440].fill(0);
+    }
+    let sectors = bu_probe::size(f)? as usize / sector;
+    if let Some(at) = amiga::place(f, sector, sectors)? {
+        write(f, at * sector, &[0; 4])?;
+        m.copy_from_slice(&read(f, 0, m.len())?);
+    }
+    let second = read(f, sector, 512)?;
+    if second[..4] == bsd::MAGIC || &second[..2] == b"PM" {
+        write(f, sector, &[0; 512])?;
+    }
+    Ok(())
+}
+
+impl Table {
+    /// Give a new table its sectors.
+    pub(super) fn begin_foreign(&mut self) -> Result<()> {
+        self.shape_near(GEOMETRY)
+    }
+
+    /// Make a new table as `shape` does, but for a Sun label, which counts cylinders with 16
+    /// bits, with larger ones if the disk needs them.
+    pub fn shape_near(&mut self, [mut heads, mut track]: [usize; 2]) -> Result<()> {
+        while self.scheme == Scheme::Sun && self.sectors / (heads * track) > 65535 {
+            match track {
+                0..32768 => track *= 2,
+                _ => heads *= 2,
+            }
+        }
+        self.shape([heads, track])
+    }
+
+    /// Make a table that is new, and has no partitions, for a disk with this many heads, and
+    /// sectors of a track.
+    pub fn shape(&mut self, [heads, track]: [usize; 2]) -> Result<()> {
+        self.own.shape = [self.sectors / (heads * track), heads, track];
+        self.last = self.sectors - 1;
+        match self.scheme {
+            Scheme::Sun => sun::begin(self),
+            Scheme::Sgi => sgi::begin(self),
+            Scheme::Bsd => bsd::begin(self),
+            Scheme::Mac => mac::begin(self)?,
+            Scheme::Amiga => amiga::begin(self)?,
+            Scheme::Pc98 => pc98::begin(self)?,
+            Scheme::Atari => atari::begin(self)?,
+            _ => return Err(invalid()),
+        }
+        Ok(())
+    }
+
+    pub(super) fn load_foreign(f: &mut File, scheme: Scheme, sectors: usize, sector: usize) -> Result<Self> {
+        let mut t = Self::empty(sectors, scheme, sector)?;
+        t.loaded = true;
+        t.last = sectors - 1;
+        match scheme {
+            Scheme::Sun => sun::load(f, &mut t)?,
+            Scheme::Sgi => sgi::load(f, &mut t)?,
+            Scheme::Bsd => bsd::load(f, &mut t, 0)?,
+            Scheme::Mac => mac::load(f, &mut t)?,
+            Scheme::Amiga => amiga::load(f, &mut t)?,
+            Scheme::Atari => atari::load(f, &mut t)?,
+            Scheme::Pc98 => {
+                t.own.shape = [sectors / (GEOMETRY[0] * GEOMETRY[1]), GEOMETRY[0], GEOMETRY[1]];
+                pc98::load(f, &mut t)?
+            }
+            _ => return Err(invalid()),
+        }
+        Ok(t)
+    }
+
+    /// Whether a partition stands for the whole disk, or for free space, and may overlap others.
+    pub fn stands_for_all(&self, i: usize, p: &Partition) -> bool {
+        match self.scheme {
+            Scheme::Sun => matches!(p.kind.as_str(), "0" | "5"),
+            Scheme::Sgi => p.kind == sgi::VOLUME,
+            // parted's label has no such custom.
+            Scheme::Bsd if self.own.label != 0 => false,
+            // The fourth one is the whole disk, where the third one is only a part of it.
+            Scheme::Bsd if self.own.slice == Some([p.start, p.last()]) => true,
+            Scheme::Bsd => i == 2 || i == 3 && p.kind == "0" && (p.start, p.size) == (0, self.all()),
+            _ => false,
+        }
+    }
+
+    pub(super) fn validate_foreign(&self) -> Result<()> {
+        self.changeable()?;
+        let wrong = |i: usize, what: &str| Err(Error::other(format!("partition {i} {what}")));
+        let most = u32::MAX as usize;
+        let mut taken = Vec::new();
+        for (i, p) in self.parts() {
+            if p.size == 0 {
+                return wrong(i, "has no sectors");
+            }
+            if p.start.max(p.size) > most {
+                return wrong(i, "is larger, or starts further on, than such a table can say");
+            }
+            if self.scheme == Scheme::Sun && p.start % self.own.cylinder() != 0 {
+                return wrong(i, "does not start on a cylinder");
+            }
+            if self.stands_for_all(i - 1, p) {
+                continue;
+            }
+            // A BSD label can also name partitions of the DOS table around it.
+            if self.own.slice.is_some_and(|[first, last]| p.start > last || p.last() < first) {
+                match p.last() < self.sectors {
+                    true => continue,
+                    false => return wrong(i, "ends after the disk"),
+                }
+            }
+            if p.start < self.first {
+                return wrong(i, "starts before the first sector that the table can use");
+            }
+            if p.start > self.last || p.size > self.last - p.start + 1 {
+                return wrong(i, "ends after the last sector that the table can use");
+            }
+            // The files in the header of an SGI disk are in one of the partitions.
+            if self.scheme != Scheme::Sgi || i <= 16 {
+                taken.push((p.start, p.start + p.size));
+            }
+        }
+        taken.sort_unstable();
+        if taken.windows(2).any(|w| w[0].1 > w[1].0) {
+            return Err(Error::other("overlapping partitions"));
+        }
+        match self.scheme {
+            Scheme::Sgi => sgi::validate(self),
+            Scheme::Mac => mac::validate(self),
+            Scheme::Amiga => amiga::validate(self),
+            Scheme::Pc98 => pc98::validate(self),
+            Scheme::Atari => atari::validate(self),
+            _ => Ok(()),
+        }
+    }
+
+    /// Take off the marks of the table that this new one replaces, where it is elsewhere. M is
+    /// the first sector.
+    pub(super) fn clear_foreign(&self, f: &mut File, m: &mut [u8]) -> Result<()> {
+        clear(f, m, self.sector)?;
+        if self.scheme == Scheme::Bsd && self.own.slice.is_none() {
+            m[440..].fill(0);
+            write(f, 0, m)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn save_foreign(&self, f: &mut File) -> Result<()> {
+        let body = match self.scheme {
+            Scheme::Sun => sun::write(self),
+            Scheme::Sgi => sgi::write(self),
+            Scheme::Bsd => bsd::write(self),
+            Scheme::Mac => mac::write(self)?,
+            Scheme::Amiga => amiga::write(self)?,
+            Scheme::Pc98 => pc98::write(self)?,
+            Scheme::Atari => {
+                for (at, record) in atari::records(self)? {
+                    write(f, at * self.sector, &record)?;
+                }
+                f.sync_all()?;
+                atari::write(self)?
+            }
+            _ => return Err(invalid()),
+        };
+        write(f, self.own.at, &body)
+    }
+
+    /// The sectors that the table takes: the first, and how many.
+    pub(super) fn run(&self) -> [u64; 2] {
+        [self.own.at / self.sector, self.own.body.len().div_ceil(self.sector)].map(|n| n as u64)
+    }
+
+    /// The bytes that the table takes on the disk: where they start, and how many.
+    pub fn place(&self) -> (usize, usize) {
+        (self.own.at, self.own.body.len())
+    }
+
+    /// The multiple of sectors that new partitions start at.
+    pub fn step(&self) -> usize {
+        match self.scheme {
+            Scheme::Sun | Scheme::Sgi | Scheme::Amiga | Scheme::Pc98 => self.own.cylinder(),
+            Scheme::Bsd => 1,
+            _ => self.grain(),
+        }
+    }
+
+    /// The sectors of all whole cylinders, or of a disk without any.
+    fn all(&self) -> usize {
+        match self.own.shape[0] * self.own.cylinder() {
+            0 => self.sectors,
+            all => all.min(self.sectors).min(u32::MAX as usize / self.own.cylinder() * self.own.cylinder()),
+        }
+    }
+
+    /// Where a new partition can start, with the sectors that it can have from there on.
+    pub fn areas(&self) -> Vec<(usize, usize)> {
+        let step = self.step();
+        // The header of an SGI disk has a partition of its own.
+        let least = if self.scheme == Scheme::Sgi { sgi::LENGTH } else { 0 };
+        let areas = self.left(self.stop()).into_iter();
+        areas
+            .map(|(from, to)| (from.max(least).next_multiple_of(step), to))
+            .filter_map(|(from, to)| Some((from, to.checked_sub(from).filter(|n| *n > 0)?)))
+            .collect()
+    }
+
+    /// The type of a new partition in slot I.
+    pub fn usual_kind(&self, i: usize) -> &'static str {
+        match self.scheme {
+            Scheme::Sun => "83",
+            Scheme::Sgi if i == 8 => sgi::HEADER,
+            Scheme::Sgi if i == 10 => sgi::VOLUME,
+            Scheme::Sgi => "a",
+            Scheme::Bsd => "0",
+            Scheme::Gpt => "0FC63DAF-8483-4772-8E79-3D69D8477DE4",
+            _ => "83",
+        }
+    }
+
+    /// The sectors that a partition in slot I takes by custom, whatever is there: the first,
+    /// and how many.
+    pub fn usual_place(&self, i: usize, p: &Partition) -> Option<(usize, usize)> {
+        match self.own.slice {
+            Some([first, last]) if self.stands_for_all(i, p) => Some((first, last + 1 - first)),
+            _ if self.stands_for_all(i, p) => Some((0, self.all())),
+            None if self.scheme == Scheme::Sgi && i == 8 && p.kind == sgi::HEADER => Some((0, sgi::LENGTH.min(self.sectors))),
+            _ => None,
+        }
+    }
+
+    /// The flags of the partition in slot I, as fdisk shows them and as a script has them.
+    pub fn flags(&self, i: usize) -> String {
+        let Some(Some(p)) = self.slots.get(i) else {
+            return String::new();
+        };
+        match self.scheme {
+            Scheme::Sun if p.attributes & (UNMOUNTABLE | READ_ONLY) != 0 => {
+                let flag = |bit, letter| if p.attributes & bit != 0 { letter } else { ' ' };
+                [flag(UNMOUNTABLE, 'u'), flag(READ_ONLY, 'r')].iter().collect()
+            }
+            Scheme::Sgi if self.own.marks[ROOT] == i => "boot".into(),
+            Scheme::Sgi if self.own.marks[SWAP] == i => "swap".into(),
+            _ => String::new(),
+        }
+    }
+    /// Give the partition in slot I these flags.
+    pub fn set_flags(&mut self, i: usize, text: &str) -> Result<()> {
+        let wrong = || Error::other(format!("'{}' is no flag of a {} partition", text.escape_debug(), self.label()));
+        match self.scheme {
+            Scheme::Sun => {
+                let mut flags = 0;
+                for letter in text.chars().filter(|c| !c.is_whitespace()) {
+                    flags |= match letter {
+                        'u' => UNMOUNTABLE,
+                        'r' => READ_ONLY,
+                        _ => return Err(wrong()),
+                    };
+                }
+                let p = self.slots.get_mut(i).and_then(Option::as_mut).ok_or_else(invalid)?;
+                p.attributes = p.attributes & !(UNMOUNTABLE | READ_ONLY) | flags;
+            }
+            Scheme::Sgi => {
+                let mark = match text.trim() {
+                    "boot" => ROOT,
+                    "swap" => SWAP,
+                    "" => {
+                        self.own.marks.iter_mut().filter(|mark| **mark == i).for_each(|mark| *mark = 0xffff);
+                        return Ok(());
+                    }
+                    _ => return Err(wrong()),
+                };
+                self.own.marks[mark] = i;
+            }
+            _ => return Err(wrong()),
+        }
+        Ok(())
+    }
+
+    /// The sector behind the last whole cylinder, where the default for the end of a partition
+    /// is, or behind the disk. These tables count sectors with 32 bits.
+    pub fn stop(&self) -> usize {
+        let ([cylinders, ..], cylinder) = (self.own.shape, self.own.cylinder());
+        match self.scheme {
+            Scheme::Dos | Scheme::Gpt => self.last + 1,
+            Scheme::Sun | Scheme::Sgi if cylinders > 0 => {
+                (cylinders * cylinder).min(self.last + 1).min(u32::MAX as usize / cylinder * cylinder)
+            }
+            _ => (self.last + 1).min(u32::MAX as usize),
+        }
+    }
+
+    /// What a check finds wrong with such a table.
+    pub(super) fn problems_of_foreign(&self) -> Vec<String> {
+        match self.scheme {
+            Scheme::Sun => sun::problems(self),
+            Scheme::Sgi => sgi::problems(self),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The areas that no partition has, as first sectors and ends, up to END.
+    fn left(&self, end: usize) -> Vec<(usize, usize)> {
+        let mut used: Vec<_> = self
+            .parts()
+            .filter(|(i, p)| p.size > 0 && !self.stands_for_all(i - 1, p))
+            .map(|(_, p)| (p.start, p.start + p.size))
+            .collect();
+        used.sort_unstable();
+        used.push((end, end));
+        let (mut at, mut found) = (self.first, Vec::new());
+        for (start, stop) in used {
+            if start.min(end) > at {
+                found.push((at, start.min(end)))
+            }
+            at = at.max(stop);
+        }
+        found
+    }
+}
+
+/// Damage a table at random, and read it again. Whatever comes of it, it ends, and what can be
+/// written comes back the same.
+#[cfg(test)]
+fn shake(name: &str, scheme: Scheme, fill: impl Fn(&mut Table)) {
+    use crate::list::tests::image;
+    let mut f = image(name, 409600, |_| ());
+    let mut t = Table::new(409600, scheme, 512).unwrap();
+    fill(&mut t);
+    t.save(&mut f).unwrap();
+    let whole = read(&mut f, 0, 64 * 512).unwrap();
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut random = |most: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 16) as usize % most
+    };
+    let used: Vec<_> = (0..whole.len()).filter(|at| whole[*at] != 0).collect();
+    let (mut kept, mut refused) = (0, 0);
+    for _ in 0..1000 {
+        let mut b = whole.clone();
+        for _ in 0..=random(3) {
+            let near = used[random(used.len())] + random(8);
+            b[near.min(whole.len() - 1)] = [0, 1, 0x7f, 0x80, 0xff, random(256) as u8][random(6)];
+        }
+        write(&mut f, 0, &b).unwrap();
+        let Ok(Some(t)) = Table::load_of(&mut f, 512, &[scheme]) else {
+            refused += 1;
+            continue;
+        };
+        t.problems();
+        if t.check(&mut f).is_err() {
+            refused += 1;
+            continue;
+        }
+        t.save(&mut f).unwrap();
+        let again = Table::load_of(&mut f, 512, &[scheme]).unwrap().unwrap();
+        let parts = |t: &Table| -> Vec<_> { t.parts().map(|(i, p)| (i, p.start, p.size, p.kind.clone())).collect() };
+        assert_eq!(parts(&t), parts(&again));
+        kept += 1;
+    }
+    assert!(kept > 20 && refused > 20, "{kept} {refused}");
+}

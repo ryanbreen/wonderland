@@ -1,10 +1,11 @@
 //! UEFI 2.10 chapter 5. Classic four-slot MBR and mirrored GPT with
 //! as many entries as its header says. A sector has as many bytes as the disk says.
 //! The logical partitions of an MBR follow the four primary ones, each with a
-//! boot record of its own.
+//! boot record of its own. `foreign` has the tables of other machines.
 #![forbid(unsafe_code)]
 mod dos;
 pub use dos::ANOTHER;
+pub mod foreign;
 mod gpt;
 pub use gpt::{CROWDED, DISPLACED};
 pub mod list;
@@ -67,6 +68,69 @@ fn intact(f: &mut File, at: usize, sector: usize) -> Result<bool> {
 fn invalid() -> Error {
     Error::other("invalid or unsupported partition table")
 }
+/// The kinds of tables.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scheme {
+    Dos,
+    Gpt,
+    /// The disk label of SunOS.
+    Sun,
+    /// The volume header of IRIX, which parted calls dvh.
+    Sgi,
+    /// The disk label of the BSDs.
+    Bsd,
+    /// The Apple partition map.
+    Mac,
+    /// The rigid disk block.
+    Amiga,
+    Atari,
+    Pc98,
+}
+impl Scheme {
+    /// All that are read here.
+    pub const ALL: [Self; 9] = [
+        Self::Dos,
+        Self::Gpt,
+        Self::Sun,
+        Self::Sgi,
+        Self::Bsd,
+        Self::Mac,
+        Self::Amiga,
+        Self::Atari,
+        Self::Pc98,
+    ];
+    /// Those that fdisk and sfdisk know.
+    pub const USUAL: [Self; 5] = [Self::Dos, Self::Gpt, Self::Sun, Self::Sgi, Self::Bsd];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dos => "dos",
+            Self::Gpt => "gpt",
+            Self::Sun => "sun",
+            Self::Sgi => "sgi",
+            Self::Bsd => "bsd",
+            Self::Mac => "mac",
+            Self::Amiga => "amiga",
+            Self::Atari => "atari",
+            Self::Pc98 => "pc98",
+        }
+    }
+    /// The name that parted has for it.
+    pub fn parted_name(self) -> &'static str {
+        match self {
+            Self::Dos => "msdos",
+            Self::Sgi => "dvh",
+            _ => self.name(),
+        }
+    }
+    /// The one of fdisk and sfdisk with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "mbr" => Some(Self::Dos),
+            _ => Self::USUAL.into_iter().find(|kind| kind.name() == name),
+        }
+    }
+}
 #[derive(Clone)]
 pub struct Partition {
     pub start: usize,
@@ -81,8 +145,8 @@ pub struct Partition {
     pub entry: Option<dos::Entry>,
 }
 impl Partition {
-    /// Whether this DOS partition holds logical ones.
-    pub fn extended(&self) -> bool {
+    /// Whether this partition of a DOS table holds logical ones.
+    pub(crate) fn extended(&self) -> bool {
         matches!(self.kind.as_str(), "5" | "f" | "85")
     }
     /// The last sector, or the first one of a partition without any.
@@ -90,13 +154,22 @@ impl Partition {
         self.start + self.size.saturating_sub(1)
     }
 }
+/// What a partition is to the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Primary,
+    /// It holds the logical ones.
+    Extended,
+    Logical,
+}
 pub struct Table {
     /// What `grain` tells.
     grain: usize,
     /// The bytes of a sector.
     pub sector: usize,
     pub sectors: usize,
-    pub gpt: bool,
+    pub scheme: Scheme,
+    /// The identifier of a DOS table or a GPT. Others have none.
     pub id: String,
     pub first: usize,
     pub last: usize,
@@ -127,20 +200,47 @@ pub struct Table {
     pub geometry: [usize; 2],
     /// Why this DOS table, which stands in front of a GPT, cannot be changed.
     hidden: Option<&'static str>,
+    /// What a table has that is neither DOS nor GPT.
+    pub own: foreign::Own,
 }
 impl Table {
-    /// A new table for a disk with this many sectors of SECTOR bytes.
-    pub fn new(sectors: usize, gpt: bool, sector: usize) -> Result<Self> {
-        let mut table = Self::empty(sectors, gpt, sector)?;
-        let id = random()?;
-        table.id = if gpt {
-            id.to_string().to_ascii_uppercase()
-        } else {
-            format!("0x{:08x}", long(&id.0, 0))
+    pub fn is_gpt(&self) -> bool {
+        self.scheme == Scheme::Gpt
+    }
+    pub fn is_dos(&self) -> bool {
+        self.scheme == Scheme::Dos
+    }
+    /// Whether P is the extended partition of a DOS table.
+    pub fn is_outer(&self, p: &Partition) -> bool {
+        self.is_dos() && p.extended()
+    }
+    /// What the partition in slot I is to the others. The files in the volume header of an SGI
+    /// disk count as logical ones, once `show_files` has them.
+    pub fn part(&self, i: usize) -> Part {
+        let Some(Some(p)) = self.slots.get(i) else {
+            return Part::Primary;
         };
+        match self.scheme {
+            _ if self.is_logical(i) => Part::Logical,
+            Scheme::Dos if p.extended() => Part::Extended,
+            Scheme::Sgi if i >= 16 => Part::Logical,
+            Scheme::Sgi if p.kind == foreign::HEADER => Part::Extended,
+            Scheme::Atari if p.attributes & foreign::LOGICAL != 0 => Part::Logical,
+            _ => Part::Primary,
+        }
+    }
+    /// A new table for a disk with this many sectors of SECTOR bytes.
+    pub fn new(sectors: usize, scheme: Scheme, sector: usize) -> Result<Self> {
+        let mut table = Self::empty(sectors, scheme, sector)?;
+        match scheme {
+            Scheme::Dos => table.id = format!("0x{:08x}", long(&random()?.0, 0)),
+            Scheme::Gpt => table.id = random()?.to_string().to_ascii_uppercase(),
+            _ => table.begin_foreign()?,
+        }
         Ok(table)
     }
-    fn empty(sectors: usize, gpt: bool, sector: usize) -> Result<Self> {
+    fn empty(sectors: usize, scheme: Scheme, sector: usize) -> Result<Self> {
+        let gpt = scheme == Scheme::Gpt;
         let width = gpt::width(128, sector);
         if sectors < if gpt { 2 * width + 4 } else { 2 } {
             return Err(invalid());
@@ -151,15 +251,15 @@ impl Table {
             sectors,
             sector,
             grain,
-            gpt,
+            scheme,
             id: String::new(),
             first: match gpt {
                 true if large => grain,
                 true => 2 + width,
-                false => 1,
+                false => foreign::first(scheme),
             },
             last: sectors - if gpt { 2 + width } else { 1 },
-            slots: vec![None; if gpt { 128 } else { 4 }],
+            slots: vec![None; if gpt { 128 } else { foreign::slots(scheme) }],
             records: Vec::new(),
             chain: Vec::new(),
             notes: Vec::new(),
@@ -170,6 +270,7 @@ impl Table {
             pmbr_boot: false,
             geometry: dos::GEOMETRY,
             hidden: None,
+            own: foreign::Own::default(),
         })
     }
     /// What partitions are aligned to, in sectors: 1 MiB, but one sector on a
@@ -181,9 +282,11 @@ impl Table {
     /// however closely the partitions are aligned.
     pub fn begin(&self) -> usize {
         let usual = (1 << 20) / self.sector;
-        match self.gpt || self.sectors <= 4 * usual {
-            true => self.first,
-            false => self.first.max(usual),
+        match self.scheme {
+            Scheme::Dos | Scheme::Bsd if self.sectors > 4 * usual => self.first.max(usual),
+            // Files can be there without a partition around them.
+            Scheme::Sgi => foreign::HEADER_LENGTH,
+            _ => self.first,
         }
     }
     /// Align new partitions to this many sectors.
@@ -193,7 +296,9 @@ impl Table {
     /// Take a disk identifier: a GUID, or 32 bits in hexadecimal after 0x and
     /// in decimal otherwise.
     pub fn set_id(&mut self, id: &str) -> Result<()> {
-        self.id = if self.gpt {
+        self.id = if !matches!(self.scheme, Scheme::Dos | Scheme::Gpt) {
+            return Err(Error::other(format!("a {} table has no identifier", self.label())));
+        } else if self.is_gpt() {
             let id = Uuid::parse(id.as_bytes()).ok_or_else(invalid)?;
             id.to_string().to_ascii_uppercase()
         } else {
@@ -206,11 +311,7 @@ impl Table {
         Ok(())
     }
     pub fn label(&self) -> &'static str {
-        if self.gpt {
-            "gpt"
-        } else {
-            "dos"
-        }
+        self.scheme.name()
     }
     pub fn parts(&self) -> impl Iterator<Item = (usize, &Partition)> {
         self.slots
@@ -245,21 +346,21 @@ impl Table {
     }
     /// Delete every partition.
     pub fn clear(&mut self) {
-        self.slots = vec![None; if self.gpt { self.slots.len() } else { 4 }];
+        self.slots = vec![None; if self.is_dos() { 4 } else { self.slots.len() }];
         self.records.clear();
         self.odd = false;
     }
     /// The first sector that the table leaves free.
     pub fn low(&self) -> usize {
-        if self.gpt {
+        if self.is_gpt() {
             2 + self.width()
         } else {
-            1
+            foreign::first(self.scheme)
         }
     }
     /// The last one.
     pub fn high(&self) -> usize {
-        if self.gpt {
+        if self.is_gpt() {
             self.sectors.saturating_sub(self.low())
         } else {
             self.sectors - 1
@@ -270,6 +371,9 @@ impl Table {
         self.changeable()?;
         if self.first < self.low() || self.last > self.high() || self.last < self.first {
             return Err(invalid());
+        }
+        if !matches!(self.scheme, Scheme::Dos | Scheme::Gpt) {
+            return self.validate_foreign();
         }
         let wrong = |i: usize, what: &str| Err(Error::other(format!("partition {i} {what}")));
         let clash = || Err(Error::other("overlapping partitions or duplicate UUID"));
@@ -283,7 +387,7 @@ impl Table {
             if p.start > self.last || p.size > self.last - p.start + 1 {
                 return wrong(i, "ends after the last sector that the table can use");
             }
-            if self.gpt {
+            if self.is_gpt() {
                 if p.name.encode_utf16().count() > 36
                     || p.name.contains('\0')
                     || p.uuid.0 == [0; 16]
@@ -296,7 +400,7 @@ impl Table {
             {
                 return Err(invalid());
             }
-            if self.gpt {
+            if self.is_gpt() {
                 continue;
             }
             for (j, q) in self.parts().take_while(|(j, _)| *j < i) {
@@ -311,7 +415,7 @@ impl Table {
         }
         // A GPT can have so many that comparing each with each takes half a minute.
         let (mut places, mut ids): (Vec<_>, Vec<_>) =
-            self.parts().filter(|_| self.gpt).map(|(_, p)| ((p.start, p.size), p.uuid.0)).unzip();
+            self.parts().filter(|_| self.is_gpt()).map(|(_, p)| ((p.start, p.size), p.uuid.0)).unzip();
         places.sort_unstable();
         ids.sort_unstable();
         if places.windows(2).any(|w| w[0].0 + w[0].1 > w[1].0) || ids.windows(2).any(|w| w[0] == w[1]) {
@@ -323,8 +427,13 @@ impl Table {
         let sector = bu_probe::sector(f)? as usize;
         Self::load_as(f, sector)
     }
-    /// The table of a disk whose sectors have this many bytes, whatever the disk says.
+    /// The table of a disk whose sectors have this many bytes, whatever the disk says. It is
+    /// one of those that fdisk and sfdisk know.
     pub fn load_as(f: &mut File, sector: usize) -> Result<Option<Self>> {
+        Self::load_of(f, sector, &Scheme::USUAL)
+    }
+    /// The same of these kinds.
+    pub fn load_of(f: &mut File, sector: usize, kinds: &[Scheme]) -> Result<Option<Self>> {
         let sectors = bu_probe::size(f)? as usize / sector;
         // One sector has no room for a partition after the table.
         if sectors < 2 {
@@ -333,6 +442,11 @@ impl Table {
         let m = read(f, 0, 512)?;
         let h = read(f, sector, 512)?;
         let protective = m[446..510].chunks_exact(16).any(|e| e[4] == 0xee);
+        // The marks of the others say more than the two bytes at the end of an MBR, which can
+        // also be the checksum of a Sun label.
+        if let Some(scheme) = foreign::find(f, sector, sectors, kinds)? {
+            return Self::load_foreign(f, scheme, sectors, sector).map(Some);
+        }
         // Without its signature an MBR shows nothing, a GPT behind it included.
         if m[510..] != [85, 170] {
             return Ok(None);
@@ -341,7 +455,7 @@ impl Table {
         if protective && !cut && gpt::is_there(f, &h, sectors, sector)? {
             return gpt::load(f, &m, sectors, sector).map(Some);
         }
-        let mut t = Self::empty(sectors, false, sector)?;
+        let mut t = Self::empty(sectors, Scheme::Dos, sector)?;
         t.loaded = true;
         dos::load(f, &m, &mut t)?;
         // The protective entry with a damaged type, or without its entry. A DOS
@@ -381,9 +495,19 @@ impl Table {
         self.check(f)?;
         let n = self.sectors;
         let mut m = read(f, 0, 512)?;
+        if !self.loaded && self.own.slice.is_none() {
+            self.clear_foreign(f, &mut m)?;
+        }
+        if !matches!(self.scheme, Scheme::Dos | Scheme::Gpt) {
+            self.save_foreign(f)?;
+            if !self.loaded && !self.spare && self.own.slice.is_none() {
+                self.clear_gpt(f)?;
+            }
+            return f.sync_all();
+        }
         m[440..].fill(0);
         m[510..].copy_from_slice(&[85, 170]);
-        if self.gpt {
+        if self.is_gpt() {
             let id = Uuid::parse(self.id.as_bytes()).ok_or_else(invalid)?;
             m[446..454].copy_from_slice(&[0, 0, 2, 0, 238, 255, 255, 255]);
             if self.pmbr_boot {
@@ -436,14 +560,21 @@ impl Table {
                 m[446 + (i - 1) * 16..][..16].copy_from_slice(&dos::entry(p, 0, self.geometry)?);
             }
             dos::save(f, self)?;
-            for at in [n - 1, 1] {
-                let at = at * self.sector;
-                if !self.loaded && !self.spare && read(f, at, 8)? == b"EFI PART" {
-                    write(f, at, &[0; 8])?
-                }
+            if !self.loaded && !self.spare {
+                self.clear_gpt(f)?;
             }
         }
         write(f, 0, &m)?;
         f.sync_all()
+    }
+    /// Take the marks off the headers of a GPT that this new table replaces.
+    fn clear_gpt(&self, f: &mut File) -> Result<()> {
+        for at in [self.sectors - 1, 1] {
+            let at = at * self.sector;
+            if read(f, at, 8)? == b"EFI PART" {
+                write(f, at, &[0; 8])?
+            }
+        }
+        Ok(())
     }
 }
