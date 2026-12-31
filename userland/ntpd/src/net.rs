@@ -19,7 +19,7 @@ pub(super) const PORT: u16 = 123;
 /// not keep the others waiting.
 const TURN: usize = 64;
 /// More than any request or answer that is taken.
-const LARGEST: usize = 1500;
+const LARGEST: usize = 2048;
 
 pub(super) struct Port {
     pub number: usize,
@@ -59,6 +59,8 @@ pub(super) struct Net {
     /// nobody can ask it.
     pub client: bool,
     next: usize,
+    /// The address from which this host would send to another one.
+    pub probe: Box<dyn Fn(SocketAddr) -> Option<IpAddr>>,
     /// The addresses that could not be opened, so that this is told once.
     refused: Vec<SocketAddr>,
     pub counts: Counts,
@@ -83,6 +85,7 @@ impl Net {
             dscp: 46,
             client: false,
             next: 0,
+            probe: Box::new(own_address),
             refused: Vec::new(),
             counts: Counts::default(),
         }
@@ -286,7 +289,7 @@ impl Net {
 
     /// The socket that reaches a host, and the address that the host sees.
     pub fn route(&self, to: SocketAddr) -> Option<(usize, SocketAddr)> {
-        let own = own_address(to)?;
+        let own = (self.probe)(to)?;
         let index = |test: &dyn Fn(&Port) -> bool| self.ports.iter().position(|p| !p.drop && test(p));
         let exact = index(&|p| p.address.ip() == own);
         let shared = || index(&|p| p.wildcard && p.address.is_ipv4() == to.is_ipv4());
@@ -337,6 +340,18 @@ impl Net {
         Ok(out)
     }
 
+    /// The ways out of this host: its own addresses, and those from which it would send to the
+    /// rest of the world. Nothing is sent to the two addresses here, which are for documents.
+    pub fn paths(&self) -> Vec<(bool, IpAddr)> {
+        let near = |ip: &IpAddr| match ip {
+            IpAddr::V4(ip) => ip.is_loopback() || ip.is_link_local(),
+            IpAddr::V6(ip) => ip.is_loopback() || ip.is_unicast_link_local(),
+        };
+        let world = [[192, 0, 2, 1].into(), Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1).into()];
+        let world = world.into_iter().filter_map(|ip| (self.probe)(SocketAddr::new(ip, PORT)));
+        let all = self.own().map(|ip| (false, ip)).chain(world.map(|ip| (true, ip)));
+        all.filter(|(_, ip)| !near(ip)).collect()
+    }
     /// The addresses that are listened on.
     pub fn own(&self) -> impl Iterator<Item = IpAddr> + '_ {
         self.ports.iter().filter(|p| !p.wildcard).map(|p| p.address.ip())
@@ -367,7 +382,7 @@ fn bind(address: SocketAddr, reuse: bool) -> io::Result<UdpSocket> {
 }
 
 /// The address from which this host would send to another one.
-fn own_address(to: SocketAddr) -> Option<IpAddr> {
+pub(super) fn own_address(to: SocketAddr) -> Option<IpAddr> {
     let any: IpAddr =
         if to.is_ipv4() { Ipv4Addr::UNSPECIFIED.into() } else { Ipv6Addr::UNSPECIFIED.into() };
     let probe = UdpSocket::bind((any, 0)).ok()?;

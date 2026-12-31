@@ -1,0 +1,9 @@
+link add t0 type ip6gre
+link add t0 type ip6gre remote 2001:db8::1 key 5 csum seq hoplimit 9 encaplimit 3 tclass 0x20 flowlabel 0x12345 dscp inherit
+link add t0 type ip6gre remote 2001:db8::1 encaplimit none tclass inherit flowlabel inherit fwmark inherit allow-localremote
+link add t0 type ip6gre remote 2001:db8::1 noallow-localremote fwmark 7 ttl 3 tos 5
+link add t0 type ip6gre remote 2001:db8::1 encap gue encap-sport 5 encap-dport 6
+link add t0 type ip6gre remote any
+link add t0 type ip6gretap remote 2001:db8::1
+link add t0 type ip6erspan remote 2001:db8::1 seq key 9 erspan_ver 2 erspan_dir ingress erspan_hwid 63
+link add t0 type ip6gre remote 10.1.0.9

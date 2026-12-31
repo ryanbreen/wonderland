@@ -1,0 +1,1 @@
+[{"ifindex":55,"ifname":"b1","flags":["BROADCAST","MULTICAST"],"mtu":1500,"operstate":"DOWN","txqlen":1000,"link_type":"ether","address":"02:00:00:00:00:37","broadcast":"ff:ff:ff:ff:ff:ff","linkinfo":{"info_kind":"bareudp","info_data":{"dstport":6635,"ethertype":"[4660]","srcportmin":0,"multiproto":false}}}]

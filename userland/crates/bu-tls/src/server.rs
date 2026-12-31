@@ -502,6 +502,8 @@ pub struct Agreed {
     pub session: Vec<u8>,
     /// The client, if it showed a certificate, now or when the session began.
     pub caller: Option<Rc<Caller>>,
+    /// What draws keys for other protocols from the connection, with TLS 1.3.
+    pub exporter: Option<Exporter>,
 }
 impl Agreed {
     /// The name of the suite, or nothing before there is one.
@@ -1324,6 +1326,7 @@ impl Server {
             }
         }
         let (rx, tx) = schedule.application(&self.log);
+        self.agreed.exporter = Some(Exporter::new(&schedule, &self.log));
         let (is_early, mut is_ahead) = (early.is_some(), false);
         self.rx = Some(Box::new(match (early, &mut self.carrier) {
             // Over QUIC no message ends it (RFC 9001 section 8.3), and the packets say which keys

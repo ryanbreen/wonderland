@@ -3,8 +3,7 @@
 use crate::args::*;
 use crate::names::{self, Set};
 use crate::out::{Json, Paint, Row};
-use crate::{extra, kinds};
-use crate::{help, netns, vf, Ip};
+use crate::{extra, help, kinds, netns, vf, wrap, Ip};
 use bu_netcfg::kernel::{
     strerror, word, Attrs, Message, Netlink, Request, CREATE, DUMP, EXCLUSIVE, REPLACE,
 };
@@ -1340,7 +1339,10 @@ impl<'a> Changes<'a> {
     /// The arguments after `type KIND`.
     fn kind_settings(&mut self, ip: &mut Ip, words: &mut Words<'a>, new: bool) -> Result<()> {
         let kind = self.kind.unwrap_or_default();
-        kinds::makeable(kind)?;
+        if !new && wrap::known(kind) && words.peek().is_some() {
+            self.data = self.tunnel_settings(ip, kind, words)?;
+            return Ok(());
+        }
         if kind == b"netkit" {
             let more;
             (self.data, more) = extra::netkit(words)?;
@@ -1365,6 +1367,20 @@ impl<'a> Changes<'a> {
             Some(_) => Err(kinds::misused(kind, &[])),
             None => Ok(()),
         }
+    }
+    /// A change to a tunnel starts from the settings that it has, for the
+    /// kernel takes all of them at once.
+    fn tunnel_settings(&self, ip: &mut Ip, kind: &[u8], words: &mut Words) -> Result<kinds::Data> {
+        let other = || say(&[b"ip: this link is no tunnel of type \"", kind, b"\""], 1);
+        let name = self.dev.ok_or_else(needs_device)?;
+        let found = ip.find(name)?.ok_or_else(|| no_device(name))?;
+        let info = Link::parse(&found)?.attrs.nest(INFO)?;
+        let alike = info.text(KIND).is_some_and(|k| wrap::alike(k, kind));
+        if !alike {
+            return Err(other());
+        }
+        let data = info.nest(DATA)?;
+        wrap::read(ip, kind, words, Some(&data))
     }
     /// Whether only the settings that an ioctl can make are asked for.
     pub fn simple(&self) -> bool {

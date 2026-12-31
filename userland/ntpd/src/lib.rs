@@ -5,14 +5,17 @@
 mod access;
 mod account;
 mod clock;
+mod clocks;
 mod config;
 mod control;
 mod daemon;
 mod discipline;
+mod ke;
 mod keys;
 mod leap;
 mod log;
 mod net;
+mod nts;
 mod packet;
 mod peer;
 mod rtc;
@@ -338,6 +341,10 @@ fn prepare(
         // The file can still choose others.
         (daemon.control.limits.step_forward, daemon.control.limits.step_back) = (600.0, 600.0);
     }
+    let lost = lines.iter().find_map(|line| match line {
+        Line::Lost(place) => Some(place.clone()),
+        _ => None,
+    });
     // The servers come last, when the keys and the rules for them are known,
     // and then the unpeer lines, wherever in the file they are.
     let all = given.into_iter().chain(lines);
@@ -353,7 +360,12 @@ fn prepare(
             started.iter().for_each(|line| daemon.log.say("INIT", line));
         }
     }
-    daemon.dhcp = sources.is_empty();
+    // A line that was skipped may have asked for a source, and not for DHCP.
+    daemon.dhcp = sources.is_empty() && lost.is_none();
+    if let Some(place) = lost.filter(|_| sources.is_empty()) {
+        let text = format!("{place} was skipped, so no servers from DHCP are taken");
+        daemon.log.say("CONFIG", &text);
+    }
     for line in sources.into_iter().chain(removed) {
         if let Err(why) = daemon.apply(line) {
             daemon.log.say("CONFIG", &why);
@@ -361,6 +373,7 @@ fn prepare(
     }
     daemon.start()?;
     account::confine(choices.jail.as_deref(), account.as_ref())?;
+    daemon.give_keys()?;
     if child {
         daemon.synchronized = Some(Box::new(|| {
             // -w: the command that waits reads this.

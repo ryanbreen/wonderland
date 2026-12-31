@@ -138,6 +138,7 @@ pub(super) async fn handshake(
                 asked: None,
                 field: 0,
                 short: settings.short,
+                exporter: None,
             },
             early: 0,
         });
@@ -312,6 +313,7 @@ pub(super) async fn handshake(
             asked: requested,
             field,
             short: settings.short,
+            exporter: None,
         },
         early: 0,
     })

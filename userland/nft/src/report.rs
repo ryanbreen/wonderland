@@ -32,6 +32,21 @@ fn marks(text: &str, at: Span, also: Option<Span>) -> String {
     out
 }
 
+/// The lines of all files, for a report that shows many of them.
+pub struct Lines<'a>(Vec<(&'a str, Vec<&'a [u8]>)>);
+
+impl<'a> Lines<'a> {
+    pub fn of(sources: &'a [Source]) -> Self {
+        Self(sources.iter().map(|s| (&s.name[..], s.text.split(|b| *b == b'\n').collect())).collect())
+    }
+    /// A line with the place that is meant in it.
+    pub fn show(&self, at: Span) -> String {
+        let Some((name, lines)) = self.0.get(usize::from(at.source)) else { return String::new() };
+        let text = (at.line as usize).checked_sub(1).and_then(|n| lines.get(n)).copied().unwrap_or_default();
+        format!("{name}:{}:{}-{}: {}\n", at.line, at.first, at.last, String::from_utf8_lossy(text))
+    }
+}
+
 /// A mistake as it is shown. What stands before `Error` says who found it.
 pub fn trouble(sources: &[Source], trouble: &Trouble) -> String {
     let at = trouble.at;

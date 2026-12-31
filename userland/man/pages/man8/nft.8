@@ -44,6 +44,9 @@ Look for included files in DIR too. Without it, they are looked for in /etc
 .BR \-c ", " \-\-check
 Check the commands, also with the kernel, and change nothing. "reset" only shows the counts then
 .TP
+.BR \-o ", " \-\-optimize
+Join rules of a table's block that ask for the same things, and say which. See JOINING RULES. With \-c, it only shows them
+.TP
 .BR \-a ", " \-\-handle
 Show the handle of each thing, the number by which delete, replace, and insert find a rule
 .TP
@@ -204,6 +207,39 @@ Sets
 .TP
 Others
 log [prefix TEXT] [level LEVEL] [group N], dup, fwd, flow add, synproxy, ct helper set, meter, comment, and xt, which is only shown
+.SH JOINING RULES
+With \-o, rules that follow each other in a chain of a "table" block become one rule, which the kernel tries in one step:
+.PP
+.nf
+ip saddr 192.0.2.1 accept                 ip saddr { 192.0.2.1, 192.0.2.2 } accept
+ip saddr 192.0.2.2 accept
+.fi
+.PP
+.nf
+tcp dport 22 accept                       tcp dport vmap { 22 : accept, 23 : drop }
+tcp dport 23 drop
+.fi
+.PP
+.nf
+iifname eth0 ip saddr 192.0.2.1 accept    iifname . ip saddr { eth0 . 192.0.2.1, eth1 . 192.0.2.2 } accept
+iifname eth1 ip saddr 192.0.2.2 accept
+.fi
+.PP
+.nf
+tcp dport 80 dnat to 10.0.0.1:8080        dnat to tcp dport map { 80 : 10.0.0.1 . 8080, 81 : 10.0.0.2 . 8081 }
+tcp dport 81 dnat to 10.0.0.2:8081
+.fi
+.PP
+Values can be ranges, networks, and lists. The lines of the rules go to standard error, and each new rule goes to standard output.
+.PP
+Rules are joined only where the new rule does the same as they did. So they compare with a value, and not with !=, <, or @SET, and
+they compare before they do anything else. What they do then is count, log, notrack, reject, translate, or give a verdict. With different
+verdicts, each element of the map can have a counter, but a log would be written for all of them, so such rules stay. A packet that fits two rules
+ends a group, unless both accept it or both drop it. Rules with a limit, a quota, or "set" stay too.
+Counts add up in one counter, and comments are lost.
+.PP
+Nothing is joined over a rule that jumps or goes to another chain, or that lets the packet go on with notrack, because what later rules ask for
+may have changed then. Such a rule can only be the last one of a group.
 .SH FILES
 A file has a command on each line, or with a semicolon after it, and comments after #. A backslash continues a line. A block such as "table inet filter { ... }"
 adds everything in it. "define NAME = VALUE" makes $NAME, redefine and undefine change it, and 'include "FILE"' reads another
@@ -264,10 +300,12 @@ Save all rules.
 .SH EXIT STATUS
 0, or 1 after an error or a list with a rule that cannot be written back. An error shows its line and column, and the marks below the line stand under the words that it is about.
 .SH LIMITS
-\-o, which joins rules, is refused, and so is the XML of monitor.
+Nothing that the kernel holds is left out of a list. A step that this program does not know is shown by its name in square brackets, and a file that holds one is refused.
 .PP
-Nothing that the kernel holds is left out of a list. A step that this program does not know is shown by its name in square brackets,
-and an extension of the iptables command as "xt" with its name. Neither can be read back, and a file that holds one is refused.
+Rules of the iptables command belong to it. An extension in them, such as "\-m recent", is shown as "xt" with its name, because only iptables knows what its bytes mean.
+Change such rules with iptables, and keep them with iptables\-save.
+.PP
+"monitor" writes changes as text or, with "json" or \-j, as JSON. It refuses "xml".
 .PP
 Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and
 translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type

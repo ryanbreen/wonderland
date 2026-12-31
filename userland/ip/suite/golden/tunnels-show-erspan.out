@@ -1,0 +1,3 @@
+52: e0: <BROADCAST,MULTICAST> mtu 1500 state DOWN qlen 1000
+    link/ether 02:00:00:00:00:34 brd ff:ff:ff:ff:ff:ff
+    erspan remote 10.1.0.9 local 10.1.0.2 ttl inherit ikey 0.0.0.5 okey 0.0.0.5 iseq oseq erspan_ver 2 erspan_dir egress erspan_hwid 0x7 

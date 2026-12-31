@@ -4,14 +4,14 @@
 
 Set, show, and change the rules of the firewall.
 
-Compared with **nftables 1.1.3**, the version in Debian 13, in 486 of its [519 test cases](../../userland/nft/suite).
+Compared with **nftables 1.1.3**, the version in Debian 13, in 486 of its [522 test cases](../../userland/nft/suite).
 
 **Where it works:** Linux: yes · macOS: only checks files (`-c`) · FreeBSD: only checks files (`-c`) · Breenix: yes, without objects and some statements
 
 > [!NOTE]
-> **What's missing:** Joining rules (`-o`), and the XML of `monitor`. It shows extensions of `iptables` by name, and can't read them back. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Matches](#matches) · [Statements](#statements) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Matches](#matches) · [Statements](#statements) · [Joining rules](#joining-rules) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -92,6 +92,9 @@ The kernel forgets the rules at a restart. Keep them in a file, usually `/etc/nf
 
 - **`-c`**, **`--check`**\
   Check the commands, also with the kernel, and change nothing. "reset" only shows the counts then
+
+- **`-o`**, **`--optimize`**\
+  Join rules of a table's block that ask for the same things, and say which. See [Joining rules](#joining-rules). With `-c`, it only shows them
 
 - **`-a`**, **`--handle`**\
   Show the handle of each thing, the number by which delete, replace, and insert find a rule
@@ -245,6 +248,36 @@ FAMILY is ip (the default), ip6, inet (ip and ip6 together), arp, bridge, or net
 - **`Others`**\
   log \[prefix TEXT] \[level LEVEL] \[group N], dup, fwd, flow add, synproxy, ct helper set, meter, comment, and xt, which is only shown
 
+## Joining rules
+
+With `-o`, rules that follow each other in a chain of a "table" block become one rule, which the kernel tries in one step:
+
+```sh
+ip saddr 192.0.2.1 accept                 ip saddr { 192.0.2.1, 192.0.2.2 } accept
+ip saddr 192.0.2.2 accept
+```
+
+```
+tcp dport 22 accept                       tcp dport vmap { 22 : accept, 23 : drop }
+tcp dport 23 drop
+```
+
+```
+iifname eth0 ip saddr 192.0.2.1 accept    iifname . ip saddr { eth0 . 192.0.2.1, eth1 . 192.0.2.2 } accept
+iifname eth1 ip saddr 192.0.2.2 accept
+```
+
+```
+tcp dport 80 dnat to 10.0.0.1:8080        dnat to tcp dport map { 80 : 10.0.0.1 . 8080, 81 : 10.0.0.2 . 8081 }
+tcp dport 81 dnat to 10.0.0.2:8081
+```
+
+Values can be ranges, networks, and lists. The lines of the rules go to standard error, and each new rule goes to standard output.
+
+Rules are joined only where the new rule does the same as they did. So they compare with a value, and not with !=, \<, or `@SET`, and they compare before they do anything else. What they do then is count, log, notrack, reject, translate, or give a verdict. With different verdicts, each element of the map can have a counter, but a log would be written for all of them, so such rules stay. A packet that fits two rules ends a group, unless both accept it or both drop it. Rules with a limit, a quota, or "set" stay too. Counts add up in one counter, and comments are lost.
+
+Nothing is joined over a rule that jumps or goes to another chain, or that lets the packet go on with notrack, because what later rules ask for may have changed then. Such a rule can only be the last one of a group.
+
 ## Files
 
 A file has a command on each line, or with a semicolon after it, and comments after #. A backslash continues a line. A block such as "table inet filter { ... }" adds everything in it. "define NAME = VALUE" makes `$NAME`, redefine and undefine change it, and 'include "FILE"' reads another file, or all that fit a pattern such as `"/etc/nftables.d/*.nft"`. Files can include each other 16 deep.
@@ -261,9 +294,11 @@ With `-j`, "add" puts a rule at the end of its chain, also when the rule has a h
 
 ## Limits
 
-`-o`, which joins rules, is refused, and so is the XML of monitor.
+Nothing that the kernel holds is left out of a list. A step that this program does not know is shown by its name in square brackets, and a file that holds one is refused.
 
-Nothing that the kernel holds is left out of a list. A step that this program does not know is shown by its name in square brackets, and an extension of the iptables command as "xt" with its name. Neither can be read back, and a file that holds one is refused.
+Rules of the iptables command belong to it. An extension in them, such as `"-m recent"`, is shown as "xt" with its name, because only iptables knows what its bytes mean. Change such rules with iptables, and keep them with iptables-save.
+
+"monitor" writes changes as text or, with "json" or `-j`, as JSON. It refuses "xml".
 
 Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type route, objects with a name, sets that rules fill, sets with counters, maps to anything but a verdict, intervals in joined fields, shifts, queue, notrack, fib, and changes to a packet or its marks.
 
