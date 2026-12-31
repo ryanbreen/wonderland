@@ -454,7 +454,7 @@ either, it isn't here.
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`vi`](docs/commands/vi.md) | Vim9 script, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
+| [`vi`](docs/commands/vi.md) | Vim9 script, terminals, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |

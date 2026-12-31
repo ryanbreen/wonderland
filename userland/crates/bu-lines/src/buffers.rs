@@ -2465,6 +2465,14 @@ impl Editor {
         self.add_new(other);
         self.last_number
     }
+    /// Make an empty text known, which has a name but is read from nowhere.
+    pub(crate) fn new_text(&mut self, name: &[u8]) -> usize {
+        let number = self.new_file(name);
+        if let Some(other) = self.others.iter_mut().find(|other| other.number == number) {
+            (other.listed, other.text) = (true, Some(Buffer::default()));
+        }
+        number
+    }
     /// Read the text of a file that stays where it is: bufload().
     pub(crate) fn load_apart(&mut self, file: usize, out: &mut dyn Write) -> Result<()> {
         let Some(name) = self.name_of(file).map(<[u8]>::to_vec) else {

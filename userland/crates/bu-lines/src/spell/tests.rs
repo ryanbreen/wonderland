@@ -5,7 +5,6 @@ use super::{
     suggest::{Method, Wanted},
     unpacked, HEAD,
 };
-use crate::pattern::{Context, Pattern};
 use std::{
     collections::HashSet,
     rc::Rc,

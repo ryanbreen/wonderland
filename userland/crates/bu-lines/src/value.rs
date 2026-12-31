@@ -1,5 +1,10 @@
 //! The values of the script language: Vim's reference manual, eval.txt, variables.
-use super::{cycles, functions::Function, Result};
+use super::{
+    cycles,
+    functions::Function,
+    jobs::{Channel, Job},
+    Result,
+};
 use std::{
     cell::{Cell, RefCell},
     cmp::Ordering,
@@ -29,6 +34,10 @@ const NO_DICTS: &str = "E736: Invalid operation for Dictionary";
 const NO_FUNCTIONS: &str = "E694: Invalid operation for Funcrefs";
 pub(crate) const BLOB_NUMBER: &str = "E974: Using a Blob as a Number";
 pub(crate) const BLOB_TEXT: &str = "E976: Using a Blob as a String";
+const JOB_NUMBER: &str = "E910: Using a Job as a Number";
+const JOB_FLOAT: &str = "E911: Using a Job as a Float";
+const CHANNEL_NUMBER: &str = "E913: Using a Channel as a Number";
+const CHANNEL_FLOAT: &str = "E914: Using a Channel as a Float";
 const BLOB_FLOAT: &str = "E975: Using a Blob as a Float";
 const ONLY_BLOBS: &str = "E977: Can only compare Blob with Blob";
 pub(crate) const NO_BLOBS: &str = "E978: Invalid operation for Blob";
@@ -56,6 +65,9 @@ pub(crate) enum Value {
     Function(Rc<Callee>),
     Special(Special),
     Blob(Rc<Blob>),
+    /// A program that was started, and a channel: None is no program and no channel.
+    Job(Option<Rc<Job>>),
+    Channel(Option<Rc<Channel>>),
 }
 use Value::{Float, Number, Text};
 
@@ -471,6 +483,8 @@ impl Value {
             Value::Dict(_) => return Err(DICT_NUMBER),
             Value::Function(_) => return Err(FUNCTION_NUMBER),
             Value::Blob(_) => return Err(BLOB_NUMBER),
+            Value::Job(_) => return Err(JOB_NUMBER),
+            Value::Channel(_) => return Err(CHANNEL_NUMBER),
         })
     }
     /// The number of an item. Measured: a value that is no text is no text first.
@@ -492,6 +506,13 @@ impl Value {
             Value::Dict(_) => return Err(DICT_TEXT),
             Value::Function(_) => return Err(FUNCTION_TEXT),
             Value::Blob(_) => return Err(BLOB_TEXT),
+            Value::Job(job) => job
+                .as_ref()
+                .map_or(b"no process".to_vec(), |job| job.text()),
+            Value::Channel(channel) => {
+                let text = channel.as_ref().map(|channel| channel.text());
+                text.unwrap_or(b"channel fail".to_vec())
+            }
         })
     }
     pub fn float(&self) -> Result<f64> {
@@ -501,6 +522,8 @@ impl Value {
             Value::Dict(_) => Err(DICT_FLOAT),
             Value::Function(_) => Err(FUNCTION_FLOAT),
             Value::Blob(_) => Err(BLOB_FLOAT),
+            Value::Job(_) => Err(JOB_FLOAT),
+            Value::Channel(_) => Err(CHANNEL_FLOAT),
             other => Ok(other.number()? as f64),
         }
     }
@@ -523,6 +546,8 @@ impl Value {
             Value::Dict(_) => "dict",
             Value::Function(_) => "func",
             Value::Blob(_) => "blob",
+            Value::Job(_) => "job",
+            Value::Channel(_) => "channel",
             Value::Special(Special::True | Special::False) => "bool",
             Value::Special(_) => "special",
         }
@@ -541,6 +566,10 @@ impl Value {
             Value::Function(_) => true,
             Value::Special(special) => *special == Special::True,
             Value::Blob(blob) => !blob.items.borrow().is_empty(),
+            Value::Job(job) => job.as_ref().is_some_and(|job| job.status() == "run"),
+            Value::Channel(channel) => channel
+                .as_ref()
+                .is_some_and(|channel| channel.status() != "closed"),
         }
     }
     /// Whether :lockvar keeps its items from changing.
@@ -563,6 +592,8 @@ impl Value {
             Float(_) => 5,
             Value::Special(Special::True | Special::False) => 6,
             Value::Special(_) => 7,
+            Value::Job(_) => 8,
+            Value::Channel(_) => 9,
             Value::Blob(_) => 10,
         }
     }
@@ -714,6 +745,12 @@ impl Value {
                 a.name == b.name && a.given.len() == b.given.len() && own
             }
             (Value::Blob(a), Value::Blob(b)) => *a.items.borrow() == *b.items.borrow(),
+            (Value::Job(a), Value::Job(b)) => {
+                a.as_ref().map(Rc::as_ptr) == b.as_ref().map(Rc::as_ptr)
+            }
+            (Value::Channel(a), Value::Channel(b)) => {
+                a.as_ref().map(Rc::as_ptr) == b.as_ref().map(Rc::as_ptr)
+            }
             (a, b) => a.compare(b"==", b, any_case)?,
         })
     }
@@ -759,6 +796,9 @@ impl Value {
                     false => Err(NO_FUNCTIONS),
                     true => Ok((same && self.equals(other, any_case)?) == (sign == b"==")),
                 };
+            }
+            (Value::Job(_), Value::Job(_)) | (Value::Channel(_), Value::Channel(_)) if equal => {
+                return Ok(self.equals(other, any_case)? == (sign == b"=="));
             }
             (Text(a), Text(b)) if any_case => folded(a).cmp(&folded(b)),
             (Text(a), Text(b)) => a.cmp(b),

@@ -98,6 +98,7 @@ const SILENT: &[&str] = &[
     "No word under the cursor",
     crate::places::ONE_LINE,
     "Start of buffer",
+    crate::prompt_text::ONLY_LAST,
     "Start of line",
     "The line is gone",
 ];
@@ -324,6 +325,8 @@ pub struct Visual {
     pub(crate) over: bool,
     /// Keys that a command leaves for insert mode.
     pub(crate) pushed: Vec<Key>,
+    /// The files with a prompt whose insertion Ctrl-W left.
+    pub(crate) prompted: std::collections::BTreeSet<usize>,
     /// Keys that an expression made, and that no mapping changes.
     pub(crate) following: Vec<u8>,
     pub(crate) count: usize,
@@ -1390,7 +1393,7 @@ impl Visual {
             (b'q', b':' | b'/' | b'?') if self.anchor.is_none() => {
                 self.open_line_window(k, b"", 0, out)
             }
-            (b'r' | OVER, _) if self.editor.modifiable().is_err() => self.editor.modifiable(),
+            (b'r' | OVER, _) if self.changeable().is_err() => self.changeable(),
             (b'r', _) => {
                 self.replace_characters(character, entered)?;
                 self.goal = None;
@@ -1788,7 +1791,14 @@ impl Visual {
             None => changes(keys, self.anchor.is_some()),
         };
         if changes {
-            let fixed = self.editor.modifiable();
+            let starts = matches!(
+                keys,
+                (0, b'i' | b'a' | b'I' | b'A' | b'R') | (b'g', b'i' | b'I')
+            );
+            let fixed = match starts && op.is_none() || keys == (0, b'J') {
+                true => self.editor.modifiable(),
+                false => self.changeable(),
+            };
             fixed.inspect_err(|_| self.anchor = None)?;
         }
         let n = count.max(1);
@@ -2204,6 +2214,9 @@ impl Visual {
     /// Undo some changes, or redo them, and go to where the last of them was.
     fn travel(&mut self, steps: isize) -> Result<()> {
         self.editor.modifiable()?;
+        if self.editor.prompt_text().is_some() {
+            return Err(crate::prompt_text::ONLY_LAST);
+        }
         // Measured: '' goes back to where the cursor was before an undo or a redo, and U
         // goes on with the line that another command changed last.
         self.keep_original();

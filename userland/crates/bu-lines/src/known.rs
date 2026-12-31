@@ -64,6 +64,24 @@ const FUNCTIONS: &[Known] = &{
         ("byteidxcomp", 2, 3, "sny", Nothing),
         ("call", 2, 3, ".LD", Parts),
         ("ceil", 1, 1, "f", Nothing),
+        ("ch_canread", 1, 1, "", Nothing),
+        ("ch_close", 1, 1, "", Script),
+        ("ch_close_in", 1, 1, "", Script),
+        ("ch_evalexpr", 2, 3, "", Script),
+        ("ch_evalraw", 2, 3, "", Script),
+        ("ch_getbufnr", 2, 2, ".s", Nothing),
+        ("ch_getjob", 1, 1, "", Nothing),
+        ("ch_info", 1, 1, "", Nothing),
+        ("ch_log", 1, 2, "s", Script),
+        ("ch_logfile", 1, 2, "ss", Files),
+        ("ch_open", 1, 2, "", Programs),
+        ("ch_read", 1, 2, "", Script),
+        ("ch_readblob", 1, 2, "", Script),
+        ("ch_readraw", 1, 2, "", Script),
+        ("ch_sendexpr", 2, 3, "", Script),
+        ("ch_sendraw", 2, 3, "", Script),
+        ("ch_setoptions", 2, 2, "", Script),
+        ("ch_status", 1, 2, "", Nothing),
         ("changenr", 0, 0, "", Nothing),
         ("char2nr", 1, 2, "sn", Nothing),
         ("charclass", 1, 1, "S", Nothing),
@@ -217,6 +235,12 @@ const FUNCTIONS: &[Known] = &{
         ("islocked", 1, 1, "s", Nothing),
         ("isnan", 1, 1, "", Nothing),
         ("items", 1, 1, "I", Nothing),
+        ("job_getchannel", 1, 1, "", Nothing),
+        ("job_info", 0, 1, "", Nothing),
+        ("job_setoptions", 2, 2, "", Script),
+        ("job_start", 1, 2, "", Programs),
+        ("job_status", 1, 1, "", Nothing),
+        ("job_stop", 1, 2, "", Script),
         ("join", 1, 2, "Ls", Nothing),
         ("js_decode", 1, 1, "s", Nothing),
         ("js_encode", 1, 1, "", Nothing),
@@ -263,6 +287,10 @@ const FUNCTIONS: &[Known] = &{
         ("pow", 2, 2, "ff", Nothing),
         ("prevnonblank", 1, 1, "n", Nothing),
         ("printf", 1, 19, "s", Nothing),
+        ("prompt_getprompt", 1, 1, "n", Nothing),
+        ("prompt_setcallback", 2, 2, "n", Script),
+        ("prompt_setinterrupt", 2, 2, "n", Script),
+        ("prompt_setprompt", 2, 2, "ns", Script),
         ("pum_getpos", 0, 0, "", Nothing),
         ("pumvisible", 0, 0, "", Nothing),
         ("rand", 0, 1, "", Nothing),
@@ -549,11 +577,11 @@ pub(crate) fn has(feature: &[u8]) -> bool {
             _ => false,
         };
     }
-    const KNOWN: &str = "autocmd autochdir cindent cmdline_compl cmdline_hist cmdline_info \
-        comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand jumplist \
+    const KNOWN: &str = "autocmd autochdir channel cindent cmdline_compl cmdline_hist cmdline_info \
+        comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand job jumplist \
         lambda linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
         path_extra persistent_undo quickfix reltime signs smartindent spell statusline syntax system termguicolors \
-        textobjects title unix user_commands vertsplit virtualedit visual visualextra vreplace \
+        textobjects timers title unix user_commands vertsplit virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";
     if feature == b"linux" {
         return cfg!(target_os = "linux");

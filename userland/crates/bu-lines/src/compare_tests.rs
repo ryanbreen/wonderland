@@ -116,7 +116,7 @@ fn what_is_outside_of_the_changes_is_the_same_and_putting_them_makes_the_texts_t
                 _ => {
                     let line = next(e.buffer.rows().max(1)) + 1;
                     let line = format!("{line}{}", ["delete", "copy 0", "s/$/x/"][next(3)]);
-                    drop(run(&mut e, &line));
+                    let _ = run(&mut e, &line);
                 }
             }
         }

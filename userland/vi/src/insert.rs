@@ -62,7 +62,7 @@ pub struct Insertion {
     cells: bool,
     replaced: Vec<Replaced>,
     /// The text so far, as it was typed.
-    typed: Vec<u8>,
+    pub(crate) typed: Vec<u8>,
     /// The line has only the blanks that autoindent put there.
     pub(crate) indented: bool,
     /// Ctrl-T or Ctrl-D changed them.
@@ -145,7 +145,7 @@ pub(crate) struct Quote {
     digits: usize,
     most: usize,
     /// The bytes typed so far, for the last row.
-    typed: Vec<u8>,
+    pub(crate) typed: Vec<u8>,
 }
 
 impl Quote {
@@ -277,6 +277,7 @@ impl Visual {
             ..Insertion::default()
         };
         self.inserting = true;
+        self.stand_at_prompt();
         if self.expansion > 0 && self.editor.flag("showmode") && self.message_rows() == 1 {
             // The mode takes the message line, though it is gone before the screen shows it.
             self.unsay();
@@ -582,6 +583,13 @@ impl Visual {
 
     /// Take a key of insert or replace mode.
     pub(crate) fn input_key(&mut self, key: Key, character: &[u8]) -> Result<()> {
+        self.take_input(key, character)?;
+        if self.inserting {
+            self.stand_at_prompt();
+        }
+        Ok(())
+    }
+    fn take_input(&mut self, key: Key, character: &[u8]) -> Result<()> {
         if self.changes(&key) {
             if let Err(why) = self.editor.modifiable() {
                 self.insertion.register = None;
@@ -598,6 +606,9 @@ impl Visual {
             return Ok(());
         }
         if self.indent_for(&key, true)? {
+            return Ok(());
+        }
+        if key == Key::Byte(3) && self.interrupt_prompt() {
             return Ok(());
         }
         let erased = self.insertion.erased.take();
@@ -663,6 +674,9 @@ impl Visual {
                     self.wrap(&text)?;
                     self.type_plain(&text)?;
                 }
+            }
+            Key::Byte(23) if self.editor.prompt_text().is_some() => {
+                return self.leave_prompt_text()
             }
             // Ctrl-U and Ctrl-W
             Key::Byte(b @ (21 | 23)) => self.erase_back(b == 23)?,
@@ -1328,6 +1342,9 @@ impl Visual {
     }
 
     pub(crate) fn new_line(&mut self) -> Result<()> {
+        if self.editor.prompt_text().is_some() {
+            return self.answer_prompt();
+        }
         let p = self.pos;
         let indented = std::mem::take(&mut self.insertion.indented);
         let kept = self.insertion.kept.take();
@@ -1415,6 +1432,9 @@ impl Visual {
     fn backspace(&mut self) -> Result<()> {
         self.insertion.retyped = true;
         let p = self.pos;
+        if self.editor.prompt_text().is_some() && p.col <= self.kept_width() {
+            return Ok(());
+        }
         if self.insertion.replace {
             let line = self.line(p.row);
             let start = Pos::new(p.row, prev(line, p.col));
@@ -1490,7 +1510,7 @@ impl Visual {
     /// At the place where the insertion started they stop once, and then go on.
     fn erase_back(&mut self, one: bool) -> Result<()> {
         let p = self.pos;
-        if p.col == 0 {
+        if p.col <= self.kept_width() {
             return self.backspace();
         }
         self.insertion.retyped |= !self.insertion.typed.is_empty();
@@ -1498,6 +1518,7 @@ impl Visual {
         let before = before.filter(|before| before.col < self.insertion.start.col);
         let start = before.unwrap_or(self.insertion.start);
         let line = self.line(p.row);
+        let kept = self.kept_width();
         let limit = if start.row == p.row && start.col < p.col {
             start.col
         } else if !one && self.indents() {
@@ -1511,6 +1532,7 @@ impl Visual {
         } else {
             0
         };
+        let limit = limit.max(kept);
         let mut col = limit;
         if one {
             col = p.col;
@@ -1720,6 +1742,9 @@ impl Visual {
                 b'\r' => text.push(b'\n'),
                 _ => text.push(b),
             }
+        }
+        if self.inserting && self.editor.prompt_text().is_some() && text.contains(&b'\n') {
+            return self.type_text(&text);
         }
         if self.inserting {
             self.insertion.indented = false;

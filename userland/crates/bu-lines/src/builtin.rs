@@ -161,6 +161,8 @@ impl Editor {
             Self::on_assertions,
             Self::on_digraphs,
             Self::on_timing,
+            Self::on_jobs,
+            Self::on_prompts,
             Self::on_completing,
         ] {
             let done = run(self, name, &given, out);

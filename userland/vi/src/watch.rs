@@ -67,6 +67,7 @@ impl Visual {
         if self.normal || !ready || !self.waiting.is_empty() {
             return;
         }
+        self.return_to_prompt();
         self.watch_place("CursorMoved", out);
         self.watch_text("TextChanged", out);
     }
@@ -307,6 +308,22 @@ impl Visual {
         });
         let timer = self.editor.next_timer();
         hold.into_iter().chain(timer).min()
+    }
+    /// Let the functions run that want to know what came from programs. Returns whether some did.
+    pub(crate) fn pass_jobs(&mut self, out: &mut dyn io::Write) -> bool {
+        let mut ran = false;
+        self.tell_all(
+            |editor, out| {
+                ran = editor.run_jobs(out);
+                Ok(())
+            },
+            out,
+        );
+        if ran {
+            self.take_prompt();
+            self.watch_key(out);
+        }
+        ran
     }
     /// Do that. Returns whether there was something.
     pub(crate) fn pass_time(&mut self, out: &mut dyn io::Write) -> bool {

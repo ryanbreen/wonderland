@@ -244,6 +244,24 @@ const COMMANDS: &[&str] = &[
     "set spelloptions=camel",
     "let g:a = spellbadword()",
     "let g:a = spellsuggest('fuor', 3)",
+    "let g:j = job_start(['cat'], {'out_io': 'buffer', 'out_name': 'three', 'callback': {-> execute('bwipe!')}})",
+    "let g:j = job_start(['cat'], {'out_io': 'buffer', 'out_buf': 1, 'close_cb': {-> execute('new')}})",
+    "let g:j = job_start(['cat'], {'in_io': 'buffer', 'in_buf': 1, 'callback': {-> execute('1delete')}})",
+    "let g:j = job_start(['true'], {'exit_cb': {-> execute('only!')}})",
+    "call ch_sendraw(g:j, \"one\\ntwo\\n\")",
+    "call ch_close_in(g:j)",
+    "call ch_close(g:j)",
+    "call job_stop(g:j)",
+    "let g:a = ch_evalraw(g:j, \"x\\n\", {'timeout': 5})",
+    "unlet g:j",
+    "sleep 5m",
+    "set buftype=prompt",
+    "set buftype=prompt",
+    "startinsert",
+    "call prompt_setprompt('', 'é% ')",
+    "call prompt_setcallback('', {-> execute('new')})",
+    "call prompt_setcallback('', {t -> append(0, t)})",
+    "call prompt_setinterrupt('', {-> execute('bwipe!')})",
     "normal! ]s1z=",
     "normal! 1z=",
 ];
@@ -298,6 +316,10 @@ const KEYS: &[&str] = &[
     "<e",
     "<e",
     "<c",
+    "ifoo<c",
+    "i<wk",
+    "ix<c<w<wdd",
+    "<x<c",
     "v",
     "V",
     "<v",
@@ -552,7 +574,11 @@ impl Round {
         let command = self.random.one(COMMANDS);
         let quoted = command.replace('\'', "''");
         let nested = self.random.one(&["", "++nested ", "++once "]);
-        let line = match self.random.below(16) {
+        let line = match self.random.below(18) {
+            16 => {
+                format!("let g:j = job_start(['true'], {{'exit_cb': {{-> execute('{quoted}')}}}})")
+            }
+            17 => format!("call prompt_setcallback('', {{-> execute('{quoted}')}})"),
             12 => {
                 let option =
                     self.random
@@ -609,6 +635,10 @@ impl Round {
                 self.run(command);
             }
             2 if self.random.below(4) == 0 => self.run("autocmd!"),
+            2 => {
+                Self::say("jobs".into());
+                self.vi.pass_jobs(out);
+            }
             3 | 4 => self.draw(),
             5 => {
                 Self::say("rest".into());

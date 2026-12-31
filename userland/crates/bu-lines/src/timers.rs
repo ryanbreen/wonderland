@@ -104,14 +104,20 @@ impl Editor {
             if left.is_zero() {
                 break;
             }
-            match self.next_timer().filter(|_| self.ask && free) {
+            match self.next_timer().filter(|_| free) {
                 Some(next) if next.is_zero() => drop(self.run_timers(out)),
-                next => super::sleep_part(next.unwrap_or(left).min(left)),
+                next => {
+                    let time = next.unwrap_or(left).min(left);
+                    match self.may_run_jobs() {
+                        true => self.rest_with_jobs(time, out),
+                        false => super::sleep_part(time),
+                    }
+                }
             }
         }
     }
     /// What locks and the sandbox do not reach: a timer that runs has none of its own.
-    fn unlocked_do<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
+    pub(crate) fn unlocked_do<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> T {
         let lock = std::mem::replace(&mut self.lock, Lock::Free);
         let result = run(self);
         self.lock = lock;

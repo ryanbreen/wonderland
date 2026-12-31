@@ -1481,7 +1481,7 @@ impl Editor {
         self.settings.scope != Scope::Local || !is_both(key)
     }
 
-    fn window_limit(&self) -> usize {
+    pub(crate) fn window_limit(&self) -> usize {
         // bu-screen Terminal::window uses btest's 24-row PTY as fallback.
         let rows = self.terminal.as_ref().map(|tty| tty.window().0);
         rows.or(self.rows).unwrap_or(24).saturating_sub(1)

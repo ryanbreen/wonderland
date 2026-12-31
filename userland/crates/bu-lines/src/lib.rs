@@ -45,6 +45,7 @@ mod help;
 mod here;
 mod histories;
 mod interrupt;
+mod jobs;
 mod journal;
 mod json;
 mod kinds;
@@ -506,6 +507,7 @@ pub struct Editor {
     pub insert_kind: &'static str,
     /// The functions that are called some time later.
     timers: timers::Timers,
+    jobs: jobs::Jobs,
     /// Whether a menu of completion is there.
     pub menu: bool,
     /// What functions are told of the completion that goes on, and the matches that complete()

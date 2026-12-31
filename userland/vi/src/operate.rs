@@ -124,7 +124,7 @@ impl Visual {
             return Ok(());
         };
         if op != b'y' {
-            self.editor.modifiable()?;
+            self.changeable()?;
         }
         let to_end = self.goal == Some(usize::MAX);
         // Without startofline the column is the same after whole lines go or move.
@@ -1529,7 +1529,7 @@ impl Visual {
     /// Take whole lines away as text, and start insert mode in their place.
     pub(crate) fn change_lines(&mut self, anchor: Pos) -> Result<()> {
         self.take_count()?;
-        self.editor.modifiable()?;
+        self.changeable()?;
         let (first, last) = (anchor.row.min(self.pos.row), anchor.row.max(self.pos.row));
         let to_end = self.goal == Some(usize::MAX);
         self.origin = self.pos;

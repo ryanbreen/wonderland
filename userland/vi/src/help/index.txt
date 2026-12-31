@@ -265,6 +265,19 @@ KEYS                                                            *normal-index*
 |expr-[]| |expr-(| |expr-->|
         An item, part of a text, a list, or a blob, a key of a dictionary, a
         call, and a call with A as the first argument.
+|callback| |out_cb| |err_cb|
+        Get the channel and each message:
+|exit_cb| |close_cb|
+        Get the job and its exit status once the program ends, or the channel
+        once nothing comes any more.
+|mode| |in_mode| |out_mode| |err_mode|
+        What a message is:
+|in_io| |out_io| |err_io|
+        Where the input comes from and the output goes to:
+|timeout| |waittime| |drop| |stoponexit| |cwd| |env| |pty|
+        How long to wait for an answer or for a socket, whether a message
+        without a function stays (never), the signal at the end of vi (term),
+        the folder, more of the environment, and a terminal in place of pipes.
 
 ==============================================================================
 COMMANDS                                                        *ex-cmd-index*

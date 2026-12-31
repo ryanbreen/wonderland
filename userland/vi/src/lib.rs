@@ -27,6 +27,9 @@ mod paint;
 mod pairs;
 mod places;
 mod prompt;
+mod prompt_text;
+#[cfg(test)]
+mod random;
 mod reindent;
 mod rows;
 mod scripted;
@@ -57,6 +60,7 @@ use pager::{After, Pager};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Read, Write},
+    os::fd::AsFd,
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -769,6 +773,43 @@ fn since_redraw(mut text: Vec<u8>) -> Vec<u8> {
     text
 }
 
+/// Wait for a key, while programs that run beside the editor can say something. `news` is set
+/// where one of them did.
+fn wait_with_jobs(
+    console: &Console,
+    parts: &mut console::Parts,
+    vi: &mut Visual,
+    time: Duration,
+    news: &mut bool,
+) -> io::Result<Input> {
+    let start = Instant::now();
+    let stdin = io::stdin();
+    let mut keys = bu_sys::isatty(AsFd::as_fd(&stdin)).then(|| AsFd::as_fd(&stdin));
+    let mut typed = false;
+    loop {
+        let input = console.input(parts, Duration::ZERO, vi.key_patience())?;
+        if input != Input::Timeout {
+            return Ok(input);
+        }
+        if typed {
+            // There is something about this terminal that nobody can wait for.
+            keys = None;
+        }
+        *news = vi.editor.has_job_news();
+        let left = time.saturating_sub(start.elapsed());
+        if *news || left.is_zero() {
+            return Ok(input);
+        }
+        // Keys that cannot be waited for with the others are looked for often.
+        let left = if keys.is_some() {
+            left
+        } else {
+            left.min(Duration::from_millis(10))
+        };
+        typed = !vi.editor.wait_for_jobs(left, keys);
+    }
+}
+
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
@@ -879,11 +920,20 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             }
         }
         let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
+        let mut news = false;
         let mut input = match early {
             Some(input) => input,
-            None => console.input(parts, pause.unwrap_or(patience), vi.key_patience())?,
+            None => {
+                let jobs = parts.screen.is_some() && !parts.decoder.in_paste();
+                let time = pause.unwrap_or(patience);
+                if jobs && vi.editor.has_jobs() {
+                    wait_with_jobs(console, parts, vi, time, &mut news)?
+                } else {
+                    console.input(parts, time, vi.key_patience())?
+                }
+            }
         };
-        if let (Input::Timeout, Some(pause)) = (&input, pause) {
+        if let (Input::Timeout, Some(pause), false) = (&input, pause, news) {
             // Nobody types, so this is the time to get the copy on the disk.
             if let Some(e) = vi.editor.settle_copy() {
                 vi.say(e);
@@ -898,13 +948,16 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             drop(own);
             bu_lines::begin_work();
             let asked = vi.editor.asked;
-            let passed = vi.pass_time(&mut said);
+            let passed = match news {
+                true => vi.pass_jobs(&mut said),
+                false => vi.pass_time(&mut said),
+            };
             let worked = bu_lines::end_work();
             own = console.parts()?;
             if worked {
                 own.tty.raw()?;
             }
-            if passed {
+            if passed || news {
                 unkept = true;
                 waited =
                     Some(at).filter(|_| said.is_empty() && !worked && vi.editor.asked == asked);

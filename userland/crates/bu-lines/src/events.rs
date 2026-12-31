@@ -681,6 +681,7 @@ impl Editor {
                 let _ = self.report(error, out);
             }
         }
+        self.end_jobs();
         self.quit = quit;
     }
     /// Run something that has nothing to do with the command that runs now, if one does.

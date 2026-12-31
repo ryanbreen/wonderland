@@ -165,6 +165,29 @@ chdir, delete, environ, executable, exepath, expand, expandcmd, filecopy, filere
 
 `timer_start()` runs a function after some thousandths of a second, once or again and again, while vi waits for a key. `taglist()` and `tagfiles()` read the files of the option tags.
 
+### Programs that run beside vi, and channels
+
+`ch_canread`, `ch_close`, `ch_close_in`, `ch_evalexpr`, `ch_evalraw`, `ch_getbufnr`, `ch_getjob`, `ch_info`, `ch_log`, `ch_logfile`, `ch_open`, `ch_read`, `ch_readblob`, `ch_readraw`, `ch_sendexpr`, `ch_sendraw`, `ch_setoptions`, `ch_status`, `job_getchannel`, `job_info`, `job_setoptions`, `job_start`, `job_status`, `job_stop`, `prompt_getprompt`, `prompt_setcallback`, `prompt_setinterrupt`, and `prompt_setprompt`.
+
+`job_start(COMMAND`, OPTIONS) starts a program and goes on at once. COMMAND is a list of words, or a text whose words have blanks between them, and no shell looks at it. The answer is a job, whose channel leads to the input and the output of the program. `ch_open("HOST:PORT")` and `ch_open("unix:PATH")` are channels to a socket instead. While vi waits for a key, sleeps, or reads from a channel, it takes what came and calls the functions that the options name:
+
+- **`callback`**, **`out_cb`**, **`err_cb`**\
+  Get the channel and each message: of all, of the output, or of the errors.
+
+- **`exit_cb`**, **`close_cb`**\
+  Get the job and its exit status once the program ends, or the channel once nothing comes any more.
+
+- **`mode`**, **`in_mode`**, **`out_mode`**, **`err_mode`**\
+  What a message is: a line (nl), whatever comes (raw), a value (json or js), or a message of the Language Server Protocol (lsp). `ch_evalexpr()` sends a value and waits for the answer to it.
+
+- **`in_io`**, **`out_io`**, **`err_io`**\
+  Where the input comes from and the output goes to: `pipe`, `null`, `file` with `in_name`, `out_name`, and `err_name`, `buffer` with those names or `in_buf`, `out_buf`, and `err_buf`, and for `err_io` also `out`. `in_top` and `in_bot` are the first line and the last one.
+
+- **`timeout`**, **`waittime`**, **`drop`**, **`stoponexit`**, **`cwd`**, **`env`**, **`pty`**\
+  How long to wait for an answer or for a socket, whether a message without a function stays (never), the signal at the end of vi (term), the folder, more of the environment, and a terminal in place of pipes.
+
+Where `buftype` is `prompt`, the last line of a buffer is typed for a function: Enter gives its text to the one of `prompt_setcallback()`, and `Ctrl-C` calls that of `prompt_setinterrupt()`. The text before what is typed is that of `prompt_setprompt()`, or "% ". Only that line can be changed by typing.
+
 ### Functions and variables
 
 call, `did_filetype`, `err_teapot`, eval, eventhandler, execute, exists, fullcommand, funcref, function, garbagecollect, getscriptinfo, has, id, islocked, type, and typename.
@@ -208,7 +231,8 @@ clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, ge
 ## Limits
 
 - Vim9 script is missing: `:vim9script` ends the file with a message, and `:def`, `:vim9cmd`, `:import`, `:class`, and `:enum` are errors.
-- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for jobs, channels, terminals, and servers, whose names start with `job_`, `ch_`, `term_`, and `remote_`; pop-up windows, properties of text, prompts, and balloons: `popup_`, `prop_`, `prompt_`, and `balloon_`; sounds: `sound_`; other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, `cscope_connection`, and `test_`; and `assert_beeps`, `assert_nobeep`, `autocmd_add`, `autocmd_delete`, `autocmd_get`, bindtextdomain, browse, browsedir, debugbreak, echoraw, `exists_compiled`, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, instanceof, interrupt, lispindent, `listener_add`, `listener_flush`, `listener_remove`, `menu_info`, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.
+- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for terminals and servers, whose names start with `term_` and `remote_`; pop-up windows, properties of text, and balloons: `popup_`, `prop_`, and `balloon_`; sounds: `sound_`; other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, `cscope_connection`, and `test_`; and `assert_beeps`, `assert_nobeep`, `autocmd_add`, `autocmd_delete`, `autocmd_get`, bindtextdomain, browse, browsedir, debugbreak, echoraw, `exists_compiled`, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, instanceof, interrupt, lispindent, `listener_add`, `listener_flush`, `listener_remove`, `menu_info`, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.
+- A channel keeps at most 64 MiB that nobody read, and whoever writes more has to wait. A value that is not whole is dropped when nothing more of it comes for a second. At most 1000 programs run at once. A file of `out_name` is readable for its owner alone. The terminal of the option pty has 24 lines of 80 columns. The lines of `ch_logfile()` have words of their own.
 - `:profile`, `:debug`, `:breakadd`, and the languages behind `:python3`, `:lua`, `:perl`, `:ruby`, and `:tcl` are missing.
 - The groups that `synID()`, `synstack()`, and `hlget()` tell of are the general ones, such as Statement and String, and not those of one language, such as pythonString, and besides them those of rules of your own. `synconcealed()` has the number 0 where nothing is concealed. `hlID()` and `synID()` give other numbers than Vim's.
 - The scores of `matchfuzzypos()` are vi's own, and the order of `matchfuzzy()` can be another one where two texts fit equally well. `undofile()` names the file that vi has for undo.
