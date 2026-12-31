@@ -1063,10 +1063,13 @@ lists, adds, changes, and deletes addresses, routes of the main table, and
 neighbors, and says which way a packet takes (route get). A route there is unicast
 or unreachable and has a gateway, onlink too, a device, and a metric. One of IPv6
 may have an end, as an IPv6 address may. monitor shows changes of links, addresses,
-routes, and neighbors, and those of other objects never come.
+routes, and neighbors, and those of other objects never come. It makes and deletes
+links of the type bond, with the settings that its message names, and TUN and TAP
+devices of one queue (tuntap).
 .PP
-Breenix's kernel refuses the rest with a message, mostly with status 2: links that
-are made or deleted and their other settings, routes with src or in another table,
+Breenix's kernel refuses the rest with a message, mostly with status 2: links of
+every other type, tunnels among them, their other settings, macsec, mptcp, l2tp, and
+fou, routes with src or in another table,
 a peer address, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies,
 network namespaces, rule, nexthop, netconf, ntable, mroute, addrlabel,
 stats, tcp_metrics, and xfrm.

@@ -589,7 +589,11 @@ impl Net {
         const NAME: u16 = 2;
         let mut r = Request::new(CONTROL, 0, &[GET_FAMILY, 1, 0, 0]);
         r.name(NAME, name);
-        let answer = self.ask(Netlink::Generic, r)?;
+        let answer = match self.ask(Netlink::Generic, r) {
+            // EPROTONOSUPPORT: a kernel without generic netlink has none of its families.
+            Err(e) if e.raw_os_error() == Some(93) => return Ok(None),
+            answer => answer?,
+        };
         if answer.error.as_ref().is_some_and(|e| e.errno == 2) {
             return Ok(None);
         }
