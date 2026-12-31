@@ -235,10 +235,10 @@ pub fn reset_on_close(fd: BorrowedFd<'_>) -> io::Result<()> {
 /// The options whose value can be longer than four bytes and holds no address in memory:
 /// IP_OPTIONS, IP_MULTICAST_IF, SO_LINGER, and SO_BINDTODEVICE of ip(7) and socket(7), and
 /// IPV6_RTHDR of RFC 3542, whose value is the routing header itself, and PACKET_ADD_MEMBERSHIP of
-/// packet(7), and the two for MD5 signatures of linux/tcp.h, and the first three and the routing header of ip(4),
-/// setsockopt(2), and ip6(4) on FreeBSD and macOS.
+/// packet(7), and the first three and the routing header of ip(4), setsockopt(2), and ip6(4) on
+/// FreeBSD and macOS.
 const PLAIN: &[(i32, i32)] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
-    &[(0, 4), (0, 32), (1, 13), (1, 25), (6, 14), (6, 32), (41, 57), (263, 1)]
+    &[(0, 4), (0, 32), (1, 13), (1, 25), (41, 57), (263, 1)]
 } else {
     &[(0, 1), (0, 9), (0xffff, 0x80), (41, 51)]
 };
@@ -290,7 +290,12 @@ pub fn set_signature(
     }
     bytes[130..132].copy_from_slice(&(key.len() as u16).to_ne_bytes());
     bytes[136..][..key.len()].copy_from_slice(key);
-    set_bytes(fd, 6, if prefix.is_some() { 32 } else { 14 }, bytes)
+    let option = if prefix.is_some() { 32 } else { 14 };
+    // SAFETY: the kernel reads the live value, within its length. It is the record above, which holds an address of
+    // the network and none in memory.
+    checked(unsafe {
+        setsockopt(fd.as_raw_fd(), 6, option, bytes.as_ptr().cast(), bytes.len() as u32)
+    })
 }
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn set_signature(_: BorrowedFd<'_>, _: std::net::IpAddr, _: Option<u8>, _: &[u8]) -> io::Result<()> {

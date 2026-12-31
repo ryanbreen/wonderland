@@ -419,11 +419,17 @@ impl Traffic {
         }
     }
     /// Seal a record that goes into a datagram. COUNT is its epoch and its number (RFC 6347
-    /// section 4.1.2.1).
-    pub(super) fn datagram(&mut self, count: u64, kind: u8, plain: &[u8]) -> io::Result<Vec<u8>> {
+    /// section 4.1.2.1). OUT has room that is used again.
+    pub(super) fn datagram(
+        &mut self,
+        count: u64,
+        kind: u8,
+        plain: &[u8],
+        mut out: Vec<u8>,
+    ) -> io::Result<Vec<u8>> {
         ensure(plain.len() <= 16384)?;
         self.seq = count;
-        let mut out = Vec::new();
+        out.clear();
         self.one(&mut out, kind, plain)?;
         out.splice(3..3, count.to_be_bytes());
         Ok(out)
@@ -511,6 +517,14 @@ impl Traffic {
         12 - self.iv.len()
     }
     pub(super) fn send(&mut self, w: &mut impl Write, kind: u8, plain: &[u8]) -> io::Result<()> {
+        if let Cipher::Bare = self.cipher {
+            // It goes to `dtls`, which waits for a flush.
+            ensure(plain.len() <= 16384)?;
+            let [high, low] = (plain.len() as u16).to_be_bytes();
+            w.write_all(&[kind, 3, 3, high, low])?;
+            w.write_all(plain)?;
+            return w.flush();
+        }
         let mut out = std::mem::take(&mut self.spare);
         out.clear();
         self.put(&mut out, kind, plain)?;
@@ -540,7 +554,8 @@ impl Traffic {
     fn one(&mut self, out: &mut Vec<u8>, kind: u8, plain: &[u8]) -> io::Result<()> {
         if let Cipher::Bare = self.cipher {
             out.extend([kind, 3, 3]);
-            out.extend(sized(2, plain));
+            out.extend((plain.len() as u16).to_be_bytes());
+            out.extend(plain);
             return Ok(());
         }
         let (nonce, count) = self.nonce()?;

@@ -23,6 +23,8 @@ const ROOM: usize = 1200;
 const SMALL: usize = 500;
 /// What the headers of a record and of a message add, and the most that a cipher does.
 const HEADERS: usize = 25;
+/// The header of a record of TLS.
+const HEADER: usize = 5;
 const SEALED: usize = 96;
 /// How far ahead of its turn a message can come, and how many records can come ahead of their keys.
 const AHEAD: u16 = 16;
@@ -180,6 +182,11 @@ fn record<'a>(rest: &mut &'a [u8]) -> Option<(u8, u64, &'a [u8])> {
     let number = head[3..].first_chunk()?;
     (head[1] == 0xfe).then(|| (head[0], u64::from_be_bytes(*number), data))
 }
+/// The header of a record of TLS.
+fn header(kind: u8, size: usize) -> [u8; HEADER] {
+    let [high, low] = (size as u16).to_be_bytes();
+    [kind, 3, 3, high, low]
+}
 /// A piece of a message.
 struct Piece<'a> {
     kind: u8,
@@ -319,9 +326,15 @@ struct Layer {
     serves: bool,
     /// What the handshake or its owner gives, in records of TLS, and the part of a message.
     given: Vec<u8>,
+    /// A datagram that has gone out. The next one takes its place, which saves an allocation.
+    spare: Vec<u8>,
     partial: Vec<u8>,
-    /// The records of TLS for them.
-    told: VecDeque<Vec<u8>>,
+    /// Data that is sealed already, and goes out ahead of what was given.
+    ready: Datagrams,
+    /// The records of TLS for them, each from its place in the bytes.
+    told: VecDeque<(Vec<u8>, usize)>,
+    /// One that has been read, and gives its room to the next.
+    empty: Vec<u8>,
 
     flight: Vec<Sent>,
     /// The ClientHello as TLS has it.
@@ -374,7 +387,7 @@ impl Layer {
         let (tx, _) = self.keys.as_mut().ok_or_else(|| invalid("no keys"))?;
         self.blocks += data.len() as u64 / 16 + 2;
         ensure(self.blocks <= WORN && self.counts[1] < EPOCH)?;
-        let out = tx.datagram(EPOCH | self.counts[1], kind, data)?;
+        let out = tx.datagram(EPOCH | self.counts[1], kind, data, std::mem::take(&mut self.spare))?;
         self.counts[1] += 1;
         Ok(out)
     }
@@ -390,9 +403,9 @@ impl Layer {
 
     /// Turn what was given into datagrams. New messages are a flight, in place of the last one.
     fn send(&mut self, now: Instant) -> io::Result<Datagrams> {
-        let given = std::mem::take(&mut self.given);
+        let mut given = std::mem::take(&mut self.given);
         let mut rest = &given[..];
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.ready);
         let mut flight = Vec::new();
         while !rest.is_empty() {
             let kind = take(&mut rest, 3)?[0];
@@ -421,6 +434,8 @@ impl Layer {
             self.due = (!is_last).then(|| now + FIRST);
             out.splice(0..0, self.transmit()?);
         }
+        given.clear();
+        self.given = given;
         Ok(out)
     }
     fn message(&mut self, kind: u8, body: &[u8]) -> Sent {
@@ -517,7 +532,11 @@ impl Layer {
                     _ => {}
                 },
                 Some(number) if number < EPOCH => {
-                    out.extend(self.open(kind, number, data.to_vec(), now)?);
+                    let mut own = std::mem::take(&mut self.empty);
+                    own.clear();
+                    own.extend([0; HEADER]);
+                    own.extend(data);
+                    out.extend(self.open(kind, number, own, now)?);
                 }
                 Some(_) => {}
             }
@@ -540,6 +559,7 @@ impl Layer {
         }
         Ok(out)
     }
+    /// Open a record, whose bytes stand behind room for a header of TLS.
     fn open(
         &mut self,
         kind: u8,
@@ -557,11 +577,18 @@ impl Layer {
         if !self.window.is_new(number) {
             return Ok(Vec::new());
         }
-        let Ok(own) = rx.undone(EPOCH | number, kind, &mut data) else {
+        let Ok(own) = rx.undone(EPOCH | number, kind, &mut data[HEADER..]) else {
             return Ok(Vec::new());
         };
         self.window.add(number);
-        let data = &data[own];
+        if kind == 23 && self.is_open && (1..=16384).contains(&own.len()) {
+            // The header goes right in front of the text, which stays where it is.
+            data.truncate(HEADER + own.end);
+            data[own.start..own.start + HEADER].copy_from_slice(&header(23, own.len()));
+            self.told.push_back((data, own.start));
+            return Ok(Vec::new());
+        }
+        let data = &data[HEADER + own.start..HEADER + own.end];
         match kind {
             22 => return self.messages(data, EPOCH | number, now),
             21 if data.len() == 2 => self.tell(21, data),
@@ -574,9 +601,7 @@ impl Layer {
     }
     fn tell(&mut self, kind: u8, data: &[u8]) {
         for part in data.chunks(16384) {
-            let mut out = vec![kind, 3, 3];
-            out.extend(sized(2, part));
-            self.told.push_back(out);
+            self.told.push_back(([&header(kind, part.len()), part].concat(), 0));
         }
     }
 
@@ -776,18 +801,23 @@ impl<C: Carrier> Stream<C> {
         self.waits = false;
     }
     fn put(&mut self, datagrams: Datagrams) -> io::Result<()> {
-        datagrams.iter().try_for_each(|own| self.carrier.send(own))
+        for own in datagrams {
+            self.carrier.send(&own)?;
+            self.layer.spare = own;
+        }
+        Ok(())
     }
 }
 impl<C: Carrier> Read for Stream<C> {
     /// Read from one record at most, so that each datagram stays one.
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         loop {
-            if let Some(own) = self.layer.told.front_mut() {
-                let size = own.len().min(out.len());
-                out[..size].copy_from_slice(&own[..size]);
-                own.drain(..size);
-                if own.is_empty() {
+            if let Some((own, at)) = self.layer.told.front_mut() {
+                let size = (own.len() - *at).min(out.len());
+                out[..size].copy_from_slice(&own[*at..*at + size]);
+                *at += size;
+                if *at == own.len() {
+                    self.layer.empty = std::mem::take(own);
                     self.layer.told.pop_front();
                 }
                 return Ok(size);
@@ -826,6 +856,20 @@ impl<C: Carrier> Read for Stream<C> {
 }
 impl<C: Carrier> Write for Stream<C> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        // The data of a record can stay where it is, whether its header came before it or with it.
+        let given = &self.layer.given;
+        let text = if given.is_empty() {
+            let parts = data.split_first_chunk();
+            parts.and_then(|(head, text)| (*head == header(23, text.len())).then_some(text))
+        } else {
+            (given[..] == header(23, data.len())).then_some(data)
+        };
+        if let (true, Some(text)) = (self.layer.is_sealed, text) {
+            self.layer.given.clear();
+            let own = self.layer.sealed(23, text)?;
+            self.layer.ready.push(own);
+            return Ok(data.len());
+        }
         self.layer.given.extend(data);
         Ok(data.len())
     }

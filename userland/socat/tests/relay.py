@@ -821,7 +821,12 @@ class Relay(unittest.TestCase):
             until(b"(before and after)")
             until(b"> ")
             os.write(own, b"\x04")
-            self.assertEqual(proc.wait(timeout=5), 0)
+            # On macOS the modes change back only when the terminal has taken what was written.
+            limit = time.monotonic() + 5
+            while proc.poll() is None and time.monotonic() < limit:
+                if select.select([own], [], [], 0.05)[0]:
+                    os.read(own, 999)
+            self.assertEqual(proc.poll(), 0)
             self.assertEqual(history.read_text(), "before\nof\nbefore and after\n")
             self.assertEqual(termios.tcgetattr(far), modes)
             os.close(far)
