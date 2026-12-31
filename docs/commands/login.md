@@ -31,6 +31,16 @@ While `/etc/nologin` exists, only root can log in. Everyone gets the text of the
 
 TERM stays the caller's. Without one it is dumb, or breenix on a Breenix system.
 
+### The terminal of a session
+
+Where login waits for the shell, as the next two parts and the end of this one say, the shell leads a session of its own on the terminal, as with Debian's login. The keys that stop or end a job reach what the shell runs, and not login. Until the shell has the terminal, only root can open it.
+
+When the line hangs up, the shell and its jobs get SIGHUP. login watches the line itself, so a shell that takes no notice gets SIGKILL after 2 seconds, as it does after SIGTERM or SIGHUP for login. In each case login then closes the session, and writes the logout to utmp and wtmp. A job that ignores the hang-up on purpose, as with [nohup(1)](nohup.md) or [setsid(1)](setsid.md), can go on, but the line and the session are free.
+
+A terminal that another session has goes over to the shell if login has the right to take it (`CAP_SYS_ADMIN` on Linux). Without that right the shell starts without a terminal of its own, and so without job control, as with Debian's login, and the terminal keeps its owner.
+
+If root starts login in a shell, login always waits on Linux and Breenix, and the new shell stays in the session of that one, which goes on afterwards. The owner and the mode of the terminal, and its record in utmp, are then what they were before.
+
 ### The folder of a session
 
 On Linux and Breenix the user gets the folder `/run/user/UID` with the first session, which `XDG_RUNTIME_DIR` names. Programs have sockets and other files there that last no longer than a session. Nobody else gets in, and it is gone after the last session, whether that came from login or from [sshd(8)](sshd.md). It is a file system of its own in memory, with room for a tenth of the memory and a file for each 4096 bytes of that, so no user can fill `/run` for the others. No file in it is a device or has the rights of its owner. For it login waits for the shell. Where the program behind systemd's logind or elogind runs, that one makes the folder, and login leaves it alone.
@@ -40,6 +50,8 @@ Where login may not mount, as in many containers, it is a plain folder in `/run`
 ### With the rules of PAM
 
 Where a Linux or Breenix system has the folder `/etc/pam.d` or `/usr/lib/pam.d`, or the file `/etc/pam.conf`, the rules in [pam.d(5)](pam.d.5.md) say who gets in, and what a session gets, in place of what the text above says: the checks of the password and the account, `/etc/nologin`, the message of the day, mail, the last login, the variables, the limits, and the umask. The service is login, and remote with `-h`. login then waits for the shell, closes the session when it ends, and ends with 0.
+
+Without a USER, login asks for the name itself, before it asks the first module, which then has the name. When nobody answers there, login ends without asking any module.
 
 ## Options
 

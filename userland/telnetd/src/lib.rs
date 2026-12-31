@@ -4,7 +4,10 @@ use bu_login::session::{return_terminal, terminal_name};
 use bu_opt::{Arg, Spec};
 use bu_sys::accounts::session::{wait_ready, Ready};
 use bu_sys::terminal::{set_window_size, window_size, TCSANOW};
-use bu_sys::Termios;
+use bu_sys::{
+    signal::{self, Sigaction},
+    Signal, SignalSet, Termios,
+};
 use bu_telnet::server::Server;
 use bu_utmp::session::{Origin, Store};
 use std::{
@@ -179,15 +182,46 @@ fn serve(config: Settings) -> io::Result<()> {
     drop(command);
 
     let result = relay(&config, server, stream, &mut master, &mut child, first);
-    // The open slave pins the line until both logout and ownership restoration.
-    // Child::kill is a no-op when try_wait has already observed the exit.
-    let _ = child.kill();
-    let waited = child.wait();
+    // Without a client the line hangs up. That ends the shell and what it runs in the foreground,
+    // and then login closes the session. The open slave pins the line until both logout and
+    // ownership restoration.
+    drop(master);
+    let waited = wait_for(&mut child);
     let ended = Store(Path::new("/")).ended(&Origin::local(line.as_bytes()));
     return_terminal(slave.as_fd()).map_err(io::Error::other)?;
     waited?;
     ended?;
     result
+}
+
+/// How long login has for the end of a session, and then again after SIGTERM. The shell has 2
+/// seconds of it, and the folder of the session at most 10.
+const PATIENCE: Duration = Duration::from_secs(15);
+
+/// Wait for the end of login, but not for ever: whatever it waits for, the line is free then.
+fn wait_for(login: &mut Child) -> io::Result<()> {
+    let mut ends = SignalSet::default();
+    ends.insert(Signal::CHLD);
+    ends.block()?;
+    signal::sigaction(signal::SIGCHLD, Some(&Sigaction::counted()), None)?;
+    for next in [signal::SIGTERM, signal::SIGKILL] {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            if login.try_wait()?.is_some() {
+                return Ok(());
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            match bu_sys::launch::wait_signal(signal::sigmask(signal::SIGCHLD), Some(left)) {
+                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+        }
+        signal::kill(login.id() as i32, next)?;
+    }
+    login.wait().map(drop)
 }
 
 /// The nonzero wire speeds a terminal can take, in termios(3) order.
