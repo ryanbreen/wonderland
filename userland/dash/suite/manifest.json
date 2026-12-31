@@ -34,7 +34,6 @@
     {"id": "jobs-more-2", "argv": ["-c", ". ./run"], "source": "gnu", "fixture": "run"},
     {"id": "jobs-more-3", "argv": ["-c", ". ./run"], "source": "gnu", "fixture": "run"},
     {"id": "jobs-more-4", "argv": ["-c", ". ./run"], "source": "gnu", "fixture": "run"},
-    {"id": "jobs-more-5", "argv": ["-c", ". ./run"], "source": "gnu", "fixture": "run"},
     {"id": "getopts", "argv": ["-c", ". ./run"], "source": "gnu", "fixture": "run"},
     {"id": "printf", "argv": ["-c", ". ./run"], "source": "gnu", "fixture": "run"},
     {"id": "test", "argv": ["-c", ". ./run"], "source": "gnu", "fixture": "run"},

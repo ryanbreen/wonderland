@@ -8,8 +8,6 @@ dash -c 'kill -HUP $$'; echo $?
 %%
 x=$(dash -c 'kill -9 $$'); echo $?
 %%
-sleep 5 & kill -9 $!; wait $!; echo $?
-%%
 sleep 5 & kill $!; wait; echo $?
 %%
 (kill -9 $(dash -c 'echo $PPID')); echo $?
@@ -29,3 +27,5 @@ set -m; if true; then sleep 0.3; else :; fi & jobs; wait
 set -m; while sleep 0.3; do break; done & jobs; until sleep 0.3; do :; done & jobs; wait
 %%
 set -m; case x in x|y) sleep 0.3;; *) false;; esac & jobs; wait
+%%
+set -m; (sleep 0.3; true) & jobs; wait

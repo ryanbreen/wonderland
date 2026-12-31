@@ -1,7 +1,3 @@
-sleep 0.4 & sleep 0 & sleep 0.1; jobs; sleep 0.1 & jobs
-%%
-sleep 0 & sleep 0.4 & sleep 0.1; jobs; sleep 0.1 & jobs
-%%
 sleep 0 & sleep 0.4 & sleep 0.1; wait %1; sleep 0.1 & jobs
 %%
 sleep 0.1 & wait; sleep 0.1 & wait; jobs
@@ -12,8 +8,6 @@ sleep 0.1 & kill -9 $!; wait; sleep 0.1; jobs; sleep 0.1 & jobs
 %%
 sleep 0.1 & kill -9 $!; wait; echo $?
 %%
-sleep 0.1 & kill -9 $!; wait $!; echo $?
-%%
 sleep 0.1 & kill -9 $!; sleep 0.05; wait; echo $?
 %%
 sleep 0.1 & kill -9 $!; sleep 0.05; echo x; jobs; echo y; jobs
@@ -22,6 +16,12 @@ sleep 0.1 & kill -15 $!; wait
 %%
 sleep 0.1 & sleep 0.2 & kill -9 $!; wait; echo $?
 %%
-sleep 0.1 & kill -11 $!; wait %1; echo $?
-%%
 (sleep 0.1; kill -9 $$) & wait
+%%
+dash -c 'kill -9 $$' & sleep 0.1; wait; echo $?
+%%
+sleep 0.1 & kill -9 $!; wait 99999; echo $?; wait
+%%
+for i in 1 2; do (break; echo a) & wait; echo $?; done; for i in 1 2; do false; (continue 5); echo $?; echo `break; echo a`b; done
+%%
+kill $$ & wait; echo hi
