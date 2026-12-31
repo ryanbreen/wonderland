@@ -1,0 +1,27 @@
+ls
+params
+open nofile
+open -w disk
+params
+mkdir x
+open disk
+close
+close
+ls
+open disk
+params
+ls
+chroot x
+ls /
+pwd
+cd ..
+pwd
+chroot none
+lcd none
+close -a
+open -b 3000 disk
+open -b 2048 disk
+open -s 1 disk
+mkdir y
+quit
+params

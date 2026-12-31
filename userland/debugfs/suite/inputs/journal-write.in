@@ -1,0 +1,9 @@
+jo -c
+jw -b 3000,3002-3003 -r 3010 data
+jo
+jc
+jw -b 3000 data
+logdump -a
+jr
+bd 3002
+feature

@@ -88,6 +88,9 @@ pub(in crate::admin) struct Order<'a> {
     pub shape: Shape,
     /// The volume was checked, and nobody mounted it since.
     pub trusted: bool,
+    /// Another size does as well, so one is refused at once where what is in the way is more than
+    /// what is free. A file that moves can need less room than it had, but seldom does.
+    pub any: bool,
     pub stride: Option<usize>,
     pub time: usize,
     pub bars: bool,
@@ -429,10 +432,19 @@ impl Volume<'_> {
         if outside && self.disk.compat() & STABLE_INODES != 0 {
             return Err(STABLE.into());
         }
-        let blocked = (0..self.count()).any(|g| {
+        let away = (0..self.count()).map(|g| {
             let [held, clear] = [&plan.held, &plan.clear].map(|set| set.map(g, self.disk.size));
-            held.iter().zip(clear).any(|(a, b)| a & b != 0)
+            let both = held
+                .iter()
+                .zip(clear)
+                .map(|(a, b)| (a & b).count_ones() as usize);
+            both.sum::<usize>()
         });
+        let away = away.sum::<usize>() * self.disk.ratio;
+        let blocked = away > 0;
+        if order.any && away > plan.free.iter().map(|run| run.len()).sum() {
+            return Err(NO_ROOM.into());
+        }
         let tables: Vec<_> = (0..kept)
             .map(|g| (g, self.group(g).table, plan.places[g][2]))
             .filter(|(_, from, to)| from != to)
@@ -1269,9 +1281,9 @@ impl Volume<'_> {
         } else {
             // Until then even the copies are those of the old volume.
             held = self.begin_switch(switch, &Numbers::new())?;
-            self.write_blocks(second)?;
+            self.write_backups()?;
             self.write_blocks(first)?;
-            self.write_blocks(third)?;
+            self.write_leaders()?;
         }
         self.write_blocks(last)?;
         self.write_superblock()?;

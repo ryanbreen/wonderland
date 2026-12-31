@@ -1,0 +1,22 @@
+stat big
+punch big 3 5
+ex big
+punch big 9
+ex big
+punch big 5 2
+punch none 1
+fallocate big x
+expand note
+expand empty
+ls -l empty
+freeb 90 3
+testb 90 5
+setb 90 2
+testb 90 5
+setb 91
+ffb 3 90
+seti <20> 2
+testi <21>
+freei <20> 2
+testi <21>
+ffi

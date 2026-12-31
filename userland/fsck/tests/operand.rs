@@ -142,7 +142,10 @@ fn a_signature_alone_keeps_the_checker_of_ext2_away() {
         ("reiserfs", 0x10034, b"ReIsEr"),
         ("nilfs2", 1030, b"44"),
         ("bcache", 0x1018, b"\xc6\x85\x73\xf6\x4e\x1a\x45\xca\x82\x65\xf5\x7f\x48\xba\x6d\x81"),
+        ("bcachefs", 0x1018, b"\xc6\x85\x73\xf6\x66\xce\x90\xa9\xd9\x6a\x60\xcf\x80\x3d\xf7\xef"),
         ("BitLocker", 3, b"-FVE-FS-"),
+        ("ReFS", 0, b"\0\0\0ReFS\0"),
+        ("ddf_raid_member", SIZE - 512, b"\xde\x11\xde\x11"),
         ("udf", 0x8801, b"NSR03"),
         ("zfs_member", 0x20c00, b"\x0c\xb1\xba\0\0\0\0\0"),
         ("ufs", 9564, b"\x54\x19\x01\0"),
@@ -171,13 +174,14 @@ fn a_signature_alone_keeps_the_checker_of_ext2_away() {
     }
     // A table wins over what an older use of the whole disk left.
     let table: [(u64, &[u8]); 2] = [(450, b"\x83\0\0\0\x01\0\0\0\x08"), (510, b"\x55\xaa")];
-    let tables: [&[(u64, &[u8])]; 6] = [
+    let tables: [&[(u64, &[u8])]; 7] = [
         &[table[0], table[1], (0x8000, b"JFS1")],
         &[table[0], table[1], (0, b"XFSB")],
         &[(512, b"EFI PART"), (0x8000, b"JFS1")],
         &[(SIZE - 512, b"EFI PART")],
         &[(0, b"\x0b\xe5\xa9\x41")],
         &[(508, b"\xda\xbe")],
+        &[(0, b"ER\x02\0"), (0x8000, b"JFS1")],
     ];
     for parts in tables {
         let (status, text, ran) = check(parts);

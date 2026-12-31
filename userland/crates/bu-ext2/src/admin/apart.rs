@@ -111,8 +111,14 @@ impl Apart {
     }
     /// Note the UUID that its only user is about to get, or that of its first one, behind the
     /// list. When the volume has it and the list does not, the change was cut short in between.
-    pub fn announce(&mut self, uuid: &[u8; 16]) -> Result<()> {
-        let count = self.users().len();
+    /// `now` is the UUID that the volume has now. After such a cut only that note names it, and
+    /// it goes to the list before the next one takes its place.
+    pub fn announce(&mut self, now: &[u8], uuid: &[u8; 16]) -> Result<()> {
+        let users = self.users_for(now);
+        if users != self.users() {
+            self.set_users(&users)?;
+        }
+        let count = users.len();
         if count > 1 {
             return Ok(());
         }

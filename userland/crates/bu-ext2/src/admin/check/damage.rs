@@ -3,7 +3,7 @@
 use super::super::layout::*;
 use super::super::*;
 use super::resize::estimate;
-use super::switch::marked;
+use super::switch::{marked, BACKED, NEW, OLD};
 use super::tests::{asks, image, repair};
 use super::{check, resize, Event, Mode, Order, Request, Shape};
 use crate::crc::inode_sum;
@@ -615,6 +615,7 @@ fn resized(f: &mut File, blocks: usize, stride: Option<usize>) -> usize {
     let order = Order {
         shape,
         trusted: true,
+        any: false,
         stride,
         time: 1_700_000_000,
         bars: false,
@@ -637,13 +638,29 @@ fn resized(f: &mut File, blocks: usize, stride: Option<usize>) -> usize {
 
 /// Have the superblock lead to the copy of a change that nobody began. All its checksums are
 /// right, and something else is wrong: its runs lie on what is in use, are too many, too long,
-/// or the same twice, or the shape or the numbers in it cannot be.
+/// or the same twice, or the shape or the numbers in it cannot be. Descriptors of 64 bytes can
+/// name any table of inodes for a group past the first.
 fn forge(f: &mut File, chance: &mut Chance, good: &[u8]) -> String {
     let old = &good[BLOCK..2 * BLOCK];
     let mut new = old.to_vec();
     let mut parts = Vec::new();
     let mut numbers = 0;
-    if chance.below(2) == 0 {
+    let stage = [OLD, BACKED, NEW][chance.below(3)];
+    let kind = chance.below(3);
+    if kind == 0 {
+        put32(&mut new, 96, long(old, 96) | WIDE);
+        put(&mut new, 0xfe, 64);
+        let mut table = vec![0; BLOCK];
+        for g in 0..4 {
+            table[g * 64..][..32].copy_from_slice(&good[2 * BLOCK + g * 32..][..32]);
+            if g > 0 && chance.below(2) == 0 {
+                put32(&mut table, g * 64 + 8, g * 1024 + 300 + chance.below(500));
+            }
+            let sum = crate::crc::group_sum(seed_of(&new), g, &table[g * 64..][..64]);
+            put(&mut table, g * 64 + 30, sum);
+        }
+        parts.push(table);
+    } else if kind == 1 {
         put(&mut new, 88, [128, 512, 1024][chance.below(3)]);
         let mut table = good[2 * BLOCK..3 * BLOCK].to_vec();
         for _ in 0..chance.below(4) {
@@ -690,10 +707,10 @@ fn forge(f: &mut File, chance: &mut Chance, good: &[u8]) -> String {
     for run in &runs {
         copy.extend(read(f, run.start * BLOCK, run.len() * BLOCK).unwrap_or_default());
     }
-    let mut sb = marked(old, &copy, &runs, numbers);
+    let mut sb = marked(old, &copy, &runs, numbers, stage);
     put(&mut sb, 56, 0);
     write(f, BLOCK, &sb).unwrap();
-    format!("{numbers} numbers in {runs:?}")
+    format!("{numbers} numbers in {runs:?} at {stage}")
 }
 
 #[test]
@@ -708,7 +725,7 @@ fn what_random_damage_does_not_hit_stays_whole() {
     };
     let root = long(&good, table + 256 + 40 + 20);
     // Those from 2000 on also have a mark that somebody made up.
-    for seed in (1..=320).chain([1510]).chain(2000..2240) {
+    for seed in (1..=320).chain([1510]).chain(2000..2400) {
         let mut chance = Chance(u64::wrapping_mul(seed, 0x9e37_79b9_7f4a_7c15));
         write(&mut f, 0, &good).unwrap();
         let mut hit = Vec::new();

@@ -1,0 +1,12 @@
+debugfs 1.47.2 (1-Jan-2025)
+ffi: Bad dir - dir
+ea_get: Extended attribute key not found while getting extended attribute
+bd: No block for an inode with inline data while mapping logical block 0
+
+supported_features: Unknown feature: nothing
+
+lq: quota feature not enabled
+dump_mmp: MMP: not active on this filesystem.
+mkdir: Filesystem opened read/only
+ea_set: Filesystem opened read/only
+freeb: Filesystem opened read/only

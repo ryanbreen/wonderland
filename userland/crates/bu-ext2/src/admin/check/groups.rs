@@ -1,9 +1,10 @@
 //! The bitmaps and the counts of the block groups, which the last pass of a
 //! check compares with what the others found.
-use super::super::files::Use;
+use super::super::files::{attribute_block, is_directory, Use, ATTRIBUTES};
 use super::super::layout::*;
 use super::super::*;
-use super::maps::{fill, seek, KIND, USED};
+use super::edit::refuse;
+use super::maps::{fill, seek, Blocks, KIND, USED};
 use super::orphans::List;
 use super::volume::Volume;
 use super::Problem;
@@ -202,11 +203,11 @@ impl Volume<'_> {
                 stored.map[i / 8] &= !(1 << (i % 8));
             }
             all += clusters.len() * ratio;
-            let free = self.group(g).free_blocks + clusters.len();
+            let free = self.group(g).free_blocks.saturating_add(clusters.len());
             self.store(g, Of::Blocks, stored.map);
             self.describe(g, |d| d.free_blocks(free));
         }
-        let free = self.disk.wide(12, 0x158) + all;
+        let free = self.disk.wide(12, 0x158).saturating_add(all);
         self.free_in_all(free);
         Ok(true)
     }
@@ -261,7 +262,7 @@ impl Volume<'_> {
                 if used {
                     free.saturating_sub(count)
                 } else {
-                    free + count
+                    free.saturating_add(count)
                 }
             };
             let free = after(self.group(g).free_blocks, clusters.len());
@@ -334,7 +335,7 @@ impl Volume<'_> {
         self.store(g, Of::Inodes, stored.map);
         let group = self.group(g);
         self.describe(g, |d| {
-            d.free_inodes(group.free_inodes + 1);
+            d.free_inodes(group.free_inodes.saturating_add(1));
             if directory {
                 d.directories(group.directories.saturating_sub(1));
             }
@@ -344,6 +345,102 @@ impl Volume<'_> {
         Ok(true)
     }
 
+    /// Have the bitmap alone say that an inode is in use, or free.
+    pub fn flip_inode(&mut self, n: usize, used: bool) -> Result<()> {
+        let (g, i) = ((n - 1) / self.disk.ipg, (n - 1) % self.disk.ipg);
+        let mut stored = self.stored(g, Of::Inodes)?;
+        if used {
+            mark(&mut stored.map, i);
+        } else {
+            stored.map[i / 8] &= !(1 << (i % 8));
+        }
+        self.store(g, Of::Inodes, stored.map);
+        Ok(())
+    }
+    /// Learn from the bitmaps which blocks are in use.
+    pub fn learn_blocks(&mut self) -> Result<()> {
+        self.blocks = Blocks::none(&self.disk);
+        for g in 0..self.disk.count {
+            let group = self.group(g);
+            let map = self.disk.block_map(self.f, g, &group)?;
+            let span = self.disk.span(g);
+            let (count, ratio) = (self.clusters(g), self.disk.ratio);
+            let mut at = seek(&map, 0, count, true);
+            while at < count {
+                let end = seek(&map, at, count, false);
+                let blocks = (end * ratio).min(span.len()) - at * ratio;
+                self.blocks.claim(span.start + at * ratio, blocks, |_| {});
+                at = seek(&map, end, count, true);
+            }
+            for own in self.own(g) {
+                self.blocks.claim(own.start, own.len(), |_| {});
+            }
+        }
+        Ok(())
+    }
+    /// Whether the bitmap says that an inode is in use.
+    pub fn is_in_use(&mut self, n: usize) -> Result<bool> {
+        let (g, i) = ((n - 1) / self.disk.ipg, (n - 1) % self.disk.ipg);
+        let group = self.group(g);
+        Ok(bit(&self.disk.inode_map(self.f, g, &group)?, i))
+    }
+    /// Have the bitmap and the counts say that an inode is in use. Those before it
+    /// that were never used may hold what was on the disk before.
+    pub fn use_inode(&mut self, n: usize, directory: bool) -> Result<()> {
+        let (g, i) = ((n - 1) / self.disk.ipg, (n - 1) % self.disk.ipg);
+        let group = self.group(g);
+        if group.expected.is_some() {
+            let known = if group.says(INODES_UNUSED) {
+                0
+            } else {
+                self.disk.ipg.saturating_sub(group.unused)
+            };
+            for k in known..i {
+                let (block, at) = self.inode_place(g * self.disk.ipg + k + 1);
+                let mut data = self.block(block)?;
+                data[at..at + self.disk.inode_bytes()].fill(0);
+                self.stage(block, data);
+            }
+        }
+        self.take_inode(n, directory)
+    }
+    /// Have an inode and its blocks be free. What it says of them stays. When it is `known`
+    /// which blocks are in use, these are not any more.
+    pub fn release_file(&mut self, n: usize, known: bool) -> Result<()> {
+        let mut inode = self.inode(n)?;
+        let mut blocks = Vec::new();
+        for run in self.disk.map(self.f, n, &inode)? {
+            blocks.extend(run.block..run.block + run.count);
+        }
+        blocks.extend(self.count_values(&inode, false)?);
+        let at = attribute_block(&inode);
+        if at != 0 {
+            let mut block = self.block(at)?;
+            if long(&block, 0) != ATTRIBUTES {
+                return refuse(format!("the block {at} with the attributes is damaged"));
+            }
+            match long(&block, 4) {
+                0 | 1 => blocks.push(at),
+                users => {
+                    put32(&mut block, 4, users - 1);
+                    self.stage_attributes(at, block);
+                }
+            }
+        }
+        if !self.free_blocks(&mut blocks)? || !self.free_inode(n, is_directory(&inode))? {
+            return refuse(format!(
+                "the bitmaps do not fit inode {n}: run e2fsck first"
+            ));
+        }
+        for at in blocks {
+            self.spared.claim(at, 1, |_| {});
+            if known {
+                self.blocks.release(at);
+            }
+        }
+        put32(&mut inode, 20, self.time);
+        self.stage_inode(n, inode)
+    }
     /// What the bitmaps of all groups should hold, and which of them are not as
     /// they should be.
     fn compare(&mut self, of: Of) -> Result<()> {
