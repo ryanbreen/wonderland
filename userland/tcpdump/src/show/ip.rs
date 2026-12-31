@@ -586,6 +586,9 @@ impl Show {
             47 => self.gre(p),
             50 => self.esp(p, h, hops),
             51 => self.ah(p, h, hops),
+            55 => self.mobile(p),
+            135 if h.is_six() => self.mobility(p),
+            88 => self.eigrp(p),
             89 => self.ospf(p, h.is_six()),
             103 => self.pim(p, h),
             108 => {
@@ -596,6 +599,7 @@ impl Show {
                 Ok(())
             }
             112 => self.vrrp(p, h, hops),
+            113 => self.pgm(p, h),
             132 => self.sctp(p, h, shown),
             58 if h.is_six() => self.icmp6(p, h),
             58 => {

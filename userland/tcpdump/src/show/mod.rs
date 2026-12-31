@@ -2,10 +2,13 @@
 //! and hands what it carries to the next. A read behind the end of what was captured is an error
 //! that ends the line with the name of the protocol, as in `[|tcp]`.
 mod app;
+mod babel;
 mod bgp;
 mod dccp;
 mod dhcp;
 mod dns;
+mod dtp;
+mod eigrp;
 mod esp;
 mod icmp;
 mod ip;
@@ -14,15 +17,20 @@ mod l2tp;
 mod lan;
 mod ldp;
 mod link;
+mod lisp;
+mod mobile;
 mod names;
 mod negotiate;
 mod neighbor;
 mod ospf;
+mod pgm;
 mod pim;
+mod ptp;
 mod radius;
 mod resp;
 mod route;
 mod sctp;
+mod sflow;
 mod snmp;
 mod stamp;
 mod telnet;
@@ -333,6 +341,12 @@ impl Show {
     fn invalid(&mut self) -> Done {
         self.o.s(" (invalid)");
         Ok(())
+    }
+
+    /// The same, where the rest of it was not captured.
+    fn invalid_in(&mut self, p: Part<'_>) -> Done {
+        self.invalid()?;
+        p.need(p.len)
     }
 
     /// Lines of 16 bytes, in groups of two.

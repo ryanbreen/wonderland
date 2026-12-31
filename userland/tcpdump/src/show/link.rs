@@ -151,7 +151,7 @@ impl Show {
         }
         self.o.s("length ");
         self.o.dec(if kind <= 1500 {
-            kind.into()
+            length.saturating_sub(14).min(kind.into()) as u64
         } else {
             length as u64
         });
@@ -173,6 +173,7 @@ impl Show {
             }
             0x888e => self.eapol(p)?,
             0x88cc => self.lldp(p)?,
+            0x88f7 => self.ptp(p)?,
             0x9000 => self.loopback(p)?,
             _ => return Ok(false),
         }
@@ -341,6 +342,7 @@ impl Show {
             (0xc, 0x010b | 0x010c) | (0x80c2, 0xe) => self.stp(inner).map(|()| true),
             (0xc, 0x0111) => self.udld(inner).map(|()| true),
             (0xc, 0x2000) => self.cdp(inner).map(|()| true),
+            (0xc, 0x2004) => self.dtp(inner).map(|()| true),
             // Two bytes fill the header up in front of the frame (RFC 2427).
             (0x80c2, 1 | 7) => self.ethernet(inner.skip(2)).map(|_| true),
             _ => Ok(false),

@@ -672,6 +672,14 @@ impl Show {
             self.l2tp(p)?;
         } else if has(646) {
             self.ldp(p)?;
+        } else if has(6696) || has(6697) {
+            self.babel(p)?;
+        } else if has(6343) {
+            self.sflow(p)?;
+        } else if has(4342) {
+            self.lisp(p)?;
+        } else if has(319) || has(320) {
+            self.ptp(p)?;
         } else if has(8472) {
             self.vxlan(p, "OTV")?;
         } else if has(500) {
