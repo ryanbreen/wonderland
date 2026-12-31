@@ -122,6 +122,42 @@ impl PublicKey {
     pub fn hex(&self) -> String {
         crate::say::hex(&self.fingerprint)
     }
+    /// The form that ssh has for it (RFC 4253, 6.6, RFC 5656, 3.1, and RFC 8709, 4), if it has one.
+    pub fn ssh(&self) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut put = |own: &[u8]| {
+            out.extend((own.len() as u32).to_be_bytes());
+            out.extend(own);
+        };
+        match self.algorithm {
+            algorithm::RSA | algorithm::RSA_SIGNS => {
+                put(b"ssh-rsa");
+                for own in [&self.numbers[1], &self.numbers[0]] {
+                    let from = own.iter().take_while(|b| **b == 0).count();
+                    let own = &own[from..];
+                    // A number whose first bit is set would be a negative one.
+                    let sign = own.first().is_some_and(|b| *b >= 0x80);
+                    put(&[&[0][..usize::from(sign)], own].concat());
+                }
+            }
+            algorithm::EDDSA if self.curve()?.bits == 255 => {
+                put(b"ssh-ed25519");
+                let own = &self.numbers[1];
+                put(own.strip_prefix(b"\x40").unwrap_or(own));
+            }
+            algorithm::ECDSA => {
+                let own = self.curve()?.name;
+                if !own.starts_with("nistp") {
+                    return None;
+                }
+                put(format!("ecdsa-sha2-{own}").as_bytes());
+                put(own.as_bytes());
+                put(&self.numbers[1]);
+            }
+            _ => return None,
+        }
+        Some(out)
+    }
     pub fn curve(&self) -> Option<&'static Curve> {
         let own = matches!(
             self.algorithm,

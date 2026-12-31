@@ -1,0 +1,4 @@
+Created symlink '/work/etc/systemd/system/www.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/etc/systemd/system/httpd.service' → '/usr/lib/systemd/system/web.service'.
+Created symlink '/work/etc/systemd/system/multi-user.target.wants/web.service' → '/usr/lib/systemd/system/web.service'.
+--now cannot be used when systemd is not running or in conjunction with --root=/--global, refusing.

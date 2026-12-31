@@ -2,7 +2,7 @@
 use crate::{
     algorithm::{self, bits, plain, Hash},
     key::PublicKey,
-    private::Private,
+    private::Holder,
     say::{Failure, Result},
     signature::{sub, Signature},
 };
@@ -70,7 +70,7 @@ impl Subs {
 }
 /// What a signature says, before there are any numbers in it.
 pub struct Draft<'a> {
-    pub by: &'a Private,
+    pub by: &'a dyn Holder,
     pub class: u8,
     pub hash: Hash,
     pub created: u32,
@@ -80,11 +80,11 @@ pub struct Draft<'a> {
     pub loose: Subs,
 }
 impl<'a> Draft<'a> {
-    pub fn new(by: &'a Private, class: u8, created: u32) -> Self {
+    pub fn new(by: &'a dyn Holder, class: u8, created: u32) -> Self {
         Self {
             by,
             class,
-            hash: usual(&by.key),
+            hash: usual(by.key()),
             created,
             subs: Subs::default(),
             loose: Subs::default(),
@@ -92,7 +92,7 @@ impl<'a> Draft<'a> {
     }
     /// The signature without its numbers, for the end of the digest.
     pub fn started(&self) -> Result<Signature> {
-        let key = &self.by.key;
+        let key = self.by.key();
         let mut hashed = Subs::default();
         let print = [&[key.version][..], &key.fingerprint].concat();
         hashed.add(sub::FINGERPRINT, &print);

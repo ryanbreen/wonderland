@@ -1,0 +1,9 @@
+SIGKEY 348D0B41DBD7368475D5458C96B0566B85741705
+OPTION pinentry-mode=loopback
+/let w horse
+/definq PASSPHRASE w
+GET_PASSPHRASE x X X X
+GET_PASSPHRASE --data x2 X X X
+/showdef
+/cleardef
+/showdef

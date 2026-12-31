@@ -1,0 +1,7 @@
+Sep 21 14:13:42 here comm[123]: no identifier
+Sep 21 14:13:44 here unknown[123]: no name at all
+Sep 21 14:14:12 here unknown[123]: odd name
+Sep 21 14:14:15 here systemd[1]: Started prog.service.
+Sep 21 14:14:21 here kernel[123]: kernel like
+-- Boot 22222222222222222222222222222222 --
+-- Boot 33333333333333333333333333333333 --

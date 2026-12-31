@@ -1,0 +1,11 @@
+/let a 1
+/if $a
+/echo yes
+/end
+/if 0
+/echo no
+/end
+/if ${! $a}
+/echo no
+/end
+/echo done

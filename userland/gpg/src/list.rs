@@ -1,5 +1,5 @@
 //! Listings of keys, for a person and for a program (DETAILS, "Format of the colon listings").
-use crate::{options::Ids, Gpg};
+use crate::{net::Mail, options::Ids, Gpg};
 use bu_pgp::{
     key::PublicKey,
     keyblock::{
@@ -9,7 +9,7 @@ use bu_pgp::{
     ring::Who,
     say::{between, day, hex, shown, Console, Failure, Result},
     signature::{mailbox, sub, Signature},
-    trust::{counts, letter, level, name_hash, signer},
+    trust::{counts, letter, level, name_hash, signer, Model},
 };
 use std::ffi::OsString;
 
@@ -107,8 +107,10 @@ impl Gpg {
             } else {
                 ""
             };
+            // It was made by another model than the one that is asked for.
+            let other = if trust.model == Model::Pgp { "" } else { "t" };
             self.con.line(format!(
-                "tru:{old}:1:{}:{}:{}:{}:{}",
+                "tru:{old}{other}:1:{}:{}:{}:{}:{}",
                 trust.created, trust.next, trust.marginals, trust.completes, trust.depth
             ));
         }
@@ -221,6 +223,17 @@ impl Gpg {
         }
     }
     /// One key as whoever asked wants to see it. `sigs` are listed, and checked if this is true.
+    pub fn show_ring(&self, block: &Keyblock, state: &State) {
+        let sigs = match (self.set.sig_check, self.set.sig_list) {
+            (true, _) => Some(true),
+            (_, true) => Some(false),
+            _ => None,
+        };
+        self.show(block, state, From::Ring, sigs, &mut Count::default());
+        if !self.set.colons && !self.set.lists.mailboxes {
+            self.con.line("");
+        }
+    }
     fn show(
         &self,
         block: &Keyblock,
@@ -330,7 +343,7 @@ impl Gpg {
         let con = &self.con;
         let words = |key: &PublicKey| match from {
             From::File(true) | From::Bare(true) => ["sec#", "ssb#"],
-            From::Own if self.store.has(key) => ["sec", "ssb"],
+            From::Own if self.has(key) => ["sec", "ssb"],
             From::Own => ["sec#", "ssb#"],
             _ => ["pub", "sub"],
         };
@@ -380,7 +393,7 @@ impl Gpg {
             let own = &state.users[at];
             let back = own.revoked.is_some();
             let hidden = (back || own.expired) && !self.set.lists.users;
-            if hidden && (from.is_ring() || self.set.imports.show) {
+            if hidden && (from.is_ring() || self.taking.imports.show) {
                 continue;
             }
             let word = match from {
@@ -406,6 +419,11 @@ impl Gpg {
             };
             let word = word.unwrap_or("          ");
             con.line(format!("{:room$}{word} {}", "uid", shown(&user.told())));
+            let mail = mailbox(&user.name).filter(|_| user.is_name && self.set.wkd_hash);
+            if let Some(own) = mail.as_deref().and_then(Mail::read) {
+                let (name, domain) = (own.directory_name(), shown(&own.domain));
+                con.line(format!("{:room$}{name}@{domain}", ""));
+            }
             list(&user.sigs, Part::User(at));
         }
         for (at, subkey) in block.subkeys.iter().enumerate() {
@@ -414,7 +432,7 @@ impl Gpg {
             let hidden = match from {
                 From::Ring | From::Own => gone && !self.set.lists.subkeys,
                 From::File(_) => {
-                    gone && self.set.imports.show && !self.set.lists.subkeys || !own.valid
+                    gone && self.taking.imports.show && !self.set.lists.subkeys || !own.valid
                 }
                 From::Bare(_) => false,
             };
@@ -650,7 +668,7 @@ impl Gpg {
             _ => ["pub", "sub"],
         };
         // Whether the private part is there.
-        let token = |key: &PublicKey| match (from, self.store.has(key)) {
+        let token = |key: &PublicKey| match (from, self.has(key)) {
             (From::Own, false) => "#",
             (From::Own, true) => "+",
             (From::Ring, true) if self.set.with_secret => "+",
@@ -675,7 +693,7 @@ impl Gpg {
         };
         let more = |key: &PublicKey| {
             con.line(format!("fpr:::::::::{}:", key.hex()));
-            let secret = from == From::Own || self.set.with_secret && self.store.has(key);
+            let secret = from == From::Own || self.set.with_secret && self.has(key);
             let grips = self.set.grips || secret;
             if let (true, Some(own)) = (grips, key.keygrip()) {
                 con.line(format!("grp:::::::::{}:", hex(&own)));

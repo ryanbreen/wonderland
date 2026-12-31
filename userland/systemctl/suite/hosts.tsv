@@ -19,3 +19,7 @@ reload-unknown	linux-unsupported	host lacks the facility
 show-unknown	macos-unsupported	host lacks the facility
 show-unknown	freebsd-unsupported	host lacks the facility
 show-unknown	linux-unsupported	host lacks the facility
+user	linux-unsupported	host lacks the facility
+mask	linux-unsupported	host lacks the facility
+edit	linux-unsupported	host lacks the facility
+reexec	linux-unsupported	host lacks the facility

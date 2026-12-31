@@ -37,7 +37,7 @@ fn path(v: &[u8]) -> &Path {
 /// cannot move the aging of their own password with the variable, whether or
 /// not the program runs set-ID.
 fn change_day() -> u32 {
-    if bu_sys::user_ids().0 != 0 {
+    if bu_sys::accounts::session::caller_uid() != 0 {
         return ac::today();
     }
     source_day()

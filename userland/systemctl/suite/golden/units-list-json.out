@@ -1,0 +1,1 @@
+[{"unit_file":"ssh.service","state":"disabled","preset":"disabled"},{"unit_file":"web.service","state":"indirect","preset":"enabled"},{"unit_file":"ssh.socket","state":"disabled","preset":"disabled"}]

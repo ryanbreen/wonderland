@@ -1,0 +1,70 @@
+{
+ "entries": [
+  {
+   "kind": "directory",
+   "path": "usr"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system-preset"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/multi-user.target",
+   "text": "[Unit]\nDescription=Many users\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/ssh.service",
+   "text": "[Service]\nExecStart=/usr/sbin/sshd -D\n[Install]\nWantedBy=multi-user.target\nAlias=sshd.service\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system-preset/90-all.preset",
+   "text": "enable *\n"
+  },
+  {
+   "kind": "symlink",
+   "path": "lib",
+   "target": "usr/lib"
+  },
+  {
+   "kind": "directory",
+   "path": "etc"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system/multi-user.target.wants"
+  },
+  {
+   "kind": "symlink",
+   "path": "etc/systemd/system/multi-user.target.wants/ssh.service",
+   "target": "/lib/systemd/system/ssh.service"
+  },
+  {
+   "kind": "symlink",
+   "path": "etc/systemd/system/sshd.service",
+   "target": "/lib/systemd/system/ssh.service"
+  }
+ ]
+}

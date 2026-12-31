@@ -1,0 +1,31 @@
+/bye                   end the connection, and this program
+/echo TEXT             print TEXT
+/help                  print this list
+
+/subst, /nosubst       replace $NAME, ${NAME}, and ${FUNCTION TEXT}, or not
+/let NAME VALUE        set a variable
+/showvar               print all variables
+/if TEXT               do the lines up to /end if TEXT is true, yes, or a
+                       number other than 0
+/while TEXT            the same again and again
+/end                   end such a block
+/run FILE              do the lines of FILE
+/sleep                 wait for a second
+
+/hex, /nohex           print data as numbers, or not
+/decode, /nodecode     print data without escapes, or not
+/datafile [FILE]       write data to FILE, or to standard output for -
+
+/definq NAME VAR       answer the question NAME of the server with a variable
+/definqfile NAME FILE  answer it with a file
+/definqprog NAME PROG  answer it with what the shell command PROG prints
+                       (a * as NAME is for every question)
+/showdef               print these answers
+/cleardef              forget them
+
+/open VAR FILE [MODE]  open FILE, and set VAR to its number
+/close NUMBER          close it
+/showopen              print the numbers of all open files
+/sendfd FILE [MODE]    open FILE, and pass it to the server
+/serverpid             ask for the process of the server, for ${get serverpid}
+/history --clear       forget the lines that were typed

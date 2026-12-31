@@ -1,0 +1,7 @@
+OPTION pinentry-mode=loopback
+GET_PASSPHRASE --data x X X X
+D one%25
+END
+GET_PASSPHRASE --data y X X X
+CAN
+NOP

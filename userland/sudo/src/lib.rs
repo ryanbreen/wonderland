@@ -1465,11 +1465,12 @@ impl Call<'_> {
                 _ => defaults.pam_askpass_service.as_ref().filter(|_| self.request.askpass).unwrap_or(&defaults.pam_service),
             };
             let service = String::from_utf8_lossy(service);
+            // Also without a password there are modules to ask, which the caller must not stop.
+            session::become_root().map_err(|error| fail(&[bu_diag::file_error(&error).as_bytes()]))?;
             let mut handle = Handle::start(name(), &service, Some(self.asked.name.as_bytes())).map_err(|code| {
                 let why = [&b"unable to initialize PAM: "[..], code.text().as_bytes()].concat();
                 self.refuse_as("no-rules", Matter::Other, &why, &[&why])
             })?;
-            // sudo has root's real user ID by the time that it asks.
             handle.called_by(self.caller.account.uid);
             let line = self.tty.as_ref().map(|tty| format!("/dev/{tty}"));
             handle.set(Item::Terminal, line.as_ref().map(String::as_bytes));
@@ -1953,7 +1954,7 @@ impl Call<'_> {
         let _ending = Held::set(&ENDING, Sigaction::counted()).map_err(error)?;
         // The caller may send signals to a process with the caller's real ID,
         // and a SIGKILL would hide a wrong guess from the log.
-        bu_sys::process::setuid(0).map_err(error)?;
+        session::become_root().map_err(error)?;
         let prompt = self.prompt();
         // sudoers has minutes, and 0 for no end.
         let patience = Some(self.defaults.passwd_timeout).filter(|minutes| *minutes > 0.0);

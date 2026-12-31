@@ -1,0 +1,15 @@
+Usage: pinentry [OPTION...]
+Ask for a passphrase on a terminal for another program, such as gpg-agent.
+
+That program sends commands to standard input, and gets the answers from
+standard output. OPTION ttyname names the terminal.
+
+  -T, --ttyname FILE    ask on this terminal unless a command names another one
+  -o, --timeout SECS    give up after so many seconds without an answer
+      --help            show this help
+      --version         show the version
+
+These are for windows, and have no effect on a terminal: -a (--ttyalert),
+-c (--colors), -C (--lc-ctype), -d (--debug), -D (--display),
+-g (--no-global-grab), -M (--lc-messages), -N (--ttytype), and
+-W (--parent-wid).
