@@ -451,6 +451,7 @@ sdiff	path	starts diff
 sed	link
 sendmail	link
 seq	link
+service	link
 setarch	name	setarch --help: another output
 setfacl	link
 setfattr	link
@@ -513,6 +514,7 @@ switch_root	link
 sync	link
 sysctl	link
 syslogd	link
+systemctl	link
 tabs	link
 tac	link
 tail	link

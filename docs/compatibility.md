@@ -86,7 +86,7 @@ the one that these cases were run from.
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | wtmpdb 0.73.0 | util-linux 2.38.1-5+deb12u4 | 22 | `last` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 7 | `lsirq` |
-| [systemd](https://github.com/systemd/systemd/tags) | 257.13 | same | systemd 257.13-1~deb13u1 | 155 | `hostnamectl journalctl localectl systemctl timedatectl` |
+| [systemd](https://github.com/systemd/systemd/tags) | 257.13 | same | systemd 257.13-1~deb13u1 | 207 | `hostnamectl journalctl localectl systemctl timedatectl` |
 | [lsb-release](https://tracker.debian.org/pkg/lsb-release-minimal) | 12.1 | same | lsb-release 12.1-1 | 7 | `lsb_release` |
 | [init-system-helpers](https://tracker.debian.org/pkg/init-system-helpers) | 1.69~deb13u1 | same | init-system-helpers 1.69~deb13u1 | 4 | `service` |
 | [ncal](https://tracker.debian.org/pkg/bsdmainutils) | 12.1.8+b1 | same | ncal 12.1.8+b1 | 21 | `cal` |
@@ -285,7 +285,7 @@ runs.
 | `skill` | macOS | 2 | unknown | No record says. |
 | `snice` | FreeBSD | 2 | unknown | No record says. |
 | `snice` | macOS | 2 | unknown | No record says. |
-| `sshd` | FreeBSD | 6 | unknown | No record says. |
+| `sshd` | FreeBSD | 5 | unknown | No record says. |
 | `strace` | Breenix | 2 | Breenix 0.1 | The original's output, with the calls that a program makes as it starts there, which the case traces. |
 | `stty` | FreeBSD | 30 | FreeBSD 15.2 | Terminal settings measured with the system's own `stty`: see the [observations](portable/freebsd-vm.md#core-replay). |
 | `stty` | macOS | 25 | macOS 27.0.1 | Terminal settings measured with the system's own `stty`: see the [observations](../userland/stty/suite/hosts/macos/README.md). |

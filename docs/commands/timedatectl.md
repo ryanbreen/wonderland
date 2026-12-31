@@ -9,6 +9,8 @@ Compared with **systemd 257.13**, the version in Debian 13, in all of its [14 te
 **[Where it works](#where-it-works):** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
+> **What's missing:** The services of systemd. They speak for Breenix.
+>
 > **Limits:** timesync-status, show-timesync, ntp-servers, and revert belong to the time client of systemd, and are refused with a line that names what to use.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)

@@ -9,6 +9,8 @@ Compared with **systemd 257.13**, the version in Debian 13, in all of its [9 tes
 **[Where it works](#where-it-works):** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
+> **What's missing:** The services of systemd. They speak for Breenix.
+>
 > **Limits:** Breenix keeps no other name of the machine, no icon, chassis, deployment, or location, no ID of the machine, and no names of its hardware. The commands for them are refused, and status leaves them out.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)

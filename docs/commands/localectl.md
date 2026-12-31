@@ -9,6 +9,8 @@ Compared with **systemd 257.13**, the version in Debian 13, in all of its [6 tes
 **[Where it works](#where-it-works):** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
+> **What's missing:** The services of systemd. They speak for Breenix.
+>
 > **Limits:** Breenix has no setting for a keyboard map and no X11, so status has no lines for them, and the commands for them are refused. [loadkeys(1)](loadkeys.md) loads a map into the consoles.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
