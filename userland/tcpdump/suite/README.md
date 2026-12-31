@@ -11,6 +11,8 @@ different ones. The table lists what holds which part.
 | `read`, `names`, `verbose`, `quiet`, `numbers`, `any*` | The lines for real connections: HTTP, TLS, DNS, syslog, pings, and refused ports |
 | `kinds`, `very-verbose` | One packet of each kind that has a decoder, and damaged ones |
 | `protocols`, `protocols-verbose` | A few packets of each protocol of routers, tunnels, key exchanges, and telephone networks, and of Redis and telnet |
+| `more`, `more-verbose`, `localtalk` | A few packets of AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, Rx, and sFlow |
+| `digest-other` | `-M` with a secret that is not the right one for every segment; `more-verbose` has the right one |
 | `decrypt` | ESP with the keys of `-E` |
 | `seconds`, `since-*`, `dates`, `no-times`, `count-lines` | The times and the numbers before the lines |
 | `text`, `hex*` | The bytes of the packets |
@@ -24,7 +26,7 @@ different ones. The table lists what holds which part.
 
 The packets are our own. `day.pcap` and `any.pcap` are traffic of a container with itself, and
 `kinds.pcap`, `radio.pcap`, and the small files come from a generator that follows the RFCs. So do
-`protocols.pcap` and `secret.pcap`, which the unit test that damages packets at random takes too. The
+`protocols.pcap`, `secret.pcap`, `more.pcap`, and `localtalk.pcap`, which the unit test that damages packets at random takes too. The
 interface of `any.pcap` has number 7777, so that no host knows its name.
 
 Root gives up its rights when it starts tcpdump, which a capture container refuses. So every case

@@ -392,10 +392,19 @@ impl<S: Read + Write> Client<S> {
     /// The same for a stream that does not block. Whenever more has to come first, the future
     /// is pending, and it wakes nobody: poll it again once there is something to read. All that
     /// goes out is written at once, so the stream has to take it even if it cannot send it yet.
-    pub async fn begin(mut stream: S, host: &[u8], settings: &Settings<'_>) -> io::Result<Self> {
+    pub async fn begin(stream: S, host: &[u8], settings: &Settings<'_>) -> io::Result<Self> {
+        Self::start(stream, host, settings, None).await
+    }
+    pub(super) async fn start(
+        mut stream: S,
+        host: &[u8],
+        settings: &Settings<'_>,
+        link: Option<dtls::Link>,
+    ) -> io::Result<Self> {
         let mut hs = Handshake {
             version: settings.newest,
             watch: settings.watch.cloned(),
+            link,
             ..Handshake::default()
         };
         let agreed = Self::agree(&mut stream, &mut hs, host, settings).await;

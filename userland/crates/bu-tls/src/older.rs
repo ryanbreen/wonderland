@@ -112,8 +112,7 @@ pub(super) async fn handshake(
         ensure(kept.suite == suite && kept.extended == extended)?;
         Diary::new(settings, random).add("CLIENT_RANDOM", &kept.secret);
         let randoms = [reply.random, random].concat();
-        let (tx, rx) = Traffic::older(suite, &kept.secret, &randoms, outside);
-        let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
+        let (mut tx, mut rx) = hs.keys(Traffic::older(suite, &kept.secret, &randoms, outside));
         let mut session = Session {
             protocol,
             ..kept.clone()
@@ -181,7 +180,11 @@ pub(super) async fn handshake(
     let half;
     let shared;
     if suite.by == By::Rsa {
-        (half, shared) = premaster::chosen(&chain, settings.newest.minor())?;
+        let version = match hs.link {
+            Some(_) => DATAGRAMS,
+            None => [3, settings.newest.minor()],
+        };
+        (half, shared) = premaster::chosen(&chain, version)?;
     } else {
         let mut body = &next[4..];
         let whole = body;
@@ -256,21 +259,20 @@ pub(super) async fn handshake(
     hs.say(&mut out, minor, &own)?;
     hs.log.extend(own);
     let bits = suite.bits;
-    let log = extended.then_some(&hs.log[..]);
-    let master = master(bits, &shared, log, random, reply.random);
+    let log = extended.then(|| hs.past());
+    let master = master(bits, &shared, log.as_deref(), random, reply.random);
     Diary::new(settings, random).add("CLIENT_RANDOM", &master);
     if let Some((own, scheme)) = signer {
         let verify = match old {
             true => sized(2, &own.sign_of_old(&hs.log)?),
-            false => extension(scheme, &own.sign(scheme, &hs.log)?),
+            false => extension(scheme, &own.sign(scheme, &hs.past())?),
         };
         let verify = message(15, &verify);
         hs.say(&mut out, minor, &verify)?;
         hs.log.extend(verify);
     }
     let randoms = [reply.random, random].concat();
-    let (tx, rx) = Traffic::older(suite, &master, &randoms, outside);
-    let (mut tx, mut rx) = (hs.keys(tx), hs.keys(rx));
+    let (mut tx, mut rx) = hs.keys(Traffic::older(suite, &master, &randoms, outside));
     hs.change(&mut out)?;
     ours(&mut out, hs, &mut tx, &master)?;
     stream.write_all(&out)?;
@@ -318,7 +320,7 @@ pub(super) async fn handshake(
 }
 /// Seal this side's Finished message.
 fn ours(out: &mut Vec<u8>, hs: &mut Handshake, tx: &mut Traffic, master: &[u8]) -> io::Result<()> {
-    let own = message(20, &finished(tx.suite.bits, master, "client", &hs.log));
+    let own = message(20, &finished(tx.suite.bits, master, "client", &hs.past()));
     hs.log.extend(&own);
     tx.say(out, &own)
 }
@@ -345,7 +347,7 @@ async fn theirs(
         return Err(Fault::Unexpected.into());
     }
     ensure(data == [1])?;
-    let want = finished(rx.suite.bits, master, "server", &hs.log);
+    let want = finished(rx.suite.bits, master, "server", &hs.past());
     let theirs = hs.next(stream, Some(rx), 20).await?;
     ensure(hs.pending.is_empty() && ct_eq(&theirs[4..], &want))?;
     hs.log.extend(theirs);

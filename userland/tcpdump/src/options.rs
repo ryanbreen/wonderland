@@ -6,8 +6,8 @@ use std::{ffi::OsString, os::unix::ffi::OsStrExt};
 pub const USAGE: &str = "\
 Usage: tcpdump [-AbdDefhIJKlLnNOpqStUvxX#] [ -B size ] [ -c count ] [--count]
 		[ -C file_size ] [ -F file ] [ -G seconds ] [ -i interface ]
-		[ --immediate-mode ] [ -j tstamptype ] [ --number ] [ --print ]
-		[ -Q in|out|inout ] [ -r file ] [ -s snaplen ] [ -T type ]
+		[ --immediate-mode ] [ -j tstamptype ] [ -M secret ] [ --number ]
+		[ --print ] [ -Q in|out|inout ] [ -r file ] [ -s snaplen ] [ -T type ]
 		[ --version ] [ -V file ] [ -w file ] [ -W filecount ]
 		[ -y datalinktype ] [ --time-stamp-precision precision ]
 		[ --micro ] [ --nano ] [ -z postrotate-command ] [ -Z user ]
@@ -59,6 +59,7 @@ Showing:
   -K, --dont-verify-checksums do not check the checksums
   -l                          write each line at once
   -n                          do not look up names of hosts and ports
+  -M SECRET                   check the digests of TCP, RSVP, and IS-IS with this secret
   -N                          print only the first part of a host's name
   -q                          print less
   -S, --absolute-tcp-sequence-numbers  print the numbers of TCP as they are
@@ -136,7 +137,7 @@ pub const TABLE: &[Spec] = &[
 ];
 /// Options of the original that are refused, and that the help does not name.
 #[cfg(test)]
-const REFUSED: [&str; 5] = ["-H", "-M", "-m", "-u", "-a"];
+const REFUSED: [&str; 4] = ["-H", "-m", "-u", "-a"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Way {
@@ -292,7 +293,7 @@ pub fn read(args: &[OsString]) -> Result<Asked, Wrong> {
             "H" => {
                 return wrong("cannot detect draft mesh headers: option -H is not supported".into())
             }
-            "M" => return wrong("cannot check TCP-MD5 digests: option -M is not supported".into()),
+            "M" => look.secret = Some(value.into_encoded_bytes()),
             "u" => return wrong("NFS handles are not shown: option -u is not supported".into()),
             "l" => s.line_by_line = true,
             // The original does the same when it was built without the library that reads modules.

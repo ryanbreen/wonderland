@@ -67,6 +67,10 @@
     {"id": "write-text", "argv": ["-nr", "odd.pcap", "--print", "-w", "-"], "source": "manual", "fixture": "odd", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "protocols", "argv": ["-n", "-r", "protocols.pcap"], "source": "gnu", "fixture": "protocols", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "protocols-verbose", "argv": ["-nvvv", "-r", "protocols.pcap"], "source": "gnu", "fixture": "protocols", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
-    {"id": "decrypt", "argv": ["-n", "-E", "0x1234@198.51.100.2 3des-cbc:0123456789abcdefghijklmn,0x5678@198.51.100.2 aes256:0x3031323334353637383961626364656630313233343536373839616263646566", "-r", "secret.pcap"], "source": "gnu", "fixture": "protocols", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}}
+    {"id": "decrypt", "argv": ["-n", "-E", "0x1234@198.51.100.2 3des-cbc:0123456789abcdefghijklmn,0x5678@198.51.100.2 aes256:0x3031323334353637383961626364656630313233343536373839616263646566", "-r", "secret.pcap"], "source": "gnu", "fixture": "protocols", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "more", "argv": ["-n", "-r", "more.pcap"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "more-verbose", "argv": ["-nvvv", "-M", "sekret", "-r", "more.pcap"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "localtalk", "argv": ["-nv", "-r", "localtalk.pcap"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "digest-other", "argv": ["-nv", "-M", "other", "-r", "more.pcap", "tcp port 179"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}}
   ]
 }
