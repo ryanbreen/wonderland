@@ -42,12 +42,14 @@ Each stage has a finish line that someone else can check.
 1. **Repeatable builds.** Two people on different machines build every command from the same
    commit, for the same target, with the same recipe, and get the SHA-256 committed
    here.
-   *Today:* the README's static Linux build differs between two directories, because the
-   compiler records the source path. In a test for x86-64 on one Mac, replacing that
-   path with a fixed one (`--remap-path-prefix`) made the two binaries identical. A
-   binary can also record where the builder installed the source of Rust's standard
-   library, so a recipe has to fix that path too. A second machine, a Linux host, and
-   ARM64 are untested, and there is no recipe or checksum here yet.
+   *Today:* no program holds a path of the machine that built it, and `scripts/install.sh`
+   fails if one does. For ARM64, two builds in the [container](container/Dockerfile) gave the
+   same bytes for all 649 programs, and so did two folders on one Mac for 647 of them, and
+   for x86-64 too. The other two, `screen` and `tmux`, contain `libs/libvt`, which lies outside
+   the workspace `userland/`, so Cargo makes its whole path a part of the names of its symbols.
+   A Mac and the Linux container give other bytes for every program, because Cargo does the same with
+   the kind of system that the compiler runs on. So the container is the recipe. Two different
+   computers are untested, and there is no checksum here yet.
 2. **The tools live here.** The assembler, linker, make, and C compiler build from this
    repository, under its license and its clean-room rule, and pass their suites on
    Linux.

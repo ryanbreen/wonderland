@@ -63,8 +63,9 @@ taken out and written again by agents that had seen neither that source nor the 
 [#610](https://github.com/ryanbreen/wonderland/pull/610),
 [#668](https://github.com/ryanbreen/wonderland/pull/668),
 [#686](https://github.com/ryanbreen/wonderland/pull/686),
-[#700](https://github.com/ryanbreen/wonderland/pull/700), and
-[#707](https://github.com/ryanbreen/wonderland/pull/707), and each of those says what was seen.
+[#700](https://github.com/ryanbreen/wonderland/pull/700),
+[#707](https://github.com/ryanbreen/wonderland/pull/707), and
+[#714](https://github.com/ryanbreen/wonderland/pull/714), and each of those says what was seen.
 There may be cases that we have not found.
 
 Debian's `ssh-copy-id` is a shell script. When ours was finished and was compared with it
