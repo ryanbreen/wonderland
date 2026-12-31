@@ -7,6 +7,7 @@ use bu_sys::{
     Entry, ScratchFile,
 };
 use std::{
+    collections::BTreeSet,
     ffi::OsStr,
     fs::{self, File, Metadata, Permissions},
     io::{self, IsTerminal, Read, Write},
@@ -34,9 +35,13 @@ pub fn source(path: Option<&OsStr>) -> io::Result<Box<dyn Read>> {
 /// All of a file, or of standard input. There is room for a key at first, so that no piece of it
 /// stays behind in memory that was too small.
 pub fn read(path: Option<&OsStr>) -> io::Result<Vec<u8>> {
+    read_most(path, LIMIT)
+}
+/// The same up to so many bytes.
+pub fn read_most(path: Option<&OsStr>, limit: u64) -> io::Result<Vec<u8>> {
     let mut raw = Vec::with_capacity(1 << 16);
-    source(path)?.take(LIMIT + 1).read_to_end(&mut raw)?;
-    match raw.len() as u64 > LIMIT {
+    source(path)?.take(limit + 1).read_to_end(&mut raw)?;
+    match raw.len() as u64 > limit {
         true => Err(io::ErrorKind::FileTooLarge.into()),
         false => Ok(raw),
     }
@@ -123,6 +128,8 @@ pub struct Out {
     private: bool,
     /// The first bytes of a character from another machine, whose others are not there yet.
     cut: Vec<u8>,
+    /// Nothing goes out before it is closed, however much there is.
+    held: bool,
 }
 enum To {
     Standard,
@@ -201,7 +208,7 @@ impl Drop for Signals {
 }
 /// The file that a path leads to behind all links, whether it is there or not. None for what
 /// stands for an open descriptor, which someone else may be writing to as well.
-fn behind(path: &Path) -> Option<PathBuf> {
+pub fn behind(path: &Path) -> Option<PathBuf> {
     let mut own = path.to_owned();
     for _ in 0..40 {
         let open = [
@@ -386,6 +393,7 @@ impl Out {
             failed: None,
             private: false,
             cut: Vec::new(),
+            held: false,
         }
     }
     pub fn standard() -> Self {
@@ -411,7 +419,7 @@ impl Out {
     }
     pub fn add(&mut self, text: impl AsRef<[u8]>) {
         self.buffer.extend(text.as_ref());
-        if self.buffer.len() > 1 << 16 {
+        if self.buffer.len() > 1 << 16 && !self.held {
             self.pass();
         }
     }
@@ -501,32 +509,76 @@ impl Drop for Out {
 /// The outputs of a command that has several. Two that lead to the same file are one, with both
 /// parts, and all of them get their content when all of it is there.
 #[derive(Default)]
-pub struct Outs(Vec<Out>);
+pub struct Outs {
+    all: Vec<Out>,
+    /// The numbers of those that wait until all before them are on the disk.
+    turns: Vec<usize>,
+}
 impl Outs {
     /// Open one more, and give its number.
     pub fn open(&mut self, name: &str, path: Option<&OsStr>) -> Result<usize> {
-        let own = Out::open(name, path)?;
-        if let Some(at) = self.0.iter().position(|had| had.to.is(&own.to)) {
+        let mut own = Out::open(name, path)?;
+        if let Some(at) = self.all.iter().position(|had| had.to.is(&own.to)) {
             return Ok(at);
         }
-        self.0.push(own);
-        Ok(self.0.len() - 1)
+        own.held = !self.turns.is_empty();
+        self.all.push(own);
+        Ok(self.all.len() - 1)
+    }
+    /// What is opened from here on gets its content only when all before it is on the disk for
+    /// good, whatever ends the command or the machine.
+    pub fn then(&mut self) {
+        self.turns.push(self.all.len());
     }
     pub fn close(mut self) -> Result<()> {
-        self.0.iter_mut().try_for_each(Out::finished)?;
+        for own in &mut self.all {
+            // What is written straight cannot be taken back, so that waits for its turn.
+            if !own.held || matches!(own.to, To::Beside(_)) {
+                own.finished()?;
+            }
+            if let (false, To::Beside(own)) = (self.turns.is_empty(), &own.to) {
+                own.file.sync_all().or_else(|e| unwritten(&e))?;
+            }
+        }
         let mut had = Vec::new();
-        self.0.into_iter().try_for_each(|own| own.settle(&mut had))
+        let mut folders = BTreeSet::new();
+        // A file system that cannot do this for a folder has nothing better.
+        let settled = |folders: &mut BTreeSet<PathBuf>| {
+            for own in std::mem::take(folders) {
+                let _ = File::open(own).and_then(|own| own.sync_all());
+            }
+        };
+        for (at, own) in self.all.into_iter().enumerate() {
+            if self.turns.contains(&at) {
+                settled(&mut folders);
+            }
+            if let (false, To::Beside(own)) = (self.turns.is_empty(), &own.to) {
+                folders.extend(own.target.parent().map(Path::to_owned));
+            }
+            #[cfg(test)]
+            if LEFT.replace(LEFT.get().saturating_sub(1)) == 0 {
+                return fail("ended");
+            }
+            own.settle(&mut had)?;
+        }
+        settled(&mut folders);
+        Ok(())
     }
+}
+#[cfg(test)]
+thread_local! {
+    /// How many more files get their content before the command ends, for tests of what it leaves.
+    pub static LEFT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
 }
 impl std::ops::Index<usize> for Outs {
     type Output = Out;
     fn index(&self, at: usize) -> &Out {
-        &self.0[at]
+        &self.all[at]
     }
 }
 impl std::ops::IndexMut<usize> for Outs {
     fn index_mut(&mut self, at: usize) -> &mut Out {
-        &mut self.0[at]
+        &mut self.all[at]
     }
 }
 

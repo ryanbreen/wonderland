@@ -6,7 +6,7 @@ use super::{
     ext::{self, Context, Issuer, Own},
     fail, fault,
     files::{self, Outs},
-    keygen::{self, Plan},
+    keygen::Plan,
     keys::{self, Save},
     make::{self, Dates, Draft, How},
     names::{self, field, Look, Name, Strings},
@@ -237,6 +237,7 @@ pub fn main(args: &[OsString]) -> Result<()> {
         }
     };
     let (config, shown) = settings(own.value("config"))?;
+    config.objects()?;
     if own.has("verbose") {
         bu_sys::eprintln!("Using configuration from {shown}");
     }
@@ -499,21 +500,18 @@ impl<'a> Req<'a> {
         {
             Plan::sized(rest.unwrap_or_default())?
         } else {
-            let file = |path: &str| {
-                let own = match Path::new(path).exists() {
-                    true => super::keytool::curve_of(Some(path.as_ref())),
-                    false => return fail(format!("Cannot open parameter file {path}")),
-                };
-                own.map(|own| Plan::Curve(Some(own)))
+            let file = |path: &str| match Path::new(path).exists() {
+                true => super::params::file(path.as_ref()).map(Plan::of),
+                false => fail(format!("Cannot open parameter file {path}")),
             };
             match (Plan::named(name)?, rest) {
                 (_, Some(rest)) if name == "param" => file(rest)?,
                 (Some(Plan::Rsa { .. }), None) => usual,
                 (Some(own), None) => own,
-                (Some(Plan::Curve(_)), Some(rest)) => file(rest)?,
-                (Some(_), Some(rest)) => {
-                    return fail(format!("Cannot open parameter file {rest}"));
-                }
+                (Some(own), Some(rest)) => match file(rest)? {
+                    other if own.name() == other.name() => other,
+                    _ => return fail("Key type does not match parameters"),
+                },
                 (None, _) => return fail("Error allocating keygen context"),
             }
         };
@@ -522,10 +520,10 @@ impl<'a> Req<'a> {
                 return fail(format!("Key parameter error \"{text}\""));
             }
         }
-        if plan == Plan::Curve(None) {
-            return fail("req: Error generating ec key");
+        if !plan.is_whole() {
+            return fail(format!("req: Error generating {name} key"));
         }
-        keygen::Plan::make(plan)
+        plan.make("req")
     }
     /// Write the new key, locked unless there is a reason not to.
     fn save_key(
