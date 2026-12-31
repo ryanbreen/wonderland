@@ -31,6 +31,8 @@ pub(super) struct Spelling {
     /// The place of the cursor and the mark, which come back at the end.
     from: usize,
     mark: Option<usize>,
+    /// Whether the program failed after it named some words.
+    failed: bool,
 }
 fn identity(path: &Path) -> Option<(u64, u64)> {
     fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
@@ -142,8 +144,14 @@ impl Editor {
     pub(super) fn show_remark(&mut self) {
         let Some(linting) = &self.linting else { return };
         let remark = &linting.remarks[linting.at];
-        let (line, col, text) = (remark.line, remark.col, remark.text.clone());
-        if let Some(file) = remark.file {
+        let (line, col, mut text) = (remark.line, remark.col, remark.text.clone());
+        let there = remark.file.is_some();
+        if !there {
+            // It says nothing about the text that is shown: the cursor stays, and the remark
+            // names its file.
+            let place = format!(":{line}:{col}: ");
+            text.splice(0..0, [&remark.name[..], place.as_bytes()].concat());
+        } else if let Some(file) = remark.file {
             let is = |b: &Buffer| identity(&b.path) == Some(file);
             if !is(&self.bufs[self.at]) {
                 match self.bufs.iter().position(is) {
@@ -156,10 +164,12 @@ impl Editor {
                 }
             }
         }
-        let b = &mut self.bufs[self.at];
-        b.go(line as isize, col as isize);
-        b.aim = Aim::Center;
-        self.goal = None;
+        if there {
+            let b = &mut self.bufs[self.at];
+            b.go(line as isize, col as isize);
+            b.aim = Aim::Center;
+            self.goal = None
+        }
         self.note(text, true, false);
         if let Some(s) = &mut self.status {
             s.stays = true
@@ -272,8 +282,8 @@ impl Editor {
                 break;
             }
         }
-        let said = match said {
-            Ok((said, good)) if good || !said.is_empty() => said,
+        let (said, failed) = match said {
+            Ok((said, good)) if good || !said.is_empty() => (said, !good),
             _ => {
                 self.alarm("Error invoking \"spell\"");
                 return;
@@ -293,6 +303,7 @@ impl Editor {
             range: b.region().unwrap_or(0..b.data.len()),
             from: b.pos,
             mark: b.mark.take(),
+            failed,
         });
         self.next_word()
     }
@@ -329,13 +340,19 @@ impl Editor {
     pub(super) fn end_spelling(&mut self) {
         self.leave_prompt();
         self.spot = None;
+        let mut failed = false;
         if let Some(spelling) = self.spelling.take() {
             let b = &mut self.bufs[self.at];
             b.pos = spelling.from.min(b.data.len());
             b.mark = spelling.mark;
-            b.aim = Aim::Reveal
+            b.aim = Aim::Reveal;
+            failed = spelling.failed
         }
-        self.say("Finished checking spelling")
+        if failed {
+            self.alarm("The spelling program failed: some words may be unchecked")
+        } else {
+            self.say("Finished checking spelling")
+        }
     }
     /// Take what was typed for a word.
     pub(super) fn respell(&mut self, text: Vec<u8>) {
@@ -391,8 +408,9 @@ impl Editor {
                 };
                 from = range.start + self.prompt.len();
                 spelling.range.end = moved(spelling.range.end);
-                spelling.from = moved(spelling.from);
-                spelling.mark = spelling.mark.map(moved)
+                // The new word can have a longer character where the old one had two.
+                spelling.from = b.whole(moved(spelling.from));
+                spelling.mark = spelling.mark.map(|at| b.whole(moved(at)))
             }
             self.next_misspelled(from);
             if answer != b'a' {
@@ -430,6 +448,60 @@ mod tests {
         ] {
             assert_eq!(read(line), None, "{line}")
         }
+    }
+    fn editor(text: &str, pos: usize) -> Editor {
+        let mut b = Buffer::empty();
+        b.data = text.into();
+        b.pos = pos;
+        Editor::new(Config::default(), vec![b])
+    }
+    fn said(e: &Editor) -> String {
+        let status = e.status.as_ref().map(|s| s.text.clone());
+        String::from_utf8(status.unwrap_or_default()).unwrap()
+    }
+    #[test]
+    fn the_cursor_is_between_two_characters_after_a_correction() {
+        for (old, new) in [("naive", "na\u{ef}ve"), ("cafee", "caf\u{e9}"), ("ab", "\u{1f600}")] {
+            for pos in 0..old.len() + 2 {
+                for failed in [false, true] {
+                    let mut e = editor(&format!("{old} {old}\n"), pos);
+                    let end = e.bufs[0].data.len();
+                    e.spelling = Some(Spelling {
+                        words: VecDeque::from([old.into()]),
+                        word: vec![],
+                        range: 0..end,
+                        from: pos,
+                        mark: Some(pos),
+                        failed,
+                    });
+                    e.next_word();
+                    e.respell(new.into());
+                    e.answer_misspelled(b'a');
+                    e.go_on();
+                    let b = &e.bufs[0];
+                    assert_eq!(b.data, format!("{new} {new}\n").as_bytes());
+                    assert!(b.data.is_boundary(b.pos), "{new} at {pos}: {}", b.pos);
+                    assert!(b.data.is_boundary(b.mark.unwrap()), "{new} at {pos}");
+                    assert_eq!(said(&e).contains("failed"), failed, "{}", said(&e));
+                }
+            }
+        }
+    }
+    #[test]
+    fn a_remark_about_a_file_that_is_not_there_moves_nothing() {
+        let mut e = editor("one\ntwo\nthree\n", 1);
+        let remarks = ["no/such/file.c:3:2: gone", "no/such/other.c:2: gone too"];
+        e.linting = Some(Linting {
+            remarks: remarks.iter().filter_map(|r| remark(r.as_bytes())).collect(),
+            at: 0,
+        });
+        e.show_remark();
+        assert_eq!((e.bufs[0].pos, said(&e)), (1, remarks[0].into()));
+        e.lint_key(Key::PageDown);
+        assert_eq!(
+            (e.bufs[0].pos, said(&e)),
+            (1, "no/such/other.c:2:1: gone too".into())
+        );
     }
     #[test]
     fn a_word_is_not_found_in_a_longer_one() {

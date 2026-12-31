@@ -537,6 +537,10 @@ pub mod guard {
     pub fn stopping() -> bool {
         STOP.load(Relaxed) != 0
     }
+    /// Whether SIGHUP or SIGTERM is among what asked the program to stop.
+    pub fn hung_up() -> bool {
+        matches!(STOP.load(Relaxed), SIGHUP | SIGTERM)
+    }
     /// The signal that asked the program to stop.
     pub fn take_stop() -> Option<i32> {
         let sig = STOP.swap(0, Relaxed);

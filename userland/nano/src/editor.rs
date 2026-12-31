@@ -830,9 +830,9 @@ impl Editor {
                         at
                     }
                 };
-                sweep.from = kept(sweep.from);
+                sweep.from = b.whole(kept(sweep.from));
                 sweep.end = sweep.end.map(moved);
-                sweep.mark = sweep.mark.map(kept);
+                sweep.mark = sweep.mark.map(|at| b.whole(kept(at)));
                 if let (true, Some(first)) = (sweep.wrapped, &mut sweep.first) {
                     *first = moved(*first)
                 }
@@ -3371,8 +3371,19 @@ fn shell(command: &[u8], input: Option<Vec<u8>>) -> io::Result<Option<Vec<u8>>> 
     let (data, good) = collect(run, input, true)?;
     Ok(good.then_some(data))
 }
-/// What a program writes, with its errors or without, and whether it was content.
+/// What a program writes, with its errors or without, and whether it was content. A signal that
+/// ends the editor ends the wait: the editor sees it at its next look at the keys.
 fn collect(
+    command: Command,
+    input: Option<Vec<u8>>,
+    errors: bool,
+) -> io::Result<(Vec<u8>, bool)> {
+    crate::attended(
+        move || gather(command, input, errors),
+        bu_sys::handlers::guard::stopping,
+    )
+}
+fn gather(
     mut command: Command,
     input: Option<Vec<u8>>,
     errors: bool,
