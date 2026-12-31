@@ -67,6 +67,7 @@ units-enable-quiet	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440
 units-enable-runtime	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 units-enable-now	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 units-disable	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+units-disable-own	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 units-disable-also	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 units-disable-off	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 units-disable-name	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
