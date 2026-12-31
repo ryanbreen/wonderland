@@ -4,7 +4,7 @@
 
 Partition a disk or an image file.
 
-Compared with **GNU Parted 3.6**, the version in Debian 13, in 119 of its [154 test cases](../../userland/parted/suite).
+Compared with **GNU Parted 3.6**, the version in Debian 13, in 129 of its [154 test cases](../../userland/parted/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

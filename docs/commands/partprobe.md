@@ -4,7 +4,7 @@
 
 Refresh partition information.
 
-Compared with **GNU Parted 3.6**, the version in Debian 13, in 6 of its [8 test cases](../../userland/partprobe/suite).
+Compared with **GNU Parted 3.6**, the version in Debian 13, in 7 of its [8 test cases](../../userland/partprobe/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

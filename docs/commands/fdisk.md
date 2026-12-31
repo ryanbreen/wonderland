@@ -4,7 +4,7 @@
 
 Show or edit the partition table of a disk.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 32 of its [36 test cases](../../userland/fdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [36 test cases](../../userland/fdisk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

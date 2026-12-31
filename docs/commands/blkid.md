@@ -4,7 +4,7 @@
 
 Identify file systems on block devices and in image files.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 47 of its [49 test cases](../../userland/blkid/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [49 test cases](../../userland/blkid/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
