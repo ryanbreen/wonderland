@@ -1,7 +1,13 @@
 //! What is left when an error in the editor itself ends it: a child process has a real terminal,
 //! and panics at a key.
 use bu_screen::Key;
-use bu_sys::{launch, process::terminal_pair, screen::poll_input, terminal_attributes};
+use bu_sys::{
+    launch,
+    process::terminal_pair,
+    screen::poll_input,
+    shell::{set_limit, Limit},
+    signal, terminal_attributes,
+};
 use std::{
     fs,
     io::{Read, Write},
@@ -11,15 +17,26 @@ use std::{
 };
 
 const FOLDER: &str = "VI_CRASH_FOLDER";
+const FULL: &str = "VI_CRASH_FULL";
 /// Ctrl-\, which no test of the screen types.
 const KEY: Key = Key::Byte(28);
 
 /// The error that the child has.
 pub(crate) fn at(key: &Key) {
-    assert!(
-        key != &KEY || std::env::var_os(FOLDER).is_none(),
-        "an error of the test"
-    );
+    if key != &KEY || std::env::var_os(FOLDER).is_none() {
+        return;
+    }
+    if std::env::var_os(FULL).is_some_and(|full| !full.is_empty()) {
+        // No file gets longer than this: the copy of all lines is shorter, and with the last
+        // change it is not.
+        let ignored = signal::Sigaction {
+            handler: signal::SIG_IGN,
+            ..Default::default()
+        };
+        signal::sigaction(signal::SIGXFSZ, Some(&ignored), None).unwrap();
+        set_limit(Limit::FileSize, [Some(45_000); 2]).unwrap();
+    }
+    panic!("an error of the test");
 }
 
 /// The child. It is no test for anybody else.
@@ -42,7 +59,17 @@ fn child() {
 
 #[test]
 fn a_panic_leaves_the_text_in_the_copies_and_the_terminal_as_it_was() {
-    let folder = std::env::temp_dir().join(format!("vi-crash-{}", std::process::id()));
+    panics(false);
+}
+
+/// The copy of the last changes cannot be written, as on a full disk, and vi says so.
+#[test]
+fn a_panic_names_what_is_not_in_a_copy() {
+    panics(true);
+}
+
+fn panics(full: bool) {
+    let folder = std::env::temp_dir().join(format!("vi-crash-{full}-{}", std::process::id()));
     fs::create_dir_all(folder.join("copies")).unwrap();
     let folder = folder.canonicalize().unwrap();
     // So much that the copy waits for a rest after a change of all lines.
@@ -60,6 +87,7 @@ fn a_panic_leaves_the_text_in_the_copies_and_the_terminal_as_it_was() {
     let mut child = child
         .args(["--exact", "--nocapture", "crash::child"])
         .env(FOLDER, &folder)
+        .env(FULL, if full { "yes" } else { "" })
         .env("TERM", "xterm")
         .env(
             "EXINIT",
@@ -116,6 +144,13 @@ fn a_panic_leaves_the_text_in_the_copies_and_the_terminal_as_it_was() {
     let seen = String::from_utf8_lossy(&seen);
     assert!(!status.success(), "{seen}");
     let changed = text.replace("first", "second").replace("line", "row");
+    if full {
+        assert!(seen.contains("The last changes to ") && seen.contains("/one are not saved."), "{seen}");
+        assert!(seen.contains("/two are in a copy"), "{seen}");
+        // The part that is not complete does not count, and what came before it does.
+        assert!(kept[0] == (Ok(()), changed), "{:.300}", kept[0].1);
+        return;
+    }
     assert_eq!(kept[1], (Ok(()), "far\n".into()));
     // The three letters stay too: only what the last key does can be missing.
     let (last, rest) = (kept[0].1.find("abc"), kept[0].1.replacen("abc", "", 1));

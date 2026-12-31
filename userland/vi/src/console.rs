@@ -7,7 +7,7 @@ use crate::{
     notice,
     prompt::Prompt,
 };
-use bu_lines::{Answer, Asks, Opener};
+use bu_lines::{Answer, Asks, Copied, Opener};
 use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal, BACKGROUND, PASTE_END};
 use bu_sys::{
     handlers::guard,
@@ -150,9 +150,16 @@ pub(crate) fn save_at_panic() {
         }
         guard::release();
         usual(info);
-        for name in names {
+        for (name, copied) in names {
             let name = String::from_utf8_lossy(&name).into_owned();
-            let _ = writeln!(io::stderr(), "The changes to {name} are in a copy. vi -r finds it.");
+            let said = match copied {
+                Copied::All => format!("The changes to {name} are in a copy. vi -r finds it."),
+                Copied::Most => format!(
+                    "The last changes to {name} are not saved. vi -r finds what came before them."
+                ),
+                Copied::Nothing => format!("The changes to {name} are not saved."),
+            };
+            let _ = writeln!(io::stderr(), "{said}");
         }
     }));
 }
