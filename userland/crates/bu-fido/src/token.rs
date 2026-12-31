@@ -66,10 +66,15 @@ impl From<std::io::Error> for Failure {
         Self::Broken(error.into())
     }
 }
+/// Whether somebody has unplugged the key: ENXIO, or ENODEV, and what macOS tells in its own way.
+fn is_gone(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(6 | 19)) || error.kind() == std::io::ErrorKind::NotConnected
+}
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use status::*;
         f.write_str(match self {
+            Self::Broken(Broken::Io(error)) if is_gone(error) => "the security key is gone",
             Self::Broken(Broken::Io(error)) => return error.fmt(f),
             Self::Broken(Broken::Silent) => "the security key does not answer",
             Self::Broken(Broken::Refused(why)) => {

@@ -56,29 +56,46 @@ pub fn all() -> io::Result<Vec<PathBuf>> {
     Ok(found)
 }
 /// FreeBSD gives a security key a file in /dev/u2f since version 15. Before, and without u2f(4), it is
-/// one of the devices of uhid(4) or hidraw(4), which tell their descriptor. Without the right to open
-/// one of these, nobody can say what it is.
+/// one of the devices of uhid(4) or hidraw(4), which tell their descriptor, and the same one can have
+/// both. Without the right to open one of these, nobody can say what it is.
 #[cfg(target_os = "freebsd")]
 pub fn all() -> io::Result<Vec<PathBuf>> {
-    let list = |folder: &str| {
+    let list = |folder: &str, start: &str| {
         let list = fs::read_dir(folder).into_iter().flatten().flatten();
-        list.map(|one| one.path()).collect::<Vec<_>>()
-    };
-    let mut found = list("/dev/u2f");
-    if found.is_empty() {
-        let named = |path: &PathBuf| {
-            let name = path.file_name().unwrap_or_default().as_encoded_bytes();
-            name.starts_with(b"uhid") || name.starts_with(b"hidraw")
+        let name = |one: &fs::DirEntry| {
+            one.file_name()
+                .as_encoded_bytes()
+                .starts_with(start.as_bytes())
         };
-        let own = list("/dev").into_iter().filter(named).filter(|path| {
-            let file = File::options().read(true).write(true).open(path);
-            let text = file.and_then(|file| bu_sys::hid::descriptor(file.as_fd()));
-            text.is_ok_and(|text| is_key(&text))
-        });
-        found.extend(own);
+        let mut list: Vec<PathBuf> = list.filter(name).map(|one| one.path()).collect();
+        list.sort();
+        list
+    };
+    let mut refused = None;
+    let mut is_key = |path: &PathBuf| {
+        let file = File::options().read(true).write(true).open(path);
+        match file.and_then(|file| bu_sys::hid::descriptor(file.as_fd())) {
+            Ok(text) => is_key(&text),
+            Err(error) => {
+                if error.kind() == ErrorKind::PermissionDenied {
+                    let why = format!("{}: Permission denied", path.display());
+                    refused.get_or_insert(io::Error::new(error.kind(), why));
+                }
+                false
+            }
+        }
+    };
+    let mut found = list("/dev/u2f", "");
+    for start in ["uhid", "hidraw"] {
+        if found.is_empty() {
+            found = list("/dev", start);
+            found.retain(&mut is_key);
+        }
     }
-    found.sort();
-    Ok(found)
+    match refused {
+        Some(error) if found.is_empty() => Err(error),
+        _ => Ok(found),
+    }
 }
 /// macOS has no files for them. A key is the number that it has in the registry of IOKit, in the form
 /// in which "hidutil list" shows it.
