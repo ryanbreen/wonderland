@@ -354,9 +354,12 @@ impl Editor {
             let size = self.height_for_help(across, out)?;
             self.window_command(WindowCommand::Split { across, side, size }, out)?;
         }
+        // The commands of events can go to another window, or close this one.
+        let window = self.window_id;
         let result = self.go_to_help_name(&to, opened, out);
+        let opened = opened && self.window_id == window;
         if let Err(error) = result {
-            if opened {
+            if opened && self.number == from {
                 let (force, hide) = (true, false);
                 self.window_command(WindowCommand::Close { force, hide }, out)?;
             }
@@ -445,6 +448,10 @@ impl Editor {
                 };
                 self.visit(path, how, out)?;
                 self.went = None;
+                if self.number != number {
+                    // A command of an event went to another file, which keeps its options.
+                    return Ok(());
+                }
             }
             let rest = b"noarabic nobinary nobuflisted nocursorbind nodiff nofoldenable nolist \
                 nomodifiable nonumber norelativenumber norightleft noscrollbind nospell readonly \
@@ -452,6 +459,9 @@ impl Editor {
             self.set_options(Scope::Local, rest, out)?;
             if self.value("filetype") != b"help" {
                 self.set_options(Scope::Local, b"filetype=help", out)?;
+                if self.number != number {
+                    return Ok(());
+                }
             }
             self.unlisted = true;
         }
@@ -471,7 +481,8 @@ impl Editor {
     fn close_help(&mut self, out: &mut dyn Write) -> Result<()> {
         let help = self.value("buftype") == b"help";
         let before = self.window_id;
-        if !help && !self.go_to_help(out)? {
+        // A command of an event can have gone on to another window, which stays open.
+        if !help && (!self.go_to_help(out)? || self.value("buftype") != b"help") {
             return Ok(());
         }
         let (force, hide) = (false, false);

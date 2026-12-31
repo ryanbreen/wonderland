@@ -211,6 +211,7 @@ clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, ge
 - b:changedtick grows with each change, also with one that u takes back. The steps are not those of Vim.
 - Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and `typename()` of a function says only that it is one.
 - An expression in the status line can only read.
+- When a timer adds lines above a selection, the selection stays on its lines, where in Vim its first end stays on the number of its line. When a timer moves the cursor after an operator such as d, the operator starts from there, and in Vim from where it was typed.
 
 ## Related
 

@@ -1321,6 +1321,7 @@ impl Editor {
                 let from = self.number;
                 let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
+                let made = self.window_id;
                 self.by_number = by_number;
                 let own =
                     !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
@@ -1338,12 +1339,13 @@ impl Editor {
                 if view && result.is_ok() {
                     self.set_flag("readonly", true);
                 }
-                return self.settle_window(from, result, first, input, out);
+                return self.settle_window(from, made, result, first, input, out);
             }
             More::SplitNew { across } => {
                 let from = self.number;
                 let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
+                let made = self.window_id;
                 let how = Leaving {
                     hide: true,
                     ..Default::default()
@@ -1372,7 +1374,7 @@ impl Editor {
                     }
                 });
                 self.by_number = false;
-                return self.settle_window(from, result, first, input, out);
+                return self.settle_window(from, made, result, first, input, out);
             }
             More::Tag(what @ (Tags::Select | Tags::Jump)) => {
                 return self.choose_tag(what, false, args, bang, input, out)
@@ -1384,8 +1386,9 @@ impl Editor {
             More::SplitTag(_) => {
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
+                let made = self.window_id;
                 let result = self.tags(Tags::Go, args, range.map(|r| r.1), bang, out);
-                return self.settle_window(from, result, None, input, out);
+                return self.settle_window(from, made, result, None, input, out);
             }
             More::Find { split } => {
                 let name = self.name_in_path(args, range.map_or(1, |r| r.1.max(1)))?;
@@ -1408,8 +1411,9 @@ impl Editor {
                 }
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
+                let made = self.window_id;
                 let result = self.go_to_buffer(number, buffer, out);
-                return self.settle_window(from, result, first, input, out);
+                return self.settle_window(from, made, result, first, input, out);
             }
             More::Beside | More::Placed(_) => {
                 if args.is_empty() {

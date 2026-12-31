@@ -58,7 +58,7 @@ impl Editor {
         let question = [b"Save changes to \"", name, b"\"?"].concat();
         match self.choose(&question, "[Y]es, (N)o, (C)ancel: ", b"ync") {
             None => return Ok(false),
-            Some(b'y') => self.save(out)?,
+            Some(b'y') => self.save_to_leave(out)?,
             Some(b'n') => {}
             Some(_) => return Err(REFUSED),
         }
@@ -86,7 +86,7 @@ impl Editor {
             };
             match self.choose(&question, keys, letters) {
                 None => return Ok(false),
-                Some(b'y') if number == self.number => self.save(out)?,
+                Some(b'y') if number == self.number => self.save_to_leave(out)?,
                 Some(b'y') => {
                     let saved = self.within(number, |editor| editor.save(&mut io::sink()));
                     saved.unwrap_or(Ok(()))?;

@@ -1924,6 +1924,34 @@ fn what_a_command_took_away_is_looked_up_again() {
     assert_eq!(typed(b"a\tb\n\nx", keys), format!("a\tb||{place}"));
 }
 
+/// What an event does while a file is left, or a window opens for one, costs no other text.
+#[test]
+fn a_command_of_an_event_that_goes_elsewhere_costs_no_text() {
+    let folder = std::env::temp_dir().join(format!("vi-elsewhere-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("doc");
+    let show = file.display();
+    let start = format!(":set noswapfile<CR>:let g:first = bufnr()<CR>:new {show}<CR>ione<Esc>");
+    let check = ":call writefile([len(getbufline(g:first, 1, '$')), getbufvar(g:first, '&mod')], $OUT)<CR>";
+    let result = folder.join("out");
+    let check = check.replace("$OUT", &format!("'{}'", result.display()));
+    for keys in [
+        // The file is saved by :q, and the event goes to the window with the other text.
+        ":set awa<CR>:au BufWritePost * ++once wincmd w<CR>:q<CR>".to_string(),
+        ":set awa<CR>:au BufWritePost * ++once wincmd w<CR>:e other<CR>".to_string(),
+        // The new window has no file, and is not the one that is closed.
+        ":au FileType help ++once wincmd w<CR>:help<CR>".to_string(),
+        format!(":w<CR>:au BufReadCmd * ++once exe 'wincmd b' | throw 'no'<CR>:sp {show}2<CR>"),
+    ] {
+        let _ = std::fs::remove_file(&file);
+        let _ = std::fs::remove_file(&result);
+        typed(b"a\nb", &format!("Goc<Esc>{start}{keys}<Esc>{check}"));
+        let left = std::fs::read_to_string(&result).unwrap_or_default();
+        assert_eq!(left, "3\n1\n", "{keys:?}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[test]
 fn a_question_ends_when_the_text_is_another_one() {
     let mut vi = edit(b"one two\nthree two", b":set noswapfile\r:%s/two/2/gc\r");

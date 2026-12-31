@@ -552,11 +552,22 @@ impl Editor {
         }
         let writes = how.write && self.flag("autowrite") || self.flag("autowriteall");
         if writes && !self.name.is_empty() {
-            return self.save(&mut std::io::sink());
+            return self.save_to_leave(&mut std::io::sink());
         }
         match self.asks_to_save(&mut std::io::sink())? {
             true => Ok(()),
             false => Err(MODIFIED),
+        }
+    }
+    /// Save the text that is about to go. A command of an event can change it again, or go to
+    /// another file, about which nobody was asked.
+    pub(crate) fn save_to_leave(&mut self, out: &mut dyn Write) -> Result<()> {
+        let number = self.number;
+        self.save(out)?;
+        match self.number == number {
+            true if self.buffer.modified() => Err(MODIFIED),
+            true => Ok(()),
+            false => Err("A command of an event went to another file"),
         }
     }
     /// Whether there is nothing here yet, so that the next file takes this one's number.
@@ -670,8 +681,8 @@ impl Editor {
             keep |= self.is_new_loss(before, saved);
             if number == 0 {
                 number = self.number_of(&name).unwrap_or(0);
-                here = self.other_file(number).is_some_and(there);
             }
+            here = self.other_file(number).is_some_and(there);
         }
         let gone = number != 0 && number != self.number && self.other_file(number).is_none();
         match number == self.number && before != number || gone {
@@ -2097,6 +2108,7 @@ impl Editor {
             let from = editor.number;
             let size = None;
             editor.window_command(WindowCommand::Split { across, side, size }, out)?;
+            let made = editor.window_id;
             let how = Leaving {
                 hide: true,
                 ..Default::default()
@@ -2107,14 +2119,15 @@ impl Editor {
                 None => Ok(()),
             });
             let mut nothing = std::io::empty();
-            editor.settle_window(from, result, None, &mut Input::typed(&mut nothing), out)
+            editor.settle_window(from, made, result, None, &mut Input::typed(&mut nothing), out)
         })
     }
     /// Run the first command in a new window, which goes away again if its file could not
-    /// be read. `from` is the file of the window that was split.
+    /// be read. `from` is the file of the window that was split, and `made` is the new window.
     pub(crate) fn settle_window(
         &mut self,
         from: usize,
+        made: usize,
         result: Result<()>,
         first: Option<Vec<u8>>,
         input: &mut Input<'_>,
@@ -2125,10 +2138,16 @@ impl Editor {
             // The file was there when a command for its event threw that.
             return result;
         }
+        if self.window_id != made {
+            // A command of an event went to another window. That one stays as it is.
+            result?;
+            return self.run_first(first, input, out);
+        }
         if let Err(error) = result {
+            // What such a command changed is kept.
             let close = WindowCommand::Close {
                 force: true,
-                hide: false,
+                hide: self.buffer.modified(),
             };
             self.window_command(close, out)?;
             return Err(error);

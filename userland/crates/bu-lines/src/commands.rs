@@ -611,7 +611,7 @@ impl Editor {
         let modified = !force && self.buffer.modified() && !shown;
         let mut settled = false;
         if modified && self.flag("autowriteall") && !self.name.is_empty() {
-            self.save(out)?;
+            self.save_to_leave(out)?;
             settled = true;
         } else if modified && !self.hides(self.number) && (!self.warned || self.options.ex) {
             settled = self.asks_to_save(out)?;

@@ -874,8 +874,17 @@ and returns the number that matchdelete takes, and clearmatches() takes all away
 Do not show the bracket that belongs to the one at the cursor, or show it again. :let g:loaded_matchparen = 1 in a startup file does the first too.
 .SS Modelines
 With the option \fBmodeline\fR, a line such as \fB# vim: set ts=4 et:\fR among the first or the last lines of a file, as many as \fBmodelines\fR says, sets
-options for that file. Only options that belong to one text or to how it is shown can be set there, and nothing in it runs a command. So one whose value is an
-expression, such as foldexpr, cannot be set there.
+options for that file. A file can come from anywhere, so only options on a list can be set there:
+arabic, autoindent, binary, bomb, breakindent, cindent, cinkeys, cinoptions, cinscopedecls, cinwords, colorcolumn, comments, commentstring,
+concealcursor, conceallevel, copyindent, cursorcolumn, cursorline, cursorlineopt, endoffile, expandtab, fileformat, filetype, fixendofline,
+foldcolumn, foldenable, foldignore, foldlevel, foldmarker, foldmethod, foldminlines, foldnestmax, formatlistpat, formatoptions, iminsert, imsearch,
+indentkeys, infercase, iskeyword, linebreak, lisp, lispoptions, list, matchpairs, modifiable, nrformats, number, numberwidth, preserveindent,
+quoteescape, readonly, relativenumber, rightleft, rightleftcmd, shiftwidth, shortname, signcolumn, smartindent, smoothscroll, softtabstop, spell,
+spellcapcheck, spelllang, spelloptions, suffixesadd, synmaxcol, syntax, tabstop, textwidth, varsofttabstop, vartabstop, wincolor, wrap,
+and wrapmargin.
+Any other one is the error E520, or E992 where its value is an expression, such as foldexpr, and one that has no effect in vi and that all files share is passed over.
+Vim allows some more, among them \fBbufhidden\fR, \fBbuftype\fR, \fBswapfile\fR, \fBundolevels\fR, and eventignorewin, with which a file could make vi forget your edits, or
+keep your autocommands from running.
 .SH LINE ENDS
 A file with a carriage return and a newline at the end of every line, as Windows writes them, has the format dos. vi says
 [dos] when it opens one, shows the text without the carriage returns, and saves every line with one. If only some lines
@@ -1121,12 +1130,14 @@ or \fBfollowscs\fR and says when the case of a tag's name counts, \fBtaglength\f
 .IP \(bu 2
 \fBbuftype\fR says that a text belongs to no file: with \fBnofile\fR and \fBnowrite\fR nobody is asked to save it and :w refuses it, and with \fBacwrite\fR a command for BufWriteCmd saves it. \fBbufhidden\fR says what
 becomes of a text that no window shows any more: \fBhide\fR, \fBunload\fR, \fBdelete\fR, or \fBwipe\fR.
+Neither of them drops your edits: a text that came from a file, or was saved to one, is asked about whatever \fBbuftype\fR says, and an edited text with a name stays
+hidden after :hide whatever \fBbufhidden\fR says, until you save it or give it up with \fB!\fR. Vim drops both without a word.
 .IP \(bu 2
 \fBtags\fR has names of files with commas between them. One that starts with \fB./\fR is in the folder of the text, and a \fB;\fR at the end, as in \fB./tags;\fR,
 looks in the folders above too.
 .SS Settings that change nothing
 A startup file that was written for Vim names options that mean nothing to vi. :set and :let take them without an error, and they have no effect. The two lists below have them all, and an option that no Vim knows is the error E518.
-A modeline sets none of them. The names of colors and keys of the terminal, \fBt_xx\fR, are taken in the same way, and only \fBt_Co\fR and \fBt_vb\fR mean something here. \fBkey\fR, for encryption, is refused, so that nobody takes a file for encrypted.
+The names of colors and keys of the terminal, \fBt_xx\fR, are taken in the same way, and only \fBt_Co\fR and \fBt_vb\fR mean something here. \fBkey\fR, for encryption, is refused, so that nobody takes a file for encrypted.
 .PP
 These keep the value that they are given, so that a script finds it again, and exists("&OPTION") is 1 for them:
 .TP
@@ -1265,6 +1276,9 @@ case the whole system stops, the copy goes to the disk after as many keys as upd
 key was typed for updatetime, 4000 milliseconds at first. With an empty swapsync the system chooses when that is. A
 change of more than 8 KB right after another such one is added at these times too, and not at once.
 .IP
+If an error in vi itself ends it, the copies of all texts are completed first, also with such changes. Then the terminal is as it was
+before, and vi names the error and the texts that have a copy. Only what the last key or command did can be missing.
+.IP
 The copy of a file over 1 MB has only the edits, and needs the file as it was. If another program changed it and vi
 stopped before the next key, \-r puts the edits where their lines were, and says so. :pre makes a copy of all of the text.
 .SH FILES THAT ARE OPEN ELSEWHERE
@@ -1339,6 +1353,9 @@ that would say something else with new indents, or that vi cannot read for certa
 a line that starts with throws, extends, or implements can too. A type that is not named under indentexpr, and is not like C, keeps the indent of the line above, also where Vim has rules for it.
 .IP \(bu 2
 Ctrl-W T, q:, and :sball run fewer or other events than in Vim.
+.IP \(bu 2
+When a timer changes the text while :s with c waits for an answer, the question ends with the next key, and vi says so. win_execute() cannot open the
+window of q:.
 .IP \(bu 2
 A file for undo is not in the format of Vim, whose name for it is another one. :wundo and :rundo are missing. After such a file was read, \fBU\fR takes nothing back.
 .IP \(bu 2
