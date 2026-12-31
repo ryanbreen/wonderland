@@ -192,6 +192,7 @@ impl Volume<'_> {
         if let Some((first, count)) = copies.descriptors {
             own.push(first..first + count + copies.reserved);
         }
+        own.extend(self.disk.protected().map(|at| at..at + 1));
         let groups = if self.disk.incompat() & FLEX != 0 {
             let each = 1 << self.disk.sb[0x174].min(31);
             let first = g - g % each;

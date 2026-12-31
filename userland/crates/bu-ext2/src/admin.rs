@@ -26,11 +26,13 @@ mod header;
 mod layout;
 mod repair;
 mod report;
+mod sign;
 mod tune;
 mod undo;
 pub use check::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request};
 pub use header::{feature, history, unwritten};
 use layout::{Fault, How, JOURNAL_DEVICE, SPARSE, SPARSE_2};
+pub use sign::Busy;
 pub use tune::mount_options;
 pub use undo::Undo;
 pub fn admin(name: &str, version: &str, mut argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -322,48 +324,40 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
                 return Err(reported(b"Cannot modify a journal device.\n".to_vec(), 1));
             }
             if modify {
-                disk.changeable(path)
+                disk.changeable()
                     .map_err(|e| open_failure(name, (path, None), e, out))?;
                 if let Some(label) = label {
                     changes = tune::Changes::label(label);
                 }
-                let mut log = None;
-                if let Some(to) = value(&p, "z") {
-                    log = Some(Undo::begin(name, to, path, out)?);
-                }
-                if !mounted && disk.replay(&mut f, log.as_mut(), &changes, out)? {
-                    disk = open(&mut f, how)?;
-                }
-                let before = disk.clone();
-                let work = changes.apply(&mut disk, (path, mounted), out)?;
-                if work != check::Work::default() {
-                    before.copies_of(&mut f, &before.sb)?;
-                    let done =
-                        check::rework(&mut f, before.clone(), (&disk.sb, &work), log.as_mut());
-                    if work.journal.is_some() {
-                        writeln!(out, "{}", if done.is_ok() { "done" } else { "" })?;
+                if changes.frees() {
+                    if !has("f") {
+                        let text = "Error in using clear_mmp. It must be used with -f\n";
+                        return Err(reported(text.into(), 1));
                     }
-                    done?;
-                    disk = open(&mut f, how)?;
+                    sign::clear(&mut f, &disk, path)?;
                 }
-                let before = before.sb;
-                // These change nothing, and the time of writing stays: a group
-                // that is there already, and no extended option.
-                let idle = |o: &bu_opt::OptionValue<'_>| {
-                    matches!(o.name, "f" | "g" | "l" | "O" | "Q" | "z")
-                        || o.name == "E" && o.value == Some(OsStr::new(""))
+                let held = !changes.frees()
+                    && sign::take(&mut f, &disk, path).map_err(|e| in_use(name, path, e, out))?;
+                let mut act = |f: &mut File| {
+                    if held {
+                        // Another host can have changed it until now.
+                        disk = open(f, how)?;
+                    }
+                    apply(
+                        f,
+                        &mut disk,
+                        (name, path, mounted),
+                        (&p, &changes),
+                        &open,
+                        out,
+                    )
                 };
-                if has("l") {
-                    disk.header(out)?;
-                }
-                if disk.sb != before || name == "e2label" || !p.options.iter().all(idle) {
-                    let time = now()?;
-                    put32(&mut disk.sb, 48, time & 0xffff_ffff);
-                    disk.sb[0x274] = (time >> 32) as u8;
-                    disk.commit(&mut f, &before, log.as_mut())?;
-                }
-                if let Some(log) = log {
-                    log.finish(&mut f)?;
+                let done = act(&mut f);
+                if held {
+                    let released = sign::release(&mut f, path);
+                    done.and(released)?;
+                } else {
+                    done?;
                 }
             } else if name == "e2label" {
                 out.write_all(&displayed(field(&disk.sb[120..136])))?;
@@ -384,6 +378,87 @@ fn run(name: &str, version_line: &str, args: &[OsString], out: &mut impl Write) 
         "dumpe2fs" => dump::describe(&disk, &mut f, out, path, &shape),
         _ => disk.fragmentation(&mut f, out, path, value(&p, "c").map(number).transpose()?),
     }
+}
+
+/// Say that another host has a volume, and since when.
+fn in_use(name: &str, path: &OsStr, e: Error, out: &mut impl Write) -> Error {
+    let last = Busy::of(&e).map(Busy::last);
+    let wrong = Busy::of(&e).is_some_and(|busy| busy.why.contains("magic"));
+    let mut text = named_path(
+        &format!("{name}: {} while trying to open ", reason(&e)),
+        path,
+    );
+    match last {
+        Some(Ok(Some([host, device, time]))) => {
+            text.extend_from_slice(b"MMP check failed: If you are sure the filesystem is not in use on any node, run:\n");
+            text.extend(named_path("tune2fs -f -E clear_mmp ", path));
+            let last =
+                format!("\nMMP error info: node: {host}, device: {device}, updated: {time}\n");
+            text.extend_from_slice(last.as_bytes());
+        }
+        _ if wrong => {
+            text.extend_from_slice(b"MMP block magic is bad. Try to fix it by running:\n");
+            text.extend(named_path("e2fsck -f ", path));
+        }
+        _ => return open_failure(name, (path, None), e, out),
+    }
+    reported(text, 1)
+}
+fn named_path(before: &str, path: &OsStr) -> Vec<u8> {
+    [before.as_bytes(), path.as_bytes(), b"\n"].concat()
+}
+/// Make the changes that were asked for.
+fn apply(
+    f: &mut File,
+    disk: &mut Disk,
+    (name, path, mounted): (&str, &OsStr, bool),
+    (p, changes): (&Parsed<'_>, &tune::Changes),
+    open: &dyn Fn(&mut File, How) -> Result<Disk>,
+    out: &mut impl Write,
+) -> Result<()> {
+    let has = |s| p.options.iter().any(|o| o.name == s);
+    let how = How {
+        journal: true,
+        ..How::default()
+    };
+    let mut log = None;
+    if let Some(to) = value(p, "z") {
+        log = Some(Undo::begin(name, to, path, out)?);
+    }
+    if !mounted && disk.replay(f, log.as_mut(), changes, out)? {
+        *disk = open(f, how)?;
+    }
+    let before = disk.clone();
+    let work = changes.apply(disk, (path, mounted), out)?;
+    if work != check::Work::default() {
+        before.copies_of(f, &before.sb)?;
+        let done = check::rework(f, before.clone(), (&disk.sb, &work), log.as_mut());
+        if work.journal.is_some() {
+            writeln!(out, "{}", if done.is_ok() { "done" } else { "" })?;
+        }
+        done?;
+        *disk = open(f, how)?;
+    }
+    let before = before.sb;
+    // These change nothing, and the time of writing stays: a group
+    // that is there already, and no extended option.
+    let idle = |o: &bu_opt::OptionValue<'_>| {
+        matches!(o.name, "f" | "g" | "l" | "O" | "Q" | "z")
+            || o.name == "E" && o.value == Some(OsStr::new(""))
+    };
+    if has("l") {
+        disk.header(out)?;
+    }
+    if disk.sb != before || name == "e2label" || !p.options.iter().all(idle) {
+        let time = now()?;
+        put32(&mut disk.sb, 48, time & 0xffff_ffff);
+        disk.sb[0x274] = (time >> 32) as u8;
+        disk.commit(f, &before, log.as_mut())?;
+    }
+    if let Some(log) = log {
+        log.finish(f)?;
+    }
+    Ok(())
 }
 
 fn lost_found() -> Result<()> {

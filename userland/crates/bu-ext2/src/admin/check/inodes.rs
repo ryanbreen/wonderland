@@ -354,6 +354,13 @@ impl Volume<'_> {
                 });
                 self.fixed.claim(at, count, |_| {});
             }
+            let sign = self.disk.protected();
+            if let Some(at) = sign.filter(|at| span.contains(at)) {
+                self.blocks.claim(at, 1, |run| {
+                    twice.get_or_insert(run.start);
+                });
+                self.fixed.claim(at, 1, |_| {});
+            }
             // The room for more groups is no file's either.
             let room = first + count..(first + count + copies.reserved).min(span.end);
             if count > 0 && !room.is_empty() {

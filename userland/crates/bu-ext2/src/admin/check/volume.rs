@@ -176,6 +176,16 @@ pub(super) struct Volume<'a> {
     pub blank: Vec<std::ops::Range<usize>>,
     /// The journal was taken away, and a new one takes its place.
     pub remake_journal: bool,
+    /// The device with the journal, if that has one to itself: where it is said to be, and
+    /// as it was opened.
+    pub journal_path: Option<PathBuf>,
+    pub apart: Option<File>,
+    /// Files get their own copies of the blocks that they share by design.
+    pub unshare: bool,
+    /// The block that keeps two hosts apart is made again.
+    pub remake_sign: bool,
+    /// The device, as other hosts see who has it.
+    pub name: OsString,
     /// The inode of the journal, if it was damaged and is right in memory alone.
     pub journal_inode: Option<Vec<u8>>,
     /// The inode with the room for more groups is made again.
@@ -293,6 +303,11 @@ impl<'a> Volume<'a> {
             census: Census::default(),
             replaced: None,
             log: request.log,
+            remake_sign: false,
+            journal_path: request.journal,
+            apart: None,
+            unshare: request.unshare && disk.restrict() & SHARED_BLOCKS != 0,
+            name: request.name,
             was: disk.sb.clone(),
             f,
             table,

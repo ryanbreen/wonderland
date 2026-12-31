@@ -223,6 +223,10 @@ pub(in crate::admin) fn resize(f: &mut File, mut order: Order, out: &mut dyn Wri
         // Files can have other blocks for their trees after it, which count.
         return Err(super::unsupported("quota"));
     }
+    if loaded.disk.restrict() & SHARED_BLOCKS != 0 {
+        // A block that moves would have to move for all files that have it.
+        return Err(super::unsupported("shared_blocks"));
+    }
     let request = Request {
         log: order.log.take(),
         ..Request::new(Mode::Read, order.time)
@@ -287,6 +291,8 @@ struct Plan {
     clear: Blocks,
     /// The block with the list of the room for more groups.
     double: Option<usize>,
+    /// The block that keeps two hosts apart.
+    sign: Option<usize>,
     /// The blocks that may be taken.
     free: Vec<Range<usize>>,
 }
@@ -342,6 +348,16 @@ impl Volume<'_> {
             };
             plan.held.claim(at, 1, |_| {});
             plan.double = Some(at);
+        }
+        if let Some(was) = plan.sign {
+            let mut at = was;
+            if plan.clear.has(at) {
+                at = self.fresh(1)?.start;
+                self.copy(was, at, 1);
+                put32(&mut self.disk.sb, 0x168, at & 0xffff_ffff);
+                put32(&mut self.disk.sb, 0x16c, at >> 32);
+            }
+            plan.held.claim(at, 1, |_| {});
         }
         if blocked {
             self.move_blocks(&mut plan, new.blocks)?;
@@ -481,8 +497,13 @@ impl Volume<'_> {
                 free.push(span.start + run.start..span.start + run.end);
             });
         }
+        let sign = self.disk.protected().filter(|&at| held.has(at));
+        if let Some(at) = sign {
+            held.remove(at..at + 1);
+        }
         Ok(Plan {
             places,
+            sign,
             double: self.double(&held)?.inspect(|&at| held.remove(at..at + 1)),
             held,
             clear,

@@ -4,9 +4,10 @@
 //! kernel.org ext4 documentation describes them.
 use super::super::files::has_extents;
 use super::super::header::date;
+use super::super::layout::SHARED_BLOCKS;
 
 use super::super::*;
-use super::maps::{seek, KIND, USED};
+use super::maps::{seek, Blocks, KIND, USED};
 use super::volume::Volume;
 use super::{Halt, Mode, Problem};
 use std::collections::{BTreeMap, BTreeSet};
@@ -261,6 +262,16 @@ impl Volume<'_> {
     /// List the inodes that use blocks which something else uses too, and give
     /// each of them a copy.
     fn claimed_twice(&mut self) -> Result<()> {
+        if self.disk.restrict() & SHARED_BLOCKS != 0 && !self.unshare {
+            // Files may share theirs, but not those of the filesystem.
+            let mut wrong = Blocks::new(self.disk.first, self.disk.per, self.disk.count);
+            for run in self.twice.within(self.disk.first..self.disk.blocks) {
+                for own in self.fixed.within(run) {
+                    wrong.claim(own.start, own.len(), |_| {});
+                }
+            }
+            self.twice = wrong;
+        }
         if self.twice.len() == 0 {
             return Ok(());
         }
@@ -355,6 +366,13 @@ impl Volume<'_> {
         if need > self.room() && !self.looks() && !quiet {
             return Err(self.no_room(need)?);
         }
+        if self.unshare && self.looks() {
+            // It is asked whether there is room.
+            if need > self.room() {
+                self.no_room(need)?;
+            }
+            return Ok(());
+        }
         self.owed = need;
         for user in 0..claimants.len() {
             self.reconcile(&claimants, user, &mut segments)?;
@@ -403,7 +421,7 @@ impl Volume<'_> {
         if !open {
             return self.told("Multiply-claimed blocks already reassigned or cloned.\n");
         }
-        if self.ask(Problem::new("").after("").clone_blocks().stop())? {
+        if self.unshare || self.ask(Problem::new("").after("").clone_blocks().stop())? {
             let Some(lost) = self.unreadable(&parts, segments)? else {
                 self.tally.hidden = true;
                 return Ok(());

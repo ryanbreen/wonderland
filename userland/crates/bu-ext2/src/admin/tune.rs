@@ -2,10 +2,9 @@
 //! of it repeats.
 use super::check::Work;
 use super::layout::{
-    CASEFOLD, GROUP_SUMS, JOURNAL_DEVICE, MMP, NEEDS_RECOVERY, SEED, STABLE_INODES, WIDE,
+    CASEFOLD, GROUP_SUMS, JOURNAL_DEVICE, NEEDS_RECOVERY, SEED, STABLE_INODES, WIDE,
 };
 use super::*;
-use std::os::unix::ffi::OsStringExt;
 mod features;
 use features::Wanted;
 
@@ -135,6 +134,11 @@ impl Changes {
             label: Some(label.as_bytes().into()),
             ..Self::default()
         }
+    }
+    /// Whether a person says that no other host has the volume.
+    pub(super) fn frees(&self) -> bool {
+        let options = self.extended.as_deref().and_then(OsStr::to_str);
+        options.is_some_and(|options| options.split(',').any(|item| item == "clear_mmp"))
     }
     pub(super) fn parse(p: &Parsed<'_>) -> Result<Self> {
         let mut changes = Self::default();
@@ -467,7 +471,9 @@ fn extend(disk: &mut Disk, options: &OsStr, out: &mut impl Write) -> Result<()> 
         let shown = spelled(value.unwrap_or_default().as_bytes());
         let missing = || wrong(String::new());
         match name {
-            "clear_mmp" | "orphan_file_size" => {
+            // This was done before anything else.
+            "clear_mmp" => {}
+            "orphan_file_size" => {
                 return Err(refused(format!("option -E {name} is not supported")));
             }
             "stride" => {
@@ -573,21 +579,11 @@ fn extend(disk: &mut Disk, options: &OsStr, out: &mut impl Write) -> Result<()> 
 
 impl Disk {
     /// Refuse a disk whose superblock is not safe to change on its own.
-    pub(super) fn changeable(&self, path: &OsStr) -> Result<()> {
+    pub(super) fn changeable(&self) -> Result<()> {
         if self.incompat() & JOURNAL_DEVICE != 0 {
             return Err(reported(b"Cannot modify a journal device.\n".to_vec(), 1));
         }
         self.writable()?;
-        let refuse = |why: &str| {
-            let mut text = b"cannot change ".to_vec();
-            text.extend_from_slice(path.as_bytes());
-            text.extend_from_slice(why.as_bytes());
-            let text = OsString::from_vec(text);
-            Err(refused(text.to_string_lossy()))
-        };
-        if self.incompat() & MMP != 0 {
-            return refuse(": multiple mount protection (the mmp feature) is not supported");
-        }
         Ok(())
     }
     /// Write what the journal holds to its place, or else the superblock of old would

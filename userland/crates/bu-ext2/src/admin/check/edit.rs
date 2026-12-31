@@ -551,6 +551,9 @@ impl<'a> Editor<'a> {
 /// The descriptors of a volume that can be changed as it is.
 fn changeable(f: &mut File, disk: &Disk) -> Result<Vec<u8>> {
     understood(&disk.sb)?;
+    if disk.restrict() & SHARED_BLOCKS != 0 {
+        return refuse("files share blocks: run e2fsck -E unshare_blocks first");
+    }
     if disk.incompat() & NEEDS_RECOVERY != 0 {
         return refuse(
             "the journal holds changes that are not in their places yet: run e2fsck first",

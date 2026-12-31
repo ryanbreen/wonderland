@@ -9,7 +9,7 @@ mod crc;
 mod hash;
 mod make;
 pub use admin::{admin, feature, history, mount_options, now, spelled, unwritten};
-pub use admin::{check, visible, Damaged, Event, Halt, Mode, Problem, Report, Request, Undo};
+pub use admin::{check, visible, Busy, Damaged, Event, Halt, Mode, Problem, Report, Request, Undo};
 use bu_uuid::Uuid;
 pub use contents::{contents, unread};
 pub use make::{erase, feature as features, Erased, Format, Ground, Medium, Plan, Source, Stats};
