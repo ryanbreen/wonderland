@@ -381,7 +381,7 @@ numfmt	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	u
 objcopy	GNU Binutils	2.44	binutils 2.44-3	37	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 objdump	GNU Binutils	2.44	binutils 2.44-3	47	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 od	GNU Coreutils	9.7	coreutils 9.7-3	35	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-openssl	OpenSSL	3.5.10	openssl 3.5.10-1~deb13u1	731	https://openssl-library.org/news/	unknown	0	macos 1 (unknown)	3.5.10	openssl 3.5.10-1~deb13u1	same
+openssl	OpenSSL	3.5.10	openssl 3.5.10-1~deb13u1	855	https://openssl-library.org/news/	unknown	0	macos 1 (unknown)	3.5.10	openssl 3.5.10-1~deb13u1	same
 openvt	kbd	none	none	0	https://www.kernel.org/pub/linux/utils/kbd/	unknown	6	none	2.7.1	kbd 2.7.1-2	not compared
 parted	GNU Parted	3.6	parted 3.6-5+deb13u1	119	https://ftp.gnu.org/gnu/parted/	unknown	25	none	3.6	parted 3.6-5+deb13u1	same
 partprobe	GNU Parted	3.6	parted 3.6-5+deb13u1	6	https://ftp.gnu.org/gnu/parted/	unknown	1	none	3.6	parted 3.6-5+deb13u1	same
@@ -508,7 +508,7 @@ ssh-agent	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	6	https://www.openssh
 ssh-copy-id	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keygen	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	49	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keyscan	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
-sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 6 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
+sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 5 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same
 stat	GNU Coreutils	9.7	coreutils 9.7-3	21	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 stdbuf	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

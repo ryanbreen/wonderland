@@ -4015,6 +4015,14 @@ openssl genpkey \-algorithm EC \-pkeyopt ec_paramgen_curve:P\-256 \-out key.pem
 openssl req \-new \-key key.pem \-out request.pem \-subj /CN=www.example.com
 .EE
 .PP
+Ask one that speaks CMP, with the password that it gave you, and later renew that certificate.
+.EX
+openssl cmp \-cmd ir \-server http://ca.example.com:8080/pkix \-ref 1234 \-secret file:secret.txt \e
+    \-newkey key.pem \-subject /CN=www.example.com \-certout cert.pem
+openssl cmp \-cmd kur \-server http://ca.example.com:8080/pkix \-trusted ca.pem \-cert cert.pem \e
+    \-key key.pem \-newkey new\-key.pem \-certout new\-cert.pem
+.EE
+.PP
 See what a certificate says, and whether it ends within 30 days.
 .EX
 openssl x509 \-in cert.pem \-noout \-text

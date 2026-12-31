@@ -90,6 +90,11 @@ these forms comes from runs of Debian's programs, as [docs/file-formats.md](docs
 files (`ssh-keygen -Y`) come from a published draft, draft-josefsson-sshsig-format. Debian's `ssh-copy-id` is a script.
 The agents that write ours did not read it. A checker saw a part of it later, as told above.
 
+`openssl` is written from the standards that its code names, their published vectors, the manual pages, and runs
+of Debian's program. Two tables have words that are not in the standards or the manual pages: the
+numbers and reasons that `errstr` shows (`userland/openssl/src/errors.txt`) were asked for one by one from
+Debian's program, and the names that `list` shows (`userland/openssl/src/lists.txt`) are those that it prints.
+
 ## Black-box references
 
 A reference program is used as a black box: it is run, and its output is recorded.
@@ -120,25 +125,25 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 20,193 cases. bcapture records the 18,277 marked
-`"source":"gnu"`, and the 1,916 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 20,317 cases. bcapture records the 18,355 marked
+`"source":"gnu"`, and the 1,962 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 19,496 rows, for 625 commands.
+The ORACLE files hold 19,620 rows, for 625 commands.
 
-- 19,354 rows name a pinned reference program:
-  - 19,353 by a container image's SHA-256 ID (`sha256:...`);
+- 19,478 rows name a pinned reference program:
+  - 19,477 by a container image's SHA-256 ID (`sha256:...`);
   - 1 by a Homebrew package.
 
-  1,134 of these rows carry a `manual:` note: bcapture did not record the case, and
-  the note says why. The other 18,220 name the reference without a note.
+  1,180 of these rows carry a `manual:` note: bcapture did not record the case, and
+  the note says why. The other 18,298 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 26 of 19,496 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
+- 26 of 19,620 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
   `ed`, `funzip`, `unzip`, `vi`, and `zip`), name the reference `none`. They are
   Breenix-only cases with no reference golden, so their goldens are not a reference's
   output. 26 of 26 say why after `manual:`.
 
-733 of 20,193 cases have no ORACLE row (733 of the 1,916 marked `manual`).
+733 of 20,317 cases have no ORACLE row (733 of the 1,962 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

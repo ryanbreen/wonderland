@@ -4,10 +4,10 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [855 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [855 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
-> **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Commands](#commands) · [Configuration](#configuration) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files-1) · [Limits](#limits) · [Related](#related)
 
@@ -26,6 +26,15 @@ Ask an authority for a certificate.
 ```sh
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out key.pem
 openssl req -new -key key.pem -out request.pem -subj /CN=www.example.com
+```
+
+Ask one that speaks CMP, with the password that it gave you, and later renew that certificate.
+
+```sh
+openssl cmp -cmd ir -server http://ca.example.com:8080/pkix -ref 1234 -secret file:secret.txt \
+    -newkey key.pem -subject /CN=www.example.com -certout cert.pem
+openssl cmp -cmd kur -server http://ca.example.com:8080/pkix -trusted ca.pem -cert cert.pem \
+    -key key.pem -newkey new-key.pem -certout new-cert.pem
 ```
 
 See what a certificate says, and whether it ends within 30 days.
