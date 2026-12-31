@@ -368,6 +368,39 @@ fn each_form_of_a_file_gives_the_same_messages() {
 }
 
 #[test]
+fn seals_are_in_their_order() {
+    let folder = Folder::new("seals");
+    let sealed = |seals: &[(u64, u64)], told: u64| {
+        let mut bytes = write(&some(3), 0);
+        let get =
+            |bytes: &[u8], at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        for &(number, epoch) in seals {
+            bytes.resize(bytes.len().next_multiple_of(8), 0);
+            let at = bytes.len() as u64;
+            bytes.extend([7, 64, number, epoch].map(u64::to_le_bytes).concat());
+            bytes.extend([5; 32]);
+            let end = (bytes.len() - HEADER) as u64;
+            for (place, number) in [(96, end), (136, at), (144, get(&bytes, 144) + 1)] {
+                bytes[place..place + 8].copy_from_slice(&number.to_le_bytes());
+            }
+        }
+        bytes[8] |= 1;
+        bytes[224..232].copy_from_slice(&told.to_le_bytes());
+        let path = folder.file("one.journal", &bytes);
+        verify(&mut File::open(&path).unwrap()).unwrap()
+    };
+    assert_eq!(sealed(&[(1, 0), (2, 0), (3, 5)], 3), None);
+    for (seals, told) in [
+        (&[(1, 0), (1, 1)][..], 2),
+        (&[(2, 0), (1, 1)], 2),
+        (&[(1, 3), (2, 2)], 2),
+        (&[(1, 0)], 2),
+    ] {
+        assert!(sealed(seals, told).is_some(), "{seals:?}");
+    }
+}
+
+#[test]
 fn a_file_that_grows_is_followed() {
     let folder = Folder::new("grows");
     let messages = some(40);

@@ -82,6 +82,6 @@ Which journal:
       --version
 
 Refused:
-      --setup-keys, --interval=TIME, --force, --verify-key=KEY  there are no seals here
+      --setup-keys, --interval=TIME, --force, --verify-key=KEY  no seals
       --image=FILE, --image-policy=TEXT  mount the image, and use --root
 ";

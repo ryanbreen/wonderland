@@ -362,7 +362,12 @@ fn options(args: &[OsString]) -> Did<Options> {
                 // These are for programs, which want no hints.
                 o.quiet |= matches!(
                     form,
-                    Form::Export | Form::Json | Form::JsonPretty | Form::JsonSse | Form::JsonSeq | Form::Cat
+                    Form::Export
+                        | Form::Json
+                        | Form::JsonPretty
+                        | Form::JsonSse
+                        | Form::JsonSeq
+                        | Form::Cat
                 );
             }
             "output-fields" => {
@@ -397,7 +402,8 @@ fn options(args: &[OsString]) -> Did<Options> {
             }
             "verify-key" => {
                 return fail(format!(
-                    "{NAME}: no --verify-key: this one checks that files are whole, and not their seals"
+                    "{NAME}: no --verify-key: how the keys follow from it is in no published \
+                     description, so --verify checks that files are whole, and not their seals"
                 ))
             }
             // Only --setup-keys asks for it.
@@ -572,7 +578,7 @@ fn run(o: &Options) -> Result<u8, Error> {
     match o.what {
         Do::Keys => {
             fail::<u8>(format!(
-                "{NAME}: no --setup-keys: this one makes no keys, and files are not sealed without them"
+                "{NAME}: no --setup-keys: how sealing keys are made is in no published description"
             ))?;
         }
         Do::ListCatalog | Do::DumpCatalog => return catalog::list(o),

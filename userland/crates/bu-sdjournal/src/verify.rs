@@ -34,7 +34,7 @@ fn repeated(difference: u64, hashes: &[u64]) -> bool {
     reduce(difference, &basis) == 0
 }
 
-/// What is wrong with a file, and where. None if it is whole.
+/// What is wrong with a file, and where. The seals of a sealed file are not checked, which takes the key. None if it is whole.
 pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
     let mut data: HashMap<u64, Data> = HashMap::new();
     let mut entries = Vec::new();
@@ -42,6 +42,7 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
     let mut wrong = None;
     let mut tail = 0;
     let mut number = 0;
+    let mut seal = (0, 0);
     let walked = file.objects(&mut |file, at, kind, _| {
         tail = at;
         counts[usize::from(kind).min(7)] += 1;
@@ -80,7 +81,13 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
                     None
                 }
             }),
-            DATA_TABLE | FIELD_TABLE | ARRAY | TAG => Ok(None),
+            // Whether a seal is genuine takes its key. That none is left out can be seen without.
+            TAG => file.seal(at).map(|(number, epoch)| {
+                let before = std::mem::replace(&mut seal, (number, epoch));
+                (number <= before.0 || epoch < before.1)
+                    .then(|| "the seals are not in their order".into())
+            }),
+            DATA_TABLE | FIELD_TABLE | ARRAY => Ok(None),
             _ => Ok(Some("an object of an unknown kind".into())),
         };
         wrong = found
@@ -105,6 +112,7 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         ("messages", Some(header.entries), counts[usize::from(ENTRY)]),
         ("values", header.data, counts[usize::from(DATA)]),
         ("fields", header.fields, counts[usize::from(FIELD)]),
+        ("seals", header.tags, counts[usize::from(TAG)]),
         ("lists", header.arrays, counts[usize::from(ARRAY)]),
     ];
     for (name, said, found) in said {

@@ -3,7 +3,7 @@
 use super::{fail, filter, Do, Error, Options};
 use crate::{safe, Lines};
 use bu_sdjournal::{
-    file::{Header, COMPATIBLE, INCOMPATIBLE},
+    file::{Header, COMPATIBLE, INCOMPATIBLE, SEALED},
     hex, verify as check, Form, Id, Journal,
 };
 use std::io::{self, IsTerminal};
@@ -191,6 +191,13 @@ pub fn verify(journal: &mut Journal) -> u8 {
     for file in journal.files() {
         let path = super::shown(&file.path);
         match check(file) {
+            Ok(None) if file.header.compatible & SEALED != 0 => {
+                bu_sys::eprintln!(
+                    "Journal file {path} is whole, but it is sealed, and seals are not checked here."
+                );
+                bu_sys::eprintln!("FAIL: {path} (Required key not available)");
+                status = 1;
+            }
             Ok(None) => bu_sys::eprintln!("PASS: {path}"),
             Ok(Some((at, text))) => {
                 let all = file.header.size.saturating_add(file.header.arena).max(1);
