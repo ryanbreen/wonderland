@@ -563,7 +563,10 @@ fn others(options: &[&[u8]], db: &str, keys: &[&[u8]], out: &mut impl Write) -> 
             }
             Ok(None) => status = 2,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
-            Err(e) => return Some(Err(e)),
+            Err(e) => {
+                bu_sys::eprintln!("getent: The system's own getent gave no answer: {}", bu_diag::file_error(&e));
+                return Some(Ok(1));
+            }
         }
     }
     Some(Ok(status))
