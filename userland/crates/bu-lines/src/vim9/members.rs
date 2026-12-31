@@ -589,6 +589,12 @@ impl Compiler<'_> {
         }
         Ok(value)
     }
+    /// What is only an error when it runs.
+    fn fails_there(&mut self, error: String) -> Typed {
+        self.editor.detail.clear();
+        let code = Expr::Fail(crate::functions::WHOLE, error.into_bytes());
+        Typed::new(code, Type::Any)
+    }
     /// The value of the name after the one of an import.
     fn exported(&mut self, import: &Rc<Import>, name: &[u8]) -> Result<Typed> {
         if !matches!(self.rest(), [b'.', b, ..] if is_word(b)) {
@@ -613,20 +619,37 @@ impl Compiler<'_> {
             let whole = [&prefix[..], &member].concat();
             return Ok(Typed::new(Expr::Named(whole), Type::Any));
         }
-        let late = import.prefix.as_ref().filter(|_| import.early.get());
-        let entry = match (self.editor.exported_by(import, &member, self.out), late) {
-            (Err(_), Some(prefix)) if self.editor.detail.starts_with(b"E1048:") => {
+        if import.script.get() == 0 && !self.loose() && self.starts(b"(") {
+            return Ok(Typed::new(Expr::There(import.clone(), member), Type::Any));
+        }
+        let entry = self.editor.exported_by(import, &member, self.out);
+        let missing = entry.is_err() && self.editor.detail.starts_with(b"E1048:");
+        let hidden = entry.is_err() && self.editor.detail.starts_with(b"E1049:");
+        let called = self.starts(b"(");
+        let entry = match &import.prefix {
+            _ if !import.early.get() => entry?,
+            Some(prefix) if missing => {
                 // It may be there when this runs.
                 let whole = [&prefix[..], &member].concat();
-                if self.starts(b"(") {
+                if called {
                     return Ok(Typed::new(Expr::Named(whole), Type::Any));
                 }
                 let error = format!("E1048: Item not found in script: {}", shown(&whole));
-                self.editor.detail.clear();
-                let code = Expr::Fail(crate::functions::WHOLE, error.into_bytes());
-                return Ok(Typed::new(code, Type::Any));
+                return Ok(self.fails_there(error));
             }
-            (entry, _) => entry?,
+            None if missing => {
+                return Ok(self.fails_there(match called {
+                    true => format!("E117: Unknown function: <SNR>_{}", shown(&member)),
+                    false => format!("E121: Undefined variable: {}", shown(&member)),
+                }));
+            }
+            // Measured: whether the script exports a function is not asked then.
+            None if hidden && called => {
+                let script = self.editor.nine.scripts.get(&import.script.get());
+                let entry = script.and_then(|scope| scope.names.borrow().get(&member).cloned());
+                entry.ok_or(crate::functions::WHOLE)?
+            }
+            _ => entry?,
         };
         Ok(match entry {
             Entry::Var(var) => {
@@ -789,6 +812,26 @@ impl Compiler<'_> {
                 }
             }
         })
+    }
+    /// Fail if a comma stands where a type in < and > ends. Measured: a script and what a function
+    /// returns look at that before the names of the types.
+    pub(super) fn one_kind(&mut self) -> Result<()> {
+        let (rest, mut at, mut depth) = (self.rest(), 0, 0);
+        loop {
+            at += rest[at..].iter().take_while(|b| is_word(b)).count();
+            if !rest[at..].starts_with(b"<") {
+                break;
+            }
+            (at, depth) = (at + 1, depth + 1);
+        }
+        while depth > 0 && rest[at..].starts_with(b">") {
+            (at, depth) = (at + 1, depth - 1);
+        }
+        if depth > 0 && rest[at..].starts_with(b",") {
+            self.go(at);
+            return self.fail_here("E488: Trailing characters: ");
+        }
+        Ok(())
     }
     /// The type between < and >.
     fn inner_kind(&mut self, of: &str) -> Result<Type> {

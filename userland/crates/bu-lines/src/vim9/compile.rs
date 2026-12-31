@@ -491,6 +491,7 @@ impl<'a> Compiler<'a> {
         }
         self.blank_after(":")?;
         self.blanks();
+        self.one_kind()?;
         Ok(Some(self.kind()?))
     }
     pub(super) fn signature_of(taken: &[Taken], rest: bool, returns: Type) -> Signature {

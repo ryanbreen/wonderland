@@ -131,6 +131,7 @@ use std::{
 };
 pub use tags::{TagStack, Tags};
 pub use texts::name_escaped;
+pub use vim9::ALREADY;
 
 type Result<T> = std::result::Result<T, &'static str>;
 /// A line, and a column if one is known.

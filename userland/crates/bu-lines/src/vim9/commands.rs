@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     script::{ends_there, marker_of},
+    settings::takes_function,
     value::Value,
     Result,
 };
@@ -769,7 +770,13 @@ impl Compiler<'_> {
     fn option_goal(&mut self) -> Result<(Goal, Type)> {
         let count = self.older_length();
         let whole = self.rest()[..count].to_vec();
-        let value = self.path()?;
+        let mut value = self.path()?;
+        let name = whole.strip_prefix(b"&").unwrap_or_default();
+        let name = name.strip_prefix(b"g:").unwrap_or(name);
+        // Vim's reference manual, option-value-function.
+        if takes_function(name.strip_prefix(b"l:").unwrap_or(name)) {
+            value.kind = Type::Any;
+        }
         let goal = Goal {
             target: Target::Older(whole),
             check: None,
@@ -1180,6 +1187,9 @@ impl Compiler<'_> {
         if self.reads(b":") {
             self.blank_after(":")?;
             self.blanks();
+            if self.loose() {
+                self.one_kind()?;
+            }
             kind = Some(self.kind()?);
             if let Some(Type::Void) = kind {
                 return self.fail("E1330: Invalid type used in variable declaration: void");

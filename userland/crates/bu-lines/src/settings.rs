@@ -739,6 +739,10 @@ const CALLS: &[&str] = &[
     "tagfunc",
     "thesaurusfunc",
 ];
+/// Whether an option takes a function.
+pub(crate) fn takes_function(name: &[u8]) -> bool {
+    lookup(name).is_some_and(|(name, ..)| CALLS.contains(&name))
+}
 /// So many pieces of code the sandbox can give them.
 const MOST_BOXED: usize = 10_000;
 
@@ -2051,6 +2055,13 @@ impl Editor {
                 // Measured: the name of a function stays as it was typed.
                 true => self.hold_as(key, &value, Value::Text(whole)),
                 false => value = whole,
+            }
+        }
+        let made = [&b"function("[..], b"funcref("];
+        if CALLS.contains(&key) && made.iter().any(|start| value.starts_with(start)) {
+            // One that is only there for the script is found now.
+            if let Ok(callee) = self.whole_value(&value, &mut std::io::sink()) {
+                self.hold_as(key, &value, callee);
             }
         }
         let missing = match key {

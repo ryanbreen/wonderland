@@ -109,6 +109,8 @@ pub(crate) enum Expr {
     Length(Box<Expr>),
     CallNamed(Vec<u8>, Vec<Expr>),
     CallValue(Box<Expr>, Vec<Expr>),
+    /// A function of a script that is only read when it is called.
+    There(Rc<super::scopes::Import>, Vec<u8>),
     /// A method of an object by its place in the class, or by its name.
     Method(Box<Expr>, usize, Vec<Expr>),
     NamedMethod(Box<Expr>, Vec<u8>, Vec<Expr>),

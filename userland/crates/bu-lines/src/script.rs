@@ -9,7 +9,6 @@ use super::{
         defines, word_of, Lines, Made, Turn, ARGUMENT_REQUIRED, WHOLE, WRONG_ARGUMENT,
     },
     more, read_line, seen,
-    startup::Source,
     value::{fits, List, Special, Value},
     Editor, Input, Result, WRITE,
 };
@@ -1968,18 +1967,25 @@ impl Editor {
     /// What led to the command that runs, as v:throwpoint and <stack> say it: the command line,
     /// events, files, and functions. Measured.
     pub(crate) fn trace(&self) -> Vec<u8> {
+        self.steps(true)
+    }
+    /// The same without the command line, and with the line of each step, for an error's place.
+    pub(crate) fn chain(&self) -> Vec<u8> {
+        self.steps(false)
+    }
+    fn steps(&self, whole: bool) -> Vec<u8> {
         let early = self
             .sources
             .first()
             .is_some_and(|source| source.name == super::startup::BEFORE);
         let line = |name: &[u8]| (Link::Line, name.to_vec(), 0);
         let mut steps = Vec::new();
-        if early {
+        if early && whole {
             steps.push(line(b"pre-vimrc command line"));
-        } else if self.caller.is_some() {
+        } else if self.caller.is_some() && whole {
             steps.push(line(b"command line"));
         }
-        for source in &self.sources[usize::from(early)..] {
+        for source in &self.sources[usize::from(early && whole)..] {
             let event = source
                 .name
                 .windows(14)
@@ -2009,31 +2015,7 @@ impl Editor {
         }
         place
     }
-    /// The files and the functions whose commands run.
-    pub(crate) fn chain(&self) -> Vec<u8> {
-        let mut place = Vec::new();
-        let mut before = None;
-        for (
-            i,
-            Source {
-                name,
-                row,
-                function,
-                ..
-            },
-        ) in self.sources.iter().enumerate()
-        {
-            if *function && before != Some(true) {
-                place.extend(b"function ");
-            }
-            before = Some(*function);
-            place.extend_from_slice(name);
-            if i + 1 < self.sources.len() {
-                place.extend(format!("[{row}]..").bytes());
-            }
-        }
-        place
-    }
+
     /// The commands of a loop or a function that a person types, or a script of ex -s has, up to
     /// its end: all its lines, or None if the line has all of it.
     /// If the input ends before the block does, that is all of it, and what is missing is said.

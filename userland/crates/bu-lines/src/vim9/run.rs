@@ -6,7 +6,7 @@ use super::{
     code::{
         Closure, Code, Def, Expr, Found, Goal, Order, Part, Says, State, Step, Target, Try, What,
     },
-    scopes::Scope,
+    scopes::{Entry, Import, Scope},
     types::Type,
     Slot, ALREADY,
 };
@@ -726,8 +726,30 @@ impl<'a> Machine<'a> {
                 value.lock(true, 100)?;
                 value
             }
+            Expr::There(import, name) => self.called_there(import, name)?,
             Expr::Fail(error, about) => return self.blame(about, error),
         })
+    }
+    /// A function of a script that is read now.
+    fn called_there(&mut self, import: &Import, name: &[u8]) -> Result<Value> {
+        let entry = self.outside(|editor, out| editor.exported_by(import, name, out));
+        let known = match &entry {
+            Ok(entry) => Some(entry.clone()),
+            Err(_) => {
+                let script = self.editor.nine.scripts.get(&import.script.get());
+                script.and_then(|scope| scope.names.borrow().get(name).cloned())
+            }
+        };
+        match (known, entry) {
+            // Measured: whether the script exports a function is not asked.
+            (Some(Entry::Function(def)), _) => Ok(super::value_of(&def, Rc::default(), None)),
+            (Some(Entry::Var(var)), Ok(_)) => Ok(var.slot.borrow().clone()),
+            (_, Err(error)) if !self.editor.detail.starts_with(b"E104") => Err(error),
+            _ => {
+                let name = String::from_utf8_lossy(name).into_owned();
+                self.fail(format!("E117: Unknown function: <SNR>_{name}"))
+            }
+        }
     }
     /// The place of a variable that a function in this one uses.
     fn slot(&self, code: &Expr) -> Slot {

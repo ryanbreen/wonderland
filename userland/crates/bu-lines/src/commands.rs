@@ -682,7 +682,8 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         if self.options.ex && self.buffer.is_empty() {
-            return Err(EMPTY);
+            // Measured: in Vim9 script that is no error.
+            return if self.speaks_new() { Ok(()) } else { Err(EMPTY) };
         }
         self.buffer.check(lo, hi)?;
         self.warn_read_only();

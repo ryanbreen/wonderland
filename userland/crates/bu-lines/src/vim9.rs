@@ -43,7 +43,7 @@ use types::Signature;
 pub(crate) use types::{Alias, Type};
 
 /// The error was said where it happened, and what led there only ends.
-pub(crate) const ALREADY: &str = "The error was said";
+pub const ALREADY: &str = "The error was said";
 
 /// What the editor knows of this language.
 #[derive(Default)]
@@ -219,6 +219,13 @@ impl Editor {
     pub(crate) fn is_own_name(&self, name: &[u8]) -> bool {
         let found = self.nine.active.as_ref().and_then(|scope| scope.find(name));
         matches!(found, Some(Entry::Var(_)))
+    }
+    /// The number of the language of a script, as scriptversion of maparg() says it.
+    pub(crate) fn language_of(&self, script: usize) -> i64 {
+        match self.nine.scripts.contains_key(&script) {
+            true => 999_999,
+            false => 1,
+        }
     }
     /// Whether the commands that run now are of this language.
     pub(crate) fn speaks_new(&self) -> bool {
