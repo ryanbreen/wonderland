@@ -3,6 +3,9 @@ use super::*;
 #[test]
 fn help_lists_every_option() {
     assert_eq!(bu_opt::unlisted(OPTIONS, HELP), Vec::<String>::new());
+    let table: Vec<_> = OPTIONS.iter().chain(systemd::MORE).copied().collect();
+    let missing = bu_opt::unlisted(&table, systemd::help::HELP);
+    assert_eq!(missing, Vec::<String>::new());
 }
 
 #[test]

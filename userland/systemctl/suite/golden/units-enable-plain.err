@@ -1,0 +1,8 @@
+None of these units has a line in its [Install] section that says what to do
+(WantedBy=, RequiredBy=, UpheldBy=, Alias=, or Also=, and for a template
+DefaultInstance=), so there is nothing to enable or disable. Such a unit starts
+when another one asks for it:
+- by a link in the .wants/, .requires/, or .upholds/ directory of that unit
+- as a dependency of it
+- through its socket, path, or timer, over D-Bus, or from a udev rule
+- in case of a template, under the name of an instance

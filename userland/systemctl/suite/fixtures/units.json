@@ -1,0 +1,195 @@
+{
+ "entries": [
+  {
+   "kind": "directory",
+   "path": "usr"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/multi-user.target",
+   "text": "[Unit]\nDescription=Many users\nAllowIsolate=yes\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/graphical.target",
+   "text": "[Unit]\nDescription=A desktop\nAllowIsolate=yes\nWants=multi-user.target\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/rescue.target",
+   "text": "[Unit]\nAllowIsolate=yes\n[Install]\nAlias=rescue-me.target\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/web.service",
+   "text": "[Unit]\nDescription=A web server\n[Service]\nExecStart=/usr/sbin/web\n[Install]\nWantedBy=multi-user.target\nAlias=www.service httpd.service\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/ssh.service",
+   "text": "[Service]\nExecStart=/usr/sbin/sshd -D\n[Install]\nWantedBy=multi-user.target\nAlias=sshd.service\nAlso=ssh.socket\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/ssh.socket",
+   "text": "[Socket]\nListenStream=22\n[Install]\nWantedBy=sockets.target\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/plain.service",
+   "text": "[Service]\nExecStart=/usr/sbin/plain\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/only-also.service",
+   "text": "[Service]\nExecStart=/usr/sbin/also\n[Install]\nAlso=batch.timer\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/batch.service",
+   "text": "[Service]\nExecStart=/usr/sbin/batch\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/batch.timer",
+   "text": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/getty@.service",
+   "text": "[Service]\nExecStart=/sbin/agetty %I\n[Install]\nWantedBy=getty.target\nDefaultInstance=tty1\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/job@.service",
+   "text": "[Service]\nExecStart=/sbin/job %i\n[Install]\nWantedBy=multi-user.target\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/need.service",
+   "text": "[Service]\nExecStart=/usr/sbin/need\n[Install]\nRequiredBy=web.service\nUpheldBy=ssh.service\nWantedBy=%N-more.target\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/vendor.service",
+   "text": "[Service]\nExecStart=/usr/sbin/vendor\n[Install]\nWantedBy=multi-user.target\n"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system/vendor.service.d"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/vendor.service.d/10-lib.conf",
+   "text": "[Service]\nNice=5\n"
+  },
+  {
+   "kind": "directory",
+   "path": "etc"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system/vendor.service.d"
+  },
+  {
+   "kind": "file",
+   "path": "etc/systemd/system/vendor.service.d/20-own.conf",
+   "text": "[Service]\nNice=6\n"
+  },
+  {
+   "kind": "file",
+   "path": "etc/systemd/system/own.service",
+   "text": "[Service]\nExecStart=/usr/sbin/own\n[Install]\nWantedBy=multi-user.target\n"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system/own.service",
+   "text": "[Service]\nExecStart=/usr/sbin/old\n[Install]\nWantedBy=multi-user.target\n"
+  },
+  {
+   "kind": "directory",
+   "path": "srv"
+  },
+  {
+   "kind": "file",
+   "path": "srv/linked.service",
+   "text": "[Service]\nExecStart=/srv/linked\n[Install]\nWantedBy=multi-user.target\n"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/system-preset"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/system-preset/50-most.preset",
+   "text": "# What starts here.\nenable web.*\nenable getty@.service tty1 tty2\ndisable ssh*\nignore own.service\n"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system-preset"
+  },
+  {
+   "kind": "file",
+   "path": "etc/systemd/system-preset/00-own.preset",
+   "text": "enable batch.timer\n"
+  },
+  {
+   "kind": "directory",
+   "path": "usr/lib/systemd/user"
+  },
+  {
+   "kind": "file",
+   "path": "usr/lib/systemd/user/music.service",
+   "text": "[Service]\nExecStart=/usr/bin/music\n[Install]\nWantedBy=default.target\n"
+  },
+  {
+   "kind": "symlink",
+   "path": "usr/lib/systemd/system/default.target",
+   "target": "graphical.target"
+  },
+  {
+   "kind": "directory",
+   "path": "etc/systemd/system/multi-user.target.wants"
+  },
+  {
+   "kind": "symlink",
+   "path": "etc/systemd/system/multi-user.target.wants/own.service",
+   "target": "/etc/systemd/system/own.service"
+  },
+  {
+   "kind": "symlink",
+   "path": "etc/systemd/system/multi-user.target.wants/vendor.service",
+   "target": "/usr/lib/systemd/system/vendor.service"
+  },
+  {
+   "kind": "symlink",
+   "path": "etc/systemd/system/masked.service",
+   "target": "/dev/null"
+  },
+  {
+   "kind": "symlink",
+   "path": "etc/systemd/system/other-name.service",
+   "target": "/usr/lib/systemd/system/web.service"
+  }
+ ]
+}

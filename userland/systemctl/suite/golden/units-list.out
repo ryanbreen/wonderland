@@ -1,0 +1,21 @@
+UNIT FILE          STATE    PRESET
+batch.service      static   -
+getty@.service     disabled enabled
+job@.service       disabled enabled
+masked.service     masked   enabled
+need.service       disabled enabled
+only-also.service  indirect enabled
+other-name.service alias    -
+own.service        enabled  ignored
+plain.service      static   -
+ssh.service        disabled disabled
+vendor.service     enabled  enabled
+web.service        indirect enabled
+ssh.socket         disabled disabled
+default.target     alias    -
+graphical.target   static   -
+multi-user.target  static   -
+rescue.target      disabled enabled
+batch.timer        disabled enabled
+
+18 unit files listed.

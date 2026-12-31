@@ -3,4 +3,6 @@ status-unknown	freebsd-unsupported	host lacks the facility
 status-unknown	linux-unsupported	host lacks the facility
 verb-unknown	macos-unsupported	host lacks the facility
 verb-unknown	freebsd-unsupported	host lacks the facility
-verb-unknown	linux-unsupported	host lacks the facility
+all-extra	linux-unsupported	host lacks the facility
+extra-option	linux-unsupported	host lacks the facility
+extra-word	linux-unsupported	host lacks the facility

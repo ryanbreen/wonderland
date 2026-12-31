@@ -2,7 +2,7 @@
 :	-
 @attribute	mode,ownership,timestamps,context,links,xattr,all
 @encoding	ascii,ebcdic,ibm,block,unblock,lcase,ucase,sparse,swab,sync,excl,nocreat,notrunc,noerror,fdatasync,fsync
-@entryform	short,short-full,short-iso,short-precise,short-unix,verbose,json,json-pretty,cat
+@entryform	short,short-full,short-iso,short-iso-precise,short-precise,short-monotonic,short-delta,short-unix,verbose,export,json,json-pretty,json-sse,json-seq,cat,with-unit
 @loglevel	emerg,alert,crit,err,warning,notice,info,debug
 @method	GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS
 @mountoption	defaults,ro,rw,exec,noexec,suid,nosuid,dev,nodev,auto,noauto,user,nouser,async,sync,atime,noatime,relatime,remount,bind,rbind,loop,discard,nofail,mode=,uid=,gid=
@@ -249,7 +249,13 @@ history	-	-a -c -d:- -n -p -r -s -w	-a,-n,-r,-w>file
 host	host	-4 -6 -A -a -C -c: -d --help -i -l -m: -N: -n -p:- -R: -r -s -T -t: -U -V -v --version -W:- -w
 hostid	-	--help --version
 hostname	-	-A -a --alias --all-fqdns --all-ip-addresses -b --boot -d --domain -F:file -f --file=file --fqdn -h --help -I -i --ip-address --long -s --short -V -v --verbose --version
-hostnamectl		-h --help -j --json=short,pretty,off --no-ask-password --static --transient --version
+hostnamectl	status,hostname,icon-name,chassis,deployment,location	-H:remote -h --help --host=remote -j --json=short,pretty,off --no-ask-password --pretty --static --transient --version
+hostnamectl chassis	desktop,laptop,convertible,server,tablet,handset,watch,embedded,vm,container
+hostnamectl deployment	development,integration,staging,production
+hostnamectl hostname	-
+hostnamectl icon-name	-
+hostnamectl location	-
+hostnamectl status	-
 htop	-	-C -d: --delay= -F:- --filter=- -H?- -h --help --highlight-changes?- -M --max-iterations=- -n:- --no-color --no-colour --no-mouse --no-unicode -p: --pid= --readonly -s: --sort-key= -t --tree -U -u?user --user?user -V --version
 hugetop		-d: --delay: -H -h --help --human -n --numa -o --once -V --version
 hwclock		-a --adjfile=file --adjust -D --date=- --debug --delay=- --directisa -f:device --get -h --hctosys --help -l --localtime --noadjfile --param-get= --param-index=- --param-set= --predict -r --rtc=device -s --set --show --systohc --systz --test -u --update-drift --utc -V -v --verbose --version --vl-clear --vl-read -w
@@ -329,7 +335,7 @@ irqtop		-b --batch -C: -c:always,auto,never --cpu-list: --cpu-stat:always,auto,n
 isosize		-d: --divisor= -h --help --sectors -V --version -x
 jobs	job	-l -n -p -r -s -x:command
 join		-1:- -2:- -a: --check-order -e:- --header --help -i --ignore-case -j:- --nocheck-order -o: -t:- -v: --version -z --zero-terminated
-journalctl	-	-a --all -b? --boot? --case-sensitive? --catalog -D:dir --directory=dir --disk-usage --dmesg -e --exclude-identifier= -F: -f --facility= --field= --fields --file=file --follow --full -g:- --grep=- -h --help --identifier=- -k -l --lines=- --list-boots -N -n:- --no-full --no-hostname --no-pager --no-tail -o:entryform --output=entryform --output-fields= -p:loglevel --pager-end --priority=loglevel -q --quiet -r --reverse --root=dir -S:- --since=- --system -T: -t:- -U:- -u:unitfile --unit=unitfile --until=- --utc --version -x
+journalctl	-	-a --after-cursor=- --all -b? --boot? -c:- --case-sensitive? --catalog --cursor=- --cursor-file=file -D:dir --directory=dir --disk-usage --dmesg --dump-catalog -e --exclude-identifier=- -F: -f --facility= --field= --fields --file=file --flush --follow --full -g:- --grep=- -h --header --help -I -i:file --identifier=- --invocation=- -k -l --lines=- --list-boots --list-catalog --list-invocations --list-namespaces -m --merge -N -n:- --namespace=- --no-full --no-hostname --no-pager --no-tail -o:entryform --output=entryform --output-fields=- -p:loglevel --pager-end --priority=loglevel -q --quiet -r --relinquish-var --reverse --root=dir --rotate -S:- --show-cursor --since=- --smart-relinquish-var --sync --system -T:- -t:- --truncate-newline -U:- -u:unitfile --unit=unitfile --until=- --update-catalog --user --user-unit=unitfile --utc --vacuum-files=- --vacuum-size=- --vacuum-time=- --verify --version -x
 jq	- file	-a --arg: --argjson: --args --ascii-output --build-configuration -C -c --color-output --compact-output -e --exit-status -f --from-file -h --help --indent:- -j --join-output --jsonargs -L:dir -M --monochrome-output -n --null-input -R -r --raw-input --raw-output --raw-output0 --rawfile: -S -s --seq --slurp --slurpfile: --sort-keys --stream --stream-errors --tab --unbuffered -V --version	-f,--from-file>file
 kbd_mode		-a --ascii -C:device --console=device -d --disable -f --force --help -k --keycode -s --scancode -u --unicode --version
 kbdinfo	=chvt
@@ -356,7 +362,17 @@ loadkeys		-a --ascii -b --bkeymap -C:device -c --clearcompose --clearstrings --c
 loadunimap		-C:device --console=device -h --help -o:file --output=file -V --version
 local	=declare
 locale		-? -? -a --all-locales -c --category-name --charmaps --help -k --keyword-name -m --usage -V -v --verbose --version
-localectl		--full -h --help -l --no-ask-password --no-pager --version
+localectl	status,set-locale,list-locales,set-keymap,list-keymaps,set-x11-keymap,list-x11-keymap-models,list-x11-keymap-layouts,list-x11-keymap-variants,list-x11-keymap-options	--full -H:remote -h --help --host=remote -l --no-ask-password --no-convert --no-pager --version
+localectl list-keymaps	-
+localectl list-locales	-
+localectl list-x11-keymap-layouts	-
+localectl list-x11-keymap-models	-
+localectl list-x11-keymap-options	-
+localectl list-x11-keymap-variants	-
+localectl set-keymap	keymap
+localectl set-locale	-
+localectl set-x11-keymap	-
+localectl status	-
 localedef		-? -? -A:file --add-to-archive --alias-file=file --big-endian -c --charmap= --delete-from-archive -f: --force --help -i: --inputfile= --list-archive --little-endian --no-archive --no-hard-links --no-warnings= --posix --prefix=dir --quiet --repertoire-map=file --replace -u:file --usage -V -v --verbose --version --warnings=
 locate		-0 -A --all -b --basename -c --count -d:file --database:file -E -e --existing --follow -H --help -i --ignore-case -L -l:- --limit:- -m --max-database-age:- --mmap --nofollow --non-existing --null -P -p --print -r --regex --regextype: -S -s --statistics --stdio --version -w --wholename
 logger		-d -e -f:file --file:file --help -i --id?- --journald?file --msgid:- -n:host --no-act --octet-count -P:- -p: --port:- --prio-prefix --priority: --rfc3164 --rfc5424? -S:- -s --sd-id:- --sd-param: --server:host --size:- --skip-empty --socket:file --socket-errors:on,off,auto --stderr -T -t: --tag: --tcp -u:file --udp --version
@@ -555,7 +571,7 @@ sdiff		-a -B -b -d --diff-program=command -E --expand-tabs -H --help -I: -i --ig
 sed	- file	-b --binary --debug -E -e:- --expression=- -f:file --file=file --follow-symlinks --help -i?- --in-place?- -l:- --line-length=- -n --null-data --posix --quiet -r --regexp-extended -s --sandbox --separate --silent -u --unbuffered --version -z --zero-terminated	-e,--expression,-f,--file>file
 sendmail		-A: -Ac -Am -B: -b: -bD -bd -bH -bh -bi -bm -bp -bs -bv -C:file -D: -d? -F: -f: -G -h:- --help -i -L: -m -N:always,auto,never -n -O: -o: -odb -odd -odi -odq -oee -oem -oep -oeq -oew -oi -p: -Q? -q?- -qf -qI:- -qR: -qS: -R: -r: -t -V: -v --version -X:
 seq	-	--equal-width -f:- --format=- --help -s:- --separator=- --version -w
-service	service start,stop,restart,reload,status	--full-restart -h --help --status-all --version
+service	service start,stop,restart,reload,force-reload,try-restart,status	--full-restart -h --help --status-all --version
 set	-	-- +o:setopt -a -B -b -C -E -e -f -H -h -k -m -n -o:setopt -P -p -T -t -u -v -x
 setarch	command	-3 --32bit --3gb --4gb --addr-compat-layout --addr-no-randomize -B -F --fdpic-funcptrs -h --help -I -L --list --mmap-page-zero -R --read-implies-exec -S --short-inode --show? --sticky-timeouts -T --uname-2.6 -V -v --verbose --version --whole-seconds -X -Z
 setfacl	file	-b -d --default -h --help -k -L --logical -M:file -m: --mask --modify: --modify-file:file -n --no-mask -P --physical -R --recursive --remove: --remove-all --remove-default --remove-file:file --restore=file --set: --set-file:file --test -v --version -X:file -x:
@@ -630,32 +646,82 @@ switch_root	=accton
 sync	-	-d --data -f --file-system --help --version
 sysctl		-A -a --all -b --binary -d --deprecated --dry-run -e -f?file -h --help --ignore --load?file -N -n --names -o -p?file --pattern:- -q --quiet -r:- --system -V --values --version -w --write -X -x
 syslogd		-4 -6 -? -a:file -B:- -b: --bind= --bind-port=- -D:dir -d --debug -f:file -h --help --hop --inet --input --ipany --ipv4 --ipv6 --journal=dir -l: --local-time -m: --mark= -n --no-detach --no-forward --no-klog --no-unixaf -P:file -p:file --pidfile=file -r --rcdir=dir --rcfile=file -S -s: --socket=file --sync -T --usage -V --version
-systemctl	-	-a --all -f --failed --force --full -h --help -i -l --legend=yes,no --lines=- -n:- --no-ask-password --no-block --no-legend --no-pager --no-reload --no-wall --no-warn --now -o:entryform --output=entryform -P:- -p:- --plain --property=- -q --quiet --root=dir --state=+active,inactive,failed,running,exited,dead,loaded,enabled,disabled,static,masked,not-found --system -t:+unittype --timestamp=pretty,utc,unix --type=+unittype --value --version
+systemctl	-	-a --after --all --before --boot-loader-entry=- --boot-loader-menu=- --check-inhibitors=auto,yes,no --drop-in=- --dry-run -f --fail --failed --firmware-setup --force --full --global -H:remote -h --help --host=remote -i --job-mode=replace,replace-irreversibly,fail,isolate,flush,ignore-dependencies,ignore-requirements --kill-value=- --kill-whom=main,control,all,cgroup,main-fail,control-fail,all-fail,cgroup-fail -l --legend=yes,no --lines=- --marked --message=- --mkdir -n:- --no-ask-password --no-block --no-legend --no-pager --no-reload --no-wall --no-warn --now -o:entryform --output=entryform -P:- -p:- --plain --preset-mode=full,enable-only,disable-only --property=- -q --quiet --read-only --reboot-argument=- --reverse --root=dir --runtime -s:signal --show-transaction --show-types --signal=signal --state=+active,inactive,failed,running,exited,dead,loaded,enabled,disabled,static,masked,not-found --stdin --system -T -t:+unittype --timestamp=pretty,utc,unix,us,us+utc --type=+unittype --user --value --version --wait --what=+runtime,state,cache,logs,configuration,fdstore,all --when=show,cancel,auto --with-dependencies
+systemctl add-requires	unitfile
+systemctl add-wants	unitfile
+systemctl bind	unit file dir
+systemctl cancel	-
 systemctl cat	unit
+systemctl clean	unit
+systemctl daemon-reexec	-
 systemctl daemon-reload	-
+systemctl default	-
 systemctl disable	unitfile
+systemctl edit	unitfile
+systemctl emergency	-
 systemctl enable	unitfile
+systemctl exit	-
+systemctl freeze	unit
+systemctl get-default	-
 systemctl halt	-
+systemctl help	unit
+systemctl hibernate	-
+systemctl hybrid-sleep	-
+systemctl import-environment	export
 systemctl is-active	unit
 systemctl is-enabled	unit
 systemctl is-failed	unit
 systemctl is-system-running	-
+systemctl isolate	unit
+systemctl kexec	-
+systemctl kill	unit
+systemctl link	file
+systemctl list-automounts	-
+systemctl list-dependencies	unit
+systemctl list-jobs	-
+systemctl list-machines	-
+systemctl list-paths	-
+systemctl list-sockets	-
 systemctl list-timers	-
 systemctl list-unit-files	-
 systemctl list-units	-
+systemctl log-level	loglevel
+systemctl log-target	console,journal,kmsg,journal-or-kmsg,null
+systemctl mask	unitfile
+systemctl mount-image	unit file dir
 systemctl poweroff	-
+systemctl preset	unitfile
+systemctl preset-all	-
 systemctl reboot	-
 systemctl reenable	unitfile
 systemctl reload	unit
 systemctl reload-or-restart	unit
 systemctl rescue	-
+systemctl reset-failed	unit
 systemctl restart	unit
+systemctl revert	unitfile
+systemctl service-log-level	unit -
+systemctl service-log-target	unit -
+systemctl service-watchdogs	yes,no
+systemctl set-default	unitfile
+systemctl set-environment	-
+systemctl set-property	unit -
 systemctl show	unit
+systemctl show-environment	-
+systemctl sleep	-
+systemctl soft-reboot	-
 systemctl start	unit
 systemctl status	unit
 systemctl stop	unit
+systemctl suspend	-
+systemctl suspend-then-hibernate	-
+systemctl switch-root	dir
+systemctl thaw	unit
 systemctl try-reload-or-restart	unit
 systemctl try-restart	unit
+systemctl unmask	unitfile
+systemctl unset-environment	-
+systemctl whoami	pid
 tabs		-a -a2 -c -c2 -c3 -d -f --help -n -p -s -T: -u -V --version
 tac		-b --before --help -r --regex -s:- --separator=- --version
 tail		--bytes=- -c:- -F -f --follow?name,descriptor --help --lines=- --max-unchanged-stats=- -n:- --pid=pid -q --quiet --retry -s:- --silent --sleep-interval=- -v --verbose --version -z --zero-terminated
@@ -672,7 +738,18 @@ tftp	host	-4 -6 -c --help -m:- -V -v --version
 tftpd		-4 -6 -a: --address= -B:- --blocksize=- -c --create --foreground --help --ipv4 --ipv6 -L -l --listen -m:file --map-file=file -P:file -p --permissive --pidfile=file --port-range= -R: -r: --refuse= --retransmit= -s --secure -T: -t:- --timeout=- -U:- -u:user --umask=- --user=user -V -v --verbose --verbosity=- --version
 tic	=captoinfo
 time	command	-a --append -f:- --format=- --help -o:file --output=file -p --portability -q --quiet -v --verbose --version
-timedatectl		-a --all -h --help --no-ask-password --no-pager -P: -p: --property= --value --version
+timedatectl	status,show,set-time,set-timezone,list-timezones,set-local-rtc,set-ntp,timesync-status,show-timesync,ntp-servers,revert	-a --adjust-system-clock --all -H:remote -h --help --host=remote --monitor --no-ask-password --no-pager -P: -p: --property= --value --version
+timedatectl list-timezones	-
+timedatectl ntp-servers	interface
+timedatectl revert	interface
+timedatectl set-local-rtc	yes,no
+timedatectl set-ntp	yes,no
+timedatectl set-time	-
+timedatectl set-timezone	-
+timedatectl show	-
+timedatectl show-timesync	-
+timedatectl status	-
+timedatectl timesync-status	-
 timeout	- command	-f --foreground --help -k: --kill-after= -p --preserve-status -s:signal --signal=signal -v --verbose --version
 times	-
 tload	-	-d:- --delay:- -h --help -s: --scale: -V --version
