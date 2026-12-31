@@ -43,6 +43,8 @@ const INFOCMP_OPTIONS: &str = "
 What to print:
   -d, -c, -n   how two terminals differ, what is the same in both, or what neither has
   -u           the first terminal by what it changes in the others (use=)
+  -F           how two files of descriptions differ
+  -i           what the strings do that start and reset the terminal
   -C, -K       termcap, or termcap that BSD reads
   -I, -l       terminfo by the order of the long names, or of its own
   -L           terminfo with the long names
@@ -174,7 +176,7 @@ impl Options {
                     _ => b"eoR",
                 };
                 let allowed = match name {
-                    "infocmp" => b"01acCdDeEfgGIKlLnpqrtTuUVWx".as_slice(),
+                    "infocmp" => b"01acCdDeEfFgGiIKlLnpqrtTuUVWx".as_slice(),
                     "toe" => b"ahsV",
                     _ => b"01acCDfgGIKLNqrsTtUVWx",
                 };
@@ -317,7 +319,7 @@ fn load(p: &OsStr) -> io::Result<Vec<u8>> {
     Ok(data)
 }
 /// Read a file of the compiler's, and name it in the error.
-fn load_named(p: &OsStr) -> io::Result<Vec<u8>> {
+pub(super) fn load_named(p: &OsStr) -> io::Result<Vec<u8>> {
     load(p).map_err(|e| {
         let reason = bu_diag::file_error(&e);
         message(
@@ -352,7 +354,7 @@ fn run(name: &str, version: &str, o: Options, out: &mut dyn Write) -> io::Result
     if o.has(b'?') {
         let usage = match name {
             "toe" => "[-ahs] [directory ...] or toe -u|-U source",
-            "infocmp" => "[option]... [-A dir] [-B dir] [term ...]",
+            "infocmp" => "[option]... [-A dir] [-B dir] [term ...] or infocmp -F file file",
             _ => "[option]... source",
         };
         let purpose = match name {
@@ -487,6 +489,7 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
         before,
         after,
         lines,
+        ..
     } = &source;
     let length = |what: &str, e: &Entry, n: usize| {
         let text = message(
@@ -652,7 +655,7 @@ pub(super) fn print_compiled(e: &Entry, o: &Options, out: &mut dyn Write) -> io:
     writeln!(out)
 }
 /// Write a diagnostic.
-fn tell(name: &str, e: &io::Error) -> io::Result<()> {
+pub(super) fn tell(name: &str, e: &io::Error) -> io::Result<()> {
     let Some(m) = e.get_ref().and_then(|r| r.downcast_ref::<Message>()) else {
         return writeln!(io::stderr().lock(), "{name}: {}", bu_diag::file_error(e));
     };

@@ -20,6 +20,7 @@ pub(crate) mod number {
     pub const CLONE: usize = 56;
     pub const EXECVE: usize = 59;
     pub const WAIT4: usize = 61;
+    pub const WAITID: usize = 247;
     pub const PTRACE: usize = 101;
     pub const GETGROUPS: usize = 115;
     pub const GETRESUID: usize = 118;
@@ -114,6 +115,7 @@ pub(crate) mod number {
     #[cfg(target_os = "linux")]
     pub const SENDMMSG: usize = 269;
     pub const WAIT4: usize = 260;
+    pub const WAITID: usize = 95;
     pub const SETNS: usize = 268;
     pub const PROCESS_VM_READV: usize = 270;
     pub const PROCESS_VM_WRITEV: usize = 271;

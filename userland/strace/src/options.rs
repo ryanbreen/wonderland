@@ -193,6 +193,10 @@ pub struct Config {
     /// Detach at execve(2).
     pub leave_at_exec: bool,
     pub limit: Option<u64>,
+    /// The most frames of a stack that are shown after each call.
+    pub frames: Option<u64>,
+    /// Shown at the end.
+    pub tip: crate::tips::Chosen,
     pub summary: Option<Summary>,
     pub attach: Vec<i32>,
     pub user: Option<OsString>,
@@ -325,7 +329,6 @@ const DECODE_FDS: &[(&[u8], u8)] = &[
     (b"pidfd", decode::PIDFD),
     (b"signalfd", decode::SIGNALFD),
 ];
-const NO_NAMESPACES: &str = "process IDs of another PID namespace (--decode-pids=pidns) are not supported";
 const DECODE_PIDS: &[(&[u8], u8)] = &[(b"comm", decode::COMMAND), (b"pidns", decode::NAMESPACE)];
 const ALL_QUIET: u8 = 31;
 
@@ -353,6 +356,8 @@ struct Reading {
     only: bool,
     both: bool,
     interruptible: Option<u8>,
+    stacks: bool,
+    frames: u64,
 }
 
 impl Reading {
@@ -381,9 +386,6 @@ impl Reading {
             }
             "decode-pids" | "decode-pid" => {
                 config.pids = words(text, "decode-pids", DECODE_PIDS, 3)?;
-                if config.pids & decode::NAMESPACE != 0 {
-                    return refuse(NO_NAMESPACES);
-                }
             }
             "inject" | "fault" => config.injections.push(Injection::parse(qualifier, text)?),
             "kvm" => {
@@ -458,9 +460,17 @@ impl Reading {
                     _ => return bad("-I"),
                 })
             }
-            "stack-trace" | "stack-traces" | "stack-trace-frame-limit" => {
-                return refuse("Stack traces (-k/--stack-trace option) are not supported by this build of strace");
-            }
+            "stack-trace" | "stack-traces" => match option.value.map(OsStr::as_bytes) {
+                None | Some(b"symbol") => self.stacks = true,
+                Some(b"source") => {
+                    return refuse("the lines of the source (--stack-trace=source) are not supported by this build of strace");
+                }
+                _ => return bad("--stack-trace"),
+            },
+            "stack-trace-frame-limit" => match natural(value).filter(|&limit| limit > 0) {
+                Some(limit) => self.frames = limit,
+                None => return bad("--stack-trace-frame-limit"),
+            },
             "syscall-limit" => match natural(value).filter(|&limit| limit > 0) {
                 Some(limit) => config.limit = Some(limit),
                 None => return bad("--syscall-limit"),
@@ -545,8 +555,8 @@ impl Reading {
                 }
             }
             "y" => self.fd_count += 1,
-            "Y" => config.pids |= decode::COMMAND,
-            "pidns-translation" => return refuse(NO_NAMESPACES),
+            "Y" => config.pids = decode::COMMAND,
+            "pidns-translation" => config.pids = decode::NAMESPACE,
             "decode-fds" if option.value.is_none() => config.fds = decode::PATH,
             "successful-only" | "failed-only" => {
                 self.filters |= if option.name == "failed-only" { 2 } else { 1 };
@@ -559,7 +569,10 @@ impl Reading {
             "always-show-pid" => config.show_pid = true,
             "quiet" | "silent" | "silence" if option.value.is_none() => self.quiet_count += 1,
             "secontext" => return refuse("SELinux context printing (--secontext option) is not supported by this build of strace"),
-            "tips" => return refuse("--tips is not supported"),
+            "tips" => match crate::tips::read(option.value.map_or(b"", OsStr::as_bytes)) {
+                Some(tip) => config.tip = tip,
+                None => return bad("--tips"),
+            },
             qualifier => return self.qualify(qualifier, bytes),
         }
         Ok(())
@@ -615,6 +628,8 @@ pub fn read<'a>(
             filter: false,
             leave_at_exec: false,
             limit: None,
+            frames: None,
+            tip: None,
             summary: None,
             attach: Vec::new(),
             user: None,
@@ -641,6 +656,8 @@ pub fn read<'a>(
         only: false,
         both: false,
         interruptible: None,
+        stacks: false,
+        frames: 256,
     };
     for option in &parsed.options {
         match option.name {
@@ -693,7 +710,8 @@ fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -
         if reading.tracer_count > 0 {
             return misused("PROG [ARGS] must be specified with -D/--daemonize");
         }
-        if config.attach.is_empty() {
+        // A tip can be all that somebody wants.
+        if config.attach.is_empty() && config.tip.is_none() {
             return misused("must have PROG [ARGS] or -p PID");
         }
     }
@@ -709,6 +727,7 @@ fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -
         warn("option -F is deprecated, please use -f/--follow-forks instead");
         reading.fork_count = reading.fork_count.max(1);
     }
+    config.frames = reading.stacks.then_some(reading.frames);
     config.children = reading.children || reading.fork_count > 0;
     config.separate |= reading.fork_count > 1;
     let summary = reading.only || reading.both;
@@ -764,6 +783,7 @@ fn settle(mut reading: Reading, has_program: bool, warn: &mut dyn FnMut(&str)) -
     if reading.only {
         for (is_given, name) in [
             (config.instruction, "-i/--instruction-pointer"),
+            (reading.stacks, "-k/--stack-trace"),
             (config.numbered, "-n/--syscall-number"),
             (config.relative.is_some(), "-r/--relative-timestamps"),
             (config.clock.is_some(), "-t/--absolute-timestamps"),

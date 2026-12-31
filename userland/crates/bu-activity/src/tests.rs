@@ -170,6 +170,141 @@ fn every_report_is_that_of_the_reference() {
     fs::remove_dir_all(dir).unwrap();
     assert!(wrong.is_empty(), "{wrong}");
 }
+/// The records of a data file of the made-up system, and its table of reports. These are the
+/// lengths and the sums (FNV-1a) of what sadc -S XALL of sysstat 12.7.5 (Debian 13) writes of
+/// it, without the times, and without what it leaves after the name of a Fibre Channel adapter.
+const STORED: [(usize, u64); 4] = [
+    (1512, 0x44db_19ee_7b25_7b64),
+    (4403, 0xd530_9b5a_e036_c6a6),
+    (4403, 0x6432_3f48_51be_13cd),
+    (4403, 0xe2ef_bcfb_5efa_acd8),
+];
+fn fnv(bytes: &[u8]) -> u64 {
+    let step = |sum: u64, &b: &u8| (sum ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, step)
+}
+/// The three readings as records of Linux, and a data file in the form of sysstat with them.
+fn stored(folders: &[PathBuf]) -> (Vec<history::Record>, store::Table, Vec<u8>) {
+    let mut wanted = history::Wanted::everything();
+    // The file systems are those of the system that runs this.
+    wanted.kinds.remove("filesystems");
+    let sources = history::sources(&wanted.kinds);
+    let records: Vec<_> = (0..)
+        .zip(folders)
+        .map(|(n, folder)| {
+            let time = 1_798_000_000 + n;
+            let mut rec = history::Record::sample(&Proc::new(folder), time, &sources).unwrap();
+            rec.is_from(b"Linux\0host\x006.1\0aarch64", 0, b"UTC", 3);
+            rec
+        })
+        .collect();
+    let table = store::Table::new(&records[0], &wanted.kinds, true);
+    let day = records[0].time;
+    let mut file = table.start(&records[0], &records[0], day).unwrap();
+    for rec in &records {
+        file.extend(table.record(rec, true).unwrap());
+    }
+    (records, table, file)
+}
+#[test]
+fn a_data_file_is_that_of_the_reference() {
+    let (dir, folders) = unpack("stored");
+    let (records, table, file) = stored(&folders);
+    let day = records[0].time;
+    let list = &table.start(&records[0], &records[0], day).unwrap()[76 + 336..];
+    let mut ours = vec![(list.len(), fnv(list))];
+    for rec in &records {
+        let mut bytes = table.record(rec, true).unwrap();
+        bytes[8..16].fill(0);
+        bytes[21..24].fill(0);
+        ours.push((bytes.len(), fnv(&bytes)));
+    }
+    assert_eq!(ours, STORED);
+    // The reports of what is read back are those of the reference too.
+    let path = dir.join("day");
+    fs::write(&path, &file).unwrap();
+    let mut wrong = String::new();
+    for part in include_str!("../fixture/reports.txt").split("### ").skip(1) {
+        let (line, expected) = part.split_once('\n').unwrap();
+        let Some(asked) = line.strip_prefix("sadf ") else {
+            continue;
+        };
+        let mut words: Vec<_> = asked.split(' ').map(OsString::from).collect();
+        words.insert(1, path.clone().into());
+        let mut read = vec![];
+        report::run("sadf", &Args::parse("sadf", words).unwrap(), &mut read).unwrap();
+        // The file has only the numbers of a disk, which are nobody's here.
+        let read = String::from_utf8(read).unwrap();
+        let read = read
+            .replace("dev259-0", "nvme0n1")
+            .replace("dev253-0", "dm-0");
+        let read = masked(&read);
+        let expected = masked(expected);
+        let first = (0..read.len().max(expected.len())).find(|&n| read.get(n) != expected.get(n));
+        if let Some(n) = first {
+            let [read, expected] = [&read, &expected].map(|lines| lines.get(n));
+            wrong += &format!("{line}: line {n}\n{read:?}\n{expected:?}\n");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+    assert!(wrong.is_empty(), "{wrong}");
+}
+/// Neither reading a data file nor adding to it fails badly.
+#[test]
+fn a_damaged_data_file_is_refused_or_added_to() {
+    let (dir, folders) = unpack("damaged");
+    let (records, _, file) = stored(&folders[..2]);
+    fs::remove_dir_all(dir).unwrap();
+    let wanted = history::Wanted::everything();
+    bu_damage::run("sadc-file", 3000, 64 << 20, &[file], |bytes| {
+        let path = Path::new("file");
+        if let Ok(Some((form, _))) = history::Form::read(&mut &*bytes, path, None) {
+            // A file can ask for more parts than any has.
+            let _ = form.record(&records[1], &wanted);
+        }
+        let mut rest = bytes;
+        if let Ok(mut reader) = sysstat::Reader::new(&mut rest) {
+            while let Ok(Some(_)) = reader.read(&mut rest) {}
+        }
+    });
+}
+/// The files of a fixture of a suite.
+fn fixture(name: &str) -> Vec<Vec<u8>> {
+    let json = fs::read_to_string(Path::new("../..").join(name)).unwrap();
+    let files = json.split("\"hex\": \"").skip(1);
+    let digit = |b: &u8| char::from(*b).to_digit(16).unwrap() as u8;
+    let bytes = |hex: &str| {
+        let pairs = hex.as_bytes().chunks(2);
+        pairs
+            .map(|pair| 16 * digit(&pair[0]) + digit(&pair[1]))
+            .collect()
+    };
+    files
+        .map(|file| bytes(file.split('"').next().unwrap()))
+        .collect()
+}
+/// The suite of sadf has what these files become. A damaged one gives nothing worse than an
+/// error.
+#[test]
+fn a_damaged_old_file_is_refused_or_converted() {
+    let files = fixture("sadf/suite/fixtures/old.json");
+    assert_eq!(files.len(), 2);
+    for file in &files {
+        let mut out = vec![];
+        old::convert(&mut &file[..], 100, &mut out).unwrap();
+        let mut rest = &out[..];
+        let mut reader = sysstat::Reader::new(&mut rest).unwrap();
+        let mut samples = 0;
+        while let Some(rec) = reader.read(&mut rest).unwrap() {
+            samples += usize::from(!rec.get(b"stat").is_empty());
+        }
+        assert!(samples > 0);
+    }
+    bu_damage::run("sadf-old", 3000, 64 << 20, &files, |bytes| {
+        let mut rest = bytes;
+        let _ = old::convert(&mut rest, 100, &mut io::sink());
+    });
+}
 /// What sysstat 12.7.5 (Debian 13) prints when processor 1 comes on line before the last
 /// reading: it has no line and no column yet, and its interrupts are in the sum.
 const COMING: &str = "
@@ -922,7 +1057,7 @@ fn a_damaged_file_does_not_replace_the_report_of_the_whole_day() {
 fn sadc_takes_the_name_of_one_report() {
     let flags = |list: &str| {
         let o = Args::parse("sadc", vec!["-S".into(), list.into()])?;
-        history::metrics(&o)
+        history::Wanted::new(&o).map(|wanted| wanted.flags)
     };
     assert_eq!(flags("A_CPU,").unwrap(), 0);
     assert_eq!(flags("A_CPU,A_DISK").unwrap(), flags("DISK").unwrap());
@@ -942,10 +1077,12 @@ fn two_collectors_can_begin_a_file_together() {
         fs::write(&path, start).unwrap();
         let append = |time: u64, wait: u64, ready: &dyn Fn()| {
             let o = Args::parse("sadc", vec!["1".into(), "1".into()]).unwrap();
-            history::append(&path, true, now, &o, 0, |_| {
+            let wanted = history::Wanted::new(&o).unwrap();
+            let mut known = history::Known::default();
+            history::append(&path, true, now, &o, &wanted, &mut known, |_, _| {
                 ready();
                 std::thread::sleep(std::time::Duration::from_millis(wait));
-                Ok(one_cpu(time, time * 100))
+                Ok((one_cpu(now + time, time * 100), None))
             })
         };
         std::thread::scope(|scope| {
@@ -959,11 +1096,382 @@ fn two_collectors_can_begin_a_file_together() {
         let mut samples = history::Samples::open(&path).unwrap();
         let mut times = vec![];
         while let Some(r) = samples.read().unwrap() {
-            times.push(r.time);
+            times.push(r.time - now);
         }
         assert_eq!(times, [10, 20], "{name}");
     }
     fs::remove_dir_all(dir).unwrap();
+}
+/// Adds a record to a file, as sadc with these options does. `daily` is a time of the day that
+/// a daily file is of.
+fn add(path: &Path, options: &[&str], daily: Option<u64>, record: &history::Record) -> Result<()> {
+    let words = options.iter().map(OsString::from).collect();
+    let o = Args::parse("sadc", words).unwrap();
+    let wanted = history::Wanted::new(&o).unwrap();
+    let (day, mut known) = (daily.unwrap_or(record.time), history::Known::default());
+    history::append(
+        path,
+        daily.is_some(),
+        day,
+        &o,
+        &wanted,
+        &mut known,
+        |_, _| Ok((record.clone(), None)),
+    )
+}
+/// The times of the samples of a file, or none where it cannot be read to its end.
+fn times(path: &Path) -> Option<Vec<u64>> {
+    let mut samples = history::Samples::open(path).ok()?;
+    let mut times = vec![];
+    while let Some(r) = samples.read().ok()? {
+        times.push(r.time);
+    }
+    Some(times)
+}
+/// What a system that stopped left of the last record would hide each sample after it.
+#[test]
+fn a_file_is_added_to_after_its_last_whole_record() {
+    let dir = scratch("torn");
+    let path = dir.join("day");
+    let now = 1_798_000_000;
+    let samples: Vec<_> = (0..3).map(|n| one_cpu(now + n, 100 * n)).collect();
+    let next = one_cpu(now + 9, 900);
+    // The form of sysstat, and our own.
+    fs::write(&path, b"").unwrap();
+    let mut shared = vec![];
+    let mut ends = vec![];
+    for sample in &samples {
+        add(&path, &["1", "1"], None, sample).unwrap();
+        shared = fs::read(&path).unwrap();
+        ends.push(shared.len());
+    }
+    let start = ends[0] - (ends[1] - ends[0]);
+    let mut own = b"BUSA\x01\0\0\x0020261201\0".to_vec();
+    let mut own_ends = vec![];
+    for sample in &samples {
+        sample.write(&mut own).unwrap();
+        own_ends.push(own.len());
+    }
+    for (file, start, ends) in [(&shared, start, &ends), (&own, 17, &own_ends)] {
+        for cut in (0..file.len())
+            .step_by(7)
+            .chain([start - 1, start, ends[1], file.len()])
+        {
+            let whole = ends.iter().filter(|&&end| end <= cut).count() as u64;
+            let expected: Vec<_> = (0..whole).chain([9]).map(|n| now + n).collect();
+            fs::write(&path, &file[..cut]).unwrap();
+            add(&path, &["1", "1"], None, &next).unwrap();
+            assert_eq!(times(&path), Some(expected.clone()), "cut at {cut}");
+            // Room that was never written.
+            if cut >= start {
+                let end = ends[..whole as usize].last().unwrap_or(&start);
+                fs::write(&path, [&file[..*end], &[0; 5000]].concat()).unwrap();
+                add(&path, &["1", "1"], None, &next).unwrap();
+                assert_eq!(times(&path), Some(expected), "zeros after {cut}");
+            }
+        }
+        // Damage before whole records takes none of them away.
+        let mut damaged = file.clone();
+        let at = if start == 17 {
+            ends[0] + 3
+        } else {
+            ends[0] + 20
+        };
+        damaged[at] = 99;
+        fs::write(&path, &damaged).unwrap();
+        let error = add(&path, &["1", "1"], None, &next).unwrap_err();
+        let error = history::FileError::of(&error);
+        assert!(matches!(error, Some(history::FileError::Invalid(_))));
+        assert_eq!(fs::read(&path).unwrap(), damaged);
+        add(&path, &["-F", "1", "1"], None, &next).unwrap();
+        assert_eq!(times(&path), Some(vec![now + 9]));
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+/// A record of more than 2 MB, the first of its file, is no less torn than a short one.
+#[test]
+fn a_long_record_can_be_torn_too() {
+    let path = scratch("long").join("day");
+    let now = 1_798_000_000;
+    let (short, mut long) = (one_cpu(now + 1, 100), one_cpu(now, 0));
+    long.fields.insert(b"comment".to_vec(), vec![b'a'; 5 << 20]);
+    let mut own = b"BUSA\x01\0\0\x0020261201\0".to_vec();
+    long.write(&mut own).unwrap();
+    // The form of sysstat, with a table of many disks.
+    let _ = fs::remove_file(&path);
+    let line = |n| format!("8 {n} sd{n} 1 2 3 4 5 6 7 8 9 10 11\n");
+    let disks: String = (0..60_000).map(line).collect();
+    let mut wide = one_cpu(now, 0);
+    wide.fields.insert(b"diskstats".to_vec(), disks.into());
+    add(&path, &["-S", "XDISK", "1", "1"], None, &wide).unwrap();
+    let shared = fs::read(&path).unwrap();
+    for file in [own, shared] {
+        assert!(file.len() > 4 << 20, "{}", file.len());
+        fs::write(&path, &file[..file.len() - 9]).unwrap();
+        add(&path, &["1", "1"], None, &short).unwrap();
+        assert_eq!(times(&path), Some(vec![now + 1]));
+    }
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+/// A collector that holds a file has the part that it has written of a record to itself, for as
+/// long as it takes. The other one changes nothing, and says so.
+#[test]
+fn who_does_not_hold_the_file_leaves_it_alone() {
+    use std::{io::Write as _, os::fd::AsFd as _};
+    let path = scratch("held").join("day");
+    let now = 1_798_000_000;
+    let samples: Vec<_> = (0..4).map(|n| one_cpu(now + n, 100 * n)).collect();
+    add(&path, &["1", "1"], None, &samples[0]).unwrap();
+    let start = fs::read(&path).unwrap();
+    add(&path, &["1", "1"], None, &samples[1]).unwrap();
+    let whole = fs::read(&path).unwrap();
+    let half = start.len() + (whole.len() - start.len()) / 2;
+    fs::write(&path, &whole[..half]).unwrap();
+    let mut slow = fs::File::options().append(true).open(&path).unwrap();
+    bu_sys::lock_exclusive(slow.as_fd()).unwrap();
+    for options in [&["1", "1"][..], &["-F", "1", "1"], &["-L", "1", "1"]] {
+        let error = add(&path, options, None, &samples[2]).unwrap_err();
+        let busy = matches!(
+            history::FileError::of(&error),
+            Some(history::FileError::Busy(_))
+        );
+        assert!(busy || options[0] == "-L" && error.kind() == io::ErrorKind::WouldBlock);
+        assert_eq!(fs::read(&path).unwrap(), whole[..half]);
+    }
+    slow.write_all(&whole[half..]).unwrap();
+    drop(slow);
+    add(&path, &["1", "1"], None, &samples[3]).unwrap();
+    assert_eq!(times(&path), Some(vec![now, now + 1, now + 3]));
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+/// What a collector remembers of a file is of no use after someone began it anew.
+#[test]
+fn a_file_that_began_anew_is_read_from_its_start() {
+    let path = scratch("anew").join("day");
+    let now = 1_798_000_000;
+    let o = Args::parse("sadc", ["-F", "1", "9"].map(Into::into).to_vec()).unwrap();
+    let wanted = history::Wanted::new(&o).unwrap();
+    let mut known = history::Known::default();
+    let mut collect = |sample: &history::Record| {
+        let build = |_: &_, _| Ok((sample.clone(), None));
+        history::append(&path, false, sample.time, &o, &wanted, &mut known, build).unwrap();
+        times(&path).unwrap()
+    };
+    let of = |n: u64, arch: &[u8]| {
+        let mut sample = one_cpu(now + n, 100 * n);
+        sample.is_from(&[b"Linux\0h\x006.1\0", arch].concat(), 0, b"UTC", 1);
+        sample
+    };
+    // A file of another machine that has only a restart, which is shorter than a sample.
+    let mut mark = restart(now, b"1");
+    mark.is_from(b"Linux\0h\x006.1\0x86_64", 0, b"UTC", 1);
+    let other = |_: &_, _| Ok((mark.clone(), Some(of(0, b"x86_64"))));
+    let mut first = history::Known::default();
+    history::append(&path, false, now, &o, &wanted, &mut first, other).unwrap();
+    assert_eq!(times(&path), Some(vec![now]));
+    for n in 1..=3 {
+        let expected: Vec<_> = (1..=n).map(|n| now + n).collect();
+        assert_eq!(collect(&of(n, b"aarch64")), expected);
+    }
+    // Another collector did it.
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, b"").unwrap();
+    add(&path, &["1", "1"], None, &one_cpu(now + 4, 1)).unwrap();
+    add(&path, &["1", "1"], None, &one_cpu(now + 5, 2)).unwrap();
+    assert_eq!(collect(&of(6, b"aarch64")), [now + 4, now + 5, now + 6]);
+    fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+/// The file of the day before is of that day, whatever the zone is and however often it is
+/// added to after midnight. The next month begins it anew.
+#[test]
+fn a_rotation_keeps_the_day_of_the_file() {
+    let dir = scratch("turn");
+    let hour = 3600;
+    // Midnight of 1 December 2026, and of 1 January 2027.
+    for (midnight, day, later) in [
+        (1_796_083_200u64, "2026-11-30", "202612"),
+        (1_798_761_600, "2026-12-31", "202701"),
+    ] {
+        for ahead in [-11 * hour, -5 * hour, 0, 19_800, 13 * hour, 14 * hour] {
+            let path = dir.join(format!("{later}{ahead}"));
+            let sample = |local: u64| {
+                let mut sample = one_cpu(local.checked_add_signed(-ahead).unwrap(), local % 1000);
+                sample.is_from(b"Linux\0h\x006.1\0aarch64", ahead, b"ABC", 1);
+                sample
+            };
+            let samples = [2, 3, 5].map(|n| sample(midnight + n));
+            for sample in &samples {
+                add(&path, &["1", "1"], Some(midnight - 86400), sample).unwrap();
+            }
+            let expected = samples.each_ref().map(|sample| sample.time);
+            assert_eq!(times(&path), Some(expected.to_vec()), "{later} {ahead}");
+            let mut file = history::Samples::open(&path).unwrap();
+            let (_, start) = file.about();
+            let start = start.unwrap();
+            let shown = |r: &history::Record, form: &str| {
+                export::at(
+                    r.time.checked_add_signed(r.offset().unwrap()).unwrap(),
+                    form,
+                )
+                .unwrap()
+            };
+            assert_eq!(shown(&start, "%Y-%m-%d"), day);
+            while let Some(r) = file.read().unwrap() {
+                assert_eq!(r.offset(), Some(ahead), "{later} {ahead}");
+                assert_eq!(shown(&r, "%Y%m"), later);
+            }
+            // The same name a month later, on the last day that both months have.
+            let next = sample(midnight + 27 * 86400);
+            add(&path, &["1", "1"], Some(midnight + 27 * 86400), &next).unwrap();
+            assert_eq!(times(&path), Some(vec![next.time]));
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+#[test]
+fn a_file_of_another_machine_or_form_is_not_added_to() {
+    let dir = scratch("machine");
+    let path = dir.join("day");
+    let now = 1_798_000_000;
+    let of = |system: &[u8], cpus: u32| {
+        let mut sample = one_cpu(now + 1, 100);
+        sample.is_from(system, 0, b"UTC", cpus);
+        sample
+    };
+    add(&path, &["1", "1"], None, &one_cpu(now, 0)).unwrap();
+    let first = fs::read(&path).unwrap();
+    // A new kernel, another processor, and another host name are no other machine.
+    for system in [
+        &b"Linux\0h\x006.2\0aarch64"[..],
+        b"Linux\0other\x006.1\0aarch64",
+    ] {
+        for options in [&["1", "1"][..], &["-F", "1", "1"]] {
+            fs::write(&path, &first).unwrap();
+            add(&path, options, None, &of(system, 2)).unwrap();
+            assert_eq!(times(&path), Some(vec![now, now + 1]));
+        }
+    }
+    for system in [
+        &b"FreeBSD\0h\x006.1\0aarch64"[..],
+        b"Linux\0h\x006.1\0x86_64",
+    ] {
+        fs::write(&path, &first).unwrap();
+        let error = add(&path, &["1", "1"], None, &of(system, 1)).unwrap_err();
+        let error = history::FileError::of(&error);
+        assert!(matches!(error, Some(history::FileError::Elsewhere(..))));
+        assert_eq!(fs::read(&path).unwrap(), first);
+        add(&path, &["-F", "1", "1"], None, &of(system, 1)).unwrap();
+        assert_eq!(times(&path), Some(vec![now + 1]));
+    }
+    // A daily file in an older form, or with other reports, is only in the way in its month.
+    let mut others = fixture("sadf/suite/fixtures/old.json");
+    let mut table = first;
+    // The form of the first report.
+    table[76 + 336 + 4] = 0x7f;
+    others.push(table);
+    for file in others {
+        let day = (1..=12).map(|month| {
+            let text = format!("2026{month:02}01");
+            let midnight = sysstat::days(2026, month, 1) as u64 * 86400;
+            (text, midnight)
+        });
+        let mut anew = 0;
+        for (month, midnight) in day {
+            fs::write(&path, &file).unwrap();
+            let sample = one_cpu(midnight + 60, 1);
+            match add(&path, &["1", "1"], Some(midnight), &sample) {
+                Ok(()) => anew += 1,
+                Err(e) => {
+                    let e = history::FileError::of(&e);
+                    assert!(
+                        matches!(e, Some(history::FileError::Blocked(..))),
+                        "{month}"
+                    );
+                    assert_eq!(fs::read(&path).unwrap(), file);
+                }
+            }
+        }
+        assert_eq!(anew, 11);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+/// Numbers that ask for far more than a file holds, or for a time that no clock shows.
+#[test]
+fn a_crafted_file_is_an_error() {
+    let mut sample = one_cpu(1_798_000_000, 100);
+    sample.fields.insert(b"cpus".to_vec(), b"65535".to_vec());
+    let rows = "\n1:".repeat(200_000);
+    let wide = format!("0{}", "\t1".repeat(200_000));
+    for (source, text) in [(&b"interrupts"[..], rows), (b"freq", wide)] {
+        let mut sample = sample.clone();
+        sample.fields.insert(source.to_vec(), text.into_bytes());
+        let mut bytes = vec![];
+        sample.write(&mut bytes).unwrap();
+        assert!(history::Record::read(&mut &bytes[..]).is_err());
+    }
+    let mut file = fixture("sar/suite/fixtures/sysstat.json").remove(0);
+    file[76 + 7] = 0x80;
+    assert!(sysstat::Reader::new(&mut &file[..]).is_err());
+}
+/// The files of sysstat before 11.7 have each interrupt for all processors together, and a sum
+/// of their own.
+#[test]
+fn the_interrupts_of_an_old_file_are_shown() {
+    let interrupts = |time: u64, counts: [u64; 3]| {
+        let [sum, first, second] = counts;
+        let mut sample = one_cpu(time, 100 * time);
+        let text = format!("all\nsum: {sum}\n0: {first}\n1: {second}\n");
+        let name = b"interrupts".to_vec();
+        sample.fields.insert(name, text.into_bytes());
+        sample
+    };
+    let records = [interrupts(10, [50, 1, 2]), interrupts(20, [150, 21, 32])];
+    let text = replay("sar", &["-I", "ALL"], &records).unwrap();
+    let rows: Vec<Vec<_>> = text
+        .lines()
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    for row in [
+        ["sum", "10.00"],
+        ["0", "2.00"],
+        ["1", "3.00"],
+        ["INTR", "all"],
+    ] {
+        assert!(
+            rows.iter().any(|words| words.ends_with(&row)),
+            "{row:?}: {text}"
+        );
+    }
+    let text = replay("sadf", &["-r", "--", "-I", "ALL"], &records).unwrap();
+    assert!(text.contains(" INTR; sum; all; 50; 150;"), "{text}");
+    // Those that the file itself has.
+    let old = fixture("sadf/suite/fixtures/old.json").remove(1);
+    let mut file = vec![];
+    old::convert(&mut &old[..], 100, &mut file).unwrap();
+    let mut rest = &file[..];
+    let mut reader = sysstat::Reader::new(&mut rest).unwrap();
+    let mut found = false;
+    while let Some(r) = reader.read(&mut rest).unwrap() {
+        found |= r.get(b"interrupts").starts_with(b"all\nsum: 501");
+    }
+    assert!(found);
+}
+/// The clock goes ahead between two readings, and the times below a picture with it.
+#[test]
+fn a_picture_has_the_clock_of_each_moment() {
+    let sample = |time: u64, ahead: i64| {
+        let mut sample = one_cpu(time, time % 100_000);
+        sample.is_from(b"Linux\0h\x006.1\0aarch64", ahead, b"ABC", 1);
+        sample
+    };
+    // From 05:00 to 08:00 of UTC, with an hour more from 07:00 on.
+    let start = 1_798_000_000 - 1_798_000_000 % 86400 + 5 * 3600;
+    let readings = [(0, -5), (1, -5), (2, -4), (3, -4)];
+    let records = readings.map(|(n, ahead)| sample(start + n * 3600, ahead * 3600));
+    let text = replay("sadf", &["-g", "-t", "--", "-u"], &records).unwrap();
+    for time in ["00:00:00", "01:48:00", "03:06:00", "04:00:00"] {
+        assert!(text.contains(&format!(">{time}<")), "{time}: {text}");
+    }
 }
 #[test]
 fn a_partition_is_found_by_its_own_name() {
@@ -1127,13 +1635,7 @@ fn pidstat_reports_a_process_that_shrinks_and_keeps_columns_apart() {
 /// report of something else.
 #[test]
 fn a_file_of_sysstat_says_what_it_cannot_give() {
-    let json = fs::read_to_string("../../sar/suite/fixtures/sysstat.json").unwrap();
-    let hex = json.split("\"hex\": \"").nth(1).unwrap();
-    let hex = hex.split('"').next().unwrap();
-    let digits = hex.as_bytes().chunks(2);
-    let file: Vec<u8> = digits
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-        .collect();
+    let file = fixture("sar/suite/fixtures/sysstat.json").remove(0);
     let dir = scratch("sysstat");
     let path = dir.join("day");
     let report = |args: &[&str], change: &[(usize, u8)]| {
@@ -1155,14 +1657,21 @@ fn a_file_of_sysstat_says_what_it_cannot_give() {
     // after the records.
     let start = 76;
     for (change, why) in [
-        (vec![(0, 0xd5), (1, 0x96)], "order of bytes"),
-        (vec![(2, 0x71)], "another version"),
+        (
+            vec![(0, 0xd5), (1, 0x96), (2, 0x21), (3, 0x75)],
+            "order of bytes",
+        ),
         (vec![(start + 66, 4)], "32 bits"),
         (vec![(start + 60, 1)], "not known"),
     ] {
         let error = report(&["-p"], &change).unwrap_err().to_string();
         assert!(error.contains(why), "{error}");
     }
+    let error = report(&["-p"], &[(2, 0x71)]).unwrap_err();
+    assert!(matches!(
+        history::FileError::of(&error),
+        Some(history::FileError::Old(_, 0x2171, [12, 7, 5, 0]))
+    ));
     // The form of the second report, of -w, is a later one. The others are still there.
     let table = start + 336;
     let place = |id: usize| {

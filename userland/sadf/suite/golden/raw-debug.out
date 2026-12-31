@@ -1,0 +1,26 @@
+# uptime_cs; 0; ust_time; 1798189625; extra_next; 0; record_type; 4; HH:MM:SS; 14:37:05
+# uptime_cs; 10000000; ust_time; 1798189625; extra_next; 0; record_type; 1; HH:MM:SS; 14:37:05
+# uptime_cs; 10000100; ust_time; 1798189626; extra_next; 0; record_type; 1; HH:MM:SS; 14:37:06
+# name; A_PCSW; nr_curr; 1; nr_alloc; 1; nr_ini; 1
+09:07:06 UTC; proc/s; 4000; 4012; cswch/s; 900000; 905678;
+# uptime_cs; 10000200; ust_time; 1798189627; extra_next; 0; record_type; 1; HH:MM:SS; 14:37:07
+# name; A_PCSW; nr_curr; 1; nr_alloc; 1; nr_ini; 1
+09:07:07 UTC; proc/s; 4012; 4024; cswch/s; 905678; 911356;
+# uptime_cs; 0; ust_time; 1798189628; extra_next; 0; record_type; 2; HH:MM:SS; 14:37:08
+# uptime_cs; 10000100; ust_time; 1798189626; extra_next; 0; record_type; 1; HH:MM:SS; 14:37:06
+# name; A_NET_DEV; nr_curr; 5; nr_alloc; 5; nr_ini; 5
+09:07:06 UTC; IFACE; lo; rxpck/s; 100040; 100042; txpck/s; 100360; 100370; rxkB/s; 100000; 407201; txkB/s; 100320; 407529; rxcmp/s; 100240; 100247; txcmp/s; 100600; 100616; rxmcst/s; 100280; 100288; speed; 0; duplex; 0;
+09:07:06 UTC; IFACE; eth0; rxpck/s; 200040; 200044; txpck/s; 200360; 200380; rxkB/s; 200000; 508226; txkB/s; 200320; 508562; rxcmp/s; 200240; 200254; txcmp/s; 200600; 200632; rxmcst/s; 200280; 200296; speed; 100; duplex; 2;
+09:07:06 UTC; IFACE; wlp0s20f3; rxpck/s; 300040; 300046; txpck/s; 300360; 300390; rxkB/s; 300000; 609251; txkB/s; 300320; 609595; rxcmp/s; 300240; 300261; txcmp/s; 300600; 300648; rxmcst/s; 300280; 300304; speed; 10; duplex; 1;
+09:07:06 UTC; IFACE; enx001122334455; rxpck/s; 400040; 400048; txpck/s; 400360; 400400; rxkB/s; 400000; 710276; txkB/s; 400320; 710628; rxcmp/s; 400240; 400268; txcmp/s; 400600; 400664; rxmcst/s; 400280; 400312; speed; 1000; duplex; 2;
+09:07:06 UTC; IFACE; idle0; rxpck/s; 500040; 500040; txpck/s; 500360; 500360; rxkB/s; 500000; 500000; txkB/s; 500320; 500320; rxcmp/s; 500240; 500240; txcmp/s; 500600; 500600; rxmcst/s; 500280; 500280; speed; 100; duplex; 2;
+# uptime_cs; 10000200; ust_time; 1798189627; extra_next; 0; record_type; 1; HH:MM:SS; 14:37:07
+# name; A_NET_DEV; nr_curr; 5; nr_alloc; 5; nr_ini; 5
+09:07:07 UTC; IFACE; lo; rxpck/s; 100042; 100044; txpck/s; 100370; 100380; rxkB/s; 407201; 714402; txkB/s; 407529; 714738; rxcmp/s; 100247; 100254; txcmp/s; 100616; 100632; rxmcst/s; 100288; 100296; speed; 0; duplex; 0;
+09:07:07 UTC; IFACE; eth0; rxpck/s; 200044; 200048; txpck/s; 200380; 200400; rxkB/s; 508226; 816452; txkB/s; 508562; 816804; rxcmp/s; 200254; 200268; txcmp/s; 200632; 200664; rxmcst/s; 200296; 200312; speed; 100; duplex; 2;
+09:07:07 UTC; IFACE; wlp0s20f3; rxpck/s; 300046; 300052; txpck/s; 300390; 300420; rxkB/s; 609251; 918502; txkB/s; 609595; 918870; rxcmp/s; 300261; 300282; txcmp/s; 300648; 300696; rxmcst/s; 300304; 300328; speed; 10; duplex; 1;
+09:07:07 UTC; IFACE; enx001122334455; rxpck/s; 400048; 400056; txpck/s; 400400; 400440; rxkB/s; 710276; 1020552; txkB/s; 710628; 1020936; rxcmp/s; 400268; 400296; txcmp/s; 400664; 400728; rxmcst/s; 400312; 400344; speed; 1000; duplex; 2;
+09:07:07 UTC; IFACE; idle0; rxpck/s; 500040; 500040; txpck/s; 500360; 500360; rxkB/s; 500000; 500000; txkB/s; 500320; 500320; rxcmp/s; 500240; 500240; txcmp/s; 500600; 500600; rxmcst/s; 500280; 500280; speed; 100; duplex; 2;
+# uptime_cs; 0; ust_time; 1798189628; extra_next; 0; record_type; 2; HH:MM:SS; 14:37:08
+09:07:08 UTC; LINUX-RESTART (3 CPU)
+# uptime_cs; 10000200; ust_time; 1798189629; extra_next; 0; record_type; 1; HH:MM:SS; 14:37:09

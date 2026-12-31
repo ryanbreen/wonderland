@@ -528,24 +528,27 @@ pub fn alarm_out(show: &mut Show<'_>, address: u64) {
 /// struct sigevent.
 pub fn notification(show: &mut Show<'_>, address: u64) {
     show.record::<32>(address, |show, event| {
-        show.field("sigev_value");
-        show.write(format_args!("{{sival_int={}, sival_ptr=", event.i32(0)));
-        show.pointer(event.u64(0));
-        show.put("}");
+        if event.u64(0) != 0 {
+            show.field("sigev_value");
+            show.write(format_args!("{{sival_int={}, sival_ptr=", event.i32(0)));
+            show.pointer(event.u64(0));
+            show.put("}");
+        }
         show.field("sigev_signo");
         let kind = event.u32(12);
         let signal = event.u32(8);
-        if signal == 0 {
-            show.put("0");
-        } else {
+        // SIGEV_SIGNAL, SIGEV_THREAD, and SIGEV_THREAD_ID send it.
+        if signal != 0 && matches!(kind, 0 | 2 | 4) {
             show.signal(u64::from(signal));
+        } else {
+            show.number(u64::from(signal));
         }
         show.field("sigev_notify");
         show.choice(SIGEV, u64::from(kind), "SIGEV_???");
         match kind {
             4 => {
                 show.field("sigev_notify_thread_id");
-                show.pid(event.i32(16));
+                show.signed(i64::from(event.i32(16)));
             }
             2 => {
                 show.field("sigev_notify_function");

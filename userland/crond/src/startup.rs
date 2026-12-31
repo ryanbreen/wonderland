@@ -69,14 +69,16 @@ pub struct Notes {
     /// So much of the text is in the file.
     kept: usize,
     fault: Fault,
+    /// The file stays as it is.
+    test: bool,
 }
 
 impl Notes {
     /// The notes of this start of the system, or new ones in which `first` waits. Those of an
-    /// `earlier` start do not count.
-    pub fn open(path: &Path, first: &[Item], earlier: bool, fault: Fault) -> Self {
-        let mut notes = Self { path: path.to_owned(), file: None, text: Vec::new(), kept: 0, fault };
-        let found = Self::options().open(path).and_then(|mut file| {
+    /// `earlier` start do not count. A `test` only reads them.
+    pub fn open(path: &Path, first: &[Item], earlier: bool, fault: Fault, test: bool) -> Self {
+        let mut notes = Self { path: path.to_owned(), file: None, text: Vec::new(), kept: 0, fault, test };
+        let found = Self::options().write(!test).open(path).and_then(|mut file| {
             if !earlier {
                 file.read_to_end(&mut notes.text)?;
             }
@@ -118,7 +120,7 @@ impl Notes {
     }
 
     fn try_write(&mut self) -> io::Result<()> {
-        if self.kept == self.text.len() {
+        if self.kept == self.text.len() || self.test {
             return Ok(());
         }
         let file = match &mut self.file {
@@ -203,7 +205,7 @@ fn a_second_daemon_goes_on_where_the_first_ended() {
     let _ = std::fs::remove_file(&path);
     let [table, folder] = ["/etc/crontab", "/etc/cron.d"].map(|path| Item::new(path, ""));
     let first = [table.clone(), folder.clone()];
-    let open = || Notes::open(&path, &first, false, Fault::new("cron", "notes"));
+    let open = || Notes::open(&path, &first, false, Fault::new("cron", "notes"), false);
     let mut notes = open();
     assert_eq!(notes.waiting(), first);
     // The table has jobs of one account. The first of them starts, and the daemon ends.
@@ -233,7 +235,7 @@ fn notes_that_cannot_be_written_count_and_are_written_later() {
     let own = Item::new("/etc/crontab", "ann");
     let open = || {
         let first = std::slice::from_ref(&own);
-        Notes::open(&folder.join("notes"), first, false, Fault::new("cron", "notes"))
+        Notes::open(&folder.join("notes"), first, false, Fault::new("cron", "notes"), false)
     };
     let notes = Mutex::new(open());
     let mut answers = Vec::new();
