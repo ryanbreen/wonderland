@@ -511,7 +511,7 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
     if !bu_sys::isatty(line.as_fd()) {
         return Err(format!("{path}: not a tty").into());
     }
-    check(sys::set_controlling_terminal(line.as_fd()))?;
+    take(line.as_fd(), &path)?;
     // This comes before the hangup. A process of the last account loses its open
     // terminal in the hangup, and could open it again while the account owns it.
     return_terminal(line.as_fd(), logs)?;
@@ -524,13 +524,26 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
     check(install(line, 0..=2))?;
     let stdin = std::io::stdin();
     if sys::foreground_group(stdin.as_fd()).is_err() {
-        check(sys::set_controlling_terminal(stdin.as_fd()))?;
+        take(stdin.as_fd(), &path)?;
     }
     check(sys::set_foreground_group(stdin.as_fd(), sid))?;
     if check(sys::foreground_group(stdin.as_fd()))? != sid {
         return Err("console foreground group differs".into());
     }
     Ok(())
+}
+
+/// Take the line, which something that the last session left can have.
+fn take(line: BorrowedFd<'_>, path: &str) -> Result<(), String> {
+    sys::take_over_terminal(line).map_err(|error| {
+        // The one reason for this, since getty leads a session.
+        let right = if error.kind() == std::io::ErrorKind::PermissionDenied && cfg!(target_os = "linux") {
+            "another session has it, and only CAP_SYS_ADMIN can take it: "
+        } else {
+            ""
+        };
+        format!("{path}: {right}{}", bu_diag::file_error(&error))
+    })
 }
 
 /// Make the standard descriptors in `targets` copies of `line`. A line opened

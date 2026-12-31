@@ -1,1 +1,1 @@
-{prog}: no chassis: Breenix keeps only the name in /etc/hostname
+Could not set chassis: Access denied: only root can set it

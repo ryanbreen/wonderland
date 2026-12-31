@@ -126,7 +126,7 @@ Somebody without a secret is asked for a code all the same, so the question does
   Says whether there is mail, and sets MAIL. Arguments: `dir=FOLDER` (`/var/mail`), standard (the old words), quiet (only new mail), empty, noenv, nopen, close, and `hash=NUMBER`.
 
 - **`pam_motd.so (session)`**\
-  Shows the news of the day: the first of `/etc/motd`, `/run/motd`, and `/usr/lib/motd`, and then the files in the folders of the same names with `.d`. The user must be allowed to read them, and one larger than 64 KiB is not shown. `motd=FILES` and `motd_dir=FOLDERS` name others, with colons between them.
+  Shows the news of the day: the first of `/etc/motd`, `/run/motd`, and `/usr/lib/motd`, and then the files in the folders of the same names with `.d`. The user must be allowed to read them, and one larger than 64 KiB is not shown. `motd=FILES` and `motd_dir=FOLDERS` name others, with colons between them. The programs in `/etc/update-motd.d` do not run.
 
 - **`pam_lastlog2.so (session)`**\
   Shows the last login. It reads `/var/lib/lastlog/lastlog2.db`, or `database=FILE`, and lastlog(5), and shows the later one. The new login goes to lastlog(5) alone. silent shows nothing.

@@ -14,7 +14,7 @@ mod target;
 mod window;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-pub use held::{held, restore, Held, Known, WHOLE};
+pub use held::{held, loops_over, restore, Held, Known, WHOLE};
 pub use lock::{lock, lock_briefly, Lock};
 pub use system::system;
 pub use target::{

@@ -154,7 +154,7 @@ A message from the network is written with the name of its host, or with the add
 
 ## Signals
 
-HUP reads the rules again. If a file cannot be read, the old ones hold. TERM, INT, and QUIT end the program after it wrote what it holds back.
+HUP reads the rules again, and the next entry begins a new file of the journal, as journalctl `--rotate` asks. If a file cannot be read, the old ones hold. TERM, INT, and QUIT end the program after it wrote what it holds back.
 
 ## Exit status
 

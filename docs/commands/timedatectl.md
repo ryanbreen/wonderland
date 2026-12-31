@@ -4,16 +4,9 @@
 
 Show and set the clock, the time zone, and network time.
 
-Compared with **systemd 257.13**, the version in Debian 13, in all of its [14 test cases](../../userland/timedatectl/suite).
+Compared with **systemd 257.13**, the version in Debian 13, in all of its [13 test cases](../../userland/timedatectl/suite).
 
 **[Where it works](#where-it-works):** Linux: with systemd · macOS: no · FreeBSD: no · Breenix: yes
-
-> [!NOTE]
-> **What's missing:** With systemd, containers (`-M`). On Breenix, the names, keyboards, and time servers that only systemd's services keep.
->
-> **Limits:** With systemd, `--machine` is refused. Use `--host`, or run the command in the container.
->
-> On Breenix, timesync-status, show-timesync, ntp-servers, and revert are refused with a line that names what to use.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Who may set them](#who-may-set-them) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
@@ -55,16 +48,16 @@ Show or change the clock, the time zone, and network time. On Linux systemd-time
   systemd: keep local time in the hardware clock, or UTC, which is better: nothing corrects local time there when daylight saving time begins. Breenix keeps the hardware clock in UTC, so no is how it is, and yes is refused.
 
 - **`timesync-status`**\
-  systemd: the server that systemd-timesyncd asks for the time, and how far the clock is from it.
+  The server that the clock is set by, and how far the clock is from it: that of systemd-timesyncd, or of ntpd on Breenix.
 
 - **`show-timesync`**\
-  systemd: the same as properties for scripts.
+  The same as properties for scripts.
 
 - **`ntp-servers INTERFACE SERVER...`**\
-  systemd: set the time servers of an interface of systemd-networkd, until it ends or the system starts again.
+  Set the time servers of an interface. systemd: they hold for an interface of systemd-networkd until it ends or the system starts again. On Breenix they stay, each interface has a list of its own in `/etc/breenix/sntp-servers`, and the servers of all lists, and others that the file names, are asked. One client there sets the clock, and it uses all of them, whichever interface is up.
 
 - **`revert INTERFACE`**\
-  systemd: take the time servers of its configuration again.
+  Take the time servers of the configuration again. On Breenix the list of this interface goes, and when that was the last one, those that the network names count.
 
 ## Options
 
@@ -78,10 +71,13 @@ Show or change the clock, the time zone, and network time. On Linux systemd-time
   systemd: with set-local-rtc, set the clock from the hardware clock, and not the other way around.
 
 - **`--monitor`**\
-  systemd: timesync-status goes on, and shows each change.
+  timesync-status goes on, and shows each change.
 
 - **`-H`**, **`--host=[USER@]HOST[:PORT]`**\
   systemd: do it on another machine, over [ssh(1)](ssh.md).
+
+- **`-M`**, **`--machine=[USER@]NAME`**\
+  systemd: do it in a container that systemd-machined(8) lists, for root.
 
 - **`--no-pager`**\
   Do not use a pager.
@@ -106,7 +102,7 @@ On a system with neither systemd nor the init of Breenix the command says so and
 
 ## Files
 
-`/etc/localtime`, and for Breenix `/etc/breenix/network-time` and `/etc/breenix/sntp-servers`
+`/etc/localtime`, and for Breenix `/etc/breenix/network-time`, `/etc/breenix/sntp-servers`, and `/run/breenix/ntp-state`
 
 ## Related
 

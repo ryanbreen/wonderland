@@ -11,8 +11,11 @@ ours without a table of Breenix, so ours reads and links unit files there on eve
 
 [`systemd-lab`](../../systemd-lab) compares what needs a running systemd.
 
+The cases whose names begin with `names-` are about the names of units: an alias and what goes for the unit behind it,
+specifiers in `[Install]`, instances, and a target without a file.
+
 Two more kinds of case are manual: what ours changes in Breenix's list of disabled services, and the
-words that Breenix has no use for (`mask`, `edit`, and `--user`), which ours refuses.
+words that Breenix has no use for (`daemon-reexec` and `--user`), which ours refuses.
 
 A wrong value is named in the reference's own words with no `systemctl:` before them, as in
 `Failed to parse lines 'x'`. That is the exception to the `cmd: message` convention that

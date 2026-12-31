@@ -32,8 +32,8 @@ pub const TAIL_BOOT: u32 = 1 << 1;
 /// And of those that do not.
 pub const COMPATIBLE: [(u32, &str); 3] = [
     (SEALED, "SEALED"),
-    (TAIL_BOOT, "TAIL_ENTRY_BOOT_ID"),
     (1 << 2, "SEALED_CONTINUOUS"),
+    (TAIL_BOOT, "TAIL_ENTRY_BOOT_ID"),
 ];
 
 /// The state of a file that nobody writes to any more.
@@ -54,6 +54,7 @@ const HEADER: usize = 272;
 const OBJECT: u64 = 16;
 const DATA_HEAD: u64 = 64;
 const ENTRY_HEAD: u64 = 64;
+const TAG_SIZE: u64 = 64;
 
 /// Files are read in pieces of this size.
 const PIECE: u64 = 16 << 10;
@@ -358,8 +359,17 @@ fn slot(at: u64) -> usize {
 }
 
 impl File {
+    /// A file that somebody names, by a link too.
     pub fn open(path: &Path) -> io::Result<Self> {
-        let disk = Disk::open(path)?;
+        // What is no file could have this wait for as long as it likes.
+        if !std::fs::metadata(path)?.is_file() {
+            return Err(wrong("not a regular file"));
+        }
+        Self::read(path, Disk::open(path)?)
+    }
+
+    /// One that is open already.
+    pub fn read(path: &Path, disk: Disk) -> io::Result<Self> {
         let data = disk.metadata()?;
         if !data.is_file() {
             return Err(wrong("not a regular file"));
@@ -598,6 +608,13 @@ impl File {
             at,
             items: all,
         })
+    }
+
+    /// The number and the epoch of a seal.
+    pub fn seal(&mut self, at: u64) -> io::Result<(u64, u64)> {
+        self.known(at, TAG, TAG_SIZE)?;
+        let both = self.some::<16>(at + 16)?;
+        Ok((long(&both, 0), long(&both, 8)))
     }
 
     /// The time of a message, for a search.
