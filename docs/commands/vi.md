@@ -7,9 +7,9 @@ Edit text on a terminal screen.
 Compared with **Vim 9.1.1230**, the version in Debian 13, in 319 of its [324 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Vim9 script, terminals, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. [Limits](#limits) has more.
+> **What's missing:** Vim9 script and the parts of plug-ins that need it, and menus and the preview window. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [Comparing texts](#comparing-texts) · [Spelling](#spelling) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [Comparing texts](#comparing-texts) · [Spelling](#spelling) · [Terminals](#terminals) · [Pop-up windows](#pop-up-windows) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -580,6 +580,30 @@ The option `spelllang` (spl) names the languages, as in `en_us,de`. For each one
 
 `spellcapcheck` (spc) is a pattern for the end of a sentence, and empty asks for no capitals. `spelloptions` (spo) can be `camel`, where each part of "ThisWord" is a word. `spellsuggest` (sps) says how `z=` finds its words: `best`, `double`, or `fast`, a number for how many, `timeout:MS`, `file:NAME` with lines such as `teh/the`, and `expr:EXPRESSION`. With `verbose` above 0, z= shows how far each word is from the wrong one. In rules of your own, `contains=@Spell` and `@NoSpell` say where words are looked at.
 
+## Terminals
+
+- **`:[COUNT]ter[minal] [OPTIONS] [COMMAND]`**\
+  Run COMMAND, or the shell, in a new window that is a terminal of its own. The program gets the keys, and vi goes on beside it. COUNT is how many lines the window has, or columns after `:vert`. `++shell` has the shell look at COMMAND, `++curwin` takes the window with the cursor, `++hidden` shows none, `++rows=N` and `++cols=N` give the size, `++close` closes the window when the program ends, `++open` opens one then, `++eof=TEXT` is what the program gets at the end of a range that it reads, and `++kill=SIGNAL` says how `:q!` may end it. A line with a RANGE gives the program those lines.
+
+These keys are for vi, and `termwinkey` (twk) can name another one than `Ctrl-W`:
+
+- **`Ctrl-W :`**, **`Ctrl-W w`**, **`...`**\
+  Type a command, go to another window, and whatever else `Ctrl-W` does.
+
+- **`Ctrl-W N`**, **`Ctrl-\ Ctrl-N`**\
+  Stop to look around: the screen and all that left it at the top is text, in which the cursor moves, searches, selects, and copies. `i` and `a` give the keys to the program again. The program runs on meanwhile.
+
+- **`Ctrl-W`**, **`Ctrl-W .`**, **`Ctrl-W Ctrl-\`**, **`Ctrl-W Ctrl-C`**\
+  Give the program what a register has, a `Ctrl-W`, or a `Ctrl-\`, and end it.
+
+When the program ends, its text stays and can be changed like any other. `termwinscroll` (twsl) is how many lines that left the screen stay, 10,000 unless it says something else, and `termwinsize` (tws) sets the size: `24x80` for good, `24*80` as the least, with 0 for that of the window. `:tmap` and `:tnoremap` make mappings for the keys of the program. TerminalOpen and TerminalWinOpen come when a terminal starts. `:q` and `:qa` ask for a `!` while a program runs. The program finds `TERM=xterm-256color`, or xterm where vi shows few colors. It can change its colors and the name of its window, and it gets the mouse if it asks for it. A program can call a function of a script whose name starts with `Tapi_`, or open a file, with the sequence `ESC ] 51 ; JSON BEL`. The functions whose names start with `term_` are in [vimscript(5)](vimscript.5.md).
+
+## Pop-up windows
+
+Scripts show texts on top of the windows, as menus, questions, and notes, and mark parts of the text with properties, with which they can also show texts that are not in the file. The functions for both are in [vimscript(5)](vimscript.5.md). `:popup` is a command for menus, and not for these.
+
+With the mouse, a pop-up window can be moved at its border, made larger at its lower right corner, scrolled with the wheel or at its bar, and closed with the X, if the script allows it. `Ctrl-C` closes the one on top that takes keys.
+
 ## The mouse
 
 The terminal tells vi of the mouse where `mouse` has the letter for what vi does: `n` for commands, `v` for a selection, `i` for inserting, `c` for the command line, `r` for messages that wait for a key, and `a` for all of these. A user without a startup file has `a` in an xterm or a terminal like it, and `nvi` elsewhere. With a startup file `mouse` is empty until the file sets it, and the mouse is the terminal's own, as it is with Shift held in most terminals.
@@ -790,7 +814,7 @@ A startup file, a file that `:so` reads, and the command line can have these com
 These events have commands of their own to run:
 
 - for buffers and files, BufAdd, BufDelete, BufEnter, BufFilePre, BufFilePost, BufHidden, BufLeave, BufNew, BufNewFile, BufReadPre, BufRead, which is BufReadPost, BufReadCmd, BufUnload, BufWinEnter, BufWinLeave, BufWipeout, BufWritePre, which is BufWrite, BufWritePost, BufWriteCmd, FileType, FileReadPre, FileReadPost, FileReadCmd, FileWritePre, FileWritePost, FileWriteCmd, FileAppendPre, FileAppendPost, FileAppendCmd, FileChangedRO, and Syntax;
-- for windows and pages, WinNew, WinNewPre, WinEnter, WinLeave, WinClosed, WinResized, WinScrolled, TabNew, TabEnter, TabLeave, TabClosed, and TabClosedPre;
+- for windows and pages, WinNew, WinNewPre, WinEnter, WinLeave, WinClosed, WinResized, WinScrolled, TerminalOpen, TerminalWinOpen, TabNew, TabEnter, TabLeave, TabClosed, and TabClosedPre;
 - for the text and the cursor, CursorHold, CursorHoldI, CursorMoved, CursorMovedI, InsertEnter, InsertLeave, InsertLeavePre, InsertChange, InsertCharPre, ModeChanged, TextChanged, TextChangedI, TextChangedP, TextYankPost, CompleteChanged, CompleteDone, and CompleteDonePre;
 - for the command line, CmdlineEnter, CmdlineLeave, CmdlineChanged, CursorMovedC, CmdwinEnter, CmdwinLeave, CmdUndefined, FuncUndefined, SourcePre, SourcePost, SourceCmd, ShellCmdPost, and ShellFilterPost;
 - and for the editor, VimEnter, VimLeavePre, VimLeave, VimResized, VimSuspend, VimResume, QuitPre, ExitPre, DirChangedPre, DirChanged, OptionSet, ColorSchemePre, ColorScheme, SafeState, and `User NAME`, which comes only from `:do User NAME`.
@@ -997,7 +1021,7 @@ The other letters of Vim change nothing.
 
 ### Windows
 
-`cmdheight` (ch), `cmdwinheight` (cwh), `cursorbind` (crb), `diff`, `diffexpr` (dex), `diffopt` (dip), `equalalways` (ea), `helpheight` (hh), `hidden` (hid), `laststatus` (ls), `patchexpr` (pex), `previewwindow` (pvw), `rulerformat` (ruf), `scrollbind` (scb), `scrollopt` (sbo), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabclose` (tcl), `tabline` (tal), `tabpagemax` (tpm), `winfixbuf` (wfb), `winfixheight` (wfh), `winfixwidth` (wfw), `winheight` (wh), and `winwidth` (wiw).
+`cmdheight` (ch), `cmdwinheight` (cwh), `cursorbind` (crb), `diff`, `diffexpr` (dex), `diffopt` (dip), `equalalways` (ea), `helpheight` (hh), `hidden` (hid), `laststatus` (ls), `patchexpr` (pex), `previewwindow` (pvw), `rulerformat` (ruf), `scrollbind` (scb), `scrollopt` (sbo), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabclose` (tcl), `tabline` (tal), `tabpagemax` (tpm), `termwinkey` (twk), `termwinscroll` (twsl), `termwinsize` (tws), `winfixbuf` (wfb), `winfixheight` (wfh), `winfixwidth` (wfw), `winheight` (wh), and `winwidth` (wiw).
 
 - `winfixheight` and `winfixwidth` keep the size of a window when others come and go, and with `winfixbuf` it shows no other buffer unless the command has a !. `previewwindow` only marks a window, for the status line and for scripts. A new window has none of the four.
 - `tabclose` is where to go when a page closes: to the one on the left with `left`, or to the last one that was used with `uselast`.
@@ -1086,7 +1110,7 @@ These keep the value that they are given, so that a script finds it again, and e
   allowrevins, arabic, arabicshape, casemap, imcmdline, imdisable, iminsert, imsearch, keymap, langmap, langmenu, langnoremap, langremap, revins, rightleft, rightleftcmd, termbidi.
 
 - **The terminal, a desktop, and paper**\
-  balloondelay, balloonevalterm, balloonexpr, guicursor, icon, iconstring, menuitems, printdevice, printencoding, printfont, printheader, printoptions, termwinkey, termwinscroll, termwinsize, writedelay.
+  balloondelay, balloonevalterm, balloonexpr, guicursor, icon, iconstring, menuitems, printdevice, printencoding, printfont, printheader, printoptions, writedelay.
 
 These are for other systems, for windows of a desktop, or for what Vim's own build in a terminal has only by name. For them exists("&OPTION") and exists("+OPTION") are 0, `:set OPTION?` answers with the error E519, and in an expression the value is 0 or empty, but for `&lines` and `&columns`, which are the size of the screen:
 
@@ -1216,10 +1240,10 @@ A session is a script that brings the windows, the tab pages, and the files back
 ## Limits
 
 - In [Comparing texts](#comparing-texts), the changes of three or more texts can be split at other lines than in Vim where they touch each other, and `linematch` chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
-- What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it Vim9 script, terminals, pop-up windows, properties of text, and other languages.
-- A plug-in that needs one of these does not work, or not all of it: Vim9 script, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+- What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it Vim9 script and other languages.
+- A plug-in that needs Vim9 script does not work, or not all of it. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 - The help is that of vi, and has no names of Vim's chapters beyond the common ones. `:helpfind` and help in other languages are missing. `:packadd`, `:packloadall`, and `:runtime` are refused where `:sandbox` and modelines have their rules.
-- The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
+- The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 - Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as `x`, those of the command line for `input()` and around q:, and FileType when a file is read again.
 - In an error that nobody catches, the number in `<SNR>12_Name` can be another one than in Vim, and the functions that led there are not all named.
 - About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own but those of your ftplugin files.
@@ -1233,9 +1257,11 @@ A session is a script that brings the windows, the tab pages, and the files back
 - A file for undo is not in the format of Vim, whose name for it is another one. `:wundo` and `:rundo` are missing. After such a file was read, `U` takes nothing back.
 - viminfo refuses `%`, which keeps the list of buffers. What Vim has in its file for it stays there. The older name `"` of its part `<` is one here too, where Vim takes the rest for a comment.
 - Vim drops what a command for BufWritePost or BufReadPost changed when it closes the file, and vi asks for `:q!` as for all changes. After a command for BufWritePre that goes to another folder, a name given to `:w` is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it sets readonly, `:w` needs a !.
-- These commands of Vim are missing too, and a line fails at one: `:behave`, `:fixdel`, `:iput`, `:intro`, `:language`, `:loadkeymap`, `:options`, `:syncbind`, `:uniq`, `:winpos` and `:winsize`, `:*`, `:checkpath`, `:isearch`, `:ijump`, `:dsearch`, `:djump`, and their relatives, `:hardcopy`, and the l of `:sort`. `:menu` and its relatives are taken and keep nothing, because vi shows no menu, and `:emenu` finds none. Maps for a terminal and for the letters of other languages, `:tmap` and `:lmap`, are kept and do nothing.
+- These commands of Vim are missing too, and a line fails at one: `:behave`, `:fixdel`, `:iput`, `:intro`, `:language`, `:loadkeymap`, `:options`, `:syncbind`, `:uniq`, `:winpos` and `:winsize`, `:*`, `:checkpath`, `:isearch`, `:ijump`, `:dsearch`, `:djump`, and their relatives, `:hardcopy`, and the l of `:sort`. `:menu` and its relatives are taken and keep nothing, because vi shows no menu, and `:emenu` finds none. Maps for the letters of other languages, `:lmap`, are kept and do nothing.
 - Of the options of Vim, `-C`, `-g`, `-l`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
-- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, `:terminal`, and encryption.
+- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, and encryption.
+- In a terminal, some keys with Ctrl, Alt, or Shift send the program another sequence than in Vim. With several windows for one terminal, it has the size of the smallest. A pop-up window can show a terminal, whose keys then come from `term_sendkeys()` or a filter alone.
+- A pop-up window with a wrong option closes with the error. One in the middle that is larger than the screen is cut at its edges. What completion says about a word is not shown in one, because there is no preview.
 - A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
 - The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
 - An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.

@@ -21,7 +21,9 @@ const OVER: &str = "E958: Job already finished";
 const NO_DICT: &str = "E1206: Dictionary required for argument 3";
 /// Local bounds for a file that is read.
 const LARGEST: u64 = 16 << 20;
-pub(super) const MOST_CELLS: usize = 1 << 20;
+pub(super) const MOST_CELLS: usize = 1 << 18;
+/// How many cells of a line count. No terminal is as wide.
+pub(super) const WIDEST: usize = 1000;
 
 /// The bits of the attributes there, which term_scrape() has too.
 const BITS: [(u16, u16); 5] = [
@@ -181,7 +183,10 @@ pub(super) fn read(data: &[u8]) -> Picture {
         let mut row = Vec::new();
         while let Some((&first, mut rest)) = line.split_first() {
             if first == b'@' {
-                let count = number(&mut rest).unwrap_or(0).min(left);
+                let count = number(&mut rest)
+                    .unwrap_or(0)
+                    .min(left)
+                    .min(WIDEST - row.len());
                 left -= count;
                 row.extend(
                     last.iter()
@@ -190,7 +195,7 @@ pub(super) fn read(data: &[u8]) -> Picture {
                 line = rest;
                 continue;
             }
-            if !b"|>".contains(&first) || left == 0 {
+            if !b"|>".contains(&first) || left == 0 || row.len() == WIDEST {
                 break;
             }
             left -= 1;
@@ -260,6 +265,12 @@ impl Rows for [u8] {
 /// What differs between two pictures, a letter for each cell.
 pub(super) fn difference(one: &Picture, two: &Picture, cols: usize) -> Vec<Vec<Glyph>> {
     let letter = |y: usize, x: usize| {
+        // Measured: a line that only one of them has is new, or gone, up to its end.
+        match (one.rows.len() > y, two.rows.len() > y) {
+            (false, true) => return '+',
+            (true, false) => return '-',
+            _ => {}
+        }
         let of = |picture: &Picture| picture.rows.get(y).and_then(|row| row.get(x)).copied();
         let (a, b) = match (of(one), of(two)) {
             (Some(a), Some(b)) => (a, b),
@@ -284,7 +295,8 @@ pub(super) fn difference(one: &Picture, two: &Picture, cols: usize) -> Vec<Vec<G
             .map(|x| Glyph::new(letter(y, x), Look::default()))
             .collect()
     };
-    (0..one.rows.len().max(two.rows.len())).map(row).collect()
+    let count = one.rows.len().max(two.rows.len());
+    (0..count.min(MOST_CELLS / cols.max(1))).map(row).collect()
 }
 /// A line with a name between two parts.
 fn between(name: &[u8], cols: usize) -> Vec<Glyph> {

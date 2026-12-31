@@ -192,6 +192,13 @@ KEYS                                                            *normal-index*
 |CTRL-X_s|
         While text is inserted, complete the wrong word before the cursor with
         what may be meant.
+|CTRL-W_...|
+        Type a command, go to another window, and whatever else Ctrl-W does.
+|CTRL-W_N|
+        Stop to look around:
+|CTRL-W| |CTRL-W_.| |CTRL-W_CTRL-\| |CTRL-W_CTRL-C|
+        Give the program what a register has, a Ctrl-W, or a Ctrl-\, and end
+        it.
 |:w| |:write| |:sav| |:saveas| |:up| |:update| |:wq| |:x| |:xit| |ZZ|
         Save, also over a read-only file, to another file, at the end of one
         that exists, or as the input of a command, save under a new name, save
@@ -278,6 +285,24 @@ KEYS                                                            *normal-index*
         How long to wait for an answer or for a socket, whether a message
         without a function stays (never), the signal at the end of vi (term),
         the folder, more of the environment, and a terminal in place of pipes.
+|line| |col| |pos| |posinvert| |fixed| |textprop| |textpropid| |textpropwin|
+|tabpage|
+        Where it is:
+|minwidth| |maxwidth| |minheight| |maxheight| |firstline| |wrap| |mask|
+|zindex| |hidden|
+        How large it is, from which line on it shows its text, where one looks
+        through it, and which one is on top.
+|title| |border| |borderchars| |borderhighlight| |padding| |highlight|
+|scrollbar| |scrollbarhighlight| |thumbhighlight| |cursorline|
+        How it looks.
+|close| |drag| |dragall| |resize| |time| |moved| |mousemoved|
+        How the mouse closes, moves, and resizes it, after how many
+        thousandths of a second it closes, and which move of the cursor or the
+        mouse closes it.
+|filter| |filtermode| |mapping|
+        A function that gets the keys, and says with a true value that a key
+        was for it, the modes in which it does, whether mappings apply, and a
+        function that hears of the end.
 
 ==============================================================================
 COMMANDS                                                        *ex-cmd-index*
@@ -332,6 +357,9 @@ COMMANDS                                                        *ex-cmd-index*
         use.
 |:mksp| |:mkspell|
         Put the lists FILE together in one, NAME.utf-8.spl.
+|:[COUNT]ter[minal]|
+        Run COMMAND, or the shell, in a new window that is a terminal of its
+        own.
 |:cq| |:cquit|
         Leave without saving with status 1, or N, so that the program that
         started vi, such as git, knows that you gave up.

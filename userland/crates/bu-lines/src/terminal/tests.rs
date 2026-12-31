@@ -115,10 +115,11 @@ fn a_picture_of_a_screen_reads_back_as_it_was_and_a_damaged_one_ends() {
         }
     }
     let many = dump::read(&b"|a@999999999999999\n".repeat(100));
-    assert_eq!(
-        many.rows.iter().map(Vec::len).sum::<usize>(),
-        dump::MOST_CELLS
-    );
+    assert!(many.rows.iter().all(|row| row.len() == dump::WIDEST));
+    let many = dump::read(&b"|a\n".repeat(dump::MOST_CELLS));
+    let wide = dump::read(b"|a@999999999999999");
+    let differs = dump::difference(&many, &wide, dump::WIDEST);
+    assert!(differs.len() * dump::WIDEST <= dump::MOST_CELLS);
 }
 
 #[test]

@@ -618,6 +618,33 @@ Words in LL.utf-8.add beside the list are added to it. If there is no list, \fB:
 \fBspellcapcheck\fR (spc) is a pattern for the end of a sentence, and empty asks for no capitals. \fBspelloptions\fR (spo) can be \fBcamel\fR, where each part of "ThisWord" is a word.
 \fBspellsuggest\fR (sps) says how \fBz=\fR finds its words: \fBbest\fR, \fBdouble\fR, or \fBfast\fR, a number for how many, \fBtimeout:MS\fR, \fBfile:NAME\fR with lines such as \fBteh/the\fR, and \fBexpr:EXPRESSION\fR. With \fBverbose\fR above 0, z= shows how far each word is from the wrong one.
 In rules of your own, \fBcontains=@Spell\fR and \fB@NoSpell\fR say where words are looked at.
+.SH TERMINALS
+.TP
+.B :[COUNT]ter[minal] [OPTIONS] [COMMAND]
+Run COMMAND, or the shell, in a new window that is a terminal of its own. The program gets the keys, and vi goes on beside it. COUNT is how many lines the window has, or columns after \fB:vert\fR.
+\fB++shell\fR has the shell look at COMMAND, \fB++curwin\fR takes the window with the cursor, \fB++hidden\fR shows none, \fB++rows=N\fR and \fB++cols=N\fR give the size, \fB++close\fR closes the window when the program ends, \fB++open\fR opens one then,
+\fB++eof=TEXT\fR is what the program gets at the end of a range that it reads, and \fB++kill=SIGNAL\fR says how :q! may end it. A line with a RANGE gives the program those lines.
+.PP
+These keys are for vi, and \fBtermwinkey\fR (twk) can name another one than Ctrl-W:
+.TP
+.B Ctrl-W :, Ctrl-W w, ...
+Type a command, go to another window, and whatever else Ctrl-W does.
+.TP
+.B Ctrl-W N, Ctrl-\e Ctrl-N
+Stop to look around: the screen and all that left it at the top is text, in which the cursor moves, searches, selects, and copies. \fBi\fR and \fBa\fR give the keys to the program again. The program runs on meanwhile.
+.TP
+.B Ctrl-W ", Ctrl-W ., Ctrl-W Ctrl-\e, Ctrl-W Ctrl-C
+Give the program what a register has, a Ctrl-W, or a Ctrl-\e, and end it.
+.PP
+When the program ends, its text stays and can be changed like any other. \fBtermwinscroll\fR (twsl) is how many lines that left the screen stay, 10,000 unless it says something else, and \fBtermwinsize\fR (tws) sets the size: \fB24x80\fR for good, \fB24*80\fR as the least, with 0 for that of the window.
+:tmap and :tnoremap make mappings for the keys of the program. TerminalOpen and TerminalWinOpen come when a terminal starts. :q and :qa ask for a \fB!\fR while a program runs.
+The program finds TERM=xterm-256color, or xterm where vi shows few colors. It can change its colors and the name of its window, and it gets the mouse if it asks for it.
+A program can call a function of a script whose name starts with \fBTapi_\fR, or open a file, with the sequence \fBESC ] 51 ; JSON BEL\fR.
+The functions whose names start with term_ are in vimscript(5).
+.SH POP-UP WINDOWS
+Scripts show texts on top of the windows, as menus, questions, and notes, and mark parts of the text with properties, with which they can also show texts that are not in the file. The functions for both are in vimscript(5). \fB:popup\fR is a command for menus, and not for these.
+.PP
+With the mouse, a pop-up window can be moved at its border, made larger at its lower right corner, scrolled with the wheel or at its bar, and closed with the X, if the script allows it. Ctrl-C closes the one on top that takes keys.
 .SH THE MOUSE
 The terminal tells vi of the mouse where \fBmouse\fR has the letter for what vi does: \fBn\fR for commands, \fBv\fR for a
 selection, \fBi\fR for inserting, \fBc\fR for the command line, \fBr\fR for messages that wait for a key, and \fBa\fR for all
@@ -922,7 +949,7 @@ These events have commands of their own to run:
 for buffers and files, BufAdd, BufDelete, BufEnter, BufFilePre, BufFilePost, BufHidden, BufLeave, BufNew, BufNewFile, BufReadPre, BufRead, which is BufReadPost, BufReadCmd, BufUnload, BufWinEnter, BufWinLeave, BufWipeout, BufWritePre, which is BufWrite,
 BufWritePost, BufWriteCmd, FileType, FileReadPre, FileReadPost, FileReadCmd, FileWritePre, FileWritePost, FileWriteCmd, FileAppendPre, FileAppendPost, FileAppendCmd, FileChangedRO, and Syntax;
 .IP \(bu 2
-for windows and pages, WinNew, WinNewPre, WinEnter, WinLeave, WinClosed, WinResized, WinScrolled, TabNew, TabEnter, TabLeave, TabClosed, and TabClosedPre;
+for windows and pages, WinNew, WinNewPre, WinEnter, WinLeave, WinClosed, WinResized, WinScrolled, TerminalOpen, TerminalWinOpen, TabNew, TabEnter, TabLeave, TabClosed, and TabClosedPre;
 .IP \(bu 2
 for the text and the cursor, CursorHold, CursorHoldI, CursorMoved, CursorMovedI, InsertEnter, InsertLeave, InsertLeavePre, InsertChange, InsertCharPre, ModeChanged, TextChanged, TextChangedI, TextChangedP, TextYankPost, CompleteChanged, CompleteDone, and CompleteDonePre;
 .IP \(bu 2
@@ -1221,7 +1248,7 @@ columns for the text, 20 at first, puts it at \fBcolumn:N\fR for all lines, and 
 A last line that does not fit shows as rows of \fB@\fR, or in part with \fBdisplay=lastline\fR or \fBtruncate\fR (dy).
 .SS Windows
 \fBcmdheight\fR (ch), \fBcmdwinheight\fR (cwh), \fBcursorbind\fR (crb), \fBdiff\fR, \fBdiffexpr\fR (dex), \fBdiffopt\fR (dip), \fBequalalways\fR (ea), \fBhelpheight\fR (hh), \fBhidden\fR (hid), \fBlaststatus\fR (ls), \fBpatchexpr\fR (pex), \fBpreviewwindow\fR (pvw), \fBrulerformat\fR (ruf), \fBscrollbind\fR (scb), \fBscrollopt\fR (sbo), \fBshowtabline\fR (stal),
-\fBsplitbelow\fR (sb), \fBsplitright\fR (spr), \fBstatusline\fR (stl), \fBswitchbuf\fR (swb), \fBtabclose\fR (tcl), \fBtabline\fR (tal), \fBtabpagemax\fR (tpm), \fBwinfixbuf\fR (wfb), \fBwinfixheight\fR (wfh), \fBwinfixwidth\fR (wfw), \fBwinheight\fR (wh), and \fBwinwidth\fR
+\fBsplitbelow\fR (sb), \fBsplitright\fR (spr), \fBstatusline\fR (stl), \fBswitchbuf\fR (swb), \fBtabclose\fR (tcl), \fBtabline\fR (tal), \fBtabpagemax\fR (tpm), \fBtermwinkey\fR (twk), \fBtermwinscroll\fR (twsl), \fBtermwinsize\fR (tws), \fBwinfixbuf\fR (wfb), \fBwinfixheight\fR (wfh), \fBwinfixwidth\fR (wfw), \fBwinheight\fR (wh), and \fBwinwidth\fR
 (wiw).
 .IP \(bu 2
 \fBwinfixheight\fR and \fBwinfixwidth\fR keep the size of a window when others come and go, and with \fBwinfixbuf\fR it shows no other buffer unless the command has a !. \fBpreviewwindow\fR only marks a window, for the status line and for scripts. A new window has none of the four.
@@ -1348,7 +1375,7 @@ Letters of other languages
 allowrevins, arabic, arabicshape, casemap, imcmdline, imdisable, iminsert, imsearch, keymap, langmap, langmenu, langnoremap, langremap, revins, rightleft, rightleftcmd, termbidi.
 .TP
 The terminal, a desktop, and paper
-balloondelay, balloonevalterm, balloonexpr, guicursor, icon, iconstring, menuitems, printdevice, printencoding, printfont, printheader, printoptions, termwinkey, termwinscroll, termwinsize, writedelay.
+balloondelay, balloonevalterm, balloonexpr, guicursor, icon, iconstring, menuitems, printdevice, printencoding, printfont, printheader, printoptions, writedelay.
 .PP
 These are for other systems, for windows of a desktop, or for what Vim's own build in a terminal has only by name. For them exists("&OPTION") and exists("+OPTION") are 0, \fB:set OPTION?\fR answers with the error E519, and in an expression the value is 0 or empty, but for \fB&lines\fR and \fB&columns\fR, which are the size of the screen:
 .TP
@@ -1522,13 +1549,13 @@ endif
 .IP \(bu 2
 In COMPARING TEXTS, the changes of three or more texts can be split at other lines than in Vim where they touch each other, and \fBlinematch\fR chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
 .IP \(bu 2
-What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script, terminals, pop-up windows, properties of text, and other languages.
+What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script and other languages.
 .IP \(bu 2
-A plug-in that needs one of these does not work, or not all of it: Vim9 script, terminals, and pop-up windows. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+A plug-in that needs Vim9 script does not work, or not all of it. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2
-The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
+The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 .IP \(bu 2
 Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as \fBx\fR, those of the command line for input() and around q:, and FileType when a file is read again.
 .IP \(bu 2
@@ -1570,11 +1597,15 @@ sets readonly, :w needs a !.
 .IP \(bu 2
 These commands of Vim are missing too, and a line fails at one: :behave, :fixdel, :iput, :intro, :language, :loadkeymap, :options, :syncbind, :uniq, :winpos and :winsize, \fB:*\fR, :checkpath, :isearch, :ijump, :dsearch, :djump, and their relatives, :hardcopy, and the l of :sort.
 :menu and its relatives are taken and keep nothing, because vi shows no menu, and :emenu finds none.
-Maps for a terminal and for the letters of other languages, :tmap and :lmap, are kept and do nothing.
+Maps for the letters of other languages, :lmap, are kept and do nothing.
 .IP \(bu 2
 Of the options of Vim, \-C, \-g, \-l, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
 .IP \(bu 2
-These parts of Vim are not here: the preview window of :ptag and :pedit, :terminal, and encryption.
+These parts of Vim are not here: the preview window of :ptag and :pedit, and encryption.
+.IP \(bu 2
+In a terminal, some keys with Ctrl, Alt, or Shift send the program another sequence than in Vim. With several windows for one terminal, it has the size of the smallest. A pop-up window can show a terminal, whose keys then come from term_sendkeys() or a filter alone.
+.IP \(bu 2
+A pop-up window with a wrong option closes with the error. One in the middle that is larger than the screen is cut at its edges. What completion says about a word is not shown in one, because there is no preview.
 .IP \(bu 2
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens
 an empty text with the name of the file.

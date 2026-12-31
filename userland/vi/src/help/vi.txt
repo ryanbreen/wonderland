@@ -13,6 +13,8 @@ The parts of this page:
     |vi-lists-of-errors|
     |vi-comparing-texts|
     |vi-spelling|
+    |vi-terminals|
+    |vi-pop-up-windows|
     |vi-the-mouse|
     |vi-command-line|
     |vi-commands-of-startup-files|
@@ -1046,6 +1048,61 @@ wrong one. In rules of your own, contains=@Spell and @NoSpell say where words
 are looked at.
 
 ==============================================================================
+TERMINALS                                                       *vi-terminals*
+
+                                                          *:[COUNT]ter[minal]*
+:[COUNT]ter[minal] [OPTIONS] [COMMAND]
+    Run COMMAND, or the shell, in a new window that is a terminal of its own.
+    The program gets the keys, and vi goes on beside it. COUNT is how many
+    lines the window has, or columns after :vert. ++shell has the shell look
+    at COMMAND, ++curwin takes the window with the cursor, ++hidden shows
+    none, ++rows=N and ++cols=N give the size, ++close closes the window when
+    the program ends, ++open opens one then, ++eof=TEXT is what the program
+    gets at the end of a range that it reads, and ++kill=SIGNAL says how :q!
+    may end it. A line with a RANGE gives the program those lines.
+
+These keys are for vi, and termwinkey (twk) can name another one than Ctrl-W:
+
+                                                                  *CTRL-W_...*
+Ctrl-W :, Ctrl-W w, ...
+    Type a command, go to another window, and whatever else Ctrl-W does.
+
+                                                                    *CTRL-W_N*
+Ctrl-W N, Ctrl-\ Ctrl-N
+    Stop to look around: the screen and all that left it at the top is text,
+    in which the cursor moves, searches, selects, and copies. i and a give the
+    keys to the program again. The program runs on meanwhile.
+
+                           *CTRL-W* *CTRL-W_.* *CTRL-W_CTRL-\* *CTRL-W_CTRL-C*
+Ctrl-W , Ctrl-W ., Ctrl-W Ctrl-\, Ctrl-W Ctrl-C
+    Give the program what a register has, a Ctrl-W, or a Ctrl-\, and end it.
+
+When the program ends, its text stays and can be changed like any other.
+termwinscroll (twsl) is how many lines that left the screen stay, 10,000
+unless it says something else, and termwinsize (tws) sets the size: 24x80 for
+good, 24*80 as the least, with 0 for that of the window. :tmap and :tnoremap
+make mappings for the keys of the program. TerminalOpen and TerminalWinOpen
+come when a terminal starts. :q and :qa ask for a ! while a program runs. The
+program finds TERM=xterm-256color, or xterm where vi shows few colors. It can
+change its colors and the name of its window, and it gets the mouse if it asks
+for it. A program can call a function of a script whose name starts with
+Tapi_, or open a file, with the sequence ESC ] 51 ; JSON BEL. The functions
+whose names start with term_ are in |vimscript|.
+
+==============================================================================
+POP-UP WINDOWS                                             *vi-pop-up-windows*
+
+                                                              *:popup* *:popu*
+Scripts show texts on top of the windows, as menus, questions, and notes, and
+mark parts of the text with properties, with which they can also show texts
+that are not in the file. The functions for both are in |vimscript|. :popup is
+a command for menus, and not for these.
+
+With the mouse, a pop-up window can be moved at its border, made larger at its
+lower right corner, scrolled with the wheel or at its bar, and closed with the
+X, if the script allows it. Ctrl-C closes the one on top that takes keys.
+
+==============================================================================
 THE MOUSE                                                       *vi-the-mouse*
 
 The terminal tells vi of the mouse where mouse has the letter for what vi
@@ -1557,8 +1614,8 @@ These events have commands of their own to run:
   and Syntax;
 
 - for windows and pages, WinNew, WinNewPre, WinEnter, WinLeave, WinClosed,
-  WinResized, WinScrolled, TabNew, TabEnter, TabLeave, TabClosed, and
-  TabClosedPre;
+  WinResized, WinScrolled, TerminalOpen, TerminalWinOpen, TabNew, TabEnter,
+  TabLeave, TabClosed, and TabClosedPre;
 
 - for the text and the cursor, CursorHold, CursorHoldI, CursorMoved,
   CursorMovedI, InsertEnter, InsertLeave, InsertLeavePre, InsertChange,
@@ -2106,16 +2163,18 @@ Long lines ~
                                                                   *vi-windows*
 Windows ~
 
-                                      *'hidden'* *'hid'* *'splitbelow'* *'sb'*
-                                  *'helpheight'* *'hh'* *'equalalways'* *'ea'*
-                                                        *'splitright'* *'spr'*
+                                     *'hidden'* *'hid'* *'termwinkey'* *'twk'*
+                            *'termwinscroll'* *'twsl'* *'termwinsize'* *'tws'*
+                                   *'splitbelow'* *'sb'* *'helpheight'* *'hh'*
+                                 *'equalalways'* *'ea'* *'splitright'* *'spr'*
 cmdheight (ch), cmdwinheight (cwh), cursorbind (crb), diff, diffexpr (dex),
 diffopt (dip), equalalways (ea), helpheight (hh), hidden (hid), laststatus
 (ls), patchexpr (pex), previewwindow (pvw), rulerformat (ruf), scrollbind
 (scb), scrollopt (sbo), showtabline (stal), splitbelow (sb), splitright (spr),
 statusline (stl), switchbuf (swb), tabclose (tcl), tabline (tal), tabpagemax
-(tpm), winfixbuf (wfb), winfixheight (wfh), winfixwidth (wfw), winheight (wh),
-and winwidth (wiw).
+(tpm), termwinkey (twk), termwinscroll (twsl), termwinsize (tws), winfixbuf
+(wfb), winfixheight (wfh), winfixwidth (wfw), winheight (wh), and winwidth
+(wiw).
 
                                *'previewwindow'* *'pvw'* *'winfixbuf'* *'wfb'*
                               *'winfixheight'* *'wfh'* *'winfixwidth'* *'wfw'*
@@ -2399,13 +2458,11 @@ Letters of other languages
                          *'gcr'* *'icon'* *'iconstring'* *'menuitems'* *'mis'*
                            *'printdevice'* *'pdev'* *'printencoding'* *'penc'*
                              *'printfont'* *'pfn'* *'printheader'* *'pheader'*
-                              *'printoptions'* *'popt'* *'termwinkey'* *'twk'*
-                            *'termwinscroll'* *'twsl'* *'termwinsize'* *'tws'*
-                                                         *'writedelay'* *'wd'*
+                               *'printoptions'* *'popt'* *'writedelay'* *'wd'*
 The terminal, a desktop, and paper
     balloondelay, balloonevalterm, balloonexpr, guicursor, icon, iconstring,
     menuitems, printdevice, printencoding, printfont, printheader,
-    printoptions, termwinkey, termwinscroll, termwinsize, writedelay.
+    printoptions, writedelay.
 
 These are for other systems, for windows of a desktop, or for what Vim's own
 build in a terminal has only by name. For them exists("&OPTION") and
@@ -2714,12 +2771,11 @@ LIMITS                                                             *vi-limits*
   other window can be some lines away from where Vim has it after a jump.
 
 - What is missing of the script language is in the |vi-limits| of |vimscript|,
-  among it Vim9 script, terminals, pop-up windows, properties of text, and
-  other languages.
+  among it Vim9 script and other languages.
 
-- A plug-in that needs one of these does not work, or not all of it: Vim9
-  script, terminals, and pop-up windows. The plug-ins that come with Vim are
-  not here, among them netrw, which shows folders, matchit, and vimball.
+- A plug-in that needs Vim9 script does not work, or not all of it. The
+  plug-ins that come with Vim are not here, among them netrw, which shows
+  folders, matchit, and vimball.
 
 - The help is that of vi, and has no names of Vim's chapters beyond the common
   ones. :helpfind and help in other languages are missing. :packadd,
@@ -2732,8 +2788,8 @@ LIMITS                                                             *vi-limits*
   FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter,
   GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain,
   SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged,
-  TerminalOpen, TerminalWinOpen, TermResponse, TermResponseAll, and
-  TextChangedT. An event that no Vim knows is the error E216.
+  TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows
+  is the error E216.
 
 - Some events come at other times than in Vim, or once more or less often:
   ModeChanged for keys such as x, those of the command line for input() and
@@ -2819,14 +2875,22 @@ LIMITS                                                             *vi-limits*
   :winpos and :winsize, :*, :checkpath, :isearch, :ijump, :dsearch, :djump,
   and their relatives, :hardcopy, and the l of :sort. :menu and its relatives
   are taken and keep nothing, because vi shows no menu, and :emenu finds none.
-  Maps for a terminal and for the letters of other languages, :tmap and :lmap,
-  are kept and do nothing.
+  Maps for the letters of other languages, :lmap, are kept and do nothing.
 
 - Of the options of Vim, -C, -g, -l, -T, -V, -x, -y, --log, --remote, and
   --startuptime are refused.
 
-- These parts of Vim are not here: the preview window of :ptag and :pedit,
-  :terminal, and encryption.
+- These parts of Vim are not here: the preview window of :ptag and :pedit, and
+  encryption.
+
+- In a terminal, some keys with Ctrl, Alt, or Shift send the program another
+  sequence than in Vim. With several windows for one terminal, it has the size
+  of the smallest. A pop-up window can show a terminal, whose keys then come
+  from term_sendkeys() or a filter alone.
+
+- A pop-up window with a wrong option closes with the error. One in the middle
+  that is larger than the screen is cut at its edges. What completion says
+  about a word is not shown in one, because there is no preview.
 
 - A file that you may not read ends vi at the start with a message, and :e and
   :n then keep the text that is shown. Vim opens an empty text with the name
