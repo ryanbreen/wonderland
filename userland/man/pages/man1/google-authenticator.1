@@ -1,0 +1,107 @@
+.TH GOOGLE-AUTHENTICATOR 1 "December 2026" "Wonderland"
+.SH NAME
+google-authenticator \- make a secret for one-time codes, and show it to the app on a phone
+.SH SYNOPSIS
+.B google\-authenticator [OPTION]...
+.SH DESCRIPTION
+A second factor is a code of six digits that an app on a phone shows, and that a login asks for besides the password. This program makes the secret from which
+both sides calculate the codes, shows it as a picture, a link, and letters for the app, and writes it to the file .google_authenticator in your home. There the module
+pam_google_authenticator looks for it.
+.PP
+What no option says is asked, and nothing is written before you say yes. With a terminal the picture is a QR code, which the camera of the phone reads. Then the program asks for a
+code from the phone, so that you see that both have the same secret and the same time.
+.PP
+The codes either change with the time (TOTP of RFC 6238), or are counted (HOTP of RFC 4226). Most apps want the first. Besides them there are five codes of eight digits, each of which is good once. Print them for the day on
+which the phone is lost.
+.PP
+The file has mode 0400, and nobody but you and root can read it. Whoever has the secret has the codes, so show neither the picture nor the link to anybody.
+.SH TO USE IT FOR LOGINS
+Each user runs this program. Then root puts a line behind the one that asks for the password, in the rules of the service, such as /etc/pam.d/sshd:
+.PP
+.nf
+auth  required  pam_google_authenticator.so
+.fi
+.PP
+With nullok behind it, a user without a file gets in without a code. sshd(8) needs UsePAM yes and KbdInteractiveAuthentication yes. AuthenticationMethods publickey,keyboard\-interactive asks for a key and for the rules.
+Keep a root shell open while you try it.
+.BR pam_modules (8)
+has the arguments of the module.
+.SH OPTIONS
+.TP
+.B \-t, \-\-time\-based
+Codes that change with the time.
+.TP
+.B \-c, \-\-counter\-based
+Codes that are counted.
+.TP
+.B \-w, \-\-window\-size=COUNT
+Accept COUNT codes around the expected one, from 1 to 21. The usual number is 3.
+.TP
+.B \-W, \-\-minimal\-window
+Accept as few codes as possible.
+.TP
+.B \-S, \-\-step\-size=SECONDS
+A new code after SECONDS, from 1 to 60, in the place of 30. Not every app can do that.
+.TP
+.B \-d, \-\-disallow\-reuse
+Write to the file that a code is good only once.
+.TP
+.B \-D, \-\-allow\-reuse
+Do not write that. The module of Wonderland takes a code only once in any case.
+.TP
+.B \-r, \-\-rate\-limit=COUNT
+Allow COUNT logins, from 1 to 10, in the time of \-\-rate\-time.
+.TP
+.B \-R, \-\-rate\-time=SECONDS
+The time for \-\-rate\-limit, from 15 to 600.
+.TP
+.B \-u, \-\-no\-rate\-limit
+Allow any number of logins.
+.TP
+.B \-e, \-\-emergency\-codes=COUNT
+Make COUNT codes for a lost phone, up to 10.
+.TP
+.B \-C, \-\-no\-confirm
+Do not ask for a first code from the phone.
+.TP
+.B \-f, \-\-force
+Write the file without a question.
+.TP
+.B \-s, \-\-secret=FILE
+Write FILE.
+.TP
+.B \-l, \-\-label=TEXT
+The name that the phone shows, which is USER@HOST without this.
+.TP
+.B \-i, \-\-issuer=TEXT
+Who the codes are for, which is the name of the host without this.
+.TP
+.B \-q, \-\-quiet
+Show nothing, not even the secret.
+.TP
+.B \-Q, \-\-qr\-mode=MODE
+The picture: none, ansi (two columns for a point), or utf8 (half blocks). Without this it goes by the locale, and there is none if the output is no terminal.
+.TP
+.B \-h, \-\-help
+Show the help.
+.TP
+.B \-\-version
+Show the version.
+.SH EXIT STATUS
+0, or 1 for a wrong option, for a question without an answer, or if the file cannot be written.
+.SH FILES
+.TP
+.I ~/.google_authenticator
+The secret in the first line, then the settings, which start with a quote, and then the codes for an emergency. The module writes to it as well.
+.SH EXAMPLES
+Make a secret, with questions, and with the usual answers.
+.EX
+google\-authenticator
+google\-authenticator \-t \-d \-w 3 \-r 3 \-R 30
+.EE
+.SH LIMITS
+The secret has 160 bits, as RFC 4226 advises, and the file has the form that the module of Debian 13 reads, too.
+.PP
+The secret itself is only shown. No picture goes to a file, and no link to a website.
+.SH SEE ALSO
+pam_modules(8), pam.d(5), sshd(8), sudo(8), login(1)

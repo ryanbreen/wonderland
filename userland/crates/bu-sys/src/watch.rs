@@ -1,6 +1,10 @@
 //! inotify(7) on one directory: the names that come and go in it. A host
 //! without it refuses as unsupported.
-use std::{io, path::Path};
+use std::{
+    io,
+    os::fd::{AsFd, BorrowedFd},
+    path::Path,
+};
 
 /// What happened to a name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,17 +13,16 @@ pub enum Change {
     Removed,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod host {
     use super::{Change, Path};
-    use std::ffi::{c_char, CString};
-    use std::os::{fd::AsRawFd, fd::FromRawFd, unix::ffi::OsStrExt};
+    use crate::calls::{call, descriptor, number};
+    use std::ffi::CString;
+    use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+    use std::os::unix::ffi::OsStrExt;
     use std::{fs::File, io, io::Read};
 
-    extern "C" {
-        fn inotify_add_watch(fd: i32, path: *const c_char, mask: u32) -> i32;
-    }
-    const CLOEXEC: i32 = 0x80000;
+    const CLOEXEC: usize = 0x80000;
     const CREATE: u32 = 0x100;
     const DELETE: u32 = 0x200;
 
@@ -27,19 +30,24 @@ mod host {
     impl Watch {
         pub fn new(directory: &Path) -> io::Result<Self> {
             let path = CString::new(directory.as_os_str().as_bytes())?;
-            let fd = crate::numbers::inotify_init1(CLOEXEC);
-            if fd < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            // SAFETY: the descriptor is new, and nothing else owns it.
-            let file = unsafe { File::from_raw_fd(fd) };
+            // SAFETY: the call takes an integer, and makes a new descriptor.
+            let file =
+                unsafe { descriptor(call(number::INOTIFY_INIT1, [CLOEXEC, 0, 0, 0, 0, 0])) }?;
+            let mask = (CREATE | DELETE) as usize;
+            let args = [
+                file.as_raw_fd() as usize,
+                path.as_ptr() as usize,
+                mask,
+                0,
+                0,
+                0,
+            ];
             // SAFETY: the path is a terminated string for this call.
-            let watch =
-                unsafe { inotify_add_watch(file.as_raw_fd(), path.as_ptr(), CREATE | DELETE) };
-            match watch {
-                -1 => Err(io::Error::last_os_error()),
-                _ => Ok(Self(file)),
-            }
+            unsafe { call(number::INOTIFY_ADD_WATCH, args) }?;
+            Ok(Self(file.into()))
+        }
+        pub fn file(&self) -> BorrowedFd<'_> {
+            self.0.as_fd()
         }
         pub fn next(&mut self) -> io::Result<Vec<(Change, Vec<u8>)>> {
             // Room for the longest name, and more than one event.
@@ -75,15 +83,18 @@ mod host {
         found
     }
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 mod host {
     use super::{Change, Path};
-    use std::io;
+    use std::{io, os::fd::BorrowedFd};
 
     pub enum Watch {}
     impl Watch {
         pub fn new(_: &Path) -> io::Result<Self> {
             Err(io::ErrorKind::Unsupported.into())
+        }
+        pub fn file(&self) -> BorrowedFd<'_> {
+            match *self {}
         }
         pub fn next(&mut self) -> io::Result<Vec<(Change, Vec<u8>)>> {
             match *self {}
@@ -91,8 +102,13 @@ mod host {
     }
 }
 
-/// A directory whose names are watched.
+/// A directory whose names are watched. Its descriptor is ready when something happened.
 pub struct Watch(host::Watch);
+impl AsFd for Watch {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.file()
+    }
+}
 impl Watch {
     pub fn new(directory: &Path) -> io::Result<Self> {
         host::Watch::new(directory).map(Self)

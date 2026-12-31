@@ -1,0 +1,4 @@
+Created symlink '/work/etc/systemd/system/need-more.target.wants/need.service' → '/usr/lib/systemd/system/need.service'.
+Unit /work/usr/lib/systemd/system/need.service is added as a dependency to a non-existent unit need-more.target.
+Created symlink '/work/etc/systemd/system/web.service.requires/need.service' → '/usr/lib/systemd/system/need.service'.
+Created symlink '/work/etc/systemd/system/ssh.service.upholds/need.service' → '/usr/lib/systemd/system/need.service'.

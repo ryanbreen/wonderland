@@ -1,0 +1,5 @@
+OPTION pinentry-mode=loopback
+/definqfile PASSPHRASE own.txt
+GET_PASSPHRASE --data x X X X
+/definqfile PASSPHRASE absent
+GET_PASSPHRASE --data y X X X

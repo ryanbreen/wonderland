@@ -1,0 +1,37 @@
+OK
+S KEYINFO 06A5D6528D7934E17C6330C0B2D59D7F2CDBBB86 D - - 1 P - - -
+OK
+OK
+OK
+D[0000]  28 37 3A 73 69 67 2D 76  61 6C 28 33 3A 72 73 61   (7:sig-val(3:rsa
+D[0010]  28 31 3A 73 32 35 36 3A  96 FC 11 4F 4F 30 ED D7   (1:s256:...OO0..
+D[0020]  7E 54 6A B3 FC 92 FD 8A  3A 54 8B 60 7C 58 90 4C   ~Tj.....:T.`|X.L
+D[0030]  5A B0 98 2B 96 AB DB 27  E7 F5 E4 89 9B 46 95 90   Z..+...'.....F..
+D[0040]  C2 7E 63 9B 37 DF A4 3D  9D 1B 12 7A 1F 43 33 0E   .~c.7..=...z.C3.
+D[0050]  50 93 2E E9 F6 1B 26 A6  BC F1 8D 34 94 54 98 71   P.....&....4.T.q
+D[0060]  5A 34 D7 38 77 01 DA AD  C8 DB 75 4F 9E 2A A1 89   Z4.8w.....uO.*..
+D[0070]  AC 6C 52 86 FC 0C BF 12  91 CB B2 58 18 02 CF DB   .lR........X....
+D[0080]  2E 53 B4 36 3F 19 FB E6  0B 9E FC 5D B7 A0 5D 86   .S.6?......]..].
+D[0090]  E3 EE 6B 12 49 51 BA 02  8A 6C 44 E8 44 22 BF 79   ..k.IQ...lD.D".y
+D[00A0]  B2 EB 40 91 22 58 63 92  AD 60 F8 43 4B EC 5E 84   ..@."Xc..`.CK.^.
+D[00B0]  1C D0 E6 4B 87 96 C5 25  30 44 92 3F E9 CD 66 D8   ...K...%0D.?..f.
+D[00C0]  22 45 AB BD A8 29 7F D0  CB 4D AF 16 AC 5C CA 73   "E...)...M...\.s
+D[00D0]  B7 BD C8 38 EA F6 AF 08  19 48 63 1B FC 4B 32 42   ...8.....Hc..K2B
+D[00E0]  9F 6A 7C 60 77 3C 55 FE  E4 1A 82 3E B3 6F 05 50   .j|`w<U....>.o.P
+D[00F0]  09 AF D3 80 1F CE 25 32  35 9B BC 25 32 35 E1 50   ......%25..%25.P
+D[0100]  AF 55 8D DA BA C2 4A 34  28 6C 7F 4B AD 00 6D D0   .U....J4(l.K..m.
+D[0110]  21 E3 38 3C CB ED E8 6A  25 32 35 C2 37 BE AF 58   !.8<...j%25.7..X
+D[0120]  29 29 29                                           )))             
+OK
+OK
+S KEYINFO 06A5D6528D7934E17C6330C0B2D59D7F2CDBBB86 D - - - P - - -
+OK
+OK
+OK
+OK
+OK
+ERR 67108949 No pinentry <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - invalid hexstring
+ERR 67108922 No data <GPG Agent>
+ERR 67109144 IPC parameter error <GPG Agent> - odd number of digits
+ERR 67109144 IPC parameter error <GPG Agent> - invalid hexstring

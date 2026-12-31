@@ -1,0 +1,6 @@
+/let i 3
+/while $i
+/echo i is $i
+/let i ${- $i 1}
+/end
+/echo $i

@@ -7,17 +7,22 @@ publish.workspace = true
 
 [dependencies]
 bu-cron = { path = "../crates/bu-cron" }
+bu-dbus = { path = "../crates/bu-dbus" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-glob = { path = "../crates/bu-glob" }
 bu-initctl = { path = "../crates/bu-initctl" }
 bu-journal = { path = "../crates/bu-journal" }
+bu-json = { path = "../crates/bu-json" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-page = { path = "../crates/bu-page" }
+bu-privilege = { path = "../crates/bu-privilege" }
 bu-proc = { path = "../crates/bu-proc" }
 bu-quote = { path = "../crates/bu-quote" }
+bu-sdjournal = { path = "../crates/bu-sdjournal" }
 bu-service = { path = "../crates/bu-service" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }
+bu-unit = { path = "../crates/bu-unit" }
 
 [lints]
 workspace = true

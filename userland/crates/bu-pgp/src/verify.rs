@@ -69,6 +69,13 @@ pub struct Checker<'a> {
     pub most: Option<u64>,
     /// None for the program that has no private keys and asks nobody.
     pub secrets: Option<&'a dyn Secrets>,
+    /// None for whoever does not look elsewhere for a key.
+    pub finds: Option<&'a dyn Finds>,
+}
+/// Who gets a key that a signature needs and no keyring has. What is found comes in keyrings that
+/// have it, with the trust that goes with them.
+pub trait Finds {
+    fn find(&self, sig: &Signature) -> Option<(Rings, RefCell<Trust>)>;
 }
 /// The longest line of a text, without its last byte, whose signature can be good.
 const LINE: usize = 19_993;
@@ -1121,7 +1128,7 @@ impl Checker<'_> {
         }
         if opening.word.is_none() {
             opening.word = Some(match self.secrets {
-                Some(own) => own.passphrase()?,
+                Some(secrets) => secrets.passphrase(how.salt)?,
                 None => None,
             });
         }
@@ -1133,6 +1140,9 @@ impl Checker<'_> {
             Err(e) => {
                 let text = "decryption of the symmetrically encrypted session key failed";
                 con.log(format_args!("{text}: {}", e.text));
+                if let Some(own) = self.secrets {
+                    own.was_wrong(how.salt);
+                }
                 if e.code == 10 {
                     con.status("ERROR symkey_decrypt.maybe_error 11_BAD_PASSPHRASE");
                 }
@@ -1224,25 +1234,7 @@ impl Checker<'_> {
             let mail = quoted(mail.as_bytes());
             con.log(format_args!("               issuer \"{mail}\""));
         }
-        let fails = |why: Failure| {
-            con.status(format!(
-                "ERRSIG {id} {} {} {:02x} {} {} {}",
-                sig.algorithm,
-                sig.hash.0,
-                sig.class,
-                sig.created,
-                why.code & 0xffff,
-                by.as_deref().unwrap_or("-")
-            ));
-            if why.code == 9 {
-                con.status(format!("NO_PUBKEY {id}"));
-            }
-            con.set_failed();
-            if why.code != 52 {
-                con.log(format_args!("Can't check signature: {}", why.text));
-            }
-            true
-        };
+        let fails = |why: Failure| self.unchecked(sig, &why);
         if sig.class > 1 {
             match sig.class {
                 0x10..=0x13 | 0x18 | 0x1f => {
@@ -1268,10 +1260,54 @@ impl Checker<'_> {
             return fails(crate::keyblock::Why::Algorithm.failure());
         }
         // The key, which must be allowed to sign.
-        let Some((block, at)) = self.signer(sig) else {
-            self.rings.complain(con);
-            return fails(Failure::no_key());
-        };
+        if let Some((block, at)) = self.signer(sig) {
+            return self.by_key(sig, &digest, block, at);
+        }
+        if let Some((rings, trust)) = self.finds.and_then(|own| own.find(sig)) {
+            let other = Checker {
+                rings: &rings,
+                trust: Some(&trust),
+                signers: self.signers.clone(),
+                kinds: self.kinds.clone(),
+                finds: None,
+                ..*self
+            };
+            if let Some((block, at)) = other.signer(sig) {
+                return other.by_key(sig, &digest, block, at);
+            }
+        }
+        self.rings.complain(con);
+        fails(Failure::no_key())
+    }
+    /// Tell why nobody can say whether a signature is good. This does not make it a bad one.
+    fn unchecked(&self, sig: &Signature, why: &Failure) -> bool {
+        let con = self.con;
+        let id = hex(&sig.signer_id());
+        let by = sig.issuer().map(hex);
+        con.status(format!(
+            "ERRSIG {id} {} {} {:02x} {} {} {}",
+            sig.algorithm,
+            sig.hash.0,
+            sig.class,
+            sig.created,
+            why.code & 0xffff,
+            by.as_deref().unwrap_or("-")
+        ));
+        if why.code == 9 {
+            con.status(format!("NO_PUBKEY {id}"));
+        }
+        con.set_failed();
+        if why.code != 52 {
+            con.log(format_args!("Can't check signature: {}", why.text));
+        }
+        true
+    }
+    fn by_key(&self, sig: &Signature, digest: &[u8], block: &Keyblock, at: usize) -> bool {
+        let con = self.con;
+        let id = hex(&sig.signer_id());
+        let mail = sig.sub(sub::SIGNER).and_then(mailbox);
+        let mail = mail.map(|own| String::from_utf8_lossy(&own).into_owned());
+        let fails = |why: Failure| self.unchecked(sig, &why);
         let find = |own: &[u8]| self.rings.key(own);
         let able = |state: &State| match at.checked_sub(1) {
             None => {
@@ -1293,7 +1329,7 @@ impl Checker<'_> {
             let none = !block.subkeys.is_empty() && !state.subkeys.iter().any(signs);
             let answer = 1 + 2 * u8::from(none);
             self.look(block, answer);
-            if by.is_some() {
+            if sig.issuer().is_some() {
                 self.look(block, answer);
             }
             return fails(Failure::no_key());
@@ -1340,7 +1376,7 @@ impl Checker<'_> {
             con.log("the signature names two keys");
             Verdict::Bad
         } else {
-            concluded(key, sig, &digest, self.rules, con)
+            concluded(key, sig, digest, self.rules, con)
         };
         match verdict {
             Verdict::Good => {}

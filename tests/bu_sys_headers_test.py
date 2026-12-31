@@ -54,7 +54,7 @@ HEADERS = {
         linux/rtc.h linux/watchdog.h linux/nsfs.h linux/seccomp.h linux/filter.h linux/bpf.h
         linux/capability.h linux/landlock.h linux/fiemap.h linux/falloc.h linux/usbdevice_fs.h
         linux/sockios.h linux/errqueue.h linux/kcmp.h linux/input.h linux/reboot.h linux/blkzoned.h linux/sched.h linux/ioprio.h linux/openat2.h
-        linux/memfd.h linux/random.h linux/neighbour.h linux/magic.h linux/mount.h
+        linux/memfd.h linux/random.h linux/neighbour.h linux/magic.h linux/mount.h linux/quota.h
         linux/sched/types.h linux/mman.h""",
     "freebsd": """libutil.h login_cap.h sys/elf_common.h sys/auxv.h sys/acl.h sys/extattr.h sys/sysctl.h sys/user.h
         sys/cpuset.h sys/procctl.h sys/reboot.h sys/disk.h sys/event.h sys/consio.h sys/kbio.h
@@ -97,6 +97,7 @@ KNOWN = {
        for name in ("loop_config", "cachestat", "sched_util_min", "sched_util_max", "open_how",
                     "mount_attr", "landlock_path_beneath_attr")},
     ("macos", "openpty"): "the modes and the size are only read: openpty(3)",
+    ("", "if_dqblk"): "only for quotactl_fd of Linux",
     ("", "mmsghdr"): "only for recvmmsg of Linux; elsewhere it holds what recvmsg gave, one at a time",
 }
 
@@ -125,6 +126,9 @@ Vector: iovec base=iov_base len=iov_len
 icmp6.rs/Header: msghdr name=msg_name name_len=msg_namelen vectors=msg_iov vectors_len=msg_iovlen
     control=msg_control control_len=msg_controllen flags=msg_flags
 Many: mmsghdr header=msg_hdr size=msg_len
+quota.rs/Block: if_dqblk hard_blocks=dqb_bhardlimit soft_blocks=dqb_bsoftlimit space=dqb_curspace
+    hard_files=dqb_ihardlimit soft_files=dqb_isoftlimit files=dqb_curinodes block_time=dqb_btime
+    file_time=dqb_itime valid=dqb_valid
 freebsd/Mask(): cpuset_t 0=-
 freebsd/Stat: >stat dev=st_dev ino=st_ino nlink=st_nlink mode=st_mode uid=st_uid gid=st_gid
     rdev=st_rdev accessed=st_atim modified=st_mtim changed=st_ctim birth=st_birthtim size=st_size

@@ -43,6 +43,13 @@ auth  [default=die]  pam_faillock.so authfail
 auth  required  pam_faillock.so authsucc
 ```
 
+Let [sshd(8)](sshd.md) ask for a password and then for a code of the user's phone:
+
+```
+auth  required  pam_unix.so
+auth  required  pam_google_authenticator.so
+```
+
 ## Description
 
 On Linux and Breenix, [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), [sudoedit(8)](sudoedit.md), [passwd(1)](passwd.md), [chsh(1)](chsh.md), [chfn(1)](chfn.md), [cron(8)](cron.md), [crond(8)](crond.md), [atd(8)](atd.md), and [sshd(8)](sshd.md) with UsePAM yes ask the rules of the system, mostly those in `/etc/pam.d`, who gets in, whether an account may be used now, and what happens when a session starts and ends. They have the form of the files of PAM on other systems, so the files that a Debian system has work as they are.
@@ -178,6 +185,6 @@ sshd keeps the session of a connection open until its last channel is closed, an
 
 ## Related
 
-[pam\_modules(8)](pam_modules.md), [faillock(8)](faillock.md), [pwquality.conf(5)](pwquality.conf.5.md), [limits.conf(5)](limits.conf.5.md), [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), [sudoers(5)](sudoers.5.md), [passwd(1)](passwd.md), [sshd(8)](sshd.md), [cron(8)](cron.md), [atd(8)](atd.md), [sulogin(8)](sulogin.md)
+[pam\_modules(8)](pam_modules.md), [google-authenticator(1)](google-authenticator.md), [faillock(8)](faillock.md), [pwquality.conf(5)](pwquality.conf.5.md), [limits.conf(5)](limits.conf.5.md), [su(1)](su.md), [runuser(1)](runuser.md), [login(1)](login.md), [sudo(8)](sudo.md), [sudoers(5)](sudoers.5.md), [passwd(1)](passwd.md), [sshd(8)](sshd.md), [cron(8)](cron.md), [atd(8)](atd.md), [sulogin(8)](sulogin.md)
 
 [Manual page](../../userland/man/pages/man5/pam.d.5) · [All commands](README.md)

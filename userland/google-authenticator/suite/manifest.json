@@ -1,0 +1,298 @@
+{
+ "format": 1,
+ "program": "google-authenticator",
+ "binary": "google-authenticator",
+ "cases": [
+  {
+   "id": "quiet-time",
+   "argv": [
+    "-q",
+    "-t",
+    "-d",
+    "-f",
+    "-C",
+    "-r",
+    "3",
+    "-R",
+    "30",
+    "-W",
+    "-s",
+    "secret"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "quiet-counter",
+   "argv": [
+    "-q",
+    "-c",
+    "-f",
+    "-C",
+    "-u",
+    "-w",
+    "17",
+    "-e",
+    "0",
+    "-s",
+    "secret"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "quiet-long",
+   "argv": [
+    "--quiet",
+    "--time-based",
+    "--allow-reuse",
+    "--force",
+    "--no-confirm",
+    "--no-rate-limit",
+    "--window-size=5",
+    "--step-size=60",
+    "--emergency-codes=10",
+    "--label=ann@host",
+    "--issuer=Host",
+    "--secret=secret"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "both-kinds",
+   "argv": [
+    "-t",
+    "-c"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "both-reuse",
+   "argv": [
+    "-t",
+    "-d",
+    "-D"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "both-windows",
+   "argv": [
+    "-w",
+    "3",
+    "-W"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "two-labels",
+   "argv": [
+    "-l",
+    "a",
+    "-l",
+    "b"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "two-issuers",
+   "argv": [
+    "-i",
+    "a",
+    "-i",
+    "b"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "two-pictures",
+   "argv": [
+    "-Q",
+    "none",
+    "-Q",
+    "ansi"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "two-limits",
+   "argv": [
+    "-r",
+    "3",
+    "-r",
+    "4"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "two-times",
+   "argv": [
+    "-R",
+    "30",
+    "-R",
+    "40"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "two-files",
+   "argv": [
+    "-s",
+    "a",
+    "-s",
+    "b"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "two-steps",
+   "argv": [
+    "-S",
+    "30",
+    "-S",
+    "30"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "two-spares",
+   "argv": [
+    "-e",
+    "1",
+    "-e",
+    "2"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "window-0",
+   "argv": [
+    "-w",
+    "0"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "window-22",
+   "argv": [
+    "-w",
+    "22"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "window-word",
+   "argv": [
+    "-w",
+    "x"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "limit-0",
+   "argv": [
+    "-r",
+    "0"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "limit-11",
+   "argv": [
+    "-r",
+    "11"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "time-14",
+   "argv": [
+    "-R",
+    "14"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "time-601",
+   "argv": [
+    "-R",
+    "601"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "step-0",
+   "argv": [
+    "-S",
+    "0"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "step-61",
+   "argv": [
+    "-S",
+    "61"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "spares-11",
+   "argv": [
+    "-e",
+    "11"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "limit-without-time",
+   "argv": [
+    "-t",
+    "-r",
+    "3"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "time-without-limit",
+   "argv": [
+    "-t",
+    "-R",
+    "30"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "limit-and-none",
+   "argv": [
+    "-u",
+    "-r",
+    "3"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "time-and-none",
+   "argv": [
+    "-u",
+    "-R",
+    "30"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "counter-reuse",
+   "argv": [
+    "-c",
+    "-d"
+   ],
+   "source": "gnu"
+  },
+  {
+   "id": "picture-unknown",
+   "argv": [
+    "-Q",
+    "bogus"
+   ],
+   "source": "gnu"
+  }
+ ]
+}

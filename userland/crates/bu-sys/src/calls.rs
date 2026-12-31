@@ -32,6 +32,8 @@ pub(crate) mod number {
     pub const PRCTL: usize = 157;
     pub const SWAPON: usize = 167;
     pub const SWAPOFF: usize = 168;
+    pub const INOTIFY_ADD_WATCH: usize = 254;
+    pub const INOTIFY_INIT1: usize = 294;
     pub const EPOLL_CTL: usize = 233;
     pub const KEYCTL: usize = 250;
     pub const MQ_OPEN: usize = 240;
@@ -70,6 +72,10 @@ pub(crate) mod number {
     pub const EPOLL_CTL: usize = 21;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     pub const EPOLL_PWAIT: usize = 22;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const INOTIFY_INIT1: usize = 26;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const INOTIFY_ADD_WATCH: usize = 27;
     #[cfg(target_os = "breenix")]
     pub const PPOLL: usize = 73;
     pub const IOCTL: usize = 29;
@@ -132,6 +138,7 @@ pub(crate) mod shared {
     pub const OPENAT2: usize = 437;
     pub const PIDFD_GETFD: usize = 438;
     pub const MOUNT_SETATTR: usize = 442;
+    pub const QUOTACTL_FD: usize = 443;
     pub const LANDLOCK_CREATE_RULESET: usize = 444;
     pub const LANDLOCK_ADD_RULE: usize = 445;
     pub const LANDLOCK_RESTRICT_SELF: usize = 446;

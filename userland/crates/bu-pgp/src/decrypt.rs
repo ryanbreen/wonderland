@@ -404,8 +404,11 @@ impl Drop for Parts {
 
 /// What only the user has.
 pub trait Secrets {
-    /// The passphrase of a message. None where there is none to be had, which is told already.
-    fn passphrase(&self) -> Result<Option<Secret>>;
+    /// The passphrase of a message. None where there is none to be had, which is told already. The
+    /// salt is one that no other message has.
+    fn passphrase(&self, salt: [u8; 8]) -> Result<Option<Secret>>;
+    /// The one that came was not the right one.
+    fn was_wrong(&self, _salt: [u8; 8]) {}
     /// Whether data count that nothing protects from changes.
     fn takes_unprotected(&self) -> bool;
     /// Look for a private key that opens one of these packets. An error ends the program.

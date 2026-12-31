@@ -443,6 +443,8 @@ pub trait Scalar: Send + Sync {
     /// The first coordinate of the shared point. None when the bytes are no
     /// point of the curve.
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>>;
+    /// The whole shared point, in the form of a public one.
+    fn product(&self, peer: &[u8]) -> Option<Vec<u8>>;
     /// The r and s of FIPS 186-5 section 6.4.1, with the nonce of RFC 6979.
     /// `mac` is HMAC with the hash that made the digest.
     fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)>;
@@ -560,6 +562,11 @@ impl<const N: usize> Scalar for Secret<N> {
     fn shared(&self, peer: &[u8]) -> Option<Vec<u8>> {
         let peer = self.1.point(peer)?;
         Some(self.bytes(self.multiply(peer).0))
+    }
+    fn product(&self, peer: &[u8]) -> Option<Vec<u8>> {
+        let peer = self.1.point(peer)?;
+        let Affine(x, y) = self.multiply(peer);
+        Some([vec![4], self.bytes(x), self.bytes(y)].concat())
     }
 
     fn sign(&self, digest: &[u8], mac: Mac) -> Option<(Vec<u8>, Vec<u8>)> {

@@ -13,7 +13,7 @@ use bu_pgp::{
     encrypt::{Armored, Data, Packed},
     files::Target,
     key::PublicKey,
-    keyblock::{Keyblock, SIGNS},
+    keyblock::{Keyblock, Subkey, User, ENCRYPTS, SIGNS},
     packet::{tag, written},
     ring::Who,
     say::{hex, shown, Failure, Result},
@@ -166,7 +166,7 @@ impl Gpg {
     /// The key of a name that can sign, with a private part that is here.
     pub fn signer(&self, name: &OsStr, only: Option<&Keyblock>, usage: u8) -> Result<Signer> {
         let who = Who::read(name.as_encoded_bytes()).map_err(|_| no_private())?;
-        let has = |key: &PublicKey| self.store.has(key);
+        let has = |key: &PublicKey| self.has(key);
         let checker = self.checker();
         let mut why = no_private();
         let all = only.into_iter().chain(match only {
@@ -363,7 +363,7 @@ impl Gpg {
             return Err(Failure::new("Invalid length", (4 << 24) + 139));
         }
         let private = self.private(&by.block, key)?;
-        let mut draft = Draft::new(&private, class, created);
+        let mut draft = Draft::new(&*private, class, created);
         draft.hash = by.hash;
         draft.subs = self.says(by, None, end, (&self.set.sig_notes, &self.set.sig_pages));
         for own in self.set.sig_servers.iter().rev() {
@@ -383,11 +383,50 @@ impl Gpg {
         if let Some(own) = own.filter(|_| !self.set.no_signer) {
             draft.subs.add(sub::SIGNER, own);
         }
+        if self.set.key_block {
+            // What follows the first byte is the key, with one name and what a reader needs of it.
+            let own = [vec![0], self.small(&by.block, by.at, own)].concat();
+            draft.subs.add(sub::KEY_BLOCK, &own);
+        }
         let own = draft.started()?;
         let digest = tally.of(by.hash);
         let mut digest = digest.ok_or_else(|| Failure::new("Invalid digest algorithm", 5))?;
         own.finish(&mut *digest, &[]);
         Ok(draft.ended(own, &digest.finish())?.body)
+    }
+    /// As much of a key as whoever gets a signature needs to check it, and to answer: one name, the
+    /// part `at`, and those that encrypt.
+    fn small(&self, block: &Keyblock, at: usize, mail: Option<&Vec<u8>>) -> Vec<u8> {
+        let state = self.state_of(block);
+        let now = self.rules.now;
+        let mut own = Keyblock::new(block.primary.clone());
+        let is_it = |user: &&User| user.is_name && mailbox(&user.name).as_ref() == mail;
+        let named = mail.and_then(|_| block.users.iter().find(is_it));
+        let named = named.or_else(|| block.users.get(state.main?));
+        if let Some(user) = named {
+            let place = block.users.iter().position(|one| std::ptr::eq(one, user));
+            let sig = place.and_then(|at| state.users.get(at)?.own);
+            own.users.push(User {
+                sigs: sig.map(|at| user.sigs[at].clone()).into_iter().collect(),
+                ..user.clone()
+            });
+        }
+        for (place, subkey) in block.subkeys.iter().enumerate() {
+            let it = &state.subkeys[place];
+            let good = it.valid && it.revoked.is_none() && !it.is_expired(now);
+            let sig = it
+                .own
+                .filter(|_| place + 1 == at || good && it.usage & ENCRYPTS != 0);
+            if let Some(sig) = sig {
+                own.subkeys.push(Subkey {
+                    key: subkey.key.clone(),
+                    sigs: vec![subkey.sigs[sig].clone()],
+                });
+            }
+        }
+        let mut raw = Vec::new();
+        own.write(&mut raw);
+        raw
     }
     /// The inside of a message: compressed, and with the signatures around the data.
     pub fn packed(

@@ -2,6 +2,7 @@
 //! and what all of them can read.
 use crate::{
     options::{packing_name, Settings, To},
+    servers::address,
     Gpg,
 };
 use bu_pgp::{
@@ -12,7 +13,7 @@ use bu_pgp::{
     keyblock::{Keyblock, State, ENCRYPTS},
     packet::Packets,
     ring::{Blocks, Found, Who},
-    say::{day, shown, Console, Failure, Result},
+    say::{day, hex, shown, Console, Failure, Result},
     signature::mailbox,
     trust::{level, Model},
 };
@@ -124,7 +125,7 @@ impl Gpg {
     }
     /// The key that a name stands for, and the part of it that encrypts. `asked` is false for one
     /// that is always added.
-    fn found(&self, name: &OsStr, asked: bool) -> Result<(&Keyblock, usize)> {
+    pub fn found(&self, name: &OsStr, asked: bool) -> Result<(&Keyblock, usize)> {
         let raw = name.as_encoded_bytes();
         if raw.is_empty() {
             return Err(Failure::new("Invalid user ID", OWN + 37));
@@ -173,6 +174,23 @@ impl Gpg {
             checker.look(block, 0);
         }
         Ok((block, at))
+    }
+    /// The same for somebody whom a person names, whose key others may have.
+    fn found_or_asked(&mut self, name: &OsStr) -> Result<(Keyblock, usize)> {
+        let why = match self.found(name, true) {
+            Ok((block, at)) => return Ok((block.clone(), at)),
+            Err(e) => e,
+        };
+        let Some(mail) = address(name.as_encoded_bytes()) else {
+            return Err(why);
+        };
+        let taken = |gpg: &mut Self, print: &[u8]| {
+            let own = OsString::from(hex(print));
+            let (block, at) = gpg.found(&own, false)?;
+            Ok((block.clone(), at))
+        };
+        self.fetched(&shown(name.as_encoded_bytes()), &mail, taken)
+            .unwrap_or(Err(why))
     }
     /// Whether a key belongs to its name, as far as anybody knows, or a person takes it
     /// nevertheless.
@@ -328,11 +346,12 @@ impl Gpg {
         Some(block.primary.hex().into())
     }
     /// All that a message is for, in the order in which it names them.
-    pub fn people(&self) -> Result<Vec<Person>> {
-        let con = &self.con;
+    pub fn people(&mut self) -> Result<Vec<Person>> {
+        let desk = self.desk.clone();
+        let con = &desk.con;
         self.need_trust()?;
         self.checker().renew();
-        let set: &Settings = &self.set;
+        let set: &Settings = &desk.set;
         let mut all: Vec<Person> = Vec::new();
         let is_there = |all: &[Person], key: &PublicKey| {
             all.iter().any(|own| own.key.fingerprint == key.fingerprint)
@@ -418,7 +437,11 @@ impl Gpg {
                 add(&mut all, &told, self.person_of(&block, at, *hidden));
                 continue;
             }
-            let (block, at) = match self.found(name, asked) {
+            let found = match asked {
+                true => self.found_or_asked(name),
+                false => self.found(name, false).map(|own| (own.0.clone(), own.1)),
+            };
+            let (block, at) = match found {
                 Ok(own) => own,
                 Err(e) if is_empty(&e) => return Err(e),
                 Err(e) => {
@@ -427,11 +450,11 @@ impl Gpg {
                 }
             };
             // Whoever set a key for this knows whose it is.
-            if asked && !self.believes(block, at, true)? {
+            if asked && !self.believes(&block, at, true)? {
                 con.status_of("INV_RECP 10", name.as_encoded_bytes());
                 return Err(unusable());
             }
-            add(&mut all, &told, self.person_of(block, at, *hidden));
+            add(&mut all, &told, self.person_of(&block, at, *hidden));
         }
         if all.is_empty() {
             con.log("no valid addressees");
@@ -445,7 +468,7 @@ impl Gpg {
         Ok(all)
     }
     /// Those whom a person names one after the other.
-    fn asked_people(&self, all: &mut Vec<Person>) -> Result<()> {
+    fn asked_people(&mut self, all: &mut Vec<Person>) -> Result<()> {
         self.person("Nobody was named for this message (with -r).");
         let before = all.len();
         loop {
@@ -462,14 +485,14 @@ impl Gpg {
                 return Ok(());
             };
             for name in self.members(&own) {
-                let (block, at) = match self.found(&name, true) {
+                let (block, at) = match self.found_or_asked(&name) {
                     Ok(own) => own,
                     Err(e) => {
                         self.person(format_args!("There is no such key: {}.", e.text));
                         continue;
                     }
                 };
-                let Some(own) = self.person_of(block, at, false) else {
+                let Some(own) = self.person_of(&block, at, false) else {
                     continue;
                 };
                 let print = &own.key.fingerprint;
@@ -477,7 +500,7 @@ impl Gpg {
                     self.con.log("skipped: public key already set");
                     continue;
                 }
-                if self.believes(block, at, false)? {
+                if self.believes(&block, at, false)? {
                     // The last one that is named comes first.
                     all.push(own);
                 }

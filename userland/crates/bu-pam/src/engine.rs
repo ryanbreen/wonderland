@@ -202,7 +202,7 @@ impl Handle {
         self.caller = Some(uid);
     }
     pub(crate) fn caller(&self) -> u32 {
-        self.caller.unwrap_or_else(|| bu_sys::user_ids().0)
+        self.caller.unwrap_or_else(bu_sys::accounts::session::caller_uid)
     }
     pub(crate) fn program(&self) -> &str {
         &self.program
@@ -454,6 +454,7 @@ impl Run<'_> {
             phase: self.phase,
             flags: self.flags,
             module: module.name.trim_end_matches(".so"),
+            refuses_unknown: matches!(rule.control.of(Code::UserUnknown), Action::Bad | Action::Die),
         })
     }
 }
@@ -466,6 +467,8 @@ pub struct Call<'a> {
     pub phase: Phase,
     pub flags: Flags,
     pub(crate) module: &'static str,
+    /// Whether the rule lets nobody in for whom the module answers `UserUnknown`.
+    pub(crate) refuses_unknown: bool,
 }
 impl<'a> Call<'a> {
     /// Whether an argument is this word.

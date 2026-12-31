@@ -1,0 +1,34 @@
+systemctl status lab-simple -n0 | head -3
+systemctl start lab-once
+systemctl stop lab-simple
+systemctl restart lab-simple lab-once
+systemctl enable lab-once
+systemctl disable cron
+systemctl mask cron
+systemctl daemon-reload
+systemctl kill lab-simple
+systemctl set-property lab-simple CPUWeight=3
+systemctl reset-failed
+systemctl set-environment A=b
+systemctl --no-ask-password start lab-once
+systemctl set-default lab.target
+systemctl edit --stdin lab-once
+systemctl isolate lab.target
+systemctl log-level debug
+systemctl log-level
+systemctl freeze lab-simple
+systemctl cancel
+systemctl clean lab-once
+systemctl list-timers --no-legend | wc -l
+systemctl show lab-forking -p ExecStart
+systemctl cat lab-once | head -2
+systemctl whoami
+systemctl --user status -n0 | sed 's/[0-9][0-9]*/N/g'
+systemctl --user list-units --type=service
+systemctl --user list-unit-files
+systemctl --user start mine; systemctl --user status mine -n0; systemctl --user is-active mine; systemctl --user stop mine
+systemctl --user start nosuch; systemctl --user start mine.target; systemctl --user enable mine; systemctl --user disable mine
+systemctl --user mask mine; systemctl --user unmask mine; systemctl --user daemon-reload; systemctl --user show-environment | cut -d= -f1; systemctl --user is-system-running; systemctl --user get-default
+systemctl --user cat mine; systemctl --user list-timers; systemctl --user show -p Version; systemctl --user set-property mine CPUWeight=5; systemctl --user revert mine; systemctl --user exit --dry-run
+systemctl --user edit --stdin mine < /dev/null; printf '[Unit]\n' | systemctl --user edit --stdin mine; systemctl --user revert mine; systemctl --user reboot --dry-run
+systemctl --user enable systemd-tmpfiles-clean.timer; systemctl --user disable systemd-tmpfiles-clean.timer; systemctl --user preset-all; find ~/.config/systemd
