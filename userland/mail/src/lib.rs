@@ -3,10 +3,13 @@
 //! The program has no right of its own. It opens mailboxes as the user who runs it, and
 //! what is in a message reaches a terminal only as text.
 #![forbid(unsafe_code)]
+mod attach;
+mod html;
 mod input;
 mod letter;
 mod list;
 mod mailbox;
+mod mime;
 mod run;
 mod session;
 mod settings;
@@ -21,6 +24,7 @@ use std::{ffi::OsString, io, process::ExitCode};
 
 const NAME: &str = "mail";
 const OPTIONS: &[Spec] = &[
+    Spec::short_value("attach", 'A'),
     Spec::short_value("header", 'a'),
     Spec::short_value("bcc", 'b'),
     Spec::short_value("cc", 'c'),
@@ -40,7 +44,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
 ];
-const HELP: &str = "Usage: mail [-dEIinv] [-a FIELD] [-b NAMES] [-c NAMES] [-r FROM] [-s SUBJECT] NAME...
+const HELP: &str = "Usage: mail [-dEIinv] [-A FILE] [-a FIELD] [-b NAMES] [-c NAMES] [-r FROM] [-s SUBJECT] NAME...
        mail [-deHIiNnv] [-u USER]
        mail [-deHIiNnv] -f [FILE]
 Send a message to NAMEs, or read the messages that came.
@@ -48,6 +52,7 @@ Send a message to NAMEs, or read the messages that came.
   -s SUBJECT   the subject
   -c NAMES     send copies to NAMES
   -b NAMES     send blind copies to NAMES
+  -A FILE      attach FILE, and again for each other one
   -a FIELD     add a line \"NAME: VALUE\" to the header
   -r FROM      the sender's address
   -E           send nothing if the message is empty
@@ -88,7 +93,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     let operands: Vec<_> = parsed.operands.iter().map(|name| name.as_encoded_bytes()).collect();
     let is_sending = !operands.is_empty() && !has("file");
-    if !is_sending && ["subject", "cc", "bcc", "from", "header"].iter().any(|name| has(name)) {
+    if !is_sending && ["subject", "cc", "bcc", "from", "header", "attach"].iter().any(|name| has(name)) {
         return diagnostics.error("You must specify to-addr recipients when using -s, -c, -b, or -r", 1);
     }
     if has("file") && operands.len() > 1 {
@@ -97,6 +102,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let extra: Vec<_> = values("header").map(text::unfolded).collect();
     if extra.iter().any(|field| text::name(field).is_none()) {
         return diagnostics.usage("-a takes a field, such as \"X-Loop: yes\"", 1);
+    }
+    let mut files = Vec::new();
+    for path in values("attach") {
+        match attach::Attachment::read(bu_sys::os_str(path).as_ref()) {
+            Ok(file) => files.push(file),
+            Err(e) => return diagnostics.error(bu_diag::labeled(text::shown(path), e), 1),
+        }
     }
     let Some(me) = Me::new() else {
         return diagnostics.error(format!("user ID {} has no account", bu_sys::user_ids().0), 1);
@@ -118,6 +130,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 bcc: names("bcc"),
                 subject: values("subject").last().map(<[u8]>::to_vec),
                 extra,
+                files,
                 ..Letter::default()
             };
             return session.write(letter, false).map(|()| end(&session));

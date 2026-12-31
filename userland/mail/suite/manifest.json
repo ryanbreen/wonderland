@@ -936,6 +936,100 @@
    ]
   },
   {
+   "id": "read-mime",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "mime",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "shell-files",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "mime",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "reply-mime",
+   "argv": [
+    "-n",
+    "-N",
+    "-f",
+    "box"
+   ],
+   "source": "manual",
+   "fixture": "mime",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-files",
+   "argv": [
+    "-n",
+    "-s",
+    "Grüße an alle",
+    "-A",
+    "note.txt",
+    "-A",
+    "plan b.pdf",
+    "-a",
+    "X-Note: für dich",
+    "--",
+    "\"Zoë, A\" <zoe@example.org>"
+   ],
+   "source": "manual",
+   "fixture": "mime",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-typed-files",
+   "argv": [
+    "-n",
+    "-I",
+    "-s",
+    "x",
+    "ann"
+   ],
+   "source": "manual",
+   "fixture": "mime",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
+   "id": "send-no-file",
+   "argv": [
+    "-n",
+    "-s",
+    "x",
+    "-A",
+    "none",
+    "ann"
+   ],
+   "source": "manual",
+   "fixture": "mime",
+   "env": {
+    "MAILRC": "rc"
+   }
+  },
+  {
    "id": "unknown-option",
    "argv": [
     "-z"

@@ -1,0 +1,49 @@
+"box": 3 messages 3 new
+Message 1:
+1.1    text/plain, 57 bytes
+1.2    text/html, 46 bytes
+2      ../list.txt, text/plain, 8 bytes
+3      menü.pdf, application/pdf, 10 bytes
+Message 2:
+1      text/html, 243 bytes
+Message 3:
+1      text/plain, 24 bytes
+2      message/delivery-status, 102 bytes
+3      message/rfc822, 87 bytes
+3.1    text/plain, 9 bytes
+"out/list.txt" [New file]
+"out/menü.pdf" [New file]
+"out/list-1.txt" [New file]
+"out/menü-1.pdf" [New file]
+"out/message-3.eml" [New file]
+No files are attached.
+one
+two
+one
+two
+not reallyFrom: ann@example.org
+To: bob@example.org
+Subject: =?utf-8?Q?F=C3=BCr_dich?=
+
+Hello Bob!
+"text" [New file]
+Hello Ann,
+
+the café is open, and this line goes on here.
+
+[Part 2: ../list.txt, text/plain, 8 bytes]
+
+[Part 3: menü.pdf, application/pdf, 10 bytes]
+!
+From shop@example.net Tue Dec 29 11:00:00 2026
+From: shop@example.net
+To: ann@example.org
+Subject: Only HTML
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Status: R
+
+<html><head><title>x</title><style>p { color: red }</style></head>
+<body><h1>Sale</h1><p>Tea &amp; coffee for 3&nbsp;&euro;. See <a href="https://example.net/?a=1&amp;b=2">the shop</a>.</p>
+<ul><li>green</li><li>black</li></ul></body></html>
+
