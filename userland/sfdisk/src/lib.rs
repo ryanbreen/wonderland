@@ -1147,7 +1147,7 @@ pub fn all_columns(t: &Table) -> &'static [&'static str] {
         scheme => foreign_columns(scheme),
     }
 }
-fn columns(t: &Table, view: View<'_>) -> Result<Vec<&'static str>> {
+pub fn columns(t: &Table, view: View<'_>) -> Result<Vec<&'static str>> {
     let foreign: Vec<_> = foreign_columns(t.scheme)
         .iter()
         .filter(|column| match **column {
