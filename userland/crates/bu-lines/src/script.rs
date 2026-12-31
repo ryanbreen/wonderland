@@ -1980,6 +1980,8 @@ impl Editor {
             .is_some_and(|source| source.name == super::startup::BEFORE);
         let line = |name: &[u8]| (Link::Line, name.to_vec(), 0);
         let mut steps = Vec::new();
+        // The errors of the start have the short name of the user's file.
+        let short = self.starting && !whole;
         if early && whole {
             steps.push(line(b"pre-vimrc command line"));
         } else if self.caller.is_some() && whole {
@@ -1992,6 +1994,7 @@ impl Editor {
                 .any(|part| part == b" Autocommands ");
             steps.push(match &source.file {
                 _ if source.function => (Link::Function, source.name.clone(), source.row),
+                Some(_) if short && !event => (Link::File, source.name.clone(), source.row),
                 Some(file) if !event => (Link::File, file.clone(), source.row),
                 _ => (Link::Line, source.name.clone(), source.row),
             });

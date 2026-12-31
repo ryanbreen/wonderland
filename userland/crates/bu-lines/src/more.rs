@@ -1644,6 +1644,11 @@ impl Editor {
             More::Sleep => {
                 let mut rest = args;
                 let given = number(&mut rest)?.or(range.map(|r| r.1)).unwrap_or(1) as u64;
+                if given == 0 {
+                    let args = String::from_utf8_lossy(args);
+                    self.detail = format!("E939: Positive count required: sleep {args}").into();
+                    return Err(crate::functions::WHOLE);
+                }
                 let time = match rest.trim_ascii() {
                     b"" => given.saturating_mul(1000),
                     b"m" => given,

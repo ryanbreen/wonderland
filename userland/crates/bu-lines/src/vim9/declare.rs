@@ -102,6 +102,9 @@ impl Compiler<'_> {
                 loop {
                     self.blanks();
                     let name = self.path_name();
+                    if name.is_empty() {
+                        return self.fail("E1389: Missing name after implements");
+                    }
                     if implements.contains(&name) {
                         let name = shown(&name);
                         return self.fail(format!(
@@ -121,6 +124,7 @@ impl Compiler<'_> {
         let around = self.class.replace(class.clone());
         let result = self.body(&class, extends, implements);
         self.class = around;
+        self.own_names.clear();
         result?;
         self.scope.add(&name, Entry::Class(class, false));
         Ok(())
@@ -235,14 +239,28 @@ impl Compiler<'_> {
             loop {
                 let count = word_length(self.rest());
                 let on = match &self.rest()[..count] {
-                    b"public" => &mut public,
-                    b"static" => &mut fixed,
-                    b"abstract" => &mut open,
+                    b"public" if !fixed => &mut public,
+                    b"static" if !(open && shape == Shape::Abstract) => &mut fixed,
+                    b"abstract" if !fixed => &mut open,
                     _ => break,
                 };
                 *on = true;
                 self.go(count);
                 self.blanks();
+            }
+            if open && self.word() != b"def" {
+                match shape {
+                    Shape::Abstract => {
+                        return self.fail("E1371: Abstract must be followed by \"def\"");
+                    }
+                    Shape::Class => {
+                        let text = self.shown(start);
+                        return self.fail(format!(
+                            "E1372: Abstract method \"{text}\" cannot be defined in a concrete class"
+                        ));
+                    }
+                    _ => {}
+                }
             }
             let count = word_length(self.rest());
             match &self.rest()[..count] {
@@ -262,6 +280,10 @@ impl Compiler<'_> {
                                 .iter()
                                 .any(|other| same(&other.name));
                     let known = declared.iter().any(|other| same(&other.name));
+                    let double = double || shape == Shape::Enum && one.name == b"values";
+                    if one.shared {
+                        self.own_names.push(one.name.clone());
+                    }
                     if double {
                         let text = format!("E1369: Duplicate variable: {}", shown(&one.name));
                         if known {
@@ -288,6 +310,14 @@ impl Compiler<'_> {
                     self.blanks();
                     let other = self.method_now(class, start, fixed, open, above, &mut own)?;
                     late = late.or(other);
+                }
+                word if matches!(
+                    command_named(word),
+                    Some("endclass" | "endinterface" | "endenum")
+                ) =>
+                {
+                    let word = shown(word);
+                    return self.fail(format!("E476: Invalid command: {word}, expected {end}"));
                 }
                 _ => {
                     self.at = start;
@@ -331,6 +361,8 @@ impl Compiler<'_> {
         self.go(count);
         if shape == Shape::Interface {
             let error = match (shared, public, name[0]) {
+                _ if word == "final" => "E1408: Final variable not supported in an interface",
+                _ if word == "const" => "E1410: Const variable not supported in an interface",
                 (true, ..) => "E1378: Static member not supported in an interface",
                 (_, true, _) => "E1387: public variable not supported in an interface",
                 (.., b'_') => "E1379: Protected variable not supported in an interface",
@@ -347,6 +379,13 @@ impl Compiler<'_> {
             ));
         }
         let mut kind = None;
+        if self.rest().trim_ascii_start().starts_with(b":") && !self.starts(b":") {
+            let text = [&name, self.rest()].concat();
+            let text = shown(&text);
+            return self.fail(format!(
+                "E1059: No white space allowed before colon: {text}"
+            ));
+        }
         if self.reads(b":") {
             self.blank_after(":")?;
             self.blanks();
@@ -370,6 +409,9 @@ impl Compiler<'_> {
             return self.fail("E1022: Type or initialization required");
         }
         self.ends()?;
+        if self.starts(b"|") {
+            return self.fail_here("E488: Trailing characters: ");
+        }
         let access = match name[0] {
             b'_' => Access::Own,
             _ if public => Access::Public,
@@ -439,7 +481,7 @@ impl Compiler<'_> {
                 "E1413: Builtin class method \"{name}\" not supported"
             ));
         }
-        if name == b"new" && fixed {
+        if name == b"new" && fixed && shape != Shape::Abstract {
             return self.fail("E1370: Cannot define a \"new\" method as static");
         }
         self.go(count);
@@ -454,6 +496,9 @@ impl Compiler<'_> {
         let def = self.function_here(&whole, &name, fixed, bare)?;
         self.now = self.at.row;
         self.ends()?;
+        if makes && shape == Shape::Abstract {
+            return self.fail("E1359: Cannot define a \"new\" method in an abstract class");
+        }
         let plain = |name: &[u8]| name.strip_prefix(b"_").unwrap_or(name).to_vec();
         if own.contains(&plain(&name)) {
             return self.fail(format!("E1355: Duplicate function: {}", shown(&name)));
@@ -488,6 +533,17 @@ impl Compiler<'_> {
         if makes && !bare {
             class.makers.borrow_mut().push(method);
             return Ok(None);
+        }
+        let hidden = class.methods.borrow()[..above]
+            .iter()
+            .find(|other| other.name != name && plain(&other.name) == plain(&name))
+            .and_then(|other| other.def.class.clone());
+        if let Some(other) = hidden {
+            class.methods.borrow_mut().push(method);
+            let (name, whose) = (shown(&name), shown(&other.name));
+            return Ok(Some(format!(
+                "E1377: Access level of method \"{name}\" is different in class \"{whose}\""
+            )));
         }
         let old = class.methods.borrow()[..above]
             .iter()
@@ -527,7 +583,8 @@ impl Compiler<'_> {
         values: Vec<Named>,
     ) -> Result<()> {
         if let Some((name, parent)) = extends {
-            let there = parent.is_some() || self.class_named(&name)?.is_some();
+            let there =
+                name == class.name || parent.is_some() || self.class_named(&name)?.is_some();
             let name = shown(&name);
             if !there {
                 return self.fail(format!("E1353: Class name not found: {name}"));
@@ -626,6 +683,10 @@ impl Compiler<'_> {
                 );
                 match class.field(&want.name) {
                     None => return self.fail(missing),
+                    Some((_, have)) if have.access != want.access => {
+                        let first = format!("E1367: Access level of variable \"{name}\" of interface \"{whose}\" is different");
+                        return self.both(first, missing);
+                    }
                     Some((_, have)) if have.kind != want.kind => {
                         let (want, have) = (want.kind.name(), have.kind.name());
                         let first = format!("E1382: Variable \"{name}\": type mismatch, expected {want} but got {have}");
@@ -705,6 +766,12 @@ impl Compiler<'_> {
                     };
                     Ok((value.code, kind))
                 }
+                (Err(WHOLE), kind) => {
+                    // Measured: only who makes an object hears of this too.
+                    let text = std::mem::take(&mut self.editor.detail);
+                    let kind = kind.clone().unwrap_or(Type::Any);
+                    Ok((Expr::Fail(WHOLE, text), kind))
+                }
                 (Err(error), _) => Err(error),
             };
             let making = self.makings.pop().unwrap_or_default();
@@ -774,9 +841,12 @@ impl Compiler<'_> {
                 word,
                 b"var" | b"final" | b"const" | b"def" | b"static" | b"public" | b"endenum"
             );
-            if known || count == 0 {
+            if known {
                 self.at = at;
                 return Ok(all);
+            }
+            if !word.first().is_some_and(u8::is_ascii_alphabetic) {
+                return self.fail_here("E1418: Invalid enum value declaration: ");
             }
             let name = word.to_vec();
             if all.iter().any(|one| one.name == name) {
@@ -797,6 +867,9 @@ impl Compiler<'_> {
             });
             self.blanks();
             if !self.reads(b",") {
+                if !self.is_over() && !self.starts(b"|") {
+                    return self.fail_here("E1123: Missing comma before argument: ");
+                }
                 self.ends()?;
                 return Ok(all);
             }

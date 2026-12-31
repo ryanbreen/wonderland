@@ -78,6 +78,8 @@ enum Place {
     Byte(Rc<crate::value::Blob>, usize),
     Key(Rc<Dict>, Vec<u8>),
     Field(Rc<super::Object>, usize),
+    /// One whose type only the object tells.
+    Checked(Rc<super::Object>, usize),
     Nowhere,
 }
 
@@ -147,6 +149,10 @@ impl<'a> Machine<'a> {
             Value::Special(special) if special.is_truth() => Err("E1138: Using a Bool as a Number"),
             Value::Special(_) => Err("E611: Using a Special as a Number"),
             Value::Class(Some(class)) => self.no_value(class),
+            Value::Object(Some(object)) if object.class.is_enum() => {
+                let name = shown(&object.class.name);
+                self.fail(format!("E1424: Using an Enum \"{name}\" as a Number"))
+            }
             other => other.number(),
         }
     }
@@ -220,9 +226,16 @@ impl<'a> Machine<'a> {
             }
             Expr::Truth(of) => {
                 let value = self.value(of)?;
-                value.truth()?
+                match &value {
+                    Value::Object(Some(_)) => self.number_of(&value)? != 0,
+                    value => value.truth()?,
+                }
             }
-            Expr::Something(of) => self.look(of, Value::is_something)?,
+            Expr::Something(of) => self.look(of, |value| match value {
+                // Measured: ! makes true of any object.
+                Value::Object(_) => false,
+                value => value.is_something(),
+            })?,
             Expr::IsNull(wanted, of) => match **of {
                 Expr::Value(Value::Special(Special::Null)) => *wanted,
                 _ => self.look(of, Value::is_null)? == *wanted,
@@ -430,6 +443,10 @@ impl<'a> Machine<'a> {
     fn text_of(&mut self, value: &Value, fills: bool) -> Result<Vec<u8>> {
         match value {
             Value::Class(Some(class)) => self.no_value(class),
+            Value::Object(Some(object)) if object.class.is_enum() && self.own.loose => {
+                let name = shown(&object.class.name);
+                self.fail(format!("E1425: Using an Enum \"{name}\" as a String"))
+            }
             Text(text) => Ok(text.clone()),
             Value::List(_) | Value::Dict(_) if fills => value.echoed(),
             Value::Dict(_) | Value::Blob(_) if !self.own.loose => value.echoed(),
@@ -830,6 +847,9 @@ impl<'a> Machine<'a> {
         let only = object.class.function(name).is_some();
         let (name, class) = (shown(name), shown(&object.class.name));
         self.fail(match only {
+            _ if !self.own.loose => {
+                format!("E1326: Variable \"{name}\" not found in object \"{class}\"")
+            }
             true => {
                 format!("E1385: Class method \"{name}\" accessible only using class \"{class}\"")
             }
@@ -858,7 +878,7 @@ impl<'a> Machine<'a> {
                     return Ok(super::value_of(&method.def, Rc::default(), Some(object)));
                 }
                 let class = shown(&object.class.name);
-                if object.class.shared(name).is_some() {
+                if self.own.loose && object.class.shared(name).is_some() {
                     return self.fail(format!(
                         "E1375: Class variable \"{said}\" accessible only using class \"{class}\""
                     ));
@@ -1146,6 +1166,16 @@ impl<'a> Machine<'a> {
         given: Vec<Value>,
     ) -> Result<Value> {
         builtins::fits(self.editor, name, found.kinds, &given)?;
+        if let ("add" | "extend", Some(first)) = (name, given.first()) {
+            match (first.is_null(), first) {
+                (true, Value::Blob(_)) if name == "add" => {
+                    return Err("E1131: Cannot add to null blob");
+                }
+                (true, Value::List(_)) => return Err("E1134: Cannot extend a null list"),
+                (true, Value::Dict(_)) => return Err("E1133: Cannot extend a null dict"),
+                _ => {}
+            }
+        }
         let value = self.outside(|editor, out| match found.known {
             Some(known) => editor.builtin_known(known, given, out),
             None => editor.builtin(name.as_bytes(), given, out),
@@ -1207,19 +1237,16 @@ impl Machine<'_> {
     }
     /// The count of the arguments that a function gets is wrong.
     fn count(&mut self, def: &Def, count: usize, least: usize, most: usize) -> Result<()> {
-        let lambda = def.name.starts_with(b"<lambda>");
+        // What a function of the editor calls with more than it takes is said in other words.
+        let lambda = def.name.starts_with(b"<lambda>") && !self.own.loose;
         let name = shown(&def.name);
         match (count < least, lambda) {
-            (true, true) => match least - count {
-                1 => self.fail("E1190: One argument too few"),
-                n => self.fail(format!("E1190: {n} arguments too few")),
-            },
             (false, true) => match count - most {
                 1 => self.fail("E1106: One argument too many"),
                 n => self.fail(format!("E1106: {n} arguments too many")),
             },
-            (true, false) => self.fail(format!("E119: Not enough arguments for function: {name}")),
-            (false, false) => self.fail(format!("E118: Too many arguments for function: {name}")),
+            (true, _) => self.fail(format!("E119: Not enough arguments for function: {name}")),
+            (false, _) => self.fail(format!("E118: Too many arguments for function: {name}")),
         }
     }
     /// Call a function: its arguments go right to the places of its first variables.
@@ -1495,6 +1522,9 @@ impl Machine<'_> {
             What::Throw(code) => {
                 let value = self.value(code)?;
                 let text = self.text_of(&value, false)?;
+                if text.is_empty() && !self.own.loose {
+                    return Err("E1129: Throw with empty string");
+                }
                 return Err(self.editor.throw_text(text));
             }
             What::Say(says, codes) => self.say(*says, codes)?,
@@ -1536,6 +1566,17 @@ impl Machine<'_> {
                     editor.nine.pass = false;
                     result
                 });
+            }
+            What::Older(text) if text.starts_with(b"function") && text.contains(&b'\n') => {
+                let mut lines = text[8..].split(|b| *b == b'\n');
+                let head = lines.next().unwrap_or_default().trim_ascii_start().to_vec();
+                let mut lines = (1..).zip(lines.map(<[u8]>::to_vec));
+                let before = self.editor.speak(None);
+                let result = self
+                    .editor
+                    .define_function(&head, || lines.next(), self.out);
+                self.editor.speak(before);
+                result?;
             }
             What::Older(text) => {
                 return self.commands(|editor, out| {
@@ -1593,6 +1634,19 @@ impl Machine<'_> {
                 match &place {
                     Place::Item(list, at) => list.fix(&crate::value::list_key(*at), *on),
                     Place::Key(dict, key) => dict.fix(key, *on),
+                    Place::Field(object, at) | Place::Checked(object, at) => {
+                        let class = &object.class;
+                        let name = shown(&class.fields.borrow()[*at].name);
+                        let class = shown(&class.name);
+                        return self.fail(format!(
+                            "E1391: Cannot (un)lock variable \"{name}\" in class \"{class}\""
+                        ));
+                    }
+                    Place::Named(name) if self.editor.variable(name).is_none() => {
+                        let name = shown(name);
+                        return self
+                            .fail(format!("E1246: Cannot find variable to (un)lock: {name}"));
+                    }
                     Place::Named(name) => {
                         return self
                             .editor
@@ -1608,6 +1662,12 @@ impl Machine<'_> {
                 let Value::Function(callee) = self.value(code)? else {
                     return Ok(Flow::Next);
                 };
+                if self.editor.functions.contains_key(name) {
+                    let name = shown(name);
+                    return self.fail(format!(
+                        "E122: Function {name} already exists, add ! to replace it"
+                    ));
+                }
                 if let Some(function) = &callee.function {
                     let function = Rc::new(Function {
                         name: name.clone(),
@@ -1879,19 +1939,21 @@ impl Machine<'_> {
                             "E1326: Variable \"{name}\" not found in object \"{class}\""
                         ));
                     };
-                    if field.fixed {
-                        let (name, class) = (shown(name), shown(&object.class.name));
-                        return self.fail(format!(
+                    let error = match field.access {
+                        super::classes::Access::Public if !field.fixed => {
+                            return Ok(Place::Checked(object, at));
+                        }
+                        super::classes::Access::Public => {
                             "E1409: Cannot change read-only variable \"{name}\" in class \"{class}\""
-                        ));
-                    }
-                    if field.access != super::classes::Access::Public {
-                        let (name, class) = (shown(name), shown(&object.class.name));
-                        return self.fail(format!(
-                            "E1335: Variable \"{name}\" in class \"{class}\" is not writable"
-                        ));
-                    }
-                    Place::Field(object, at)
+                        }
+                        super::classes::Access::Own => {
+                            "E1333: Cannot access protected variable \"{name}\" in class \"{class}\""
+                        }
+                        _ => "E1335: Variable \"{name}\" in class \"{class}\" is not writable",
+                    };
+                    let (name, class) = (shown(name), shown(&object.class.name));
+                    let error = error.replace("{name}", &name).replace("{class}", &class);
+                    return self.fail(error);
                 }
                 Value::Object(None) => return Err("E1360: Using a null object"),
                 value => {
@@ -1908,7 +1970,11 @@ impl Machine<'_> {
             },
             Target::Field(of, at) => {
                 let object = self.value(of)?;
-                Place::Field(self.object(object)?, *at)
+                let object = self.object(object)?;
+                match self.own.loose {
+                    true => Place::Checked(object, *at),
+                    false => Place::Field(object, *at),
+                }
             }
             Target::Items(_) => return Err("E1141: Indexable type required"),
         })
@@ -1940,11 +2006,29 @@ impl Machine<'_> {
                     None => return self.no_key(key),
                 }
             }
-            Place::Field(object, at) => object.fields.borrow()[*at].clone(),
+            Place::Field(object, at) | Place::Checked(object, at) => {
+                object.fields.borrow()[*at].clone()
+            }
             Place::Nowhere => Number(0),
         })
     }
     fn put(&mut self, place: Place, value: Value) -> Result<()> {
+        if !self.own.loose {
+            // Measured: a script can put things into null, and a function cannot.
+            let null = |null: bool, empty: bool| null && empty;
+            match &place {
+                Place::Item(list, _) if null(list.is_null(), list.items.borrow().is_empty()) => {
+                    return Err("E1147: List not set");
+                }
+                Place::Key(dict, _) if null(dict.is_null(), dict.items.borrow().is_empty()) => {
+                    return Err("E1103: Dictionary not set");
+                }
+                Place::Byte(blob, _) if null(blob.is_null(), blob.items.borrow().is_empty()) => {
+                    return Err("E1184: Blob not set");
+                }
+                _ => {}
+            }
+        }
         let old = match place {
             Place::Local(at) => std::mem::replace(&mut self.own.stack[at], value),
             Place::Slot(slot) => slot.replace(value),
@@ -2009,6 +2093,11 @@ impl Machine<'_> {
                     return Ok(());
                 }
             }
+            Place::Checked(object, at) => {
+                let kind = object.class.fields.borrow()[at].kind.clone();
+                let value = self.checked(value, &kind, 0)?;
+                object.put(at, value, 4)
+            }
             Place::Field(object, at) => {
                 // Those that make it have it twice, the method has it, and so does this place.
                 object.put(at, value, 4)
@@ -2072,9 +2161,13 @@ impl Machine<'_> {
                 None => return self.blame(b"+=", "E734: Wrong variable type for %s"),
             }
         }
-        if let (true, Text(_) | Value::Special(_) | Value::Function(_), sign) =
+        if let (true, Text(_) | Value::Special(_) | Value::Function(_) | Value::Object(_), sign) =
             (self.own.loose, &old, sign)
         {
+            if let Text(text) = &old {
+                let text = shown(text);
+                return self.fail(format!("E1030: Using a String as a Number: \"{text}\""));
+            }
             return self.blame(&[sign, b'='], "E734: Wrong variable type for %s");
         }
         let new = self.math(sign, &old, &more)?;

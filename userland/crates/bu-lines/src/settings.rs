@@ -1808,6 +1808,9 @@ impl Editor {
             }
         }
         while !s.is_empty() && s[0] != b'"' {
+            if self.speaks_new() && matches!(s[0], b'!' | b'&' | b'<') {
+                return Err(self.stands_apart(s));
+            }
             let end = s.iter().take_while(|b| !blank(b)).count();
             let start = s;
             let result = if self.silent() {
@@ -1819,7 +1822,7 @@ impl Editor {
             } else {
                 self.set_one(&mut s, out)
             };
-            if result.is_err() && result != Err(NO_ENCODING) {
+            if result.is_err() && !matches!(result, Err(NO_ENCODING | crate::functions::WHOLE)) {
                 self.detail = start[..end].to_vec();
             }
             result?;
@@ -1832,6 +1835,13 @@ impl Editor {
         Ok(())
     }
 
+    /// The error of a blank between an option and its sign, which Vim9 script does not take.
+    fn stands_apart(&mut self, sign: &[u8]) -> &'static str {
+        let sign = String::from_utf8_lossy(sign);
+        let text = format!("E1205: No white space allowed between option and: {sign}");
+        self.detail = text.into_bytes();
+        crate::functions::WHOLE
+    }
     /// Set or show one option. Vim's reference manual, set-option.
     fn set_one(&mut self, s: &mut &[u8], out: &mut dyn Write) -> Result<()> {
         let word = |b: &&u8| b.is_ascii_alphabetic() || **b == b'_';
@@ -1843,6 +1853,12 @@ impl Editor {
         let (name, rest) = s.split_at(n);
         let whole = *s;
         *s = rest;
+        if self.speaks_new() && rest.first().is_some_and(blank) {
+            let next = blanks(rest);
+            if matches!(next, [b'=' | b':', ..] | [b'+' | b'-' | b'^', b'=', ..]) {
+                return Err(self.stands_apart(next));
+            }
+        }
         if let Some(tail) = blanks(rest).strip_prefix(b"?") {
             *s = tail;
             // Measured: it shows the option with "no" in front of it too.

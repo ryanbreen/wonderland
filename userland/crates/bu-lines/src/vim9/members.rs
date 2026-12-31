@@ -47,7 +47,12 @@ impl Compiler<'_> {
                 continue;
             }
             match self.rest() {
-                [b'[', ..] => value = self.item(value)?,
+                [b'[', ..] => {
+                    if !self.skips {
+                        self.no_alias(&value.kind)?;
+                    }
+                    value = self.item(value)?;
+                }
                 [b'(', ..]
                     if !matches!(value.code, Expr::Value(Value::Number(_) | Value::Text(_))) =>
                 {

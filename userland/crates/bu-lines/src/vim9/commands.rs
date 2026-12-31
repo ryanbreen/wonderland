@@ -173,6 +173,9 @@ impl Compiler<'_> {
             }
             [b'0', b'z' | b'Z', ..] => return Ok(Start::Expression),
             [b'0'..=b'9', ..] => {
+                if self.modifiers(rest).is_some() {
+                    return Ok(Start::Command);
+                }
                 let count = rest
                     .iter()
                     .take_while(|b| is_word(b) || **b == b'.')
@@ -195,7 +198,13 @@ impl Compiler<'_> {
         let (name, after) = (name.to_vec(), after.to_vec());
         let blank = after.first().is_some_and(is_blank);
         let next = after.trim_ascii_start();
-        let known = command_named(&name).filter(|_| !matches!(after.first(), Some(b'#' | b':')));
+        let dotted = matches!(&after[..], [b'.', b, ..] if is_word(b));
+        let known =
+            command_named(&name).filter(|_| !dotted && !matches!(after.first(), Some(b'#' | b':')));
+        if matches!(&name[..], b"va" | b"cons") && !next.is_empty() && !self.skips {
+            let shown = self.shown(self.at);
+            return self.fail(format!("E1065: Command cannot be shortened: {shown}"));
+        }
         let assigns = blank && sign_of(next).is_some();
         let block = matches!(known, Some("if" | "elseif" | "while" | "return" | "for"));
         match after.first() {
@@ -203,9 +212,12 @@ impl Compiler<'_> {
             Some(b'[') => return self.path_or(count, Start::Expression),
             Some(b'-') if after.starts_with(b"->") => return Ok(Start::Expression),
             Some(b'.') if after.get(1).is_some_and(is_word) => {
+                if let Ok(Start::Assign) = self.path_or(count, Start::Expression) {
+                    return Ok(Start::Assign);
+                }
                 let there = name == b"this" || name == b"super" || self.is_there(&name);
                 let command = !name.contains(&b':') && crate::script::full_name(self.rest()) != b"";
-                if there || !command || self.skips {
+                if there || !command || self.skips || command_named(&name).is_some() {
                     return self.path_or(count, Start::Expression);
                 }
             }
@@ -304,7 +316,7 @@ impl Compiler<'_> {
         }
     }
     /// Whether a name stands for something of the script or the function.
-    fn is_there(&mut self, name: &[u8]) -> bool {
+    pub(super) fn is_there(&mut self, name: &[u8]) -> bool {
         let locals =
             |making: &super::compile::Making| making.locals.iter().any(|local| local.name == name);
         name == b"this"
@@ -330,11 +342,15 @@ impl Compiler<'_> {
     }
     fn commands_here(&mut self, ends: &[&str]) -> Result<Vec<Step>> {
         let mut steps: Vec<Step> = Vec::new();
+        let first = self.now;
         loop {
             if !self.next_command() {
                 return self.no_end(ends);
             }
             self.now = self.at.row;
+            if self.starts(b"#{") {
+                return self.fail("E1170: Cannot use #{ to start a comment");
+            }
             if self.starts(b"}") {
                 if ends.contains(&"}") {
                     return Ok(steps);
@@ -347,6 +363,10 @@ impl Compiler<'_> {
             if let Some(word) = word.filter(|_| plain) {
                 if ends.contains(&word) {
                     return Ok(steps);
+                }
+                if word == "enddef" && !ends.is_empty() {
+                    // The block that is still open is what is wrong.
+                    self.now = first;
                 }
                 self.misplaced(word, ends)?;
             }
@@ -366,24 +386,30 @@ impl Compiler<'_> {
     }
     /// Fail for the end of a block that is not open.
     pub(super) fn misplaced(&mut self, word: &str, ends: &[&str]) -> Result<()> {
-        let open = |word: &str| match ends.first() {
-            Some(&("elseif" | "endif")) if word != "enddef" => Some("E171: Missing :endif"),
-            Some(&"endwhile") => Some("E170: Missing :endwhile"),
-            Some(&"endfor") => Some("E170: Missing :endfor"),
-            Some(&("catch" | "endtry")) => Some("E600: Missing :endtry"),
-            Some(&"}") => Some("E1026: Missing }"),
-            _ => None,
-        };
+        let open = ends.first().copied().filter(|_| !self.loose());
         let text = match word {
-            "enddef" => open("enddef").unwrap_or("E193: :enddef not inside a function"),
-            "endif" => open(word).unwrap_or("E580: :endif without :if"),
-            "else" => open(word).unwrap_or("E581: :else without :if"),
-            "elseif" => open(word).unwrap_or("E582: :elseif without :if"),
-            "endwhile" => open(word).unwrap_or("E588: :endwhile without :while"),
-            "endfor" => open(word).unwrap_or("E588: :endfor without :for"),
-            "catch" => open(word).unwrap_or("E603: :catch without :try"),
-            "finally" => open(word).unwrap_or("E606: :finally without :try"),
-            "endtry" => open(word).unwrap_or("E602: :endtry without :try"),
+            "enddef" => match open {
+                Some("elseif" | "endif") => "E171: Missing :endif",
+                Some("endwhile") => "E170: Missing :endwhile",
+                Some("endfor") => "E170: Missing :endfor",
+                Some("catch" | "endtry") => "E600: Missing :endtry",
+                Some("}") => "E1026: Missing }",
+                _ => "E193: :enddef not inside a function",
+            },
+            "endif" => "E580: :endif without :if",
+            "else" => "E581: :else without :if",
+            "elseif" => "E582: :elseif without :if",
+            "endwhile" if self.loose() && ends.contains(&"endfor") => {
+                "E733: Using :endwhile with :for"
+            }
+            "endfor" if self.loose() && ends.contains(&"endwhile") => {
+                "E732: Using :endfor with :while"
+            }
+            "endwhile" => "E588: :endwhile without :while",
+            "endfor" => "E588: :endfor without :for",
+            "catch" => "E603: :catch without :try",
+            "finally" => "E606: :finally without :try",
+            "endtry" => "E602: :endtry without :try",
             _ => return Ok(()),
         };
         self.fail(text)
@@ -403,6 +429,9 @@ impl Compiler<'_> {
     pub(super) fn ends(&mut self) -> Result<()> {
         self.blanks();
         if self.is_over() {
+            if self.starts(b"#{") && !self.starts(b"#{{{") {
+                return self.fail("E1170: Cannot use #{ to start a comment");
+            }
             return Ok(());
         }
         match self.rest() {
@@ -497,6 +526,11 @@ impl Compiler<'_> {
             own => own.iter().all(|b| is_word(b) || b":#&$@".contains(b)),
         };
         if alone && self.at.row == at.row && !called && !self.skips {
+            if let (true, Expr::Named(name)) = (self.loose(), &value.code) {
+                if self.editor.variable(name).is_none() {
+                    return Ok(What::Do(value.code));
+                }
+            }
             let shown = self.shown(at);
             if let Expr::Function(_) = value.code {
                 return self.unknown_command(&shown);
@@ -522,6 +556,15 @@ impl Compiler<'_> {
             return self.named_goal(&name);
         }
         (self.field_class, self.shared_class) = (None, None);
+        let plain = name.first().is_some_and(u8::is_ascii_alphabetic)
+            && name.get(1) != Some(&b':')
+            && !name.contains(&b'#');
+        if plain && !self.loose() && !self.skips && !self.is_there(&name) {
+            let there = matches!(&name[..], b"super") || self.found(&name)?.is_some();
+            if !there && !matches!(self.rest().get(count), Some(b'(' | b'-')) {
+                return self.fail(format!("E1089: Unknown variable: {}", shown(&name)));
+            }
+        }
         let Typed { code, kind, .. } = self.path()?;
         if self.skips {
             let goal = Goal {
@@ -530,11 +573,17 @@ impl Compiler<'_> {
             };
             return Ok((goal, Type::Any));
         }
+        let mut kind = kind;
         let target = match code {
             Expr::Local(at) => Target::Local(at),
             Expr::Cell(at) => Target::Cell(at),
             Expr::Outer(at) => Target::Outer(at),
             Expr::Shared(slot) => {
+                let own = self.shared_class.as_ref();
+                let own = own.and_then(|(class, name)| class.shared(name));
+                if let Some(own) = own.filter(|own| Rc::ptr_eq(&own.slot, &slot)) {
+                    kind = own.kind;
+                }
                 self.writes_shared(&slot)?;
                 Target::Shared(slot)
             }
@@ -578,14 +627,24 @@ impl Compiler<'_> {
         let (own, whose) = (shown(name), shown(&class.name));
         let inside = self.inside(&class);
         let makes = self.maker;
-        if field.fixed && !(inside && makes) {
+        if class.is_enum() && !inside {
             return self.fail(format!(
-                "E1409: Cannot change read-only variable \"{own}\" in class \"{whose}\""
+                "E1423: Enum value \"{whose}.{own}\" cannot be modified"
+            ));
+        }
+        if field.access == super::classes::Access::Own && !inside {
+            return self.fail(format!(
+                "E1333: Cannot access protected variable \"{own}\" in class \"{whose}\""
             ));
         }
         if field.access != super::classes::Access::Public && !inside {
             return self.fail(format!(
                 "E1335: Variable \"{own}\" in class \"{whose}\" is not writable"
+            ));
+        }
+        if field.fixed && !(inside && makes) {
+            return self.fail(format!(
+                "E1409: Cannot change read-only variable \"{own}\" in class \"{whose}\""
             ));
         }
         Ok(())
@@ -614,14 +673,14 @@ impl Compiler<'_> {
         };
         let inside = self.inside(&class);
         let (name, whose) = (shown(&name), shown(&class.name));
-        if own.fixed {
-            return self.fail(format!(
-                "E1409: Cannot change read-only variable \"{name}\" in class \"{whose}\""
-            ));
-        }
         if own.access != super::classes::Access::Public && !inside {
             return self.fail(format!(
                 "E1335: Variable \"{name}\" in class \"{whose}\" is not writable"
+            ));
+        }
+        if own.fixed {
+            return self.fail(format!(
+                "E1409: Cannot change read-only variable \"{name}\" in class \"{whose}\""
             ));
         }
         Ok(())
@@ -708,6 +767,13 @@ impl Compiler<'_> {
             }
             _ => {
                 let kind = match name {
+                    [b'v', b':', own @ ..]
+                        if !self.loose()
+                            && self.editor.variable(name).is_none()
+                            && !self.editor.is_own_variable(own) =>
+                    {
+                        return self.fail(format!("E1001: Variable not found: {said}"));
+                    }
                     [b'v', b':', own @ ..] => super::builtins::type_of_variable(own),
                     _ => Type::Any,
                 };
@@ -723,7 +789,10 @@ impl Compiler<'_> {
         let start = self.at;
         let (goal, kind) = match self.rest() {
             [b'&', ..] => {
-                let value = self.option_goal()?;
+                let value = self.option_goal().map_err(|error| match error {
+                    crate::script::NO_OPTION if self.loose() => "E355: Unknown option:",
+                    error => error,
+                })?;
                 self.at = start;
                 let count = self.older_length();
                 self.go(count);
@@ -733,11 +802,16 @@ impl Compiler<'_> {
                 let count = self.older_length();
                 let name = self.rest()[..count].to_vec();
                 self.go(count);
+                let environment = name.first() == Some(&b'$');
                 let goal = Goal {
                     target: Target::Older(name),
                     check: None,
                 };
-                (goal, Type::Text)
+                // Measured: a script gives an environment variable the text of any value.
+                match environment && self.loose() {
+                    true => (goal, Type::Any),
+                    false => (goal, Type::Text),
+                }
             }
             _ => self.goal()?,
         };
@@ -811,6 +885,9 @@ impl Compiler<'_> {
             "=" => self.gives(goal, kind, value),
             "..=" => {
                 if !kind.is_open() && !matches!(kind, Type::Text) {
+                    if self.loose() {
+                        return self.fail(super::expressions::mismatch(kind, &Type::Text, 0));
+                    }
                     return self.fail("E1019: Can only concatenate to string");
                 }
                 self.can_be_text(&value)?;
@@ -840,6 +917,9 @@ impl Compiler<'_> {
                             if sign == b'+' => {}
                         (Type::Number | Type::Float, Type::Number | Type::Float | Type::Any) => {}
                         (_, Type::Any | Type::Unknown) => {}
+                        (Type::Text, Type::Number) if matches!(sign, b'+' | b'-') => {
+                            return self.fail(super::expressions::mismatch(kind, &value.kind, 0));
+                        }
                         (Type::Number | Type::Float, other) => {
                             return self.fail(super::expressions::mismatch(
                                 &Type::Number,
@@ -872,11 +952,23 @@ impl Compiler<'_> {
         self.go(1);
         self.space();
         let mut goals = Vec::new();
-        let mut names = Vec::new();
+        let mut names: Vec<(usize, Vec<u8>, Option<Type>, super::code::Place)> = Vec::new();
         let mut rest = false;
+        // Measured: a function has one message for all that is wrong in the brackets.
+        let all_wrong = hold.is_some() && !self.loose();
+        const INVALID: &str = "E1080: Invalid assignment";
+        if hold.is_some() && self.starts(b"]") {
+            if all_wrong {
+                return self.fail(INVALID);
+            }
+            return self.fail_here("E475: Invalid argument: ");
+        }
         while !self.reads(b"]") {
             if rest {
-                return self.fail("E452: Double ; in list of variables");
+                return self.fail(match all_wrong {
+                    true => INVALID,
+                    false => "E452: Double ; in list of variables",
+                });
             }
             if self.reads(b";") {
                 rest = true;
@@ -900,6 +992,8 @@ impl Compiler<'_> {
                 if count == 0 {
                     return self.fail_here("E475: Invalid argument: ");
                 }
+                let whole = self.rest()[..self.name_length()].to_vec();
+                self.is_no_scope(&whole)?;
                 let name = self.rest()[..count].to_vec();
                 self.go(count);
                 let mut kind = None;
@@ -910,6 +1004,13 @@ impl Compiler<'_> {
                 }
                 self.can_be_name(&name)?;
                 self.is_new_name(&name)?;
+                if names.iter().any(|(_, other, ..)| *other == name) {
+                    let name = shown(&name);
+                    return self.fail(match self.loose() {
+                        true => format!("E1041: Redefining script item: \"{name}\""),
+                        false => format!("E1017: Variable already declared: {name}"),
+                    });
+                }
                 names.push((goals.len(), name, kind, place));
                 goals.push((
                     Goal {
@@ -941,20 +1042,29 @@ impl Compiler<'_> {
                 self.blank_after(",")?;
                 self.space();
             } else if !matches!(self.rest(), [b']' | b';', ..]) {
+                if all_wrong {
+                    return self.fail(INVALID);
+                }
                 return self.fail_here("E475: Invalid argument: ");
             }
         }
         self.blanks();
         let at = self.at;
-        if !matches!(sign_of(self.rest()), Some("=")) {
-            return self.fail_here("E475: Invalid argument: ");
-        }
-        self.blanks_around(at, "=")?;
-        self.go(1);
+        let sign = match sign_of(self.rest()) {
+            Some("=") => "=",
+            Some(sign) if hold.is_none() && sign != "..=" => sign,
+            Some("..=") => return self.fail_here("E488: Trailing characters: "),
+            _ => return self.fail_here("E475: Invalid argument: "),
+        };
+        self.blanks_around(at, sign)?;
+        self.go(sign.len());
         self.operand()?;
         let value = self.expression()?;
         if self.skips {
             return Ok(What::Nothing);
+        }
+        if sign != "=" {
+            return self.spread_changes(goals, rest, sign.as_bytes()[0], value);
         }
         if !self.loose() && !matches!(value.kind, Type::List(_) | Type::Any | Type::Unknown) {
             return self.fail(super::expressions::mismatch(
@@ -1019,6 +1129,41 @@ impl Compiler<'_> {
             goal
         });
         Ok(What::Spread(goals.collect(), rest, value.code, count))
+    }
+
+    /// [a, b] += list: each target changes with its item.
+    fn spread_changes(
+        &mut self,
+        goals: Vec<(Goal, Type)>,
+        rest: bool,
+        sign: u8,
+        value: Typed,
+    ) -> Result<What> {
+        let count = goals.len();
+        let items: Vec<super::code::Slot> = (0..count)
+            .map(|_| Rc::new(Value::Number(0).into()))
+            .collect();
+        let apart = items.iter().map(|item| Goal {
+            target: Target::Shared(item.clone()),
+            check: None,
+        });
+        let mut steps = vec![Step {
+            row: 0,
+            what: What::Spread(apart.collect(), rest, value.code, count),
+        }];
+        for (at, ((mut goal, kind), item)) in goals.into_iter().zip(items).enumerate() {
+            let what = match rest && at + 1 == count {
+                true => What::Set(goal, Expr::Shared(item)),
+                false => {
+                    if !kind.is_open() {
+                        goal.check = Some(Rc::new(kind));
+                    }
+                    What::Change(goal, sign, Expr::Shared(item))
+                }
+            };
+            steps.push(Step { row: 0, what });
+        }
+        Ok(What::Block(steps))
     }
 
     /// The text of the lines after a command, up to a marker.
@@ -1119,6 +1264,23 @@ impl Compiler<'_> {
         }
         Ok(())
     }
+    /// Fail for what :var cannot declare, because it is no variable of a script or a function.
+    fn is_no_scope(&mut self, name: &[u8]) -> Result<()> {
+        let error = match name {
+            [b'&', ..] => "E1052: Cannot declare an option: ",
+            [b'$', ..] => "E1016: Cannot declare an environment variable: ",
+            [b'@', ..] => "E1066: Cannot declare a register: ",
+            [b'g', b':', ..] => "E1016: Cannot declare a global variable: ",
+            [b'b', b':', ..] => "E1016: Cannot declare a buffer variable: ",
+            [b'w', b':', ..] => "E1016: Cannot declare a window variable: ",
+            [b't', b':', ..] => "E1016: Cannot declare a tab variable: ",
+            [b'v', b':', ..] => "E1016: Cannot declare a v: variable: ",
+            [b's', b':', ..] => "E1268: Cannot use s: in Vim9 script: ",
+            [_, b':', ..] => "E1101: Cannot declare a script variable in a function: ",
+            _ => return Ok(()),
+        };
+        self.fail(format!("{error}{}", shown(name)))
+    }
     /// Fail if a name is one of something else already.
     fn is_new_name(&mut self, name: &[u8]) -> Result<()> {
         if self.loose() {
@@ -1148,6 +1310,10 @@ impl Compiler<'_> {
             return Ok(what);
         }
         let place = self.at;
+        if matches!(self.rest(), [b'&' | b'$' | b'@', b, ..] if !is_blank(b)) {
+            let name = self.rest()[..self.older_length().min(self.rest().len())].to_vec();
+            return self.is_no_scope(&name).map(|()| What::Nothing);
+        }
         let whole = self.name_length();
         let count = word_length(self.rest());
         let name = self.rest()[..whole.max(count)].to_vec();
@@ -1160,18 +1326,7 @@ impl Compiler<'_> {
         if name.contains(&b'#') {
             return self.fail("E1263: Cannot use name with # in Vim9 script, use export instead");
         }
-        if name.get(1) == Some(&b':') || matches!(name[0], b'&' | b'$' | b'@') {
-            let kind = match name[0] {
-                b'g' => "E1016: Cannot declare a global variable: ",
-                b'b' => "E1016: Cannot declare a buffer variable: ",
-                b'w' => "E1016: Cannot declare a window variable: ",
-                b't' => "E1016: Cannot declare a tab variable: ",
-                b'v' => "E1016: Cannot declare a v: variable: ",
-                b's' => "E1268: Cannot use s: in Vim9 script: ",
-                _ => "E1101: Cannot declare a script variable in a function: ",
-            };
-            return self.fail(format!("{kind}{}", shown(&name)));
-        }
+        self.is_no_scope(&name)?;
         if name[0].is_ascii_digit() {
             return self.fail_here("E488: Trailing characters: ");
         }
@@ -1195,9 +1350,10 @@ impl Compiler<'_> {
                 return self.fail("E1330: Invalid type used in variable declaration: void");
             }
         }
-        if name != b"_" {
-            self.is_new_name(&name)?;
+        if name == b"_" && !self.skips {
+            return self.fail("E1181: Cannot use an underscore here");
         }
+        self.is_new_name(&name)?;
         if let Some(Type::Function(_)) = kind {
             if !name[0].is_ascii_uppercase() && name[0] != b'_' && !self.skips {
                 return self.fail(format!(
@@ -1207,12 +1363,33 @@ impl Compiler<'_> {
             }
         }
         let ahead = self.ahead();
-        let there = sign_of(self.text_at(ahead)).is_some() && ahead.row == self.at.row
-            || self.text_at(ahead).starts_with(b"= ");
+        let next = self.text_at(ahead);
+        let there = sign_of(next).is_some() && ahead.row == self.at.row || next.starts_with(b"= ");
+        if ahead.row == self.at.row && kind.is_none() && !self.skips {
+            match sign_of(next) {
+                Some("=") => {}
+                Some(_) => {
+                    let name = shown(&name);
+                    return self.fail(format!(
+                        "E1020: Cannot use an operator on a new variable: {name}"
+                    ));
+                }
+                None if next.starts_with(b"==") => {
+                    let next = shown(next);
+                    return self.fail(format!(
+                        "E1004: White space required before and after '=' at \"{next}\""
+                    ));
+                }
+                None => {}
+            }
+        }
         if !there {
             self.ends()?;
             if hold != Hold::Free {
-                return self.fail("E1021: Const requires a value");
+                return self.fail(match hold {
+                    Hold::Name => "E1125: Final requires a value",
+                    _ => "E1021: Const requires a value",
+                });
             }
             let Some(kind) = kind else {
                 return self.fail("E1022: Type or initialization required");
@@ -1360,10 +1537,24 @@ impl Compiler<'_> {
             return self.fail_here("E1143: Empty expression: ");
         }
         self.blanks();
-        let value = self.expression()?;
-        if let (Expr::Value(Value::Text(text)), false) = (&value.code, self.skips) {
-            let text = shown(text);
-            return self.fail(format!("E1135: Using a String as a Bool: \"{text}\""));
+        let mut value = self.expression()?;
+        match (&value.code, self.skips) {
+            (_, true) => {}
+            (Expr::Value(Value::Text(text)), _) => {
+                let text = shown(text);
+                return self.fail(format!("E1135: Using a String as a Bool: \"{text}\""));
+            }
+            (Expr::Value(Value::Number(n)), _) if !self.loose() && !matches!(n, 0 | 1) => {
+                let error = format!("E1023: Using a Number as a Bool: {n}");
+                return self.fail(error);
+            }
+            (Expr::Value(Value::Float(_)), _) if !self.loose() => {
+                return self.fail("E805: Using a Float as a Number");
+            }
+            (Expr::Value(one), _) if one.is_null() && matches!(value.kind, Type::Null) => {
+                value = Typed::new(Expr::Value(Value::from_truth(false)), Type::Bool);
+            }
+            _ => {}
         }
         let code = self.truth(value)?;
         self.ends()?;
@@ -1477,9 +1668,12 @@ impl Compiler<'_> {
                 self.space();
             }
             let place = self.at;
-            let count = word_length(self.rest());
+            let mut count = word_length(self.rest());
             if count == 0 {
                 return self.fail("E690: Missing \"in\" after :for");
+            }
+            if matches!(self.rest(), [b'g' | b'b' | b'w' | b't', b':', b, ..] if is_word(b)) {
+                count = self.name_length();
             }
             let name = self.rest()[..count].to_vec();
             self.go(count);
@@ -1545,7 +1739,10 @@ impl Compiler<'_> {
             "throw" => {
                 self.blanks();
                 if self.is_over() {
-                    return self.fail_here("E1143: Empty expression: ");
+                    return self.fail(match self.loose() {
+                        true => "E471: Argument required: throw",
+                        false => "E1143: Empty expression: ",
+                    });
                 }
                 let value = self.expression()?;
                 What::Throw(value.code)
@@ -1565,22 +1762,23 @@ impl Compiler<'_> {
                 self.saying = false;
                 What::Say(says, values?)
             }
-            "execute" => {
-                let at = self.at;
-                let values = self.values()?;
-                if values.is_empty() {
-                    self.at = at;
-                    return self.fail_here("E1143: Empty expression: ");
-                }
-                What::Execute(values)
-            }
+            "execute" => What::Execute(self.values()?),
             "eval" => {
                 self.blanks();
-                let value = self.expression()?;
-                What::Do(value.code)
+                self.effect(false)?
             }
             "call" => {
                 self.blanks();
+                match (self.rest().first(), self.loose()) {
+                    (None, true) => return self.fail("E471: Argument required: call"),
+                    (Some(b'0'..=b'9'), true) => {
+                        return self.fail("E129: Function name required");
+                    }
+                    (Some(b'0'..=b'9'), false) => {
+                        return self.fail_here("E1050: Colon required before a range: ");
+                    }
+                    _ => {}
+                }
                 self.effect(true)?
             }
             "defer" => {
@@ -1594,19 +1792,44 @@ impl Compiler<'_> {
             }
             "def" => {
                 if self.loose() {
-                    self.at = start;
-                    return Ok(None);
+                    return self.def_now().map(|()| None);
                 }
                 self.inner_def()?
             }
+            "function" if !self.loose() && crate::functions::defines(self.rest()) => {
+                self.inner_older()?
+            }
+            "vim9script" if !self.loose() => {
+                return self.fail("E1038: \"vim9script\" can only be used in a script");
+            }
             "legacy" => {
                 self.blanks();
+                if self.is_over() {
+                    return self.fail("E1234: legacy must be followed by a command");
+                }
                 let text = self.rest().to_vec();
+                let flow = command_named(&text[..word_length(&text)]);
+                if let (
+                    false,
+                    Some(
+                        "if" | "elseif" | "else" | "endif" | "while" | "endwhile" | "for"
+                        | "endfor" | "try" | "catch" | "finally" | "endtry" | "break" | "continue",
+                    ),
+                ) = (self.loose(), flow)
+                {
+                    let text = shown(&text);
+                    return self.fail(format!(
+                        "E1189: Cannot use :legacy with this command: {text}"
+                    ));
+                }
                 self.at.col = self.line().len();
                 What::Older(text)
             }
             "vim9cmd" => {
                 self.blanks();
+                if self.is_over() {
+                    return self.fail("E1164: vim9cmd must be followed by a command");
+                }
                 let mut steps = Vec::new();
                 self.command(&mut steps)?;
                 rest = Some(What::Block(steps));
@@ -1710,6 +1933,9 @@ impl Compiler<'_> {
     fn looped(&mut self, ends: &[&str]) -> Result<Vec<Step>> {
         if let Some(making) = self.makings.last_mut() {
             making.loops += 1;
+            if making.loops > 10 {
+                return self.fail("E1306: Loop nesting too deep");
+            }
         }
         let body = self.commands(ends);
         if let Some(making) = self.makings.last_mut() {
@@ -1756,6 +1982,13 @@ impl Compiler<'_> {
                     });
                     continue;
                 }
+                if one.name.get(1) == Some(&b':') {
+                    goals.push(Goal {
+                        target: Target::Named(one.name.clone()),
+                        check: None,
+                    });
+                    continue;
+                }
                 compiler.can_be_name(&one.name)?;
                 compiler.is_new_name(&one.name)?;
                 let have = match (many, &item) {
@@ -1783,7 +2016,8 @@ impl Compiler<'_> {
                     Fit::Yes => None,
                     Fit::Later => Some(Rc::new(kind.clone())),
                 };
-                let home = compiler.declare(&one.name, kind, Hold::Free, one.place);
+                // Only the loop itself gives it another value.
+                let home = compiler.declare(&one.name, kind, Hold::Name, one.place);
                 goals.push(Goal {
                     target: match home {
                         Home::Slot(at) => Target::Local(at),
@@ -1852,7 +2086,10 @@ impl Compiler<'_> {
         let rest = &self.rest()[1..];
         let end = crate::pattern::end(rest, delimiter, true);
         if end >= rest.len() {
-            return self.fail_here("E1067: Separator mismatch: ");
+            return self.fail_here(match self.loose() {
+                true => "E654: Missing delimiter after search pattern: ",
+                false => "E1067: Separator mismatch: ",
+            });
         }
         let pattern = rest[..end].to_vec();
         self.go(end + 2);
@@ -1902,7 +2139,10 @@ impl Compiler<'_> {
     }
     fn deferred(&mut self) -> Result<What> {
         if self.is_over() {
-            return self.fail("E471: Argument required");
+            return self.fail(match self.loose() {
+                true => "E471: Argument required",
+                false => "E107: Missing parentheses: ",
+            });
         }
         if self.loose() {
             return self.fail("E193: defer not inside a function");
@@ -2041,6 +2281,9 @@ impl Compiler<'_> {
             if name.is_empty() {
                 return self.fail("E129: Function name required");
             }
+            if name.get(1) == Some(&b':') {
+                return self.fail_here("E1075: Namespace not supported: ");
+            }
             return self.fail(format!(
                 "E1267: Function name must start with a capital: {}",
                 shown(&self.rest().to_vec())
@@ -2094,6 +2337,9 @@ impl Compiler<'_> {
         self.go(count);
         let start = self.at;
         if !self.starts(b"(") {
+            if self.rest().trim_ascii_start().starts_with(b"(") {
+                return self.fail_here("E1068: No white space allowed before '(': ");
+            }
             return self.fail_here("E124: Missing '(': ");
         }
         self.go(1);
@@ -2121,13 +2367,81 @@ impl Compiler<'_> {
                 }
                 let count = word_length(compiler.rest());
                 compiler.go(count);
+                compiler.blanks();
+                if !compiler.is_over() && !compiler.starts(b"|") {
+                    return compiler.fail_here("E1173: Text found after enddef: ");
+                }
                 Ok(steps)
             },
         )
     }
+    /// :function in a function: its commands are of the older language. Without a scope, only
+    /// this function sees its name.
+    fn inner_older(&mut self) -> Result<What> {
+        if self.reads(b"!") {
+            return self.fail("E1117: Cannot use ! with nested :def");
+        }
+        self.blanks();
+        let place = self.at;
+        let count = self.name_length();
+        let name = self.rest()[..count].to_vec();
+        let mut text = [
+            if name.get(1) == Some(&b':') {
+                &b"function "[..]
+            } else {
+                b"function! s:"
+            },
+            self.rest(),
+        ]
+        .concat();
+        let mut open = 1;
+        let mut row = self.at.row;
+        while open > 0 {
+            row += 1;
+            let line = self.lines.get(row).filter(|_| row <= self.last_row);
+            let Some((_, line)) = line else {
+                return self.fail("E126: Missing :endfunction");
+            };
+            text.push(b'\n');
+            text.extend(line);
+            let line = line.trim_ascii_start();
+            let (word, tail) = line.split_at(word_length(line));
+            match command_named(word) {
+                Some("endfunction") => open -= 1,
+                Some("function") if crate::functions::defines(tail) => open += 1,
+                _ => {}
+            }
+        }
+        let col = self.lines[row].1.len();
+        let first = self.now;
+        self.at = super::code::Place { row, col };
+        let mut steps = vec![Step {
+            row: self.row_of(first),
+            what: What::Older(text),
+        }];
+        if name.get(1) != Some(&b':') && !self.skips {
+            self.is_new_name(&name)?;
+            let whole = format!("<SNR>{}_{}", self.scope.script, shown(&name));
+            let whole = Typed::new(Expr::Value(Value::Text(whole.into())), Type::Text);
+            let value = self.call_with(b"function", vec![whole])?;
+            let what = self.declares(
+                &name,
+                Type::function(),
+                Hold::Name,
+                place,
+                Some(value.code),
+                Value::Number(0),
+            )?;
+            steps.push(Step { row: 0, what });
+        }
+        Ok(What::Block(steps))
+    }
     /// A function that all scripts see, which this one makes when it runs.
     fn inner_global(&mut self, name: &[u8], place: super::code::Place) -> Result<What> {
         self.at = place;
+        if name.first().is_some_and(u8::is_ascii_lowercase) && !name.contains(&b'#') {
+            return self.fail_here("E1267: Function name must start with a capital: ");
+        }
         let value = self.inner_function(name.len() + 2)?;
         Ok(What::Global(name.to_vec(), value.code))
     }
@@ -2140,6 +2454,17 @@ impl Compiler<'_> {
             self.blanks();
         }
         let line = self.rest().to_vec();
+        let bare = crate::unmodified(&line);
+        let over =
+            bare.is_empty() || bare[0] == b'#' && line[..line.len() - bare.len()].ends_with(b" ");
+        if over
+            && line.first().is_some_and(u8::is_ascii_alphabetic)
+            && !line.starts_with(b"hid")
+            && !self.skips
+        {
+            let text = shown(line[..line.len() - bare.len()].trim_ascii_end());
+            return self.fail(format!("E1082: Command modifier without command: {text}"));
+        }
         if let Some(rest) = self.modifiers(&line) {
             // A command of the script language comes after some modifiers.
             let count = line.len() - rest;
@@ -2152,7 +2477,23 @@ impl Compiler<'_> {
             self.go(count);
             let sign: &[u8] = if colon.is_some() { b":" } else { b"" };
             let mut steps = Vec::new();
-            self.command(&mut steps)?;
+            let from = self.at;
+            if let Err(error) = self.command(&mut steps) {
+                let quiet = line[..count].contains(&b'!')
+                    && line[..count].windows(3).any(|part| part == b"sil");
+                if !quiet || !self.loose() || error == crate::script::THROWN {
+                    return Err(error);
+                }
+                // The error is one of the command, and the script goes on after it.
+                let detail = std::mem::take(&mut self.editor.detail);
+                self.at = from;
+                self.over_command();
+                let code = Expr::Fail(error, detail);
+                steps = vec![Step {
+                    row: 0,
+                    what: What::Do(code),
+                }];
+            }
             if !matches!(
                 steps[..],
                 [Step {
@@ -2206,6 +2547,9 @@ impl Compiler<'_> {
             return self.fail(format!(
                 "E1100: Command not supported in Vim9 script (missing :var?): {shown}"
             ));
+        }
+        if name.starts_with(b"scriptv") && b"scriptversion".starts_with(&name) {
+            return self.fail("E1040: Cannot use :scriptversion after :vim9script");
         }
         if let Some(what) = self.redirection(&line)? {
             return Ok(what);
@@ -2324,7 +2668,7 @@ impl Compiler<'_> {
         let rest = crate::unmodified(line);
         (rest.len() < line.len()
             && !rest.is_empty()
-            && line.first().is_some_and(u8::is_ascii_alphabetic))
+            && line.first().is_some_and(u8::is_ascii_alphanumeric))
         .then_some(rest.len())
     }
 }

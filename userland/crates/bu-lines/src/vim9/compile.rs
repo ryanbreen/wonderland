@@ -114,6 +114,10 @@ pub(crate) struct Compiler<'a> {
     pub loops: usize,
     /// Whether this reads what :echo shows.
     pub saying: bool,
+    /// Where a function without :enddef has the end of another kind of function.
+    pub mismatch: Option<usize>,
+    /// The variables that the class that is read now has for itself.
+    pub own_names: Vec<Vec<u8>>,
 }
 
 impl<'a> Compiler<'a> {
@@ -148,6 +152,8 @@ impl<'a> Compiler<'a> {
             maker: false,
             loops: 0,
             saying: false,
+            mismatch: None,
+            own_names: Vec::new(),
             exports: false,
             late: false,
         }
@@ -295,8 +301,17 @@ impl<'a> Compiler<'a> {
     pub(super) fn is_new(&mut self, name: &[u8]) -> Result<()> {
         let shown = String::from_utf8_lossy(name).into_owned();
         if let Some(making) = self.makings.last() {
-            if making.locals.iter().any(|local| local.name == name) {
-                return self.fail(format!("E1017: Variable already declared: {shown}"));
+            if let Some(local) = making.locals.iter().find(|local| local.name == name) {
+                return self.fail(match local.argument {
+                    true => format!("E1006: {shown} is used as an argument"),
+                    false => format!("E1017: Variable already declared: {shown}"),
+                });
+            }
+            let class = self.class.as_ref();
+            if class.is_some_and(|class| class.shared(name).is_some()) {
+                return self.fail(format!(
+                    "E1341: Variable already declared in the class: {shown}"
+                ));
             }
             if name == b"_" {
                 return self.fail("E1181: Cannot use an underscore here");
@@ -348,7 +363,7 @@ impl<'a> Compiler<'a> {
                 count = 5 + word_length(&self.rest()[5..]);
             }
             if count == 0 || self.rest()[0].is_ascii_digit() {
-                if self.rest().is_empty() {
+                if self.rest().is_empty() || rest && self.starts(b")") {
                     return self.fail(match rest {
                         true => "E1055: Missing name after ...",
                         false => "E110: Missing ')'",
@@ -357,6 +372,15 @@ impl<'a> Compiler<'a> {
                 return self.fail_here("E125: Illegal argument: ");
             }
             let name = self.rest()[..count].to_vec();
+            if name == b"this" && !free {
+                return self.fail("E1034: Cannot use reserved name this");
+            }
+            if !free && self.own_names.contains(&name) {
+                let shown = String::from_utf8_lossy(&name).into_owned();
+                return self.fail(format!(
+                    "E1340: Argument already declared in the class: {shown}"
+                ));
+            }
             if name != b"_" && taken.iter().any(|other| other.name == name) {
                 let shown = String::from_utf8_lossy(&name).into_owned();
                 return self.fail(format!("E853: Duplicate argument name: {shown}"));
@@ -386,6 +410,9 @@ impl<'a> Compiler<'a> {
                 self.blanks();
                 return self.fail_here("E1059: No white space allowed before colon: ");
             }
+            if name.contains(&b'.') && self.starts(b":") {
+                return self.fail_here("E125: Illegal argument: ");
+            }
             if self.reads(b":") {
                 self.blank_after(":")?;
                 self.blanks();
@@ -393,6 +420,9 @@ impl<'a> Compiler<'a> {
             }
             let mut usual = None;
             let ahead = self.ahead();
+            if rest && !free && self.text_at(ahead).starts_with(b"=") {
+                return self.fail("E1160: Cannot use a default for variable arguments");
+            }
             if !rest
                 && self.text_at(ahead).starts_with(b"=")
                 && !self.text_at(ahead).starts_with(b"=>")
@@ -530,6 +560,8 @@ impl<'a> Compiler<'a> {
             let mut kind = signature.params[at].clone();
             let slot = slots[at];
             if let Some(place) = one.usual {
+                // Measured: an error in it has no line of the function.
+                self.now = self.now.saturating_sub(1);
                 let back = std::mem::replace(&mut self.at, place);
                 let value = self.expression()?;
                 self.at = back;
@@ -540,7 +572,8 @@ impl<'a> Compiler<'a> {
                     };
                     signature.params[at] = kind.clone();
                 }
-                let value = self.wanted(value, &kind, 0)?;
+                let value = self.wanted(value, &kind, u8::try_from(at + 1).unwrap_or(u8::MAX))?;
+                self.now += 1;
                 code.usual.push((slot, value));
             }
             if let Some(name) = one.name.strip_prefix(b"this.") {
@@ -637,6 +670,10 @@ impl<'a> Compiler<'a> {
                 .trim_ascii_start()
                 .first()
                 .is_none_or(|b| *b == b'#');
+        if self.starts(b"{") && !block && !self.skips {
+            let rest = String::from_utf8_lossy(self.rest()[1..].trim_ascii_start()).into_owned();
+            return self.fail(format!("E488: Trailing characters: {rest}"));
+        }
         if usual && !block {
             return self.fail("E1172: Cannot use default values in a lambda");
         }
@@ -651,7 +688,13 @@ impl<'a> Compiler<'a> {
             |compiler, returns| {
                 if block {
                     compiler.go(1);
-                    let steps = compiler.commands(&["}"])?;
+                    let steps = compiler.commands(&["}"]).map_err(|error| {
+                        if compiler.editor.detail == b"E1026: Missing }" {
+                            compiler.editor.detail =
+                                b"E1171: Missing } after inline function".to_vec();
+                        }
+                        error
+                    })?;
                     compiler.go(1);
                     if returns
                         .as_ref()
@@ -922,15 +965,22 @@ pub(super) fn returns(steps: &[Step]) -> bool {
         What::Block(steps) => returns(steps),
         What::Under(_, steps) => returns(steps),
         What::If(parts) => {
-            parts
-                .last()
-                .is_some_and(|(condition, _)| condition.is_none())
-                && parts.iter().all(|(_, steps)| returns(steps))
+            // What never runs, because a condition is known, needs no value.
+            let known = |condition: &Option<Expr>| match condition {
+                Some(Expr::Value(value)) => value.truth().ok(),
+                _ => None,
+            };
+            let last = parts.iter().position(|(one, _)| known(one) == Some(true));
+            parts.last().is_some_and(|(one, _)| one.is_none())
+                && parts[..last.map_or(parts.len(), |at| at + 1)]
+                    .iter()
+                    .filter(|(one, _)| known(one) != Some(false))
+                    .all(|(_, steps)| returns(steps))
         }
-        What::Try(parts) => {
-            parts.last.as_ref().is_some_and(|last| returns(last))
-                || returns(&parts.body) && parts.catches.iter().all(|(.., steps)| returns(steps))
-        }
+        What::Try(parts) => match &parts.last {
+            Some(last) => returns(last),
+            None => returns(&parts.body) && parts.catches.iter().all(|(.., steps)| returns(steps)),
+        },
         _ => false,
     })
 }

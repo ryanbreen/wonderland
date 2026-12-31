@@ -285,6 +285,8 @@ impl Compiler<'_> {
         if matches!((&a.kind, &b.kind), (Void, _) | (_, Void)) {
             return self.fail("E1031: Cannot use void value");
         }
+        self.a_value(&a)?;
+        self.a_value(&b)?;
         // An order with null, which has none.
         if let (false, false, Null, _) | (false, false, _, Null) =
             (equal, self.loose(), &a.kind, &b.kind)
@@ -307,16 +309,6 @@ impl Compiler<'_> {
         if equal && (null(&a) || null(&b)) {
             let (null_first, wanted) = (null(&a), matches!(order, Order::Equal | Order::Is));
             let other = if null_first { b } else { a };
-            if let (false, Number | Bool | Float) = (self.loose(), &other.kind) {
-                if !null(&other) {
-                    let name = other.kind.name();
-                    let (one, two) = match null_first {
-                        true => ("special".to_owned(), name),
-                        false => (name, "special".to_owned()),
-                    };
-                    return self.fail(format!("E1072: Cannot compare {one} with {two}"));
-                }
-            }
             return truth(Expr::IsNull(wanted, other.boxed()));
         }
         if matches!((&a.kind, &b.kind), (Object(_), Object(_))) && !equal {
@@ -356,6 +348,9 @@ impl Compiler<'_> {
             let other = self.sum()?;
             for one in [&first, &other] {
                 if !self.loose() && !self.skips && !matches!(one.kind, Type::Number | Type::Any) {
+                    if let Expr::Value(Value::Float(_)) = one.code {
+                        return self.fail("E1282: Bitshift operands must be numbers");
+                    }
                     let error = mismatch(&Type::Number, &one.kind, 0);
                     return self.fail(error);
                 }
@@ -420,8 +415,11 @@ impl Compiler<'_> {
     /// Fail if a value of this type has no text.
     pub(super) fn can_be_text(&mut self, one: &Typed) -> Result<()> {
         use Type::*;
-        if self.loose() || self.skips {
+        if self.skips {
             return Ok(());
+        }
+        if self.loose() {
+            return self.a_value(one);
         }
         let name = match &one.kind {
             Text | Number | Truth | Float | Bool | Null | Any | Unknown => return Ok(()),
@@ -432,8 +430,8 @@ impl Compiler<'_> {
             Function(_) => "func",
             Job => "job",
             Channel => "channel",
-            Object(_) => return self.fail("E1324: Using an Object as a String"),
-            Class(_) => return self.fail("E1323: Using a Class as a String"),
+            Object(_) => "object",
+            Class(_) => return self.a_value(one),
             Alias(_) => "typealias",
         };
         self.fail(format!("E1105: Cannot convert {name} to string"))
@@ -445,6 +443,8 @@ impl Compiler<'_> {
         if matches!((&a.kind, &b.kind), (Void, _) | (_, Void)) && !self.skips {
             return self.fail("E1031: Cannot use void value");
         }
+        self.a_value(&a)?;
+        self.a_value(&b)?;
         if self.loose() || self.skips {
             return any(a, b, Any);
         }
@@ -523,9 +523,7 @@ impl Compiler<'_> {
         if !self.reads(b">") {
             return self.fail_here("E1104: Missing >");
         }
-        if self.rest().first().is_some_and(is_blank) {
-            return self.fail_here("E1068: No white space allowed after '>': ");
-        }
+        self.blanks();
         let value = self.single()?;
         let code = self.wanted(value, &kind, 0)?;
         Ok(Typed::new(code, self.seen(kind)))
@@ -549,23 +547,27 @@ impl Compiler<'_> {
             }
         };
         self.go(1);
-        if sign == b'!' {
-            self.blanks();
-        }
-        if self.rest().first().is_some_and(is_blank) {
-            let shown = self.shown(self.at);
-            let sign = char::from(sign);
-            return self.fail(format!(
-                "E1202: No white space allowed after '{sign}': {sign}{shown}"
-            ));
+        if sign != b'!' && self.rest().first().is_some_and(u8::is_ascii_digit) && !self.skips {
+            // The sign belongs to the number, and what comes after it sees both.
+            let mut value = self.primary()?;
+            match &mut value.code {
+                Expr::Value(Value::Number(n)) if sign == b'-' => {
+                    value = Typed::number(n.wrapping_neg());
+                }
+                Expr::Value(Value::Float(x)) if sign == b'-' => *x = -*x,
+                _ => {}
+            }
+            return self.parts(value);
         }
         if self.starts(&[sign]) && sign != b'!' {
             return self.fail_here("E15: Invalid expression: \"");
         }
+        self.blanks();
         let value = self.single()?;
         if self.skips {
             return Ok(value);
         }
+        self.a_value(&value)?;
         if sign == b'!' {
             let any = !self.loose() && !matches!(value.kind, Type::Bool);
             return Ok(match value.code {
@@ -850,9 +852,26 @@ impl Compiler<'_> {
         if !self.reads(b",") {
             return Ok(false);
         }
-        self.blank_after(",")?;
+        if !matches!(self.rest().first(), Some(b']' | b'}')) {
+            self.blank_after(",")?;
+        }
         self.space();
         Ok(true)
+    }
+    /// Fail for a class or the name of a type where a value has to be.
+    fn a_value(&mut self, one: &Typed) -> Result<()> {
+        if self.skips {
+            return Ok(());
+        }
+        self.no_alias(&one.kind)?;
+        if let Expr::Value(Value::Class(Some(class))) = &one.code {
+            let name = String::from_utf8_lossy(&class.name).into_owned();
+            return self.fail(match class.is_enum() {
+                true => format!("E1421: Enum \"{name}\" cannot be used as a value"),
+                false => format!("E1405: Class \"{name}\" cannot be used as a value"),
+            });
+        }
+        Ok(())
     }
     fn list(&mut self) -> Result<Typed> {
         self.go(1);
@@ -864,7 +883,7 @@ impl Compiler<'_> {
                 return self.fail("E697: Missing end of List ']': ");
             }
             let value = self.expression()?;
-            self.no_alias(&value.kind)?;
+            self.a_value(&value)?;
             item = item.common(&value.kind);
             items.push(value.code);
             if !self.comma()? {
@@ -906,6 +925,7 @@ impl Compiler<'_> {
                     if !self.reads(b"]") {
                         return self.fail("E1139: Missing matching bracket after dict key");
                     }
+                    self.can_be_text(&key)?;
                     Expr::Text(key.boxed())
                 }
                 [b'\'' | b'"', ..] | [b'$', b'\'' | b'"', ..] => self.primary()?.code,
@@ -944,6 +964,7 @@ impl Compiler<'_> {
                 }
             }
             let value = self.expression()?;
+            self.a_value(&value)?;
             item = item.common(&value.kind);
             items.push((key, value.code));
             if !self.comma()? {
@@ -1035,10 +1056,14 @@ impl Compiler<'_> {
             }
             return Ok(Typed::new(Expr::Value(Value::Number(0)), Type::Any));
         }
+        if name == b"_" && !called {
+            return self.fail("E1181: Cannot use an underscore here");
+        }
         if matches!(&name[..], [b's' | b'a' | b'l', b':', ..]) && self.scope.new {
             let shown = String::from_utf8_lossy(&name).into_owned();
             return match name[0] {
                 b's' => self.fail(format!("E1268: Cannot use s: in Vim9 script: {shown}")),
+                _ if !self.loose() => self.fail(format!("E1075: Namespace not supported: {shown}")),
                 _ => self.fail(format!("E121: Undefined variable: {shown}")),
             };
         }

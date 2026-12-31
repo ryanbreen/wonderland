@@ -1714,6 +1714,14 @@ impl Editor {
         if self.runs(&whole) {
             return Err(self.blame(&whole, STAYS));
         }
+        let there = self.functions.get(&whole);
+        if there.is_some_and(|there| matches!(there.body, Body::Nine(_))) && !name.starts_with(b"g:")
+        {
+            let name = String::from_utf8_lossy(name);
+            self.detail =
+                format!("E1084: Cannot delete Vim9 script function {name}").into_bytes();
+            return Err(WHOLE);
+        }
         match self.functions.remove(&whole).is_some() || force {
             true => Ok(()),
             false => Err(self.blame(name, UNKNOWN)),

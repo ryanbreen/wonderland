@@ -94,6 +94,12 @@ impl Compiler<'_> {
             while self.reads(b":") {
                 self.blanks();
             }
+            if self.starts(b"#{") {
+                let error = self.fail::<()>("E1170: Cannot use #{ to start a comment");
+                return error
+                    .map(|()| Flow::Next)
+                    .map_err(|error| self.wrong(error, b""));
+            }
             let flow = match self.word_that_opens() {
                 Some(word) if ends.contains(&word) => return Ok(Flow::Next),
                 Some(word) => self.word_now(word, ends)?,
@@ -105,7 +111,7 @@ impl Compiler<'_> {
         }
     }
     /// The command that starts here, if it is one of those that this goes over by itself.
-    fn word_that_opens(&self) -> Option<&'static str> {
+    fn word_that_opens(&mut self) -> Option<&'static str> {
         let rest = self.rest();
         if matches!(rest, [b'{'] | [b'{', b' ' | b'\t' | b'|', ..])
             && matches!(rest[1..].trim_ascii_start(), [] | [b'#' | b'|', ..])
@@ -114,16 +120,29 @@ impl Compiler<'_> {
         }
         let count = word_length(rest);
         let after = &rest[count..];
+        let word = command_named(&rest[..count]);
+        let next = after.trim_ascii_start();
+        // Only a variable makes something else of the words that a script alone has.
+        let defines = matches!(
+            word,
+            Some(
+                "class" | "abstract" | "interface" | "enum" | "type" | "import" | "export" | "def"
+            )
+        ) && !matches!(after.first(), Some(b'(' | b'.' | b'['))
+            && !next.starts_with(b"->");
+        if defines {
+            let name = rest[..count].to_vec();
+            return word.filter(|_| !self.is_there(&name));
+        }
         if matches!(after.first(), Some(b'(' | b'.' | b'[' | b':' | b','))
             && !rest.starts_with(b"if(")
         {
             return None;
         }
-        let next = after.trim_ascii_start();
         if next.starts_with(b"=") && !next.starts_with(b"==") || next.starts_with(b"->") {
             return None;
         }
-        let word = command_named(&rest[..count])?;
+        let word = word?;
         let own = matches!(
             word,
             "if" | "elseif"
@@ -440,6 +459,13 @@ impl Compiler<'_> {
                 });
                 continue;
             }
+            if one.name.get(1) == Some(&b':') {
+                goals.push(Goal {
+                    target: Target::Named(one.name.clone()),
+                    check: None,
+                });
+                continue;
+            }
             let there = self.scope.names.borrow().contains_key(&one.name);
             let free = match there {
                 true => self.fail(format!(
@@ -459,7 +485,8 @@ impl Compiler<'_> {
                 target: Target::Shared(slot.clone()),
                 check: one.kind.clone().map(Rc::new),
             });
-            inner.add(&one.name, Entry::Var(Var::new(slot, kind, Hold::Free)));
+            // Only the loop itself gives it another value.
+            inner.add(&one.name, Entry::Var(Var::new(slot, kind, Hold::Name)));
         }
         let body = self.at;
         let scope = std::mem::replace(&mut self.scope, inner);
@@ -713,6 +740,7 @@ impl Compiler<'_> {
     pub(super) fn to_enddef(&mut self) -> bool {
         let mut depth = vec!["enddef"];
         let mut row = self.at.row + 1;
+        let mut wrong = None;
         while let Some((_, line)) = self.lines.get(row).filter(|_| row <= self.last_row) {
             let line = line.trim_ascii_start();
             let line = line.strip_prefix(b":").unwrap_or(line);
@@ -722,6 +750,9 @@ impl Compiler<'_> {
                 "enddef" => word == b"enddef",
                 _ => is_command(word, last, 4),
             };
+            if last == "enddef" && is_command(word, "endfunction", 4) && tail.is_empty() {
+                wrong.get_or_insert(row);
+            }
             if ends {
                 depth.pop();
                 if depth.is_empty() {
@@ -734,7 +765,7 @@ impl Compiler<'_> {
             } else if last == "enddef"
                 && word == b"def"
                 && tail.contains(&b'(')
-                && tail.first().is_some_and(is_blank)
+                && tail.first().is_some_and(|b| is_blank(b) || *b == b'!')
             {
                 depth.push("enddef");
             } else if last == "enddef"
@@ -753,6 +784,7 @@ impl Compiler<'_> {
             }
             row += 1;
         }
+        self.mismatch = wrong;
         false
     }
     /// A function whose parenthesis is here, with its commands up to :enddef, or without them.
@@ -764,6 +796,9 @@ impl Compiler<'_> {
         open: bool,
     ) -> Result<Rc<Def>> {
         if !self.starts(b"(") {
+            if self.rest().trim_ascii_start().starts_with(b"(") {
+                return self.fail_here("E1068: No white space allowed before '(': ");
+            }
             let rest = shown(self.rest());
             return self.fail(format!("E124: Missing '(': {}{rest}", shown(short)));
         }
@@ -782,6 +817,10 @@ impl Compiler<'_> {
         let signature = Self::signature_of(&taken, rest, returns);
         let body = self.at;
         if !open && !self.to_enddef() {
+            if let Some(row) = self.mismatch.take() {
+                self.now = row;
+                return self.fail("E1151: Mismatched endfunction");
+            }
             return self.fail("E1057: Missing :enddef");
         }
         Ok(Rc::new(Def {
@@ -800,9 +839,12 @@ impl Compiler<'_> {
         }))
     }
     /// :def of a script.
-    fn def_now(&mut self) -> Result<()> {
+    pub(super) fn def_now(&mut self) -> Result<()> {
         let force = self.reads(b"!");
         self.blanks();
+        if force && self.scope.new && !self.starts(b"g:") {
+            return self.fail("E477: No ! allowed");
+        }
         let start = self.at;
         let count = self
             .rest()
@@ -841,6 +883,10 @@ impl Compiler<'_> {
             .is_some_and(|b| b.is_ascii_uppercase() || !global && *b == b'_');
         if !capital && !short.contains(&b'#') && !name.starts_with(b"s:") {
             return match self.scope.new {
+                true if matches!(&name[..], [_, b':', ..]) && !global => self.fail(format!(
+                    "E884: Function name cannot contain a colon: {}",
+                    self.shown(start)
+                )),
                 true => self.fail(format!(
                     "E1267: Function name must start with a capital: {}",
                     self.shown(start)
@@ -864,6 +910,11 @@ impl Compiler<'_> {
         if global && !force {
             let script = self.scope.script;
             let old = self.editor.functions.get(&whole);
+            if self.scope.new
+                && old.is_some_and(|old| old.script == script && old.read == self.editor.reading)
+            {
+                return self.fail(format!("E1073: Name already defined: {}", shown(&whole)));
+            }
             if old.is_some_and(|old| old.script != script || old.read == self.editor.reading) {
                 return self.fail(format!(
                     "E122: Function {} already exists, add ! to replace it",
@@ -873,6 +924,11 @@ impl Compiler<'_> {
         }
         self.go(count);
         let def = self.function_here(&whole, &short, false, false)?;
+        self.blanks();
+        if !self.is_over() && !self.starts(b"|") {
+            self.now = self.at.row;
+            return self.fail_here("E1173: Text found after enddef: ");
+        }
         self.ends()?;
         let function = super::function_of(&def, Rc::default(), None);
         let mut function = (*function).clone();
@@ -905,6 +961,9 @@ impl Compiler<'_> {
         let count = name.iter().take_while(|b| **b != b'(').count();
         let plain = name[..count].trim_ascii();
         let scoped = plain.contains(&b':') || plain.contains(&b'#') || plain.contains(&b'.');
+        if !scoped && !force.is_empty() {
+            return self.fail("E477: No ! allowed");
+        }
         let args = [force, if scoped { b"" } else { &b"s:"[..] }, name].concat();
         let (lines, first, last) = (self.lines.clone(), self.at.row, self.last_row);
         let mut row = first;
