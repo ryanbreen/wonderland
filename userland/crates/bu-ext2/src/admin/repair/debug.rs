@@ -632,6 +632,8 @@ fn complain(cmd: &str, e: &Error) -> Result<()> {
         writeln!(bu_sys::messages(), "{cmd}: {text}")
     }
 }
+/// How much of a file is kept in memory while it is copied.
+const SMALL_COPY: usize = 1 << 20;
 /// Copy the contents of an inode to the file that `open` gives.
 fn copy_out(
     d: &Disk,
@@ -640,24 +642,45 @@ fn copy_out(
     dest: &[u8],
     open: impl FnOnce(&File) -> Result<File>,
 ) -> Result<File> {
-    let to = show(dest);
-    // Read it all once, so that a damaged file costs no older copy.
-    d.contents(f, n, inode, |_, _| Ok(()))
-        .map_err(|e| during(&e, "reading ext2 file"))?;
-    let mut file = open(f).map_err(|e| during(&e, &format!("opening {to} for dump_inode")))?;
+    // Read it all once, so that a damaged file costs no older copy. A small one is kept.
+    let (mut parts, mut held, mut len) = (Vec::new(), 0, 0);
+    d.contents(f, n, inode, |data, n| {
+        if let Some(data) = data {
+            held += data.len();
+            if held <= SMALL_COPY {
+                parts.push((len, data.to_vec()));
+            } else {
+                parts.clear();
+            }
+        }
+        len += n;
+        Ok(())
+    })
+    .map_err(|e| during(&e, "reading ext2 file"))?;
+    let file = open(f).map_err(|e| during(&e, &format!("opening {} for dump_inode", show(dest))))?;
     let mut copy = || -> Result<()> {
         file.set_len(0)?;
-        let mut at = 0;
-        d.contents(f, n, inode, |data, n| {
-            if let Some(data) = data {
-                super::write(&mut file, at, data)?;
-            }
-            at += n;
-            Ok(())
-        })?;
-        file.set_len(at as u64)
+        let (mut at, mut end) = (0, 0);
+        for (at, data) in &parts {
+            file.write_all_at(data, *at as u64)?;
+            end = at + data.len();
+        }
+        if held > SMALL_COPY {
+            d.contents(f, n, inode, |data, n| {
+                if let Some(data) = data {
+                    file.write_all_at(data, at as u64)?;
+                    end = at + n;
+                }
+                at += n;
+                Ok(())
+            })?;
+        }
+        if end < len {
+            file.set_len(len as u64)?;
+        }
+        Ok(())
     };
-    copy().map_err(|e| during(&e, &format!("writing {to}")))?;
+    copy().map_err(|e| during(&e, &format!("writing {}", show(dest))))?;
     Ok(file)
 }
 fn not_kept(what: &str, dest: &[u8], e: &Error) -> Result<()> {

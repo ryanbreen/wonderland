@@ -3,6 +3,7 @@
 //! the checksums over them.
 use super::*;
 use crate::crc::{crc32c, group_sum, group_sum_16, inode_sum};
+use std::cell::RefCell;
 
 /// What stops the reading of an image, in the words of the original, with the
 /// status that dumpe2fs leaves with.
@@ -261,6 +262,7 @@ impl Disk {
             copied: BTreeMap::new(),
             given: None,
             saved: None,
+            kept: Kept::default(),
             sb,
         };
         disk.known(how)?;
@@ -424,8 +426,9 @@ impl Disk {
         if let Some(table) = &self.given {
             return Ok(self.described(g, &table[g * self.desc..][..self.desc]));
         }
-        let d = read(f, self.descriptor_offset(g), self.desc)?;
-        Ok(self.described(g, &d))
+        let at = self.descriptor_offset(g);
+        self.kept
+            .part(f, self.size, at, self.desc, |d| self.described(g, d))
     }
     /// What the bytes of a descriptor say.
     pub(super) fn described(&self, g: usize, d: &[u8]) -> Group {
@@ -597,11 +600,24 @@ impl Disk {
     }
     pub(super) fn inode(&self, f: &mut File, n: usize) -> Result<Vec<u8>> {
         let pos = self.inode_offset(f, n)?;
-        let mut inode = self.block(f, pos / self.size)?;
-        inode.drain(..pos % self.size);
-        inode.truncate(self.inode_bytes());
+        let inode = self.part(f, pos / self.size, pos % self.size, self.inode_bytes())?;
         self.check_inode(n, &inode)?;
         Ok(inode)
+    }
+    /// So many bytes of a block, from one of its bytes on. Those of the next one are often in
+    /// the same block, which is then not read again.
+    pub(super) fn part(&self, f: &mut File, n: usize, at: usize, len: usize) -> Result<Vec<u8>> {
+        if n < self.blocks && !self.staged.contains_key(&n) {
+            let origin = self.origin(n);
+            if self.saved.is_none() || origin != n {
+                let place = origin * self.size + at;
+                return self.kept.part(f, self.size, place, len, <[u8]>::to_vec);
+            }
+        }
+        let mut block = self.block(f, n)?;
+        block.truncate(at + len);
+        block.drain(..at);
+        Ok(block)
     }
     /// The state that the checksums of what belongs to an inode start from.
     pub(super) fn inode_seed(&self, n: usize, inode: &[u8]) -> u32 {
@@ -620,6 +636,58 @@ impl Disk {
         } else {
             Err(INODE.into())
         }
+    }
+}
+/// The blocks of metadata that were read last, by their numbers. Nothing counts any more once
+/// something was written, wherever that was.
+#[derive(Clone, Default)]
+pub(super) struct Kept(RefCell<Held>);
+#[derive(Clone, Default)]
+struct Held {
+    written: usize,
+    next: usize,
+    blocks: Vec<(usize, Vec<u8>)>,
+}
+impl Kept {
+    fn part<T>(
+        &self,
+        f: &mut File,
+        size: usize,
+        at: usize,
+        len: usize,
+        act: impl FnOnce(&[u8]) -> T,
+    ) -> Result<T> {
+        let mut held = self.0.borrow_mut();
+        let written = crate::moved()[1];
+        if held.written != written {
+            held.written = written;
+            held.blocks.clear();
+        }
+        let (n, first) = (at / size, at % size);
+        let known = held.blocks.iter().position(|&(k, _)| k == n);
+        let slot = match known {
+            _ if first + len > size => None,
+            None => {
+                let next = held.next % 4;
+                let mut data = match held.blocks.len() {
+                    4 => held.blocks.swap_remove(next).1,
+                    _ => Vec::new(),
+                };
+                data.resize(size, 0);
+                // At the end of an image there can be less than a block.
+                let read = read_into(f, n * size, &mut data).is_ok();
+                read.then(|| {
+                    held.next += 1;
+                    held.blocks.push((n, data));
+                    held.blocks.len() - 1
+                })
+            }
+            known => known,
+        };
+        Ok(match slot {
+            Some(slot) => act(&held.blocks[slot].1[first..first + len]),
+            None => act(&read(f, at, len)?),
+        })
     }
 }
 /// How many blocks a file or a device really has, whatever its superblock says,

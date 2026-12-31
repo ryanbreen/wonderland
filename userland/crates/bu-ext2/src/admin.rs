@@ -594,6 +594,7 @@ struct Disk {
     given: Option<Vec<u8>>,
     /// This is an image of the metadata alone.
     saved: Option<dump::Saved>,
+    kept: layout::Kept,
 }
 impl Disk {
     fn base(&self, g: usize) -> usize {

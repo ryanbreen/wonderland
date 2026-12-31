@@ -126,7 +126,8 @@ pub fn look(source: &OsStr, kind: &OsStr, mounted: Option<(u64, u64)>) -> Look {
     };
     let shown = source.to_string_lossy();
     // What tune2fs(8) takes away from a disk that has files.
-    let goes = |name: &String| ["fast_commit", "quota", "read-only", "project"].contains(&&**name);
+    let goes =
+        |name: &String| ["fast_commit", "mmp", "quota", "read-only", "project"].contains(&&**name);
     Look::Reason(if !features.is_empty() && features.iter().all(goes) {
         format!(
             "\n       This system reads {shown}, but does not write a file system with: {}.\
@@ -143,7 +144,7 @@ pub fn look(source: &OsStr, kind: &OsStr, mounted: Option<(u64, u64)>) -> Look {
     } else if elsewhere && unfinished {
         format!(
             "\n       {shown} has its journal on another device, with changes that are not in their \
-             place yet. This system does not read such a journal."
+             place yet. e2fsck {shown} puts them there, when it finds that device."
         )
     } else if elsewhere {
         format!(
@@ -335,10 +336,10 @@ mod tests {
         // The same bytes can be left over below a file system of another type.
         assert_eq!(as_kind("vfat"), "");
         assert!(why(0, 0, 0).contains("^filetype"));
-        // The checker replays no journal that is elsewhere, so nothing says that it does.
+        // The checker finds that device by the UUID that the superblock names.
         image(0x3c, 6, 3, 0);
         let words = as_kind("ext3");
-        assert!(words.contains("another device") && !words.contains("e2fsck"), "{words}");
+        assert!(words.contains("another device") && words.contains("e2fsck /"), "{words}");
         image(0x3c, 0x2c2, 3, 0);
         assert!(as_kind("ext4").contains("tune2fs -O ^has_journal"));
         fs::remove_file(&path).unwrap();

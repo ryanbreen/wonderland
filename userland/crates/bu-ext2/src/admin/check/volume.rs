@@ -590,7 +590,7 @@ impl<'a> Volume<'a> {
         }
         let (block, at) = self.inode_place(n);
         let end = at + self.disk.inode_bytes();
-        Ok(self.block(block)?[at..end].to_vec())
+        self.disk.part(self.f, block, at, end - at)
     }
     /// Give an inode its checksum, and stage it.
     pub fn stage_inode(&mut self, n: usize, mut inode: Vec<u8>) -> Result<()> {

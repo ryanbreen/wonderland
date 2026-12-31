@@ -12,6 +12,9 @@ const INLINE: usize = 0x1000_0000;
 const ENCRYPTED: usize = 0x800;
 pub(super) const ATTRIBUTES: usize = 0xea02_0000;
 
+/// How much of a file is read at once.
+const MOST: usize = 256 << 10;
+
 const EXTENT_HEADER: Fault = Fault("Corrupt extent header", 1);
 const EXTENT_INDEX: Fault = Fault("Corrupt extent index", 1);
 const EXTENT: Fault = Fault("Corrupt extent", 1);
@@ -316,6 +319,18 @@ impl Disk {
         }
         Ok(data)
     }
+    /// Read blocks that follow each other, when all of them come from the image as they are.
+    fn all_plain(&self, f: &mut File, first: usize, count: usize, data: &mut Vec<u8>) -> bool {
+        let plain = count > 1
+            && self.saved.is_none()
+            && self.copied.is_empty()
+            && self.staged.range(first..first + count).next().is_none()
+            && first + count <= self.blocks;
+        if plain {
+            data.resize(count * self.size, 0);
+        }
+        plain && read_into(f, first * self.size, data).is_ok()
+    }
     /// The bytes of a file up to the end of its last block, with a hole as
     /// nothing and its length.
     pub(super) fn contents(
@@ -338,7 +353,7 @@ impl Disk {
             at = data.len().min(size);
             sink(Some(&data[..at]), at)?;
         }
-        let mut left = self.held;
+        let (mut left, mut data) = (self.held, Vec::new());
         for run in self.map(f, n, inode)? {
             let Use::Data(first) = run.place else {
                 continue;
@@ -346,7 +361,8 @@ impl Disk {
             if run.unwritten {
                 continue;
             }
-            for i in 0..run.count {
+            let mut i = 0;
+            while i < run.count {
                 let start = (first + i) * self.size;
                 if start >= size {
                     break;
@@ -354,9 +370,23 @@ impl Disk {
                 if start > at {
                     sink(None, start - at)?;
                 }
-                let n = (size - start).min(self.size);
-                sink(Some(&self.data(f, run.block + i, &mut left)?[..n]), n)?;
+                let most = (MOST / self.size).min(run.count - i);
+                let want = most.min((size - start).div_ceil(self.size));
+                // One after the other, where something is wrong with one of them.
+                let count = match left.checked_sub(want) {
+                    Some(rest) if self.all_plain(f, run.block + i, want, &mut data) => {
+                        left = rest;
+                        want
+                    }
+                    _ => {
+                        data = self.data(f, run.block + i, &mut left)?;
+                        1
+                    }
+                };
+                let n = (size - start).min(count * self.size);
+                sink(Some(&data[..n]), n)?;
                 at = start + n;
+                i += count;
             }
         }
         if at < size {
