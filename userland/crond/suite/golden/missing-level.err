@@ -1,4 +1,7 @@
 {prog}: option requires an argument -- 'L'
-Usage: crond [-f] [-L MASK] [-c DIR] [--once]
-Run personal and system schedules. -f keeps the daemon attached. Add log bits 1 for start, 2 for end, 4 for failure, and 8 for PID.
--c DIR reads DIR/crontab as the invoking account. --once runs its startup jobs and exits.
+Usage: crond [-fn] [-cipPs] [-m COMMAND] [-L MASK] [-x WORDS]
+       crond --spool DIR [-f] [--once]
+Run personal and system schedules. -f and -n keep the daemon attached, -s logs what the jobs print, and -m mails it with COMMAND, or not at all with off.
+-p takes tables of any owner and mode, -P inherits PATH, and -c leaves the personal tables to the host that .cron.hostname names. -i selects polling.
+-x also prints the log, and more about sch, proc, pars, and load. With test no command runs. -L adds 1 for start, 2 for end, 4 for failure, and 8 for PID.
+--spool DIR reads DIR/crontab as the invoking account. --once runs its startup jobs and exits.

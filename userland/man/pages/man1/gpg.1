@@ -167,6 +167,11 @@ exit status before you use the text.
 .BI "\-\-decrypt\-files " file\fR...
 Write the text of each into a file without the .gpg or .asc at the end.
 .TP
+.BI \-\-unwrap " " \fR[ file \fR]
+Take only the encryption away, and write the message that was in it as it is, with its signatures. Together with
+.B \-\-decrypt
+it goes to standard output, and else to a file without the .gpg or .asc at the end.
+.TP
 .BI \-\-list\-packets " " \fR[ file \fR]
 Show each packet of a file: where it is, how long it is, and what it says.
 .TP
@@ -221,6 +226,11 @@ passphrase that they have, which has to be entered for it.
 .BI "\-\-export\-ssh\-key " key
 Write the subkey that is for logins as a line for the file authorized_keys of ssh. With an exclamation mark behind a fingerprint, it is this key.
 .TP
+.BI "\-\-export\-secret\-ssh\-key " key
+Write the private part of the same subkey into a file for ssh. It has no passphrase there, and only you can read the file.
+.B "ssh\-keygen \-p"
+gives it one. The keygrip of a key names it as well.
+.TP
 .BI "\-\-delete\-keys " name\fR...
 Take keys out of the keyring, after a question for each. With
 .BR \-\-batch ,
@@ -242,13 +252,16 @@ takes the key back is written as well: see FILES.
 .BI "\-\-generate\-key, \-\-gen\-key" " " \fR[ file \fR]
 Ask for a name and an address, and make a key. With
 .BR \-\-batch ,
-read a file with lines such as Key\-Type: and Name\-Real:.
+read a file with lines such as Key\-Type: and Name\-Real:. With Key\-Grip:, a private key that is here already becomes the key.
 .TP
 .B "\-\-full\-generate\-key, \-\-full\-gen\-key"
 The same with a question for each choice.
 .TP
 .BI "\-\-quick\-add\-key " "fingerprint " \fR[ "kind " \fR[ "use " \fR[ end \fR]]]
 Add a subkey.
+.TP
+.BI "\-\-quick\-add\-adsk " "fingerprint subkey"
+Add a subkey of another key that decrypts. Whatever is encrypted to this key from then on can be read by the owner of the other one as well.
 .TP
 .BI "\-\-quick\-add\-uid " "key name"
 Add a name.
@@ -275,6 +288,85 @@ there is an error, and nothing is changed.
 .TP
 .BI "\-\-generate\-revocation, \-\-gen\-revoke" " " key
 Make a certificate that takes the key back when somebody imports it.
+.TP
+.BI "\-\-generate\-designated\-revocation, \-\-desig\-revoke" " " key
+The same for the key of another who named yours for that, with the word
+.B addrevoker
+of
+.BR \-\-edit\-key .
+.TP
+.BI "\-\-edit\-key " "name " \fR[ word \fR...]
+Read words, from the command line and then from the terminal, and change a key:
+.B adduid
+and
+.B addkey
+add a name and a subkey,
+.B uid
+and
+.B key
+with a number mark one of them,
+.BR revuid ,
+.BR revkey ,
+.BR deluid ,
+and
+.B delkey
+take back or delete what is marked,
+.B expire
+sets an end,
+.B sign
+says that the names are right,
+.B tsign
+trusts the owner as well to say so of others, as deep and for such addresses as you choose, and
+.B trust
+is for you alone (see Trust).
+.B addcardkey
+and
+.B keytocard
+are for smart cards.
+.B help
+lists all of them. Nothing changes until
+.BR save ,
+and
+.B quit
+asks whether you want it.
+.IP
+The addresses that you choose with
+.B tsign
+are a limit for the names that this owner signs. Somebody whom the owner makes such an introducer in turn has the limit that the owner sets, or none.
+.SS "Smart cards"
+A card for OpenPGP keeps three private keys, for signatures, for decryption, and for logins. It uses them itself, and never gives them out. The agent
+speaks with it: see gpg\-agent(1) for the readers. A PIN is asked for by the agent as well, and a wrong one is never tried a second time, since the card
+locks itself after three.
+.TP
+.BI "\-\-card\-status" " " \fR[ serial \fR]
+Show the card in the reader, and take notice of its keys. From then on
+.B gpg
+asks for the card when it needs one of them.
+.TP
+.BI "\-\-edit\-card, \-\-card\-edit" " " \fR[ word \fR...]
+Read words to change the card:
+.B admin
+allows the changes,
+.B generate
+makes new keys in the card,
+.B key\-attr
+sets their kinds,
+.B passwd
+changes a PIN,
+.BR name ,
+.BR login ,
+and
+.B url
+write about the holder,
+.B uif
+has a key wait for a touch,
+.B factory\-reset
+deletes everything, and
+.B help
+lists the rest.
+.TP
+.BI "\-\-change\-pin"
+Change a PIN of the card, or unblock it.
 .SS "Keys of others"
 .TP
 .BI "\-\-sign\-key " key
@@ -320,18 +412,10 @@ names.
 The same, but look for them outside even if they are here.
 .SS "Trust"
 .TP
-.BI "\-\-edit\-key " "name " \fR[ word \fR...]
-Read words, from the command line and then from the terminal:
-.B list
-shows the key,
-.B fpr
-its fingerprint,
-.B trust
-asks how far you trust its owner to look closely at the keys of others,
-.B help
-lists the rest, and
-.B quit
-ends it. A key of your own has the level 5 (ultimate).
+.BI "\-\-edit\-key " "name " "trust"
+With the word
+.BR trust ,
+say how far you trust the owner of a key to look closely at the keys of others. A key of your own has the level 5 (ultimate).
 .TP
 .BI "\-\-quick\-set\-ownertrust " "name level"
 The same in one step:
@@ -349,13 +433,25 @@ Write the levels, one line with a fingerprint and a number for each key.
 Read such lines.
 .TP
 .B "\-\-check\-trustdb, \-\-update\-trustdb"
-Find out again which keys can be believed. This happens by itself when keys or levels change.
+Find out again which keys can be believed. This happens by itself when keys, levels, or the options for them change.
+.TP
+.B \-\-list\-trustdb
+Show each record of the trust database, to find a mistake in it.
+.TP
+.B \-\-fix\-trustdb
+Show the commands that make a damaged one anew.
 .SS "Other commands"
 .TP
 .BI \-\-list\-config " " \fR[ name \fR...]
 List for a program, with
 .BR \-\-with\-colons ,
 the algorithms, curves, and hashes that are here.
+.TP
+.B \-\-list\-gcrypt\-config
+List what the encryption here is made of.
+.TP
+.B \-\-rebuild\-keydb\-caches
+Nothing, since there is no such cache.
 .TP
 .B "\-h, \-\-help"
 Show a list of the options.
@@ -442,9 +538,12 @@ Words with commas between them, each with no\- in front to turn it off:
 .BR show\-unusable\-subkeys ,
 .BR show\-keyring ,
 .BR show\-sig\-expire ,
+.BR show\-sig\-subpackets ,
 and
 .BR show\-only\-fpr\-mbox .
 The word help explains them, as it does for the three options like it.
+.B show\-sig\-subpackets="2,27"
+shows only these parts of a signature, by their numbers in RFC 9580.
 .TP
 .B \-\-show\-keyring
 The same as
@@ -687,15 +786,15 @@ your signature over a key ends, and whether you sign a key again that you signed
 .TP
 .BI "\-\-trust\-model " model
 .B pgp
-(the default) follows the signatures of keys whose owners you trust,
+follows the signatures of keys whose owners you trust, and trust signatures, which say how far to trust the owner of another key,
 .B classic
-does the same here,
+does the same without trust signatures,
 .B direct
 takes the levels as they are, and
 .B always
 asks nothing.
 .B auto
-is pgp.
+(the default) is what the trust database was made with, which is pgp for a new one.
 .TP
 .B \-\-always\-trust
 The same as
@@ -706,7 +805,7 @@ Trust this key like one of your own, on the command line for this command alone.
 .TP
 .BI "\-\-completes\-needed " n "\fR, \fP\-\-marginals\-needed " n "\fR, \fP\-\-max\-cert\-depth " n
 How many owners with full trust (1) or marginal trust (3) have to vouch for a key, and how long the chain
-to it can be (5).
+to it can be (5). With other numbers than before, everything is looked at again.
 .TP
 .B "\-\-auto\-check\-trustdb, \-\-no\-auto\-check\-trustdb"
 Look at the trust again when that is due, which is the default, or do not.
@@ -753,6 +852,15 @@ Do not check the signature of a message that is written out.
 .BI "\-\-keyserver " server
 Ask this one, such as hkps://keys.example.org, with a port behind a colon if it is not the usual one. hkps and https are encrypted and hkp and http are not, and all four
 speak the protocol of key servers.
+.IP
+ldap://ldap.example.org asks a directory that speaks LDAP and has a place for keys, and ldaps:// does so with TLS, which begins on the usual port, 389. A server that has only port 636 is
+.BI ldap: host :::::ldaptls\fR.
+An address can have more:
+.BI ldap:// host : port / base ????bindname= user ,password= word\fR,
+or
+.BI ldap: host : port : user : password : base : flags\fR,
+where the flags are plain, starttls, or ldaptls (TLS from the start, on port 636). Everything but the host can be left out. A password on
+the command line can be seen by others, so write the server into dirmngr.conf.
 .TP
 .BI "\-\-keyserver\-options " list
 What is taken from a server and what is given to it, with the words of
@@ -859,7 +967,7 @@ Say more, or no longer.
 .B \-\-multifile
 Let a command take several files.
 .PP
-Options that only matter for smartcards and for other programs are accepted and do nothing, so an
+Options that only matter for other programs are accepted and do nothing, so an
 existing gpg.conf works.
 .SH FILTERS
 An expression compares a property with a value, as in
@@ -945,7 +1053,7 @@ Options for servers in the same form:
 .BI "keyserver " server
 (several are asked one after the other),
 .BI "hkp\-cacert " file
-(the authorities that count for key servers with hkps),
+(the authorities that count for key servers with hkps and ldaps),
 .BI "http\-proxy " address\fR,
 .BR honor\-http\-proxy ,
 .BR use\-tor ,
@@ -953,12 +1061,15 @@ Options for servers in the same form:
 .BR disable\-ipv4 ,
 .BR disable\-ipv6 ,
 .B disable\-http
-(nobody is asked without TLS),
+and
+.B disable\-ldap
+(nobody is asked without TLS, or by LDAP),
+.BI "ldaptimeout " seconds\fR,
 .BI "connect\-timeout " seconds\fR,
 and
 .BI "resolver\-timeout " seconds
 (for the records of a domain).
-If Tor runs on this machine, everything goes through it without a setting, and records are not asked for. The options for LDAP, for the certificates of others, and for the log of dirmngr are read, and there is
+If Tor runs on this machine, everything goes through it without a setting, and records are not asked for. The other options for LDAP, those for the certificates of others, and for the log of dirmngr are read, and there is
 nothing here that they could change. All others are refused.
 .TP
 .I ~/.gnupg/gpg\-agent.conf
@@ -967,14 +1078,6 @@ Options for gpg\-agent(1), such as the time for which it remembers a passphrase.
 Several programs can change a keyring at the same time. Each waits for the others, and writes a new file that
 takes the place of the old one when it is complete, with the same owner, group, and mode.
 .SH LIMITS
-.IP \(bu 2
-There are no smartcards
-.RB ( \-\-card\-status
-and its kind), no private keys in the form of ssh
-.RB ( \-\-export\-secret\-ssh\-key ),
-and no keys that can revoke others
-.RB ( \-\-generate\-designated\-revocation ,
-.BR \-\-quick\-add\-adsk ).
 .IP \(bu 2
 New keys are RSA, or on the curves ed25519, cv25519, NIST, and brainpool. Keys of DSA, ElGamal, secp256k1, Ed448, and
 X448 are not made. The ciphers Twofish, Blowfish, and IDEA are missing.
@@ -996,7 +1099,7 @@ together with
 .BR \-e .
 .IP \(bu 2
 .B gpg
-asks servers itself, without a program dirmngr. Those that speak LDAP are not asked.
+asks servers itself, without a program dirmngr.
 .IP \(bu 2
 Where a key came from is not kept, so
 .B \-\-with\-key\-origin
@@ -1009,17 +1112,9 @@ Signatures of version 6, and by the algorithms that RFC 9580 has added, are not 
 .IP \(bu 2
 The
 .B tofu
-models of trust are missing. A trust signature, which lets its owner vouch for others, counts as an
-ordinary one. Also missing are
-.BR \-\-list\-trustdb ,
+models of trust are missing, as are
 .BR \-\-server ,
 photo IDs in a viewer, and commands in gpg.conf.
-.IP \(bu 2
-.B \-\-edit\-key
-changes trust alone. For the rest there are
-.B \-\-sign\-key
-and the commands that begin with
-.BR \-\-quick .
 .IP \(bu 2
 An import leaves out signatures that are wrong, also those of others, and counts what is left.
 .IP \(bu 2
@@ -1028,7 +1123,9 @@ shown as \ex and digits. Other names are shown in UTF\-8 in every locale.
 .IP \(bu 2
 Messages that only help to debug the original are missing, and what
 .B \-\-edit\-key
-says is in words of our own.
+and
+.B \-\-edit\-card
+say is in words of our own.
 .SH EXAMPLES
 Encrypt a backup with a passphrase, and open it again.
 .EX

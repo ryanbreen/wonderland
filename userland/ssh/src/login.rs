@@ -11,7 +11,8 @@ use crate::{
 };
 use bu_ssh::{
     agent::Limits,
-    ask::confirm,
+    ask::{confirm, Secret},
+    card::{self, Knows},
     certificate::Certificate,
     config::shown,
     file::{self, open_to_others, File, Stuck},
@@ -24,6 +25,7 @@ use std::{
     io::ErrorKind,
     os::unix::{ffi::OsStringExt, net::UnixStream},
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 /// A key that the user can have.
@@ -36,6 +38,8 @@ struct Identity {
     file: Option<PathBuf>,
     /// The agent has it.
     kept: bool,
+    /// A smart card has it, and this is the card's name for it.
+    card: Option<Rc<(Key, String)>>,
     explicit: bool,
 }
 
@@ -56,6 +60,8 @@ pub struct Entrance<'a> {
     plan: &'a Plan,
     login: Login<Line>,
     agent: Option<Agent<UnixStream>>,
+    /// The smart card did not take the PIN, and does not hear another one.
+    locked: bool,
     /// Who logs in where, as prompts and messages have it.
     who: String,
 }
@@ -101,6 +107,7 @@ pub fn enter(
         plan,
         login,
         agent,
+        locked: false,
         who,
     };
     let method = this.go(sure).map_err(lost)?;
@@ -264,8 +271,25 @@ impl Entrance<'_> {
         }
     }
 
+    /// The keys of a smart card, if the settings name one.
+    fn cards(&self) -> Vec<Rc<(Key, String)>> {
+        let settings = &self.plan.settings;
+        let Some(name) = settings.some("pkcs11provider").filter(|own| *own != b"none") else {
+            return Vec::new();
+        };
+        let path = at_home(name, &self.plan.facts.who.home).unwrap_or_else(|_| name.to_vec());
+        let all = card::Place::named(&path).and_then(|place| card::keys(&place));
+        match all {
+            Ok(all) => all.into_iter().map(Rc::new).collect(),
+            Err(why) => {
+                log::error(&format!("PKCS11Provider {}: {why}", shown(name)));
+                Vec::new()
+            }
+        }
+    }
     /// All keys of the user, in the order in which the server sees them: those that both the
-    /// settings and the agent have, the others of the agent, and the files that are left.
+    /// settings and the agent or a smart card have, the others of the agent and of the card, and the
+    /// files that are left.
     fn identities(&mut self) -> Vec<Identity> {
         let plan = self.plan;
         let settings = &plan.settings;
@@ -275,6 +299,7 @@ impl Entrance<'_> {
             Some(agent) => agent.keys().unwrap_or_default(),
             None => Vec::new(),
         };
+        let cards = self.cards();
         let own = |path: &[u8]| {
             let all = tokens(settings, &plan.facts);
             let path = at_home(path, &plan.facts.who.home).and_then(|path| all.expand(&path, true));
@@ -327,6 +352,7 @@ impl Entrance<'_> {
                     name: name.clone(),
                     file: Some(path.clone()),
                     kept: false,
+                    card: None,
                     explicit,
                 });
             }
@@ -335,17 +361,30 @@ impl Entrance<'_> {
                 name,
                 file: Some(path),
                 kept: false,
+                card: None,
                 explicit,
             });
         }
         let mut found = Vec::new();
-        // A certificate can go with a key of the agent.
+        // A certificate can go with a key of the agent or of a card.
         for one in &mut files {
             let Some(shown) = &one.shown else { continue };
             let plain = Certificate::read(shown).map_or_else(|_| shown.clone(), |own| own.key);
             one.kept = kept.iter().any(|(key, _)| key == shown || *key == plain);
+            let own = cards.iter().find(|own| own.0.public() == plain);
+            one.card = own.filter(|_| !one.kept).cloned();
         }
-        let (both, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|one| one.kept);
+        let (both, files): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .partition(|one| one.kept || one.card.is_some());
+        let cards: Vec<_> = cards
+            .into_iter()
+            .filter(|own| {
+                let same = |shown: &Vec<u8>| shown == own.0.public();
+                !kept.iter().any(|(key, _)| same(key))
+                    && !both.iter().any(|one| one.shown.as_ref().is_some_and(same))
+            })
+            .collect();
         kept.retain(|(key, _)| !both.iter().any(|one| one.shown.as_ref() == Some(key)));
         found.extend(both);
         if !settings.yes("identitiesonly") {
@@ -354,8 +393,25 @@ impl Entrance<'_> {
                 name: shown(&name),
                 file: None,
                 kept: true,
+                card: None,
                 explicit: false,
             }));
+            for own in cards {
+                let fits = |one: &&Vec<u8>| {
+                    Certificate::read(one).is_ok_and(|one| one.key == own.0.public())
+                };
+                let all = certificates.iter().filter(fits).cloned();
+                for shown in all.chain([own.0.public().to_vec()]) {
+                    found.push(Identity {
+                        shown: Some(shown),
+                        name: own.1.clone(),
+                        file: None,
+                        kept: false,
+                        card: Some(own.clone()),
+                        explicit: false,
+                    });
+                }
+            }
         }
         found.extend(files);
         let least = settings.number("requiredrsasize") as usize;
@@ -378,6 +434,9 @@ impl Entrance<'_> {
         }
         if one.kept {
             text += " agent";
+        }
+        if one.card.is_some() {
+            text += " token";
         }
         text
     }
@@ -432,6 +491,22 @@ impl Entrance<'_> {
                 ));
             }
         }
+        let failed = |why: &dyn std::fmt::Display| {
+            log::error(&format!(
+                "sign_and_send_pubkey: signing failed for {} \"{}\": {why}",
+                title(&shown),
+                one.name
+            ));
+        };
+        if let Some(own) = &one.card {
+            return match self.carded(own, &simple, &told) {
+                Ok(signature) => self.login.prove(&shown, algorithm, &signature),
+                Err(why) => {
+                    failed(&why);
+                    Ok(())
+                }
+            };
+        }
         if ready.is_none() && one.file.is_some() {
             ready = self.open(one);
             if let Some(key) = &ready {
@@ -444,16 +519,30 @@ impl Entrance<'_> {
             Some(_) => match self.touched(one, &key, &told) {
                 Ok(signature) => signature,
                 Err(why) => {
-                    log::error(&format!(
-                        "sign_and_send_pubkey: signing failed for {} \"{}\": {why}",
-                        title(&shown),
-                        one.name
-                    ));
+                    failed(&why);
                     return Ok(());
                 }
             },
         };
         self.login.prove(&shown, algorithm, &signature)
+    }
+    /// The signature of a smart card, for which the user says the PIN. A card that did not take it
+    /// gets no other one from here, because a few wrong ones lock it.
+    fn carded(
+        &mut self,
+        (key, name): &(Key, String),
+        algorithm: &str,
+        told: &[u8],
+    ) -> Result<Vec<u8>, card::Problem> {
+        let silent = self.locked || self.plan.settings.yes("batchmode");
+        let mut asks = || {
+            let prompt = format!("Enter PIN for '{name}': ");
+            let own = (!silent).then(|| ask(&prompt, false)).flatten();
+            own.map(Secret)
+        };
+        let made = card::sign(key, algorithm, told, Knows::Asked(&mut None, &mut asks));
+        self.locked |= made.is_err();
+        made
     }
     /// The provider of security keys, which a variable can have.
     fn provider(&self) -> Vec<u8> {

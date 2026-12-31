@@ -5,6 +5,7 @@
 //! it parses a personal table or starts a command. Where the rules of PAM govern, a child of the
 //! worker does, because the session of the jobs is root's to close.
 #![forbid(unsafe_code)]
+mod cronie;
 mod startup;
 
 use bu_login::pam;
@@ -18,17 +19,25 @@ use std::{
 };
 const OPTIONS: &[Spec] = &[
     Spec::new("foreground", Some('f'), Arg::Flag),
+    Spec::short_only("front", 'n'),
+    Spec::short_only("poll", 'i'),
+    Spec::short_value("mailer", 'm'),
+    Spec::short_only("permit", 'p'),
+    Spec::short_only("path", 'P'),
+    Spec::short_only("cluster", 'c'),
+    Spec::short_only("syslog", 's'),
+    Spec::short_value("debug", 'x'),
     Spec::new("loglevel", Some('L'), Arg::Required),
-    Spec::new("spool", Some('c'), Arg::Required),
+    Spec::new("spool", None, Arg::Required),
     Spec::new("once", None, Arg::Flag),
     Spec::new("dispatch", None, Arg::Required),
     Spec::new("table", None, Arg::Required),
     Spec::new("changed", None, Arg::Flag),
-    Spec::new("all", None, Arg::Flag),
+    Spec::new("seed", None, Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
-const HELP:&str="Usage: crond [-f] [-L MASK] [-c DIR] [--once]\nRun personal and system schedules. -f keeps the daemon attached. Add log bits 1 for start, 2 for end, 4 for failure, and 8 for PID.\n-c DIR reads DIR/crontab as the invoking account. --once runs its startup jobs and exits.";
+const HELP:&str="Usage: crond [-fn] [-cipPs] [-m COMMAND] [-L MASK] [-x WORDS]\n       crond --spool DIR [-f] [--once]\nRun personal and system schedules. -f and -n keep the daemon attached, -s logs what the jobs print, and -m mails it with COMMAND, or not at all with off.\n-p takes tables of any owner and mode, -P inherits PATH, and -c leaves the personal tables to the host that .cron.hostname names. -i selects polling.\n-x also prints the log, and more about sch, proc, pars, and load. With test no command runs. -L adds 1 for start, 2 for end, 4 for failure, and 8 for PID.\n--spool DIR reads DIR/crontab as the invoking account. --once runs its startup jobs and exits.";
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
@@ -118,7 +127,8 @@ fn log(tag: &str, message: &[u8]) {
     let tag = format!("{tag}[{}]", std::process::id());
     // LOG_CRON | LOG_INFO. macOS forgets messages below LOG_NOTICE soon.
     let priority = if cfg!(target_os = "macos") { 77 } else { 78 };
-    if bu_syslog::local(priority, tag.as_bytes(), message).is_err() {
+    let said = cronie::echo(&tag, message);
+    if bu_syslog::local(priority, tag.as_bytes(), message).is_err() && !said {
         // In one write: the workers share this file.
         let _ = io::stderr().write_all(&[message, b"\n"].concat());
     }
@@ -138,8 +148,18 @@ struct Setting {
     table: String,
     /// The variables of the session, if PAM opened one.
     session: Vec<(Vec<u8>, Vec<u8>)>,
+    /// What crond does as cronie's, and cron does not.
+    cronie: Option<cronie::Ways>,
+    /// -x test: say what would run, and change nothing.
+    test: bool,
 }
 impl Setting {
+    fn system(&self, path: &Path) -> io::Result<Vec<u8>> {
+        match &self.cronie {
+            Some(ways) => spool::read_cronie(path, 0, ways.permit),
+            None => spool::read_system(path),
+        }
+    }
     fn log(&self, message: &[u8]) {
         log(&self.tag, message)
     }
@@ -174,6 +194,9 @@ fn send(message: &mail::Message<'_>, mut output: File, set: &Setting) -> io::Res
     }
     // Without MAILTO it goes to the account.
     let own = message.to == message.user && mail::named(message.to);
+    if let Some(ways) = &set.cronie {
+        return ways.send(message, own, body, set);
+    }
     if !own && !mail::safe(message.to) {
         let mut text = [b"(", message.user, b") UNSAFE MAIL ("].concat();
         text.extend_from_slice(message.to);
@@ -205,6 +228,10 @@ fn send(message: &mail::Message<'_>, mut output: File, set: &Setting) -> io::Res
     Ok(())
 }
 fn execute(job: Job, set: &Setting) -> io::Result<bool> {
+    if set.test {
+        set.log(&[b"(", set.user.as_bytes(), b") CMDOUT (not run, because of -x test: ", &job.command, b")"].concat());
+        return Ok(true);
+    }
     let user = bu_sys::identity::session::account_by_uid(Path::new("/"), bu_sys::user_ids().0);
     if user.is_none() && !set.scratch {
         return Err(bad(&format!("user ID {} has no account", bu_sys::user_ids().0)));
@@ -224,9 +251,10 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
     for (key, value) in job.env.iter() {
         env.insert(key.to_vec(), value.to_vec());
     }
+    let usual = if set.cronie.is_some() { cronie::PATH } else { "/usr/bin:/bin" };
     let path = std::env::var_os("PATH")
         .filter(|_| set.inherit)
-        .unwrap_or_else(|| "/usr/bin:/bin".into());
+        .unwrap_or_else(|| usual.into());
     for (key, value) in [
         ("SHELL", OsStr::new("/bin/sh")),
         ("HOME", &home),
@@ -238,6 +266,9 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
     }
     if !name.is_empty() {
         env.insert(b"LOGNAME".to_vec(), name.as_bytes().to_vec());
+        if set.cronie.is_some() {
+            env.insert(b"USER".to_vec(), name.as_bytes().to_vec());
+        }
     }
     let shell = env.get(b"SHELL").cloned().unwrap_or_default();
     let mut c = Command::new(OsStr::from_bytes(&shell));
@@ -256,7 +287,11 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
         .get(b"MAILTO")
         .cloned()
         .unwrap_or_else(|| name.as_bytes().to_vec());
-    let output = if !set.scratch && !recipient.is_empty() {
+    let recipient = if set.cronie.is_some() { mail::expand(&recipient, &env) } else { recipient };
+    let ways = set.cronie.as_ref();
+    let logs = ways.is_some_and(cronie::Ways::logs);
+    let wanted = logs || !recipient.is_empty() && ways.is_none_or(cronie::Ways::mails);
+    let output = if !set.scratch && wanted {
         let (read, write) = io::pipe()?;
         c.stdout(write.try_clone()?).stderr(write);
         Some(read)
@@ -266,11 +301,7 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
         }
         None
     };
-    let child = c
-        .arg("-c")
-        .arg(OsStr::from_bytes(&job.command))
-        .stdin(Stdio::piped())
-        .spawn();
+    let child = c.arg("-c").arg(OsStr::from_bytes(&job.command)).stdin(Stdio::piped()).spawn();
     drop(c); // Release both parent copies of the output writer before reading.
     let label = |child: &Child| {
         if set.level & 8 != 0 {
@@ -280,21 +311,25 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
         }
     };
     let note = |what: &str, label: &str| {
+        if ways.is_some() && job.quiet() {
+            return;
+        }
+        let what = if ways.is_some() && what == "END" { "CMDEND" } else { what };
         let head = format!("({}) {what} ({label}", name.display());
         set.log(&[head.as_bytes(), &job.command, b")"].concat())
     };
     // Without a file for the output it is lost, and the job runs all the same.
-    let (mut kept, unkept) = match output.as_ref().map(|_| anonymous()).transpose() {
+    let said = |text: &[u8]| set.log(&[b"(", name.as_bytes(), b") CMDOUT (", text, b")"].concat());
+    let (mut kept, unkept) = match output.as_ref().filter(|_| !logs).map(|_| anonymous()).transpose() {
         Ok(kept) => (kept, None),
         Err(e) => (None, Some(e)),
     };
     let failed = match child {
         Err(e) => {
-            let mut text = shell.clone();
-            text.extend_from_slice(b": execle: ");
-            text.extend_from_slice(bu_diag::file_error(&e).as_bytes());
-            text.push(b'\n');
-            if !kept.as_mut().is_some_and(|file| file.write_all(&text).is_ok()) {
+            let text = [&shell, &b": execle: "[..], bu_diag::file_error(&e).as_bytes(), b"\n"].concat();
+            if logs {
+                said(&text[..text.len() - 1])
+            } else if !kept.as_mut().is_some_and(|file| file.write_all(&text).is_ok()) {
                 set.log(&text[..text.len() - 1])
             }
             true
@@ -313,6 +348,9 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
                 });
                 // A full disk must not stop the job, so the rest is read and dropped.
                 let copied = output.map_or(Ok(()), |mut from| {
+                    if logs {
+                        return cronie::lines(BufReader::new(from), said);
+                    }
                     let done = match kept.as_mut() {
                         Some(file) => io::copy(&mut from, file).map(|_| ()),
                         None => Ok(()),
@@ -349,7 +387,9 @@ fn execute(job: Job, set: &Setting) -> io::Result<bool> {
         }
     };
     if let Some(file) = kept {
+        let from = set.cronie.as_ref().map(|_| cronie::sender(&env, name.as_bytes()));
         let message = mail::Message {
+            from: from.as_deref(),
             env: &env,
             to: &recipient,
             user: name.as_bytes(),
@@ -404,7 +444,9 @@ fn perform(jobs: Vec<Job>, set: &Setting, wait: bool, startup: bool) -> u8 {
 fn due(jobs: Vec<Job>, times: &[i64], all: bool) -> io::Result<Vec<Job>> {
     let mut out = Vec::new();
     for job in jobs {
-        if all && !job.reboot() || !all && job.scheduled(times)? {
+        let late = cronie::delay(&job);
+        let late: Vec<_> = times.iter().map(|time| time - late).collect();
+        if all && !job.reboot() || !all && job.scheduled(&late)? {
             out.push(job)
         }
     }
@@ -459,10 +501,13 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
         Ok(status)
     };
     let (path, data) = match order.table {
-        Some(path) => (path, spool::read_system(path)),
+        Some(path) => (path, set.system(path)),
         None => {
             spool::installed()?;
-            (path.as_path(), spool::read_personal(&path, uid))
+            (path.as_path(), match &set.cronie {
+                Some(ways) => spool::read_cronie(&path, uid, ways.permit),
+                None => spool::read_personal(&path, uid),
+            })
         }
     };
     let data = match data {
@@ -495,7 +540,16 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
     };
     // The jobs that are due, or nothing if the table is ignored.
     let jobs = || {
-        let jobs = if order.table.is_some() {
+        let jobs = if let Some(ways) = &set.cronie {
+            let system = order.table.is_some();
+            let (mut jobs, faults) = bu_cron::valid_for(&data, system, system || uid == 0, ways.seed_of(path))?;
+            jobs.retain(|job| !system || job.user == name.as_bytes());
+            if order.changed && !system {
+                cronie::told(&set.tag, path, &faults);
+                cronie::loaded(path, &jobs);
+            }
+            jobs
+        } else if order.table.is_some() {
             let mut jobs = bu_cron::parse_system(&data)?;
             jobs.retain(|j| j.user == name.as_bytes());
             jobs
@@ -513,7 +567,8 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
         };
         due(jobs, &order.times, order.all).map(Some)
     };
-    if !pam::governs() {
+    // A session leaves traces of its own.
+    if set.test || !pam::governs() {
         become_user(false)?;
         return match jobs()? {
             Some(jobs) => Ok(perform(jobs, set, true, startup)),
@@ -618,12 +673,13 @@ fn stamp(path: &Path) -> Option<Stamp> {
 /// The daemon's view of the installed tables.
 struct Tables<'a> {
     program: &'static str,
-    level: u8,
+    set: Setting,
     lsb: bool,
-    inherit: bool,
     all: bool,
     host: Option<&'a OsStr>,
     seen: BTreeMap<PathBuf, Option<Stamp>>,
+    /// The files of /etc/cron.d whose names the log has told of.
+    named: BTreeSet<OsString>,
     /// What waited at the start of the system and was tried.
     tried: Vec<Item>,
     workers: Vec<Worker>,
@@ -640,6 +696,7 @@ struct Worker {
 const WATCHED: usize = 256;
 fn start(mut worker: Command, workers: &mut Vec<Worker>) -> io::Result<()> {
     let child = worker.spawn()?;
+    cronie::debug("proc", || format!("worker {} begins", child.id()));
     let watch = (workers.len() < WATCHED).then(|| Watch::open(child.id() as i32).ok());
     workers.push(Worker { child, watch: watch.flatten(), item: None });
     Ok(())
@@ -649,7 +706,13 @@ fn start(mut worker: Command, workers: &mut Vec<Worker>) -> io::Result<()> {
 fn rest(workers: &mut Vec<Worker>, time: Duration) -> io::Result<()> {
     let end = Instant::now() + time;
     loop {
-        workers.retain_mut(|w| matches!(w.child.try_wait(), Ok(None)));
+        workers.retain_mut(|w| {
+            let runs = matches!(w.child.try_wait(), Ok(None));
+            if !runs {
+                cronie::debug("proc", || format!("worker {} ended", w.child.id()));
+            }
+            runs
+        });
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Ok(());
@@ -676,13 +739,16 @@ impl Tables<'_> {
             worker
                 .env_clear()
                 .arg("-L")
-                .arg(self.level.to_string());
+                .arg(self.set.level.to_string());
+            if let Some(ways) = &self.set.cronie {
+                ways.pass(&mut worker);
+            }
             for name in ["TZ", "LANG", "LC_ALL", "LC_CTYPE"] {
                 if let Some(value) = std::env::var_os(name) {
                     worker.env(name, value);
                 }
             }
-            if self.inherit {
+            if self.set.inherit {
                 worker
                     .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                     .arg("-P");
@@ -697,11 +763,7 @@ impl Tables<'_> {
                 worker.arg("--changed");
             }
             if self.all {
-                worker.arg(if self.program == "cron" {
-                    "-N"
-                } else {
-                    "--all"
-                });
+                worker.arg("-N");
             }
             worker.arg("--dispatch").arg(name).arg("--");
             worker.args(times.iter().map(i64::to_string));
@@ -719,11 +781,11 @@ impl Tables<'_> {
         let file = path.file_name().filter(|_| path.starts_with(DROP_IN));
         let owner = format!("*system*{}", file.unwrap_or_default().display());
         let (changed, new) = self.changed(path);
-        let data = match spool::read_system(path) {
+        let data = match self.set.system(path) {
             Ok(data) => data,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Some(BTreeSet::new()),
             Err(e) => {
-                if !known {
+                if !known && (changed || self.set.cronie.is_none()) {
                     log(
                         self.program,
                         format!("({owner}) {e} ({})", path.display(), e = bu_diag::file_error(&e)).as_bytes(),
@@ -738,13 +800,29 @@ impl Tables<'_> {
                 format!("({owner}) RELOAD ({})", path.display()).as_bytes(),
             );
         }
-        let jobs = bu_cron::parse_system(&data).and_then(|jobs| {
+        let known = |user: &[u8]| bu_sys::accounts::user(user).is_some();
+        let cronie = self.set.cronie.as_ref().map(|ways| {
+            let (mut jobs, faults) = bu_cron::valid_for(&data, true, true, ways.seed_of(path))?;
+            if changed {
+                cronie::told(self.program, path, &faults);
+                cronie::loaded(path, &jobs);
+            }
+            jobs.retain(|job| {
+                let known = known(&job.user);
+                if changed && !known {
+                    log(self.program, &[b"(", &job.user[..], b") ERROR (no such account)"].concat());
+                }
+                known
+            });
+            Ok(jobs)
+        });
+        let jobs = cronie.unwrap_or_else(|| bu_cron::parse_system(&data).and_then(|jobs| {
             let users: BTreeSet<_> = jobs.iter().map(|job| &job.user[..]).collect();
-            match users.iter().find(|user| bu_sys::accounts::user(user).is_none()) {
+            match users.iter().find(|user| !known(user)) {
                 Some(user) => Err(bad(&format!("bad username ({})", OsStr::from_bytes(user).display()))),
                 None => Ok(jobs),
             }
-        });
+        }));
         let jobs = match jobs {
             Ok(jobs) => jobs,
             Err(e) => {
@@ -760,10 +838,25 @@ impl Tables<'_> {
             BTreeSet::new()
         }))
     }
-    /// The tables in /etc/cron.d.
-    fn drop_ins(&self) -> io::Result<Vec<PathBuf>> {
+    /// The tables in /etc/cron.d. The log tells once of each file that crond leaves out because of
+    /// its name, and of each that it reads and cron does not.
+    fn drop_ins(&mut self) -> io::Result<Vec<PathBuf>> {
         let mut names = names(Path::new(DROP_IN))?;
-        names.retain(|name| table_name(name.as_bytes(), self.lsb));
+        if self.set.cronie.is_none() {
+            names.retain(|name| table_name(name.as_bytes(), self.lsb));
+        } else {
+            self.named.retain(|name| names.contains(name));
+            names.retain(|name| {
+                let is_table = !spool::copy(name.as_bytes());
+                let is_plain = table_name(name.as_bytes(), false);
+                let path = Path::new(DROP_IN).join(name);
+                if !(is_table && is_plain) && !path.is_dir() && self.named.insert(name.clone()) {
+                    let what = if is_table { "read, whose name cron leaves out" } else { "left out because of its name" };
+                    log(self.program, format!("(CRON) INFO ({}: {what})", path.display()).as_bytes());
+                }
+                is_table
+            });
+        }
         Ok(names.iter().map(|name| Path::new(DROP_IN).join(name)).collect())
     }
     /// The accounts with a personal table, and whether it was written since the last look.
@@ -773,6 +866,9 @@ impl Tables<'_> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(found),
             folder => folder?,
         };
+        if self.set.cronie.as_ref().is_some_and(|ways| ways.cluster && !cronie::ours()) {
+            return Ok(found);
+        }
         for name in names(Path::new(spool::ROOT))? {
             // crontab(1) writes a new table under such a name first.
             if name.as_bytes().starts_with(b".") {
@@ -863,7 +959,8 @@ impl Tables<'_> {
                 }
                 continue;
             } else if item.path == Path::new(DROP_IN) {
-                let found = self.drop_ins().map_err(|e| self.closed(DROP_IN, e, known));
+                let found = self.drop_ins();
+                let found = found.map_err(|e| self.closed(DROP_IN, e, known));
                 found.map(|tables| tables.into_iter().map(|path| Item::new(path, "")).collect())
             } else if item.path == Path::new(spool::ROOT) {
                 let found = self.personal().map_err(|e| self.closed(spool::ROOT, e, known));
@@ -987,13 +1084,13 @@ fn held(file: Option<File>, e: &io::Error) -> io::Error {
     )
 }
 /// The notes on the @reboot jobs, unless all of them have started since the system did.
-fn since_boot(program: &'static str) -> Option<Notes> {
+fn since_boot(program: &'static str, test: bool) -> Option<Notes> {
     // Elsewhere each daemon counts as a start.
     if RUN_IS_NEW && fs::symlink_metadata(BOOTED).is_ok() {
         return None;
     }
     let first = [CRONTAB, DROP_IN, spool::ROOT].map(|path| Item::new(path, ""));
-    Some(Notes::open(Path::new(STARTING), &first, !RUN_IS_NEW, Fault::new(program, STARTING)))
+    Some(Notes::open(Path::new(STARTING), &first, !RUN_IS_NEW, Fault::new(program, STARTING), test))
 }
 /// Leave the original's mark in place of the notes, as nothing waits any more.
 fn all_started() -> io::Result<()> {
@@ -1023,12 +1120,14 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             .find(|o| o.name == key)
             .and_then(|o| o.value)
     };
+    let crond = program == "crond";
     let level = value("loglevel")
-        .unwrap_or(OsStr::new("1"))
+        .unwrap_or(OsStr::new(if crond { "3" } else { "1" }))
         .to_str()
         .and_then(|v| v.parse::<u8>().ok())
         .filter(|x| *x <= 15)
         .ok_or_else(|| bad("invalid log level"))?;
+    let ways = crond.then(|| cronie::Ways::new(&p)).transpose()?;
     let setting = |scratch| -> io::Result<Setting> {
         let host = match value("host") {
             Some(name) => name.as_bytes().to_vec(),
@@ -1048,6 +1147,8 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             user: "CRON".to_owned(),
             table: String::new(),
             session: Vec::new(),
+            cronie: ways.clone().filter(|_| !scratch),
+            test: ways.as_ref().is_some_and(|ways| ways.test),
         })
     };
     if let Some(name) = value("dispatch") {
@@ -1076,24 +1177,28 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
     }
     let scratch = value("spool").map(Path::new);
     if !p.operands.is_empty() || has("once") && scratch.is_none() {
-        return Err(bad("expected a private spool"));
+        let what = match p.operands.first() {
+            Some(operand) => format!("{} is no option (a private table: --spool DIR)", operand.display()),
+            None => "expected a private spool".to_owned(),
+        };
+        return Err(bad(&what));
     }
     let mut times = Vec::<i64>::new();
     let mut tables = Tables {
         program,
-        level,
+        set: setting(false)?,
         lsb: has("lsb"),
-        inherit: has("path"),
         all: has("all"),
         host: value("host"),
         seen: BTreeMap::new(),
+        named: BTreeSet::new(),
         tried: Vec::new(),
         workers: Vec::new(),
     };
     if scratch.is_none() && bu_sys::user_ids() != (0, 0) {
         return Err(bad(&format!(
             "only root can run the system's tables (a private one: {})",
-            if program == "cron" { "--spool DIR" } else { "-c DIR" }
+            "--spool DIR"
         )));
     }
     if tables.all && scratch.is_none() {
@@ -1103,8 +1208,10 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
         }
         return result.map(|()| 0);
     }
-    let mut lock = if scratch.is_none() && RUN_IS_NEW { Some(Only::hold(program)?) } else { None };
-    if !has("foreground") && !has("once") {
+    // A test writes no file, and starts nothing that a second daemon could start twice.
+    let test = tables.set.test;
+    let mut lock = if scratch.is_none() && RUN_IS_NEW && !test { Some(Only::hold(program)?) } else { None };
+    if !["foreground", "front", "debug", "once"].iter().any(|key| has(key)) {
         // The daemon takes the lock again for itself. What is wrong with a
         // private table is said while somebody can still read it.
         drop(lock);
@@ -1117,7 +1224,7 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
     if let Some(lock) = &mut lock {
         lock.name();
     }
-    let notes = if scratch.is_none() { since_boot(program) } else { None };
+    let notes = if scratch.is_none() { since_boot(program, test) } else { None };
     let mut notes = notes.map(|notes| Arc::new(Mutex::new(notes)));
     let mut mark = Fault::new(program, BOOTED);
     if scratch.is_none() {
@@ -1125,6 +1232,9 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
             Some(_) => b"(CRON) INFO (Running @reboot jobs)",
             None => b"(CRON) INFO (Skipping @reboot jobs -- not system startup)",
         });
+        if let Some(ways) = &tables.set.cronie {
+            ways.begin(program)?;
+        }
     }
     loop {
         if let Some(dir) = scratch {
@@ -1142,14 +1252,15 @@ fn run(p: Parsed<'_>, args: &[OsString], program: &'static str) -> io::Result<u8
                 lock.name();
             }
             if notes.as_ref().is_some_and(|notes| tables.startup(notes)) {
-                let done = all_started();
+                let done = if test { Ok(()) } else { all_started() };
                 if done.is_ok() {
                     notes = None;
                 }
                 mark.tell(done);
             }
             // No minute has begun since the daemon started. What cannot be read is told.
-            if !times.is_empty() {
+            if let Some(minute) = times.last() {
+                cronie::debug("sch", || format!("the minute of @{minute}"));
                 let _ = tables.round(&times);
             }
         }

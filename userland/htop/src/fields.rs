@@ -471,7 +471,8 @@ impl View<'_> {
                 line.push(&format!("{text} "), style);
             }
             PERCENT_CPU_DELAY | PERCENT_IO_DELAY | PERCENT_SWAP_DELAY => {
-                number::percent(line, None, 5, c);
+                let waited = extra.waited.map(|w| w[usize::from(id - PERCENT_CPU_DELAY)]);
+                number::percent(line, waited, 5, c);
             }
             CTXT => {
                 let new = extra.switches.map_or(0, |s| s.1);
@@ -710,6 +711,11 @@ impl View<'_> {
             M_PSSWP => by(|e| e.shares.map(|s| s[2])),
             CTXT => by(|e| e.switches.map(|s| s.1)),
             OOM => by(|e| e.oom),
+            PERCENT_CPU_DELAY | PERCENT_IO_DELAY | PERCENT_SWAP_DELAY => {
+                let n = usize::from(id - PERCENT_CPU_DELAY);
+                let waited = |t: &Task| t.extra.waited.map_or(-1., |w| w[n]);
+                waited(a).total_cmp(&waited(b))
+            }
             GPU_TIME => by(|e| e.graphics.as_ref().map(|g| g.time)),
             GPU_PERCENT => {
                 let share = |t: &Task| t.extra.graphics.as_ref().map_or(-1., |g| g.share);

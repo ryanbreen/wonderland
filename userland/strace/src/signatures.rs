@@ -1,5 +1,6 @@
 //! Every system call: its classes for -e trace=%CLASS, how its arguments are shown, and what it returns.
-use crate::decode::{files, ioctls, process, signals, sockets, system};
+use crate::decode::{aio, bpf, files, ioctls, perf, process, ring, signals, sockets, system};
+use crate::fds::Task;
 use crate::show::Show;
 use bu_calls::*;
 use Arg::*;
@@ -23,6 +24,10 @@ pub enum Arg {
     Text,
     Id,
     Pid,
+    Tid,
+    /// A process, or a group of them as a number below -1.
+    PidOrGroup,
+    Group,
     Flags(Set, &'static str),
     LongFlags(Set, &'static str),
     Choice(Set, &'static str),
@@ -46,6 +51,9 @@ pub enum Returns {
     Permissions,
     Descriptor,
     Process,
+    Thread,
+    ProcessGroup,
+    Session,
 }
 use Returns::*;
 
@@ -113,6 +121,9 @@ fn argument(show: &mut Show<'_>, arg: Arg, value: u64) {
         Text => show.string(value),
         Id => show.id(value as u32),
         Pid => show.pid(value as i32),
+        Tid => show.task(Task::Thread, value as i32),
+        PidOrGroup => show.process_or_group(value as i32),
+        Group => show.task(Task::Group, value as i32),
         Flags(set, unknown) => show.flags(set, value & 0xffff_ffff, unknown),
         LongFlags(set, unknown) => show.flags(set, value, unknown),
         Choice(set, unknown) => show.choice32(set, value, unknown),
@@ -269,7 +280,7 @@ fn ring_signals(show: &mut Show<'_>, address: u64) {
     if show.arguments[3] & 8 != 0 {
         show.pointer(address);
     } else {
-        signals::set_in(show, address);
+        show.signals(address, show.arguments[5]);
     }
 }
 fn both_waiters(show: &mut Show<'_>, address: u64) {
@@ -325,7 +336,7 @@ pub static TABLE: &[Signature] = &[
     call("add_key", 0, &[Text, Text, Data(3), ULong, Do(system::serial)]),
     call("adjtimex", CLOCKS, &[Rest(signals::clock_change)]),
     call("bind", NETWORK, &[Fd, Rest(sockets::address_in)]).takes(3),
-    call("bpf", DESC, &[Choice(BPF, "BPF_???"), Pointer, UInt]),
+    call("bpf", DESC, &[Choice(BPF, "BPF_???"), Rest(bpf::attributes)]).takes(3),
     call("brk", MEMORY, &[Pointer]).gives(Address),
     call("cachestat", DESC, &[Fd, Do(files::cache_range), End(files::cache_numbers), Hex]),
     call("capget", CREDS, &[Do(process::capability_header), End(process::capabilities)]),
@@ -397,7 +408,7 @@ pub static TABLE: &[Signature] = &[
         MEMORY,
         &[End(system::policy_out), End(system::nodes_out), ULong, Pointer, LongFlags(MPOL_F, "MPOL_F_???")],
     ),
-    call("get_robust_list", 0, &[Pid, End(process::robust_list), End(system::count_out)]),
+    call("get_robust_list", 0, &[Tid, End(process::robust_list), End(system::count_out)]),
     call("getcpu", 0, &[End(system::int_out), End(system::int_out), Pointer]),
     call("getcwd", FILE, &[End(current_directory), ULong]),
     call("getdents64", DESC, &[Fd, End(files::entries64), UInt]),
@@ -407,19 +418,19 @@ pub static TABLE: &[Signature] = &[
     call("getgroups", CREDS, &[Int, End(system::groups_got)]),
     call("getitimer", 0, &[Choice(ITIMER, "ITIMER_???"), End(signals::alarm_out)]),
     call("getpeername", NETWORK, &[Fd, Rest(sockets::address_out)]).takes(3),
-    call("getpgid", 0, &[Pid]).gives(Process),
+    call("getpgid", 0, &[Pid]).gives(ProcessGroup),
     call("getpid", PURE, &[]).gives(Process),
     call("getppid", PURE, &[]).gives(Process),
-    call("getpriority", 0, &[Choice(PRIO, "PRIO_???"), Int]),
+    call("getpriority", 0, &[Choice(PRIO, "PRIO_???"), Do(process::priority_who)]),
     call("getrandom", 0, &[End(system::random_bytes), ULong, Flags(GRND, "GRND_???")]),
     call("getresgid", CREDS, &[End(system::id_out), End(system::id_out), End(system::id_out)]),
     call("getresuid", CREDS, &[End(system::id_out), End(system::id_out), End(system::id_out)]),
     call("getrlimit", 0, &[LIMIT, End(process::limits_got)]),
     call("getrusage", 0, &[Choice(RUSAGE, "RUSAGE_???"), End(process::resources)]),
-    call("getsid", 0, &[Pid]).gives(Process),
+    call("getsid", 0, &[Pid]).gives(Session),
     call("getsockname", NETWORK, &[Fd, Rest(sockets::address_out)]).takes(3),
     call("getsockopt", NETWORK, &[Fd, Rest(sockets::option_got)]).takes(5),
-    call("gettid", PURE, &[]).gives(Process),
+    call("gettid", PURE, &[]).gives(Thread),
     call("gettimeofday", CLOCKS, &[End(signals::timeval_out), End(signals::time_zone)]),
     call("getuid", CREDS | PURE, &[]),
     call("getxattr", FILE, &[Path, Text, End(files::attribute_out), ULong]),
@@ -428,22 +439,22 @@ pub static TABLE: &[Signature] = &[
     call("inotify_add_watch", BOTH, &[Fd, Path, Flags(IN, "IN_???")]),
     call("inotify_init1", DESC, &[Flags(IN_INIT, "IN_???")]).gives(Descriptor),
     call("inotify_rm_watch", DESC, &[Fd, Int]),
-    call("io_cancel", 0, &[Pointer, Pointer, Pointer]),
+    call("io_cancel", 0, &[Pointer, Do(aio::cancelled), Pointer]),
     call("io_destroy", MEMORY, &[Pointer]),
     call("io_getevents", 0, &[Pointer, Long, Long, End(finished_events), TIME]),
     call("io_pgetevents", 0, &[Pointer, Long, Long, End(finished_events), TIME, Pointer]),
     call("io_setup", MEMORY, &[UInt, End(system::address_out)]),
-    call("io_submit", 0, &[Pointer, Long, Pointer]),
+    call("io_submit", 0, &[Pointer, Long, Do(aio::operations)]),
     call(
         "io_uring_enter",
         DESC | SIGNALS,
-        &[Fd, UInt, UInt, Flags(IORING_ENTER, "IORING_ENTER_???"), Do(ring_signals), ULong],
+        &[Do(ring::entered), UInt, UInt, Flags(IORING_ENTER, "IORING_ENTER_???"), Do(ring_signals), ULong],
     ),
-    call("io_uring_register", DESC | MEMORY, &[UInt, Do(system::ring_command), Pointer, UInt]),
-    call("io_uring_setup", DESC, &[UInt, Pointer]).gives(Descriptor),
+    call("io_uring_register", DESC | MEMORY, &[Do(ring::registered), Rest(ring::register)]).takes(4),
+    call("io_uring_setup", DESC, &[UInt, Rest(ring::setup)]).takes(2),
     call("ioctl", DESC, &[Fd, Rest(ioctls::control)]).takes(3),
-    call("ioprio_get", 0, &[Choice(IOPRIO_WHO, "IOPRIO_WHO_???"), Int, Rest(system::disk_priority_result)]).takes(2),
-    call("ioprio_set", 0, &[Choice(IOPRIO_WHO, "IOPRIO_WHO_???"), Int, Do(system::disk_priority)]),
+    call("ioprio_get", 0, &[Choice(IOPRIO_WHO, "IOPRIO_WHO_???"), Do(process::disk_priority_who), Rest(system::disk_priority_result)]).takes(2),
+    call("ioprio_set", 0, &[Choice(IOPRIO_WHO, "IOPRIO_WHO_???"), Do(process::disk_priority_who), Do(system::disk_priority)]),
     call("kcmp", 0, &[Pid, Pid, Rest(process::compare)]).takes(5),
     call(
         "kexec_file_load",
@@ -452,7 +463,7 @@ pub static TABLE: &[Signature] = &[
     ),
     call("kexec_load", 0, &[Pointer, ULong, Pointer, Do(system::new_kernel_flags)]),
     call("keyctl", 0, &[Rest(system::key_control)]).takes(5),
-    call("kill", PROCESS | SIGNALS, &[Pid, SIGNAL_NUMBER]),
+    call("kill", PROCESS | SIGNALS, &[PidOrGroup, SIGNAL_NUMBER]),
     call("landlock_add_rule", DESC, &[Fd, Rest(files::rule)]).takes(4),
     call(
         "landlock_create_ruleset",
@@ -553,9 +564,9 @@ pub static TABLE: &[Signature] = &[
     call("open_tree", BOTH, &[Dir, Path, Flags(OPEN_TREE, "OPEN_TREE_???")]).gives(Descriptor),
     call("openat", BOTH, &[Dir, Path, Rest(files::open_mode)]).takes(4).gives(Descriptor),
     call("openat2", BOTH, &[Dir, Path, Do(files::open_how), ULong]).gives(Descriptor),
-    call("perf_event_open", DESC, &[Pointer, Pid, Int, Fd, LongFlags(PERF_FLAG, "PERF_FLAG_???")]).gives(Descriptor),
+    call("perf_event_open", DESC, &[Rest(perf::open)]).takes(5).gives(Descriptor),
     call("personality", 0, &[Do(process::personality), Rest(process::personality_result)]).takes(1),
-    call("pidfd_getfd", DESC, &[Fd, Int, Hex]).gives(Descriptor),
+    call("pidfd_getfd", DESC, &[Fd, Do(process::descriptor_of_other), Hex]).gives(Descriptor),
     call("pidfd_open", DESC, &[Pid, Flags(PIDFD, "PIDFD_???")]).gives(Descriptor),
     call(
         "pidfd_send_signal",
@@ -616,7 +627,7 @@ pub static TABLE: &[Signature] = &[
         &[Do(signals::set_in), End(signals::info_out), TIME, ULong, Rest(signals::signal_result)],
     )
     .takes(4),
-    call("rt_tgsigqueueinfo", PROCESS | SIGNALS, &[Pid, Pid, SIGNAL_NUMBER, Do(signals::info_in)]),
+    call("rt_tgsigqueueinfo", PROCESS | SIGNALS, &[Pid, Tid, SIGNAL_NUMBER, Do(signals::info_in)]),
     call("sched_get_priority_max", 0, &[POLICY]),
     call("sched_get_priority_min", 0, &[POLICY]),
     call("sched_getaffinity", 0, &[Pid, UInt, End(process::processors_got)]),
@@ -641,7 +652,7 @@ pub static TABLE: &[Signature] = &[
     call("set_mempolicy", MEMORY, &[Do(system::policy32), Do(system::nodes_in), ULong]),
     call("set_mempolicy_home_node", MEMORY, &[Pointer, ULong, ULong, LongHex]),
     call("set_robust_list", 0, &[Pointer, ULong]),
-    call("set_tid_address", 0, &[Pointer]).gives(Process),
+    call("set_tid_address", 0, &[Pointer]),
     call("setdomainname", 0, &[Data(1), UInt]),
     call("setfsgid", CREDS, &[Id]),
     call("setfsuid", CREDS, &[Id]),
@@ -650,14 +661,14 @@ pub static TABLE: &[Signature] = &[
     call("sethostname", 0, &[Data(1), UInt]),
     call("setitimer", 0, &[Choice(ITIMER, "ITIMER_???"), Do(signals::alarm_in), End(signals::alarm_out)]),
     call("setns", DESC, &[Fd, Flags(SETNS, "CLONE_NEW???")]),
-    call("setpgid", 0, &[Pid, Pid]),
-    call("setpriority", 0, &[Choice(PRIO, "PRIO_???"), Int, Int]),
+    call("setpgid", 0, &[Pid, Group]),
+    call("setpriority", 0, &[Choice(PRIO, "PRIO_???"), Do(process::priority_who), Int]),
     call("setregid", CREDS, &[Id, Id]),
     call("setresgid", CREDS, &[Id, Id, Id]),
     call("setresuid", CREDS, &[Id, Id, Id]),
     call("setreuid", CREDS, &[Id, Id]),
     call("setrlimit", 0, &[LIMIT, Do(process::limits)]),
-    call("setsid", 0, &[]).gives(Process),
+    call("setsid", 0, &[]).gives(Session),
     call("setsockopt", NETWORK, &[Fd, Rest(sockets::option_set)]).takes(5),
     call("settimeofday", CLOCKS, &[Do(signals::timeval_out), Do(signals::time_zone)]),
     call("setuid", CREDS, &[Id]),
@@ -693,7 +704,7 @@ pub static TABLE: &[Signature] = &[
     call("sysinfo", 0, &[End(system::information)]),
     call("syslog", 0, &[Rest(system::log)]).takes(3),
     call("tee", DESC, &[Fd, Fd, ULong, PIPE_FLAGS]),
-    call("tgkill", PROCESS | SIGNALS, &[Pid, Pid, SIGNAL_NUMBER]),
+    call("tgkill", PROCESS | SIGNALS, &[Pid, Tid, SIGNAL_NUMBER]),
     call("timer_create", 0, &[CLOCK_ID, Do(signals::notification), End(signals::timer_number)]),
     call("timer_delete", 0, &[Int]),
     call("timer_getoverrun", 0, &[Int]),
@@ -703,7 +714,7 @@ pub static TABLE: &[Signature] = &[
     call("timerfd_gettime", DESC, &[Fd, End(signals::timer_out)]),
     call("timerfd_settime", DESC, &[Fd, TIMER_FD_FLAGS, Do(signals::timer_in), End(signals::timer_out)]),
     call("times", 0, &[End(signals::process_times)]),
-    call("tkill", PROCESS | SIGNALS, &[Pid, SIGNAL_NUMBER]),
+    call("tkill", PROCESS | SIGNALS, &[Tid, SIGNAL_NUMBER]),
     call("truncate", FILE, &[Path, ULong]),
     call("umask", 0, &[PERMISSIONS]).gives(Permissions),
     call("umount2", FILE, &[Path, Flags(UMOUNT, "MNT_???")]),
@@ -714,7 +725,7 @@ pub static TABLE: &[Signature] = &[
     call("utimensat", BOTH, &[Dir, Path, Do(files::change_times), AT_FLAGS]),
     call("vhangup", 0, &[]),
     call("vmsplice", DESC, &[Fd, Do(files::pieces_out), ULong, PIPE_FLAGS]),
-    call("wait4", PROCESS, &[Pid, End(process::status), WAIT_FLAGS, End(process::child_resources)]).gives(Process),
+    call("wait4", PROCESS, &[PidOrGroup, End(process::status), WAIT_FLAGS, End(process::child_resources)]).gives(Process),
     call(
         "waitid",
         PROCESS,
@@ -756,7 +767,7 @@ pub static TABLE: &[Signature] = &[
     #[cfg(target_arch = "x86_64")]
     call("getdents", DESC, &[Fd, End(files::entries32), UInt]),
     #[cfg(target_arch = "x86_64")]
-    call("getpgrp", PURE, &[]).gives(Process),
+    call("getpgrp", PURE, &[]).gives(ProcessGroup),
     #[cfg(target_arch = "x86_64")]
     call("inotify_init", DESC, &[]).gives(Descriptor),
     #[cfg(target_arch = "x86_64")]

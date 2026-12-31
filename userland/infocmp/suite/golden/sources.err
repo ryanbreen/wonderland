@@ -1,0 +1,12 @@
+"a", line 2, col 64, terminal 'two': unknown capability 'Xt'
+"a", line 2, col 70, terminal 'two': unknown capability 'Xn'
+"a", line 2, col 74, terminal 'two': unknown capability 'Xf'
+"a", line 5, col 13, terminal 'part': older tic versions may treat the description field as an alias
+"a", line 7, col 13, terminal 'off': older tic versions may treat the description field as an alias
+"b", line 2, col 59, terminal 'two': unknown capability 'Xt'
+"b", line 2, col 65, terminal 'two': unknown capability 'Xn'
+"b", line 5, col 10, terminal 'part': older tic versions may treat the description field as an alias
+"b", line 8, col 13, terminal 'off': older tic versions may treat the description field as an alias
+part in file 1 (a) has 2 matches in file 2 (b):
+	part
+	x1

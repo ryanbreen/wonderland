@@ -409,6 +409,7 @@ dependencies = [
 name = "bu-activity"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-proc",
  "bu-regex",
@@ -524,6 +525,18 @@ name = "bu-calls"
 version = "0.1.0"
 
 [[package]]
+name = "bu-card"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-damage",
+ "bu-hash",
+ "bu-secret",
+ "bu-sys",
+ "bu-testcard",
+]
+
+[[package]]
 name = "bu-case"
 version = "0.1.0"
 dependencies = [
@@ -602,6 +615,7 @@ name = "bu-cron"
 version = "0.1.0"
 dependencies = [
  "bu-acl",
+ "bu-damage",
  "bu-diag",
  "bu-flate",
  "bu-sys",
@@ -1024,6 +1038,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-ldap"
+version = "0.1.0"
+dependencies = [
+ "bu-damage",
+ "bu-secret",
+]
+
+[[package]]
 name = "bu-lines"
 version = "0.1.0"
 dependencies = [
@@ -1269,6 +1291,7 @@ dependencies = [
  "bu-diag",
  "bu-flate",
  "bu-hash",
+ "bu-regex",
  "bu-secret",
  "bu-sys",
  "bu-time",
@@ -1500,6 +1523,7 @@ version = "0.1.0"
 name = "bu-ssh"
 version = "0.1.0"
 dependencies = [
+ "bu-card",
  "bu-cipher",
  "bu-damage",
  "bu-diag",
@@ -1511,6 +1535,7 @@ dependencies = [
  "bu-secret",
  "bu-sys",
  "bu-syslog",
+ "bu-testcard",
 ]
 
 [[package]]
@@ -1578,9 +1603,18 @@ version = "0.1.0"
 name = "bu-terminfo"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-screen",
  "bu-sys",
+]
+
+[[package]]
+name = "bu-testcard"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-hash",
 ]
 
 [[package]]
@@ -2197,6 +2231,7 @@ dependencies = [
  "bu-http3",
  "bu-inet",
  "bu-krb5",
+ "bu-ldap",
  "bu-mac",
  "bu-ntlm",
  "bu-quic",
@@ -3194,6 +3229,7 @@ name = "gpg"
 version = "0.1.0"
 dependencies = [
  "bu-assuan",
+ "bu-card",
  "bu-cipher",
  "bu-damage",
  "bu-diag",
@@ -3201,9 +3237,12 @@ dependencies = [
  "bu-http",
  "bu-idn",
  "bu-inet",
+ "bu-ldap",
  "bu-pgp",
  "bu-secret",
+ "bu-ssh",
  "bu-sys",
+ "bu-testcard",
  "bu-tls",
  "gpg-agent",
  "libbreenix",
@@ -3215,6 +3254,7 @@ name = "gpg-agent"
 version = "0.1.0"
 dependencies = [
  "bu-assuan",
+ "bu-card",
  "bu-cipher",
  "bu-damage",
  "bu-diag",
@@ -3223,6 +3263,7 @@ dependencies = [
  "bu-secret",
  "bu-ssh",
  "bu-sys",
+ "bu-testcard",
 ]
 
 [[package]]
@@ -4316,7 +4357,10 @@ dependencies = [
 name = "lspci"
 version = "0.1.5"
 dependencies = [
+ "bu-damage",
  "bu-diag",
+ "bu-dns",
+ "bu-flate",
  "bu-opt",
  "bu-sys",
 ]
@@ -6363,6 +6407,7 @@ dependencies = [
  "bu-diag",
  "bu-ssh",
  "bu-sys",
+ "bu-testcard",
 ]
 
 [[package]]
@@ -6462,6 +6507,8 @@ name = "strace"
 version = "0.1.0"
 dependencies = [
  "bu-calls",
+ "bu-damage",
+ "bu-demangle",
  "bu-diag",
  "bu-holds",
  "bu-netcfg",

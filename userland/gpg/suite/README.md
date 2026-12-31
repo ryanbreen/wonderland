@@ -3,7 +3,8 @@
 The reference is gpg 2.4.7 from Debian 13. The keys and signatures are our own, as in
 [gpgv's suite](../../gpgv/suite/README.md). `h`, `t`, `p`, `c`, `w`, and `e` in the fixtures are folders for
 `GNUPGHOME`: with all the keys, with owners who are trusted, with a keyring of the older form, with a
-`gpg.conf`, with keys that vouch for the names of others, and without anything. `s` has private keys that were made for
+`gpg.conf`, with keys that vouch for the names of others, and without anything. `v` has keys with trust signatures, some of
+them for the names of one domain alone. `s` has private keys that were made for
 these cases alone, by Debian's program: they are no secrets, and the passphrase of the one that has one is "horse".
 
 | Cases | What they hold |
@@ -28,10 +29,20 @@ these cases alone, by Debian's program: they are no secrets, and the passphrase 
 | `seal*` | What a script is told when a message is encrypted, and for whom it is refused |
 | `open-*`, `decrypt-sealed` | Messages to a key, to several, to one that is not named, damaged, and for somebody else |
 | `sign-*` | Signatures at a time that stands still, byte for byte, and keys that may not sign |
-| `refused-*` | What needs a smartcard, and what needs a server where none may be asked |
+| `vouch*` | What follows from trust signatures, with other numbers, and with another model of trust |
+| `trustdb-*` | The records of the trust database |
+| `subpackets*` | The parts of a signature in a listing |
+| `unwrap*` | Messages without their encryption |
+| `make-by-grip*` | A key from a private one that is there already, or is not |
+| `card-status-none`, `quick-add-adsk-none` | Commands for a card and for a subkey that are not there |
+| `algorithms`, `import-nothing`, `show-nothing` | What a script is told of the algorithms, and of empty input |
+| `refused-*` | What needs a server where none may be asked |
 
 A new key and a message have random numbers in them, so that no two are the same. The cases hold what
 is said about these. What they are is checked by `tests/keys.rs`, `tests/message.rs`, and `tests/signatures.rs`.
+
+Smart cards are in `tests/agent.rs`, with the card of `crates/bu-testcard`, a program that was written from the same specifications and
+shares no code with what it tests. Key servers are in `tests/servers.rs`, where a thread of the test is the server.
 
 A case has one command. What stays in a keyring from one command to the next, with several programs at once, is in
 `tests/keyring.rs`, with what files have that this program does not know, and damaged input by the million in `crates/bu-pgp/tests/damaged.rs`.

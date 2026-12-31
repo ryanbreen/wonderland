@@ -13,6 +13,7 @@ pub mod agent;
 pub mod algorithms;
 pub mod ask;
 pub mod bound;
+pub mod card;
 pub mod certificate;
 mod channel;
 mod cipher;

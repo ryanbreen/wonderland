@@ -83,6 +83,26 @@ bad-length	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f
 bad-column	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
 both-tables	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
 separate-without-file	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
-no-stack	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace	strace 6.13+ds-1
 help	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace -h	strace 6.13+ds-1; manual: help text is written fresh, never copied, and bcapture refuses help cases
 version	sha256:bf9e587bca6fa9665917142d34396bd48d159ee246578831d21c279db6d08f73 strace -V	strace 6.13+ds-1; manual: the version is our own
+bpf	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+bpf-whole	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+performance	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+performance-whole	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+rings	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+requests	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+signal-events	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+disk-priority	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+own-names	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+descriptors-of-others	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+processors	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+stack-too	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace --stack-trace -e trace=close -e signal=none -c -U name,calls calls close 99	strace 6.13+ds-1; manual: our own words: the reference has -k only on other processors
+stack-lines	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace --stack-trace=source calls	strace 6.13+ds-1; manual: our own words
+bad-frame-limit	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace -k --stack-trace-frame-limit=0 calls	strace 6.13+ds-1; manual: our own words: the reference has this option only on other processors
+tip	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace --tips=1,full -qq -e trace=close calls close 99	strace 6.13+ds-1; manual: the tips are our own
+tip-alone	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace --tips=id:14	strace 6.13+ds-1; manual: the tips are our own
+tip-none	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+bad-tip	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+bad-virtual	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+no-contexts	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+stack	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace -k --stack-trace-frame-limit=1 -o |while read -r a b; do case $a in \>) echo '> ...';; *) echo "$a $b";; esac; done -e trace=close,dup calls close 99 dup 99	strace 6.13+ds-1; manual: the reference has -k only on other processors

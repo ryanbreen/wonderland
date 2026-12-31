@@ -1,5 +1,6 @@
 //! Where the functions come from: the kernel's /proc/bus/pci with what
 //! /sys/bus/pci adds to it (proc(5), sysfs-pci), or a dump of -x that -F names.
+use crate::newer;
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File},
@@ -127,11 +128,14 @@ impl Function {
         let mut at = 256;
         let mut seen = [false; 1024];
         while at >= 256 && !std::mem::replace(&mut seen[at / 4], true) {
-            self.read(file, at, (at + each).min(4096))?;
-            match self.long(at) {
-                0 | 0xffff_ffff => break,
-                header => at = header as usize >> 20 & !3,
+            self.read(file, at, at + 4)?;
+            let header = self.long(at);
+            if matches!(header, 0 | 0xffff_ffff) {
+                break;
             }
+            let length = each.min(newer::length(header & 0xffff));
+            self.read(file, at, (at + length).min(4096))?;
+            at = header as usize >> 20 & !3;
         }
         if self.known > 256 {
             self.raw.resize(4096, 0);
@@ -162,7 +166,7 @@ impl Function {
 pub struct Need {
     pub bytes: usize,
     pub board: bool,
-    /// How many bytes of each extended capability, where the details are shown.
+    /// The most bytes of each extended capability, where the details are shown.
     pub extended: Option<usize>,
     /// The drivers, and what the machine calls each function.
     pub drivers: bool,
@@ -252,8 +256,8 @@ fn link(path: PathBuf) -> Option<String> {
 }
 
 /// The numbers of the slots that the machine labels, by domain, bus, and slot.
-fn labeled(root: &Path) -> HashMap<String, String> {
-    let Ok(slots) = fs::read_dir(root.join("sys/bus/pci/slots")) else {
+fn labeled(sys: &Path) -> HashMap<String, String> {
+    let Ok(slots) = fs::read_dir(sys.join("slots")) else {
         return HashMap::new();
     };
     slots
@@ -292,6 +296,40 @@ fn system(at: &Path, need: Need) -> System {
         });
     }
     known
+}
+
+/// A map of modules (modules.pcimap): the name of each, and then in hexadecimal what it
+/// drives, as a maker, a chip, the maker and the number of a board, a class, and the bits of
+/// the class that count. All bits set match anything.
+fn mapped(map: &[u8], functions: &mut [Function]) {
+    for line in String::from_utf8_lossy(map).lines() {
+        let mut fields = line.split_whitespace();
+        let Some(name) = fields.next().filter(|name| !name.starts_with('#')) else {
+            continue;
+        };
+        let mut code = || {
+            let field = fields.next()?;
+            u32::from_str_radix(field.trim_start_matches("0x"), 16).ok()
+        };
+        let [Some(vendor), Some(device), Some(maker), Some(board), Some(class), Some(mask)] =
+            [(); 6].map(|()| code())
+        else {
+            continue;
+        };
+        for f in functions.iter_mut() {
+            let is = |want: u32, have: u16| want == u32::MAX || want == have.into();
+            let own = f.board().unwrap_or_default();
+            let kind = f.long(8) >> 8;
+            let drives = is(vendor, f.word(0))
+                && is(device, f.word(2))
+                && is(maker, own.0)
+                && is(board, own.1)
+                && kind & mask == class & mask;
+            if drives && !f.system.modules.iter().any(|known| known == name) {
+                f.system.modules.push(name.to_owned());
+            }
+        }
+    }
 }
 
 /// Give each function the modules that say they can drive it, in the kernel's
@@ -343,19 +381,34 @@ fn matches(pattern: &str, mut text: &str) -> bool {
     text.ends_with(last)
 }
 
+/// Which of the kernel's lists of the functions to read.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Method {
+    /// The one in /proc, with what /sys adds, or that in /sys alone where the other is not
+    /// there.
+    Any,
+    Proc,
+    Sys,
+}
+
+/// Where the kernel lists the functions.
+pub struct Source {
+    pub method: Method,
+    pub root: PathBuf,
+    /// The folders that hold what /proc/bus/pci and /sys/bus/pci do.
+    pub proc: PathBuf,
+    pub sys: PathBuf,
+    /// A map of modules to use in place of the kernel's list.
+    pub map: Option<Vec<u8>>,
+}
+
+/// The file with the registers of each function.
+type Files = Vec<(Address, PathBuf)>;
+
 /// Breenix names a bus with two digits, and Linux adds the domain where there is one.
-pub fn kernel(root: &Path, need: Need) -> io::Result<Vec<Function>> {
-    let devices = root.join("sys/bus/pci/devices");
-    let slots = match need.place {
-        true => labeled(root),
-        false => HashMap::new(),
-    };
-    let table = match fs::read_to_string(root.join("proc/breenix/pci-drivers")) {
-        Err(e) if need.drivers && !devices.exists() => return Err(e),
-        table => table.unwrap_or_default(),
-    };
+fn in_proc(proc: &Path) -> io::Result<Files> {
     let mut found = Vec::new();
-    for bus in fs::read_dir(root.join("proc/bus/pci"))? {
+    for bus in fs::read_dir(proc)? {
         let bus = bus?;
         let bus_name = bus.file_name();
         let Some(bus_name) = bus_name.to_str() else {
@@ -368,34 +421,124 @@ pub fn kernel(root: &Path, need: Need) -> io::Result<Vec<Function>> {
             let file = file?;
             let name = file.file_name();
             let name = name.to_string_lossy();
-            let Some(address) = address(&format!("{bus_name}:{name}")) else {
-                continue;
-            };
-            let mut function = Function::new(address, Vec::new());
-            function.fill(&File::open(file.path())?, need)?;
-            if function.known < 64 {
-                return Err(io::Error::other("short PCI configuration header"));
+            if let Some(address) = address(&format!("{bus_name}:{name}")) {
+                found.push((address, file.path()));
             }
-            let (domain, bus, slot, number) = address;
-            let place = format!("{domain:04x}:{bus:02x}:{slot:02x}");
-            if need.drivers {
-                let at = devices.join(format!("{place}.{number}"));
-                function.system = system(&at, need);
-                function.system.slot = slots.get(&place).cloned();
-            }
-            let short = format!("{bus:02x}:{slot:02x}.{number} ");
-            if let Some(driver) = table.lines().find_map(|line| line.strip_prefix(&short)) {
-                function.system.driver = Some(driver.to_owned());
-            }
-            function
-                .system
-                .driver
-                .take_if(|driver| matches!(driver.as_str(), "" | "-"));
-            found.push(function);
         }
     }
+    Ok(found)
+}
+
+fn in_sys(devices: &Path) -> io::Result<Files> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(devices)? {
+        let entry = entry?;
+        if let Some(address) = address(&entry.file_name().to_string_lossy()) {
+            found.push((address, entry.path().join("config")));
+        }
+    }
+    Ok(found)
+}
+
+/// What the table of /proc/bus/pci/devices says of each function: the bus, the slot, and the
+/// function, the codes, the interrupt, seven addresses with their flags, seven sizes, and the
+/// driver.
+fn table(proc: &Path) -> HashMap<(u8, u8, u8), System> {
+    let text = fs::read(proc.join("devices")).unwrap_or_default();
+    let line = |line: &str| {
+        let mut fields = line.split_whitespace();
+        let mut number = || u64::from_str_radix(fields.next()?, 16).ok();
+        let place = number()?;
+        number()?;
+        let interrupt = number()?;
+        let mut numbers = [0; 14];
+        for place in &mut numbers {
+            *place = number()?;
+        }
+        let rows = (0..7).map(|i| {
+            let flags = match numbers[i] {
+                port if i < 6 && port & 1 != 0 => 3,
+                _ if i < 6 => 15,
+                _ => 0x7ff,
+            };
+            let (start, size) = (numbers[i] & !flags, numbers[i + 7]);
+            [start, start.saturating_add(size.saturating_sub(1)), numbers[i] & flags]
+        });
+        let system = System {
+            interrupt: u32::try_from(interrupt).ok(),
+            resources: Some(rows.collect()),
+            driver: fields.next().map(str::to_owned),
+            ..System::default()
+        };
+        // The slot has five bits of the lower byte, and the function three.
+        let (bus, number) = ((place >> 8) as u8, place as u8);
+        Some(((bus, number >> 3, number & 7), system))
+    };
+    String::from_utf8_lossy(&text).lines().filter_map(line).collect()
+}
+
+fn cannot_open(file: &Path, e: &io::Error) -> io::Error {
+    let text = format!("Cannot open {}: {}", file.display(), bu_diag::file_error(e));
+    io::Error::new(e.kind(), text)
+}
+
+pub fn kernel(source: &Source, need: Need) -> io::Result<Vec<Function>> {
+    let devices = source.sys.join("devices");
+    let slots = match need.place && source.method != Method::Proc {
+        true => labeled(&source.sys),
+        false => HashMap::new(),
+    };
+    let bound = source.root.join("proc/breenix/pci-drivers");
+    let drivers = match fs::read_to_string(&bound) {
+        Err(e) if need.drivers && !devices.exists() && source.method == Method::Any => {
+            return Err(cannot_open(&bound, &e));
+        }
+        table => table.unwrap_or_default(),
+    };
+    let files = match source.method {
+        Method::Sys => in_sys(&devices).map_err(|e| cannot_open(&devices, &e))?,
+        method => in_proc(&source.proc).or_else(|e| match method {
+            Method::Any => in_sys(&devices).map_err(|_| cannot_open(&source.proc, &e)),
+            _ => Err(cannot_open(&source.proc, &e)),
+        })?,
+    };
+    let mut table = match source.method {
+        Method::Proc if need.drivers => table(&source.proc),
+        _ => HashMap::new(),
+    };
+    let mut found = Vec::new();
+    for (address, file) in files {
+        let mut function = Function::new(address, Vec::new());
+        let registers = File::open(&file).map_err(|e| cannot_open(&file, &e))?;
+        function.fill(&registers, need)?;
+        if function.known < 64 {
+            return Err(io::Error::other("short PCI configuration header"));
+        }
+        let (domain, bus, slot, number) = address;
+        let place = format!("{domain:04x}:{bus:02x}:{slot:02x}");
+        if source.method == Method::Proc {
+            let listed = table.remove(&(bus, slot, number)).filter(|_| domain == 0);
+            function.system = listed.unwrap_or_default();
+        } else if need.drivers {
+            let at = devices.join(format!("{place}.{number}"));
+            function.system = system(&at, need);
+            function.system.slot = slots.get(&place).cloned();
+        }
+        let short = format!("{bus:02x}:{slot:02x}.{number} ");
+        if let Some(driver) = drivers.lines().find_map(|line| line.strip_prefix(&short)) {
+            function.system.driver = Some(driver.to_owned());
+        }
+        function
+            .system
+            .driver
+            .take_if(|driver| matches!(driver.as_str(), "" | "-"));
+        found.push(function);
+    }
     if need.modules {
-        modules(root, &mut found);
+        match &source.map {
+            Some(map) => mapped(map, &mut found),
+            None => modules(&source.root, &mut found),
+        }
     }
     sort(&mut found);
     Ok(found)

@@ -17,10 +17,36 @@ use std::{
 /// The longest answer. The buffer never grows, so that no copy of a secret stays behind.
 pub const MOST: usize = 4096;
 
-/// An answer, or something else that does not stay in memory after this.
+/// An answer, or something else that does not stay in memory after this. One that does not know its
+/// size from the start grows with `add`, which leaves nothing behind either.
+#[derive(Default)]
 pub struct Secret(pub Vec<u8>);
+impl Secret {
+    pub fn with_room(size: usize) -> Self {
+        Self(Vec::with_capacity(size))
+    }
+    /// Add bytes. Without room for them, all of it moves to a larger buffer, and the old one is
+    /// wiped.
+    pub fn add(&mut self, more: &[u8]) {
+        let (size, room) = (self.0.len() + more.len(), self.0.capacity());
+        if size > room {
+            let mut larger = Self::with_room(size.max(2 * room));
+            larger.0.extend_from_slice(&self.0);
+            *self = larger;
+        }
+        self.0.extend_from_slice(more);
+    }
+    /// Keep the first bytes alone.
+    pub fn cut(&mut self, size: usize) {
+        let size = size.min(self.0.len());
+        bu_sys::wipe(&mut self.0[size..]);
+        self.0.truncate(size);
+    }
+}
 impl Drop for Secret {
     fn drop(&mut self) {
+        // What was longer once has the rest behind its end.
+        self.0.resize(self.0.capacity(), 0);
         bu_sys::wipe(&mut self.0);
     }
 }

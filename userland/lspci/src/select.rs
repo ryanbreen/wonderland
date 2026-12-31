@@ -34,6 +34,20 @@ fn set(place: &mut Option<u32>, field: &str, most: u32, what: &str) -> Result<()
 }
 
 impl Select {
+    /// The domain that a scan of the buses is in.
+    pub fn domain(&self) -> u32 {
+        self.domain.unwrap_or(0)
+    }
+
+    /// Whether the address is a chosen one, whatever is there.
+    pub fn reaches(&self, f: &Function) -> bool {
+        let is = |want: Option<u32>, have: u8| want.is_none_or(|want| want == have.into());
+        self.domain.is_none_or(|want| want == f.domain)
+            && is(self.bus, f.bus)
+            && is(self.slot, f.slot)
+            && is(self.function, f.function)
+    }
+
     pub fn slot(&mut self, text: &str) -> Result<(), String> {
         let mut fields = text.rsplit(':');
         let last = fields.next().unwrap_or("");
@@ -77,10 +91,7 @@ impl Select {
     pub fn takes(&self, f: &Function) -> bool {
         let is = |want: Option<u32>, have: u32| want.is_none_or(|want| want == have);
         let class = u32::from(f.word(10));
-        is(self.domain, f.domain)
-            && is(self.bus, f.bus.into())
-            && is(self.slot, f.slot.into())
-            && is(self.function, f.function.into())
+        self.reaches(f)
             && is(self.vendor, f.word(0).into())
             && is(self.device, f.word(2).into())
             && is(self.interface, f.raw[9].into())

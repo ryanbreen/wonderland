@@ -274,7 +274,7 @@ fn damaged_files() {
     let good = [file(home, "h/trustdb.gpg"), file(home, "t/trustdb.gpg")];
     run("trust files", 20_000, 8 << 20, &good, |raw| {
         std::fs::write(&path, raw).unwrap();
-        if let Ok(own) = Trust::open(path.clone(), [None; 3], [None; 3]) {
+        if let Ok(own) = Trust::open(path.clone(), [None; 3], None) {
             own.owners().count();
         }
     });

@@ -1,6 +1,7 @@
 //! What Linux says of one process outside its stat and status records. A system
 //! without a file answers None, or an empty value.
 use crate::Proc;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Result;
 
 fn text(raw: &[u8]) -> Option<&str> {
@@ -73,21 +74,30 @@ pub fn container(group: &[u8]) -> Option<&[u8]> {
         .next()
 }
 
-/// The memory node of a processor, from the cpuN links that sysfs keeps in each
-/// node's directory. -1 stands for a system without nodes.
+/// The memory node of a processor. -1 stands for a system without nodes.
 pub fn memory_node(cpu: i128) -> i128 {
-    std::fs::read_dir("/sys/devices/system/node")
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().join(format!("cpu{cpu}")).exists())
-        .find_map(|entry| {
-            entry
-                .file_name()
-                .to_str()?
-                .strip_prefix("node")?
-                .parse()
-                .ok()
-        })
-        .unwrap_or(-1)
+    let nodes = Proc::new("/").memory_nodes();
+    let has = |cpus: &BTreeSet<usize>| cpus.iter().any(|&n| n as i128 == cpu);
+    let node = nodes.iter().find(|(_, cpus)| has(cpus));
+    node.map_or(-1, |(&node, _)| node as i128)
+}
+
+impl Proc {
+    /// The memory nodes and their processors, from the cpuN links that sysfs keeps in
+    /// each node's directory. A system without nodes has none.
+    pub fn memory_nodes(&self) -> BTreeMap<usize, BTreeSet<usize>> {
+        let numbers = |path: &std::path::Path, kind: &str| {
+            let name = |entry: std::fs::DirEntry| entry.file_name().into_string().ok();
+            let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+            let numbers = entries.filter_map(name);
+            numbers
+                .filter_map(|name| name.strip_prefix(kind)?.parse::<usize>().ok())
+                .collect::<BTreeSet<_>>()
+        };
+        let root = self.root.join("sys/devices/system/node");
+        numbers(&root, "node")
+            .into_iter()
+            .map(|node| (node, numbers(&root.join(format!("node{node}")), "cpu")))
+            .collect()
+    }
 }

@@ -21,6 +21,62 @@ pub(super) struct Args {
     pub from: Option<u64>,
     pub until: Option<u64>,
     pub choice: Choice,
+    pub extra: Extra,
+}
+/// The words of sadf -O.
+#[derive(Default)]
+pub(super) struct Extra {
+    pub autoscale: bool,
+    /// The set of colors: bwcol or customcol.
+    pub gray: bool,
+    pub custom: bool,
+    pub debug: bool,
+    pub height: Option<u32>,
+    pub oneday: bool,
+    pub packed: bool,
+    pub showidle: bool,
+    pub showinfo: bool,
+    pub showtoc: bool,
+    pub skipempty: bool,
+    pub hertz: Option<u32>,
+}
+impl Extra {
+    fn parse(&mut self, list: &[u8]) -> Result<()> {
+        for word in list.split(|&b| b == b',').filter(|word| !word.is_empty()) {
+            let (word, value) = match word.iter().position(|&b| b == b'=') {
+                Some(at) => (&word[..at], Some(&word[at + 1..])),
+                None => (word, None),
+            };
+            let number = || -> Result<u32> { parse(value.unwrap_or_default()) };
+            let flag = match word {
+                b"height" => {
+                    self.height = Some(number()?);
+                    continue;
+                }
+                b"hz" => {
+                    let hertz = Some(number()?).filter(|n| *n > 0);
+                    self.hertz = Some(hertz.ok_or_else(bad)?);
+                    continue;
+                }
+                b"autoscale" => &mut self.autoscale,
+                b"bwcol" => &mut self.gray,
+                b"customcol" => &mut self.custom,
+                b"debug" => &mut self.debug,
+                b"oneday" => &mut self.oneday,
+                b"packed" => &mut self.packed,
+                b"showidle" => &mut self.showidle,
+                b"showinfo" => &mut self.showinfo,
+                b"showtoc" => &mut self.showtoc,
+                b"skipempty" => &mut self.skipempty,
+                _ => return Err(bad()),
+            };
+            if value.is_some() {
+                return Err(bad());
+            }
+            *flag = true;
+        }
+        Ok(())
+    }
 }
 impl Args {
     pub fn has(&self, flag: u8) -> bool {
@@ -128,19 +184,25 @@ impl Args {
                 let list = args.next().ok_or_else(bad)?;
                 self.choice.cpus = Some(Items::processors(list.as_bytes())?);
             }
+            b"-O" => {
+                let list = args.next().ok_or_else(bad)?;
+                self.extra.parse(list.as_bytes())?;
+            }
             b"-s" | b"-e" => self.time(word[1], args)?,
             _ if word.starts_with(b"--") => self.list(word)?,
             _ => {
                 for &flag in &word[1..] {
                     match flag {
-                        b'd' | b'J' | b'j' | b'p' | b'x' if self.format.is_none() => {
+                        b'c' | b'd' | b'g' | b'J' | b'j' | b'p' | b'r' | b'x'
+                            if self.format.is_none() =>
+                        {
                             self.format = Some(flag);
                         }
                         b'C' | b'H' | b'h' => self.flags.push(flag),
                         b'T' | b't' | b'U' if ![b'T', b't', b'U'].iter().any(|&f| self.has(f)) => {
                             self.flags.push(flag);
                         }
-                        b'c' | b'g' | b'l' | b'O' | b'r' => {
+                        b'l' => {
                             let text = format!("-{}: not supported", char::from(flag));
                             return Err(io::Error::other(text));
                         }

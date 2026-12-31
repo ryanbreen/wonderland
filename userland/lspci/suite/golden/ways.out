@@ -1,0 +1,5 @@
+Ways to read the functions:
+  linux-sysfs  the files of the kernel in /sys/bus/pci
+  linux-proc   the files of the kernel in /proc/bus/pci
+  dump         a file that -F or -O dump.name= names
+Without -A, it is /proc/bus/pci with what /sys/bus/pci adds.

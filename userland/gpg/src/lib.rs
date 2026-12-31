@@ -6,6 +6,7 @@
 
 mod agent;
 mod ask;
+mod card;
 mod certify;
 mod change;
 mod delete;
@@ -16,6 +17,7 @@ mod filter;
 mod generate;
 mod home;
 mod import;
+mod ldap;
 mod list;
 mod misc;
 mod net;
@@ -25,6 +27,7 @@ mod packets;
 mod pass;
 mod people;
 mod read;
+mod rework;
 mod servers;
 mod signing;
 mod unlock;
@@ -249,6 +252,9 @@ impl Gpg {
             "generate-key" | "full-generate-key" => self.generate(operands),
             "quick-generate-key" => self.quick_generate(operands),
             "quick-add-key" => self.quick_add_key(operands),
+            "generate-designated-revocation" => self.revocation_for(operands),
+            "export-secret-ssh-key" => self.export_private_for_ssh(operands),
+            "quick-add-adsk" => self.quick_share(operands),
             "quick-add-uid" => self.quick_add_name(operands),
             "quick-set-primary-uid" => self.quick_first_name(operands),
             "quick-revoke-uid" => self.quick_end_name(operands),
@@ -271,8 +277,19 @@ impl Gpg {
             "import-ownertrust" => self.import_owners(operands),
             "export-ownertrust" => self.export_owners(),
             "check-trustdb" | "update-trustdb" => self.check_trust(),
+            "list-trustdb" => self.list_trust(),
+            "fix-trustdb" => {
+                self.how_to_repair();
+                Ok(())
+            }
+            // Nothing here keeps such a cache.
+            "rebuild-keydb-caches" => Ok(()),
+            "list-gcrypt-config" => self.algorithms(),
             "quick-set-ownertrust" => self.quick_owner(operands),
             "edit-key" => self.edit(operands),
+            "card-status" => self.card_status(),
+            "edit-card" => self.card_edit(operands),
+            "change-pin" => self.change_pin(),
             "print-md" => self.print_digest(operands),
             "print-mds" => self.print_digests(operands),
             "gen-random" => self.random(operands),

@@ -14,6 +14,8 @@ pub(super) struct Source {
     pub before: Vec<Vec<u8>>,
     /// The comments after the last one.
     pub after: Vec<u8>,
+    /// The lines of the names in each description's use= or tc=.
+    pub uses: Vec<Vec<usize>>,
     /// How many lines the file has.
     pub lines: usize,
 }
@@ -27,6 +29,8 @@ struct Scanner<'a> {
     end: usize,
     sep: u8,
     terminal: Vec<u8>,
+    /// The lines of the names that the description uses.
+    uses: Vec<usize>,
     silent: bool,
     /// Keep a capability that a period comments out (-a).
     dotted: bool,
@@ -370,7 +374,7 @@ impl Scanner<'_> {
         );
     }
 
-    fn target(&self, e: &mut Entry, name: &[u8]) {
+    fn target(&mut self, e: &mut Entry, name: &[u8]) {
         if name.is_empty() {
             self.warn(self.at - 1, &[b"missing name for use-clause"]);
         } else if !fair_name(name) {
@@ -380,6 +384,7 @@ impl Scanner<'_> {
             );
         } else {
             e.uses.push(name.to_vec());
+            self.uses.push(self.place(self.at - 1).0);
         }
     }
 
@@ -660,6 +665,7 @@ pub(super) fn read(
         end: 0,
         sep: b',',
         terminal: vec![],
+        uses: vec![],
         silent,
         dotted: opts.has(b'a'),
         unknown: opts.extended(),
@@ -743,7 +749,8 @@ pub(super) fn read(
             ..Entry::default()
         };
         s.capabilities(&mut e)?;
-        if s.sep == b':' && !opts.has(b'N') && !opts.has(b'U') {
+        // Not without the defaults of termcap, and not where two files are compared.
+        if s.sep == b':' && !b"NUF".iter().any(|f| opts.has(*f)) {
             if e.uses.is_empty() {
                 defaults(&mut e);
             }
@@ -752,6 +759,7 @@ pub(super) fn read(
         }
         s.terminal.clear();
         source.entries.push(e);
+        source.uses.push(std::mem::take(&mut s.uses));
     }
     source.after = [before, inside, data[comments..].to_vec()].concat();
     let empty = source.after.iter().take_while(|&&c| c == b'\n').count();

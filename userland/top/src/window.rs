@@ -63,6 +63,8 @@ pub struct Window {
     pub(super) cpu_style: Style,
     pub(super) memory_style: Style,
     pub(super) cores: bool,
+    /// The memory nodes below the line for all processors, or the one that `3` chose.
+    pub(super) nodes: bool,
     /// How many processors share a line.
     pub(super) adjacent: usize,
     /// How many processors are added up.

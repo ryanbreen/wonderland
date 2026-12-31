@@ -1,6 +1,7 @@
 //! The keys of users, from PEM (RFC 7468) or from the format of OpenSSH, which has
 //! the fields that the agent protocol gives a key (RFC 9987 section 3.2).
 use super::{
+    card,
     certificate::{self, Certificate, MARK},
     hard::Hard,
     host::{kind, rsa_bits, rsa_hash, Kind},
@@ -27,6 +28,8 @@ enum Half {
     Own(Private),
     /// A security key has it.
     Hard(Hard),
+    /// A smart card has it.
+    Card(card::Held),
 }
 /// Why a file gives no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,6 +139,15 @@ impl Key {
             comment: None,
         }
     }
+    /// One of a smart card.
+    pub(crate) fn in_card(kind: Kind, public: Vec<u8>, own: card::Held) -> Self {
+        Self {
+            half: Half::Card(own),
+            kind,
+            public,
+            comment: None,
+        }
+    }
     /// The key in the private part of a file of OpenSSH, once nothing hides that part. The public
     /// half stands elsewhere in the file.
     pub(crate) fn held(raw: &[u8], public: &[u8]) -> std::result::Result<Self, Shut> {
@@ -193,7 +205,8 @@ impl Key {
         Ok(Some((key, shown)))
     }
     /// The same fields, for an agent or for a file, with or without a certificate for the key.
-    /// Whoever takes them wipes them. None is for an RSA key without its primes.
+    /// Whoever takes them wipes them. None is for an RSA key without its primes, and for the key of
+    /// a smart card, which nobody can take out of it.
     pub fn fields(&self, certificate: Option<&[u8]>) -> Option<Vec<u8>> {
         // Enough for each key, so that no part of it stays behind when the text grows.
         let mut out = Vec::with_capacity(8192 + certificate.map_or(0, <[u8]>::len));
@@ -206,6 +219,7 @@ impl Key {
         }
         let private = match &self.half {
             Half::Own(private) => private,
+            Half::Card(_) => return None,
             Half::Hard(own) => {
                 let mut public = Fields(&self.public);
                 public.string().ok()?;
@@ -257,24 +271,38 @@ impl Key {
     pub fn comment(&self) -> Option<&[u8]> {
         self.comment.as_deref()
     }
-    /// None is for a key that a security key has.
+    /// None is for a key that a security key or a smart card has.
     pub fn private(&self) -> Option<&Private> {
         match &self.half {
             Half::Own(private) => Some(private),
-            Half::Hard(_) => None,
+            Half::Hard(_) | Half::Card(_) => None,
+        }
+    }
+    pub fn card(&self) -> Option<&card::Held> {
+        match &self.half {
+            Half::Card(own) => Some(own),
+            _ => None,
         }
     }
     pub fn hard(&self) -> Option<&Hard> {
         match &self.half {
-            Half::Own(_) => None,
+            Half::Own(_) | Half::Card(_) => None,
             Half::Hard(own) => Some(own),
         }
     }
-    /// The same key again, if a security key has the secret.
+    /// The same key again, if a security key or a smart card has the secret.
     pub fn twin(&self) -> Option<Self> {
-        let mut twin = Self::hardware(self.kind, self.public.clone(), self.hard()?.clone());
-        twin.comment = self.comment.clone();
-        Some(twin)
+        let half = match &self.half {
+            Half::Own(_) => return None,
+            Half::Hard(own) => Half::Hard(own.clone()),
+            Half::Card(own) => Half::Card(own.clone()),
+        };
+        Some(Self {
+            half,
+            kind: self.kind,
+            public: self.public.clone(),
+            comment: self.comment.clone(),
+        })
     }
     /// The public key, in the form of SSH.
     pub fn public(&self) -> &[u8] {
@@ -284,9 +312,9 @@ impl Key {
         self.kind
     }
     /// The signature of a message with one of the algorithms of the kind, in the
-    /// form of SSH. What a security key has is `hard::sign` for.
+    /// form of SSH. For what a security key has there is `hard::sign`, and `card::sign` for a card.
     pub fn sign(&self, algorithm: &str, message: &[u8]) -> Result<Vec<u8>> {
-        let none = || io::Error::other("a security key has the key");
+        let none = || io::Error::other("a security key or a card has the key");
         let private = self.private().ok_or_else(none)?;
         let own = match self.kind.curve() {
             Some((_, bits)) => private.pair(bits, message).map(|(r, s)| {

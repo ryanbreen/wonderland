@@ -4,10 +4,10 @@
 
 Encrypt, sign, and check files with OpenPGP keys.
 
-Compared with **GnuPG 2.4.7**, the version in Debian 13, in 427 of its [513 test cases](../../userland/gpg/suite).
+Compared with **GnuPG 2.4.7**, the version in Debian 13, in 448 of its [532 test cases](../../userland/gpg/suite).
 
 > [!NOTE]
-> **What's missing:** Smartcards, and key servers that speak LDAP. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Filters](#filters) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
@@ -193,7 +193,7 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
   Show the IDs of keys as `none`, `short`, `long`, `0xshort`, or `0xlong`.
 
 - **`--list-options list`**\
-  Words with commas between them, each with no- in front to turn it off: `show-usage`, `show-policy-urls`, `show-notations`, `show-std-notations`, `show-user-notations`, `show-keyserver-urls`, `show-uid-validity`, `show-unusable-uids`, `show-unusable-subkeys`, `show-keyring`, `show-sig-expire`, and `show-only-fpr-mbox`. The word help explains them, as it does for the three options like it.
+  Words with commas between them, each with no- in front to turn it off: `show-usage`, `show-policy-urls`, `show-notations`, `show-std-notations`, `show-user-notations`, `show-keyserver-urls`, `show-uid-validity`, `show-unusable-uids`, `show-unusable-subkeys`, `show-keyring`, `show-sig-expire`, `show-sig-subpackets`, and `show-only-fpr-mbox`. The word help explains them, as it does for the three options like it. `show-sig-subpackets="2,27"` shows only these parts of a signature, by their numbers in RFC 9580.
 
 - **`--show-keyring`**\
   The same as `--list-options show-keyring`.
@@ -341,7 +341,7 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
 ### What counts
 
 - **`--trust-model model`**\
-  `pgp` (the default) follows the signatures of keys whose owners you trust, `classic` does the same here, `direct` takes the levels as they are, and `always` asks nothing. `auto` is pgp.
+  `pgp` follows the signatures of keys whose owners you trust, and trust signatures, which say how far to trust the owner of another key, `classic` does the same without trust signatures, `direct` takes the levels as they are, and `always` asks nothing. `auto` (the default) is what the trust database was made with, which is pgp for a new one.
 
 - **`--always-trust`**\
   The same as `--trust-model always`.
@@ -350,7 +350,7 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
   Trust this key like one of your own, on the command line for this command alone.
 
 - **`--completes-needed n`**, **`--marginals-needed n`**, **`--max-cert-depth n`**\
-  How many owners with full trust (1) or marginal trust (3) have to vouch for a key, and how long the chain to it can be (5).
+  How many owners with full trust (1) or marginal trust (3) have to vouch for a key, and how long the chain to it can be (5). With other numbers than before, everything is looked at again.
 
 - **`--auto-check-trustdb`**, **`--no-auto-check-trustdb`**\
   Look at the trust again when that is due, which is the default, or do not.
@@ -389,6 +389,8 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
 
 - **`--keyserver server`**\
   Ask this one, such as `hkps://keys.example.org`, with a port behind a colon if it is not the usual one. hkps and https are encrypted and hkp and http are not, and all four speak the protocol of key servers.
+
+  `ldap://ldap.example.org` asks a directory that speaks LDAP and has a place for keys, and ldaps:// does so with TLS, which begins on the usual port, 389. A server that has only port 636 is `ldap:host:::::ldaptls`. An address can have more: `ldap://host:port/base????bindname=user,password=word`, or `ldap:host:port:user:password:base:flags`, where the flags are plain, starttls, or ldaptls (TLS from the start, on port 636). Everything but the host can be left out. A password on the command line can be seen by others, so write the server into dirmngr.conf.
 
 - **`--keyserver-options list`**\
   What is taken from a server and what is given to it, with the words of `--import-options` and `--export-options`, and honor-keyserver-url. The word help lists them. Without a setting, signatures by others are left out of what a server sends (`self-sigs-only`), if it is not a key for an address that was looked for.
@@ -456,7 +458,7 @@ A kind is `ed25519` or a curve of NIST or brainpool, such as `nistp256`, to sign
 - **`--multifile`**\
   Let a command take several files.
 
-Options that only matter for smartcards and for other programs are accepted and do nothing, so an existing gpg.conf works.
+Options that only matter for other programs are accepted and do nothing, so an existing gpg.conf works.
 
 ## Commands
 
@@ -496,6 +498,9 @@ Options that only matter for smartcards and for other programs are accepted and 
 
 - **`--decrypt-files file...`**\
   Write the text of each into a file without the `.gpg` or `.asc` at the end.
+
+- **`--unwrap [file]`**\
+  Take only the encryption away, and write the message that was in it as it is, with its signatures. Together with `--decrypt` it goes to standard output, and else to a file without the `.gpg` or `.asc` at the end.
 
 - **`--list-packets [file]`**\
   Show each packet of a file: where it is, how long it is, and what it says.
@@ -547,6 +552,9 @@ Options that only matter for smartcards and for other programs are accepted and 
 - **`--export-ssh-key key`**\
   Write the subkey that is for logins as a line for the file `authorized_keys` of ssh. With an exclamation mark behind a fingerprint, it is this key.
 
+- **`--export-secret-ssh-key key`**\
+  Write the private part of the same subkey into a file for ssh. It has no passphrase there, and only you can read the file. `ssh-keygen -p` gives it one. The keygrip of a key names it as well.
+
 - **`--delete-keys name...`**\
   Take keys out of the keyring, after a question for each. With `--batch`, this needs `--yes` or a fingerprint.
 
@@ -559,13 +567,16 @@ Options that only matter for smartcards and for other programs are accepted and 
   Make a key in one step, with a subkey to encrypt. A hyphen stands for what is usual. A certificate that takes the key back is written as well: see [Files](#files).
 
 - **`--generate-key`**, **`--gen-key [file]`**\
-  Ask for a name and an address, and make a key. With `--batch`, read a file with lines such as Key-Type: and Name-Real:.
+  Ask for a name and an address, and make a key. With `--batch`, read a file with lines such as Key-Type: and Name-Real:. With Key-Grip:, a private key that is here already becomes the key.
 
 - **`--full-generate-key`**, **`--full-gen-key`**\
   The same with a question for each choice.
 
 - **`--quick-add-key fingerprint [kind [use [end]]]`**\
   Add a subkey.
+
+- **`--quick-add-adsk fingerprint subkey`**\
+  Add a subkey of another key that decrypts. Whatever is encrypted to this key from then on can be read by the owner of the other one as well.
 
 - **`--quick-add-uid key name`**\
   Add a name.
@@ -587,6 +598,27 @@ Options that only matter for smartcards and for other programs are accepted and 
 
 - **`--generate-revocation`**, **`--gen-revoke key`**\
   Make a certificate that takes the key back when somebody imports it.
+
+- **`--generate-designated-revocation`**, **`--desig-revoke key`**\
+  The same for the key of another who named yours for that, with the word `addrevoker` of `--edit-key`.
+
+- **`--edit-key name [word...]`**\
+  Read words, from the command line and then from the terminal, and change a key: `adduid` and `addkey` add a name and a subkey, `uid` and `key` with a number mark one of them, `revuid`, `revkey`, `deluid`, and `delkey` take back or delete what is marked, `expire` sets an end, `sign` says that the names are right, `tsign` trusts the owner as well to say so of others, as deep and for such addresses as you choose, and `trust` is for you alone (see Trust). `addcardkey` and `keytocard` are for smart cards. `help` lists all of them. Nothing changes until `save`, and `quit` asks whether you want it.
+
+  The addresses that you choose with `tsign` are a limit for the names that this owner signs. Somebody whom the owner makes such an introducer in turn has the limit that the owner sets, or none.
+
+### Smart cards
+
+A card for OpenPGP keeps three private keys, for signatures, for decryption, and for logins. It uses them itself, and never gives them out. The agent speaks with it: see [gpg-agent(1)](gpg-agent.md) for the readers. A PIN is asked for by the agent as well, and a wrong one is never tried a second time, since the card locks itself after three.
+
+- **`--card-status [serial]`**\
+  Show the card in the reader, and take notice of its keys. From then on `gpg` asks for the card when it needs one of them.
+
+- **`--edit-card`**, **`--card-edit [word...]`**\
+  Read words to change the card: `admin` allows the changes, `generate` makes new keys in the card, `key-attr` sets their kinds, `passwd` changes a PIN, `name`, `login`, and `url` write about the holder, `uif` has a key wait for a touch, `factory-reset` deletes everything, and `help` lists the rest.
+
+- **`--change-pin`**\
+  Change a PIN of the card, or unblock it.
 
 ### Keys of others
 
@@ -627,8 +659,8 @@ Options that only matter for smartcards and for other programs are accepted and 
 
 ### Trust
 
-- **`--edit-key name [word...]`**\
-  Read words, from the command line and then from the terminal: `list` shows the key, `fpr` its fingerprint, `trust` asks how far you trust its owner to look closely at the keys of others, `help` lists the rest, and `quit` ends it. A key of your own has the level 5 (ultimate).
+- **`--edit-key name trust`**\
+  With the word `trust`, say how far you trust the owner of a key to look closely at the keys of others. A key of your own has the level 5 (ultimate).
 
 - **`--quick-set-ownertrust name level`**\
   The same in one step: `undefined`, `never`, `marginal`, `full`, or `ultimate`.
@@ -640,12 +672,24 @@ Options that only matter for smartcards and for other programs are accepted and 
   Read such lines.
 
 - **`--check-trustdb`**, **`--update-trustdb`**\
-  Find out again which keys can be believed. This happens by itself when keys or levels change.
+  Find out again which keys can be believed. This happens by itself when keys, levels, or the options for them change.
+
+- **`--list-trustdb`**\
+  Show each record of the trust database, to find a mistake in it.
+
+- **`--fix-trustdb`**\
+  Show the commands that make a damaged one anew.
 
 ### Other commands
 
 - **`--list-config [name...]`**\
   List for a program, with `--with-colons`, the algorithms, curves, and hashes that are here.
+
+- **`--list-gcrypt-config`**\
+  List what the encryption here is made of.
+
+- **`--rebuild-keydb-caches`**\
+  Nothing, since there is no such cache.
 
 - **`-h`**, **`--help`**\
   Show a list of the options.
@@ -707,7 +751,7 @@ The properties are `uid`, `mbox`, `primary`, `expired`, and `revoked` for a name
   Options without their two hyphens, one on each line. A number sign begins a comment.
 
 - **`~/.gnupg/dirmngr.conf`**\
-  Options for servers in the same form: `keyserver` *server* (several are asked one after the other), `hkp-cacert` *file* (the authorities that count for key servers with hkps), `http-proxy` *address*, `honor-http-proxy`, `use-tor`, `no-use-tor`, `disable-ipv4`, `disable-ipv6`, `disable-http` (nobody is asked without TLS), `connect-timeout` *seconds*, and `resolver-timeout` *seconds* (for the records of a domain). If Tor runs on this machine, everything goes through it without a setting, and records are not asked for. The options for LDAP, for the certificates of others, and for the log of dirmngr are read, and there is nothing here that they could change. All others are refused.
+  Options for servers in the same form: `keyserver` *server* (several are asked one after the other), `hkp-cacert` *file* (the authorities that count for key servers with hkps and ldaps), `http-proxy` *address*, `honor-http-proxy`, `use-tor`, `no-use-tor`, `disable-ipv4`, `disable-ipv6`, `disable-http` and `disable-ldap` (nobody is asked without TLS, or by LDAP), `ldaptimeout` *seconds*, `connect-timeout` *seconds*, and `resolver-timeout` *seconds* (for the records of a domain). If Tor runs on this machine, everything goes through it without a setting, and records are not asked for. The other options for LDAP, those for the certificates of others, and for the log of dirmngr are read, and there is nothing here that they could change. All others are refused.
 
 - **`~/.gnupg/gpg-agent.conf`**\
   Options for [gpg-agent(1)](gpg-agent.md), such as the time for which it remembers a passphrase.
@@ -716,18 +760,16 @@ Several programs can change a keyring at the same time. Each waits for the other
 
 ## Limits
 
-- There are no smartcards (`--card-status` and its kind), no private keys in the form of ssh (`--export-secret-ssh-key`), and no keys that can revoke others (`--generate-designated-revocation`, `--quick-add-adsk`).
 - New keys are RSA, or on the curves ed25519, cv25519, NIST, and brainpool. Keys of DSA, ElGamal, secp256k1, Ed448, and X448 are not made. The ciphers Twofish, Blowfish, and IDEA are missing.
 - With a passphrase from `--passphrase-file`, `--passphrase-fd`, or `--passphrase`, `gpg` works on the files of the private keys itself, and the agent is not asked. It does so too where the program gpg-agent is missing. Then it asks for each passphrase on the terminal, and remembers none. If your key wants you to agree to each use, as [gpg-agent(1)](gpg-agent.md) describes, it asks for that as well.
 - Some calls are refused where the result could mislead: a clear text with a line of more than 19,993 bytes, `--not-dash-escaped` with a line that begins with five hyphens, a signature that would end before it is made, and `-b` together with `-e`.
-- `gpg` asks servers itself, without a program dirmngr. Those that speak LDAP are not asked.
+- `gpg` asks servers itself, without a program dirmngr.
 - Where a key came from is not kept, so `--with-key-origin` and two fields of `--with-colons` are empty.
 - Keys are RSA (1024 to 16384 bits for a check), DSA, ECDSA on the NIST curves, brainpool, and secp256k1, Ed25519, and Ed448. Signatures of version 6, and by the algorithms that RFC 9580 has added, are not checked, as in Debian 13.
-- The `tofu` models of trust are missing. A trust signature, which lets its owner vouch for others, counts as an ordinary one. Also missing are `--list-trustdb`, `--server`, photo IDs in a viewer, and commands in gpg.conf.
-- `--edit-key` changes trust alone. For the rest there are `--sign-key` and the commands that begin with `--quick`.
+- The `tofu` models of trust are missing, as are `--server`, photo IDs in a viewer, and commands in gpg.conf.
 - An import leaves out signatures that are wrong, also those of others, and counts what is left.
 - Control characters in a name, bytes that are no text, and characters that turn the direction of a line around are shown as \\x and digits. Other names are shown in UTF-8 in every locale.
-- Messages that only help to debug the original are missing, and what `--edit-key` says is in words of our own.
+- Messages that only help to debug the original are missing, and what `--edit-key` and `--edit-card` say is in words of our own.
 
 ## Related
 
