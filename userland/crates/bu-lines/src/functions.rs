@@ -9,7 +9,8 @@ use super::{
     interrupt::{self, INTERRUPTED},
     script::{Thrown, THROWN, UNDEFINED},
     startup::{End, Source},
-    value::{between, counted, list_key, Callee, Change, Dict, Shared, Special, Value, FIXED},
+    value::{between, counted, list_key, Callee, Change, Dict, List, Shared, Special, Value, FIXED},
+    vim9::Closure,
     Editor, Input, Result,
 };
 use std::{
@@ -40,7 +41,7 @@ const COLON: &str = "E884: Function name cannot contain a colon:";
 const NO_PARENTHESES: &str = "E107: Missing parentheses:";
 const TOP_CLOSURE: &str = "E932: Closure function should not be at top level:";
 const OTHER_FILE: &str = "E746: Function name does not match script file name:";
-const ONLY_NAME_FIXED: &str = "E1122: Variable is locked:";
+pub(crate) const ONLY_NAME_FIXED: &str = "E1122: Variable is locked:";
 const FUNCTION_THERE: &str = "E705: Variable name conflicts with existing function:";
 const NO_REMOVAL: &str = "E795: Cannot delete variable";
 const NOT_DEFERRED: &str = "E193: defer not inside a function";
@@ -55,13 +56,13 @@ pub(crate) const STAYS: &str = "E131: Cannot delete function";
 pub(crate) const OUTSIDE_FUNCTION: &str = "E461: Illegal variable name:";
 const READ_ONLY: &str = "E46: Cannot change read-only variable";
 const VARIABLE_CAPITAL: &str = "E704: Funcref variable name must start with a capital:";
-const NO_SLICE: &str = "E719: Cannot slice a Dictionary";
-const NOT_A_LIST: &str = "E709: [:] requires a List or Blob value";
+pub(crate) const NO_SLICE: &str = "E719: Cannot slice a Dictionary";
+pub(crate) const NOT_A_LIST: &str = "E709: [:] requires a List or Blob value";
 const MORE_ITEMS: &str = "E710: List value has more items than targets";
 const FEWER_ITEMS: &str = "E711: List value does not have enough items";
 /// How deep functions call each other at most, whatever the option maxfuncdepth says: there is
 /// no more room for them.
-const DEEPEST: usize = 1000;
+pub(crate) const DEEPEST: usize = 1000;
 
 /// How many items a slice from a place to another one has, also those that are not there yet.
 fn places(start: usize, to: i64, length: usize) -> usize {
@@ -93,6 +94,8 @@ pub(crate) struct Param {
 pub(crate) enum Body {
     Lines(Rc<Lines>),
     Expression(Vec<u8>),
+    /// One of Vim9 script.
+    Nine(Rc<Closure>),
 }
 
 #[derive(Clone, Debug)]
@@ -149,6 +152,9 @@ impl Function {
     }
     /// How a listing starts with it.
     fn head(&self) -> Vec<u8> {
+        if let Some(def) = super::vim9::def_of(self) {
+            return def.heading();
+        }
         let mut out = [b"function ", &self.name[..], b"("].concat();
         for (i, param) in self.params.iter().enumerate() {
             out.extend(if i > 0 { &b", "[..] } else { b"" });
@@ -193,6 +199,17 @@ pub(crate) struct Frame {
     deferred: RefCell<Vec<Deferred>>,
 }
 impl Frame {
+    /// That of a function that has no variables here.
+    pub(crate) fn none() -> Rc<Self> {
+        Rc::new(Self {
+            locals: no_variables(),
+            args: OnceCell::new(),
+            rest: RefCell::default(),
+            lines: (0, 0),
+            outer: None,
+            deferred: RefCell::default(),
+        })
+    }
     /// Give the variables away, and return the frame around it if nothing else has that.
     pub(crate) fn end(self, to: &mut Vec<Value>) -> Option<Self> {
         to.push(Value::Dict(self.locals));
@@ -253,7 +270,10 @@ impl Editor {
     /// in the sandbox, whoever asks for it.
     pub fn run_stored<T>(&mut self, boxed: bool, run: impl FnOnce(&mut Self) -> T) -> T {
         self.sandboxes += usize::from(boxed);
+        // Vim9 script reads the names of its own functions where it stores them.
+        let new = self.speak(None);
         let result = run(self);
+        self.speak(new);
         self.sandboxes -= usize::from(boxed);
         result
     }
@@ -280,7 +300,10 @@ impl Editor {
             [b's', b':', rest @ ..] => rest,
             _ if own_script(name) && name[1..4].eq_ignore_ascii_case(b"sid") => &name[5..],
             _ if own_script(name) => return [b"<SNR>", &name[5..]].concat(),
-            _ => return name.strip_prefix(b"g:").unwrap_or(name).to_vec(),
+            _ => {
+                let own = self.own_function(name);
+                return own.unwrap_or_else(|| name.strip_prefix(b"g:").unwrap_or(name).to_vec());
+            }
         };
         [format!("<SNR>{}_", self.script).as_bytes(), own].concat()
     }
@@ -392,6 +415,9 @@ impl Editor {
         let changes = || Number(self.change_tick());
         if name == CHANGES {
             return Some(changes());
+        }
+        if let Some(value) = self.value_of_new(name) {
+            return Some(value);
         }
         let (scope, rest) = self.place_of_variable(name)?;
         if rest.is_empty() {
@@ -512,6 +538,9 @@ impl Editor {
                 return Err(self.blame(name, FUNCTION_THERE));
             }
         }
+        if let Some(result) = self.set_of_new(name, &value, turn == Turn::Writes) {
+            return result;
+        }
         let Some((scope, rest)) = self.place_of_variable(name) else {
             return Err(self.blame(name, OUTSIDE_FUNCTION));
         };
@@ -580,6 +609,10 @@ impl Editor {
     }
     /// :lockvar and :const, and :unlockvar.
     pub(crate) fn lock_variable(&mut self, name: &[u8], on: bool, depth: usize) -> Result<()> {
+        if let Some(var) = self.var_named(name) {
+            let plain = name.strip_prefix(b"s:").unwrap_or(name);
+            return self.lock_slot(&var.slot, plain, on, depth);
+        }
         let there = self.place_of_variable(name);
         if let Some((scope, b"")) = there {
             return Value::Dict(scope).lock(on, depth);
@@ -663,6 +696,9 @@ impl Editor {
             return Err(MORE_TEXT);
         }
         let Some(last) = target.steps.last() else {
+            if let Some(var) = self.var_named(&target.name) {
+                return Ok(self.keeps_var(&var).into());
+            }
             let Some(value) = self.variable(&target.name) else {
                 return Ok(-1);
             };
@@ -694,7 +730,10 @@ impl Editor {
 
     /// What holds the last item of a target, for a command that changes it or takes it away.
     pub(crate) fn holder(&mut self, target: &Target) -> Result<Value> {
-        let whole = self.variable_or_loaded(&target.name, &mut io::sink())?;
+        let whole = match self.var_named(&target.name) {
+            Some(var) => Some(var.value()),
+            None => self.variable_or_loaded(&target.name, &mut io::sink())?,
+        };
         let mut value = whole.ok_or_else(|| self.blame(&target.name, UNDEFINED))?;
         for (at, step) in target.steps[..target.steps.len() - 1].iter().enumerate() {
             let Step::Item(key) = step else {
@@ -940,14 +979,27 @@ impl Editor {
         (from, to): (i64, Option<i64>),
         value: &Value,
         turn: Turn,
-        mut change: impl FnMut(&mut Self, Value, &Value) -> Result<Made>,
+        change: impl FnMut(&mut Self, Value, &Value) -> Result<Made>,
     ) -> Result<()> {
         let holder = self.holder(target)?;
-        let list = match &holder {
-            Value::List(list) if target.dots.last() == Some(&None) => list,
-            Value::Dict(_) => return Err(NO_SLICE),
-            _ => return Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
-        };
+        match &holder {
+            Value::List(list) if target.dots.last() == Some(&None) => {
+                self.change_places(list, (from, to), value, turn, &target.text, change)
+            }
+            Value::Dict(_) => Err(NO_SLICE),
+            _ => Err(self.wrong_holder(&holder, target, target.steps.len() - 1)),
+        }
+    }
+    /// The same with the list at hand. An error names it as `about`.
+    pub(crate) fn change_places(
+        &mut self,
+        list: &Rc<List>,
+        (from, to): (i64, Option<i64>),
+        value: &Value,
+        turn: Turn,
+        about: &[u8],
+        mut change: impl FnMut(&mut Self, Value, &Value) -> Result<Made>,
+    ) -> Result<()> {
         let Value::List(new) = value else {
             return Err(NOT_A_LIST);
         };
@@ -966,7 +1018,7 @@ impl Editor {
             let old = list.items.borrow().get(at).cloned();
             let place = old.as_ref().map_or(Change::Growth, |_| Change::At(at));
             if let Err(error) = list.allows(place) {
-                return Err(self.blame(&target.text, error));
+                return Err(self.blame(about, error));
             }
             all.push(change(self, old.unwrap_or(Value::Number(0)), with)?);
         }
@@ -1072,7 +1124,7 @@ impl Editor {
         for file in self.files_for(place, false) {
             use std::os::unix::ffi::OsStrExt;
             let name = file.as_os_str().as_bytes();
-            if self.scripts.iter().any(|script| script == name) {
+            if self.is_read(name) {
                 continue;
             }
             let mut nobody = io::empty();
@@ -1103,6 +1155,16 @@ impl Editor {
         lines: (usize, usize),
         out: &mut dyn Write,
     ) -> Result<Value> {
+        if let Body::Nine(closure) = &function.body {
+            return self.run_closure(closure, given, out);
+        }
+        super::value::walk_step()?;
+        if self.speaks_new() {
+            let before = self.speak(None);
+            let result = self.run_over(function, given, own, lines, out);
+            self.speak(before);
+            return result;
+        }
         if given.len() > MOST {
             return Err(self.blame(&function.name, "E740: Too many arguments for function"));
         }
@@ -1174,6 +1236,7 @@ impl Editor {
             result = match &function.body {
                 Body::Expression(body) => self.whole_value(body, out),
                 Body::Lines(body) => self.run_body(function, body, out),
+                Body::Nine(_) => Ok(Number(0)),
             };
         }
         if !frame.deferred.borrow().is_empty() {
@@ -1242,12 +1305,7 @@ impl Editor {
                 // It is called with the dictionary that it was found in, as it would be now.
                 match self.holder(&target)? {
                     Value::Dict(own) if self.is_of_dict(&callee) => {
-                        Value::Function(Rc::new(Callee {
-                            own: Some(own),
-                            loose: true,
-                            boxed: callee.boxed || self.sandboxes > 0,
-                            ..(*callee).clone()
-                        }))
+                        Value::Function(Rc::new(callee.found_in(own, self.sandboxes > 0)))
                     }
                     _ => Value::Function(callee),
                 }
@@ -1621,14 +1679,25 @@ impl Editor {
                 return Err(self.blame(args, NONE_THERE));
             };
             text.extend([b"   ", &function.head()[..], b"\n"].concat());
-            if let Body::Lines(lines) = &function.body {
-                for (row, line) in lines.iter() {
-                    text.extend(format!("{row:<3}").bytes());
-                    let line = if line.is_empty() { &b" "[..] } else { line };
-                    text.extend([line, b"\n"].concat());
-                }
+            let def = super::vim9::def_of(&function);
+            let numbered = def.map(|def| {
+                let lines = def.text().iter().zip(1..);
+                lines.map(|((_, line), row)| (row, line.clone())).collect()
+            });
+            let lines: Vec<(usize, Vec<u8>)> = match (numbered, &function.body) {
+                (Some(lines), _) => lines,
+                (None, Body::Lines(lines)) => lines.to_vec(),
+                _ => Vec::new(),
+            };
+            for (row, line) in &lines {
+                text.extend(format!("{row:<3}").bytes());
+                let line = if line.is_empty() { &b" "[..] } else { line };
+                text.extend([line, b"\n"].concat());
             }
-            text.extend(b"   endfunction\n");
+            text.extend(match def {
+                Some(_) => &b"   enddef\n"[..],
+                None => b"   endfunction\n",
+            });
         }
         match text.strip_suffix(b"\n") {
             Some(text) => self.echo(text, false, out),
@@ -1638,7 +1707,7 @@ impl Editor {
     /// Whether a function is one of those that run.
     fn runs(&self, name: &[u8]) -> bool {
         let mut sources = self.sources.iter();
-        sources.any(|source| source.function && source.name == name)
+        sources.any(|source| source.function && *source.name == *name)
     }
     pub(crate) fn delete_function(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let force = args.starts_with(b"!");
@@ -1665,6 +1734,15 @@ impl Editor {
         if self.runs(&whole) {
             return Err(self.blame(&whole, STAYS));
         }
+        let there = self.functions.get(&whole);
+        if there.is_some_and(|there| matches!(there.body, Body::Nine(_)))
+            && whole.starts_with(b"<SNR>")
+        {
+            let name = String::from_utf8_lossy(name);
+            self.detail =
+                format!("E1084: Cannot delete Vim9 script function {name}").into_bytes();
+            return Err(WHOLE);
+        }
         match self.functions.remove(&whole).is_some() || force {
             true => Ok(()),
             false => Err(self.blame(name, UNKNOWN)),
@@ -1688,6 +1766,7 @@ impl Editor {
                 let lower = whole.first().is_some_and(u8::is_ascii_lowercase);
                 let plain = lower && !whole.contains(&b'#');
                 let known = self.known_function(&whole, out)?;
+                let known = known.filter(|_| !self.hides_function(&text));
                 let there = match plain && !bound {
                     true => super::known::is_known(&whole),
                     // Vim's reference manual, function(): one of autoload need not be there.
@@ -1702,11 +1781,13 @@ impl Editor {
                     given: Vec::new(),
                     own: None,
                     loose: false,
-                    boxed: false,
+                    // eval() and the like run what they get, and nobody made them outside.
+                    boxed: plain && self.sandboxes > 0,
                 }
             }
         };
-        callee.boxed |= self.sandboxes > 0;
+        // What the sandbox only names is what it was, and what it gives arguments to is its own.
+        callee.boxed |= given.len() > 1 && self.sandboxes > 0;
         if !matches!(given.get(2), None | Some(Value::Dict(_))) {
             return Err("E1206: Dictionary required for argument 3");
         }
@@ -1718,6 +1799,10 @@ impl Editor {
             }
         }
         Ok(Value::Function(Rc::new(callee)))
+    }
+    /// Whether v: has a name, also while that has no value.
+    pub(crate) fn is_own_variable(&self, name: &[u8]) -> bool {
+        self.own_variable(name).is_some() || own_names().any(|own| own.as_bytes() == name)
     }
     /// The value of v: with a name, if there is one.
     fn own_variable(&self, name: &[u8]) -> Option<Value> {
@@ -1759,7 +1844,7 @@ impl Editor {
             b"hlsearch" => self.flag("hlsearch").into(),
             b"vim_did_enter" => (!self.starting && !self.opening).into(),
             b"servername" => Text(Vec::new()),
-            b"lang" | b"ctype" | b"lc_time" => {
+            b"lang" | b"ctype" | b"lc_time" | b"collate" => {
                 let name = ["LC_ALL", "LC_CTYPE", "LANG"]
                     .iter()
                     .find_map(std::env::var_os);
@@ -1790,6 +1875,27 @@ impl Editor {
             b"t_bool" => Number(6),
             b"t_none" => Number(7),
             b"t_blob" => Number(10),
+            b"t_job" => Number(8),
+            b"t_channel" => Number(9),
+            b"t_class" => Number(12),
+            b"t_object" => Number(13),
+            b"t_typealias" => Number(14),
+            b"t_enum" => Number(15),
+            b"t_enumvalue" => Number(16),
+            b"sizeofint" => Number(4),
+            b"sizeoflong" | b"sizeofpointer" => Number(8),
+            b"python3_version" => Number(0),
+            b"echospace" => Number(self.echo_space()),
+            b"fname" | b"fname_in" | b"fname_out" | b"fname_new" | b"fname_diff" => {
+                Text(Vec::new())
+            }
+            b"charconvert_from" | b"charconvert_to" | b"beval_text" => Text(Vec::new()),
+            b"swapname" | b"swapchoice" | b"swapcommand" => Text(Vec::new()),
+            b"termstyleresp" | b"termblinkresp" | b"termrbgresp" => Text(Vec::new()),
+            b"termrfgresp" | b"termu7resp" => Text(Vec::new()),
+            b"mouse_win" | b"mouse_winid" | b"mouse_lnum" | b"mouse_col" => Number(0),
+            b"beval_bufnr" | b"beval_winnr" | b"beval_winid" => Number(0),
+            b"beval_lnum" | b"beval_col" => Number(0),
             _ if Self::no_event(name).is_some() => return Self::no_event(name),
             b"" => {
                 let mut all = self.own_variables.clone();
@@ -1804,11 +1910,30 @@ impl Editor {
             _ => return None,
         })
     }
+    /// How many columns a message of one line can have. Measured: what 'ruler' and 'showcmd'
+    /// show in that line takes room there.
+    fn echo_space(&self) -> i64 {
+        let shows = self.num("laststatus") < 2;
+        let taken = match (self.flag("showcmd"), shows && self.flag("ruler")) {
+            (true, true) => 29,
+            (true, false) => 12,
+            (false, true) => 19,
+            (false, false) => 1,
+        };
+        self.screen_columns() as i64 - taken
+    }
     /// Turn an error of a command into an exception, if commands try something now.
     pub(crate) fn caught_error(&mut self, error: &'static str, command: &[u8]) -> &'static str {
         let muted = self.muted.is_some_and(|tries| self.trying <= tries);
+        if let (THROWN, Some(thrown), false) = (error, &mut self.thrown, command.is_empty()) {
+            // An error in a function of Vim9 has the name of the command that led there.
+            if std::mem::take(&mut thrown.open) {
+                let name = [b"(", command, b")"].concat();
+                thrown.text.splice(3..3, name);
+            }
+        }
         let ends = match error {
-            THROWN | super::REFUSED => true,
+            THROWN | super::REFUSED | super::vim9::ALREADY => true,
             // A script gets the first Ctrl-C. The next one ends it, whatever it catches.
             INTERRUPTED if self.trying > 0 && !muted && !self.interrupted => {
                 self.interrupted = interrupt::take();
@@ -1820,6 +1945,7 @@ impl Editor {
                     place: self.throw_place(),
                     chain: self.chain(),
                     error: Some(error),
+                    open: false,
                 });
                 return THROWN;
             }
@@ -1853,6 +1979,7 @@ impl Editor {
             place: self.throw_place(),
             chain: self.chain(),
             error: Some(error),
+            open: false,
         });
         THROWN
     }
@@ -1915,6 +2042,7 @@ const OWN_NAMES: &[&str] = &[
     "lang",
     "ctype",
     "lc_time",
+    "collate",
     "foldstart",
     "foldend",
     "foldlevel",
@@ -1943,6 +2071,43 @@ const OWN_NAMES: &[&str] = &[
     "t_bool",
     "t_none",
     "t_blob",
+    "t_job",
+    "t_channel",
+    "t_class",
+    "t_object",
+    "t_typealias",
+    "t_enum",
+    "t_enumvalue",
+    "sizeofint",
+    "sizeoflong",
+    "sizeofpointer",
+    "python3_version",
+    "echospace",
+    "fname",
+    "fname_in",
+    "fname_out",
+    "fname_new",
+    "fname_diff",
+    "charconvert_from",
+    "charconvert_to",
+    "swapname",
+    "swapchoice",
+    "swapcommand",
+    "termstyleresp",
+    "termblinkresp",
+    "termrbgresp",
+    "termrfgresp",
+    "termu7resp",
+    "mouse_win",
+    "mouse_winid",
+    "mouse_lnum",
+    "mouse_col",
+    "beval_text",
+    "beval_bufnr",
+    "beval_winnr",
+    "beval_winid",
+    "beval_lnum",
+    "beval_col",
     "searchforward",
     "oldfiles",
     "errors",

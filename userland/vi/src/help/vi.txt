@@ -1127,9 +1127,9 @@ File names
 
                                                                   *:set* *:se*
 :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
-    Change or show an option. :set shows the ones that were changed, and :set
-    all shows all. :setl and :setg set the values that
-    |vi-windows-and-buffers| explains.
+    Change or show an option. :set shows the ones that were changed, :set all
+    shows all, and :set all& gives them their usual values. :setl and :setg
+    set the values that |vi-windows-and-buffers| explains.
 
                               *:find* *:fin* *:sf* *:sfind* *:tabf* *:tabfind*
 :find NAME, :sf NAME, :tabf NAME
@@ -2341,14 +2341,13 @@ BETWEEN SESSIONS                                         *vi-between-sessions*
 LIMITS                                                             *vi-limits*
 
 - What is missing of the script language is in the |vi-limits| of |vimscript|,
-  among it Vim9 script, jobs, pop-up windows, properties of text, and other
-  languages.
+  among it jobs, pop-up windows, properties of text, and other languages.
 
-- A plug-in that needs one of these does not work, or not all of it: Vim9
-  script, rules of its own for the colors, signs, lists of errors, sessions,
-  text that is hidden with conceal, jobs, terminals, and pop-up windows. The
-  plug-ins that come with Vim are not here, among them netrw, which shows
-  folders, matchit, and vimball.
+- A plug-in that needs one of these does not work, or not all of it: rules of
+  its own for the colors, signs, lists of errors, sessions, text that is
+  hidden with conceal, jobs, terminals, and pop-up windows. The plug-ins that
+  come with Vim are not here, among them netrw, which shows folders, matchit,
+  and vimball.
 
 - The help is that of vi, and has no names of Vim's chapters beyond the common
   ones. :helpgrep, :helpfind, and help in other languages are missing.
@@ -2576,9 +2575,8 @@ LIMITS                                                             *vi-limits*
 - The options of Vim that are not here are in the lists of Settings that
   change nothing. The backup of a file is always a copy of it, and in Vim it
   can be the old file itself or the link to it. On FreeBSD vi does not see
-  access control lists, and a copy or a new file has none. :set all& is
-  refused, and :setl ul? shows the value for all while the file has none of
-  its own, where Vim shows -123456.
+  access control lists, and a copy or a new file has none. :setl ul? shows the
+  value for all while the file has none of its own, where Vim shows -123456.
 
 - t_vb can only be empty or what it is. signcolumn takes auto, no, and yes,
   and there are no signs. With ttimeoutlen below 0, Escape waits a tenth of a
