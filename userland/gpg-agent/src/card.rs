@@ -15,7 +15,10 @@ use bu_assuan::{
     fault::{self, Fault, AGENT},
     wire::{escaped, word},
 };
-use bu_card::openpgp::{Able, Kind, OpenPgp, Pin, Private as Numbers, Public, Slot};
+use bu_card::{
+    openpgp::{Able, Kind, OpenPgp, Pin, Private as Numbers, Public, Slot},
+    Watch,
+};
 use bu_cipher::fresh::Rsa;
 use bu_pgp::{
     algorithm::{self, plain, Curve, Doing, Hash},
@@ -60,6 +63,8 @@ struct State {
     held: Option<Held>,
     /// What was there when somebody looked last.
     known: Option<Known>,
+    /// Asks whether the card is there while somebody has it.
+    watch: Option<Watch>,
     /// Whoever has the card lets go of it afterwards.
     forget: bool,
     /// As in what is held, for the time while somebody has it.
@@ -103,24 +108,35 @@ impl Drop for Taken {
                 state.held = Some(own);
                 break;
             }
+            state.watch = None;
             drop(state);
             own.leave();
         }
         self.room.news.notify_all();
     }
 }
+/// A word that a card refused.
+struct Mark {
+    /// The number of the card, and what the word was for.
+    card: Vec<u8>,
+    kind: &'static str,
+    digest: Vec<u8>,
+    /// How many tries the card had left then.
+    left: u8,
+}
 pub struct Cards {
     room: Arc<Room>,
     /// Somebody has asked for one since the start.
     are_used: AtomicBool,
-    /// What marks the PINs that a card refused: a random number, and digests with it.
-    refused: Mutex<(Option<[u8; 16]>, Vec<Vec<u8>>)>,
+    /// What cards refused, and a random number that is in the digests.
+    refused: Mutex<(Option<[u8; 16]>, Vec<Mark>)>,
 }
 impl Default for Cards {
     fn default() -> Self {
         let state = State {
             held: Some(Held::default()),
             known: None,
+            watch: None,
             forget: false,
             life: None,
         };
@@ -162,23 +178,42 @@ impl Cards {
             state = own.unwrap_or_else(PoisonError::into_inner).0;
         }
     }
-    /// The card if nobody has it, or else what is known of it. Only when that is nothing, whoever
-    /// has it gets some time to find out.
+    /// The card if nobody has it, or else what is known of it, if it is still in the reader. Only
+    /// when nothing is known, whoever has it gets some time to find out.
     fn look(&self) -> std::result::Result<Taken, Option<Known>> {
         const PATIENCE: Duration = Duration::from_secs(10);
         let state = self.room.state();
         let own = self.room.news.wait_timeout_while(state, PATIENCE, |own| {
-            own.held.is_none() && own.known.is_none()
+            own.held.is_none() && own.known.is_none() && own.watch.is_none()
         });
         let mut state = own.unwrap_or_else(PoisonError::into_inner).0;
-        match state.held.take() {
-            Some(held) => Ok(self.taken(held)),
-            None => Err(state.known.clone()),
+        if let Some(held) = state.held.take() {
+            return Ok(self.taken(held));
         }
+        if let (Some(watch), Some(_)) = (state.watch.clone(), &state.known) {
+            // A reader can take its time.
+            drop(state);
+            let is_there = watch.holds();
+            state = self.room.state();
+            if !is_there && state.watch == Some(watch) {
+                state.known = None;
+            }
+        }
+        Err(state.known.clone())
     }
-    fn know(&self, own: Option<Known>) {
-        self.room.state().known = own;
+    fn know(&self, card: Option<(Known, Watch)>) {
+        let mut state = self.room.state();
+        (state.known, state.watch) = card.unzip();
+        drop(state);
         self.room.news.notify_all();
+    }
+    /// Whoever has the card lets go of it. What was known of one that is gone is over.
+    fn leaves(&self, is_there: bool) {
+        let mut state = self.room.state();
+        state.watch = None;
+        if !is_there {
+            state.known = None;
+        }
     }
     /// Let go of the card, or have whoever has it do so afterwards. Nobody waits for that.
     pub fn forget(&self) {
@@ -209,8 +244,8 @@ impl Cards {
         }
         Some(left)
     }
-    /// What marks a PIN of one kind for one card.
-    fn mark(&self, serial: &[u8], kind: &str, word: &[u8]) -> Result<Vec<u8>> {
+    /// What stands for a word of one kind for one card.
+    fn digest(&self, serial: &[u8], kind: &str, word: &[u8]) -> Result<Vec<u8>> {
         let mut own = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
         let salt = match own.0 {
             Some(salt) => salt,
@@ -221,16 +256,22 @@ impl Cards {
         };
         Ok(Hash::SHA256.of(&[&salt, serial, kind.as_bytes(), b":", word]))
     }
-    fn is_refused(&self, mark: &[u8]) -> bool {
+    fn is_refused(&self, digest: &[u8]) -> bool {
         let own = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-        own.1.iter().any(|own| own == mark)
+        own.1.iter().any(|own| own.digest == digest)
     }
-    fn tell(&self, mark: Vec<u8>, refused: bool) {
+    fn refuse(&self, mark: Mark) {
+        self.forgive(|own| own.digest == mark.digest);
         let mut own = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-        own.1.retain(|own| *own != mark);
-        if refused {
-            own.1.push(mark);
-        }
+        own.1.push(mark);
+    }
+    /// These words may be right now.
+    fn forgive(&self, which: impl Fn(&Mark) -> bool) {
+        let mut own = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        own.1.retain(|own| !which(own));
+    }
+    pub fn forgive_all(&self) {
+        self.forgive(|_| true);
     }
 }
 impl Held {
@@ -554,32 +595,49 @@ impl Asked<'_> {
         self.agent.word(self.client, &question)
     }
     /// Have the card take a PIN that somebody said. What it refused, it does not get again from a
-    /// program that speaks for the user and would say the same each time. A person can.
+    /// program that speaks for the user and would say the same each time, as long as the card has
+    /// no more tries left than after that. With more of them, somebody gave the right PIN since
+    /// then, or set another one.
     fn tried<T>(
         &self,
         card: &mut OpenPgp,
-        kind: &str,
+        kind: &'static str,
         word: &[u8],
         run: impl FnOnce(&mut OpenPgp) -> bu_card::Result<T>,
     ) -> Result<T> {
         let cards = &self.agent.cards;
-        let mark = cards.mark(&card.facts.name, kind, word)?;
-        if self.client.mode == crate::Mode::Loopback && cards.is_refused(&mark) {
-            return Err(not(fault::BAD_PIN).with("the card has refused it before"));
+        let at = match kind {
+            "Reset Code" => 1,
+            "Admin PIN" => 2,
+            _ => 0,
+        };
+        let left = card.count().map_err(said)?[at];
+        let name = card.facts.name.clone();
+        cards.forgive(|own| own.card == name && own.kind == kind && own.left < left);
+        let digest = cards.digest(&name, kind, word)?;
+        if self.client.mode == crate::Mode::Loopback && cards.is_refused(&digest) {
+            let why = "the card has refused it before. If it is right by now, this helps: gpgconf \
+                       --reload gpg-agent";
+            return Err(not(fault::BAD_PIN).with(why));
         }
         let done = run(card);
-        match done {
-            Ok(_) => cards.tell(mark, false),
-            Err(bu_card::Fault::Wrong(_)) => cards.tell(mark, true),
+        match &done {
+            Ok(_) => self.is_new(card, kind),
+            Err(bu_card::Fault::Wrong(now)) => cards.refuse(Mark {
+                card: name,
+                kind,
+                digest,
+                left: now.unwrap_or(left.saturating_sub(1)),
+            }),
             _ => {}
         }
         done.map_err(said)
     }
-    /// A new PIN counts, whatever was wrong before.
-    fn is_new(&self, card: &OpenPgp, kind: &str, word: &[u8]) -> Result<()> {
+    /// The card has all its tries again, and may have another PIN, whatever was wrong before.
+    fn is_new(&self, card: &OpenPgp, kind: &str) {
+        let name = &card.facts.name;
         let cards = &self.agent.cards;
-        cards.tell(cards.mark(&card.facts.name, kind, word)?, false);
-        Ok(())
+        cards.forgive(|own| own.card == *name && own.kind == kind);
     }
     fn about(card: &mut OpenPgp, pin: Pin) -> Result<String> {
         let first = match pin {
@@ -674,6 +732,7 @@ impl Agent {
             return Ok(());
         }
         if held.card.is_some() {
+            self.cards.leaves(is_there);
             held.leave();
             self.count_card();
         }
@@ -713,7 +772,8 @@ impl Agent {
     }
     /// The card is another one now, or has other keys.
     fn has(&self, card: &mut OpenPgp) {
-        self.cards.know(Some((card.facts.name.clone(), keys(card))));
+        let known = (card.facts.name.clone(), keys(card));
+        self.cards.know(Some((known, card.card.watch())));
         self.count_card();
     }
     fn count_card(&self) {
@@ -1072,6 +1132,7 @@ impl Talk {
             }
             "KILLSCD" => {
                 agent.cards.forget();
+                agent.cards.forgive_all();
                 agent.cards.are_used.store(false, Ordering::Relaxed);
                 return Ok(());
             }
@@ -1408,6 +1469,9 @@ impl Talk {
             return Err(not(fault::NO_PERMISSION).with("deny-admin is set"));
         }
         let own = card.raw(&raw).map_err(said);
+        // It can have changed or reset each PIN.
+        let name = &card.facts.name;
+        agent.cards.forgive(|own| own.card == *name);
         held.is_odd = true;
         data(client, &own?)
     }
@@ -1462,7 +1526,13 @@ impl Talk {
                 }
                 return Ok(());
             }
-            None if tag == 0xf9 => card.derive_raw(&own).map_err(said)?,
+            None if tag == 0xf9 => {
+                let done = card.derive_raw(&own);
+                // The PINs are those of a new card then.
+                let name = &card.facts.name;
+                agent.cards.forgive(|own| own.card == *name);
+                done.map_err(said)?;
+            }
             None if tag == 0x7f21 => card.set_certificate(Slot::Login, &own).map_err(said)?,
             // The fingerprint of someone who signs for the holder may be none.
             None if own.is_empty() && (0xca..=0xcc).contains(&tag) => {
@@ -1653,20 +1723,21 @@ fn password(
                 return Err(not(fault::BAD_PIN).with("this PIN is too short"));
             }
             let new = asked.new(card, prompt, pin, 1)?;
-            asked.tried(card, prompt, &old, |card| card.change(pin, &old, &new))?;
-            asked.is_new(card, prompt, &new)
+            asked.tried(card, prompt, &old, |card| card.change(pin, &old, &new))
         }
         (b"1", true) => {
             asked.pin(card, Pin::Admin)?;
             let new = asked.new(card, "PIN", Pin::Sign, 1)?;
             card.reset(None, &new).map_err(said)?;
-            asked.is_new(card, "PIN", &new)
+            asked.is_new(card, "PIN");
+            Ok(())
         }
         (_, true) => {
             asked.pin(card, Pin::Admin)?;
             let new = asked.new(card, "Reset Code", Pin::Admin, 0)?;
             card.set_code(&new).map_err(said)?;
-            asked.is_new(card, "Reset Code", &new)
+            asked.is_new(card, "Reset Code");
+            Ok(())
         }
         _ => {
             if left[1] == 0 {
@@ -1682,7 +1753,8 @@ fn password(
                 fault::BAD_PIN => not(fault::BAD_RESET_CODE),
                 _ => e,
             })?;
-            asked.is_new(card, "PIN", &new)
+            asked.is_new(card, "PIN");
+            Ok(())
         }
     }
 }

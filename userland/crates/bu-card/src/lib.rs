@@ -20,7 +20,7 @@ pub mod piv;
 mod tests;
 pub mod tlv;
 
-pub use command::Card;
+pub use command::{Card, Watch};
 pub use device::{named, readers, Reader};
 
 use std::{

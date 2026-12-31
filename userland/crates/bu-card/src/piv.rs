@@ -7,6 +7,7 @@ use super::{
 };
 use bu_cipher::der::Der;
 use bu_secret::Secret;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The name of the application without its version (part 1, section 2.2).
 const NAME: &[u8] = &[0xa0, 0, 0, 3, 8, 0, 0, 0x10, 0];
@@ -104,11 +105,27 @@ impl Public {
     }
 }
 
+/// Which card it is: its number, which its holder's object has (part 1, section 3.1.2). One without
+/// a number is the same as no other one, and as itself only until it starts again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Which {
+    number: Vec<u8>,
+    /// Which start of all it was, for one without a number.
+    start: Option<u64>,
+}
+impl Which {
+    fn new(number: Vec<u8>) -> Self {
+        static STARTS: AtomicU64 = AtomicU64::new(0);
+        let is_nameless = number.is_empty();
+        let start = is_nameless.then(|| STARTS.fetch_add(1, Ordering::Relaxed));
+        Self { number, start }
+    }
+}
+
 /// The chosen application of a card.
 pub struct Piv {
     pub card: Card,
-    /// The number of the card, which its holder's object has (part 1, section 3.1.2).
-    pub number: Vec<u8>,
+    pub which: Which,
 }
 impl Piv {
     pub fn choose(mut card: Card) -> std::result::Result<Self, (Card, Fault)> {
@@ -117,15 +134,20 @@ impl Piv {
         }
         let mut own = Self {
             card,
-            number: Vec::new(),
+            which: Which::new(Vec::new()),
         };
-        own.number = own.now().unwrap_or_default();
+        let number = own.now().unwrap_or_default();
+        own.which = Which::new(number);
         Ok(own)
     }
-    /// The number that the card has now. One without this object still has its keys.
+    /// The number that the card has now. One without this object still has its keys, and zeros
+    /// alone are no number.
     fn now(&mut self) -> Result<Vec<u8>> {
         match self.object(&[0x5f, 0xc1, 2]) {
-            Ok(raw) => Ok(find(&raw, 0x34).unwrap_or_default().to_vec()),
+            Ok(raw) => {
+                let own = find(&raw, 0x34).filter(|own| own.iter().any(|b| *b != 0));
+                Ok(own.unwrap_or_default().to_vec())
+            }
             Err(Fault::Missing | Fault::Unsupported | Fault::Status(_) | Fault::Locked) => {
                 Ok(Vec::new())
             }
@@ -134,7 +156,7 @@ impl Piv {
     }
     /// The number of the card as people read it.
     pub fn serial(&self) -> String {
-        self.number.iter().map(|b| format!("{b:02x}")).collect()
+        self.which.number.iter().map(|b| format!("{b:02x}")).collect()
     }
     /// The value of an object (section 3.1.2).
     fn object(&mut self, tag: &[u8]) -> Result<Vec<u8>> {
@@ -181,8 +203,12 @@ impl Piv {
         if !(6..=8).contains(&pin.len()) || !pin.iter().all(|b| (0x20..0x7f).contains(b)) {
             return Err(Fault::Broken("a PIN has six to eight digits"));
         }
-        // It is for this card alone.
-        if self.now()? != self.number {
+        // It is for this card alone. One without a number has to be there since its start.
+        let is_same = match self.now()? {
+            own if own.is_empty() => self.which.number.is_empty() && self.card.holds(),
+            own => own == self.which.number,
+        };
+        if !is_same {
             return Err(Fault::Gone);
         }
         if self.left()? == Some(0) {

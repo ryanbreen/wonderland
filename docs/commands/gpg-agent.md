@@ -104,11 +104,13 @@ The agent also speaks with cards for OpenPGP, which keep private keys and never 
 
 On Linux, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts.
 
-The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a few of them. When a program gives the PIN in your place, as gpg does with `--pinentry-mode loopback`, the agent sends the card nothing that it refused before. When you type it yourself, it counts again. A PIN is for one card: if another one is in the reader by the time you have typed it, that one does not get it. The agent keeps no PIN: the card remembers that it was right until it is taken out or `card-timeout` is over.
+The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a few of them. What you type for pinentry always goes to the card, and counts. With `--pinentry-mode loopback`, where gpg gives the PIN, the agent does not send the card one that it refused before, also if you typed it at the prompt of gpg. It does so again once the card has more tries left than after that, which means that somebody gave the right PIN, changed it, unblocked it, or reset the card, and it does so after `gpgconf --reload gpg-agent`.
+
+A PIN is for one card: if another one is in the reader by the time you have typed it, that one does not get it. The agent keeps no PIN: the card remembers that it was right until it is taken out or `card-timeout` is over.
 
 The login key of a card is for ssh without a line in *sshcontrol*. If it has one, that counts for it as for any other key.
 
-While you think about a PIN, a second ssh still gets the list of your keys, with those of the card. If it wants the card itself, it waits up to two minutes. A card that another program uses is waited for as well, for up to 20 seconds. SIGHUP does not wait: the card is let go of after the command that has it.
+While you think about a PIN, a second ssh still gets the list of your keys, with those of the card. Those of a card that was taken out by then are not in it. If it wants the card itself, it waits up to two minutes. A card that another program uses is waited for as well, for up to 20 seconds. The agent cannot ask then whether the card is still there, and lists the keys that it had last. SIGHUP does not wait: the card is let go of after the command that has it.
 
 A new key replaces one in a card only if the command names the old one, by its fingerprint, or by its keygrip where the card has no fingerprint. gpg does so with the one that it showed you in its question. In a command for the agent, such as SCD GENKEY, it is `--replaces=FINGERPRINT`. If the card has another key there by then, nothing changes. `--force` alone replaces no key.
 
@@ -235,7 +237,7 @@ These are accepted and have no effect here: `--scdaemon-program`, since the agen
 
 ## Signals
 
-SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the agent once the commands in progress are done, and at once the third time. SIGINT ends it at once.
+SIGHUP reads the options again, and forgets all passphrases and which PINs a card refused. SIGTERM ends the agent once the commands in progress are done, and at once the third time. SIGINT ends it at once.
 
 ## Environment
 

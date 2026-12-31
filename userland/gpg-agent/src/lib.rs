@@ -218,6 +218,7 @@ impl Agent {
         cache.clear();
         drop(cache);
         self.cards.forget();
+        self.cards.forgive_all();
         match self.start.settings() {
             Ok(set) => self.take(set),
             Err(why) => self.log(why),

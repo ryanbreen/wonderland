@@ -13,7 +13,7 @@ use std::{
     },
     path::Path,
     process::ExitCode,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -344,33 +344,25 @@ fn it_ends_with_its_home() {
 }
 
 /// An agent with a new card.
-fn with_card(name: &str) -> Lab {
+fn with_card(name: &str) -> (Lab, Arc<Mutex<Card>>) {
     let lab = Lab::new(name);
     // A socket has a short name.
     let place = lab.0 .0.join("card");
     let door = UnixListener::bind(&place).unwrap();
-    thread::spawn(move || {
-        let card = Mutex::new(Card::new());
-        loop {
-            let host = door.accept().unwrap().0;
-            let _ = Reader::new(Level::Long, 3072).serve(host, &card);
-        }
+    let card = Arc::new(Mutex::new(Card::new()));
+    let own = card.clone();
+    thread::spawn(move || loop {
+        let host = door.accept().unwrap().0;
+        let _ = Reader::new(Level::Long, 3072).serve(host, &own);
     });
     let set = format!("reader-port {}\n", place.display());
     fs::write(lab.0.path("scdaemon.conf"), set).unwrap();
     lab.answers("123456");
     fs::write(lab.0 .0.join("ask.admin"), "12345678").unwrap();
-    lab
+    (lab, card)
 }
-/// While the user thinks about a PIN, everyone else gets an answer, and so do signals.
-fn a_card_holds_nobody_up() {
-    let lab = with_card("busy");
-    let start = Instant::now();
-    let waits = |what: &str| {
-        assert!(start.elapsed() < Duration::from_secs(60), "{what}");
-        thread::sleep(Duration::from_millis(20));
-    };
-    // The first command starts the agent.
+/// A key for logins in the card. The first command starts the agent.
+fn makes_login(lab: &Lab) {
     lab.good("--card-status", b"");
     for line in [
         "SCD SETATTR KEY-ATTR 3 22 ed25519",
@@ -379,47 +371,95 @@ fn a_card_holds_nobody_up() {
         let own = lab.ask(line);
         assert!(own.iter().any(|own| own == "OK"), "{own:?}");
     }
+}
+/// What ssh asks the agent, and what that answers.
+fn ssh(lab: &Lab) -> UnixStream {
+    let socket = UnixStream::connect(lab.0.path("S.gpg-agent.ssh")).unwrap();
+    let time = Some(Duration::from_secs(60));
+    socket.set_read_timeout(time).unwrap();
+    socket
+}
+fn long(own: &[u8]) -> Vec<u8> {
+    [&(own.len() as u32).to_be_bytes()[..], own].concat()
+}
+fn ssh_says(mut socket: &UnixStream, raw: &[u8]) {
+    socket.write_all(&long(raw)).unwrap();
+}
+fn ssh_hears(mut socket: &UnixStream) -> Vec<u8> {
+    let mut size = [0; 4];
+    socket.read_exact(&mut size).unwrap();
+    let mut own = vec![0; u32::from_be_bytes(size) as usize];
+    socket.read_exact(&mut own).unwrap();
+    own
+}
+/// The keys for ssh, of which there is one or none.
+fn ssh_key(socket: &UnixStream) -> Option<Vec<u8>> {
+    ssh_says(socket, &[11]);
+    let own = ssh_hears(socket);
+    if own == [12, 0, 0, 0, 0] {
+        return None;
+    }
+    assert_eq!(own[..5], [12, 0, 0, 0, 1]);
+    let size = u32::from_be_bytes(own[5..9].try_into().unwrap()) as usize;
+    Some(own[9..9 + size].to_vec())
+}
+/// Somebody takes the card out while a question about it is open.
+fn a_card_that_is_gone_has_no_keys() {
+    let (lab, card) = with_card("gone");
+    makes_login(&lab);
+    let hold = lab.0 .0.join("ask.hold");
+    fs::write(&hold, "").unwrap();
+    lab.count();
+    let first = ssh(&lab);
+    let blob = ssh_key(&first).unwrap();
+    let sign = [&[13][..], &long(&blob), &long(b"a message"), &[0; 4]].concat();
+    ssh_says(&first, &sign);
+    let start = Instant::now();
+    while !lab.0 .0.join("ask.count").exists() {
+        assert!(start.elapsed() < Duration::from_secs(60), "no question");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(ssh_key(&ssh(&lab)), Some(blob.clone()));
+    card.lock().unwrap().out = true;
+    let start = Instant::now();
+    for _ in 0..2 {
+        assert_eq!(ssh_key(&ssh(&lab)), None);
+    }
+    assert!(start.elapsed() < Duration::from_secs(8), "nobody waits");
+    fs::remove_file(&hold).unwrap();
+    assert_eq!(ssh_hears(&first), [5]);
+    card.lock().unwrap().out = false;
+    assert_eq!(ssh_key(&first), Some(blob));
+}
+/// While the user thinks about a PIN, everyone else gets an answer, and so do signals.
+fn a_card_holds_nobody_up() {
+    let (lab, _) = with_card("busy");
+    let start = Instant::now();
+    let waits = |what: &str| {
+        assert!(start.elapsed() < Duration::from_secs(60), "{what}");
+        thread::sleep(Duration::from_millis(20));
+    };
+    makes_login(&lab);
     let number: i32 = lab.ask("GETINFO pid")[0][2..].parse().unwrap();
     let hold = lab.0 .0.join("ask.hold");
     fs::write(&hold, "").unwrap();
     lab.count();
 
-    let ssh = || {
-        let socket = UnixStream::connect(lab.0.path("S.gpg-agent.ssh")).unwrap();
-        let time = Some(Duration::from_secs(60));
-        socket.set_read_timeout(time).unwrap();
-        socket
-    };
-    let long = |own: &[u8]| [&(own.len() as u32).to_be_bytes()[..], own].concat();
-    let say = |mut socket: &UnixStream, raw: &[u8]| socket.write_all(&long(raw)).unwrap();
-    let heard = |mut socket: &UnixStream| {
-        let mut size = [0; 4];
-        socket.read_exact(&mut size).unwrap();
-        let mut own = vec![0; u32::from_be_bytes(size) as usize];
-        socket.read_exact(&mut own).unwrap();
-        own
-    };
-    let (first, second) = (ssh(), ssh());
-    let list = |socket: &UnixStream| {
-        say(socket, &[11]);
-        let own = heard(socket);
-        assert_eq!(own[..5], [12, 0, 0, 0, 1]);
-        let size = u32::from_be_bytes(own[5..9].try_into().unwrap()) as usize;
-        own[9..9 + size].to_vec()
-    };
+    let (first, second) = (ssh(&lab), ssh(&lab));
+    let list = |socket: &UnixStream| ssh_key(socket).unwrap();
     let blob = list(&first);
     let sign = [&[13][..], &long(&blob), &long(b"a message"), &[0; 4]].concat();
-    say(&first, &sign);
+    ssh_says(&first, &sign);
     while !lab.0 .0.join("ask.count").exists() {
         waits("no question");
     }
     // The question is open now. Another ssh finds the key, and its request waits.
     assert_eq!(list(&second), blob);
-    say(&second, &sign);
+    ssh_says(&second, &sign);
     bu_sys::signal::kill(number, bu_sys::signal::SIGHUP).unwrap();
     let is_there = || lab.ask("GETINFO pid")[0] == format!("D {number}");
     assert!(is_there());
-    assert_eq!(list(&ssh()), blob);
+    assert_eq!(list(&ssh(&lab)), blob);
     assert_eq!(lab.count(), 1);
     bu_sys::signal::kill(number, bu_sys::signal::SIGTERM).unwrap();
     // It takes nobody else in, and is done when these two are.
@@ -428,7 +468,7 @@ fn a_card_holds_nobody_up() {
     }
     fs::remove_file(&hold).unwrap();
     for socket in [&first, &second] {
-        assert_eq!(heard(socket)[0], 14);
+        assert_eq!(ssh_hears(socket)[0], 14);
     }
     // The card was let go of in between, so that it had to hear the PIN again.
     assert_eq!(lab.count(), 1);
@@ -438,7 +478,7 @@ fn a_card_holds_nobody_up() {
     }
 }
 fn a_card_has_the_keys() {
-    let lab = with_card("card");
+    let (lab, _) = with_card("card");
     let loose = "--batch --pinentry-mode loopback --passphrase= --quick-generate-key";
     lab.good(&format!("{loose} soft@example.org ed25519 sign"), b"");
     let seen = lab.good("--card-status --with-colons", b"");
@@ -509,8 +549,12 @@ fn main() -> ExitCode {
         _ => {}
     }
     let only = args.find(|own| !own.as_encoded_bytes().starts_with(b"-"));
-    let all: [(&str, fn()); 9] = [
+    let all: [(&str, fn()); 10] = [
         ("a_card_holds_nobody_up", a_card_holds_nobody_up),
+        (
+            "a_card_that_is_gone_has_no_keys",
+            a_card_that_is_gone_has_no_keys,
+        ),
         ("a_card_has_the_keys", a_card_has_the_keys),
         ("a_key_asks_at_each_use", a_key_asks_at_each_use),
         ("a_question_ends_by_itself", a_question_ends_by_itself),

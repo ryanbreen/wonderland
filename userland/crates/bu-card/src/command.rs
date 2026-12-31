@@ -1,6 +1,7 @@
 //! Commands to a card and their answers (ISO 7816-4, section 5.1).
 use super::{atr::Atr, block::MOST, tlv, Fault, Result};
 use bu_secret::Secret;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 
 /// A way to one card.
 pub trait Link: Send {
@@ -18,12 +19,39 @@ pub trait Link: Send {
     fn exchange(&mut self, command: &[u8]) -> Result<Secret>;
 }
 
+/// The way, for whoever has the card and for those who ask whether it is there.
+type Shared = Mutex<Box<dyn Link>>;
+
+/// Asks for a card that somebody else has.
+#[derive(Clone)]
+pub struct Watch(Weak<Shared>);
+impl Watch {
+    /// Whether the card is still in its reader, and the same as before. One that works on a command
+    /// is, and nobody waits for that.
+    pub fn holds(&self) -> bool {
+        let Some(link) = self.0.upgrade() else {
+            return false;
+        };
+        let holds = match link.try_lock() {
+            Ok(mut own) => own.holds().unwrap_or(false),
+            Err(TryLockError::WouldBlock) => true,
+            Err(TryLockError::Poisoned(own)) => own.into_inner().holds().unwrap_or(false),
+        };
+        holds
+    }
+}
+impl PartialEq for Watch {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
 /// The four bytes that begin a command.
 pub type Head = [u8; 4];
 
 /// A card that has power.
 pub struct Card {
-    link: Box<dyn Link>,
+    link: Arc<Shared>,
     /// The name of its reader.
     pub reader: String,
     pub atr: Vec<u8>,
@@ -36,7 +64,7 @@ impl Card {
     pub fn start(mut link: Box<dyn Link>, reader: String) -> Result<Self> {
         let atr = link.start()?;
         let mut own = Self {
-            link,
+            link: Arc::new(Mutex::new(link)),
             reader,
             long: None,
             parts: true,
@@ -45,6 +73,12 @@ impl Card {
         own.knows(atr.history(), None);
         own.atr = atr.raw;
         Ok(own)
+    }
+    fn link(&self) -> MutexGuard<'_, Box<dyn Link>> {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    pub fn watch(&self) -> Watch {
+        Watch(Arc::downgrade(&self.link))
     }
     /// What the historical bytes say about lengths: a list of a nibble for the kind and one for the
     /// length, where 73 has three bytes, and the last of these is about commands.
@@ -61,7 +95,7 @@ impl Card {
             };
             if let (7, Some(able)) = (head >> 4, data.get(2)) {
                 self.parts = able & 0x80 != 0;
-                if able & 0x40 != 0 && self.link.long() {
+                if able & 0x40 != 0 && self.link().long() {
                     self.long = Some(room.and_then(lengths).unwrap_or([2048, 2048]));
                 }
             }
@@ -70,14 +104,15 @@ impl Card {
     }
     /// Whether the card is the same as before, and has its power still.
     pub fn holds(&mut self) -> bool {
-        self.link.holds().unwrap_or(false)
+        self.link().holds().unwrap_or(false)
     }
     pub fn stop(&mut self) {
-        self.link.stop();
+        self.link().stop();
     }
     /// Begin again.
     pub fn restart(&mut self) -> Result<()> {
-        self.atr = self.link.start()?.raw;
+        let own = self.link().start()?;
+        self.atr = own.raw;
         Ok(())
     }
     /// The longest answer without a second command for more of it.
@@ -100,7 +135,7 @@ impl Card {
         // An answer that is longer than a short command can have comes in several.
         match long {
             Some([command, answer])
-                if !fits && data.len() + 9 <= command && !(self.parts && self.link.doubts()) =>
+                if !fits && data.len() + 9 <= command && !(self.parts && self.link().doubts()) =>
             {
                 self.whole(head, data, most.min(answer), true)
             }
@@ -163,7 +198,7 @@ impl Card {
                 }
             }
         }
-        let mut answer = self.link.exchange(&out)?;
+        let mut answer = self.link().exchange(&out)?;
         let Some((rest, status)) = answer.split_last_chunk::<2>() else {
             return Err(Fault::Broken("the card's answer has no status"));
         };
@@ -215,6 +250,6 @@ pub fn fault(status: u16) -> Fault {
 }
 impl Drop for Card {
     fn drop(&mut self) {
-        self.link.stop();
+        self.link().stop();
     }
 }

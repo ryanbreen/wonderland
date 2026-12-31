@@ -66,6 +66,18 @@ impl Piv {
         self.objects
             .insert(vec![0x5f, 0xc1, 2], holder.concat());
     }
+    /// A card whose maker gave it no number.
+    pub fn nameless(&mut self) {
+        self.objects.remove(&[0x5f, 0xc1, 2][..]);
+    }
+    /// Another PIN of six digits, for which nobody was wrong yet.
+    pub fn pin(&mut self, digits: &[u8; 6]) {
+        self.pin = Pin::new(&[&digits[..], &[0xff; 2]].concat(), 3);
+    }
+    /// How often someone may still be wrong about the PIN.
+    pub fn left(&self) -> u8 {
+        self.pin.left
+    }
     /// A key that a file holds, or a new one of "rsa1024", "rsa2048", "rsa3072", "p256", or "p384",
     /// with a certificate that it signs itself.
     pub fn add(&mut self, slot: u8, kind: &str, title: &str) -> io::Result<()> {

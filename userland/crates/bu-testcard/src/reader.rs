@@ -62,6 +62,8 @@ pub struct Reader {
     message: usize,
     /// Whether there is a card in it.
     pub full: bool,
+    /// Whether it had none at the last message.
+    empty: bool,
     pub block: Block,
     waits: Vec<u8>,
     on: bool,
@@ -75,6 +77,7 @@ impl Reader {
             level,
             message,
             full: true,
+            empty: false,
             block: Block::new(),
             waits: Vec::new(),
             on: false,
@@ -119,9 +122,9 @@ impl Reader {
         last: u8,
         data: &[u8],
     ) -> Vec<u8> {
-        let state = match (self.full, self.on) {
-            (false, _) => 2,
-            (true, false) => 1,
+        let state = match (self.empty, self.on) {
+            (true, _) => 2,
+            (false, false) => 1,
             _ => 0,
         };
         let size = (data.len() as u32).to_le_bytes();
@@ -136,10 +139,15 @@ impl Reader {
             0x61 | 0x6c => PARAMETERS,
             _ => STATUS,
         };
+        let is_out = held(card).out;
+        if is_out {
+            self.on = false;
+        }
+        self.empty = is_out || !self.full;
         if head[5] != 0 {
             return self.message(head, kind, FAILED, 5, 0, &[]);
         }
-        if head[0] != 0x65 && !self.full {
+        if head[0] != 0x65 && self.empty {
             return self.message(head, kind, FAILED, MUTE, 0, &[]);
         }
         match head[0] {
