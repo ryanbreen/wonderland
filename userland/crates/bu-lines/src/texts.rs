@@ -25,6 +25,7 @@ const MANY_FOR_FORMAT: &str = "E767: Too many arguments for printf()";
 const MIXED_FORMAT: &str = "E1500: Cannot mix positional and non-positional arguments:";
 const NOT_A_FORMAT: &str = "E1505: Invalid format specifier:";
 const TOO_WIDE: &str = "E1510: Value too large:";
+pub(crate) const MISTYPED: &str = "E1012: Type mismatch; %s";
 const NO_STRIDE: &str = "E726: Stride is zero";
 const START_PAST: &str = "E727: Start past end";
 /// The most items that a function makes by itself.
@@ -43,6 +44,18 @@ pub(crate) fn about(what: impl AsRef<[u8]>, error: &'static str) -> &'static str
 }
 pub(crate) fn what_about() -> Option<Vec<u8>> {
     ABOUT.take()
+}
+/// Fail if new items have another type than Vim9 script declared for those of a list or a
+/// dictionary. Measured: these functions ask that in the older language too.
+pub(crate) fn accepts<'v, T: Default + super::value::Items>(
+    holder: &super::value::Shared<T>,
+    new: impl IntoIterator<Item = &'v Value>,
+) -> Result<()> {
+    let Some((want, have)) = holder.refuses(new) else {
+        return Ok(());
+    };
+    let text = format!("expected {} but got {}", want.name(), have.name());
+    Err(about(text, MISTYPED))
 }
 /// Fail for an argument of the wrong kind, where the message names the function.
 fn blamed(name: &[u8], error: &'static str) -> &'static str {
@@ -1291,6 +1304,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
             b"add" => match &given[0] {
                 Value::List(list) => {
                     list.allows(Change::Items)?;
+                    accepts(&**list, [&given[1]])?;
                     list.takes([&given[1]]);
                     list.items.borrow_mut().push(given[1].clone());
                     given[0].clone()
@@ -1318,6 +1332,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                 Value::List(list) => {
                     list.allows(Change::Items)?;
                     let place = gap(number_at(given, 2, 0)?, list.items.borrow().len())?;
+                    accepts(&**list, [&given[1]])?;
                     list.takes([&given[1]]);
                     list.items.borrow_mut().insert(place, given[1].clone());
                     list.moved(place, 0, 1);
@@ -1339,6 +1354,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                             return Err(LONG_RANGE);
                         }
                         let place = gap(number_at(given, 2, length as i64)?, length)?;
+                        accepts(&**list, &more)?;
                         list.moved(place, 0, more.len());
                         list.takes(&more);
                         list.items.borrow_mut().splice(place..place, more);
@@ -1355,6 +1371,7 @@ fn of_lists(name: &[u8], given: &[Value]) -> Option<Result<Value>> {
                         }
                         // It can be the same dictionary.
                         let more = more.items.borrow().clone();
+                        accepts(&**dict, more.values())?;
                         for (key, value) in more {
                             let there = dict.items.borrow().contains_key(&key);
                             match &how[..] {

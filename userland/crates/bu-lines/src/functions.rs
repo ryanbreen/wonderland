@@ -41,7 +41,7 @@ const COLON: &str = "E884: Function name cannot contain a colon:";
 const NO_PARENTHESES: &str = "E107: Missing parentheses:";
 const TOP_CLOSURE: &str = "E932: Closure function should not be at top level:";
 const OTHER_FILE: &str = "E746: Function name does not match script file name:";
-const ONLY_NAME_FIXED: &str = "E1122: Variable is locked:";
+pub(crate) const ONLY_NAME_FIXED: &str = "E1122: Variable is locked:";
 const FUNCTION_THERE: &str = "E705: Variable name conflicts with existing function:";
 const NO_REMOVAL: &str = "E795: Cannot delete variable";
 const NOT_DEFERRED: &str = "E193: defer not inside a function";
@@ -609,6 +609,10 @@ impl Editor {
     }
     /// :lockvar and :const, and :unlockvar.
     pub(crate) fn lock_variable(&mut self, name: &[u8], on: bool, depth: usize) -> Result<()> {
+        if let Some(var) = self.var_named(name) {
+            let plain = name.strip_prefix(b"s:").unwrap_or(name);
+            return self.lock_slot(&var.slot, plain, on, depth);
+        }
         let there = self.place_of_variable(name);
         if let Some((scope, b"")) = there {
             return Value::Dict(scope).lock(on, depth);
@@ -692,6 +696,9 @@ impl Editor {
             return Err(MORE_TEXT);
         }
         let Some(last) = target.steps.last() else {
+            if let Some(var) = self.var_named(&target.name) {
+                return Ok(self.keeps_var(&var).into());
+            }
             let Some(value) = self.variable(&target.name) else {
                 return Ok(-1);
             };
@@ -723,7 +730,10 @@ impl Editor {
 
     /// What holds the last item of a target, for a command that changes it or takes it away.
     pub(crate) fn holder(&mut self, target: &Target) -> Result<Value> {
-        let whole = self.variable_or_loaded(&target.name, &mut io::sink())?;
+        let whole = match self.var_named(&target.name) {
+            Some(var) => Some(var.value()),
+            None => self.variable_or_loaded(&target.name, &mut io::sink())?,
+        };
         let mut value = whole.ok_or_else(|| self.blame(&target.name, UNDEFINED))?;
         for (at, step) in target.steps[..target.steps.len() - 1].iter().enumerate() {
             let Step::Item(key) = step else {
@@ -1148,6 +1158,7 @@ impl Editor {
         if let Body::Nine(closure) = &function.body {
             return self.run_closure(closure, given, out);
         }
+        super::value::walk_step()?;
         if self.speaks_new() {
             let before = self.speak(None);
             let result = self.run_over(function, given, own, lines, out);
@@ -1294,12 +1305,7 @@ impl Editor {
                 // It is called with the dictionary that it was found in, as it would be now.
                 match self.holder(&target)? {
                     Value::Dict(own) if self.is_of_dict(&callee) => {
-                        Value::Function(Rc::new(Callee {
-                            own: Some(own),
-                            loose: true,
-                            boxed: callee.boxed || self.sandboxes > 0,
-                            ..(*callee).clone()
-                        }))
+                        Value::Function(Rc::new(callee.found_in(own, self.sandboxes > 0)))
                     }
                     _ => Value::Function(callee),
                 }

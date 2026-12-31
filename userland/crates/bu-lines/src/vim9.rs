@@ -53,7 +53,11 @@ pub(crate) struct Nine {
     /// The names of each script by its number.
     scripts: HashMap<usize, Rc<Scope>>,
     /// The variables that files of autoload export, by their whole names.
-    exports: HashMap<Vec<u8>, Slot>,
+    exports: HashMap<Vec<u8>, Rc<scopes::Var>>,
+    /// The variables of scripts that :lockvar keeps as they are, by their places.
+    locked: HashMap<*const RefCell<Value>, Locked>,
+    /// The type of the items that map() makes for what is called now.
+    pub maps: Option<Rc<Type>>,
     /// Whether the next command is one of the editor, and is not looked at again.
     pub pass: bool,
     /// A function that waits while a modifier in front of one of its commands does its part.
@@ -75,6 +79,15 @@ pub(crate) struct Nine {
     pub texts: bool,
     /// Where :redir went before a function had it go to a variable of its own.
     pub redirected: Option<crate::redirect::Redirect>,
+}
+
+/// A variable that :lockvar keeps as it is.
+#[derive(Debug)]
+struct Locked {
+    slot: Slot,
+    name: Vec<u8>,
+    /// Whether that is only the variable, and not its value: with a depth of 0.
+    alone: bool,
 }
 
 /// How many bytes the calls of functions can take of the stack. A program has 8 MB, and the
@@ -123,25 +136,36 @@ pub(crate) fn def_of(function: &Function) -> Option<&Rc<Def>> {
         _ => None,
     }
 }
-/// A function as the editor keeps it.
-fn function_of(def: &Rc<Def>, outer: Rc<[Slot]>, this: Option<Value>) -> Rc<Function> {
+/// A function as the editor keeps it. All that can run later is made here, and has the mark of
+/// the sandbox if that is around it now, or if what it is made of has it. `call_def` puts the
+/// mark back in force before the function takes its first step, whoever calls it.
+fn function_of(
+    editor: &Editor,
+    def: &Rc<Def>,
+    outer: Rc<[Slot]>,
+    this: Option<Value>,
+) -> Rc<Function> {
+    let boxed = def.boxed || editor.is_boxed();
     Rc::new(Function {
         script: def.scope.script,
         more: true,
+        boxed,
         body: Body::Nine(Rc::new(Closure {
             def: def.clone(),
             outer,
             this,
+            boxed,
         })),
         ..Function::named(&def.name)
     })
 }
 /// The same as a value.
-fn value_of(def: &Rc<Def>, outer: Rc<[Slot]>, this: Option<Value>) -> Value {
+fn value_of(editor: &Editor, def: &Rc<Def>, outer: Rc<[Slot]>, this: Option<Value>) -> Value {
+    let function = function_of(editor, def, outer, this);
     Value::Function(Rc::new(Callee {
-        boxed: false,
+        boxed: function.boxed,
         name: def.name.to_vec(),
-        function: Some(function_of(def, outer, this)),
+        function: Some(function),
         given: Vec::new(),
         own: None,
         loose: false,
@@ -184,11 +208,10 @@ pub(crate) fn type_name(editor: &Editor, value: &Value) -> String {
     let function = match value {
         Value::Function(callee) if callee.function.is_none() => {
             let function = editor.functions.get(&callee.name).cloned();
-            function.map(|function| Callee {
-                function: Some(function),
-                name: callee.name.clone(),
-                given: callee.given.clone(),
-                ..(*no_function()).clone()
+            function.map(|function| {
+                let mut callee = (**callee).clone();
+                callee.function = Some(function);
+                callee
             })
         }
         _ => None,
@@ -291,8 +314,75 @@ impl Editor {
             _ => None,
         }
     }
+    /// :lockvar and :unlockvar for a variable of a script. This is when the command runs, and
+    /// all that gives a variable a value asks `slot_is_free` when it runs: what is made of a
+    /// script before that knows nothing of a lock.
+    pub(crate) fn lock_slot(
+        &mut self,
+        slot: &Slot,
+        name: &[u8],
+        on: bool,
+        depth: usize,
+    ) -> crate::Result<()> {
+        let value = slot.borrow().clone();
+        value.lock(on, depth)?;
+        let locked = &mut self.nine.locked;
+        if !on {
+            locked.remove(&Rc::as_ptr(slot));
+            return Ok(());
+        }
+        if locked.len().is_power_of_two() {
+            // Those of blocks that are over.
+            locked.retain(|_, one| Rc::strong_count(&one.slot) > 1);
+        }
+        let one = Locked {
+            slot: slot.clone(),
+            name: name.to_vec(),
+            alone: depth == 0,
+        };
+        locked.insert(Rc::as_ptr(slot), one);
+        Ok(())
+    }
+    /// Fail if :lockvar keeps a variable of a script. A message has the name that the command
+    /// has for it, or that of the lock.
+    pub(crate) fn slot_is_free(
+        &mut self,
+        slot: &Slot,
+        loose: bool,
+        name: Option<&[u8]>,
+    ) -> crate::Result<()> {
+        if self.nine.locked.is_empty() {
+            return Ok(());
+        }
+        let Some(one) = self.nine.locked.get(&Rc::as_ptr(slot)) else {
+            return Ok(());
+        };
+        let (name, alone) = (name.unwrap_or(&one.name).to_vec(), one.alone);
+        match alone {
+            // Measured: a function does not mind a lock of the variable alone.
+            true if !loose => Ok(()),
+            true => Err(self.blame(&name, crate::functions::ONLY_NAME_FIXED)),
+            false => Err(self.blame(&name, crate::value::FIXED)),
+        }
+    }
+    /// Whether a variable of a script stays as it is.
+    pub(crate) fn keeps_var(&self, var: &scopes::Var) -> bool {
+        var.hold.get() != scopes::Hold::Free
+            || self.nine.locked.contains_key(&Rc::as_ptr(&var.slot))
+            || var.slot.borrow().is_locked()
+    }
+    /// The variable of this language that a command means with a name.
+    pub(crate) fn var_named(&self, name: &[u8]) -> Option<Rc<scopes::Var>> {
+        if let Some(own) = name.strip_prefix(b"s:") {
+            return self.script_slot(self.script, own);
+        }
+        match self.nine.active.as_ref()?.find(name) {
+            Some(Entry::Var(var)) => Some(var),
+            _ => None,
+        }
+    }
     /// The variable of a file of autoload that has a whole name.
-    pub(crate) fn exported_slot(&self, name: &[u8]) -> Option<Slot> {
+    pub(crate) fn exported_var(&self, name: &[u8]) -> Option<Rc<scopes::Var>> {
         let name = name.strip_prefix(b"g:").unwrap_or(name);
         self.nine.exports.get(name).cloned()
     }

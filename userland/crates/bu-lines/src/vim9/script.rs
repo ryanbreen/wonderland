@@ -190,6 +190,18 @@ impl Compiler<'_> {
             _ => word_length(self.rest()),
         };
         self.go(count);
+        // Measured: these are refused in the sandbox, and so nothing of them comes out of it.
+        let outside = matches!(
+            word,
+            "{" | "class" | "abstract" | "interface" | "enum" | "type" | "import" | "vim9script"
+        );
+        if outside && self.editor.is_boxed() {
+            let text = shown(self.text_at(start));
+            let error = self.fail::<()>(format!("E48: Not allowed in sandbox: {text}"));
+            return error
+                .map(|()| Flow::Next)
+                .map_err(|error| self.wrong(error, word.as_bytes()));
+        }
         let flow = match word {
             "if" => return self.if_now(),
             "while" => return self.while_now(),
@@ -531,16 +543,24 @@ impl Compiler<'_> {
         let body = self.at;
         self.editor.trying += 1;
         let before = self.editor.caught.clone();
-        let result = self.try_parts(ends, body);
+        let result = self.try_parts(ends, body, before.as_ref());
         self.editor.trying = self.editor.trying.saturating_sub(1);
         self.editor.caught = before;
         result
     }
-    fn try_parts(&mut self, ends: &[&str], body: Place) -> Result<Flow> {
+    fn try_parts(
+        &mut self,
+        ends: &[&str],
+        body: Place,
+        before: Option<&crate::script::Thrown>,
+    ) -> Result<Flow> {
         let mut result = self.block_now(ends);
         let mut thrown = None;
         let mut here = body;
         let mut last = false;
+        // What ends the script after :finally, and whether a :catch with a wrong pattern makes
+        // those after it go by. Measured.
+        let (mut stops, mut goes_by) = (None, false);
         loop {
             match result {
                 Err(THROWN) if thrown.is_none() => {
@@ -548,7 +568,12 @@ impl Compiler<'_> {
                     self.at = here;
                     self.over(ends).map_err(|error| self.wrong(error, b""))?;
                 }
-                Err(error) if error != THROWN => return Err(error),
+                Err(error) if error != THROWN => {
+                    stops = Some(error);
+                    self.at = here;
+                    self.over(ends).map_err(|error| self.wrong(error, b""))?;
+                    result = Ok(Flow::Next);
+                }
                 Ok(Flow::Next) => {}
                 _ => {
                     self.at = here;
@@ -574,10 +599,12 @@ impl Compiler<'_> {
                 self.end_now(word)?;
                 here = self.at;
                 let ended = std::mem::take(&mut self.editor.ended);
+                self.editor.caught = before.cloned();
                 match self.block_now(ends) {
                     Ok(Flow::Next) => {
                         self.editor.ended |= ended;
-                        if result.is_ok_and(|flow| flow != Flow::Next) || thrown.is_some() {
+                        let waits = thrown.is_some() || stops.is_some();
+                        if result.is_ok_and(|flow| flow != Flow::Next) || waits {
                             // It is behind the commands, and what waited comes now.
                             let word = self.go_over_word().unwrap_or("endtry");
                             self.end_now(word)?;
@@ -591,19 +618,36 @@ impl Compiler<'_> {
                 }
                 continue;
             }
+            let text = self.rest().trim_ascii_start().to_vec();
             let pattern = self
                 .catch_pattern()
                 .and_then(|pattern| self.ends().map(|()| pattern));
-            let pattern = pattern.map_err(|error| self.wrong(error, b"catch"))?;
-            here = self.at;
-            let caught = match (&thrown, pattern) {
-                (None, _) => false,
-                (Some(_), None) => true,
-                (Some(thrown), Some(pattern)) => {
-                    let text = thrown.text.clone();
-                    self.editor.matches(&text, &pattern, false)?
+            let looks = thrown.as_ref().filter(|_| !goes_by && stops.is_none());
+            let caught = match (looks, pattern) {
+                (_, Err(error)) => {
+                    self.go(self.rest().len());
+                    Err(error)
+                }
+                (None, _) => Ok(false),
+                (Some(_), Ok(None)) => Ok(true),
+                (Some(thrown), Ok(Some(pattern))) => {
+                    let found = self.editor.matches(&thrown.text, &pattern, false);
+                    found.or_else(|_| {
+                        let text = shown(text.get(1..).unwrap_or_default());
+                        self.fail(format!("E475: Invalid argument: {text}"))
+                    })
                 }
             };
+            here = self.at;
+            let caught = caught.unwrap_or_else(|error| {
+                let error = self.wrong(error, b"catch");
+                goes_by = true;
+                match self.editor.thrown.take().filter(|_| error == THROWN) {
+                    Some(new) => thrown = Some(new),
+                    None => stops = Some(error),
+                }
+                false
+            });
             if caught {
                 self.editor.caught = thrown.take();
                 result = self.block_now(ends);
@@ -621,6 +665,9 @@ impl Compiler<'_> {
                     result = Ok(Flow::Next);
                 }
             }
+        }
+        if let (Some(error), Ok(Flow::Next)) = (stops, result) {
+            return Err(error);
         }
         if let Some(thrown) = thrown {
             self.editor.thrown = Some(thrown);
@@ -690,6 +737,8 @@ impl Compiler<'_> {
             return Ok(());
         }
         let slot = slot.unwrap_or_else(|| self.scope.slot(name, value));
+        // One that was there before the script was read again is a new one now.
+        self.editor.nine.locked.remove(&Rc::as_ptr(&slot));
         self.scope.add(name, Entry::Var(Var::new(slot, kind, hold)));
         Ok(())
     }
@@ -835,6 +884,7 @@ impl Compiler<'_> {
             scope: self.scope.clone(),
             class: self.class.clone(),
             fixed,
+            boxed: self.boxed,
             state: RefCell::new(State::Waits),
             exported: Cell::new(false),
         }))
@@ -929,10 +979,9 @@ impl Compiler<'_> {
             return self.fail_here("E1173: Text found after enddef: ");
         }
         self.ends()?;
-        let function = super::function_of(&def, Rc::default(), None);
+        let function = super::function_of(self.editor, &def, Rc::default(), None);
         let mut function = (*function).clone();
         function.read = self.editor.reading;
-        function.boxed = self.editor.is_boxed();
         self.editor.functions.insert(whole, Rc::new(function));
         if !global && self.scope.new {
             self.scope.add(&short, Entry::Function(def));
@@ -1038,7 +1087,7 @@ impl Compiler<'_> {
                     var.exported.set(true);
                     if let Some(prefix) = &prefix {
                         let whole = [&prefix[..], name].concat();
-                        self.editor.nine.exports.insert(whole, var.slot.clone());
+                        self.editor.nine.exports.insert(whole, var.clone());
                     }
                 }
                 Entry::Function(def) => def.exported.set(true),
@@ -1326,6 +1375,12 @@ impl Editor {
         }
         if is_command(word, "vim9script", 5) {
             *next = None;
+            if self.is_boxed() {
+                // Measured: a script of this language is not read in the sandbox.
+                self.detail = b"vim9script".to_vec();
+                let error = self.caught_error("E48: Not allowed in sandbox:", b"vim9script");
+                return Some(Err(error));
+            }
             return Some(self.begin_new(args, out));
         }
         if is_command(word, "defcompile", 4) {
@@ -1334,6 +1389,10 @@ impl Editor {
         }
         if is_command(word, "disassemble", 4) {
             let name = bar(args, next);
+            if self.is_boxed() {
+                self.detail = text.to_vec();
+                return Some(Err("E48: Not allowed in sandbox:"));
+            }
             return Some(self.disassemble(name, out));
         }
         if is_command(word, "import", 3) {

@@ -236,7 +236,8 @@ pub(crate) enum What {
     /// behind what is there.
     Redirect(Option<(Goal, bool)>),
     Unlet(Vec<(Target, bool)>),
-    Lock(Goal, bool, usize),
+    /// Whether it locks, how deep, and the name of the variable.
+    Lock(Goal, bool, usize, Vec<u8>),
     Nothing,
 }
 
@@ -289,6 +290,8 @@ pub(crate) struct Def {
     pub scope: Rc<Scope>,
     pub class: Option<Rc<Class>>,
     pub fixed: bool,
+    /// Whether a script of the sandbox made it, so that it runs there whoever calls it.
+    pub boxed: bool,
     pub state: RefCell<State>,
     pub exported: Cell<bool>,
 }
@@ -307,4 +310,6 @@ pub(crate) struct Closure {
     pub def: Rc<Def>,
     pub outer: Rc<[Slot]>,
     pub this: Option<Value>,
+    /// Whether it runs in the sandbox, because it or its function was made there.
+    pub boxed: bool,
 }

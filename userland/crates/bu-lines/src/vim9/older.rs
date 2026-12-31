@@ -1,7 +1,6 @@
 //! What the older language sees of the names of a script of this one: Vim's reference manual,
 //! vim9.txt, vim9-access-modes and :import.
 use super::{
-    code::Def,
     scopes::{Entry, Hold, Import},
     types::{Fit, Type},
 };
@@ -30,7 +29,7 @@ impl Editor {
             };
         }
         if name.contains(&b'#') {
-            return self.exported_slot(name).map(|slot| slot.borrow().clone());
+            return self.exported_var(name).map(|var| var.value());
         }
         None
     }
@@ -54,7 +53,9 @@ impl Editor {
         for (name, entry) in scope.names.borrow().iter() {
             let value = match entry {
                 Entry::Var(var) if var.exported.get() => var.value(),
-                Entry::Function(def) if def.exported.get() => as_value(def),
+                Entry::Function(def) if def.exported.get() => {
+                    super::value_of(self, def, Rc::default(), None)
+                }
                 Entry::Class(class, true) => Value::Class(Some(class.clone())),
                 _ => continue,
             };
@@ -78,7 +79,8 @@ impl Editor {
                 return Some(Err(self.blame(own, "E46: Cannot change read-only variable")));
             }
             let kind = var.kind.borrow().clone();
-            if let Err(error) = self.fits_type(&kind, value) {
+            let may = self.slot_is_free(&var.slot, true, Some(name));
+            if let Err(error) = may.and_then(|()| self.fits_type(&kind, value)) {
                 return Some(Err(error));
             }
             if writes {
@@ -86,9 +88,15 @@ impl Editor {
             }
             return Some(Ok(()));
         }
-        let slot = self.exported_slot(name).filter(|_| name.contains(&b'#'))?;
+        let var = self.exported_var(name).filter(|_| name.contains(&b'#'))?;
+        if var.hold.get() != Hold::Free {
+            return Some(Err(self.blame(name, crate::value::FIXED)));
+        }
+        if let Err(error) = self.slot_is_free(&var.slot, true, Some(name)) {
+            return Some(Err(error));
+        }
         if writes {
-            drop(slot.replace(value.clone()));
+            drop(var.slot.replace(value.clone()));
         }
         Some(Ok(()))
     }
@@ -100,7 +108,4 @@ impl Editor {
         self.detail = text.into_bytes();
         Err(WHOLE)
     }
-}
-fn as_value(def: &Rc<Def>) -> Value {
-    super::value_of(def, Rc::default(), None)
 }

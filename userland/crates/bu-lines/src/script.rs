@@ -725,7 +725,7 @@ impl Editor {
                     return Err(NO_TRY_FINALLY);
                 };
                 let live = branch.live;
-                let Kind::Try { stage, .. } = &mut branch.kind else {
+                let Kind::Try { stage, before, .. } = &mut branch.kind else {
                     return Err(branch.missing());
                 };
                 if *stage == Stage::Finally {
@@ -733,6 +733,10 @@ impl Editor {
                 }
                 *stage = Stage::Finally;
                 branch.runs = live;
+                if live {
+                    // Measured: what was caught is over when :finally comes.
+                    self.caught.clone_from(before);
+                }
             }
             Word::EndTry => {
                 *next = self.alone(args)?;
@@ -1030,7 +1034,17 @@ impl Editor {
             Some(thrown) if pattern.is_empty() => Some(thrown),
             Some(thrown) => match self.matches(&thrown.text, pattern, false) {
                 Ok(found) => found.then_some(thrown),
-                Err(_) => return Err(self.blame(&args[1..], WRONG_ARGUMENT)),
+                Err(_) => {
+                    // Measured: this is thrown then, and no other :catch here takes it.
+                    if let Some(Branch {
+                        kind: Kind::Try { stage, .. },
+                        ..
+                    }) = self.branches.last_mut()
+                    {
+                        *stage = Stage::Catch;
+                    }
+                    return Err(self.blame(&args[1..], WRONG_ARGUMENT));
+                }
             },
             _ => None,
         };
@@ -1669,6 +1683,10 @@ impl Editor {
                     (Place::Variable(target), super::value::FIXED | super::value::CONSTANT) => {
                         self.blame(&target.name, error)
                     }
+                    (_, super::texts::MISTYPED) => {
+                        self.detail = super::texts::what_about().unwrap_or_default();
+                        error
+                    }
                     _ => error,
                 })?;
                 return match turn {
@@ -1691,7 +1709,7 @@ impl Editor {
                 use std::os::unix::ffi::OsStrExt;
                 self.trusted()?;
                 let text = value.text()?;
-                if name.is_empty() || text.contains(&0) {
+                if !is_environment_name(name) || text.contains(&0) {
                     return Err(self.blame(name, super::settings::INVALID));
                 }
                 if turn == Turn::Checks {
@@ -1705,6 +1723,15 @@ impl Editor {
                 Ok(())
             }
         }
+    }
+    /// Take a variable of the environment away. What can't be the name of one is no name.
+    pub(crate) fn unset(&mut self, name: &[u8]) -> Result<()> {
+        use std::os::unix::ffi::OsStrExt;
+        if !is_environment_name(name) {
+            return Err(self.blame(&[b"$", name].concat(), WRONG_ARGUMENT));
+        }
+        std::env::remove_var(std::ffi::OsStr::from_bytes(name));
+        Ok(())
     }
     /// What :throw does with a text.
     pub(crate) fn throw_text(&mut self, text: Vec<u8>) -> &'static str {
@@ -1907,11 +1934,11 @@ impl Editor {
                 }
                 [b'0'..=b'9' | b'&' | b'@', ..] => return Err(self.blame(s, TRAILING)),
                 [b'$', rest @ ..] => {
-                    use std::os::unix::ffi::OsStrExt;
                     let count = rest.iter().take_while(|b| is_name(b)).count();
-                    if count > 0 {
-                        std::env::remove_var(std::ffi::OsStr::from_bytes(&rest[..count]));
+                    if count == 0 {
+                        return Err(self.blame(s, WRONG_ARGUMENT));
                     }
+                    self.unset(&rest[..count])?;
                     s = &rest[count..];
                 }
                 _ => {
@@ -2078,6 +2105,11 @@ impl Editor {
     }
 }
 
+/// Whether a variable of the environment can have a name. The standard library ends the program
+/// for one that can't, and so all that sets one or takes it away asks this first.
+pub(crate) fn is_environment_name(name: &[u8]) -> bool {
+    !name.is_empty() && !name.contains(&b'=') && !name.contains(&0)
+}
 pub(crate) fn environment(name: &[u8]) -> Vec<u8> {
     use std::os::unix::ffi::OsStrExt;
     let value = std::env::var_os(std::ffi::OsStr::from_bytes(name));

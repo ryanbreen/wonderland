@@ -118,6 +118,9 @@ pub(crate) struct Compiler<'a> {
     pub mismatch: Option<usize>,
     /// The variables that the class that is read now has for itself.
     pub own_names: Vec<Vec<u8>>,
+    /// Whether the functions that are made here run in the sandbox. Those in another one have
+    /// the mark of that, and not of who happens to call it first.
+    pub boxed: bool,
 }
 
 impl<'a> Compiler<'a> {
@@ -129,6 +132,7 @@ impl<'a> Compiler<'a> {
         scope: &Rc<Scope>,
     ) -> Self {
         Self {
+            boxed: editor.is_boxed(),
             editor,
             out,
             lines: lines.clone(),
@@ -784,6 +788,7 @@ impl<'a> Compiler<'a> {
             scope: self.scope.clone(),
             class: self.class.clone(),
             fixed: true,
+            boxed: self.boxed,
             state: RefCell::new(State::Made(Rc::new(code))),
             exported: Cell::new(false),
         });
@@ -836,7 +841,10 @@ impl Editor {
         });
         let script = std::mem::replace(&mut self.script, def.scope.script);
         let before = self.speak(Some(def.scope.clone()));
+        // It can read files, which have to stay in the sandbox as the function does.
+        self.sandboxes += usize::from(def.boxed);
         let made = self.code_of(def, out);
+        self.sandboxes -= usize::from(def.boxed);
         self.speak(before);
         self.script = script;
         self.sources.pop();
@@ -857,6 +865,7 @@ impl Editor {
         loop {
             let mut compiler = Compiler::new(self, out, &def.lines, def.head, &def.scope);
             compiler.boxes = boxes;
+            compiler.boxed = def.boxed;
             compiler.class.clone_from(&def.class);
             compiler.first_row = Some(compiler.number_at(def.head.row));
             compiler.now = def.head.row + 1;

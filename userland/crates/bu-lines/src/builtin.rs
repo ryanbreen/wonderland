@@ -458,6 +458,7 @@ impl Editor {
             _ => given[0].clone(),
         };
         let keeps = name == b"filter";
+        let item = self.nine.maps.take();
         // Measured: also what mapnew() makes a copy of has to stay.
         let _held = match &given[0] {
             Value::List(list) if name == b"mapnew" => Some(Held::new(&**list, false)),
@@ -493,18 +494,19 @@ impl Editor {
                 let mut alone = None;
                 loop {
                     gap.at = at;
-                    let item = list.items.borrow().get(at).cloned();
-                    let Some(item) = item else { break };
+                    let old = list.items.borrow().get(at).cloned();
+                    let Some(old) = old else { break };
                     self.checkpoint()?;
                     if name == b"map" {
                         let may = list.allows(Change::At(at));
                         may.map_err(|error| self.blame(b"map() argument", error))?;
                     }
-                    let made = run(self, number(key), item)?;
+                    let made = run(self, number(key), old)?;
                     key += 1;
                     match name {
                         b"foreach" => at += 1,
                         _ if !keeps => {
+                            self.may_map(item.as_ref(), &made)?;
                             list.takes([&made]);
                             let old = list
                                 .items
@@ -548,16 +550,17 @@ impl Editor {
                 for key in keys {
                     self.checkpoint()?;
                     // Measured: a value that the function changed counts as it is now.
-                    let item = dict.items.borrow().get(&key).cloned();
-                    let Some(item) = item else { continue };
+                    let old = dict.items.borrow().get(&key).cloned();
+                    let Some(old) = old else { continue };
                     if name == b"map" {
                         let may = dict.allows(Change::Key(&key));
                         may.map_err(|error| self.blame(b"map() argument", error))?;
                     }
-                    let made = run(self, Text(key.clone()), item)?;
+                    let made = run(self, Text(key.clone()), old)?;
                     let old = match name {
                         b"foreach" => None,
                         _ if !keeps => {
+                            self.may_map(item.as_ref(), &made)?;
                             dict.takes([&made]);
                             dict.items.borrow_mut().insert(key, made)
                         }

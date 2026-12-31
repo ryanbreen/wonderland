@@ -819,6 +819,7 @@ impl Compiler<'_> {
                 scope: self.scope.clone(),
                 class,
                 fixed: false,
+                boxed: self.boxed,
                 state: RefCell::new(State::Made(Rc::new(code))),
                 exported: Cell::new(false),
             };

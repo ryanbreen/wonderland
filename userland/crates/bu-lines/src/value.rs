@@ -237,45 +237,74 @@ pub(crate) fn list_key(at: usize) -> Vec<u8> {
 fn place_in(key: &[u8]) -> usize {
     key.iter().fold(0, |n, b| n << 8 | usize::from(*b))
 }
-/// One value can be in another a million deep, which goes away without a call for each.
+/// One value can be in another a million deep, which goes away without a call for each: a list
+/// or a dictionary here, a function below, and an object as if its variables were a list.
 impl<T: Default + Items> Drop for Shared<T> {
     fn drop(&mut self) {
         let mut left = Vec::new();
         self.items.get_mut().give(&mut left);
-        while let Some(value) = left.pop() {
-            match value {
-                Value::List(list) => {
-                    if let Some(mut list) = Rc::into_inner(list) {
-                        list.items.get_mut().give(&mut left);
-                    }
+        let_go(left);
+    }
+}
+impl Drop for Callee {
+    fn drop(&mut self) {
+        let last = self.function.as_ref().is_some_and(|own| Rc::strong_count(own) == 1);
+        if last || !self.given.is_empty() || self.own.is_some() {
+            let mut left = Vec::new();
+            self.give(&mut left);
+            let_go(left);
+        }
+    }
+}
+impl Callee {
+    /// The same function with the dictionary that it was found in.
+    pub fn found_in(&self, own: Rc<Dict>, boxed: bool) -> Self {
+        let mut callee = self.clone();
+        (callee.own, callee.loose) = (Some(own), true);
+        callee.boxed |= boxed;
+        callee
+    }
+    /// Hand over what only this one holds.
+    fn give(&mut self, to: &mut Vec<Value>) {
+        to.append(&mut self.given);
+        to.extend(self.own.take().map(Value::Dict));
+        let Some(function) = self.function.take().and_then(Rc::into_inner) else {
+            return;
+        };
+        if let Body::Nine(closure) = function.body {
+            vim9::end_closure(closure, to);
+        }
+        let mut around = function.outer.and_then(Rc::into_inner);
+        while let Some(frame) = around {
+            around = frame.end(to);
+        }
+    }
+}
+/// Let go of values, and of all that only they hold, one after the other.
+fn let_go(mut left: Vec<Value>) {
+    while let Some(value) = left.pop() {
+        match value {
+            Value::List(list) => {
+                if let Some(mut list) = Rc::into_inner(list) {
+                    list.items.get_mut().give(&mut left);
                 }
-                Value::Dict(dict) => {
-                    if let Some(mut dict) = Rc::into_inner(dict) {
-                        dict.items.get_mut().give(&mut left);
-                    }
-                }
-                Value::Function(callee) => {
-                    if let Some(callee) = Rc::into_inner(callee) {
-                        left.extend(callee.given);
-                        left.extend(callee.own.map(Value::Dict));
-                        if let Some(function) = callee.function.and_then(Rc::into_inner) {
-                            if let Body::Nine(closure) = function.body {
-                                vim9::end_closure(closure, &mut left);
-                            }
-                            let mut around = function.outer.and_then(Rc::into_inner);
-                            while let Some(frame) = around {
-                                around = frame.end(&mut left);
-                            }
-                        }
-                    }
-                }
-                Value::Object(Some(object)) => {
-                    if let Some(object) = Rc::into_inner(object) {
-                        left.append(&mut object.fields.take());
-                    }
-                }
-                _ => {}
             }
+            Value::Dict(dict) => {
+                if let Some(mut dict) = Rc::into_inner(dict) {
+                    dict.items.get_mut().give(&mut left);
+                }
+            }
+            Value::Function(callee) => {
+                if let Some(mut callee) = Rc::into_inner(callee) {
+                    callee.give(&mut left);
+                }
+            }
+            Value::Object(Some(object)) => {
+                if let Some(object) = Rc::into_inner(object) {
+                    left.append(&mut object.fields.take());
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -291,6 +320,18 @@ impl<T: Default + Items> Shared<T> {
         if free && !(own.is_some() && item.is_open()) && !matches!(**item, vim9::Type::Unknown) {
             *own = Some(item.clone());
         }
+    }
+    /// The type of the items and that of the first of some new ones that can't be one. Whatever
+    /// puts a value into a list or a dictionary asks this before it does, unless the compiler
+    /// knows the answer.
+    pub fn refuses<'v>(
+        &self,
+        new: impl IntoIterator<Item = &'v Value>,
+    ) -> Option<(Rc<vim9::Type>, vim9::Type)> {
+        let item = self.item.borrow();
+        let item = item.as_ref().filter(|item| !item.is_open())?;
+        let wrong = new.into_iter().find(|value| !item.admits(value))?;
+        Some((item.clone(), vim9::Type::of(wrong)))
     }
     /// The items can be of any type again.
     pub fn free(&self) {
@@ -527,6 +568,33 @@ pub(crate) fn fits_items(count: usize) -> Result<()> {
         false => Ok(()),
     }
 }
+/// How many steps scripts take before the editor looks again whether they are still wanted.
+const OFTEN: i64 = 1 << 10;
+thread_local! {
+    /// How many are left until then. All that runs has this one count, so that loops in loops,
+    /// functions that call each other, and walks over data can't go on without a look.
+    static LEFT: Cell<i64> = const { Cell::new(OFTEN) };
+}
+/// Count the turn of a loop, a call, or an item of a walk over data. Returns whether it is time
+/// for a look.
+pub(crate) fn step() -> bool {
+    let left = LEFT.get() - 1;
+    let now = left <= 0;
+    LEFT.set(if now { OFTEN } else { left });
+    now
+}
+/// Count what can't end with an error: the next step looks if this was much.
+pub(crate) fn count_step() {
+    LEFT.set(LEFT.get() - 1);
+}
+/// Count an item of a walk over data, and look when it is time.
+pub(crate) fn walk_step() -> Result<()> {
+    match step() {
+        true => still_wanted(),
+        false => Ok(()),
+    }
+}
+
 /// Fail after Ctrl-C. Whatever goes over the items of a value asks this, because a script can
 /// make one that has no end.
 pub(crate) fn still_wanted() -> Result<()> {
@@ -765,8 +833,9 @@ impl Value {
     pub fn may_grow(&self, more: &Value) -> Option<Result<()>> {
         Some(match (self, more) {
             (Value::List(list), Value::List(more)) => list.allows(Change::Items).and_then(|()| {
-                let count = more.items.borrow().len();
-                fits_items(list.items.borrow().len().saturating_add(count))
+                let more = more.items.borrow();
+                fits_items(list.items.borrow().len().saturating_add(more.len()))?;
+                crate::texts::accepts(&**list, more.iter())
             }),
             (Value::Blob(bytes), Value::Blob(more)) => bytes.allows(Change::Items).and_then(|()| {
                 let count = more.items.borrow().len();

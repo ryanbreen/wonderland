@@ -13,6 +13,7 @@ thread_local! {
 }
 /// Whether a look at the items of a value can go into one more list.
 fn may_look(depth: usize) -> bool {
+    crate::value::count_step();
     LOOKED.with(|looked| {
         looked.set(if depth == 0 { 1 } else { looked.get() + 1 });
         looked.get() < LISTS

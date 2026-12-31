@@ -471,46 +471,29 @@ pub(super) fn fits(
     }
     Ok(())
 }
-/// Check what map() put into a list or a dictionary that was declared. One that nothing else
-/// holds, and that has no variable, can have other items from now on.
-pub(super) fn fits_after(
-    editor: &mut Editor,
-    name: &'static str,
-    value: &Value,
-    free: Free,
-) -> Result<()> {
-    if name != "map" {
-        return Ok(());
-    }
+/// The type that map() has to keep to for the items of a list or a dictionary that was
+/// declared. One that nothing else holds, and that has no variable, can have other items from now
+/// on.
+pub(super) fn item_of_map(given: &[Value], free: Free) -> Option<Rc<Type>> {
     let can = |holders| free == Free::Always || free == Free::Alone && holders == 1;
-    match value {
+    match given.first()? {
         Value::List(list) if can(Rc::strong_count(list)) => list.free(),
         Value::Dict(dict) if can(Rc::strong_count(dict)) => dict.free(),
         _ => {}
     }
-    let wrong = |item: &Type, value: &Value| (!item.admits(value)).then(|| Type::of(value));
-    let found = match value {
-        Value::List(list) => list.item().and_then(|item| {
-            let have = list
-                .items
-                .borrow()
-                .iter()
-                .find_map(|value| wrong(&item, value))?;
-            Some((item, have))
-        }),
-        Value::Dict(dict) => dict.item().and_then(|item| {
-            let have = dict
-                .items
-                .borrow()
-                .values()
-                .find_map(|value| wrong(&item, value))?;
-            Some((item, have))
-        }),
+    match given.first()? {
+        Value::List(list) => list.item(),
+        Value::Dict(dict) => dict.item(),
         _ => None,
-    };
-    let Some((item, have)) = found else {
-        return Ok(());
-    };
-    editor.detail = (mismatch(&item, &have, 0) + " in map()").into_bytes();
-    Err(WHOLE)
+    }
+}
+impl Editor {
+    /// Fail if what a function made for map() can't be an item. This comes before it is one.
+    pub(crate) fn may_map(&mut self, item: Option<&Rc<Type>>, made: &Value) -> Result<()> {
+        let Some(item) = item.filter(|item| !item.admits(made)) else {
+            return Ok(());
+        };
+        self.detail = (mismatch(item, &Type::of(made), 0) + " in map()").into_bytes();
+        Err(WHOLE)
+    }
 }

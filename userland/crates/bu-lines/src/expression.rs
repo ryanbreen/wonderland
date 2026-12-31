@@ -769,12 +769,7 @@ impl<'a> Reader<'a, '_> {
         if let (Value::Function(callee), Some(own)) = (&value, own) {
             let binds = callee.own.is_none() || callee.loose;
             if binds && self.editor.is_of_dict(callee) {
-                let callee = Callee {
-                    own: Some(own),
-                    loose: true,
-                    boxed: callee.boxed || self.editor.sandboxes > 0,
-                    ..(**callee).clone()
-                };
+                let callee = callee.found_in(own, self.editor.sandboxes > 0);
                 return Ok(Value::Function(Rc::new(callee)));
             }
         }

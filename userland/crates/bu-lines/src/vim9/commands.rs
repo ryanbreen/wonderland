@@ -1,7 +1,7 @@
 //! The commands of Vim9 script: Vim's reference manual, vim9.txt, vim9-declaration and on.
 use super::{
     code::{Expr, Goal, Part, Says, Step, Target, Try, What},
-    compile::{returns, Compiler, Found, Home, Taken},
+    compile::{dotted, returns, Compiler, Found, Home, Taken},
     expressions::Typed,
     scopes::{Entry, Hold},
     text::{is_blank, is_word, starts_word, word_length},
@@ -2191,9 +2191,15 @@ impl Compiler<'_> {
             let alone = !matches!(self.rest().get(count), Some(b'[' | b'.'));
             if self.starts(b"$") {
                 let count = 1 + word_length(&self.rest()[1..]);
+                if count == 1 && !self.skips {
+                    return self.fail_here("E475: Invalid argument: ");
+                }
                 let name = self.rest()[..count].to_vec();
                 self.go(count);
                 all.push((Target::Older(name), force));
+                if !(self.is_over() || matches!(self.rest(), [b' ' | b'\t' | b'|', ..])) {
+                    return self.fail_here("E488: Trailing characters: ");
+                }
                 continue;
             }
             if alone && !self.skips {
@@ -2225,6 +2231,11 @@ impl Compiler<'_> {
         Ok(What::Unlet(all))
     }
     fn lock(&mut self, on: bool) -> Result<What> {
+        let word: &[u8] = if on { b"lockvar" } else { b"unlockvar" };
+        let locks = self.locks(on);
+        locks.map_err(|error| self.editor.caught_error(error, word))
+    }
+    fn locks(&mut self, on: bool) -> Result<What> {
         let count = word_length(self.rest());
         self.go(count);
         let mut depth = if self.reads(b"!") { 100 } else { 2 };
@@ -2252,24 +2263,34 @@ impl Compiler<'_> {
         if name.is_empty() {
             return self.fail("E471: Argument required");
         }
-        let hold = match self.scope.find(&name) {
-            Some(Entry::Var(var)) if alone => Some((var.hold.get(), var)),
-            _ => None,
-        };
-        if let Some((_, var)) = &hold {
-            // The value counts, whoever has it.
-            self.go(count);
-            var.hold.set(if on { Hold::Value } else { Hold::Free });
-            let goal = Goal {
-                target: Target::Shared(var.slot.clone()),
-                check: None,
-            };
+        if let Some(class) = self.class.clone().filter(|_| !self.makings.is_empty()) {
+            let whose = shown(&class.name);
+            if name == b"this" && self.rest().get(count) == Some(&b'.') {
+                let whole = shown(&self.rest()[..dotted(self.rest())]);
+                return self.fail(format!(
+                    "E1391: Cannot (un)lock variable \"{whole}\" in class \"{whose}\""
+                ));
+            }
+            if class.shared(&name).is_some() {
+                let name = shown(&name);
+                return self.fail(format!(
+                    "E1392: Cannot (un)lock class variable \"{name}\" in class \"{whose}\""
+                ));
+            }
+        }
+        if alone {
+            // Whether :const or :final keeps it is known now, and a lock when this runs.
+            let (goal, _) = self.named_goal(&name)?;
             self.ends()?;
-            return Ok(What::Lock(goal, on, depth));
+            return Ok(What::Lock(goal, on, depth, name));
         }
         let (goal, _) = self.goal()?;
         self.ends()?;
-        Ok(What::Lock(goal, on, depth))
+        if let Target::Shared(_) = goal.target {
+            // Measured: one of another script is no variable for this.
+            return self.fail("E715: Dictionary required");
+        }
+        Ok(What::Lock(goal, on, depth, name))
     }
     /// A function in this one that has a name.
     fn inner_def(&mut self) -> Result<What> {
@@ -2484,7 +2505,19 @@ impl Compiler<'_> {
             let sign: &[u8] = if colon.is_some() { b":" } else { b"" };
             let mut steps = Vec::new();
             let from = self.at;
-            if let Err(error) = self.command(&mut steps) {
+            // Some commands of a script act while they are read, and a function that comes now
+            // is made here: those are in the sandbox too.
+            let boxed = self.loose()
+                && line[..count]
+                    .split(|b| is_blank(b) || *b == b':')
+                    .any(|word| word.len() > 2 && b"sandbox".starts_with(word));
+            let before = self.boxed;
+            self.boxed |= boxed;
+            self.editor.sandboxes += usize::from(boxed);
+            let made = self.command(&mut steps);
+            self.editor.sandboxes -= usize::from(boxed);
+            self.boxed = before;
+            if let Err(error) = made {
                 let quiet = line[..count].contains(&b'!')
                     && line[..count].windows(3).any(|part| part == b"sil");
                 if !quiet || !self.loose() || error == crate::script::THROWN {
