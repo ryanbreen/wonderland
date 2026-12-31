@@ -611,12 +611,15 @@ impl Visual {
             end.col = next(line, end.col);
         }
         let from = self.pos;
+        let kept = self.editor.buffer.kept_properties(from.row);
         self.erase(from, end)?;
         if entered {
             self.editor.show_line(from.row);
             self.insert(&[b"\n", self.indent_of(from.row).as_slice()].concat())?;
         } else {
             self.insert(&character.repeat(n))?;
+            let sizes = [from.col, end.col - from.col, character.len() * n];
+            self.editor.buffer.overwrite(from.row, kept, sizes);
             self.span(from, self.pos);
             self.pos.col = prev(self.line(self.pos.row), self.pos.col);
             // Each character is a change of its own.
@@ -631,6 +634,7 @@ impl Visual {
             return Ok(());
         }
         let line = [&self.line(a.row)[..a.col], &self.line(b.row)[b.col..]].concat();
+        self.editor.buffer.work_near(a.row, a.col);
         self.editor
             .buffer
             .edit(a.row - 1, b.row - a.row + 1, vec![line.into()])?;

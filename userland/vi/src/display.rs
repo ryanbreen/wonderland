@@ -899,6 +899,10 @@ impl Visual {
                 Some(_) => Vec::new(),
             };
             let part = differs.and_then(|own| own.part);
+            let properties = match hidden {
+                None => self.editor.marked_looks(row),
+                Some(_) => Vec::new(),
+            };
             let marks: Vec<_> = marked
                 .iter()
                 .filter_map(|(look, rows)| Some((*look, rows.get(nth)?)))
@@ -912,6 +916,14 @@ impl Visual {
                 let mut text = self.editor.colors.span(&mut kinds.borrow_mut().span(i));
                 if let Some((_, own)) = written.iter().find(|(end, _)| i < *end) {
                     text = text.under(*own);
+                }
+                for own in &properties {
+                    if (own.from..own.to).contains(&i) {
+                        text = match own.combine {
+                            true => text.under(own.look),
+                            false => own.look,
+                        };
+                    }
                 }
                 let wrong = mistakes
                     .iter()

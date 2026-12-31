@@ -68,6 +68,7 @@ pub mod pattern;
 mod picks;
 mod pieces;
 mod plugins;
+mod props;
 mod recovery;
 mod redirect;
 mod replace;
@@ -105,7 +106,10 @@ mod windows;
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
-pub use buffer::{Buffer, RegisterShape, Text};
+pub use buffer::{
+    properties::{Aligned, Property, Virtual},
+    Buffer, RegisterShape, Text,
+};
 pub use buffers::{Jump, Trail};
 pub use builtin::{Nest, Shape};
 pub use calls::{Completing, Offer, Start};
@@ -128,6 +132,7 @@ pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
+pub use props::Marked;
 pub use recovery::{save_at_panic, Copied};
 pub use script::SAID;
 pub use session::{Session, Way};
@@ -271,6 +276,9 @@ pub struct Editor {
     /// The quickfix list and the location lists.
     pub(crate) lists: lists::Lists,
     pub(crate) signs: signs::Signs,
+    /// The types of the properties of texts, and a number that is another one after a change.
+    props: props::Kinds,
+    props_version: u64,
     pub(crate) spelling: spell::Spelling,
     /// The texts that are compared on each tab page, how often that was worked out, and what the
     /// options of this window were before.

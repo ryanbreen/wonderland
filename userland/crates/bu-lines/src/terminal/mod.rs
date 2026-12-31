@@ -287,7 +287,7 @@ impl Terminal {
 
 impl Editor {
     /// The text of a file, if it is here.
-    fn buffer_of(&mut self, file: usize) -> Option<&mut Buffer> {
+    pub(crate) fn buffer_of(&mut self, file: usize) -> Option<&mut Buffer> {
         match file == self.number {
             true => Some(&mut self.buffer),
             false => self.text_there(file),

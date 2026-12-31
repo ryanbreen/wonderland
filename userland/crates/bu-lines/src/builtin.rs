@@ -148,6 +148,7 @@ impl Editor {
             Self::on_windowing,
             Self::on_lists,
             Self::on_signs,
+            Self::on_properties,
             Self::on_spelling,
             Self::on_comparing,
             Self::on_editing,

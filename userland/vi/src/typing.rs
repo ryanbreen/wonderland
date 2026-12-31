@@ -176,6 +176,7 @@ impl Visual {
     }
 
     pub(crate) fn feed(&mut self, key: Key, out: &mut dyn io::Write) {
+        self.editor.buffer.work_near(self.pos.row, self.pos.col);
         let mut bytes = Vec::new();
         encode(&key, &mut bytes);
         if matches!(key, Key::Paste(_)) || bytes.is_empty() {

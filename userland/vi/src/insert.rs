@@ -1137,9 +1137,12 @@ impl Visual {
                     length: character.len(),
                     blanks,
                 });
+                let kept = self.editor.buffer.kept_properties(p.row);
                 self.erase(p, Pos::new(p.row, end))?;
                 self.entry = Some(p);
                 self.insert(&[character, &b" ".repeat(blanks)].concat())?;
+                let sizes = [p.col, end - p.col, character.len() + blanks];
+                self.editor.buffer.overwrite(p.row, kept, sizes);
                 self.pos.col -= blanks;
                 rest = tail;
             }

@@ -663,6 +663,15 @@ impl Colors {
     pub fn part(&self, part: Part) -> Look {
         self.parts.get(part as usize).copied().unwrap_or_default()
     }
+    /// Whether there is a group with a name.
+    pub(crate) fn has(&self, name: &[u8]) -> bool {
+        self.find(name).is_some()
+    }
+    /// The name of a group as it was written first.
+    pub(crate) fn written(&self, name: &[u8]) -> Vec<u8> {
+        let own = self.find(name).map(|at| self.groups[at].name.clone());
+        own.map_or_else(|| name.to_vec(), String::into_bytes)
+    }
     pub fn named(&self, group: &[u8]) -> Look {
         self.find(group).map_or(Look::NONE, |at| self.look_of(at))
     }

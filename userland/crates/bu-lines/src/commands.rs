@@ -1800,8 +1800,8 @@ impl Editor {
                 if !ex {
                     self.buffer.yank(lo, hi, None, false);
                 }
-                self.buffer
-                    .replace(lo - 1, hi - lo + 1, vec![Text::from(data)]);
+                let data = vec![Text::from(data)];
+                self.buffer.replace_at(lo - 1, hi - lo + 1, data, Some(&[]));
                 // Only :g says how many lines went.
                 self.quiet = !self.in_global;
             }

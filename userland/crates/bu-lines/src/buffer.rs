@@ -3,6 +3,7 @@
 use super::{format::Form, journal::Source, syntax::own::Rules, syntax::Painted, Result, ADDRESS};
 use history::{Change, Edit, History};
 pub(crate) use lines::Lines;
+use properties::Step;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
@@ -13,6 +14,7 @@ pub(crate) mod folds;
 pub(crate) mod history;
 pub(crate) mod hunks;
 mod lines;
+pub(crate) mod properties;
 mod text;
 
 pub use text::Text;
@@ -111,6 +113,11 @@ pub struct Buffer {
     history: History,
     /// Where comments, strings, and the like go on from one line to the next.
     pub(crate) painted: RefCell<Painted>,
+    /// Whether a line may have properties, and how often they came or went by themselves.
+    propertied: bool,
+    marked_again: u64,
+    /// Where the change that comes next probably is.
+    near: Option<(usize, usize)>,
     /// The rules of the user's own for that.
     pub(crate) rules: Option<Rc<Rules>>,
 }
@@ -308,7 +315,9 @@ impl Buffer {
     pub(crate) fn fresh(&mut self, lines: Vec<Text>) -> Vec<Line> {
         lines
             .into_iter()
-            .map(|text| {
+            .map(|mut text| {
+                // Measured: a line that is copied or moved leaves its properties behind.
+                text.set_properties(Vec::new());
                 self.clock += 1;
                 Line {
                     id: self.clock,
@@ -394,7 +403,21 @@ impl Buffer {
         self.store(reg, text, RegisterShape::Lines, deleted.then_some(true));
     }
     pub(crate) fn replace(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
+        self.replace_at(at, remove, lines, None);
+    }
+    /// The same with the properties of the lines, for the bytes that took the place of others.
+    /// Without any, comparing the lines tells.
+    pub(crate) fn replace_at(
+        &mut self,
+        at: usize,
+        remove: usize,
+        lines: Vec<Text>,
+        steps: Option<&[Step]>,
+    ) {
         let mut insert = self.fresh(lines);
+        if let Some(steps) = steps {
+            self.keep_properties(at, remove, &mut insert, steps);
+        }
         // Marks and vi U both follow the first line across in-place edits.
         if remove != 0 && !insert.is_empty() {
             insert[0].id = self.lines[at].id;
@@ -403,7 +426,10 @@ impl Buffer {
     }
     /// Put lines in the place of others so that each takes the place of one, with its marks.
     pub(crate) fn replace_each(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
-        let mut insert = self.fresh(lines);
+        let insert = self.fresh(lines);
+        self.put_each(at, remove, insert);
+    }
+    fn put_each(&mut self, at: usize, remove: usize, mut insert: Vec<Line>) {
         for (new, old) in insert.iter_mut().zip(self.lines.range(at..at + remove)) {
             new.id = old.id;
         }
@@ -422,9 +448,12 @@ impl Buffer {
     }
     // Record only displaced lines. Replaying the inverse in reverse order
     // builds redo without retaining a buffer snapshot for each keystroke.
-    pub(crate) fn splice(&mut self, at: usize, remove: usize, insert: Vec<Line>) {
+    pub(crate) fn splice(&mut self, at: usize, remove: usize, mut insert: Vec<Line>) {
         if remove == 0 && insert.is_empty() {
             return;
+        }
+        if remove == 0 {
+            self.go_on(at, &mut insert);
         }
         self.part();
         self.own();
@@ -435,6 +464,9 @@ impl Buffer {
         }
         let count = insert.len();
         let old = self.lines.splice(at..at + remove, insert);
+        if count == 0 {
+            self.seam(at, false);
+        }
         self.miss(at, count, &old);
         self.keep_selection(at, count, &old);
         if !self.heirs.is_empty() {
@@ -454,7 +486,10 @@ impl Buffer {
     }
     /// Take some lines out, and put them in after `to` of the others.
     pub(crate) fn relocate(&mut self, at: usize, count: usize, to: usize) {
-        let block = self.lines.range(at..at + count).cloned().collect();
+        let mut block: Vec<_> = self.lines.range(at..at + count).cloned().collect();
+        for line in &mut block {
+            line.text.set_properties(Vec::new());
+        }
         // The ends of the last selection go along, as all marks do.
         let ends = b"<>".map(|key| self.marks.get(&key).copied());
         let selection = self.pending.selection;
@@ -594,6 +629,8 @@ impl Buffer {
             return Err(ADDRESS);
         }
         self.own();
+        let mut lines = self.fresh(lines);
+        self.keep_properties(at, remove, &mut lines, &[]);
         if remove == 1
             && lines.len() == 1
             && self
@@ -602,11 +639,16 @@ impl Buffer {
                 .last()
                 .is_some_and(|e| e.at == at && e.remove == 1)
         {
-            self.lines[at].text = lines[0].clone();
+            self.lines[at].text = std::mem::take(&mut lines[0].text);
             self.dot = at + 1;
             self.alter();
         } else {
-            self.replace_each(at, remove, lines);
+            let count = lines.len();
+            self.put_each(at, remove, lines);
+            if remove > 0 && count > 0 {
+                self.seam(at, false);
+                self.seam(at + count, false);
+            }
         }
         Ok(())
     }
