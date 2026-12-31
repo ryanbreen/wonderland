@@ -21,6 +21,7 @@ mod show;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod ticket;
 mod tokens;
 mod trust;
 mod veil;
@@ -40,6 +41,7 @@ use std::{
     io::{ErrorKind, Write},
     process::ExitCode,
 };
+use ticket::Tickets;
 use trust::Book;
 
 /// What `Match version` looks at, and -v shows.
@@ -119,6 +121,13 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
         offer.signatures = book.order(plan, offer.signatures)?;
     }
     offer.exchanges = settings.list("kexalgorithms");
+    let tickets = Tickets::of(plan, &from);
+    if settings.yes("gssapikeyexchange") {
+        let names = bu_ssh::ticket::exchanges(settings.word("gssapikexalgorithms"));
+        offer.ticketed = names.unwrap_or_default();
+        let tickets = tickets.clone();
+        offer.begin = Some(Box::new(move || tickets.begin()));
+    }
     offer.ciphers = settings.list("ciphers");
     offer.macs = settings.list("macs");
     offer.packed = settings.yes("compression");
@@ -140,8 +149,13 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
 
     // From here on the user can have questions to answer, which takes as long as it takes.
     unproven.stream().be_patient(None);
-    let trusted = trust::check(plan, &mut book, &from, unproven.key())?;
-    let line = login::enter(plan, unproven.accept(), &from, trusted.sure)?;
+    let follows = unproven.vouched() && settings.yes("gssapirenewalforcesrekey");
+    let trusted = match unproven.vouched() {
+        // The ticket says which host it is, whatever key it has.
+        true => trust::SURE,
+        false => trust::check(plan, &mut book, &from, unproven.key())?,
+    };
+    let line = login::enter(plan, unproven.accept(), &from, trusted.sure, &tickets)?;
     reach::mark(plan, line.stream(), from.address);
     let tunnel = tunnel(plan, trusted.sure)?;
     if settings.yes("permitlocalcommand") {
@@ -160,6 +174,7 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
     }
     let mut client = Client::new(plan, book, trusted, &mut from, Road::Own(line));
     client.tunnel = tunnel;
+    client.tickets = follows.then(|| ticket::Watch::new(tickets));
     client.run().ok_or(Exit(255))
 }
 /// The device for a tunnel, if the settings want one and the host is the right one.

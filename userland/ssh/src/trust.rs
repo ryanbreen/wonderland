@@ -78,7 +78,7 @@ pub struct Trusted {
     /// other keys it has.
     pub updates: bool,
 }
-const SURE: Trusted = Trusted {
+pub const SURE: Trusted = Trusted {
     sure: true,
     updates: false,
 };

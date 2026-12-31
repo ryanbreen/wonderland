@@ -1,5 +1,5 @@
-//! SSH: the transport (RFC 4253) with the key exchanges of RFC 4419, RFC 5656, RFC
-//! 8268, RFC 8731, and RFC 10042 and strict key exchange. For a client there are the logins
+//! SSH: the transport (RFC 4253) with the key exchanges of RFC 4419, RFC 4462, RFC
+//! 5656, RFC 8268, RFC 8731, and RFC 10042 and strict key exchange. For a client there are the logins
 //! (RFC 4252 and RFC 4256), one channel (RFC 4254), and on it SFTP
 //! (draft-ietf-secsh-filexfer-02) and the protocol of scp. A server gets the messages above
 //! the transport as they come (`serve`), and can have certificates (`certificate`).
@@ -49,6 +49,7 @@ pub mod sshfp;
 pub mod system;
 #[cfg(test)]
 mod tests;
+pub mod ticket;
 mod transport;
 pub mod tunnel;
 mod windows;
@@ -94,6 +95,8 @@ pub enum Error {
     /// A message of SFTP begins with this length, which none has. Mostly it is text that the shell of
     /// the account prints.
     Noise(u32),
+    /// A ticket is not good, for this reason.
+    Ticket(String),
     /// The server ended the session, and said why: the number of RFC 4253 section 11.1, and a text.
     Left(u32, String),
     /// The server refused a channel, or what it was to do.
@@ -121,6 +124,7 @@ impl fmt::Display for Error {
             Self::Apart(what, _) => write!(f, "the server knows none of our {what}"),
             Self::Altered => f.write_str("a packet was altered on its way"),
             Self::Unsigned => f.write_str("the server did not prove that it has its host key"),
+            Self::Ticket(why) => write!(f, "the ticket was not taken: {why}"),
             Self::Wrong(what) => write!(f, "the server sent {what}"),
             Self::Noise(size) => write!(
                 f,

@@ -10,7 +10,7 @@ use crate::{
 };
 
 /// The object identifier of the mechanism, 1.2.840.113554.1.2.2, with its tag.
-pub(crate) const MECHANISM: [u8; 11] = [6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 1, 2, 2];
+pub const MECHANISM: [u8; 11] = [6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x12, 1, 2, 2];
 const OPEN: [u8; 2] = [1, 0];
 const PROVE: [u8; 2] = [2, 0];
 pub(crate) const FAULT: [u8; 2] = [3, 0];

@@ -343,7 +343,6 @@ impl Line<'_> {
         let settings = &mut self.reader.settings;
         // The value of a keyword, checked as in a file.
         let checked = |name: &str| value(row_of(name), text);
-        let refuse = |what: &str| Some(format!("-{} is not supported: {what}", letter as char));
         match letter {
             b'1' => return Err(fail("SSH protocol v.1 is no longer supported")),
             b'2' => {}
@@ -361,7 +360,6 @@ impl Line<'_> {
             b'K' => {
                 settings.set("gssapiauthentication", "yes");
                 settings.set("gssapidelegatecredentials", "yes");
-                self.refused = refuse("there are no logins with GSSAPI");
             }
             b'k' => settings.set("gssapidelegatecredentials", "no"),
             b'M' => self.masters += 1,
@@ -675,11 +673,6 @@ impl Plan {
         let settings = &self.settings;
         let no = |what: &str, why: &str| Some(format!("ssh: {what} is not supported: {why}"));
         for (name, shown, why) in [
-            (
-                "gssapikeyexchange",
-                "GSSAPIKeyExchange",
-                "there is no GSSAPI",
-            ),
             (
                 "hostbasedauthentication",
                 "HostbasedAuthentication",

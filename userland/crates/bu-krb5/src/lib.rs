@@ -106,6 +106,27 @@ impl Principal {
             names: names.iter().map(|name| name.to_vec()).collect(),
         }
     }
+    /// The name that a user typed, in the usual realm if it has none. A backslash takes the
+    /// meaning away from the character after it.
+    fn read(text: &str, usual: &str) -> Self {
+        let (mut parts, mut has_realm) = (vec![String::new()], false);
+        let mut rest = text.chars();
+        while let Some(c) = rest.next() {
+            match c {
+                '@' | '/' if !has_realm => {
+                    has_realm = c == '@';
+                    parts.push(String::new());
+                }
+                c => {
+                    let c = if c == '\\' { rest.next() } else { Some(c) };
+                    parts.last_mut().unwrap_or(&mut String::new()).extend(c);
+                }
+            }
+        }
+        let realm = if has_realm { parts.pop() } else { None };
+        let names: Vec<_> = parts.iter().map(String::as_bytes).collect();
+        Self::new(1, realm.as_deref().unwrap_or(usual).as_bytes(), &names)
+    }
     /// The service that gives out tickets for `to` in the realm `at`.
     fn granting(to: &[u8], at: &[u8]) -> Self {
         Self::new(SERVICE, at, &[b"krbtgt", to])

@@ -7,7 +7,7 @@ use crate::{
     crypt::Kind,
     failed,
     gss::Context,
-    message::{code, Fault, Moment, Question, ANSWER, FAULT},
+    message::{code, Fault, Moment, Question, ANSWER, FAULT, FIRST_ANSWER},
     Error, Principal, Ticket, HOST,
 };
 use bu_dns::Resolver;
@@ -59,6 +59,32 @@ impl Client {
         let conf = Conf::load()?;
         let caches = cache::find(&conf.cache()?, &conf)?;
         Ok(Self { conf, caches })
+    }
+    /// The same for a user who has to read why there are none, and only the tickets of `who` if the
+    /// user names someone.
+    pub fn of_user(who: Option<&str>) -> Result<Self, Error> {
+        let conf = Conf::load()?;
+        let name = conf.cache()?;
+        let mut caches = cache::find(&name, &conf).map_err(|error| match error {
+            Error::Without => {
+                let name = String::from_utf8_lossy(&name);
+                Error::Failed(format!("No Kerberos credentials available (default cache: {name})"))
+            }
+            error => error,
+        })?;
+        if let Some(who) = who {
+            let who = Principal::read(who, conf.home().unwrap_or_default());
+            caches.retain(|cache| cache.owner == who);
+            if caches.is_empty() {
+                return failed(format!("Can't find client principal {who} in cache collection"));
+            }
+        }
+        Ok(Self { conf, caches })
+    }
+    /// When the last of the first tickets ends, which moves when the user renews one.
+    pub fn end(&self) -> i64 {
+        let first = |cache: &Cache| cache.granting(cache.home(), i64::MIN).map(|ticket| ticket.end);
+        self.caches.iter().filter_map(first).max().unwrap_or(0)
     }
     #[cfg(test)]
     pub(crate) fn of(conf: Conf, caches: Vec<Cache>) -> Self {
@@ -466,8 +492,8 @@ fn look(
 /// One message to one address, and the reply.
 fn once(to: SocketAddr, tcp: bool, message: &[u8], wait: Duration) -> io::Result<Vec<u8>> {
     let until = Instant::now() + wait;
-    let ours =
-        |reply: &[u8]| matches!(reply.first(), Some(tag) if [ANSWER, FAULT].contains(&(tag & 31)));
+    const OURS: [u8; 3] = [FIRST_ANSWER, ANSWER, FAULT];
+    let ours = |reply: &[u8]| matches!(reply.first(), Some(tag) if OURS.contains(&(tag & 31)));
     let bad = || io::Error::from(io::ErrorKind::InvalidData);
     if tcp {
         let mut stream = bu_inet::connect(to, Some(wait))?;

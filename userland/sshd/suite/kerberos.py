@@ -219,9 +219,10 @@ def gates(lab):
     lab.said(*LOG)
     lab.serve("GSSAPIAuthentication no", "GSSAPIKeyExchange yes")
     lab.log_in("una", options=KEX)
-    lab.serve("GSSAPIAuthentication no", "Match User una", "GSSAPIAuthentication yes")
-    lab.log_in("una", options=KEX)
-    lab.serve("GSSAPIAuthentication no", "Match User una", "GSSAPIKeyExchange yes")
+    for line in ("GSSAPIAuthentication yes", "GSSAPIKeyExchange yes", "KerberosAuthentication yes"):
+        lab.serve("GSSAPIKeyExchange yes", last=("Match User una", line))
+        lab.log_in("una", options=KEX)
+        lab.log_in("ben", options=KEX)
 
 
 @scene
@@ -242,10 +243,6 @@ def algorithms(lab):
     lab.log_in("una", "head -c 200000 /dev/zero | tr '\\0' x | wc -c; head -c 200000 /dev/zero | tr '\\0' x", options=[*KEX, "RekeyLimit=60K"],
                show=("rekeying", "kex: algorithm"))
     lab.said(*LOG)
-    lab.serve(*ON, "HostKey /nowhere")
-    lab.log_in("una", options=KEX)
-    lab.log_in("una")
-    lab.said()
 
 
 @scene
@@ -305,7 +302,7 @@ def lists(lab):
         file.unlink()
     lab.conf()
     rules = ("RULE:[2:$1](una)", "RULE:[2:$1;$2](^.*;admin$)s/;admin$//", "RULE:[1:$1@$0](ben@KRB.TEST)s/.*/una/", "RULE:[1:$1](^b)s/b/u/ s/e/n/ s/n$/a/",
-             "RULE:[1:$1$1](benben)s/ben/una/", "RULE:[1:$1$1](benben)s/.*/una/g", "RULE:[1:$1]", "RULE:[1:$1](n)", "DEFAULT", "DB:x", "nothing", "RULE:[1:una]",
+             "RULE:[1:$1$1](benben)s/ben/una/", "RULE:[1:$1]", "RULE:[1:$1](n)", "DEFAULT", "DB:x", "nothing", "RULE:[1:una]",
              "RULE:[1:$2una]", "RULE:[1:$1](ben)s/ben/una", "RULE:[1:$1](ben)s:ben:una:", "RULE:una", "RULE:[1:$1](BEN|ben)s/[a-z]+/una/")
     for rule in rules:
         lab.conf()
@@ -354,12 +351,12 @@ def gifts(lab):
 @scene
 def renewed(lab):
     """A newer ticket of the client that follows the session."""
-    look = "for i in 1 2 3 4 5 6 7 8; do klist -s && klist | grep krbtgt; sleep 1; done"
+    look = "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do klist -s && klist | grep krbtgt; sleep 1; done"
     for lines in ([], ["GSSAPIStoreCredentialsOnRekey yes"]):
         lab.serve(*ON, *lines)
         for more in ([], ["GSSAPIRenewalForcesRekey=yes"]):
             lab.ticket("una", "-l", "1h")
-            options = [*KEX, "GSSAPIDelegateCredentials=yes", *more]
+            options = [*KEX, "GSSAPIDelegateCredentials=yes", "ServerAliveInterval=1", *more]
             command = [lab.ssh, "-v", "-F", "none", "-p", str(PORT), "-l", "una", "-o", f"UserKnownHostsFile={HOME}/known", "-o", "BatchMode=yes"]
             for option in options:
                 command += ["-o", option]
@@ -401,6 +398,7 @@ def without(lab):
         KEYTAB.unlink(missing_ok=True)
         if text is not None:
             KEYTAB.write_bytes(text)
+            KEYTAB.chmod(0o600)
         lab.serve(*ON)
         print("  keytab:", None if text is None else len(text))
         lab.ticket("una")

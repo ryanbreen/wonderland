@@ -8,15 +8,20 @@ pub enum Method {
     /// An account without a password, which has nothing to show.
     Nothing,
     Key,
+    /// The ticket of the key exchange, and one that comes now (RFC 4462).
+    Exchanged,
+    Ticket,
     Password,
     /// Questions and answers (RFC 4256).
     Interactive,
 }
 impl Method {
     /// In the order in which a client reads of them.
-    const ALL: [Self; 4] = [
+    const ALL: [Self; 6] = [
         Self::Nothing,
         Self::Key,
+        Self::Exchanged,
+        Self::Ticket,
         Self::Password,
         Self::Interactive,
     ];
@@ -24,6 +29,8 @@ impl Method {
         match self {
             Self::Nothing => "none",
             Self::Key => "publickey",
+            Self::Exchanged => "gssapi-keyex",
+            Self::Ticket => "gssapi-with-mic",
             Self::Password => "password",
             Self::Interactive => "keyboard-interactive",
         }
@@ -37,9 +44,14 @@ impl Method {
         match self {
             Self::Nothing => None,
             Self::Key => Some("pubkeyauthentication"),
+            Self::Exchanged | Self::Ticket => Some("gssapiauthentication"),
             Self::Password => Some("passwordauthentication"),
             Self::Interactive => Some("kbdinteractiveauthentication"),
         }
+    }
+    /// Whether it needs a ticket.
+    pub fn has_ticket(self) -> bool {
+        matches!(self, Self::Exchanged | Self::Ticket)
     }
     pub fn enabled(self, config: &Config, to: Option<&Connection>) -> bool {
         self.keyword().is_none_or(|name| config.says_yes(name, to))

@@ -16,6 +16,7 @@ bu-fido = { path = "../bu-fido" }
 bu-flate = { path = "../bu-flate" }
 bu-hash = { path = "../bu-hash" }
 bu-inet = { path = "../bu-inet" }
+bu-krb5 = { path = "../bu-krb5" }
 bu-netcfg = { path = "../bu-netcfg" }
 bu-secret = { path = "../bu-secret" }
 bu-sys = { path = "../bu-sys" }
@@ -23,6 +24,7 @@ bu-syslog = { path = "../bu-syslog" }
 
 [dev-dependencies]
 bu-damage = { path = "../bu-damage" }
+bu-krb5 = { path = "../bu-krb5", features = ["fixture"] }
 bu-testcard = { path = "../bu-testcard" }
 bu-fido = { path = "../bu-fido", features = ["fixture"] }
 

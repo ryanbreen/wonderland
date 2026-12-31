@@ -11,6 +11,7 @@ use crate::{
     pam::{self, Pam},
     server,
     steps::{Method, Steps},
+    ticket::{Held, Kerberos},
 };
 use bu_accounts::{parse::PasswordAge, Account, Database};
 use bu_login::{
@@ -109,6 +110,8 @@ pub struct Login {
     pub steps: Vec<u8>,
     /// The modules, which have yet to open the session.
     pub pam: Option<Pam>,
+    /// What the user has from a login with Kerberos.
+    pub tickets: Option<Held>,
 }
 /// Why no one has.
 pub enum Failed {
@@ -146,6 +149,9 @@ pub struct Gate<'a> {
     done: Vec<u8>,
     /// The modules that decide, with UsePAM.
     pub(crate) pam: Option<Pam>,
+    pub(crate) kerberos: &'a Kerberos,
+    /// What a step with a ticket or with a password that a realm knows came to.
+    pub(crate) tickets: Option<Held>,
 }
 
 /// Who asks to log in, and what the configuration says about that.
@@ -157,7 +163,7 @@ pub(crate) struct Asker {
 }
 impl Asker {
     /// The name for a line of the log. One that cannot log in is marked, as in the original.
-    fn shown(&self) -> String {
+    pub(crate) fn shown(&self) -> String {
         let mark = if self.known.is_some() {
             "invalid user "
         } else {
@@ -178,6 +184,8 @@ pub(crate) enum Answer {
     },
     /// It is not, for this reason.
     Bad(String),
+    /// The client showed nothing that could be wrong.
+    Past(String),
     /// Another request came in the place of an answer.
     Left(Vec<u8>),
 }
@@ -197,7 +205,7 @@ pub fn leave(line: &mut Server<Line>, reason: u32, why: &str) {
 }
 
 impl<'a> Gate<'a> {
-    pub fn new(config: &'a Config, ends: Ends, end: Option<Instant>) -> Self {
+    pub fn new(config: &'a Config, ends: Ends, end: Option<Instant>, kerberos: &'a Kerberos) -> Self {
         Self {
             config,
             ends,
@@ -210,6 +218,8 @@ impl<'a> Gate<'a> {
             shown: Vec::new(),
             done: Vec::new(),
             pam: None,
+            kerberos,
+            tickets: None,
         }
     }
 
@@ -219,7 +229,7 @@ impl<'a> Gate<'a> {
     }
 
     /// Where the client is, as the lines of the original have it, which other programs read.
-    fn from(&self) -> String {
+    pub(crate) fn from(&self) -> String {
         let peer = self.ends.peer;
         format!("{} port {} ssh2", address(peer.ip()), peer.port())
     }
@@ -268,7 +278,7 @@ impl<'a> Gate<'a> {
         let may = account.uid != 0
             || match self.config.word("permitrootlogin", Some(&asker.to)) {
                 b"yes" => true,
-                b"without-password" => method == Method::Key,
+                b"without-password" => method == Method::Key || method.has_ticket(),
                 b"forced-commands-only" => method == Method::Key && forced,
                 _ => false,
             };
@@ -375,6 +385,7 @@ impl<'a> Gate<'a> {
                     let host = (name == METHOD.as_bytes()).then(|| line.host());
                     self.key(line.session(), host, asker, &request, fields)
                 }
+                Some(method @ (Method::Exchanged | Method::Ticket)) => self.ticket(line, asker, &request, method),
                 Some(Method::Password) => self.password(asker, fields),
                 Some(Method::Interactive) => self.interactive(line, asker),
                 None => Ok(Answer::Bad(format!("refused method '{}'", shown(name)))),
@@ -387,6 +398,11 @@ impl<'a> Gate<'a> {
             let answer = match answer? {
                 Answer::Fits(reply) => {
                     line.say(&reply)?;
+                    continue;
+                }
+                Answer::Past(why) => {
+                    debug(&why);
+                    line.say(&failure(steps, false))?;
                     continue;
                 }
                 Answer::Left(request) => {
@@ -450,6 +466,9 @@ impl<'a> Gate<'a> {
                             self.done.push(b' ');
                             self.done.extend(part);
                         }
+                    }
+                    if let Some(held) = self.tickets.as_ref().filter(|_| method.has_ticket()) {
+                        self.done.extend(format!(" {}", held.who).as_bytes());
                     }
                     self.done.push(b'\n');
                     let what = format!("{what} for {} from {}{how}", asker.shown(), self.from());
@@ -565,6 +584,7 @@ impl<'a> Gate<'a> {
             stale,
             steps: std::mem::take(&mut self.done),
             pam: self.pam.take(),
+            tickets: self.tickets.take(),
         })
     }
 

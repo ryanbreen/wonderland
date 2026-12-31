@@ -131,6 +131,11 @@ impl Pam {
         Ok(Self { handle, account: None, asked: false, spent: false, texts: Vec::new(), owed: Duration::ZERO })
     }
 
+    /// Tell the modules where the tickets of the user are.
+    pub fn name_cache(&mut self, name: &str) {
+        self.handle.set_variable(b"KRB5CCNAME", Some(name.as_bytes()));
+    }
+
     /// Tell the modules what the client has shown, a line for each step.
     pub fn learn(&mut self, steps: &[u8]) {
         self.handle.set_variable(STEPS, Some(steps));

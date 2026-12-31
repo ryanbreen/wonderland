@@ -10,6 +10,7 @@ use crate::{
     pam::Opened,
     patterns,
     terminal::Terminal,
+    ticket::Cache,
     visit::{self, Program},
 };
 use bu_accounts::Account;
@@ -64,6 +65,8 @@ pub struct Visit<'a> {
     pub opened: Option<Opened>,
     /// The folder of XDG_RUNTIME_DIR, if this server made or found it.
     pub folder: Option<PathBuf>,
+    /// The file with the tickets of the user.
+    pub cache: Option<Cache>,
 }
 /// Read limits.conf(5) for a connection, and give this process the limits. So they hold for what
 /// it forwards too, and all that it starts gets them from here. Nobody but root can.
@@ -382,6 +385,9 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     }
     if let Some(path) = setting.agent {
         more.push([b"SSH_AUTH_SOCK=", path.as_os_str().as_bytes()].concat());
+    }
+    if let Some(cache) = &visit.cache {
+        more.push(format!("KRB5CCNAME={}", cache.name()).into_bytes());
     }
     if let Some(display) = setting.display {
         more.push(format!("DISPLAY={}", display.name).into_bytes());
@@ -981,6 +987,7 @@ mod tests {
             width: 0,
             opened: None,
             folder: None,
+            cache: None,
         }
     }
     /// The user of this process.

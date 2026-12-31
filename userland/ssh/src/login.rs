@@ -6,6 +6,7 @@ use crate::{
     log::{self, Level},
     options::{Exit, Plan},
     reach::Peer,
+    ticket::Tickets,
     tokens::at_home,
     trust::print,
 };
@@ -62,6 +63,7 @@ pub struct Entrance<'a> {
     agent: Option<Agent<UnixStream>>,
     /// The smart card did not take the PIN, and does not hear another one.
     locked: bool,
+    tickets: &'a Tickets,
     /// Who logs in where, as prompts and messages have it.
     who: String,
 }
@@ -72,6 +74,7 @@ pub fn enter(
     mut login: Login<Line>,
     peer: &Peer,
     sure: bool,
+    tickets: &Tickets,
 ) -> Result<bu_ssh::Link<Line>, Exit> {
     let settings = &plan.settings;
     let who = format!(
@@ -108,6 +111,7 @@ pub fn enter(
         login,
         agent,
         locked: false,
+        tickets,
         who,
     };
     let method = this.go(sure).map_err(lost)?;
@@ -196,6 +200,16 @@ impl Entrance<'_> {
         let mut methods = Vec::new();
         let known = [
             (
+                "gssapi-keyex",
+                Method::Exchanged,
+                settings.yes("gssapikeyexchange"),
+            ),
+            (
+                "gssapi-with-mic",
+                Method::Ticket,
+                settings.yes("gssapiauthentication"),
+            ),
+            (
                 "publickey",
                 Method::Key,
                 settings.word("pubkeyauthentication") != b"false",
@@ -248,6 +262,14 @@ impl Entrance<'_> {
                     if left.is_empty() {
                         spent.push(*method);
                     }
+                }
+                Method::Exchanged => {
+                    spent.push(*method);
+                    self.login.exchanged()?;
+                }
+                Method::Ticket => {
+                    spent.push(*method);
+                    self.login.ticket(&mut || self.tickets.begin())?;
                 }
                 Method::Interactive => {
                     spent.push(*method);

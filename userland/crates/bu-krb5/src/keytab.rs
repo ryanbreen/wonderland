@@ -54,7 +54,7 @@ pub fn load(conf: &Conf) -> Result<Vec<Entry>, Error> {
         }
         _ => &name,
     };
-    let bad = |error| Error::Failed(format!("cannot read {path}: {error}"));
+    let bad = |error| Error::Failed(format!("{path}: {}", bu_diag::file_error(&error)));
     let mut file = fs::File::open(Path::new(path)).map_err(bad)?;
     let about = file.metadata().map_err(bad)?;
     let (_, own) = bu_sys::user_ids();

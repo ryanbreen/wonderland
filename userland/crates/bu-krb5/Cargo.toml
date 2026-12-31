@@ -11,6 +11,7 @@ fixture = []
 
 [dependencies]
 bu-cipher = { path = "../bu-cipher" }
+bu-diag = { path = "../bu-diag" }
 bu-dns = { path = "../bu-dns" }
 bu-inet = { path = "../bu-inet" }
 bu-mac = { path = "../bu-mac" }

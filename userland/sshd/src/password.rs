@@ -119,6 +119,22 @@ impl Gate<'_> {
             true => Err("a new password came with the old one".into()),
             false => self.may(asker, Method::Password),
         };
+        if !change && self.config.says_yes("kerberosauthentication", Some(&asker.to)) {
+            self.began = Some(Instant::now());
+            match self.sign_in(asker, &secret) {
+                Some(held) => {
+                    return Ok(match found {
+                        Ok(status) => {
+                            self.tickets = Some(held);
+                            Self::good(status)
+                        }
+                        Err(why) => Answer::Bad(why),
+                    })
+                }
+                None if self.config.says_yes("kerberosorlocalpasswd", None) => {}
+                None => return Ok(Answer::Bad("password".into())),
+            }
+        }
         if self.pam.is_some() {
             return Ok(self.ask_modules(asker, found, &secret));
         }
