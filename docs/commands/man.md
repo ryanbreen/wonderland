@@ -248,11 +248,13 @@ A page that starts with a `.so` request is another name for the page in the requ
 
 Any other `.so` request puts a file in the page. Its name is one such as man1/ls.1 in the hierarchy of the page or in another one of the search path, or one such as ls.1, which is found in the directory of its section. With `-l`, and for a PAGE with a slash in it, the current directory comes first. A request whose file is missing is reported, and the rest of the page is shown.
 
-Somebody else can have written a page, so what it names must be a regular file below the hierarchy of the page, or, for `.so`, below another one of the search path. This holds for the requests `.so`, `.cf`, and `.trf`, for include of eqn, for copy of pic, and for pictures. An absolute name, a name with .. in it, and a link that lead elsewhere are errors, and the rest of the page is shown.
+Somebody else can have written a page, so what it names must be a regular file below the hierarchy of the page, or, for `.so`, below another one of the search path. This holds for the requests `.so`, `.cf`, and `.trf`, for include of eqn, for copy of pic, and for pictures. An absolute name, a name with .. in it, and a link that lead elsewhere are errors, and the rest of the page is shown. A page that is itself a link to a file elsewhere is shown.
 
-With `-T` and `-H`, a page has no HTML, PostScript, or marks for pdf of its own, but for a place, an entry of the outline, and a link to an address of http, https, ftp, or mailto. The rest is left out with a warning.
+The hierarchy of a file that was given itself is the folder above the one of its section, such as man1, man3p, or mann, and for any other file it is its own folder. A home folder, /, and the folders for temporary files, such as `/tmp`, are none, so a page that lies directly in one of these includes nothing from there. Neither does a page from standard input.
 
-A loop in a page, or a macro that calls itself, ends with an error after some 20 million steps, and such a page is not shown. That takes a few seconds, and no real page comes near.
+With `-T` and `-H`, a page has no HTML, PostScript, or marks for pdf of its own, but for a place, an entry of the outline, and a link to an address of http, https, ftp, or mailto, or, in HTML, to a manual page. The rest is left out with a warning, and in HTML so are pictures from files. The variables of the environment, which \\V names, are empty for a page.
+
+A loop in a page, or a macro that calls itself, ends with an error after some 20 million steps, and such a page is not shown. Each byte of a file that `.so`, `.cf`, `.trf`, include, or copy reads is a step, too. That takes a few seconds and some gigabytes of memory, and no real page comes near.
 
 A page may begin with a byte order mark. In the original, the line behind one does not name the programs that prepare the page, so its tables and pictures stay as they are written.
 

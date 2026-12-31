@@ -92,12 +92,23 @@ pub(super) fn is_active(entries: &Entries) -> bool {
     })
 }
 
+/// Whether a value is a number, a name, a text, or a list of them. Only a book could be an
+/// action.
+fn is_plain_value(value: &Value) -> bool {
+    match value {
+        Value::Number(..) | Value::Name(_) | Value::Text(_) => true,
+        Value::List(list) => list.iter().all(is_plain_value),
+        Value::Book(_) | Value::Other(_) => false,
+    }
+}
+
 /// What stays of a mark in a page that can be a stranger's: places, an outline, and links
 /// into the network.
 pub(super) fn harmless(kind: &str, entries: &Entries) -> Option<Entries> {
     let kept = |keys: &[&str]| {
-        let kept = entries.iter().filter(|(key, _)| keys.contains(&&**key));
-        kept.cloned().collect::<Entries>()
+        let mut kept = entries.clone();
+        kept.retain(|(key, value)| keys.contains(&&**key) && is_plain_value(value));
+        kept
     };
     match kind {
         "DEST" => Some(kept(&["Dest", "View", "Page"])),

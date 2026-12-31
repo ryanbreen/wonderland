@@ -13,7 +13,7 @@ pub mod tables;
 mod troff;
 
 use bu_bytes::ByteSlice;
-pub use reach::{regular, Reach};
+pub use reach::{is_outside, regular, Reach};
 pub use troff::{
     has_locale, nroff,
     tty::{Attributes, Outside, Sheet, Terminal},

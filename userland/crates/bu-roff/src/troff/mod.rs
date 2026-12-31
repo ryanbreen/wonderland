@@ -287,8 +287,6 @@ struct Troff<'a> {
     level: usize,
     line: usize,
     fault: Option<Fault>,
-    /// What macros, strings, and loops still may cost, in a page that can be a stranger's.
-    left: usize,
 
     names: HashMap<String, Name>,
     objects: Vec<Text>,
@@ -499,7 +497,6 @@ impl<'a> Troff<'a> {
             level: 0,
             line: 0,
             fault: None,
-            left: input::MOST,
             names: requests
                 .chain(ignored)
                 .chain(macros.filter(|m| settings.man && (!settings.mandoc || m.0 == "TH")))

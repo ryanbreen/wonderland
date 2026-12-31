@@ -2337,11 +2337,13 @@ fn view(
             let before = top;
             // The row that has the link, which can be inside a long line.
             let mut at = layout.visible(src, Position::at(link.line.max(body)))?;
-            if at.byte == link.line {
+            let chops = opt.chops() || shift > 0;
+            // One that is cut has only one row, which is shifted to the link.
+            if at.byte == link.line && !chops {
                 at = layout.locate(src, link.place())?
             }
             top = layout.target(src, at)?;
-            if opt.chops() || shift > 0 {
+            if chops {
                 let end = src.next(link.line, false)?;
                 let text = src.text(link.line, end)?;
                 let ruler = Ruler { opt, tabs: &tabs };

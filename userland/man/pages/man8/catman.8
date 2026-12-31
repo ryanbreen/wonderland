@@ -54,7 +54,8 @@ The sections to format, separated by colons.
 .SH LIMITS
 A file that a page includes may be in any of the hierarchies in the list, as man(1) has
 it, but nowhere else. The original looks only in the page's own, and leaves out the rest. The text of a
-page may be 64 MiB at most, expanded and with the files that it includes.
+page may be 64 MiB at most, expanded and with the files that it includes. A page that is a link
+to a file outside of the hierarchies is left out, and man(1) formats it itself.
 .SH EXAMPLE
 Make the index of your own pages, and then format those of two sections.
 .EX

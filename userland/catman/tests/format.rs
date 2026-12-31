@@ -82,6 +82,24 @@ fn a_page_can_include_a_file_of_another_hierarchy() {
     assert!(formatted.contains("       from the other one\n"));
 }
 
+/// A formatted page is for everybody, so it has nothing that only catman may read.
+#[test]
+fn a_link_out_of_the_hierarchies_is_left_out() {
+    let host = sample("catman-link");
+    let index = INDEX.replace("\tb\t5\t5\t", "\tb\t1\t1\t");
+    host.file("m/index.db", index)
+        .file("secret", ".TH A 1\n.SH NAME\nsecret \\- text\n")
+        .file("m/man5/real.5", ".TH B 1\n.SH NAME\nb \\- two\n");
+    fs::remove_file(host.path("m/man1/a.1")).unwrap();
+    for (to, name) in [("../../secret", "a.1"), ("../man5/real.5", "b.1")] {
+        std::os::unix::fs::symlink(to, host.path(&format!("m/man1/{name}"))).unwrap();
+    }
+    let (status, _, problems) = host.run(BIN, &["-M", "m", "1"]);
+    assert_eq!((status, &*problems), (0, ""));
+    assert!(!host.exists("m/cat1/a.1.gz"));
+    assert!(text(&host, "m/cat1/b.1.gz").contains("b - two\n"));
+}
+
 #[test]
 fn variables_choose_what_to_format() {
     let host = sample("catman-variables");

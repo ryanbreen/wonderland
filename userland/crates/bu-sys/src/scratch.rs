@@ -184,14 +184,25 @@ pub fn replace_file(
 
 pub struct ScratchFile(PathBuf);
 
+/// The longest name of a file, in bytes.
+const NAME: usize = 255;
+
 impl ScratchFile {
     /// Create a file in `folder` whose name has 16 random digits between `start` and `end`.
+    /// Of a long `start`, only the beginning fits.
     pub fn random(
         folder: &Path,
         start: &std::ffi::OsStr,
         end: &str,
         mode: u32,
     ) -> io::Result<(Self, File)> {
+        let start = start.as_bytes();
+        let mut room = start.len().min(NAME.saturating_sub(16 + end.len()));
+        // Some file systems refuse half of a character.
+        while start.get(room).is_some_and(|b| b & 0xc0 == 0x80) {
+            room -= 1;
+        }
+        let start = std::ffi::OsStr::from_bytes(&start[..room]);
         loop {
             let mut random = [0; 8];
             crate::random_bytes(&mut random)?;
@@ -337,6 +348,20 @@ impl Drop for ScratchFile {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_long_name_has_room_for_the_digits() {
+        for name in [
+            "a".repeat(NAME),
+            format!("{}é", "a".repeat(237)),
+            "é".repeat(127),
+        ] {
+            let path = std::env::temp_dir().join(name);
+            replace_file(&path, 0o600, |file| io::Write::write_all(file, b"x")).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"x");
+            fs::remove_file(path).unwrap();
+        }
+    }
 
     #[test]
     fn a_file_that_replaced_ours_goes_back() {

@@ -230,6 +230,9 @@ impl<'a> Parser<'a> {
         if self.expansions > EXPANSIONS || self.sources.len() > SOURCES {
             return Err("a macro calls itself without an end".into());
         }
+        if !self.state.reach.pay(1 + text.len() / 4) {
+            return Err("the macros of this page make too much text".into());
+        }
         self.sources.push(Source {
             text: text.chars().collect(),
             at: 0,

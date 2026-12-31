@@ -304,14 +304,94 @@ fn a_page_does_nothing_in_another_program() {
                 \\X'ps:exec [/Rect [0 0 9 9] /Action << /Subtype /Launch /File (evil) >> /ANN pdfmark'\n\
                 \\X'ps:exec [/Rect [0 0 9 9] /Action << /Subtype /URI /URI (https://good.example/) \
                 >> /ANN pdfmark'\
-                five\n.UR javascript:evil()\nsix\n.UE\n.UR https://good.example/\nseven\n.UE\n";
-    let tree = Tree::new("drivers", &[("man1/a.1", page)]);
-    for device in ["-Thtml", "-Tps", "-Tpdf"] {
-        let out = tree.man(&[device, "a"]);
+                five\n.UR javascript:evil()\nsix\n.UE\n.UR https://good.example/\nseven\n.UE\n\
+                \\X'html:<img src=\"&#104;ttps://evil.example/\" alt=\"\">'\\V[WHOSE]\n\
+                .UR //evil.example/\neight\n.UE\n.br\n\
+                .output x X devtag:.block <p><img src=\"&#47;&#47;evil.example/\" alt=\"\"></p>\n\
+                .output x X devtag:.block <p>\\V[WHOSE] &evil</p>\n\
+                .output x X devtag:.block <p>a &amp; b</p>\n";
+    let page = page.replace("&evil", "&lt;");
+    let tree = Tree::new("drivers", &[("man1/a.1", &page)]);
+    for device in ["", "-Thtml", "-Tps", "-Tpdf"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_man"))
+            .args(Some(device).filter(|device| !device.is_empty()))
+            .arg("a")
+            .env("MANPATH", &tree.0)
+            .env("WHOSE", "evil")
+            .output()
+            .unwrap();
+        if device.is_empty() {
+            // On a terminal, an address is only text.
+            assert!(!String::from_utf8_lossy(&out.stdout).contains("evil\n"));
+            continue;
+        }
         let text = String::from_utf8_lossy(&out.stdout);
         assert!(!text.is_empty() && !text.contains("evil"), "{device}");
         assert!(device == "-Tps" || text.contains("https://good.example/"));
+        assert!(device != "-Thtml" || text.contains("<p>a &amp; b</p>"));
     }
+}
+
+/// The tree of a page is its hierarchy, and not everything that is above it.
+#[test]
+fn a_page_reaches_no_home_folder() {
+    let page = ".TH A 1\n.SH NAME\na \\- b\n.cf secret\n.cf ../secret\n.cf doc/secret\n\
+                .so man1/part.1\nlast\n";
+    let part = "a part\n";
+    let tree = Tree::new(
+        "home",
+        &[
+            ("secret", "SECRET\n"),
+            ("a.1", page),
+            ("man/a.1", page),
+            ("manuals/a.1", page),
+            ("man1/a.1", page),
+            ("doc/man1/a.1", page),
+            ("doc/man1/part.1", part),
+            ("doc/mann/a.n", page),
+            ("empty/x", ""),
+        ],
+    );
+    let man = |file: &str, input: Stdio| {
+        let out = Command::new(env!("CARGO_BIN_EXE_man"))
+            .args(["-l", file])
+            .current_dir(&tree.0)
+            .env("HOME", &tree.0)
+            .env("MANPATH", tree.0.join("empty"))
+            .stdin(input)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for (file, whole) in [
+        ("a.1", false),
+        ("man/a.1", false),
+        ("manuals/a.1", false),
+        ("man1/a.1", false),
+        ("doc/man1/a.1", true),
+        ("doc/mann/a.n", true),
+    ] {
+        let text = man(file, Stdio::null());
+        assert!(
+            !text.contains("SECRET") && text.contains("last"),
+            "{file}: {text}"
+        );
+        assert_eq!(text.contains("a part"), whole, "{file}: {text}");
+    }
+    let text = man("-", fs::File::open(tree.0.join("a.1")).unwrap().into());
+    assert!(!text.contains("SECRET") && text.contains("last"), "{text}");
+}
+
+/// Whoever runs man may read the file. Only catman leaves such a page out.
+#[test]
+fn a_page_can_be_a_link_to_a_file_elsewhere() {
+    let elsewhere = Tree::new("elsewhere", &[("ls.1", MAN)]);
+    let tree = Tree::new("linked", &[("man1/x.1", MAN)]);
+    std::os::unix::fs::symlink(elsewhere.0.join("ls.1"), tree.0.join("man1/ls.1")).unwrap();
+    let out = tree.man(&["ls"]);
+    assert!(String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("list files"));
 }
 
 #[test]
@@ -319,11 +399,25 @@ fn a_loop_in_a_page_ends() {
     let page = ".TH A 1\n.SH NAME\na \\- b\n.while 1 x\n";
     let recursive =
         ".TH B 1\n.SH NAME\nb \\- c\n.de X\n.nr n +1\n.X\\\\$1\\\\$1\n..\n.de Y\n.Y\n..\n.Y\n";
-    let tree = Tree::new("loop", &[("man1/a.1", page), ("man1/b.1", recursive)]);
-    for name in ["a", "b"] {
+    let endless = |request| format!(".TH A 1\n.SH NAME\na \\- b\n.while 1 {request}\n");
+    let picture = ".TH A 1\n.SH NAME\na \\- b\n.PS\nfor i = 1 to 1000000000 do { x = i }\n.PE\n";
+    let large = "a line of a long file\n".repeat(20_000);
+    let tree = Tree::new(
+        "loop",
+        &[
+            ("man1/a.1", page),
+            ("man1/b.1", recursive),
+            ("man1/c.1", &endless(".so man1/large")),
+            ("man1/d.1", &endless(".cf man1/large")),
+            ("man1/e.1", &endless(".so man1/missing")),
+            ("man1/large", &large),
+            ("man1/p.1", &format!("'\\\" p\n{}", picture.repeat(100))),
+        ],
+    );
+    for name in ["a", "b", "c", "d", "e", "p"] {
         let out = tree.man(&[name]);
         let err = String::from_utf8(out.stderr).unwrap();
-        assert!(err.contains("fatal error"), "{err}");
+        assert!(err.contains("fatal error"), "{name}: {err}");
     }
 }
 

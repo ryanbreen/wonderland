@@ -494,7 +494,8 @@ impl Grops {
             ("exec", ["grestore"]) => false,
             ("exec", ["gsave", "currentpoint", "currentpoint", "translate", turn, rest @ ..]) => {
                 let rest = rest.join(" ");
-                turn.parse::<f64>().is_err() || rest != "rotate neg exch neg exch translate"
+                let turn = turn.parse().is_ok_and(f64::is_finite);
+                !turn || rest != "rotate neg exch neg exch translate"
             }
             ("exec" | "file" | "def" | "mdef" | "import", _) => true,
             _ => false,

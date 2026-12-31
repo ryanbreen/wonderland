@@ -385,7 +385,10 @@ pub(crate) fn ask(display: &mut Display, opt: &Options, handler: &[Part]) -> io:
         .filter(|name| name.starts_with(b" ") || name.starts_with(b"\t"));
     Ok(match name.map(<[u8]>::trim_ascii) {
         Some(name) if !name.is_empty() => Opener::File(name.to_vec()),
-        _ => Opener::Run(command::answer(line, handler)),
+        _ => match command::answer(line, handler) {
+            Some(form) => Opener::Run(form),
+            None => Opener::Refused(b"The handler does not quote a part of the link".to_vec()),
+        },
     })
 }
 

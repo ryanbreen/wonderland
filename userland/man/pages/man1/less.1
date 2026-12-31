@@ -473,7 +473,8 @@ system's file after it.
 Options that come before those of the command line. A $ ends the value of an option.
 .TP
 .B LESSOPEN
-A command that prepares each file, with %s for its name. It writes the name of a file to show in its place.
+A command that prepares each file, with %s for its name, with or without quotes. It writes the name of a file to show in
+its place.
 After a | it writes the text itself, as in "|filter %s", and after || a status of 0 without any text means that
 the file is empty. A \- in front of the command prepares standard input, too. Ctrl\-C ends the command, and the
 file is shown with what came until then, or as it is.
@@ -481,8 +482,8 @@ file is shown with what came until then, or as it is.
 .BR LESS_OSC8_xxx ", " LESS_OSC8_ANY
 A command for links whose address starts with xxx: (such as http), and one for all links without a variable of their
 own. It is in the form of a prompt, where %o is the address. What it writes is the command that opens the link, or \e:e and the
-name of a file to show in less. An address is one word for both shells, with or without quotes, and no character of it
-is special:
+name of a file to show in less. The whole address is one word for both shells, in quotes, without any, or as printf %q
+writes it, and no character of it is special:
 .EX
 LESS_OSC8_http="echo \e"firefox \(aq%o\(aq\e""
 .EE
@@ -567,9 +568,11 @@ history stays, and no history is kept, and a link stays a link to the history. M
 A link with one of the control characters U+0080 to U+009F in its address is left out, because some terminals act
 on them. The original sends it.
 .IP \(bu 2
-In a handler of LESS_OSC8_xxx, the address is in a variable, as the name of a file is, and so is what the handler writes
-of it. A handler that has a third shell read the address, as sh \-c \(aq... %o\(aq does, has to quote it. A link with a
-quote or a control character is not opened, and a handler gets none with a backslash, or with a \- at its start.
+In a handler of LESS_OSC8_xxx, the address is in a variable, as the name of a file is, and less puts that variable, in
+quotes, where the whole address stands in what the handler writes. The rest runs as it is written. If it has a part of the
+address with a character that a shell acts on, such as an & without quotes, the link is not opened. A handler that has a
+third shell read the address, as sh \-c \(aq... %o\(aq does, has to quote it. A link with a quote or a control character
+is not opened, and a handler gets none with a backslash, or with a \- at its start.
 .IP \(bu 2
 Under \-X, a click finds nothing while the text does not fill the screen, as only the terminal knows where it is.
 .IP \(bu 2

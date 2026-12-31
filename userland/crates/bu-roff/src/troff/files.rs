@@ -178,6 +178,7 @@ impl Troff<'_> {
             Ok(open) => {
                 let mut data = Vec::new();
                 let _ = open.take(COMMENTS).read_to_end(&mut data);
+                self.settings.reach.pay(data.len());
                 match corners_of(&data) {
                     Some(found) => corners = found,
                     None => self.say(&format!(

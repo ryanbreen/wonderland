@@ -257,7 +257,7 @@ impl Pic {
         let plain = self.plain;
         self.free = false;
         let commands = tex.is_none_or(|tex| tex.compatible);
-        let input = lex::Input::new(body, line, !commands);
+        let input = lex::Input::new(body, line, !commands, self.reach.clone());
         let run::Done {
             items,
             bounds,

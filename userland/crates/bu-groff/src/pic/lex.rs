@@ -63,6 +63,8 @@ pub struct Input {
     pub line: usize,
     line_start: bool,
     made: usize,
+    /// What counts the text that all pictures of a page make.
+    reach: bu_roff::Reach,
     tex: bool,
     /// What was wrong, but is no reason to give the picture up.
     pub faults: Vec<&'static str>,
@@ -101,7 +103,7 @@ pub fn fill_in(body: &[u8], arguments: &[Vec<u8>]) -> Vec<u8> {
 }
 
 impl Input {
-    pub fn new(text: &[u8], line: usize, tex: bool) -> Input {
+    pub fn new(text: &[u8], line: usize, tex: bool, reach: bu_roff::Reach) -> Input {
         let frame = Frame {
             text: text.into(),
             at: 0,
@@ -113,18 +115,24 @@ impl Input {
             line,
             line_start: true,
             made: 0,
+            reach,
             tex,
             faults: Vec::new(),
         }
     }
 
+    /// Count text that a macro or a loop makes. False means that it is too much.
+    fn pay(&mut self, length: usize) -> bool {
+        self.made += length;
+        self.made <= MOST && self.reach.pay(1 + length / 4)
+    }
+
     /// Put text before what is still to be read.
     pub fn push(&mut self, text: Rc<[u8]>, each: Option<Loop>) -> Result<(), Failure> {
-        self.made += text.len() + 1;
         if self.frames.len() >= DEEPEST {
             return Err("macros or loops stand too deep in one another".into());
         }
-        if self.made > MOST {
+        if !self.pay(text.len() + 1) {
             return Err("the macros and loops of this picture make too much text".into());
         }
         let rest = each.map_or(Rest::Nothing, Rest::Loop);
@@ -193,14 +201,15 @@ impl Input {
             self.frames.pop();
             return Ok(());
         }
-        if let Some(frame) = self.frames.last_mut() {
-            frame.at = 0;
-            // A pass costs time also when its body is empty.
-            self.made += frame.text.len() + 64;
-        }
-        match self.made > MOST {
-            true => Err("a loop of this picture runs too long".into()),
-            false => Ok(()),
+        let Some(frame) = self.frames.last_mut() else {
+            return Ok(());
+        };
+        frame.at = 0;
+        // A pass costs time also when its body is empty.
+        let length = frame.text.len() + 64;
+        match self.pay(length) {
+            true => Ok(()),
+            false => Err("a loop of this picture runs too long".into()),
         }
     }
 

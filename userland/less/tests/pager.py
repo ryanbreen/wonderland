@@ -300,9 +300,11 @@ class Pager(unittest.TestCase):
 
     def test_address_is_no_command(self):
         # The handler's shell reads the form, and a second shell what the handler writes.
-        handlers = ("echo echo %o", "echo \"echo '%o'\"", "echo 'echo \"%o\"'", "x=%o; echo echo $x")
+        handlers = ("echo echo %o", "echo \"echo '%o'\"", "echo 'echo \"%o\"'", "x=%o; echo echo $x",
+                    "bash quote %o")
         with tempfile.TemporaryDirectory() as root:
-            for address in ("h://x/$(touch${IFS}y)", "h://x/`touch y`", "h:;touch y;echo"):
+            (Path(root) / "quote").write_text("printf 'echo %q 2>&1' \"$1\"\n")
+            for address in ("h://x/$(touch${IFS}y)", "h://x/`touch y`", "h:;touch y;echo", "h://x/?a=1&b=2"):
                 (Path(root) / "text").write_text(self.link(address) + "\n")
                 for handler in handlers:
                     with self.subTest(address=address, handler=handler):
@@ -315,6 +317,18 @@ class Pager(unittest.TestCase):
                         self.assertIn(shown, self.until(b"done"))
                         os.write(self.master, b"\r")
                         self.quit()
+            # A part of an address stays as the handler quotes it, and without quotes it does not run.
+            (Path(root) / "text").write_text(self.link("h:x&touch y") + "\n")
+            for handler, shown in (("x=%o; echo \"echo '${x#h\\:}'\"", b">x&touch y\r\n"),
+                                   ("x=%o; echo \"echo ${x#h\\:}\"", b"does not quote a part")):
+                self.launch("-R", "text", folder=root, LESS_OSC8_h=handler)
+                self.until(b"text")
+                os.write(self.master, b"\x0f\x0e")
+                self.until(b"Link: ")
+                os.write(self.master, b"\x0f\x0f")
+                self.until(shown)
+                os.write(self.master, b"\r")
+                self.quit()
             (Path(root) / "text").write_text(self.link("h:\\0047;touch y;") + "\n")
             self.launch("-R", "text", folder=root, LESS_OSC8_h=handlers[1])
             self.until(b"text")
@@ -338,6 +352,13 @@ class Pager(unittest.TestCase):
             self.shows(lambda rows: b"far away" not in b"".join(rows))
             os.write(self.master, b"\x0f\x0c")
             self.shows(lambda rows: b"far away" in rows[0])
+            self.quit()
+            # In a line that is cut, farther along than less looks for the start of one.
+            (Path(root) / "text").write_text("one\n" + "word " * 9000 + self.link("h:long", "far away") + "\n")
+            self.launch("-RS", "text", folder=root)
+            self.shows(lambda rows: rows[-1].startswith(b"text"))
+            os.write(self.master, b"\x0f\x0e")
+            self.shows(lambda rows: b"far away" in b"".join(rows))
             self.quit()
             # A short text is at the bottom of the screen, and the click counts there.
             (Path(root) / "text").write_text("one\n" + self.link("h:short") + "\n")

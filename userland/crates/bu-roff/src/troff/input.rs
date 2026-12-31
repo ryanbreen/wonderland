@@ -125,10 +125,6 @@ pub(crate) struct Frame {
 /// groff(1)'s fatal error for input that never ends its nesting.
 const DEPTH: usize = 1000;
 
-/// What the macros, strings, and loops of a stranger's page may cost together. The longest
-/// pages that there are take a hundredth of it.
-pub(crate) const MOST: usize = 20_000_000;
-
 impl Source {
     fn len(&self) -> usize {
         match self {
@@ -152,12 +148,7 @@ impl Troff<'_> {
 
     /// Count text that a macro, a string, or a loop puts into the input.
     fn pay(&mut self, length: usize) -> bool {
-        if !self.settings.reach.is_strict() {
-            return true;
-        }
-        let cost = 1 + length / 4;
-        if cost <= self.left {
-            self.left -= cost;
+        if self.settings.reach.pay(1 + length / 4) {
             return true;
         }
         if self.fault.is_none() {
@@ -180,7 +171,7 @@ impl Troff<'_> {
             return;
         }
         let items = items.into();
-        // How much files hold has a limit of its own.
+        // What a file holds has counted when it was read.
         let length = if kind == Kind::File { 0 } else { items.len() };
         if !self.pay(length) {
             return;
@@ -496,8 +487,10 @@ impl Troff<'_> {
             }
             'V' => {
                 let name = self.name();
-                let value = std::env::var(name).unwrap_or_default();
-                self.push_str(value);
+                // The environment of the reader is no business of a stranger's page.
+                if !self.settings.reach.is_strict() {
+                    self.push_str(std::env::var(name).unwrap_or_default());
+                }
             }
             '*' => {
                 let whole = self.name();

@@ -10,6 +10,7 @@ use bu_man::{
     soelim::Expander,
 };
 use bu_opt::{Arg::*, Spec};
+use bu_roff::Reach;
 use std::{
     env,
     ffi::{OsStr, OsString},
@@ -123,14 +124,19 @@ fn update(entry: &Entry, roots: &[PathBuf], cats: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    let modified = fs::metadata(&source)?.mtime();
+    // A link can lead anywhere, and what it leads to is copied for everybody to read.
+    let page = match Reach::below(roots.to_vec()).open(&source) {
+        Err(e) if bu_roff::is_outside(&e) => return Ok(()),
+        opened => opened?,
+    };
+    let modified = page.metadata()?.mtime();
     let mut target = cats.join(&file).into_os_string();
     target.push(".gz");
     let target = PathBuf::from(target);
     if fs::metadata(&target).is_ok_and(|m| m.mtime() == modified) {
         return Ok(());
     }
-    let text = format(&page::read(&source)?, &source, roots)?;
+    let text = format(&page::read_open(page, &source)?, &source, roots)?;
     let mut packed = Vec::new();
     bu_flate::encode(&mut &text[..], &mut packed, Format::Gzip, 9, None, 0)?;
     // A reader sees the old page or the new one whole.

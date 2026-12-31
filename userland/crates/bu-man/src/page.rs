@@ -8,6 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The sections whose names are no number, as man(1) and catman(8) know them.
+const LETTERS: &[&[u8]] = &[b"n", b"l"];
+
 /// The suffixes of compressed pages, in the order they are tried.
 pub const COMPRESSED: &[&str] = &["gz", "bz2", "xz", "zst", "lz", "lzma", "Z"];
 
@@ -219,22 +222,56 @@ pub fn alias(text: &[u8]) -> Option<&[u8]> {
 
 /// What a page may read, which can be a stranger's: the files in the hierarchies in `roots`,
 /// and those in its own, which is another one when `file` is a link, as those of a package
-/// manager are.
+/// manager are. What everybody uses is no hierarchy, and a page from standard input, which
+/// is `-`, has none.
 pub fn reach(file: &Path, roots: &[PathBuf]) -> Reach {
-    let own = file.canonicalize().ok().map(|own| hierarchy(&own));
-    Reach::Below(roots.iter().cloned().chain(own).collect())
+    let file = Some(file).filter(|file| file.as_os_str() != "-");
+    let own = file.and_then(|file| Some(hierarchy(&file.canonicalize().ok()?)));
+    let folders = roots.iter().cloned().chain(own);
+    let folders = folders.filter(|folder| !folder.as_os_str().is_empty() && !is_common(folder));
+    Reach::below(folders.collect())
 }
 
-/// The hierarchy a page file belongs to: the directory above its section.
+/// The hierarchy a page file belongs to: the directory above its section, such as man1,
+/// man3p, or mann, or else its own directory.
 pub fn hierarchy(file: &Path) -> PathBuf {
     let directory = file.parent().unwrap_or(Path::new(""));
-    let in_section = directory
-        .file_name()
-        .is_some_and(|name| name.as_bytes().starts_with(b"man"));
+    let name = directory.file_name().unwrap_or_default().as_bytes();
+    let section = name.strip_prefix(b"man").unwrap_or_default();
+    let in_section = LETTERS.contains(&section)
+        || section.first().is_some_and(u8::is_ascii_digit)
+            && section.iter().all(u8::is_ascii_alphanumeric);
     match directory.parent() {
-        Some(parent) if in_section => parent.to_owned(),
+        Some(parent) if in_section && !is_common(parent) => parent.to_owned(),
         _ => directory.to_owned(),
     }
+}
+
+/// Whether a folder holds much more than pages: the top one, a home folder, or one for
+/// temporary files.
+fn is_common(folder: &Path) -> bool {
+    let real = |path: &Path| path.canonicalize().ok();
+    let here = match folder.as_os_str().is_empty() {
+        true => Path::new("."),
+        false => folder,
+    };
+    let Some(folder) = real(here) else {
+        return false;
+    };
+    let Some(above) = folder.parent() else {
+        return true;
+    };
+    let is = |path: &Path| real(path).is_some_and(|path| path == folder);
+    let homes = ["/home", "/Users"].map(Path::new);
+    ["/tmp", "/var/tmp", "/root"]
+        .map(Path::new)
+        .into_iter()
+        .any(is)
+        || is(&std::env::temp_dir())
+        || std::env::var_os("HOME").is_some_and(|home| is(Path::new(&home)))
+        || homes
+            .into_iter()
+            .any(|homes| real(homes).is_some_and(|homes| homes == above))
 }
 
 /// Follow a chain of aliases, each named from the top of the hierarchy, or

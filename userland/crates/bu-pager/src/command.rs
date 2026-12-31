@@ -55,61 +55,62 @@ pub fn parts(line: &[u8], file: &OsStr, previous: Option<&OsStr>, quoted: bool) 
     out
 }
 
-/// The line that a handler wrote for a link, with what it took from the form apart
-/// from its own text. The next shell must not read an address either, also where the
-/// handler wrote only a part of it.
-pub fn answer(line: &[u8], form: &[Part]) -> Vec<Part> {
+/// The line that a handler wrote for a link. Where a whole address or name of the form
+/// stands in it, that is apart from the handler's own text, so that the next shell reads
+/// no command in it. Everything else stays as the handler wrote it, and what the handler
+/// quoted itself is right. There is no line if a part of an address, without quotes, could
+/// be a command.
+pub fn answer(line: &[u8], form: &[Part]) -> Option<Vec<Part>> {
+    let values = form.iter().filter_map(|part| match part {
+        Part::Word(value) | Part::Name(value, _) => Some((value.as_slice(), part)),
+        Part::Text(_) => None,
+    });
+    let values: Vec<_> = values
+        .filter(|(value, _)| !value.is_empty() && !names::is_plain(value))
+        .collect();
+    let has = |pair: [u8; 2]| {
+        let mut all = values.iter().flat_map(|(value, _)| value.windows(2));
+        all.any(|two| two == pair)
+    };
     let mut out = Vec::new();
     let mut own = Vec::new();
+    let mut open = Open::default();
     let mut rest = line;
-    // Behind a piece of an address, a single character can be the rest of it.
-    let mut least = 2;
     while let Some((&c, tail)) = rest.split_first() {
-        let pieces = form.iter().filter_map(|part| match part {
-            Part::Word(word) => {
-                let n = shared(rest, word);
-                // A blank before a piece is the handler's own.
-                let taken = n >= least && !names::is_plain(&rest[..n]) && (c != b' ' || least == 1);
-                taken.then(|| (n, Part::Word(rest[..n].to_vec())))
-            }
-            Part::Name(name, _) if !names::is_plain(name) && rest.starts_with(name) => {
-                (!name.is_empty()).then(|| (name.len(), Part::Name(name.clone(), false)))
-            }
-            _ => None,
-        });
-        if let Some((n, piece)) = pieces.max_by_key(|piece| piece.0) {
+        let whole = values
+            .iter()
+            .filter(|(value, _)| !open.escaped && rest.starts_with(value))
+            .max_by_key(|(value, _)| value.len());
+        if let Some((value, part)) = whole {
             out.push(Part::Text(std::mem::take(&mut own)));
-            out.push(piece);
-            rest = &rest[n..];
-            least = 1;
-        } else {
-            own.push(c);
-            rest = tail;
-            least = 2;
+            out.push(match part {
+                Part::Name(name, _) => Part::Name(name.clone(), false),
+                part => (*part).clone(),
+            });
+            rest = &rest[value.len()..];
+            continue;
         }
+        let before = own.last().is_some_and(|&b| has([b, c]));
+        if open.acts(c) && (before || tail.first().is_some_and(|&a| has([c, a]))) {
+            return None;
+        }
+        open.take_up(c);
+        own.push(c);
+        rest = tail;
     }
     out.push(Part::Text(own));
-    out
-}
-
-/// The length of the longest start of `text` that is anywhere in `word`.
-fn shared(text: &[u8], word: &[u8]) -> usize {
-    let same = |at: usize| {
-        let both = text.iter().zip(&word[at..]);
-        both.take_while(|(a, b)| a == b).count()
-    };
-    (0..word.len()).map(same).max().unwrap_or(0)
+    Some(out)
 }
 
 /// The quotes, and the commands inside a command, that are open.
 #[derive(Default)]
-struct Open {
+pub(crate) struct Open {
     stack: Vec<u8>,
     escaped: bool,
     last: u8,
 }
 impl Open {
-    fn take_up(&mut self, c: u8) {
+    pub fn take_up(&mut self, c: u8) {
         let top = self.stack.last().copied();
         let before = std::mem::replace(&mut self.last, c);
         if std::mem::take(&mut self.escaped) {
@@ -127,9 +128,21 @@ impl Open {
         }
     }
     /// The quote that the next character is inside of.
-    fn quote(&self) -> Option<u8> {
+    pub fn quote(&self) -> Option<u8> {
         let top = self.stack.last().copied();
         top.filter(|c| matches!(c, b'\'' | b'"'))
+    }
+
+    /// Whether the next character would end a word or a command, or start one.
+    fn acts(&self, c: u8) -> bool {
+        // As in 2>&1, which names a file.
+        let names_file = c == b'&' && matches!(self.last, b'<' | b'>');
+        match self.quote() {
+            _ if self.escaped || names_file => false,
+            Some(b'\'') => false,
+            Some(_) => b"$`".contains(&c),
+            None => b"$`&;|<>()\n\t ".contains(&c),
+        }
     }
 }
 
@@ -271,6 +284,7 @@ mod tests {
     fn an_address_is_never_a_part_of_a_command() {
         for uri in [
             "https://x/$(echo x)`echo x`;echo x|cat&",
+            "https://x/a?b=1&1=2&c;d",
             "h:a b&c=d?*[x]",
             "h$(echo x)",
         ] {
@@ -296,13 +310,34 @@ mod tests {
                 let form = form(before, after);
                 let line: Vec<u8> = run(Command::new(&form));
                 let line = line.trim_ascii_end().to_vec();
-                let seen = run(Command::new(&answer(&line, &form)));
+                let seen = run(Command::new(&answer(&line, &form).unwrap()));
                 assert_eq!(seen, format!("[{uri}]").as_bytes(), "{before}");
             }
-            // A handler that takes the scheme off.
-            let changed = [b"printf '[%s]' x", &uri.as_bytes()[1..]].concat();
-            let seen = run(Command::new(&answer(&changed, &form("", ""))));
-            assert_eq!(seen, format!("[x{}]", &uri[1..]).as_bytes());
+            // As the handler writes it: in quotes, without any, or as printf %q does.
+            let own = String::from_utf8(names::quoted(uri.as_bytes())).unwrap();
+            let form = form("", "");
+            for word in [
+                format!("'{uri}'"),
+                format!("\"{uri}\""),
+                uri.into(),
+                own.clone(),
+            ] {
+                for tail in ["", " 2>&1", "&", ";", " >&1 2>&1 &"] {
+                    let line = format!("printf '[%s]' {word}{tail}");
+                    let seen = run(Command::new(&answer(line.as_bytes(), &form).unwrap()));
+                    assert_eq!(seen, format!("[{uri}]").as_bytes(), "{line}");
+                }
+            }
+            // A handler that takes the scheme off has to quote what is left.
+            let part = &uri[1..];
+            let answer = |line: String| answer(line.as_bytes(), &form);
+            assert_eq!(answer(format!("printf '[%s]' y{part}")), None);
+            for word in [format!("'y{part}'"), format!("y{}", &own[1..])] {
+                let seen = run(Command::new(
+                    &answer(format!("printf '[%s]' {word}")).unwrap(),
+                ));
+                assert_eq!(seen, format!("[y{part}]").as_bytes());
+            }
         }
     }
 

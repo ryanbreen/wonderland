@@ -5,7 +5,7 @@ use bu_diag::{Diagnostics, FAILURE};
 use bu_opt::{Parsed, Spec};
 use bu_roff::{Device, Messages, Reach};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
     ffi::{OsStr, OsString},
     io::{self, Write},
     path::PathBuf,
@@ -86,7 +86,10 @@ pub fn apply(
     if others.is_empty() {
         return (made, fine);
     }
-    // The characters come back, since a document can have changed what `\` means.
+    // The characters come back, since a document can have changed what `\` means. What the
+    // document itself wrote in this way stays.
+    let written = |text: &str| text.split_once(']').map(|(name, _)| name.to_owned());
+    let own: HashSet<String> = text.split("\\[u").skip(1).filter_map(written).collect();
     let mut out = String::with_capacity(made.len());
     let mut rest = made.as_str();
     while let Some(at) = rest.find("\\[u") {
@@ -96,7 +99,7 @@ pub fn apply(
         out += &rest[..at];
         rest = &rest[at..];
         let length = match (back, name) {
-            (Some(c), Some(name)) if !text.contains(&rest[..name.len() + 4]) => {
+            (Some(c), Some(name)) if !own.contains(name) => {
                 out.push(c);
                 name.len() + 4
             }

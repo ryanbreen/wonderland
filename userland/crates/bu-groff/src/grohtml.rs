@@ -227,7 +227,7 @@ struct Page {
     title: Option<String>,
     headings: Vec<Heading>,
     names: HashSet<String>,
-    /// The place of a label in a picture and its anchor, while one is open.
+    /// The element of a label in a picture, while one is open.
     label: Option<String>,
     picture: bool,
     /// Where the list of headings goes in the first part.
@@ -260,13 +260,14 @@ fn hex(color: Color) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-/// An address that a browser may follow. A page must not run a program in it.
+/// An address that a browser may follow. A page must not run a program in it, and a
+/// stranger's leads only into the network, to a page, or to a place in itself.
 fn safe(target: &str, stranger: bool) -> bool {
     let scheme = crate::source::scheme(target).unwrap_or_default();
     match scheme.as_str() {
+        "http" | "https" | "ftp" | "mailto" | "man" => true,
         "javascript" | "vbscript" | "data" => false,
-        "file" => !stranger,
-        _ => true,
+        _ => !stranger || target.starts_with('#'),
     }
 }
 
@@ -421,7 +422,7 @@ impl Page {
         width
     }
 
-    /// Text of HTML in the line, as the document has it.
+    /// Text of HTML in the line.
     fn raw(&mut self, state: &State, text: &str) {
         self.gap(state.h, true);
         self.line.v.get_or_insert(state.v);
@@ -517,8 +518,8 @@ impl Page {
         if line.is_empty() {
             return;
         }
-        if let Some(place) = &self.label {
-            let html = format!("<text {place}>{}</text>\n", line.html);
+        if let Some(label) = &self.label {
+            let html = format!("{label}{}</text>\n", line.html);
             self.out().push_str(&html);
             return;
         }
@@ -751,23 +752,23 @@ impl Page {
     fn tag(&mut self, state: &State, tag: &str) {
         let (name, value) = tag.split_once(' ').unwrap_or((tag, ""));
         let number = value.trim().parse().unwrap_or(0);
-        // What goes into the page as it is, and the element that it is in.
         let word = |value: &str| {
             let known = |c: char| c.is_ascii_alphanumeric() || "#.".contains(c);
             value.chars().all(known)
         };
-        let written = match (name, value.split_once(' ')) {
-            ("table", Some((_, style))) => format!("<div style=\"{style}\">"),
-            ("draw", Some((how, element))) if word(how) => format!("<{element}>"),
-            ("draw", _) => "<".into(),
-            ("label", _) => format!("<text {value}>"),
-            ("td", _) if !value.starts_with("<td") => "<".into(),
-            ("td" | "block" | "picture", _) => value.to_owned(),
-            _ => String::new(),
+        let anew = |text: &str| crate::markup::anew(text, self.plan.stranger);
+        let markup = match (name, value.split_once(' ')) {
+            ("table", Some((_, style))) => crate::markup::is_style(style).then(String::new),
+            ("draw", Some((how, element))) if word(how) => anew(&format!("<{element}>")),
+            ("draw", _) => None,
+            ("label", _) => anew(&format!("<text {value}>")),
+            ("td", _) if !value.starts_with("<td") => None,
+            ("td" | "block" | "picture", _) => anew(value),
+            _ => Some(String::new()),
         };
-        if !crate::markup::is_known(&written, self.plan.stranger) {
+        let Some(markup) = markup else {
             return self.refuse(name);
-        }
+        };
         match name {
             "fi" => self.fill = number != 0,
             "ce" | "rj" => {
@@ -820,13 +821,12 @@ impl Page {
                     self.out().push_str(end);
                 }
             }
-            // The preprocessor wrote the element.
             "td" => {
                 self.close_cell();
                 if !matches!(self.nests.last(), Some(Nest::Table { row: true })) {
                     return;
                 }
-                self.out().push_str(value);
+                self.out().push_str(&markup);
                 self.nests.push(Nest::Cell { at: None });
                 self.last = None;
             }
@@ -850,14 +850,14 @@ impl Page {
             }
             "block" => {
                 self.end_outer();
-                let text = self.known(value);
+                let text = self.known(&markup);
                 self.out().push_str(&text);
                 self.out().push('\n');
                 self.last = Some(state.v);
             }
             "picture" => {
                 self.end_outer();
-                let start = format!("<div{}>{value}\n", self.placed(self.indent, 0, ""));
+                let start = format!("<div{}>{markup}\n", self.placed(self.indent, 0, ""));
                 self.out().push_str(&start);
             }
             "/picture" => {
@@ -866,7 +866,8 @@ impl Page {
                 self.last = Some(state.v);
             }
             "draw" => {
-                let (how, element) = value.split_once(' ').unwrap_or((value, ""));
+                let how = value.split(' ').next().unwrap_or_default();
+                let element = markup.trim_end_matches('>');
                 let line = match state.stroke {
                     Color::Usual => "currentColor".to_owned(),
                     color => hex(color),
@@ -877,12 +878,12 @@ impl Page {
                     gray if gray.starts_with('#') => format!("fill=\"{gray}\""),
                     thick => format!("fill=\"none\" stroke=\"{line}\" stroke-width=\"{thick}\""),
                 };
-                self.out().push_str(&format!("<{element} {paint}/>\n"));
+                self.out().push_str(&format!("{element} {paint}/>\n"));
             }
             "label" => {
                 self.end_line();
                 self.picture = true;
-                self.label = Some(value.to_owned());
+                self.label = Some(markup);
             }
             "/label" => {
                 self.end_line();
@@ -1087,10 +1088,14 @@ impl Driver for Page {
         if let Some(tag) = command.strip_prefix("devtag:.") {
             self.tag(state, tag);
         } else if let Some(text) = command.strip_prefix("html:") {
-            if self.plan.stranger && !crate::markup::is_known(text, true) {
-                return self.refuse("html:");
+            let text = text.strip_prefix(' ').unwrap_or(text);
+            if !self.plan.stranger {
+                return self.raw(state, text);
             }
-            self.raw(state, text.strip_prefix(' ').unwrap_or(text));
+            match crate::markup::anew(text, true) {
+                Some(text) => self.raw(state, &text),
+                None => self.refuse("html:"),
+            }
         } else if let Some(target) = command.strip_prefix("tty: link") {
             let target = target.trim();
             let safe = !target.is_empty() && safe(target, self.plan.stranger);
