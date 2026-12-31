@@ -12,6 +12,10 @@ and ours in turns.
             with `fetch nginx` ours, which is called teapot
   steps     a script that somebody else wrote, with every step on both sides
             compared
+  search    rg and fd over a few thousand files in this image
+  terminal  tmux with vi, htop, and a shell in its panes: a script types for
+            a while, and leaves you in the session. The programs are ours, or
+            with `terminal debian` Debian's
   hosts     one script over ssh, across four servers, two with Debian's sshd
             and two with ours
 

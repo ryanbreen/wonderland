@@ -1,0 +1,85 @@
+#!/bin/bash
+# terminal: tmux with vi, htop, and a shell in its panes. A script types for a while, and then it is yours.
+. /usr/lib/wonderland/demos/lib.sh
+
+# The programs are ours, or Debian's, with: terminal debian
+case ${1:-} in
+    '') of= ;;
+    debian) of=debian- ;;
+    *) echo "usage: terminal [debian]" >&2; exit 2 ;;
+esac
+unset TMUX
+mux() { "${of}tmux" -f /dev/null -L "demo-$$" "$@"; }
+trap 'mux kill-server 2> /dev/null; leave' EXIT
+
+columns=100 lines=30
+if [ -t 0 ] && [ -t 1 ]; then read -r lines columns < <(stty size); fi
+mux new-session -d -x "$columns" -y "$lines" -s tea -n demo "${of}vi party.sh" || exit 1
+mux set-option -g mouse on
+mux set-option -g status-right "${of}tmux: Ctrl-b, then an arrow, d, or ?"
+mux split-window -h -t tea:0.0 "${of}htop"
+mux split-window -v -t tea:0.0 "PS1='tea\$ ' ${of}bash --norc"
+
+# keys PANE TEXT: types it as a person does.
+keys() {
+    local i key
+    for ((i = 0; i < ${#2}; i++)); do
+        key=${2:i:1}
+        [ "$key" != ';' ] || key='\;'  # Alone, it would end the command of tmux.
+        mux send-keys -t "tea:0.$1" -l -- "$key"
+        sleep 0.03
+    done
+}
+enter() { mux send-keys -t "tea:0.$1" Enter; sleep 0.3; }
+# shows PANE WORDS: waits until the pane has them.
+shows() {
+    local try
+    for ((try = 0; try < 100; try++)); do
+        if mux capture-pane -p -t "tea:0.$1" | grep -qF -- "$2"; then return 0; fi
+        sleep 0.1
+    done
+    fail "the pane $1 does not show: $2"
+}
+
+typist() {
+    shows 1 'tea$'
+    shows 2 Load
+    mux select-pane -t tea:0.0
+    keys 0 'i#!/bin/bash'; enter 0
+    keys 0 'for guest in Alice Hatter "March Hare"; do'; enter 0
+    keys 0 'echo "$guest: more coffee?"'; enter 0  # vi indents it by itself
+    keys 0 'done'
+    mux send-keys -t tea:0.0 Escape
+    sleep 0.5
+    keys 0 ':%s/coffee/tea/'; enter 0
+    keys 0 ':w'; enter 0
+    mux select-pane -t tea:0.1
+    keys 1 "${of}bash party.sh"; enter 1
+    shows 1 'March Hare: more tea?'
+    mux select-pane -t tea:0.2
+    keys 2 t  # htop shows the processes as a tree
+    sleep 1
+    mux select-pane -t tea:0.1
+    keys 1 '# Now it is yours. Ctrl-b and an arrow goes to another pane, or click in it.'; enter 1
+    keys 1 '# Ctrl-b and d ends the demo.'; enter 1
+}
+
+if [ -t 0 ] && [ -t 1 ]; then
+    typist > typist.log 2>&1 &
+    started+=($!)
+    mux attach-session -t tea
+    echo
+    cat typist.log
+    echo "That was ${of}tmux with ${of}vi, ${of}htop, and ${of}bash. This is what was written in vi:"
+    echo
+    sed 's/^/  /' party.sh 2> /dev/null
+else
+    typist
+    for pane in 0 1 2; do
+        echo "--- pane $pane"
+        mux capture-pane -p -t "tea:0.$pane"
+    done
+    printf '%s\n' '#!/bin/bash' 'for guest in Alice Hatter "March Hare"; do' $'\techo "$guest: more tea?"' done |
+        cmp - party.sh || fail "the file from vi"
+    ending
+fi
