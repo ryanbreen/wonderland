@@ -823,7 +823,7 @@ pub fn help(o: &Options, words: &[&str]) -> Did<u8> {
         }
         for page in pages {
             let Some(page) = page.strip_prefix("man:") else {
-                bu_sys::eprintln!("Can't show: {}", safe(page));
+                bu_sys::println!("Additional documentation: {}", safe(page));
                 continue;
             };
             let (title, section) = match page.trim_end_matches(')').split_once('(') {

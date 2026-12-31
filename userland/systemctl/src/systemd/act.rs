@@ -95,6 +95,9 @@ pub fn enter(o: &Options, manager: &mut Manager, unit: &str, mode: &str, wait: b
 }
 
 fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: &str) -> Did<u8> {
+    if o.dry_run {
+        return Ok(0);
+    }
     manager.ask(o);
     let block = !o.no_block;
     if block {
@@ -105,7 +108,9 @@ fn run(o: &Options, manager: &mut Manager, verb: &Verb, names: &[String], mode: 
     let mut status = 0;
     let mut jobs = Jobs::default();
     for name in names {
-        manager.warn_changed(o, name);
+        if verb.job != "stop" {
+            manager.warn_changed(o, name);
+        }
         let queued = if o.transaction {
             transaction(o, manager, verb, name, mode)
         } else {

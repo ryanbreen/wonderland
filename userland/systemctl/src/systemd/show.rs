@@ -33,7 +33,8 @@ pub fn show(o: &Options, words: &[&str]) -> Did<u8> {
         found.sort_by(lists::order);
         paths.extend(found.into_iter().map(|row| row.path));
     } else {
-        for name in manager.names(o, &others, "service")? {
+        let names = manager.names(o, &others, "service")?;
+        for name in manager.with_dependencies(o, names)? {
             match manager.unit(&name) {
                 Ok(path) => paths.push(path),
                 Err(e) => {
@@ -54,9 +55,6 @@ pub fn show(o: &Options, words: &[&str]) -> Did<u8> {
         if n > 0 {
             text.push('\n');
         }
-        if own.is("NeedDaemonReload") && !o.no_warn && !o.quiet {
-            super::manager::changed_on_disk(o, own.text("Id"));
-        }
         print(o, &own, &mut text);
     }
     page(o, &text)?;
@@ -65,20 +63,12 @@ pub fn show(o: &Options, words: &[&str]) -> Did<u8> {
 
 fn print(o: &Options, own: &Properties, out: &mut String) {
     let asked = |name: &String| o.properties.iter().any(|p| p == name);
-    let mut shown: Vec<(&String, &Value)> = Vec::new();
-    if o.value && !o.properties.is_empty() {
-        // Values without names are told apart only by the order in which they were asked for.
-        for name in &o.properties {
-            shown.extend(own.0.iter().filter(|(n, _)| n == name).map(|(n, v)| (n, v)));
-        }
-    } else {
-        let wanted = |(name, _): &&(String, Value)| o.properties.is_empty() || asked(name);
-        shown.extend(own.0.iter().filter(wanted).map(|(n, v)| (n, v)));
-    }
+    let wanted = |(name, _): &&(String, Value)| o.properties.is_empty() || asked(name);
+    let shown = own.0.iter().filter(wanted).map(|(n, v)| (n, v));
     let every = o.all || !o.properties.is_empty();
     for (name, value) in shown {
         for text in lines(o, name, value) {
-            if text.is_empty() && !every {
+            if !every && says_nothing(name, &text) {
                 continue;
             }
             if o.value {
@@ -94,19 +84,26 @@ fn text(value: Option<&Value>) -> &str {
     value.and_then(Value::text).unwrap_or_default()
 }
 
+/// Whether a value is one that is shown only if it is asked for.
+fn says_nothing(name: &str, text: &str) -> bool {
+    ["", "~", "[unprintable]"].contains(&text)
+        || name.ends_with("ExitStatus") && text == "[not set]"
+}
+
+/// The options of an image, each for its partition.
+fn images(parts: &[Value]) -> String {
+    let one = |part: &Value| {
+        let words = part.items();
+        format!("{}:{}", text(words.first()), text(words.get(1)))
+    };
+    parts.iter().map(one).collect::<Vec<_>>().join(":")
+}
+
 /// The values of a property as lines. Most have one, and some lists one for each part.
 fn lines(o: &Options, name: &str, value: &Value) -> Vec<String> {
     let each = |line: &dyn Fn(&[Value]) -> String| {
-        let lines: Vec<_> = value
-            .items()
-            .iter()
-            .map(|part| line(part.items()))
-            .collect();
-        if lines.is_empty() {
-            vec![String::new()]
-        } else {
-            lines
-        }
+        let lines = value.items().iter().map(|part| line(part.items()));
+        lines.collect()
     };
     let words = |line: &dyn Fn(&[Value]) -> String| {
         let words = value.items().iter().map(|part| line(part.items()));
@@ -158,7 +155,7 @@ fn lines(o: &Options, name: &str, value: &Value) -> Vec<String> {
         ("TimersCalendar", "a(sst)") => each(&|part| {
             let at = part.get(2).and_then(Value::number).unwrap_or(0);
             let at = match o.stamp.show(at) {
-                none if none.is_empty() => "n/a".into(),
+                none if none.is_empty() => "(null)".into(),
                 at => at,
             };
             format!(
@@ -173,12 +170,13 @@ fn lines(o: &Options, name: &str, value: &Value) -> Vec<String> {
             "SystemCallFilter"
             | "SystemCallLog"
             | "RestrictAddressFamilies"
-            | "RestrictFileSystems",
+            | "RestrictFileSystems"
+            | "RestrictNetworkInterfaces",
             "(bas)",
         ) => {
             let allowed = parts.first().and_then(Value::truth) == Some(true);
             let list = parts.get(1).map(Value::words).unwrap_or_default();
-            let not = if allowed || list.is_empty() { "" } else { "~" };
+            let not = if allowed { "" } else { "~" };
             vec![format!("{not}{}", list.join(" "))]
         }
         ("SELinuxContext" | "AppArmorProfile" | "SmackProcessLabel", "(bs)") => {
@@ -198,13 +196,62 @@ fn lines(o: &Options, name: &str, value: &Value) -> Vec<String> {
             let ignored = part.get(2).and_then(Value::truth) == Some(true);
             let rbind = part.get(3).and_then(Value::number).unwrap_or(0) & 16384 != 0;
             format!(
-                "{}{}:{}:{}",
+                "{}{}:{}{}",
                 if ignored { "-" } else { "" },
                 text(part.first()),
                 text(part.get(1)),
-                if rbind { "rbind" } else { "norbind" }
+                if rbind { ":rbind" } else { "" }
             )
         }),
+        ("RootImageOptions" | "BPFProgram", "a(ss)") => {
+            each(&|part| format!("{}:{}", text(part.first()), text(part.get(1))))
+        }
+        ("ExtensionImages", "a(sba(ss))") => words(&|part| {
+            let ignored = part.get(1).and_then(Value::truth) == Some(true);
+            let options = images(part.get(2).map(Value::items).unwrap_or_default());
+            let gap = if options.is_empty() { "" } else { ":" };
+            let edge = if ignored { "-" } else { "" };
+            format!("{edge}{}{gap}{options}", text(part.first()))
+        }),
+        ("MountImages", "a(ssba(ss))") => words(&|part| {
+            let ignored = part.get(2).and_then(Value::truth) == Some(true);
+            let options = images(part.get(3).map(Value::items).unwrap_or_default());
+            let gap = if options.is_empty() { "" } else { ":" };
+            let edge = if ignored { "-" } else { "" };
+            let (from, to) = (text(part.first()), text(part.get(1)));
+            format!("{edge}{from}:{to}{gap}{options}")
+        }),
+        ("SocketBindAllow" | "SocketBindDeny", "a(iiqq)") => each(&|part| {
+            let number = |n: usize| {
+                let value = part.get(n);
+                value.and_then(|v| v.signed().or(v.number().map(|n| n as i64)))
+            };
+            let family = match number(0) {
+                Some(2) => "ipv4:",
+                Some(10) => "ipv6:",
+                _ => "",
+            };
+            // What comes after the protocol stands right behind it, as programs know it.
+            let protocol = match number(1) {
+                Some(6) => "tcp",
+                Some(17) => "udp",
+                _ => "",
+            };
+            let (count, first) = (number(2).unwrap_or(0), number(3).unwrap_or(0));
+            let ports = match count {
+                0 => "any".into(),
+                1 => first.to_string(),
+                _ => format!("{first}-{}", first + count - 1),
+            };
+            format!("{family}{protocol}{ports}")
+        }),
+        ("LogExtraFields", "aay") => {
+            let field = |field: &Value| match field.plain() {
+                Value::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+                _ => String::new(),
+            };
+            vec![parts.iter().map(field).collect::<Vec<_>>().join(" ")]
+        }
         (_, "a(st)") => each(&|part| {
             let number = part.get(1).and_then(Value::number).unwrap_or(0);
             let shown = if name.ends_with("USec") {
@@ -224,8 +271,10 @@ fn lines(o: &Options, name: &str, value: &Value) -> Vec<String> {
             | "CacheDirectorySymlink"
             | "LogsDirectorySymlink",
             "a(sst)",
-        ) => words(&|part| format!("{}:{}", text(part.first()), text(part.get(1)))),
+        ) => each(&|part| format!("{}:{}", text(part.first()), text(part.get(1)))),
         ("OpenFile", "a(sst)") => each(&|part| {
+            let path = text(part.first());
+            let name = text(part.get(1));
             let flags = part.get(2).and_then(Value::number).unwrap_or(0);
             let flags: Vec<_> = [
                 (1, "read-only"),
@@ -237,12 +286,10 @@ fn lines(o: &Options, name: &str, value: &Value) -> Vec<String> {
             .filter(|(bit, _)| flags & bit != 0)
             .map(|(_, word)| *word)
             .collect();
-            format!(
-                "{}:{}:{}",
-                text(part.first()),
-                text(part.get(1)),
-                flags.join(",")
-            )
+            if flags.is_empty() && path.rsplit('/').next() == Some(name) {
+                return path.into();
+            }
+            format!("{path}:{name}:{}", flags.join(","))
         }),
         (_, "(aiai)") => {
             let numbers = |n: usize| {
@@ -253,15 +300,10 @@ fn lines(o: &Options, name: &str, value: &Value) -> Vec<String> {
             let signals = numbers(1).into_iter().map(status::signal_word);
             vec![codes.chain(signals).collect::<Vec<_>>().join(" ")]
         }
-        ("Environment", "as") => {
-            vec![value
-                .words()
-                .into_iter()
-                .map(quoted)
-                .collect::<Vec<_>>()
-                .join(" ")]
+        (_, "as" | "ao") => {
+            let words = value.words().into_iter().map(quoted);
+            vec![words.collect::<Vec<_>>().join(" ")]
         }
-        (_, "as" | "ao") => vec![value.words().join(" ")],
         (_, "ay") => vec![bytes(name, value)],
         _ => vec![plain(o, name, value)],
     }
@@ -277,7 +319,7 @@ fn yes(on: bool) -> &'static str {
 
 /// A word in quotes where a shell would split or change it.
 fn quoted(word: &str) -> String {
-    let odd = |c: char| c.is_whitespace() || c.is_control() || "\"\\`$'".contains(c);
+    let odd = |c: char| c.is_whitespace() || c.is_control() || "\"\\`$'!&*()[|;<>?".contains(c);
     if !word.contains(odd) && !word.is_empty() {
         return word.into();
     }
@@ -366,13 +408,13 @@ fn command(o: &Options, part: &[Value], third: &str) -> String {
     let word = usize::try_from(code)
         .ok()
         .and_then(|code| status::ENDS.get(code));
-    let signal = if (2..=3).contains(&code) {
-        status::signal_word(status)
-    } else {
-        "0".into()
+    let ended = match code {
+        0 => "0/0".into(),
+        2 | 3 => format!("{status}/{}", status::signal_word(status)),
+        _ => status.to_string(),
     };
     format!(
-        "{{ path={} ; argv[]={} ; {third}={how} ; start_time=[{}] ; stop_time=[{}] ; pid={} ; code={} ; status={status}/{signal} }}",
+        "{{ path={} ; argv[]={} ; {third}={how} ; start_time=[{}] ; stop_time=[{}] ; pid={} ; code={} ; status={ended} }}",
         text(part.first()),
         words.join(" "),
         time(3),
@@ -455,6 +497,12 @@ fn plain(o: &Options, name: &str, value: &Value) -> String {
         Value::Bool(on) => yes(*on).into(),
         Value::Str(text) | Value::Path(text) | Value::Signature(text) => text.clone(),
         Value::F64(number) => number.to_string(),
+        Value::I32(number) if name == "NUMAPolicy" => {
+            let names = ["default", "preferred", "bind", "interleave", "local"];
+            let known = usize::try_from(*number).ok().and_then(|n| names.get(n));
+            known.map_or("n/a", |name| name).into()
+        }
+        Value::I32(-1) if name.ends_with("ExitStatus") => "[not set]".into(),
         Value::I16(_) | Value::I32(_) | Value::I64(_) => {
             value.signed().map_or(String::new(), |n| n.to_string())
         }
@@ -465,8 +513,6 @@ fn plain(o: &Options, name: &str, value: &Value) -> String {
             _ => number.to_string(),
         },
         Value::U64(number) => long(o, name, *number),
-        Value::Byte(number) => number.to_string(),
-        Value::U16(number) => number.to_string(),
         _ => "[unprintable]".into(),
     }
 }
@@ -514,9 +560,7 @@ fn long(o: &Options, name: &str, number: u64) -> String {
             number.to_string()
         };
     }
-    let span =
-        name.ends_with("USec") || name == "NextElapseUSecMonotonic" || name.ends_with("USecNext");
-    if span && !(none && name == "ManagedOOMMemoryPressureDurationUSec") {
+    if name.contains("USec") && !(none && name == "ManagedOOMMemoryPressureDurationUSec") {
         return times::span(number, 1);
     }
     match none {

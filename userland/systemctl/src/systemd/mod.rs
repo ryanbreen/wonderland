@@ -165,17 +165,6 @@ fn truth(option: &str, value: &str) -> Did<bool> {
     )
 }
 
-const MODES: &[&str] = &[
-    "fail",
-    "replace",
-    "replace-irreversibly",
-    "isolate",
-    "flush",
-    "ignore-dependencies",
-    "ignore-requirements",
-    "triggering",
-    "restart-dependencies",
-];
 const RESOURCES: &[&str] = &[
     "runtime",
     "state",
@@ -330,10 +319,6 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
                 ))
             }
             "runtime" => o.runtime = true,
-            "job-mode" if value == "help" => {
-                bu_sys::println!("{}", MODES.join("\n"));
-                return Err(0);
-            }
             "job-mode" => o.mode = own(),
             "fail" => {
                 o.mode = Some("fail".into());
@@ -345,7 +330,7 @@ fn parse(args: &[OsString]) -> Did<(Options, Vec<String>)> {
                 Some(number) => o.kill_value = Some(number),
                 None => {
                     return fail(format!(
-                        "Unable to parse signal value '{}': Invalid argument",
+                        "Unable to parse signal queue value: {}",
                         safe(value)
                     ))
                 }

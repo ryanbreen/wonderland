@@ -107,7 +107,8 @@ pub fn span(us: u64, least: u64) -> String {
         if unit < MINUTE && fraction > 0 {
             let width = unit.ilog10() as usize;
             let digits = format!("{fraction:0width$}");
-            parts.push(format!("{whole}.{}{name}", digits.trim_end_matches('0')));
+            let digits = &digits[..width - least.ilog10() as usize];
+            parts.push(format!("{whole}.{digits}{name}"));
             break;
         }
         parts.push(format!("{whole}{name}"));
@@ -129,7 +130,7 @@ fn lengths_have_the_parts_of_systemd_analyze() {
     for (us, all, some) in [
         (292, "292us", "292us"),
         (3_004, "3.004ms", "3ms"),
-        (1_004_000, "1.004s", "1.004s"),
+        (1_500_000, "1.500000s", "1.500s"),
         (90 * SECOND, "1min 30s", "1min 30s"),
         (46_112_213_902, "12h 48min 32.213902s", "12h 48min 32.213s"),
         (DAY, "1d", "1d"),

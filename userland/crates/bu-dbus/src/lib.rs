@@ -38,6 +38,8 @@ impl fmt::Display for Error {
         match self {
             Self::Io(e) => f.write_str(&bu_sys::errno::reason(e)),
             Self::Says(name, text) if text.is_empty() => f.write_str(name),
+            // The bus writes here which rules and processes it looked at.
+            Self::Says(..) if self.name() == "AccessDenied" => f.write_str("Access denied"),
             Self::Says(_, text) => f.write_str(text),
             Self::Wrong(wrong) => wrong.fmt(f),
         }

@@ -414,7 +414,6 @@ fn shown(o: &Options, bus: &mut Bus) -> Did<u8> {
         "reboot" => "Reboot",
         "kexec" => "Reboot via kexec",
         "soft-reboot" => "Soft reboot",
-        "halt" => "Halt",
         _ => "Shutdown",
     };
     let time = planned.items().get(1).and_then(Value::number).unwrap_or(0);

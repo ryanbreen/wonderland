@@ -129,6 +129,7 @@ fn old_scripts(o: &Options, verb: &str, names: Vec<String>) -> Did<(Vec<String>,
     if skipped || !known || scope(o) != Scope::System || o.host.is_some() {
         return Ok((names, Vec::new()));
     }
+    rooted(o)?;
     let units = units(o, "look up unit files")?;
     let mut left = Vec::new();
     let mut answers = Vec::new();
@@ -361,6 +362,7 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     if hangers && !outcome.installable && !o.quiet && !o.no_warn && !outcome.removed() {
         bu_sys::eprintln!("{PLAIN}");
     }
+    still(o, verb, &names);
     if !o.no_reload {
         other::reread(&mut manager, "Reload")?;
     }
@@ -389,6 +391,28 @@ fn change(o: &Options, verb: &str, words: &[&str]) -> Did<u8> {
     }
     let names: Vec<_> = names.iter().map(|name| last(name).to_owned()).collect();
     act::now(o, &mut manager, then, &names)
+}
+
+/// Tells which units a user has disabled that are enabled for every user.
+fn still<S: AsRef<str>>(o: &Options, verb: &str, names: &[S]) {
+    if verb != "disable" || !o.user || o.global || o.quiet || o.no_warn {
+        return;
+    }
+    let Ok(units) = Units::new(None, Scope::Global) else {
+        return;
+    };
+    let enabled = |name: &&str| {
+        let state = Name::new(last(name)).and_then(|name| units.state(&name).ok());
+        state.is_some_and(|state| state.name() == "enabled")
+    };
+    let names = names.iter().map(AsRef::as_ref).filter(enabled);
+    let names: Vec<_> = names.map(safe).collect();
+    if !names.is_empty() {
+        bu_sys::eprintln!(
+            "Still enabled for all users, and so started for this one as well: {}",
+            names.join(", ")
+        );
+    }
 }
 
 /// What --now does for the other verbs.
@@ -441,6 +465,7 @@ fn here(o: &Options, verb: &str, names: &[String], target: &str) -> Did<u8> {
     if hangers && !outcome.installable && !o.quiet && !o.no_warn && !outcome.removed() {
         bu_sys::eprintln!("{PLAIN}");
     }
+    still(o, verb, &names);
     if verb == "set-default" && !o.quiet {
         match units.default() {
             Ok(now) if now.as_str() != target => bu_sys::eprintln!(
@@ -479,7 +504,8 @@ fn default(o: &Options) -> Did<u8> {
     Ok(0)
 }
 
-fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
+/// Tells what is wrong with the folder of --root.
+fn rooted(o: &Options) -> Did<()> {
     if let Some(root) = o.root.as_deref().filter(|root| !root.is_dir()) {
         let why = match fs::metadata(root) {
             Ok(_) => "Not a directory".into(),
@@ -490,6 +516,11 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
             safe(&root.to_string_lossy())
         ));
     }
+    Ok(())
+}
+
+fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
+    rooted(o)?;
     let names = meant(o, "is-enabled", words, "service")?;
     let (names, answers) = old_scripts(o, "is-enabled", names)?;
     let mut good = false;
@@ -566,7 +597,13 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
 }
 
 fn list(o: &Options, words: &[&str]) -> Did<u8> {
-    let patterns: Vec<_> = words.iter().map(|&word| word.to_owned()).collect();
+    let patterns: Vec<_> = if o.with_dependencies && !direct(o) {
+        let mut manager = Manager::open(o)?;
+        let names = manager.names(o, words, "service")?;
+        manager.with_dependencies(o, names)?
+    } else {
+        words.iter().map(|&word| word.to_owned()).collect()
+    };
     let what = "Failed to get unit file list";
     let fits = |name: &str| {
         let kind = name.rsplit('.').next().unwrap_or_default();

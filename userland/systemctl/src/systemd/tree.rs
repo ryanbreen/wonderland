@@ -1,5 +1,5 @@
 //! What a unit needs, wants, and comes after, as a tree.
-use super::{lists, manager::Manager, page, status::Paint, Did, Options};
+use super::{manager::Manager, page, status::Paint, Did, Options};
 use crate::safe;
 use std::collections::{HashMap, HashSet};
 
@@ -70,24 +70,9 @@ impl Known {
     }
 }
 
-/// All units that one needs, by the options, without itself.
+/// The units that one needs by itself, by the options.
 pub fn needed(manager: &mut Manager, o: &Options, name: &str) -> Did<Vec<String>> {
-    let mut known = Known::default();
-    let mut all = Vec::new();
-    let mut rest = vec![name.to_owned()];
-    let mut seen: HashSet<String> = rest.iter().cloned().collect();
-    while let Some(next) = rest.pop() {
-        for name in known.needs(manager, o, &next)? {
-            if seen.insert(name.clone()) {
-                if o.all || name.ends_with(".target") {
-                    rest.push(name.clone());
-                }
-                all.push(name);
-            }
-        }
-    }
-    all.sort_by(|a, b| lists::by_name(a, b));
-    Ok(all)
+    Known::default().needs(manager, o, name)
 }
 
 struct Tree<'a> {
@@ -191,7 +176,6 @@ pub fn dependencies(o: &Options, words: &[&str]) -> Did<u8> {
         }
         tree.out += &format!("{}\n", safe(name));
         tree.above.clear();
-        tree.followed.clear();
         tree.below(&mut manager, name, "")?;
     }
     page(o, &tree.out)?;

@@ -651,16 +651,16 @@ pub fn jobs(o: &Options, words: &[&str]) -> Did<u8> {
         Err(e) => return refused("Failed to list jobs", &e),
     };
     let wanted = |unit: &str| words.iter().any(|pattern| super::matches(pattern, unit));
+    let which = if found.is_empty() {
+        "running"
+    } else {
+        "listed"
+    };
     found.retain(|(_, unit, ..)| words.is_empty() || wanted(unit));
     found.sort();
 
     if found.is_empty() {
-        let which = if words.is_empty() {
-            "running"
-        } else {
-            "listed"
-        };
-        if legend(o) {
+        if legend(o) && !json(o) {
             bu_sys::println!("No jobs {which}.");
         }
         return Ok(0);

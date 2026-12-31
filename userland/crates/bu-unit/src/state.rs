@@ -63,6 +63,10 @@ impl Units {
     pub(crate) fn links(&self) -> Links {
         let mut links = Links::default();
         for (dir, place) in &self.linked {
+            // $SYSTEMD_UNIT_PATH can leave it out.
+            if !self.is_folder(dir) {
+                continue;
+            }
             let lasts = *place == Place::Config;
             for name in self.names(dir) {
                 let path = dir.join(&name);
