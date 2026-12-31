@@ -555,7 +555,7 @@ sdiff		-a -B -b -d --diff-program=command -E --expand-tabs -H --help -I: -i --ig
 sed	- file	-b --binary --debug -E -e:- --expression=- -f:file --file=file --follow-symlinks --help -i?- --in-place?- -l:- --line-length=- -n --null-data --posix --quiet -r --regexp-extended -s --sandbox --separate --silent -u --unbuffered --version -z --zero-terminated	-e,--expression,-f,--file>file
 sendmail		-A: -Ac -Am -B: -b: -bi -bm -bp -bv -C:file -D: -d? -F: -f: -G -h:- --help -i -L: -m -N:always,auto,never -n -O: -o: -odb -odd -odi -odq -oee -oem -oep -oeq -oew -oi -p: -Q? -q?- -qf -qI:- -qR: -qS: -R: -r: -t -V: -v --version -X:
 seq	-	--equal-width -f:- --format=- --help -s:- --separator=- --version -w
-service	service start,stop,restart,reload,status	--full-restart -h --help --status-all --version
+service	service start,stop,restart,reload,force-reload,try-restart,status	--full-restart -h --help --status-all --version
 set	-	-- +o:setopt -a -B -b -C -E -e -f -H -h -k -m -n -o:setopt -P -p -T -t -u -v -x
 setarch	command	-3 --32bit --3gb --4gb --addr-compat-layout --addr-no-randomize -B -F --fdpic-funcptrs -h --help -I -L --list --mmap-page-zero -R --read-implies-exec -S --short-inode --show? --sticky-timeouts -T --uname-2.6 -V -v --verbose --version --whole-seconds -X -Z
 setfacl	file	-b -d --default -h --help -k -L --logical -M:file -m: --mask --modify: --modify-file:file -n --no-mask -P --physical -R --recursive --remove: --remove-all --remove-default --remove-file:file --restore=file --set: --set-file:file --test -v --version -X:file -x:
@@ -630,32 +630,82 @@ switch_root	=accton
 sync	-	-d --data -f --file-system --help --version
 sysctl		-A -a --all -b --binary -d --deprecated --dry-run -e -f?file -h --help --ignore --load?file -N -n --names -o -p?file --pattern:- -q --quiet -r:- --system -V --values --version -w --write -X -x
 syslogd		-4 -6 -? -a:file -B:- -b: --bind= --bind-port=- -D:dir -d --debug -f:file -h --help --hop --inet --input --ipany --ipv4 --ipv6 --journal=dir -l: --local-time -m: --mark= -n --no-detach --no-forward --no-klog --no-unixaf -P:file -p:file --pidfile=file -r --rcdir=dir --rcfile=file -S -s: --socket=file --sync -T --usage -V --version
-systemctl	-	-a --all -f --failed --force --full -h --help -i -l --legend=yes,no --lines=- -n:- --no-ask-password --no-block --no-legend --no-pager --no-reload --no-wall --no-warn --now -o:entryform --output=entryform -P:- -p:- --plain --property=- -q --quiet --root=dir --state=+active,inactive,failed,running,exited,dead,loaded,enabled,disabled,static,masked,not-found --system -t:+unittype --timestamp=pretty,utc,unix --type=+unittype --value --version
+systemctl	-	-a --after --all --before --boot-loader-entry=- --boot-loader-menu=- --check-inhibitors=auto,yes,no --drop-in=- --dry-run -f --fail --failed --firmware-setup --force --full --global -H:remote -h --help --host=remote -i --job-mode=replace,replace-irreversibly,fail,isolate,flush,ignore-dependencies,ignore-requirements --kill-value=- --kill-whom=main,control,all,cgroup,main-fail,control-fail,all-fail,cgroup-fail -l --legend=yes,no --lines=- --marked --message=- --mkdir -n:- --no-ask-password --no-block --no-legend --no-pager --no-reload --no-wall --no-warn --now -o:entryform --output=entryform -P:- -p:- --plain --preset-mode=full,enable-only,disable-only --property=- -q --quiet --read-only --reboot-argument=- --reverse --root=dir --runtime -s:signal --show-transaction --show-types --signal=signal --state=+active,inactive,failed,running,exited,dead,loaded,enabled,disabled,static,masked,not-found --stdin --system -T -t:+unittype --timestamp=pretty,utc,unix,us,us+utc --type=+unittype --user --value --version --wait --what=+runtime,state,cache,logs,configuration,fdstore,all --when=show,cancel,auto --with-dependencies
+systemctl add-requires	unitfile
+systemctl add-wants	unitfile
+systemctl bind	unit file dir
+systemctl cancel	-
 systemctl cat	unit
+systemctl clean	unit
+systemctl daemon-reexec	-
 systemctl daemon-reload	-
+systemctl default	-
 systemctl disable	unitfile
+systemctl edit	unitfile
+systemctl emergency	-
 systemctl enable	unitfile
+systemctl exit	-
+systemctl freeze	unit
+systemctl get-default	-
 systemctl halt	-
+systemctl help	unit
+systemctl hibernate	-
+systemctl hybrid-sleep	-
+systemctl import-environment	export
 systemctl is-active	unit
 systemctl is-enabled	unit
 systemctl is-failed	unit
 systemctl is-system-running	-
+systemctl isolate	unit
+systemctl kexec	-
+systemctl kill	unit
+systemctl link	file
+systemctl list-automounts	-
+systemctl list-dependencies	unit
+systemctl list-jobs	-
+systemctl list-machines	-
+systemctl list-paths	-
+systemctl list-sockets	-
 systemctl list-timers	-
 systemctl list-unit-files	-
 systemctl list-units	-
+systemctl log-level	loglevel
+systemctl log-target	console,journal,kmsg,journal-or-kmsg,null
+systemctl mask	unitfile
+systemctl mount-image	unit file dir
 systemctl poweroff	-
+systemctl preset	unitfile
+systemctl preset-all	-
 systemctl reboot	-
 systemctl reenable	unitfile
 systemctl reload	unit
 systemctl reload-or-restart	unit
 systemctl rescue	-
+systemctl reset-failed	unit
 systemctl restart	unit
+systemctl revert	unitfile
+systemctl service-log-level	unit -
+systemctl service-log-target	unit -
+systemctl service-watchdogs	yes,no
+systemctl set-default	unitfile
+systemctl set-environment	-
+systemctl set-property	unit -
 systemctl show	unit
+systemctl show-environment	-
+systemctl sleep	-
+systemctl soft-reboot	-
 systemctl start	unit
 systemctl status	unit
 systemctl stop	unit
+systemctl suspend	-
+systemctl suspend-then-hibernate	-
+systemctl switch-root	dir
+systemctl thaw	unit
 systemctl try-reload-or-restart	unit
 systemctl try-restart	unit
+systemctl unmask	unitfile
+systemctl unset-environment	-
+systemctl whoami	pid
 tabs		-a -a2 -c -c2 -c3 -d -f --help -n -p -s -T: -u -V --version
 tac		-b --before --help -r --regex -s:- --separator=- --version
 tail		--bytes=- -c:- -F -f --follow?name,descriptor --help --lines=- --max-unchanged-stats=- -n:- --pid=pid -q --quiet --retry -s:- --silent --sleep-interval=- -v --verbose --version -z --zero-terminated

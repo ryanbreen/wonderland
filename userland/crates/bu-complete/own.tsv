@@ -246,17 +246,39 @@ command	svc	-
 command	svc status	service
 command	svc start,svc stop,svc restart	service
 command	svc reload	-
-command	service	service start,stop,restart,reload,status	--status-all --help --version
+command	service	service start,stop,restart,reload,force-reload,try-restart,status	--status-all --help --version
 command	systemctl	-	-t:+unittype --type=+unittype
 command	systemctl		--state=+active,inactive,failed,running,exited,dead,loaded,enabled,disabled,static,masked,not-found --failed -a --all -p:- --property=- --value -P:- -n:- --lines=- -l --full --plain --no-legend --legend=yes,no
 command	systemctl		-o:entryform --output=entryform
-command	systemctl		--timestamp=pretty,utc,unix --now --no-block -f --force --root=dir -q --quiet --no-pager --system --no-wall --no-ask-password --no-reload --no-warn -i -h --help --version
+command	systemctl		--timestamp=pretty,utc,unix,us,us+utc --now --no-block -f --force --root=dir -q --quiet --no-pager --system --no-wall --no-ask-password --no-reload --no-warn -i -h --help --version
+command	systemctl		--user --global -H:remote --host=remote --runtime --wait
+command	systemctl		--job-mode=replace,replace-irreversibly,fail,isolate,flush,ignore-dependencies,ignore-requirements --fail -T --show-transaction --kill-whom=main,control,all,cgroup,main-fail,control-fail,all-fail,cgroup-fail --kill-value=- -s:signal --signal=signal
+command	systemctl		--what=+runtime,state,cache,logs,configuration,fdstore,all --reverse --before --after --with-dependencies --show-types --dry-run
+command	systemctl		--when=show,cancel,auto --message=- --check-inhibitors=auto,yes,no --preset-mode=full,enable-only,disable-only --reboot-argument=- --firmware-setup
+command	systemctl		--boot-loader-menu=- --boot-loader-entry=- --mkdir --read-only --marked --drop-in=- --stdin
+without	systemctl	-M --machine -C --capsule -r --recursive --image --image-policy
 command	systemctl status,systemctl show,systemctl cat,systemctl is-active,systemctl is-failed,systemctl is-enabled	unit
+command	systemctl help,systemctl list-dependencies,systemctl kill,systemctl reset-failed,systemctl clean,systemctl freeze,systemctl thaw,systemctl isolate	unit
+command	systemctl set-property,systemctl service-log-level,systemctl service-log-target	unit -
+command	systemctl bind,systemctl mount-image	unit file dir
+command	systemctl link	file
+command	systemctl whoami	pid
+command	systemctl log-level	loglevel
+command	systemctl log-target	console,journal,kmsg,journal-or-kmsg,null
+command	systemctl service-watchdogs	yes,no
 command	systemctl start,systemctl stop,systemctl restart,systemctl reload,systemctl try-restart	unit
 command	systemctl reload-or-restart,systemctl try-reload-or-restart	unit
-command	systemctl enable,systemctl disable,systemctl reenable	unitfile
+command	systemctl enable,systemctl disable,systemctl reenable,systemctl mask,systemctl unmask,systemctl preset,systemctl revert,systemctl edit	unitfile
+command	systemctl add-wants,systemctl add-requires,systemctl set-default	unitfile
 command	systemctl is-system-running,systemctl list-units,systemctl list-unit-files,systemctl list-timers,systemctl daemon-reload	-
 command	systemctl reboot,systemctl poweroff,systemctl halt,systemctl rescue	-
+command	systemctl list-sockets,systemctl list-paths,systemctl list-automounts,systemctl list-machines,systemctl list-jobs,systemctl cancel	-
+command	systemctl preset-all,systemctl get-default,systemctl daemon-reexec	-
+command	systemctl show-environment,systemctl set-environment,systemctl unset-environment	-
+command	systemctl import-environment	export
+command	systemctl kexec,systemctl soft-reboot,systemctl emergency,systemctl default,systemctl exit	-
+command	systemctl switch-root	dir
+command	systemctl sleep,systemctl suspend,systemctl hibernate,systemctl hybrid-sleep,systemctl suspend-then-hibernate	-
 command	journalctl	-	-u:unitfile --unit=unitfile -f --follow -n:- --lines=- -r --reverse -b? --boot? -k --dmesg -x --catalog -e --pager-end -a --all -q --quiet --no-pager -S:- --since=- -U:- --until=- --list-boots --disk-usage
 command	journalctl		-p:loglevel --priority=loglevel -t:- --identifier=- -g:- --grep=- -D:dir --directory=dir --file=file --help --version
 command	journalctl		-o:entryform --output=entryform

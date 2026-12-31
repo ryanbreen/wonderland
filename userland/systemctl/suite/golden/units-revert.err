@@ -1,0 +1,3 @@
+Removed '/work/etc/systemd/system/vendor.service.d/20-own.conf'.
+Removed '/work/etc/systemd/system/vendor.service.d'.
+Removed '/work/etc/systemd/system/own.service'.

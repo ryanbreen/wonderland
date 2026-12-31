@@ -219,6 +219,11 @@ fn tell(o: &Options, what: &str, changes: &[Change]) {
     let path = |path: &Path| safe(&path.to_string_lossy());
     for change in changes {
         let text = match change {
+            // That is a wrong word, and not something that failed.
+            Change::Failed(problem @ Problem::Relative(_)) => {
+                bu_sys::eprintln!("{}", shown(problem));
+                continue;
+            }
             Change::Failed(problem) => {
                 bu_sys::eprintln!(
                     "Failed to {what}{}: {}",

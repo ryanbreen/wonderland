@@ -1,0 +1,2 @@
+Created symlink '/work/etc/systemd/system/timers.target.wants/batch.timer' → '/usr/lib/systemd/system/batch.timer'.
+Unit /work/usr/lib/systemd/system/batch.timer is added as a dependency to a non-existent unit timers.target.

@@ -58,7 +58,8 @@ Which system, and which units:
   -t, --type=TYPE          only units of this type, or in this state of loading
       --state=STATE        only units in this state; --failed is --state=failed
   -a, --all                also units that are not active, and empty properties
-      --with-dependencies  with status, cat, list-units, and list-dependencies
+      --with-dependencies  with status, cat, show, list-units, and list-unit-files:
+                           also what the units need
       --reverse, --before, --after  other lines of list-dependencies, and with
                            list-jobs also the jobs that wait for one another
 
@@ -97,7 +98,7 @@ How to do it:
       --stdin              with edit, take the text from the standard input
       --mkdir, --read-only  with bind and mount-image
       --no-ask-password    never ask for a password
-      --dry-run            do not end the system
+      --dry-run            do not start or stop anything, nor end the system
       --when=TIME          end the system then; show, cancel, or auto
       --message=TEXT       why the system ends, for its users
       --no-wall            do not tell the users

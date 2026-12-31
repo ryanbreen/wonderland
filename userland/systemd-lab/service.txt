@@ -1,0 +1,25 @@
+service --status-all
+service sv-words
+service sv-words sing one 'two'
+service sv-stopped frob
+service sv-fails frob
+service sv-line frob
+service nosuch
+service nosuch frob
+service nosuch start
+service sv-unit start; systemctl is-active sv-unit
+service sv-unit reload
+service sv-unit force-reload
+service sv-unit restart
+service sv-unit --full-restart
+service sv-unit try-restart
+service sv-unit frob
+service sv-unit stop; systemctl is-active sv-unit
+service sv-unit reload
+service sv-stopped start; systemctl is-active sv-stopped
+service sv-stopped reload
+service sv-stopped force-reload
+service sv-stopped status | head -4
+service sv-stopped stop
+service ../init.d/sv-words frob | head -1
+service --status-all frob

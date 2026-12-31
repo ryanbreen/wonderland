@@ -1,0 +1,59 @@
+systemctl start f-exit
+systemctl start f-pre
+systemctl start f-signal
+systemctl start f-core
+systemctl start f-time
+systemctl start f-proto
+systemctl start f-dep
+systemctl start f-assert
+systemctl start f-limit
+systemctl start f-limit
+systemctl start f-missing
+systemctl start f-user
+systemctl start f-env
+systemctl start f-stop f-reload
+systemctl stop f-stop
+systemctl reload f-reload
+systemctl start f-exit f-pre
+systemctl start -q f-exit
+systemctl start --no-block f-exit
+systemctl start --wait w-short
+systemctl start --wait w-fail
+systemctl start --wait w-short w-fail
+systemctl start w-manual
+systemctl stop w-manual
+systemctl start w-one
+systemctl start -T w-two
+systemctl start -T --job-mode=ignore-dependencies w-one
+systemctl start --job-mode=bogus w-one
+systemctl start --job-mode=help
+systemctl start --no-block w-slow; systemctl list-jobs; systemctl list-jobs --after --before; systemctl show 1 2>&1 | head -3; systemctl cancel
+systemctl start --no-block w-slow; J=$(systemctl list-jobs --no-legend | tr -s ' ' | sed 's/^ //' | cut -d' ' -f1); systemctl show $J | sed 's/=.*[0-9].*/=N/'; systemctl stop --job-mode=fail w-slow; systemctl status w-slow -n0 | sed 's/[0-9][0-9]*/N/g'; systemctl list-units w-slow.service; systemctl cancel $J
+systemctl start w-slow --job-mode=fail & sleep 0.3; systemctl stop w-slow; wait $!; echo $?
+systemctl start w-timer.timer; systemctl disable w-timer
+systemctl mask w-timer.service; systemctl unmask w-timer.service
+systemctl enable w-timer; systemctl disable w-timer; systemctl disable --no-warn w-timer; systemctl enable --now w-timer.timer; systemctl disable --now w-timer.service
+systemctl reenable --now w-timer
+systemctl start w-dirs; systemctl clean w-dirs; systemctl clean --what=state w-dirs; systemctl clean --what=bogus w-dirs; systemctl clean --what=help; systemctl clean --what=all lab-simple
+touch /usr/lib/systemd/system/w-two.service; systemctl restart w-two; systemctl status w-two -n0 | tail -n +2 | head -2; systemctl start w-two; systemctl show w-two; systemctl cat w-two; systemctl daemon-reload
+systemctl enable w-dirs --no-reload; systemctl is-enabled w-dirs; systemctl status w-dirs -n0 | head -4; systemctl daemon-reload; systemctl disable w-dirs
+systemctl start w-mounts; systemctl bind w-mounts /srv /mnt; systemctl bind lab-simple /srv /mnt; systemctl bind w-mounts /nosuch; systemctl bind w-mounts x y; systemctl stop w-mounts
+systemctl start w-bus; systemctl service-log-level w-bus; systemctl service-log-level w-bus debug; systemctl service-log-level w-bus; systemctl service-log-target w-bus; systemctl service-log-target w-bus kmsg; systemctl service-log-level lab-simple; systemctl service-log-level w-bus bogus
+systemctl kill --signal=list | head -3; systemctl kill --signal=help | head -3; systemctl kill --kill-value=5 -s RTMIN+1 lab-simple; systemctl kill --kill-value=x lab-simple; systemctl kill --kill-whom=control lab-simple; systemctl kill --fail --kill-whom=control lab-simple; systemctl kill 'lab-zz*'; systemctl kill -s 0 lab-simple
+systemctl log-level debug; systemctl log-level; systemctl log-level info; systemctl log-target console; systemctl log-target; systemctl log-target journal; systemctl log-target bogus
+systemctl service-watchdogs no; systemctl service-watchdogs; systemctl service-watchdogs yes; systemctl service-watchdogs maybe
+systemctl import-environment HOME NOSUCH; systemctl show-environment; systemctl unset-environment HOME; A1=x systemctl import-environment 2>&1 | tail -3; systemctl unset-environment A1 PWD HOSTNAME container HOME TERM OLDPWD SHLVL _; systemctl show-environment; systemctl import-environment 1x; systemctl set-environment "Q=a'b" 'R=$x' S= 'T=é' 'U=a\b' 'V=a	b'; systemctl show-environment; systemctl unset-environment Q R S T U V
+systemctl whoami 78 1; systemctl whoami 9999999; systemctl whoami x
+systemctl set-property lab-simple CPUWeight=20 MemoryMax=1G; systemctl set-property --runtime lab-simple CPUWeight=; systemctl show lab-simple -p CPUWeight,MemoryMax; systemctl revert lab-simple; systemctl set-property lab-simple A; systemctl set-property nosuch CPUWeight=5; systemctl set-property lab-simple IPAddressDeny=any CPUQuota=20% TasksMax=50% AllowedCPUs=0-1 Markers=needs-restart Description=x; systemctl show lab-simple -p IPAddressDeny,CPUQuotaPerSecUSec,TasksMax,AllowedCPUs,Markers,Description; systemctl revert lab-simple
+systemctl --bogus; systemctl start --bogus x; systemctl --lines; systemctl --li=5 -n x status; systemctl -P; systemctl --job-mode; systemctl -Z
+systemctl is-active; systemctl is-active nosuch; systemctl is-active lab-fail f-exit; systemctl is-active 'lab-t*'; systemctl is-active 'zz*'; systemctl is-failed 'lab-f*'; systemctl is-active -- -.mount; systemctl is-active a b --quiet
+systemctl reload-or-restart --marked; systemctl start --marked x; systemctl reload-or-restart
+systemctl --wait --no-block start x
+systemctl sleep; systemctl hibernate; systemctl hybrid-sleep; systemctl suspend-then-hibernate
+systemctl reboot --when=bogus; systemctl reboot --when=auto; systemctl reboot --when=show; systemctl halt --when=+1min --message=hello; systemctl halt --when=show; systemctl halt --when=cancel; systemctl kexec; systemctl soft-reboot --when=cancel
+systemctl help cron lab-simple nosuch; systemctl help 1
+systemctl list-dependencies nosuch; systemctl list-dependencies cron.service dbus.service --plain; systemctl list-dependencies lab.target --type=service; systemctl list-dependencies --all lab.target | head -8; systemctl list-dependencies 'lab*'
+systemctl list-units --with-dependencies cron.service --no-legend | head -3
+systemctl list-unit-files -o json 'lab-t*'; systemctl list-units -o json 'lab-t*'; systemctl list-units -o json-pretty 'lab-fail*' --all; systemctl list-timers -o json lab-timed.timer; systemctl list-sockets -o json 'lab*'; systemctl list-paths -o json 'lab*'; systemctl list-dependencies -o json lab.target; systemctl show -o json cron -p Id; systemctl list-jobs -o json; systemctl list-machines -o json
+systemctl enable lab-simple cron; systemctl disable cron; systemctl enable cron; systemctl is-enabled cron
+systemctl preset cron nosuch; systemctl mask cron; systemctl is-active cron; systemctl status cron -n0 | head -4; systemctl unmask cron

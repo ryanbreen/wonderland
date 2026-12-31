@@ -1,0 +1,2 @@
+Removed '/work/etc/systemd/system/multi-user.target.wants/vendor.service'.
+Removed '/work/etc/systemd/system/multi-user.target.wants/own.service'.

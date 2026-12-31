@@ -588,34 +588,35 @@ pub fn timers(o: &Options, words: &[&str]) -> Did<u8> {
         let next = next(&own);
         // A timer without a time comes last.
         let key = next.unwrap_or(u64::MAX);
-        rows.push((
-            key,
-            unit.name.clone(),
-            next,
-            own.time("LastTriggerUSec"),
-            triggers,
-        ));
+        let last = own.time("LastTriggerUSec");
+        // For a program, a timer that never elapses again has no next time, and one that has no
+        // time yet has 0. How long it is since the last time counts from the start of the system.
+        let ends = own.get("NextElapseUSecMonotonic") == Some(&u64::MAX.into());
+        let since = own.time("LastTriggerUSecMonotonic");
+        rows.push((key, unit.name.clone(), next, last, triggers, ends, since));
     }
     rows.sort();
     if json(o) {
-        let row =
-            |(_, unit, next, last, triggers): &(_, String, Option<u64>, Option<u64>, String)| {
-                let next = Json::number(next.unwrap_or(0));
-                let last = Json::number(last.unwrap_or(0));
-                vec![
-                    ("next", next.clone()),
-                    ("left", next),
-                    ("last", last.clone()),
-                    ("passed", last),
-                    ("unit", Json::from(&**unit)),
-                    ("activates", or_null(triggers)),
-                ]
+        let mut all = Vec::new();
+        for (_, unit, next, last, triggers, ends, since) in &rows {
+            let next = match next {
+                None if *ends => Json::Null,
+                at => Json::number(at.unwrap_or(0)),
             };
-        return print_json(o, &rows.iter().map(row).collect::<Vec<_>>());
+            all.push(vec![
+                ("next", next.clone()),
+                ("left", next),
+                ("last", Json::number(last.unwrap_or(0))),
+                ("passed", Json::number(since.unwrap_or(0))),
+                ("unit", Json::from(&**unit)),
+                ("activates", or_null(triggers)),
+            ]);
+        }
+        return print_json(o, &all);
     }
     let now = times::now();
     let stamp = |at: Option<u64>| at.map_or("-".into(), |at| times::Stamp::Pretty.show(at));
-    let rows = rows.into_iter().map(|(_, unit, next, last, triggers)| {
+    let rows = rows.into_iter().map(|(_, unit, next, last, triggers, ..)| {
         let left = match next {
             Some(at) if at > now => times::distance(at, now),
             _ => "-".into(),
