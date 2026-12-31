@@ -174,7 +174,8 @@ impl Shell {
     ///
     /// The child of the shell ends at once, and its own child does the work. So the shell has
     /// nobody to wait for when a dead disk holds that one, which not even SIGKILL ends then.
-    pub fn start_apart(&mut self, run: impl FnOnce(&mut Self)) -> Option<i32> {
+    /// With `heeds`, a signal that waits is a reason not to start it.
+    pub fn start_apart(&mut self, heeds: bool, run: impl FnOnce(&mut Self)) -> Option<i32> {
         let mut waits = self.traps.handled();
         for signal in [
             Signal::HUP,
@@ -187,7 +188,7 @@ impl Shell {
             waits.insert(signal);
         }
         let old = waits.block().ok()?;
-        if self.traps.interrupting().is_some() {
+        if heeds && self.traps.interrupting().is_some() {
             // Ctrl-C from before is for the line, which then shows it.
             let _ = old.restore();
             return None;
@@ -331,8 +332,8 @@ impl Shell {
         let handled = self.traps.handled();
         let old = handled.block().ok()?;
         let result = loop {
-            // The signal comes before the child whose end it can report.
-            if wakes(&self.traps).is_some() || self.traps.relayed() {
+            // The signal comes before the child whose end it can report, except in dash.
+            if !self.dash && wakes(&self.traps).is_some() || self.traps.relayed() {
                 break None;
             }
             let jobs = &mut self.jobs;
@@ -344,7 +345,7 @@ impl Shell {
                 let text = self.changes();
                 self.error_text(&text);
             }
-            if found.is_some() {
+            if found.is_some() || wakes(&self.traps).is_some() {
                 break found;
             }
             // Its one result is the error of an interrupted call.
@@ -403,11 +404,10 @@ impl Shell {
         }
     }
 
-    /// What finds the signal that interrupts `wait`. In bash the end of a child
-    /// does not, whatever its action is.
+    /// What finds the signal that interrupts `wait`.
     fn wakes(&self) -> fn(&Traps) -> Option<i32> {
-        if self.bash {
-            Traps::interrupting
+        if self.bash && !self.option(Opt::Posix) {
+            Traps::ending_bash_wait
         } else {
             Traps::ending_wait
         }

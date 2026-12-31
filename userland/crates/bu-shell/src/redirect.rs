@@ -129,12 +129,14 @@ impl Shell {
                     Some(text) => text?,
                     None => Vec::new(),
                 };
-                here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
+                let opened = self.here_document(&text);
+                opened.map_err(|error| (b"here-document".to_vec(), error))
             }
             Target::Text(word) => {
                 let mut text = self.expand_text(word)?;
                 text.push(b'\n');
-                here_document(&text).map_err(|error| (b"here-document".to_vec(), error))
+                let opened = self.here_document(&text);
+                opened.map_err(|error| (b"here-document".to_vec(), error))
             }
             Target::Duplicate { word, output } => {
                 let Some(name) = self.redirect_name(word)? else {
@@ -192,7 +194,8 @@ impl Shell {
                         // Opening a FIFO can wait for a long time.
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                             let user = self.interactive && self.traps.interrupting().is_some();
-                            if user || self.traps.ending().is_some() {
+                            let key = self.dash && self.traps.ending_work().is_some();
+                            if user || key || self.traps.ending().is_some() {
                                 self.run_traps()?;
                             }
                             if user {
@@ -394,6 +397,42 @@ impl Shell {
         }
         let _ = sys::replace(writer.as_raw_fd(), writer.as_raw_fd());
         Ok(Some(File::from(writer)))
+    }
+
+    /// A descriptor that reads the text. What does not fit in a pipe is in a file in the other
+    /// shells, so that a program can seek in it. In dash, and where no file can be, a process
+    /// writes it to a pipe.
+    fn here_document(&mut self, text: &Bytes) -> io::Result<File> {
+        if text.len() > PIPE_ROOM {
+            let file = (!self.dash).then(|| nameless_file(text));
+            return match file {
+                Some(Ok(file)) => Ok(file),
+                _ => self.feed(text),
+            };
+        }
+        let (reader, mut writer) = io::pipe()?;
+        writer.write_all(text)?;
+        Ok(File::from(OwnedFd::from(reader)))
+    }
+
+    /// The end of a pipe that a process of its own writes the text to. It ends with the last
+    /// reader, and nobody has to wait for it.
+    fn feed(&mut self, text: &Bytes) -> io::Result<File> {
+        let (reader, writer) = io::pipe()?;
+        let started = self.start_apart(false, |_| {
+            // It holds nothing that a reader could wait for. No handle of a number closes it
+            // later, because the process ends here.
+            let _ = sys::replace(writer.as_raw_fd(), 1);
+            [0, 2].into_iter().for_each(sys::close);
+            let _ = bu_sys::accounts::session::close_from(3);
+            // This fails if the reader ends early.
+            let _ = crate::shell::write_all(1, text);
+            sys::leave(0)
+        });
+        match started {
+            Some(_) => Ok(File::from(OwnedFd::from(reader))),
+            None => Err(io::ErrorKind::WouldBlock.into()),
+        }
     }
 
     fn report(&self, fd: i32, result: io::Result<()>) -> bool {
@@ -679,13 +718,8 @@ pub fn copy(fd: i32) -> io::Result<i32> {
     sys::duplicate(fd, sys::FIRST_COPY).or_else(|_| sys::duplicate(fd, 3))
 }
 
-/// A descriptor that reads the text.
-fn here_document(text: &Bytes) -> io::Result<File> {
-    if text.len() <= PIPE_ROOM {
-        let (reader, mut writer) = io::pipe()?;
-        writer.write_all(text)?;
-        return Ok(File::from(std::os::fd::OwnedFd::from(reader)));
-    }
+/// A file that has the text, and no name.
+fn nameless_file(text: &Bytes) -> io::Result<File> {
     let directory = std::env::temp_dir();
     for attempt in 0.. {
         let name = format!("bu-shell-here-{}-{attempt}", std::process::id());

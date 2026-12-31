@@ -31,7 +31,13 @@ dash differs from the reference on purpose in these places, which the cases leav
   with an error.
 - `umask` refuses a wrong word after its mask, and `local` outside a function is refused in a
   here-document too.
-- In `{ (cmd) >a; } >b` the command writes to `a`.
+- In `{ (cmd) >a; } >b` the command writes to `a`, and an error names the first line.
+- A shell with raised rights gives them up before it reads anything, unless it has `-p`, and
+  ends if it cannot. With `-p` it runs neither `~/.profile` nor the file of `ENV`.
+- An error of reading, in the script, on the standard input, or in a file for `.`, has a
+  message and the status 2.
+- An `open` that waits, as for a FIFO, goes on after the action of a signal. A redirection of
+  a subshell opens its file before the subshell starts, so one that fails is no end of a child.
 - A few forms of `"$@"` that is joined to other text differ in empty words: `"$@"$x` where
   `$x` begins with white space, and `"${@#PATTERN}"` where a parameter begins with `-` or `*`.
 - An interactive shell prompts only for lines that it reads from the standard input, and

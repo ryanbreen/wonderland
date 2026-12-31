@@ -2,7 +2,7 @@
 use super::{format, jobs, options as settings, parser, read_file, reason, test, STALE, START};
 use crate::{
     ast::Bytes,
-    builtins::{number, regular, special, write_out, Builtin, STANDARD_PATH},
+    builtins::{regular, special, write_out, Builtin, STANDARD_PATH},
     directory,
     exec::{self, Found, Lookup},
     input::Input,
@@ -125,6 +125,13 @@ pub fn options<'a>(
     Ok((found, rest))
 }
 
+/// The number in an operand, with any white space before and after it.
+pub fn number(word: &[u8]) -> Option<i64> {
+    let space = |b: &u8| b.is_ascii_whitespace() || *b == b'\x0b';
+    let end = word.iter().rposition(|b| !space(b)).map_or(0, |i| i + 1);
+    crate::builtins::number(&word[..end])
+}
+
 /// A number that is not below zero.
 pub fn natural(shell: &mut Shell, word: &[u8]) -> Flow<i32> {
     let value = number(word).and_then(|value| i32::try_from(value).ok());
@@ -217,6 +224,7 @@ fn eval(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let line = shell.line;
     let text = args[1..].join(&b' ');
     let result = shell.run_inside(&mut Input::text(text, 1), "eval");
+    let result = result.and_then(|()| shell.check_end());
     shell.line = line;
     result?;
     Ok(shell.status)
@@ -244,7 +252,7 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             return fail(shell, &text);
         }
     };
-    shell.status = 0;
+    // The first command still sees the status from before.
     read_file(shell, script, name)?;
     Ok(shell.status)
 }
@@ -333,16 +341,12 @@ fn mark(shell: &mut Shell, args: &[Bytes], locks: bool) -> Flow<i32> {
     }
     for word in words {
         let (name, value) = assigned(shell, word)?;
-        let settled = shell.settle_given(name)?;
         if let Some(value) = value {
             shell.assign(name, value)?;
         }
         let variable = shell.variable(name);
         variable.readonly |= locks;
         variable.export |= !locks;
-        if !settled {
-            shell.keep_given(name, false);
-        }
     }
     Ok(0)
 }
@@ -524,6 +528,7 @@ fn type_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 }
 
 fn command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let tail = std::mem::take(&mut shell.own.tail);
     let (letters, words) = options(shell, args, b"pvV")?;
     let Some(name) = words.first() else {
         return Ok(0);
@@ -537,9 +542,9 @@ fn command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let outer = std::mem::replace(&mut shell.own.place, around);
     let result = if standard && find(name).is_none() {
         let found = shell.search_path(name, STANDARD_PATH);
-        shell.external(words, 0, &[], found, false)
+        shell.external(words, 0, &[], found, tail)
     } else {
-        shell.run_words(words.to_vec(), &[], &[], Lookup::NoFunctions, false)
+        shell.run_words(words.to_vec(), &[], &[], Lookup::NoFunctions, tail)
     };
     shell.own.place = outer;
     result.map(|()| shell.status)
@@ -692,13 +697,15 @@ fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let more = shell.value(b"PS2").filter(|_| asks).unwrap_or_default();
     let end = {
         let shell = &*shell;
-        let stops = || shell.traps.interrupting().is_some();
+        let stops = || shell.traps.interrupting().or(shell.traps.waiting().next()).is_some();
         reading.line(&mut got, charset, stops, || shell.error_text(&more))
     };
     let end = match end {
-        Ok(End::Signal) => {
-            return Ok(128 + shell.traps.interrupting().unwrap_or(0));
-        }
+        Ok(End::Signal) => match shell.traps.waiting().next() {
+            // One with an action ends the line where it is, as the end of a file does.
+            Some(_) => End::File,
+            None => return Ok(128 + shell.traps.interrupting().unwrap_or(0)),
+        },
         Ok(end) => end,
         Err(_) => End::File,
     };
@@ -948,7 +955,7 @@ fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         None
     } else {
         let digits = !word.is_empty() && word.iter().all(u8::is_ascii_digit);
-        let value = number(word).filter(|_| digits);
+        let value = crate::builtins::number(word).filter(|_| digits);
         let value = value.and_then(|value| (value as u64).checked_mul(own.3));
         let Some(value) = value else {
             return fail(shell, b"bad number");

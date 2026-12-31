@@ -225,13 +225,11 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     } = parsed;
     // The variable SHELLOPTS can turn it on too, which is like `set -o history` in a file.
     let names_history = shell.bash && shell.option(Opt::History);
-    let keeps = shell.option(Opt::Privileged);
-    shell.guarded_start |= keeps;
+    shell.guarded_start |= shell.option(Opt::Privileged);
+    if !settle_privilege(shell) {
+        return 1;
+    }
     if shell.bash {
-        if let Err(error) = if keeps { Ok(()) } else { drop_privilege() } {
-            complain(shell, file_error(&error).as_bytes());
-            return 1;
-        }
         // Without a name, -o and -O list the settings.
         if let Some(table) = list {
             // The editor is off only once the shell knows that it has no prompt.
@@ -526,8 +524,19 @@ fn open_script(shell: &mut Shell) -> Result<Script, (String, u8, bool)> {
     Err(failure)
 }
 
-/// Give up a privilege that came from the mode of the file, as bash does
-/// without -p.
+/// Give up a privilege that came from the mode of the file, unless `-p` keeps it. Each shell
+/// does so before it reads anything. False means that it cannot, which ends the shell.
+fn settle_privilege(shell: &Shell) -> bool {
+    if shell.option(Opt::Privileged) {
+        return true;
+    }
+    let dropped = drop_privilege();
+    if let Err(error) = &dropped {
+        complain(shell, file_error(error).as_bytes());
+    }
+    dropped.is_ok()
+}
+
 fn drop_privilege() -> io::Result<()> {
     if !edit::raised() {
         return Ok(());

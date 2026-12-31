@@ -99,7 +99,15 @@ Write each command to standard error before it runs, after the value of
 .B \-o pipefail
 Give a pipeline the status of its last command that failed.
 .TP
-.BR \-b ", " "\-o notify" ", " \-E ", " "\-o emacs" ", " \-V ", " "\-o vi" ", " \-p ", " "\-o privileged" ", " "\-o nolog" ", " "\-o debug"
+.BR \-p ", " "\-o privileged"
+Keep an effective user or group that is not the real one. Without it, dash goes back to
+the real ones before it reads anything, and ends if it cannot.
+.B +p
+does so later. With it, dash runs neither ~/.profile nor the file of
+.BR ENV ,
+which belong to the caller.
+.TP
+.BR \-b ", " "\-o notify" ", " \-E ", " "\-o emacs" ", " \-V ", " "\-o vi" ", " "\-o nolog" ", " "\-o debug"
 Accepted, and shown by
 .BR "set \-o" ,
 but they change nothing. LIMITS has more.

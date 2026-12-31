@@ -3,8 +3,6 @@ use crate::{
     ast::Bytes,
     shell::{Flow, Shell},
 };
-use bu_jobs::input;
-
 /// The operators between two operands.
 const BINARY: [&str; 13] = [
     "=", "!=", "<", ">", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt", "-ot", "-ef",
@@ -35,7 +33,7 @@ fn about(word: &[u8], reason: &str) -> Bytes {
 }
 
 fn number(word: &[u8]) -> Result<i64, Bytes> {
-    input::number(word).ok_or_else(|| [b"Illegal number: ", word].concat())
+    super::builtins::number(word).ok_or_else(|| [b"Illegal number: ", word].concat())
 }
 
 impl<'a> Reader<'a> {

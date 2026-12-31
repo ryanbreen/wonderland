@@ -71,8 +71,18 @@ pub struct Chosen {
     lists: Option<bool>,
 }
 
-fn set_one(shell: &mut Shell, kept: Kept, on: bool, chosen: &mut Chosen) {
+fn set_one(
+    shell: &mut Shell,
+    kept: Kept,
+    on: bool,
+    chosen: &mut Chosen,
+) -> Result<(), Bytes> {
     match kept {
+        Kept::Option(Opt::Privileged) if !on => {
+            // A privilege that `-p` kept ends with it.
+            crate::drop_privilege().map_err(|error| Bytes::from(bu_diag::file_error(&error)))?;
+            shell.set_option(Opt::Privileged as usize, false);
+        }
         Kept::Interactive => shell.interactive = on,
         Kept::Stdin => shell.from_stdin = on,
         Kept::Debug => shell.own.debug = on,
@@ -84,6 +94,7 @@ fn set_one(shell: &mut Shell, kept: Kept, on: bool, chosen: &mut Chosen) {
             shell.set_option(option as usize, on);
         }
     }
+    Ok(())
 }
 
 fn read(shell: &mut Shell, words: &[Bytes], starts: bool) -> Result<Chosen, Bytes> {
@@ -117,7 +128,7 @@ fn read(shell: &mut Shell, words: &[Bytes], starts: bool) -> Result<Chosen, Byte
                     let Some((.., kept)) = found else {
                         return Err([b"Illegal option ", &word[..1], b"o ", name].concat());
                     };
-                    set_one(shell, *kept, on, &mut chosen);
+                    set_one(shell, *kept, on, &mut chosen)?;
                 }
                 b'c' if starts => chosen.string = true,
                 b'l' if starts => chosen.login = true,
@@ -126,7 +137,7 @@ fn read(shell: &mut Shell, words: &[Bytes], starts: bool) -> Result<Chosen, Byte
                     let Some((.., kept)) = found.filter(|_| letter != 0) else {
                         return Err([b"Illegal option ", &word[..1], &[letter]].concat());
                     };
-                    set_one(shell, *kept, on, &mut chosen);
+                    set_one(shell, *kept, on, &mut chosen)?;
                     // Each letter of an editor turns the other one off, and
                     // the names do not.
                     let other = match letter {

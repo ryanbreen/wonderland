@@ -1,0 +1,19 @@
+x=$(printf '5\rx'); x=${x%x}; echo $((x + 1)); (exit "$x"); echo $?; shift "$x"; echo $?
+%%
+n=0x07fffffffffffffff
+echo "$(($n))"
+echo "$((n))"
+%%
+n=00777777777777777777777; echo $((n)); n=-0x7fffffffffffffff; echo $((n)); n=-0x8000000000000000; echo $((n))
+%%
+n=0x8000000000000000; echo $((n))
+%%
+n=01000000000000000000000; echo $((n))
+%%
+n=-01000000000000000000000; echo $((n))
+%%
+n=9223372036854775808; echo $((n))
+%%
+n=00009223372036854775807; echo $((n))
+%%
+for w in 'exit' 'return' 'shift' 'break' 'wait' 'kill -0' 'ulimit -n' 'umask'; do printf '%s: ' "$w"; ( x=$(printf '0\rx'); x=${x%x}; f() { eval "$w \"\$x\""; echo $?; }; f ) 2>&1 | tr '\r' R; done

@@ -287,7 +287,7 @@ impl Shell {
     fn in_time(&mut self, run: impl FnOnce(&mut Self) -> Option<Bytes>) -> Option<Bytes> {
         let ends = Instant::now() + LIMIT;
         let (reader, writer) = std::io::pipe().ok()?;
-        let group = self.start_apart(|shell| {
+        let group = self.start_apart(true, |shell| {
             sys::close(reader.as_raw_fd());
             let mut out = &writer;
             if let Ok(null) = fs::File::options().read(true).write(true).open("/dev/null") {

@@ -64,14 +64,14 @@ pub fn evaluate(shell: &mut Shell, text: &[u8]) -> Flow<i64> {
 }
 
 /// The digits at the start of a text in base 8, 10, or 16, and their length.
-/// One that is too large is the largest.
-fn digits(text: &[u8]) -> (i64, usize) {
+/// There is no number if they are more than one has room for.
+fn digits(text: &[u8]) -> (Option<u64>, usize) {
     let (base, start) = match text {
         [b'0', b'x' | b'X', digit, ..] if digit.is_ascii_hexdigit() => (16, 2),
         [b'0', ..] => (8, 0),
         _ => (10, 0),
     };
-    let mut value = Some(0_i64);
+    let mut value = Some(0_u64);
     let mut end = start;
     while let Some(digit) = text.get(end).and_then(|&b| char::from(b).to_digit(base)) {
         value = value
@@ -79,7 +79,7 @@ fn digits(text: &[u8]) -> (i64, usize) {
             .and_then(|value| value.checked_add(digit.into()));
         end += 1;
     }
-    (value.unwrap_or(i64::MAX), end)
+    (value, end)
 }
 
 /// The number that the value of a variable is.
@@ -100,21 +100,11 @@ fn number(text: &[u8]) -> Option<i64> {
         _ => (false, text),
     };
     let (value, length) = digits(rest);
-    let fits = value != i64::MAX || {
-        // The largest number itself is fine.
-        let shown = rest.iter().position(|&b| b != b'0').unwrap_or(0);
-        [&b"9223372036854775807"[..], b"777777777777777777777"].contains(&&rest[shown..])
-            || rest[shown..].eq_ignore_ascii_case(b"x7fffffffffffffff")
-    };
-    let most = negative && rest == b"9223372036854775808";
-    if length == 0 || length < rest.len() || !fits && !most {
+    if length == 0 || length < rest.len() {
         return None;
     }
-    Some(match (negative, most) {
-        (true, true) => i64::MIN,
-        (true, false) => -value,
-        _ => value,
-    })
+    let value = i128::from(value?);
+    i64::try_from(if negative { -value } else { value }).ok()
 }
 
 impl Expression<'_> {
@@ -136,8 +126,10 @@ impl Expression<'_> {
         };
         let length;
         (self.token, length) = if first.is_ascii_digit() {
+            // One in the text itself that is too large is the largest.
             let (value, length) = digits(rest);
-            (Token::Number(value), length)
+            let value = value.and_then(|value| i64::try_from(value).ok());
+            (Token::Number(value.unwrap_or(i64::MAX)), length)
         } else if crate::parser::name_byte(first) {
             let other = |&b: &u8| !crate::parser::name_byte(b);
             let length = rest.iter().position(other).unwrap_or(rest.len());

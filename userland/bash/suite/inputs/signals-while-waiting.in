@@ -1,0 +1,7 @@
+exec 2>/dev/null
+trap 'echo w' WINCH; (sleep .2; kill -WINCH $$; sleep .2; exit 7) & wait $!; echo $?; wait $!; echo $?; trap - WINCH
+(sleep .2; kill -WINCH $$; exit 7) & wait $!; echo $?
+set -o posix; trap 'echo c' CHLD; (sleep .1; exit 3) & wait $!; echo $?; trap - CHLD; set +o posix
+trap 'echo c' CHLD; (sleep .1; exit 3) & wait $!; echo $?; trap - CHLD
+bash -c 'trap "echo bye" EXIT; x=$(sleep 1)' & sleep .3; kill $!; wait $!; echo $?
+bash -c 'trap "echo t" TERM; x=$(sleep .6); echo after' & sleep .3; kill $!; wait $!; echo $?

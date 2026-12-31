@@ -1,0 +1,19 @@
+mkdir next
+printf '%s\n' '#!/bin/sh' 'echo local' >next/cat
+chmod +x next/cat
+PATH=:$PATH
+hash cat
+cd next
+value=$(cat /dev/null)
+printf '<%s>\n' "$value"
+%%
+mkdir d; cd d; mkdir a b; for d in a b; do printf '%s\n' '#!/bin/sh' "echo $d" >$d/prog; chmod +x $d/prog; done
+PATH=bin:$PATH; mkdir a/bin b/bin; mv a/prog a/bin; mv b/prog b/bin
+cd a; prog; cd ../b; prog; x=$(prog); echo "$x"; cd ../a; x=$(prog); echo "$x"
+%%
+mkdir d; cd d; mkdir a b; for d in a b; do printf '%s\n' '#!/bin/sh' "echo $d" >$d/prog; chmod +x $d/prog; done
+PATH=$PWD/a:$PWD/b:$PATH; prog; x=$(prog); echo $x; rm a/prog; x=$(prog); echo $x; prog
+%%
+type cat | cat >t; hash | wc -l | tr -d ' '
+%%
+nosuch; echo $?; nosuch | cat; (nosuch); echo $?

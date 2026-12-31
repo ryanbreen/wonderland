@@ -12,7 +12,11 @@ use crate::{
     traps::Session,
 };
 use bu_diag::file_error;
-use std::{borrow::Cow, ffi::OsStr, io, os::unix::ffi::OsStrExt, path::Path, time::Instant};
+use bu_sys::shell::wait_again;
+use std::{
+    borrow::Cow, collections::VecDeque, ffi::OsStr, io, os::unix::ffi::OsStrExt, path::Path,
+    time::Instant,
+};
 
 pub mod arith;
 pub mod builtins;
@@ -26,6 +30,9 @@ pub mod text;
 /// The status of a wrong use, of a redirection that fails, and of the errors
 /// that end a script.
 const ERROR: i32 = 2;
+
+/// The number of the error about a closed descriptor.
+const EBADF: i32 = 9;
 
 /// How many functions can run inside each other, and what the next one says.
 pub const MOST_CALLS: usize = 1000;
@@ -48,6 +55,11 @@ pub struct State {
     pub keeps: bool,
     /// Where the `command` that runs was called.
     pub around: Option<Cow<'static, [u8]>>,
+    /// Whether nothing comes after the built-in that runs, so that a program that it starts can
+    /// take the place of the shell.
+    pub tail: bool,
+    /// The programs that the parts of the pipeline that starts name.
+    pub programs: VecDeque<Option<Bytes>>,
     /// The assignments of the command that a trace shows next.
     pub assignments: Bytes,
     /// The option `debug`, which changes nothing.
@@ -112,7 +124,12 @@ pub fn read_block(shell: &mut Shell) -> io::Result<Option<Bytes>> {
                 shell.attend()?;
                 continue;
             }
-            Err(error) if error.kind() == io::ErrorKind::IsADirectory => return Err(error),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock && wait_again(0) => {
+                shell.error_text(b"sh: turning off NDELAY mode\n");
+                continue;
+            }
+            // One that is closed has no commands. Any other error can be the loss of some.
+            Err(error) if error.raw_os_error() != Some(EBADF) => return Err(error),
             Ok(0) | Err(_) => return Ok(Some(text).filter(|text| !text.is_empty())),
             Ok(_) => {}
         }
@@ -216,6 +233,9 @@ pub fn run(shell: &mut Shell, input: &mut Input) -> Flow {
                     Err(Unwind::Abort) if typed => shell.own.rest.clear(),
                     result => result?,
                 }
+                if !typed {
+                    shell.check_end()?;
+                }
             }
             Err(error) => {
                 input.discard_line();
@@ -244,11 +264,13 @@ fn refuse(shell: &Shell, message: &[u8]) -> i32 {
 
 /// Start the shell with the words after its name, and give its status.
 pub fn start(shell: &mut Shell, mut words: Vec<Bytes>) -> i32 {
-    shell.guarded_start = edit::raised();
     let chosen = match options::start(shell, &words) {
         Ok(chosen) => chosen,
         Err(message) => return refuse(shell, &message),
     };
+    if !crate::settle_privilege(shell) {
+        return ERROR;
+    }
     words.drain(..chosen.used);
     let login = chosen.login || shell.name.starts_with(b"-");
     shell.from_string = chosen.string;
@@ -311,7 +333,8 @@ const NO_CONTROL: &[u8] = b"can't access tty; job control turned off";
 /// means that one of them ended the shell.
 fn startup(shell: &mut Shell, login: bool) -> Flow {
     shell.starting = true;
-    let raised = shell.guarded_start || edit::raised();
+    // With `-p`, files that the caller chose would run with the privilege.
+    let raised = edit::raised();
     if login {
         run_file(shell, b"/etc/profile")?;
         if !raised {
@@ -349,6 +372,7 @@ fn read_file(shell: &mut Shell, script: Script, name: &[u8]) -> Flow {
     shell.returns += 1;
     shell.scripts.push(script);
     let result = shell.run_inside(&mut Input::script(), "");
+    let result = result.and_then(|()| shell.check_end());
     shell.scripts.pop();
     shell.returns -= 1;
     shell.guarded = guarded;

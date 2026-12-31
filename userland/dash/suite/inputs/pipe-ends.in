@@ -1,0 +1,4 @@
+echo codex1
+mkfifo ack
+( read -r reply <ack ) >/dev/null | { cat; echo ready >ack; }
+echo done

@@ -1,0 +1,120 @@
+trap 'echo t' CHLD; sh -c :
+%%
+trap 'echo t' CHLD; nosuch
+%%
+trap 'echo t' CHLD; eval 'sh -c :'
+%%
+trap 'echo t' CHLD; eval 'nosuch'
+%%
+trap 'echo t' CHLD; x=g eval 'nosuch'
+%%
+trap 'echo t' CHLD; if :; then nosuch; fi
+%%
+if :; then trap 'echo t' CHLD; nosuch; fi
+%%
+if :; then trap 'echo t' CHLD; sh -c :; fi
+%%
+{ trap 'echo t' CHLD; sh -c :; }
+%%
+{ trap 'echo t' TERM; sh -c 'kill -TERM $PPID'; }
+%%
+f() { trap 'echo t' CHLD; sh -c :; }; f
+%%
+trap 'echo t' CHLD; x=$(sh -c :)
+%%
+trap 'echo t' CHLD; (:)
+%%
+{ trap 'echo t' CHLD; (:) ; }
+%%
+{ trap 'echo t' CHLD; : | : ; }
+%%
+trap 'echo t' CHLD; : | :
+%%
+trap 'echo t' CHLD; sh -c : && :
+%%
+trap 'echo t' CHLD; (:) || :
+%%
+trap 'echo t' TERM; { (kill -TERM $$); } >f; echo a; cat f
+%%
+trap 'echo t' TERM; { (kill -TERM $$) || :; } >f; echo a; cat f
+%%
+trap 'echo t' TERM; { sh -c 'kill -TERM $PPID'; } >f; echo a; cat f
+%%
+trap 'echo t' TERM; if (kill -TERM $$); then :; fi >f; echo a; cat f
+%%
+trap 'echo t' TERM; for i in 1 2; do (kill -TERM $$); done >f; echo a; cat f
+%%
+trap 'echo t' TERM; f() { (kill -TERM $$); }; f >f; echo a; cat f
+%%
+trap 'echo t' TERM; eval '(kill -TERM $$)' >f; echo a; cat f
+%%
+trap 'echo t' TERM; command eval 'sh -c "kill -TERM $$"' >f; echo a; cat f
+%%
+trap 'echo t' TERM; sh -c "kill -TERM $$" >f; echo a; cat f
+%%
+trap 'echo t' TERM; kill -TERM $$ >f; echo a; cat f
+%%
+trap 'echo t' TERM; echo '(kill -TERM $$)' >g; . ./g >f; echo a; cat f
+%%
+set -e; trap 'return 4' EXIT
+%%
+set -e; trap 'return 4' EXIT; exit 3
+%%
+set -e; trap '(exit 4)' EXIT; exit 3
+%%
+set -e; trap 'f() { return 4; }; f; echo no' EXIT; exit 3
+%%
+set -e; trap 'return 0' EXIT; exit 3
+%%
+set -e; trap 'return' EXIT; exit 3
+%%
+trap 'set -e; return 4' EXIT; exit 3
+%%
+set -e; trap 'return 4' TERM; kill -TERM $$; echo $?
+%%
+set -e; trap 'return 4' TERM; (kill -TERM $$); echo $?
+%%
+set -e; trap 'return 4' TERM; f() { (kill -TERM $$); echo in; }; f; echo $?
+%%
+set -e; trap 'return 4' TERM; f() { (kill -TERM $$); echo in; }; if f; then echo y; else echo $?; fi
+%%
+trap 'echo t' TERM; (kill -TERM $$)
+}
+%%
+trap 'echo t' TERM
+(kill -TERM $$)
+}
+%%
+trap 'echo t' TERM
+sh -c 'kill -TERM '$$
+}
+%%
+trap 'echo t; exit 3' TERM
+kill -TERM $$
+}
+%%
+trap 'alias e="echo aliased"' TERM
+(kill -TERM $$)
+e x
+%%
+set -v
+trap 'echo t' TERM
+(kill -TERM $$)
+echo x
+%%
+trap 'echo t' TERM
+if (kill -TERM $$); then echo y
+fi
+}
+%%
+eval '(kill -INT $$)
+}'
+%%
+trap 'echo t' TERM
+eval '(kill -TERM $$)
+}'
+%%
+trap 'echo t' TERM
+eval 'trap "echo u" EXIT; (kill -TERM $$; exit 3)
+'
+echo $?

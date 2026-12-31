@@ -1,0 +1,18 @@
+trap 'echo resized' WINCH
+( sleep .2; kill -WINCH "$$"; sleep .2; exit 7 ) &
+wait "$!"; echo "$?"; wait "$!"; echo "$?"
+%%
+( sleep .2; kill -WINCH $$; exit 7 ) & wait $!; echo $?
+trap '' WINCH; ( sleep .2; kill -WINCH $$; exit 7 ) & wait $!; echo $?
+%%
+for s in USR1 CHLD; do trap "echo got $s" $s
+( sleep .2; kill -$s "$$"; sleep .2; exit 7 ) &
+wait "$!"; echo "$?"; trap - $s; wait; done
+%%
+trap 'echo ch' CHLD; ( sleep .1; exit 3 ) & wait $!; echo $?
+%%
+dash -c 'trap "rm -f t" EXIT; x=$(sleep .6)' & sleep .3; kill $!; wait $!; echo $?
+%%
+dash -c 'trap "echo bye" EXIT; sleep .6' & sleep .3; kill $!; wait $!; echo $?
+%%
+dash -c 'trap "echo t" TERM; x=$(sleep .6); echo after' & sleep .3; kill $!; wait $!; echo $?

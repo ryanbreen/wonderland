@@ -1,0 +1,4 @@
+mkdir next; printf '%s\n' '#!/bin/sh' 'echo local' >next/cat; chmod +x next/cat
+old=$PATH; PATH=:$PATH; hash cat; cd next; value=$(cat /dev/null); echo "<$value>"; cat /dev/null; cd ..
+PATH=.:$old; hash cat; cd next; value=$(cat /dev/null); echo "<$value>"; cat /dev/null; cd ..
+PATH=$old; hash cat; cd next; value=$(cat /dev/null); echo "<$value>"; cat /dev/null

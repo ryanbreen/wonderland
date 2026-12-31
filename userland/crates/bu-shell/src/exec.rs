@@ -29,6 +29,7 @@ use bu_sys::{
 };
 use std::{
     borrow::Cow,
+    collections::VecDeque,
     ffi::{CString, OsStr},
     fs,
     io::{self, ErrorKind, Read, Write},
@@ -164,7 +165,8 @@ impl Shell {
                     self.wait_for_hangup()?;
                 }
                 // Without a standard input there are no commands.
-                if self.bash && input.own && error.raw_os_error() == Some(EBADF) {
+                let closed = error.raw_os_error() == Some(EBADF) && sys::access(0).is_err();
+                if self.bash && input.own && closed {
                     self.status = 0;
                     return Ok(());
                 }
@@ -381,10 +383,10 @@ impl Shell {
             if last > 0 {
                 self.left(result)?;
             } else {
-                result?;
+                return result;
             }
         }
-        Ok(())
+        self.check_end()
     }
 
     /// The result of a part of several commands. An interrupt that leaves the
@@ -423,7 +425,7 @@ impl Shell {
                 self.guard(|shell| shell.pipeline(pipeline, false))?;
             }
         }
-        Ok(())
+        self.check_end()
     }
 
     /// Run the commands of `eval`, a file, or a trap, which the traces of
@@ -478,8 +480,18 @@ impl Shell {
     }
 
     fn check_signals(&mut self) -> Flow {
-        if self.traps.handles_any() {
+        let waits = self.dash && self.trapped.is_some() && self.traps.is_calm();
+        if self.traps.handles_any() && !waits {
             self.run_traps()?;
+        }
+        Ok(())
+    }
+
+    /// Act on the signals that came with a subshell of dash, once a command is over that has more
+    /// in it than that. The other shells do so after the subshell.
+    pub fn check_end(&mut self) -> Flow {
+        if self.dash {
+            self.check_signals()?;
         }
         Ok(())
     }
@@ -678,7 +690,7 @@ impl Shell {
         let refused = self.announce(commands)?;
         self.line = self.line_of(commands[0].line);
         if self.dash && foreground {
-            self.find_programs(commands);
+            self.own.programs = self.named_programs(commands);
         }
         let text = pipeline.text.clone();
         let job = self.launch(commands.len(), text, foreground, &|shell, i| {
@@ -688,6 +700,7 @@ impl Shell {
             shell.stage(&commands[i], refused[i])
         });
         self.announced = false;
+        self.own.programs.clear();
         // The trap for ERR shows the line of the last one.
         let counts = |command: &&Command| !matches!(command.kind, Kind::Brace(_));
         if let Some(last) = commands.iter().rfind(counts) {
@@ -696,28 +709,28 @@ impl Shell {
         job
     }
 
-    /// Find the programs that a pipeline of dash names before it starts, so that the shell
-    /// remembers them and not only the processes.
-    fn find_programs(&mut self, commands: &[Command]) {
-        for command in commands {
+    /// The programs that the parts of a pipeline of dash name. The shell looks for each before
+    /// its process starts, and so remembers it.
+    fn named_programs(&self, commands: &[Command]) -> VecDeque<Option<Bytes>> {
+        let named = commands.iter().map(|command| {
             let words = match &command.kind {
                 Kind::Simple(simple) => &simple.words[..],
-                Kind::Brace(list) if command.redirects.is_empty() => {
-                    list.only_command().map_or(&[][..], |(_, words)| words)
-                }
-                _ => continue,
+                Kind::Brace(list) if command.redirects.is_empty() => list.only_command()?.1,
+                _ => return None,
             };
-            let Some(Argument::Word(word)) = words.first() else {
-                continue;
+            let Argument::Word(word) = words.first()? else {
+                return None;
             };
             let [Part::Lit(name)] = &word.0[..] else {
-                continue;
+                return None;
             };
-            let program = !name.is_empty() && !name.contains(&b'/');
-            if program && !self.functions.contains_key(name) && builtins::known(name, self).is_none() {
-                self.look_up(name);
-            }
-        }
+            let other = name.is_empty()
+                || name.contains(&b'/')
+                || self.functions.contains_key(name)
+                || builtins::known(name, self).is_some();
+            (!other).then(|| name.clone())
+        });
+        named.collect()
     }
 
     /// Start processes that are joined by pipes. The last one writes to
@@ -752,8 +765,12 @@ impl Shell {
                 let (reader, writer) = self.pipe()?;
                 (Some(reader), Some(writer))
             };
+            if let Some(Some(name)) = self.own.programs.pop_front() {
+                self.look_up(&name);
+            }
             match self.spawn(Some((job, foreground)))? {
                 Fork::Child => {
+                    self.own.programs.clear();
                     self.leave_coprocesses();
                     drop(reader);
                     if i == 0 && detached {
@@ -938,9 +955,10 @@ impl Shell {
             return Ok(None);
         };
         // What a subshell finds is not remembered.
-        let path = match self.hashed.get(name) {
-            Some((path, _)) if self.option(Opt::HashAll) && is_executable(path) => path.clone(),
-            _ => match self.search_path(name, &self.value(b"PATH").unwrap_or_default()) {
+        let known = self.option(Opt::HashAll).then(|| self.known_path(name));
+        let path = match known.flatten() {
+            Some((path, _)) => path,
+            None => match self.search_path(name, &self.value(b"PATH").unwrap_or_default()) {
                 Found::Path(path) => path,
                 _ => return Ok(None),
             },
@@ -1100,7 +1118,14 @@ impl Shell {
         text: &mut Bytes,
     ) -> std::io::Result<()> {
         if !self.interactive && !self.traps.apart {
-            return reader.read_to_end(text).map(|_| ());
+            if !self.traps.handles_any() {
+                return reader.read_to_end(text).map(|_| ());
+            }
+            // One that ends the shell does not wait for the end of the output.
+            while self.traps.wait_output(reader.as_fd())?
+                && sys::read_more(reader.as_fd(), text, 1 << 16)? > 0
+            {}
+            return Ok(());
         }
         // `wait_child` ends what this begins.
         self.traps.relay(true);
@@ -1200,7 +1225,7 @@ impl Shell {
             }
             return result;
         }
-        let result = self.redirected(command, starts);
+        let result = self.redirected(command, tail, starts);
         self.close_ends(ends);
         result
     }
@@ -1208,8 +1233,12 @@ impl Shell {
     /// Run a compound command with its redirections. In a process of its own
     /// they stay, so that it does not hold what it had before them.
     #[inline(never)]
-    fn redirected(&mut self, command: &Command, starts: bool) -> Flow {
-        if self.in_subshell(command) && !starts {
+    fn redirected(&mut self, command: &Command, tail: bool, starts: bool) -> Flow {
+        // In dash such a subshell takes the place of the process, with what it writes.
+        let replaces = self.dash
+            && matches!(command.kind, Kind::Subshell(_))
+            && (starts || tail && !self.stays());
+        if self.in_subshell(command) && !starts && !replaces {
             return self.compound(command, false, starts);
         }
         let keeps = std::mem::take(&mut self.own.keeps);
@@ -1221,7 +1250,7 @@ impl Shell {
         }
         let result = match opened {
             // In dash the action for EXIT comes after their end, except with `&`.
-            Ok(true) if starts && (!self.dash || keeps) => {
+            Ok(true) if replaces || starts && (!self.dash || keeps) => {
                 self.keep(scope);
                 self.compound(command, true, starts)
             }
@@ -1248,6 +1277,16 @@ impl Shell {
 
     /// `starts` says that this process was started for the command.
     fn compound(&mut self, command: &Command, tail: bool, starts: bool) -> Flow {
+        let result = self.compound_itself(command, tail, starts);
+        match command.kind {
+            Kind::If { .. } | Kind::Case { .. } | Kind::For(_) | Kind::Loop { .. } => {
+                result.and_then(|()| self.check_end())
+            }
+            _ => result,
+        }
+    }
+
+    fn compound_itself(&mut self, command: &Command, tail: bool, starts: bool) -> Flow {
         match &command.kind {
             Kind::Simple(_) => unreachable!("the caller ran it"),
             Kind::Brace(list) => self.list(list, tail),
@@ -1283,6 +1322,7 @@ impl Shell {
                         Err(Unwind::Continue(1)) => continue,
                         result => shell.iteration_of(|_| result)?,
                     };
+                    shell.check_end()?;
                     if ended || (shell.status == 0) == *until {
                         // After `break` the status is 0, and after a command
                         // that stopped it is not.
@@ -1300,6 +1340,7 @@ impl Shell {
             Kind::If { arms, otherwise } => {
                 for (condition, body) in arms {
                     self.guard(|shell| shell.list(condition, false))?;
+                    self.check_end()?;
                     if self.status == 0 {
                         return self.list(body, tail);
                     }
@@ -1335,7 +1376,8 @@ impl Shell {
                         if arm.body.0.is_empty() {
                             self.status = 0;
                         }
-                        self.list(&arm.body, false)?;
+                        let last = self.dash && matches!(arm.end, ArmEnd::Leave);
+                        self.list(&arm.body, tail && last)?;
                         match arm.end {
                             ArmEnd::Leave => break,
                             ArmEnd::Continue => falls = true,
@@ -1426,13 +1468,9 @@ impl Shell {
             return self.check_signals();
         }
         if self.dash {
-            // A signal waits for the end of the commands around the subshell.
+            // The command around it acts on a signal, once the redirections are over.
             let ends = self.status != 0 && !self.guarded && self.option(Opt::ErrExit);
-            if !ends {
-                return Ok(());
-            }
-            self.check_signals()?;
-            return Err(Unwind::Exit);
+            return if ends { Err(Unwind::Exit) } else { Ok(()) };
         }
         self.check()
     }
@@ -1484,7 +1522,9 @@ impl Shell {
         });
         self.looped(|shell| {
             for value in values {
-                shell.line = line;
+                if !shell.dash {
+                    shell.line = line;
+                }
                 if let Some(header) = &header {
                     shell.trace(header)?;
                 }
@@ -2445,6 +2485,7 @@ impl Shell {
         match run {
             Run::Function(function) => self.call(&function, words.to_vec()),
             Run::Builtin(builtin) => {
+                self.own.tail = tail;
                 self.run_builtin(builtin, words)?;
                 // One of `enable -f` does not know that it is a special one.
                 let wrong = special && self.status == 2 && self.loaded.contains_key(builtin.name);
@@ -2655,6 +2696,7 @@ impl Shell {
         }
         if result.is_ok() && !refused {
             result = self.command(&function.body, false);
+            result = result.and_then(|()| self.check_end());
         }
         if self.bash && self.traps.pseudo {
             // The action for RETURN has the line of the function, unless
@@ -2777,6 +2819,10 @@ impl Shell {
                 }
             }
         }
+        if stays && self.dash && !matches!(found, Found::Path(_)) {
+            // There is nothing to start a process for.
+            return self.execute(words, found);
+        }
         if stays {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
@@ -2889,14 +2935,13 @@ impl Shell {
         if !self.option(Opt::HashAll) {
             return self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         }
-        if let Some((path, uses)) = self.hashed.get_mut(name) {
-            let stale = self.dash && *uses == crate::dash::STALE;
-            if !stale && is_executable(path) {
+        if let Some((path, remembered)) = self.known_path(name) {
+            if let Some((_, uses)) = self.hashed.get_mut(name).filter(|_| remembered) {
                 *uses += 1;
-                return Found::Path(path.clone());
             }
-            self.hashed.remove(name);
+            return Found::Path(path);
         }
+        self.hashed.remove(name);
         let found = self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         if let Found::Path(path) = &found {
             // In psh, `cd` would change the meaning of a relative one.
@@ -2906,6 +2951,28 @@ impl Shell {
             }
         }
         found
+    }
+
+    /// Where a command is as far as the shell remembers that, if it still holds, and whether
+    /// that is the remembered path. In dash, no path holds after a change of the working
+    /// directory. In the other shells, a file there comes before a path that is remembered from
+    /// a later part of `PATH`.
+    fn known_path(&self, name: &[u8]) -> Option<(Bytes, bool)> {
+        let (path, uses) = self.hashed.get(name)?;
+        if !is_executable(path) || self.dash && *uses == crate::dash::STALE {
+            return None;
+        }
+        if !self.dash {
+            let folders = self.value(b"PATH").unwrap_or_default();
+            if folders.split(|&b| b == b':').any(|part| matches!(part, b"" | b".")) {
+                let before = candidates(name, &folders).take_while(|own| own != path);
+                let here = [b"./", name].concat();
+                if before.into_iter().any(|own| own == here) && is_executable(&here) {
+                    return Some((here, false));
+                }
+            }
+        }
+        Some((path.clone(), true))
     }
 
     /// The path that is remembered for a command, as the built-ins show it.
@@ -3088,14 +3155,12 @@ impl Shell {
         let mut shell = Shell::new(self.program, path.to_vec(), words[1..].to_vec());
         // It has what is left of the same stack.
         shell.share_stack(self);
-        if self.bash {
-            // A new shell does not keep a privilege that `-p` kept here.
-            shell.guarded_start = crate::edit::raised();
-            if let Err(error) = crate::drop_privilege() {
-                self.error_about(path, &file_error(&error));
-                self.status = CANNOT_EXECUTE.into();
-                return Err(Unwind::Exit);
-            }
+        // A new shell does not keep a privilege that `-p` kept here.
+        shell.guarded_start = crate::edit::raised();
+        if let Err(error) = crate::drop_privilege() {
+            self.error_about(path, &file_error(&error));
+            self.status = CANNOT_EXECUTE.into();
+            return Err(Unwind::Exit);
         }
         shell.set_option(Opt::Posix as usize, self.option(Opt::Posix));
         for (name, variable) in std::mem::take(&mut self.variables) {

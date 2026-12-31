@@ -1,0 +1,41 @@
+IFS=:
+set -- first ':last'
+set -- $@
+printf '<%s>\n' "$@"
+set -- first ':last'
+set -- $*
+printf '<%s>\n' "$@"
+set -- first: ':last'
+printf '<%s>\n' $@
+set -- first: 'last'
+printf '<%s>\n' $@
+set -- first '' ':last'
+printf '<%s>\n' $@
+%%
+read value <<'END'
+one \#
+END
+printf '<%s>\n' "$value"
+read value <<'END'
+one \
+END
+printf '<%s>\n' "$value"
+read value <<'END'
+one two \#x
+END
+printf '<%s>\n' "$value"
+read a value <<'END'
+one two \#
+END
+printf '<%s>\n' "$value"
+read a value <<'END'
+one two \
+three \a
+END
+printf '<%s>\n' "$value"
+%%
+set -- -v -o out
+while getopts vo: flag; do
+    echo "$flag:${OPTARG-unset}"
+done
+echo "end:${OPTARG-unset}"

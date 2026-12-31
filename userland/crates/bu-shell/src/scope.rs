@@ -22,6 +22,11 @@
 //! - `x=1 export x` and the like assign to the variable below at once, and so
 //!   does an assignment before a special built-in in POSIX mode at its end.
 //! - A child gets the value of the uppermost variable that is exported.
+//!
+//! dash is simpler. Whatever a function does with a variable of its own, local or from an
+//! assignment before the call, ends with the function: `unset`, `export`, and `readonly` too.
+//! `unset` leaves it there without a value, and one that was exported still is, so that a later
+//! value goes to a child. A child gets what the shell itself sees, and nothing from below.
 use crate::{
     ast::Bytes,
     options,
@@ -375,10 +380,11 @@ impl Shell {
             return self.put_back(name.to_vec(), None);
         };
         let layer = &self.layers[at];
-        if layer.local && (layer.depth == depth || self.toggles.is(Toggle::LocalUnset)) {
+        let here = layer.depth == depth || self.toggles.is(Toggle::LocalUnset);
+        if self.dash || layer.local && here {
             let old = self.variables.get(name);
             let unset = Variable {
-                export: old.is_some_and(|old| old.given && old.export),
+                export: old.is_some_and(|old| old.export && (old.given || self.dash)),
                 ..Variable::default()
             };
             self.put_back(name.to_vec(), Some(unset));
@@ -504,7 +510,7 @@ impl Shell {
     pub fn exported(&self) -> BTreeMap<&[u8], Bytes> {
         let mut found = BTreeMap::new();
         let blocks = |variable: &Variable| variable.is_array() && !variable.bare;
-        for layer in &self.layers {
+        for layer in self.layers.iter().filter(|_| !self.dash) {
             match &layer.hidden {
                 Some(below) if blocks(below) => drop(found.remove(&layer.name[..])),
                 Some(below) if below.export && below.own.is_none() => {

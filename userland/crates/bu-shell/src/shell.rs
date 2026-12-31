@@ -643,7 +643,7 @@ impl Shell {
             terminal: Terminal::default(),
             gate: None,
             text: Rc::default(),
-            traps: Traps::default(),
+            traps: Traps::new(program.dash),
             trapped: None,
             unwind: None,
             failed_part: None,

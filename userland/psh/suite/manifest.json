@@ -12,6 +12,7 @@
     {"id": "arithmetic", "argv": [], "source": "gnu"},
     {"id": "arithmetic-errors", "argv": [], "source": "gnu"},
     {"id": "arithmetic-bases", "argv": [], "source": "gnu"},
+    {"id": "wait-window", "argv": [], "source": "gnu"},
     {"id": "arithmetic-commands", "argv": [], "source": "manual"},
     {"id": "command-substitution", "argv": [], "source": "gnu"},
     {"id": "programs-refused", "argv": [], "source": "gnu", "fixture": "starts"},

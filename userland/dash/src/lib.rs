@@ -33,7 +33,8 @@ Settings, which set can also change. A plus sign turns one off:
   -I  Do not exit at the end of what a terminal sends
   -m  Control jobs, which is the default for -i on a terminal
   -n  Check the syntax without running commands
-  -p  Accepted; a raised privilege is always kept
+  -p  Keep an effective user or group that is not the real one, which
+      is given up without it
   -u  Treat an unset parameter as an error
   -v  Show the input as it is read
   -x  Show each command before it runs
