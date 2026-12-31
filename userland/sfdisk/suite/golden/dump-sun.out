@@ -1,0 +1,9 @@
+label: sun
+device: sun
+unit: sectors
+grain: 512
+sector-size: 512
+
+sun1 : start=           0, size=         255, type=83
+sun2 : start=         256, size=         127, type=3, attrs="u "
+sun3 : start=           0, size=         512, type=5

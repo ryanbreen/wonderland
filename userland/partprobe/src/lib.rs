@@ -84,8 +84,8 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     }
     let other = reading.other;
     let unread = |kind| {
-        let text = format!("the disk has a partition table of the kind {kind}, which is not supported");
-        io::Error::other(text)
+        let why = if matches!(kind, "aix" | "pc98") { "is not supported" } else { "does not hold together" };
+        io::Error::other(format!("the disk has a partition table of the kind {kind}, which {why}"))
     };
     // A file system over the whole disk is one partition, whatever its kind.
     let is_loop = reading.is_marked || reading.found.iter().any(|s| !s.partition);
@@ -166,12 +166,19 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
             let all: Vec<_> = all.map(|(i, _)| i.to_string()).collect();
             format!(" <{}>", all.join(" "))
         };
-        if table.xgm().is_some() {
-            write!(out, " 0{}", inner())?;
-        }
+
         // A protective entry covers the disk, and one of type 0 is empty.
         let is_empty = |p: &bu_part::Partition| table.is_dos() && matches!(p.kind.as_str(), "0" | "ee");
-        for (i, p) in table.parts().filter(|(i, p)| !is_empty(p) && table.part(i - 1) != Part::Logical) {
+        let mut all: Vec<_> = table.parts().filter(|(i, p)| !is_empty(p) && table.part(i - 1) != Part::Logical).collect();
+        // They are shown in the order of the disk. The extended one of an Atari has no slot.
+        let outer = table.xgm().map(|p| (0, p));
+        all.extend(outer);
+        all.sort_by_key(|(_, p)| p.start);
+        for (i, p) in all {
+            if i == 0 {
+                write!(out, " 0{}", inner())?;
+                continue;
+            }
             // The one that stands for the whole disk has no number of its own.
             if table.scheme != Scheme::Bsd && table.stands_for_all(i - 1, p) {
                 continue;

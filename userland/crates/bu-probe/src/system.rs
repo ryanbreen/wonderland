@@ -16,6 +16,7 @@ pub fn system(file: &File, start: u64, size: u64) -> io::Result<Option<&'static 
             ("vfat", "FAT16") => Some("fat16"),
             ("vfat", _) => Some("fat32"),
             ("swap", _) => Some("linux-swap(v1)"),
+            ("swsuspend", "s1suspend") => Some("swsusp"),
             (
                 kind @ ("xfs" | "ext4" | "ext3" | "ext2" | "ntfs" | "btrfs" | "f2fs" | "breenfs"),
                 _,

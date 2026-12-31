@@ -189,6 +189,7 @@
     {"id": "others-low", "argv": ["-p", "-o", "export", "bcachefs", "second", "crc64", "xxhash", "ddf", "refs", "mac"], "source": "gnu", "fixture": "others"},
     {"id": "others-udev", "argv": ["-p", "-o", "udev", "bcachefs", "second", "crc64", "xxhash", "ddf", "refs", "mac"], "source": "gnu", "fixture": "others"},
     {"id": "others-damaged", "argv": ["-p", "bad-xxhash", "bad-crc64", "no-header"], "source": "gnu", "fixture": "others"},
-    {"id": "others-raid", "argv": ["-p", "-u", "raid", "ddf", "bcachefs"], "source": "gnu", "fixture": "others"}
+    {"id": "others-raid", "argv": ["-p", "-u", "raid", "ddf", "bcachefs"], "source": "gnu", "fixture": "others"},
+    {"id": "marks", "argv": ["-p", "bitlocker", "to-go", "vista", "intel", "promise", "asleep", "reiser4", "oracle", "ceph", "snapshot"], "source": "gnu", "fixture": "marks"}
   ]
 }

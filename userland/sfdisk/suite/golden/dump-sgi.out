@@ -1,0 +1,34 @@
+{
+   "partitiontable": {
+      "label": "sgi",
+      "device": "sgi",
+      "unit": "sectors",
+      "grain": "512",
+      "sectorsize": 512,
+      "partitions": [
+         {
+            "node": "sgi1",
+            "start": 128,
+            "size": 128,
+            "type": "a",
+            "attrs": "boot"
+         },{
+            "node": "sgi2",
+            "start": 256,
+            "size": 128,
+            "type": "3",
+            "attrs": "swap"
+         },{
+            "node": "sgi9",
+            "start": 0,
+            "size": 128,
+            "type": "0"
+         },{
+            "node": "sgi11",
+            "start": 0,
+            "size": 512,
+            "type": "6"
+         }
+      ]
+   }
+}

@@ -47,18 +47,24 @@ pub struct Signature {
 const FLOPPY: u64 = 1440 << 10;
 
 /// The types `probe` can identify, in the order it looks for them.
-pub const KINDS: [&str; 44] = [
+pub const KINDS: [&str; 52] = [
     "crypto_LUKS",
     "linux_raid_member",
     "ddf_raid_member",
+    "isw_raid_member",
+    "promise_fasttrack_raid_member",
     "bcache",
     "bcachefs",
+    "ceph_bluestore",
     "drbd",
     "LVM2_member",
+    "DM_snapshot_cow",
     "DM_verity_hash",
     "ubi",
     "vdo",
+    "BitLocker",
     "vfat",
+    "swsuspend",
     "swap",
     "xfs",
     "xfs_external_log",
@@ -67,6 +73,7 @@ pub const KINDS: [&str; 44] = [
     "ext2",
     "jbd",
     "reiserfs",
+    "reiser4",
     "jfs",
     "udf",
     "iso9660",
@@ -81,6 +88,7 @@ pub const KINDS: [&str; 44] = [
     "minix",
     "gfs2",
     "ocfs2",
+    "oracleasm",
     "squashfs",
     "squashfs3",
     "btrfs",
@@ -98,9 +106,11 @@ impl Signature {
     /// filesystem, raid, crypto, or other.
     pub fn usage(&self) -> &'static str {
         match self.kind {
-            "crypto_LUKS" | "DM_verity_hash" => "crypto",
-            "linux_raid_member" | "ddf_raid_member" | "LVM2_member" | "drbd" | "ubi" => "raid",
-            "swap" | "jbd" | "bcache" | "vdo" | "xfs_external_log" => "other",
+            "crypto_LUKS" | "DM_verity_hash" | "BitLocker" => "crypto",
+            "linux_raid_member" | "ddf_raid_member" | "isw_raid_member" | "LVM2_member" | "drbd"
+            | "promise_fasttrack_raid_member" | "ubi" => "raid",
+            "swap" | "swsuspend" | "jbd" | "bcache" | "vdo" | "xfs_external_log" | "ceph_bluestore"
+            | "DM_snapshot_cow" => "other",
             _ => "filesystem",
         }
     }
@@ -270,11 +280,22 @@ fn root_label(f: &mut (impl Read + Seek), b: &[u8], size: u64) -> io::Result<Opt
     Ok(None)
 }
 /// A version 1 swap area: the header after 1024 bytes of boot code, and the
-/// signature in the last ten bytes of the first page, whatever its size.
+/// signature in the last ten bytes of the first page, whatever its size. While
+/// the memory of a system that sleeps is in it, it has another signature.
 fn swap(b: &[u8]) -> Option<Signature> {
-    let page = [4096, 8192, 16384, 32768, 65536]
-        .into_iter()
-        .find(|&page| b.get(page - 10..page) == Some(b"SWAPSPACE2"))?;
+    const MARKS: [&str; 5] = ["SWAPSPACE2", "S1SUSPEND", "S2SUSPEND", "ULSUSPEND", "LINHIB0001"];
+    let (page, mark) = [4096, 8192, 16384, 32768, 65536].into_iter().find_map(|page| {
+        let end = b.get(page - 10..page)?;
+        let mark = MARKS.into_iter().find(|mark| end.starts_with(mark.as_bytes()))?;
+        Some((page, mark))
+    })?;
+    if mark != MARKS[0] {
+        let mut s = signature("swsuspend", page as u64 - 10, mark.as_bytes());
+        s.tag("LABEL", label(&b[1052..1068]));
+        s.id(uuid(&b[1036..], false));
+        s.version(mark.to_ascii_lowercase());
+        return Some(s);
+    }
     // The computer that made it has its own order of bytes.
     let big = b[1024..1028] == [0, 0, 0, 1];
     if !big && u32at(b, 1024) != 1 {
@@ -486,7 +507,7 @@ fn by_chance(s: &Signature) -> bool {
 /// itself speaks against no other.
 fn fills_the_start(s: &Signature) -> bool {
     let table = matches!(s.kind, "dos" | "PMBR");
-    !s.damaged && !by_chance(s) && !table && (s.offset < 2048 || s.kind == "swap")
+    !s.damaged && !by_chance(s) && !table && (s.offset < 2048 || matches!(s.kind, "swap" | "swsuspend"))
 }
 pub fn erase(f: &mut (impl Read + Write + Seek), s: &Signature) -> io::Result<()> {
     f.seek(SeekFrom::Start(s.offset))?;

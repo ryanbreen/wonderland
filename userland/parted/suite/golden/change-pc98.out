@@ -1,0 +1,10 @@
+Model:  (file)
+Disk /work/pc98: 512s
+Sector size (logical/physical): 512B/512B
+Partition Table: pc98
+Disk Flags: 
+
+Number  Start  End   Size  File system  Name    Flags
+ 1      128s   255s  128s  fat16        three
+ 2      256s   383s  128s               second  boot
+

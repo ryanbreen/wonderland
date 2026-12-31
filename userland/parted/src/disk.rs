@@ -249,7 +249,8 @@ impl Disk {
             Err(e) => return bad(talk, &format!("{} during read on {shown}", reason(&e))),
         };
         if let Some(kind) = reading.other {
-            return bad(talk, &format!("{shown}: the disk label of the type {kind} is not supported"));
+            let why = if kind == "aix" { "is not supported" } else { "does not hold together" };
+            return bad(talk, &format!("{shown}: the disk label of the type {kind} {why}"));
         }
         if reading.is_whole() {
             return Ok(Label::Loop(reading.system));
