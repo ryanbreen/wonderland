@@ -14,7 +14,6 @@ use bu_pgp::{
     say::{quoted, shown, Console, Failure, Result},
     signature::{mailbox, Signature},
     store,
-    trust::Model,
 };
 use bu_secret::Secret;
 use std::{ffi::OsString, io::Read, os::unix::ffi::OsStrExt};
@@ -186,8 +185,7 @@ impl Gpg {
         self.totals(count);
         let renews = !self.taking.imports.fast && self.set.checks_trust && !self.set.dry_run;
         let trust = self.trust.borrow();
-        let builds = matches!(trust.model, Model::Pgp | Model::Classic);
-        let stale = builds && trust.is_there && trust.is_stale(self.rules.now);
+        let stale = trust.builds() && trust.is_there && trust.is_stale(self.rules.now);
         drop(trust);
         if renews && stale {
             self.checker().find_out();

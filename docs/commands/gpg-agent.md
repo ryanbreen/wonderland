@@ -7,7 +7,7 @@ Keep private keys for gpg and ssh, and remember their passphrases for a while.
 Compared with **GnuPG 2.4.7**, the version in Debian 13, in 25 of its [33 test cases](../../userland/gpg-agent/suite).
 
 > [!NOTE]
-> **What's missing:** Smartcards. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -97,6 +97,14 @@ ssh does not tell the agent which terminal it runs on. This says that it is the 
 ```sh
 gpg-connect-agent updatestartuptty /bye
 ```
+
+### Smart cards
+
+The agent also speaks with cards for OpenPGP, which keep private keys and never give them away. `gpg --card-status` shows the card and takes notice of its keys, and `gpg --edit-card` makes keys in it. A key in a card works for gpg and for ssh as one in a file does, and the question names the card if another one is in the reader.
+
+On Linux, the agent finds a reader on USB by itself, if it speaks the protocol of the standard for them (CCID) and your user may write to its device file, or it asks pcscd where that has the reader. On macOS it asks the service of the system, and other programs can use the card at the same time in both of these. The first reader with a card in it counts.
+
+The agent asks for the PIN when the card wants it, and says how many tries are left. A wrong PIN goes to the card once, and ends the command, because a card locks after a few of them. The agent keeps no PIN: the card remembers that it was right until it is taken out or `card-timeout` is over.
 
 ## Options
 
@@ -197,6 +205,9 @@ All but the commands can stand in `gpg-agent.conf`, without their hyphens, one o
 - **`--batch`**\
   Ask nothing.
 
+- **`--disable-scdaemon`**\
+  Use no smart cards.
+
 ### Sockets
 
 - **`--enable-ssh-support`**\
@@ -214,7 +225,7 @@ All but the commands can stand in `gpg-agent.conf`, without their hyphens, one o
 - **`--help`**, **`--version`**, **`--dump-options`**\
   Show a summary, the version, or the names of all options.
 
-These are accepted and have no effect here: the options for smartcards (`--scdaemon-program`, `--disable-scdaemon`) and for keys in a chip of the computer (`--tpm2daemon-program`), `--max-passphrase-days`, `--enable-passphrase-history`, `--grab`, `--debug` and its kind, and those for Emacs, PuTTY, and Windows.
+These are accepted and have no effect here: `--scdaemon-program`, since the agent speaks with cards itself, `--tpm2daemon-program`, for keys in a chip of the computer, `--max-passphrase-days`, `--enable-passphrase-history`, `--grab`, `--debug` and its kind, and those for Emacs, PuTTY, and Windows.
 
 ## Signals
 
@@ -236,6 +247,9 @@ SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the age
 - **`~/.gnupg/gpg-agent.conf`**\
   The options. A number sign begins a comment.
 
+- **`~/.gnupg/scdaemon.conf`**\
+  The options for smart cards, in the same form: `reader-port` *name* takes the reader whose name begins so, or the program at this socket that acts as a reader, `card-timeout` *seconds* gives the card free after this time without use, and `deny-admin` refuses all commands that need the Admin PIN. The others are read and change nothing.
+
 - **`~/.gnupg/private-keys-v1.d`**\
   A file for each private key, named by its keygrip. The original reads and writes the same files.
 
@@ -256,7 +270,10 @@ SIGHUP reads the options again and forgets all passphrases. SIGTERM ends the age
 
 This is missing:
 
-- Smartcards, and keys in a chip of the computer.
+- Keys in a chip of the computer.
+- Smart cards for other things than OpenPGP. Those for identities (PIV) are for [ssh(1)](ssh.md) and its programs, which read them themselves.
+- The keys of a reader with a display and a keypad. The PIN is typed on the computer.
+- Readers on Breenix, which gives a program no USB device, and those on FreeBSD that no pcscd has. A socket works on each system.
 - New keys of DSA, ElGamal, secp256k1, Ed448, and X448. Such a key that is there is refused by name.
 - A button that suggests a passphrase, an age after which one has to be changed, and a list of old ones that may not be used again.
 

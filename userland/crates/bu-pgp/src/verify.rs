@@ -1429,10 +1429,11 @@ impl Checker<'_> {
     pub fn renew(&self) {
         let Some(trust) = self.trust else { return };
         let stale = trust.borrow().is_stale(self.rules.now);
-        if !stale
-            || !self.renews
-            || trust.borrow().model != Model::Pgp && trust.borrow().model != Model::Classic
-        {
+        if !stale || !trust.borrow().builds() {
+            return;
+        }
+        if !self.renews {
+            self.con.info("the trustdb is old: --check-trustdb renews it");
             return;
         }
         self.con.info("checking the trustdb");

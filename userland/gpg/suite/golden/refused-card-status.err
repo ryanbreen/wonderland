@@ -1,1 +1,0 @@
-{prog}: --card-status is not here: this gpg makes keys, encrypts, signs, and checks, but it knows no smartcards, no keys for ssh, and no keys that revoke others

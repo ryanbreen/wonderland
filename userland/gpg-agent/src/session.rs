@@ -1382,6 +1382,52 @@ mod tests {
         });
         std::fs::remove_dir_all(&home).unwrap();
     }
+    /// The same with a card that is a program.
+    #[test]
+    fn whatever_is_said_to_a_card_gets_an_answer() {
+        use bu_testcard::{Card, Level, Reader};
+        let home = std::env::temp_dir().join(format!("gpg-agent-scd-{}", std::process::id()));
+        let own = agent(&home);
+        let place = home.join("card");
+        let door = std::os::unix::net::UnixListener::bind(&place).unwrap();
+        std::thread::spawn(move || {
+            let card = Mutex::new(Card::new());
+            for host in door.incoming().flatten() {
+                let _ = Reader::new(Level::Long, 3072).serve(host, &card);
+            }
+        });
+        let set = format!("reader-port {}\n", place.display());
+        std::fs::write(home.join("scdaemon.conf"), set).unwrap();
+        let answer = "D 12345678\nEND\nD 123456\nEND\n";
+        let (word, data) = ("OPTION pinentry-mode=loopback\n", "00".repeat(32));
+        let serial = "D276000124010304FFFE000004710000";
+        let all = [
+            format!(
+                "{word}SCD SETATTR KEY-ATTR --force 1 22 ed25519\n{answer}\
+                 SCD GENKEY --force --timestamp=20260105T000000 OPENPGP.1\n{answer}\
+                 SCD SETDATA {data}\nSCD PKSIGN --hash=sha256 OPENPGP.1\n{answer}"
+            ),
+            "SCD SERIALNO openpgp\nSCD LEARN --force\nSCD GETATTR KEY-ATTR\nSCD GETATTR LOGIN-DATA\n\
+             SCD KEYINFO --list --data\nSCD READKEY --info --format=ssh OPENPGP.1\n\
+             LEARN --sendinfo\nSCD GETINFO card_list\nSCD DEVINFO\n"
+                .into(),
+            format!(
+                "{word}SCD SETATTR DISP-NAME Doe<<Jane\n{answer}SCD RANDOM 16\n\
+                 SCD APDU --more 00 CA 006E 00\nSCD CHECKPIN {serial}\n{answer}\
+                 SCD WRITECERT OPENPGP.3\nD abc\nEND\n{answer}SCD READCERT OPENPGP.3\n"
+            ),
+        ];
+        let all: Vec<_> = all.map(String::into_bytes).into();
+        let good = String::from_utf8_lossy(&told(&own, &all[0])).into_owned();
+        assert!(good.contains("KEY-FPR"), "{good}");
+        let good = String::from_utf8_lossy(&told(&own, &all[1])).into_owned();
+        assert!(good.contains(serial) && !good.contains("ERR"), "{good}");
+        bu_damage::run("commands for a card", 600, 1 << 20, &all, |raw| {
+            let answer = told(&own, raw);
+            assert!(answer.starts_with(b"OK "));
+        });
+        std::fs::remove_dir_all(&home).unwrap();
+    }
     #[test]
     fn whatever_ssh_says_gets_an_answer() {
         let home = std::env::temp_dir().join(format!("gpg-agent-ssh-{}", std::process::id()));

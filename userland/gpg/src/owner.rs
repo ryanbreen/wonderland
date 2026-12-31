@@ -131,6 +131,12 @@ impl Gpg {
         let was_there = self.trust.borrow().is_there;
         self.need_trust()?;
         let trust = self.trust.borrow();
+        if !trust.builds() {
+            let model = trust.model.name();
+            let text = format!("the trust model '{model}' needs no trustdb check");
+            self.con.info(text);
+            return Ok(());
+        }
         let updates = self.set.command == "update-trustdb";
         if !updates && !self.set.yes && !trust.is_stale(self.rules.now) {
             if trust.next != 0 {

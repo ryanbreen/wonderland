@@ -234,7 +234,8 @@ impl Card {
         if self.loud {
             let size = data.len();
             let line = line.unwrap_or_else(|| "no command".into());
-            eprintln!("card: {line} -> {size} bytes, {status:04x}");
+            let text = format!("card: {line} -> {size} bytes, {status:04x}\n");
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), text.as_bytes());
         }
         data.extend(status.to_be_bytes());
         data

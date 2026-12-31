@@ -334,9 +334,8 @@ refused-search-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b1545
 refused-refresh-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 refused-locate-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 refused-send-keys	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-refused-card-status	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
-refused-export-secret-ssh-key	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
-refused-quick-add-adsk	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: servers, smartcards, keys for ssh, and keys that open for others are refused	gpg 2.4.7-21+deb13u1+b5
+card-status-none	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: one line of the original more says that no agent runs	gpg 2.4.7-21+deb13u1+b5
+quick-add-adsk-none	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 word-open	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 word-open-ocb	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 word-open-old	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
@@ -511,3 +510,23 @@ most-less	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b94928
 most-word	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a limit that is no number is refused	gpg 2.4.7-21+deb13u1+b5
 change-word-wrong	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: one line tells of it, and no key is changed	gpg 2.4.7-21+deb13u1+b5
 change-word-nobody	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: a key that is not there is no success	gpg 2.4.7-21+deb13u1+b5
+vouch-check	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+vouch-list	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+vouch-colons	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+vouch-once	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+vouch-classic	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+vouch-edit	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+trustdb-records	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+subpackets	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+subpackets-some	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+subpackets-people	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+subpackets-bad	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+trustdb-rebuild	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+algorithms	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what the code of this program has	gpg 2.4.7-21+deb13u1+b5
+import-nothing	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+show-nothing	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+unwrap	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+unwrap-plain	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+make-by-grip	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+make-by-grip-wrong	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
+make-by-grip-nobody	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5

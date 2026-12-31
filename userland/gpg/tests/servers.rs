@@ -1,6 +1,7 @@
 //! Key servers and web pages, of which a thread of the test is the only one that is ever asked.
 mod home;
 use bu_damage::{changed, Random};
+use bu_ldap::{frame, number, value, Values};
 use home::Home;
 use std::{
     fs,
@@ -73,6 +74,88 @@ fn answer(
         "HTTP/1.1 {status} x\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
     )?;
     (&socket).write_all(&body)
+}
+/// A server that speaks LDAP: what it has for one attribute of a key, and how a search for keys
+/// ends. It counts the entries that it got.
+#[derive(Default)]
+struct Directory {
+    has: Vec<(&'static str, Vec<u8>)>,
+    got: Vec<Vec<u8>>,
+    /// One of three answers is damaged with these numbers, and nothing follows it.
+    random: Option<Random>,
+}
+fn directory() -> (u16, Arc<Mutex<Directory>>) {
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = door.local_addr().unwrap().port();
+    let own = Arc::new(Mutex::new(Directory::default()));
+    let all = Arc::clone(&own);
+    std::thread::spawn(move || {
+        for socket in door.incoming().flatten() {
+            let _ = looked_up(socket, &all);
+        }
+    });
+    (port, own)
+}
+fn looked_up(mut socket: TcpStream, own: &Mutex<Directory>) -> std::io::Result<()> {
+    let entry = |has: &[(&str, Vec<u8>)]| {
+        let has = has.iter().map(|(name, own)| {
+            let own = value(0x31, &[&value(4, &[own])]);
+            value(0x30, &[&value(4, &[name.as_bytes()]), &own])
+        });
+        value(0x64, &[&value(4, &[b"cn=x"]), &value(0x30, &[&has.collect::<Vec<_>>().concat()])])
+    };
+    let end = |kind, code| value(kind, &[&value(10, &[&[code]]), &value(4, &[]), &value(4, &[])]);
+    let mut raw = Vec::new();
+    loop {
+        let size = match frame(&raw)? {
+            Some((_, _, size)) if raw.len() >= size => size,
+            _ => {
+                let mut more = [0; 4096];
+                let count = socket.read(&mut more)?;
+                if count == 0 {
+                    return Ok(());
+                }
+                raw.extend(&more[..count]);
+                continue;
+            }
+        };
+        let message: Vec<u8> = raw.drain(..size).collect();
+        let mut message = Values(Values(&message).take(0x30)?);
+        let id = number(message.number(2)?);
+        let Some((kind, request)) = message.next()? else {
+            return Ok(());
+        };
+        let mut own = own.lock().unwrap();
+        let out = match kind {
+            0x63 => {
+                let base = Values(request).take(4)?.to_ascii_lowercase();
+                let place = b"dc=example".to_vec();
+                match &base[..] {
+                    b"" => vec![entry(&[("namingContexts", place)]), end(0x65, 0)],
+                    own if own.starts_with(b"cn=pgpserverinfo") => {
+                        vec![entry(&[("pgpBaseKeySpaceDN", place)]), end(0x65, 0)]
+                    }
+                    _ => vec![entry(&own.has), end(0x65, 0)],
+                }
+            }
+            // No such entry, and then it is there.
+            0x66 => vec![end(0x67, 32)],
+            0x68 => {
+                own.got.push(request.to_vec());
+                vec![end(0x69, 0)]
+            }
+            _ => return Ok(()),
+        };
+        let out = out.iter().map(|own| value(0x30, &[&id, own]));
+        let out = out.collect::<Vec<_>>().concat();
+        let mut random = own.random.as_mut();
+        if let Some(random) = random.take_if(|own| own.below(3) == 0) {
+            socket.write_all(&changed(&[out], random))?;
+            return Ok(());
+        }
+        drop(own);
+        socket.write_all(&out)?;
+    }
 }
 /// A key without a passphrase, and its fingerprint.
 fn make(home: &Home, name: &str) -> String {
@@ -213,4 +296,43 @@ fn a_bad_server_does_no_harm() {
     let args = format!("--receive-keys {una}");
     first.run(&server.args(&args), b"");
     assert!(keys(&first).iter().all(|own| **own == una[24..]));
+}
+
+/// The same for one that speaks LDAP.
+#[test]
+fn a_directory_gives_and_takes_keys() {
+    let (home, others) = (Home::new("directory"), Home::new("its-keys"));
+    let (port, server) = directory();
+    let args = |own: &str| {
+        format!("--batch --status-fd 2 --keyserver ldap://127.0.0.1:{port} {own}")
+    };
+    let mine = make(&home, "me@example.org");
+    let una = make(&others, "una@example.org");
+    let key = others.raw("--batch --armor --export", b"").1;
+    server.lock().unwrap().has = vec![("pgpKey", key)];
+    let (code, _, err) = home.run(&args(&format!("--receive-keys {una}")), b"");
+    assert!(code == 0 && err.contains("IMPORT_OK 1"), "{err}");
+    let (code, _, err) = home.run(&args(&format!("--send-keys {una}")), b"");
+    assert_eq!(code, 0, "{err}");
+    let got = std::mem::take(&mut server.lock().unwrap().got);
+    let has = |text: &str| got[0].windows(text.len()).any(|own| own == text.as_bytes());
+    assert!(got.len() == 1 && has(&una[24..]) && has("PGP PUBLIC KEY BLOCK"));
+
+    // Another key than the one that was asked for is not taken.
+    let first = Home::new("asked-of-it");
+    let args_of = format!("--receive-keys {mine}");
+    first.run(&args(&args_of), b"");
+    assert!(keys(&first).iter().all(|own| **own == mine[24..]));
+
+    server.lock().unwrap().has.push(("pgpCertID", una[24..].into()));
+    let (_, out, err) = home.run(&args("--with-colons --search-keys una"), b"");
+    assert!(out.contains(&format!("pub:{}:", &una[24..])), "{out}{err}");
+    server.lock().unwrap().random = Some(Random(3));
+    for own in [format!("--receive-keys {una}"), "--with-colons --search-keys una".into()] {
+        for _ in 0..60 {
+            let (code, _, err) = home.raw(&args(&own), b"");
+            assert!([0, 2].contains(&code), "{code}: {err}");
+        }
+    }
+    assert!(keys(&home).contains(&mine[24..].to_owned()));
 }

@@ -108,9 +108,9 @@ impl Gpg {
         for (at, user) in block.users.iter().enumerate() {
             let own = &state.users[at];
             let told = match () {
-                () if own.revoked.is_some() || state.primary.revoked.is_some() => "revoked",
-                () if own.expired || state.primary.is_expired(now) => "expired",
-                () => word(trust.name(block, at)),
+                () if own.revoked.is_some() || state.primary.revoked.is_some() => "[ revoked]",
+                () if own.expired || state.primary.is_expired(now) => "[ expired]",
+                () => crate::list::boxed(trust.name(block, at)),
             };
             let mark = match () {
                 () if work.names[at] => '*',
@@ -118,7 +118,7 @@ impl Gpg {
                 () => ' ',
             };
             let name = shown(&user.told());
-            self.person(format_args!("[{told:>8}] ({}){mark} {name}", at + 1));
+            self.person(format_args!("{told} ({}){mark} {name}", at + 1));
         }
         self.person("");
     }

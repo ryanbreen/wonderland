@@ -80,6 +80,17 @@ pub fn with_the_whole(state: &State, now: u64) -> State {
     state
 }
 
+/// How far a name can be believed, as it stands in front of it.
+pub fn boxed(own: u8) -> &'static str {
+    match own {
+        level::MARGINAL => "[marginal]",
+        level::FULL => "[  full  ]",
+        level::ULTIMATE => "[ultimate]",
+        level::NEVER => "[  never ]",
+        level::UNDEFINED => "[  undef ]",
+        _ => "[ unknown]",
+    }
+}
 impl Gpg {
     /// The names of a command line that has to name a key.
     pub fn who(&self, own: &OsString) -> Result<Who> {
@@ -102,21 +113,39 @@ impl Gpg {
         );
         self.need_trust()?;
         let mut count = Count::default();
+        let mut told = false;
         if self.set.colons && !secret {
+            // How the file was when this run began. That goes by other rules than it was made
+            // by is told by a letter for each.
             let trust = self.trust.borrow();
-            let old = if trust.is_stale(self.rules.now) {
-                "o"
-            } else {
-                ""
+            let [marginals, completes, depth, model] = trust.old_rules();
+            let (created, next) = (trust.created, trust.next);
+            let is_other = trust.is_other();
+            let same = match trust.model {
+                Model::Pgp => model == 1,
+                Model::Classic => model == 0,
+                _ => false,
             };
-            // It was made by another model than the one that is asked for.
-            let other = if trust.model == Model::Pgp { "" } else { "t" };
+            let news = [
+                (!is_other && trust.is_stale(self.rules.now), "o"),
+                (!same, "t"),
+                (is_other && trust.marginals != marginals, "m"),
+                (is_other && trust.completes != completes, "c"),
+                (is_other && trust.depth != depth, "d"),
+            ];
+            let news: String = news.iter().filter(|own| own.0).map(|own| own.1).collect();
+            drop(trust);
+            if is_other {
+                self.checker().renew();
+                told = true;
+            }
             self.con.line(format!(
-                "tru:{old}{other}:1:{}:{}:{}:{}:{}",
-                trust.created, trust.next, trust.marginals, trust.completes, trust.depth
+                "tru:{news}:{model}:{created}:{next}:{marginals}:{completes}:{depth}"
             ));
         }
-        self.checker().renew();
+        if !told {
+            self.checker().renew();
+        }
         let sigs = match look {
             (true, _) => Some(true),
             (_, own) => (own || self.set.sig_list).then_some(false),
@@ -415,14 +444,7 @@ impl Gpg {
                 _ if !self.set.lists.validity => None,
                 _ if state.primary.revoked.is_some() => Some("[ revoked]"),
                 _ if state.primary.is_expired(now) => Some("[ expired]"),
-                _ => Some(match self.trust.borrow().name(block, at) {
-                    level::MARGINAL => "[marginal]",
-                    level::FULL => "[  full  ]",
-                    level::ULTIMATE => "[ultimate]",
-                    level::NEVER => "[  never ]",
-                    level::UNDEFINED => "[  undef ]",
-                    _ => "[ unknown]",
-                }),
+                _ => Some(boxed(self.trust.borrow().name(block, at))),
             };
             let word = word.unwrap_or("          ");
             con.line(format!("{:room$}{word} {}", "uid", shown(&user.told())));

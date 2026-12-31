@@ -5,7 +5,7 @@ use bu_pgp::{
     ring::{make, Entry, Kind, Ring, Rings, Who},
     say::{shown, Console, Failure, Result},
     store::Form,
-    trust::{Model, Trust},
+    trust::Trust,
 };
 use std::{
     ffi::OsStr,
@@ -68,7 +68,7 @@ pub fn open(con: &Console, set: &Settings) -> Result<(Rings, Trust, Option<usize
         set.command,
         "dearmor" | "enarmor" | "list-config" | "gen-random"
     ) {
-        let nowhere = Trust::open(PathBuf::from("/dev/null"), set.usual, wanted)?;
+        let nowhere = Trust::open(PathBuf::from("/dev/null"), wanted, None)?;
         return Ok((rings, nowhere, None));
     }
     let mut paths = Vec::new();
@@ -122,11 +122,10 @@ pub fn open(con: &Console, set: &Settings) -> Result<(Rings, Trust, Option<usize
             }
         }
     }
-    let mut trust = Trust::open(trust.clone(), set.usual, wanted).map_err(|e| {
+    let mut trust = Trust::open(trust.clone(), wanted, set.model).map_err(|e| {
         let text = format!("Fatal: can't open '{}': {}", name(&trust), e.text);
         stop(con, text)
     })?;
-    trust.model = set.model.unwrap_or(Model::Pgp);
     trust.writes = !set.dry_run;
     for (at, own) in set.trusted.iter().enumerate() {
         let always = at < set.always_trusted;

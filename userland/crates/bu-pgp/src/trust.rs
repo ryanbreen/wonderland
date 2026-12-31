@@ -131,9 +131,6 @@ pub struct Trust {
     pub next: u32,
     /// The least care with which others have to look at a name.
     least: u8,
-    /// The numbers above as they are for every run, and for this one.
-    usual: [u8; 3],
-    wanted: [u8; 3],
     /// Keys that are as good as one's own in every run, and in this one.
     trusted: HashSet<Vec<u8>>,
     lent: HashSet<Vec<u8>>,
@@ -158,22 +155,18 @@ fn unknown() -> Failure {
     Failure::new("the trustdb has a form that cannot be changed", 0)
 }
 impl Trust {
-    /// What a file says, or nothing where there is none. The numbers are those of the options for
-    /// every run, and of those for this one.
-    pub fn open(path: PathBuf, usual: [Option<u8>; 3], wanted: [Option<u8>; 3]) -> Result<Self> {
-        let usual: [u8; 3] = std::array::from_fn(|at| usual[at].unwrap_or([3, 1, 5][at]));
-        let wanted = std::array::from_fn(|at| wanted[at].unwrap_or(usual[at]));
+    /// What a file says, or nothing where there is none. Without a model, that of the file counts.
+    pub fn open(path: PathBuf, wanted: [Option<u8>; 3], model: Option<Model>) -> Result<Self> {
+        let wanted: [u8; 3] = std::array::from_fn(|at| wanted[at].unwrap_or([3, 1, 5][at]));
         let mut own = Self {
             path,
-            model: Model::Pgp,
+            model: model.unwrap_or(Model::Pgp),
             marginals: wanted[0],
             completes: wanted[1],
             depth: wanted[2],
             created: now() as u32,
             next: 0,
             least: 2,
-            usual,
-            wanted,
             trusted: HashSet::new(),
             lent: HashSet::new(),
             writes: true,
@@ -185,7 +178,12 @@ impl Trust {
             foreign: false,
         };
         match std::fs::read(&own.path) {
-            Ok(raw) => own.fill(raw)?,
+            Ok(raw) => {
+                if model.is_none() && raw.get(8) == Some(&0) {
+                    own.model = Model::Classic;
+                }
+                own.fill(raw)?;
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
@@ -212,9 +210,28 @@ impl Trust {
         self.foreign = names.any(|own| own == (level::ULTIMATE, false));
         let mine = self.trusted.iter().chain(&self.lent);
         let missing = mine.clone().any(|own| !self.has_mine(own));
-        if missing || self.raw[5..8] != self.wanted {
+        if missing {
             self.next = 1;
         }
+    }
+    /// The model and the numbers of this run, as the file has them.
+    fn rules(&self) -> [u8; 4] {
+        let model = u8::from(self.model != Model::Classic);
+        [self.marginals, self.completes, self.depth, model]
+    }
+    /// The same as the last look at the keys left them.
+    pub fn old_rules(&self) -> [u8; 4] {
+        let own = self.raw.get(5..9).and_then(|own| own.try_into().ok());
+        own.unwrap_or(self.rules())
+    }
+    /// Whether anything is found out from what keys say of each other.
+    pub fn builds(&self) -> bool {
+        matches!(self.model, Model::Pgp | Model::Classic)
+    }
+    /// Whether the file was made by other rules than those of this run, which may give other
+    /// results.
+    pub fn is_other(&self) -> bool {
+        self.is_there && self.builds() && self.web.is_none() && self.old_rules() != self.rules()
     }
     /// Whether a key that was one's own is there and is no longer, for a reason of its own or not:
     /// a revoked one keeps the word that it had, and nobody goes by that.
@@ -240,10 +257,6 @@ impl Trust {
     fn has_mine(&self, key: &[u8]) -> bool {
         let row = self.rows.get(key);
         row.is_some_and(|own| own.names.iter().any(|own| own.level == level::ULTIMATE))
-    }
-    /// Whether this run goes by what the next one does not know. Nothing of that is written.
-    fn is_apart(&self) -> bool {
-        self.wanted != self.usual || !self.lent.is_empty()
     }
     /// Take a key for one's own, in every run or in this one alone. True where this is news.
     pub fn add_mine(&mut self, fingerprint: &[u8], always: bool) -> bool {
@@ -476,8 +489,8 @@ impl Trust {
     /// A file that says nothing about any key.
     fn fresh(&self) -> Vec<u8> {
         let mut own = b"\x01gpg\x03".to_vec();
-        own.extend(self.usual);
-        own.extend([u8::from(self.model != Model::Classic), self.least, 0, 0]);
+        own.extend(self.rules());
+        own.extend([self.least, 0, 0]);
         own.extend((now() as u32).to_be_bytes());
         own.extend([0; 20]);
         own.extend(1_u32.to_be_bytes());
@@ -537,9 +550,6 @@ impl Trust {
     /// The same with what trust signatures lend, which counts where it is more.
     pub fn trusted(&self, fingerprint: &[u8]) -> u8 {
         let own = self.owner(fingerprint);
-        if self.model != Model::Pgp {
-            return own;
-        }
         let key = cut(fingerprint);
         let lent = match &self.web {
             Some(web) => web.lent.get(&key).copied(),
@@ -577,7 +587,7 @@ impl Trust {
         }
     }
     pub fn is_stale(&self, now: u64) -> bool {
-        self.next != 0 && u64::from(self.next) <= now
+        self.is_other() || self.next != 0 && u64::from(self.next) <= now
     }
     /// How far the name of a key can be believed.
     pub fn name(&self, block: &Keyblock, at: usize) -> u8 {
@@ -661,9 +671,10 @@ impl Trust {
             || rows.any(|own| own.owner & 15 == level::ULTIMATE)
     }
     /// Find out again which names can be believed, and write it down for the next run, unless this
-    /// one has options of its own. An error tells that this was not done.
+    /// one takes keys for one's own that the next one does not. An error tells that this was not
+    /// done.
     pub fn check(&mut self, rings: &Rings, rules: &Rules, con: &Console) -> Result<()> {
-        let lock = match self.writes && !self.is_apart() {
+        let lock = match self.writes && self.lent.is_empty() {
             true => self.locked().map(Some),
             false => Ok(None),
         };
@@ -674,8 +685,8 @@ impl Trust {
         let created = now() as u32;
         let done = match lock {
             Ok(Some(lock)) => self.edited(Some(lock), |own| {
-                let usual = own.usual;
-                own.put(5, &usual);
+                let rules = own.rules();
+                own.put(5, &rules);
                 own.put_number(12, created as usize)?;
                 // Somebody may have changed a key since it was read.
                 let next = if rings.are_current() { next } else { 1 };
@@ -877,6 +888,10 @@ impl Trust {
                 count(6)
             ));
             level = next;
+        }
+        // Nobody goes on from the keys at the end of the way, whatever others make of them.
+        for at in level {
+            work.lent[at] = None;
         }
         if let Some(own) = until {
             con.info(format_args!("next trustdb check due at {}", day(own)));

@@ -7,7 +7,7 @@ Log in on another computer, and run commands there.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [24 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Kerberos, and keys on smart cards. Security keys and tunnels work on Linux only. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
+> **What's missing:** Kerberos. Security keys and tunnels work on Linux only, and readers for smart cards not on Breenix. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
@@ -77,8 +77,8 @@ ip route add 10.1.0.0/24 via 10.9.0.2
 
 ```
 ssh [-46AaCfGgkMNnqsTtVvxy] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
-    [-E FILE] [-e KEY] [-F FILE] [-i FILE] [-J HOSTS] [-L FORWARD] [-l USER]
-    [-m MACS] [-o KEYWORD=VALUE] [-O REQUEST] [-P TAG] [-p PORT] [-R FORWARD]
+    [-E FILE] [-e KEY] [-F FILE] [-I READER] [-i FILE] [-J HOSTS] [-L FORWARD]
+    [-l USER] [-m MACS] [-o KEYWORD=VALUE] [-O REQUEST] [-P TAG] [-p PORT] [-R FORWARD]
     [-S PATH] [-W HOST:PORT] [-w TUNNEL] [USER@]HOST [COMMAND [ARGUMENT...]]
 ssh -Q KIND
 ```
@@ -106,6 +106,8 @@ ssh tries what the server allows, in this order: keys, questions of the server (
 The keys are those of your agent (see [ssh-agent(1)](ssh-agent.md)), when `SSH_AUTH_SOCK` names one, and the files `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk`, `~/.ssh/id_ed25519`, and `~/.ssh/id_ed25519_sk`, or those that `-i` and IdentityFile name. A file has to be yours alone: when others can read it, it is not used. A certificate for a key is in the file with the same name and `-cert.pub` at its end.
 
 A key whose kind ends in `-sk` is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks for its PIN when the key needs it. This works on Linux. [ssh-keygen(1)](ssh-keygen.md) makes such keys.
+
+A smart card for identities (PIV) has keys too. `-I` internal, or PKCS11Provider in [ssh\_config(5)](ssh_config.5.md), offers those of the card in the reader, and ssh asks for its PIN when one of them has to sign. A wrong PIN goes to the card once, because a few of them lock it. The ways to a reader are those in [gpg-agent(1)](gpg-agent.md).
 
 ssh tells the agent which server it is connected to, for keys that [ssh-add(1)](ssh-add.md) limits to some hosts.
 
@@ -225,6 +227,9 @@ Tunnel ethernet in [ssh\_config(5)](ssh_config.5.md) carries whole Ethernet fram
 
 - **`-g`**\
   Let other computers use the ports of `-L` and `-D`.
+
+- **`-I READER`**\
+  Log in with a key of the smart card for identities (PIV) in this reader, or internal for the one that is there. It is PKCS11Provider in [ssh\_config(5)](ssh_config.5.md).
 
 - **`-i FILE`**\
   Log in with the key in FILE. The file can also be a public key whose private one the agent has. It can be repeated.
@@ -375,18 +380,18 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 This is missing. Each of these options ends ssh with an error that says so.
 
 - `-O` proxy
-- Logins with Kerberos (`-K`), and keys of a token or a smart card (`-I`).
+- Logins with Kerberos (`-K`).
 
 These are missing too:
 
-- Security keys and tunnels on macOS, FreeBSD, and Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
+- Security keys and tunnels on macOS, FreeBSD, and Breenix, and readers of smart cards on Breenix. There ssh says that it has no way to them. An agent on another computer can have the security key.
 - Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 - The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
 
 It differs from the original here:
 
 - A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh-keygen `-a`) is refused. The usual number is 24.
-- SecurityKeyProvider and `SSH_SK_PROVIDER` name a device or a socket, and not a library, which would run in ssh and see what it sees.
+- SecurityKeyProvider and `SSH_SK_PROVIDER` name a device or a socket, and `-I` and PKCS11Provider a reader or a socket, and not a library, which would run in ssh and see what it sees. So a card has to be one for PIV (NIST SP 800-73).
 - A tunnel is made only on a connection to a host whose key is known, and `-w` on a shared connection says that it has no effect.
 - With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket at which nobody listens.
 - A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
