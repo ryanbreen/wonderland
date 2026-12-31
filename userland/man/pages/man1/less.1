@@ -142,6 +142,21 @@ Go to a place that the tags file names. t and T go to the next and the previous 
 .TP
 .B =, ^G, :f
 Tell the file, the lines, the bytes, and how far along they are.
+.SS Links
+A program can put links in what it writes for a terminal, and \-R lets them through.
+.TP
+.B ^O^N, ^On, ^O^P, ^Op
+Go to the next or the previous link, or to the Nth from here, and tell its address.
+.TP
+.B ^O^L, ^Ol
+Go back to the link that was found.
+.TP
+.B ^O^O
+Open it. With an address such as #part, this is the link of the text whose id is part. A link that starts with
+man: shows a manual page, and one that starts with file: a file of this computer, in less itself. For others, name a
+program with LESS_OSC8_xxx.
+.PP
+With \-\-mouse, a click finds a link, and another one opens it.
 .SS Commands of the shell
 .TP
 .BI ! COMMAND
@@ -463,6 +478,16 @@ After a | it writes the text itself, as in "|filter %s", and after || a status o
 the file is empty. A \- in front of the command prepares standard input, too. Ctrl\-C ends the command, and the
 file is shown with what came until then, or as it is.
 .TP
+.BR LESS_OSC8_xxx ", " LESS_OSC8_ANY
+A command for links whose address starts with xxx: (such as http), and one for all links without a variable of their
+own. It is in the form of a prompt, where %o is the address. What it writes is the command that opens the link, or \e:e and the
+name of a file to show in less. An address has no quotes in it, but can have other characters that are special to the
+shell, so let quotes come out around it:
+.EX
+LESS_OSC8_http="echo \e"firefox \(aq%o\(aq\e""
+.EE
+A \- turns off what less does by itself with man or file.
+.TP
 .B LESSCLOSE
 A command to run when less is done with a file. The first %s is its name, and the second one is the name that
 LESSOPEN gave, or a \-.
@@ -482,7 +507,7 @@ The same for the keys of the whole system.
 .TP
 .BR LESSSECURE ", " LESSSECURE_ALLOW
 Any value of the first turns off edit (v), examine (:e), glob (patterns and Tab in names), history, lesskey (key
-files), lessopen, logfile (s, \-o), pipe (|), shell (! and #), stop (^Z), and tags. The second lists the names
+files), lessopen, logfile (s, \-o), osc8 (^O^O), pipe (|), shell (! and #), stop (^Z), and tags. The second lists the names
 of those that stay, with commas between them.
 .TP
 .BR LINES ", " COLUMNS
@@ -513,8 +538,7 @@ Runs the commands of !, #, and |.
 that the quit action of a key file gives.
 .SH LIMITS
 .IP \(bu 2
-The keys that go from link to link and open one, which start with ^O, are missing. less says so. The variables
-LESS_OSC8_xxx, LESSUTFCHARDEF, LESS_UNSUPPORT, LESS_IS_MORE, LESS_DATA_DELAY, LESSGLOBALTAGS, LESSMETACHARS,
+The variables LESSUTFCHARDEF, LESS_UNSUPPORT, LESS_IS_MORE, LESS_DATA_DELAY, LESSGLOBALTAGS, LESSMETACHARS,
 LESSMETAESCAPE, and LESSSEPARATOR are not used. Of LESS_TERMCAP_xx, the three above are, and only if they have
 nothing but colors and fonts in them.
 .IP \(bu 2
@@ -557,6 +581,9 @@ With several names for :e, the original opens each at once, and then a pipe such
 start. Here a pipe is opened when it is its turn.
 .IP \(bu 2
 A tags file has the lines of ctags, with a line number or a pattern. No other editor command in it is run.
+.IP \(bu 2
+A link opens a file whose name has a space or, as addresses write it, a %20 in it. A link to a manual page whose name
+starts with a \- does not open.
 .SH EXAMPLES
 Look at a table with its first line in view, and shift it with the arrow keys.
 .EX

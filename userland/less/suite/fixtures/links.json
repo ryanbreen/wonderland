@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "links",
+      "kind": "file",
+      "text": "first line\na \u001b]8;;http://a.example/1\u001b\\one\u001b]8;;\u001b\\ and \u001b]8;id=second;http://b.example/2\u001b\\two\u001b]8;;\u001b\\\nplain\nthird \u001b]8;;#second\u001b\\to two\u001b]8;;\u001b\\\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nfar \u001b]8;;file:more\u001b\\another file\u001b]8;;\u001b\\ end\nbel \u001b]8;;man:ls(1)\u0007ls page\u001b]8;;\u0007 x\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nwrap \u001b]8;;noscheme\u001b\\a link that is long enough to go over the end of the row on this screen\u001b]8;;\u001b\\ done\n\u001b]8;;x:'q\"z\u001b\\quotes\u001b]8;;\u001b\\ \u001b]8;;foo:bar\u001b\\foo\u001b]8;;\u001b\\\n\u001b]8;;#none\u001b\\nothing\u001b]8;;\u001b\\\nlast\n"
+    },
+    {
+      "path": "more",
+      "kind": "file",
+      "text": "more\n"
+    },
+    {
+      "path": "odd",
+      "kind": "file",
+      "text": "\u001b]8;;file://host/more\u001b\\elsewhere\u001b]8;;\u001b\\\n\u001b]8;;man://ls/1\u001b\\x\u001b]8;;\u001b\\\n\u001b]8;;MAN:ls(1)\u001b\\upper\u001b]8;;\u001b\\\n\u001b]8;;\u001b\\empty\u001b]8;;\u001b\\gone\n\u001b]8;;:x\u001b\\colon\u001b]8;;\u001b\\\n\u001b]8;id=a:rel=b;http://p\u001b\\par\u001b]8;;\u001b\\\n\u001b]8;;http://open\u001b\\unclosed\nnext line\n\u001b]8;;\u001b\\\n\u001b]8;;#a\u001b\\to par\u001b]8;;\u001b\\\n"
+    }
+  ]
+}

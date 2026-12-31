@@ -4,10 +4,10 @@
 
 Page through text and follow growing files.
 
-Compared with **GNU less 668**, the version in Debian 13, in 166 of its [172 test cases](../../userland/less/suite).
+Compared with **GNU less 668**, the version in Debian 13, in 166 of its [185 test cases](../../userland/less/suite).
 
 > [!NOTE]
-> **What's missing:** The keys that open links. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands](#commands) · [Key bindings](#key-bindings) · [Environment](#environment) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
@@ -327,6 +327,21 @@ These keys in front of a pattern change how it is searched for: `^N` or ! finds 
 - **`=`**, **`^G`**, **`:f`**\
   Tell the file, the lines, the bytes, and how far along they are.
 
+### Links
+
+A program can put links in what it writes for a terminal, and `-R` lets them through.
+
+- **`^O^N`**, **`^On`**, **`^O^P`**, **`^Op`**\
+  Go to the next or the previous link, or to the Nth from here, and tell its address.
+
+- **`^O^L`**, **`^Ol`**\
+  Go back to the link that was found.
+
+- **`^O^O`**\
+  Open it. With an address such as #part, this is the link of the text whose id is part. A link that starts with man: shows a manual page, and one that starts with file: a file of this computer, in less itself. For others, name a program with `LESS_OSC8_xxx`.
+
+With `--mouse`, a click finds a link, and another one opens it.
+
 ### Commands of the shell
 
 - **`!COMMAND`**\
@@ -400,6 +415,15 @@ A key file can set these as well. Those of the user's file come before the envir
 - **`LESSOPEN`**\
   A command that prepares each file, with %s for its name. It writes the name of a file to show in its place. After a | it writes the text itself, as in "|filter %s", and after || a status of 0 without any text means that the file is empty. A `-` in front of the command prepares standard input, too. `Ctrl-C` ends the command, and the file is shown with what came until then, or as it is.
 
+- **`LESS_OSC8_xxx`**, **`LESS_OSC8_ANY`**\
+  A command for links whose address starts with xxx: (such as http), and one for all links without a variable of their own. It is in the form of a prompt, where %o is the address. What it writes is the command that opens the link, or \\:e and the name of a file to show in less. An address has no quotes in it, but can have other characters that are special to the shell, so let quotes come out around it:
+
+  ```
+  LESS_OSC8_http="echo \"firefox '%o'\""
+  ```
+
+  A `-` turns off what less does by itself with man or file.
+
 - **`LESSCLOSE`**\
   A command to run when less is done with a file. The first %s is its name, and the second one is the name that LESSOPEN gave, or a `-`.
 
@@ -413,7 +437,7 @@ A key file can set these as well. Those of the user's file come before the envir
   The same for the keys of the whole system.
 
 - **`LESSSECURE`**, **`LESSSECURE_ALLOW`**\
-  Any value of the first turns off edit (v), examine (`:e`), glob (patterns and Tab in names), history, lesskey (key files), lessopen, logfile (s, `-o`), pipe (|), shell (! and #), stop (`^Z`), and tags. The second lists the names of those that stay, with commas between them.
+  Any value of the first turns off edit (v), examine (`:e`), glob (patterns and Tab in names), history, lesskey (key files), lessopen, logfile (s, `-o`), osc8 (`^O^O`), pipe (|), shell (! and #), stop (`^Z`), and tags. The second lists the names of those that stay, with commas between them.
 
 - **`LINES`**, **`COLUMNS`**\
   The size of a terminal that does not tell its own. `LESS_LINES` and `LESS_COLUMNS` go before the size that it tells, and take that much off it if they are negative.
@@ -442,7 +466,7 @@ A key file can set these as well. Those of the user's file come before the envir
 
 ## Limits
 
-- The keys that go from link to link and open one, which start with `^O`, are missing. less says so. The variables `LESS_OSC8_xxx`, LESSUTFCHARDEF, `LESS_UNSUPPORT`, `LESS_IS_MORE`, `LESS_DATA_DELAY`, LESSGLOBALTAGS, LESSMETACHARS, LESSMETAESCAPE, and LESSSEPARATOR are not used. Of `LESS_TERMCAP_xx`, the three above are, and only if they have nothing but colors and fonts in them.
+- The variables LESSUTFCHARDEF, `LESS_UNSUPPORT`, `LESS_IS_MORE`, `LESS_DATA_DELAY`, LESSGLOBALTAGS, LESSMETACHARS, LESSMETAESCAPE, and LESSSEPARATOR are not used. Of `LESS_TERMCAP_xx`, the three above are, and only if they have nothing but colors and fonts in them.
 - A pipe is read on while its first part is on the screen, so the prompt and = tell more than the original does. "Waiting for data" shows at once, and not after four seconds. While a command waits for text, q leaves at once, also behind other keys. In the original it stays in line as they do, and only `^C` or `^X` helps. After that `^C` or `^X`, less still reads what the pipe sends, and the next G waits for its end again. The original takes what has come for all of the text. ESC-F stops at each new match. The original goes on if the pattern had a match before.
 - `^S` and a digit looks at the part of the pattern that has this number. The original looks at another one, and finds other lines.
 - A name for `:e` or s goes to no shell, so `$(COMMAND)` and ; in it are characters like others. The original runs them.
@@ -455,6 +479,7 @@ A key file can set these as well. Those of the user's file come before the envir
 - While a pipe in LESSOPEN has written nothing yet, q leaves less at once, and other keys wait for the text. In the original q waits as well.
 - With several names for `:e`, the original opens each at once, and then a pipe such as the standard input can lose its start. Here a pipe is opened when it is its turn.
 - A tags file has the lines of ctags, with a line number or a pattern. No other editor command in it is run.
+- A link opens a file whose name has a space or, as addresses write it, a %20 in it. A link to a manual page whose name starts with a `-` does not open.
 
 ## Related
 

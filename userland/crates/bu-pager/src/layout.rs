@@ -71,6 +71,8 @@ pub(crate) struct Layout<'a, 'query> {
     /// The header line that is underlined.
     pub underline: Option<usize>,
     pub marks: &'a BTreeMap<u8, (usize, bool)>,
+    /// The link that is selected: its line, and where its text starts and ends there.
+    pub link: Option<(usize, usize, usize)>,
 }
 
 pub fn printable(s: &[u8]) -> Vec<u8> {
@@ -317,6 +319,7 @@ impl Layout<'_, '_> {
         let mut limit = width;
         let mut colored = false;
         let mut link = false;
+        let link_text = self.link.filter(|link| link.0 == at).map(|(_, start, end)| start..end);
         // The colors and fonts in effect. They end with a row, which can be the
         // last one on the screen, and the next row takes them up again. So does
         // the text after a match, but after a colored code they are lost.
@@ -413,6 +416,9 @@ impl Layout<'_, '_> {
                                 [b'*', kind, rest @ ..] => (*kind, rest),
                                 other => (b'R', other),
                             };
+                            if link {
+                                line.extend_from_slice(b"\x1b]8;;\x1b\\");
+                            }
                             if colored {
                                 line.extend_from_slice(b"\x1b[m");
                             }
@@ -467,7 +473,9 @@ impl Layout<'_, '_> {
                 sent = offset + opt.sequences.at(tail).len();
             }
             // The style of a match would take a sequence apart.
-            let selected = offset >= sent && active.as_ref().is_some_and(|r| r.contains(&offset));
+            let linked = link_text.as_ref().is_some_and(|r| r.contains(&offset));
+            let selected = offset >= sent
+                && (linked || active.as_ref().is_some_and(|r| r.contains(&offset)));
             let mut font = None;
             if selected {
                 // A match in a bold word is bold as well.
@@ -537,10 +545,12 @@ impl Layout<'_, '_> {
             }
         }
         if size > 0 {
-            let found = match &query {
+            let mut found = match &query {
                 Some(q) => matches(q, text, from)?,
                 None => Vec::new(),
             };
+            found.extend(link_text);
+            found.sort_unstable_by_key(|r| r.start);
             for (i, row) in rows.iter_mut().enumerate() {
                 let start = if i == 0 { 0 } else { starts[i - 1] };
                 let end = starts.get(i).copied().unwrap_or(text.len());
@@ -582,6 +592,30 @@ impl Layout<'_, '_> {
             (false, true) => b'>',
             _ => b'*',
         })
+    }
+
+    /// The byte of a line that is in a column of the screen, in the row that starts with
+    /// the byte `start` of the line.
+    pub fn byte_at(&self, text: &[u8], start: usize, column: usize) -> Option<usize> {
+        let ruler = self.ruler();
+        let gutter = self.width - self.columns();
+        let wanted = column.checked_sub(gutter)?.saturating_add(self.shift);
+        let mut cell = 0;
+        let mut offset = start;
+        while offset < text.len() {
+            let tail = &text[offset..];
+            if self.opt.ansi && tail[0] == 27 {
+                offset += self.opt.sequences.at(tail).len();
+                continue;
+            }
+            let glyph = ruler.glyph(tail, cell)?;
+            cell += glyph.cols;
+            if cell > wanted {
+                return Some(offset);
+            }
+            offset += glyph.consumed.max(1);
+        }
+        None
     }
 
     fn status(&self, symbol: u8, unread: bool, size: usize) -> Vec<u8> {

@@ -12,8 +12,8 @@ pub(crate) enum Feature {
     Lesskey,
     Lessopen,
     Logfile,
-    // osc8 is about commands that less(1) has under LIMITS.
-    Pipe = 8,
+    Osc8,
+    Pipe,
     Shell,
     Stop,
     Tags,

@@ -62,6 +62,27 @@ impl Sequences {
     }
 }
 
+/// The start or the end of a link.
+pub struct LinkSequence<'a> {
+    pub len: usize,
+    pub parameters: &'a [u8],
+    /// Where it leads. The end of a link has nothing here.
+    pub uri: &'a [u8],
+}
+
+/// Read `ESC ] 8 ; PARAMETERS ; URI`, up to BEL or ESC \.
+pub fn link(s: &[u8]) -> Option<LinkSequence<'_>> {
+    let body = s.strip_prefix(b"\x1b]8;")?;
+    let len = color(s)?;
+    let end = body.iter().position(u8::is_ascii_control)?;
+    let split = body[..end].iter().position(|&c| c == b';')?;
+    Some(LinkSequence {
+        len,
+        parameters: &body[..split],
+        uri: &body[split + 1..end],
+    })
+}
+
 // Accept ECMA-48 SGR and exclude cursor movement.
 // OSC 8 hyperlink delimiters follow XTerm Control Sequences and less(1) -R.
 fn color(s: &[u8]) -> Option<usize> {
