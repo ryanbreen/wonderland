@@ -150,7 +150,10 @@ curl	--http1.1	web-server
 curl	--http2-prior-knowledge	web-server
 curl	--http3-only	web-server
 curl	--key	web-server
+curl	--mail-from	web-server
+curl	--mail-rcpt	web-server
 curl	--resolve	web-server
+curl	--ssl-reqd	web-server
 curl	--tls-max	web-server
 curl	--unix-socket	web-server
 curl	-A	web-server
@@ -175,6 +178,7 @@ curl	-o	net-edit,web-server
 curl	-r	net-edit,web-server
 curl	-s	net-edit,web-server
 curl	-u	web-server
+curl	-v	web-server
 curl	-w	net-edit,web-server
 curl	-z	web-server
 cut	-	bytes-tar,file-trees,net-edit,numbers-dates,report-generator,text-pipeline,web-server
@@ -900,7 +904,7 @@ zstdcat	-	archive-roundtrip
 #total	cp	full 12/29	daily 8/12
 #total	cpio	full 11/24	daily 7/9
 #total	csplit	full 7/7	daily 4/4
-#total	curl	full 36/269	daily 14/16
+#total	curl	full 40/269	daily 14/16
 #total	cut	full 9/9	daily 6/6
 #total	date	full 8/11	daily 5/6
 #total	dd	full 0/13	daily 0/7
@@ -999,4 +1003,4 @@ zstdcat	-	archive-roundtrip
 #total	zipinfo	full 1/15	daily 1/5
 #total	zstd	full 7/87	daily 6/9
 #total	zstdcat	full 0/87	daily 0/1
-#total	all 119 commands	full 755/2724	daily 407/734
+#total	all 119 commands	full 759/2724	daily 407/734

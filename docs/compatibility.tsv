@@ -552,7 +552,7 @@ tar	GNU tar	1.35	tar 1.35+dfsg-3.1	415	https://ftp.gnu.org/gnu/tar/	1.35	0	none	
 taskset	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 tbl	GNU groff	none	none	0	https://ftp.gnu.org/gnu/groff/	unknown	9	none	1.23.0	groff-base 1.23.0-9	not compared
 tcpdump	tcpdump	4.99.5	tcpdump 4.99.5-2	61	https://www.tcpdump.org/release/	unknown	0	none	4.99.5	tcpdump 4.99.5-2	same
-teapot	nginx	1.26.3	nginx 1.26.3-3+deb13u12	107	https://nginx.org/en/CHANGES-1.26	unknown	0	none	1.26.3	nginx 1.26.3-3+deb13u12	same
+teapot	nginx	1.26.3	nginx 1.26.3-3+deb13u12	123	https://nginx.org/en/CHANGES-1.26	unknown	0	none	1.26.3	nginx 1.26.3-3+deb13u12	same
 tee	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 telinit	sysvinit	3.14	sysvinit-core 3.14-4	6	https://github.com/slicer69/sysvinit/releases	unknown	0	none	3.14	sysvinit-core 3.14-4	same
 telnet	GNU Inetutils	2.6	inetutils-telnet 2:2.6-3+deb13u3	17	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-telnet 2:2.6-3+deb13u3	same
@@ -627,7 +627,7 @@ waitpid	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	19	https://www.kerne
 wall	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
 watch	procps	4.0.4	procps 2:4.0.4-9	11	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 watchdog	watchdog	5.16	watchdog 5.16-1.1	13	https://sourceforge.net/projects/watchdog/files/watchdog/	unknown	1	none	5.16	watchdog 5.16-1.1	same
-waxseal	Certbot	4.0.0	certbot 4.0.0-2+deb13u1	87	https://eff-certbot.readthedocs.io/	unknown	0	none	4.0.0	certbot 4.0.0-2+deb13u1	same
+waxseal	Certbot	4.0.0	certbot 4.0.0-2+deb13u1	92	https://eff-certbot.readthedocs.io/	unknown	0	none	4.0.0	certbot 4.0.0-2+deb13u1	same
 wc	GNU Coreutils	9.7	coreutils 9.7-3	23	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 wdctl	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	17	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 wget	GNU Wget	1.25.0	wget 1.25.0-2	245	https://ftp.gnu.org/gnu/wget/	unknown	0	none	1.25.0	wget 1.25.0-2	same

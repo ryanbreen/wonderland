@@ -127,17 +127,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends ncal \
     && dpkg-query -W -f='${Package}\t${Version}\n' ncal >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
-# nginx, without its optional modules. No container starts the server that the package brings;
+# nginx with its modules for mail and streams, which a configuration has to load. No container starts the server that the package brings;
 # the suites name their own configurations. Its first check makes the directories below
 # /var/lib/nginx, which are for the user that a configuration without one means.
-RUN apt-get update && apt-get install -y --no-install-recommends nginx \
+RUN apt-get update && apt-get install -y --no-install-recommends nginx libnginx-mod-mail libnginx-mod-stream \
     && echo 'events {} http { server { listen 80; } }' > /tmp/none && nginx -t -c /tmp/none && rm /tmp/none /run/nginx.pid \
     && dpkg-query -W -f='${Package}\t${Version}\n' nginx >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 
-# certbot, without plug-ins for the servers of other packages. No container has the service that
-# starts its renewals.
-RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2+deb13u1 \
+# certbot, with the plug-in that answers for a zone by itself, and without those for the servers of
+# other packages. No container has the service that starts its renewals.
+RUN apt-get update && apt-get install -y --no-install-recommends certbot=4.0.0-2+deb13u1 python3-certbot-dns-standalone \
     && dpkg-query -W -f='${Package}\t${Version}\n' certbot >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
 

@@ -1,0 +1,2 @@
+{prog}: [emerg] balancing method does not support parameter "backup" in ./streams:8
+{prog}: configuration file ./streams test failed

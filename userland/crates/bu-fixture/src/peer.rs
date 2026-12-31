@@ -55,6 +55,8 @@ const SESSIONS: u16 = 29487;
 /// The authority of waxseal's cases, and the port where it looks for the answers.
 const AUTHORITY: u16 = 29494;
 const ANSWERS: u16 = 29495;
+/// Where it looks for the records of names.
+const RECORDS: u16 = 29496;
 fn check(ok: bool) -> io::Result<()> {
     if ok {
         Ok(())
@@ -333,7 +335,7 @@ impl Peer {
             p.listener = Some(listener.try_clone()?);
             let over = p.over.clone();
             p.worker = Some(thread::spawn(move || {
-                let authority = Authority::new(port, Box::new(answer));
+                let authority = Authority::new(port, Box::new(answer), Box::new(records));
                 thread::scope(|scope| loop {
                     let stream = listener.accept()?.0;
                     if over.load(Relaxed) {
@@ -495,6 +497,23 @@ fn answer(host: &str, path: &str) -> io::Result<Vec<u8>> {
     let end = end.ok_or(io::ErrorKind::InvalidData)?;
     check(all.split(|&b| b == b' ').nth(1) == Some(b"200"))?;
     Ok(all.split_off(end + 4))
+}
+/// The texts that the name server of the client has for a name.
+fn records(name: &str) -> io::Result<Vec<String>> {
+    const TXT: u16 = 16;
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    socket.set_read_timeout(Some(TIME))?;
+    let query = bu_dns::query(1, name.as_bytes(), TXT, false, true).map_err(io::Error::other)?;
+    socket.send_to(&query, (Ipv4Addr::LOCALHOST, RECORDS))?;
+    let mut packet = [0; 4096];
+    let size = socket.recv(&mut packet)?;
+    let reply = bu_dns::wire::Message::read(&packet[..size]);
+    // An answer, from the server of the name, without an error.
+    check(reply.broken.is_none() && reply.flags & 0xfc0f == 0x8400)?;
+    let texts = reply.sections[0].iter().filter(|own| own.ty == TXT);
+    Ok(texts
+        .map(|own| String::from_utf8_lossy(own.data.get(1..).unwrap_or_default()).into_owned())
+        .collect())
 }
 fn datagram(s: UdpSocket, port: u16, id: &str) -> io::Result<()> {
     let mut packet = [0; 4096];

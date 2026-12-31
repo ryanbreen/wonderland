@@ -1446,6 +1446,230 @@
       "fixture": "config"
     },
     {
+      "id": "streams",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "streams"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-without-a-port",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-without-a-port"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-without-a-handler",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-without-a-handler"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-listens-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-listens-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-udp-with-tls",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-udp-with-tls"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-listens-for-http2",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-listens-for-http2"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-to-no-port",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-to-no-port"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-has-no-location",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-has-no-location"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-tls-without-a-certificate",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-tls-without-a-certificate"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "stream-unknown-variable",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "stream-unknown-variable"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "mail",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "mail"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "mail-without-a-protocol",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "mail-without-a-protocol"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "mail-without-auth-http",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "mail-without-auth-http"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "mail-unknown-protocol",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "mail-unknown-protocol"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "mail-tls-without-a-certificate",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "mail-tls-without-a-certificate"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "mail-unknown-way-to-sign-in",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "mail-unknown-way-to-sign-in"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
       "id": "unsupported-word",
       "argv": [
         "-t",

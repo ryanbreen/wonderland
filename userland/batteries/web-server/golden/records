@@ -3049,3 +3049,207 @@ GET /files/letters.txt HTTP/3.0 200 NONE "-"
 stderr 0
 
 end
+step 212
+line 42
+nginx -t -p . -e error.log -c streams.conf
+status 0
+stdout 0
+
+stderr 118
+nginx: the configuration file ./streams.conf syntax is ok
+nginx: configuration file ./streams.conf test is successful
+
+file 0644 encoded site.pid
+file 0644 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 streams.txt
+end
+step 213
+line 39
+nginx -p . -e error.log -c streams.conf
+status 0
+stdout 0
+
+stderr 0
+
+file 0666 special door.sock
+file 0666 special imap.sock
+file 0666 special one.sock
+file 0666 special open.sock
+file 0666 special plain.sock
+file 0666 special pop3.sock
+file 0666 special smtp.sock
+file 0666 special told.sock
+file 0666 special two.sock
+file 0666 special whose-plain.sock
+file 0666 special whose.sock
+file 0666 special words.sock
+end
+step 214
+line 68
+curl -sSk --resolve one.test:18099:127.0.0.1 https://one.test:18099/
+status 0
+stdout 10
+one https
+
+stderr 0
+
+file 0644 d274053a26da478b575e7a23040608c932d40a7965e5052cc4cec2bd4d14807a streams.txt
+end
+step 215
+line 88
+curl -sS --cacert two.pem --resolve a.two.test:18099:127.0.0.1 https://a.two.test:18099/
+status 0
+stdout 15
+two a.two.test
+
+stderr 0
+
+file 0644 8ffedcbbc03768bf069fd64fb587985c2d9ca59e7d8c9f30443972d3ad62f145 streams.txt
+end
+step 216
+line 54
+nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
+status 0
+stdout 114
+HTTP/1.1 200 OK
+Server: nginx
+Content-Type: text/plain
+Content-Length: 15
+Connection: close
+
+two a.two.test
+
+stderr 0
+
+file 0644 e9cef3c40d29c3b60d210a91903dc35afe2a96c36080d05efea338d9d4d891ab streams.txt
+end
+step 217
+line 16
+nc -U words.sock
+status 0
+stdout 13
+words of 000
+
+stderr 0
+
+file 0644 5889edbb8dcca2763afa4bf6dd244248158acd44d11fef96e2ea1f63d183c8fd streams.txt
+end
+step 218
+line 53
+curl -sSk --unix-socket told.sock https://a.two.test/
+status 0
+stdout 12
+https of []
+
+stderr 0
+
+file 0644 6c7f12c379ab4a59813d5018e5bbdb314669c33574ee83734559dfbcbe6e6b11 streams.txt
+end
+step 219
+line 53
+curl -sSk --unix-socket open.sock https://a.two.test/
+status 0
+stdout 11
+http of []
+
+stderr 0
+
+file 0644 b2f1984e0a94b161e23d11be8e97143d94162a6dbc12edbdf2a05c527bc94d73 streams.txt
+end
+step 220
+line 15
+cat streams.txt
+status 0
+stdout 223
+TCP 200 [one.test] unix:none.sock, unix:one.sock
+TCP 200 [a.two.test] unix:two.sock
+TCP 200 [-] unix:two.sock
+TCP 200 [-] unix:plain.sock
+TCP 200 [-] -
+TCP 200 [a.two.test] unix:whose.sock
+TCP 200 [-] unix:whose-plain.sock
+
+stderr 0
+
+end
+step 221
+line 97
+curl -sSkv --ssl-reqd --unix-socket imap.sock -u ben:secret imap://mail.test/ 2>&1 | grep '^[<>]'
+status 0
+stdout 355
+< * OK IMAP4 ready
+> A001 CAPABILITY
+< * CAPABILITY IMAP4 IMAP4rev1 UIDPLUS STARTTLS LOGINDISABLED
+< A001 OK completed
+> A002 STARTTLS
+< A002 OK completed
+> A003 CAPABILITY
+< * CAPABILITY IMAP4 IMAP4rev1 UIDPLUS AUTH=PLAIN
+< A003 OK completed
+> A004 AUTHENTICATE PLAIN
+< + 
+> AGJlbgBzZWNyZXQ=
+< A004 NO We do not know ben with plain for imap
+
+stderr 0
+
+end
+step 222
+line 85
+curl -sSv --unix-socket pop3.sock -u ben:secret pop3://mail.test/ 2>&1 | grep '^[<>]'
+status 0
+stdout 184
+< +OK POP3 ready
+> CAPA
+< +OK Capability list follows
+< TOP
+< UIDL
+< SASL PLAIN LOGIN
+< .
+> AUTH PLAIN
+< + 
+> AGJlbgBzZWNyZXQ=
+< -ERR We do not know ben with plain for pop3
+
+stderr 0
+
+end
+step 223
+line 152
+curl -sSv --unix-socket smtp.sock --mail-from ben@client.test --mail-rcpt anna@mail.test -T letters.txt smtp://mail.test/client.test 2>&1 | grep '^[<>]'
+status 0
+stdout 238
+< 220 mail.test ESMTP ready
+> EHLO client.test
+< 250-mail.test
+< 250-SIZE 1000
+< 250 AUTH PLAIN LOGIN
+> MAIL FROM:<ben@client.test> SIZE=27
+< 250 2.0.0 OK
+> RCPT TO:<anna@mail.test>
+< 535 5.7.0 We do not know  with none for smtp
+
+stderr 0
+
+end
+step 224
+line 59
+nginx -s quit -p . -e error.log -c streams.conf | sleep 0.5
+status 0
+stdout 0
+
+stderr 0
+
+gone door.sock
+gone imap.sock
+gone one.sock
+gone open.sock
+gone plain.sock
+gone pop3.sock
+gone site.pid
+gone smtp.sock
+gone told.sock
+gone two.sock
+gone whose-plain.sock
+gone whose.sock
+gone words.sock
+end

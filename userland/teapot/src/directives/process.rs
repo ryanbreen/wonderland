@@ -26,10 +26,14 @@ pub fn pool(reader: &mut Reader<'_>, name: &'static str, words: Words<'_>) -> Ou
         _ => Ok(()),
     }
 }
-/// Modules are a part of this program, so that the file only has to be there. What a module would
-/// bring that is not here stops the start where its first directive is.
+/// Modules are a part of this program. Of those that it has as a whole, not even the file has to
+/// be there. What another one would bring stops the start where its first directive is.
 pub fn load_module(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
     let path = reader.path(&words[0], false);
+    let name = path.rsplit(|byte| *byte == b'/').next();
+    if matches!(name, Some(b"ngx_stream_module.so" | b"ngx_mail_module.so")) {
+        return Ok(());
+    }
     let shown = text(&path);
     if let Err(error) = std::fs::File::open(OsStr::from_bytes(&path)) {
         let why = match error.raw_os_error() {

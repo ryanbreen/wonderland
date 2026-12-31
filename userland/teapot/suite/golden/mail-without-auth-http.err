@@ -1,0 +1,2 @@
+{prog}: [emerg] no "auth_http" is defined for server in ./mail-without-auth-http:5
+{prog}: configuration file ./mail-without-auth-http test failed

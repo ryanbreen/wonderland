@@ -1,0 +1,2 @@
+{prog}: [emerg] no handler for server in ./stream-without-a-handler:5
+{prog}: configuration file ./stream-without-a-handler test failed

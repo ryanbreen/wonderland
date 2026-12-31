@@ -1,2 +1,2 @@
 usage: waxseal [SUBCOMMAND] [options] [-d DOMAIN] [-d DOMAIN] ...
-{prog}: error: argument --manual-auth-hook is not supported: the manual plugin is not installed
+{prog}: error: argument --auto-hsts is not supported: waxseal does not raise the time of Strict-Transport-Security in steps; --hsts sets it to a year

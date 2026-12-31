@@ -18,6 +18,7 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
             "certificate",
             "renewal",
             "plugins",
+            "dns",
             "hooks",
             "account",
             "server",
@@ -25,9 +26,39 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
+        "run",
+        "get a certificate and install it; what waxseal does without a subcommand",
+        &[
+            "install",
+            "certificate",
+            "renewal",
+            "plugins",
+            "dns",
+            "hooks",
+            "account",
+            "server",
+            "paths",
+        ],
+    ),
+    (
+        "install",
+        "install a certificate that is there in a web server (--cert-name)",
+        &["install", "paths"],
+    ),
+    (
+        "enhance",
+        "add --redirect, --hsts, --uir, or --staple-ocsp to a site (--cert-name)",
+        &["install"],
+    ),
+    (
+        "rollback",
+        "take the last changes to the settings of web servers back",
+        &["install"],
+    ),
+    (
         "renew",
         "renew every certificate that is due",
-        &["renewal", "hooks", "plugins", "server"],
+        &["renewal", "hooks", "plugins", "dns", "server"],
     ),
     ("certificates", "list the certificates", &["paths"]),
     ("delete", "delete a certificate (--cert-name)", &["paths"]),
@@ -39,7 +70,7 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
     (
         "reconfigure",
         "change the settings that a certificate is renewed with (--cert-name)",
-        &["plugins", "hooks", "renewal"],
+        &["plugins", "dns", "hooks", "renewal"],
     ),
     (
         "register",
@@ -59,28 +90,8 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
     ("unregister", "end the account", &["account", "server"]),
     (
         "plugins",
-        "list what can answer the challenges",
-        &["plugins"],
-    ),
-    (
-        "run",
-        "get a certificate and install it, for which there is no plug-in",
-        &["install"],
-    ),
-    (
-        "install",
-        "install a certificate, for which there is no plug-in",
-        &["install"],
-    ),
-    (
-        "enhance",
-        "change a web server, for which there is no plug-in",
-        &["install"],
-    ),
-    (
-        "rollback",
-        "take changes of a web server back, for which there is no plug-in",
-        &["install"],
+        "list what can answer the challenges and install certificates",
+        &["plugins", "dns", "install"],
     ),
 ];
 const GROUPS: &[(&str, &str)] = &[
@@ -88,6 +99,8 @@ const GROUPS: &[(&str, &str)] = &[
     ("certificate", "What to ask for"),
     ("renewal", "When to renew"),
     ("plugins", "How to answer the challenges"),
+    ("dns", "How to answer them in the DNS"),
+    ("install", "Web servers and their settings"),
     ("hooks", "Commands to run"),
     ("account", "The account with the authority"),
     ("server", "The server"),
@@ -106,6 +119,8 @@ such as Let's Encrypt, and renews them in time.
                         while a web server serves files from /srv/www
   {called} certonly --standalone -d example.com
                         where no web server runs
+  {called} --nginx -d example.com
+                        and install it in nginx; --apache does so for Apache
   {renew:<22}for cron(8), once or twice a day
 
 The certificate is in /etc/letsencrypt/live/NAME/fullchain.pem and its key in
@@ -183,12 +198,7 @@ pub fn text(topic: Option<&str>) -> Option<String> {
     if let Some((_, about, groups)) = ABOUT.iter().find(|(name, ..)| *name == topic) {
         let _ = writeln!(out, "{} {topic}: {about}", crate::called());
         for name in *groups {
-            if GROUPS.iter().any(|(own, _)| own == name) {
-                group(&mut out, name);
-            }
-        }
-        if groups.contains(&"install") {
-            missing(&mut out);
+            group(&mut out, name);
         }
         return Some(out);
     }
@@ -196,8 +206,15 @@ pub fn text(topic: Option<&str>) -> Option<String> {
         group(&mut out, topic);
         return Some(out);
     }
-    if matches!(topic, "webroot" | "standalone") {
-        group(&mut out, "plugins");
+    if crate::obtain::plugins().any(|(name, _)| name == topic) {
+        group(
+            &mut out,
+            match topic {
+                "apache" | "nginx" => "install",
+                topic if topic.starts_with("dns-") => "dns",
+                _ => "plugins",
+            },
+        );
         return Some(out);
     }
     None

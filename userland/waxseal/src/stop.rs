@@ -3,6 +3,7 @@
 //! folders. Everything that waits asks here.
 use crate::Failure;
 use bu_sys::signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGTERM, SIG_IGN};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const ALL: [i32; 3] = [SIGHUP, SIGINT, SIGTERM];
@@ -18,9 +19,27 @@ pub fn watch() -> std::io::Result<()> {
     }
     Ok(())
 }
+fn count() -> usize {
+    let all = ALL.iter();
+    all.map(|signal| bu_sys::handlers::caught(*signal) as usize)
+        .sum()
+}
 pub fn asked() -> bool {
-    ALL.iter()
-        .any(|signal| bu_sys::handlers::caught(*signal) > 0)
+    count() > KNOWN.load(Ordering::Relaxed)
+}
+/// How many signals do not count, as what has to be done for them is under way.
+static KNOWN: AtomicUsize = AtomicUsize::new(0);
+/// Let what a run ends with do its work, as long as this is there. A signal that comes now
+/// ends that too.
+pub fn later() -> Later {
+    KNOWN.store(count(), Ordering::Relaxed);
+    Later
+}
+pub struct Later;
+impl Drop for Later {
+    fn drop(&mut self) {
+        KNOWN.store(0, Ordering::Relaxed);
+    }
 }
 pub fn check() -> Result<(), Failure> {
     if asked() {

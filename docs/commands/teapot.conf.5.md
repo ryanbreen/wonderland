@@ -7,7 +7,7 @@ Settings of the web server teapot, which are those of nginx.conf.
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Other servers](#other-servers) · [Https](#https) · [Http/2](#http2) · [Http/3](#http3) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Other servers](#other-servers) · [Https](#https) · [Http/2](#http2) · [Http/3](#http3) · [Streams](#streams) · [Mail](#mail) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -491,6 +491,47 @@ location = /watch {
 }
 ```
 
+Clients of a database and of TLS that go to other servers. Who asks for mail.example.org gets the server for that, without an end to TLS here, and all others get the site in http at port 8443:
+
+```
+stream {
+    upstream database {
+        least_conn;
+        server 10.0.0.11:5432;
+        server 10.0.0.12:5432 backup;
+    }
+    server {
+        listen 5432;
+        allow 10.0.0.0/8;
+        deny all;
+        proxy_pass database;
+    }
+    map $ssl_preread_server_name $site {
+        mail.example.org 10.0.0.20:443;
+        default          127.0.0.1:8443;
+    }
+    server {
+        listen 443;
+        ssl_preread on;
+        proxy_pass $site;
+    }
+}
+```
+
+Mail for users whose mailboxes are on several servers, where only clients with TLS can log in:
+
+```sh
+mail {
+    server_name mail.example.org;
+    auth_http 127.0.0.1:9000/auth;
+    ssl_certificate /etc/letsencrypt/live/example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.org/privkey.pem;
+    server { listen 143; protocol imap; starttls only; }
+    server { listen 993 ssl; protocol imap; }
+    server { listen 587; protocol smtp; starttls only; }
+}
+```
+
 ## Description
 
 [teapot(8)](teapot.md), our nginx, reads `/etc/nginx/nginx.conf`, or the file that `-c` names. A configuration that was written for nginx works unchanged if this page has its directives. A simple directive is a name and its words, and ends with a semicolon. A block directive has other directives between braces in place of the semicolon. Spaces, tabs, and ends of lines separate words, and # begins a comment where a word could begin.
@@ -503,7 +544,7 @@ A size is a number of bytes, or one with k or m behind it. Only `client_max_body
 
 A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
 
-A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` whose file is there. Nothing is left out without a word.
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` for something other than mail and streams. Nothing is left out without a word.
 
 ### Blocks
 
@@ -512,6 +553,12 @@ A directive that is not on this page stops the start, with an error that names t
 
 - **`http { }`**\
   Everything about HTTP. It has servers, and settings for all of them.
+
+- **`stream { }`**\
+  Servers that pass on connections and datagrams of any kind (see [Streams](#streams)).
+
+- **`mail { }`**\
+  Servers that send clients of IMAP, POP3, and SMTP to the server with their mailbox (see [Mail](#mail)).
 
 - **`server { }`**\
   One site: its addresses, its names, and its locations.
@@ -591,7 +638,7 @@ These stand at the top of the file.
   Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the answer. The pool default is there without this line, with 32 threads.
 
 - **`load_module FILE`**\
-  What the modules of nginx do is a part of this program, as far as this page has it. So if FILE is there, a warning says that it is not loaded, and if not, that is an error, as with nginx. Debian has such lines in `/etc/nginx/modules-enabled`.
+  What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so` and `ngx_mail_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
 
 These stand in events.
 
@@ -1525,6 +1572,153 @@ A connection that is to end, as with `keepalive_timeout` 0, stays until the clie
 
 What the section above says of `large_client_header_buffers` and the others, and of Priority, counts for [Http/3](#http3) too.
 
+## Streams
+
+A server in stream has one or more listen lines, and one of these three:
+
+- **`proxy_pass ADDRESS`**\
+  Pass all that the client says on to ADDRESS, and all that comes from there back. It is HOST:PORT, unix:PATH, or the name of an upstream block in stream, and can have variables.
+
+- **`pass ADDRESS`**\
+  Hand the client to the listen line in this configuration that has ADDRESS, also one in http or mail, as if it had come there. What this server took of it goes along: the header of the PROXY protocol, and TLS.
+
+- **`return TEXT`**\
+  Send TEXT, which can have variables, and close the connection.
+
+listen has the words of http that fit, such as ssl, `proxy_protocol`, reuseport, backlog, rcvbuf, sndbuf, `so_keepalive`, and bind, and udp for datagrams. All datagrams of one client to one such line are a session. With `server_name` and TLS, the name that the client asks for chooses among the servers of an address, as in http, and `default_server` is the one for all others.
+
+Before the name is known, a client has to pass the rules of the default server: allow, deny, `limit_conn`, and `set_real_ip_from`. If the name chooses another server, the client has to pass the rules of that one too, and pass leads to those of the next listen line. So a default server with "deny all" keeps everybody out, whatever name they ask for.
+
+All rules of a listen line hold for a client that comes to it by pass, also where the one before it saw to TLS: allow, deny, `limit_conn`, `ssl_verify_client`, and `ssl_reject_handshake`. `ssl_verify_client` goes by the certificate that the client showed there, and by the authorities here. So the first line has to ask for it too, for instance with `"ssl_verify_client optional_no_ca"`, and a client that showed none has none. Where the two lines have other authorities, revoked certificates, or `ssl_verify_depth`, only the certificate itself is known here: one that an authority in between signed is good if `ssl_client_certificate` or `ssl_trusted_certificate` has that authority too. A listen line without ssl has no authorities, so nobody passes its `ssl_verify_client` on with TLS from elsewhere. `limit_conn` counts such a client at both lines, as in the original, so with one zone for both, a limit of 1 lets nobody through.
+
+While the name of a server has no address yet, a client that goes away is let go at once, whatever `resolver_timeout` is. One that said something ahead of its end is waited for up to 30 seconds, since the server still gets that, and so is one that said more than 64 KiB, or that ended with `proxy_half_close` on. Behind the first message of TLS that `ssl_preread` read, the end of a client is one all the same. A client of mail is always let go.
+
+These are for both kinds:
+
+- **`proxy_timeout TIME`**\
+  How long nothing may move in either direction (default 10m).
+
+- **`proxy_connect_timeout TIME`**\
+  How long a server has to take the connection (default 60s).
+
+- **`proxy_next_upstream on|off`**, **`proxy_next_upstream_tries NUMBER`**, **`proxy_next_upstream_timeout TIME`**\
+  Whether the next server gets a client that one does not take (default on), and up to how many are asked, and for how long (default without an end).
+
+- **`proxy_bind ADDRESS|off`**\
+  The address that the connections to servers come from.
+
+- **`proxy_protocol on|off`**\
+  Tell the server the address of the client first, in a header of the PROXY protocol (default off).
+
+- **`proxy_download_rate SIZE`**, **`proxy_upload_rate SIZE`**\
+  The most bytes in a second to a client, and from it (default 0, for any number). They can have variables.
+
+- **`proxy_buffer_size SIZE`**, **`proxy_socket_keepalive on|off`**\
+  How much is read at once (checked, and memory grows as it needs to), and whether the system looks after a quiet connection.
+
+These are for connections:
+
+- **`proxy_half_close on|off`**\
+  Whether one side may go on when the other one has nothing more to say (default off).
+
+- **`proxy_ssl on|off`**\
+  Speak TLS with the server (default off). The `proxy_ssl_*` directives of http go with it.
+
+- **`ssl_handshake_timeout TIME`**\
+  How long a client with TLS has for the handshake (default 60s). The `ssl_*` directives of http count here too, except those that are about HTTP or responders.
+
+- **`ssl_alpn PROTOCOL ...`**\
+  The protocols that a client can choose from in its handshake. One that offers only others is refused.
+
+- **`ssl_preread on|off`**\
+  Look at the first message of TLS without an end to TLS here, so that `$ssl_preread_server_name`, `$ssl_preread_protocol`, and `$ssl_preread_alpn_protocols` are known when the server is chosen (default off).
+
+- **`preread_buffer_size SIZE`**, **`preread_timeout TIME`**\
+  How large that message can be (default 16k), and how long the client has for it (default 30s).
+
+- **`proxy_protocol_timeout TIME`**\
+  How long a client has for the header of the PROXY protocol (default 30s).
+
+These are for datagrams:
+
+- **`proxy_requests NUMBER`**\
+  Begin a new session after so many datagrams of a client (default 0, for never).
+
+- **`proxy_responses NUMBER`**\
+  How many datagrams answer each one of the client. When all of them are there, the session is over. Without it, a session ends after `proxy_timeout`.
+
+map, geo, `split_clients`, set, allow, deny, `limit_conn_zone`, `limit_conn`, resolver, `resolver_timeout`, `set_real_ip_from`, `tcp_nodelay`, `error_log`, `log_format`, and `access_log` are those of http. `access_log` needs a FORMAT here, and writes a line when a session is over. An upstream block can have hash, `least_conn`, random, and zone, and a server in it always names its port.
+
+`$status` is 200 for a session that went well, 400 where the client sent something wrong, 403 where it may not come in, 500 for an error of this server, 502 where no server took the client, and 503 where `limit_conn` refused it. `$protocol` is TCP or UDP, and `$session_time` how many seconds it took. `$bytes_received` and `$bytes_sent` count what came from the client and went to it. `$upstream_addr`, `$upstream_connect_time`, `$upstream_first_byte_time`, `$upstream_session_time`, `$upstream_bytes_sent`, and `$upstream_bytes_received` are about the servers, with a comma between those of several. `$remote_addr`, `$server_addr`, and the like, and those about time, TLS, and the PROXY protocol, are as in http.
+
+## Mail
+
+A server in mail takes clients of IMAP, POP3, or SMTP, asks a server that speaks HTTP who a user is and where that mailbox is, logs the client in there, and passes on all that the two say from then on. listen is as in stream, without udp.
+
+- **`protocol imap|pop3|smtp`**\
+  What the clients of a server speak. Without it, the port says that: 143 and 993, 110 and 995, or 25, 465, and 587.
+
+- **`auth_http URL`**\
+  The server that knows the users, as in 127.0.0.1:9000/auth. The next part says what it gets and what it answers.
+
+- **`auth_http_header NAME VALUE`**\
+  A field that it gets as well, such as a password that it knows this server by. It can be there several times.
+
+- **`auth_http_timeout TIME`**, **`auth_http_pass_client_cert on|off`**\
+  How long it has for the answer (default 60s), and whether it gets the certificate of a client (default off).
+
+- **`server_name NAME`**\
+  The name of this server in what it says (default the name of the machine).
+
+- **`timeout TIME`**, **`max_errors NUMBER`**\
+  How long a client has for each command (default 60s), and after how many errors its connection ends (default 5).
+
+- **`starttls on|off|only`**\
+  Whether a client can begin TLS itself, or has to before it logs in (default off). It needs `ssl_certificate` and `ssl_certificate_key`. What a client sends behind the command and ahead of TLS counts for nothing. For TLS from the first byte, listen has ssl.
+
+- **`imap_auth WAY ...`**, **`pop3_auth WAY ...`**, **`smtp_auth WAY ...`**\
+  How a client can log in: plain (the default, and login beside it with smtp), login, cram-md5, apop with POP3, external, and none with SMTP, for clients that need not log in. A way that is not here is refused. With plain, a client of IMAP can also use the command LOGIN, and one of POP3 USER with PASS, and AUTH LOGIN.
+
+- **`imap_capabilities WORD ...`**, **`pop3_capabilities WORD ...`**, **`smtp_capabilities TEXT ...`**\
+  What a client hears that the servers behind this one can do. The defaults are IMAP4 IMAP4rev1 UIDPLUS, and TOP USER UIDL, and nothing for SMTP.
+
+- **`imap_client_buffer SIZE`**, **`smtp_client_buffer SIZE`**, **`proxy_buffer SIZE`**\
+  How long a command can be, and the answer of a server during the login (default 4k each).
+
+- **`smtp_greeting_delay TIME`**\
+  Wait before the first word, and refuse a client that does not (default 0, for no wait).
+
+- **`proxy_timeout TIME`**\
+  How long nothing may move between the client and its server (default 24h).
+
+- **`proxy_pass_error_message on|off`**\
+  Show a client what its server said to a login that failed (default off).
+
+- **`proxy_protocol on|off`**, **`proxy_smtp_auth on|off`**, **`xclient on|off`**\
+  Begin with a header of the PROXY protocol (default off), log in at a server of SMTP too (default off), and tell it the client with XCLIENT (default on).
+
+With resolver, a server of SMTP looks for the name of each client, and whether that name has its address. `ssl_*`, `set_real_ip_from`, and `error_log` are as in http.
+
+### The server that knows the users
+
+It gets a GET for each login, with Auth-Method (plain, apop, cram-md5, external, or none), Auth-User, Auth-Pass, Auth-Protocol, Auth-Login-Attempt, and Client-IP. In the first two values that a user chose, controls, spaces, and % are written as %XX. With apop and cram-md5, Auth-Salt is what the client got, and Auth-Pass is its answer. A server of SMTP adds Client-Host, which is \[UNAVAILABLE] without a name and \[TEMPUNAVAIL] where nobody could be asked, and with none Auth-SMTP-Helo, Auth-SMTP-From, and Auth-SMTP-To. Behind the PROXY protocol, Proxy-Protocol-Addr, Proxy-Protocol-Port, Proxy-Protocol-Server-Addr, and Proxy-Protocol-Server-Port are the addresses in the header. With TLS, there are Auth-SSL, Auth-SSL-Protocol, and Auth-SSL-Cipher, and with `ssl_verify_client` Auth-SSL-Verify, Auth-SSL-Subject, Auth-SSL-Issuer, Auth-SSL-Serial, and Auth-SSL-Fingerprint too.
+
+Its answer has these fields, and its status does not count:
+
+- **`Auth-Status`**\
+  OK lets the user in. WAIT asks the same again after Auth-Wait seconds, and at least one. Anything else is the text that the client gets. An answer without this field is an error.
+
+- **`Auth-Server`**, **`Auth-Port`**\
+  The address, in numbers, and the port of the server with the mailbox.
+
+- **`Auth-User`**, **`Auth-Pass`**\
+  Another name and password for the login there. With apop, cram-md5, and external, Auth-Pass has to be there.
+
+- **`Auth-Wait`**, **`Auth-Error-Code`**\
+  How many seconds a client that was refused waits until it can try again. Without it, the connection ends. The code of SMTP ahead of the text is 535 5.7.0 if none is given.
+
+A name or a password with an end of a line or another control character in it never gets there, and is an error of the client.
+
 ## Logs
 
 - **`access_log FILE|syslog:PARAMETERS [FORMAT] [buffer=SIZE] [gzip[=LEVEL]] [flush=TIME] [if=CONDITION]`**\
@@ -1595,7 +1789,6 @@ These are missing, and stop the start:
 - of FastCGI, uwsgi, SCGI, gRPC, and memcached: the same words of their directives
 - `image_filter`, xslt, and perl
 - `mp4_limit_rate` and `mp4_limit_rate_after`, which Debian's nginx does not know either
-- the blocks mail and stream
 - `ssl_engine`, because there are no engines
 
 TLS 1.1 and older versions are missing, and so are the suites with ARIA or PSK, those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and HIGH of the original have them too. Those with `CCM_8` need their own name, AESCCM8, or AESCCM, and `@SECLEVEL=0` beside it, where `ALL:@SECLEVEL=0` of the original has them too. LIST can have the names of missing suites, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs `ssl_password_file`, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where the original takes the second.
@@ -1605,6 +1798,12 @@ Of two certificates for ECDSA in one server, the original uses only the last. He
 With `ssl_verify_client`, what a client showed counts only at the server that its handshake was for. A request over the same connection for another one gets 421 if either of the two asks for certificates. The original lets it in if that other one asks for none, and also at one with other authorities if the handshake named no server, or an unknown one. It goes by the names, so that a second name of the same server gets 421 there, and is let in here. For a server without a certificate of its own, the original looks at certificates as the server for unknown names says: a client is asked for one where `ssl_verify_client` is off, one of an authority that only the other server knows gets in, and where that one asks for none, nobody does. Here the server's own directives count, and it does not start with `ssl_verify_client` on or optional and without `ssl_client_certificate`. A session that began at another server gets a full handshake. The original goes on with it if the second server asks for no certificates, and else answers 421, or ends the connection. In the original, a client that had no certificate, and comes back with one and with its ticket, gets 400 until that is too old. A certificate of a client can have a key for RSA, for EdDSA, or for ECDSA with a curve that TLS 1.3 has; one for DSA, ML-DSA, or secp256k1 counts as none. One that comes by way of an authority with constraints on names, or with policies that it insists on, is wrong. A session of a client whose certificate was wrong is not kept. A file for `ssl_crl` without a list in it is an error, where the original starts. With `optional_no_ca` and `ssl_crl`, a client whose chain ends in an unknown certificate that signed itself gets in, and `$ssl_client_verify` is FAILED:self-signed certificate in certificate chain. The original answers 400. `$ssl_client_cert` in `proxy_set_header` is one field that an application can read. That of the original has ends of lines in it, and a server behind it that is strict, such as nginx, answers 400. In `$ssl_client_s_dn` and `$ssl_client_i_dn`, and in those with `_legacy`, a rare attribute such as info has its number for a name, as in `0.9.2342.19200300.100.1.4=#0C04696E666F`, where the original writes `info=info`.
 
 Neither server puts a number of its own into a question to a responder (the nonce of RFC 8954), so that someone in between can give an older answer again until its time is over, and one that names no end for good. The answers of responders come over http://, as their signatures protect them; https:// is an error here as there. The original staples an answer without an end for as long as nothing better comes. Here it goes after 70 minutes.
+
+In stream, the original asks allow, deny, `limit_conn`, and `set_real_ip_from` only of the default server of an address, whatever name the client asks for. Here a server that a name chose has its own say too. So a name that has a "deny" of its own is shut, and `set_real_ip_from` has to be in each server that needs it.
+
+In stream, the original does not see that a client left while the name of its server has no address yet, and keeps it until `resolver_timeout` is over, or for good where that is 0.
+
+In mail, the original takes a password in plain text or by LOGIN whatever `imap_auth`, `pop3_auth`, and `smtp_auth` say, and only does not offer it. Here a way that they do not name is refused. If clients log in that way, name it, as in `imap_auth` plain cram-md5.
 
 Ciphersuites of `ssl_conf_command` counts for each server by its name. The original goes by that of the server for unknown names.
 
@@ -1657,6 +1856,8 @@ A name from a variable that has a space or a control character in it gets 502, a
 Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 
 A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the program `/usr/libexec/yescrypt-hash` is installed, which checks it (see [passwd(5)](passwd.5.md)).
+
+In stream, listen with a Unix socket has no udp. In mail, `ssl_certificate` has no variables, and every wrong command counts for `max_errors`.
 
 ## Related
 

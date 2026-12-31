@@ -7,7 +7,7 @@ Transfer data to or from a URL.
 Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,076 test cases](../../userland/curl/suite).
 
 > [!NOTE]
-> **What's missing:** Kerberos tickets that are not in a file. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). [Limits](#limits-1) has more.
+> **What's missing:** A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). [Limits](#limits-1) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Configuration](#configuration) · [Requests](#requests) · [Authentication](#authentication) · [Kerberos](#kerberos) · [TLS](#tls) · [FTP](#ftp) · [SFTP and SCP](#sftp-and-scp) · [Mail](#mail) · [Mailboxes](#mailboxes) · [WebSocket](#websocket) · [Dictionaries, gopher, and telnet](#dictionaries-gopher-and-telnet) · [Directories](#directories) · [MQTT](#mqtt) · [RTSP](#rtsp) · [RTMP](#rtmp) · [SMB](#smb) · [Hosts](#hosts) · [Files of this computer](#files-of-this-computer) · [Output](#output) · [Connections](#connections) · [Exit status](#exit-status) · [Limits](#limits-1) · [References](#references) · [Related](#related)
 
@@ -351,9 +351,16 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
 
 ## Kerberos
 
-A ticket comes from the cache that `KRB5CCNAME` names, from `default_ccache_name` in the configuration, or from `/tmp/krb5cc_UID`. It is a file (FILE:PATH, or a path alone) or a folder of them (DIR:PATH, or DIR::FILE for one). A cache of another type, such as KCM or KEYRING, has no support, and ends the transfer with status 94, so give kinit(1) a name with FILE there. curl only reads the cache. The tickets that it asks for serve one run, where the original stores them. The search for a ticket keeps to `-m`, and for mail and a directory to `--connect-timeout` too, also where the original waits longer for a name server or a KDC that does not answer.
+A ticket comes from the cache that `KRB5CCNAME` names, from `default_ccache_name` in the configuration, or from `/tmp/krb5cc_UID`. It is one of these:
 
-The configuration is `/etc/krb5.conf`, or what `KRB5_CONFIG` names. These settings count: in \[libdefaults], `default_ccache_name`, `default_tgs_enctypes`, `permitted_enctypes`, `dns_canonicalize_hostname`, `dns_lookup_kdc`, `dns_uri_lookup`, `qualify_shortname`, rdns, and `udp_preference_limit`; in \[realms], kdc; and `[domain_realm]`. The files can include others. A `module` line ends the transfer with status 94. A realm without a kdc is looked up in the DNS, in the records URI and SRV. The realm of a server is the one that `[domain_realm]` gives, and otherwise the user's own realm says where to go on, through as many other realms as it takes. The section \[capaths] does not count, and a server that speaks Kerberos only over HTTPS cannot be reached.
+- FILE:PATH, or a path alone, for a file.
+- DIR:PATH for a folder of files, or DIR::FILE for one of them.
+- KCM: for what the daemon of SSSD or Heimdal keeps for the user, or KCM:NAME for one cache. The daemon listens at the socket that `kcm_socket` in \[libdefaults] names.
+- KEYRING:persistent:UID, KEYRING:user:NAME, KEYRING:session:NAME, or KEYRING:NAME for keyrings(7) of the kernel, each with `:CACHE` behind it for one cache alone. Only a system with keyrings has these, such as Linux.
+
+Of several caches, the one whose user is in the realm of the server counts, and otherwise the one that kswitch(1) chose. A cache of another type, such as API, ends the transfer with status 94, and so does KEYRING where the system has no keyrings. curl only reads the cache. The tickets that it asks for serve one run, where the original stores them. The search for a ticket keeps to `-m`, and for mail and a directory to `--connect-timeout` too, also where the original waits longer for a name server or a KDC that does not answer.
+
+The configuration is `/etc/krb5.conf`, or what `KRB5_CONFIG` names. These settings count: in \[libdefaults], `default_ccache_name`, `default_tgs_enctypes`, `permitted_enctypes`, `dns_canonicalize_hostname`, `dns_lookup_kdc`, `dns_uri_lookup`, `kcm_socket`, `qualify_shortname`, rdns, and `udp_preference_limit`; in \[realms], kdc; and `[domain_realm]`. The files can include others. A `module` line ends the transfer with status 94. A realm without a kdc is looked up in the DNS, in the records URI and SRV. The realm of a server is the one that `[domain_realm]` gives, and otherwise the user's own realm says where to go on, through as many other realms as it takes. The section \[capaths] does not count, and a server that speaks Kerberos only over HTTPS cannot be reached.
 
 Only the four kinds of encryption with AES work: aes128 and aes256, with SHA-1 and with SHA-2. A ticket with RC4, DES, or Camellia is refused.
 
@@ -814,7 +821,6 @@ The final transfer sets the status. Success returns 0. Common failures include 1
 This is missing. After it comes where the command differs from the original.
 
 - An SSH key with a password in the format of OpenSSH needs the program bcrypt-pbkdf. See `--pass` under [SFTP and SCP](#sftp-and-scp).
-- Kerberos tickets have to be in a file. A cache of another type, such as KCM or KEYRING, has no support.
 - A server with TLS 1.1 or older needs both `--tlsv1.0` and `--ciphers DEFAULT:@SECLEVEL=0`. The original needs only the second. Certificates with a signature that rests on SHA-1 count for nothing here, whatever the level is, so such a server can need `-k` too, or its own certificate in `--cacert`.
 - The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL with one of them ends with status 1.
 - With an HTTPS proxy that speaks HTTP/2, `%{http_connect}` is the status that it gave, such as 200 or 403, where the original has 000.
