@@ -430,7 +430,7 @@ rmdir	link
 rnano	name	rnano --help: another output
 route	name	route: another status
 rsync	path	starts ssh
-rsync-ssl	link
+rsync-ssl	path	starts bash rsync; starts from a place of its own: bash
 rtcwake	link
 run-parts	link
 runcon	link
