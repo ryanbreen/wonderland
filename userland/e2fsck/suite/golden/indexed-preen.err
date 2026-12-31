@@ -1,0 +1,4 @@
+
+
+disk: UNEXPECTED INCONSISTENCY; RUN fsck MANUALLY.
+	(i.e., without -a or -p options)

@@ -1,0 +1,3 @@
+Converting the filesystem to 32-bit.
+The filesystem on disk is now 256 (1k) blocks long.
+

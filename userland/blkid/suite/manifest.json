@@ -172,6 +172,8 @@
     {"id": "low-json-nothing", "argv": ["-p", "-o", "json", "xfs", "damaged", "luks1"], "source": "gnu", "fixture": "headers"},
     {"id": "export-no-tags", "argv": ["-o", "export", "-s", "LABEL", "luks1", "xfs", "squashfs", "f2fs"], "source": "gnu", "fixture": "headers"},
     {"id": "low-export-no-tags", "argv": ["-p", "-o", "export", "-s", "LABEL", "luks1", "xfs", "squashfs", "f2fs"], "source": "gnu", "fixture": "headers"},
+    {"id": "foreign", "argv": ["apfs", "bcache", "bfs", "cramfsl", "hfs", "romfs", "ubifs", "vdo"], "source": "gnu", "fixture": "foreign"},
+    {"id": "foreign-low", "argv": ["-p", "-o", "export", "apfs", "bcache", "bfs", "cramfsl", "hfs", "romfs", "ubifs", "vdo"], "source": "gnu", "fixture": "foreign"},
     {"id": "low-token", "argv": ["-p", "-t", "TYPE=ext2", "-s", "TYPE", "xfs", "luks1"], "source": "gnu", "fixture": "headers"},
     {"id": "empty-token", "argv": ["-t", "LABEL=", "xfs"], "source": "gnu", "fixture": "headers"},
     {"id": "offset-ignored", "argv": ["-O", "1M", "-S", "junk", "xfs"], "source": "gnu", "fixture": "headers"},

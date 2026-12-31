@@ -53,7 +53,7 @@ pub(super) fn kilobytes(plan: &Plan<'_>) -> usize {
         cache.pass(plan.spare + 1, None);
         cache.change(place(RESIZE_INODE));
     }
-    if opt.compat & JOURNAL != 0 {
+    if opt.compat & JOURNAL != 0 && opt.apart.is_none() {
         if !plan.has_extents() {
             cache.pass(plan.journal.len(), None);
         }

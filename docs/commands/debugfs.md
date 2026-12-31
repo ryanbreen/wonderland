@@ -4,10 +4,10 @@
 
 Inspect and edit ext2, ext3, and ext4 images.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 28 of its [33 test cases](../../userland/debugfs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 31 of its [34 test cases](../../userland/debugfs/suite).
 
 > [!NOTE]
-> **What's missing:** Volumes with encryption, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger, also one with quotas. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. [Limits](#limits) has more.
+> **What's missing:** Some requests, such as `ea_set`, `punch`, and `freeb`. [Limits](#limits) has more.
 
 **On this page:** [Usage](#usage) · [Requests](#requests) · [Editing](#editing) · [Other options](#other-options) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
@@ -64,7 +64,10 @@ Read requests from the terminal, from FILE with `-f` (a dash means standard inpu
   Show the transactions of the journal that are not in their places yet, to a file when OUTPUT is there. `-a` lists the blocks in each. `-b` shows the copies of one block, and `-i` those of the block with the inode of FILE, with that inode. `-c` shows the bytes of the copies. `-O` goes on to older transactions, or with `-n` until it saw COUNT of them. `-S` shows the superblock of the journal first. `-s` finds the journal by the copy of its inode in the superblock, and `-f` reads a file that holds a journal. OUTPUT cannot be the image or JOURNAL, also under another name. The original empties that file first. The lines about the blocks in an older transaction give the number that was expected there, as in the original, and the line before them says which one was found.
 
 - **`htree_dump DIRECTORY`**\
-  Show the index of a directory, and the names in each of its blocks.
+  Show the index of a directory, and the names in each of its blocks. Each name has its hash before it, by which the index is in order.
+
+- **`dx_hash [-v] [-h KIND] [-s SEED] NAME`**\
+  Show the hash of a name. KIND is `half_md4` or tea, or a number: 1, 2, 4, or 5, where 4 and 5 take bytes above 127 as they are, and 1 and 2 take them for negative numbers. SEED is an ID as [tune2fs(8)](tune2fs.md) writes it. Without them, those of the volume count. `-v` shows both.
 
 - **`help`**, **`quit`**\
   List the requests, or end the session.
@@ -109,7 +112,7 @@ With `-l` in place of the operands, the last two list their fields. A value that
 
 ln, unlink, `kill_file`, clri, and the last two bypass consistency checks. Keep an independent backup, and run e2fsck afterward.
 
-No edit is possible while the journal holds changes that are not in their places yet, when a group descriptor is damaged, or on an image with a feature that [e2fsck(8)](e2fsck.md) does not know, such as encryption, bigalloc, or `inline_data`. The files that quota keeps are not changed with the others, so a disk that has them is marked for a check, which writes them again. When an image was not closed cleanly, its bitmaps may be wrong, and requests that need free blocks or inodes are refused. Run e2fsck first.
+No edit is possible while the journal holds changes that are not in their places yet, when a group descriptor is damaged, or on an image with a feature that [e2fsck(8)](e2fsck.md) does not know. The files that quota keeps are not changed with the others, so a disk that has them is marked for a check, which writes them again. When an image was not closed cleanly, its bitmaps may be wrong, and requests that need free blocks or inodes are refused. Run e2fsck first.
 
 ## Other options
 
@@ -127,7 +130,7 @@ Changing files and directories: `expand_dir`, `copy_inode`, `modify_inode`, fall
 
 Changing metadata: freei, seti, freeb, setb, `zap_block`, `set_block_group`, features, dirty, `set_current_time`, `set_mmp_value`, and `init_filesys`.
 
-Showing: `dump_extents`, filefrag, freefrag, `find_free_block`, `find_free_inode`, dirsearch, `dx_hash`, `inode_dump`, `block_dump`, `dump_unused`, `dump_mmp`, `list_quota`, `get_quota`, `orphan_inodes`, `supported_features`, and `show_debugfs_params`.
+Showing: `dump_extents`, filefrag, freefrag, `find_free_block`, `find_free_inode`, dirsearch, `inode_dump`, `block_dump`, `dump_unused`, `dump_mmp`, `list_quota`, `get_quota`, `orphan_inodes`, `supported_features`, and `show_debugfs_params`.
 
 Extended attributes (`ea_list`, `ea_get`, `ea_set`, and `ea_rm`), journals (`journal_open`, `journal_write`, `journal_run`, and `journal_close`), extents (`extent_open`), and the session itself: open, close, chroot, and lcd.
 
@@ -143,9 +146,9 @@ icheck also finds inodes that hold a time of removal while they are in use. iche
 
 On a terminal, control characters in names, link targets, and labels are spelled out, also in error messages.
 
-`htree_dump` leaves out the hashes of names, because no published description defines them. An index that leads to a block twice is an error. logdump `-i` shows no list of blocks for a file with extents.
+The hash legacy is published nowhere, so that `dx_hash` refuses it, and `htree_dump` leaves it out. `dx_hash` does not fold capitals (`-c` and `-e`). An index that leads to a block twice is an error. logdump `-i` shows no list of blocks for a file with extents.
 
-Where a request of the original fails halfway, it can leave inodes and blocks that nothing uses, or a file that is cut off. Here it changes nothing. rm, `kill_file`, undel, and write do not touch the inodes of the file system itself. undel refuses an inode that is not deleted, and one with a block that another file has taken since. rmdir refuses the directory of the session. A name cannot be empty, hold a slash, or be in a directory twice. A new name in a directory with an index drops the index, and our e2fsck `-D` does not make one.
+Where a request of the original fails halfway, it can leave inodes and blocks that nothing uses, or a file that is cut off. Here it changes nothing. rm, `kill_file`, undel, and write do not touch the inodes of the file system itself. undel refuses an inode that is not deleted, and one with a block that another file has taken since. rmdir refuses the directory of the session. A name cannot be empty, hold a slash, or be in a directory twice. A new name in a directory with an index drops the index, and [e2fsck(1)](e2fsck.md) makes a new one.
 
 `set_super_value` lacks the other fields of the original, and `set_inode_field` lacks checksum, which is always right by itself, author, and bmap. The options `-s`, `-i`, `-d`, and `-D` are refused. bmap does not change a mapping, and has no `-a`.
 

@@ -34,34 +34,46 @@ pub fn feature(name: &str) -> Option<(usize, usize)> {
             Some((word, 1 << bit))
         })
 }
-/// The names of the features that Breenix does not write, or nothing if this is none of ext2,
-/// ext3, or ext4. One that it needs and that is absent has a circumflex before it, as tune2fs(8)
-/// writes it. The second is whether its journal is on another device.
-pub fn unwritten(f: &File) -> Result<(Vec<String>, bool)> {
-    let mut sb = [0; 0xe0];
+/// The names of the features that Breenix reads and does not write, or nothing if this is none
+/// of ext2, ext3, or ext4. One that it needs and that is absent has a circumflex before it, as
+/// tune2fs(8) writes it. `needs_recovery` is not among them, because a mount replays the journal.
+/// The second is whether an ext4 has its journal on another device, and the third whether there
+/// is something left to replay.
+pub fn unwritten(f: &File) -> Result<(Vec<String>, bool, bool)> {
+    let mut sb = [0; 0xe8];
     f.read_exact_at(&mut sb, 1024)?;
     if word(&sb, 56) != 0xef53 {
-        return Ok((Vec::new(), false));
+        return Ok((Vec::new(), false, false));
     }
     // The first revision has no words of features.
     let has = |at| if long(&sb, 76) == 0 { 0 } else { long(&sb, at) };
-    let (needed, written) = (has(96), has(100));
+    let (kept, needed, written) = (has(92), has(96), has(100));
     let filetype = needed & FILETYPE == 0;
     let absent = filetype.then(|| "^filetype".to_string());
     let old = [FILETYPE | NEEDS_RECOVERY, SPARSE | LARGE_FILE];
     let new = [
-        META_BG | WIDE | FLEX | SEED,
+        META_BG | EXTENTS | WIDE | FLEX | SEED,
         HUGE_FILE | GROUP_SUMS | MANY_FOLDERS | EXTRA_SIZE | METADATA_SUMS,
     ];
-    // The journal of an ext3 is written, and that of an ext4 is not.
+    // An ext3 is written without a look at its journal.
     let ext4 = needed & !old[0] != 0 || written & !old[1] != 0;
+    let orphans = if kept & JOURNAL != 0 { ORPHANS } else { 0 };
     let more = names([
-        if ext4 { has(92) & (JOURNAL | SNAPSHOTS) } else { 0 },
-        needed & !(FILETYPE | new[0]),
-        written & !(old[1] | new[1]),
+        if ext4 {
+            kept & (FAST_COMMIT | SNAPSHOTS)
+        } else {
+            0
+        },
+        needed & !(old[0] | new[0]),
+        written & !(old[1] | new[1] | orphans),
     ]);
-    // The checker goes by the same field.
-    Ok((absent.into_iter().chain(more).collect(), sb[0xd0..] != [0; 16]))
+    // The inode of the journal tells, as the checker goes by it too.
+    let elsewhere = kept & JOURNAL != 0 && long(&sb, 0xe0) == 0;
+    Ok((
+        absent.into_iter().chain(more).collect(),
+        elsewhere,
+        needed & NEEDS_RECOVERY != 0,
+    ))
 }
 /// The names of the features of a superblock that are not among those of the
 /// three words.
