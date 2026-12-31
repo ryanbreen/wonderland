@@ -27,7 +27,11 @@ use std::{
 pub const DIRECTORY: &str = "/var/spool/mqueue-client";
 /// The queue of the mail server. Only root and the user that receives mail have it.
 pub const SERVER: &str = "/var/spool/mqueue";
+/// The first line, and that of an envelope with lines that the first version of this command does
+/// not know. What a later one writes stays as it is.
 const FIRST: &[u8] = b"Wonderland sendmail 1";
+const SECOND: &[u8] = b"Wonderland sendmail 2";
+const THIRD: &[u8] = b"Wonderland sendmail 3";
 /// The largest envelope. The recipients of a message fill a fourth of a MiB, and the
 /// lists that an alias includes can have more.
 pub const LIMIT: u64 = 8 << 20;
@@ -68,6 +72,20 @@ pub struct Envelope {
     pub warned: bool,
     /// Those who have the message, of which the sender does not know yet and wants to.
     pub owed: Vec<(Fate, Line)>,
+    /// Why nobody is to get the message until somebody has looked at it.
+    pub held: Option<String>,
+    /// The senders of the header do not have the names yet that genericstable gives them.
+    pub unnamed: Option<Unnamed>,
+}
+
+/// What the header of a message gets as soon as its senders have their names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unnamed {
+    /// The host behind each address that has none.
+    All,
+    /// The same only in From, which this command added.
+    From,
+    Nothing,
 }
 
 #[cfg(test)]
@@ -130,7 +148,14 @@ impl Envelope {
             out.extend_from_slice(value);
             out.push(b'\n');
         };
-        line(FIRST[0], &FIRST[1..]);
+        // The wishes of a mail server's client about one recipient, and the reports that are owed.
+        let wishes = |to: &Recipient| to.notify.is_some() || to.original.is_some();
+        let first = match self.owed.is_empty() && !self.recipients.iter().any(wishes) {
+            _ if self.held.is_some() || self.unnamed.is_some() => THIRD,
+            true => FIRST,
+            false => SECOND,
+        };
+        line(first[0], &first[1..]);
         line(b'T', self.created.to_string().as_bytes());
         line(b'S', &self.sender);
         for recipient in &self.recipients {
@@ -182,6 +207,16 @@ impl Envelope {
         if self.warned {
             line(b'W', b"");
         }
+        if let Some(reason) = &self.held {
+            line(b'Q', reason.replace(char::is_control, " ").as_bytes());
+        }
+        if let Some(unnamed) = self.unnamed {
+            line(b'G', match unnamed {
+                Unnamed::All => b"a",
+                Unnamed::From => b"f",
+                Unnamed::Nothing => b"n",
+            });
+        }
         line(b'M', self.reason.replace(char::is_control, " ").as_bytes());
         line(b'.', b"");
         out
@@ -189,8 +224,12 @@ impl Envelope {
 
     fn decode(id: &str, text: &[u8]) -> io::Result<Self> {
         let mut lines = text.split(|&b| b == b'\n');
-        if lines.next() != Some(FIRST) {
-            return Err(wrong("the file of another mail program"));
+        match lines.next() {
+            Some(FIRST | SECOND | THIRD) => {}
+            Some(line) if line.starts_with(b"Wonderland sendmail ") => {
+                return Err(wrong("the file of a newer sendmail, which this one leaves alone"));
+            }
+            _ => return Err(wrong("the file of another mail program")),
         }
         let mut envelope = Self {
             id: id.into(),
@@ -205,6 +244,8 @@ impl Envelope {
             reason: String::new(),
             warned: false,
             owed: Vec::new(),
+            held: None,
+            unnamed: None,
         };
         let string = |v: &[u8]| String::from_utf8_lossy(v).into_owned();
         let (mut failed, mut plain) = (None, false);
@@ -238,6 +279,15 @@ impl Envelope {
                 b'n' => notify = Some(options::notify(value).map_err(|_| wrong("a wrong line"))?),
                 b'o' if options::original(value) => original = Some(value.to_vec()),
                 b'W' => envelope.warned = true,
+                b'Q' => envelope.held = Some(string(value).replace(char::is_control, " ")),
+                b'G' => {
+                    envelope.unnamed = Some(match value {
+                        b"a" => Unnamed::All,
+                        b"f" => Unnamed::From,
+                        b"n" => Unnamed::Nothing,
+                        _ => return Err(wrong("a wrong line")),
+                    });
+                }
                 b'F' => {
                     let text = string(value);
                     let (code, text) = text.split_once(' ').unwrap_or((&text, ""));
@@ -540,6 +590,8 @@ mod tests {
             errors: b'm',
             reason: "Connection refused\nX".into(),
             warned: true,
+            held: Some("odd one".into()),
+            unnamed: Some(Unnamed::From),
             owed: vec![
                 (
                     Fate::Delivered,
@@ -580,6 +632,18 @@ mod tests {
         assert_eq!(queue.envelope(&envelope.id).unwrap(), read);
         drop((saved, held));
 
+        let first = |envelope: &Envelope| envelope.encode()[..FIRST.len()].to_vec();
+        assert_eq!(first(&envelope), THIRD);
+        read.held = None;
+        assert_eq!(first(&read), THIRD);
+        read.unnamed = None;
+        assert_eq!(first(&read), SECOND);
+        // The first version reads what has nothing new.
+        read.owed.clear();
+        assert_eq!(first(&read), FIRST);
+        let newer = Envelope::decode("X", b"Wonderland sendmail 4\nT1\n.\n").unwrap_err();
+        assert!(newer.to_string().contains("newer"));
+
         fs::write(directory.join("qfX1"), "V8\nT1\n").unwrap();
         fs::write(directory.join("dfX1"), "").unwrap();
         assert!(queue.take("X1").is_err());
@@ -609,6 +673,8 @@ mod tests {
             reason: String::new(),
             warned: false,
             owed: Vec::new(),
+            held: None,
+            unnamed: None,
         };
         let first = envelope.room(&found, 0);
         assert!((5 << 20..LIMIT as usize).contains(&first), "{first}");

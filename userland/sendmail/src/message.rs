@@ -1,6 +1,7 @@
 //! RFC 5322 sections 2.2, 3.4, and 3.6.3. Keep the original field bytes
 //! for transport and unfold a separate copy only for envelope extraction.
-use std::io::{self, BufRead};
+use crate::{relay::Reply, tables::Tables};
+use std::io::{self, BufRead, Read, Write};
 
 pub fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "invalid message or address")
@@ -27,16 +28,79 @@ const ADDRESSES: &[&[u8]] = &[
     b"resent-cc",
 ];
 
+/// Those whose addresses are the sender's.
+const SENDERS: &[&[u8]] = &[
+    b"from",
+    b"sender",
+    b"reply-to",
+    b"errors-to",
+    b"disposition-notification-to",
+    b"resent-from",
+    b"resent-sender",
+    b"resent-reply-to",
+];
+
 impl Message {
     pub fn count(&self, name: &[u8]) -> usize {
         self.headers.iter().filter(|h| key_of(h) == name).count()
     }
     /// Add the host to the addresses of the header that have none.
     pub fn complete(&mut self, host: &[u8]) {
+        self.complete_in(ADDRESSES, host);
+    }
+    pub fn complete_in(&mut self, fields: &[&[u8]], host: &[u8]) {
+        self.rewrite(fields, &mut |address, whole| (!whole).then(|| [address, b"@", host].concat()));
+    }
+    /// Give the senders the addresses that they have elsewhere.
+    /// Without an answer about one of them all stay as they are.
+    pub fn rename(&mut self, tables: &Tables, host: &[u8]) -> Result<(), Reply> {
+        let mut done = Ok(());
+        let old = self.headers.clone();
+        self.rewrite(SENDERS, &mut |address, _| {
+            tables.sender(address, host).unwrap_or_else(|reply| {
+                done = Err(reply);
+                None
+            })
+        });
+        if done.is_err() {
+            self.headers = old;
+        }
+        done
+    }
+    /// The header of a message that this command wrote.
+    pub fn header(input: &mut impl BufRead) -> io::Result<Self> {
+        let mut headers: Vec<Vec<u8>> = Vec::new();
+        let mut left = input.take(1 << 20);
+        loop {
+            let mut line = Vec::new();
+            left.read_until(b'\n', &mut line)?;
+            if line.pop() != Some(b'\n') {
+                return Err(invalid());
+            }
+            match (line.first(), headers.last_mut()) {
+                (None, _) => break,
+                (Some(b' ' | b'\t'), Some(last)) => {
+                    last.extend(b"\r\n");
+                    last.extend(line);
+                }
+                _ => headers.push(line),
+            }
+        }
+        Ok(Self { recipients: Vec::new(), headers, done: false, continued: false, first: None })
+    }
+    /// Write the header as it is in the queue, without the empty line after it.
+    pub fn write(&self, out: &mut dyn Write) -> io::Result<()> {
+        for part in self.headers.iter().flat_map(|field| field.split(|&b| b == b'\n')) {
+            out.write_all(part.strip_suffix(b"\r").unwrap_or(part))?;
+            out.write_all(b"\n")?;
+        }
+        Ok(())
+    }
+    fn rewrite(&mut self, fields: &[&[u8]], what: &mut dyn FnMut(&[u8], bool) -> Option<Vec<u8>>) {
         for header in &mut self.headers {
             let key = key_of(header);
-            if ADDRESSES.contains(&&key[..]) {
-                let value = crate::address::complete(&header[key.len() + 1..], host);
+            if fields.contains(&&key[..]) {
+                let value = crate::address::rewrite(&header[key.len() + 1..], what);
                 header.truncate(key.len() + 1);
                 header.extend(value);
             }

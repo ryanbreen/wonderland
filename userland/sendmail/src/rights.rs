@@ -8,6 +8,7 @@ use bu_sys::{
     shell::{self, Fork},
 };
 use std::{
+    cell::RefCell,
     collections::BTreeSet,
     ffi::OsStr,
     fs::{self, File, OpenOptions},
@@ -18,7 +19,6 @@ use std::{
     },
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
-    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -33,7 +33,11 @@ const LIMIT: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 300 });
 /// The users whose work took longer in this run of the queue, or who had a file locked. The rest
 /// of their mail waits for the next one, or each message would hold up the others for as long
 /// again.
-static SLOW: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+/// One thread carries out all mail, and each test has a run of its own.
+fn slow<T>(what: impl FnOnce(&mut BTreeSet<u32>) -> T) -> T {
+    thread_local!(static SLOW: RefCell<BTreeSet<u32>> = const { RefCell::new(BTreeSet::new()) });
+    SLOW.with_borrow_mut(what)
+}
 
 /// Why a list is not used.
 pub enum Unread {
@@ -130,21 +134,18 @@ fn act(user: &User, what: impl FnOnce() -> u8) -> io::Result<Option<i32>> {
     }
 }
 const TEMPORARY: i32 = 75;
-fn slow() -> std::sync::MutexGuard<'static, BTreeSet<u32>> {
-    SLOW.lock().unwrap_or_else(|e| e.into_inner())
-}
 /// Why the rest of the mail of such a user waits.
 pub const REST: &str = "the mail of this user took too long, and the rest of it waits";
 pub fn is_slow(uid: u32) -> bool {
-    slow().contains(&uid)
+    slow(|users| users.contains(&uid))
 }
 /// Let the rest of a user's mail wait for the next run of the queue.
 pub fn hold(uid: u32) {
-    slow().insert(uid);
+    slow(|users| users.insert(uid));
 }
 /// Give everybody the full time again, in another run of the queue.
 pub fn start_over() {
-    slow().clear();
+    slow(BTreeSet::clear);
 }
 
 pub fn become_user(user: &User) -> io::Result<()> {

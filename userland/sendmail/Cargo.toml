@@ -14,6 +14,9 @@ bu-syslog = { path = "../crates/bu-syslog" }
 bu-dns = { path = "../crates/bu-dns" }
 bu-mac = { path = "../crates/bu-mac" }
 bu-tls = { path = "../crates/bu-tls" }
+bu-accounts = { path = "../crates/bu-accounts" }
+bu-login = { path = "../crates/bu-login" }
+bu-pam = { path = "../crates/bu-pam" }
 
 [dev-dependencies]
 bu-tls = { path = "../crates/bu-tls", features = ["fixture"] }
