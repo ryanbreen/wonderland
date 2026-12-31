@@ -47,6 +47,8 @@ pub struct Config {
     pub pot: bool,
     /// Run the program under the debugger, with the commands of a file if it is not empty.
     pub debug: Option<OsString>,
+    /// Show the name of each instruction before it runs.
+    pub trace: bool,
     pub lint: Lint,
     /// Modules loaded with -l or @load, and libraries read with -i or @include.
     pub modules: Vec<String>,
@@ -206,7 +208,7 @@ const OPTIONS: &[(char, &str, Arg, &str)] = &[
         Optional,
         "Run, then write the source with counts",
     ),
-    ('I', "trace", Flag, "Request bytecode tracing (unavailable)"),
+    ('I', "trace", Flag, "Show the name of each inner instruction as it runs"),
     ('C', "copyright", Flag, "Show license information"),
     ('V', "version", Flag, "Show version information"),
     ('h', "help", Flag, "Show this summary"),
@@ -731,12 +733,7 @@ fn parse_options(
                     loads = true;
                 }
                 "debug" => config.debug = Some(value.to_owned()),
-                "trace" => {
-                    return Err(
-                        format!("fatal: --{} is not supported in this build", opt.name)
-                            .into_bytes(),
-                    )
-                }
+                "trace" => config.trace = true,
                 "dump-variables" => {
                     config.dump = Some(if value.is_empty() {
                         "awkvars.out".into()

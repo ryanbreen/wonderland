@@ -12,3 +12,6 @@ workspace = true
 bu-fmt = { path = "../bu-fmt" }
 bu-regex = { path = "../bu-regex" }
 bu-time = { path = "../bu-time" }
+
+[dev-dependencies]
+bu-case = { path = "../bu-case" }

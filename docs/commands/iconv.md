@@ -4,12 +4,14 @@
 
 Convert text between character encodings.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [70 test cases](../../userland/iconv/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [105 test cases](../../userland/iconv/suite).
 
 > [!NOTE]
-> **What's missing:** Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. [Differences](#differences) and [Limits](#limits) have more.
+> See [Differences](#differences) for what is missing or different.
+>
+> **Limits:** Only the encodings that `-l` lists are here, which are those of Debian's program. Any other name is refused as not supported.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Encodings](#encodings) · [East Asian encodings](#east-asian-encodings) · [Differences](#differences) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Encodings](#encodings) · [East Asian encodings](#east-asian-encodings) · [Differences](#differences) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -110,7 +112,23 @@ In the sets of this section and the next, each character is that of the GNU C li
 - **EUC-KR, CP949, JOHAB, and ISO-2022-KR**\
   Korean. CP949, also called UHC, adds the other syllables of modern Hangul. JOHAB builds each syllable from the numbers of its letters.
 
-UTF-7, ISO-2022-JP, ISO-2022-KR, and Big5-HKSCS depend on what came before. The state goes on from one FILE to the next, and the output returns to ASCII at its end.
+- **EUC-JISX0213, `Shift_JISX0213`, and ISO-2022-JP-3**\
+  Japanese, with the characters of JIS X 0213:2004. Some of its codes stand for a letter and a mark.
+
+- **`ISO-2022-JP-2`**\
+  Text of several languages in seven bits, by RFC 1554: the sets of ISO-2022-JP, JIS X 0212, GB 2312, KS X 1001, and the upper halves of ISO 8859-1 and ISO 8859-7. Where more than one set has a character, the language tags of Unicode in the text choose between them.
+
+- **ISO-2022-CN and ISO-2022-CN-EXT**\
+  Chinese in seven bits, by RFC 1922: GB 2312 and the planes 1 and 2 of CNS 11643. The second one adds ISO-IR-165 and the planes 3 to 7.
+
+- **`TSCII`**\
+  Tamil, in the order in which it is written. A vowel sign that stands on the left of its letter comes before it.
+
+### EBCDIC with characters of two bytes
+
+SO and SI, the bytes 0E and 0F, stand around the characters of two bytes. IBM930, IBM939, IBM1390, and IBM1399 are Japanese, IBM933 and IBM1364 are Korean, IBM935 and IBM1388 are simplified Chinese, and IBM937 and IBM1371 are traditional Chinese. IBM932 and IBM943 are IBM's pages for `Shift_JIS` on a personal computer, with no SO and SI.
+
+UTF-7, Big5-HKSCS, TSCII, the sets of JIS X 0213, those of EBCDIC with two bytes, and those that start with ISO-2022 depend on what came before. The state goes on from one FILE to the next, and the output returns to ASCII at its end.
 
 ## Differences
 
@@ -129,15 +147,9 @@ In these places this differs from the iconv of the GNU C library:
 - With //TRANSLIT, the tag characters of Unicode are left out in ISO-2022-JP, as in the other encodings. There each is a question mark.
 - When the second character of a pair in Big5-HKSCS cannot be written, the position in the message is that of the pair. There it is the one after it.
 - In UTF-16 and UTF-32 the mark of each FILE sets its order. There only that of the first FILE does, and a FILE in the other order becomes other characters.
+- In ISO-2022-CN and ISO-2022-CN-EXT, SS2 or SS3 is before each character of the sets that they lead to, and SO comes again after a new designation, as RFC 1922 describes. There the bytes differ.
+- In TSCII, the vowel sign on the left of a cluster such as SRI is before its first letter. There it is before the last one.
 - With //IGNORE, a long text is converted to its end before the loss is reported. There the conversion can stop within the first few kilobytes, and the rest is lost.
-
-## Limits
-
-Only the encodings that `-l` lists are here. Any other name is refused as not supported. Of those that the GNU C library converts, these are missing:
-
-- EUC-JISX0213, `Shift_JISX0213`, ISO-2022-CN, ISO-2022-CN-EXT, ISO-2022-JP-2, and ISO-2022-JP-3;
-- the EBCDIC code pages with characters of two bytes, which are IBM930, IBM933, IBM935, IBM937, IBM939, IBM1364, IBM1371, IBM1388, IBM1390, and IBM1399, and with them IBM932 and IBM943;
-- TSCII.
 
 ## Exit status
 

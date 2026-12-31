@@ -1,6 +1,7 @@
 //! Character sets. A caller handling a BOM chooses the byte order before
 //! decoding. Unassigned bytes never become replacement characters.
 use super::east_asian::{self, Set, NAMES, SETS};
+use super::extra::{Extra, State};
 use super::tables::TABLES;
 use super::{korean, single_byte, utf7};
 
@@ -19,6 +20,8 @@ pub enum Charset {
     Utf16(bool),
     Utf32(bool),
     EastAsian(&'static Set),
+    /// One that only `extra::parse` knows.
+    Extra(&'static Extra),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -54,7 +57,7 @@ pub fn aliases() -> impl Iterator<Item = &'static str> {
 
 /// Names are looked up as the reference does it, once the common ones are not found:
 /// without the bytes that are in no name.
-fn is_name(name: &str, known: &str) -> bool {
+pub(crate) fn is_name(name: &str, known: &str) -> bool {
     // A caller may have taken the slash at the end for an empty list of modes.
     let known = known.strip_suffix('/').unwrap_or(known);
     let name = name.strip_suffix('/').unwrap_or(name);
@@ -159,6 +162,7 @@ impl Charset {
             Self::Iso2022Kr => "ISO-2022-KR",
             Self::Johab => "JOHAB",
             Self::EastAsian(set) => set.names[0],
+            Self::Extra(set) => set.names[0],
         }
     }
 
@@ -212,6 +216,7 @@ impl Charset {
     fn is_plain(self) -> bool {
         match self {
             Self::EastAsian(set) => !set.is_shifted() && !set.has_pairs(),
+            Self::Extra(set) => set.is_plain,
             Self::Utf7(_) | Self::Iso2022Kr => false,
             _ => true,
         }
@@ -224,6 +229,10 @@ impl Charset {
         let invalid = Error::Invalid(self.unit_size());
         match self {
             Self::EastAsian(set) => set.decode(input),
+            Self::Extra(set) => {
+                let (c, length) = (set.read)(&mut State::default(), input)?;
+                c.map(|c| (c, length)).ok_or(invalid)
+            }
             Self::Utf8 | Self::Ascii | Self::Single(..) if first < 128 => {
                 Ok((char::from(first), 1))
             }
@@ -350,7 +359,7 @@ impl Charset {
                 }
                 self.apart(c, buf)
             }
-            Self::Utf7(_) | Self::Iso2022Kr => None,
+            Self::Utf7(_) | Self::Iso2022Kr | Self::Extra(_) => None,
             Self::Johab => {
                 let ([first, second], length) = korean::write_johab(c)?;
                 (buf[0], buf[1]) = (first, second);
@@ -429,6 +438,7 @@ pub struct Decoder {
     second: Option<char>,
     run: utf7::Run,
     marks: u8,
+    state: State,
 }
 impl Decoder {
     pub fn new(charset: Charset) -> Self {
@@ -438,6 +448,7 @@ impl Decoder {
             second: None,
             run: utf7::Run::default(),
             marks: charset.marks(),
+            state: State::default(),
         }
     }
 
@@ -451,8 +462,16 @@ impl Decoder {
         self.run.is_cut()
     }
 
+    /// Whether any character can become another one by what comes after it.
+    pub fn looks_ahead(&self) -> bool {
+        self.marks > 0 || matches!(self.charset, Charset::Extra(_))
+    }
+
     /// Whether what comes after a character can make another one of it.
     pub fn goes_on(&self, c: char) -> bool {
+        if let Charset::Extra(set) = self.charset {
+            return (set.goes_on)(c);
+        }
         self.marks > 0 && single_byte::is_letter(c)
     }
 
@@ -474,6 +493,9 @@ impl Decoder {
                     return Ok((Some(first), 0));
                 }
             }
+        }
+        if let Charset::Extra(set) = self.charset {
+            return (set.read)(&mut self.state, input);
         }
         if let Charset::Utf7(mailbox) = self.charset {
             return self.run.next(mailbox, input);
@@ -551,6 +573,7 @@ pub struct Encoder {
     first: Option<char>,
     run: utf7::Run,
     has_header: bool,
+    state: State,
 }
 impl Encoder {
     pub fn new(charset: Charset) -> Self {
@@ -560,6 +583,7 @@ impl Encoder {
             first: None,
             run: utf7::Run::default(),
             has_header: false,
+            state: State::default(),
         }
     }
 
@@ -584,6 +608,9 @@ impl Encoder {
                 self.first = Some(c);
                 return true;
             }
+        }
+        if let Charset::Extra(set) = self.charset {
+            return (set.write)(&mut self.state, c, out);
         }
         if let Charset::Utf7(mailbox) = self.charset {
             self.run.push(mailbox, c, out);
@@ -664,6 +691,9 @@ impl Encoder {
         self.release(out);
         self.begin(out);
         self.turn(Shift::Ascii, out);
+        if let Charset::Extra(set) = self.charset {
+            (set.finish)(&mut self.state, out);
+        }
         if let Charset::Utf7(mailbox) = self.charset {
             self.run.close(mailbox, None, out);
         }

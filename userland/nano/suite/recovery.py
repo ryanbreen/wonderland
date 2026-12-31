@@ -1,4 +1,5 @@
-"""Run with the path to the candidate nano or rnano and HUP, TERM, or resize."""
+"""Run with the path to the candidate nano or rnano and HUP, TERM, or resize. A further word,
+speller or command, sends the signal while such a program has the terminal."""
 import os
 from pathlib import Path
 import pty
@@ -21,12 +22,13 @@ def wait_for(token):
 
 binary = Path(sys.argv[1]).resolve()
 action = sys.argv[2]
+program = sys.argv[3] if len(sys.argv) > 3 else None
 with tempfile.TemporaryDirectory() as directory:
     os.chdir(directory)
     Path("doc").write_bytes(b"first\n")
     pid, master = pty.fork()
     if not pid:
-        os.environ.update(TERM="xterm", TMPDIR=directory)
+        os.environ.update(TERM="xterm", TMPDIR=directory, SHELL="/bin/sh", SPELL="tail -f")
         termios.tcsetwinsize(0, (24, 80))
         os.execl(binary, "nano", "-I", "doc")
     try:
@@ -42,6 +44,13 @@ with tempfile.TemporaryDirectory() as directory:
             wait_for(b"Wrote")
             assert Path("doc").read_bytes() == b"XYfirst\n"
         else:
+            if program == "speller":
+                os.write(master, b"\x14\x13")
+                wait_for(b"Xfirst")
+            elif program == "command":
+                os.write(master, b"\x14touch started; tail -f /dev/null\r")
+                while not Path("started").exists():
+                    time.sleep(0.05)
             os.kill(pid, getattr(signal, "SIG" + action))
         while select.select([master], [], [], 5)[0]:
             try:

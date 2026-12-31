@@ -4,10 +4,10 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 89 of its [92 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 92 of its [94 test cases](../../userland/jq/suite).
 
 > [!NOTE]
-> **What's missing:** Some functions of mathematics, such as `gamma` and `erf`, and the flag `l` of regular expressions. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Language](#language) · [Functions](#functions) · [Modules](#modules) · [Colors](#colors) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Hosts](#hosts) · [Related](#related)
 
@@ -152,11 +152,11 @@ Letters can be joined, as in `-rc`. A long option is written in full.
 
 ## Limits
 
-The functions gamma, lgamma, `lgamma_r`, tgamma, erf, erfc, j0, j1, jn, y0, y1, and yn are not there. The flag l for the longest match and the option `--build-configuration`, with the variable `$JQ_BUILD_CONFIGURATION`, are refused.
+The option `--build-configuration`, with the variable `$JQ_BUILD_CONFIGURATION`, is refused.
 
-In a regular expression, a\*\* and other quantifiers of a quantifier, (?\~...), \\y, and a look-behind of no fixed greatest length, such as (?\<=a+), are errors. With the flag i, the German sharp s does not match SS.
+In a regular expression, \\y, \\Y, and (?\~|...) are errors. With the flag i, ss in a pattern matches the German sharp s, but not where a parenthesis stands between the two, as in (?:s)s.
 
-JSON text can have 256 levels, as in the reference. A number whose exponent is below `-999999999` is read as 0. The last digit of the results of sin, exp, and their kind can differ from one system to another.
+JSON text can have 256 levels, as in the reference. A number whose exponent is below `-999999999` is read as 0. The last digit of the results of sin, exp, and their kind can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so the last digits can differ from the reference's.
 
 ## Language
 
@@ -250,7 +250,7 @@ A name with several forms has their arguments behind it. f stands for a filter, 
   split(text), join(text), startswith(text), endswith(text), ltrimstr(text), rtrimstr(text), explode, implode, `ascii_downcase`, and `ascii_upcase`.
 
 - **`Regular expressions`**\
-  test(re), match(re), capture(re), scan(re), split(re; flags), splits(re), sub(re; f), and gsub(re; f), each also with flags as its last argument. match gives an object with offset, length, string, and captures, whose numbers count characters. capture gives the named groups, (?\<name>...), as an object, which is also the input of f. The flags are g for all matches, i for either case, x for white space and comments in the pattern, p to let . match a newline, n to leave out empty matches, and s, which changes nothing.
+  test(re), match(re), capture(re), scan(re), split(re; flags), splits(re), sub(re; f), and gsub(re; f), each also with flags as its last argument. match gives an object with offset, length, string, and captures, whose numbers count characters. capture gives the named groups, (?\<name>...), as an object, which is also the input of f. The flags are g for all matches, i for either case, x for white space and comments in the pattern, p to let . match a newline, n to leave out empty matches, l for the longest match of the text, and the first of those that are as long, and s, which changes nothing.
 
 - **`Formats`**\
   `@text`, `@json`, `@csv`, `@tsv`, `@html`, `@uri`, `@sh`, `@base64`, `@base64d`, and format(name).
@@ -259,7 +259,7 @@ A name with several forms has their arguments behind it. f stands for a filter, 
   now, todate, fromdate, todateiso8601, fromdateiso8601, strptime(format), strftime(format), strflocaltime(format), mktime, gmtime, and localtime. A time is a number of seconds since 1970. Broken down, it is an array of the year, the month from 0, the day, the hour, the minute, the second, the day of the week, and the day of the year.
 
 - **`Numbers`**\
-  floor, ceil, round, trunc, rint, nearbyint, abs, fabs, sqrt, cbrt, pow(x; y), exp, exp2, exp10, pow10, expm1, log, log2, log10, log1p, logb, significand, frexp, modf, ldexp(x; e), scalb(x; e), scalbln(x; e), sin, cos, tan, asin, acos, atan, atan2(y; x), sinh, cosh, tanh, asinh, acosh, atanh, hypot(x; y), fmin(x; y), fmax(x; y), fma(x; y; z), fmod(x; y), fdim(x; y), drem(x; y), remainder(x; y), copysign(x; y), nextafter(x; y), nexttoward(x; y), infinite, nan, isinfinite, isnan, isfinite, and isnormal.
+  floor, ceil, round, trunc, rint, nearbyint, abs, fabs, sqrt, cbrt, pow(x; y), exp, exp2, exp10, pow10, expm1, log, log2, log10, log1p, logb, significand, frexp, modf, ldexp(x; e), scalb(x; e), scalbln(x; e), sin, cos, tan, asin, acos, atan, atan2(y; x), sinh, cosh, tanh, asinh, acosh, atanh, hypot(x; y), fmin(x; y), fmax(x; y), fma(x; y; z), fmod(x; y), fdim(x; y), drem(x; y), remainder(x; y), copysign(x; y), nextafter(x; y), nexttoward(x; y), erf, erfc, gamma, lgamma, `lgamma_r` (the logarithm and the sign), tgamma, j0, j1, jn(n; x), y0, y1, yn(n; x), infinite, nan, isinfinite, isnan, isfinite, and isnormal.
 
 - **`Input and output`**\
   input, inputs, debug, debug(f), stderr, `input_filename`, `input_line_number`, env, builtins, modulemeta, `get_search_list`, `get_prog_origin`, and `get_jq_origin`. debug and stderr write their input to standard error and give it on.

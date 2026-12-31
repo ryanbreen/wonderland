@@ -21,6 +21,7 @@ mod report;
 mod stored;
 mod streams;
 mod table;
+mod trace;
 mod value;
 mod vm;
 mod wildcard;

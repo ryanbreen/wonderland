@@ -1,0 +1,83 @@
+simh-gap:    SIMH tape data
+mbapp:       MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'xyzw', type application "Tool", at 0x80 300 bytes resource
+mbbin:       MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator '\005\006\007\010', type '\001\002\003\004', 5 bytes "x" , at 0x100 5 bytes resource
+zoo20:       Zoo archive data, v2.10, modify: v2.0+, extract: v1.0+; at 42 method=lzd, next entry at 200, CRC 0x0001, size 100 (50 compressed), file.txt, modified Jan 01 2025 12:00:00
+zoo14:       Zoo archive data, v1.40, modify: v1.4+
+hlpann:      MS Windows help, 1120 bytes
+lwp2:        Lotus WordPro
+zfsle5000:   ZFS filesystem or volume (little endian), version 5000
+lx-pmdll:    MS-DOS executable, LX for OS/2 (PMDLL), Intel i386
+lx-os3:      MS-DOS executable, LX for MS-DOS 4.x (EXE), Intel i386
+lx-os4:      MS-DOS executable, LX for MS Windows (VxD), Intel i386
+le-win:      MS-DOS executable, LE for MS Windows (EXE), Intel i386
+le-vxd:      MS-DOS executable, LE for MS Windows (VxD), Intel i386
+le-dos:      MS-DOS executable, LE for OS/2 (EXE), Intel i386
+r-a.gcda:    GCC gcda coverage (-fprofile-arcs), version 14.2
+r-a.gcno:    GCC gcno coverage (-ftest-coverage), version 14.2
+zsendle1:    ZFS snapshot (little-endian machine), version 1, type: ZFS, destination GUID: 11 22 33 44 55 66 77 88, name: 'tank/home@monday'
+zsendbe2:    ZFS snapshot (big-endian machine), version 2, type: ZFS, destination GUID: 11 22 33 44 55 66 77 88, name: 'tank/home@monday'
+crt32:       Commodore 64 cartridge: "CCSMON", unknown type 0x20, packet length 0x2010
+nes-vs:      NES ROM image (iNES): 2x16k PRG, 1x8k CHR [H-mirror] [VS]
+vpk1:        Valve Pak file, version 1, tree size 20
+vpk2:        Valve Pak file, version 2, tree size 20, file data size 100, archive MD5 size 48, other MD5 size 48, signature size 296
+blend5:      Blender3D, saved as 64-bits little endian with version 5.00
+wk3:         Lotus 1-2-3 worksheet, version 3
+wk4:         Lotus 1-2-3 worksheet, version 4
+123:         Lotus 1-2-3 worksheet, version 97
+1235:        Lotus 1-2-3 worksheet, version 9.8 Millennium
+pi1:         Atari DEGAS Elite bitmap 320 x 200 x 16, color palette 0777 0766 0755 0744 0733 ...
+pi2:         Atari DEGAS Elite bitmap 640 x 200 x 4, color palette 0777 0766 0755 0744 0733 ...
+bz3:         bzip3 compressed data, blocksize 16777216
+isz:         ISO Zipped file, header size 64, version 1, serial 4660
+daa:         PowerISO Direct-Access-Archive
+iscab5:      InstallShield Cabinet archive data version 4/5
+iscab12:     InstallShield Cabinet archive data version 4/5
+bsdiff:      bsdiff(1) patch file
+zxtape:      Spectrum .TZX data version 1.20
+mtf:         Windows NTbackup archive
+dmp32:       MS Windows 32bit crash dump, version 15.2600
+dmp64:       MS Windows 64bit crash dump, version 15.19041
+sdi:         System Deployment Image, BootCodeOffset 0x1000
+smile0:      Smile binary data version 0: binary encoded, shared String values disabled, shared field names disabled
+smile5:      Smile binary data version 0: binary raw, shared String values enabled, shared field names enabled
+duckdb:      DuckDB database file, version 64
+journal-off: Journal file empty, offline, header size 0x100, entries 0xa
+indd:        Adobe InDesign Document
+flif00:      FLIF image data, 256x113, 8-bit/color, grayscale, non-interlaced
+flif41:      FLIF image data, 256x113, 16-bit/color, RGB, non-interlaced
+utf7:        Unicode text, UTF-7
+flif-small:  FLIF image data, 8x6, 8-bit/color, RGB, non-interlaced
+flif-two:    FLIF image data, 256x129, 8-bit/color, RGB, non-interlaced
+flif-three:  FLIF image data, 16385x258, 8-bit/color, RGB, non-interlaced
+flif-anim:   FLIF, animation data, 4 frames, 8x6, 8-bit/color, RGBA, non-interlaced
+flif-c:      FLIF, animation data, 4 frames, 8x6, 8-bit/color, grayscale, non-interlaced
+flif-0:      FLIF image data, 8x6, RGBA, non-interlaced
+evt:         MS Windows 3.x-XP Event Log
+evt-d:       MS Windows 3.x-XP Event Log
+hlp-minor99: MS Windows help of an unknown version, Thu Jan  1 00:16:40 1970, title "My Help", 1120 bytes
+mb-dates:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name" , at 0x200 20 bytes resource
+mb-flag0:    MacBinary II, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-flag2:    MacBinary II, changed, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-flag4:    MacBinary II, busy, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-flag8:    MacBinary II, bozo, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-flag10:   MacBinary II, system, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-flag20:   MacBinary II, bundle, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-flag40:   MacBinary II, invisible, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-flag80:   MacBinary II, locked, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-prot:     MacBinary II, protected 0x1, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mb-comment:  MacBinary II, comment length 5, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Microsoft Word, type ASCII, 300 bytes "Name"
+mbt-PICT:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type picture, 1 bytes "n"
+mbt-PNTG:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type MacPaint picture, 1 bytes "n"
+mbt-WDBN:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type Microsoft Word word processor, 1 bytes "n"
+mbt-FNDR:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type Macintosh Finder, 1 bytes "n"
+mbt-JPEG:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type JPEG image, 1 bytes "n"
+mbt-GIFf:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type GIF image, 1 bytes "n"
+mbt-PDF:     MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type Portable Document Format, 1 bytes "n"
+mbt-STAK:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type HyperCard stack, 1 bytes "n"
+mbt-PACT:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type Compact Pro archive, 1 bytes "n"
+mbt-EPSF:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator 'Abcd', type Encapsulated PostScript, 1 bytes "n"
+mbc-8BIM:    MacBinary II, inited, Sun Jan 22 22:02:40 1989, modified Sun Apr 25 08:44:48 1993, creator Adobe Photoshop, type 'Wxyz', 1 bytes "n"
+lxbe:        MS-DOS executable, LX for unknown OS 0x100 (EXE), unknown CPU
+dbf3:        FoxBase+/dBase III DBF, 3 records * 21, update-date 124-5-6, at offset 97 1st record "abcdefghijabcdefghij"
+dbf2:        FoxBase DBF, 3 records * 21, update-date 124-5-6, at offset 97 1st record "abcdefghijabcdefghij"
+a.gch:       GCC precompiled header (version 014) for C

@@ -97,7 +97,7 @@ impl Bulk {
             Charset::Utf16(big) => Source::Utf16(big, true),
             Charset::Ucs2(big) => Source::Utf16(big, false),
             Charset::Utf32(big) => Source::Utf32(big),
-            Charset::EastAsian(_) | Charset::Johab => Source::Double,
+            Charset::EastAsian(_) | Charset::Johab | Charset::Extra(_) => Source::Double,
             _ => Source::Bytes,
         };
         let target = match to.charset {

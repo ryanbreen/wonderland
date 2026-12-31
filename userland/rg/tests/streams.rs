@@ -52,6 +52,9 @@ fn input_starts_where_it_stands() {
     };
     assert_eq!(run(&["-j2", "-x", "HEADER", "-"]), (Some(1), String::new()));
     assert_eq!(run(&["-j2", "-c", "x", "-"]), (Some(0), format!("{lines}\n")));
+    // Threads read for -U too.
+    assert_eq!(run(&["-j2", "-U", "HEADER", "-"]), (Some(1), String::new()));
+    assert_eq!(run(&["-j3", "-U", "-c", r"x\nx", "-"]), (Some(0), format!("{}\n", lines - 1)));
     assert_eq!(run(&["-j2", "-n", "-o", "-m1", "^x", "-"]), (Some(0), "1:x\n".into()));
 }
 
@@ -250,6 +253,7 @@ fn one_thread_is_enough() {
     for (args, answer) in [
         (["-j4", "--count", "hit", "."], "a:1\nb:1\n"),
         (["-j4", "--count", "no", "large"], "3000000\n"),
+        (["-j4", "-Uc", r"no\nno", "large"], "1500000\n"),
     ] {
         let script = "ulimit -u 1; exec \"$0\" --no-config \"$@\"";
         let mut shell = Command::new("/bin/sh");

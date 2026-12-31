@@ -12,6 +12,7 @@ mod nat;
 mod natural;
 mod quad;
 mod radix;
+pub mod special;
 #[cfg(test)]
 mod tests;
 mod transform;
