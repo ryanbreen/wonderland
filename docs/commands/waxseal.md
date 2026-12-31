@@ -4,7 +4,7 @@
 
 Get, renew, and revoke certificates for web sites, compatible with Certbot.
 
-Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [92 test cases](../../userland/waxseal/suite).
+Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [91 test cases](../../userland/waxseal/suite).
 
 > [!NOTE]
 > See [Limits](#limits) and [Differences](#differences) for what is missing or different.

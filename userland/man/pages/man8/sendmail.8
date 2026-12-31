@@ -9,10 +9,10 @@ sendmail \- send a prepared message, run the mail server, or run and list the ma
 [\-qTIME] [OPTION ...]
 .br
 .B sendmail \-q
-[TIME] [\-qI ID] [\-qR PART] [\-qS PART]
+[TIME] [\-qI ID] [\-qR PART] [\-qS PART] [\-qQ[PART]] [\-Q[REASON]]
 .br
 .B mailq
-[\-qI ID] [\-qR PART] [\-qS PART]
+[\-qI ID] [\-qR PART] [\-qS PART] [\-qQ[PART]]
 .br
 .B newaliases
 .SH DESCRIPTION
@@ -87,8 +87,8 @@ Run the mail server, in the background or in the foreground. The name smtpd does
 .TP
 .B \-bs
 Talk SMTP over standard input and output. When that is a connection, as inetd(8) makes one, the
-other end is a client of the mail server. Otherwise it is a program of this host, whose messages
-go the same way as others of its user.
+other end is a client of the mail server, which cannot log in there: only \-bd counts the wrong logins.
+Otherwise it is a program of this host, whose messages go the same way as others of its user.
 .TP
 .B \-bh, \-bH
 Print nothing. The original keeps notes about the hosts that it could not reach, and this
@@ -106,7 +106,22 @@ is one process for it in any case.
 .TP
 .B \-qI ID, \-qR PART, \-qS PART
 Try only the messages with this in their ID, in a recipient, or in the sender. The text
-follows the letter without a space. With ! before the letter, try only the others.
+follows the letter without a space. With ! before the letter, try only the others. When everybody has the
+message and only a report about it is left, \-qR looks at the sender, who gets the report.
+.TP
+.B \-qQ[PART]
+Take only the messages that a filter or \-Q holds, those with this in the reason. Without it, \-q and
+\-bp leave them out. \-qQ sends them all the same.
+.TP
+.B \-Q[REASON]
+Hold the messages that \-q and its letters name, for this reason, and send none. Without a reason, let those
+go that \-qQ names. A message that is held stays until then, however long that is. An entry of the queue
+that cannot be read or changed is named and passed over, and the exit status is then 75:
+.PP
+.nf
+    mailq \-qQ
+    sendmail \-Q \-qQ \-qI6BVJ5300000067
+.fi
 .TP
 .B \-qf
 Stay in the foreground.
@@ -166,6 +181,12 @@ Give the message to the mail server, as without them, or do what that server doe
 queue is /var/spool/mqueue, and unless a relay is named, mail for other domains goes to their mail
 servers.
 .TP
+.B \-\-login NAME
+Add a name to /etc/mail/logins, or change its password, which comes from the terminal or from
+standard input. See
+.B LOGINS
+below. The original has no such option.
+.TP
 .B \-m
 Send to the caller too when an alias names the caller, which is always done.
 .SH RELAY
@@ -193,7 +214,9 @@ The file with the logins, in place of /etc/mail/authinfo.
 .B CwNAME ..., FwFILE
 More names of this host, and a file with one on each line. With Fw\-o the file need not exist.
 .PP
-Besides these, only the options of the mail server count. The original reads all lines.
+Besides these, the options of the mail server, its filters, and the lines about
+.B TABLES OF ADDRESSES
+count. The original reads all lines.
 .PP
 A line of /etc/mail/authinfo has a relay, by its name or its address, and how to sign in
 there:
@@ -204,7 +227,7 @@ there:
 .PP
 A line without a name counts for all relays that have none of their own. I: is the name that
 signs in, and U: the user to act as, if that is another one. P: is the password, and M: the
-mechanisms to use, of PLAIN, LOGIN, and CRAM-MD5. An equals sign in place of the colon means
+mechanisms to use, of PLAIN, LOGIN, CRAM\-MD5, and SCRAM\-SHA\-256. An equals sign in place of the colon means
 that the text is in Base64. R: is for a mechanism that is not here. This command reads the
 text itself, and not the table that makemap makes of it.
 .PP
@@ -236,7 +259,7 @@ owner of the queue, or of the user mail, or else nobody, if root owns it. What i
 .PP
 The server takes mail from everybody for the aliases and accounts of this host, and for
 postmaster, which means root if there is no such name. It passes mail on to other domains only for
-this host and for clients that these files name, or to domains that they name:
+this host, for clients that log in, and for clients that these files name, or to domains that they name:
 .TP
 .B /etc/mail/relay-domains
 Domains, addresses, and the first parts of addresses, one on each line. A domain stands for all
@@ -257,7 +280,10 @@ makemap makes of it. A value that is not known counts as REJECT.
 .fi
 .PP
 When one of these files cannot be read, clients are told to come back later. A sender needs a
-domain that exists, unless the client may send to everybody. Each line of a client ends with a
+domain that exists, unless the client may send to everybody. The names in these files are for whom the server passes
+mail on. The names of this host and those of the class VirtHost, in
+.B TABLES OF ADDRESSES
+below, say only what it takes mail for: a client with such a name is a stranger as any other. Each line of a client ends with a
 carriage return and a line feed, and one that ends in another way ends the connection.
 .PP
 These options count, in lines such as O MaxMessageSize=10000000, or with \-O:
@@ -265,7 +291,16 @@ These options count, in lines such as O MaxMessageSize=10000000, or with \-O:
 .B DaemonPortOptions=NAME=VALUE, ...
 A port to wait at: Port, Addr, Family (inet or inet6), Name, and Modifier, with s for TLS from the
 first byte, S for no STARTTLS, and O for a port that the server can do without. Each such line adds
-one. The modifier a, which asks for a login, is an error.
+one. With the modifier a a client there has to log in before it sends, and with A it cannot log in.
+InputMailFilters names the filters of this port, with semicolons between them, in place of those of all.
+.TP
+.B InputMailFilters=NAME, ...
+The filters that see the mail, in this order. See
+.B FILTERS
+below.
+.TP
+.B AuthMechanisms=NAME ...
+The ways to log in, of PLAIN, LOGIN, and SCRAM\-SHA\-256. Without it nobody can.
 .TP
 .B ServerCertFile=FILE, ServerKeyFile=FILE
 The certificate and its key. With them the server offers STARTTLS.
@@ -302,12 +337,168 @@ Where the number of the server's process is, /run/sendmail.pid by default.
 Mail for another domain goes to the hosts that its MX records name, the best first, or else to the
 host with its name. When one cannot be reached, or puts the message or some of its recipients off, these go
 to the next one at once, and what no host takes is tried again later. What a host refuses for good goes
-back to the sender. When a connection breaks after the end of the message, the host may have it, so it
+back to the sender. One that refuses at the greeting or at EHLO takes no mail at all, so the next one gets it,
+and it goes back when all of them do. When a connection breaks after the end of the message, the host may have it, so it
 waits, and no other host gets it at once. A host that offers TLS gets
 the message over TLS, whatever its certificate says, and without TLS if that fails. A domain without
 a name server's answer gets it later. A domain that is
 not there, one that takes no mail (RFC 7505), and one whose mail leads back to this host return it
 to the sender at once.
+.SH LOGINS
+A client that logs in may send to everybody, from wherever it comes. This opens port 587, where each
+client has to, to the accounts of this host:
+.PP
+.nf
+    O DaemonPortOptions=Port=587, Modifier=a
+    O AuthMechanisms=PLAIN LOGIN SCRAM\-SHA\-256
+.fi
+.PP
+The server offers it only inside TLS, so it needs a certificate. Names and passwords come from two places:
+.TP
+.B /etc/mail/logins
+Names for mail alone, each with a password of its own, as \-\-login writes them. A line has a name, a
+colon, and what SCRAM\-SHA\-256 keeps of a password (RFC 5803), from which nobody can read it. The line
+Klogins hash FILE names another file. It belongs to root, and others may not read it, nor may a group, unless the server
+itself runs with that group. Otherwise nobody can log in, and \-\-login puts it right. When it belongs to such a group and has the
+mode 640, every member of the group can read it, and try passwords against what is there. A name that is there has only this
+password, also when an account is called so. If that account is locked or has expired, the name cannot log in.
+.TP
+.B /etc/mail/logins.secret
+What the server answers with SCRAM\-SHA\-256 for a name that is not in the file, so that nobody learns which names are. \-\-login or the
+server makes it, with random bytes, and it stays the same. Only root can read it. A file that Klogins names has its own,
+with .secret after its name. The server reads it once. When it cannot be read or made, or others can read it, logins work all the same,
+with a secret that the server makes in its memory for as long as it runs, and the system log says so once. A line of the file of
+logins that has another number of rounds than 15000 can be told apart from an unknown name. \-\-login always writes that number.
+.TP
+.B The accounts
+Any other name is an account of this host, with its own password, on Linux and Breenix. The rules in
+/etc/pam.d/smtp, or else /etc/pam.d/other, decide on Linux, and may
+use pam_faillock(8). Root, accounts whose shell is not in /etc/shells, and those that are locked or have expired
+cannot log in. SCRAM\-SHA\-256 works only for the names in the file, since an account does not keep what it needs.
+.PP
+A wrong login gets the same answer in each case, after three seconds, and the third one ends the
+connection. A login that is broken off after the client gave its name counts as a wrong one, and its connection counts for
+three seconds more. After ten of them an address has to wait for a minute, and for twice as long after each further one, up to
+an hour. With IPv6 all addresses that have the first 64 bits in common count as one. Only names that are new there have to wait: a
+name that has logged in from the address in the last 30 days can log in as before, whatever others do there, so
+somebody at that address can find out which names those are. The server knows 10000 such pairs of a name and an address, up to
+100 of them for one name, and forgets them when it ends. A name that waits hears 454, whatever its password is, and the client can still send
+mail to this host. This host does not wait. The system log has who logged in and who was refused, but a name
+that is not known only as UNKNOWN, since it can be a password.
+.PP
+The From field of a message can name anybody, as for a client in relay\-domains.
+.SH FILTERS
+Another program can look at the mail that the server takes while its client waits, and refuse, change, or hold
+it. It speaks the milter protocol, as programs that sign mail or look for spam do. A line with X gives it a
+name and says where it is, and InputMailFilters says which ones count:
+.PP
+.nf
+    Xsign, S=inet:8891@127.0.0.1, F=T, T=S:10s;R:10s;E:5m
+    Xgrey, S=local:/run/greylist/milter.sock
+    O InputMailFilters=grey, sign
+.fi
+.TP
+.B S=PLACE
+local: or unix: and the path of a socket, inet:PORT@HOST, or inet6:PORT@HOST.
+.TP
+.B F=R, F=T
+What happens when the filter is not there, takes too long, or gives an answer that has no meaning. With R the client is
+refused, and with T told to come back later. Without F the mail passes without this filter. The log says so
+each time.
+.TP
+.B T=C:TIME;S:TIME;R:TIME;E:TIME
+How long to wait for the connection (5m), for the filter to take something (10s), for an answer (10s), and for the
+answer to a whole message (5m). A filter that says that it is still at work gets that time again, for half an
+hour in all.
+.PP
+A filter hears of the client, its greeting, the sender, each recipient that the server would take, and the
+message, one part after the other. It can refuse each of them in words of its own, or accept
+the message, or drop it. At the end it can add, change, and remove fields, give the message another body, another
+sender, and more or fewer recipients, or hold it. The next filter sees the message as the one before left it.
+All changes of a filter are made, or none. When one cannot be, because an address is wrong or nobody has it, the client hears 451,
+keeps the message, and tries again later. The system log names the filter, the address, and what is wrong. Two addresses are the same
+recipient when they have the same name, in capitals or not, and lead to the same alias, account, or address elsewhere: such a one gets
+the message once, and a filter that removes one of the two removes it. When what a filter removes is
+no recipient, the log says so. A message whose recipients a filter has removed is taken and dropped, which the log says too.
+.PP
+A filter of version 2 or later of the protocol works. One of version 2 does not hear of unknown commands, and one of version 2 or 3
+does not hear of DATA, since these versions have no word for them.
+.PP
+Each connection of a client has one connection to each filter, and the server opens it with the rights of root. The
+message is in the queue only once the last filter has taken it, and only then does its client hear that it was taken. A filter can
+name any recipient, on other hosts too.
+.PP
+A filter gets the macros that these options name for each step, and by default none. Many filters want some of
+them, such as opendkim the first two of these lines:
+.PP
+.nf
+    O Milter.macros.connect=j, _, {daemon_name}, {if_addr}
+    O Milter.macros.envfrom=i, {auth_type}, {auth_authen}
+    O Milter.macros.helo={tls_version}, {cipher}, {cipher_bits}
+    O Milter.macros.envrcpt={rcpt_mailer}, {rcpt_host}, {rcpt_addr}
+    O Milter.macros.data=i, {nrcpts}
+    O Milter.macros.eoh={msg_id}
+    O Milter.macros.eom={msg_id}, {msg_size}
+.fi
+.PP
+There are also b, f, r, s, v, {client_addr}, {client_name}, {client_port}, {client_ptr}, {client_resolve},
+{daemon_addr}, {daemon_port}, {if_name}, {mail_addr}, {mail_from}, {mail_host}, {mail_mailer}, {nbadrcpts}, and {verify}. A filter
+that names its own macros gets those, each of them once.
+.PP
+A message that a filter holds waits in the queue, with the reason, until \-Q lets it go.
+.SH TABLES OF ADDRESSES
+Three files in /etc/mail have a key and a value on each line, with blanks between them. They count when they are
+there, and are read as text, and not from the tables that makemap makes of them. A line such as
+Kmailertable hash FILE names another file, and Kvirtuser and Kgenerics do so for the other two. In a value, %1 and the like stand for
+parts of the address, and %% for a percent sign. The first line with a key counts, in capitals or not. When a
+file cannot be read, the mail that it is about waits. Mail that this command sends waits in the queue then, and its
+senders get their names when it goes.
+.TP
+.B /etc/mail/virtusertable
+Whom an address of this host stands for, before the aliases are read. A key is an address, or @ and a domain for all others there. A
+name with a plus sign finds the line with the whole name, with user++ if something follows the plus sign, with user+*,
+and with user, in this order, and then +*@ and @ with the domain. %1 is the name before the plus sign, %2 what follows
+it, and %3 that with the plus sign. The value is one address here or elsewhere, which can have a line too, or an answer
+such as error:nouser 550 No such user or error:5.7.0:550 Not here.
+.PP
+.nf
+    info@shop.example      ann
+    old+*@shop.example     ann+%2@example.org
+    joe@shop.example       error:nouser 550 Joe has left
+    @shop.example          %1%3@example.org
+.fi
+.PP
+The domains are those of this host and of the class VirtHost, which the lines C{VirtHost}NAME and F{VirtHost}FILE
+fill. The server also takes mail for the domains of that class from everybody, but not for those that are in them, and what no line of the table is about goes on to their mail
+servers. Through a line, a stranger reaches only the address that it names. A name with a percent sign, a bang, or another at sign is refused
+to a stranger when a line would send it on.
+.TP
+.B /etc/mail/mailertable
+Which way mail for another domain takes when this command or the server sends it to the mail servers of the domains. A key is a domain, or a period and a domain for all that
+are in it, and a period alone for all others. The value is a mailer and its host: smtp:, esmtp:,
+smtp8:, dsmtp:, or relay: and a host, whose MX records count unless it is in brackets, or several hosts with
+colons between them. %1 is what stands before the period of the key. A mailer has the port of its line with M, or else
+25. local:NAME gives the mail to a name of this host, and error: answers as above. A line does not let anybody send to
+that domain: relay\-domains does.
+.PP
+.nf
+    example.net            esmtp:[mail.inside.example]
+    .example.net           relay:gate.example.net
+    old.example            error:5.1.2:550 This domain is gone
+.fi
+.TP
+.B /etc/mail/genericstable
+What the senders in the header of a message are called: From, Sender, Reply\-To, Errors\-To, Disposition\-Notification\-To, and
+the same with Resent\-. An address counts when it has no domain, or one of the class G, which the lines CGNAME
+and FGFILE fill. Its line is that of the whole address, of @ and its domain, where %1 is the name, or of the name alone. With a
+plus sign in the key, %1 is what follows it. The envelope stays as it is.
+.PP
+.nf
+    ann                    ann.example@example.org
+    @inside.example        %1@example.org
+.fi
+.PP
+The lines CRNAME and FRFILE name more domains to relay for, as relay\-domains does.
 .SH ALIASES
 Each line of /etc/mail/aliases, or of /etc/aliases if that does not exist, has a name, a
 colon, and addresses with commas between them. A line that starts with a blank continues
@@ -413,8 +604,11 @@ More names of this host, one on each line.
 .B /etc/mail/sendmail.cf, /etc/mail/authinfo
 The relay, and how to sign in there. The first has the options of the mail server too.
 .TP
-.B /etc/mail/relay-domains, /etc/mail/access
+.B /etc/mail/relay-domains, /etc/mail/access, /etc/mail/logins, /etc/mail/logins.secret
 Who may send through the mail server.
+.TP
+.B /etc/mail/mailertable, /etc/mail/virtusertable, /etc/mail/genericstable
+Ways, recipients, and senders.
 .TP
 .B /var/spool/mqueue
 The queue of the mail server. When root starts the server and there is none, it is made for root
@@ -426,21 +620,25 @@ The queue of the users. It must exist, and its user must have the right to write
 files, with the text and with the envelope. When there is no room for a new envelope, the
 queue is not run, since nobody could note who has a message by then. That error is in the
 system log. A message that all have stays while its sender is still to hear of that, and the next run makes
-the report. A report can come twice when a run is ended in between. Their format is that of this command, and files
-of the original are refused.
+the report. A report can come twice when a run is ended in between. Their format is that of this command, in one of
+three versions: the second has reports that are still to be sent, and the third the reason why a message is held, or that its
+senders wait for genericstable. Files
+of the original are refused, and so are those of a newer version with lines that this one does not know: they stay as they are,
+and the log names them.
 .SH LIMITS
-Refused with an error: the modes \-ba, \-bP, and \-bt, \-qG, \-qQ, the options \-c, \-d, \-D,
-\-e, \-M, \-p, \-P, \-Q, \-s, \-T, \-U, and \-X, and all other names and letters of \-O and \-o.
+Refused with an error: the modes \-ba, \-bP, and \-bt, \-qG, the options \-c, \-d, \-D,
+\-e, \-M, \-p, \-P, \-s, \-T, \-U, and \-X, and all other names and letters of \-O and \-o.
 .PP
-The mail server has no logins (AUTH), so a client from elsewhere has to be named by its address
-or its domain. It has no ETRN, no DELIVERBY, no EXPN, no filters (milter), and no rules of
-its own: the lines of sendmail.cf with S and R do not count, nor do the tables mailertable,
-virtusertable, and genericstable. In Cw and Fw, macros, other classes, programs, and tables are left
-out. An address with a character outside ASCII is refused. In
+A login is not bound to its TLS connection (SCRAM\-SHA\-256\-PLUS), and a client cannot act for
+another user. AuthOptions and the class TrustAuthMech do not count. The mail server has no ETRN, no DELIVERBY, and no EXPN. The rewriting rules of
+sendmail.cf, which are its lines with S and R, do not count: the tables above say what can be changed. In the lines
+with C and F, macros, other classes, programs, and tables are left out. A table of another kind than a file, such
+as ldap, is not read, and the mail that it is about waits. No macro has the certificate of a client. An address with a character outside ASCII is refused. In
 /etc/mail/access, a recipient with DISCARD loses the message, and the others get it.
 .PP
 The host in DS is called itself, and never a mail exchanger of its domain.
-Addresses in the message's own fields get a domain and are otherwise sent as written.
+Addresses in the message's own fields get a domain, and those of senders what genericstable says, and are
+otherwise sent as written.
 .PP
 A message waits for five days unless an option says otherwise, and then the sender gets it back. A report that
 cannot be delivered goes to postmaster, or to root when nobody has that name. If root
@@ -448,6 +646,9 @@ refuses it too, the message is tried until that time is over and then dropped, w
 system log says. An alias that leads to more recipients than fit in an envelope of 8 MiB is
 refused, with a report to the sender.
 .PP
+A filter can answer with 1 MiB at a time, and with 1 MiB of changes in all besides the body, which can be as large as a message.
+All filters of a message have 4 MiB of changes together. The macros of one step fill at most 256 KiB. A filter that goes beyond
+this counts as one that failed.
 Headers may occupy 64 KiB. Header lines hold up to 998 bytes. Body lines split at 998 bytes.
 A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes
 each.

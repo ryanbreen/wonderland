@@ -194,6 +194,45 @@ fn the_queue_gets_what_it_must_know() {
     std::fs::remove_dir_all(queue).unwrap();
 }
 
+/// A program can hand over its mail while nobody can read what its senders are called.
+#[test]
+fn a_table_that_cannot_be_read_keeps_no_mail_out() {
+    let folder = std::env::temp_dir().join(format!("sendmail-table-{}", std::process::id()));
+    let queue = folder.join("queue");
+    std::fs::create_dir_all(&queue).unwrap();
+    let cf = folder.join("cf");
+    std::fs::write(&cf, format!("Kgenerics hash {}/senders\n", folder.display())).unwrap();
+    for (args, text, line, from) in [
+        (&["-f", "ann"][..], "To: bob\n\nbody\n", "a", "\nFrom: ann\n"),
+        (&["-f", "ann", "-F", "Ann B"], "To: bob\n\nbody\n", "a", "\nFrom: Ann B <ann>\n"),
+        (&["-G", "-f", "ann"], "To: bob\n\nbody\n", "f", "\nFrom: ann\n"),
+        (&["-G"], "From: ann\nTo: bob\n\nbody\n", "n", "\nFrom: ann\n"),
+        (&["-odq"], "From: ann\nTo: bob\n\nbody\n", "a", "\nFrom: ann\n"),
+    ] {
+        let cf = format!("-C{}", cf.display());
+        let mut child = sendmail(&queue, 9, &[&cf[..], "-i"])
+            // It is not asked before the table is.
+            .env("SMTPHOST", "192.0.2.1")
+            .args(args)
+            .arg("one@example.invalid")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(0), "{args:?}");
+        let mut found = [String::new(), String::new()];
+        for file in std::fs::read_dir(&queue).unwrap() {
+            let path = file.unwrap().path();
+            let is_message = path.file_name().unwrap().to_string_lossy().starts_with("df");
+            found[usize::from(is_message)] = std::fs::read_to_string(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+        }
+        assert!(found[0].contains(&format!("\nG{line}\n")), "{args:?}: {}", found[0]);
+        assert!(found[1].contains(from) && found[1].contains("\nTo: bob\n"), "{args:?}: {}", found[1]);
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// Without room for the new envelope every run would send the message again.
 #[test]
 fn a_queue_that_cannot_be_written_sends_nothing() {

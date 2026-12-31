@@ -1,7 +1,10 @@
 //! The connection of a client, with TLS or without, and what it may send: a line of a command,
 //! and a message up to the period that ends it.
 use crate::message::is_field;
-use bu_tls::server::{Failure, Server, Site, Sites};
+use bu_tls::{
+    server::{Failure, Server, Site, Sites},
+    Version,
+};
 use std::{
     io::{self, BufRead, Read, Write},
     os::fd::{AsFd, BorrowedFd},
@@ -53,6 +56,17 @@ impl Link {
 
     pub fn is_secure(&self) -> bool {
         self.tls.is_some()
+    }
+
+    /// The version of TLS, and the suite.
+    pub fn agreed(&self) -> Option<(&'static str, &'static str)> {
+        let agreed = &self.tls.as_ref()?.0.agreed;
+        let version = match agreed.version? {
+            Version::Tls13 => "TLSv1.3",
+            Version::Tls12 => "TLSv1.2",
+            _ => return None,
+        };
+        Some((version, agreed.suite()?))
     }
 
     /// Whether the client said more than what was read.

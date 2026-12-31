@@ -339,7 +339,8 @@ Some of these commands are big programs in their own right:
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
   follows aliases and `.forward` files, and sends the rest to a relay, which it signs in to
   over TLS, or straight to the mail servers of each domain. It is a mail server too, with TLS,
-  limits, a queue, and reports. It relays for nobody unless you say so.
+  logins, filters (milter), tables of addresses, limits, a queue, and reports. It relays for
+  nobody unless you say so.
 - **`mail`** sends messages through `sendmail`, and reads the ones that came. It attaches
   files and saves the ones it gets, and shows HTML and text in any character set. A message cannot
   drive your terminal, because its control characters are shown as text. **`at`** and
@@ -468,7 +469,6 @@ either, it isn't here.
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only, and readers for smart cards not on Breenix. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only, and readers for smart cards not on Breenix. |
 | [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`sendmail`](docs/commands/sendmail.md) | Logins of clients at its mail server (`AUTH`), filters (milter), and what the rules and tables of `sendmail.cf` can change, other than `/etc/mail/access`. |
 | [`socat`](docs/commands/socat.md) | DTLS, which is TLS for UDP, POSIX message queues, editing a line as you type it (`READLINE`), and a SOCKS5 listener. |
 | [`nc`](docs/commands/nc.md) | TCP MD5 signatures (`-S`). |
 | [`tcpdump`](docs/commands/tcpdump.md) | The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). |
