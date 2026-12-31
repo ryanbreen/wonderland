@@ -4,14 +4,14 @@
 
 Run programs in windows that stay when the terminal goes away.
 
-Compared with **GNU screen 4.9.1**, the version in Debian 13, in 51 of its [54 test cases](../../userland/screen/suite).
+Compared with **GNU screen 4.9.1**, the version in Debian 13, in 54 of its [57 test cases](../../userland/screen/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** Windows for a serial line, and encodings other than UTF-8 and ISO 8859-1. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Copy mode](#copy-mode) · [Commands](#commands) · [Strings](#strings) · [Programs in windows](#programs-in-windows) · [Files](#files-1) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Copy mode](#copy-mode) · [Commands](#commands) · [Strings](#strings) · [Programs in windows](#programs-in-windows) · [Serial lines](#serial-lines) · [Files](#files-1) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -360,8 +360,11 @@ A line begins with the name of a command. Words have blanks between them, and qu
 - **`scrollback LINES`**, **`defscrollback LINES`**\
   Keep so many lines that scrolled away.
 
-- **`encoding NAME [NAME]`**, **`utf8 [on|off]`**, **`defencoding NAME`**, **`defutf8 on|off`**\
-  Say how the program writes characters: UTF-8 or ISO8859-1.
+- **`encoding NAME [NAME]`**, **`utf8 [on|off] [on|off]`**, **`defencoding NAME`**, **`defutf8 on|off`**\
+  Say how the program writes characters. A second name is for the terminal of the display, which otherwise has the encoding of its locale. The names are UTF-8, ISO8859-1 to ISO8859-10, ISO8859-15, eucJP, SJIS, jis, eucKR, eucCN, Big5, GBK, KOI8-R, KOI8-U, and CP1251. Capitals, `-` and `_` do not matter in them. In a configuration file, the second name is for the terminal that the session starts on. Lines and boxes that the encoding of a terminal does not have as single bytes are drawn with its line-drawing set. New windows have the encoding of the terminal that started the session, or that of defencoding.
+
+- **`break [NUMBER]`**, **`pow_break [NUMBER]`**, **`breaktype [TYPE]`**, **`defbreaktype [TYPE]`**\
+  Send a break on a serial line: 0.25 seconds for each number, and 15 seconds at most. `pow_break` opens the line anew before that. The types are tcsendbreak, TIOCSBRK, and TCSBRK. See [Serial lines](#serial-lines).
 
 - **`writelock [on|off|auto]`**, **`dynamictitle on|off`**, **`hstatus STRING`**, **`slowpaste MILLISECONDS`**\
   Let only one user type, keep programs from naming the window, set its own part of the status line, or wait between characters that are pasted.
@@ -509,6 +512,31 @@ In the flags, \* is the window that is shown, `-` the one before it, @ one with 
 
 A new window takes the settings of [stty(1)](stty.md), such as the key that erases, from the terminal that shows the session. Without one it has the usual ones.
 
+## Serial lines
+
+Where the program would be, the name of a device below `/dev`, such as `/dev/ttyUSB0`, opens a window for that line. What is typed goes to the line, and what comes from it is shown. The line is for screen alone until the window closes. When the other side hangs up, the window ends as if its program had. The word after the name sets the line, with commas and no spaces, as in `115200,cs8,-parenb`:
+
+- **`NUMBER`**\
+  The speed, 9600 if there is none.
+
+- **`cs7`**, **`cs8`**\
+  Characters of 7 or 8 bits, 8 if nothing is said.
+
+- **`cstopb`**, **`parenb`**, **`parodd`**\
+  Two stop bits, a parity bit, and an odd parity.
+
+- **`ixon`**, **`ixoff`**\
+  Ctrl-s and Ctrl-q stop and start what is sent, or what is received.
+
+- **`istrip`**\
+  Clear the eighth bit of what comes.
+
+Each but the speed can have a `-` before it, which turns it off. A word that is none of these is passed over.
+
+info shows the signals of the modem at the line: RTS, CTS, DTR, DSR, CD, and RI, with ! before one that is not there. They are in braces if the line is used without a modem, as it is here, and CTS and CD are in parentheses if the system looks after them. NO-TTY? stands for a line that has no signals.
+
+A break of any type begins once all that was typed before it is sent. When a window ends, what was typed there still goes out while the line takes it, and what the line does not take for a second is thrown away. `pow_break` throws it away at once. All this, and opening a line, holds up no other window. A new window for a line that is still being closed waits for that, and a message says so after a second. A line keeps its settings when its window ends.
+
 ## Files
 
 - **`/etc/screenrc`**, **`~/.screenrc`**\
@@ -535,7 +563,7 @@ A new window takes the settings of [stty(1)](stty.md), such as the key that eras
   The type of the terminal, the program for windows, the folder of the configuration, and the time zone of clocks.
 
 - **`LC_ALL`**, **`LC_CTYPE`**, **`LANG`**\
-  Whether the terminal shows UTF-8.
+  The encoding of the terminal: that of the locale if it is installed, or else the one that its name ends with. A locale that is only called UTF-8, as on macOS, has that.
 
 - **`LOCKPRG`**\
   The program that locks the terminal. It opens it again by ending without an error. One that fails at once is replaced by the key that is typed twice, and one that fails later runs again.
@@ -564,11 +592,11 @@ ESC P *STRING* ESC \\ goes to the outer terminal as it is, from each window that
 
 ## Limits
 
-Windows are for programs. A serial line, such as `/dev/ttyUSB0`, and //telnet are refused, and so break, breaktype, and defbreaktype have nothing to act on.
+There are no windows for //telnet, as in Debian.
 
 These commands take only the setting in brackets and say so for another one: allpartial and partial (off), autonuke (on), c1 and gr (off), cjkwidth (off), compacthist (off), console (off), nethack (off), nonblock (on), obuflimit, pastefont (off), printcmd (none), setsid (on), su, zmodem (off), and charset. The same is true of those with def before their names.
 
-The encodings are UTF-8 and ISO8859-1, and no others. No window is entered in the list of logins, and so there is no command login.
+A character that the encoding of a program or a terminal does not have becomes ?, and bytes that are no character are shown as such a sign too. info names the encoding, but not the sets of characters that the program chose by escape sequences. No window is entered in the list of logins, and so there is no command login.
 
 Pictures as sixels and links are not passed on. A character can have up to 6 marks on it. A program that does not read its input gets no more once 64 MiB wait for it. The filter of exec shows what is typed to it when its input is the terminal.
 

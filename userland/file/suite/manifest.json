@@ -201,6 +201,15 @@
     {"id": "kinds-system-apple", "argv": ["--apple", "mine.ttf", "two.ttc", "two.otc"], "source": "gnu", "fixture": "system-kinds"},
     {"id": "kinds-text", "argv": ["-f", "LIST"], "source": "gnu", "fixture": "text-kinds"},
     {"id": "kinds-text-mime", "argv": ["-i", "-f", "LIST"], "source": "gnu", "fixture": "text-kinds"},
-    {"id": "kinds-text-extension", "argv": ["--extension", "-f", "LIST"], "source": "gnu", "fixture": "text-kinds"}
+    {"id": "kinds-text-extension", "argv": ["--extension", "-f", "LIST"], "source": "gnu", "fixture": "text-kinds"},
+    {"id": "kinds-old", "argv": ["-f", "LIST"], "source": "gnu", "fixture": "old-formats"},
+    {"id": "kinds-old-mime", "argv": ["-i", "-f", "LIST"], "source": "gnu", "fixture": "old-formats"},
+    {"id": "kinds-old-extension", "argv": ["--extension", "-f", "LIST"], "source": "gnu", "fixture": "old-formats"},
+    {"id": "kinds-old-apple", "argv": ["--apple", "-f", "LIST"], "source": "gnu", "fixture": "old-formats"},
+    {"id": "own-old", "argv": ["-f", "LIST"], "source": "manual", "fixture": "own-old-formats"},
+    {"id": "own-old-mime", "argv": ["-i", "-f", "LIST"], "source": "manual", "fixture": "own-old-formats"},
+    {"id": "own-old-extension", "argv": ["--extension", "-f", "LIST"], "source": "manual", "fixture": "own-old-formats"},
+    {"id": "own-old-apple", "argv": ["--apple", "-f", "LIST"], "source": "manual", "fixture": "own-old-formats"},
+    {"id": "exclude-simh", "argv": ["-e", "simh", "simh-512"], "source": "gnu", "fixture": "old-formats"}
   ]
 }

@@ -1,6 +1,6 @@
 //! How far back lookbehinds start. What they refer to and call can stand anywhere in the
 //! pattern, so that this comes after all of it is read.
-use super::{run, Atom, Branches, Condition, Error::Syntax, Look, Piece, Result};
+use super::{run, run::Way, Atom, Behind, Branches, Condition, Error::Syntax, Look, Piece, Result};
 use bu_bytes::Charset;
 
 /// The least and the greatest number of characters that something matches, if a lookbehind
@@ -16,16 +16,19 @@ struct Widths<'a> {
     charset: Charset,
     /// Whether groups can have the same number. Then no reference has a width.
     reset: bool,
+    /// Whether one without a greatest length is fine.
+    any: bool,
 }
 
 /// Measure every lookbehind of a pattern.
-pub fn measure(branches: &Branches, groups: usize, charset: Charset, reset: bool) -> Result<()> {
+pub fn measure(branches: &Branches, groups: usize, charset: Charset, reset: bool, any: bool) -> Result<()> {
     let mut widths = Widths {
         groups: vec![None; groups + 1],
         known: vec![None; groups + 1],
         open: vec![false; groups + 1],
         charset,
         reset,
+        any,
     };
     run::list(branches, &mut widths.groups);
     widths.looks(branches)
@@ -66,23 +69,29 @@ impl<'a> Widths<'a> {
         if let Some(behind) = &look.behind {
             let widths = look.branches.iter().map(|seq| self.branch(seq));
             let widths = widths.collect::<Result<_>>()?;
-            behind.set(widths).expect("each is measured once");
+            assert!(behind.set(widths).is_ok(), "each is measured once");
         }
         self.looks(&look.branches)
     }
-    fn branch(&mut self, seq: &'a [Piece]) -> Result<(usize, usize)> {
+    fn branch(&mut self, seq: &'a [Piece]) -> Result<Behind> {
         if self.charset == Charset::Utf8 && has_byte(seq) {
             return Err(Syntax(
                 "\\C is not allowed in a lookbehind assertion in UTF-8 mode",
             ));
         }
         let width = self.sequence(seq);
+        if self.any && width.is_none_or(|(least, most)| least != most) {
+            return Ok(match width {
+                Some((least, most)) => Behind::Within(least, most),
+                None => Behind::Nearest(Way::new(seq)),
+            });
+        }
         match width.ok_or(Syntax("length of lookbehind assertion is not limited"))? {
             (least, most) if least != most && most > 255 => Err(Syntax(
                 "branch too long in variable-length lookbehind assertion",
             )),
             (_, 65536..) => Err(Syntax("lookbehind assertion is too long")),
-            width => Ok(width),
+            (least, most) => Ok(Behind::Within(least, most)),
         }
     }
     /// The width of the group with a number, or none for a group that contains itself.

@@ -2,6 +2,7 @@
 use crate::builtins::Native;
 use crate::operate::{fail, told, Result};
 use crate::value::Value;
+use bu_num::special;
 
 pub fn argument(value: &Value) -> Result<f64> {
     match value.number() {
@@ -58,6 +59,21 @@ pub const FUNCTIONS: &[(&str, usize, Native)] = &[
     one!("asinh", f64::asinh),
     one!("acosh", f64::acosh),
     one!("atanh", f64::atanh),
+    one!("erf", special::erf),
+    one!("erfc", special::erfc),
+    one!("gamma", |number| special::log_gamma(number).0),
+    one!("lgamma", |number| special::log_gamma(number).0),
+    one!("tgamma", special::gamma),
+    ("lgamma_r", 0, |_, value, _| {
+        let (log, sign) = special::log_gamma(argument(&value)?);
+        Ok(vec![log.into(), f64::from(sign).into()].into())
+    }),
+    one!("j0", |number| special::bessel_j(0, number)),
+    one!("j1", |number| special::bessel_j(1, number)),
+    one!("y0", |number| special::bessel_y(0, number)),
+    one!("y1", |number| special::bessel_y(1, number)),
+    two!("jn", |order, number| special::bessel_j(order as i32, number)),
+    two!("yn", |order, number| special::bessel_y(order as i32, number)),
     one!("logb", |number| match number {
         0.0 => f64::NEG_INFINITY,
         _ if !number.is_finite() => number.abs(),
