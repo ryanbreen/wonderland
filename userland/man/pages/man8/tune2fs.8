@@ -66,7 +66,7 @@ Without a unit, N counts days. 0 turns that off.
 .TP
 .BI \-I " BYTES"
 Make every inode this large, a power of 2 up to the size of a block, which makes room for more
-attributes and for exact times. The disk must not be mounted, and inodes never become smaller. When
+attributes and for exact times, also on a disk with flex_bg. The disk must not be mounted, and inodes never become smaller. When
 there is no room for that, nothing is changed.
 .TP
 .B \-j

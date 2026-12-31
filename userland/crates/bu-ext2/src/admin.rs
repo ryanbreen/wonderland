@@ -394,7 +394,8 @@ fn in_use(name: &str, path: &OsStr, e: Error, out: &mut impl Write) -> Error {
             text.extend_from_slice(b"MMP block magic is bad. Try to fix it by running:\n");
             text.extend(named_path("e2fsck -f ", path));
         }
-        _ => return open_failure(name, (path, None), e, out),
+        None => return open_failure(name, (path, None), e, out),
+        _ => text.extend_from_slice(b"Couldn't find valid filesystem superblock.\n"),
     }
     reported(text, 1)
 }

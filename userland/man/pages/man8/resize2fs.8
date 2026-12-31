@@ -67,6 +67,7 @@ e2fsck puts one of them into lost+found with the files in it.
 .SH LIMITS
 The option \-d is refused, and so is a filesystem whose files share blocks
 (shared_blocks), until e2fsck \-E unshare_blocks has given each its own.
+A filesystem with clusters (bigalloc) changes its size without \-f, which the original asks for.
 With \-b or \-s it must not be mounted. With stable_inodes, it does not get so small that
 files would need other inodes.
 .PP

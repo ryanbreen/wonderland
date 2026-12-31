@@ -2112,8 +2112,10 @@ impl Volume<'_> {
         Ok(0)
     }
     fn inner_values(&mut self, n: usize, inode: &mut [u8], at: usize) -> Result<usize> {
+        // A list may have been empty before, which is no fault.
+        let some = long(inode, at + 4) != 0;
         let (values, blocks, _) = self.check_values(n, inode, at + 4, at + 4, true)?;
-        if long(inode, at + 4) == 0 {
+        if some && long(inode, at + 4) == 0 {
             inode[at..].fill(0);
         }
         self.uses(&values);

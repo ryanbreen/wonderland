@@ -101,8 +101,10 @@ impl Volume<'_> {
                         .chunks_exact_mut(bytes)
                         .enumerate()
                     {
-                        if inode.iter().any(|&b| b != 0) {
-                            changed |= act(self, g * ipg + first + k + 1, inode)?;
+                        let n = g * ipg + first + k + 1;
+                        // Those that are reserved have checksums also when they are empty.
+                        if n < self.first_inode() || inode.iter().any(|&b| b != 0) {
+                            changed |= act(self, n, inode)?;
                         }
                     }
                     if changed {
@@ -219,6 +221,9 @@ impl Editor<'_> {
         let mut found = Found::default();
         let wrong = |n: usize| refuse(format!("inode {n} is damaged: run e2fsck first"));
         self.v.each_inode(|v, n, inode| {
+            if inode.iter().all(|&b| b == 0) {
+                return Ok(false);
+            }
             if old.check_inode(n, inode).is_err() {
                 return wrong(n).map(|()| false);
             }

@@ -380,22 +380,19 @@
       }
     },
     {
-      "id": "ext4-refused",
+      "id": "ext4-inline",
       "argv": [
         "-w",
         "-f",
         "-",
         "disk"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "ext4",
       "env": {
         "E2FSPROGS_FAKE_TIME": "1700000000",
         "TZ": "UTC"
-      },
-      "tree": [
-        "disk"
-      ]
+      }
     },
     {"id": "ext4-edit", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]},
     {"id": "undelete", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]},
@@ -403,6 +400,7 @@
     {"id": "log", "argv": ["-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "older-log", "argv": ["-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "index", "argv": ["-f", "-", "disk"], "source": "gnu", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
-    {"id": "failed-edits", "argv": ["-w", "-f", "-", "disk"], "source": "manual", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]}
+    {"id": "failed-edits", "argv": ["-w", "-f", "-", "disk"], "source": "manual", "fixture": "plain", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}, "tree": ["disk"]},
+    {"id": "clusters", "argv": ["-w", "-f", "-", "disk"], "source": "gnu", "fixture": "clusters", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
   ]
 }
