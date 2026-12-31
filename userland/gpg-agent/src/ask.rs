@@ -309,7 +309,11 @@ impl Agent {
             let id = pin.child.0.id();
             if let Some(talk) = &mut client.talk {
                 let line = format!("PINENTRY_LAUNCHED {id} {flavor} {version} {place}");
-                talk.inquire(line.trim_end(), 100)?;
+                // It is only told, so a client that does not know this may say so.
+                match talk.inquire(line.trim_end(), 100) {
+                    Err(e) if e.code & 0xffff == fault::READ => return Err(e),
+                    _ => {}
+                }
             }
         }
         Ok(pin)

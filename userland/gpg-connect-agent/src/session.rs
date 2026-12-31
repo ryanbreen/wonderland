@@ -282,6 +282,12 @@ impl<'a> Session<'a> {
                 }
                 b"INQUIRE" => {
                     let question = line[b"INQUIRE".len()..].trim_ascii_start().to_vec();
+                    // Only told: somebody is asked now, and there is nothing to answer.
+                    if first(&question).0 == b"PINENTRY_LAUNCHED" {
+                        let done = self.server.to.write_all(b"END\n");
+                        done.map_err(|e| file_error(&e))?;
+                        continue;
+                    }
                     if shows {
                         self.con.line(line);
                     }
