@@ -174,6 +174,7 @@ impl Show {
             0x888e => self.eapol(p)?,
             0x88cc => self.lldp(p)?,
             0x88f7 => self.ptp(p)?,
+            0x00fe => self.iso(p)?,
             0x9000 => self.loopback(p)?,
             _ => return Ok(false),
         }
@@ -247,6 +248,11 @@ impl Show {
             (0x06, 0x06, 3) => {
                 self.behind(size);
                 self.ipv4(inner).map(|()| true)
+            }
+            // The number of the protocol follows, also where LLC says that it has none (RFC 1142, section 8.4).
+            (0xfe, 0xfe, 3) => {
+                self.behind(size);
+                self.iso(inner).map(|()| true)
             }
             _ => Ok(self.llc_unknown(p, frame, dsap, ssap, control)),
         }
@@ -397,7 +403,7 @@ impl Show {
             24 | 28 | 30 => "IPv6",
             _ => "Unknown",
         };
-        let decoded = matches!(family, 2 | 24 | 28 | 30);
+        let decoded = matches!(family, 2 | 7 | 24 | 28 | 30);
         if self.opt.ether || !decoded {
             if self.opt.quiet {
                 say!(
@@ -417,6 +423,7 @@ impl Show {
         match family {
             2 => self.ipv4(rest)?,
             24 | 28 | 30 => self.ipv6(rest)?,
+            7 => self.iso(rest)?,
             _ => self.undecoded(rest),
         }
         Ok(4)

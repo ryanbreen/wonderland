@@ -13,6 +13,7 @@ mod esp;
 mod icmp;
 mod ip;
 mod isakmp;
+mod isis;
 mod l2tp;
 mod lan;
 mod ldp;
