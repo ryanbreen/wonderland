@@ -852,7 +852,7 @@ refuses one that is there already, \fB<nowait>\fR with \fB<buffer>\fR waits for 
 which \fB:let mapleader\fR sets.
 .TP
 .B :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
-Change or show an option. :set shows the ones that were changed, and \fB:set all\fR shows all. :setl and :setg set
+Change or show an option. :set shows the ones that were changed, \fB:set all\fR shows all, and \fB:set all&\fR gives them their usual values. :setl and :setg set
 the values that WINDOWS AND BUFFERS explains.
 .TP
 .B :find NAME, :sf NAME, :tabf NAME
@@ -1549,9 +1549,9 @@ endif
 .IP \(bu 2
 In COMPARING TEXTS, the changes of three or more texts can be split at other lines than in Vim where they touch each other, and \fBlinematch\fR chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
 .IP \(bu 2
-What is missing of the script language is in the LIMITS of vimscript(5), among it Vim9 script and other languages.
+What is missing of the script language is in the LIMITS of vimscript(5), among it other languages.
 .IP \(bu 2
-A plug-in that needs Vim9 script does not work, or not all of it. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+A plug-in that needs menus or the preview window does not work, or not all of it. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2

@@ -9,6 +9,7 @@ mod lock;
 mod loops;
 mod many;
 mod system;
+mod tables;
 pub mod tags;
 mod target;
 mod window;
@@ -21,7 +22,7 @@ pub use target::{
     image, image_file, image_in_use, image_shared, in_use, is_behind_loop, is_divided, mount_point,
     need_devices, refuse_in_use, reread, sector, size, update, Refused, Use,
 };
-pub use window::Window;
+pub use window::{Source, Window};
 #[derive(Clone, Debug)]
 pub struct Signature {
     pub kind: &'static str,
@@ -47,18 +48,24 @@ pub struct Signature {
 const FLOPPY: u64 = 1440 << 10;
 
 /// The types `probe` can identify, in the order it looks for them.
-pub const KINDS: [&str; 44] = [
+pub const KINDS: [&str; 52] = [
     "crypto_LUKS",
     "linux_raid_member",
     "ddf_raid_member",
+    "isw_raid_member",
+    "promise_fasttrack_raid_member",
     "bcache",
     "bcachefs",
+    "ceph_bluestore",
     "drbd",
     "LVM2_member",
+    "DM_snapshot_cow",
     "DM_verity_hash",
     "ubi",
     "vdo",
+    "BitLocker",
     "vfat",
+    "swsuspend",
     "swap",
     "xfs",
     "xfs_external_log",
@@ -67,6 +74,7 @@ pub const KINDS: [&str; 44] = [
     "ext2",
     "jbd",
     "reiserfs",
+    "reiser4",
     "jfs",
     "udf",
     "iso9660",
@@ -81,6 +89,7 @@ pub const KINDS: [&str; 44] = [
     "minix",
     "gfs2",
     "ocfs2",
+    "oracleasm",
     "squashfs",
     "squashfs3",
     "btrfs",
@@ -98,9 +107,11 @@ impl Signature {
     /// filesystem, raid, crypto, or other.
     pub fn usage(&self) -> &'static str {
         match self.kind {
-            "crypto_LUKS" | "DM_verity_hash" => "crypto",
-            "linux_raid_member" | "ddf_raid_member" | "LVM2_member" | "drbd" | "ubi" => "raid",
-            "swap" | "jbd" | "bcache" | "vdo" | "xfs_external_log" => "other",
+            "crypto_LUKS" | "DM_verity_hash" | "BitLocker" => "crypto",
+            "linux_raid_member" | "ddf_raid_member" | "isw_raid_member" | "LVM2_member" | "drbd"
+            | "promise_fasttrack_raid_member" | "ubi" => "raid",
+            "swap" | "swsuspend" | "jbd" | "bcache" | "vdo" | "xfs_external_log" | "ceph_bluestore"
+            | "DM_snapshot_cow" => "other",
             _ => "filesystem",
         }
     }
@@ -133,7 +144,7 @@ fn signature(kind: &'static str, offset: u64, bytes: &[u8]) -> Signature {
         version: String::new(),
         block: 0,
         blocks: 0,
-        partition: matches!(kind, "dos" | "gpt" | "PMBR" | "mac"),
+        partition: tables::ORDER.contains(&kind),
         damaged: false,
         tags: Vec::new(),
     }
@@ -270,11 +281,22 @@ fn root_label(f: &mut (impl Read + Seek), b: &[u8], size: u64) -> io::Result<Opt
     Ok(None)
 }
 /// A version 1 swap area: the header after 1024 bytes of boot code, and the
-/// signature in the last ten bytes of the first page, whatever its size.
+/// signature in the last ten bytes of the first page, whatever its size. While
+/// the memory of a system that sleeps is in it, it has another signature.
 fn swap(b: &[u8]) -> Option<Signature> {
-    let page = [4096, 8192, 16384, 32768, 65536]
-        .into_iter()
-        .find(|&page| b.get(page - 10..page) == Some(b"SWAPSPACE2"))?;
+    const MARKS: [&str; 5] = ["SWAPSPACE2", "S1SUSPEND", "S2SUSPEND", "ULSUSPEND", "LINHIB0001"];
+    let (page, mark) = [4096, 8192, 16384, 32768, 65536].into_iter().find_map(|page| {
+        let end = b.get(page - 10..page)?;
+        let mark = MARKS.into_iter().find(|mark| end.starts_with(mark.as_bytes()))?;
+        Some((page, mark))
+    })?;
+    if mark != MARKS[0] {
+        let mut s = signature("swsuspend", page as u64 - 10, mark.as_bytes());
+        s.tag("LABEL", label(&b[1052..1068]));
+        s.id(uuid(&b[1036..], false));
+        s.version(mark.to_ascii_lowercase());
+        return Some(s);
+    }
     // The computer that made it has its own order of bytes.
     let big = b[1024..1028] == [0, 0, 0, 1];
     if !big && u32at(b, 1024) != 1 {
@@ -300,7 +322,7 @@ fn swap(b: &[u8]) -> Option<Signature> {
 /// one does not count, and where two contradict each other, neither does. On
 /// what is no larger than a floppy disk, the first in the order of KINDS does.
 pub fn identify_as(
-    f: &mut (impl Read + Seek),
+    f: &mut impl Source,
     wanted: impl Fn(&Signature) -> bool,
 ) -> io::Result<Vec<Signature>> {
     let mut found = probe(f)?;
@@ -316,10 +338,10 @@ pub fn identify_as(
     if has(&found, "ntfs") || has(&found, "exfat") {
         found.retain(|s| s.kind != "dos");
     }
-    // The map of an old Mac beside another table is for the few that look for it, as on a disc
-    // that every computer starts from.
-    if found.iter().any(|s| s.partition && s.kind != "mac") {
-        found.retain(|s| s.kind != "mac");
+    // One table counts. The map of an old Mac beside another one is for the few that look for
+    // it, as on a disc that every computer starts from.
+    if let Some(kind) = tables::ORDER.into_iter().find(|kind| has(&found, kind)) {
+        found.retain(|s| !s.partition || s.kind == kind);
     }
     found.retain(|s| s.partition || wanted(s));
     // The data in an encrypted volume, or in a member of an array, starts
@@ -342,13 +364,13 @@ pub fn identify_as(
 }
 
 /// What a device holds, whatever its kind.
-pub fn identify(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
+pub fn identify(f: &mut impl Source) -> io::Result<Vec<Signature>> {
     identify_as(f, |_| true)
 }
 
 /// Find every signature. This reads the first 80 KiB, labels where the header
 /// says they are, and the places of backups and of headers at the end.
-pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
+pub fn probe(f: &mut impl Source) -> io::Result<Vec<Signature>> {
     let size = f.seek(SeekFrom::End(0))?;
     f.rewind()?;
     let mut b = vec![0; size.min(81920) as usize];
@@ -422,6 +444,11 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
     if whole {
         out.extend(formats::find(f, &b, size)?);
         out.extend(foreign::find(f, &b, size)?);
+        // These controllers have whole disks. At the end of one, the mark is also in the
+        // last partition, whose file system it says nothing about.
+        if !f.is_partition() {
+            out.extend(many::makers(f, size)?);
+        }
     }
     let rank = |s: &Signature| KINDS.iter().position(|kind| *kind == s.kind);
     out.sort_by_key(rank);
@@ -468,6 +495,11 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
     if b.starts_with(b"ER") && matches!(b.get(block..block + 2), Some(b"PM" | b"TS")) && block > 0 {
         out.push(signature("mac", 0, b"ER"));
     }
+    for s in tables::find(&b, size) {
+        let later = |o: &Signature| tables::rank(o.kind) > tables::rank(s.kind);
+        let at = out.iter().position(|o| o.partition && later(o)).unwrap_or(out.len());
+        out.insert(at, s);
+    }
     if out.iter().any(fills_the_start) {
         out.retain(|s| !by_chance(s));
     }
@@ -485,8 +517,8 @@ fn by_chance(s: &Signature) -> bool {
 /// leaves the start to others, as btrfs does, and there both can be real. A type that is damaged
 /// itself speaks against no other.
 fn fills_the_start(s: &Signature) -> bool {
-    let table = matches!(s.kind, "dos" | "PMBR");
-    !s.damaged && !by_chance(s) && !table && (s.offset < 2048 || s.kind == "swap")
+    let table = s.partition && !matches!(s.kind, "gpt" | "mac");
+    !s.damaged && !by_chance(s) && !table && (s.offset < 2048 || matches!(s.kind, "swap" | "swsuspend"))
 }
 pub fn erase(f: &mut (impl Read + Write + Seek), s: &Signature) -> io::Result<()> {
     f.seek(SeekFrom::Start(s.offset))?;

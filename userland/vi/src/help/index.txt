@@ -272,6 +272,21 @@ KEYS                                                            *normal-index*
 |expr-[]| |expr-(| |expr-->|
         An item, part of a text, a list, or a blob, a key of a dictionary, a
         call, and a call with A as the first argument.
+|bool| |number| |float| |string| |blob| |any| |func| |job| |channel|
+|list<TYPE>| |dict<TYPE>| |func(TYPE| |?TYPE| |...list<TYPE>):TYPE|
+|object<NAME>|
+        The types, and those of classes, interfaces, enums, and type aliases
+        by their names.
+|:def| |NAME=VALUE| |...NAME:list<TYPE>):TYPE| |:enddef|
+        Make a function.
+|(a| |b)=>EXPRESSION| |(a:number):string=>{COMMANDS}|
+        A function without a name.
+|LIST->NAME(ARGUMENTS)| |LIST->((l)=>EXPRESSION)()|
+        A call with the value as the first argument.
+|:exp| |:export| |var| |final| |const| |class| |interface| |enum| |type|
+        Let other files see a name.
+|:class| |NAME]| |:endclass|
+        Make a class.
 
 ==============================================================================
 COMMANDS                                                        *ex-cmd-index*
@@ -582,3 +597,22 @@ COMMANDS                                                        *ex-cmd-index*
 |:san| |:sandbox|
         Run a command that shows nothing, one that cannot write a file or run
         a program, and type keys.
+|:vim9s| |:vim9script| |:vim9| |:vim9cmd|
+        Start a file of this language, run one command in it from elsewhere,
+        and run one in the older language.
+|:var| |:final|
+        Make a variable, one that always has the same list or other value, and
+        one whose value cannot change either.
+|:imp| |:import|
+        Read a file once, and have what it exports as NAME.ITEM.
+|:interface| |:endinterface|
+        Say which variables and functions a class that implements it has to
+        have.
+|:enum| |:endenum|
+        Make a type with a few values, each with the variables name and
+        ordinal, and with others and functions as in a class.
+|:type|
+        Give a type a name.
+|:defc| |:defcompile| |:disa| |:disassemble|
+        Make functions that no call made yet, to see their errors, and show
+        the steps of one with the lines that they come from.

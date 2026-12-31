@@ -1435,9 +1435,9 @@ File names
 
                                                                   *:set* *:se*
 :set OPTION, :set noOPTION, :set OPTION=VALUE, :set OPTION?
-    Change or show an option. :set shows the ones that were changed, and :set
-    all shows all. :setl and :setg set the values that
-    |vi-windows-and-buffers| explains.
+    Change or show an option. :set shows the ones that were changed, :set all
+    shows all, and :set all& gives them their usual values. :setl and :setg
+    set the values that |vi-windows-and-buffers| explains.
 
                               *:find* *:fin* *:sf* *:sfind* *:tabf* *:tabfind*
 :find NAME, :sf NAME, :tabf NAME
@@ -2771,11 +2771,11 @@ LIMITS                                                             *vi-limits*
   other window can be some lines away from where Vim has it after a jump.
 
 - What is missing of the script language is in the |vi-limits| of |vimscript|,
-  among it Vim9 script and other languages.
+  among it other languages.
 
-- A plug-in that needs Vim9 script does not work, or not all of it. The
-  plug-ins that come with Vim are not here, among them netrw, which shows
-  folders, matchit, and vimball.
+- A plug-in that needs menus or the preview window does not work, or not all
+  of it. The plug-ins that come with Vim are not here, among them netrw, which
+  shows folders, matchit, and vimball.
 
 - The help is that of vi, and has no names of Vim's chapters beyond the common
   ones. :helpfind and help in other languages are missing. :packadd,

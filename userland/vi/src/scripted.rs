@@ -164,7 +164,7 @@ impl Visual {
     fn run_inside(&mut self, line: &[u8], out: &mut dyn io::Write) {
         let (start, file) = (self.keep_spot(self.pos), self.editor.number());
         let selecting = self.anchor.is_some();
-        let run = |editor: &mut Editor| editor.whole_command(line, &mut io::empty(), out);
+        let run = |editor: &mut Editor| editor.mapped_command(line, &mut io::empty(), out);
         if let Err(error) = self.run_unseen(run) {
             // Insert mode goes on.
             self.complain(error);

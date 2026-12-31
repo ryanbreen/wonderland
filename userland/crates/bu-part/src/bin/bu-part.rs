@@ -8,8 +8,8 @@ fn main() -> Result<()> {
         .open("disk")?;
     f.set_len(4 << 20)?;
 
-    use bu_part::{Partition, Table};
-    let mut table = Table::new(8192, true, 512)?;
+    use bu_part::{Partition, Scheme, Table};
+    let mut table = Table::new(8192, Scheme::Gpt, 512)?;
     table.slots[0] = Some(Partition {
         start: 2048,
         size: 2048,
@@ -46,7 +46,7 @@ fn main() -> Result<()> {
         f.seek(SeekFrom::Start(sector * 512 + 56))?;
         f.write_all(b"X")?;
     }
-    assert!(Table::load(&mut f).is_err() || Table::load(&mut f)?.is_some_and(|t| !t.gpt));
+    assert!(Table::load(&mut f).is_err() || Table::load(&mut f)?.is_some_and(|t| !t.is_gpt()));
 
     Ok(())
 }

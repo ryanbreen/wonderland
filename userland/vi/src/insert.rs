@@ -439,7 +439,7 @@ impl Visual {
         if marks {
             return Ok(());
         }
-        self.indent_opened(below)
+        self.indent_opened(below, false)
     }
 
     /// The blanks that autoindent keeps from a line.
@@ -1339,7 +1339,7 @@ impl Visual {
                 .edit(p.row - 1, 1, vec![head, tail.into()])?;
             self.pos = Pos::new(p.row + 1, col);
             if marks.is_none() {
-                self.indent_opened(true)?;
+                self.indent_opened(true, false)?;
             }
         }
     }
@@ -1410,7 +1410,7 @@ impl Visual {
         if marks {
             return Ok(());
         }
-        self.indent_opened(true)
+        self.indent_opened(true, true)
     }
 
     /// Type a text in place of the one before the cursor, as it is.

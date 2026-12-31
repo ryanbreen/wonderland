@@ -8,7 +8,9 @@ use super::{
     recovery,
     redirect::Written,
     script::{ends_there, heredoc, marker_of, Branch, Thrown, SAID, THROWN},
-    seen, Editor, Input, Result, REFUSED, WRITE,
+    seen,
+    vim9::ALREADY,
+    Editor, Input, Result, REFUSED, WRITE,
 };
 use std::{
     env,
@@ -393,6 +395,7 @@ impl Editor {
             None => 0,
         };
         let script = std::mem::replace(&mut self.script, script);
+        let new = self.speak(None);
         self.readings += 1;
         let reading = std::mem::replace(&mut self.reading, self.readings);
         let branches = std::mem::take(&mut self.branches);
@@ -428,6 +431,7 @@ impl Editor {
             }
         }
         // However it ended, what comes next is not in this file.
+        self.speak(new);
         self.sources.pop();
         (self.script, self.reading) = (script, reading);
         (self.branches, self.frames) = (branches, frames);
@@ -496,6 +500,7 @@ impl Editor {
             let result = match self.sourced(line).filter(|_| !self.skips()) {
                 Some(path) => {
                     let result = self.source_file(&path, input, out);
+                    let result = result.and_then(|()| self.went_well(&path));
                     result.or_else(|error| self.mind(error, line))
                 }
                 None => self.command_from(line, &mut input.within(&mut after), out),
@@ -613,6 +618,9 @@ impl Editor {
     /// What :silent! does with an error. Measured: an exception that nothing caught is said, and
     /// what comes after the command runs.
     pub(crate) fn pass_over(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if error == ALREADY {
+            return Ok(());
+        }
         let thrown = error == THROWN && self.thrown.is_some();
         let mut text = self.explain(error);
         if thrown {
@@ -645,6 +653,9 @@ impl Editor {
 
     /// Say what is wrong with the line of a file that runs, or keep it for the screen.
     pub(crate) fn wrong_line(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if error == ALREADY {
+            return Ok(());
+        }
         if self.muted.is_some() {
             return self.pass_over(error, out);
         }
@@ -696,6 +707,9 @@ impl Editor {
     /// Say what is wrong with a command that others come after, and where it is in a file
     /// whose commands run.
     pub(crate) fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        if error == ALREADY {
+            return Ok(());
+        }
         if error == THROWN && self.ask {
             match self.report_thrown(out) {
                 Err(THROWN) => {}
@@ -756,9 +770,13 @@ impl Editor {
                 Some(_) => "command line..",
                 None => "",
             };
+            let what = match self.nine.compiling {
+                true => &b"Error detected while compiling "[..],
+                false => b"Error detected while processing ",
+            };
             lines.push(
                 [
-                    b"Error detected while processing ",
+                    what,
                     start.as_bytes(),
                     &place,
                     b":",
@@ -844,7 +862,7 @@ impl Editor {
         self.fire("SourcePre", path, out)?;
         let mut source = Source::file(path, Path::new(OsStr::from_bytes(path)));
         if let Some(whole) = source.file.as_ref().filter(|_| !self.starting) {
-            source.name.clone_from(whole);
+            source.name = whole[..].into();
         }
         self.run_lines(source, text, 1, input, out)?;
         self.fire("SourcePost", path, out)
@@ -855,7 +873,7 @@ impl Editor {
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Source {
     /// What errors call it.
-    pub name: Vec<u8>,
+    pub name: Rc<[u8]>,
     /// Its whole name, if it is a file. That of an event's command is the file that has it.
     pub file: Option<Vec<u8>>,
     /// The line that runs.
@@ -877,7 +895,7 @@ impl Source {
     /// One that is no file.
     pub(crate) fn other(name: &[u8]) -> Self {
         Self {
-            name: name.to_vec(),
+            name: name.into(),
             ..Self::default()
         }
     }

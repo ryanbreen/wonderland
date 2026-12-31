@@ -163,7 +163,7 @@ impl Editor {
                     (b"stack>", _, row) => [self.trace(), format!("[{row}]").into_bytes()].concat(),
                     (b"sfile>" | b"script>", Some(file), _) => file.clone(),
                     // Measured: a variable such as VIMINIT has only this name.
-                    (b"sfile>", None, 1..) => source.name.clone(),
+                    (b"sfile>", None, 1..) => source.name.to_vec(),
                     (b"sfile>" | b"script>", None, _) => return Err(NO_SCRIPT),
                     (_, _, row) => row.to_string().into_bytes(),
                 }

@@ -512,8 +512,8 @@ impl Editor {
         let first = items.get(1).map_or(Ok(Vec::new()), Value::text)?;
         match name {
             b"redraw" => self.redrawn = true,
-            b"ex" => self.run_text(&first, out)?,
-            b"normal" => self.run_text(&[b"normal ", &first[..]].concat(), out)?,
+            b"ex" => self.run_told(&first, out)?,
+            b"normal" => self.run_told(&[b"normal ", &first[..]].concat(), out)?,
             b"expr" => return Ok(Some(self.evaluate(&first, false, out)?.0)),
             b"call" => {
                 if let Some(Value::List(given)) = items.get(2) {
@@ -525,7 +525,7 @@ impl Editor {
         }
         Ok(None)
     }
-    fn run_text(&mut self, text: &[u8], out: &mut dyn Write) -> Result<()> {
+    fn run_told(&mut self, text: &[u8], out: &mut dyn Write) -> Result<()> {
         self.execute_text(text, &mut Input::typed(&mut io::empty()), out)
     }
     /// Sleep, while programs go on, but no longer than until one of them says something.

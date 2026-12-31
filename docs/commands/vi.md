@@ -4,10 +4,10 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 319 of its [324 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 329 of its [384 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Vim9 script and the parts of plug-ins that need it, and menus and the preview window. [Limits](#limits) has more.
+> **What's missing:** Menus and the preview window. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [Comparing texts](#comparing-texts) · [Spelling](#spelling) · [Terminals](#terminals) · [Pop-up windows](#pop-up-windows) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
@@ -744,7 +744,7 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Map keys in command mode or insert mode, and define abbreviations. `:nmap`, `:vmap`, `:omap`, `:imap`, and `:cmap` do so for one mode, as do `:xmap` and `:smap` for the two kinds of selections, `:noremap` and its relatives map to keys as they are without mappings, and `:mapc` forgets all. `<buffer>` in front of the keys makes a mapping for this file only, which goes before one for all files, `<unique>` refuses one that is there already, `<nowait>` with `<buffer>` waits for no longer one, and `<silent>` shows nothing of its command line. Special keys have names such as `<CR>`, `<Esc>`, `<Space>`, `<C-W>`, `<C-Left>`, `<F2>`, and `<Leader>`, which `:let mapleader` sets.
 
 - **`:set OPTION`**, **`:set noOPTION`**, **`:set OPTION=VALUE`**, **`:set OPTION?`**\
-  Change or show an option. `:set` shows the ones that were changed, and `:set all` shows all. `:setl` and `:setg` set the values that [Windows and buffers](#windows-and-buffers) explains.
+  Change or show an option. `:set` shows the ones that were changed, `:set all` shows all, and `:set all&` gives them their usual values. `:setl` and `:setg` set the values that [Windows and buffers](#windows-and-buffers) explains.
 
 - **`:find NAME`**, **`:sf NAME`**, **`:tabf NAME`**\
   Open a file from the folders of the option path here, in a new window, or on a new page.
@@ -1240,8 +1240,8 @@ A session is a script that brings the windows, the tab pages, and the files back
 ## Limits
 
 - In [Comparing texts](#comparing-texts), the changes of three or more texts can be split at other lines than in Vim where they touch each other, and `linematch` chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
-- What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it Vim9 script and other languages.
-- A plug-in that needs Vim9 script does not work, or not all of it. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+- What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it other languages.
+- A plug-in that needs menus or the preview window does not work, or not all of it. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 - The help is that of vi, and has no names of Vim's chapters beyond the common ones. `:helpfind` and help in other languages are missing. `:packadd`, `:packloadall`, and `:runtime` are refused where `:sandbox` and modelines have their rules.
 - The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 - Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as `x`, those of the command line for `input()` and around q:, and FileType when a file is read again.

@@ -254,6 +254,7 @@ impl Editor {
                     place: self.throw_place(),
                     chain: self.chain(),
                     error: Some(INTERRUPTED),
+                    open: false,
                 });
                 return Err(THROWN);
             }
@@ -420,11 +421,11 @@ impl Editor {
             if source.function {
                 let script = self.scripts.get(source.from.0.wrapping_sub(1));
                 file = script.map(|name| super::names::absolute(name));
-                let named = vec![Text(source.name.clone())];
+                let named = vec![Text(source.name.to_vec())];
                 let function = self.builtin(b"function", named, out);
                 parts.extend(function.ok().map(|function| ("funcref", function)));
             } else if event {
-                parts.push(("event", Text(source.name.clone())));
+                parts.push(("event", Text(source.name.to_vec())));
             }
             parts.push(("filepath", Text(file.unwrap_or_default())));
             parts.push(("lnum", number(row)));

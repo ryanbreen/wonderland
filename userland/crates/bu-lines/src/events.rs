@@ -792,7 +792,9 @@ impl Editor {
                     let mut typed = Input::typed(&mut nobody);
                     let mut nothing = io::empty();
                     self.script = auto.script;
+                    let new = self.speak_as(auto.script);
                     let done = self.execute(command, &mut typed.within(&mut nothing), out);
+                    self.speak(new);
                     let done = done.and(self.say_pending(out));
                     let ended = std::mem::take(&mut self.ended) || self.quit;
                     let open = self.branches.last().map(super::script::Branch::missing);
@@ -835,6 +837,11 @@ impl Editor {
         (self.events.file, self.events.about) = (before, about);
         self.events.number = number;
         (self.note, self.quiet, self.hushed) = (note, quiet, hushed);
+        if self.events.level == 0 {
+            // At the start of the editor no command line is around the event, which would give
+            // the line of an empty text back.
+            self.settle_text();
+        }
         result.map(|()| true)
     }
 

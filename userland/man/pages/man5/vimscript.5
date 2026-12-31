@@ -116,7 +116,7 @@ Run lines for each item of a list or a blob, for each character of a text, or as
 .TP
 .B :try, :cat[ch] /PATTERN/, :fina[lly], :endt[ry], :th[row] EXPRESSION
 Run lines, and after an error, Ctrl-C, or a :throw those after the first :catch whose pattern fits. \fBv:exception\fR says what it was, and \fBv:throwpoint\fR where.
-An error of a command reads as \fBVim(COMMAND):E121:\fR and so on, and Ctrl-C as \fBVim:Interrupt\fR. The lines after :finally always run. A :break, a :continue, or a :throw among them takes the place of a :return or an error that waits for them.
+An error of a command reads as \fBVim(COMMAND):E121:\fR and so on, and Ctrl-C as \fBVim:Interrupt\fR. One :catch runs at most, and an error in it goes on to what is around the :try. The lines after :finally always run. A :break, a :continue, or a :throw among them takes the place of a :return or an error that waits for them.
 .TP
 .B :fu[nction][!] NAME(ARGUMENTS) [range] [abort] [dict] [closure], :retu[rn] EXPRESSION, :endf[unction], :delf[unction] NAME
 Make a function, and with ! in the place of another. Its name starts with a capital letter or \fBs:\fR, or is \fBdict.NAME\fR or \fBfile#NAME\fR, for which vi reads autoload/file.vim below the folders of runtimepath and in packages. \fBNAME = VALUE\fR gives an argument
@@ -138,9 +138,83 @@ Read a file of commands, read the first one of that name below the folders of ru
 .B :sil[ent][!] COMMAND, :san[dbox] COMMAND, :norm[al][!] KEYS
 Run a command that shows nothing, one that cannot write a file or run a program, and type keys.
 What :sandbox makes or sets stays under its rules when it runs later: functions, lambdas, calls that :defer keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring.
+A function from outside that is only named there stays what it was, and one that gets arguments, a dictionary, or its object there is one of the sandbox. A file of Vim9 script is refused there, and is read when something outside needs it.
 Mappings, abbreviations, :autocmd, and :command are the error E48 there.
 .PP
 \fB<sfile>\fR, \fB<script>\fR, \fB<stack>\fR, \fB<slnum>\fR, and \fB<sflnum>\fR in expand() and in a command stand for the place that runs now, and \fB<SID>\fR in a mapping for the \fBs:\fR of its file.
+.SH VIM9 SCRIPT
+A file whose first command is \fB:vim9script\fR has the newer language: a comment starts with \fB#\fR, a line goes on without a \fB\e\fR where it cannot end yet, variables have types,
+and functions of :def are checked and made into steps before they run. Its names belong to the file, and other files see only those that it exports. The first error ends the file. The two languages can be mixed in one file and across files.
+.PP
+.EX
+vim9script
+import './shapes.vim' as shapes
+
+const LIMIT = 10
+var seen: dict<number> = {}
+
+export def Count(words: list<string>, least = 1): list<string>
+  for word in words
+    seen[word] = seen\->get(word, 0) + 1
+  endfor
+  return seen\->keys()\->filter((_, word) => seen[word] >= least)
+enddef
+
+class Point
+  var x: number
+  var y = 0
+  def Far(): bool
+    return this.x > LIMIT
+  enddef
+endclass
+
+echo Count(['a', 'b', 'a'], 2) Point.new(12).Far()
+.EE
+.TP
+.B :vim9s[cript] [noclear], :vim9[cmd] COMMAND, :leg[acy] COMMAND
+Start a file of this language, run one command in it from elsewhere, and run one in the older language. A file that is read again starts anew: its variables, their types, and their locks are new ones, and a function from before that wants an old variable gets the error E1149. With noclear the file keeps its names.
+.TP
+.B :var NAME: TYPE = VALUE, :final NAME = VALUE, :cons[t] NAME = VALUE
+Make a variable, one that always has the same list or other value, and one whose value cannot change either. Without a type it gets that of its value. After that \fBNAME = VALUE\fR changes it, without :let.
+\fB[a, b; rest] = LIST\fR takes a list apart, and \fB+=\fR and the like work as with :let. A name ends with the block in \fB{ }\fR, the loop, or the function that has it.
+.TP
+.B bool, number, float, string, blob, any, func, job, channel, list<TYPE>, dict<TYPE>, func(TYPE, ?TYPE, ...list<TYPE>): TYPE, object<NAME>
+The types, and those of classes, interfaces, enums, and type aliases by their names. A value of another type is an error, in a function when it is made. What a script puts into a dictionary through a name of the type any is not checked. A list or a dictionary that was in a variable with a type keeps to that in both languages: add(), insert(), extend(), and \fB+=\fR ask it. In the older language, map() and a value for one item do not, and a copy has no type. true, false, null, null_list, and the like are values.
+.TP
+.B :def[!] NAME(NAME: TYPE, NAME = VALUE, ...NAME: list<TYPE>): TYPE, :enddef
+Make a function. An argument with a value can be left out, or given as v:none. A function in a function sees the variables around it, also after that one ended. :function makes one of the older language.
+.TP
+.B (a, b) => EXPRESSION, (a: number): string => { COMMANDS }
+A function without a name.
+.TP
+.B LIST\->NAME(ARGUMENTS), LIST\->((l) => EXPRESSION)()
+A call with the value as the first argument.
+.TP
+.B :exp[ort] def, var, final, const, class, interface, enum, type
+Let other files see a name.
+.TP
+.B :imp[ort] [autoload] \(dqFILE\(dq [as NAME]
+Read a file once, and have what it exports as \fBNAME.ITEM\fR. A name that starts with \fB./\fR or \fB../\fR is looked for from the file that imports, one that starts with \fB/\fR is a whole path, and another one is looked for in the folders import below those of runtimepath.
+With autoload the file is read when something of it is used first, and other names are looked for in the folders autoload. \fB<ScriptCmd>\fR in a mapping sees the names of the file that made it.
+.TP
+.B :class NAME [extends NAME] [implements NAME, NAME], :endclass
+Make a class. \fB:var\fR, \fB:final\fR, and \fB:const\fR in it are the variables of its objects, a name with \fB_\fR in front can be used only in the class and those that extend it, and one of the others can be changed from outside only with \fBpublic\fR.
+\fBstatic\fR gives a variable or a function to the class itself. \fBNAME.new()\fR makes an object: the class has a :def new() of its own, or gets one that takes the values of all variables. \fBthis\fR is the object, and \fBsuper\fR stands for what the class above it has.
+With \fB:abstract class\fR, only classes that extend it have objects. string(), len(), and empty() of an object call functions of these names in it.
+.TP
+.B :interface NAME, :endinterface
+Say which variables and functions a class that implements it has to have.
+.TP
+.B :enum NAME, :endenum
+Make a type with a few values, each with the variables \fBname\fR and \fBordinal\fR, and with others and functions as in a class. \fBNAME.values\fR is the list of them.
+.TP
+.B :type NAME = TYPE
+Give a type a name.
+.TP
+.B :defc[ompile] [NAME], :disa[ssemble] NAME
+Make functions that no call made yet, to see their errors, and show the steps of one with the lines that they come from. The steps are those of vi, with names of their own.
+.PP
+As in Vim 9.1 of Debian 13, there are no tuples and no generic functions.
 .SH FUNCTIONS
 .SS Texts
 byteidx, byteidxcomp, char2nr, charclass, charidx, escape, gettext, iconv, keytrans, list2str, match, matchend, matchlist, matchstr, matchstrlist, matchstrpos, ngettext, nr2char, printf, repeat, reverse, sha256, shellescape,
@@ -215,7 +289,7 @@ prop_add, prop_add_list, prop_clear, prop_find, prop_list, prop_remove, prop_typ
 A property marks a part of a text, and goes with it when the text around it changes. Its type, from prop_type_add(), has a group of colors with \fBhighlight\fR, and \fBpriority\fR, \fBcombine\fR, \fBstart_incl\fR, and \fBend_incl\fR. With \fBtext\fR, prop_add() shows a text that is not in the file: at a column, or with column 0 after, right of, above, or below the line, as
 \fBtext_align\fR says. \fBtext_wrap\fR and \fBtext_padding_left\fR say how it goes on and where it starts.
 .SS Functions and variables
-call, did_filetype, err_teapot, eval, eventhandler, execute, exists, fullcommand, funcref, function, garbagecollect, getscriptinfo, getstacktrace, has, id, interrupt, islocked, type, and typename.
+call, did_filetype, err_teapot, eval, eventhandler, execute, exists, fullcommand, funcref, function, garbagecollect, getscriptinfo, getstacktrace, has, id, instanceof, interrupt, islocked, type, and typename. exists_compiled is there in functions of :def.
 .SS Tests of scripts
 assert_beeps, assert_equal, assert_equalfile, assert_exception, assert_fails, assert_false, assert_inrange, assert_match, assert_nobeep, assert_notequal, assert_notmatch, assert_report, and assert_true. What does not hold goes into v:errors.
 .SS Events and changes
@@ -252,13 +326,11 @@ browse, browsedir, cscope_connection, echoraw, foreground, getcellpixels, getfon
 echoraw() writes to the terminal as it is. getcellpixels() is the size of a character. The others answer as Vim does without a window system: with an empty text, or 0, and terminalprops() with \fBu\fR, for unknown.
 .SH LIMITS
 .IP \(bu 2
-Vim9 script is missing: :vim9script ends the file with a message, and :def, :vim9cmd, :import, :class, and :enum are errors.
-.IP \(bu 2
 The functions of Vim that this page does not name are missing, and a call of one is the error E117. has() is 1 only for what is here, and exists("*NAME") too. They are those for
 other programs that command vi: remote_ and server2client;
 balloons, sounds, and tests of Vim itself: balloon_, sound_, and test_;
 other languages and libraries: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, and libcallnr;
-and bindtextdomain, debugbreak, exists_compiled, instanceof, lispindent, and menu_info.
+and bindtextdomain, debugbreak, lispindent, and menu_info.
 .IP \(bu 2
 popup_findinfo(), popup_findpreview(), and popup_findecho() always give 0, because no message and no preview is shown in a pop-up window.
 .IP \(bu 2
@@ -278,7 +350,7 @@ getcompletion() offers what vi has, which is less than Vim has among types of fi
 .IP \(bu 2
 The marks \(ga[ and \(ga] can be elsewhere than in Vim after append() and after lines were copied. The functions about the screen say what was drawn last, and nothing before the first time.
 .IP \(bu 2
-A list has at most 50 million items, and a text at most 1 GiB. Functions call each other 100 deep, which the option maxfuncdepth changes. A pattern that would need too long is an error, whatever the option maxmempattern says.
+A list has at most 50 million items, and a text at most 1 GiB. Functions call each other 100 deep, which the option maxfuncdepth changes, and those of :def as deep as 5 MB of memory for calls allow. An expression with more than 200 parts inside each other, and more than 10 loops inside each other in a :def, are errors. A pattern that would need too long is an error, whatever the option maxmempattern says.
 .IP \(bu 2
 The commands of one line, with the scripts that it runs, can take half of the machine's memory, but no more than 4 GiB, or half of what \fBulimit \-v\fR allows. The next command is then the error E342, which no :catch takes, and the text stays.
 .IP \(bu 2
@@ -292,7 +364,7 @@ A letter that writefile(), readfile(), or mkdir() does not know among its flags 
 .IP \(bu 2
 b:changedtick grows with each change, also with one that u takes back. The steps are not those of Vim.
 .IP \(bu 2
-Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and typename() of a function says only that it is one.
+Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and after a mistake in a class or a function vi says the first one and no more. typename() of a function of the older language says only that it is one.
 .IP \(bu 2
 An expression in the status line can only read.
 .IP \(bu 2

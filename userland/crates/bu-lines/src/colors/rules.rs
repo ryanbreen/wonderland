@@ -778,7 +778,7 @@ impl Editor {
         self.table = true;
         self.tell_rules(lines.join("\n").as_bytes(), out)
     }
-    fn names_of(&self, rules: &Rules, list: &[Wanted]) -> String {
+    fn list_names(&self, rules: &Rules, list: &[Wanted]) -> String {
         let names = list.iter().map(|wanted| match *wanted {
             Wanted::Group(at) => self.colors.groups[at].name.clone(),
             Wanted::Cluster(at) => {
@@ -796,7 +796,7 @@ impl Editor {
             Groups::Contained(list) => ("CONTAINED", list),
             Groups::These(list) => ("", list),
         };
-        let names = self.names_of(rules, list);
+        let names = self.list_names(rules, list);
         let comma = if first.is_empty() || names.is_empty() {
             ""
         } else {
@@ -811,7 +811,7 @@ impl Editor {
             false => format!(
                 "{:<14} cluster={} ",
                 own.name,
-                self.names_of(rules, &own.list)
+                self.list_names(rules, &own.list)
             ),
         }
     }

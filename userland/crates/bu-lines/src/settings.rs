@@ -745,6 +745,10 @@ const CALLS: &[&str] = &[
     "tagfunc",
     "thesaurusfunc",
 ];
+/// Whether an option takes a function.
+pub(crate) fn takes_function(name: &[u8]) -> bool {
+    lookup(name).is_some_and(|(name, ..)| CALLS.contains(&name))
+}
 /// So many pieces of code the sandbox can give them.
 const MOST_BOXED: usize = 10_000;
 
@@ -1876,6 +1880,9 @@ impl Editor {
             }
         }
         while !s.is_empty() && s[0] != b'"' {
+            if self.speaks_new() && matches!(s[0], b'!' | b'&' | b'<') {
+                return Err(self.stands_apart(s));
+            }
             let end = s.iter().take_while(|b| !blank(b)).count();
             let start = s;
             let result = if self.silent() {
@@ -1887,7 +1894,7 @@ impl Editor {
             } else {
                 self.set_one(&mut s, out)
             };
-            if result.is_err() && result != Err(NO_ENCODING) {
+            if result.is_err() && !matches!(result, Err(NO_ENCODING | crate::functions::WHOLE)) {
                 self.detail = start[..end].to_vec();
             }
             result?;
@@ -1900,6 +1907,13 @@ impl Editor {
         Ok(())
     }
 
+    /// The error of a blank between an option and its sign, which Vim9 script does not take.
+    fn stands_apart(&mut self, sign: &[u8]) -> &'static str {
+        let sign = String::from_utf8_lossy(sign);
+        let text = format!("E1205: No white space allowed between option and: {sign}");
+        self.detail = text.into_bytes();
+        crate::functions::WHOLE
+    }
     /// Set or show one option. Vim's reference manual, set-option.
     fn set_one(&mut self, s: &mut &[u8], out: &mut dyn Write) -> Result<()> {
         let word = |b: &&u8| b.is_ascii_alphabetic() || **b == b'_';
@@ -1911,6 +1925,12 @@ impl Editor {
         let (name, rest) = s.split_at(n);
         let whole = *s;
         *s = rest;
+        if self.speaks_new() && rest.first().is_some_and(blank) {
+            let next = blanks(rest);
+            if matches!(next, [b'=' | b':', ..] | [b'+' | b'-' | b'^', b'=', ..]) {
+                return Err(self.stands_apart(next));
+            }
+        }
         if let Some(tail) = blanks(rest).strip_prefix(b"?") {
             *s = tail;
             // Measured: it shows the option with "no" in front of it too.
@@ -1922,6 +1942,10 @@ impl Editor {
         }
         if rest.first().is_some_and(|b| !blank(b)) || name == b"exrc" || name == b"secure" {
             self.trusts_option(name)?;
+        }
+        if name == b"all" && rest.starts_with(b"&") {
+            *s = &rest[1..];
+            return self.set_all_back();
         }
         if name == b"all" && rest.first().is_none_or(blank) {
             self.table = true;
@@ -2137,14 +2161,24 @@ impl Editor {
                 !all[at..].contains(b)
             });
         }
-        if CODE.contains(&key) && (value.starts_with(b"s:") || value.starts_with(b"<SID>")) {
+        let end = value.iter().position(|b| *b == b'(').unwrap_or(value.len());
+        let of_script = value.starts_with(b"s:")
+            || value.starts_with(b"<SID>")
+            || self.own_function(&value[..end]).is_some();
+        if CODE.contains(&key) && of_script {
             // Vim's reference manual, formatexpr: that is the script that sets it.
-            let end = value.iter().position(|b| *b == b'(').unwrap_or(value.len());
             let whole = [&self.function_name(&value[..end])[..], &value[end..]].concat();
             match CALLS.contains(&key) {
                 // Measured: the name of a function stays as it was typed.
                 true => self.hold_as(key, &value, Value::Text(whole)),
                 false => value = whole,
+            }
+        }
+        let made = [&b"function("[..], b"funcref("];
+        if CALLS.contains(&key) && made.iter().any(|start| value.starts_with(start)) {
+            // One that is only there for the script is found now.
+            if let Ok(callee) = self.whole_value(&value, &mut std::io::sink()) {
+                self.hold_as(key, &value, callee);
             }
         }
         let missing = match key {
@@ -2520,6 +2554,21 @@ impl Editor {
         }
     }
 
+    /// :set all&: each option gets the value it has without any setting, but for those of the
+    /// terminal and of the text's encryption, as Vim's reference manual says.
+    fn set_all_back(&mut self) -> Result<()> {
+        for &entry in OPTIONS {
+            let key = entry.0;
+            if matches!(key, "cryptmethod" | "term" | "ttymouse") {
+                continue;
+            }
+            self.set_default(entry)?;
+            self.settings.touched.push(key);
+            self.settings.origins.remove(key);
+        }
+        self.tell_syntax();
+        Ok(())
+    }
     fn set_default(&mut self, (key, _, kind): Entry) -> Result<()> {
         match kind {
             Flag(on) if key == "binary" => self.set_binary(on),

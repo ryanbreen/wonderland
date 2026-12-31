@@ -414,7 +414,7 @@ impl Editor {
             },
             b"setenv" => {
                 // Measured: a name that cannot be one changes nothing.
-                if first.is_empty() || first.contains(&b'=') || first.contains(&0) {
+                if !super::script::is_environment_name(&first) {
                     return Ok(Some(Number(0)));
                 }
                 let value = match &given[1] {

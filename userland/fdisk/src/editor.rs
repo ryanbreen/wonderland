@@ -2,7 +2,7 @@
 //! prompts, their defaults, and the reports follow the reference, which was
 //! driven through a pipe and on a terminal; the manual page lists what is left
 //! out.
-use bu_part::{types, units, Partition, Table};
+use bu_part::{types, units, Partition, Scheme, Table};
 use bu_sys::{
     handlers::caught,
     signal::{sigaction, Sigaction, SIGINT},
@@ -120,19 +120,27 @@ pub struct Editor<'a, W: Write> {
     /// The prompts and warnings since the last report. After more than one of
     /// them, a report starts with an empty line.
     asked: usize,
-    path: &'a [u8],
+    path: Vec<u8>,
     file: &'a mut File,
     table: Table,
     /// Whether the table has changes that are not on the disk.
     changed: bool,
     bytes: usize,
     view: View<'a>,
-    /// The label on the disk, which a new one of the other kind replaces.
-    label: Option<bool>,
+    /// The disk had no table.
+    blank: bool,
     /// What else the disk and its new partitions hold.
     found: Found,
     /// The disk was in use when it was opened. The kernel does not read its table again.
     busy: bool,
+    /// The DOS table around the BSD label that is edited.
+    outer: Option<Outer>,
+}
+struct Outer {
+    table: Table,
+    changed: bool,
+    path: Vec<u8>,
+    found: Found,
 }
 
 const MAIN: &str = "
@@ -163,8 +171,41 @@ Help:
 
   Create a new label
    g   create a new empty GPT partition table
+   G   create a new empty SGI (IRIX) partition table
    o   create a new empty MBR (DOS) partition table
+   s   create a new empty Sun partition table
 
+";
+const NESTED: &str = "
+Help:
+
+  BSD
+   e   edit drive data
+   s   show complete disklabel
+   x   link BSD partition to non-BSD partition
+
+  Generic
+   d   delete a partition
+   F   list free unpartitioned space
+   l   list known partition types
+   n   add a new partition
+   p   print the partition table
+   t   change a partition type
+   i   print information about a partition
+
+  Misc
+   m   print this menu
+
+  Script
+   O   dump disk layout to sfdisk script file
+
+  Save & Exit
+   w   write table to disk
+   q   quit without saving changes
+   r   return from BSD to DOS (MBR)
+
+
+You're editing nested 'bsd' partition table, primary partition table is 'dos'.
 ";
 const EXPERT: &str = "
 Help (expert commands):
@@ -195,15 +236,45 @@ const EXPERT_GPT: &str = "
    R   toggle the required partition flag
    S   toggle the GUID specific bits
 ";
+const GEOMETRY: &str = "
+  Geometry (for the current label)
+   c   change number of cylinders
+   h   change number of heads
+   s   change number of sectors/track
+";
+const EXPERT_SUN: &str = "
+  Sun
+   a   change number of alternate cylinders
+   e   change number of extra sectors per cylinder
+   i   change interleave factor
+   o   change rotation speed (rpm)
+   y   change number of physical cylinders
+";
+/// What an expert can change in a Sun label: the letter, the question, and the least and the
+/// most.
+const SUN: [(char, &str, [usize; 2]); 5] = [
+    ('a', "Number of alternate cylinders", [0, 65535]),
+    ('e', "Extra sectors per cylinder", [0, 63]),
+    ('i', "Interleave factor", [1, 32]),
+    ('o', "Rotation speed (rpm)", [1, 65535]),
+    ('y', "Number of physical cylinders", [0, 65535]),
+];
 const RANGE: &str = "Value out of range.";
 
+/// The name of a partition, which is a letter in a BSD label.
+fn call(scheme: Scheme, n: usize) -> String {
+    match scheme {
+        Scheme::Bsd => char::from(b'a' + n as u8 - 1).into(),
+        _ => n.to_string(),
+    }
+}
 /// Numbers as the prompts show them: "1,2", and "1-4" from three in a row on.
-fn numbers(list: &[usize]) -> String {
+fn numbers(scheme: Scheme, list: &[usize]) -> String {
     let mut text = Vec::new();
     for run in list.chunk_by(|a, b| a + 1 == *b) {
         match run {
-            [first, _, .., last] => text.push(format!("{first}-{last}")),
-            _ => text.extend(run.iter().map(usize::to_string)),
+            [first, _, .., last] => text.push(format!("{}-{}", call(scheme, *first), call(scheme, *last))),
+            _ => text.extend(run.iter().map(|n| call(scheme, *n))),
         }
     }
     text.join(",")
@@ -227,6 +298,12 @@ fn last_sector(t: &Table, answer: &str, start: usize, end: usize) -> Option<usiz
         };
     }
     let n = usize::try_from(units::parse(rest)?.div_ceil(t.sector as u64)).ok()?;
+    if is_foreign(t) {
+        return match sign {
+            '+' => start.checked_add(n)?.checked_sub(1),
+            _ => end.checked_sub(n),
+        };
+    }
     // The first sector after the partition.
     let grain = t.grain();
     if sign == '-' {
@@ -240,7 +317,7 @@ fn last_sector(t: &Table, answer: &str, start: usize, end: usize) -> Option<usiz
     }
     let exact = start.checked_add(n)?;
     let near = (exact + grain / 2) / grain * grain;
-    let next = match t.gpt {
+    let next = match t.is_gpt() {
         false => start + sfdisk::rounded(t, start, n),
         true if near > start => near,
         true => exact,
@@ -254,9 +331,15 @@ fn last_sector(t: &Table, answer: &str, start: usize, end: usize) -> Option<usiz
     next.checked_sub(1)
 }
 
-/// The text of `l`: numbers for GPT, codes in four columns for DOS.
-fn list_types(gpt: bool, out: &mut impl Write) -> Result<()> {
-    let table = types::table(gpt);
+/// Whether a table is neither DOS nor GPT.
+fn is_foreign(t: &Table) -> bool {
+    !t.is_dos() && !t.is_gpt()
+}
+
+/// The text of `l`: numbers for GPT, codes in four columns for others.
+fn list_types(scheme: Scheme, out: &mut impl Write) -> Result<()> {
+    let gpt = scheme == Scheme::Gpt;
+    let table = types::table(scheme);
     let aliases: &[(&str, &str)] = if gpt {
         for (i, (code, name)) in table.iter().enumerate() {
             writeln!(out, "{:>3} {name:<30} {code}", i + 1)?
@@ -290,6 +373,9 @@ fn list_types(gpt: bool, out: &mut impl Write) -> Result<()> {
                 .collect();
             writeln!(out, "{}", cells.join("  "))?
         }
+        if scheme != Scheme::Dos {
+            return Ok(());
+        }
         &[
             ("linux", "83"),
             ("swap", "82"),
@@ -309,20 +395,20 @@ fn list_types(gpt: bool, out: &mut impl Write) -> Result<()> {
 
 /// The code of the type that an answer names: a number of the list, a code, or
 /// an alias.
-fn type_code(gpt: bool, answer: &str) -> Option<String> {
-    if gpt {
+fn type_code(scheme: Scheme, answer: &str) -> Option<String> {
+    if scheme == Scheme::Gpt {
         match answer.to_ascii_lowercase().as_str() {
             "home" => return Some("933AC7E1-2EB4-4F13-B844-0E14E2AEF915".into()),
             "xbootldr" => return Some("BC13C2FF-59E6-4262-A352-B275FD6F7172".into()),
             _ => {}
         }
         if let Ok(n) = answer.parse::<usize>() {
-            let row = n.checked_sub(1).and_then(|n| types::table(true).get(n));
+            let row = n.checked_sub(1).and_then(|n| types::table(scheme).get(n));
             return row.map(|(code, _)| code.to_string());
         }
     }
     let answer = answer.to_ascii_lowercase();
-    sfdisk::kind(gpt, &answer).ok().filter(|code| code != "0")
+    sfdisk::kind(scheme, &answer).ok().filter(|code| code != "0" || scheme != Scheme::Dos)
 }
 
 impl<'a, W: Write> Editor<'a, W> {
@@ -335,7 +421,7 @@ impl<'a, W: Write> Editor<'a, W> {
         manner: Manner,
     ) -> Result<Self> {
         let bytes = bu_probe::size(file)? as usize;
-        let label = table.as_ref().map(|t| t.gpt);
+        let blank = table.is_none();
         let tty = Console::enter()?;
         let terminal = tty.0.is_some();
         let found = Found::new(file, table.as_ref(), Manner { terminal, ..manner })?;
@@ -345,19 +431,20 @@ impl<'a, W: Write> Editor<'a, W> {
                 Some(t) => t,
                 None => {
                     let sector = sfdisk::sector(file, view.sector)?;
-                    Table::new(bytes / sector, false, sector)?
+                    Table::new(bytes / sector, Scheme::Dos, sector)?
                 }
             },
-            changed: label.is_none(),
+            changed: blank,
             asked: 0,
             out,
-            path,
+            path: path.to_owned(),
             file,
             bytes,
             view,
-            label,
+            blank,
             found,
             busy: false,
+            outer: None,
         })
     }
 
@@ -407,8 +494,23 @@ impl<'a, W: Write> Editor<'a, W> {
         }
     }
     fn choose(&mut self, ids: &[usize], default: usize) -> Result<usize> {
-        let text = format!("Partition number ({}, default {default}): ", numbers(ids));
-        self.number(&text, default, |n| ids.contains(&n))
+        let scheme = self.table.scheme;
+        let text = format!("Partition number ({}, default {}): ", numbers(scheme, ids), call(scheme, default));
+        if scheme != Scheme::Bsd {
+            return self.number(&text, default, |n| ids.contains(&n));
+        }
+        loop {
+            let answer = self.ask(&text)?;
+            match ids.iter().find(|&&n| answer.eq_ignore_ascii_case(&call(scheme, n))) {
+                _ if answer.is_empty() => return Ok(default),
+                Some(&n) => return Ok(n),
+                None => self.warn(RANGE)?,
+            }
+        }
+    }
+    /// Ask for a number between two others, with the present one as the default.
+    fn ranged(&mut self, what: &str, [least, most]: [usize; 2], now: usize) -> Result<usize> {
+        self.number(&format!("{what} ({least}-{most}, default {now}): "), now, |n| (least..=most).contains(&n))
     }
     /// One of the partitions that are there, as an index into the slots.
     fn select(&mut self) -> Step<usize> {
@@ -446,9 +548,10 @@ impl<'a, W: Write> Editor<'a, W> {
             .filter(|i| self.table.slots[i - 1].is_none())
             .collect();
         let extended = usize::from(self.table.extended().is_some());
-        let gpt = self.table.gpt;
+        let gpt = self.table.is_gpt();
+        let foreign = is_foreign(&self.table);
         let Some(&next) = free.first() else {
-            match (gpt, extended) {
+            match (gpt || foreign, extended) {
                 (true, _) => self.say("All partition entries are in use.")?,
                 (_, 0) => self.say(
                     "To create more partitions, first replace a primary with an extended partition.",
@@ -461,7 +564,7 @@ impl<'a, W: Write> Editor<'a, W> {
             return Ok(());
         };
         let mut kind = "";
-        if !gpt {
+        if self.table.is_dos() {
             if sfdisk::gaps(&self.table).is_empty() {
                 self.say("All space for primary partitions is in use.")?;
                 if extended > 0 {
@@ -516,8 +619,11 @@ impl<'a, W: Write> Editor<'a, W> {
         } else {
             self.choose(&free, next)?
         };
+        if foreign {
+            return self.place_foreign(number - 1);
+        }
         let kind = match kind {
-            "" => sfdisk::kind(gpt, "")?,
+            "" => sfdisk::kind(self.table.scheme, "")?,
             kind => kind.into(),
         };
         self.place(number - 1, kind)
@@ -531,7 +637,67 @@ impl<'a, W: Write> Editor<'a, W> {
         let i = self.table.slots.len();
         writeln!(self.out, "Adding logical partition {}", i + 1)?;
         self.asked = 0;
-        self.place(i, sfdisk::kind(false, "")?)
+        self.place(i, sfdisk::kind(Scheme::Dos, "")?)
+    }
+
+    /// The same as `place` in a table that is neither DOS nor GPT.
+    fn place_foreign(&mut self, i: usize) -> Step<()> {
+        let scheme = self.table.scheme;
+        if scheme == Scheme::Sgi && !matches!(i, 8 | 10) {
+            self.add_sgi_info()?;
+        }
+        let whole = |t: &Table, kind: &str| {
+            let new = partition(0, 1, kind.into())?;
+            Ok::<_, Error>(t.usual_place(i, &new).filter(|(at, _)| t.stands_for_all(i, &new) || sfdisk::is_free(t, *at, false)))
+        };
+        let kind = self.table.usual_kind(i);
+        if let Some((start, size)) = whole(&self.table, kind)? {
+            return self.make(i, partition(start, size, kind.into())?);
+        }
+        let areas = self.table.areas();
+        let end = self.table.stop();
+        // The third partition of a Sun disk is the whole disk by custom.
+        let all = whole(&self.table, "5")?.filter(|_| scheme == Scheme::Sun && i == 2);
+        let usual = match (all, areas.first()) {
+            (None, None) => return self.refuse(sfdisk::full(&self.table)),
+            (Some((at, _)), _) | (None, Some(&(at, _))) => at,
+        };
+        let text = format!("First sector ({usual}-{}, default {usual}): ", end - 1);
+        if all.is_some() {
+            self.say("The third partition is the whole disk by custom, of the type 'Whole disk'.")?;
+        }
+        let start = loop {
+            let answer = self.ask(&text)?;
+            let n = match answer.is_empty() {
+                true => Ok(usual),
+                false => answer.parse::<usize>(),
+            };
+            match (n, all) {
+                (Ok(n), Some((at, size))) if n == at => {
+                    self.make(i, partition(at, size, "5".into())?)?;
+                    return self.warn_of_label(i, !answer.is_empty());
+                }
+                (Ok(n), _) if (self.table.first..end).contains(&n) && !sfdisk::is_taken(&self.table, n) => {
+                    match sfdisk::misplaced(&self.table, i, &partition(n, 1, kind.into())?) {
+                        Some(why) => self.warn(&why)?,
+                        None => break n,
+                    }
+                }
+                _ => self.warn(RANGE)?,
+            }
+        };
+        let end = self.table.limit(start, false) - 1;
+        let last = self.last(start, end, end)?;
+        self.make(i, partition(start, last - start + 1, kind.into())?)?;
+        self.warn_of_label(i, true)
+    }
+
+    /// Tell that the partition in slot I starts where the label is, if the user has put it there.
+    fn warn_of_label(&mut self, i: usize, is_typed: bool) -> Step<()> {
+        if let Some(text) = self.table.warning(i + 1).filter(|_| is_typed) {
+            self.warn(&text)?;
+        }
+        Ok(())
     }
 
     /// Ask where the new partition in slot I goes, and make it.
@@ -545,7 +711,7 @@ impl<'a, W: Write> Editor<'a, W> {
             _ => {
                 // The first free sector, aligned or not.
                 let mut first = self.table.first.max(self.table.grain());
-                let main = self.table.parts().filter(|(i, _)| self.table.gpt || *i <= 4);
+                let main = self.table.parts().filter(|(i, _)| self.table.is_gpt() || *i <= 4);
                 let mut used: Vec<_> = main.map(|(_, p)| (p.start, p.last())).collect();
                 used.sort_unstable();
                 for (start, last) in used {
@@ -567,33 +733,34 @@ impl<'a, W: Write> Editor<'a, W> {
         };
         let end = self.table.limit(start, logical) - 1;
         let default = start + sfdisk::whole(&self.table, start, end) - 1;
+        let last = self.last(start, end, default)?;
+        self.make(i, partition(start, last - start + 1, kind)?)
+    }
+
+    /// Ask where a partition from START ends, at END at the latest.
+    fn last(&mut self, start: usize, end: usize, default: usize) -> Step<usize> {
         let text = format!(
             "Last sector, +/-sectors or +/-size{{K,M,G,T,P}} ({start}-{end}, default {default}): "
         );
-        let last = loop {
+        loop {
             let answer = self.ask(&text)?;
             if answer.is_empty() {
-                break default;
+                return Ok(default);
             }
             match last_sector(&self.table, &answer, start, end) {
-                Some(n) if (start..=end).contains(&n) => break n,
+                Some(n) if (start..=end).contains(&n) => return Ok(n),
                 // A size that is none is asked for again without a word.
                 None if answer.strip_prefix(['+', '-']).is_some_and(|size| {
                     sfdisk::decimal(size).is_none_or(|size| units::parse(&size).is_none())
                 }) => {}
                 _ => self.warn(RANGE)?,
             }
-        };
-        let new = Partition {
-            start,
-            size: last - start + 1,
-            kind,
-            uuid: bu_part::random()?,
-            name: String::new(),
-            boot: false,
-            attributes: 0,
-            entry: None,
-        };
+        }
+    }
+
+    /// Put a new partition into slot I, and ask what to do about what it holds.
+    fn make(&mut self, i: usize, new: Partition) -> Step<()> {
+        let logical = self.table.is_logical(i);
         let text = change::added(&self.table, i + 1, &new);
         let changed = self.changed;
         if logical {
@@ -631,11 +798,11 @@ impl<'a, W: Write> Editor<'a, W> {
 
     fn retype(&mut self) -> Step<()> {
         let i = self.select()?;
-        let gpt = self.table.gpt;
-        let text = if gpt {
-            "Partition type or alias (type L to list all): "
-        } else {
-            "Hex code or alias (type L to list all): "
+        let scheme = self.table.scheme;
+        let text = match scheme {
+            Scheme::Gpt => "Partition type or alias (type L to list all): ",
+            Scheme::Dos => "Hex code or alias (type L to list all): ",
+            _ => "Hex code (type L to list all codes): ",
         };
         let answer = loop {
             let answer = match self.ask(text) {
@@ -644,16 +811,16 @@ impl<'a, W: Write> Editor<'a, W> {
             };
             match answer.as_deref() {
                 Some("") => {}
-                Some("L" | "l") => list_types(gpt, self.out)?,
+                Some("L" | "l") => list_types(scheme, self.out)?,
                 _ => break answer,
             }
         };
         let mut new = self.part(i)?.clone();
-        let was = sfdisk::description(gpt, &new.kind);
-        let Some(code) = answer.as_ref().and_then(|a| type_code(gpt, a)) else {
+        let was = sfdisk::description(scheme, &new.kind);
+        let Some(code) = answer.as_ref().and_then(|a| type_code(scheme, a)) else {
             // The reference takes a word it does not know for type 0 of a DOS
             // table, which loses the partition.
-            if !gpt && answer.is_some() {
+            if scheme == Scheme::Dos && answer.is_some() {
                 self.warn("Type 0 means free space to many systems. Use d to delete a partition.")?;
             }
             self.say(&format!("Type of partition {} is unchanged: {was}.", i + 1))?;
@@ -664,10 +831,19 @@ impl<'a, W: Write> Editor<'a, W> {
             self.say(&format!("Type of partition {} is unchanged: {was}.", i + 1))?;
             return Ok(());
         }
-        let now = sfdisk::description(gpt, &code);
+        let now = sfdisk::description(scheme, &code);
         new.kind = code;
+        let at_start = new.start == 0;
+        let warning = match (scheme, new.kind.as_str()) {
+            (Scheme::Sun, "82") => "Linux swap from the first sector on can overwrite this label. Let it start on a later cylinder.",
+            (Scheme::Sgi, kind) if !matches!(kind, "0" | "6") => "IRIX looks for its volume header, type 0, in the partition that starts at sector 0.",
+            _ => "",
+        };
         self.change(i, new)?;
         self.say(&format!("Changed type of partition '{was}' to '{now}'."))?;
+        if at_start && !warning.is_empty() {
+            self.warn(warning)?;
+        }
         Ok(())
     }
 
@@ -712,7 +888,9 @@ impl<'a, W: Write> Editor<'a, W> {
         let Some(p) = &self.table.slots[i] else {
             return Ok(());
         };
-        let columns: &[&str] = if self.table.gpt {
+        let columns: &[&str] = if is_foreign(&self.table) {
+            sfdisk::all_columns(&self.table)
+        } else if self.table.is_gpt() {
             &[
                 "Device",
                 "Start",
@@ -742,7 +920,7 @@ impl<'a, W: Write> Editor<'a, W> {
             ]
         };
         for column in columns {
-            let cell = sfdisk::cell(&self.table, self.path, i + 1, p, column, View::default());
+            let cell = sfdisk::cell(&self.table, &self.path, i + 1, p, column, View::default());
             if !cell.is_empty() {
                 write!(self.out, "{column:>15}: ")?;
                 self.out.write_all(&cell)?;
@@ -758,12 +936,17 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     /// A new, empty table.
-    fn label(
-&mut self, gpt: bool) -> Step<()> {
+    fn label(&mut self, scheme: Scheme) -> Step<()> {
         let [sectors, sector] = self.size();
-        self.table = Table::new(sectors, gpt, sector)?;
+        self.table = Table::new(sectors, scheme, sector)?;
         self.changed = true;
-        let text = change::created(&self.table);
+        // Two kinds have partitions from the start.
+        let new = match scheme {
+            Scheme::Sun => usual_sun(&mut self.table)?,
+            Scheme::Sgi => self.table.add_sgi_info(),
+            _ => Vec::new(),
+        };
+        let text = self.report(&new) + &change::created(&self.table);
         self.say(text.trim_end())?;
         self.asked = self.found.label(self.out, &mut self.table)?;
         Ok(())
@@ -772,11 +955,14 @@ impl<'a, W: Write> Editor<'a, W> {
     fn save_script(&mut self) -> Step<()> {
         let name = self.ask("\nEnter script file name: ")?;
         let mut text = Vec::new();
-        sfdisk::dump(&mut text, &self.table, self.path, false)?;
+        sfdisk::dump(&mut text, &self.table, &self.path, false)?;
         if let Err(e) = std::fs::write(&name, text) {
             return self.refuse(&format!("Cannot open {name}: {}", bu_diag::file_error(&e)));
         }
         self.say("Script successfully saved.")?;
+        if self.outer.is_some() {
+            self.say("It makes this label on a disk of its own, and not in a partition.")?;
+        }
         Ok(())
     }
     fn load_script(&mut self) -> Step<()> {
@@ -791,7 +977,7 @@ impl<'a, W: Write> Editor<'a, W> {
             self.size(),
             None,
             change::Plan::Replace(None),
-            self.path,
+            &self.path,
             &mut io::BufReader::new(file),
             change::Talk {
                 out: &mut io::sink(),
@@ -826,6 +1012,19 @@ impl<'a, W: Write> Editor<'a, W> {
 
     fn toggle(&mut self, letter: &str) -> Step<()> {
         let i = self.select()?;
+        if self.table.scheme == Scheme::Sun {
+            let (bit, name) = match letter {
+                "a" => (bu_part::foreign::READ_ONLY, "read-only flag"),
+                _ => (bu_part::foreign::UNMOUNTABLE, "mountable flag"),
+            };
+            let p = self.part(i)?;
+            p.attributes ^= bit;
+            // The label says which one is not to be mounted.
+            let on = (p.attributes & bit != 0) == (letter == "a");
+            self.changed = true;
+            self.say(&switched(name, i, on))?;
+            return Ok(());
+        }
         let (bit, name) = match letter {
             "R" => (0, sfdisk::FLAGS[0].to_string()),
             "B" => (1, sfdisk::FLAGS[1].to_string()),
@@ -845,14 +1044,217 @@ impl<'a, W: Write> Editor<'a, W> {
         Ok(())
     }
 
+    /// The new partitions with these numbers, in words.
+    fn report(&self, new: &[usize]) -> String {
+        let part = |i: &usize| Some(change::added(&self.table, *i, self.table.slots[i - 1].as_ref()?) + "\n");
+        new.iter().filter_map(part).collect()
+    }
+
+    /// Give an SGI disk the partitions that IRIX looks for, if it has none for the whole disk.
+    fn add_sgi_info(&mut self) -> Step<()> {
+        let before = self.table.slots.clone();
+        if before.iter().flatten().any(|p| p.kind == bu_part::foreign::VOLUME) {
+            return Ok(());
+        }
+        let new = self.table.add_sgi_info();
+        if let Err(e) = self.table.validate() {
+            self.table.slots = before;
+            return self.refuse(&bu_diag::file_error(&e));
+        }
+        self.changed |= !new.is_empty();
+        let text = self.report(&new);
+        self.say("Attempting to generate entire disk entry automatically.")?;
+        write!(self.out, "{text}")?;
+        Ok(())
+    }
+    /// The commands of an SGI table: which partition the system is on, and which one it swaps
+    /// on, and the file that the machine starts.
+    fn sgi(&mut self, letter: &str) -> Step<()> {
+        if letter == "b" {
+            writeln!(self.out)?;
+            let text = format!("The current boot file is: {}", sfdisk::plain(&self.table.boot_file()));
+            writeln!(self.out, "{text}")?;
+            let name = self.ask("Enter full path of the new boot file: ")?;
+            if !name.starts_with('/') {
+                return self.refuse("The boot file needs a full path, such as \"/unix\".");
+            }
+            self.table.set_boot_file(&name)?;
+            self.changed = true;
+            self.say(&format!("Bootfile has been changed to \"{}\".", sfdisk::plain(&name)))?;
+            return Ok(());
+        }
+        let i = self.select()?;
+        let (flag, text) = match letter {
+            "a" => ("boot", "starts from"),
+            _ => ("swap", "swaps on"),
+        };
+        self.table.set_flags(i, flag)?;
+        self.changed = true;
+        self.say(&format!("IRIX {text} partition {} now.", i + 1))?;
+        Ok(())
+    }
+
+    /// Edit the BSD label in a partition of the DOS table.
+    fn enter_bsd(&mut self) -> Step<()> {
+        let is_bsd = |p: &Partition| matches!(p.kind.as_str(), "9f" | "a5" | "a6" | "a9" | "b7");
+        let ids: Vec<_> = self.table.parts().filter(|(_, p)| is_bsd(p)).map(|(i, _)| i).collect();
+        let i = match ids[..] {
+            [] => {
+                let text = format!("There is no *BSD partition on {}.", String::from_utf8_lossy(&self.path));
+                return self.refuse(&text);
+            }
+            [only] => only,
+            [first, ..] => self.choose(&ids, first)?,
+        };
+        let p = self.part(i - 1)?;
+        let slice = [p.start, p.last()];
+        let node = sfdisk::node(&self.path, i);
+        let [sectors, sector] = self.size();
+        let mut changed = false;
+        let table = match Table::load_nested(self.file, sector, slice)? {
+            Some(table) => table,
+            None => {
+                self.say(&format!("The device {} does not contain BSD disklabel.", String::from_utf8_lossy(&node)))?;
+                loop {
+                    match self.ask("\nDo you want to create a BSD disklabel? [Y]es/[N]o: ")?.to_ascii_lowercase().as_str() {
+                        "y" | "yes" => break,
+                        "n" | "no" => return Ok(()),
+                        _ => {}
+                    }
+                }
+                changed = true;
+                Table::new_nested(sectors, sector, slice)?
+            }
+        };
+        self.outer = Some(Outer {
+            table: std::mem::replace(&mut self.table, table),
+            changed: std::mem::replace(&mut self.changed, changed),
+            path: std::mem::replace(&mut self.path, node),
+            found: std::mem::take(&mut self.found),
+        });
+        self.say("Entering nested BSD disklabel.")?;
+        for note in self.table.notes.clone() {
+            self.warn(&note)?
+        }
+        Ok(())
+    }
+    /// Go back to the DOS table.
+    fn leave_bsd(&mut self) -> Result<()> {
+        let Some(outer) = self.outer.take() else { return Ok(()) };
+        if self.changed {
+            self.warn("The changes of the BSD label were not written, and are gone.")?
+        }
+        self.table = outer.table;
+        self.changed = outer.changed;
+        self.path = outer.path;
+        self.found = outer.found;
+        self.say("Leaving nested disklabel.")
+    }
+    /// The commands that only a BSD label has.
+    fn bsd(&mut self, letter: &str) -> Step<()> {
+        match letter {
+            "s" => {
+                self.lead()?;
+                sfdisk::drive(self.out, &self.table)?;
+                let view = View { details: true, ..self.view };
+                sfdisk::parts(self.out, &self.path, &self.table, view)?;
+            }
+            "e" => {
+                self.table.changeable()?;
+                let mut drive = self.table.drive();
+                let most = drive.sizes[4].max(1);
+                drive.sizes[4] = self.ranged("sectors/cylinder", [1, most], most)?;
+                for (i, what) in ["rpm", "interleave", "trackskew", "cylinderskew"].into_iter().enumerate() {
+                    drive.turns[i] = self.ranged(what, [usize::from(i < 2), 65535], drive.turns[i])?;
+                }
+                for (i, what) in ["headswitch", "track-to-track seek"].into_iter().enumerate() {
+                    drive.times[i] = self.ranged(what, [0, u32::MAX as usize], drive.times[i])?;
+                }
+                self.table.set_drive(&drive);
+                self.changed = true;
+            }
+            _ => {
+                self.table.movable()?;
+                let Some(outer) = &self.outer else { return Ok(()) };
+                let parts: Vec<_> = outer.table.parts().filter(|(_, p)| !outer.table.is_outer(p)).map(|(i, p)| (i, p.clone())).collect();
+                let ids: Vec<_> = parts.iter().map(|(i, _)| *i).collect();
+                let i = match ids[..] {
+                    [] => return self.refuse("No partition is defined yet!"),
+                    [only] => {
+                        self.say(&format!("Selected partition {only}"))?;
+                        only
+                    }
+                    [.., last] => {
+                        let text = format!("Partition number ({}, default {last}): ", numbers(Scheme::Dos, &ids));
+                        self.number(&text, last, |n| ids.contains(&n))?
+                    }
+                };
+                let Some((_, p)) = parts.into_iter().find(|(n, _)| *n == i) else { return Ok(()) };
+                let free: Vec<_> = (1..=self.table.slots.len()).filter(|n| self.table.slots[n - 1].is_none()).collect();
+                let Some(&next) = free.first() else {
+                    return self.refuse("All partition entries are in use.");
+                };
+                let slot = self.choose(&free, next)?;
+                // FAT and Linux swap have types of their own, and "unknown" is for the rest.
+                let kind = match p.kind.as_str() {
+                    "1" | "4" | "6" | "b" | "c" | "e" => "8",
+                    "82" => "1",
+                    _ => "a",
+                };
+                let Some(start) = p.start.checked_sub(self.table.own.base) else {
+                    return self.refuse("This label counts from the start of its partition, and has no number for one that starts before it.");
+                };
+                self.change(slot - 1, partition(start, p.size, kind.into())?)?;
+                self.say(&format!("BSD partition '{}' linked to DOS partition {i}.", call(Scheme::Bsd, slot)))?;
+            }
+        }
+        Ok(())
+    }
+
     fn expert(&mut self, letter: &str) -> Step<()> {
-        let gpt = self.table.gpt;
+        let gpt = self.table.is_gpt();
+        let scheme = self.table.scheme;
         if matches!(letter, "f" | "i") {
             self.table.changeable()?
         }
+        let sun = SUN.iter().find(|(l, ..)| scheme == Scheme::Sun && letter.starts_with(*l));
+        if let Some(&(letter, what, range)) = sun {
+            self.table.changeable()?;
+            let (range, now) = match letter {
+                'e' => ([0, self.table.own.shape[2]], self.table.sun(letter)),
+                _ => (range, self.table.sun(letter)),
+            };
+            let n = self.ranged(what, range, now)?;
+            self.table.set_sun(letter, n);
+            self.changed = true;
+            return Ok(());
+        }
+        if matches!((scheme, letter), (Scheme::Sun | Scheme::Sgi, "c" | "h" | "s")) {
+            self.table.changeable()?;
+            let [cylinders, heads, track] = self.table.own.shape;
+            let most = (self.table.sectors / (heads * track)).clamp(1, 65535);
+            let (which, what, range, now) = match letter {
+                "c" => (0, "Number of cylinders", [1, most], cylinders),
+                "h" => (1, "Number of heads", [1, 1024], heads),
+                _ => (2, "Number of sectors", [1, 1024], track),
+            };
+            let n = self.ranged(what, range, now)?;
+            if n != now {
+                self.table.set_shape(which, n)?;
+                self.changed = true;
+            }
+            return Ok(());
+        }
         match letter {
             "m" => {
-                let own = if gpt { EXPERT_GPT } else { EXPERT_DOS };
+                let both = [EXPERT_SUN, GEOMETRY].concat();
+                let own = match scheme {
+                    Scheme::Gpt => EXPERT_GPT,
+                    Scheme::Dos => EXPERT_DOS,
+                    Scheme::Sun => &both,
+                    Scheme::Sgi => GEOMETRY,
+                    _ => "",
+                };
                 write!(
                     self.out,
                     "{}",
@@ -862,14 +1264,16 @@ impl<'a, W: Write> Editor<'a, W> {
             }
             "p" => self.print(true)?,
             "f" => {
-                if !self.table.reorder() {
+                if is_foreign(&self.table) {
+                    self.say("The numbers of the partitions of such a table have a meaning, and stay.")?;
+                } else if !self.table.reorder() {
                     self.say("Nothing to do. Ordering is correct already.")?;
                 } else {
                     self.changed = true;
                     self.say("Partitions order fixed.")?
                 }
             }
-            "i" => {
+            "i" if !is_foreign(&self.table) => {
                 let answer = self.ask(if gpt {
                     "\nEnter new disk UUID (in 8-4-4-4-12 format): "
                 } else {
@@ -925,7 +1329,7 @@ impl<'a, W: Write> Editor<'a, W> {
             details: details || self.view.details,
             ..self.view
         };
-        sfdisk::list(self.out, self.path, [self.bytes, self.table.sector], Some(&self.table), view)?;
+        sfdisk::list(self.out, &self.path, [self.bytes, self.table.sector], Some(&self.table), view)?;
         self.found.list(self.out, &self.table)?;
         Ok(())
     }
@@ -944,18 +1348,47 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     fn command(&mut self, letter: &str) -> Step<()> {
-        let gpt = self.table.gpt;
-        if matches!(letter, "n" | "d" | "t" | "e" | "a") {
-            self.table.changeable()?
+        let scheme = self.table.scheme;
+        match (scheme, letter) {
+            (Scheme::Bsd, "s" | "e") => return self.bsd(letter),
+            (Scheme::Bsd, "x") if self.outer.is_some() => return self.bsd(letter),
+            (_, "g" | "G" | "o" | "I") if self.outer.is_some() => return self.both(letter),
+            _ => {}
         }
         match letter {
-            "m" => {
-                let own = "\n  DOS (MBR)\n   a   toggle a bootable flag\n";
-                let own = if gpt { "" } else { own };
-                write!(self.out, "{}", MAIN.replace("@\n", own_text(own).as_str()))?;
+            "n" | "d" => self.table.movable()?,
+            "t" | "e" | "a" | "b" | "c" => self.table.changeable()?,
+            _ => {}
+        }
+        match letter {
+            "m" if self.outer.is_some() => {
+                write!(self.out, "{NESTED}")?;
                 self.asked = 0;
             }
-            "o" | "g" => self.label(letter == "g")?,
+            "m" => {
+                let own = match scheme {
+                    Scheme::Dos => "\n  DOS (MBR)\n   a   toggle a bootable flag\n   b   edit nested BSD disklabel\n",
+                    Scheme::Sun => "\n  Sun\n   a   toggle the read-only flag\n   c   toggle the mountable flag\n",
+                    Scheme::Sgi => "\n  SGI\n   a   select bootable partition\n   b   edit bootfile entry\n   c   select sgi swap partition\n",
+                    Scheme::Bsd => "\n  BSD\n   e   edit drive data\n   s   show complete disklabel\n",
+                    _ => "",
+                };
+                let mut text = MAIN.replace("@\n", own_text(own).as_str());
+                if scheme == Scheme::Bsd {
+                    // Two of its commands have the letters of others.
+                    text = text.replace("   e   resize a partition\n", "");
+                    text = text.replace("   s   create a new empty Sun partition table\n", "");
+                }
+                write!(self.out, "{text}")?;
+                self.asked = 0;
+            }
+            "g" => self.label(Scheme::Gpt)?,
+            "G" => self.label(Scheme::Sgi)?,
+            "o" => self.label(Scheme::Dos)?,
+            "s" => self.label(Scheme::Sun)?,
+            "b" if scheme == Scheme::Dos => self.enter_bsd()?,
+            "a" | "c" if scheme == Scheme::Sun => self.toggle(letter)?,
+            "a" | "b" | "c" if scheme == Scheme::Sgi => self.sgi(letter)?,
             "n" => self.create()?,
             "d" => {
                 let i = self.select()?;
@@ -965,7 +1398,7 @@ impl<'a, W: Write> Editor<'a, W> {
             }
             "t" => self.retype()?,
             "e" => self.resize()?,
-            "a" if !gpt => {
+            "a" if scheme == Scheme::Dos => {
                 let i = self.select()?;
                 let p = self.part(i)?;
                 p.boot = !p.boot;
@@ -977,9 +1410,9 @@ impl<'a, W: Write> Editor<'a, W> {
             "i" => self.details()?,
             "F" => {
                 self.lead()?;
-                sfdisk::free(self.out, &self.table, self.path, self.view)?
+                sfdisk::free(self.out, &self.table, &self.path, self.view)?
             }
-            "l" => list_types(gpt, self.out)?,
+            "l" => list_types(scheme, self.out)?,
             "I" => self.load_script()?,
             "O" => self.save_script()?,
             _ => return self.both(letter),
@@ -988,11 +1421,12 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     fn write(&mut self) -> Result<u8> {
-        // A table that cannot be written must not cost a file system its
-        // signature.
-        self.table.check(self.file)?;
-        self.found.remove(&self.table)?;
-        self.table.save(self.file)?;
+        self.table.save_with(self.file, &self.found.besides(&self.table))?;
+        if self.outer.is_some() {
+            self.changed = false;
+            let node = String::from_utf8_lossy(&self.path).into_owned();
+            self.say(&format!("Disklabel written to {node}."))?;
+        }
         self.say("The partition table has been altered.")?;
         let result = match self.busy {
             true => None,
@@ -1001,7 +1435,7 @@ impl<'a, W: Write> Editor<'a, W> {
         let refused = |e: &Error| e.kind() == io::ErrorKind::ResourceBusy;
         // The kernel has no partitions of an image file, but of a loop device over it.
         let device = self.file.metadata()?.file_type().is_block_device();
-        if self.busy && device || matches!(&result, Some(Err(e)) if refused(e)) {
+        if self.outer.is_none() && (self.busy && device || matches!(&result, Some(Err(e)) if refused(e))) {
             // With a partition in use, only the others can change, but for its size.
             let refused = self.table.inform(self.file)?;
             for (how, n, e) in &refused {
@@ -1048,7 +1482,7 @@ impl<'a, W: Write> Editor<'a, W> {
 
     pub fn run(mut self) -> Result<u8> {
         self.asked = self.table.notes.len() + self.found.warn(self.out, None, false)?;
-        if self.label.is_none() {
+        if self.blank {
             if self.asked > 0 {
                 writeln!(self.out)?
             }
@@ -1085,6 +1519,8 @@ impl<'a, W: Write> Editor<'a, W> {
                     writeln!(self.out)?;
                     return Ok(0);
                 }
+                "r" if self.outer.is_some() => self.leave_bsd().map_err(Stop::from),
+                "w" if self.outer.is_some() => self.write().map(|_| ()).map_err(Stop::from),
                 "w" if !expert => match self.write() {
                     // At a terminal, the changes can be made good.
                     Err(e) if e.kind() == io::ErrorKind::Other && self.tty.0.is_some() => {
@@ -1092,7 +1528,7 @@ impl<'a, W: Write> Editor<'a, W> {
                     }
                     done => return done,
                 },
-                "x" if !expert => {
+                "x" if !expert && self.outer.is_none() => {
                     expert = true;
                     self.asked = 0;
                     Ok(())
@@ -1114,6 +1550,46 @@ impl<'a, W: Write> Editor<'a, W> {
             }
         }
     }
+}
+
+fn partition(start: usize, size: usize, kind: String) -> Result<Partition> {
+    Ok(Partition {
+        start,
+        size,
+        kind,
+        uuid: bu_part::random()?,
+        name: String::new(),
+        boot: false,
+        attributes: 0,
+        entry: None,
+    })
+}
+
+/// The partitions of a new Sun label: one for the system behind the cylinders with the label,
+/// swap space of about 50 MiB in the last cylinders, but at most a third of them, and the whole
+/// disk. The numbers of those that a disk of this size has come back.
+fn usual_sun(t: &mut Table) -> Result<Vec<usize>> {
+    let (cylinder, cylinders) = (t.step(), t.own.shape[0]);
+    let first = t.free_from().div_ceil(cylinder);
+    if cylinders == 0 {
+        return Ok(Vec::new());
+    }
+    let swap = (50 * 1024 * 1024 / (cylinder * t.sector)).clamp(1, cylinders.div_ceil(3));
+    let rest = cylinders - swap;
+    let parts = match rest.checked_sub(first) {
+        Some(system) => [(first, system, "83"), (rest, swap, "82"), (0, cylinders, "5")],
+        None => [(0, 0, "83"), (0, 0, "82"), (0, cylinders, "5")],
+    };
+    let mut new = Vec::new();
+    for (i, (start, size, kind)) in parts.into_iter().enumerate().filter(|(_, p)| p.1 > 0) {
+        let mut p = partition(start * cylinder, size * cylinder, kind.into())?;
+        if kind == "82" {
+            p.attributes = bu_part::foreign::UNMOUNTABLE;
+        }
+        t.slots[i] = Some(p);
+        new.push(i + 1);
+    }
+    Ok(new)
 }
 
 /// The part of a menu that only one kind of label has.
@@ -1140,14 +1616,15 @@ pub fn edit(
 
 #[test]
 fn numbers_join_three_in_a_row() {
-    assert_eq!(numbers(&[1, 2]), "1,2");
-    assert_eq!(numbers(&[1, 2, 3, 5]), "1-3,5");
+    assert_eq!(numbers(Scheme::Dos, &[1, 2]), "1,2");
+    assert_eq!(numbers(Scheme::Dos, &[1, 2, 3, 5]), "1-3,5");
+    assert_eq!(numbers(Scheme::Bsd, &[1, 2, 5, 6, 7]), "a,b,e-g");
 }
 
 // The reference's answers for a disk of 64 MiB with 51200 sectors in use.
 #[test]
 fn last_sectors_follow_the_reference() {
-    let t = Table::new(131072, false, 512).unwrap();
+    let t = Table::new(131072, Scheme::Dos, 512).unwrap();
     let last = |answer, start| last_sector(&t, answer, start, 131071);
     assert_eq!(last("+100", 51200), Some(51300));
     assert_eq!(last("+4M", 51200), Some(59391));

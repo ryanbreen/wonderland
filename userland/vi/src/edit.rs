@@ -70,6 +70,7 @@ pub(crate) const TEXT: u8 = b'.';
 /// Why a key does nothing, where Vim rings and says nothing.
 const SILENT: &[&str] = &[
     NO_COMMAND,
+    bu_lines::ALREADY,
     "A quoted string does not extend a selection",
     "A text object extends a selection only at its end",
     "Character not found",

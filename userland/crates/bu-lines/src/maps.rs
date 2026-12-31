@@ -561,6 +561,10 @@ impl Maps {
                     None if name.eq_ignore_ascii_case("sid") => {
                         Some([&SCRIPT_KEY[..], format!("{script}_").as_bytes()].concat())
                     }
+                    None if name.eq_ignore_ascii_case("scriptcmd") => {
+                        let script = format!("{script}_").into_bytes();
+                        Some([&COMMAND_KEY[..], SCRIPT_KEY, &script].concat())
+                    }
                     None => named(name),
                 };
                 if let Some(keys) = keys {
@@ -576,6 +580,15 @@ impl Maps {
     }
 }
 
+/// What comes after <ScriptCmd>, which the number of a script tells from <Cmd>.
+fn rest_of_script_command(b: u8, tail: &[u8]) -> Option<&[u8]> {
+    let number = tail
+        .strip_prefix(&COMMAND_KEY[1..])
+        .filter(|_| b == COMMAND_KEY[0])?
+        .strip_prefix(SCRIPT_KEY)?;
+    let end = number.iter().position(|b| *b == b'_')?;
+    Some(&number[end + 1..])
+}
 /// Keys as a listing shows them.
 pub fn shown(keys: &[u8]) -> Vec<u8> {
     if keys.is_empty() {
@@ -600,6 +613,11 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
             (SCRIPT_KEY, "<SNR>"),
             (COMMAND_KEY, "<Cmd>"),
         ];
+        if let Some(command) = rest_of_script_command(b, tail) {
+            out.extend(b"<ScriptCmd>");
+            rest = command;
+            continue;
+        }
         let own = |(sign, _): &&(&[u8; 3], &str)| b == 0x80 && tail.starts_with(&sign[1..]);
         if let Some((_, name)) = names.iter().find(own) {
             out.extend(name.bytes());
@@ -995,6 +1013,7 @@ impl Editor {
             }
         }
         let script = std::mem::replace(&mut self.script, mapping.script);
+        let new = self.speak_as(mapping.script);
         let place = (self.buffer.dot, self.cursor, self.typed, self.went);
         let moved = self.moved;
         let result = self
@@ -1002,6 +1021,7 @@ impl Editor {
             .and_then(|value| value.laid());
         (self.buffer.dot, self.cursor, self.typed, self.went) = place;
         self.moved = moved;
+        self.speak(new);
         self.script = script;
         let said = self.say_pending(out);
         match result {

@@ -106,7 +106,7 @@ impl Editor {
                 }
                 Some(job) => match job_of(job)? {
                     Some(job) => self.info_of_job(&job),
-                    None => dictionary([]),
+                    None => return Err("E916: Not a valid job"),
                 },
             },
             b"job_setoptions" => {
@@ -189,7 +189,7 @@ impl Editor {
                 Value::Job(channel.and_then(|channel| channel.state.borrow().job.upgrade()))
             }
             b"ch_info" => {
-                channel_of(&given[0])?.map_or(dictionary([]), |channel| info_of(&channel))
+                channel_of(&given[0])?.map_or(Number(0), |channel| info_of(&channel))
             }
             b"ch_setoptions" => {
                 let channel = channel_of(&given[0])?.ok_or(CLOSED)?;

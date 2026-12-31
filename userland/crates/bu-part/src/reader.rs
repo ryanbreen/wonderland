@@ -1,6 +1,6 @@
 //! What a disk has: its table, or whatever else is there. Who shows a disk, and who asks
 //! before a new table takes its place, are told the same.
-use crate::{gpt, Partition, Table};
+use crate::{gpt, Partition, Scheme, Table};
 use bu_probe::Signature;
 use std::{
     fs::File,
@@ -8,9 +8,8 @@ use std::{
 };
 
 pub struct Reading {
-    /// A DOS table or a GPT.
     pub table: Option<Table>,
-    /// The kind of a table that is neither.
+    /// The kind of a table that is not read here.
     pub other: Option<&'static str>,
     /// Why the table cannot be used, although there is something of one.
     pub damage: Option<Damage>,
@@ -56,13 +55,14 @@ fn bytes(f: &mut File, sector: usize, [from, count]: Run) -> Result<(u64, Vec<u8
 }
 
 impl Reading {
-    /// What is on the disk now. An error is one of the disk itself.
-    pub fn read(f: &mut File) -> Result<Self> {
+    /// What is on the disk now, where a table is one of these kinds. An error is one of the
+    /// disk itself.
+    pub fn read(f: &mut File, kinds: &[Scheme]) -> Result<Self> {
         let sector = bu_probe::sector(f)? as usize;
         let size = bu_probe::size(f)?;
         let sectors = size as usize / sector;
         let mut damage = None;
-        let table = match Table::load(f) {
+        let table = match Table::load_of(f, sector, kinds) {
             Ok(table) => table,
             Err(e) if e.raw_os_error().is_some() => return Err(e),
             Err(e) => {
@@ -75,10 +75,11 @@ impl Reading {
         };
         let is_table = table.is_some() || damage.is_some();
         // That of a PC-98 ends as a DOS table does.
-        let other = other_kind(f)?.filter(|kind| !is_table || *kind == "pc98");
+        let is_dos = table.as_ref().is_some_and(Table::is_dos);
+        let other = other_kind(f)?.filter(|kind| !is_table || is_dos && *kind == "pc98");
         if let Some(why) = table.as_ref().and_then(|t| t.hidden) {
             damage = Some(Damage::Because(why.into()));
-        } else if table.as_ref().is_some_and(|t| !t.gpt && t.is_protective()) {
+        } else if table.as_ref().is_some_and(|t| t.is_dos() && t.is_protective()) {
             // The mark of a GPT that is not there. Who changes this table could still lose one.
             damage = Some(Damage::Missing);
         }
@@ -106,7 +107,7 @@ impl Reading {
     pub fn is_whole(&self) -> bool {
         let boots = matches!(self.system, Some("fat12" | "fat16" | "fat32" | "ntfs"));
         match &self.table {
-            Some(t) => !t.gpt && boots && t.parts().all(|(_, p)| p.start == 0),
+            Some(t) => t.is_dos() && boots && t.parts().all(|(_, p)| p.start == 0),
             None => {
                 self.other.is_none()
                     && self.damage.is_none()
@@ -131,7 +132,7 @@ impl Reading {
         if table.odd && all.is_empty() {
             all.push("The boot records of the logical partitions are damaged.".into());
         }
-        if !table.gpt {
+        if table.is_dos() {
             all.extend(table.problems());
         }
         all
@@ -151,9 +152,14 @@ impl Reading {
     fn sectors_of_table(&self, f: &mut File, sectors: usize, sector: usize) -> Result<State> {
         let last = sectors as u64 - 1;
         let runs = match &self.table {
-            Some(t) if t.gpt => {
+            Some(t) if t.is_gpt() => {
                 let low = t.low() as u64;
                 vec![[0, low], [t.sectors as u64 + 1 - low, low - 1]]
+            }
+            Some(t) if !t.is_dos() => {
+                let records = t.chain.iter().filter(|at| **at < sectors);
+                let records = records.map(|at| [*at as u64, 1]);
+                [[0, 2], t.run()].into_iter().chain(records).collect()
             }
             Some(t) => {
                 let outer = t
@@ -180,7 +186,7 @@ impl Reading {
         let mut parts: Vec<[usize; 2]> = Vec::new();
         let mut own = |t: &Table| parts.extend(t.parts().map(|(_, p)| [p.start, p.last()]));
         match self.table.as_ref().filter(|_| !self.is_whole()) {
-            Some(t) if t.gpt => {
+            Some(t) if t.is_gpt() => {
                 let low = t.low() as u64;
                 runs.push([0, low]);
                 runs.push([t.sectors as u64 + 1 - low, low - 1]);
@@ -188,6 +194,9 @@ impl Reading {
             }
             Some(t) => {
                 runs.push([0, 1]);
+                if !t.is_dos() {
+                    runs.push(t.run());
+                }
                 own(t);
             }
             None => {
@@ -248,6 +257,7 @@ fn other_kind(f: &mut File) -> Result<Option<&'static str>> {
     let (_, start) = bytes(f, 512, [0, 16])?;
     let has = |at: usize, bytes: &[u8]| start.get(at..at + bytes.len()) == Some(bytes);
     let amiga = (0..16).any(|n| has(n * 512, b"RDSK"));
+    // The last one is "IBMA" in EBCDIC.
     let marks = [
         ("bsd", has(64, &[0x57, 0x45, 0x56, 0x82])),
         ("mac", has(0, b"ER") && has(512, b"PM")),
@@ -256,6 +266,7 @@ fn other_kind(f: &mut File) -> Result<Option<&'static str>> {
         ("dvh", has(0, &[0x0b, 0xe5, 0xa9, 0x41])),
         ("atari", has(455, b"PARTEDATARI")),
         ("pc98", has(4, b"IPL1") && has(510, &[85, 170])),
+        ("aix", has(0, &[0xc9, 0xc2, 0xd4, 0xc1])),
     ];
     Ok(marks.iter().find(|mark| mark.1).map(|mark| mark.0))
 }
@@ -271,13 +282,14 @@ impl Table {
         let span = |(i, p): (usize, &Partition)| {
             // Of an extended partition, the kernel only has the first 1024 bytes, or one
             // larger sector.
-            let size = match !self.gpt && i <= 4 && p.extended() {
+            let size = match i <= 4 && self.is_outer(p) {
                 true => p.size.min(1024_usize.div_ceil(self.sector)),
                 false => p.size,
             };
             (i as u32, [p.start, size].map(|n| (n * self.sector) as u64))
         };
-        self.parts().map(span).collect()
+        // The files in the header of an SGI disk are no partitions for it.
+        self.parts().filter(|(i, _)| self.scheme != Scheme::Sgi || *i <= 16).map(span).collect()
     }
 }
 
@@ -291,7 +303,7 @@ mod tests {
 
     fn gpt(name: &str, sectors: u64, start: usize) -> File {
         let mut f = image(name, sectors, |_| ());
-        let mut t = Table::new(sectors as usize, true, 512).unwrap();
+        let mut t = Table::new(sectors as usize, Scheme::Gpt, 512).unwrap();
         t.first = t.low();
         t.slots[0] = Some(Partition {
             start,
@@ -308,7 +320,7 @@ mod tests {
     }
 
     fn starts(f: &mut File) -> Vec<usize> {
-        let reading = Reading::read(f).unwrap();
+        let reading = Reading::read(f, &Scheme::USUAL).unwrap();
         reading
             .table
             .iter()
@@ -324,7 +336,7 @@ mod tests {
         f.set_len(2 * SECTORS * 512).unwrap();
         put(&mut f, 2, 300, b"torn");
         assert_eq!(starts(&mut f), [100]);
-        let reading = Reading::read(&mut f).unwrap();
+        let reading = Reading::read(&mut f, &Scheme::USUAL).unwrap();
         let table = reading.table.as_ref().unwrap();
         assert_eq!((table.sectors as u64, table.displaced), (SECTORS, true));
         assert!(reading
@@ -333,7 +345,7 @@ mod tests {
             .any(|w| w.contains("primary GPT table is corrupt")));
         // Without the second one either, both are.
         put(&mut f, SECTORS - 33, 300, b"torn");
-        let reading = Reading::read(&mut f).unwrap();
+        let reading = Reading::read(&mut f, &Scheme::USUAL).unwrap();
         assert!(reading.table.is_none() && !reading.is_blank());
         assert_eq!(reading.damage, Some(Damage::Corrupt));
     }
@@ -344,7 +356,7 @@ mod tests {
         let mut other = gpt("reader-differs-other", SECTORS, 200);
         let second = read(&mut other, (SECTORS as usize - 33) * 512, 33 * 512).unwrap();
         put(&mut f, SECTORS - 33, 0, &second);
-        let text = |f: &mut File| Reading::read(f).unwrap().warnings().join("\n");
+        let text = |f: &mut File| Reading::read(f, &Scheme::USUAL).unwrap().warnings().join("\n");
         assert!(text(&mut f).contains("not the same as the primary"));
         assert_eq!(starts(&mut f), [100]);
 
@@ -369,10 +381,10 @@ mod tests {
     /// nothing are all something.
     #[test]
     fn whatever_is_there_is_not_blank() {
-        let is_blank = |f: &mut File| Reading::read(f).unwrap().is_blank();
+        let is_blank = |f: &mut File| Reading::read(f, &Scheme::USUAL).unwrap().is_blank();
         let mut f = gpt("reader-hidden", SECTORS, 100);
         put(&mut f, 0, 446, &[0; 64]);
-        let reading = Reading::read(&mut f).unwrap();
+        let reading = Reading::read(&mut f, &Scheme::USUAL).unwrap();
         assert!(matches!(reading.damage, Some(Damage::Because(_))) && !reading.is_blank());
         let mut f = image("reader-indicator", SECTORS, |f| {
             put(f, 0, 446, &slot(1, 0x83, 100, 1000));
@@ -394,7 +406,7 @@ mod tests {
 
     #[test]
     fn a_new_table_clears_only_what_is_the_old_one() {
-        let remains = |f: &mut File| Reading::read(f).unwrap().remains().to_vec();
+        let remains = |f: &mut File| Reading::read(f, &Scheme::USUAL).unwrap().remains().to_vec();
         let mut f = gpt("reader-remains", SECTORS, 34);
         assert_eq!(remains(&mut f), [[0, 34], [SECTORS - 33, 33]]);
         f.set_len(2 * SECTORS * 512).unwrap();
@@ -415,7 +427,7 @@ mod tests {
 
     #[test]
     fn a_change_shows_in_the_state() {
-        let state = |f: &mut File| Reading::read(f).unwrap().state().clone();
+        let state = |f: &mut File| Reading::read(f, &Scheme::USUAL).unwrap().state().clone();
         let mut f = gpt("reader-state", SECTORS, 100);
         let old = state(&mut f);
         put(&mut f, 500, 0, b"data");
@@ -438,7 +450,7 @@ mod tests {
                     put(f, *at as u64 / 512, *at % 512, bytes);
                 }
             });
-            let reading = Reading::read(&mut f).unwrap();
+            let reading = Reading::read(&mut f, &[Scheme::Dos, Scheme::Gpt]).unwrap();
             (reading.other, reading.is_whole())
         };
         let end: (usize, &[u8]) = (510, &[85, 170]);
