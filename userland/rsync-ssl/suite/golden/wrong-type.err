@@ -1,0 +1,3 @@
+{prog}: unknown type of TLS: fish
+rsync: did not see server greeting
+rsync error: error starting client-server protocol (code 5) at main.c(1954) [Receiver=3.5.0]

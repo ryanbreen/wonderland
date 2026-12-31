@@ -246,6 +246,43 @@ impl Config {
         };
         find(section).or_else(outside).or_else(|| find(FIRST))
     }
+    /// Take in the names of object identifiers that the settings add (oid_section), or a file of
+    /// theirs (oid_file), which has a number, a short name, and a long one in each line.
+    pub fn objects(&self) -> Result<()> {
+        if let Some(path) = self.get(FIRST, "oid_file") {
+            let raw = super::files::read(Some(path.as_ref())).or_else(|e| {
+                let why = bu_diag::file_error(&e);
+                fail(format!("Can't open \"{path}\" for reading, {why}"))
+            })?;
+            for line in String::from_utf8_lossy(&raw).lines().map(str::trim) {
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                let (number, names) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+                let names = names.trim_start();
+                let (short, long) = names
+                    .split_once(char::is_whitespace)
+                    .unwrap_or((names, names));
+                if short.is_empty() || !bu_tls::x509::add(number, short, long.trim()) {
+                    return fail(format!("problem creating object {line} of {path}"));
+                }
+            }
+        }
+        let Some(section) = self.get(FIRST, "oid_section") else {
+            return Ok(());
+        };
+        let Some(all) = self.all(&section) else {
+            return fail(format!("problem loading oid section {section}"));
+        };
+        for (name, text) in all {
+            // The long name, if there is one, stands ahead of the number.
+            let (long, number) = text.rsplit_once(',').unwrap_or((name, text));
+            if !bu_tls::x509::add(number.trim(), name, long.trim()) {
+                return fail(format!("problem creating object {name}={text}"));
+            }
+        }
+        Ok(())
+    }
     /// All of a section in its order.
     pub fn all(&self, section: &str) -> Option<&[(String, String)]> {
         let mut own = self.sections.iter();

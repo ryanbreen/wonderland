@@ -242,14 +242,36 @@ fn encrypt(size: Size, key: &[u8], message: &[u8; 32], seed: &[u8; 32]) -> Vec<u
     out
 }
 
+/// The bytes of a public key, and of a private one as the standard has it.
+pub fn public(rank: usize) -> usize {
+    Size::new(rank).public()
+}
+pub fn private(rank: usize) -> usize {
+    384 * rank + public(rank) + 64
+}
+
 /// A private key.
 pub struct Private {
     size: Size,
+    /// What it is made from, unless it came without it.
+    seed: Option<[u8; 64]>,
+    /// The parts that the standard keeps: s, the public key, its hash, and the last field.
+    whole: Vec<u8>,
     /// The vector s of the scheme below, transformed.
     secret: Vec<Poly>,
     public: Vec<u8>,
     /// What answers for a ciphertext that is no good.
     reject: [u8; 32],
+}
+impl Drop for Private {
+    fn drop(&mut self) {
+        if let Some(own) = &mut self.seed {
+            bu_sys::wipe(own);
+        }
+        bu_sys::wipe(&mut self.whole);
+        self.secret.iter_mut().for_each(|own| bu_sys::wipe(own));
+        bu_sys::wipe(&mut self.reject);
+    }
 }
 impl Private {
     /// Algorithms 13 and 16.
@@ -267,12 +289,64 @@ impl Private {
             encode(12, &t, &mut public);
         }
         public.extend(rho);
+        let mut whole = Vec::with_capacity(private(rank));
+        secret.iter().for_each(|own| encode(12, own, &mut whole));
+        whole.extend_from_slice(&public);
+        whole.extend(sha3(256, &[&public]));
+        whole.extend_from_slice(z);
         Self {
             size,
+            seed: Some(*seed),
+            whole,
             secret,
             public,
             reject: std::array::from_fn(|i| z[i]),
         }
+    }
+    /// A key in the form of the standard. None if its parts are not those of one key: the hash is
+    /// not that of the public key (section 7.3), or t is not A s and a small vector.
+    pub fn whole(rank: usize, raw: &[u8]) -> Option<Self> {
+        let size = Size::new(rank);
+        if raw.len() != private(rank) {
+            return None;
+        }
+        let vector = |raw: &[u8]| -> Vec<Poly> {
+            let own = raw[..384 * rank].chunks_exact(384);
+            own.map(|raw| decode(12, raw)).collect()
+        };
+        let (first, rest) = raw.split_at(384 * rank);
+        let (public, rest) = rest.split_at(size.public());
+        let (hash, z) = rest.split_at(32);
+        let (secret, t) = (vector(first), vector(public));
+        let below = |own: &[Poly]| own.iter().flatten().all(|x| u32::from(*x) < Q);
+        if !ct_eq(&sha3(256, &[public]), hash) || !below(&secret) || !below(&t) {
+            return None;
+        }
+        let rho = public[384 * rank..].try_into().ok()?;
+        let near = (0..rank).all(|i| {
+            let row: Vec<Poly> = (0..rank).map(|j| uniform(&rho, j, i)).collect();
+            let rest = minus(&t[i], &TABLES.dot(row.iter(), &secret));
+            let near = |x: u16| (x as usize) <= size.eta || (x as usize) >= Q as usize - size.eta;
+            TABLES.back(rest).into_iter().all(near)
+        });
+        near.then(|| Self {
+            size,
+            seed: None,
+            whole: raw.to_vec(),
+            secret,
+            public: public.to_vec(),
+            reject: std::array::from_fn(|i| z[i]),
+        })
+    }
+    pub fn rank(&self) -> usize {
+        self.size.rank
+    }
+    pub fn seed(&self) -> Option<&[u8; 64]> {
+        self.seed.as_ref()
+    }
+    /// The private key as the standard has it.
+    pub fn bytes(&self) -> &[u8] {
+        &self.whole
     }
     pub fn public(&self) -> &[u8] {
         &self.public
@@ -298,7 +372,7 @@ impl Private {
         let mut message = Vec::new();
         encode(1, &compress(1, &w), &mut message);
         let message: [u8; 32] = std::array::from_fn(|i| message[i]);
-        let (shared, seed) = halves(&[&message, &sha3(256, &[&self.public])]);
+        let (shared, seed) = halves(&[&message, &self.whole[self.whole.len() - 64..][..32]]);
         let mut other = [0; 32];
         let mut stream = Shake::of(256, &self.reject);
         stream.update(ciphertext);
@@ -310,12 +384,16 @@ impl Private {
         }))
     }
 }
+/// Whether a public key has the size of its kind, and numbers below q (section 7.2).
+pub fn is_sound(rank: usize, public: &[u8]) -> bool {
+    let fits = |raw: &[u8]| decode(12, raw).iter().all(|x| u32::from(*x) < Q);
+    public.len() == self::public(rank) && public[..384 * rank].chunks_exact(384).all(fits)
+}
 /// Algorithms 17 and 20: a secret for the owner of a public key, and its
 /// ciphertext. None for a key that is no good.
 pub fn seal(rank: usize, public: &[u8], message: &[u8; 32]) -> Option<([u8; 32], Vec<u8>)> {
     let size = Size::new(rank);
-    let fits = |raw: &[u8]| decode(12, raw).iter().all(|x| u32::from(*x) < Q);
-    let good = public.len() == size.public() && public[..384 * rank].chunks_exact(384).all(fits);
+    let good = is_sound(rank, public);
     let (shared, seed) = halves(&[message, &sha3(256, &[public])]);
     good.then(|| (shared, encrypt(size, public, message, &seed)))
 }
@@ -369,17 +447,7 @@ fn vectors_of_nist() {
         (&own[..], super::hash(256, &sealed)),
         (&shared[..], hash.clone())
     );
-    // A private key has s, the public key, its hash, and z.
-    let (secret, rest) = private.split_at(1152);
-    let key = Private {
-        size: Size::new(3),
-        secret: secret
-            .chunks_exact(384)
-            .map(|raw| decode(12, raw))
-            .collect(),
-        public: rest[..1184].to_vec(),
-        reject: rest[1216..].try_into().unwrap(),
-    };
+    let key = Private::whole(3, private).unwrap();
     assert_eq!(key.open(changed).unwrap()[..], other[..]);
 }
 #[test]

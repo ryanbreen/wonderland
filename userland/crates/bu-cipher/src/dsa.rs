@@ -5,6 +5,7 @@ use std::io;
 
 /// A public key: the two primes, the generator, and the number that belongs to the private one, as
 /// big-endian bytes without zeros in front.
+#[derive(Clone, Copy)]
 pub struct Key<'a> {
     pub p: &'a [u8],
     pub q: &'a [u8],

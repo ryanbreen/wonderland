@@ -5,3 +5,6 @@ far-start	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db193
 one-port	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 traceroute	traceroute 1:2.1.6-1
 tcp	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 traceroute	traceroute 1:2.1.6-1
 mtu	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 traceroute	traceroute 1:2.1.6-1
+answer	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 traceroute	traceroute 1:2.1.6-1
+protocol	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 traceroute	traceroute 1:2.1.6-1
+extensions	sha256:bc64f5540abbbd97c32a07e4c513ce3bc6ec7bda6a818629c44e41b823db1935 traceroute	traceroute 1:2.1.6-1

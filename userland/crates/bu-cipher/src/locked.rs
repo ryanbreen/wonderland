@@ -165,7 +165,14 @@ impl Hash {
     }
     /// The derivation of PKCS #12 (RFC 7292 appendix B.2), where `id` tells
     /// keys (1), initial vectors (2), and keys of a MAC (3) apart.
-    fn package(self, id: u8, password: &[u8], salt: &[u8], rounds: u32, size: usize) -> Vec<u8> {
+    pub fn package(
+        self,
+        id: u8,
+        password: &[u8],
+        salt: &[u8],
+        rounds: u32,
+        size: usize,
+    ) -> Vec<u8> {
         let v = self.block();
         let filled = |text: &[u8]| -> Vec<u8> {
             let size = text.len().div_ceil(v) * v;
@@ -618,7 +625,7 @@ fn derivation<'a>(kdf: &mut Der<'a>, size: Option<usize>) -> Opened<Derivation<'
             let work = cost.iter().fold(2, |own: u64, n| own.saturating_mul((*n).into()));
             Ok((
                 work,
-                Box::new(move |password| scrypt(password, salt, cost, size)),
+                Box::new(move |password| scrypt(password, salt, cost, size, MEMORY)),
             ))
         }
         _ => Err(Shut::Unsupported),
@@ -702,15 +709,22 @@ fn mix(from: &[[u32; 16]], to: &mut [[u32; 16]]) {
         to[i / 2 + if i % 2 == 0 { 0 } else { from.len() / 2 }] = x;
     }
 }
-/// scrypt (section 6), or None for a cost that is not allowed or too high.
-fn scrypt(password: &[u8], salt: &[u8], cost: [u32; 3], size: usize) -> Option<Vec<u8>> {
+/// scrypt (section 6), or None for a cost that is not allowed, that takes more than `most` bytes,
+/// or for which there is no memory.
+pub fn scrypt(
+    password: &[u8],
+    salt: &[u8],
+    cost: [u32; 3],
+    size: usize,
+    most: usize,
+) -> Option<Vec<u8>> {
     let [n, r, p] = cost.map(|cost| cost as usize);
     let wide = r.checked_mul(2).filter(|wide| *wide > 0)?;
     if n < 2 || !n.is_power_of_two() || p == 0 {
         return None;
     }
     let total = n.checked_add(p)?.checked_mul(wide)?.checked_mul(64)?;
-    if total > MEMORY {
+    if total > most {
         return None;
     }
     let hash = Hash::Sha2(256);
@@ -728,7 +742,8 @@ fn scrypt(password: &[u8], salt: &[u8], cost: [u32; 3], size: usize) -> Option<V
             })
             .collect();
         let mut next = x.clone();
-        let mut table = Vec::with_capacity(n * wide);
+        let mut table = Vec::new();
+        table.try_reserve_exact(n * wide).ok()?;
         for _ in 0..n {
             table.extend_from_slice(&x);
             mix(&x, &mut next);
@@ -829,17 +844,17 @@ mod tests {
     fn scrypt_vectors() {
         let key = "77d6576238657b203b19ca42c18a0497f16b4844e3074ae8dfdffa3fede21442
                    fcd0069ded0948f8326a753a0fc81f17e8d3e0fb2e0d3628cf35e20c38d18906";
-        assert_eq!(scrypt(b"", b"", [16, 1, 1], 64), Some(hex(key)));
+        assert_eq!(scrypt(b"", b"", [16, 1, 1], 64, MEMORY), Some(hex(key)));
         let key = "fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b373162
                    2eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640";
         assert_eq!(
-            scrypt(b"password", b"NaCl", [1024, 8, 16], 64),
+            scrypt(b"password", b"NaCl", [1024, 8, 16], 64, MEMORY),
             Some(hex(key))
         );
         let key = "7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6545da1f2
                    d5432955613f0fcf62d49705242a9af9e61e85dc0d651e40dfcf017b45575887";
         assert_eq!(
-            scrypt(b"pleaseletmein", b"SodiumChloride", [16384, 8, 1], 64),
+            scrypt(b"pleaseletmein", b"SodiumChloride", [16384, 8, 1], 64, MEMORY),
             Some(hex(key))
         );
         for cost in [
@@ -850,7 +865,7 @@ mod tests {
             [16, 8, 0],
             [u32::MAX; 3],
         ] {
-            assert_eq!(scrypt(b"", b"", cost, 64), None);
+            assert_eq!(scrypt(b"", b"", cost, 64, MEMORY), None);
         }
     }
 }

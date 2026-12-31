@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-29. The original's own version decides, so the revision of
-Debian's package can differ. The 659 installed names stand like this:
+Debian's package can differ. The 661 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 631 | Debian stable's version, in every recorded case |
+| 633 | Debian stable's version, in every recorded case |
 | 5 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 14 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,9 +21,9 @@ Debian's package can differ. The 659 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 659 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 650 of them have such records,
-from 114 projects, and 6 have none. Being listed does not mean that every option works:
+expected output, or that read ours back, and its version. 661 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 652 of them have such records,
+from 115 projects, and 6 have none. Being listed does not mean that every option works:
 see the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -71,7 +71,7 @@ the one that these cases were run from.
 | [lzop](https://www.lzop.org/) | 1.04 | same | lzop 1.04-2+b1 | 99 | `lzop` |
 | [GNU Sharutils](https://ftp.gnu.org/gnu/sharutils/) | 4.15.2 | same | sharutils 1:4.15.2-12 | 79 | `shar unshar uudecode uuencode` |
 | [GNU Bash](https://ftp.gnu.org/gnu/bash/) | 5.2.37 | same | bash 5.2.37-2+b10 | 325 | `bash rbash` |
-| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 344 | `ex vi view xxd` |
+| [Vim](https://github.com/vim/vim/tags) | 9.1.1230 | same | vim 2:9.1.1230-2+deb13u2, xxd 2:9.1.1230-2+deb13u2 | 348 | `ex vi view xxd` |
 | [GNU nano](https://ftp.gnu.org/gnu/nano/) | 8.4 | same | nano 8.4-1+deb13u1 | 130 | `nano rnano` |
 | [GNU ed](https://ftp.gnu.org/gnu/ed/) | 1.21.1 | same | ed 1.21.1-1 | 82 | `ed red` |
 | [hexedit](https://github.com/pixel/hexedit/tags) | 1.6 | same | hexedit 1.6-2 | 15 | `hexedit` |
@@ -118,15 +118,15 @@ the one that these cases were run from.
 | [GNU Wget](https://ftp.gnu.org/gnu/wget/) | 1.25.0 | same | wget 1.25.0-2 | 245 | `wget` |
 | [nginx](https://nginx.org/en/CHANGES-1.26) | 1.26.3 | same | nginx 1.26.3-3+deb13u12 | 107 | `teapot` |
 | [Certbot](https://eff-certbot.readthedocs.io/) | 4.0.0 | same | certbot 4.0.0-2+deb13u1 | 87 | `waxseal` |
-| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 118 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
-| [OpenSSL](https://openssl-library.org/news/) | 3.5.10 | same | openssl 3.5.10-1~deb13u1 | 262 | `openssl` |
+| [OpenSSH](https://www.openssh.org/releasenotes.html) | 10.0p1 | same | openssh-client 1:10.0p1-7+deb13u4, openssh-server 1:10.0p1-7+deb13u4, openssh-sftp-server 1:10.0p1-7+deb13u4 | 131 | `scp sftp sftp-server ssh ssh-add ssh-agent ssh-copy-id ssh-keygen ssh-keyscan sshd` |
+| [OpenSSL](https://openssl-library.org/news/) | 3.5.10 | same | openssl 3.5.10-1~deb13u1 | 731 | `openssl` |
 | [GnuPG](https://gnupg.org/) | 2.4.7 | same | gpg 2.4.7-21+deb13u1+b5, gpgv 2.4.7-21+deb13u1+b5 | 696 | `gpg gpgv` |
 | [nftables](https://www.netfilter.org/projects/nftables/) | 1.1.3 | same | nftables 1.1.3-1 | 486 | `nft` |
 | [iproute2](https://www.kernel.org/pub/linux/utils/net/iproute2/) | 6.15.0 | same | iproute2 6.15.0-1 | 246 | `ip ss` |
 | [net-tools](https://sourceforge.net/projects/net-tools/files/) | 2.10 | same | net-tools 2.10-1.3 | 230 | `arp ifconfig ipmaddr iptunnel nameif netstat route` |
 | [iputils](https://github.com/iputils/iputils/releases) | 20240905 | same | iputils-arping 3:20240905-3, iputils-clockdiff 3:20240905-3, iputils-ping 3:20240905-3, iputils-tracepath 3:20240905-3 | 75 | `arping clockdiff ping ping6 tracepath` |
 | [GNU Inetutils](https://ftp.gnu.org/gnu/inetutils/) | 2.6 | same | inetutils-ftp 2:2.6-3+deb13u3, inetutils-ftpd 2:2.6-3+deb13u3, inetutils-inetd 2:2.6-3+deb13u3, inetutils-syslogd 2:2.6-3+deb13u3, inetutils-telnet 2:2.6-3+deb13u3, inetutils-telnetd 2:2.6-3+deb13u3 | 55 | `ftp ftpd inetd syslogd telnet telnetd` |
-| [traceroute](https://sourceforge.net/projects/traceroute/files/traceroute/) | 2.1.6 | same | traceroute 1:2.1.6-1 | 7 | `traceroute` |
+| [traceroute](https://sourceforge.net/projects/traceroute/files/traceroute/) | 2.1.6 | same | traceroute 1:2.1.6-1 | 10 | `traceroute` |
 | [wtmpdb](https://github.com/thkukuk/wtmpdb/releases) | 0.73.0 | same | wtmpdb 0.73.0-3+deb13u1 | 8 | `last` |
 | [BIND 9](https://downloads.isc.org/isc/bind9/) | 9.20.30 | same | bind9-dnsutils 1:9.20.30-1~deb13u1, bind9-host 1:9.20.30-1~deb13u1 | 231 | `dig host nslookup` |
 | [whois](https://tracker.debian.org/pkg/whois) | 5.6.3 | same | whois 5.6.3 | 30 | `mkpasswd whois` |
@@ -161,8 +161,8 @@ the one that these cases were run from.
 | [jq](https://github.com/jqlang/jq/releases) | 1.7.1 | same | jq 1.7.1-6+deb13u4 | 89 | `jq` |
 | [GNU screen](https://ftp.gnu.org/gnu/screen/) | 4.9.1 | same | screen 4.9.1-3 | 51 | `screen` |
 | [strace](https://github.com/strace/strace/releases) | 6.13 | same | strace 6.13+ds-1 | 88 | `strace` |
-| [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 58 | `tcpdump` |
-| [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 168 | `rsync` |
+| [tcpdump](https://www.tcpdump.org/release/) | 4.99.5 | same | tcpdump 4.99.5-2 | 61 | `tcpdump` |
+| [rsync](https://rsync.samba.org/ftp/rsync/) | 3.5.0 | same | rsync 3.5.0+ds1-0+deb13u2 | 175 | `rsync rsync-ssl` |
 | [tmux](https://github.com/tmux/tmux/releases) | 3.5a | same | tmux 3.5a-3 | 106 | `tmux` |
 | [at](https://tracker.debian.org/pkg/at) | 3.2.5 | same | at 3.2.5-2.2 | 39 | `at atd atq atrm batch` |
 | [bsd-mailx](https://tracker.debian.org/pkg/bsd-mailx) | 8.1.2-0.20220412cvs | same | bsd-mailx 8.1.2-0.20220412cvs-1.1 | 39 | `mail mailx` |
@@ -295,6 +295,7 @@ runs.
 | `sulogin` | macOS | 1 | unknown | No record says. |
 | `sysctl` | FreeBSD | 1 | unknown | No record says. |
 | `timeout` | Breenix | 1 | unknown | No record says. |
+| `traceroute` | Breenix | 1 | unknown | No record says. |
 | `uname` | Linux | 2 | unknown | No record says. |
 | `utmpdump` | x86-64 | 1 | util-linux 2.38.1-5+deb12u3 | The original on x86-64, where a record is shorter. |
 | `xzcmp` | FreeBSD | 6 | unknown | The original's output with the system's own name for a pipe. |
@@ -378,7 +379,7 @@ written by hand.
 | `top` | procps 4.0.4 | 49 | `help geometry once keys` |
 | `unzip` | none | 125 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
-| `vi` | none | 214 | `recover-edit term hangup window-long scriptout-joined` |
+| `vi` | none | 218 | `recover-edit term hangup window-long scriptout-joined` |
 | `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `whiptail` | newt 0.52.25 | 51 | `help version says-nothing says-missing says-number says-huge says-two says-file says-no-terminal` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |
@@ -410,7 +411,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 56 names, below. The lists of `bsh`, `crond`, `klogd`, and `tones` are of our
-own manuals' options, and `psh` has no original manual. For the other 598 names the
+own manuals' options, and `psh` has no original manual. For the other 600 names the
 version is unknown.
 
 | Project | Manual | Commands |

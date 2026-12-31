@@ -1,6 +1,8 @@
 //! Files from a stranger that are damaged, or made to do harm: none ends the program, runs on, or
 //! takes much memory. They are the files of the suite, as text and as DER.
-use super::{args::Format, asn1parse, config::Config, ext, keys, text, text::Parts, trust};
+use super::{
+    args::Format, asn1parse, ca, config::Config, ext, keys, spkac, text, text::Parts, trust,
+};
 use bu_case::Fixture;
 use bu_cipher::{pem, private::Private};
 use bu_damage::run;
@@ -11,7 +13,11 @@ use std::fs;
 const MEMORY: usize = 1 << 20;
 
 fn files(names: &[&str]) -> Vec<Vec<u8>> {
-    let all = Fixture::parse(include_str!("../suite/fixtures/pki.json")).unwrap();
+    of(include_str!("../suite/fixtures/pki.json"), names)
+}
+/// Files of one of the suite's sets.
+pub fn of(all: &str, names: &[&str]) -> Vec<Vec<u8>> {
+    let all = Fixture::parse(all).unwrap();
     let dir = std::env::temp_dir().join(format!(
         "openssl-damaged-{}-{}",
         std::process::id(),
@@ -26,7 +32,9 @@ fn files(names: &[&str]) -> Vec<Vec<u8>> {
 }
 /// The files, and what is inside of their PEM. A change to that gets further than one to the text.
 fn both(names: &[&str]) -> Vec<Vec<u8>> {
-    let mut all = files(names);
+    with_der(files(names))
+}
+fn with_der(mut all: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     let inside = |raw: &Vec<u8>| {
         let blocks = pem::blocks(raw).into_iter();
         blocks.filter_map(|(_, own)| own).collect::<Vec<_>>()
@@ -78,7 +86,7 @@ fn damaged_certificates() {
             }
             examine(&own, &good[7..8], &good[10..11]);
         }
-        asn1parse::listed(raw);
+        asn1parse::listed(raw, true);
     });
 }
 #[test]
@@ -94,6 +102,31 @@ fn damaged_requests_and_lists() {
             if let Some(own) = Listing::read(&own) {
                 text::listing(&own, Parts::default().look);
             }
+        }
+    });
+}
+#[test]
+fn damaged_office() {
+    let good = of(
+        include_str!("../suite/fixtures/office.json"),
+        &["index.txt", "user.spk"],
+    );
+    run("databases", 2000, MEMORY, &good[..1], |raw| {
+        let raw = String::from_utf8_lossy(raw);
+        for line in raw.lines() {
+            ca::Revoked::read(line.split('\t').nth(2).unwrap_or_default());
+        }
+        if let Ok(own) = ca::Book::parse(&raw) {
+            assert!(own.len() <= raw.lines().count());
+        }
+    });
+    let text = String::from_utf8_lossy(&good[1]);
+    let text = text.split_once("SPKAC=").unwrap().1;
+    let good = [spkac::bytes(text).unwrap()];
+    assert!(spkac::Own::read(&good[0]).is_some());
+    run("keys of a form", 800, MEMORY, &good, |raw| {
+        if let Some(own) = spkac::Own::read(raw) {
+            own.signed.made_by(own.info);
         }
     });
 }
@@ -137,6 +170,143 @@ fn damaged_keys() {
             keys::formed(&keys::formed(&own, true), false);
         }
         let _ = bu_tls::pkcs12::read(raw, b"secret");
+    });
+}
+/// The files of several kinds that storeutl takes apart.
+#[test]
+fn damaged_things() {
+    let own = include_str!("../suite/fixtures/folder.json");
+    let mut good = of(own, &["all.pem", "p.p12"]);
+    let [certificate, public, list, key] = [0, 1, 3, 4].map(|at| {
+        let mut own = pem::blocks(&good[0]);
+        own.swap_remove(at).1.unwrap()
+    });
+    good.extend([certificate, public, list, key]);
+    let password = Secret(b"abc".to_vec());
+    run("things", 250, MEMORY, &good, |raw| {
+        let own = keys::things(raw, "file".as_ref(), Some(&password));
+        for own in own.map_or(Vec::new(), |own| own.0) {
+            if let keys::Thing::Parameters(own) = own {
+                own.text();
+            }
+        }
+    });
+}
+/// Keys against quantum computers, their signatures, and what ML-KEM and a curve sealed.
+#[test]
+fn damaged_quantum_keys() {
+    use bu_cipher::{
+        kem,
+        quantum::{self, How, Own, Set},
+    };
+    let mut good = of(
+        include_str!("../suite/fixtures/quantum.json"),
+        &[
+            "dsa-seed.pem",
+            "dsa-long.pem",
+            "slh.pem",
+            "slh.pub",
+            "dsa.crt",
+            "dsa.sig",
+            "slh.sig",
+        ],
+    );
+    good.extend(of(
+        include_str!("../suite/fixtures/kem.json"),
+        &[
+            "kem-both.pem",
+            "kem.pub",
+            "kem.enc",
+            "x.enc",
+            "e.enc",
+            "x.pem",
+            "e.pem",
+        ],
+    ));
+    let good = with_der(good);
+    let sets = ["ML-DSA-44", "SLH-DSA-SHA2-128s"].map(|name| Set::named(name).unwrap());
+    let own = sets.map(|set| Own::seeded(set, &vec![7; set.seed()]).unwrap());
+    let kem = Own::seeded(Set::Kem(2), &[7; 64]).unwrap();
+    let doors = [&good[good.len() - 2], &good[good.len() - 1]];
+    let doors = doors.map(|der| Private::der(der).unwrap());
+    let how = How::default();
+    run("quantum keys", 40, MEMORY, &good, |raw| {
+        for form in [None, Some(Format::Der)] {
+            if let Ok(own) = keys::from(raw, None, form, None, "key") {
+                let _ = keys::text(&own, true);
+                keys::Public::read(&own.public()).unwrap().text();
+            }
+        }
+        for own in keys::blocks(raw, None, &[b"PUBLIC KEY"]) {
+            if let Some(own) = keys::Public::read(&own) {
+                own.text();
+            }
+        }
+        for key in &own {
+            assert!(!quantum::verify(
+                key.set(),
+                key.public(),
+                b"text",
+                raw,
+                &how
+            ));
+            assert!(!quantum::verify(key.set(), raw, b"text", raw, &how));
+        }
+        if let Own::Kem(own) = &kem {
+            let _ = own.open(raw);
+        }
+        for key in &doors {
+            let _ = kem::decap(key, raw);
+        }
+    });
+}
+#[test]
+fn damaged_groups() {
+    use super::params::{text, Parameters};
+    use bu_cipher::field::{Group, Kind};
+    let read = |names: &[&str]| with_der(of(include_str!("../suite/fixtures/groups.json"), names));
+    let names = [
+        "p512.pem", "x9.pem", "dsa.pem", "seed.pem", "p512.der", "s23.der",
+    ];
+    let keys = ["dsa.key", "dsa-old.key", "from.key", "p512.key", "X448.key"];
+    let shared = ["dsa.pub", "from.pub", "p512.pub", "X448.pub"];
+    let good = [read(&names), read(&keys), read(&shared)].concat();
+    let open = |raw: &Vec<u8>| keys::from(raw, None, None, None, "key").ok();
+    let mine: Vec<Private> = read(&keys).iter().filter_map(open).collect();
+    let theirs: Vec<_> = mine.iter().map(Private::public).collect();
+    run("groups", 400, MEMORY, &good, |raw| {
+        if let Some(own) = Parameters::pem(raw) {
+            own.text();
+        }
+        for kind in [Kind::Dsa, Kind::Exchange, Kind::Ordered] {
+            if let Some(own) = Group::read(kind, raw) {
+                text(&own);
+                assert_eq!(Group::read(kind, &own.der()), Some(own.clone()));
+                if own.bits() < 600 {
+                    own.flaw();
+                }
+            }
+        }
+        if let Ok(own) = keys::from(raw, None, None, None, "key") {
+            let _ = keys::text(&own, true);
+            let how = keys::algorithm(&own, None, false);
+            let _ = how.and_then(|how| keys::sign(&own, how, b"text"));
+            for info in &theirs {
+                keys::shared(&own, info);
+            }
+        }
+        for info in keys::blocks(raw, None, &[b"PUBLIC KEY"]) {
+            for own in &mine {
+                keys::shared(own, &info);
+            }
+            if let Some(own) = bu_tls::x509::key(&info) {
+                own.made(
+                    bu_cipher::signature::Algorithm::Dsa(256),
+                    b"text",
+                    &[48, 6, 2, 1, 1, 2, 1, 1],
+                );
+            }
+        }
     });
 }
 #[test]
@@ -256,7 +426,7 @@ fn files_that_are_made_to_harm() {
         View::read(raw);
         Request::read(raw);
         Listing::read(raw);
-        asn1parse::listed(raw);
+        asn1parse::listed(raw, true);
         keys::blocks(raw, None, &[b"CERTIFICATE"]);
         let _ = keys::from(raw, None, None, Some(&Secret(b"x".to_vec())), "key");
         let _ = bu_tls::pkcs12::read(raw, b"x");

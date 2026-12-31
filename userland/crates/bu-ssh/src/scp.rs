@@ -1,8 +1,7 @@
 //! The protocol of scp: a program on the server, `scp -f` or `scp -t`, talks through
 //! the channel. Each side answers a line or a file with a zero byte, or with 1 or
 //! 2 and a line that says what is wrong.
-use super::{sftp::Carrier, Error, Result, Session};
-use std::io::{Read, Write};
+use super::{sftp::Carrier, Error, Result, Session, Stream};
 
 /// What one side says about what comes next.
 #[derive(Debug, PartialEq, Eq)]
@@ -212,7 +211,7 @@ pub fn answer(peer: &mut impl Carrier) -> Result<Option<Answer>> {
     }))
 }
 /// The same for a transfer that ends with the first thing that is wrong.
-fn yes<S: Read + Write>(session: &mut Session<S>) -> Done<()> {
+fn yes<S: Stream>(session: &mut Session<S>) -> Done<()> {
     match answer(session)? {
         Some(Answer::Yes) => Ok(()),
         Some(Answer::No(text) | Answer::Fatal(text)) => Err(Failed::Said(text)),
@@ -229,10 +228,7 @@ pub struct Download<'a, S> {
     left: u64,
 }
 /// Ask for a file.
-pub fn download<'a, S: Read + Write>(
-    session: &'a mut Session<S>,
-    path: &[u8],
-) -> Done<Download<'a, S>> {
+pub fn download<'a, S: Stream>(session: &'a mut Session<S>, path: &[u8]) -> Done<Download<'a, S>> {
     session.exec(&[b"scp -f ", &word(path)[..]].concat())?;
     session.write(&[0])?;
     let Some(line) = line(session)? else {
@@ -253,7 +249,7 @@ pub fn download<'a, S: Read + Write>(
         _ => Err(WRONG.into()),
     }
 }
-impl<S: Read + Write> Download<'_, S> {
+impl<S: Stream> Download<'_, S> {
     /// The next bytes, or none at the end.
     pub fn piece(&mut self) -> Result<Vec<u8>> {
         if self.left == 0 {
@@ -288,7 +284,7 @@ pub struct Upload<'a, S> {
     left: u64,
 }
 /// Begin to send a file of a size that is known.
-pub fn upload<'a, S: Read + Write>(
+pub fn upload<'a, S: Stream>(
     session: &'a mut Session<S>,
     path: &[u8],
     mode: u32,
@@ -305,7 +301,7 @@ pub fn upload<'a, S: Read + Write>(
         left: size,
     })
 }
-impl<S: Read + Write> Upload<'_, S> {
+impl<S: Stream> Upload<'_, S> {
     /// Send more of the file. What is beyond its size stays here.
     pub fn write(&mut self, bytes: &[u8]) -> Result<()> {
         let size = usize::try_from(self.left).unwrap_or(usize::MAX);

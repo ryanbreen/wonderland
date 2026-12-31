@@ -1,0 +1,9 @@
+delete_in_dir(.)
+delete_item(gone) mode=40755 flags=2
+delete_dir_contents(gone) flags=2
+delete_item(gone/too) mode=100644 flags=4
+make_backup: RENAME gone/too successful.
+cannot delete non-empty directory: gone
+delete_item(gone.txt) mode=100644 flags=2
+make_backup: RENAME gone.txt successful.
+delete_in_dir(docs)

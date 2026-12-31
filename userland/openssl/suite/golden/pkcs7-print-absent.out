@@ -1,0 +1,3 @@
+PKCS7: 
+  type: pkcs7-signedData (1.2.840.113549.1.7.2)
+  d.sign: <ABSENT>

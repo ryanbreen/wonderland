@@ -1,6 +1,7 @@
 //! The part of the receiver that reads: lists, what the sender says of each file, and the data of files.
 //! It never writes to the sender, so that this one can always go on.
 use crate::{
+    debug::tell,
     asked::Asked,
     convert,
     attrs::Look,
@@ -288,6 +289,16 @@ impl<'a> Receiver<'a> {
             self.say.list("receiving file list ... ", o.info[info::FLIST] > 1 || o.progress);
         }
         let first = self.list(from, i32::from(self.parts), None)?;
+        tell!(o, self.say, RECV 1, "recv_files({}) starting", first.items.len());
+        let mut phase = 0;
+        let mut next = |say: &Say| {
+            phase += 1;
+            match phase {
+                1 | 2 => tell!(o, say, RECV 1, "recv_files phase={phase}"),
+                3 => tell!(o, say, RECV 1, "recv_files finished"),
+                _ => {}
+            }
+        };
         if told && !self.parts {
             self.say.listed(first.items.len());
         }
@@ -325,6 +336,7 @@ impl<'a> Receiver<'a> {
                         continue;
                     }
                     left -= 1;
+                    next(self.say);
                     if !self.parts && left > 0 {
                         self.round(self.count);
                     }
@@ -381,6 +393,10 @@ impl<'a> Receiver<'a> {
     /// Read a list. OF is the folder that it is of.
     fn list(&mut self, from: &mut In, start: i32, of: Option<usize>) -> Result<Arc<Files>, Quit> {
         let a = self.a;
+        let role = if of.is_some() { "receiver" } else { "Receiver" };
+        if let Some(number) = of {
+            tell!(self.o, self.say, FLIST 2, "[{role}] receiving flist for dir {number}");
+        }
         let mut files = Files::new(start, of.unwrap_or(0), if self.o.checksum { a.list_sum.size() } else { 0 });
         if let Some(number) = of {
             let Some((name, file, extra)) = self.folders.get_mut(number).and_then(Option::take) else {
@@ -396,6 +412,10 @@ impl<'a> Receiver<'a> {
             let end = from.get(|r| reader.read(r, a, start, |n| files.entry(n), &mut entry))?;
             if let Some(error) = end {
                 break error;
+            }
+            tell!(self.o, self.say, FLIST 2, "recv_file_name({})", Shown(&entry.name));
+            if let (true, Some((_, first))) = (entry.flags & flag::FIRST_LINK == 0, entry.link) {
+                tell!(self.o, self.say, HLINK 1, "[{role}] #{} hard-links #{first}", files.end());
             }
             // The first name of a file is known by its place, as it was sent.
             if a.protocol >= 30 && entry.flags & flag::FIRST_LINK != 0 && entry.flags & flag::LINKED != 0 {
@@ -438,9 +458,17 @@ impl<'a> Receiver<'a> {
         if of.is_none() && !self.parts {
             self.ids(from)?;
         }
+        tell!(self.o, self.say, FLIST 2, "received {} names", files.items.len());
         files.map_ids(self.o, self.parts, &mut self.users, &mut self.groups);
+        self.users.tell(self.say);
+        self.groups.tell(self.say);
         files.sort(a.protocol, self.o.convert.is_some());
         files.join_doubles();
+        files.tell(self.o, self.say, role, |_, name| {
+            let depth = if name == b"." { 0 } else { 1 + name.iter().filter(|b| **b == b'/').count() };
+            depth.to_string()
+        });
+        tell!(self.o, self.say, FLIST 2, "recv_file_list done");
         if self.o.prune {
             let ask = Ask { side: Side::Receiver, root: b"", scope: None, dying: false, excluded: self.o.delete_excluded };
             files.prune(|name| self.o.rules.say(&ask, name, true) == Some(false));
@@ -698,6 +726,7 @@ impl<'a> Receiver<'a> {
                 None => return Err(odd("which is not there")),
             },
         };
+        tell!(o, self.say, RECV 1, "recv_files({})", Shown(name));
         let skips = flags & item::DATA != 0 && wish.flags & item::DATA == 0;
         if skips {
             self.say.show(format!("(Skipping batched update for \"{}\")\n", Shown(name)).as_bytes());
@@ -850,6 +879,9 @@ impl<'a> Receiver<'a> {
             }).ok(),
             None => None,
         };
+        if let (Some(_), Some(path)) = (&old, &wish.old) {
+            tell!(o, place.say, DELTASUM 2, "recv mapped {} of size {}", Shown(path), head.size());
+        }
         let look = if wish.flags & item::NEW != 0 && !direct { None } else { place.look(&here).ok().flatten() };
         // Only a file can be written where it is, or a device if the user says so. All else gives way to a new file.
         let over = o.over && look.is_some_and(|look| look.is_file() || o.write_devices && look.is_device());
@@ -1102,6 +1134,9 @@ impl<'a> Receiver<'a> {
                     report.progress(self.say, done, size);
                 }
             }
+            if plain > 0 {
+                tell!(o, self.say, DELTASUM 3, "data recv {plain} at {done}");
+            }
             while plain > 0 {
                 let mut failed = None;
                 let n = from.get(|r| {
@@ -1141,6 +1176,7 @@ impl<'a> Receiver<'a> {
                 for n in first..first + count {
                     let size = head.length(n);
                     let at = n as u64 * head.block as u64;
+                    tell!(o, self.say, DELTASUM 3, "chunk[{n}] of size {size} at {at} offset={done}");
                     self.bytes.resize(self.bytes.len().max(size), 0);
                     let bytes = &mut self.bytes[..size];
                     let there = old.read_exact_at(bytes, at).is_ok();
@@ -1165,6 +1201,7 @@ impl<'a> Receiver<'a> {
             }
         }
         let theirs = from.get(|r| r.take(a.sum.size()).map(<[u8]>::to_vec))?;
+        tell!(o, self.say, DELTASUM 2, "got file_sum");
         let mine = sum.finish();
         // Without a checksum this is still the word of the sender that it has read the whole file.
         let right = mine == theirs && !bad;

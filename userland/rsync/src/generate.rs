@@ -1,6 +1,7 @@
 //! The part of the receiver that goes through the lists, compares them with what is there, makes folders and
 //! links, and asks the sender for files. It alone sends to the sender.
 use crate::{
+    debug::{self, tell},
     attrs::Look,
     convert,
     files::{mark, Extra, File, Files},
@@ -335,6 +336,7 @@ fn generate<'a>(
         }
     }
     tell_deltas(o, say);
+    tell!(o, say, GENR 1, "generator starting pid={}", std::process::id());
     it.expect(&first);
     it.fresh.push_back(first);
     for event in early {
@@ -400,7 +402,7 @@ fn only_list(
 }
 
 fn tell_deltas(o: &Options, say: &Say) {
-    if o.verbose > 1 {
+    if o.debug.has(debug::FLIST, 1) {
         say.line(match o.whole {
             Some(true) if o.append == 0 => "delta-transmission disabled for local transfer or --whole-file",
             _ => "delta-transmission enabled",
@@ -460,6 +462,7 @@ impl Generator<'_> {
             }
             self.finish_lists()?;
         }
+        tell!(self.o, self.say, GENR 1, "generate_files phase=1");
         if p >= 30 {
             // The answers say that nothing is under way any more. What the sender could not read it says
             // ahead of the first of these two, and nothing is deleted then.
@@ -467,6 +470,7 @@ impl Generator<'_> {
             self.done();
             self.until(self.told)?;
         }
+        tell!(self.o, self.say, GENR 1, "generate_files phase=2");
         self.at_the_end()?;
         match p {
             31.. => {
@@ -491,6 +495,7 @@ impl Generator<'_> {
         }
         self.done();
         self.out.flush()?;
+        tell!(self.o, self.say, GENR 1, "generate_files phase=3\ngenerate_files finished");
         self.ended.take().unwrap_or(Ok(()))
     }
     fn done(&mut self) {
@@ -576,6 +581,7 @@ impl Generator<'_> {
         let mut name = Vec::new();
         if let (Some(_), Some((own_name, _)), Some((file, flags, there))) = (&files.own, &files.own, own) {
             name.clone_from(own_name);
+            tell!(self.o, self.say, GENR 1, "recv_generator({},{})", Shown(&name), files.start - 1);
             if there && !file.has(mark::EMPTY) {
                 self.delete_in(&files, &name, &file)?;
             }
@@ -593,6 +599,7 @@ impl Generator<'_> {
                 continue;
             }
             files.name_into(file, &mut name);
+            tell!(self.o, self.say, GENR 1, "recv_generator({},{index})", Shown(&name));
             let none;
             let extra = match files.extra(file) {
                 Some(extra) => extra,
@@ -679,7 +686,7 @@ impl Generator<'_> {
             if let Some(folder) = self.folders.get(&files.folder).filter(|_| self.is_quiet()) {
                 if files.own.is_some() || folder.name == b"." {
                     if let Some(folder) = self.folders.remove(&files.folder) {
-                        self.finish_folder(&folder);
+                        self.finish_folder(files.folder, &folder);
                         // A later backup can still make its folder in here.
                         if self.o.backup_dir.as_ref().is_some_and(|dir| folder.name == b"." || dir.strip_prefix(&folder.name[..]).is_some_and(|rest| rest.starts_with(b"/"))) {
                             self.folders.insert(files.folder, folder);
@@ -694,10 +701,11 @@ impl Generator<'_> {
     fn is_quiet(&self) -> bool {
         !self.o.delay && !matches!(self.o.delete, Delete::Delay | Delete::After)
     }
-    fn finish_folder(&mut self, folder: &Folder) {
+    fn finish_folder(&mut self, number: usize, folder: &Folder) {
         if !folder.there {
             return;
         }
+        tell!(self.o, self.say, TIME 2, "touch_up_dirs: {} ({number})", Shown(&folder.name));
         let here = self.place.here(&folder.name);
         match self.place.look_through(&here) {
             Ok(Some(look)) if look.is_folder() => {
@@ -726,8 +734,8 @@ impl Generator<'_> {
         }
         if !self.o.dry {
             let folders = std::mem::take(&mut self.folders);
-            for folder in folders.values().rev() {
-                self.finish_folder(folder);
+            for (number, folder) in folders.iter().rev() {
+                self.finish_folder(*number, folder);
             }
         }
         self.max_reached();
@@ -1540,6 +1548,10 @@ impl Generator<'_> {
             work.open += usize::from(!again);
         }
         self.asked.insert(index);
+        if let Some(old) = &old {
+            tell!(o, self.say, DELTASUM 3, "gen mapped {} of size {}", Shown(&old.path), old.size);
+            tell!(o, self.say, DELTASUM 2, "generating and sending sums for {index}\ncount={} rem={} blength={} s2length={} flength={}", head.count, head.rest, head.block, head.strong, old.size);
+        }
         self.tell_sums(old, head, again)?;
         if std::mem::take(&mut self.first) {
             self.out.flush()?;
@@ -1568,6 +1580,14 @@ impl Generator<'_> {
                 // Its end went away. The sum of the whole file will tell that.
                 bytes[..n].fill(0);
                 self.say.trouble(ROLE, "read", None, &e);
+            }
+            if self.o.debug.has(debug::DELTASUM, 3) {
+                let start = old.size - left;
+                for (n, part) in bytes[..n].chunks(block).enumerate() {
+                    let at = start + (n * block) as u64;
+                    let (number, len, sum) = (at / block as u64, part.len(), sums::rolling(part));
+                    self.say.line(format_args!("chunk[{number}] offset={at} len={len} sum1={sum:08x}"));
+                }
             }
             let strong_sum = &self.strong;
             self.out.put(|w| {
@@ -1653,6 +1673,10 @@ impl Generator<'_> {
                     best = Some((far, n, name));
                 }
             }
+        }
+        if let Some((far, _, name)) = best {
+            tell!(self.o, self.say, FUZZY 2, "fuzzy distance for {} = {far}", Shown(name));
+            tell!(self.o, self.say, FUZZY 1, "fuzzy basis selected for {}: {}", Shown(here), Shown(name));
         }
         best.map(|(_, n, name)| (n, name.to_vec()))
     }

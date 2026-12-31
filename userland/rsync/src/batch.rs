@@ -67,6 +67,10 @@ pub fn create<'a>(o: &Options, dest: &'a [u8]) -> Result<Option<Empty<'a>>, Quit
     let mut fresh = Vec::from_iter(new);
     let (file, new) = trust::fresh(name, 0o600).map_err(|e| failed(11, "batch.c(271)", name, &e))?;
     fresh.extend(new);
+    let mut fresh = trust::Pending::new(fresh);
+    if o.copy_as.is_some() {
+        fresh = fresh.keep_apart().map_err(|e| failed(11, "batch.c(271)", name, &e))?;
+    }
     Ok(Some(Empty { record: Record::new(file, fresh), script, beside, dest }))
 }
 /// The words of this run, with another option for the batch, and without the sources and the rules, which come behind.

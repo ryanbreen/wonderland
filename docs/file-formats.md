@@ -114,6 +114,23 @@ draft-josefsson-sshsig-format, and the form of the certificates in them that of 
 characters, the words of the messages, and what the list of allowed signers can have come from the
 manual page and from runs of Debian's `ssh-keygen`.
 
+## Security keys, and limits of keys in SSH
+
+`userland/crates/bu-fido` speaks to a security key by the FIDO Alliance's "Client to Authenticator Protocol" 2.1, with
+CBOR (RFC 8949), COSE keys (RFC 9053), and the data of an authenticator from the W3C's "Web Authentication" Level 2, section 6.1.
+Its reports are those of the USB "Device Class Definition for HID" 1.11, and it reads and writes them as the
+kernel's document "HIDRAW" says. The tests use a device of our own, `bu_fido::fixture`. On Linux it can also be a device of the kernel's
+"UHID", and Debian's programs were run with it.
+
+OpenSSH describes some more forms in documents of its own, which the agent that wrote this code did not read. The forms here come from runs of Debian's
+programs, version 10.0p2, whose files and messages were looked at from outside:
+
+- the keys, the signatures, and the certificates of security keys (`userland/crates/bu-ssh/src/hard.rs`);
+- lists of revoked keys, KRL (`revoked.rs` there);
+- the limits of a key in an agent to some hosts, and the login that names the server's key (`bound.rs` there). The agent's own protocol is RFC 9987;
+- the messages at the socket of a shared connection (`userland/ssh/src/mux.rs`);
+- the channel of a tunnel (`tunnel.rs` in `bu-ssh`). The devices are those of the kernel's document "Universal TUN/TAP device driver".
+
 ## Order
 
 The tar checksum is checked first, then JSON, CSV, and the properties of compound

@@ -1,0 +1,2 @@
+Invalid copy-as user: nobody-here
+rsync error: syntax or usage error (code 1) at main.c(270) [Receiver=3.5.0]

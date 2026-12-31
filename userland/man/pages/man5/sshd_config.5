@@ -142,7 +142,7 @@ and ssh\-rsa when LIST names it.
 Close a channel of this type when nothing came or went for this long (default
 none). TYPE can have * and ?. The types are session:shell, session:command,
 session:subsystem:NAME, direct\-tcpip, direct\-streamlocal@openssh.com,
-forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, and x11\-connection. As in
+forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, x11\-connection, and tun\-connection. As in
 OpenSSH, session alone counts only before a program runs. global closes all
 channels once all of them have been silent for this long. The program of a session that is closed
 so goes on without a reader, or gets a hangup if it has a terminal, and the client gets no status.
@@ -311,6 +311,10 @@ can, with a key only (prohibit\-password, the default, and its old name without\
 authorized_keys or its certificate, or not at all. A refusal looks like that of a wrong
 password or key.
 .TP
+.B PermitTunnel yes|point\-to\-point|ethernet|no *
+Which tunnels a client can have (ssh \-w, default no): of packets, by a tun device, with point\-to\-point, of Ethernet frames, by a tap device, with ethernet, or both. sshd makes the
+device as the user, on Linux only. See Forwarding in sshd(8).
+.TP
 .B PermitTTY yes|no *
 With no, a session gets no terminal.
 .TP
@@ -335,13 +339,18 @@ OpenSSH's defaults, \- takes away from them, and ^ puts LIST first. When \- leav
 none, sshd does not start, and ends at SIGHUP, where OpenSSH's goes on with the defaults.
 That is so for each list of algorithms, also in a Match block. sshd takes
 ssh\-ed25519, ecdsa\-sha2\-nistp256, ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521,
-rsa\-sha2\-256, and rsa\-sha2\-512, and for certificates each of them with
-\-cert\-v01@openssh.com after it. When LIST names them, it also takes ssh\-rsa and
+rsa\-sha2\-256, and rsa\-sha2\-512, those of security keys, which are
+sk\-ssh\-ed25519@openssh.com and sk\-ecdsa\-sha2\-nistp256@openssh.com, and for certificates each
+of them with \-cert\-v01@openssh.com after it. When LIST names them, it also takes ssh\-rsa and
 ssh\-rsa\-cert\-v01@openssh.com, whose hash SHA-1 is broken. \-T prints none when no
 key can log in.
 .TP
 .B PubkeyAuthentication yes|no *
 Whether keys and certificates log in (default yes).
+.TP
+.B PubkeyAuthOptions none|touch\-required|verify\-required ... *
+What a login with a key in a security key takes besides what the key and its certificate say (default none): that somebody touched the device, whatever
+no\-touch\-required says, or that the user gave its PIN.
 .TP
 .B RefuseConnection yes|no *
 End the connection once it is known who logs in.
@@ -359,7 +368,9 @@ Refuse the keys in FILE, and the certificates that authorities among them signed
 (default none). FILE has one key on each line, where a certificate stands for its key,
 or is a key revocation list as ssh\-keygen \-k makes it, which can also name
 certificates by serial number and by name, and keys by their hashes. When FILE cannot
-be read, a line is not a key, or a list is damaged, every key is refused.
+be read, a line is not a key, or a list is damaged, every key is refused. An empty text
+file, or one with comments alone, revokes nothing, while a revocation list that is cut
+off, even after its first bytes, is damaged.
 .TP
 .B SetEnv NAME=VALUE ... *
 Variables for the sessions. They take the place of others with
@@ -453,18 +464,13 @@ diffie\-hellman\-group\-exchange\-sha1, and diffie\-hellman\-group1\-sha1; and t
 signature ssh\-rsa. The group of an exchange that leaves it to the server is one of
 RFC 7919.
 .PP
-HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does, and so
-always hold: there are no logins by host, and none with the keys of security devices,
-as keys or as authorities.
+HostbasedAcceptedAlgorithms restricts what sshd never does, and so always holds: there are no logins by host.
 .SH LINES THAT GET A WARNING
 .TP
 .BR UsePAM " yes, " PAMServiceName
 There is no PAM. sshd makes its own checks of an account and its password, as login(1) does,
 and so has what pam_unix, pam_limits, pam_env, and pam_nologin do. All that UsePAM yes changes
 is that keyboard\-interactive asks for the password, and \-T prints usepam yes then. On FreeBSD only UsePAM no lets sshd start.
-.TP
-.BR PermitTunnel " yes"
-sshd makes no tunnels.
 .TP
 .BR DebianBanner " yes"
 The version of the server does not name Debian.

@@ -1,5 +1,6 @@
 //! A list of files as it is kept: a small record for each, and their names one behind the other.
-use crate::attrs::Look;
+use crate::debug::{self, tell};
+use crate::{attrs::Look, say::{Say, Shown}};
 use bu_rsync::{
     attrs::{Attrs, Shared},
     list::{self, Entry},
@@ -309,6 +310,29 @@ impl Files {
                     *acl = Arc::new(crate::attrs::here(acl, users, groups));
                 }
             }
+        }
+    }
+    /// Say what is in the list as --debug wants it. FROM gives the column of where a file comes from.
+    pub fn tell(&self, o: &crate::options::Options, say: &Say, role: &str, from: impl Fn(&File, &[u8]) -> String) {
+        // Both sides of a local copy have the same list, and one of them says it.
+        let told = role == "sender" || !o.local;
+        for (at, file) in self.items.iter().enumerate().filter(|(_, file)| told && file.has(mark::DOUBLE)) {
+            tell!(o, say, DUP 1, "removing duplicate name {} from file list ({})", Shown(&self.name(file)), self.index(at));
+        }
+        if !o.debug.has(debug::FLIST, 3) {
+            return;
+        }
+        let count = self.items.len();
+        say.line(format_args!("[{role}] flist start={}, used={count}, low=0, high={}", self.start, number(count) - 1));
+        for (at, file) in self.items.iter().enumerate() {
+            let name = self.name(file);
+            let (end, mut flags) = if file.is_folder() { ("/", 4) } else { ("", 0) };
+            flags -= if file.has(mark::EMPTY) { flags } else { 0 };
+            flags += u8::from(file.has(mark::TOP));
+            say.line(format_args!(
+                "[{role}] i={} {} {}{end} mode=0{:o} len={} uid={} gid={} flags={flags}",
+                self.index(at), from(file, &name), Shown(&name), file.mode, say.number(file.size), file.uid, file.gid
+            ));
         }
     }
     /// Whether the list has NAME.

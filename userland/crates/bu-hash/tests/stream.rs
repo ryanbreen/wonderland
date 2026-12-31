@@ -71,16 +71,43 @@ fn million_a() {
     );
 }
 
-// NIST's SHA-512/256 example for "abc".
+// NIST's examples of the truncated ones, that of RFC 7693 appendix B, and the two of
+// draft-sca-cfrg-sm3-02 appendix A.
 #[test]
-fn truncated_sha512() {
-    let mut hash = new("sha512-256", None).unwrap();
-    hash.update(b"abc");
-    let hex: String = hash.finish().iter().map(|b| format!("{b:02x}")).collect();
-    assert_eq!(
-        hex,
-        "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23"
-    );
+fn published_values() {
+    let long = "abcd".repeat(16);
+    for (name, text, right) in [
+        (
+            "sha512-224",
+            "abc",
+            "4634270f707b6a54daae7530460842e20e37ed265ceee9a43e8924aa",
+        ),
+        (
+            "sha512-256",
+            "abc",
+            "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23",
+        ),
+        (
+            "blake2s",
+            "abc",
+            "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982",
+        ),
+        (
+            "sm3",
+            "abc",
+            "66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0",
+        ),
+        (
+            "sm3",
+            &long,
+            "debe9ff92275b8a138604889c18e5a4d6fdb70e5387e5765293dcba39c0c5732",
+        ),
+    ] {
+        let mut hash = new(name, None).unwrap();
+        hash.update(text.as_bytes());
+        let hex: String = hash.finish().iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, right, "{name}");
+    }
 }
 
 /// However the input is cut, and wherever it lies in memory, the hash is the same. A single byte at a
@@ -103,8 +130,20 @@ fn any_pieces() {
     );
     for size in sizes {
         for name in [
-            "bsd", "sysv", "crc", "crc32b", "md5", "ripemd160", "sha1", "sha224", "sha256", "sha384", "sha512",
+            "bsd",
+            "sysv",
+            "crc",
+            "crc32b",
+            "md5",
+            "ripemd160",
+            "sha1",
+            "sha224",
+            "sha256",
+            "sha384",
+            "sha512",
             "blake2b",
+            "blake2s",
+            "sm3",
         ] {
             let start = random() % 64;
             let text = &data[start..start + size];

@@ -4,12 +4,12 @@
 
 Show the packets of a network interface or of a file.
 
-Compared with **tcpdump 4.99.5**, the version in Debian 13, in 58 of its [61 test cases](../../userland/tcpdump/suite).
+Compared with **tcpdump 4.99.5**, the version in Debian 13, in 61 of its [64 test cases](../../userland/tcpdump/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The details of many protocols, such as BGP, Kerberos, OSPF, and SCTP. Decrypting ESP (`-E`). [Limits](#limits) has more.
+> **What's missing:** The details of AFS, AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, and sFlow, and the check of TCP's MD5 digests (`-M`). [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Expressions](#expressions) · [Exit status](#exit-status) · [Environment](#environment) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -181,7 +181,10 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
   Do not check the checksums. An interface that computes them itself leaves wrong ones in packets that this host sends.
 
 - **`-T type`**\
-  Take the data of the packets for `domain`, `radius`, `snmp`, `tftp`, or `vxlan`, whatever their ports.
+  Take the data of the packets for `domain`, `radius`, `resp` (Redis), `snmp`, `tftp`, or `vxlan`, whatever their ports.
+
+- **`-E keys`**\
+  Decrypt packets of IPsec's ESP, and show what is in them. *keys* is a list with commas, or `file` *name* for a file with one on each line. Each is `spi@address` `algorithm:secret`, where the number is that of the security association and the address the one that the packets go to, as in `"0x1234@192.0.2.1 aes256:0x..."`. The algorithms are des-cbc, 3des-cbc, aes128, aes192, aes256, and none, with `-hmac96` at the end when 12 bytes of a check follow the data. The check is not verified. A secret is text, or hex after 0x. A key without `spi@address` goes for all others. Other users of the host can read the arguments of a command, so a file is the better place for keys that matter. It is read before root becomes another user, so only root needs to be able to read it.
 
 - **`-l`**\
   Write each line at once. When tcpdump takes packets from an interface, it does that anyway as soon as none are waiting.
@@ -189,8 +192,11 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
 - **`--micro`**, **`--nano`**, **`--time-stamp-precision=precision`**\
   Print and write times in micro- or nanoseconds.
 
-- **`-a`**, **`-b`**\
-  Print AS numbers in other ways. They have no effect, because nothing that tcpdump decodes has such numbers.
+- **`-b`**\
+  Print the AS numbers of BGP with a dot, as in 1.10.
+
+- **`-a`**\
+  Accepted without an effect.
 
 - **`-m file`**\
   Say that this file of names for SNMP is ignored, as the original does without the library for it.
@@ -204,7 +210,7 @@ A word such as `host`, `net`, `port`, or `portrange` says what a name or a numbe
 
 ## Exit status
 
-0 when all went well, and 1 otherwise.
+0 when all went well, 13 when the file of `-E` cannot be opened, 15 when a secret has a wrong hex digit, and 1 otherwise.
 
 ## Environment
 
@@ -213,12 +219,14 @@ A word such as `host`, `net`, `port`, or `portrange` says what a name or a numbe
 
 ## Limits
 
-- Of the protocols that the original decodes, these show as an unknown one, with its length: AFS (Rx), AppleTalk, Babel, BGP, CDP, DCCP, DECnet, DTP, EIGRP, Geneve, HSRP, IPComp, IPX, ISAKMP, IS-IS, Kerberos, L2TP, LACP, LDP, LISP, Mobile IP, OpenFlow, OSPF, PGM, PIM, PTP, RESP (Redis), RIP, RSVP, SCTP, sFlow, telnet, UDLD, VRRP, and the options of PPP. NFS shows its calls and replies without their arguments.
+- Of the protocols that the original decodes, these show as an unknown one, with its length: AFS (Rx), AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, version 1 of PIM, PTP, RSVP, and sFlow. Ethernet OAM and ForCES show their bytes, version 4 of Kerberos its number, and NFS its calls and replies without their arguments.
 - `-T` has none of the other types, such as rtp.
-- `-E` (decrypt ESP), `-M` (check TCP's MD5 digests), `-H` (draft headers of wireless meshes), and `-u` (NFS handles) are refused.
+- `-E` has neither Blowfish, CAST-128, nor RC3.
+- `-M` (check TCP's MD5 digests), `-H` (draft headers of wireless meshes), and `-u` (NFS handles) are refused.
 - Packets show for the link types EN10MB, NULL, LOOP, RAW, IPV4, IPV6, PPP, `PPP_ETHER`, `LINUX_SLL`, `LINUX_SLL2`, `IEEE802_11`, and `IEEE802_11_RADIO`. For the others there is `-w`, and `-r` with `-w`.
 - `-I` is refused, because no interface is put into monitor mode. An interface that is in it already works on Linux.
 - Only network interfaces are on the list of `-D`. The original also has devices of Linux for Bluetooth, netfilter, D-Bus, and USB.
+- The length of a next hop of BGP says whether it is one of IPv4 or of IPv6, whatever the routes are, and an update that takes routes back is no End-of-Rib marker.
 - An expression that can match no packet, such as `ip and arp`, is an error. The original finds fewer of them.
 - `len`, `less`, and `greater` count the header that shows with `-i any`, as they do when the packets come from a file. The original leaves it out while it takes them.
 - A filter also finds packets of PPP without the address and control fields or with a protocol of one byte, and wireless frames with four addresses. The original misses them.

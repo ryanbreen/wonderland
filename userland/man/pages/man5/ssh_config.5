@@ -228,8 +228,10 @@ How the certificate of a host may be signed.
 Refuse RSA keys with fewer bits. It is 1024 otherwise.
 .TP
 .B RevokedHostKeys
-A file with keys that count no longer: public keys, one in a line, or a list that ssh\-keygen \-k of OpenSSH makes. When it
-cannot be read, no host is trusted.
+A file with keys that count no longer: public keys, one in a line, or a key revocation list as
+.BR ssh\-keygen (1)
+\-k makes it. When it cannot be read, a line is not a key, or a list is damaged, no host is trusted. An empty text file
+revokes nothing.
 .TP
 .B UpdateHostKeys
 Once logged in, write down other keys that the server proves to have, and take out those that it has no more. yes,
@@ -283,7 +285,12 @@ that. It is no otherwise. A certificate stays with its file.
 What to try, in this order: publickey, keyboard\-interactive, and password.
 .TP
 .BR PubkeyAuthentication ", " KbdInteractiveAuthentication ", " PasswordAuthentication
-yes, or no. PubkeyAuthentication can also be unbound, which is the same as yes here. host\-bound is an error: see LIMITS.
+yes, or no. With yes, a login with a key also names the key of the host in what it signs, when the server knows such logins. An agent needs that for keys that
+ssh\-add(1) limits to some hosts. PubkeyAuthentication can also be host\-bound, which is the same as yes, and unbound, which leaves the host out.
+.TP
+.B SecurityKeyProvider
+Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as /dev/hidraw3, or the socket of a program that acts as one.
+$NAME takes it from the environment. Without this line, SSH_SK_PROVIDER does so.
 .TP
 .B KbdInteractiveDevices
 What to name to the server as the way in which it should ask.
@@ -368,7 +375,13 @@ yes: other computers can connect to the ports of LocalForward and DynamicForward
 Where RemoteForward with SOCKS may connect to, as HOST:PORT: any, none, or places. * stands for any port.
 .TP
 .B ExitOnForwardFailure
-yes: end the connection when ssh or the server cannot listen for a forwarding.
+yes: end the connection when ssh or the server cannot listen for a forwarding, or has no device for a tunnel.
+.TP
+.B Tunnel
+yes or point\-to\-point: carry packets between a network device here and one on the server. ethernet: carry Ethernet frames. It is no otherwise. See Tunnels in ssh(1).
+.TP
+.B TunnelDevice
+The numbers of the two devices, as LOCAL[:REMOTE]. any is for the next free one, and usual for both.
 .TP
 .B ClearAllForwardings
 yes: forward nothing, whatever other lines and options say.
@@ -397,7 +410,7 @@ Where xauth(1) is (usually /usr/bin/xauth). On macOS, /opt/X11/bin/xauth stands 
 .TP
 .B ChannelTimeout
 Close what is idle for some time, as KIND=TIME. A KIND is session:shell, session:command, session:subsystem:NAME, direct\-tcpip,
-direct\-streamlocal@openssh.com, forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, x11\-connection, or a pattern. global is for
+direct\-streamlocal@openssh.com, forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, x11\-connection, tun\-connection, or a pattern. global is for
 all of them together. session alone fits none of these, as in the original, and session:* fits each session.
 .SH ALGORITHMS
 .TP
@@ -420,8 +433,8 @@ KexAlgorithms: mlkem768x25519\-sha256 and sntrup761x25519\-sha512, which also ho
 ecdh\-sha2\-nistp256, ecdh\-sha2\-nistp384, ecdh\-sha2\-nistp521, diffie\-hellman\-group\-exchange\-sha256,
 diffie\-hellman\-group16\-sha512, diffie\-hellman\-group18\-sha512, and diffie\-hellman\-group14\-sha256
 .IP \(bu 2
-Keys: ssh\-ed25519, ecdsa\-sha2\-nistp256, ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521, rsa\-sha2\-512, and rsa\-sha2\-256, and certificates of
-each
+Keys: ssh\-ed25519, ecdsa\-sha2\-nistp256, ecdsa\-sha2\-nistp384, ecdsa\-sha2\-nistp521, sk\-ssh\-ed25519@openssh.com, sk\-ecdsa\-sha2\-nistp256@openssh.com,
+rsa\-sha2\-512, and rsa\-sha2\-256, and certificates of each
 .PP
 Old servers and devices can need one of these. Each is weak, so name it only in the block of the host that has nothing better:
 .IP \(bu 2
@@ -497,14 +510,10 @@ ssh \-G db
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With
 another value than no, none, or their usual one, ssh says so and does not connect:
 .IP \(bu 2
-GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, and Tunnel
-.IP \(bu 2
-PubkeyAuthentication host\-bound. A login never names the key of the host, which the agent needs for keys that
-.B ssh\-add \-h
-limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
+GSSAPIKeyExchange, HostbasedAuthentication, PKCS11Provider, and ProxyUseFdpass
 .PP
 These only shape one of them, or a login with Kerberos, and change nothing: EnableSSHKeysign, the other keywords that start
-with GSSAPI, HostbasedAcceptedAlgorithms, and TunnelDevice. GSSAPIAuthentication yes, which
+with GSSAPI, and HostbasedAcceptedAlgorithms. GSSAPIAuthentication yes, which
 Debian's /etc/ssh/ssh_config has, leaves the other logins as they are.
 .PP
 Three checks are stricter than the original's. A key with the mark @revoked in a file of known hosts is refused even when

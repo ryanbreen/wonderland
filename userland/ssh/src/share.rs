@@ -1,13 +1,15 @@
 //! One connection for several processes of ssh. The first of them, the master, listens at the
 //! socket of ControlPath, and the others reach the server through it.
 //!
-//! What goes over the socket is made for this program: each message has its length ahead of it.
-//! After a greeting from both sides, the messages are those that a client and a server have for
+//! The ssh of OpenSSH can be at either end (`mux`), and a first message in its form says who comes.
+//! What two of ours say after that is made for this program: each message has its length ahead of
+//! it. The master greets back, and from there on the messages are those that a client and a server have for
 //! channels (RFC 4254 section 5), and the master hands them on with other numbers of channels. The
 //! rest are requests to the master itself, in the form of a global request (section 4).
 use crate::{
     forward::Terms,
     log::{self, Level},
+    mux::{self, End, Master},
     options::{Exit, Plan},
     place::{Forward, Place, Way},
 };
@@ -16,21 +18,21 @@ use bu_ssh::{
     door::{is_own, number_of, Door},
     number::{GLOBAL, GLOBAL_NO, GLOBAL_YES},
     wire::{Fields, Put},
-    Error, Line, Link, Result, Stream,
+    Bond, Error, Line, Link, Result, Stream,
 };
 use bu_sys::socket;
 use std::{
     fs,
     io::{self, ErrorKind, Read, Write},
     os::{
-        fd::{AsFd, BorrowedFd},
+        fd::{AsFd, BorrowedFd, OwnedFd},
         unix::net::UnixStream,
     },
     path::Path,
 };
 
-/// What both sides say first. The master adds the number of its process.
-const GREETING: &[u8] = b"Wonderland ssh shares a connection, version 3\n";
+/// What a master says to an ssh of ours. It adds the number of its process.
+const GREETING: &[u8] = b"Wonderland ssh shares a connection, version 4\n";
 /// The longest message. A server sends none that is longer.
 const LONGEST: usize = 1 << 20;
 /// What a master answers when its user says no.
@@ -124,6 +126,10 @@ impl Pipe {
         }
         Ok(message)
     }
+    /// The socket alone, for the other form of messages.
+    pub fn into_end(self) -> io::Result<End> {
+        End::new(OwnedFd::from(self.line).into(), self.came)
+    }
     /// Wait for the next message.
     fn recv(&mut self) -> Result<Vec<u8>> {
         self.flush()?;
@@ -135,7 +141,7 @@ impl Pipe {
         }
     }
     /// Ask the master for something, and wait for its answer: what it adds to a yes, or why not.
-    fn ask(&mut self, kind: &str, more: &[u8]) -> Result<std::result::Result<Vec<u8>, String>> {
+    pub fn ask(&mut self, kind: &str, more: &[u8]) -> Result<std::result::Result<Vec<u8>, String>> {
         self.say(&request(kind, more));
         let answer = self.recv()?;
         match answer[0] {
@@ -193,6 +199,13 @@ impl Road {
         match self {
             Self::Own(link) => link.stream(),
             Self::Shared(pipe) => &pipe.line,
+        }
+    }
+    /// What tells an agent that this connection leads to the server. The master shows it.
+    pub fn bond(&self) -> Option<Bond> {
+        match self {
+            Self::Own(link) => Some(link.bond()),
+            Self::Shared(_) => None,
         }
     }
     /// The key that the server showed, and the hash that names the session. Only the master
@@ -317,14 +330,13 @@ pub fn open(plan: &Plan) -> std::result::Result<Option<Door>, Exit> {
         }
     }
 }
-/// The next process that wants to share the connection. One of another user cannot.
+/// The next process that wants to share the connection, which speaks first. One of another user
+/// cannot.
 pub fn next(door: &Door) -> io::Result<Option<Pipe>> {
     let Some(socket) = door.next()? else {
         return Ok(None);
     };
-    let mut pipe = Pipe::new(socket)?;
-    pipe.greet();
-    Ok(Some(pipe))
+    Pipe::new(socket).map(Some)
 }
 
 /// What a process that wants to share a connection has got.
@@ -332,10 +344,13 @@ pub enum Joined {
     /// There is no master, or it does not want to share.
     Alone,
     Road(Pipe),
+    /// The master is an ssh of OpenSSH.
+    Other(Master),
 }
 /// What the socket of a master leads to.
 enum Knock {
     Open(Pipe, u32),
+    Other(Master),
     /// Nobody is there, and why.
     Closed(io::Error),
     /// Another program or another user is.
@@ -358,18 +373,25 @@ fn knock(path: &Path) -> std::result::Result<Knock, Exit> {
     if !is_own(&socket) {
         return Ok(Knock::Foreign("belongs to another user"));
     }
-    let hello = Pipe::new(socket).map_err(Error::from).and_then(|mut pipe| {
-        pipe.greet();
+    let hello = || {
+        let mut pipe = Pipe::new(socket)?;
+        pipe.say(&mux::hello(true));
         let message = pipe.recv()?;
-        Ok(greeted(&message).map(|pid| (pipe, pid)))
-    });
-    Ok(match hello {
-        Ok(Some((pipe, pid))) => Knock::Open(pipe, pid),
-        _ => Knock::Foreign("belongs to a program that is not this ssh"),
-    })
+        if let Some(pid) = greeted(&message) {
+            return Ok(Knock::Open(pipe, pid));
+        }
+        match mux::greeting(&message) {
+            Some(_) => Ok(Knock::Other(Master::new(pipe.into_end()?)?)),
+            None => Err(Error::Foreign),
+        }
+    };
+    Ok(hello().unwrap_or(Knock::Foreign("belongs to a program that is no ssh")))
+}
+pub fn gone() {
+    log::error("The master of the shared connection is gone");
 }
 fn lost(_: Error) -> Exit {
-    log::error("The master of the shared connection is gone");
+    gone();
     Exit(255)
 }
 
@@ -389,6 +411,16 @@ pub fn join(plan: &Plan) -> std::result::Result<Joined, Exit> {
         Knock::Open(pipe, pid) => {
             log::debug(&format!("Sharing the connection of the process {pid}"));
             pipe
+        }
+        Knock::Other(mut master) => {
+            let pid = master.pid;
+            log::debug(&format!(
+                "Sharing the connection of the process {pid} of OpenSSH"
+            ));
+            return Ok(match other_forwards(&settings.forwards, &mut master)? {
+                true => Joined::Other(master),
+                false => Joined::Alone,
+            });
         }
         Knock::Foreign(why) => {
             let path = path.display();
@@ -457,6 +489,30 @@ pub fn join(plan: &Plan) -> std::result::Result<Joined, Exit> {
     }
     Ok(Joined::Road(pipe))
 }
+/// Have a master of OpenSSH forward all of these. If one fails, it ends those before it, and a
+/// connection of its own has to do.
+fn other_forwards(all: &[Forward], master: &mut Master) -> std::result::Result<bool, Exit> {
+    let mut made = Vec::new();
+    for one in all {
+        let answer = master.forward(one).map_err(lost)?;
+        let Some(port) = agreed(answer) else {
+            log::error(UNDONE);
+            for one in &made {
+                let _ = master.cancel(one).map_err(lost)?;
+            }
+            return Ok(false);
+        };
+        let mut one = one.clone();
+        if let Some(port) = port {
+            log::info(&allocated(one.to.as_ref(), port));
+            if let Place::Port(_, own) = &mut one.from {
+                *own = port as u16;
+            }
+        }
+        made.push(one);
+    }
+    Ok(true)
+}
 /// The line that tells which port the server chose for -R.
 pub fn allocated(to: Option<&Place>, port: u32) -> String {
     let to = match to {
@@ -479,14 +535,20 @@ fn forward(
 ) -> std::result::Result<(bool, Option<u32>), Exit> {
     let mut more = packed(one);
     Terms::of(&plan.settings, one).pack(&mut more);
-    match pipe.ask("forward", &more).map_err(lost)? {
-        Ok(answer) => Ok((true, Fields(&answer).number().ok())),
+    let answer = pipe.ask("forward", &more).map_err(lost)?;
+    let port = agreed(answer.map(|answer| Fields(&answer).number().ok()));
+    Ok((port.is_some(), port.flatten()))
+}
+/// What a master added to a yes. A no is an error that is said here.
+fn agreed<T>(answer: std::result::Result<T, String>) -> Option<T> {
+    match answer {
+        Ok(more) => Some(more),
         Err(why) => {
             log::error(&match why == DENIED {
                 true => format!("Master refused forwarding request: {why}"),
                 false => format!("mux_client_forward: forwarding request failed: {why}"),
             });
-            Ok((false, None))
+            None
         }
     }
 }
@@ -558,6 +620,40 @@ pub fn question(one: &Forward, host: &str) -> String {
     format!("Open {way} forward {} -> {to} on {host}?", place(&one.from))
 }
 
+/// A master of either kind, for -O.
+enum Boss {
+    Own(Pipe),
+    Other(Master),
+}
+impl Boss {
+    fn forward(
+        &mut self,
+        plan: &Plan,
+        one: &Forward,
+    ) -> std::result::Result<(bool, Option<u32>), Exit> {
+        match self {
+            Self::Own(pipe) => forward(plan, pipe, one),
+            Self::Other(master) => {
+                let port = agreed(master.forward(one).map_err(lost)?);
+                Ok((port.is_some(), port.flatten()))
+            }
+        }
+    }
+    fn cancel(&mut self, one: &Forward) -> Result<std::result::Result<(), String>> {
+        match self {
+            Self::Own(pipe) => Ok(pipe.ask("cancel", &packed(one))?.map(drop)),
+            Self::Other(master) => master.cancel(one),
+        }
+    }
+    /// Have it end, or listen no more.
+    fn end(&mut self, order: &str) -> Result<std::result::Result<(), String>> {
+        match self {
+            Self::Own(pipe) => Ok(pipe.ask(order, &[])?.map(drop)),
+            Self::Other(master) if order == "exit" => master.exit(),
+            Self::Other(master) => master.stop(),
+        }
+    }
+}
 /// Do what -O asks of a master.
 pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
     let settings = &plan.settings;
@@ -569,8 +665,12 @@ pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
     let path = path.ok_or_else(|| fail("No ControlPath specified for \"-O\" command"))?;
     let path = Path::new(bu_sys::os_str(path));
     let name = path.display();
-    let (mut pipe, pid) = match knock(path)? {
-        Knock::Open(pipe, pid) => (pipe, pid),
+    let (mut boss, pid) = match knock(path)? {
+        Knock::Open(pipe, pid) => (Boss::Own(pipe), pid),
+        Knock::Other(master) => {
+            let pid = master.pid;
+            (Boss::Other(master), pid)
+        }
         Knock::Closed(error) => {
             let why = error_text(&error);
             return Err(fail(&format!("Control socket connect({name}): {why}")));
@@ -582,7 +682,7 @@ pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
         "forward" => {
             let mut fine = true;
             for one in &settings.forwards {
-                let (done, port) = forward(plan, &mut pipe, one)?;
+                let (done, port) = boss.forward(plan, one)?;
                 fine &= done;
                 if let Some(port) = port {
                     let done = writeln!(io::stdout(), "{port}");
@@ -596,7 +696,7 @@ pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
         "cancel" => {
             let mut fine = true;
             for one in &settings.forwards {
-                if let Err(why) = pipe.ask("cancel", &packed(one)).map_err(lost)? {
+                if let Err(why) = boss.cancel(one).map_err(lost)? {
                     log::error(&format!(
                         "mux_client_forward: forwarding request failed: {why}"
                     ));
@@ -610,9 +710,9 @@ pub fn order(plan: &Plan, order: &str) -> std::result::Result<u8, Exit> {
         _ => {
             let (what, done) = match order {
                 "exit" => ("termination", "Exit request sent."),
-                _ => ("stop", "Stop listening request sent."),
+                _ => ("stop listening", "Stop listening request sent."),
             };
-            if let Err(why) = pipe.ask(order, &[]).map_err(lost)? {
+            if let Err(why) = boss.end(order).map_err(lost)? {
                 return Err(fail(&format!("Master refused {what} request: {why}")));
             }
             if log::shows(Level::Fatal) {
@@ -638,6 +738,7 @@ fn a_door_is_for_its_owner_and_goes_with_it() {
     assert_eq!(second.kind(), ErrorKind::AlreadyExists);
     let mut other = Pipe::new(UnixStream::connect(&path).unwrap()).unwrap();
     let mut own = next(&door).unwrap().unwrap();
+    own.greet();
     own.push().unwrap();
     assert_eq!(greeted(&other.recv().unwrap()), Some(std::process::id()));
     drop(door);

@@ -545,6 +545,120 @@
         "known",
         "known.old"
       ]
+    },
+    {
+      "id": "revoked-list",
+      "argv": [
+        "-Q",
+        "-l",
+        "-f",
+        "list",
+        "una7-cert.pub",
+        "ben0-cert.pub",
+        "eve900-cert.pub",
+        "other.pub",
+        "una.pub"
+      ],
+      "source": "gnu",
+      "fixture": "revoked"
+    },
+    {
+      "id": "revoked-none",
+      "argv": [
+        "-Q",
+        "-f",
+        "list",
+        "una.pub",
+        "ec.pub",
+        "eve900-cert.pub"
+      ],
+      "source": "gnu",
+      "fixture": "revoked"
+    },
+    {
+      "id": "revoke-more",
+      "argv": [
+        "-k",
+        "-u",
+        "-s",
+        "ca.pub",
+        "-z",
+        "4",
+        "-f",
+        "list",
+        "more",
+        "ben.pub"
+      ],
+      "source": "gnu",
+      "fixture": "revoked",
+      "tree": [
+        "list"
+      ]
+    },
+    {
+      "id": "print-security-key",
+      "argv": [
+        "-l",
+        "-v",
+        "-f",
+        "ec.pub"
+      ],
+      "source": "gnu",
+      "fixture": "security-keys"
+    },
+    {
+      "id": "public-security-key",
+      "argv": [
+        "-y",
+        "-f",
+        "sk"
+      ],
+      "source": "gnu",
+      "fixture": "security-keys"
+    },
+    {
+      "id": "verify-security-key",
+      "argv": [
+        "-Y",
+        "verify",
+        "-I",
+        "sk@web",
+        "-n",
+        "file",
+        "-s",
+        "sk.sig",
+        "-f",
+        "signers"
+      ],
+      "source": "gnu",
+      "fixture": "security-keys"
+    },
+    {
+      "id": "verify-security-key-ec",
+      "argv": [
+        "-Y",
+        "verify",
+        "-I",
+        "ec@web",
+        "-n",
+        "file",
+        "-s",
+        "ec.sig",
+        "-f",
+        "signers"
+      ],
+      "source": "gnu",
+      "fixture": "security-keys"
+    },
+    {
+      "id": "certificate-security-key",
+      "argv": [
+        "-L",
+        "-f",
+        "sk-cert.pub"
+      ],
+      "source": "gnu",
+      "fixture": "security-keys"
     }
   ]
 }

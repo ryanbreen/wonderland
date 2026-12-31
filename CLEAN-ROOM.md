@@ -84,7 +84,9 @@ the commands that check or make a password start it.
 What OpenSSH's own documents say about its key files, its agent, and its additions to the
 protocol (PROTOCOL.key, PROTOCOL.agent, and PROTOCOL) was read by one agent, which answered
 written questions about them. The agents that write `ssh`, `sshd`, `ssh-keygen`,
-`ssh-agent`, `ssh-add`, `sftp-server`, `sftp`, and `scp` had those answers and not the documents. Signatures of
+`ssh-agent`, `ssh-add`, `sftp-server`, `sftp`, and `scp` had those answers and not the documents. For shared
+connections, lists of revoked keys, security keys, and tunnels there were no such answers, and those agents did not read the documents: what the commands know of
+these forms comes from runs of Debian's programs, as [docs/file-formats.md](docs/file-formats.md) lists. Signatures of
 files (`ssh-keygen -Y`) come from a published draft, draft-josefsson-sshsig-format. Debian's `ssh-copy-id` is a script.
 The agents that write ours did not read it. A checker saw a part of it later, as told above.
 
@@ -118,25 +120,25 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 19,687 cases. bcapture records the 17,911 marked
-`"source":"gnu"`, and the 1,776 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 20,185 cases. bcapture records the 18,275 marked
+`"source":"gnu"`, and the 1,910 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 18,993 rows, for 624 commands.
+The ORACLE files hold 19,488 rows, for 625 commands.
 
-- 18,851 rows name a pinned reference program:
-  - 18,850 by a container image's SHA-256 ID (`sha256:...`);
+- 19,346 rows name a pinned reference program:
+  - 19,345 by a container image's SHA-256 ID (`sha256:...`);
   - 1 by a Homebrew package.
 
-  997 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 17,854 name the reference without a note.
+  1,128 of these rows carry a `manual:` note: bcapture did not record the case, and
+  the note says why. The other 18,218 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 26 of 18,993 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
+- 26 of 19,488 rows, in 10 commands (`bits`, `cal`, `colcrt`, `crond`, `dircolors`,
   `ed`, `funzip`, `unzip`, `vi`, and `zip`), name the reference `none`. They are
   Breenix-only cases with no reference golden, so their goldens are not a reference's
   output. 26 of 26 say why after `manual:`.
 
-730 of 19,687 cases have no ORACLE row (730 of the 1,776 marked `manual`).
+733 of 20,185 cases have no ORACLE row (733 of the 1,910 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

@@ -12,6 +12,7 @@
 pub mod agent;
 pub mod algorithms;
 pub mod ask;
+pub mod bound;
 pub mod certificate;
 mod channel;
 mod cipher;
@@ -24,6 +25,7 @@ pub mod file;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 pub mod granted;
+pub mod hard;
 mod host;
 mod kex;
 pub mod key;
@@ -47,16 +49,18 @@ pub mod system;
 #[cfg(test)]
 mod tests;
 mod transport;
+pub mod tunnel;
+mod windows;
 pub mod wire;
 
 pub use agent::Agent;
 pub use channel::Session;
-pub use host::{is_signed, is_signed_by, kind, rsa_bits, Kind};
+pub use host::{is_signed, is_signed_by, kind, rsa_bits, Kind, Proof};
 pub use key::{Key, Shut};
 pub use known::{Known, Verdict};
 pub use line::Line;
 pub use link::{number, Link, Stream};
-pub use login::{Asked, Login, Method};
+pub use login::{Asked, Bond, Login, Method};
 pub use pulse::{Beat, Pulse};
 pub use sealed::Sealed;
 pub use transport::{Greeted, Offer, Unproven};

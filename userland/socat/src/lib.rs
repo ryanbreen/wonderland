@@ -1,12 +1,14 @@
 //! Relay between two addresses. See socat(1), OPTIONS and ADDRESS TYPES.
 #![forbid(unsafe_code)]
 mod address;
+mod any;
 mod channel;
 mod lex;
 mod log;
 mod options;
 mod program;
 mod relay;
+mod secure;
 mod socket;
 mod terminal;
 use address::{path, Cleanup, Use};
@@ -392,7 +394,7 @@ fn run(ctx: &mut Context, argv: impl Iterator<Item = OsString>) -> Result<()> {
             b"-V" | b"--version" => {
                 return Ok(writeln!(
                     io::stdout(),
-                    "{}\nTCP UDP UNIX PTY FILE EXEC SOCKS PROXY",
+                    "{}\nTCP UDP UNIX PTY FILE EXEC SOCKS PROXY OPENSSL",
                     bu_diag::version_line("socat", env!("CARGO_PKG_VERSION"))
                 )?);
             }

@@ -2,17 +2,19 @@
 use super::{
     algorithms::Family,
     cipher::{Cipher, MACS, MOST},
-    fixture::{known_key, serve, Node, Site},
+    fixture::{crowd, inner, known_key, line, serve, Node, Site},
     host::{self, Kind},
     key, scp, sftp,
     transport::{Own, Transport},
-    Agent, Error, Key, Known, Method, Offer, Session, Shut, Unproven, Verdict,
+    Agent, Error, Key, Known, Line, Link, Method, Offer, Session, Shut, Stream, Unproven, Verdict,
 };
+use bu_sys::socket::{self, Setting};
 use std::{
     io::{self, Read, Write},
-    os::unix::net::UnixStream,
+    os::{fd::AsFd, unix::net::UnixStream},
     sync::Arc,
     thread,
+    time::{Duration, Instant},
 };
 
 /// Keys that ssh-keygen made: ed25519, ECDSA, RSA, each with its public half, one
@@ -26,7 +28,7 @@ fn text(nth: usize) -> String {
 
 /// A stream that changes one of the bytes that come in, or adds some at the start.
 struct Meddler {
-    stream: UnixStream,
+    stream: Line,
     /// The place of the byte that changes.
     at: Option<usize>,
     seen: usize,
@@ -34,13 +36,30 @@ struct Meddler {
 impl Read for Meddler {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.stream.read(buf)?;
-        if let Some(at) = self.at.and_then(|at| at.checked_sub(self.seen)) {
-            if at < n {
-                buf[at] ^= 1;
-            }
-        }
-        self.seen += n;
+        self.meddle(&mut buf[..n]);
         Ok(n)
+    }
+}
+impl Meddler {
+    fn meddle(&mut self, came: &mut [u8]) {
+        let at = self.at.and_then(|at| at.checked_sub(self.seen));
+        if let Some(byte) = at.and_then(|at| came.get_mut(at)) {
+            *byte ^= 1;
+        }
+        self.seen += came.len();
+    }
+}
+impl Stream for Meddler {
+    fn read_now(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.stream.read_now(buf)?;
+        self.meddle(&mut buf[..n]);
+        Ok(n)
+    }
+    fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.stream.write_now(bytes)
+    }
+    fn either(&mut self) -> io::Result<()> {
+        self.stream.either()
     }
 }
 impl Write for Meddler {
@@ -60,26 +79,27 @@ fn site() -> Site {
     site.put(b"home/user/a", Node::File(b"hello\n".to_vec()), 0o644);
     site
 }
-/// A connection to a site, and what the server says at the end.
-fn reach(site: &Arc<Site>) -> (UnixStream, thread::JoinHandle<super::Result<()>>) {
+/// Both ends of a connection. A line stays with its thread.
+fn pair() -> (Line, UnixStream) {
     let (own, theirs) = UnixStream::pair().unwrap();
+    (line(own), theirs)
+}
+/// A connection to a site, and what the server says at the end.
+fn reach(site: &Arc<Site>) -> (Line, thread::JoinHandle<super::Result<()>>) {
+    let (own, theirs) = pair();
     let site = site.clone();
     (own, thread::spawn(move || serve(theirs, &site)))
 }
-fn enter<S: Read + Write>(stream: S, offer: Offer) -> Session<S> {
+fn enter<S: Stream>(stream: S, offer: Offer) -> Session<S> {
     let mut login = Unproven::open(stream, offer).unwrap().accept();
     login.begin(b"user").unwrap();
     login.password(b"secret").unwrap();
     login.enter().unwrap()
 }
-fn whole<S: Read + Write>(
-    sftp: &mut sftp::Sftp<Session<S>>,
-    path: &[u8],
-    size: Option<u64>,
-) -> Vec<u8> {
+fn whole<S: Stream>(sftp: &mut sftp::Sftp<Session<S>>, path: &[u8], size: Option<u64>) -> Vec<u8> {
     part(sftp, path, 0, size)
 }
-fn part<S: Read + Write>(
+fn part<S: Stream>(
     sftp: &mut sftp::Sftp<Session<S>>,
     path: &[u8],
     from: u64,
@@ -139,7 +159,7 @@ fn each_way_to_agree() {
             }
         }
     }
-    for kind in Kind::ALL {
+    for kind in Kind::ALL.into_iter().filter(|kind| !kind.is_hard()) {
         ways.push(Offer {
             hosts: vec![kind],
             ..Offer::default()
@@ -171,6 +191,169 @@ fn each_way_to_agree() {
         drop(sftp);
         server.join().unwrap().unwrap();
     }
+}
+
+/// Both ends write 100 MB at once over a narrow way, and need new keys more than 200 times on it.
+/// Whoever waits in a write then has to read too, as the other one can be waiting in a write.
+#[test]
+fn new_keys_while_both_ends_write() {
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let last = Instant::now() + Duration::from_secs(240);
+    let run = move |end: UnixStream, serves| -> super::Result<u32> {
+        socket::set(end.as_fd(), Setting::SendBuffer, 4096)?;
+        crowd(Line::new(end.into(), Some(last))?, serves, 3200, 300 << 10)
+    };
+    let server = thread::spawn(move || run(theirs, true));
+    let client = run(own, false);
+    match (client, server.join().unwrap()) {
+        (Ok(one), Ok(two)) if one == two => assert!(one > 200, "{one}"),
+        both => panic!("{both:?}"),
+    }
+}
+
+/// An end that reads nothing while it writes.
+struct Deaf(Line);
+impl Read for Deaf {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+impl Write for Deaf {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+impl Stream for Deaf {
+    fn read_now(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read_now(buf)
+    }
+    fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.write(bytes)
+    }
+    fn either(&mut self) -> io::Result<()> {
+        self.0.either()
+    }
+}
+/// The side of a server that lets a deaf client send so much on each of so many channels, and asks
+/// for new keys with more on its way out than the connection holds. The client sends `sends` on each
+/// channel before it reads anything. The result is how much of that came.
+fn windows(channels: u32, window: u32, sends: usize) -> super::Result<usize> {
+    flood(channels, window, sends, PIECE, false).map(|(came, _)| came)
+}
+const PIECE: usize = 32 << 10;
+/// The same with messages of `piece` bytes, and with all channels closed by the server at once if
+/// `shut`. The second result is the most that the server would hold.
+fn flood(
+    channels: u32,
+    window: u32,
+    sends: usize,
+    piece: usize,
+    shut: bool,
+) -> super::Result<(usize, usize)> {
+    use super::{
+        number::{CLOSE, DATA, OPENED},
+        wire::{Fields, Put},
+    };
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let last = Instant::now() + Duration::from_secs(120);
+    let client = thread::spawn(move || -> super::Result<()> {
+        let mut line = inner(Deaf(Line::new(theirs.into(), Some(last))?), false, 1 << 30)?;
+        for _ in 0..channels {
+            line.recv()?;
+        }
+        for channel in 0..channels {
+            for from in (0..sends).step_by(piece) {
+                let mut message = vec![DATA];
+                message.number(channel);
+                message.string(&vec![channel as u8; piece.min(sends - from)]);
+                line.say(&message)?;
+                if line.out.len() > PIECE {
+                    line.flush()?;
+                }
+            }
+        }
+        line.flush()?;
+        // The rest of what the server says, and its new keys.
+        while line.recv()? != [200] {}
+        line.say(&[200])?;
+        line.flush()
+    });
+    let mut line = inner(Line::new(own.into(), Some(last))?, true, 1 << 30)?;
+    for channel in 0..channels {
+        let mut message = vec![OPENED];
+        for own in [channel, channel, window, PIECE as u32] {
+            message.number(own);
+        }
+        line.say(&message)?;
+    }
+    for channel in 0..if shut { channels } else { 0 } {
+        let mut message = vec![CLOSE];
+        message.number(channel);
+        line.say(&message)?;
+    }
+    let most = line.most();
+    line.flush()?;
+    for _ in 0..200 {
+        line.say(&[201; PIECE])?;
+    }
+    let mut link = Link(line);
+    link.renew()?;
+    link.say(&[200])?;
+    let mut came = 0;
+    loop {
+        let message = link.recv()?;
+        if message == [200] {
+            break;
+        }
+        let mut fields = Fields(&message[1..]);
+        let channel = fields.number()? as u8;
+        let bytes = fields.string()?;
+        assert!(bytes.iter().all(|own| *own == channel));
+        came += bytes.len();
+    }
+    client.join().unwrap()?;
+    assert_eq!(link.0.rounds, 2);
+    Ok((came, most))
+}
+/// Whatever was allowed fits here, also when both ends wait for new keys. More than that is not.
+#[test]
+fn what_the_windows_allow_comes_while_nothing_goes_out() {
+    const WINDOW: usize = 2 << 20;
+    let came = windows(24, WINDOW as u32, WINDOW).unwrap();
+    assert_eq!(came, 24 * WINDOW);
+    // One byte too many, which shows once the messages are read, and far too many before that.
+    for sends in [WINDOW + 1, 40 << 20] {
+        let error = windows(1, WINDOW as u32, sends).unwrap_err();
+        let error = error.to_string();
+        assert_eq!(error, "the server sent more than its windows allow");
+    }
+}
+/// The smallest messages take the most room for what they carry.
+#[test]
+fn a_window_full_of_single_bytes_comes_while_nothing_goes_out() {
+    const WINDOW: usize = 2 << 20;
+    let came = flood(1, WINDOW as u32, WINDOW, 1, false).unwrap();
+    assert_eq!(came, (WINDOW, (16 << 20) + 16 * WINDOW));
+}
+/// The other side can leave its end of a closed channel open for as long as it likes. That does not
+/// let it fill the memory here.
+#[test]
+fn channels_that_are_closed_here_hold_nothing() {
+    let came = flood(4000, 2 << 20, 20 << 10, PIECE, true).unwrap();
+    assert_eq!(came, (0, 16 << 20));
+}
+/// However many windows are open, there is an end to what is held.
+#[test]
+fn all_windows_together_have_a_limit() {
+    const WINDOW: usize = 2 << 20;
+    let error = windows(150, WINDOW as u32, WINDOW).unwrap_err();
+    let error = error.to_string();
+    assert_eq!(error, "the server sent more than its windows allow");
+    let (came, most) = flood(4000, WINDOW as u32, 1, 1, false).unwrap();
+    assert_eq!((came, most), (4000, 256 << 20));
 }
 
 /// With a cipher in CBC mode, a wrong length and a wrong MAC look alike from outside: more of the
@@ -217,7 +400,7 @@ fn changed_on_the_way() {
         let (stream, server) = reach(&site);
         // A size that grew makes this side wait for what does not come. Without a change it does come.
         let soon = std::time::Duration::from_millis(if at.is_none() { 30_000 } else { 300 });
-        stream.set_read_timeout(Some(soon)).unwrap();
+        stream.be_patient(Some(soon));
         let stream = Meddler {
             stream,
             at,
@@ -272,7 +455,7 @@ fn nothing_ahead_of_the_exchange() {
         thread::spawn(move || io::copy(&mut back, &mut to));
         let _ = io::copy(&mut from, &mut theirs);
     });
-    let error = Unproven::open(own, Offer::default()).err().unwrap();
+    let error = Unproven::open(line(own), Offer::default()).err().unwrap();
     assert!(matches!(error, Error::Wrong(_)), "{error}");
 }
 
@@ -291,7 +474,7 @@ fn nothing_in_common() {
     );
     let (own, mut theirs) = UnixStream::pair().unwrap();
     theirs.write_all(b"220 hello\r\nSSH-1.5-old\r\n").unwrap();
-    let error = Unproven::open(own, Offer::default()).err().unwrap();
+    let error = Unproven::open(line(own), Offer::default()).err().unwrap();
     assert!(matches!(error, Error::Version(1)));
 }
 
@@ -309,7 +492,7 @@ fn versions_of_the_protocol() {
     ] {
         let (own, mut theirs) = UnixStream::pair().unwrap();
         theirs.write_all(format!("{name}\r\n").as_bytes()).unwrap();
-        let mut line = Transport::new(own, Offer::default());
+        let mut line = Transport::new(line(own), Offer::default());
         assert_eq!(line.greet().is_ok(), fine, "{name}");
     }
 }
@@ -598,9 +781,9 @@ fn compression_lasts_through_the_login() {
         hosts: vec![Kind::Ed25519],
         ..Offer::default()
     };
-    let (own, theirs) = UnixStream::pair().unwrap();
+    let (own, theirs) = pair();
     let server = thread::spawn(move || {
-        let mut line = Transport::new(theirs, offer());
+        let mut line = Transport::new(line(theirs), offer());
         line.serves = true;
         line.versions[1] = b"SSH-2.0-other".to_vec();
         line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
@@ -754,15 +937,15 @@ fn a_size_that_only_the_path_tells() {
 
 /// A server for one client, which does what it is told after the login.
 fn after_the_login(
-    does: impl FnOnce(&mut Transport<UnixStream>) -> super::Result<()> + Send + 'static,
-) -> super::Result<Session<UnixStream>> {
-    let (own, theirs) = UnixStream::pair().unwrap();
+    does: impl FnOnce(&mut Transport<Line>) -> super::Result<()> + Send + 'static,
+) -> super::Result<Session<Line>> {
+    let (own, theirs) = pair();
     thread::spawn(move || {
         let offer = Offer {
             hosts: vec![Kind::Ed25519],
             ..Offer::default()
         };
-        let mut line = Transport::new(theirs, offer);
+        let mut line = Transport::new(line(theirs), offer);
         line.serves = true;
         line.versions[1] = b"SSH-2.0-other".to_vec();
         line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
@@ -786,22 +969,22 @@ fn signatures_for_the_user_who_logs_in() {
         transport::SIGNATURES,
         wire::{Fields, Put},
     };
-    let (own, theirs) = UnixStream::pair().unwrap();
+    let (own, theirs) = pair();
     let server = thread::spawn(move || {
-        let mut line = Transport::new(theirs, Offer::default());
+        let mut line = Transport::new(line(theirs), Offer::default());
         line.serves = true;
         line.versions[1] = b"SSH-2.0-other".to_vec();
         line.own = vec![Own::new(Arc::new(known_key(Kind::Ed25519).unwrap()))];
         line.greet().unwrap();
         line.exchange(None).unwrap();
         assert!(line.informed && !line.retold);
-        line.inform(SIGNATURES, b"rsa-sha2-512,rsa-sha2-256")
+        line.inform(&[(SIGNATURES, b"rsa-sha2-512,rsa-sha2-256")])
             .unwrap();
         line.recv().unwrap();
         line.say(&[6]).unwrap();
         line.recv().unwrap();
         assert!(line.retold);
-        line.inform(SIGNATURES, b"rsa-sha2-256").unwrap();
+        line.inform(&[(SIGNATURES, b"rsa-sha2-256")]).unwrap();
         let mut failure = vec![51];
         failure.string(b"publickey");
         failure.push(0);

@@ -4,10 +4,10 @@
 
 Keep private keys in memory, and sign with them for ssh.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [4 test cases](../../userland/ssh-agent/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [6 test cases](../../userland/ssh-agent/suite).
 
 > [!NOTE]
-> **What's missing:** Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). [Limits](#limits) has more.
+> **What's missing:** Keys on smart cards. Security keys work on Linux only. [Limits](#limits) has more.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -85,6 +85,18 @@ The keys are never in a file. The agent writes no core dump, and does not let an
 - **`-t LIFE`**\
   Forget each key after this time, if ssh-add gives no other one with `-t`, or gives 0. LIFE is a number of seconds, or numbers with s, m, h, d, or w after them, as in 1h30m. 0 is no limit.
 
+- **`-O no-restrict-websafe`**\
+  Let security keys sign everything. Without this, a security key whose application does not begin with ssh: signs only what is for SSH, so that nobody can use the agent to log in to a website as you.
+
+- **`-O websafe-allow=LIST`**\
+  The applications for which that does not matter, in place of ssh:\*, with commas between them.
+
+- **`-O allow-remote-pkcs11`**\
+  Let programs on other computers, which reach the agent by its forwarding, give it a security key by a path. Without this, only those of this computer can.
+
+- **`-P LIST`**\
+  The paths of security keys that `ssh-add -S` can give, with commas between them. \* and ? stand for any text and any one character. Without this, they are those in `/usr/lib` and `/usr/local/lib`, and so none, because devices are in `/dev`. The security key that is plugged in needs no path.
+
 - **`--help`**\
   Show a summary of the options.
 
@@ -119,11 +131,12 @@ SIGTERM, SIGINT, and SIGHUP end the agent, and take the socket away. SIGUSR1 rem
 
 This is missing:
 
-- Keys in hardware: security keys, tokens, and smart cards. `-O` and `-P`, which are about them, end ssh-agent with an error.
-- Limits of where a key can be used (`-h` of the original ssh-add). The agent refuses a key that comes with a limit that it does not know, so that no such limit is lost.
+- Tokens and smart cards. A security key signs on Linux only.
 
 These differ from the original on purpose:
 
+- The agent refuses a key that comes with a limit that it does not know, or with an empty list of hosts, so that no limit is lost.
+- A security key is a device or a socket, and never a library, which would run in the agent and see its keys.
 - The agent refuses a key when a list of all its keys would be longer than 256 KiB with it, which is room for hundreds of keys. That is the longest message that ssh and ssh-add read, theirs and these. The original has no limit, and with one key too many none of its keys can be used or listed.
 
 It differs from the original here too:

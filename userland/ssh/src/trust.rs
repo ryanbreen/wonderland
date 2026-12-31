@@ -15,7 +15,9 @@ use bu_ssh::{
     kind,
     known::{hashed, Line, Mark},
     own::{locked, replace},
-    revoked, rsa_bits, Kind,
+    revoked, rsa_bits,
+    tunnel::Layer,
+    Kind,
 };
 use std::{
     fs::{self, File},
@@ -790,6 +792,9 @@ fn untrusted(plan: &Plan, loose: bool, why: impl Fn() -> String) -> Result<Trust
     }
     if settings.yes("forwardx11") {
         log::error("X11 forwarding is disabled to avoid man-in-the-middle attacks.");
+    }
+    if Layer::named(settings.word("tunnel")).is_some() {
+        log::error("Tunnel forwarding is disabled to avoid man-in-the-middle attacks.");
     }
     if !settings.forwards.is_empty() {
         log::error("Port forwarding is disabled to avoid man-in-the-middle attacks.");

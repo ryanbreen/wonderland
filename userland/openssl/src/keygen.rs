@@ -4,21 +4,154 @@ use super::{
     fail, fault,
     files::{self, Out, Outs},
     keys::{self, Save},
+    params::{self, Parameters},
     Result,
 };
-use bu_cipher::{ec, edwards, fresh, private::Private, random};
+use bu_cipher::{
+    ec, edwards,
+    field::{self, Group},
+    fresh,
+    private::Private,
+    quantum::{self, Set},
+    random,
+};
 use bu_sys::accounts::session::Secret;
 use std::ffi::OsString;
 
 /// An RSA key of fewer bits is none that anyone could ask for.
 const LEAST: usize = 512;
 /// What kind of key to make.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Plan {
-    Rsa { bits: usize, exponent: u32 },
+    Rsa {
+        bits: usize,
+        exponent: u32,
+    },
     Curve(Option<ec::Name>),
     Edwards(edwards::Name),
     Exchange,
+    /// The same for X448.
+    Longer,
+    /// For DSA or Diffie-Hellman.
+    Field(Box<Wanted>),
+    /// One against quantum computers, and what it is made from, if that is told.
+    Quantum(Set, Option<Vec<u8>>),
+}
+/// The group of a key, or what is told about one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    kind: field::Kind,
+    group: Option<Group>,
+    /// Whether to make a group, and no key in one.
+    is_group: bool,
+    /// The bits of the prime, and those of its order.
+    bits: usize,
+    order: usize,
+    generator: u32,
+    /// Whether the size stands for a group of RFC 7919.
+    named: bool,
+    how: field::Making,
+    /// Whether the digest is none that makes one.
+    bad: bool,
+    /// The bits of the private number.
+    length: Option<u32>,
+}
+impl Wanted {
+    fn of(kind: field::Kind, group: Option<Group>) -> Self {
+        Self {
+            kind,
+            group,
+            is_group: false,
+            bits: 2048,
+            order: 224,
+            generator: 2,
+            named: false,
+            how: field::Making::default(),
+            bad: false,
+            length: None,
+        }
+    }
+    fn take(&mut self, name: &str, value: &str) -> Option<()> {
+        use field::Kind::{Dsa, Exchange, Ordered};
+        let size = || value.parse::<u32>().ok().map(|own| own as usize);
+        let agrees = self.kind != Dsa;
+        let types = match self.kind {
+            Dsa => &["default", "fips186_4", "fips186_2"][..],
+            Exchange => &["default", "generator", "group"],
+            Ordered => &["default", "fips186_4", "fips186_2", "group"],
+        };
+        match name {
+            "group" | "dh_param" if agrees => {
+                self.group = Some(Group::named(self.kind, &value.to_ascii_lowercase())?);
+            }
+            "dh_rfc5114" if agrees => {
+                let at = size().filter(|own| (1..=3).contains(own))?;
+                self.group = Group::named(self.kind, field::NAMES[10 + at]);
+            }
+            "pbits" => self.bits = size()?,
+            "type" if types.contains(&value) => self.named = value == "group",
+            "priv_len" if agrees => self.length = Some(size()? as u32),
+            "safeprime-generator" if self.kind == Exchange => self.generator = size()? as u32,
+            // The others are for a group alone.
+            _ if !self.is_group => return None,
+            "dh_paramgen_prime_len" if agrees => self.bits = size()?,
+            "dsa_paramgen_bits" if !agrees => self.bits = size()?,
+            "dh_paramgen_generator" if self.kind == Exchange => self.generator = size()? as u32,
+            "dh_paramgen_type" if agrees => {
+                let names = ["generator", "fips186_2", "fips186_4", "group"];
+                return self.take("type", names.get(size()?)?);
+            }
+            _ if self.kind == Exchange => return None,
+            "qbits" => self.order = size()?,
+            "dh_paramgen_subprime_len" if agrees => self.order = size()?,
+            "dsa_paramgen_q_bits" if !agrees => self.order = size()?,
+            "digest" | "dsa_paramgen_md" if name == "digest" || !agrees => {
+                let own = super::digests::named(value).filter(|own| own.is_signed());
+                self.bad = own.is_none();
+                self.how.hash = own.map(|own| own.bits);
+            }
+            "gindex" => {
+                let own = value.parse::<i32>().ok()?;
+                self.how.index = (own != -1).then_some(own as u8);
+            }
+            // This is found from 2 on.
+            "hindex" => _ = size()?,
+            "hexseed" => self.how.seed = Some(super::generate::hex(value)?),
+            _ => return None,
+        }
+        Some(())
+    }
+    /// The group that is named.
+    fn known(&self) -> Option<Group> {
+        match &self.group {
+            Some(own) => Some(own.clone()),
+            None if self.named => Group::named(self.kind, &format!("ffdhe{}", self.bits)),
+            None => None,
+        }
+    }
+    /// The same, or a new one.
+    fn group(&self, quiet: bool) -> Result<Group> {
+        let stuck = |_| super::make::no_random();
+        let name = params::kind_name(self.kind);
+        let failed = || fault(format!("genpkey: Generating {name} key parameters failed"));
+        if self.named || self.group.is_some() {
+            return self.known().ok_or_else(failed);
+        }
+        let mut tell = params::progress(quiet);
+        if self.kind == field::Kind::Exchange {
+            let sizes = 512..=field::MOST;
+            if !sizes.contains(&self.bits) || self.generator < 2 {
+                return Err(failed());
+            }
+            return Group::safe(self.bits, self.generator, &mut tell).map_err(stuck);
+        }
+        let own = match self.bad {
+            true => None,
+            false => Group::ordered(self.kind, self.bits, self.order, &self.how, &mut tell)
+                .map_err(stuck)?,
+        };
+        own.ok_or_else(failed)
+    }
 }
 pub const RSA: Plan = Plan::Rsa {
     bits: 2048,
@@ -34,11 +167,34 @@ impl Plan {
             "ed25519" => Self::Edwards(edwards::Name::Ed25519),
             "ed448" => Self::Edwards(edwards::Name::Ed448),
             "x25519" => Self::Exchange,
-            "rsa-pss" | "dh" | "dhx" | "dsa" | "x448" | "sm2" => {
-                return fail(format!("Keys of the kind {name} are not built"))
-            }
-            _ => return Ok(None),
+            "x448" => Self::Longer,
+            "dh" | "dhkeyagreement" => Self::field(field::Kind::Exchange),
+            "dhx" | "x9.42 dh" => Self::field(field::Kind::Ordered),
+            "dsa" | "dsaencryption" => Self::field(field::Kind::Dsa),
+            "rsa-pss" | "sm2" => return fail(format!("Keys of the kind {name} are not built")),
+            _ => match Set::named(name) {
+                Some(own) => Self::Quantum(own, None),
+                None => return Ok(None),
+            },
         }))
+    }
+    fn field(kind: field::Kind) -> Self {
+        Self::Field(Box::new(Wanted::of(kind, None)))
+    }
+    /// A key with parameters that are there.
+    pub fn of(own: Parameters) -> Self {
+        match own {
+            Parameters::Curve(own) => Self::Curve(Some(own)),
+            Parameters::Field(own) => Self::Field(Box::new(Wanted::of(own.kind, Some(own)))),
+        }
+    }
+    /// Whether nothing is missing for a key.
+    pub fn is_whole(&self) -> bool {
+        match self {
+            Self::Curve(own) => own.is_some(),
+            Self::Field(own) => own.known().is_some(),
+            _ => true,
+        }
     }
     /// An RSA key of as many bits as a text says.
     pub fn sized(text: &str) -> Result<Self> {
@@ -76,22 +232,34 @@ impl Plan {
                 return curve.is_some();
             }
             (Self::Curve(_), "ec_param_enc") => return value == "named_curve",
+            (Self::Field(own), _) => return own.take(name, value).is_some(),
+            (Self::Quantum(set, seed), "hexseed" | "seed") => {
+                let own = match name {
+                    "seed" => Some(value.as_bytes().to_vec()),
+                    _ => super::generate::hex(value),
+                };
+                *seed = own.filter(|own| own.len() == set.seed());
+                return seed.is_some();
+            }
             _ => return false,
         }
         true
     }
     /// How messages call it.
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &'static str {
         match self {
             Self::Rsa { .. } => "RSA",
             Self::Curve(_) => "EC",
             Self::Edwards(edwards::Name::Ed25519) => "ED25519",
             Self::Edwards(_) => "ED448",
             Self::Exchange => "X25519",
+            Self::Longer => "X448",
+            Self::Field(own) => params::kind_name(own.kind),
+            Self::Quantum(set, _) => set.name(),
         }
     }
-    /// Make the key.
-    pub fn make(self) -> Result<Private> {
+    /// Make the key for a command.
+    pub fn make(self, who: &str) -> Result<Private> {
         let stuck = |_| fault("The system gives no random numbers");
         Ok(match self {
             Self::Rsa { bits, exponent } => {
@@ -115,6 +283,26 @@ impl Plan {
                 let key = Private::Exchange(own);
                 bu_sys::wipe(&mut own);
                 key
+            }
+            Self::Longer => {
+                let mut own = random::<56>().map_err(stuck)?;
+                let key = Private::Longer(own);
+                bu_sys::wipe(&mut own);
+                key
+            }
+            Self::Field(own) => {
+                let failed = |more: &str| {
+                    let name = params::kind_name(own.kind);
+                    fault(format!("{who}: Error generating {name} key{more}"))
+                };
+                let group = own.known().ok_or_else(|| failed(""))?;
+                let key = field::Own::new(group.clone(), own.length).map_err(stuck)?;
+                Private::Field(key.ok_or_else(|| failed(params::unfit(&group)))?)
+            }
+            Self::Quantum(set, None) => Private::Quantum(quantum::Own::new(set).map_err(stuck)?),
+            Self::Quantum(set, Some(seed)) => {
+                let own = quantum::Own::seeded(set, &Secret(seed).0);
+                Private::Quantum(own.ok_or_else(|| fault("The seed has another size"))?)
             }
         })
     }
@@ -183,7 +371,7 @@ pub fn genrsa(args: &[OsString]) -> Result<()> {
     if own.has("verbose") {
         bu_sys::eprintln!("Generating RSA key with {bits} bits");
     }
-    let key = Plan::Rsa { bits, exponent }.make()?;
+    let key = Plan::Rsa { bits, exponent }.make("genrsa")?;
     if own.has("verbose") {
         bu_sys::eprintln!("e is {exponent} (0x{exponent:06x})");
     }
@@ -201,23 +389,19 @@ const GENPKEY: &[Row] = &[
     (
         "algorithm",
         Any("NAME"),
-        "make a key of this kind: RSA, EC, ED25519, ED448, or X25519",
+        "make a key of this kind: RSA, EC, ED25519, ED448, X25519, X448, DSA, DH, DHX, ML-DSA-65, ML-KEM-768, SLH-DSA-SHA2-128s, or another size of the last three",
     ),
     (
         "pkeyopt",
         Any("NAME:VALUE"),
-        "set rsa_keygen_bits, rsa_keygen_pubexp, or ec_paramgen_curve",
+        "set rsa_keygen_bits, ec_paramgen_curve, group, hexseed, or one of the others in openssl(1)",
     ),
     (
         "paramfile",
         Any("FILE"),
-        "make a key on the curve in this file",
+        "make a key with the parameters in this file",
     ),
-    (
-        "genparam",
-        Flag,
-        "write the parameters of a curve, and make no key",
-    ),
+    ("genparam", Flag, "write parameters, and make no key"),
     (
         "out",
         Any("FILE"),
@@ -235,8 +419,8 @@ const GENPKEY: &[Row] = &[
         "where the password of the file comes from",
     ),
     ("text", Flag, "show the key as text too"),
-    ("quiet", Flag, "tell nothing, which is so anyway"),
-    ("verbose", Flag, "tell what is made, which is nothing here"),
+    ("quiet", Flag, "tell nothing while parameters are made"),
+    ("verbose", Flag, "tell of each number that is tried"),
     ("config", Missing, ""),
 ];
 pub fn genpkey(args: &[OsString]) -> Result<()> {
@@ -256,45 +440,55 @@ pub fn genpkey(args: &[OsString]) -> Result<()> {
             Some(own) => own,
             None => return fail(format!("Error initializing {name} context")),
         },
-        (None, Some(path)) => Plan::Curve(Some(super::keytool::curve_of(Some(path))?)),
+        (None, Some(path)) => Plan::of(params::file(path)?),
         _ => return Err(own.usage()),
     };
+    if let Plan::Field(wanted) = &mut plan {
+        wanted.is_group = own.has("genparam");
+    }
     for text in own.all("pkeyopt") {
         if !plan.option(&text) {
             if text.starts_with("ec_paramgen_curve:") && matches!(plan, Plan::Curve(_)) {
                 return fail("genpkey: Error generating EC key");
             }
-            return fail(format!("genpkey: Error setting {text} parameter:"));
+            // The seed of a key is the key, so a message does not show it.
+            let shown = if text.starts_with("hexseed:") {
+                "hexseed"
+            } else {
+                &text
+            };
+            return fail(format!("genpkey: Error setting {shown} parameter:"));
         }
     }
     let [password, _] = files::passwords(own.text("pass").as_deref(), None)?;
     let cipher = keys::cipher(&own.others)?;
     let der = own.form("outform") == Format::Der;
     if own.has("genparam") {
-        let Plan::Curve(Some(curve)) = plan else {
-            return fail(format!("Error initializing {} context", plan.name()));
-        };
         let mut out = Out::open("genpkey", own.value("out"))?;
-        keys::put(
-            &mut out,
-            der,
-            "EC PARAMETERS",
-            &bu_cipher::der::value(6, curve.oid()),
-        );
+        let quiet = own.last(&["quiet", "verbose"]) == Some("quiet");
+        let own_parameters = match plan {
+            Plan::Curve(Some(curve)) => Parameters::Curve(curve),
+            Plan::Field(wanted) => Parameters::Field(wanted.group(quiet)?),
+            Plan::Rsa { .. } | Plan::Curve(None) => {
+                return fail(format!("Error initializing {} context", plan.name()))
+            }
+            _ => return fail("Error writing key(s)"),
+        };
+        own_parameters.put(&mut out, der);
         if own.has("text") {
-            out.add(super::keytool::parameters(curve));
+            out.add(own_parameters.text());
         }
         return out.close();
     }
-    if plan == Plan::Curve(None) {
-        return fail("genpkey: Error generating EC key");
+    if !plan.is_whole() {
+        return fail(format!("genpkey: Error generating {} key", plan.name()));
     }
     let mut outs = Outs::default();
     let first = outs.open("genpkey", own.value("out"))?;
     let public = own.value("outpubkey");
     let public = public.map(|path| outs.open("genpkey", Some(path)));
     let public = public.transpose()?;
-    let key = plan.make()?;
+    let key = plan.make("genpkey")?;
     let mut save = Save {
         der,
         // Bytes without a password have the form of the kind.
@@ -305,6 +499,8 @@ pub fn genpkey(args: &[OsString]) -> Result<()> {
     let raw = save.bytes(&key)?;
     if let Some(at) = public {
         keys::put(&mut outs[at], der, "PUBLIC KEY", &key.public());
+        // The original makes both files for their owner alone.
+        outs[at].secret([]);
     }
     outs[first].secret(&raw.0);
     if own.has("text") {

@@ -1,0 +1,18 @@
+sk-cert.pub:
+        Type: sk-ssh-ed25519-cert-v01@openssh.com user certificate
+        Public key: ED25519-SK-CERT SHA256:WPGnrK37LY58Y+dsL8UTlWTN496dwA0vq0GbtFQcIbE
+        Signing CA: ED25519 SHA256:ROJYXpJXbGx6dZ2ibSYVVwmX4FdMrw1ymPAO++X2woo (using ssh-ed25519)
+        Key ID: "sk 1"
+        Serial: 0
+        Valid: forever
+        Principals: 
+                una
+        Critical Options: 
+                verify-required
+        Extensions: 
+                no-touch-required
+                permit-X11-forwarding
+                permit-agent-forwarding
+                permit-port-forwarding
+                permit-pty
+                permit-user-rc
