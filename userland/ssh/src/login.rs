@@ -8,7 +8,7 @@ use crate::{
     reach::Peer,
     ticket::Tickets,
     tokens::at_home,
-    trust::print,
+    trust::{print, Trusted},
 };
 use bu_ssh::{
     agent::Limits,
@@ -64,6 +64,8 @@ pub struct Entrance<'a> {
     /// The smart card did not take the PIN, and does not hear another one.
     locked: bool,
     tickets: &'a Tickets,
+    /// Whether the server is proven to be the one that the user means.
+    proven: bool,
     /// Who logs in where, as prompts and messages have it.
     who: String,
 }
@@ -73,7 +75,7 @@ pub fn enter(
     plan: &Plan,
     mut login: Login<Line>,
     peer: &Peer,
-    sure: bool,
+    trusted: &Trusted,
     tickets: &Tickets,
 ) -> Result<bu_ssh::Link<Line>, Exit> {
     let settings = &plan.settings;
@@ -112,9 +114,10 @@ pub fn enter(
         agent,
         locked: false,
         tickets,
+        proven: trusted.proven,
         who,
     };
-    let method = this.go(sure).map_err(lost)?;
+    let method = this.go(trusted.sure).map_err(lost)?;
     let Some(method) = method else {
         let names = shown(this.login.names());
         log::fatal(&format!("{}: Permission denied ({names}).", this.who));
@@ -269,7 +272,7 @@ impl Entrance<'_> {
                 }
                 Method::Ticket => {
                     spent.push(*method);
-                    self.login.ticket(&mut || self.tickets.begin())?;
+                    self.login.ticket(&mut || self.tickets.login(self.proven))?;
                 }
                 Method::Interactive => {
                     spent.push(*method);

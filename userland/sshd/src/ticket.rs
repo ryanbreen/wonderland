@@ -178,7 +178,7 @@ pub struct Cache {
     /// Whether it follows what the client renews.
     follows: bool,
     /// What removes the file at the end of this process, unless it is to stay.
-    _guard: Option<ScratchFile>,
+    guard: Option<ScratchFile>,
 }
 impl Held {
     /// Write the tickets where the programs of the user find them.
@@ -202,7 +202,7 @@ impl Held {
                 who: self.who.clone(),
                 account: account.clone(),
                 follows: config.says_yes("gssapistorecredentialsonrekey", None),
-                _guard: guard,
+                guard,
             })
         };
         let made: io::Result<_> = make();
@@ -230,6 +230,9 @@ impl Cache {
         let replace = || {
             let beside = format!("{}_{}", self.path, letters::<6>()?);
             let beside = write(ScratchFile::create(beside.into())?, &self.who, &[ticket])?;
+            if let Some(guard) = &self.guard {
+                return guard.replace_with(beside);
+            }
             fs::rename(beside.path(), &self.path)?;
             // Nothing is at that name now.
             beside.keep()

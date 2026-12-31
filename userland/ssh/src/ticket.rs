@@ -1,6 +1,6 @@
 //! Kerberos: the tickets of the user, for the login and for the exchange of keys.
 use crate::{options::Plan, reach::Peer};
-use bu_krb5::{Ask, Client, Error, Give, Named};
+use bu_krb5::{Ask, Client, Error, Give, Name};
 use bu_ssh::{
     config::shown,
     log,
@@ -11,68 +11,132 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Which host the tickets are for, and whose they are.
+/// What a ticket is to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Use {
+    /// Stand for the key of the server, which is looked up nowhere then.
+    Exchange,
+    /// Log the user in. The server is proven, by its key or by a ticket before, or it is not.
+    Login { proven: bool },
+}
+/// The host of a connection, as its realm may call it.
 #[derive(Clone)]
-pub struct Tickets {
-    /// The name as the settings have it.
-    host: Vec<u8>,
+struct Host {
+    /// The one of the settings.
+    name: Name,
+    /// GSSAPIServerIdentity.
+    own: Option<Name>,
+    /// HostKeyAlias.
+    alias: Option<Vec<u8>>,
     /// Whether the user lets DNS say what the host at the address is called.
     trusts: bool,
     address: Option<IpAddr>,
-    who: Option<Vec<u8>>,
+    /// Whether the user wants to hand on the tickets.
     gives: bool,
+}
+impl Host {
+    /// The names to ask for, in the order to try them, and whether the tickets are handed on. This is
+    /// the one place that decides it. Whoever answers for DNS can choose a name from the network, so
+    /// such a one never says who the server is: it is only for a login at a server that is proven.
+    /// `whole` gives a short name its domain, and `called` knows what an address is called, which krb5.conf
+    /// lets it say with `rdns`.
+    fn names(
+        &self,
+        what: Use,
+        rdns: bool,
+        whole: impl Fn(&Name) -> Name,
+        called: impl Fn(IpAddr) -> Option<Vec<u8>>,
+    ) -> (Vec<Name>, bool) {
+        let name = whole(self.own.as_ref().unwrap_or(&self.name));
+        if what != (Use::Login { proven: true }) {
+            let names = Some(name).filter(Name::is_given).into_iter().collect();
+            return (names, self.gives && what == Use::Exchange);
+        }
+        let called = |ip: IpAddr| called(ip).map(Name::found);
+        let names = if self.own.is_some() {
+            vec![name]
+        } else if let Some(name) = self.address.filter(|_| self.trusts).and_then(called) {
+            vec![name]
+        } else if let Some(ip) = name.address() {
+            // The alias is what the files of keys call the host, which can be no more than a label. So it
+            // is not one that was given for this.
+            let alias = self.alias.clone().map(Name::found);
+            let alias = alias.filter(|alias| alias.address().is_none());
+            let alias = alias.map(|alias| whole(&alias));
+            let own = Some(ip.to_canonical()).filter(|_| rdns).and_then(called);
+            alias.into_iter().chain(own).chain([name]).collect()
+        } else {
+            vec![name]
+        };
+        (names, self.gives)
+    }
+}
+/// Which host the tickets are for, and whose they are.
+#[derive(Clone)]
+pub struct Tickets {
+    host: Host,
+    who: Option<Vec<u8>>,
 }
 impl Tickets {
     pub fn of(plan: &Plan, peer: &Peer) -> Self {
         let settings = &plan.settings;
-        let own = settings.some("gssapiserveridentity");
-        Self {
-            host: own.unwrap_or(settings.word("hostname")).to_vec(),
-            trusts: own.is_none() && settings.yes("gssapitrustdns"),
+        let host = Host {
+            name: settings.server(&plan.facts),
+            own: settings.some("gssapiserveridentity").map(|own| Name::given(own).normal()),
+            alias: settings.some("hostkeyalias").map(<[u8]>::to_vec),
+            trusts: settings.yes("gssapitrustdns"),
             address: peer.address.map(|address| address.ip().to_canonical()),
-            who: settings.some("gssapiclientidentity").map(<[u8]>::to_vec),
             gives: settings.yes("gssapidelegatecredentials"),
-        }
+        };
+        let who = settings.some("gssapiclientidentity").map(<[u8]>::to_vec);
+        Self { host, who }
     }
     fn client(&self) -> Result<Client, Error> {
         Client::of_user(self.who.as_deref())
     }
-    /// Begin a login with a ticket for the host, or say why there is none. The server has shown its
-    /// key before.
-    pub fn begin(&self) -> Begun {
-        let begun = self.token();
-        begun.map_err(|why| log::info(&shown(why.to_string().as_bytes()))).ok()
+    /// Begin a login with a ticket for the host, or say why there is none.
+    pub fn login(&self, proven: bool) -> Begun {
+        self.begin(Use::Login { proven })
     }
-    /// The same for an exchange of keys. There the ticket stands for the key of the server, which is
-    /// looked up nowhere then. So it has to be for the name that was asked for, and not for another one
-    /// that the realm has for it.
+    /// The same for an exchange of keys. There the ticket stands for the key of the server. So it has to
+    /// be for the name that was given, and not for another one that the realm has for it.
     pub fn exchange(&self) -> Begun {
-        let begun = self.begin().filter(|(context, _)| context.is_exact());
+        let begun = self.begin(Use::Exchange).filter(|(context, _)| context.is_exact());
         if begun.is_none() {
             log::debug("No ticket stands for the host key");
         }
         begun
     }
-    fn token(&self) -> Result<(Context, Vec<u8>), Error> {
+    fn begin(&self, what: Use) -> Begun {
+        let begun = self.token(what);
+        begun.map_err(|why| log::info(&shown(why.to_string().as_bytes()))).ok().flatten()
+    }
+    fn token(&self, what: Use) -> Result<Option<(Context, Vec<u8>)>, Error> {
         const PATIENCE: Duration = Duration::from_secs(5);
-        let address = self.address.filter(|_| self.trusts);
-        let name = address.and_then(|address| bu_dns::name_of(address, PATIENCE));
-        let host = String::from_utf8(name.unwrap_or_else(|| self.host.clone()));
-        let host = host.map_err(|_| Error::Failed("the name of the host is not valid UTF-8".into()))?;
-        if self.gives {
+        let mut client = self.client()?;
+        let whole = |name: &Name| client.whole(name);
+        let called = |ip| bu_dns::name_of(ip, PATIENCE);
+        let (names, gives) = self.host.names(what, client.names_addresses(), whole, called);
+        if names.is_empty() {
+            let why = "The whole name of the host is from the network, so no ticket is asked for";
+            match what {
+                Use::Exchange => log::debug(why),
+                Use::Login { .. } => log::info(why),
+            }
+            return Ok(None);
+        }
+        if gives {
             log::debug("Delegating credentials");
         }
         let ask = Ask {
             service: "host",
-            host: &host,
-            // A name from DNS would let whoever answers there choose the server that gets in.
-            named: Named::Here,
-            give: if self.gives { Give::Always } else { Give::Never },
+            names: &names,
+            give: if gives { Give::Always } else { Give::Never },
             binding: b"",
             mutual: true,
             until: None,
         };
-        self.client()?.begin(&ask)
+        client.begin(&ask).map(Some)
     }
 }
 
@@ -106,4 +170,76 @@ impl Watch {
         }
         is_new
     }
+}
+
+/// Each way to name a host, and what an exchange, a login at a server that is proven, and one at another
+/// server ask for. A name server that is asked says `dns.example` for each address, and the search domain
+/// is `net.example`.
+#[test]
+fn a_name_from_the_network_never_says_who_the_server_is() {
+    let whole = |name: &Name| match name.address() {
+        None if !name.text().contains(&b'.') => {
+            Name::found([name.text(), b".net.example"].concat())
+        }
+        _ => name.clone(),
+    };
+    let ip = "192.0.2.1";
+    let base = Host {
+        name: Name::given("web.example"),
+        own: None,
+        alias: None,
+        trusts: false,
+        address: Some(ip.parse().unwrap()),
+        gives: true,
+    };
+    let of = |name: Name| Host { name, ..base.clone() };
+    let given = |name: &str| of(Name::given(name));
+    let alias = |name: &str, alias: &str| Host { alias: Some(alias.into()), ..given(name) };
+    let own = |name: &str| Host { own: Some(Name::given(name)), trusts: true, ..alias(ip, "a.example") };
+    let trusts = |host: Host| Host { trusts: true, ..host };
+    // The names of an exchange and of a login at a server that is not proven, and then those of a login at
+    // one that is.
+    for (what, host, unproven, proven) in [
+        ("a typed name, HostName, or CanonicalDomains", given("web.example"), "web.example", "web.example"),
+        ("a permitted CNAME", of(Name::found("cname.example")), "", "cname.example"),
+        ("a short name with a search domain", given("web"), "", "web.net.example"),
+        ("an address", given(ip), ip, "dns.example 192.0.2.1"),
+        ("an address with HostKeyAlias", alias(ip, "a.example"), ip, "a.example dns.example 192.0.2.1"),
+        ("a short HostKeyAlias", alias(ip, "a"), ip, "a.net.example dns.example 192.0.2.1"),
+        ("an address as HostKeyAlias", alias(ip, "192.0.2.9"), ip, "dns.example 192.0.2.1"),
+        ("a name with HostKeyAlias", alias("web.example", "a.example"), "web.example", "web.example"),
+        ("GSSAPITrustDns", trusts(given("web.example")), "web.example", "dns.example"),
+        ("GSSAPITrustDns and a CNAME", trusts(of(Name::found("cname.example"))), "", "dns.example"),
+        ("GSSAPITrustDns and a short name", trusts(given("web")), "", "dns.example"),
+        ("GSSAPITrustDns and HostKeyAlias", trusts(alias(ip, "a.example")), ip, "dns.example"),
+        ("GSSAPIServerIdentity", own("own.example"), "own.example", "own.example"),
+        ("a short GSSAPIServerIdentity", own("own"), "", "own.net.example"),
+    ] {
+        let names = |host: &Host, what| {
+            let (names, gives) = host.names(what, true, whole, |_| Some(b"dns.example".to_vec()));
+            // Nothing from the network is asked for before the server is proven.
+            let proven = what == Use::Login { proven: true };
+            assert!(proven || names.iter().all(Name::is_given), "{names:?}");
+            let names: Vec<_> = names.iter().map(|name| shown(name.text())).collect();
+            (names.join(" "), gives)
+        };
+        let (login, other) = (Use::Login { proven: true }, Use::Login { proven: false });
+        assert_eq!(names(&host, Use::Exchange), (unproven.into(), true), "{what}");
+        assert_eq!(names(&host, login), (proven.into(), true), "{what}");
+        // The tickets stay here.
+        assert_eq!(names(&host, other), (unproven.into(), false), "{what}");
+        let keeps = Host { gives: false, ..host };
+        assert!(![Use::Exchange, login, other].map(|what| names(&keeps, what).1).contains(&true));
+    }
+    // An address without a name, one whose name krb5.conf does not want, and a way to the host that shows
+    // no address.
+    let login = Use::Login { proven: true };
+    let nameless = |host: Host| host.names(login, true, whole, |_| None).0;
+    assert_eq!(nameless(trusts(given("web.example"))), [Name::given("web.example")]);
+    assert_eq!(nameless(given(ip)), [Name::given(ip)]);
+    let named = |host: Host| host.names(login, false, whole, |_| Some(b"dns.example".to_vec())).0;
+    assert_eq!(named(given(ip)), [Name::given(ip)]);
+    assert_eq!(named(trusts(given(ip))), [Name::found("dns.example")]);
+    let far = Host { address: None, ..trusts(given("web.example")) };
+    assert_eq!(named(far), [Name::given("web.example")]);
 }

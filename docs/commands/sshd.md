@@ -58,7 +58,7 @@ The client can send a password, or with UsePAM yes be asked for it by the method
 
 Nobody logs in to an expired account, or to one whose password has been too old for longer than shadow(5) allows. When a password has only become too old, keyboard-interactive asks for a new one. After the methods password and publickey, the session changes the password with [passwd(1)](passwd.md) and ends: it needs a terminal for that, and forwards nothing.
 
-The shell of the account must be a program, or nobody logs in to it. `/etc/shells` does not matter. While `/etc/nologin` exists, only root logs in, and the clients of others show its text.
+The shell of the account must be a program, or nobody logs in to it. `/etc/shells` does not matter. While `/etc/nologin` exists, only root logs in, and the clients of others show its text. sshd asks nobody about their passwords then, so a right one and a wrong one get the same answer after the same time, and the connection ends.
 
 `To take no passwords,` as before a machine is open to the Internet, write PasswordAuthentication no in the configuration, and KbdInteractiveAuthentication no if it has UsePAM yes. Without a configuration, passwords count.
 
@@ -78,7 +78,7 @@ Somebody from the realm of this machine, which `default_realm` names, may log in
 
 A ticket only says who somebody is. All else holds as for a key: AllowUsers and its kin, PermitRootLogin, the shell, an account that has expired, `/etc/nologin`, the rules of PAM for accounts and sessions, and MaxAuthTries. Without PAM, a user whose password is locked does not get in with a ticket either.
 
-Tickets that the user gives along go into a file of the user in `/tmp`, which KRB5CCNAME names in the session. It goes when the connection ends, also when a signal ends sshd's process for the connection. Only SIGKILL and a crash of the machine leave the file. It then holds the tickets, readable for the user and root, until someone removes it or `/tmp` is emptied. The tickets in it end at their own time.
+Tickets that the user gives along go into a file of the user in `/tmp`, which KRB5CCNAME names in the session. It goes when the connection ends, also when a signal ends sshd's process for the connection. Only SIGKILL and a crash of the machine leave the file. But sshd takes away no file except its own: when a program puts a new one in its place, as MIT's kinit(1) does, also with `-R`, that one stays, unless the user runs kdestroy(1). A file that stays holds the tickets, readable for the user and root, until someone removes it or `/tmp` is emptied. The tickets in it end at their own time.
 
 With KerberosAuthentication yes, sshd asks the realm whether a password is right, and proves the answer with a key of the machine. Any host/NAME in the keytab will do, and the newest key is tried first. Other names in the keytab, such as HTTP/NAME, do not count for this. To refuse a password takes as long for every user and every reason: `FAIL_DELAY` of login.defs(5), or a multiple of it when the realm is slow. A module of PAM can ask for more. The log says why there are no logins with Kerberos, with a line for each connection that tries one.
 
@@ -291,7 +291,7 @@ The modules of [pam.d(5)](pam.d.5.md) are those of [pam\_modules(8)](pam_modules
 
 The answer to a wrong password waits for `FAIL_DELAY`, or for the check of the password if that takes longer. Then, as on a slow machine with a short `FAIL_DELAY` and a very long password, the time can tell that there is an account with an old and fast kind of hash.
 
-The checks of an account are the same with and without UsePAM. OpenSSH's sshd without it lets a key in to an account whose password is too old. This one refuses the login when the password has been too old for longer than shadow(5) allows, and otherwise has the session change the password first. When an account has expired, or `/etc/nologin` keeps it out, the connection ends at once. OpenSSH's with PAM does that too after a key or the method password, but keyboard-interactive asks again there. The same goes for an account that a module refuses.
+The checks of an account are the same with and without UsePAM. OpenSSH's sshd without it lets a key in to an account whose password is too old. This one refuses the login when the password has been too old for longer than shadow(5) allows, and otherwise has the session change the password first. When an account has expired, or `/etc/nologin` keeps it out, the connection ends, in the case of `/etc/nologin` after the wait for a wrong password if one came. OpenSSH's with PAM does that too after a key or the method password, but keyboard-interactive asks again there. The same goes for an account that a module refuses.
 
 With UsePAM yes, a client has as many tries with keyboard-interactive as MaxAuthTries and the modules leave it. When a module says that there were too many, no method takes a password any more. Where [limits.conf(5)](limits.conf.5.md) names another root directory for a user, the SFTP server inside sshd does not start with these rules, but [sftp-server(8)](sftp-server.md) does.
 

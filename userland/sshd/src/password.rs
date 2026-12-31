@@ -8,7 +8,7 @@ use crate::{
 };
 use bu_accounts::parse::PasswordAge;
 use bu_login::{
-    session::{Secret, Status},
+    session::{Secret, Status, NOLOGIN},
     su,
 };
 use bu_ssh::{
@@ -61,8 +61,13 @@ pub(crate) fn ask(line: &mut Server<Line>, hidden: bool, prompt: &str) -> Result
 }
 
 impl Gate<'_> {
-    /// The account, if this user can log in by this method.
+    /// The account, if this user can log in by this method. While nologin(5) keeps the user out, nobody's
+    /// password is asked about, here, in the realm, and by the modules, so that the answer to a right
+    /// one is that to any other, and takes as long.
     fn may(&self, asker: &Asker, method: Method) -> Result<Status, String> {
+        if login::closed(&asker.user) {
+            return Err(format!("{NOLOGIN} exists"));
+        }
         let status = self.candidate(asker)?;
         self.root(asker, &status.entry.account, method, false)?;
         Ok(status)
@@ -122,7 +127,7 @@ impl Gate<'_> {
         let secret = Secret(fields.string()?.to_vec());
         // No client was asked for a new one. A session changes it.
         let mut found = match change {
-            true => Err("a new password came with the old one".into()),
+            true => self.may(asker, Method::Password).and(Err("a new password came with the old one".into())),
             false => self.may(asker, Method::Password),
         };
         if !change && self.config.says_yes("kerberosauthentication", Some(&asker.to)) {

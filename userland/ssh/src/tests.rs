@@ -89,7 +89,7 @@ impl Home {
         let mut peer = Peer::unknown();
         peer.address = address.map(|address| address.parse().unwrap());
         let found = check(&plan, &mut Book::read(&plan), &peer, &bytes(key));
-        found.ok().map(|Trusted { sure, updates }| (sure, updates))
+        found.ok().map(|Trusted { sure, updates, .. }| (sure, updates))
     }
 }
 impl Drop for Home {
@@ -139,6 +139,30 @@ fn only_a_host_with_its_known_key_is_trusted() {
         ("host", "!web,![web]:2222,* {host}\n", &yes, None),
     ] {
         assert_eq!(home.check(key, lines, options), want, "{lines} {options:?}");
+    }
+}
+#[test]
+fn a_host_is_proven_by_its_key_alone() {
+    let home = Home::new("proven");
+    let known = "[web]:2222 {host}\n";
+    let near = ["NoHostAuthenticationForLocalhost=yes"];
+    for (key, lines, options, want) in [
+        ("host", known, &["StrictHostKeyChecking=yes"][..], true),
+        ("host", known, &["StrictHostKeyChecking=no"], true),
+        ("good", "@cert-authority [web]:2222 {ca}\n", &[], true),
+        // Nobody has looked at these.
+        ("host", "", &["StrictHostKeyChecking=accept-new"], false),
+        ("host", "", &["StrictHostKeyChecking=no"], false),
+        ("host", "[web]:2222 {other}\n", &["StrictHostKeyChecking=no"], false),
+        ("host", "@revoked * {host}\n", &["StrictHostKeyChecking=no"], false),
+        ("host", known, &near, false),
+    ] {
+        home.known(lines);
+        let plan = home.plan(options);
+        let mut peer = Peer::unknown();
+        peer.address = Some("127.0.0.1:2222".parse().unwrap());
+        let found = check(&plan, &mut Book::read(&plan), &peer, &bytes(key)).ok();
+        assert_eq!(found.map(|found| found.proven), Some(want), "{lines} {options:?}");
     }
 }
 #[test]

@@ -3,11 +3,12 @@
 use crate::{
     bits,
     cache::{self, Cache},
-    conf::{Canon, Conf},
+    conf::Conf,
     crypt::Kind,
     failed,
     gss::Context,
     message::{code, Fault, Moment, Question, ANSWER, FAULT, FIRST_ANSWER},
+    name::Name,
     Error, Principal, Ticket, HOST,
 };
 use bu_dns::Resolver;
@@ -33,23 +34,12 @@ pub enum Give {
     Policy,
     Always,
 }
-/// Who says what a host is called in its realm. Whoever can send false answers of DNS can point it to
-/// any name, also to that of a server of theirs. So there is no usual value, and each caller says what
-/// a false name would do there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Named {
-    /// The caller alone: the name is the one that it gives, whatever krb5.conf(5) says. A short one gets
-    /// the domain that the files of this machine have for it.
-    Here,
-    /// DNS too, as krb5.conf(5) has it: dns_canonicalize_hostname, and rdns.
-    Dns,
-}
 /// The server to sign in at.
 #[derive(Clone, Copy, Debug)]
 pub struct Ask<'a> {
     pub service: &'a str,
-    pub host: &'a str,
-    pub named: Named,
+    /// What the host may be called in its realm, in the order to try the names.
+    pub names: &'a [Name],
     pub give: Give,
     /// What ties the token to the connection under it, if anything does.
     pub binding: &'a [u8],
@@ -120,11 +110,13 @@ impl Client {
     /// Get a ticket for a server, and make the first token from it.
     pub fn begin(&mut self, ask: &Ask) -> Result<(Context, Vec<u8>), Error> {
         let until = ask.until.unwrap_or_else(later);
-        let names = names(&self.conf, ask.host, ask.named, until);
         let mut trouble = None;
-        for name in names {
+        for given in ask.names {
+            let Ok(name) = std::str::from_utf8(given.text()) else {
+                return failed("the name of the server is not valid UTF-8");
+            };
             // The cache of the server's own realm comes first.
-            let realm = self.conf.realm_of(&name).map(str::to_owned);
+            let realm = self.conf.realm_of(name).map(str::to_owned);
             let own =
                 |cache: &Cache| Some(&cache.owner.realm[..]) == realm.as_deref().map(str::as_bytes);
             let at = self.caches.iter().position(own).unwrap_or(0);
@@ -139,7 +131,7 @@ impl Client {
                     let time = self.time(at);
                     let begun = Context::new(&ticket, gift.as_ref(), ask.binding, time, ask.mutual);
                     let (mut context, token) = begun?;
-                    context.exact = ticket.server.names == [service, name];
+                    context.exact = given.is_given() && ticket.server.names == [service, name];
                     return Ok((context, token));
                 }
                 Err(error) => trouble = trouble.or(Some(error)),
@@ -346,74 +338,13 @@ impl Client {
         }
     }
 }
-/// The names under which a realm may know a host, in the order to try them.
-pub(crate) fn names(conf: &Conf, host: &str, named: Named, until: Instant) -> Vec<String> {
-    let look = |full: &str| resolve(host, full, until);
-    names_by(conf, host, named, look, |ip| bu_dns::name_of(ip, patience(until)))
-}
-/// The same with ways to ask for the canonical name and the addresses of the host, whose full name is
-/// given, and for the name of an address.
-fn names_by(
-    conf: &Conf,
-    host: &str,
-    named: Named,
-    look: impl FnOnce(&str) -> io::Result<(Vec<u8>, Vec<IpAddr>)>,
-    back: impl FnOnce(IpAddr) -> Option<Vec<u8>>,
-) -> Vec<String> {
-    let plain = |name: &str| name.trim_end_matches('.').to_ascii_lowercase();
-    let own = || {
-        let name = plain(host);
-        let more = match conf.text("qualify_shortname") {
-            Some(domain) => domain.to_owned(),
-            None => {
-                let files = match named {
-                    // Not what the kernel has from the network.
-                    Named::Here => {
-                        let mut files = Resolver::default();
-                        files.read(&bu_inet::config("/etc/resolv.conf").unwrap_or_default(), 53);
-                        files
-                    }
-                    Named::Dns => Resolver::load(53),
-                };
-                let domain = files.search.into_iter().next();
-                domain.map_or(String::new(), |d| String::from_utf8_lossy(&d).into())
-            }
-        };
-        match name.contains(['.', ':']) || more.is_empty() {
-            true => name,
-            false => format!("{name}.{}", plain(&more)),
-        }
-    };
-    let known = || {
-        let Ok((name, addresses)) = look(&own()) else {
-            return own();
-        };
-        let first = addresses.first().filter(|_| conf.on("rdns", true));
-        let name = first.and_then(|ip| back(*ip)).unwrap_or(name);
-        // What is no text is no name of a host.
-        String::from_utf8(name).map_or_else(|_| own(), |name| plain(&name))
-    };
-    let canon = match named {
-        Named::Here => Canon::Never,
-        Named::Dns => conf.canon(),
-    };
-    match canon {
-        Canon::Always => vec![known()],
-        Canon::Never => vec![own()],
-        Canon::Fallback => {
-            let mut names = vec![own(), known()];
-            names.dedup();
-            names
-        }
-    }
-}
 /// How long the way to a ticket may take if the caller has no limit.
 const PATIENCE: Duration = Duration::from_secs(30);
 pub(crate) fn later() -> Instant {
     Instant::now() + PATIENCE
 }
 /// How long a name server has for its answer.
-fn patience(until: Instant) -> Duration {
+pub(crate) fn patience(until: Instant) -> Duration {
     let left = until.saturating_duration_since(Instant::now());
     left.min(Duration::from_secs(5))
 }
@@ -467,14 +398,14 @@ impl Place {
 }
 /// The canonical name of a host, and its addresses.
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-fn resolve(host: &str, _: &str, _: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+pub(crate) fn resolve(host: &str, _: &str, _: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     bu_inet::host(host.as_bytes())
 }
 /// The same where the system tells only addresses. The name is then the first one of the line
 /// in /etc/hosts that has the host, or the one at the end of the aliases that DNS gives for
 /// `full`.
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-fn resolve(host: &str, full: &str, until: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
+pub(crate) fn resolve(host: &str, full: &str, until: Instant) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     use std::net::ToSocketAddrs;
     let addresses: Vec<_> = (host, 0).to_socket_addrs()?.map(|to| to.ip()).collect();
     let hosts = bu_inet::config("/etc/hosts").unwrap_or_default();
@@ -589,31 +520,6 @@ fn once(to: SocketAddr, tcp: bool, message: &[u8], wait: Duration) -> io::Result
             return Err(io::ErrorKind::TimedOut.into());
         }
         socket.set_read_timeout(Some(left))?;
-    }
-}
-
-/// A name server that has another name for the host, and one more for its address.
-#[test]
-fn only_who_asks_for_it_gets_a_name_from_dns() {
-    let names = |more: &str, host: &str, named| {
-        let conf = format!("[libdefaults]\nqualify_shortname = a.example\n{more}");
-        let look = |_: &str| Ok((b"alias.b.example".to_vec(), vec![IpAddr::from([192, 0, 2, 1])]));
-        let back = |_| Some(b"Address.B.example.".to_vec());
-        names_by(&Conf::read(&conf).unwrap(), host, named, look, back)
-    };
-    let own = "one.a.example";
-    for (more, of_dns) in [
-        ("", &["address.b.example"][..]),
-        ("dns_canonicalize_hostname = true\nrdns = true", &["address.b.example"]),
-        ("rdns = false", &["alias.b.example"]),
-        ("dns_canonicalize_hostname = fallback", &[own, "address.b.example"]),
-        ("dns_canonicalize_hostname = false", &[own]),
-    ] {
-        for host in ["one", "One.A.example."] {
-            assert_eq!(names(more, host, Named::Here), [own], "{more}");
-            assert_eq!(names(more, host, Named::Dns), of_dns, "{more}");
-        }
-        assert_eq!(names(more, "192.0.2.1", Named::Here), ["192.0.2.1"]);
     }
 }
 

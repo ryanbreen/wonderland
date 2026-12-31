@@ -531,12 +531,9 @@ impl Plan {
             let host = all_of(&facts.host).expand(own, false);
             host.map_err(|why| fail(&format!("Hostname: {why}")))?;
         }
-        let host = settings.host(facts).to_ascii_lowercase();
-        // An address has one form, whatever the user writes.
-        let text = std::str::from_utf8(&host).unwrap_or_default();
-        let number = bu_inet::inet_aton(text.as_bytes()).map(|ip| ip.to_string());
-        let number = number.or_else(|| bu_inet::parse_ip(&host).map(|ip| ip.to_string()));
-        settings.set("hostname", number.map_or(host, String::into_bytes));
+        let host = settings.server(facts).normal();
+        settings.set("hostname", host.text());
+        settings.server = Some(host);
         let all = tokens(settings, facts);
         let user = all.only(b"Ldhijklnpu").expand(&settings.user(facts), true);
         let user = user.map_err(|why| fail(&format!("User: {why}")))?;

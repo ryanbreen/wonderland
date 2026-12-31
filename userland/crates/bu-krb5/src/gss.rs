@@ -67,13 +67,14 @@ pub struct Context {
     /// proof, the first one tells where the server starts.
     next: u64,
     due: Option<u64>,
-    /// Whether the ticket has the name that was asked for.
+    /// Whether the ticket has a given name, and the one that was asked for.
     pub(crate) exact: bool,
 }
 
 impl Context {
-    /// Whether the ticket is for the service and the host that were asked for, by these names. A realm
-    /// can give a ticket for a server that it knows by another name.
+    /// Whether the ticket is for the service and the host that were asked for, by these names, and the
+    /// name of the host is a given one. A realm can give a ticket for a server that it knows by another
+    /// name.
     pub fn is_exact(&self) -> bool {
         self.exact
     }

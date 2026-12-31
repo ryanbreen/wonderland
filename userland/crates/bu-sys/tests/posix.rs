@@ -213,32 +213,58 @@ fn a_file_that_goes_in_each_way_to_end() -> io::Result<()> {
     use bu_sys::signal;
     if let Some(path) = std::env::var_os("BU_GOES") {
         let path = std::path::PathBuf::from(path);
-        let (_file, _) = bu_sys::ScratchFile::to_the_end(path.clone())?;
-        // A program renews what is in it.
+        let (file, _) = bu_sys::ScratchFile::to_the_end(path.clone())?;
         let new = path.with_extension("new");
-        fs::write(&new, "of another program")?;
-        fs::rename(&new, &path)?;
+        let folder = path.parent().unwrap();
+        match std::env::var("BU_THEN").unwrap().as_str() {
+            "renewed" => file.replace_with(bu_sys::ScratchFile::create(new)?.0)?,
+            "replaced" => {
+                fs::write(&new, "of another program")?;
+                fs::rename(&new, &path)?;
+            }
+            // As after a mount, another folder is at the path.
+            "moved" => {
+                fs::rename(folder, folder.with_extension("old"))?;
+                fs::create_dir(folder)?;
+                fs::write(&path, "of another program")?;
+                let other = bu_sys::ScratchFile::create(new)?.0;
+                assert!(file.replace_with(other).is_err());
+            }
+            _ => {}
+        }
         match std::env::var("BU_SIGNAL").unwrap().parse().unwrap() {
             0 => return Ok(()),
             sig => bu_sys::process::kill(std::process::id() as i32, sig)?,
         }
         panic!("the signal returned");
     }
-    let path = std::env::temp_dir().join(format!("bu-goes-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("bu-goes-{}", std::process::id()));
+    let (path, old) = (folder.join("file"), folder.with_extension("old"));
     let mut ends = vec![0, signal::SIGTERM, signal::SIGUSR1, signal::SIGVTALRM];
     // macOS writes a report of each crash.
     if !cfg!(target_os = "macos") {
         ends.extend([signal::SIGABRT, signal::SIGSEGV, signal::SIGBUS]);
     }
     ends.extend(signal::real_time().last());
-    for sig in ends {
+    let ways = ends.into_iter().flat_map(|sig| ["", "renewed", "replaced", "moved"].map(|then| (sig, then)));
+    for (sig, then) in ways {
+        fs::create_dir(&folder)?;
         let status = Command::new(std::env::current_exe()?)
             .env("BU_GOES", &path)
+            .env("BU_THEN", then)
             .env("BU_SIGNAL", sig.to_string())
             .args(["--exact", "a_file_that_goes_in_each_way_to_end"])
             .status()?;
         assert_eq!(status.signal(), Some(sig).filter(|sig| *sig != 0), "{sig}");
-        assert!(!path.try_exists()?, "{sig}");
+        // Only the file of another program stays.
+        let stays = ["replaced", "moved"].contains(&then);
+        assert_eq!(path.try_exists()?, stays, "{sig} {then}");
+        assert_eq!(fs::read_dir(&folder)?.count(), usize::from(stays), "{sig} {then}");
+        fs::remove_dir_all(&folder)?;
+        if then == "moved" {
+            // Not remove_dir_all: the folder has to be empty.
+            fs::remove_dir(&old)?;
+        }
     }
     Ok(())
 }

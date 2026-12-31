@@ -10,7 +10,8 @@ use crate::{
     gss::{self, wish, Context},
     keytab,
     message::{self, code, usage, Moment, Proof},
-    realm::{self, Client, Named},
+    name::{self, Name},
+    realm::{self, Client},
     Error, Principal, Ticket,
 };
 use bu_cipher::der::Der;
@@ -252,15 +253,16 @@ impl Host {
         let mut keys = keytab::load(conf)?;
         if let Some((service, host)) = named.filter(|_| !conf.on("ignore_acceptor_hostname", false))
         {
-            let names = realm::names(conf, host, Named::Dns, realm::later());
+            let names = name::canonical(conf, &Name::given(host), realm::later());
             keys.retain(|key| match &key.owner.names[..] {
                 [own, host] => {
-                    own == service.as_bytes() && names.iter().any(|n| n.as_bytes() == host)
+                    own == service.as_bytes() && names.iter().any(|n| n.text() == host)
                 }
                 _ => false,
             });
             if keys.is_empty() {
-                let host = names.first().map_or(host, |name| name);
+                let host = names.first().map_or(host.as_bytes(), Name::text);
+                let host = String::from_utf8_lossy(host);
                 return Err(Error::Failed(format!(
                     "the keytab has no key for {service}/{host}"
                 )));

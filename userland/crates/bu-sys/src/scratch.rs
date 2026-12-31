@@ -44,9 +44,15 @@ struct Held {
     /// The time of the last change and the length, once no descriptor holds the
     /// file. From then on a new file can get the same inode.
     settled: Option<(i64, i64, i64)>,
-    /// The folder and the name in it, of a file whose name is ours alone. What is there goes,
-    /// whoever wrote it.
-    place: Option<(File, CString)>,
+    /// Where the file was made, if it goes only from there.
+    place: Option<Place>,
+}
+/// A folder that stays the same one, whatever this process gets mounted at its path.
+struct Place {
+    folder: File,
+    name: CString,
+    /// The file. No other one gets its inode while it is open.
+    _file: File,
 }
 impl Held {
     fn is_at(&self, path: &CStr) -> bool {
@@ -59,14 +65,14 @@ impl Held {
     /// Remove the file if it is still ours. The signal handler calls this, so it
     /// allocates nothing.
     fn remove(&self) -> io::Result<()> {
-        if let Some((folder, name)) = &self.place {
-            // SAFETY: unlinkat(2), and unlink(2) below, only read the terminated strings that self
-            // owns, and self holds the folder open.
-            let gone = checked(unsafe { unlinkat(folder.as_raw_fd(), name.as_ptr(), 0) });
-            // This process can have got other mounts since, with another folder at the path.
-            // SAFETY: as above.
-            let _ = checked(unsafe { unlink(self.path.as_ptr()) });
-            return gone;
+        if let Some(Place { folder, name, .. }) = &self.place {
+            let now = crate::Entry::status_in(folder, name);
+            if now.is_ok_and(|now| (now.st_dev, now.st_ino) == self.id) {
+                // SAFETY: unlinkat(2) only reads the terminated string that self owns, and self holds
+                // the folder open.
+                return checked(unsafe { unlinkat(folder.as_raw_fd(), name.as_ptr(), 0) });
+            }
+            return Ok(());
         }
         if self.is_at(&self.path) {
             return self.withdraw();
@@ -295,9 +301,9 @@ impl ScratchFile {
         })
     }
 
-    /// Create a file that goes in each way in which this process can end, except SIGKILL. The name
-    /// has to be one that nobody else uses: what another program puts there in place of this file
-    /// goes as well. This is for a secret that other programs may renew.
+    /// Create a file that goes in each way in which this process can end, except SIGKILL. It goes from
+    /// the folder in which it was made, whatever is at the path by then. What another program puts in its
+    /// place stays.
     pub fn to_the_end(path: PathBuf) -> io::Result<(Self, File)> {
         let parent = path.parent().filter(|parent| *parent != Path::new(""));
         let folder = File::open(parent.unwrap_or(Path::new(".")))?;
@@ -306,13 +312,43 @@ impl ScratchFile {
         edit(|_| Ok(()))?;
         guard_to_the_end();
         let (this, file) = Self::create(path)?;
+        let own = file.try_clone()?;
         edit(|paths| {
             if let Some(i) = this.position(paths) {
-                paths[i].place = Some((folder, name));
+                paths[i].place = Some(Place { folder, name, _file: own });
             }
             Ok(())
         })?;
         Ok((this, file))
+    }
+
+    /// Put the file of `other`, which is in the same folder, in the place of this one. From then on it
+    /// is the one that goes.
+    pub fn replace_with(&self, other: Self) -> io::Result<()> {
+        // One step, so that no signal finds the new file here and the old one on the list.
+        edit(|paths| {
+            let (Some(i), Some(from)) = (self.position(paths), other.position(paths)) else {
+                return Err(io::ErrorKind::NotFound.into());
+            };
+            let file = File::open(&other.0)?;
+            let id = identity(&file)?;
+            if let Some(place) = &paths[i].place {
+                let status = |file: &File| crate::Entry::status_in(file, c".");
+                let made = status(&place.folder)?;
+                let parent = self.0.parent().filter(|parent| *parent != Path::new(""));
+                let here = std::fs::metadata(parent.unwrap_or(Path::new(".")))?;
+                if (here.dev(), here.ino()) != (made.st_dev, made.st_ino) || id != paths[from].id {
+                    return Err(io::Error::other("another folder is at the path"));
+                }
+            }
+            std::fs::rename(&other.0, &self.0)?;
+            paths[i].id = id;
+            if let Some(place) = &mut paths[i].place {
+                place._file = file;
+            }
+            paths.swap_remove(from);
+            Ok(())
+        })
     }
 
     /// Create the file as `entry`, so that a change of a directory in its

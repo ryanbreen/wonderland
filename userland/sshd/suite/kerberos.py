@@ -57,6 +57,8 @@ KDC = f"""[kdcdefaults]
         max_life = 10h
         max_renewable_life = 7d
     }}
+[logging]
+    kdc = FILE:/tmp/logins/kdc.log
 """
 
 
@@ -487,6 +489,117 @@ def resolver(lab):
 
 
 @scene
+def origins(lab):
+    """For each way in which the name of the server can come: which tickets the KDC is asked for, whether one stands
+    for the key of the host, and whether the server gets one to use."""
+    files = [(Path(path), Path(path).read_text()) for path in ("/etc/hosts", "/etc/resolv.conf")]
+    known, wire = (HOME / "known").read_text(), HOME / "kdc.log"
+    key = known.splitlines()[0].split(" ", 1)[1]
+    server = answers(53, name_server)
+    whole = ("CanonicalizeHostname=yes", "CanonicalDomains=krb.test")
+    cname = (*whole, "CanonicalizePermittedCNAMEs=web.krb.test:server.krb.test")
+    cases = [
+        ("the name of the ticket", HOST, (), ""),
+        ("a CNAME", "web.krb.test", (), ""),
+        ("a CNAME, GSSAPITrustDns", "web.krb.test", ("GSSAPITrustDns=yes",), ""),
+        ("a CNAME, GSSAPIServerIdentity", "web.krb.test", (f"GSSAPIServerIdentity={HOST}",), ""),
+        ("a CNAME, CanonicalizeHostname alone", "web.krb.test", ("CanonicalizeHostname=yes",), ""),
+        ("a permitted CNAME", "web.krb.test", cname, ""),
+        ("a short name, permitted CNAME", "web", cname, ""),
+        ("a short name, CanonicalDomains", "server", whole, ""),
+        ("a short name, search", "server", (), "search krb.test"),
+        ("a short name, two of search", "server", (), "search a.test krb.test"),
+        ("a short name, qualify_shortname", "server", (), "search krb.test", "qualify_shortname = krb.test"),
+        ("a short name, search .", "server", ("HostName=server",), "search ."),
+        ("HostName", "box", (f"HostName={HOST}",), ""),
+        ("HostName with an address", "box", ("HostName=127.0.0.1",), ""),
+        ("HostName with an address, rdns = false", "box", ("HostName=127.0.0.1",), "", "rdns = false"),
+        ("HostName with an address, GSSAPITrustDns", "box", ("HostName=127.0.0.1", "GSSAPITrustDns=yes"), ""),
+        ("HostName with an address, HostKeyAlias", "box", ("HostName=127.0.0.1", f"HostKeyAlias={HOST}"), ""),
+        ("HostName with an address, HostKeyAlias for people", "box", ("HostName=127.0.0.1", "HostKeyAlias=our-box"), ""),
+        ("HostName, HostKeyAlias", "box", ("HostName=web.krb.test", f"HostKeyAlias={HOST}"), ""),
+        ("an address", "127.0.0.1", (), ""),
+        ("an address that has no name", "127.0.0.3", (), ""),
+    ]
+    trust = [
+        ("a key that is known", ("StrictHostKeyChecking=yes",), True),
+        ("no key, yes", ("StrictHostKeyChecking=yes",), False),
+        ("no key, ask", ("StrictHostKeyChecking=ask",), False),
+        ("no key, accept-new", ("StrictHostKeyChecking=accept-new",), False),
+        ("no key, no", ("StrictHostKeyChecking=no",), False),
+        ("a wrong key, no", ("StrictHostKeyChecking=no",), None),
+    ]
+
+    def one(what, host, options, is_known=True, way="AUTH"):
+        name = HOME / "known.now"
+        line = {True: f"* {key}\n", False: "", None: f"* {(KEYS / 'one.pub').read_text()}"}[is_known]
+        name.write_text(line)
+        lab.ticket("una")
+        begin = len(wire.read_text())
+        command = [lab.ssh, "-v", "-F", "none", "-p", str(PORT), "-l", "una", "-K", "-o", f"UserKnownHostsFile={name}",
+                   "-o", "GlobalKnownHostsFile=none", "-o", "PreferredAuthentications=gssapi-keyex,gssapi-with-mic", "-o", "NumberOfPasswordPrompts=0"]
+        for option in (*(("GSSAPIKeyExchange=yes",) if way == "KEX" else ()), *options):
+            command += ["-o", option]
+        env = {"PATH": os.environ["PATH"], "HOME": "/root", "KRB5CCNAME": f"FILE:{CACHE}", "SSH_ASKPASS": str(HOME / "yes"), "SSH_ASKPASS_REQUIRE": "force"}
+        done = subprocess.run([*command, host, "test -n \"$KRB5CCNAME\" && echo gift"], env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        said = done.stderr.decode(errors="replace")
+        time.sleep(0.05)
+        asked = re.findall(r"TGS_REQ.* for (\S+?)(?:@KRB.TEST)?(?:, .*)?$", wire.read_text()[begin:], re.M)
+        asked = [name for at, name in enumerate(asked) if name not in asked[:at] and not name.startswith("krbtgt")]
+        by_ticket = "kex: algorithm: gss" in said
+        print(f"  {what} | {way} | {'in' if 'Authenticated to' in said else 'out'} |", "the ticket" if by_ticket else "known_hosts", "|", *asked or ["nothing"],
+              "|", "delegated" if b"gift" in done.stdout else "-")
+
+    (HOME / "yes").write_text("#!/bin/sh\necho yes\n")
+    (HOME / "yes").chmod(0o755)
+    try:
+        Path("/etc/hosts").write_text("127.0.0.9 elsewhere\n")
+        lab.serve(*ON, "GSSAPIStrictAcceptorCheck no", "ListenAddress 127.0.0.3")
+        for what, host, options, search, *extra in cases:
+            Path("/etc/resolv.conf").write_text(f"nameserver 127.0.0.1\n{search}\noptions timeout:1 attempts:1\n")
+            Path("/etc/krb5.conf").write_text(CONF.replace("    rdns = false\n", "").replace("EXTRA", "".join(f"    {line}" for line in extra)))
+            for way in ("AUTH", "KEX"):
+                one(what, host, ("StrictHostKeyChecking=yes", *options), way=way)
+        Path("/etc/resolv.conf").write_text("nameserver 127.0.0.1\nsearch krb.test\noptions timeout:1 attempts:1\n")
+        for host in (HOST, "server"):
+            for what, options, is_known in trust:
+                for way in ("AUTH", "KEX"):
+                    one(f"{host}, {what}", host, options, is_known, way)
+    finally:
+        server.close()
+        for path, before in files:
+            path.write_text(before)
+        lab.conf()
+
+
+@scene
+def closed(lab):
+    """While /etc/nologin is there: what a client hears of a password, and after how long."""
+    night = Path("/etc/nologin")
+    rules = Path("/etc/pam.d/sshd").read_text()
+    night.write_text("Closed for the night.\n")
+    try:
+        for lines in (["KerberosAuthentication yes"], ["KerberosAuthentication yes", "KerberosOrLocalPasswd no"], []):
+            for pam in (False, True):
+                lab.serve(*lines, "PermitRootLogin yes", "DenyUsers ben", pam=pam)
+                for method in ("password", "keyboard-interactive"):
+                    for user, password in (("una", "una-krb"), ("una", "una-pw"), ("una", "x"), ("ben", "ben-pw"), ("nobody-here", "x"),
+                                           ("root", "root-pw"), ("root", "root-krb"), ("root", "x")):
+                        lab.run(user, answers=[password], method=method, options=["NumberOfPasswordPrompts=1"])
+                        print(f"  {password} after {lab.took:.1f} s")
+        lab.rules("".join(line for line in rules.splitlines(True) if "pam_nologin" not in line))
+        lab.serve("PermitRootLogin yes", pam=True)
+        print("  without pam_nologin")
+        for user, password in (("una", "una-pw"), ("una", "x"), ("root", "root-pw")):
+            lab.run(user, answers=[password], method="password", options=["NumberOfPasswordPrompts=1"])
+        for user in ("una", "root"):
+            lab.run(user, keys=["one"])
+    finally:
+        lab.rules(rules)
+        night.unlink()
+
+
+@scene
 def slow(lab):
     """A KDC that takes longer than the wait after a wrong password: how long a refusal takes in all."""
     def late(message):
@@ -521,12 +634,16 @@ def slow(lab):
 @scene
 def ends(lab):
     """What a connection leaves of the tickets that it got, however it ends."""
-    renew = "cp ${KRB5CCNAME#FILE:} /tmp/new && mv /tmp/new ${KRB5CCNAME#FILE:}"
+    renew = "cp ${KRB5CCNAME#FILE:} /tmp/new && cat /tmp/new > ${KRB5CCNAME#FILE:} && rm /tmp/new"
+    other = "cp ${KRB5CCNAME#FILE:} /tmp/new && mv /tmp/new ${KRB5CCNAME#FILE:}"
     for pam in (False, True):
         lab.serve(*ON, pam=pam)
         lab.ticket("una")
-        lab.log_in("una", renew, flags=("-K",))
-        lab.caches()
+        for change in (renew, other):
+            lab.log_in("una", change, flags=("-K",))
+            lab.caches()
+            for left in Path("/tmp").glob("krb5cc_[1-9]*_*"):
+                left.unlink()
         for number in ("SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM", "SIGUSR1", "SIGALRM", "SIGABRT", "SIGSEGV", "SIGKILL"):
             command = [lab.ssh, "-F", "none", "-p", str(PORT), "-l", "una", "-K", "-o", "GSSAPIAuthentication=yes", "-o", "BatchMode=yes",
                        "-o", f"UserKnownHostsFile={HOME}/known", HOST, f"{renew}; echo in; exec sleep 20"]

@@ -155,7 +155,7 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
         true => trust::SURE,
         false => trust::check(plan, &mut book, &from, unproven.key())?,
     };
-    let line = login::enter(plan, unproven.accept(), &from, trusted.sure, &tickets)?;
+    let line = login::enter(plan, unproven.accept(), &from, &trusted, &tickets)?;
     reach::mark(plan, line.stream(), from.address);
     let tunnel = tunnel(plan, trusted.sure)?;
     if settings.yes("permitlocalcommand") {

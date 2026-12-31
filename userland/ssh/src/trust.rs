@@ -74,12 +74,16 @@ enum Found<'a> {
 pub struct Trusted {
     /// The host may ask for passwords. One that could be an impostor may not.
     pub sure: bool,
+    /// Its key, or a ticket that stood for it, says that it is the right one, and not only the settings
+    /// of the user or that it is new.
+    pub proven: bool,
     /// The key is one that the user's file has for this very host, so that the host can say which
     /// other keys it has.
     pub updates: bool,
 }
 pub const SURE: Trusted = Trusted {
     sure: true,
+    proven: true,
     updates: false,
 };
 
@@ -506,7 +510,7 @@ pub fn check(plan: &Plan, book: &mut Book, peer: &Peer, key: &[u8]) -> Result<Tr
         .is_some_and(|address| address.ip().to_canonical().is_loopback());
     if near && settings.yes("nohostauthenticationforlocalhost") {
         log::debug("Forcing accepting of host key for loopback/localhost.");
-        return Ok(SURE);
+        return Ok(Trusted { proven: false, ..SURE });
     }
     let strict = settings.word("stricthostkeychecking");
     let loose = strict == b"false";
@@ -600,8 +604,8 @@ pub fn check(plan: &Plan, book: &mut Book, peer: &Peer, key: &[u8]) -> Result<Tr
                 picture(plan, plain);
             }
             Ok(Trusted {
-                sure: true,
                 updates: entry.is_for(name),
+                ..SURE
             })
         }
         Found::Unknown => new(plan, book, peer, plain, said, beside),
@@ -830,7 +834,8 @@ fn new(
             }
             trusted.updates = true;
         }
-        _ => {}
+        // Nobody has looked at the key.
+        _ => trusted.proven = false,
     }
     let Some(file) = &book.first else {
         return Err(failed());

@@ -216,7 +216,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   yes: write hashes in place of the names of new hosts, so that nobody can read them in the file. It is no otherwise.
 
 - **`HostKeyAlias`**\
-  The name under which the key of the host is written and looked up.
+  The name under which the key of the host is written and looked up. When HostName is an address, a login with a ticket of Kerberos tries this name first.
 
 - **`HostKeyAlgorithms`**\
   The kinds of host keys to accept, the best one first. Kinds that the files have for the host come first otherwise.
@@ -283,16 +283,16 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   yes: have a ticket prove who the server is, in the place of its key, and log in with it. It is no otherwise.
 
 - **`GSSAPIDelegateCredentials`**\
-  yes: give the server a ticket that it can use as you. It is no otherwise.
+  yes: give the server a ticket that it can use as you, if its key or an exchange with a ticket proves who it is. It is no otherwise. KERBEROS in [ssh(1)](ssh.md) says more.
 
 - **`GSSAPIClientIdentity`**\
   Which of your users in Kerberos to be, such as `una@EXAMPLE.COM`. A text that is not such a name is an error, and no ticket is used.
 
 - **`GSSAPIServerIdentity`**\
-  The name of the host that the ticket is for, in the place of HostName.
+  The name of the host that the ticket is for, in the place of HostName, HostKeyAlias, and what DNS says.
 
 - **`GSSAPITrustDns`**\
-  yes: log in with a ticket for the name that DNS has for the address of the server. It is no otherwise, and then no answer from DNS chooses the name, whatever krb5.conf says. `Whoever can change the answers of DNS can choose the server with yes,` so GSSAPIServerIdentity is the better way to a server with another name. The key of the host is checked in any case, because GSSAPIKeyExchange takes no name from DNS.
+  yes: log in with a ticket for the name that DNS has for the address of the server. It is no otherwise, and then DNS names the server only as KERBEROS in [ssh(1)](ssh.md) says. `Whoever can change the answers of DNS can choose the server with yes,` so GSSAPIServerIdentity is the better way to a server with another name. The key of the host is checked first in any case, unless GSSAPIKeyExchange has a ticket for the name that you gave.
 
 - **`GSSAPIRenewalForcesRekey`**\
   yes: when your tickets are renewed, exchange keys again, so that the server gets the new one. It needs GSSAPIKeyExchange. It is no otherwise.

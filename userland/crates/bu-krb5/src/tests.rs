@@ -6,7 +6,7 @@ use crate::{
     fixture::{accept, host, Realm},
     message::code,
     realm::now,
-    spnego, Ask, Client, Error, Give, Named, Principal,
+    spnego, Ask, Client, Error, Give, Name, Principal,
 };
 use std::{
     net::UdpSocket,
@@ -89,11 +89,10 @@ fn realms(more: &str, test: impl FnOnce(Client)) {
     );
     test(Client::of(Conf::read(&conf).unwrap(), vec![cache]));
 }
-fn ask(host: &str) -> Ask<'_> {
+fn ask(names: &[Name]) -> Ask<'_> {
     Ask {
         service: "HTTP",
-        host,
-        named: Named::Here,
+        names,
         give: Give::Never,
         binding: b"",
         mutual: true,
@@ -106,19 +105,22 @@ fn a_ticket_opens_a_context() {
     realms("", |mut client| {
         for (name, kind) in HOSTS {
             let host = name.strip_prefix("HTTP/").unwrap();
-            let (mut own, token) = client.begin(&ask(host)).unwrap();
+            let (mut own, token) = client.begin(&ask(&[Name::given(host)])).unwrap();
             let (guest, answer) = accept(&spnego::offer(&token), b"").unwrap();
             assert_eq!(guest.client, "alice@A.EXAMPLE", "{kind:?}");
             assert_eq!(guest.server, format!("{name}@A.EXAMPLE"));
             assert!(!guest.gave && guest.bound && own.is_exact());
             spnego::finish(&mut own, &answer).unwrap();
+            // One from the network gets the same ticket, but does not count as the server that was meant.
+            let found = [Name::found("x.a.example"), Name::found(host)];
+            assert!(!client.begin(&ask(&found)).unwrap().0.is_exact());
         }
     });
 }
 #[test]
 fn a_false_server_proves_nothing() {
     realms("", |mut client| {
-        let (mut own, token) = client.begin(&ask("one.a.example")).unwrap();
+        let (mut own, token) = client.begin(&ask(&[Name::given("one.a.example")])).unwrap();
         let (_, answer) = accept(&spnego::offer(&token), b"").unwrap();
         for at in 0..answer.len() {
             let mut changed = answer.clone();
@@ -131,11 +133,11 @@ fn a_false_server_proves_nothing() {
             );
         }
         // The answer to another token.
-        let (mut other, _) = client.begin(&ask("one.a.example")).unwrap();
+        let (mut other, _) = client.begin(&ask(&[Name::given("one.a.example")])).unwrap();
         assert!(spnego::finish(&mut other, &answer).is_err());
         spnego::finish(&mut own, &answer).unwrap();
         // With a signature.
-        let (mut own, token) = client.begin(&ask("one.a.example")).unwrap();
+        let (mut own, token) = client.begin(&ask(&[Name::given("one.a.example")])).unwrap();
         let (guest, _) = accept(&spnego::offer(&token), b"").unwrap();
         let mut signed = spnego::answer(&guest.context, true).unwrap();
         spnego::finish(&mut own, &signed).unwrap();
@@ -149,9 +151,10 @@ fn texts_in_tokens() {
         for (at, (name, kind)) in HOSTS.into_iter().enumerate() {
             let host = name.strip_prefix("HTTP/").unwrap();
             let mutual = at % 2 == 0;
+            let names = [Name::given(host)];
             let asked = Ask {
                 mutual,
-                ..ask(host)
+                ..ask(&names)
             };
             let (mut own, token) = client.begin(&asked).unwrap();
             let (mut guest, answer) = accept(&token, b"").unwrap();
@@ -198,7 +201,7 @@ fn a_ticket_handed_on_and_a_channel() {
                 .begin(&Ask {
                     give,
                     binding,
-                    ..ask("one.a.example")
+                    ..ask(&[Name::given("one.a.example")])
                 })
                 .unwrap();
             let (guest, _) = accept(&token, b"channel").unwrap();
@@ -215,24 +218,28 @@ fn realms_refer_to_others() {
     let named = "[domain_realm]\n.b.example = B.EXAMPLE";
     for more in ["", named] {
         realms(more, |mut client| {
-            let (_, token) = client.begin(&ask("One.B.example.")).unwrap();
+            let name = client.whole(&Name::given("One.B.example."));
+            let (_, token) = client.begin(&ask(&[name])).unwrap();
             let (guest, _) = accept(&token, b"").unwrap();
             assert_eq!(guest.server, "HTTP/one.b.example@B.EXAMPLE");
             assert_eq!(guest.client, "alice@A.EXAMPLE");
         });
     }
     realms("", |mut client| {
-        let mut said = |host: &str| client.begin(&ask(host)).err().unwrap().to_string();
+        let mut said = |host: &str| {
+            let begun = client.begin(&ask(&[Name::given(host)]));
+            begun.err().unwrap().to_string()
+        };
         let missing = "Server HTTP/x.a.example@A.EXAMPLE not found in Kerberos database";
         assert_eq!(said("x.a.example"), missing);
         let missing = "Server HTTP/x.b.example@B.EXAMPLE not found in Kerberos database";
         assert_eq!(said("x.b.example"), missing);
     });
     realms("[domain_realm]\n.c.example = B.EXAMPLE", |mut client| {
-        let error = client.begin(&ask("x.c.example")).err().unwrap();
+        let error = client.begin(&ask(&[Name::given("x.c.example")])).err().unwrap();
         assert!(error.to_string().contains("circle"), "{error}");
         // The ticket for its own realm that the other one gave does not count later.
-        client.begin(&ask("one.a.example")).unwrap();
+        client.begin(&ask(&[Name::given("one.a.example")])).unwrap();
     });
 }
 
@@ -286,9 +293,10 @@ fn a_server_with_keys() {
     realms("", |mut client| {
         for (name, kind) in HOSTS {
             let server = host("A.EXAMPLE", &[(name, kind)]);
+            let names = [Name::given(name.strip_prefix("HTTP/").unwrap())];
             let asked = Ask {
                 give: Give::Always,
-                ..ask(name.strip_prefix("HTTP/").unwrap())
+                ..ask(&names)
             };
             let (mut own, token) = client.begin(&asked).unwrap();
             let (mut guest, answer) = server.accept(&token, None).ok().unwrap();
@@ -340,9 +348,10 @@ fn damaged_tokens() {
         let time = now().0;
         let mut good = Vec::new();
         for give in [Give::Never, Give::Always] {
+            let names = [Name::given("one.a.example")];
             let asked = Ask {
                 give,
-                ..ask("one.a.example")
+                ..ask(&names)
             };
             good.push(client.begin(&asked).unwrap().1);
         }
@@ -353,7 +362,7 @@ fn damaged_tokens() {
                 assert_eq!(guest.server.to_string(), "HTTP/one.a.example@A.EXAMPLE");
             }
         });
-        let (mut own, token) = client.begin(&ask("one.a.example")).unwrap();
+        let (mut own, token) = client.begin(&ask(&[Name::given("one.a.example")])).unwrap();
         let (_, answer) = server.accept(&token, None).ok().unwrap();
         let denied = host("A.EXAMPLE", &[]).accept(&token, None).err().unwrap();
         bu_damage::run(

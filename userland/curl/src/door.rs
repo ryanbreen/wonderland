@@ -245,7 +245,7 @@ impl Door {
         let entry = ways.has(Way::Negotiate) && trusted;
         Self {
             token: token.map(|token| [b"Bearer ", token].concat()),
-            entry: entry.then(|| Entry::new(opts, "service-name", "HTTP")),
+            entry: entry.then(|| Entry::new(opts, "service-name", "HTTP", "insecure")),
             ..Self::new(ways, login, Plain::Server(Box::new(auth)))
         }
     }
@@ -254,7 +254,7 @@ impl Door {
         let ways = Ways::proxy(opts);
         let entry = ways.has(Way::Negotiate);
         Self {
-            entry: entry.then(|| Entry::new(opts, "proxy-service-name", "HTTP")),
+            entry: entry.then(|| Entry::new(opts, "proxy-service-name", "HTTP", "proxy-insecure")),
             host: host.to_vec(),
             ..Self::new(ways, Some(login), Plain::Proxy(gate))
         }

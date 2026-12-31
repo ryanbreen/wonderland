@@ -342,13 +342,23 @@ GSSAPIAuthentication yes, or \-K, logs in with a ticket for the host once the co
 .IP \(bu 2
 GSSAPIKeyExchange yes has the ticket prove who the server is, so that its key does not have to be known. Then the ticket logs you in too.
 .PP
-The ticket is for host/NAME, with the name of the server as HostName has it, in small letters and without a dot at the end. A name without a dot can also get the domain
-that qualify_shortname in krb5.conf or /etc/resolv.conf names. No answer from DNS changes the name, whatever dns_canonicalize_hostname and rdns in krb5.conf say. When the server has its ticket under another
-name, GSSAPIServerIdentity in ssh_config(5) gives that one. With GSSAPITrustDns yes, DNS may name the host for a login. An exchange with a ticket still
-needs the name that you gave, and otherwise ssh checks the key of the host as always.
-GSSAPIClientIdentity picks one of several users of yours. With \-K or GSSAPIDelegateCredentials yes, the server also gets a ticket that it can use as you.
+The ticket is for host/NAME, with the name of the server in small letters and without a dot at the end. ssh keeps in mind where the name is from. It is a given one when you typed it, or when
+HostName or GSSAPIServerIdentity in ssh_config(5) has it, also with a domain from CanonicalDomains or from qualify_shortname in krb5.conf. It is a found one when the network had a part in it: an answer of DNS, or
+a search domain of /etc/resolv.conf, which a name without a dot gets when qualify_shortname is not set.
+.IP \(bu 2
+In an exchange, a ticket takes the place of the key only for a given name, whatever GSSAPITrustDns says. Otherwise ssh checks the key of the host as always.
+.IP \(bu 2
+A login can use a found name too, but only at a server that is proven, by its key or by such an exchange. Found names are a name that CanonicalizePermittedCNAMEs allows, a short name with a search domain, and, with
+GSSAPITrustDns yes, what DNS calls the address of the server. When HostName is an address, ssh tries HostKeyAlias, if that is a name, then what the address is called, unless rdns or dns_canonicalize_hostname
+in krb5.conf is false, and then the address.
+.PP
+A given name that is only an alias in DNS stays as it is. When the server has its ticket under another name, GSSAPIServerIdentity gives that one.
+GSSAPIClientIdentity picks one of several users of yours.
+.PP
+With \-K or GSSAPIDelegateCredentials yes, the server also gets a ticket that it can use as you.
 .B Someone with root there can then act as you
-until it ends, so do that only for servers that you trust.
+until it ends, so do that only for servers that you trust. Only a server that is proven gets one. A key that ssh took without a look is no proof: that is a new key with StrictHostKeyChecking no or accept\-new, a wrong or
+revoked one with no, and any with NoHostAuthenticationForLocalhost. There a login needs a given name, and hands on no ticket.
 .PP
 The tickets are where KRB5CCNAME or default_ccache_name in /etc/krb5.conf says, or in /tmp/krb5cc_UID. curl(1) names the settings of krb5.conf that count, under
 KERBEROS. When there is no ticket, \-v says why, and the next way to log in has its turn.

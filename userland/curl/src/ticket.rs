@@ -8,7 +8,7 @@ use super::{
     transfer::{held, TIME},
     Result,
 };
-use bu_krb5::{gss::Context, Ask, Client, Error, Give, Named};
+use bu_krb5::{gss::Context, Ask, Client, Error, Give, Name};
 use std::{sync::Mutex, time::Instant};
 
 /// The tickets, once a transfer needed them.
@@ -18,7 +18,8 @@ static TICKETS: Mutex<Option<Client>> = Mutex::new(None);
 pub(crate) struct Entry {
     /// The first part of the server's name in its realm.
     service: Vec<u8>,
-    named: Named,
+    /// Whether DNS may say what the server is called.
+    dns: bool,
     give: Give,
     /// Whether the server has to answer the token with a proof.
     pub(crate) mutual: bool,
@@ -28,8 +29,9 @@ pub(crate) struct Entry {
     trouble: Option<String>,
 }
 impl Entry {
-    /// `name` is the option with the name of the service.
-    pub(crate) fn new(opts: &Options, name: &str, usual: &str) -> Self {
+    /// `name` is the option with the name of the service, and `unchecked` the one with which the
+    /// certificate of the other side is not checked.
+    pub(crate) fn new(opts: &Options, name: &str, usual: &str, unchecked: &str) -> Self {
         let give = match opts.get("delegation") {
             Some(b"always") => Give::Always,
             Some(b"policy") => Give::Policy,
@@ -38,13 +40,9 @@ impl Entry {
         // Nothing but the ticket says who the server is when its certificate is not checked, and one who
         // gets the user's own ticket can do all that the user can. There no answer from DNS says for
         // which host the ticket is.
-        let unchecked = opts.has("insecure") || opts.has("proxy-insecure");
         Self {
             service: opts.get(name).unwrap_or(usual.as_bytes()).to_vec(),
-            named: match unchecked || give != Give::Never {
-                true => Named::Here,
-                false => Named::Dns,
-            },
+            dns: !opts.has(unchecked) && give == Give::Never,
             give,
             mutual: true,
             until: None,
@@ -56,27 +54,27 @@ impl Entry {
     /// is not supported ends the transfer, as the user would look for the reason elsewhere.
     pub(crate) fn token(&mut self, host: &[u8], binding: &[u8]) -> Result<Option<Vec<u8>>> {
         let (service, give, until) = (self.service.clone(), self.give, self.until);
-        let (named, mutual) = (self.named, self.mutual);
-        let (host, binding) = (host.to_vec(), binding.to_vec());
+        let (dns, mutual) = (self.dns, self.mutual);
+        let (host, binding) = (Name::given(host), binding.to_vec());
         // The system looks up names for as long as it likes.
         let begun = HALT.within(until, move || {
-            let text = |name| {
-                let bad = |_| Error::Failed("the name of the server is not valid UTF-8".into());
-                std::str::from_utf8(name).map_err(bad)
+            // The search has its own copy. It can go on after its time is up, and the other
+            // transfers need not wait for it.
+            let known = held(&TICKETS).clone();
+            let mut client = known.map_or_else(Client::new, Ok)?;
+            let names = match dns {
+                true => client.canonical(&host, until),
+                false => vec![client.whole(&host)],
             };
+            let bad = |_| Error::Failed("the name of the service is not valid UTF-8".into());
             let ask = Ask {
-                service: text(&service)?,
-                host: text(&host)?,
-                named,
+                service: std::str::from_utf8(&service).map_err(bad)?,
+                names: &names,
                 give,
                 binding: &binding,
                 mutual,
                 until,
             };
-            // The search has its own copy. It can go on after its time is up, and the other
-            // transfers need not wait for it.
-            let known = held(&TICKETS).clone();
-            let mut client = known.map_or_else(Client::new, Ok)?;
             let begun = client.begin(&ask);
             match &mut *held(&TICKETS) {
                 Some(kept) => kept.learn(client),
@@ -129,5 +127,22 @@ impl Entry {
         let done = bu_krb5::spnego::finish(context, &answer.unwrap_or_default());
         self.trouble = done.err().map(|error| error.to_string());
         self.trouble.is_none()
+    }
+}
+
+#[test]
+fn a_server_and_a_proxy_each_go_by_their_own_setting() {
+    for (more, server, proxy) in [
+        (&[][..], true, true),
+        (&["--insecure"], false, true),
+        (&["--proxy-insecure"], true, false),
+        (&["--insecure", "--proxy-insecure"], false, false),
+        (&["--delegation", "none"], true, true),
+        (&["--delegation", "policy"], false, false),
+    ] {
+        let opts = super::options::sample(more);
+        let dns = |name, unchecked| Entry::new(&opts, name, "HTTP", unchecked).dns;
+        assert_eq!(dns("service-name", "insecure"), server, "{more:?}");
+        assert_eq!(dns("proxy-service-name", "proxy-insecure"), proxy, "{more:?}");
     }
 }

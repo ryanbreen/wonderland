@@ -61,6 +61,12 @@ pub fn inspect(name: &str) -> Result<Status, String> {
     session::inspect_in(&accounts()?, Path::new("/"), name)
 }
 
+/// Whether nologin(5) keeps a user out. A name without an account gets the same answer as one with it.
+pub(crate) fn closed(name: &str) -> bool {
+    let account = || accounts().ok()?.account(name);
+    Path::new(NOLOGIN).exists() && !account().is_some_and(|account| session::passes_nologin(&account))
+}
+
 /// The two ends of a connection.
 #[derive(Clone, Copy)]
 pub struct Ends {
@@ -429,29 +435,34 @@ impl<'a> Gate<'a> {
                 line.say(&failure(steps, false))?;
                 continue;
             }
+            // The file says why nobody may log in now, such as before the system goes down. One that the
+            // server cannot read keeps them out all the same.
+            let reason = || fs::read(NOLOGIN).unwrap_or_default();
             let shut = match &answer {
+                // A password was not looked at, and whatever it was, it is a try that failed.
+                Err(why) if secret && asked && closed(&asker.user) => {
+                    self.refuse(asker, why, true, method);
+                    Some((reason(), None))
+                }
+                Ok(_) if closed(&asker.user) => Some((reason(), Some(format!("{NOLOGIN} exists")))),
                 _ if self.pam.is_some() => None,
                 Err(why) if [su::EXPIRED, su::LAPSED].contains(&&**why) => {
-                    Some((format!("{}\n", su::CLOSED).into_bytes(), why.clone()))
-                }
-                // The file says why nobody may log in now, such as before the system goes down.
-                // One that the server cannot read keeps them out all the same.
-                Ok((status, _)) if !session::passes_nologin(&status.entry.account) && Path::new(NOLOGIN).exists() => {
-                    let text = fs::read(NOLOGIN).unwrap_or_default();
-                    Some((text, format!("{NOLOGIN} exists")))
+                    Some((format!("{}\n", su::CLOSED).into_bytes(), Some(why.clone())))
                 }
                 Ok((status, _)) if bu_sys::user_ids().1 == 0 => {
                     let from = self.ends.peer.ip().to_canonical().to_string();
                     let why = session::barred(&status.entry.account, None, Some(&from));
-                    why.map(|why| (Vec::new(), why))
+                    why.map(|why| (Vec::new(), Some(why)))
                 }
                 _ => None,
             };
             if let Some((text, why)) = shut {
-                note!("sshd: login of {:?} from {} refused: {why}", asker.user, self.ends.peer);
+                if let Some(why) = why {
+                    note!("sshd: login of {:?} from {} refused: {why}", asker.user, self.ends.peer);
+                    self.user = Some(asker.user.clone());
+                }
                 line.say(&message(BANNER, &[&text, b""]))?;
                 leave(line, 14, "No login to this account now");
-                self.user = Some(asker.user.clone());
                 return Err(Failed::Closed);
             }
             let why = match (answer, method) {
