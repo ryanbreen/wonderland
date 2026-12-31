@@ -75,17 +75,20 @@ impl Gpg {
             ));
             // Nobody has another copy of it, so once is not enough.
             let first = "Delete this private key?";
-            let second = "Without it, nobody can sign as its owner or read messages to it. Delete it?";
-            if !self.agrees("delete_key.secret.okay", first)?
-                || !self.agrees("", second)?
-            {
+            let second =
+                "Without it, nobody can sign as its owner or read messages to it. Delete it?";
+            if !self.agrees("delete_key.secret.okay", first)? || !self.agrees("", second)? {
                 return Ok(false);
             }
         }
         if self.set.dry_run {
             return Ok(!both);
         }
-        for (_, key) in block.keys().enumerate().filter(|own| !exactly || own.0 == at) {
+        for (_, key) in block
+            .keys()
+            .enumerate()
+            .filter(|own| !exactly || own.0 == at)
+        {
             if !self.store.remove(key)? && self.link.has(key) {
                 self.link.delete(key)?;
             }

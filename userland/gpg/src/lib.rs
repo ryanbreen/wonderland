@@ -1,7 +1,7 @@
 //! gpg(1): encrypt, sign, and check, keep public and private keys, and turn armor into bytes and
 //! back. Written from the manual page, the RFCs, and what the program of Debian prints. It uses a
-//! private key without a passphrase itself, and asks the agent for the others. What needs an agent, a card, or a server is refused by
-//! name.
+//! private key without a passphrase itself, and asks the agent for the others. It speaks with key
+//! servers itself. What needs a card is refused by name.
 #![forbid(unsafe_code)]
 
 mod agent;
@@ -18,12 +18,14 @@ mod home;
 mod import;
 mod list;
 mod misc;
+mod net;
 mod options;
 mod owner;
 mod packets;
 mod pass;
 mod people;
 mod read;
+mod servers;
 mod signing;
 mod unlock;
 mod vouch;
@@ -39,6 +41,8 @@ use bu_pgp::{
 };
 use bu_secret::Secret;
 use bu_sys::shell::{set_limit, Limit};
+use import::Taking;
+use net::Net;
 use options::Settings;
 use std::{cell::RefCell, ffi::OsString, process::ExitCode, rc::Rc};
 
@@ -48,6 +52,8 @@ struct Desk {
     set: Settings,
     /// Where the answers to questions come from, once there was one.
     answers: RefCell<Option<Box<dyn std::io::Read + Send>>>,
+    /// Who asks others, once there was a question.
+    net: RefCell<Option<Rc<Net>>>,
 }
 /// What the program has at hand while it runs.
 struct Gpg {
@@ -61,6 +67,7 @@ struct Gpg {
     /// The private keys, and the passphrases that opened some of them in this run.
     store: Store,
     words: RefCell<Vec<Secret>>,
+    taking: Taking,
 }
 impl std::ops::Deref for Gpg {
     type Target = Desk;
@@ -134,9 +141,11 @@ fn run(con: Console, mut set: Settings, operands: &[OsString]) -> u8 {
         con,
         set,
         answers: RefCell::new(None),
+        net: RefCell::new(None),
     });
     let mut gpg = Gpg {
         link: Rc::new(Link::new(desk.clone())),
+        taking: Taking::all(&desk.set.imports),
         desk,
         rules,
         rings,
@@ -200,13 +209,21 @@ impl Gpg {
             "clear-sign" => ("sign", "clear-sign"),
             "sign-encrypt" | "sign-encrypt-symmetric" => ("sign-encrypt", "sign+encrypt"),
             "sign-symmetric" => ("sign-symencrypt", "sign+symmetric"),
+            "recv-keys" => ("recv-keys", "keyserver receive failed"),
+            "send-keys" => ("send-keys", "keyserver send failed"),
+            "search-keys" => ("search-keys", "keyserver search failed"),
+            "refresh-keys" => ("refresh-keys", "keyserver refresh failed"),
+            "fetch-keys" => ("fetch-keys", "key fetch failed"),
             _ => return None,
         };
         // These tell which file it was.
         Some(match self.set.command {
             "symmetric" => (word, format!("{text} of '{name}' failed")),
             "store" => (word, format!("{text} '{name}' failed")),
-            own if own.starts_with("encrypt") || own.starts_with("sign-") || own == "clear-sign" => {
+            own if own.starts_with("encrypt")
+                || own.starts_with("sign-")
+                || own == "clear-sign" =>
+            {
                 (word, format!("{name}: {text} failed"))
             }
             _ => (word, text.into()),
@@ -220,6 +237,12 @@ impl Gpg {
             "enarmor" => self.enarmor(operands),
             "list-keys" | "list-sigs" | "check-sigs" | "list-secret-keys" => self.list(operands),
             "show-keys" | "import" => self.import(operands),
+            "recv-keys" => self.receive(operands),
+            "send-keys" => self.send(operands),
+            "search-keys" => self.search(operands),
+            "refresh-keys" => self.refresh(operands),
+            "fetch-keys" => self.fetch(operands),
+            "locate-keys" | "locate-external-keys" => self.locate(operands),
             "export" | "export-secret-keys" | "export-secret-subkeys" => self.export(operands),
             "generate-key" | "full-generate-key" => self.generate(operands),
             "quick-generate-key" => self.quick_generate(operands),
@@ -278,6 +301,7 @@ impl Gpg {
             kinds: self.set.kinds.clone(),
             most: self.set.most,
             secrets: Some(self),
+            finds: (self.set.key_import || self.set.key_retrieve).then_some(self),
         }
     }
 }

@@ -86,8 +86,8 @@ pub struct Sockets {
     /// The one beside the home, which may be of no use.
     pub wanted: PathBuf,
 }
-/// The letters of z-base-32, which a name for people is made of.
-fn letters(raw: &[u8]) -> String {
+/// Bytes in the letters of z-base-32 (RFC 6189, section 5.1.6).
+pub fn spelled(raw: &[u8]) -> String {
     const ALL: &[u8; 32] = b"ybndrfg8ejkmcpqxot1uwisza345h769";
     let (mut out, mut left, mut count) = (String::new(), 0u32, 0);
     for b in raw {
@@ -135,7 +135,7 @@ impl Sockets {
                     own.update(name);
                     own.finish()
                 });
-                let name = letters(&digest.unwrap_or_default()[..15]);
+                let name = spelled(&digest.unwrap_or_default()[..15]);
                 first.join(format!("d.{name}"))
             }
         };

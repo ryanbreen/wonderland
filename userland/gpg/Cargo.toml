@@ -9,9 +9,14 @@ publish.workspace = true
 bu-assuan = { path = "../crates/bu-assuan" }
 bu-cipher = { path = "../crates/bu-cipher" }
 bu-diag = { path = "../crates/bu-diag" }
+bu-dns = { path = "../crates/bu-dns" }
+bu-http = { path = "../crates/bu-http" }
+bu-idn = { path = "../crates/bu-idn" }
+bu-inet = { path = "../crates/bu-inet" }
 bu-pgp = { path = "../crates/bu-pgp" }
 bu-secret = { path = "../crates/bu-secret" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-tls = { path = "../crates/bu-tls" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true

@@ -2,16 +2,17 @@
 use crate::{
     export::{clean, is_local},
     filter::{of_sig, of_user, Filter},
+    options::Imports,
     Gpg,
 };
 use bu_pgp::{
     algorithm, files,
-    keyblock::{joined, merged, Keyblock, News, Part, User, Verdict, Why},
+    keyblock::{joined, merged, Keyblock, News, Part, State, User, Verdict, Why},
     packet::Packets,
     private,
-    ring::{Behind, Blocks, Entry, Found, Stored},
+    ring::{Behind, Blocks, Entry, Found, Stored, Who},
     say::{quoted, shown, Console, Failure, Result},
-    signature::Signature,
+    signature::{mailbox, Signature},
     store,
 };
 use bu_secret::Secret;
@@ -19,7 +20,7 @@ use std::{ffi::OsString, os::unix::ffi::OsStrExt};
 
 /// What became of all the keys.
 #[derive(Clone, Copy, Default)]
-struct Count {
+pub struct Count {
     all: usize,
     nameless: usize,
     new: usize,
@@ -49,6 +50,28 @@ impl Count {
         self.old_private += own.old_private;
         self.skipped += own.skipped;
         self.old += own.old;
+    }
+}
+/// What is taken of the keys that come in.
+#[derive(Clone, Default)]
+pub struct Taking {
+    pub imports: Imports,
+    /// The keys that somebody was asked for, who may send others, and private ones, as well.
+    pub wanted: Option<Vec<Who>>,
+    pub public: bool,
+    /// Only names with this address are taken.
+    pub mail: Option<Vec<u8>>,
+    /// A script does not hear of each look at a key.
+    pub quiet: bool,
+    /// The keys that are in a keyring now.
+    pub taken: Vec<Vec<u8>>,
+}
+impl Taking {
+    pub fn all(imports: &Imports) -> Self {
+        Self {
+            imports: imports.clone(),
+            ..Self::default()
+        }
     }
 }
 /// How often there is something, in words.
@@ -117,23 +140,46 @@ impl Gpg {
                     .error(format_args!("import from '{name}' failed: {}", e.text));
             }
         }
-        if self.set.imports.only_show {
+        if self.taking.imports.only_show {
             return Ok(());
         }
-        if self.set.imports.export {
+        if self.taking.imports.export {
             self.con
                 .info(format_args!("Total number processed: {}", count.all));
             return self.write_out(through);
         }
-        self.totals(&count);
-        let renews = !self.set.imports.fast && self.set.checks_trust && !self.set.dry_run;
+        self.imported(&count);
+        Ok(())
+    }
+    /// Take the keys of an answer. What is wrong with it is told.
+    pub fn take_in(&mut self, raw: Vec<u8>, count: &mut Count) -> Result<()> {
+        let filters = Filter::read(&self.set.import_filters, ["keep-uid", "drop-sig"]);
+        let filters = filters.map_err(|e| self.dies(e.text))?;
+        if raw.is_empty() {
+            self.con.error("no valid OpenPGP data found.");
+            self.con.status("NODATA 1");
+            return Ok(());
+        }
+        let from = Box::new(std::io::Cursor::new(raw));
+        match self.file(from, &filters, count, &mut Vec::new()) {
+            Err(e) if e.code == crate::STOPPED => Err(e),
+            Err(_) => {
+                self.con.set_failed();
+                Ok(())
+            }
+            Ok(()) => Ok(()),
+        }
+    }
+    /// Tell what became of all keys, and look again at what others say of them.
+    pub fn imported(&self, count: &Count) {
+        self.totals(count);
+        let renews = !self.taking.imports.fast && self.set.checks_trust && !self.set.dry_run;
         let trust = self.trust.borrow();
         let stale = trust.is_there && trust.is_stale(self.rules.now);
         drop(trust);
         if renews && stale {
             self.checker().find_out();
         }
-        Ok(())
     }
     fn totals(&self, count: &Count) {
         let con = &self.con;
@@ -186,8 +232,8 @@ impl Gpg {
         through: &mut Vec<Keyblock>,
     ) -> Result<()> {
         let mut blocks = Blocks::new(Packets::new(from, true));
-        if self.set.imports.only_show {
-            return self.shown(&mut blocks);
+        if self.taking.imports.only_show {
+            return self.shown(&mut blocks, count);
         }
         let rings = &self.rings.0;
         let mut batch = Batch {
@@ -245,14 +291,16 @@ impl Gpg {
             Failure::new("Invalid keyring", 0)
         })
     }
-    fn shown(&self, blocks: &mut Blocks) -> Result<()> {
+    fn shown(&self, blocks: &mut Blocks, count: &mut Count) -> Result<()> {
         let mut first = true;
         while let Some(next) = self.next(blocks)? {
             if std::mem::take(&mut first) {
                 self.need_trust()?;
                 self.checker().renew();
             }
+            count.all += 1;
             match next {
+                Found::Key(own, secret) if self.is_foreign(&own, secret.is_some()) => {}
                 Found::Key(own, secret) => self.show_file(&own, secret.is_some()),
                 Found::Revocation(own) => self.show_revocation(&own),
             }
@@ -265,7 +313,7 @@ impl Gpg {
         filters: &[Option<Filter>; 2],
         batch: &mut Batch,
     ) -> Result<()> {
-        let mut writes = !(self.set.imports.export || self.set.dry_run);
+        let mut writes = !(self.taking.imports.export || self.set.dry_run);
         while let Some(next) = self.next(blocks)? {
             // The keyrings stay locked from the first key to the last one.
             if std::mem::take(&mut writes) {
@@ -282,7 +330,7 @@ impl Gpg {
                     own.fault = fault;
                 }
             }
-            if self.set.imports.show && batch.count.all == 0 {
+            if self.taking.imports.show && batch.count.all == 0 {
                 self.need_trust()?;
                 self.checker().renew();
             }
@@ -299,6 +347,33 @@ impl Gpg {
         let text = format!("error writing keyring '{ring}': {}", why.text);
         self.con.error(text);
     }
+    /// Whether nobody asked for a key that somebody sent, which is told.
+    fn is_foreign(&self, block: &Keyblock, secret: bool) -> bool {
+        let own = &self.taking;
+        let is_it = |who: &Who| who.fits(block).is_some();
+        let word = match () {
+            () if secret && own.public => "secret key",
+            () if own
+                .wanted
+                .as_ref()
+                .is_some_and(|all| !all.iter().any(is_it)) =>
+            {
+                "key"
+            }
+            () => return false,
+        };
+        let id = block.primary.long_id();
+        self.con
+            .error(format_args!("{word} {id}: rejected by import screener"));
+        true
+    }
+    /// What can be believed of a key that comes in.
+    fn looked(&self, block: &Keyblock) -> State {
+        match self.taking.quiet {
+            true => self.state(block),
+            false => self.checker().look(block, 0),
+        }
+    }
     /// One key. An error ends the file.
     fn add(
         &mut self,
@@ -307,6 +382,14 @@ impl Gpg {
         filters: &[Option<Filter>; 2],
         batch: &mut Batch,
     ) -> Result<()> {
+        if self.is_foreign(&block, secret.is_some()) {
+            return Ok(());
+        }
+        if let Some(mail) = &self.taking.mail {
+            block
+                .users
+                .retain(|own| own.is_name && mailbox(&own.name).as_ref() == Some(mail));
+        }
         let id = block.primary.long_id();
         let print = block.primary.fingerprint.clone();
         let found = self.place_of(&print);
@@ -342,14 +425,14 @@ impl Gpg {
             count.nameless += 1;
             return Ok(());
         }
-        if found.is_none() && self.set.imports.merge_only {
+        if found.is_none() && self.taking.imports.merge_only {
             count.skipped += 1;
             return Ok(());
         }
-        if self.set.imports.show {
+        if self.taking.imports.show {
             self.show_file(&block, secret.is_some());
         }
-        if self.set.imports.export {
+        if self.taking.imports.export {
             batch.through.push(block);
             return Ok(());
         }
@@ -360,12 +443,12 @@ impl Gpg {
         let foreign = block.all_sigs().any(|own| !block.is_own(own));
         let owned = self.trust.borrow().given(&print).unwrap_or(0) != 0;
         let matters = foreign || owned;
-        if matters || !self.set.imports.keep_owner {
+        if matters || !self.taking.imports.keep_owner {
             self.need_trust()?;
         }
         let Some((ring, entry)) = found else {
             let at = self.takes.ok_or_else(Failure::general)?;
-            let state = self.checker().look(&block, 0);
+            let state = self.looked(&block);
             let name = block.name(&state);
             let hex = block.primary.hex();
             let entry_block = block.clone();
@@ -373,8 +456,9 @@ impl Gpg {
                 Ok(own) => own,
                 Err(e) => return self.refused(&id, &e),
             };
+            self.taking.taken.push(print.clone());
             let own = &mut batch.rings[at];
-            if owned && !self.set.imports.keep_owner {
+            if owned && !self.taking.imports.keep_owner {
                 own.strangers.push(print);
             }
             own.matters |= matters;
@@ -382,7 +466,7 @@ impl Gpg {
             own.is_new = true;
             self.rings.0[at].entries.push(Entry::Key(new));
             self.con.claim(Some(at));
-            if !self.set.imports.show {
+            if !self.taking.imports.show {
                 self.con.info(format_args!(
                     "key {id}: public key \"{}\" imported",
                     quoted(&name)
@@ -396,10 +480,11 @@ impl Gpg {
         let Entry::Key(own) = &self.rings.0[ring].entries[entry] else {
             return Err(Failure::general());
         };
+        self.taking.taken.push(print);
         let mut whole = own.block.clone();
         let name = quoted(&own.block.name(&self.state(&own.block)));
         let news = merged(&mut whole, block);
-        let set = &self.set.imports;
+        let set = &self.taking.imports;
         if set.clean || set.minimal {
             let state = self.state(&whole);
             clean(self, &mut whole, &state, set.minimal);
@@ -412,7 +497,7 @@ impl Gpg {
             self.con.claim(Some(ring));
             self.con.status(format!("IMPORT_OK 0 {hex}"));
             self.con.claim(None);
-            self.checker().look(&whole, 0);
+            self.looked(&whole);
             self.con.claim(Some(ring));
             self.con
                 .info(format_args!("key {id}: \"{name}\" not changed"));
@@ -437,7 +522,7 @@ impl Gpg {
             own.count.sigs += news.sigs;
             own.count.subkeys += news.subkeys;
             own.count.revocations += news.revocations;
-            self.checker().look(&whole, 0);
+            self.looked(&whole);
             self.con.claim(Some(ring));
             self.con.status(format!("IMPORT_OK {flags} {hex}"));
             self.con.claim(None);
@@ -517,8 +602,7 @@ impl Gpg {
         if new || old {
             self.checker().look(&block, 0);
             self.con.claim(Some(ring));
-            self.con
-                .info(format_args!("key {id}: secret key imported"));
+            self.con.info(format_args!("key {id}: secret key imported"));
             let flags = 16 + usize::from(new);
             let hex = block.primary.hex();
             self.con.status(format!("IMPORT_OK {flags} {hex}"));
@@ -530,7 +614,7 @@ impl Gpg {
     fn prepared(&self, block: &mut Keyblock, filters: &[Option<Filter>; 2]) {
         let con = &self.con;
         let id = block.primary.long_id();
-        let set = &self.set.imports;
+        let set = &self.taking.imports;
         // A name that is there twice is one name.
         let mut users: Vec<User> = Vec::new();
         let before = block.users.len();
@@ -602,7 +686,7 @@ impl Gpg {
         for (at, subkey) in block.subkeys.iter_mut().enumerate() {
             subkey.sigs.retain(|own| good(Part::Subkey(at), own));
         }
-        if missing > 0 {
+        if missing > 0 && !self.taking.quiet {
             let (s, why) = if missing == 1 {
                 ("", "a missing key")
             } else {

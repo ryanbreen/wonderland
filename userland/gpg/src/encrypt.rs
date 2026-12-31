@@ -179,11 +179,7 @@ impl Gpg {
         }
     }
     /// Give all data to a message, with the ends of lines as a text has them.
-    pub fn pour(
-        &self,
-        source: &mut Source,
-        mut to: impl FnMut(&[u8]) -> Result<()>,
-    ) -> Result<()> {
+    pub fn pour(&self, source: &mut Source, mut to: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
         let mut piece = vec![0; 1 << 17];
         let mut returned = false;
         let mut lines = Vec::new();
@@ -243,7 +239,7 @@ impl Gpg {
         self.con.status("END_ENCRYPTION");
         Ok(())
     }
-    pub fn encrypt(&self, operands: &[OsString]) -> Result<()> {
+    pub fn encrypt(&mut self, operands: &[OsString]) -> Result<()> {
         if self.set.many {
             return self.encrypt_each(operands);
         }
@@ -253,7 +249,7 @@ impl Gpg {
         self.encrypt_one(operands.first())
     }
     /// Several files, where one that is no good does not stand in the way of the others.
-    fn encrypt_each(&self, operands: &[OsString]) -> Result<()> {
+    fn encrypt_each(&mut self, operands: &[OsString]) -> Result<()> {
         let mut names = operands.to_vec();
         if names.is_empty() {
             let mut all = Vec::new();
@@ -279,7 +275,7 @@ impl Gpg {
         Ok(())
     }
     /// A message for the owners of keys, and for whoever knows a passphrase if there is one.
-    fn encrypt_one(&self, name: Option<&OsString>) -> Result<()> {
+    fn encrypt_one(&mut self, name: Option<&OsString>) -> Result<()> {
         let word = match self.set.command.ends_with("symmetric") {
             true => {
                 let cipher = self.free_cipher()?;

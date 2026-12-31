@@ -1,5 +1,5 @@
 //! Listings of keys, for a person and for a program (DETAILS, "Format of the colon listings").
-use crate::{options::Ids, Gpg};
+use crate::{net::Mail, options::Ids, Gpg};
 use bu_pgp::{
     key::PublicKey,
     keyblock::{
@@ -221,6 +221,17 @@ impl Gpg {
         }
     }
     /// One key as whoever asked wants to see it. `sigs` are listed, and checked if this is true.
+    pub fn show_ring(&self, block: &Keyblock, state: &State) {
+        let sigs = match (self.set.sig_check, self.set.sig_list) {
+            (true, _) => Some(true),
+            (_, true) => Some(false),
+            _ => None,
+        };
+        self.show(block, state, From::Ring, sigs, &mut Count::default());
+        if !self.set.colons && !self.set.lists.mailboxes {
+            self.con.line("");
+        }
+    }
     fn show(
         &self,
         block: &Keyblock,
@@ -380,7 +391,7 @@ impl Gpg {
             let own = &state.users[at];
             let back = own.revoked.is_some();
             let hidden = (back || own.expired) && !self.set.lists.users;
-            if hidden && (from.is_ring() || self.set.imports.show) {
+            if hidden && (from.is_ring() || self.taking.imports.show) {
                 continue;
             }
             let word = match from {
@@ -406,6 +417,11 @@ impl Gpg {
             };
             let word = word.unwrap_or("          ");
             con.line(format!("{:room$}{word} {}", "uid", shown(&user.told())));
+            let mail = mailbox(&user.name).filter(|_| user.is_name && self.set.wkd_hash);
+            if let Some(own) = mail.as_deref().and_then(Mail::read) {
+                let (name, domain) = (own.directory_name(), shown(&own.domain));
+                con.line(format!("{:room$}{name}@{domain}", ""));
+            }
             list(&user.sigs, Part::User(at));
         }
         for (at, subkey) in block.subkeys.iter().enumerate() {
@@ -414,7 +430,7 @@ impl Gpg {
             let hidden = match from {
                 From::Ring | From::Own => gone && !self.set.lists.subkeys,
                 From::File(_) => {
-                    gone && self.set.imports.show && !self.set.lists.subkeys || !own.valid
+                    gone && self.taking.imports.show && !self.set.lists.subkeys || !own.valid
                 }
                 From::Bare(_) => false,
             };

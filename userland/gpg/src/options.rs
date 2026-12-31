@@ -278,6 +278,29 @@ const OWN: &[Known] = &[
     value("sig-notation"),
     value("sig-policy-url"),
 ];
+/// What asks a server, and what about it is up to the user.
+const NET: &[Known] = &[
+    command("receive-keys"),
+    command("recv-keys"),
+    command("send-keys"),
+    command("search-keys"),
+    command("refresh-keys"),
+    command("fetch-keys"),
+    command("locate-keys"),
+    command("locate-external-keys"),
+    flag("auto-key-import"),
+    flag("no-auto-key-import"),
+    value("auto-key-locate"),
+    flag("no-auto-key-locate"),
+    flag("auto-key-retrieve"),
+    flag("no-auto-key-retrieve"),
+    flag("disable-dirmngr"),
+    flag("include-key-block"),
+    flag("no-include-key-block"),
+    value("keyserver"),
+    value("keyserver-options"),
+    flag("with-wkd-hash"),
+];
 /// What is about private keys in cards, for ssh, and for others.
 const SECRET: &[Known] = &[
     command("quick-add-adsk"),
@@ -288,17 +311,6 @@ const SECRET: &[Known] = &[
     command("card-edit"),
     command("edit-card"),
     command("change-pin"),
-];
-/// What asks a server.
-const NET: &[Known] = &[
-    command("receive-keys"),
-    command("recv-keys"),
-    command("send-keys"),
-    command("search-keys"),
-    command("refresh-keys"),
-    command("fetch-keys"),
-    command("locate-keys"),
-    command("locate-external-keys"),
 ];
 /// The rest that others have.
 const REST: &[Known] = &[
@@ -311,22 +323,16 @@ const REST: &[Known] = &[
     command("list-gcrypt-config"),
     command("unwrap"),
 ];
-/// Options for agents and servers, and old ones without any effect. A gpg.conf that has them is
+/// Options for agents and the like, and old ones without any effect. A gpg.conf that has them is
 /// fine.
 const IDLE: &[&str] = &[
     "allow-freeform-uid",
     "no-allow-freeform-uid",
     "allow-secret-key-import",
-    "auto-key-import",
-    "no-auto-key-import",
-    "auto-key-retrieve",
-    "no-auto-key-retrieve",
-    "no-auto-key-locate",
     "bzip2-decompress-lowmem",
     "compress-keys",
     "compress-sigs",
     "disable-ccid",
-    "disable-dirmngr",
     "disable-mdc",
     "no-disable-mdc",
     "exit-on-status-write-error",
@@ -342,8 +348,6 @@ const IDLE: &[&str] = &[
     "no-greeting",
     "ignore-crc-error",
     "ignore-valid-from",
-    "include-key-block",
-    "no-include-key-block",
     "legacy-list-mode",
     "interactive",
     "lock-multiple",
@@ -366,7 +370,6 @@ const IDLE: &[&str] = &[
 ];
 const IDLE_WITH: &[&str] = &[
     "aead-algo",
-    "auto-key-locate",
     "charset",
     "compatibility-flags",
     "debug",
@@ -375,8 +378,6 @@ const IDLE_WITH: &[&str] = &[
     "display-charset",
     "input-size-hint",
     "key-origin",
-    "keyserver",
-    "keyserver-options",
     "personal-aead-preferences",
     "photo-viewer",
     "request-origin",
@@ -385,7 +386,7 @@ const IDLE_WITH: &[&str] = &[
 ];
 /// All that the program knows.
 fn table() -> Vec<Known> {
-    let mut all = [OWN, SECRET, NET, REST].concat();
+    let mut all = [OWN, NET, SECRET, REST].concat();
     all.extend(IDLE.iter().map(|own| {
         let own = flag(own);
         match own.name {
@@ -400,8 +401,9 @@ fn table() -> Vec<Known> {
 pub fn why(name: &str) -> &'static str {
     let has = |all: &[Known]| all.iter().any(|own| own.name == name);
     match () {
-        () if has(SECRET) => "but it knows no smartcards, no keys for ssh, and no keys that revoke others",
-        () if has(NET) => "but it asks no servers yet",
+        () if has(SECRET) => {
+            "but it knows no smartcards, no keys for ssh, and no keys that revoke others"
+        }
         () if has(REST) => "but it has no more than that yet",
         () => "",
     }
@@ -434,6 +436,37 @@ fn plain(name: &'static str) -> &'static str {
     }
 }
 
+/// A way to the key of somebody whose address is known.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Way {
+    /// The keyrings, which come first unless the list names them, or says that nothing does.
+    Local,
+    NoLocal,
+    Cert,
+    Dane,
+    Directory,
+    /// Those that are asked for all keys, and one for this.
+    Servers,
+    Server(String),
+    /// What needs LDAP, by its name.
+    Ldap(&'static str),
+}
+impl Way {
+    fn read(name: &str) -> Option<Self> {
+        Some(match &name.to_ascii_lowercase()[..] {
+            "local" => Self::Local,
+            "nodefault" => Self::NoLocal,
+            "cert" => Self::Cert,
+            "dane" => Self::Dane,
+            "wkd" => Self::Directory,
+            "keyserver" => Self::Servers,
+            "ldap" => Self::Ldap("LDAP"),
+            "ntds" => Self::Ldap("NTDS"),
+            _ if name.contains("://") => Self::Server(name.to_owned()),
+            _ => return None,
+        })
+    }
+}
 /// How key IDs are shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Ids {
@@ -488,6 +521,67 @@ pub struct Imports {
     pub export: bool,
     pub fast: bool,
 }
+impl Imports {
+    fn rows(&mut self) -> Vec<Switch<'_>> {
+        vec![
+            (
+                "import-local-sigs",
+                "take signatures that are for one place only",
+                Some(&mut self.local),
+            ),
+            (
+                "keep-ownertrust",
+                "keep the ownertrust of keys that are new",
+                Some(&mut self.keep_owner),
+            ),
+            (
+                "fast-import",
+                "do not check the trustdb at the end",
+                Some(&mut self.fast),
+            ),
+            (
+                "import-show",
+                "show the keys that are imported",
+                Some(&mut self.show),
+            ),
+            (
+                "show-only",
+                "show the keys and import none",
+                Some(&mut self.only_show),
+            ),
+            (
+                "merge-only",
+                "import only what is about keys that are there",
+                Some(&mut self.merge_only),
+            ),
+            (
+                "import-clean",
+                "leave out what is of no use",
+                Some(&mut self.clean),
+            ),
+            (
+                "import-minimal",
+                "leave out all that a key can do without",
+                Some(&mut self.minimal),
+            ),
+            (
+                "self-sigs-only",
+                "leave out the signatures of others",
+                Some(&mut self.own_sigs),
+            ),
+            (
+                "import-export",
+                "write the keys out and import none",
+                Some(&mut self.export),
+            ),
+            ("repair-keys", "", None),
+            ("repair-pks-subkey-bug", "", None),
+            ("bulk-import", "", None),
+            ("restore", "", None),
+            ("import-restore", "", None),
+        ]
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Exports {
     pub local: bool,
@@ -507,6 +601,44 @@ impl Default for Exports {
             dane: false,
             sensitive: false,
         }
+    }
+}
+impl Exports {
+    fn rows(&mut self) -> Vec<Switch<'_>> {
+        vec![
+            (
+                "export-local-sigs",
+                "write signatures that are for one place only",
+                Some(&mut self.local),
+            ),
+            (
+                "export-attributes",
+                "write pictures and the like",
+                Some(&mut self.pictures),
+            ),
+            (
+                "export-sensitive-revkeys",
+                "write who may revoke, even if this is a secret",
+                Some(&mut self.sensitive),
+            ),
+            (
+                "export-clean",
+                "leave out what is of no use",
+                Some(&mut self.clean),
+            ),
+            (
+                "export-minimal",
+                "leave out all that a key can do without",
+                Some(&mut self.minimal),
+            ),
+            (
+                "export-dane",
+                "write records for the domain name system",
+                Some(&mut self.dane),
+            ),
+            ("backup", "", None),
+            ("export-backup", "", None),
+        ]
     }
 }
 
@@ -608,6 +740,19 @@ pub struct Settings {
     /// The hash for signatures over keys, and what a new key is like.
     pub cert_hash: Option<Hash>,
     pub server: Option<String>,
+    /// Who is asked for keys in the place of those that dirmngr.conf names, and whether anybody is.
+    pub keyserver: Option<String>,
+    pub no_servers: bool,
+    pub honors_server: bool,
+    pub net_imports: Imports,
+    pub net_exports: Exports,
+    /// The ways to the key of somebody whom a person names.
+    pub locate: Option<Vec<Way>>,
+    /// Whether the key of a signature is taken out of it, or from others, and is put into it.
+    pub key_import: bool,
+    pub key_retrieve: bool,
+    pub key_block: bool,
+    pub wkd_hash: bool,
     pub new_algorithm: Option<String>,
     pub likes: Option<String>,
     /// Whom messages are for, who else always gets them, hidden or not, and who gets those that
@@ -701,7 +846,11 @@ fn notation(raw: &[u8]) -> Result<Note, &'static str> {
         return Err("a notation is too long");
     }
     let (name, text) = (name.to_vec(), text.to_vec());
-    Ok(Note { critical, name, text })
+    Ok(Note {
+        critical,
+        name,
+        text,
+    })
 }
 /// The address of a page, with `!` in front as above.
 fn page(raw: &[u8]) -> Note {
@@ -733,8 +882,16 @@ fn message_key(raw: &[u8]) -> Option<(Cipher, Secret)> {
 /// How data are compressed, by its name or as `Z1`.
 pub fn packing(own: &str) -> Option<u8> {
     let own = own.to_ascii_lowercase();
-    let names = [["none", "uncompressed", "z0"], ["zip", "z1", "zip"], ["zlib", "z2", "zlib"], ["bzip2", "z3", "bzip2"]];
-    names.iter().position(|all| all.contains(&&own[..])).map(|own| own as u8)
+    let names = [
+        ["none", "uncompressed", "z0"],
+        ["zip", "z1", "zip"],
+        ["zlib", "z2", "zlib"],
+        ["bzip2", "z3", "bzip2"],
+    ];
+    names
+        .iter()
+        .position(|all| all.contains(&&own[..]))
+        .map(|own| own as u8)
 }
 /// A name of an option within a list, what it does, and its switch.
 type Switch<'a> = (&'static str, &'static str, Option<&'a mut bool>);
@@ -796,6 +953,11 @@ pub fn read(
         s2k_mode: 3,
         s2k_count: 255,
         part_size: 16,
+        // Anybody may add signatures to a key that is in a key server.
+        net_imports: Imports {
+            own_sigs: true,
+            ..Imports::default()
+        },
         ..Settings::default()
     };
     let of = |name: &str| given.iter().rev().find(|own| own.name == name);
@@ -855,7 +1017,8 @@ pub fn read(
     if set.many && signs {
         set.wrong = Some("--multifile has no signatures: each file needs a run of its own");
     } else if set.detached && set.command.starts_with("sign-encrypt") {
-        set.wrong = Some("a signature of its own cannot be encrypted here: use --sign with --encrypt");
+        set.wrong =
+            Some("a signature of its own cannot be encrypted here: use --sign with --encrypt");
     }
     Ok((set, operands))
 }
@@ -1024,6 +1187,7 @@ impl Settings {
             "with-keygrip" => self.grips = true,
             "with-key-data" => (self.key_data, self.grips) = (true, true),
             "with-secret" => self.with_secret = true,
+            "with-wkd-hash" => self.wkd_hash = true,
             "with-sig-list" => self.sig_list = true,
             "with-sig-check" => self.sig_check = true,
             "show-keyring" => self.lists.ring = true,
@@ -1040,6 +1204,21 @@ impl Settings {
             "list-options" => return self.list_options(&text(), con),
             "import-options" => return self.import_options(&text(), con),
             "export-options" => return self.export_options(&text(), con),
+            "keyserver-options" => return Ok(self.server_options(&text(), con)),
+            "keyserver" => self.keyserver = Some(text()),
+            "disable-dirmngr" => self.no_servers = true,
+            "auto-key-locate" => {
+                if !self.way(&text()) {
+                    return Err(told(con, "invalid auto-key-locate list"));
+                }
+            }
+            "no-auto-key-locate" => self.locate = Some(Vec::new()),
+            "auto-key-import" => self.key_import = true,
+            "no-auto-key-import" => self.key_import = false,
+            "auto-key-retrieve" => self.key_retrieve = true,
+            "no-auto-key-retrieve" => self.key_retrieve = false,
+            "include-key-block" => self.key_block = true,
+            "no-include-key-block" => self.key_block = false,
             "import-filter" => self.import_filters.push(text()),
             "export-filter" => self.export_filters.push(text()),
             "passphrase" => self.passphrase = Some(Secret(value.as_encoded_bytes().to_vec())),
@@ -1089,9 +1268,7 @@ impl Settings {
                     "pgp8" => For::Pgp8,
                     _ => {
                         let own = shown(value.as_encoded_bytes());
-                        return Err(format!(
-                            "invalid value for option '--compliance': '{own}'"
-                        ));
+                        return Err(format!("invalid value for option '--compliance': '{own}'"));
                     }
                 }
             }
@@ -1127,7 +1304,12 @@ impl Settings {
             "local-user" => self.users.push(value.clone()),
             "sender" => match bu_pgp::signature::mailbox(value.as_encoded_bytes()) {
                 Some(own) => self.senders.push(own),
-                None => return Err(told(con, format!("\"{}\" is not a proper mail address", text()))),
+                None => {
+                    return Err(told(
+                        con,
+                        format!("\"{}\" is not a proper mail address", text()),
+                    ))
+                }
             },
             "disable-signer-uid" => self.no_signer = true,
             "sig-notation" | "cert-notation" | "set-notation" => {
@@ -1281,7 +1463,8 @@ impl Settings {
             }
             "ungroup" => {
                 let name = text();
-                self.groups.retain(|own| !own.0.eq_ignore_ascii_case(name.trim()));
+                self.groups
+                    .retain(|own| !own.0.eq_ignore_ascii_case(name.trim()));
             }
             "no-groups" => self.groups.clear(),
             "throw-keyids" => self.hides = true,
@@ -1446,111 +1629,68 @@ impl Settings {
         told
     }
     fn import_options(&mut self, list: &str, con: &Console) -> Told<bool> {
-        let own = &mut self.imports;
-        switches(
-            "import",
-            list,
-            vec![
-                (
-                    "import-local-sigs",
-                    "take signatures that are for one place only",
-                    Some(&mut own.local),
-                ),
-                (
-                    "keep-ownertrust",
-                    "keep the ownertrust of keys that are new",
-                    Some(&mut own.keep_owner),
-                ),
-                (
-                    "fast-import",
-                    "do not check the trustdb at the end",
-                    Some(&mut own.fast),
-                ),
-                (
-                    "import-show",
-                    "show the keys that are imported",
-                    Some(&mut own.show),
-                ),
-                (
-                    "show-only",
-                    "show the keys and import none",
-                    Some(&mut own.only_show),
-                ),
-                (
-                    "merge-only",
-                    "import only what is about keys that are there",
-                    Some(&mut own.merge_only),
-                ),
-                (
-                    "import-clean",
-                    "leave out what is of no use",
-                    Some(&mut own.clean),
-                ),
-                (
-                    "import-minimal",
-                    "leave out all that a key can do without",
-                    Some(&mut own.minimal),
-                ),
-                (
-                    "self-sigs-only",
-                    "leave out the signatures of others",
-                    Some(&mut own.own_sigs),
-                ),
-                (
-                    "import-export",
-                    "write the keys out and import none",
-                    Some(&mut own.export),
-                ),
-                ("repair-keys", "", None),
-                ("repair-pks-subkey-bug", "", None),
-                ("bulk-import", "", None),
-                ("restore", "", None),
-                ("import-restore", "", None),
-            ],
-            con,
-        )
+        switches("import", list, self.imports.rows(), con)
     }
     fn export_options(&mut self, list: &str, con: &Console) -> Told<bool> {
-        let own = &mut self.exports;
-        switches(
-            "export",
-            list,
-            vec![
-                (
-                    "export-local-sigs",
-                    "write signatures that are for one place only",
-                    Some(&mut own.local),
-                ),
-                (
-                    "export-attributes",
-                    "write pictures and the like",
-                    Some(&mut own.pictures),
-                ),
-                (
-                    "export-sensitive-revkeys",
-                    "write who may revoke, even if this is a secret",
-                    Some(&mut own.sensitive),
-                ),
-                (
-                    "export-clean",
-                    "leave out what is of no use",
-                    Some(&mut own.clean),
-                ),
-                (
-                    "export-minimal",
-                    "leave out all that a key can do without",
-                    Some(&mut own.minimal),
-                ),
-                (
-                    "export-dane",
-                    "write records for the domain name system",
-                    Some(&mut own.dane),
-                ),
-                ("backup", "", None),
-                ("export-backup", "", None),
-            ],
-            con,
-        )
+        switches("export", list, self.exports.rows(), con)
+    }
+    /// What is asked of key servers. An unknown word may be of an older time, so it stops nobody.
+    fn server_options(&mut self, list: &str, con: &Console) -> bool {
+        let own = [
+            (
+                "honor-keyserver-url",
+                "ask the keyserver that a key names",
+                Some(&mut self.honors_server),
+            ),
+            (
+                "auto-key-retrieve",
+                "get keys that a signature needs",
+                Some(&mut self.key_retrieve),
+            ),
+            ("include-revoked", "", None),
+            ("include-subkeys", "", None),
+            ("timeout", "", None),
+            ("refresh-add-fake-v3-keyids", "", None),
+            ("check-cert", "", None),
+            ("http-proxy", "", None),
+            ("max-cert-size", "", None),
+        ];
+        let mut rows: Vec<Switch<'_>> = Vec::from(own);
+        rows.extend(self.net_imports.rows());
+        rows.extend(self.net_exports.rows());
+        if list == "help" {
+            return switches("keyserver", list, rows, con).is_ok();
+        }
+        for word in list.split([',', ' ']).filter(|own| !own.is_empty()) {
+            let name = word.split('=').next().unwrap_or(word);
+            let (on, name) = match name.strip_prefix("no-") {
+                Some(own) => (false, own),
+                None => (true, name),
+            };
+            match rows.iter_mut().find(|own| own.0 == name) {
+                Some(own) => own.2.iter_mut().for_each(|own| **own = on),
+                None => {
+                    let word = shown(word.as_bytes());
+                    con.log(format_args!("keyserver option '{word}' is unknown"));
+                }
+            }
+        }
+        false
+    }
+    fn way(&mut self, list: &str) -> bool {
+        let own = self.locate.get_or_insert_default();
+        for word in list.split([',', ' ']).filter(|own| !own.is_empty()) {
+            match word {
+                "clear" => own.clear(),
+                // It was a way once.
+                "pka" => {}
+                _ => match Way::read(word) {
+                    Some(way) => own.push(way),
+                    None => return false,
+                },
+            }
+        }
+        true
     }
     /// Take another time for the one of the system.
     fn fake(&mut self, value: &OsString, con: &Console) -> Told<()> {
@@ -1665,6 +1805,15 @@ Commands for keys:
       --export-ownertrust       write it
       --check-trustdb           find out which keys can be believed
 
+Commands that ask others:
+      --receive-keys KEY...     get keys from a keyserver by their fingerprints
+      --search-keys WORD...     search a keyserver, and get those that you choose
+      --send-keys KEY...        give keys to a keyserver
+      --refresh-keys [KEY...]   get what is new of keys that are here
+      --fetch-keys ADDRESS...   get keys from web pages
+      --locate-keys WORD...     show keys, and get those of mail addresses that are
+                                not here; --locate-external-keys always gets them
+
 Commands for keys of your own:
       --quick-generate-key NAME [KIND [USE [END]]]
                                 make a key in one step
@@ -1727,6 +1876,16 @@ Options for keys:
       --trust-model MODEL       pgp, classic, direct, always, or auto
       --trusted-key KEY         trust KEY as one's own
 
+Options for asking others:
+      --keyserver SERVER        ask SERVER, such as hkps://keys.example.org
+      --keyserver-options LIST  what is taken and given; help shows the names
+      --auto-key-locate LIST    ways to a missing key: local, wkd, keyserver, dane,
+                                cert, or a server (default: local,wkd)
+      --auto-key-retrieve       get the key that a signature needs
+      --auto-key-import         take it out of the signature
+      --include-key-block       put it into signatures
+      --disable-dirmngr         ask nobody
+
 Other options:
       --batch                   ask nothing
       --no-tty                  do not use the terminal
@@ -1742,8 +1901,8 @@ Other options:
       --help                    show this help and exit
       --version                 show the version and exit
 
-There is no agent that remembers passphrases, and there are no smartcards and no
-keyservers. A command that needs one says so and ends with 2.
+Keyservers and proxies are set in dirmngr.conf. There are no smartcards: a command
+that needs one says so and ends with 2.
 ";
 
 #[test]

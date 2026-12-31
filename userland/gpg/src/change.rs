@@ -174,10 +174,7 @@ impl Gpg {
     ) -> Result<String> {
         let hash = self.set.cert_hash;
         let done = self.altered(&block.primary.fingerprint, |_, block| {
-            let by = Owner {
-                own: primary,
-                hash,
-            };
+            let by = Owner { own: primary, hash };
             let sig = certify::subkey(block, &by, own, created, usage, expires)?;
             block.subkeys.push(Subkey {
                 key: own.key().clone(),

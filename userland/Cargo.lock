@@ -3086,9 +3086,14 @@ dependencies = [
  "bu-assuan",
  "bu-cipher",
  "bu-diag",
+ "bu-dns",
+ "bu-http",
+ "bu-idn",
+ "bu-inet",
  "bu-pgp",
  "bu-secret",
  "bu-sys",
+ "bu-tls",
  "libbreenix",
 ]
 

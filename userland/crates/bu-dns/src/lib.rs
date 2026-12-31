@@ -78,7 +78,9 @@ pub struct Record {
     pub name: Vec<u8>,
     pub ty: u16,
     pub ttl: u32,
+    /// The data as text, and as they came.
     pub data: Vec<u8>,
+    pub raw: Vec<u8>,
     pub section: u8,
 }
 #[derive(Debug)]
@@ -114,6 +116,7 @@ pub fn decode(b: &[u8], id: u16, name: &[u8], ty: u16) -> Result<Message> {
         ty: r.ty,
         ttl: r.ttl,
         data: text::rdata(r, &layout).into_bytes(),
+        raw: r.data.clone(),
         section,
     });
     Ok(Message {

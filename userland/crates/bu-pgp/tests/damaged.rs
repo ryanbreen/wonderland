@@ -108,6 +108,7 @@ impl Desk {
             kinds: Vec::new(),
             most: None,
             secrets: Some(&self.word),
+            finds: None,
         };
         work(&checker).is_ok() && con.code() == 0
     }
