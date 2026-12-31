@@ -425,7 +425,7 @@ pub fn columns(value: &[u8], textwidth: usize) -> Option<Vec<usize>> {
             true => isize::try_from(textwidth)
                 .ok()
                 .and_then(|width| width.checked_add(number)),
-            false if number == 0 => return None,
+            false if number == 0 => continue,
             false => Some(number),
         };
         // One that is not on any screen is none.
@@ -1038,11 +1038,15 @@ impl Editor {
                     self.filetype(b"on", out)?;
                     self.find_type(false, out)?;
                 }
+                if part != b"reset" {
+                    self.set_variable(b"g:syntax_on", Value::Number(1))?;
+                }
                 self.events.bare.clear();
                 self.recolor();
                 Ok(())
             }
             b"off" => {
+                self.forget_variable(b"g:syntax_on");
                 self.colors.on = false;
                 self.recolor();
                 Ok(())

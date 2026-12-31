@@ -194,6 +194,8 @@ fn resolved(name: &[u8]) -> Result<Vec<u8>> {
     if out.len() > 1 && out.ends_with(b"/") {
         out.pop();
     }
+    // Measured: one of several slashes at the end stays.
+    let last_links = last_links || !out.is_empty() && name.ends_with(b"//");
     if last_links && !out.ends_with(b"/") {
         out.push(b'/');
     }
@@ -932,8 +934,8 @@ impl Editor {
         };
         Ok(give(match self.changed_name(sign, &mut rest) {
             Ok((name, _)) if name.is_empty() => Vec::new(),
-            Ok((name, _)) if sign == b'<' => vec![name],
-            Ok((name, _)) => vec![[name, rest.to_vec()].concat()],
+            // Measured: nothing after the name and its changes counts.
+            Ok((name, _)) => vec![name],
             Err(_) => Vec::new(),
         }))
     }

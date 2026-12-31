@@ -2359,7 +2359,7 @@ impl Editor {
             name if name.iter().all(|b| is_name(b) || matches!(b, b':' | b'#')) => {
                 self.has_variable(name)
             }
-            [b'0'..=b'9' | b'[' | b'{', ..] => false,
+            [b'0'..=b'9' | b'[', ..] => false,
             expression => {
                 let found = self.whole_value(expression, out).is_ok();
                 self.detail.clear();

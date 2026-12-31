@@ -456,7 +456,13 @@ impl Editor {
                 b"errmsg" | b"warningmsg" | b"statusmsg" | b"this_session" | b"char"
                 | b"swapchoice" | b"swapcommand" | b"fcs_choice" => Text(value.text()?),
                 b"searchforward" | b"hlsearch" | b"mouse_win" | b"mouse_winid" | b"mouse_lnum"
-                | b"mouse_col" => Number(value.number()?),
+                | b"mouse_col" | b"lnum" | b"foldstart" | b"foldend" | b"foldlevel"
+                | b"testing" => Number(value.number()?),
+                b"folddashes" | b"scrollstart" => Text(value.text()?),
+                b"completed_item" => match value {
+                    Value::Dict(_) => value,
+                    _ => return Err(self.blame_quoted(name, READ_ONLY)),
+                },
                 b"oldfiles" => match value {
                     Value::List(_) => value,
                     _ => return Err(NO_OLD_FILES),
@@ -1406,7 +1412,9 @@ impl Editor {
     fn can_be_called(&mut self, args: &[u8]) -> Result<()> {
         let mut s = args;
         if s.starts_with(b"{") {
-            return match s.windows(2).any(|part| part == b"->") {
+            // A lambda, or a name with braces in it.
+            let called = |part: &[u8]| part == b"->" || part[0] == b'(';
+            return match s.windows(2).any(called) {
                 true => Ok(()),
                 false => Err(self.blame(args, WRONG_ARGUMENT)),
             };
@@ -1759,6 +1767,15 @@ impl Editor {
             }
             b"foldstart" | b"foldend" | b"foldlevel" | b"lnum" => Number(0),
             b"folddashes" => Text(Vec::new()),
+            b"scrollstart" | b"termresponse" => Text(Vec::new()),
+            b"prevcount" | b"profiling" | b"windowid" | b"dying" | b"testing" => Number(0),
+            b"exiting" => Value::Special(Special::Null),
+            b"colornames" => Value::Dict(Shared::new(Default::default())),
+            b"argv" => {
+                use std::os::unix::ffi::OsStringExt;
+                let all = std::env::args_os().map(|own| Text(own.into_vec()));
+                all.collect::<Vec<_>>().into()
+            }
             b"numbermax" => Number(i64::MAX),
             b"numbermin" => Number(i64::MIN),
             b"numbersize" => Number(64),
@@ -1858,6 +1875,14 @@ const SETTABLE: &[&[u8]] = &[
     b"mouse_col",
     b"oldfiles",
     b"errors",
+    b"lnum",
+    b"foldstart",
+    b"foldend",
+    b"foldlevel",
+    b"folddashes",
+    b"scrollstart",
+    b"testing",
+    b"completed_item",
 ];
 pub(crate) fn own_names() -> impl Iterator<Item = &'static str> {
     let events = super::coming::GIVEN.iter().map(|own| own.0);
@@ -1894,6 +1919,16 @@ const OWN_NAMES: &[&str] = &[
     "foldlevel",
     "lnum",
     "folddashes",
+    "scrollstart",
+    "termresponse",
+    "prevcount",
+    "profiling",
+    "windowid",
+    "dying",
+    "testing",
+    "exiting",
+    "colornames",
+    "argv",
     "numbermax",
     "numbermin",
     "numbersize",

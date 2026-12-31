@@ -866,6 +866,16 @@ impl Editor {
             if !asked {
                 continue;
             }
+            // Plug-ins ask for these.
+            let known: &[u8] = match action {
+                Action::Settings => b"g:did_load_ftplugin",
+                Action::Indent => b"g:did_indent_on",
+                _ => b"g:did_load_filetypes",
+            };
+            match on {
+                true => self.set_variable(known, Value::Number(1))?,
+                false => drop(self.forget_variable(known)),
+            }
             if !on {
                 self.events.list.retain(|auto| auto.action != action);
             } else if !self

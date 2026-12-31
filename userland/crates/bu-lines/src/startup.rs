@@ -224,6 +224,10 @@ impl Editor {
         self.starting = false;
         let plugins = plugins && self.flag("loadplugins");
         self.colors.brackets = plugins && self.variable(b"g:loaded_matchparen").is_none();
+        if self.colors.brackets {
+            // Vim's reference manual, matchparen: a plug-in that does the same asks for this.
+            self.set_variable(b"g:loaded_matchparen", crate::value::Value::Number(1))?;
+        }
         self.sources.clear();
         self.buffer.forget_changes();
         self.buffer.keep_form();

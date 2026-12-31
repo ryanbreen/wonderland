@@ -143,7 +143,8 @@ impl Editor {
                 match (name, &source.file, source.row) {
                     // Measured: the command of an event has no line, and its file is the one
                     // that has the command.
-                    (b"sfile>", ..) if self.sources.iter().any(|s| s.function) => self.trace(),
+                    (b"sfile>", None, _) if self.sources.iter().any(|s| s.function) => self.trace(),
+                    (b"sfile>", ..) if source.function => self.trace(),
                     (b"script>", ..) if source.function => {
                         let file = self.script.checked_sub(1);
                         let file = file.and_then(|at| self.scripts.get(at));

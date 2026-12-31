@@ -441,38 +441,42 @@ impl<'a> Reader<'a, '_> {
             }
             [b, ..] if b.is_ascii_alphabetic() || *b == b'_' || own_script(self.s) => {
                 let whole = self.s;
-                let mut name = Cow::Borrowed(name(&mut self.s));
-                if self.s.starts_with(b"{") {
-                    let mut text = name.to_vec();
-                    self.editor
-                        .fill_name(&mut text, &mut self.s, self.idle, self.out)?;
-                    name = Cow::Owned(text);
-                }
-                let called = std::mem::take(&mut self.called);
-                if after_blanks(self.s).starts_with(b"(") {
-                    self.s = after_blanks(self.s);
-                    if called && (name.starts_with(b"s:") || own_script(&name)) {
-                        // Measured: :call names the function as :function does.
-                        name = Cow::Owned(self.editor.function_name(&name));
-                    }
-                    let about = if called { &name[..] } else { whole };
-                    let given = self.arguments(about, Vec::new())?;
-                    match self.idle {
-                        true => Number(0),
-                        false => self.editor.call_named(&name, given, self.out)?,
-                    }
-                } else if self.idle {
-                    Number(0)
-                } else {
-                    match self.editor.variable_or_loaded(&name, self.out)? {
-                        Some(value) => value,
-                        None => return Err(self.blame(&name, UNDEFINED)),
-                    }
-                }
+                let name = Cow::Borrowed(name(&mut self.s));
+                self.named(name, whole)?
             }
             [] => return Err(NOTHING),
             _ => return Err(BAD_EXPRESSION),
         })
+    }
+    /// The variable or the call that starts with a name, of which this much was read.
+    fn named(&mut self, mut name: Cow<[u8]>, whole: &[u8]) -> Result<Value> {
+        if self.s.starts_with(b"{") {
+            let filled = name.to_mut();
+            self.editor
+                .fill_name(filled, &mut self.s, self.idle, self.out)?;
+        }
+        if name.is_empty() {
+            return Err(BAD_EXPRESSION);
+        }
+        let called = std::mem::take(&mut self.called);
+        if after_blanks(self.s).starts_with(b"(") {
+            self.s = after_blanks(self.s);
+            if called && (name.starts_with(b"s:") || own_script(&name)) {
+                // Measured: :call names the function as :function does.
+                name = Cow::Owned(self.editor.function_name(&name));
+            }
+            let about = if called { &name[..] } else { whole };
+            let given = self.arguments(about, Vec::new())?;
+            match self.idle {
+                true => Ok(Number(0)),
+                false => self.editor.call_named(&name, given, self.out),
+            }
+        } else if self.idle {
+            Ok(Number(0))
+        } else {
+            let value = self.editor.variable_or_loaded(&name, self.out)?;
+            value.ok_or_else(|| self.blame(&name, UNDEFINED))
+        }
     }
     /// The digits of a blob. Vim's reference manual, blob-literal: a dot can be between bytes.
     fn bytes(&mut self) -> Result<Vec<u8>> {
@@ -573,6 +577,18 @@ impl<'a> Reader<'a, '_> {
                 self.whole()?
             };
             if !self.next_is(b":") {
+                if !literal && items.is_empty() && self.next_is(b"}") {
+                    // Vim's reference manual, curly-braces-names: it is the start of a name.
+                    let mut name = if self.idle {
+                        b"x".to_vec()
+                    } else {
+                        key.text()?
+                    };
+                    let whole = [b"{", self.s].concat();
+                    self.editor
+                        .fill_name(&mut name, &mut self.s, self.idle, self.out)?;
+                    return self.named(name.into(), &whole);
+                }
                 let s = self.s;
                 return Err(self.blame(s, NO_DICT_COLON));
             }

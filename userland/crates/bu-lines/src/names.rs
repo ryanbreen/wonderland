@@ -316,11 +316,26 @@ impl Editor {
     /// A name with the changes that follow it, which start with colons.
     pub(crate) fn changed(&self, mut name: Vec<u8>, rest: &mut &[u8]) -> Result<(Vec<u8>, bool)> {
         let mut whole = name.clone();
-        let mut endings = 0;
+        let (mut endings, mut turn, mut cut) = (0, 0, false);
         while let [b':', kind, ..] = rest {
+            // Vim's reference manual, filename-modifiers, has their order. Measured: one that
+            // comes too late ends them, and after a :s they start again.
+            let own = match kind {
+                b'p' | b'~' | b'.' | b'h' => 0,
+                b't' => 1,
+                b'r' | b'e' => 2,
+                _ => turn,
+            };
+            if own < turn {
+                break;
+            }
+            turn = if matches!(kind, b's' | b'g') { 0 } else { own };
             name = match kind {
                 b'p' => absolute(&name),
-                b'h' => folder_of(&name).to_vec(),
+                b'h' => {
+                    cut = true;
+                    folder_of(&name).to_vec()
+                }
                 b't' => name[last_part(&name)..].to_vec(),
                 b'r' => without_ending(&name).to_vec(),
                 b'e' => {
@@ -331,11 +346,28 @@ impl Editor {
                     ending(&whole, endings).to_vec()
                 }
                 b'~' => match std::env::var_os("HOME") {
+                    Some(home) if !cut && !name.starts_with(b"~") => {
+                        let whole = absolute(&name);
+                        match under(&whole, home.as_bytes(), b"~/") {
+                            changed if changed != whole => changed,
+                            _ => name,
+                        }
+                    }
                     Some(home) => under(&name, home.as_bytes(), b"~/"),
                     None => name,
                 },
                 b'.' => match std::env::current_dir() {
-                    Ok(here) => under(&name, here.as_os_str().as_bytes(), b""),
+                    Ok(here) => {
+                        let here = here.as_os_str().as_bytes();
+                        let whole = match name.strip_prefix(b"~/") {
+                            Some(rest) => under_home(rest),
+                            None => name.clone(),
+                        };
+                        match under(&whole, here, b"") {
+                            changed if changed != whole => changed,
+                            _ => name,
+                        }
+                    }
                     Err(_) => name,
                 },
                 b'S' => {
@@ -449,6 +481,11 @@ pub(crate) fn is_address(name: &[u8]) -> bool {
     word > 0 && name[word..].starts_with(b"://")
 }
 
+/// A name in the user's folder.
+fn under_home(rest: &[u8]) -> Vec<u8> {
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    [home.as_bytes(), b"/", rest].concat()
+}
 /// A name with another start, if it is in a folder.
 pub(crate) fn under(name: &[u8], folder: &[u8], start: &[u8]) -> Vec<u8> {
     let inside = name.strip_prefix(folder);
