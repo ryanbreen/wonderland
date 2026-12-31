@@ -138,6 +138,7 @@ pub(crate) mod shared {
     pub const OPENAT2: usize = 437;
     pub const PIDFD_GETFD: usize = 438;
     pub const MOUNT_SETATTR: usize = 442;
+    pub const QUOTACTL_FD: usize = 443;
     pub const LANDLOCK_CREATE_RULESET: usize = 444;
     pub const LANDLOCK_ADD_RULE: usize = 445;
     pub const LANDLOCK_RESTRICT_SELF: usize = 446;

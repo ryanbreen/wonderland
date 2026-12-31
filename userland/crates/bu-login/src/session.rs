@@ -12,7 +12,7 @@
 //!    then fail.
 use bu_accounts::{master, parse, today, Account, Database, Result};
 use bu_sys::accounts::{class, session as sys};
-pub use bu_sys::accounts::session::{groups, real_uid, Secret};
+pub use bu_sys::accounts::session::{become_root, caller_uid, groups, real_uid, Secret};
 use std::{
     collections::BTreeMap,
     ffi::OsStr,
@@ -304,7 +304,7 @@ pub fn may_become(root: &Path, caller: u32, target: &str) -> bool {
 
 /// The real user's name for a log record, or the number when no account names it.
 pub fn caller_name(root: &Path) -> String {
-    let uid = real_uid();
+    let uid = caller_uid();
     account_by_uid(root, uid).map(|a| a.name).unwrap_or_else(|| uid.to_string())
 }
 
