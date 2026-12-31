@@ -8,12 +8,12 @@
     {
       "kind": "file",
       "path": "calls.vim",
-      "text": "vim9script\nset noswapfile\ndef Fib(n: number): number\n  return n < 2 ? n : Fib(n - 1) + Fib(n - 2)\nenddef\nsleep 300m\nsetline(1, 'calls')\nredraw\ng:n = Fib(60)\nsetline(1, 'not here')\n"
+      "text": "vim9script\nset noswapfile\ndef Fib(n: number): number\n  return n < 2 ? n : Fib(n - 1) + Fib(n - 2)\nenddef\nsetline(1, 'calls')\nsystem($'(sleep 1; kill -INT {getpid()}) > /dev/null 2>&1 &')\ng:n = Fib(60)\nsetline(1, 'not here')\n"
     },
     {
       "kind": "file",
       "path": "loops.vim",
-      "text": "vim9script\nset noswapfile\ndef Loops(): number\n  var s = 0\n  for a in range(1000)\n    for b in range(1000)\n      for c in range(1000)\n        s += c\n      endfor\n    endfor\n  endfor\n  return s\nenddef\nsleep 300m\nsetline(1, 'loops')\nredraw\ng:n = Loops()\nsetline(1, 'not here')\n"
+      "text": "vim9script\nset noswapfile\ndef Loops(): number\n  var s = 0\n  for a in range(1000)\n    for b in range(1000)\n      for c in range(1000)\n        s += c\n      endfor\n    endfor\n  endfor\n  return s\nenddef\nsetline(1, 'loops')\nsystem($'(sleep 1; kill -INT {getpid()}) > /dev/null 2>&1 &')\ng:n = Loops()\nsetline(1, 'not here')\n"
     }
   ]
 }
