@@ -16,6 +16,7 @@ mod damaged;
 mod dgst;
 mod digests;
 mod enc;
+mod errstr;
 mod ext;
 mod files;
 mod generate;
@@ -27,6 +28,7 @@ mod keytool;
 mod lists;
 mod mac;
 mod make;
+mod modules;
 mod names;
 mod ocsp;
 mod params;
@@ -42,6 +44,7 @@ mod s_time;
 mod session;
 mod speed;
 mod spkac;
+mod srp;
 mod store;
 mod text;
 mod tls;
@@ -77,7 +80,7 @@ fn help(usage: &str, about: &str, tables: &[&[args::Row]]) -> Result<()> {
 
 type Run = fn(&[OsString]) -> Result<()>;
 /// The commands, in the order of a list.
-const COMMANDS: [(&str, Run); 48] = [
+const COMMANDS: [(&str, Run); 53] = [
     ("asn1parse", asn1parse::main),
     ("ca", ca::main),
     ("ciphers", info::ciphers),
@@ -91,6 +94,9 @@ const COMMANDS: [(&str, Run); 48] = [
     ("ec", keytool::ec),
     ("ecparam", keytool::ecparam),
     ("enc", enc::main),
+    ("engine", modules::engine),
+    ("errstr", errstr::main),
+    ("fipsinstall", modules::fipsinstall),
     ("gendsa", params::gendsa),
     ("genpkey", keygen::genpkey),
     ("genrsa", keygen::genrsa),
@@ -118,9 +124,11 @@ const COMMANDS: [(&str, Run); 48] = [
     ("s_server", s_server::main),
     ("s_time", s_time::main),
     ("sess_id", session::main),
+    ("skeyutl", modules::skeyutl),
     ("smime", cms::smime),
     ("speed", speed::main),
     ("spkac", spkac::main),
+    ("srp", srp::main),
     ("storeutl", store::main),
     ("ts", ts::main),
     ("verify", verify::main),
@@ -128,7 +136,7 @@ const COMMANDS: [(&str, Run); 48] = [
     ("x509", x509::main),
 ];
 /// Those of the original that are missing here.
-const MISSING: [&str; 6] = ["cmp", "engine", "errstr", "fipsinstall", "skeyutl", "srp"];
+const MISSING: [&str; 1] = ["cmp"];
 
 pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = args.skip(1).collect();

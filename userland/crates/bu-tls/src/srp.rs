@@ -6,44 +6,37 @@ use super::client::Login;
 use super::fixture::bytes;
 use super::*;
 
-/// The groups of RFC 5054 appendix A, by the SHA-256 hash of the prime N, and
-/// the generator g. Another one can be a trap (section 2.5.3).
-const GROUPS: [(&str, u8); 7] = [
-    (
-        "494b6a801b379f37c9ee25d5db7cd70ffcfe53d01b7c9e4470eaca46bda24b39",
-        2,
-    ),
-    (
-        "72af4a20e501a893b7dc85f4efac51845ab21c102d1e73f7000ec662df7e2069",
-        2,
-    ),
-    (
-        "91b71d6b40d439954568d412e883de5186f9381e25aef36e7a4607722f7e15ca",
-        2,
-    ),
-    (
-        "48cf8b092fbce4359d9871abf74f98e25b6163379eaa15cd9087e800c6d1c55c",
-        5,
-    ),
-    (
-        "4ee95187682bcb230ad26a95205f6920e84708f6251b3894329b09ec23919e33",
-        5,
-    ),
-    (
-        "d1bfe6d0925ce7e4da262b62861514a7755e35831e429f343e7b864848657efd",
-        5,
-    ),
-    (
-        "39ab4feab950a3128fb71accb9fc3965d857012e081998a85996e3ea8b3c3bcf",
-        19,
-    ),
+/// The primes N of the first three groups of RFC 5054 appendix A, with 1024, 1536, and 2048 bits.
+const PRIMES: [&str; 3] = [
+    "eeaf0ab9adb38dd69c33f80afa8fc5e86072618775ff3c0b9ea2314c9c256576d674df7496ea81d3383b4813d692c6e0e0d5d8e250b98be48e495c1d6089dad15dc7d7b46154d6b6ce8ef4ad69b15d4982559b297bcf1885c529f566660e57ec68edbc3c05726cc02fd4cbf4976eaa9afd5138fe8376435b9fc61d2fc0eb06e3",
+    "9def3cafb939277ab1f12a8617a47bbbdba51df499ac4c80beeea9614b19cc4d5f4f5f556e27cbde51c6a94be4607a291558903ba0d0f84380b655bb9a22e8dcdf028a7cec67f0d08134b1c8b97989149b609e0be3bab63d47548381dbc5b1fc764e3f4b53dd9da1158bfd3e2b9c8cf56edf019539349627db2fd53d24b7c48665772e437d6c7f8ce442734af7ccb7ae837c264ae3a9beb87f8a2fe9b8b5292e5a021fff5e91479e8ce7a28c2442c6f315180f93499a234dcf76e3fed135f9bb",
+    "ac6bdb41324a9a9bf166de5e1389582faf72b6651987ee07fc3192943db56050a37329cbb4a099ed8193e0757767a13dd52312ab4b03310dcd7f48a9da04fd50e8083969edb767b0cf6095179a163ab3661a05fbd5faaae82918a9962f0b93b855f97993ec975eeaa80d740adbf4ff747359d041d5c33ea71d281e446b14773bca97b43a23fb801676bd207a436c6481f1d2b9078717461a5b9d32e688f87748544523b524b0d57d5ea77a2775d2ecfa032cfbdbf52fb3786160279004e57ae6af874e7303ce53299ccc041c7bc308d82a5698f3a8d0c38271ae35f8e9dbfbb694b5c803d89f7ae435de236d525f54759b65e372fcd68ef20fa7111f9e4aff73",
 ];
+/// The prime N and the generator g of the group with this many bits. The larger ones have the
+/// primes of RFC 3526.
+fn group(bits: usize) -> Option<(Vec<u8>, u8)> {
+    let own = |at: usize| {
+        let digits = PRIMES[at].as_bytes().chunks(2);
+        digits.map(|own| own.iter().fold(0, |n, b| n << 4 | (b & 15) + (b >> 6) * 9)).collect()
+    };
+    Some(match bits {
+        1024 => (own(0), 2),
+        1536 => (own(1), 2),
+        2048 => (own(2), 2),
+        3072 | 4096 | 6144 => (dh::older_prime(bits), 5),
+        8192 => (dh::older_prime(bits), 19),
+        _ => return None,
+    })
+}
+/// Whether a group is one of these. Another one can be a trap (section 2.5.3).
 fn known(prime: &[u8], base: &[u8]) -> bool {
-    let hash: String = hash(256, prime)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    GROUPS.iter().any(|(own, g)| *own == hash && base == [*g])
+    group(8 * prime.len()).is_some_and(|own| own.0 == prime && base == [own.1])
+}
+/// What a server keeps in the place of a password, v = g ^ x (section 2.4), as long as the prime of
+/// the group with this many bits. It is none where there is no such group.
+pub fn verifier(bits: usize, salt: &[u8], login: Login) -> Option<Vec<u8>> {
+    let (prime, base) = group(bits)?;
+    Some(dh::power(&prime, &[base], &private(salt, login)))
 }
 
 /// What the server sends: N, g, the salt, and its public value B.

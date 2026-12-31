@@ -21,7 +21,7 @@ pub(crate) fn prime(bits: usize) -> Vec<u8> {
 }
 /// The prime of RFC 3526 with this many bits, or that of RFC 2409 section 6.2. The number pi fills
 /// it.
-pub(crate) fn older_prime(bits: usize) -> Vec<u8> {
+pub fn older_prime(bits: usize) -> Vec<u8> {
     let add = match bits {
         1024 => 129_093,
         1536 => 741_804,

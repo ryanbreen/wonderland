@@ -3043,6 +3043,166 @@ The same for the older kind of modules.
 .TP
 .B \-disabled
 What is not here.
+.SS "engine"
+.B "openssl engine [NAME]... [OPTION]... [NAME]..."
+.PP
+Show the engines, which are modules of an older kind. None can be loaded here, so there is only
+"dynamic", which stands for those.
+.PP
+Any other name fails, since there is nothing to load.
+.TP
+.B \-v
+The names of its commands.
+.TP
+.B \-vv
+What each does too.
+.TP
+.B \-vvv
+What each takes too.
+.TP
+.B \-vvvv
+The same.
+.TP
+.B \-c
+What it can do: nothing.
+.TP
+.B \-t
+Whether it can be used: no.
+.TP
+.B \-tt
+The same.
+.TP
+.B "\-pre NAME:VALUE"
+Give it this command.
+.TP
+.B "\-post NAME:VALUE"
+Nothing, since nothing is loaded.
+.SS "errstr"
+.B "openssl errstr NUMBER..."
+.PP
+Say what the numbers of errors mean, which are the digits behind "error:".
+.PP
+The numbers are those of the original, version 3.5. No message here has one, so this is for those in the
+messages of other programs.
+.SS "fipsinstall"
+.B "openssl fipsinstall \-module FILE [OPTION]..."
+.PP
+Check the settings of a module that was examined for FIPS 140. No such module can be loaded here, so
+none can be tested or set up either.
+.PP
+With \-verify it computes the code of the file, and compares it with the one in the settings. The key of
+that code has to be in \-macopt, as in hexkey:DIGITS. Anything else fails with a message.
+.TP
+.B "\-module FILE"
+The file of the module.
+.TP
+.B \-verify
+Check that the settings are those of this file.
+.TP
+.B "\-in FILE"
+The settings, for \-verify.
+.TP
+.B "\-out FILE"
+Where the settings of a module would go.
+.TP
+.B "\-section_name NAME"
+Their section, which is fips_sect else.
+.TP
+.B "\-provider_name NAME"
+What they call the module.
+.TP
+.B "\-mac_name NAME"
+The code over the file, which is HMAC else.
+.TP
+.B "\-macopt NAME:VALUE"
+What mac(1) takes, such as hexkey.
+.TP
+.B "\-config FILE"
+Test whether a module comes with these settings.
+.TP
+.B \-noout
+Write no settings.
+.TP
+.B \-quiet
+Write no verdict either.
+.TP
+.B \-pedantic
+The settings that are the strictest.
+.TP
+.B "\-corrupt_desc NAME"
+A test that shall fail.
+.TP
+.B "\-corrupt_type NAME"
+The tests that shall fail.
+.SS "skeyutl"
+.B "openssl skeyutl [OPTION]..."
+.PP
+Make a secret key that a module keeps and never shows. There is no such module here, so no key can be
+made: rand makes one that you keep.
+.PP
+It looks at its options, and then fails with a message.
+.TP
+.B \-genkey
+Make a key.
+.TP
+.B "\-skeymgmt NAME"
+Who is to keep it.
+.TP
+.B "\-cipher CIPHER"
+The cipher that the key is for.
+.TP
+.B "\-skeyopt NAME:VALUE"
+What the keeper has to know.
+.SS "srp"
+.B "openssl srp [OPTION]... [NAME]..."
+.PP
+Keep the file of the names that may log in by a password over TLS (RFC 5054). It has a number for each
+password, and no password.
+.PP
+The file has a line for each name, with a verifier in the place of the password (RFC 5054). Who has the
+file can try passwords against it, so what it replaces and its copy are never readable by everybody. It
+has to be there, and an empty one will do. A name that is deleted stays in it with the mark R, and
+counts again after \-add.
+.PP
+The new file goes in with a new name, and the old one stays beside it with .old at its end. One run at a
+time changes it. Without \-srpvfile, the settings name the file, as srpvfile in the section that
+default_srp in the section srp names. A password has 4 to 1023 characters.
+.TP
+.B \-add
+Add names, or let those count again.
+.TP
+.B \-modify
+Give names another password.
+.TP
+.B \-delete
+Let names count no more.
+.TP
+.B \-list
+Show the names.
+.TP
+.B "\-srpvfile FILE"
+The file of the names.
+.TP
+.B "\-config FILE"
+Settings that say which file it is.
+.TP
+.B "\-name SECTION"
+Their section.
+.TP
+.B "\-gn BITS"
+The group of a new name: 1024, 1536, 2048, 3072, 4096, 6144, or 8192, which it is else.
+.TP
+.B "\-userinfo TEXT"
+A note about the name.
+.TP
+.B "\-passin SOURCE"
+The password up to now.
+.TP
+.B "\-passout SOURCE"
+The new password.
+.TP
+.B \-verbose
+Say what is done.
 .SS "version"
 .B "openssl version [OPTION]..."
 .PP
@@ -3213,7 +3373,7 @@ Nothing, since issuers are always checked.
 .B \-check_ss_sig
 Look at the signature of a certificate that vouches for itself too. It proves nothing about who made it.
 .SS "TLS"
-For s_client and s_server.
+For s_client, s_server, and s_time.
 .TP
 .B \-tls1
 TLS 1.0 alone, which needs @SECLEVEL=0 in the list of \-cipher.
@@ -3352,7 +3512,15 @@ has no
 and
 .BR \-verbose .
 .IP \(bu 2
-These commands are missing: cmp, engine, errstr, fipsinstall, skeyutl, and srp.
+The command cmp is missing.
+.IP \(bu 2
+Nothing can be loaded, so
+.B engine
+shows nothing but its own name,
+.B fipsinstall
+only checks the code of a file, and
+.B skeyutl
+makes no key.
 .IP \(bu 2
 There are no SM2 keys, and no other curves, such as secp256k1.
 .IP \(bu 2
@@ -3397,7 +3565,7 @@ are refused by every command.
 .B s_client
 asks for no OCSP answer
 .RB ( \-status ),
-goes through no proxy, and has no DTLS, QUIC, or keys that both sides know. Of the commands that a line
+goes through no proxy, and has no DTLS, QUIC, logins by SRP, or keys that both sides know. Of the commands that a line
 can begin with, it has Q alone. It does not show the secrets of the session, which
 .B sess_id
 does for a file of

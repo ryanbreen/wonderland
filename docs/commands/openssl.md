@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [773 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 731 of its [796 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > **What's missing:** `cmp`, `engine`, `errstr`, `fipsinstall`, `s_time`, `sess_id`, `skeyutl`, and `srp`. Keys for SM2, keys for RSA-PSS alone, and connections that use ML-DSA. [Limits](#limits) has more.
@@ -3078,6 +3078,165 @@ The lists of algorithms have those that are here, in the layout and under the na
 - **`-disabled`**\
   What is not here.
 
+### engine
+
+`openssl engine [NAME]... [OPTION]... [NAME]...`
+
+Show the engines, which are modules of an older kind. None can be loaded here, so there is only "dynamic", which stands for those.
+
+Any other name fails, since there is nothing to load.
+
+- **`-v`**\
+  The names of its commands.
+
+- **`-vv`**\
+  What each does too.
+
+- **`-vvv`**\
+  What each takes too.
+
+- **`-vvvv`**\
+  The same.
+
+- **`-c`**\
+  What it can do: nothing.
+
+- **`-t`**\
+  Whether it can be used: no.
+
+- **`-tt`**\
+  The same.
+
+- **`-pre NAME:VALUE`**\
+  Give it this command.
+
+- **`-post NAME:VALUE`**\
+  Nothing, since nothing is loaded.
+
+### errstr
+
+`openssl errstr NUMBER...`
+
+Say what the numbers of errors mean, which are the digits behind "error:".
+
+The numbers are those of the original, version 3.5. No message here has one, so this is for those in the messages of other programs.
+
+### fipsinstall
+
+`openssl fipsinstall -module FILE [OPTION]...`
+
+Check the settings of a module that was examined for FIPS 140. No such module can be loaded here, so none can be tested or set up either.
+
+With `-verify` it computes the code of the file, and compares it with the one in the settings. The key of that code has to be in `-macopt`, as in hexkey:DIGITS. Anything else fails with a message.
+
+- **`-module FILE`**\
+  The file of the module.
+
+- **`-verify`**\
+  Check that the settings are those of this file.
+
+- **`-in FILE`**\
+  The settings, for `-verify`.
+
+- **`-out FILE`**\
+  Where the settings of a module would go.
+
+- **`-section_name NAME`**\
+  Their section, which is `fips_sect` else.
+
+- **`-provider_name NAME`**\
+  What they call the module.
+
+- **`-mac_name NAME`**\
+  The code over the file, which is HMAC else.
+
+- **`-macopt NAME:VALUE`**\
+  What mac(1) takes, such as hexkey.
+
+- **`-config FILE`**\
+  Test whether a module comes with these settings.
+
+- **`-noout`**\
+  Write no settings.
+
+- **`-quiet`**\
+  Write no verdict either.
+
+- **`-pedantic`**\
+  The settings that are the strictest.
+
+- **`-corrupt_desc NAME`**\
+  A test that shall fail.
+
+- **`-corrupt_type NAME`**\
+  The tests that shall fail.
+
+### skeyutl
+
+`openssl skeyutl [OPTION]...`
+
+Make a secret key that a module keeps and never shows. There is no such module here, so no key can be made: rand makes one that you keep.
+
+It looks at its options, and then fails with a message.
+
+- **`-genkey`**\
+  Make a key.
+
+- **`-skeymgmt NAME`**\
+  Who is to keep it.
+
+- **`-cipher CIPHER`**\
+  The cipher that the key is for.
+
+- **`-skeyopt NAME:VALUE`**\
+  What the keeper has to know.
+
+### srp
+
+`openssl srp [OPTION]... [NAME]...`
+
+Keep the file of the names that may log in by a password over TLS (RFC 5054). It has a number for each password, and no password.
+
+The file has a line for each name, with a verifier in the place of the password (RFC 5054). Who has the file can try passwords against it, so what it replaces and its copy are never readable by everybody. It has to be there, and an empty one will do. A name that is deleted stays in it with the mark R, and counts again after `-add`.
+
+The new file goes in with a new name, and the old one stays beside it with `.old` at its end. One run at a time changes it. Without `-srpvfile`, the settings name the file, as srpvfile in the section that `default_srp` in the section srp names. A password has 4 to 1023 characters.
+
+- **`-add`**\
+  Add names, or let those count again.
+
+- **`-modify`**\
+  Give names another password.
+
+- **`-delete`**\
+  Let names count no more.
+
+- **`-list`**\
+  Show the names.
+
+- **`-srpvfile FILE`**\
+  The file of the names.
+
+- **`-config FILE`**\
+  Settings that say which file it is.
+
+- **`-name SECTION`**\
+  Their section.
+
+- **`-gn BITS`**\
+  The group of a new name: 1024, 1536, 2048, 3072, 4096, 6144, or 8192, which it is else.
+
+- **`-userinfo TEXT`**\
+  A note about the name.
+
+- **`-passin SOURCE`**\
+  The password up to now.
+
+- **`-passout SOURCE`**\
+  The new password.
+
+- **`-verbose`**\
+  Say what is done.
+
 ### version
 
 `openssl version [OPTION]...`
@@ -3255,7 +3414,7 @@ For cms, ocsp, `s_client`, smime, ts, and verify.
 
 ### TLS
 
-For `s_client` and `s_server`.
+For `s_client`, `s_server`, and `s_time`.
 
 - **`-tls1`**\
   TLS 1.0 alone, which needs `@SECLEVEL=0` in the list of `-cipher`.
@@ -3354,7 +3513,8 @@ subjectAltName = DNS:www.example.com, IP:192.0.2.7
 What is not here is refused with a line that says so, and never passed over.
 
 - `list` has no `-encoders`, `-decoders`, `-options`, and `-verbose`.
-- These commands are missing: cmp, engine, errstr, fipsinstall, skeyutl, and srp.
+- The command cmp is missing.
+- Nothing can be loaded, so `engine` shows nothing but its own name, `fipsinstall` only checks the code of a file, and `skeyutl` makes no key.
 - There are no SM2 keys, and no other curves, such as secp256k1.
 - Of the digests, MD4, MDC2, and Whirlpool are missing, and of the ciphers single DES, RC2, RC4, Blowfish, CAST5, SEED, ARIA, and SM4. RSA, DSA, and EC keys sign with none of SHA-3, SM3, BLAKE2, and the short forms of SHA-512.
 - `cms` and `smime` encrypt for RSA and EC certificates, and no others. A key for Ed25519, Ed448, or ML-DSA signs with `cms` alone, and only with `-md` and with attributes. They hold a message in memory, which can have 2 GiB.
@@ -3363,7 +3523,7 @@ What is not here is refused with a line that says so, and never passed over.
 - `speed` has no `-primes`, `-mb`, and `-config`, and times nothing that is missing here.
 - A message about an option whose value can be a secret leaves the value out.
 - `-engine`, `-provider`, `-propquery`, and `-rand` are refused by every command.
-- `s_client` asks for no OCSP answer (`-status`), goes through no proxy, and has no DTLS, QUIC, or keys that both sides know. Of the commands that a line can begin with, it has Q alone. It does not show the secrets of the session, which `sess_id` does for a file of `-sess_out`.
+- `s_client` asks for no OCSP answer (`-status`), goes through no proxy, and has no DTLS, QUIC, logins by SRP, or keys that both sides know. Of the commands that a line can begin with, it has Q alone. It does not show the secrets of the session, which `sess_id` does for a file of `-sess_out`.
 - `s_server` speaks TLS 1.2 and 1.3 alone.
 - Nothing follows policies through a chain. An authority whose critical extension asks for a policy (policyConstraints or inhibitAnyPolicy) is refused.
 - No more than 48 signatures are tried to find the authorities of a chain.

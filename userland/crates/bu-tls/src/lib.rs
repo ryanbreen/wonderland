@@ -33,7 +33,7 @@ pub mod quic;
 mod record;
 pub mod server;
 mod session;
-mod srp;
+pub mod srp;
 mod wait;
 /// For programs that show, make, and examine certificates, and not only trust them.
 pub mod x509 {

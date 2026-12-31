@@ -588,8 +588,8 @@ impl Office<'_> {
             "unique_subject = {}\n",
             if book.unique { "yes" } else { "no" }
         );
-        replaced(outs, &path, &book.text())?;
-        replaced(outs, &attributes, &rule)
+        replaced(outs, &path, book.text().as_bytes(), false)?;
+        replaced(outs, &attributes, rule.as_bytes(), false)
     }
     /// Mark what has ended.
     fn expire(&self, book: &mut Book) -> Result<()> {
@@ -826,7 +826,8 @@ impl Office<'_> {
             replaced(
                 &mut outs,
                 &path,
-                &format!("{}\n", text::capitals(&after(&number), "")),
+                format!("{}\n", text::capitals(&after(&number), "")).as_bytes(),
+                false,
             )?;
             // The next number is safe before anyone sees a list with this one.
             outs.then();
@@ -962,7 +963,8 @@ impl Office<'_> {
         replaced(
             &mut outs,
             &path,
-            &format!("{}\n", text::capitals(&serial, "")),
+            format!("{}\n", text::capitals(&serial, "")).as_bytes(),
+            false,
         )?;
         outs.then();
         self.save(book, &mut outs)?;
@@ -1501,15 +1503,21 @@ fn beside(path: &Path, end: &str) -> PathBuf {
     own.push(end);
     own.into()
 }
-/// New content for a file, whose old content goes into one beside it.
-fn replaced(outs: &mut Outs, path: &Path, text: &str) -> Result<()> {
+/// New content for a file, whose old content goes into one beside it. New files with what is
+/// private are for their owner alone.
+pub fn replaced(outs: &mut Outs, path: &Path, text: &[u8], private: bool) -> Result<()> {
+    let mut put = |path: &Path, text: &[u8]| {
+        let at = outs.whole(path)?;
+        match private {
+            true => outs[at].secret(text),
+            false => outs[at].add(text),
+        }
+        Ok(())
+    };
     if let Ok(old) = files::read(Some(path.as_os_str())) {
-        let at = outs.whole(&beside(path, ".old"))?;
-        outs[at].add(old);
+        put(&beside(path, ".old"), &old)?;
     }
-    let at = outs.whole(path)?;
-    outs[at].add(text);
-    Ok(())
+    put(path, text)
 }
 /// Whether the answer on standard input is yes.
 fn agreed() -> bool {

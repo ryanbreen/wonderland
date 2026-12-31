@@ -771,3 +771,26 @@ list-rest	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d38
 list-public	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -public-key-methods -select DSA -public-key-algorithms	manual: the lists of the reference without what is not here, and without the name of its makers	openssl 3.5.10-1~deb13u1
 list-here	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -providers -disabled -random-generators -random-instances -tls1_2 -tls-groups -tls-signature-algorithms	manual: the lists of the reference without what is not here, and without the name of its makers	openssl 3.5.10-1~deb13u1
 list-digest-names	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl list -digest-algorithms	manual: the lists of the reference without what is not here, and without the name of its makers	openssl 3.5.10-1~deb13u1
+errstr	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+errstr-parts	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+errstr-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+engine	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+engine-commands	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl engine -v -c -t -pre ID:x -pre LIST_ADD:3x -post LOAD dynamic	manual: the reference writes the same, and with it a line that names a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+engine-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl engine -vv dynamic nosuch	manual: the status is the reference's; the messages, and the words for what each command does, are ours	openssl 3.5.10-1~deb13u1
+fips-verify	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+fips-verify-other	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+fips-install	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl fipsinstall -module in -out new.cnf	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+fips-install-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl fipsinstall -module nosuch.so -out new.cnf	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+skeyutl	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl skeyutl -genkey -skeymgmt AES	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+skeyutl-none	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl skeyutl	manual: the status is the reference's; the message is ours	openssl 3.5.10-1~deb13u1
+srp-list	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-list-names	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-other-section	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl srp -config srp.cnf -name other -list	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
+srp-again	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl srp -srpvfile v.txt -add cat	manual: the reference writes the same, and a file that everybody may read keeps that right; ours takes it away	openssl 3.5.10-1~deb13u1
+srp-delete	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl srp -config srp.cnf -name mine -delete ann nosuch cat	manual: the reference writes the same, and a file that everybody may read keeps that right; ours takes it away	openssl 3.5.10-1~deb13u1
+srp-other-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-short-password	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 /usr/bin/openssl srp -srpvfile v.txt -add -passout pass:abc eve	manual: the status is the reference's; the message is ours, and so is that the file stays as it is	openssl 3.5.10-1~deb13u1
+srp-broken	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-two	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-nothing	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
+srp-many	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
