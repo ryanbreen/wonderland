@@ -257,7 +257,20 @@ fn mount(path: &Path, write: bool) -> Result<Image, String> {
             errno::reason(&e)
         ))
     })?;
-    Ok(Image(()))
+    let image = Image(());
+    // A kernel can mount what it only knows to read, as Breenix does with a journal of ext4.
+    if write && !is_writable().map_err(wrong)? {
+        let why = format!("this system can only read its {}", part.kind);
+        return Err(failed(&why));
+    }
+    Ok(image)
+}
+
+fn is_writable() -> io::Result<bool> {
+    let mounts = bu_mount::mounts()?;
+    let own = mounts.iter().rfind(|mount| mount.target == PLACE);
+    let read_only = |options: &OsStr| options.as_bytes().split(|b| *b == b',').any(|o| o == b"ro");
+    Ok(own.is_some_and(|own| !read_only(&own.options) && !read_only(&own.super_options)))
 }
 
 #[cfg(test)]

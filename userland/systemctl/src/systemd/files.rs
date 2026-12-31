@@ -59,6 +59,26 @@ const TARGETS: [&str; 35] = [
     "exit",
 ];
 
+/// Other names that init has for some of them.
+const OTHERS: [&str; 9] = [
+    "default",
+    "runlevel0",
+    "runlevel1",
+    "runlevel2",
+    "runlevel3",
+    "runlevel4",
+    "runlevel5",
+    "runlevel6",
+    "ctrl-alt-del",
+];
+/// The one that it starts when nobody has set another.
+const DEFAULT: &str = "graphical.target";
+
+/// Whether the files are those of a Breenix below --root.
+fn is_breenix(o: &Options) -> bool {
+    o.root().is_some_and(System::is_below)
+}
+
 /// The services in the table of the Breenix below --root, whose init has them and no file of the
 /// same name. Another system has none.
 fn in_table(o: &Options) -> Did<System> {
@@ -663,6 +683,9 @@ fn default(o: &Options) -> Did<u8> {
         let units = units(o, "get default target")?;
         match units.default() {
             Ok(name) => name.to_string(),
+            Err(Problem::Missing(name)) if name == "default.target" && is_breenix(o) => {
+                DEFAULT.into()
+            }
             Err(Problem::Missing(_)) => return fail(format!("{what}: No such file or directory")),
             Err(e) => return fail(format!("{what}: {}", shown(&e))),
         }
@@ -730,7 +753,12 @@ fn are_enabled(o: &Options, words: &[&str]) -> Did<u8> {
                     None => Err(Problem::Argument),
                 };
                 notes(units);
+                let other = |name: &str| {
+                    let name = name.strip_suffix(".target");
+                    name.is_some_and(|name| OTHERS.contains(&name)) && is_breenix(o)
+                };
                 match state {
+                    Ok(State::NotFound) if other(name) => State::Alias.name().to_owned(),
                     Ok(state) => state.name().to_owned(),
                     Err(e) => return failed(name, &e),
                 }

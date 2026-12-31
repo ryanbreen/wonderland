@@ -227,7 +227,7 @@ This is about Breenix. A line that a service prints has no level, and counts as 
 
 With systemd, nothing here makes or checks the seals of files, so `--setup-keys` and `--verify-key` are refused, because the published format of the files leaves out how the keys are made. `--verify` checks without a key that the seals are all there and in their order.
 
-`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected.
+`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. Breenix can only read an ext4 with a journal, and `--vacuum-*` are refused there.
 
 On Breenix, `-x` is refused, because there is no catalog of explanations. So are namespaces and the format short-delta. [syslogd(8)](syslogd.md) keeps the journal at no more than 64 MiB by itself.
 

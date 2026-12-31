@@ -127,7 +127,13 @@ impl Units {
         }
         let alias = matches!(own, Some((Entry::Inside(_), ..))) && name.instance().is_none();
         let found = match self.find(name, false) {
-            Err(Problem::Missing(_)) => return Ok(State::NotFound),
+            Err(Problem::Missing(name)) => {
+                return Ok(match self.also.contains(&name) {
+                    true if alias => State::Alias,
+                    true => State::Static,
+                    false => State::NotFound,
+                });
+            }
             Err(Problem::Masked(_)) if alias => return Ok(State::Alias),
             Err(Problem::Masked(_)) => return Ok(State::Masked),
             found => found?,

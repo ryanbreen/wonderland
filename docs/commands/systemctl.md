@@ -11,7 +11,7 @@ Compared with **systemd 257.13**, the version in Debian 13, in 104 of its [105 t
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Commands that show](#commands-that-show) · [Commands that change](#commands-that-change) · [Commands for unit files](#commands-for-unit-files) · [Commands for the manager](#commands-for-the-manager) · [Commands for the system](#commands-for-the-system) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Commands that show](#commands-that-show) · [Commands that change](#commands-that-change) · [Commands for unit files](#commands-for-unit-files) · [Commands for the manager](#commands-for-the-manager) · [Commands for the system](#commands-for-the-system) · [Environment](#environment) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -158,16 +158,6 @@ NAME is a unit, as cron.service or home.mount. A name without a type is a servic
 
 - **`-h`**, **`--help`**, **`--version`**\
   Show the options, or the version. `--help` has the words of the system that it runs on.
-
-## Limits
-
-`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. When a container is asked, status leaves out the names of its processes, and list-unit-files what the vendor would have the units do.
-
-Where the service manager makes the links, it decides by itself which of them it replaces.
-
-On Breenix a unit has no control group and no figures of its memory, and a service of the table also no description, and no dependencies but the services, the network, and the random numbers that it waits for. Those lines and properties are left out.
-
-An init of Breenix without `/run/breenix/units.sock` has only the services of its table. What needs a unit file is refused there.
 
 ## Commands that show
 
@@ -323,6 +313,16 @@ The other end of the system's bus has to be root, or the account messagebus or d
 
 - **`75`**\
   On Breenix, init is busy or does not answer. The state of a unit is then unknown.
+
+## Limits
+
+`--image` mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is `--image-policy`, because nothing here checks how an image is protected. Breenix can only read an ext4 with a journal, and a command that would change something there is refused. When a container is asked, status leaves out the names of its processes, and list-unit-files what the vendor would have the units do.
+
+Where the service manager makes the links, it decides by itself which of them it replaces.
+
+On Breenix a unit has no control group and no figures of its memory, and a service of the table also no description, and no dependencies but the services, the network, and the random numbers that it waits for. Those lines and properties are left out.
+
+An init of Breenix without `/run/breenix/units.sock` has only the services of its table. What needs a unit file is refused there.
 
 ## Where it works
 

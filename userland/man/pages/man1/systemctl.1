@@ -267,7 +267,7 @@ There is no such unit to start, stop, restart, or reload.
 .B 75
 On Breenix, init is busy or does not answer. The state of a unit is then unknown.
 .SH LIMITS
-\-\-image mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is \-\-image\-policy, because nothing here checks how an image is protected. When a container is asked, status leaves out the names of its processes, and list\-unit\-files what the vendor would have the units do.
+\-\-image mounts the root alone, and no other partition of the image. One that is encrypted is refused, and so is \-\-image\-policy, because nothing here checks how an image is protected. Breenix can only read an ext4 with a journal, and a command that would change something there is refused. When a container is asked, status leaves out the names of its processes, and list\-unit\-files what the vendor would have the units do.
 .PP
 Where the service manager makes the links, it decides by itself which of them it replaces.
 .PP

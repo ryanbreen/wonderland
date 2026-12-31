@@ -369,6 +369,13 @@ fn units_can_be_there_without_a_file() {
     assert!(units.enable(&web, how).changes.is_empty());
     assert_eq!(units.set_default("own.target").changes.len(), 1);
     assert_eq!(units.default().unwrap(), name("own.target"));
+    for (text, state) in [
+        ("own.target", State::Static),
+        ("default.target", State::Alias),
+        ("other.target", State::NotFound),
+    ] {
+        assert_eq!(units.state(&name(text)).unwrap(), state, "{text}");
+    }
     let links = units.links_to(&name("web.service"), how);
     assert_eq!(
         links,
