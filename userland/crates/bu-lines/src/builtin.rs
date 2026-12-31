@@ -63,16 +63,30 @@ pub(crate) fn path_of(name: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(name))
 }
 /// The lines that a value makes in the buffer.
-fn lines_laid(value: &Value) -> Result<Vec<Vec<u8>>> {
-    match value {
-        Value::List(list) => {
-            let items = list.items.borrow();
-            let lines = items.iter().map(Value::laid).collect::<Result<Vec<_>>>()?;
-            crate::memory::takes(lines.iter().map(Vec::len).sum::<usize>().max(lines.len()));
-            Ok(lines)
+fn lines_laid(value: &Value) -> Result<Vec<Line>> {
+    let Value::List(list) = value else {
+        return Ok(vec![one_line(value.laid()?)]);
+    };
+    // Each has the bytes of them all, as the lines of a file do.
+    let items = list.items.borrow();
+    let mut all = Vec::new();
+    for item in items.iter() {
+        let from = all.len();
+        match item {
+            Text(text) => all.extend_from_slice(text),
+            item => all.extend(item.laid()?),
         }
-        value => Ok(vec![value.laid()?]),
+        if bu_bytes::find_byte(&all[from..], b'\n').is_some() {
+            for byte in all[from..].iter_mut().filter(|byte| **byte == b'\n') {
+                *byte = 0;
+            }
+        }
+        all.push(b'\n');
     }
+    crate::memory::takes(all.len());
+    let mut lines = Vec::with_capacity(items.len());
+    lines.extend(Line::lines(all));
+    Ok(lines)
 }
 /// The lines of something that is a text or a list of texts.
 fn lines_in(value: &Value) -> Result<Vec<Vec<u8>>> {
@@ -1024,13 +1038,16 @@ impl Editor {
         self.went = None;
     }
     /// Change the text, and leave the cursor in its line.
-    fn change(&mut self, at: usize, remove: usize, lines: Vec<Vec<u8>>) -> Result<()> {
+    fn change(&mut self, at: usize, remove: usize, lines: Vec<Line>) -> Result<()> {
         self.modifiable()?;
-        let lines = lines.into_iter().map(one_line).collect();
         let (dot, col) = (self.buffer.dot.max(1), self.cursor);
         let id = self.buffer.line_id(dot);
+        let near = match at < dot {
+            true => (dot + lines.len()).saturating_sub(remove),
+            false => dot,
+        };
         self.buffer.replace_each(at, remove, lines);
-        let there = id.and_then(|id| self.buffer.position(id));
+        let there = id.and_then(|id| self.buffer.position_near(id, near));
         self.stand_at(there.unwrap_or(dot), col);
         Ok(())
     }
@@ -1286,9 +1303,7 @@ impl Editor {
                 if row == 0 || row > self.buffer.len() + 1 {
                     return Ok(Some(Number(-1)));
                 }
-                let length =
-                    |row| self.buffer.line(row).unwrap_or_default().len() + self.buffer.end();
-                number((1..row).map(length).sum::<usize>() + 1)
+                number(self.buffer.bytes_before(row) + 1)
             }
             b"strwidth" => number(given[0].text()?.units().map(cells_alone).sum()),
             b"strdisplaywidth" => {

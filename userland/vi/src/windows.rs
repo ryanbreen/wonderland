@@ -1384,10 +1384,6 @@ impl Visual {
         let empty = line.is_empty() && !self.inserting;
         let (row, column) = ruler.place;
         let lines = editor.buffer.len();
-        let before = |lines: usize| -> usize {
-            let end = editor.buffer.end();
-            (1..=lines).map(|row| self.line(row).len() + end).sum()
-        };
         let text = match key {
             b'f' => return Value::Text(name(false)),
             b'F' => return Value::Text(name(true)),
@@ -1424,7 +1420,7 @@ impl Visual {
             b'p' => return Value::Number(100 * row / lines.max(1)),
             b'b' | b'B' => return Value::Number(code),
             b'o' | b'O' => {
-                let start = before(here.row.min(lines + 1) - 1);
+                let start = editor.buffer.bytes_before(here.row.min(lines + 1));
                 return Value::Number(if lines == 0 { 0 } else { start + here.col + 1 });
             }
             _ => String::new(),

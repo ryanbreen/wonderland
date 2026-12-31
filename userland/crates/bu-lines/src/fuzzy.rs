@@ -8,7 +8,7 @@ use super::{
     value::{still_wanted, Value},
     Editor, Result,
 };
-use std::io::Write;
+use std::{borrow::Cow, io::Write};
 use Value::{Number, Text};
 
 /// The longest text to look for, as Vim has it, and how much of a longer one is looked at.
@@ -110,6 +110,17 @@ fn find(text: &[char], wanted: &[char], humps: bool) -> Option<(i64, Vec<usize>)
 
 /// The same for all words of a text, which can be anywhere.
 fn find_all(text: &[u8], words: &[Vec<char>], humps: bool) -> Option<(i64, Vec<usize>)> {
+    // Most texts of a long list do not have the characters, which their bytes say sooner.
+    let ascii = |word: &&Vec<char>| word.iter().all(char::is_ascii);
+    if text.is_ascii() {
+        for word in words.iter().filter(ascii) {
+            let mut left = text[..text.len().min(FAR)].iter();
+            let mut found = |c: &char| left.any(|b| b.eq_ignore_ascii_case(&(*c as u8)));
+            if !word.iter().all(&mut found) {
+                return None;
+            }
+        }
+    }
     let text = String::from_utf8_lossy(text);
     let text: Vec<char> = text.chars().take(FAR).collect();
     let (mut score, mut places) = (0, Vec::new());
@@ -165,14 +176,14 @@ impl Editor {
         for one in list.into_iter().filter(|_| fits) {
             still_wanted()?;
             let text = match (&one, &key, &call) {
-                (Text(text), ..) => Some(text.clone()),
+                (Text(text), ..) => Some(Cow::Borrowed(&text[..])),
                 (Value::Dict(_), Some(key), _) => {
                     let text = item(&one, &String::from_utf8_lossy(key));
-                    text.map(|text| text.text()).transpose()?
+                    text.map(|text| text.text().map(Cow::Owned)).transpose()?
                 }
                 (Value::Dict(_), None, Some(call)) => {
                     let text = self.call_value(call, vec![one.clone()], out)?;
-                    Some(text.text()?)
+                    Some(Cow::Owned(text.text()?))
                 }
                 _ => None,
             };

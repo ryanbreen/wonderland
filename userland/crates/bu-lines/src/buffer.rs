@@ -148,6 +148,15 @@ impl Buffer {
     pub fn line(&self, n: usize) -> Option<&[u8]> {
         self.lines.get(n.checked_sub(1)?).map(|l| l.text.as_ref())
     }
+    /// How many bytes of the file are before a line.
+    pub fn bytes_before(&self, n: usize) -> usize {
+        self.lines.bytes_before(n.saturating_sub(1), self.end())
+    }
+    /// The line that has a byte of the file, counted from 0, and which one it is in the line.
+    pub fn line_at_byte(&self, byte: usize) -> Option<(usize, usize)> {
+        let (row, at) = self.lines.at_byte(byte, self.end())?;
+        Some((row + 1, at))
+    }
     /// A line to keep. Its text never changes: a change puts another one in its place.
     pub fn shared_line(&self, n: usize) -> Option<&Text> {
         self.lines.get(n.checked_sub(1)?).map(|l| &l.text)

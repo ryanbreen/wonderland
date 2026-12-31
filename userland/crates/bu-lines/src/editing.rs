@@ -9,7 +9,7 @@ use super::{
     value::Value,
     Editor, Result,
 };
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, rc::Rc, time::Instant};
 use Value::{Number, Text};
 
@@ -50,18 +50,32 @@ fn character_at(line: &[u8], offset: usize) -> usize {
 #[derive(Clone, Copy, Default)]
 struct Sizes([usize; 3]);
 
+/// How many bytes of a line are looked at together for its words.
+const PART: usize = 256;
+
 impl Sizes {
     fn add(&mut self, text: &[u8], end: usize) {
-        let mut inside = false;
-        for unit in text.units() {
-            let blank = matches!(unit, Unit::Scalar(c) if c.is_ascii_whitespace());
-            self.0[0] += usize::from(!blank && !inside);
-            inside = !blank;
-            self.0[1] += 1;
-            self.0[2] += unit.width();
+        let starts = |pair: &[u8]| pair[0].is_ascii_whitespace() && !pair[1].is_ascii_whitespace();
+        // A part of a line has few of them, so that a small number holds how many.
+        let count = |part: &[u8]| {
+            let words = part.windows(2).map(|pair| u8::from(starts(pair)));
+            usize::from(words.fold(0u8, u8::wrapping_add))
+        };
+        self.0[0] += usize::from(text.first().is_some_and(|b| !b.is_ascii_whitespace()));
+        for at in (0..text.len()).step_by(PART) {
+            self.0[0] += count(&text[at..text.len().min(at + PART + 1)]);
         }
-        self.0[1] += end;
-        self.0[2] += end;
+        self.0[1] += end
+            + match text.is_ascii() {
+                true => text.len(),
+                false => text.units().count(),
+            };
+        self.0[2] += text.len() + end;
+    }
+    fn join(&mut self, other: &Self) {
+        for (own, other) in self.0.iter_mut().zip(other.0) {
+            *own += other;
+        }
     }
 }
 
@@ -450,10 +464,12 @@ impl Editor {
         });
         for row in 1..=self.buffer.len() {
             let line = self.buffer.line(row).unwrap_or_default();
-            whole.add(line, end);
+            let mut own = Sizes::default();
+            own.add(line, end);
+            whole.join(&own);
             let Some((from, to)) = ends else {
                 if row < here.0 {
-                    part.add(line, end);
+                    part.join(&own);
                 } else if row == here.0 {
                     let unit = line.get(here.1..).unwrap_or_default().units().next();
                     let stop = here.1.min(line.len()) + unit.map_or(0, |unit| unit.width());
@@ -635,16 +651,9 @@ impl Editor {
                 Number(0)
             }
             b"byte2line" => {
-                let mut left = given[0].number()?;
-                if left < 1 {
-                    return Ok(Some(Number(-1)));
-                }
-                let end = self.buffer.end() as i64;
-                let row = (1..=self.buffer.len()).find(|&row| {
-                    left -= self.buffer.line(row).unwrap_or_default().len() as i64 + end;
-                    left <= 0
-                });
-                row.map_or(Number(-1), number)
+                let byte = usize::try_from(given[0].number()? - 1).ok();
+                let place = byte.and_then(|byte| self.buffer.line_at_byte(byte));
+                place.map_or(Number(-1), |(row, _)| number(row))
             }
             b"charcol" => {
                 let line = |row: usize| self.buffer.line(row).unwrap_or_default();
@@ -965,19 +974,11 @@ impl Editor {
     }
     /// :goto, to a byte of the text by its number from 1.
     pub(crate) fn go_to_byte(&mut self, count: usize) {
-        let end = self.buffer.end();
-        let mut left = count.max(1);
-        let rows = self.buffer.len().max(1);
-        let mut row = 1;
-        while row < rows {
-            let size = self.buffer.line(row).unwrap_or_default().len() + end;
-            if left <= size {
-                break;
-            }
-            left -= size;
-            row += 1;
-        }
-        self.stand_at(row, left - 1);
+        let byte = count.max(1) - 1;
+        let last = self.buffer.len().max(1);
+        let past = || (last, byte - self.buffer.bytes_before(last));
+        let (row, col) = self.buffer.line_at_byte(byte).unwrap_or_else(past);
+        self.stand_at(row, col);
         self.went = Some((row, Some(self.cursor)));
     }
 }
