@@ -1,0 +1,6 @@
+{"entries": [
+  {"path": "s", "kind": "directory", "mode": "0700"},
+  {"path": "s/gpg-agent.conf", "kind": "file", "mode": "0600", "text": "# ours\nmax-cache-ttl 900\n"},
+  {"path": "profile", "kind": "file", "mode": "0600", "text": "# ours\n[gpg-agent]\nmax-cache-ttl 60\n"},
+  {"path": "bad", "kind": "file", "mode": "0600", "text": "max-cache-ttl 60\n"}
+]}

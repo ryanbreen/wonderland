@@ -132,7 +132,10 @@ fn no_message_goes_to_a_bad_key() {
             }
             // Among good ones too.
             for others in ["", "-r me@example.org"] {
-                let args = quietly(&format!("{trust} {others} -r {name} -o out -e text"));
+                // Nobody else is asked for the one who is not here.
+                let args = quietly(&format!(
+                    "--no-auto-key-locate {trust} {others} -r {name} -o out -e text"
+                ));
                 let (own, _, err) = home.run(&args, b"y\n");
                 assert!(own == 2 && err.contains(code), "{args}: {err}");
                 assert!(!home.0.join("out").exists(), "{args}");

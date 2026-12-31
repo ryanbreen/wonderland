@@ -224,6 +224,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("tmux", "access" | "capture-pending") => names.extend(["grep", "rm"]),
         ("tmux", "logs") => names.extend(["grep", "ls", "mkdir", "rm", "sed", "sort", "wc"]),
         ("ssh-agent", "keys" | "limits" | "remove" | "security-keys") => names.push("ssh-add"),
+        ("gpg-agent", _) if starts_shell(program, case) => names.extend(["gpg-connect-agent", "ssh-add"]),
+        ("gpg-connect-agent", _) if starts_shell(program, case) => names.push("gpg-agent"),
         ("scp", "here") => names.push("cp"),
         ("ed", "shell") | ("tar", "command" | "child-ignore" | "child-reset") => names.push("cat"),
         ("sed", "mode" | "permissions") => names.push("stat"),
@@ -271,6 +273,12 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         _ => (),
     }
     names
+}
+
+/// The cases of gpg-agent run a script with an agent, and those of gpg-connect-agent start an agent
+/// from PATH.
+fn starts_shell(program: &str, case: &Case) -> bool {
+    matches!(program, "gpg-agent" | "gpg-connect-agent") && case.argv.iter().any(|arg| arg == "/bin/sh")
 }
 
 /// These cases look for the process that holds a bound UDP socket. On macOS the
@@ -334,6 +342,7 @@ fn shell(program: &str, case: &Case) -> bool {
     recorder_shell(program, case)
         || path_shell(program, case)
         || program == "ssh-agent" && matches!(case.id.as_str(), "keys" | "limits" | "remove" | "security-keys")
+        || starts_shell(program, case)
         || match program {
             "tar" => matches!(
                 case.id.as_str(),
@@ -547,7 +556,7 @@ fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> O
         ) {
             return false;
         }
-        !(matches!(program, "env" | "logsave" | "xargs" | "which" | "start-stop-daemon" | "ssh-agent") && *arg == "/bin/sh"
+        !(matches!(program, "env" | "logsave" | "xargs" | "which" | "start-stop-daemon" | "ssh-agent" | "gpg-agent" | "gpg-connect-agent") && *arg == "/bin/sh"
             || program == "flock" && *arg == "/proc/self/exe"
             // findmnt only looks these names up. The table is the case's own.
             || program == "findmnt" && matches!(arg.as_bytes(), b"/usr" | b"/usr/share"))

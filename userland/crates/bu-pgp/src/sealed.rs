@@ -6,7 +6,7 @@ use crate::{
     decrypt::SessionKey,
     key::PublicKey,
     packet::{tag, written, Bytes},
-    private::Private,
+    private::Holder,
     say::{Failure, Result},
 };
 use bu_cipher::{aes::Aes, ct_eq, dh, signature, wrap};
@@ -111,10 +111,11 @@ impl Sealed {
         self.algorithm == key.algorithm || is_rsa(self.algorithm) && is_rsa(key.algorithm)
     }
     /// The key in it. Every way in which it is not one for this owner looks the same.
-    pub fn open(&self, by: &Private) -> Result<SessionKey> {
+    pub fn open(&self, by: &dyn Holder) -> Result<SessionKey> {
         let own = match (self.algorithm, &self.numbers[..]) {
             (algorithm::ECDH, [point, wrapped]) => {
-                let own = by.shared(point).and_then(|own| wrapper(&by.key, &own));
+                let own = by.shared(point, wrapped)?;
+                let own = own.and_then(|own| wrapper(by.key(), &own));
                 own.and_then(|own| wrap::unwrap(&own, wrapped))
                     .and_then(|own| {
                         let mut own = Secret(own);
@@ -126,7 +127,7 @@ impl Sealed {
                         right.then_some(own)
                     })
             }
-            (_, own) => by.opened(own),
+            (_, own) => by.opened(own)?,
         };
         bu_cipher::clear_stack();
         let wrong = || Failure::new("Checksum error", (1 << 24) + 10);

@@ -82,6 +82,7 @@ pub mod tracer;
 pub mod tunnel;
 pub mod tuntap;
 pub mod usb;
+pub mod vault;
 pub mod util;
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub mod utmpx;

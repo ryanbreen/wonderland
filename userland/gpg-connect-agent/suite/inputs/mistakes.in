@@ -1,0 +1,9 @@
+/nope
+/let
+/let 1a b
+/definq
+/definqfile
+/hex x
+/end
+/run
+/showvar

@@ -245,7 +245,7 @@ impl Gpg {
         }
         let private = self.private(&by.block, by.key())?;
         let owner = Owner {
-            own: &private,
+            own: &*private,
             hash: self.set.cert_hash,
         };
         let mut done = Vec::new();
@@ -336,7 +336,7 @@ impl Gpg {
             return Err(Failure::new("No public key", (2 << 24) + 9));
         };
         let own = self.rings.find(&self.who(by)?).map(|own| own.0);
-        let own = own.filter(|own| self.store.has(&own.primary));
+        let own = own.filter(|own| self.has(&own.primary));
         let own = own.ok_or_else(no_private)?.clone();
         self.checker().look(&own, 0);
         let id = own.primary.long_id();
@@ -376,7 +376,7 @@ impl Gpg {
         }
         let private = self.private(&own, &own.primary)?;
         let owner = Owner {
-            own: &private,
+            own: &*private,
             hash: self.set.cert_hash,
         };
         let mut done = Vec::new();

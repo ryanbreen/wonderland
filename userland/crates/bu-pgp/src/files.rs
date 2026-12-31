@@ -103,7 +103,7 @@ fn opened(path: &Path) -> io::Result<(File, Rest)> {
     let old = match std::fs::metadata(path) {
         Ok(own) => own,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let (scratch, file) = ScratchFile::create_with_mode(beside(path), 0o666)?;
+            let (scratch, file) = ScratchFile::create_with_mode(beside(path)?, 0o666)?;
             return Ok((file, Rest::Rename(scratch, path.to_owned())));
         }
         Err(e) => return Err(e),
@@ -120,11 +120,11 @@ fn opened(path: &Path) -> io::Result<(File, Rest)> {
     }
     // It has another name, or a folder or an owner that this program may not have files of.
     let name = path.file_name().unwrap_or_default();
-    let (scratch, file) = ScratchFile::create(beside(&std::env::temp_dir().join(name)))?;
+    let (scratch, file) = ScratchFile::create(beside(&std::env::temp_dir().join(name))?)?;
     Ok((file, Rest::Copy(scratch, there)))
 }
 fn placed(path: &Path, old: &Metadata) -> io::Result<(ScratchFile, File)> {
-    let (scratch, file) = ScratchFile::create(beside(path))?;
+    let (scratch, file) = ScratchFile::create(beside(path)?)?;
     belongs_as(&file, old)?;
     Ok((scratch, file))
 }

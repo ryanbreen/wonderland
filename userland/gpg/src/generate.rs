@@ -7,12 +7,13 @@ use bu_pgp::{
     algorithm::{self, Curve, Doing},
     armor::Writer,
     files,
+    key::PublicKey,
     keyblock::{Keyblock, Subkey, User, AUTHENTICATES, CERTIFIES, ENCRYPTS, SIGNS},
     packet::{tag, written},
-    private::{Make, Private},
+    private::{Holder, Make, Private},
     ring::{Entry, Stored, Who},
     say::{day, now, seconds, shown, unhex, Failure, Result},
-    store,
+    store::{self, Over},
 };
 use bu_secret::Secret;
 use std::{
@@ -20,6 +21,7 @@ use std::{
     io::{Read, Write},
     os::unix::fs::DirBuilderExt,
     path::PathBuf,
+    rc::Rc,
 };
 
 const DAY: u64 = 86400;
@@ -250,27 +252,58 @@ impl Gpg {
     /// Put a new private key into its file.
     pub fn keep(&self, own: &Private, word: &[u8]) -> Result<()> {
         let raw = store::guarded(own, word)?;
-        match self.store.put(&own.key, &raw, None, false)? {
+        match self.store.put(&own.key, &raw, Over::Nothing)? {
             true => Ok(()),
             false => Err(Failure::new("File exists", 33_587_235)),
         }
     }
     fn made(&mut self, plan: Plan) -> Result<Keyblock> {
+        let mut keys = Vec::new();
+        let done = self.built(plan, &mut keys);
+        if done.is_err() {
+            for own in &keys {
+                let _ = self.store.remove(own);
+            }
+        }
+        done
+    }
+    /// The same, with a list of the private keys that have a file by now.
+    fn built(&mut self, plan: Plan, keys: &mut Vec<PublicKey>) -> Result<Keyblock> {
         let Some(at) = self.takes else {
             self.con
                 .error("no writable public keyring found: Not found");
             return Err(Failure::new("Not found", 27));
         };
-        let word = match plan.word {
-            Some(own) => own,
-            None => self.word_for(&format!("the key \"{}\"", shown(&plan.name)))?,
+        let name = shown(&plan.name);
+        // The agent makes the key itself, and has the passphrase for the next signatures.
+        let mut maker = None;
+        let mut word = plan.word;
+        if word.is_none() && !self.set.dry_run && self.asks_agent() {
+            maker = Some(self.key_maker(format!("Passphrase for the key \"{name}\"")));
+        } else if word.is_none() {
+            word = Some(self.word_for(&format!("the key \"{name}\""))?);
+        }
+        let mut privates = Vec::new();
+        let mut make = |make: Make, main: Option<&PublicKey>| -> Result<Rc<dyn Holder>> {
+            Ok(match &mut maker {
+                Some(own) => {
+                    let own = own.make(make, plan.created, &name, main)?;
+                    keys.push(own.key().clone());
+                    Rc::new(own)
+                }
+                None => {
+                    let own = Rc::new(make.key(plan.created)?);
+                    privates.push(own.clone());
+                    own
+                }
+            })
         };
-        let primary = plan.make.key(plan.created)?;
+        let primary = make(plan.make, None)?;
         let by = Owner {
-            own: &primary,
+            own: &*primary,
             hash: self.set.cert_hash,
         };
-        let mut block = Keyblock::new(primary.key.clone());
+        let mut block = Keyblock::new(primary.key().clone());
         if let Some((algorithm, print, secret)) = &plan.revoker {
             let own = certify::revoker(&by, plan.created, print, *algorithm, *secret)?;
             block.direct.push(own);
@@ -289,39 +322,30 @@ impl Gpg {
         let sig = certify::name(&block, &by, &user, plan.created, &facts)?;
         user.sigs.push(sig);
         block.users.push(user);
-        let mut sub = None;
-        if let Some((make, usage)) = plan.sub {
-            let own = make.key(plan.created)?;
-            let sig = certify::subkey(&block, &by, &own, plan.created, usage, plan.sub_expires)?;
+        if let Some((kind, usage)) = plan.sub {
+            let own = make(kind, Some(primary.key()))?;
+            let sig = certify::subkey(&block, &by, &*own, plan.created, usage, plan.sub_expires)?;
             block.subkeys.push(Subkey {
-                key: own.key.clone(),
+                key: own.key().clone(),
                 sigs: vec![sig],
             });
-            sub = Some(own);
         }
         if self.set.dry_run {
             return Ok(block);
         }
         // The private parts first: without them, the public one is worth nothing.
-        let privates: Vec<&Private> = std::iter::once(&primary).chain(&sub).collect();
-        let mut done = Ok(());
         for own in &privates {
-            done = done.and_then(|()| self.keep(own, &word));
+            self.keep(own, word.as_ref().map_or(&[], |own| own))?;
+            keys.push(own.key.clone());
         }
-        let done = done.and_then(|()| {
-            let ring = &mut self.rings.0[at];
-            ring.lock()?;
-            let new = Stored::new(block.clone(), ring.kind);
-            let new = new.inspect_err(|_| ring.unlock())?;
-            ring.entries.push(Entry::Key(new));
-            ring.save()
-        });
-        if let Err(e) = done {
-            for own in privates {
-                let _ = self.store.remove(&own.key);
-            }
-            return Err(e);
-        }
+        let ring = &mut self.rings.0[at];
+        ring.lock()?;
+        let new = Stored::new(block.clone(), ring.kind);
+        let new = new.inspect_err(|_| ring.unlock())?;
+        ring.entries.push(Entry::Key(new));
+        ring.save()?;
+        // From here on the key is there, whatever else may fail.
+        keys.clear();
         self.trust_owner(&block.primary.fingerprint, bu_pgp::trust::level::ULTIMATE)?;
         let _ = self.folder_for_ways();
         self.checker().look(&block, 0);
@@ -354,8 +378,7 @@ impl Gpg {
         text.extend(BEHIND.bytes());
         text.extend(self.revocation_text(&sig.body));
         let path = folder.join(format!("{}.rev", block.primary.hex()));
-        let place = bu_pgp::ring::beside(&path);
-        let _ = std::fs::remove_file(&place);
+        let place = bu_pgp::ring::beside(&path)?;
         let (scratch, mut file) = bu_sys::ScratchFile::create(place.clone())?;
         file.write_all(&text)?;
         file.sync_all()?;
