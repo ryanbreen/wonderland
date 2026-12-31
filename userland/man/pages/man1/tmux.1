@@ -414,7 +414,9 @@ keeps it open when the button is let go.
 .TP
 .B display\-popup (popup) [\-BCE] [\-b LINES] [\-c CLIENT] [\-d FOLDER] [\-e NAME=VALUE] [\-h HEIGHT] [\-s STYLE] [\-S STYLE] [\-t PANE] [\-T TITLE] [\-w WIDTH] [\-x POSITION] [\-y POSITION] [COMMAND]
 Run a program in a box over the panes. \-E closes it with the program, \-EE only if that succeeded, \-B leaves out the
-border, and \-C closes one that is open.
+border, and \-C closes one that is open. The left button at the border moves the box, and at the lower right corner changes its size. The right
+button at the border, or beside the box, opens a menu: close the box, paste, fill the screen, put it in the middle, or make its
+program a pane of the window. If the box is closed before its program ends, the status of display\-popup is 129.
 .TP
 .B choose\-tree [\-GNrswZ], choose\-client, choose\-buffer [\-NrZ] [\-F FORMAT] [\-f FILTER] [\-K FORMAT] [\-O ORDER] [\-t PANE] [COMMAND]
 Pick from a list in the pane. Enter takes the line, x ends or deletes it, t tags it, X does that to all tagged, f
@@ -632,7 +634,8 @@ What ends a word in copy mode.
 .TP
 .B aggressive\-resize, window\-size
 A window that several clients show has the size of the largest, the smallest, or the latest one, or stays as
-resize\-window made it with manual. With aggressive\-resize, only clients count that look at it.
+resize\-window made it with manual. With aggressive\-resize, only clients count that look at it. A window that no client has in
+front of it keeps its size until one does, so its programs are not told of sizes in between.
 .TP
 .B automatic\-rename, automatic\-rename\-format
 Name windows after the program that runs in them.
@@ -878,7 +881,7 @@ and not with its number.
 The option xterm\-keys and the flag \-q are taken and do nothing, as in the original. The features margins and rectfill
 say what this tmux has no use for.
 .SH LIMITS
-The border of a popup has no menu. Pictures as sixels are not shown.
+Pictures as sixels are not shown.
 .PP
 A user with \-r at server\-access can do less than in the original. The commands are attach\-session, detach\-client,
 switch\-client, and list\-clients, for the client of that user alone, in control mode too. They cannot move the current window

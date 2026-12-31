@@ -6,8 +6,9 @@ use crate::{
     format::Context,
     history,
     keys::{encode, Base, Key, Modes, Mouse, CTRL},
+    layout::Way,
     model::{Place, Server},
-    panes::Start,
+    panes::{Split, Start},
     queue::{State, Timer},
     status,
     terminal::Screen,
@@ -22,6 +23,9 @@ use std::{
     rc::Rc,
     time::Duration,
 };
+
+/// The status of who asked for a popup that goes before its program ends: that of SIGHUP.
+const HUNG_UP: u32 = 128 + 1;
 
 /// The window number of the program in a popup, which is in no window.
 pub const NOWHERE: u32 = u32::MAX;
@@ -50,6 +54,18 @@ pub enum Does {
     Run(Arg),
     /// Take the place of the last word in the prompt.
     Complete(String),
+    /// Something with the popup that the menu belongs to.
+    Popup(Act),
+}
+
+#[derive(Clone, Copy)]
+pub enum Act {
+    Close,
+    Paste,
+    Fill,
+    Centre,
+    /// Make its program that of a pane beside the active one.
+    Pane(Way),
 }
 
 pub struct Item {
@@ -87,6 +103,8 @@ pub struct Popup {
     pub edits: Option<Edits>,
     /// A drag of its border or its corner, and where it began.
     drag: Option<(bool, usize, usize)>,
+    /// The menu of its border.
+    menu: Option<Menu>,
 }
 
 pub struct Numbers {
@@ -201,6 +219,10 @@ impl Overlay {
                 let (x, y) = pane.vt.cursor();
                 screen.cursor = pane.vt.cursor_visible().then_some((popup.frame.x + edge + x.min(w - 1), popup.frame.y + edge + y));
                 screen.shape = pane.vt.cursor_shape();
+                if let Some(menu) = &popup.menu {
+                    menu.draw(screen);
+                    screen.cursor = None;
+                }
             }
             Self::Numbers(_) => {
                 screen.cursor = None;
@@ -213,6 +235,7 @@ impl Overlay {
     pub fn mouse(&self, on: bool) -> u16 {
         match self {
             Self::Menu(menu) if menu.takes_mouse => 1003,
+            Self::Popup(Popup { menu: Some(_), .. }) => 1003,
             Self::Popup(_) if on => 1002,
             _ => 0,
         }
@@ -225,6 +248,7 @@ impl crate::client::Client {
     /// What lies over the panes stays within the terminal.
     pub fn overlay_resized(&mut self) {
         let (w, h) = (self.width, self.height);
+        if let Some(Overlay::Popup(popup)) = &mut self.overlay { popup.menu = None; }
         let frame = match &mut self.overlay {
             Some(Overlay::Menu(menu)) => &mut menu.frame,
             Some(Overlay::Popup(popup)) => {
@@ -351,6 +375,7 @@ impl Server {
         let may_write = self.clients.get(&id).is_some_and(|client| self.rights(client.uid) == Some(true));
         if let Overlay::Popup(popup) = &overlay {
             let end = self.panes.get(&popup.pane).and_then(|pane| pane.ended);
+            if end.is_none() { self.popup_status(popup.token, HUNG_UP); }
             self.drop_pane(popup.pane);
             if let Some(edits) = &popup.edits {
                 // One that ended itself has said by its status what is to become of the text.
@@ -359,6 +384,82 @@ impl Server {
             }
         }
         if let Some(token) = overlay.token() { self.resume(token); }
+    }
+
+    /// Take away a menu, and leave a popup that it belongs to.
+    fn close_menu(&mut self, id: u32) {
+        match self.clients.get_mut(&id).and_then(|client| client.overlay.as_mut()) {
+            Some(Overlay::Popup(popup)) => popup.menu = None,
+            _ => self.close_overlay(id),
+        }
+    }
+
+    /// Who asked for a popup gets the status of its program.
+    fn popup_status(&mut self, token: Option<u64>, status: u32) {
+        let asked = token.and_then(|token| self.waiters.get(&token)).and_then(|waiter| self.clients.get_mut(&waiter.queue)).filter(|client| client.session.is_none());
+        if let Some(client) = asked { client.status = status; }
+    }
+
+    /// The menu for the popup of a client, at the mouse.
+    fn popup_menu(&mut self, id: u32, x: usize, y: usize) {
+        let Some(client) = self.clients.get(&id) else { return };
+        let Some(Overlay::Popup(popup)) = &client.overlay else { return };
+        let context = Context { client: Some(id), ..self.context(&State::default(), self.current_of(id)) };
+        let item = |name: &str, key: char, act: Act| Some(Item { name: name.to_owned(), key: Some(Key::char(key)), does: Does::Popup(act), off: false });
+        let mut items = vec![item("Close", 'q', Act::Close)];
+        if let Some(buffer) = self.top_buffer() { items.push(item(&format!("Paste #[underscore]{}", text::with_values(&buffer.name)), 'p', Act::Paste)); }
+        items.extend([None, item("Fill Space", 'F', Act::Fill), item("Centre", 'C', Act::Centre)]);
+        // An editor's text would no more find its way back, and a program that has ended needs no pane.
+        if popup.edits.is_none() && self.panes.get(&popup.pane).is_some_and(|pane| pane.terminal.is_some()) {
+            items.extend([None, item("To Horizontal Pane", 'h', Act::Pane(Way::Row)), item("To Vertical Pane", 'v', Act::Pane(Way::Column))]);
+        }
+        let (w, h) = Menu::size(&items, "");
+        if w > client.width || h > client.height { return; }
+        let place: Place = context.target.into();
+        let frame = Frame {
+            x: x.saturating_sub(w / 2).min(client.width - w), y: y.min(client.height - h), w, h, title: String::new(), lines: self.text(place, "menu-border-lines").to_owned(),
+            look: self.look(&context, "menu-style"), border: self.look(&context, "menu-border-style"),
+        };
+        let menu = Menu { frame, items, choice: None, selected: self.look(&context, "menu-selected-style"), takes_mouse: true, stays: false, state: State::default(), token: None };
+        if let Some(Overlay::Popup(popup)) = self.clients.get_mut(&id).and_then(|client| client.overlay.as_mut()) { popup.menu = Some(menu); }
+    }
+
+    fn popup_act(&mut self, id: u32, act: Act) {
+        let data = self.top_buffer().map(|buffer| buffer.data.clone());
+        let Some(client) = self.clients.get_mut(&id) else { return };
+        let (all_w, all_h) = (client.width, client.height);
+        let Some(Overlay::Popup(popup)) = &mut client.overlay else { return };
+        let (pane, frame) = (popup.pane, &mut popup.frame);
+        match act {
+            Act::Close => return self.close_overlay(id),
+            Act::Paste => return if let Some(data) = data { self.write_pane(pane, &data); },
+            Act::Pane(way) => return self.popup_to_pane(id, way),
+            Act::Fill => (frame.x, frame.y, frame.w, frame.h) = (0, 0, all_w, all_h),
+            Act::Centre => (frame.x, frame.y) = (all_w / 2 - frame.w / 2, all_h / 2 - frame.h / 2),
+        }
+        popup.given = [frame.x, frame.y, frame.w, frame.h];
+        let edge = if frame.lines == "none" { 0 } else { 2 };
+        let (w, h) = (frame.w - edge, frame.h - edge);
+        if let Some(pane) = self.panes.get_mut(&pane).filter(|pane| pane.size() != (w, h)) {
+            history::resize(&mut pane.vt, &mut pane.history, w, h);
+            pane.resize_due = true;
+        }
+    }
+
+    /// Put the program of a popup into a pane beside the active one, and close the popup.
+    fn popup_to_pane(&mut self, id: u32, way: Way) {
+        let Some(Overlay::Popup(popup)) = self.clients.get(&id).and_then(|client| client.overlay.as_ref()) else { return };
+        let (own, token) = (popup.pane, popup.token);
+        let Some(beside) = self.current_of(id).pane else { return };
+        let wish = Split { way, size: None, before: false, whole: false, zooms: false };
+        match self.move_in(own, beside, &wish) {
+            Ok(()) => {
+                if let Some(client) = self.clients.get_mut(&id) { (client.overlay, client.dirty) = (None, true); }
+                self.popup_status(token, HUNG_UP);
+                if let Some(token) = token { self.resume(token); }
+            }
+            Err(message) => self.show_message(id, &message, None, false),
+        }
     }
 
     pub fn numbers_over(&mut self, id: u32, number: u64) {
@@ -378,7 +479,7 @@ impl Server {
         if frame.w <= edge || frame.h <= edge { return Err("popup is too small".to_owned()); }
         let size = (frame.w - edge, frame.h - edge);
         let pane = self.new_pane(session, NOWHERE, size, start)?;
-        self.show_overlay(id, Overlay::Popup(Popup { given: [frame.x, frame.y, frame.w, frame.h], frame, pane, closes, token, edits: None, drag: None }));
+        self.show_overlay(id, Overlay::Popup(Popup { given: [frame.x, frame.y, frame.w, frame.h], frame, pane, closes, token, edits: None, drag: None, menu: None }));
         Ok(())
     }
 
@@ -438,10 +539,8 @@ impl Server {
         let Some(id) = self.client_of_popup(pane) else { return };
         let closes = match self.clients.get(&id).and_then(|client| client.overlay.as_ref()) { Some(Overlay::Popup(popup)) => popup.closes, _ => 0 };
         let good = end == Some(crate::model::End::Status(0));
-        // Who asked for it gets its status.
         let token = self.clients.get(&id).and_then(|client| client.overlay.as_ref()).and_then(Overlay::token);
-        let asked = token.and_then(|token| self.waiters.get(&token)).and_then(|waiter| self.clients.get_mut(&waiter.queue)).filter(|client| client.session.is_none());
-        if let (Some(client), Some(crate::model::End::Status(status))) = (asked, end) { client.status = status as u32; }
+        if let Some(crate::model::End::Status(status)) = end { self.popup_status(token, status as u32); }
         let edits = match self.clients.get_mut(&id).and_then(|client| client.overlay.as_mut()) { Some(Overlay::Popup(popup)) if good => popup.edits.take(), _ => None };
         if let Some(edits) = edits {
             self.edited(id, &edits, true);
@@ -455,7 +554,7 @@ impl Server {
         let Some(client) = self.clients.get_mut(&id) else { return };
         client.dirty = true;
         match &mut client.overlay {
-            Some(Overlay::Menu(menu)) => {
+            Some(Overlay::Menu(menu) | Overlay::Popup(Popup { menu: Some(menu), .. })) => {
                 if let Some(at) = menu.items.iter().position(|item| item.as_ref().is_some_and(|item| !item.off && item.key == Some(key))) { return self.choose_item(id, at); }
                 match key {
                     Key { mods: 0, base: Base::Up | Base::Char('k') } | Key { mods: 0, base: Base::BTab } => menu.go(false),
@@ -470,8 +569,8 @@ impl Server {
                     Key { mods: 0, base: Base::End | Base::Char('G') } => { menu.choice = None; menu.go(false); }
                     Key { mods: 0, base: Base::PPage } | Key { mods: CTRL, base: Base::Char('b') } => for _ in 0..5 { menu.go(false); },
                     Key { mods: 0, base: Base::NPage } | Key { mods: CTRL, base: Base::Char('f') } => for _ in 0..5 { menu.go(true); },
-                    Key { mods: 0, base: Base::Char('\r') } => match menu.choice { Some(at) => self.choose_item(id, at), None => self.close_overlay(id) },
-                    Key { mods: 0, base: Base::Char('q' | '\x1b') } | Key { mods: CTRL, base: Base::Char('c' | 'g') } => self.close_overlay(id),
+                    Key { mods: 0, base: Base::Char('\r') } => match menu.choice { Some(at) => self.choose_item(id, at), None => self.close_menu(id) },
+                    Key { mods: 0, base: Base::Char('q' | '\x1b') } | Key { mods: CTRL, base: Base::Char('c' | 'g') } => self.close_menu(id),
                     _ => {}
                 }
             }
@@ -503,16 +602,17 @@ impl Server {
 
     fn choose_item(&mut self, id: u32, at: usize) {
         let Some(client) = self.clients.get_mut(&id) else { return };
-        let Some(Overlay::Menu(menu)) = &mut client.overlay else { return };
+        let Some(Overlay::Menu(menu) | Overlay::Popup(Popup { menu: Some(menu), .. })) = &mut client.overlay else { return };
         let state = menu.state.clone();
         let item = menu.items.get_mut(at).and_then(Option::take).filter(|item| !item.off);
-        self.close_overlay(id);
+        self.close_menu(id);
         match item.map(|item| item.does) {
             Some(Does::Run(command)) => match self.list_of(&command, &None) {
                 Ok(list) => self.insert(&list, self.state_for(id, state)),
                 Err(message) => self.show_message(id, &message, None, false),
             },
             Some(Does::Complete(text)) => self.prompt_completed(id, &text),
+            Some(Does::Popup(act)) => self.popup_act(id, act),
             None => {}
         }
     }
@@ -524,21 +624,21 @@ impl Server {
         let wheel = mouse.event & 0xc0 == 0x40;
         let moves = mouse.event & 32 != 0;
         match &mut client.overlay {
-            Some(Overlay::Menu(menu)) => {
+            Some(Overlay::Menu(menu) | Overlay::Popup(Popup { menu: Some(menu), .. })) => {
                 // A move with no button held counts as letting go too.
                 let lets_go = mouse.released || !wheel && mouse.event & 3 == 3;
-                if !menu.takes_mouse { if lets_go { self.close_overlay(id); } return; }
+                if !menu.takes_mouse { if lets_go { self.close_menu(id); } return; }
                 let pressed = !moves && !mouse.released && !wheel;
                 let frame = &menu.frame;
                 let inside = mouse.x > frame.x && mouse.x < frame.x + frame.w - 1 && mouse.y > frame.y && mouse.y < frame.y + frame.h - 1;
                 let ends = if menu.stays { pressed || mouse.released && inside } else { lets_go };
                 if !ends { menu.choice = inside.then(|| mouse.y - frame.y - 1); return; }
-                if !inside { return self.close_overlay(id); }
+                if !inside { return self.close_menu(id); }
                 // It runs what was chosen before. The menu may have opened with an item under the mouse, and nobody chose that one.
                 match menu.choice {
                     Some(at) if menu.can(at) => self.choose_item(id, at),
                     Some(_) if menu.stays => {}
-                    _ => self.close_overlay(id),
+                    _ => self.close_menu(id),
                 }
             }
             Some(Overlay::Popup(popup)) => {
@@ -562,11 +662,15 @@ impl Server {
                     popup.given = [frame.x, frame.y, frame.w, frame.h];
                     return;
                 }
-                let (Some(x), Some(y)) = (mouse.x.checked_sub(frame.x), mouse.y.checked_sub(frame.y)) else { return };
-                if x >= frame.w || y >= frame.h { return; }
                 let edge = usize::from(frame.lines != "none");
-                if edge == 1 && (x == 0 || y == 0 || x == frame.w - 1 || y == frame.h - 1) {
-                    if !moves && !mouse.released && !wheel { popup.drag = Some((x == frame.w - 1 && y == frame.h - 1, x, y)); }
+                let pressed = !moves && !mouse.released && !wheel;
+                let on_edge = |(x, y): (usize, usize)| edge == 1 && (x == 0 || y == 0 || x == frame.w - 1 || y == frame.h - 1);
+                let at = mouse.x.checked_sub(frame.x).zip(mouse.y.checked_sub(frame.y)).filter(|&(x, y)| x < frame.w && y < frame.h);
+                // The right button opens the menu, but not on the program.
+                if pressed && mouse.event & 3 == 2 && at.is_none_or(on_edge) { return self.popup_menu(id, mouse.x, mouse.y); }
+                let Some((x, y)) = at else { return };
+                if on_edge((x, y)) {
+                    if pressed { popup.drag = Some((x == frame.w - 1 && y == frame.h - 1, x, y)); }
                     return;
                 }
                 let pane = popup.pane;

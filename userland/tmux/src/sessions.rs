@@ -461,10 +461,18 @@ impl Server {
         self.end_client(id, &message);
     }
 
-    /// Give windows the sizes that their clients want.
+    /// Whether a client has a window in front of it. One in control mode has all windows of its session.
+    fn is_shown(&self, window: u32) -> bool {
+        self.clients.values().any(|client| {
+            let Some(session) = client.session.and_then(|id| self.sessions.get(&id)) else { return false };
+            session.window() == Some(window) || client.control.is_some() && session.windows.values().any(|link| link.window == window)
+        })
+    }
+
+    /// Give windows the sizes that their clients want. A window that nobody sees keeps its own until somebody does.
     pub fn settle_sizes(&mut self) {
         if !std::mem::take(&mut self.sizes_due) { return; }
-        let all: Vec<u32> = self.windows.keys().copied().collect();
+        let all: Vec<u32> = self.windows.keys().copied().filter(|&id| self.is_shown(id)).collect();
         for id in all {
             if let Some((w, h)) = self.wanted_size(id, None) { self.resize_window(id, w, h); }
         }

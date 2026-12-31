@@ -494,6 +494,26 @@ impl Server {
         Ok(id)
     }
 
+    /// Give the program of a popup a pane of its own beside another one.
+    pub fn move_in(&mut self, popup: u32, beside: u32, wish: &Split) -> Result<(), String> {
+        let id = self.next[2];
+        self.make_room(beside, id, wish)?;
+        let Some(mut pane) = self.panes.remove(&popup) else { return Ok(()) };
+        self.next[2] += 1;
+        pane.id = id;
+        if let Some(terminal) = &pane.terminal {
+            let _ = self.poller.remove(terminal.as_fd());
+            let _ = pane.typed_ahead.join(terminal, &mut self.poller, PANE | u64::from(id));
+        }
+        self.panes.insert(id, pane);
+        self.put_pane(id, beside, wish);
+        self.settle_pane(id);
+        self.settle_colors(id);
+        self.select_pane(id);
+        if let Some(window) = self.panes.get(&id).map(|pane| pane.window) { self.layout_changed(window); }
+        Ok(())
+    }
+
     /// Change the layout for a pane that comes.
     pub fn make_room(&mut self, beside: u32, new: u32, wish: &Split) -> Result<(), String> {
         let window = self.panes.get(&beside).map(|pane| pane.window).ok_or("can't find pane")?;
