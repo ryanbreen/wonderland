@@ -319,29 +319,26 @@ password. Another kind of proxy is an error.
 .SH EXAMPLES
 Try it with the test server, and then get a certificate for a site whose files are in /srv/www:
 .PP
-.RS
 .nf
-waxseal certonly \-\-dry\-run \-\-webroot \-w /srv/www \-d example.com \-d www.example.com
-waxseal certonly \-\-webroot \-w /srv/www \-d example.com \-d www.example.com \e
+waxseal certonly \-\-dry\-run \-\-webroot \-w /srv/www \e
+    \-d example.com \-d www.example.com
+waxseal certonly \-\-webroot \-w /srv/www \e
+    \-d example.com \-d www.example.com \e
     \-\-deploy\-hook '/usr/sbin/teapot \-s reload'
 .fi
-.RE
 .PP
 Renew what is due, twice a day, with a line in the crontab(5) of root:
 .PP
-.RS
 .nf
 17 5,17 * * * waxseal renew \-q
 .fi
-.RE
 .PP
 Get one where no web server runs, without a question:
 .PP
-.RS
 .nf
-waxseal certonly \-n \-\-standalone \-\-agree\-tos \-m webmaster@example.com \-d example.com
+waxseal certonly \-n \-\-standalone \-\-agree\-tos \-m webmaster@example.com \e
+    \-d example.com
 .fi
-.RE
 .SH LIMITS
 There are no plug\-ins but webroot and standalone. \-\-nginx, \-\-apache, \-\-manual, \-\-manual\-auth\-hook, \-\-manual\-cleanup\-hook, \-\-configurator, \-\-installer, and the options that begin
 with \-\-dns are refused. So there are no certificates for names with *, which need a DNS challenge.

@@ -138,7 +138,6 @@ Without it, such a configuration does not start: make it, or name other director
 Serve the directory /srv/site on port 8080 in the foreground, as any user, with this
 configuration in site.conf:
 .PP
-.RS
 .nf
 daemon off;
 error_log stderr;
@@ -157,26 +156,20 @@ http {
     }
 }
 .fi
-.RE
 .PP
-.RS
 .nf
 teapot \-t \-p . \-c site.conf
 teapot \-p . \-c site.conf
 .fi
-.RE
 .PP
 Take on a changed configuration, but only if it is good:
 .PP
-.RS
 .nf
 teapot \-t && teapot \-s reload
 .fi
-.RE
 .PP
 Give all requests to an application on port 3000 of this machine:
 .PP
-.RS
 .nf
 server {
     listen 80;
@@ -187,11 +180,9 @@ server {
     }
 }
 .fi
-.RE
 .PP
 Give the pages of a site that end in .php to PHP. The lines for fastcgi.conf are in teapot.conf(5):
 .PP
-.RS
 .nf
 server {
     listen 80;
@@ -204,18 +195,15 @@ server {
     }
 }
 .fi
-.RE
 .PP
 Have it answer to nginx too, in the directory of the program and in the two of its manual pages. scripts/install.sh
 makes the first link with \-\-original\-names:
 .PP
-.RS
 .nf
 ln \-s teapot nginx
 ln \-s teapot.8 nginx.8
 ln \-s teapot.conf.5 nginx.conf.5
 .fi
-.RE
 .SH LIMITS
 teapot serves files and fixed answers over HTTP/3, HTTP/2, HTTP/1.1, and older versions, plain or with TLS 1.3 and 1.2 (HTTPS). It gives requests to
 other servers over HTTP/1.1 and 1.0, plain or with TLS, to gRPC servers over HTTP/2, and to applications such as those in PHP and Python over FastCGI, uwsgi, and SCGI. Mail and other streams are missing. teapot.conf(5) lists every directive that is

@@ -17,20 +17,23 @@ See the three largest files of a directory, as values.
 
 ```
 const files = exec("du", "-a", "/var/log").stdout.trim().split("\n");
-files.map(line => line.split("\t")).sort((a, b) => b[0] - a[0]).slice(0, 3)
+const rows = files.map(line => line.split("\t"));
+rows.sort((a, b) => b[0] - a[0]).slice(0, 3)
 ```
 
 Run three programs at the same time, and wait for all.
 
 ```
-const done = await Promise.all(["a", "b", "c"].map(name => exec("make", name)));
+const make = name => exec("make", name);
+const done = await Promise.all(["a", "b", "c"].map(make));
 print(done.map(result => result.exitCode));
 ```
 
 Use values of JavaScript in commands.
 
 ```
-const old = glob("*.log").filter(name => name < "2026"), pkg = JSON.parse(readFile("package.json"))
+const old = glob("*.log").filter(name => name < "2026");
+const pkg = JSON.parse(readFile("package.json"))
 ls -l $old
 tar -cf ${pkg.name}-${pkg.version}.tar $old && rm $old
 ```

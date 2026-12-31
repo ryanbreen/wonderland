@@ -751,7 +751,7 @@ Do not answer from the cache, and do not keep the answer, where one of the texts
 .BR proxy_cache_min_uses " NUMBER"
 Keep an answer only when it has been asked for so many times (default 1).
 .TP
-.BR proxy_cache_use_stale " off|error|timeout|invalid_header|updating|http_500|http_502|http_503|http_504|http_403|http_404|http_429 ..."
+.BR proxy_cache_use_stale " off|error|timeout|\:invalid_header|\:updating|\:http_500|\:http_502|\:http_503|\:http_504|\:http_403|\:http_404|\:http_429 ..."
 When an answer that is no longer good may go out all the same (default off): where the server fails in one of these ways, or with updating, while another request already fetches a new one. stale\-if\-error=SECONDS in the Cache\-Control of the answer says the
 same for error and timeout, and stale\-while\-revalidate=SECONDS for updating, each for so long. Without the first, the second counts for error and timeout too.
 .TP
@@ -1090,7 +1090,6 @@ Two ways are left, which no server can close alone. Another machine with the sam
 So leave it off where a request that is done twice does harm, or refuse such requests with 425 (Too Early), which tells the client to ask again after the handshake (RFC 8470), as in the example.
 A server behind this one has to hear of it as well, since it sees no difference otherwise: it can answer 425 itself, which the client gets.
 .IP
-.RS
 .nf
 location / {
     proxy_pass http://127.0.0.1:8000;
@@ -1101,7 +1100,6 @@ location /orders/ {
     proxy_pass http://127.0.0.1:8000;
 }
 .fi
-.RE
 .IP
 Early data only come with a session that began at the same server, with the same cipher suite, protocol, large_client_header_buffers, and limits of HTTP/3. With ssl_session_ticket_key, none count in the first twenty seconds after the start. Over HTTP/3, they count ahead of the handshake
 only from a client that shows with a token of its last connection that it has its address, and else once the handshake is over. The secret of a ticket protects them, so whoever gets that key later can read them.
@@ -1134,7 +1132,6 @@ Whom to ask in place of the responders that the certificates name.
 .BR ssl_ocsp_cache " off|shared:NAME:SIZE"
 Where answers are kept as long as they hold (default off), or five minutes where they do not say how long. All workers share NAME. Without it, each connection costs a question for each certificate, also one that goes on with a session. Here is all of it:
 .PP
-.RS
 .nf
 ssl_client_certificate clients.pem;
 ssl_verify_client on;
@@ -1142,7 +1139,6 @@ ssl_ocsp leaf;
 ssl_ocsp_cache shared:ocsp:4m;
 resolver 192.0.2.53;
 .fi
-.RE
 .PP
 error_page can name a page for each of these errors: 495 for a wrong certificate, 496 for none, and 497 for a request in plain HTTP to a port with TLS. Their pages come with 400 unless error_page gives a status, as in error_page 497 =301 https://$host$request_uri.
 A session that a client takes up again goes on with the certificate that it began with, and with what that was worth then but for ssl_ocsp, until the time of ssl_session_timeout is over since it showed the certificate, however often it comes back. A reload with another ssl_crl, or with other authorities, ends such sessions.
@@ -1182,13 +1178,11 @@ http2_idle_timeout, http2_recv_timeout, http2_max_field_size, http2_max_header_s
 HTTP/3 goes over QUIC, which has TLS 1.3 and the work of TCP in one, on top of UDP. A request that is held up by a lost packet holds up no other one, and a phone keeps its connection when it goes from Wi\-Fi
 to another network. A browser asks over HTTPS first. A field Alt\-Svc in an answer tells it that the server is there over HTTP/3 too, so both have to be there:
 .PP
-.RS
 .nf
 listen 443 ssl;
 listen 443 quic reuseport;
 add_header Alt\-Svc 'h3=":443"; ma=86400' always;
 .fi
-.RE
 .PP
 A firewall has to let UDP through to that port. Certificates and all other settings are those of HTTPS. ssl_protocols has to name TLSv1.3, which is all that QUIC uses. With ssl, http2, proxy_protocol, backlog, deferred, fastopen, or so_keepalive on the same line, quic is an error, and so
 is the path of a Unix socket, which the original takes.
@@ -1311,7 +1305,6 @@ A site with pages that a program made, whose addresses have no ending, and with 
 brings no mime.types, so the example has its own types. With Debian's file beside the configuration, include mime.types; can
 stand in their place:
 .PP
-.RS
 .nf
 user www\-data;
 worker_processes auto;
@@ -1348,11 +1341,9 @@ http {
     }
 }
 .fi
-.RE
 .PP
 The same site over HTTPS and HTTP/2, with the files that waxseal(1), our Certbot, writes. The first server sends everyone else there:
 .PP
-.RS
 .nf
 server {
     listen 80;
@@ -1373,12 +1364,10 @@ server {
     root /srv/site;
 }
 .fi
-.RE
 .PP
 A site on a small machine, where one address may have ten pages a second, and twenty more at once as a browser asks
 for them, and ten connections at a time:
 .PP
-.RS
 .nf
 limit_req_zone $binary_remote_addr zone=pages:1m rate=10r/s;
 limit_conn_zone $binary_remote_addr zone=clients:1m;
@@ -1391,12 +1380,10 @@ server {
     limit_conn clients 10;
 }
 .fi
-.RE
 .PP
 A site whose pages under /app/ come from an application with two servers, and a third one for the time when neither answers. The map
 is for WebSocket, and leaves the connections to the servers open for other requests:
 .PP
-.RS
 .nf
 map $http_upgrade $connection_upgrade {
     default upgrade;
@@ -1422,12 +1409,10 @@ server {
     }
 }
 .fi
-.RE
 .PP
 A site in PHP, which php\-fpm runs. Wonderland brings neither fastcgi_params nor fastcgi.conf, which many configurations include. These lines can be either file, or
 stand in the location. They have what PHP needs, and what RFC 3875 and the frameworks ask for:
 .PP
-.RS
 .nf
 fastcgi_param QUERY_STRING      $query_string;
 fastcgi_param REQUEST_METHOD    $request_method;
@@ -1450,11 +1435,9 @@ fastcgi_param REMOTE_ADDR       $remote_addr;
 fastcgi_param REMOTE_PORT       $remote_port;
 fastcgi_param REDIRECT_STATUS   200;
 .fi
-.RE
 .PP
 With them in fastcgi.conf, beside the configuration, this is the site. try_files lets PHP have only files that are there. It also changes the URI, so set keeps the end of it before that:
 .PP
-.RS
 .nf
 server {
     listen 80;
@@ -1474,11 +1457,9 @@ server {
     }
 }
 .fi
-.RE
 .PP
 A site in Python, which uwsgi \-\-plugin python3 \-\-wsgi\-file app.py \-\-socket /run/app.sock runs. Files below /static/ need no Python. An application of SCGI needs the same lines with scgi_ in place of uwsgi_, and scgi_param SCGI 1:
 .PP
-.RS
 .nf
 server {
     listen 80;
@@ -1503,11 +1484,9 @@ server {
     }
 }
 .fi
-.RE
 .PP
 A gRPC server behind TLS. A call may be silent for an hour, one that the server cannot take gets the status that gRPC has for that, and other calls go to a second server by the name of their service:
 .PP
-.RS
 .nf
 upstream calls {
     server 127.0.0.1:50051;
@@ -1538,12 +1517,10 @@ server {
     }
 }
 .fi
-.RE
 .PP
 The same site behind a load balancer with the address 10.0.0.2. Its pages show the address of the client's own machine to the application and in the log, and only
 the machine itself sees how busy the server is:
 .PP
-.RS
 .nf
 set_real_ip_from 10.0.0.2;
 real_ip_header X\-Forwarded\-For;
@@ -1565,11 +1542,9 @@ server {
     }
 }
 .fi
-.RE
 .PP
 The same for a load balancer that passes connections on as they are, also those with TLS, and speaks the PROXY protocol:
 .PP
-.RS
 .nf
 server {
     listen 443 ssl proxy_protocol;
@@ -1579,13 +1554,11 @@ server {
     root /srv/site;
 }
 .fi
-.RE
 .PP
 Downloads whose links end. The page that gives out a link makes its sum with
 echo \-n '1798761600/files/a.zip WORD' | openssl md5 \-binary | openssl base64 | tr +/ \-_ | tr \-d =
 and the link is then /files/a.zip?sum=SUM&until=1798761600:
 .PP
-.RS
 .nf
 location /files/ {
     secure_link $arg_sum,$arg_until;
@@ -1594,11 +1567,9 @@ location /files/ {
     if ($secure_link = "0") { return 410; }
 }
 .fi
-.RE
 .PP
 One in ten clients gets the new page, and always the same ones:
 .PP
-.RS
 .nf
 split_clients "$remote_addr$http_user_agent" $page {
     10% /new.html;
@@ -1610,11 +1581,9 @@ server {
     location = / { rewrite ^ $page last; }
 }
 .fi
-.RE
 .PP
 A site for people and machines with a certificate of your own authority, and an application that learns who they are:
 .PP
-.RS
 .nf
 server {
     listen 443 ssl;
@@ -1634,11 +1603,9 @@ server {
     location = /wrong\-certificate.html { root /srv/pages; }
 }
 .fi
-.RE
 .PP
 A server whose address changes from time to time, which is looked up again when the answer of the name server has run out:
 .PP
-.RS
 .nf
 resolver 10.0.0.53 ipv6=off;
 resolver_timeout 5s;
@@ -1647,11 +1614,9 @@ location /shop/ {
     proxy_pass http://$shop:8080;
 }
 .fi
-.RE
 .PP
 A location whose requests go to a server elsewhere, over HTTPS and only if its certificate is right:
 .PP
-.RS
 .nf
 location /api/ {
     proxy_pass https://api.example.org/;
@@ -1661,11 +1626,9 @@ location /api/ {
     proxy_ssl_trusted_certificate /etc/ssl/certs/ca\-certificates.crt;
 }
 .fi
-.RE
 .PP
 Pictures of another server, which are files here once somebody has asked for them:
 .PP
-.RS
 .nf
 location /pictures/ {
     root /srv/copies;
@@ -1681,11 +1644,9 @@ location @pictures {
     proxy_temp_path /srv/copies.new;
 }
 .fi
-.RE
 .PP
 Uploads that a program reads from their files, so that they do not go to it over the connection:
 .PP
-.RS
 .nf
 location /upload {
     client_body_in_file_only clean;
@@ -1696,11 +1657,9 @@ location /upload {
     proxy_pass http://127.0.0.1:3000;
 }
 .fi
-.RE
 .PP
 Pages from memcached, and from the program that makes them where memcached has none, or does not answer:
 .PP
-.RS
 .nf
 location /articles/ {
     set $memcached_key "page:$uri$is_args$args";
@@ -1710,11 +1669,9 @@ location /articles/ {
 }
 location @program { proxy_pass http://127.0.0.1:3000; }
 .fi
-.RE
 .PP
 A location that another server decides about, which also says who the client is:
 .PP
-.RS
 .nf
 location /private/ {
     auth_request /auth;
@@ -1728,11 +1685,9 @@ location = /auth {
     proxy_set_header X\-Original\-URI $request_uri;
 }
 .fi
-.RE
 .PP
 A folder that people with a password can write to, with curl \-u NAME \-T FILE https://example.org/drop/ and with programs that speak WebDAV:
 .PP
-.RS
 .nf
 location /drop/ {
     root /srv;
@@ -1745,13 +1700,12 @@ location /drop/ {
     autoindex on;
 }
 .fi
-.RE
 .PP
 A location that keeps the answers of its server, and still has them for a day while the server is gone:
 .PP
-.RS
 .nf
-proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=pages:10m inactive=1d max_size=1g;
+proxy_cache_path /var/cache/nginx levels=1:2 keys_zone=pages:10m
+    inactive=1d max_size=1g;
 server {
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -1767,11 +1721,9 @@ server {
     }
 }
 .fi
-.RE
 .PP
 Large files of another server, kept in slices of 1 MB:
 .PP
-.RS
 .nf
 proxy_cache_path /var/cache/nginx/films keys_zone=films:10m max_size=50g;
 server {
@@ -1785,11 +1737,9 @@ server {
     }
 }
 .fi
-.RE
 .PP
 A log that shows which requests come from the same client, and a line below each page:
 .PP
-.RS
 .nf
 log_format visits '$time_iso8601 $uid_got$uid_set "$request" $status';
 server {
@@ -1801,11 +1751,9 @@ server {
     add_after_body /below.html;
 }
 .fi
-.RE
 .PP
 Pages in files with parts that applications make, with a text for a part that fails:
 .PP
-.RS
 .nf
 location / {
     root /var/www/html;
@@ -1813,21 +1761,18 @@ location / {
 }
 location /parts/ { proxy_pass http://127.0.0.1:8080; }
 .fi
-.RE
 .PP
 A page there, index.html, can then have:
 .PP
-.RS
 .nf
 <!\-\-# block name="none" \-\->No news.<!\-\-# endblock \-\->
 <!\-\-# include virtual="/parts/news?user=$cookie_user" stub="none" \-\->
-<!\-\-# if expr="$arg_lang = /^de/" \-\->Hallo<!\-\-# else \-\->Hello<!\-\-# endif \-\->
+<!\-\-# if expr="$arg_lang = /^de/" \-\->Hallo
+<!\-\-# else \-\->Hello<!\-\-# endif \-\->
 .fi
-.RE
 .PP
 Films that a player can begin anywhere, with at most 500 KB a second behind the first megabyte, and another page for old browsers:
 .PP
-.RS
 .nf
 modern_browser unlisted;
 ancient_browser "MSIE ";
@@ -1843,7 +1788,6 @@ location = /watch {
     root /var/www/html;
 }
 .fi
-.RE
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2

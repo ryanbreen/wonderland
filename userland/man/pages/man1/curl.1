@@ -2113,7 +2113,8 @@ curl \-\-json '{"name": "Ann"}' https://example.com/people
 .PP
 In a script, show no progress, and fail when the server reports an error.
 .EX
-curl \-fsS \-o report.pdf https://example.com/report.pdf || echo 'no report' >&2
+curl \-fsS \-o report.pdf https://example.com/report.pdf ||
+    echo 'no report' >&2
 .EE
 .SH REFERENCES
 RFC 854, RFC 855, RFC 856, RFC 858, RFC 1034, RFC 1035, RFC 1073, RFC 1091, RFC 1096, RFC 1143, RFC 1350, RFC 1436, RFC 1572,

@@ -21,8 +21,10 @@ Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [87 tes
 Try it with the test server, and then get a certificate for a site whose files are in /srv/www:
 
 ```sh
-waxseal certonly --dry-run --webroot -w /srv/www -d example.com -d www.example.com
-waxseal certonly --webroot -w /srv/www -d example.com -d www.example.com \
+waxseal certonly --dry-run --webroot -w /srv/www \
+    -d example.com -d www.example.com
+waxseal certonly --webroot -w /srv/www \
+    -d example.com -d www.example.com \
     --deploy-hook '/usr/sbin/teapot -s reload'
 ```
 
@@ -35,7 +37,8 @@ Renew what is due, twice a day, with a line in the crontab(5) of root:
 Get one where no web server runs, without a question:
 
 ```sh
-waxseal certonly -n --standalone --agree-tos -m webmaster@example.com -d example.com
+waxseal certonly -n --standalone --agree-tos -m webmaster@example.com \
+    -d example.com
 ```
 
 ## Usage

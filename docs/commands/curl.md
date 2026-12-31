@@ -46,7 +46,8 @@ curl --json '{"name": "Ann"}' https://example.com/people
 In a script, show no progress, and fail when the server reports an error.
 
 ```sh
-curl -fsS -o report.pdf https://example.com/report.pdf || echo 'no report' >&2
+curl -fsS -o report.pdf https://example.com/report.pdf ||
+    echo 'no report' >&2
 ```
 
 ## Usage
