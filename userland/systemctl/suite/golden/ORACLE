@@ -30,8 +30,6 @@ output-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488
 legend-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 timestamp-wrong	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 user	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl --user status; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
-mask	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl mask web; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
-edit	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl edit web; what Breenix has instead, in words of ours	systemd 257.13-1~deb13u1
 active-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl is-active nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
 failed-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl is-failed nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
 status-unknown	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl manual: systemctl status nosuch; what Debian's says where systemd runs; the container of the captures runs none	systemd 257.13-1~deb13u1
@@ -95,3 +93,12 @@ units-global	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488
 units-global-enabled	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 moved-enable	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
 moved-preset-all	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-specifier	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-default-instance	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-instance	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-alias	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-alias-enable	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-alias-disable	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-disable-all	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-no-target	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1
+names-revert	sha256:c2413ab6fd6736d8aa8caea75701f58faacc889ee8e5382bf97440d9b488c751 systemctl	systemd 257.13-1~deb13u1

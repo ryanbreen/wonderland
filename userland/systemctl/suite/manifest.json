@@ -36,8 +36,6 @@
     {"id": "legend-wrong", "argv": ["--legend=maybe"], "source": "gnu"},
     {"id": "timestamp-wrong", "argv": ["--timestamp=nosuch"], "source": "gnu"},
     {"id": "user", "argv": ["--user", "status"], "source": "manual"},
-    {"id": "mask", "argv": ["mask", "web"], "source": "manual"},
-    {"id": "edit", "argv": ["edit", "web"], "source": "manual"},
     {"id": "active-unknown", "argv": ["is-active", "nosuch"], "source": "manual"},
     {"id": "failed-unknown", "argv": ["is-failed", "nosuch"], "source": "manual"},
     {"id": "status-unknown", "argv": ["status", "nosuch"], "source": "manual"},
@@ -101,6 +99,15 @@
     {"id": "units-global", "argv": ["--root=.", "--global", "enable", "music"], "source": "gnu", "fixture": "units", "tree": ["etc/systemd"]},
     {"id": "units-global-enabled", "argv": ["--root=.", "--global", "is-enabled", "music"], "source": "gnu", "fixture": "units"},
     {"id": "moved-enable", "argv": ["--root=.", "enable", "ssh"], "source": "gnu", "fixture": "moved", "tree": ["etc/systemd"]},
-    {"id": "moved-preset-all", "argv": ["--root=.", "preset-all"], "source": "gnu", "fixture": "moved", "tree": ["etc/systemd"]}
+    {"id": "moved-preset-all", "argv": ["--root=.", "preset-all"], "source": "gnu", "fixture": "moved", "tree": ["etc/systemd"]},
+    {"id": "names-specifier", "argv": ["--root=.", "enable", "app-web-blue"], "source": "gnu", "fixture": "names", "tree": ["etc/systemd"]},
+    {"id": "names-default-instance", "argv": ["--root=.", "enable", "job@"], "source": "gnu", "fixture": "names", "tree": ["etc/systemd"]},
+    {"id": "names-instance", "argv": ["--root=.", "enable", "job@day"], "source": "gnu", "fixture": "names", "tree": ["etc/systemd"]},
+    {"id": "names-alias", "argv": ["--root=.", "is-enabled", "page"], "source": "gnu", "fixture": "names"},
+    {"id": "names-alias-enable", "argv": ["--root=.", "enable", "page"], "source": "gnu", "fixture": "names"},
+    {"id": "names-alias-disable", "argv": ["--root=.", "disable", "page"], "source": "gnu", "fixture": "names", "tree": ["etc/systemd"]},
+    {"id": "names-disable-all", "argv": ["--root=.", "disable", "site"], "source": "gnu", "fixture": "names", "tree": ["etc/systemd"]},
+    {"id": "names-no-target", "argv": ["--root=.", "add-wants", "nosuch.target", "site"], "source": "gnu", "fixture": "names"},
+    {"id": "names-revert", "argv": ["--root=.", "revert", "site"], "source": "gnu", "fixture": "names", "tree": ["etc/systemd"]}
   ]
 }
