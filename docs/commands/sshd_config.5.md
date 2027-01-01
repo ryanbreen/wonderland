@@ -194,7 +194,7 @@ Those with an asterisk may be in a Match block.
   How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.
 
 - **`ModuliFile FILE`**\
-  The groups for a key exchange in which the server chooses one, diffie-hellman-group-exchange-sha256 (default `/etc/ssh/moduli`). [ssh-keygen(1)](ssh-keygen.md) makes such a file with `-M`, and says what is in it. When `KexAlgorithms` has that exchange, sshd reads the file when it starts and at SIGHUP, picks one of each size at random, and tests it: a number that is no safe prime is said in the log, and another one is taken. That takes a second at most, before the first client comes in. A client gets the size that it asks for, or the next larger one, and none of less than 2048 bits. Without the file, or a line that fits, sshd takes a group of RFC 7919.
+  The groups for a key exchange in which the server chooses one, diffie-hellman-group-exchange-sha256 (default `/etc/ssh/moduli`). [ssh-keygen(1)](ssh-keygen.md) makes such a file with `-M`, and says what is in it. When KexAlgorithms has that exchange, sshd reads the file when it starts and at SIGHUP, picks one of each size at random, and tests it: a number that is no safe prime is said in the log, and another one is taken. That takes a second at most, before the first client comes in. A client gets the size that it asks for, or the next larger one, and none of less than 2048 bits. Without the file, or a line that fits, sshd takes a group of RFC 7919.
 
 - **`PAMServiceName NAME *`**\
   The service whose rules count with UsePAM yes (default sshd).

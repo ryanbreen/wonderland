@@ -165,6 +165,8 @@ sector and the FAT, no backup or information sector is written elsewhere.
 .IP \(bu 2
 Where the sizes in the boot sector cannot be right, and the backup of a FAT32 volume is
 whole, a question offers to put the backup in its place, and the check goes on with it.
+Where there are backups that differ, as an older volume can leave one, each is shown with its
+sector, its size, and its label, and the one that fits the FATs and the root directory comes first.
 With \-a and \-n the boot sector stays, and the check ends with the error.
 .IP \(bu 2
 A volume without the label field of DOS 4 gets none.

@@ -67,7 +67,9 @@ Let the first correction be of more than 1000 seconds.
 Make the first correction a jump, however small it is.
 .TP
 .BR \-i ", " \-\-jaildir " DIR"
-Make DIR the root directory once the files are read.
+Make DIR the root directory once the files are read. The
+.B driftfile
+and the statistics are inside it.
 .TP
 .BR \-I ", " \-\-interface " IFACE"
 Listen on this interface, address, or network alone, and on localhost. It can be
@@ -110,11 +112,13 @@ Trust the key with this number. It can be repeated.
 .TP
 .BR \-u ", " \-\-user " USER[:GROUP]"
 Run as this user, who keeps the right to set the clock and to listen on port
-123. Linux and Breenix have such a right. The log, the file of
-.BR \-p ,
-and the statistics are then not reached through a symbolic link that this user made, in
+123. Linux and Breenix have such a right. The log and the file of
+.B \-p
+are opened before that, and so they are not reached through a symbolic link that this user made, in
 their own place or in that of a folder above them. Those that ntpd makes belong to this
-user.
+user. The statistics and the
+.B driftfile
+are opened as this user.
 .TP
 .BR \-U ", " \-\-updateinterval " SECONDS"
 No effect: ntpd finds new addresses of this host within 5 seconds.
