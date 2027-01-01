@@ -318,6 +318,19 @@ impl<'a> Machine<'a> {
             let short = |value: &Value| value.kind_name();
             format!("E1072: Cannot compare {} with {}", short(a), short(b))
         };
+        if let Is | IsNot = order {
+            let (jobs, channels) = (
+                matches!((a, b), (Value::Job(_), Value::Job(_))),
+                matches!((a, b), (Value::Channel(_), Value::Channel(_))),
+            );
+            if jobs || channels {
+                return self.fail(kinds(a, b));
+            }
+            // Measured: where it is not in a function, nothing else is null itself.
+            if loose && null(a) != null(b) {
+                return Ok(!wants);
+            }
+        }
         if equal && null(a) != null(b) {
             return Ok((if null(a) { b } else { a }).is_null() == wants);
         }
@@ -370,7 +383,8 @@ impl<'a> Machine<'a> {
                 let (sign, kind) = (order.sign(), a.kind_name());
                 return self.fail(format!("E1037: Cannot use \"{sign}\" with {kind}"));
             }
-            let same = !matches!(a, Text(_)) && a.kind() == b.kind() && a.is(b, folds)?;
+            let none = a.kind() == b.kind() && a.is_null() && b.is_null();
+            let same = none || !matches!(a, Text(_)) && a.kind() == b.kind() && a.is(b, folds)?;
             return Ok(same == wants);
         }
         a.compare(order.sign().as_bytes(), b, folds)
