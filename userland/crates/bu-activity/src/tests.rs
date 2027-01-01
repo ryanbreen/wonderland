@@ -757,6 +757,23 @@ fn a_system_without_nodes_ignores_what_is_said_about_them() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+/// Linux links a processor and its node both ways, and Breenix only from the node.
+#[test]
+fn mpstat_finds_a_node_by_the_processors_in_its_folder() {
+    let (dir, folders) = unpack("node-folders");
+    let report = || show("mpstat -N ALL 1 1", &folders).unwrap();
+    let wanted = report();
+    assert!(wanted.contains(" NODE "), "{wanted}");
+    for folder in &folders {
+        let system = folder.join("sys/devices/system");
+        for (cpu, node) in [(0, 0), (1, 0), (2, 1)] {
+            fs::remove_dir(system.join(format!("cpu/cpu{cpu}/node{node}"))).unwrap();
+            fs::create_dir_all(system.join(format!("node/node{node}/cpu{cpu}"))).unwrap();
+        }
+    }
+    assert_eq!(report(), wanted);
+    fs::remove_dir_all(dir).unwrap();
+}
 fn system(r: &mut history::Record) {
     r.fields
         .insert(b"system".to_vec(), b"Linux\0h\x006.1\0aarch64".to_vec());

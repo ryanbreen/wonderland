@@ -58,6 +58,8 @@ mod faults;
 #[cfg(feature = "measure")]
 pub mod measure;
 pub mod icmp;
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub mod hid;
 pub mod icmp6;
 pub mod klog;
 pub mod loopdev;
@@ -92,6 +94,8 @@ pub mod trace;
 pub mod tracer;
 pub mod tunnel;
 pub mod tuntap;
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub mod packets;
 pub mod usb;
 pub mod vault;
 pub mod util;
@@ -133,7 +137,7 @@ pub mod udp;
 #[cfg(not(target_os = "breenix"))]
 pub type Mode = os::abi::Mode;
 mod children;
-pub use children::{children, children_into, visit_names, Child};
+pub use children::{children, children_into, children_while, visit_names, Child};
 pub mod front;
 pub mod places;
 mod handover;

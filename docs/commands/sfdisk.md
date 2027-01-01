@@ -4,7 +4,7 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [121 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [122 test cases](../../userland/sfdisk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -90,6 +90,9 @@ A disk may hold a file system or something else of its own beside its table, and
 
 - **`--move-data[=LOG]`**\
   With `--partno`, carry what the partition holds to its new start, before the table is written. The places may overlap. Each step is noted in the file LOG-PARTITION.move, or in `~/sfdisk-PARTITION.move` for `@default`. This moves the first partition up by 100 MiB: `echo +100M, | sfdisk --move-data -N 1 /dev/sdb`. Once it has begun, nothing but the disk ends the move: signals wait, and a message that can't be written is an error only at the end. If the power fails or sfdisk is killed where the places overlap, the data is lost, so make a copy first. A log that can't be begun stops the command before anything changes. One that fails later ends there, which sfdisk reports once the data and the table are in place, with status 1. When the disk fails, sfdisk puts back what has moved, waits until the disk has it, says so, and leaves the table as it was
+
+- **`--move-use-fsync`**\
+  With `--move-data`, wait after each step until the disk has what it wrote, which takes longer. Without it, that is so before a step goes over what an earlier one has read
 
 - **`-N`**, **`--partno N`**\
   Change this partition alone, keeping the fields that the script omits. A size of + extends it to the next partition or to the end of the disk. A start or a size with a sign changes the old one by so much: ", +1G" makes the partition 1 GiB larger, and `"-1M,"` moves its start back by 1 MiB. The data stays where it is without `--move-data`. `-N` wins over `--append`, and a disk without a table is refused
@@ -217,7 +220,7 @@ Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF-16. A size of
 
 The reference also takes a partition number after DISK, and changes the partition one above it. That is refused here: use `--partno`.
 
-These options are not supported: `-Y` or `--label-nested`, and `--move-use-fsync`. Without a DISK, `--list`, `--list-free`, `--verify`, `--show-geometry`, and `--show-size` leave out RAM disks. When one of several disks can't be opened, the others still follow; the reference stops there with `--verify` and `--show-geometry`. Every disk has 255 heads and 63 sectors here, where the reference shows what the kernel says of a device.
+`-Y` or `--label-nested` is not supported. [fdisk(1)](fdisk.md) edits the BSD label in a partition of a DOS disk. Without a DISK, `--list`, `--list-free`, `--verify`, `--show-geometry`, and `--show-size` leave out RAM disks. When one of several disks can't be opened, the others still follow; the reference stops there with `--verify` and `--show-geometry`. Every disk has 255 heads and 63 sectors here, where the reference shows what the kernel says of a device.
 
 ## Where it works
 

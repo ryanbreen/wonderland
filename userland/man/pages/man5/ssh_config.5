@@ -312,7 +312,7 @@ so GSSAPIServerIdentity is the better way to a server with another name. The key
 yes: when your tickets are renewed, exchange keys again, so that the server gets the new one. It needs GSSAPIKeyExchange. It is no otherwise.
 .TP
 .B SecurityKeyProvider
-Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as /dev/hidraw3, or the socket of a program that acts as one.
+Where the security key is: internal, which is usual and takes the one that is plugged in, the path of a device, such as /dev/hidraw3 or /dev/u2f/0, its number on macOS, which ssh\-keygen(1) tells about, or the socket of a program that acts as one.
 $NAME takes it from the environment.
 .TP
 .B PKCS11Provider
@@ -405,7 +405,7 @@ Where RemoteForward with SOCKS may connect to, as HOST:PORT: any, none, or place
 yes: end the connection when ssh or the server cannot listen for a forwarding, or has no device for a tunnel.
 .TP
 .B Tunnel
-yes or point\-to\-point: carry packets between a network device here and one on the server. ethernet: carry Ethernet frames. It is no otherwise. See Tunnels in ssh(1).
+yes or point\-to\-point: carry packets between a network device here and one on the server. ethernet: carry Ethernet frames, which macOS has no device for. It is no otherwise. See Tunnels in ssh(1).
 .TP
 .B TunnelDevice
 The numbers of the two devices, as LOCAL[:REMOTE]. any is for the next free one, and usual for both.

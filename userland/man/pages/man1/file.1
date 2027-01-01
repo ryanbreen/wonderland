@@ -67,7 +67,7 @@ Read file names from LIST, one per line, before the operands. A dash reads them
 from standard input. Only options that come before \-f apply to its names. After
 the first list, only \-0, \-b, \-F, \-n, \-N, and \-P still change what follows, and
 a later \-m is ignored.
-Names past 8192 bytes are cut, and a list that needs more than 1 MiB of memory is
+Names past 8192 bytes are cut, and a list that needs more than 64 MiB of memory is
 aligned in parts.
 .TP
 .B \-L, \-\-dereference

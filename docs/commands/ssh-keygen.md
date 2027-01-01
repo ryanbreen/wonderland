@@ -7,7 +7,7 @@ Make, show, change, convert, and certify keys for SSH, and sign files.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 49 of its [50 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
-> **What's missing:** New keys in security keys, and signatures with them, work on Linux and Breenix only. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -152,7 +152,9 @@ The other options look at a key that is there, change it, sign with it, or look 
 
 ### Keys in security keys
 
-A security key is a small device that you plug in, which makes signatures when somebody touches it. A key of the kind ed25519-sk or ecdsa-sk has its private half in the device, which never gives it away. The private file only tells the device which key it is, so a thief needs the device too. Such a key logs in, signs files, and can be an authority, as each other key. This works on Linux and Breenix with devices for FIDO2 on USB. Your user has to be able to write to the `/dev/hidraw` file of the device, as systemd, and Breenix itself, arrange it for whoever sits at the computer. On Breenix, a device behind a USB hub is not seen.
+A security key is a small device that you plug in, which makes signatures when somebody touches it. A key of the kind ed25519-sk or ecdsa-sk has its private half in the device, which never gives it away. The private file only tells the device which key it is, so a thief needs the device too. Such a key logs in, signs files, and can be an authority, as each other key. This works with devices for FIDO2 on USB.
+
+On Linux and Breenix, your user has to be able to write to the `/dev/hidraw` file of the device, as systemd, and Breenix itself, arrange it for whoever sits at the computer. On Breenix, a device behind a USB hub is not seen. On FreeBSD, the device is one of u2f(4), such as `/dev/u2f/0`, and root puts users into the group u2f with pw groupmod u2f `-m` una. Where the system has no u2f(4), it is one of uhid(4), and root sets who may use it. On macOS, a program needs no file for it. When macOS does not let ssh-keygen use the device, the error says so: turn on your terminal in System Settings, under Privacy & Security, Input Monitoring.
 
 A new key can take the place of one that the security key keeps. So ssh-keygen asks about its files and their passphrase first, and sees whether it can write there, before the device hears of the new key. Then comes the question about the key in the device. If the file cannot be written after all, the new key goes into FILE.new beside it, and ssh-keygen names that file and ends with status 1.
 
@@ -160,7 +162,7 @@ A new key can take the place of one that the security key keeps. So ssh-keygen a
   Save the keys that the security key keeps for SSH into files in this folder, such as `id_ed25519_sk_rk`. It asks for the PIN.
 
 - **`-w PATH`**\
-  The security key, if it is not the one that is plugged in: the path of a device, or the socket of a program that acts as one. `SSH_SK_PROVIDER` can name it too.
+  The security key, if it is not the one that is plugged in: the path of a device, or the socket of a program that acts as one. On macOS a device has a number in place of a path, such as 0x100000b01, which hidutil list shows as its RegistryID. `SSH_SK_PROVIDER` can name it too.
 
 - **`-O OPTION`**\
   For a new key of these kinds:
@@ -442,7 +444,7 @@ This is missing. Each of these options ends ssh-keygen with an error that says s
 - Primes for a key exchange (`-M`).
 - `-O` without a task that it is about, and `-U` without `-s` or `-Y` sign.
 
-New keys in security keys, and signatures with them, work on Linux and Breenix, or through the socket of a program that acts as a device, and not when the device knows only U2F, which came before FIDO2, or is reached over NFC or Bluetooth. `-w` and `-D` take no library, which would run in ssh-keygen and see the keys. A smart card has to be one for PIV (NIST SP 800-73). The signatures and certificates of such keys are checked and shown on all systems.
+New keys in security keys, and signatures with them, do not work when the device knows only U2F, which came before FIDO2, or is reached over NFC or Bluetooth. `-w` and `-D` take no library, which would run in ssh-keygen and see the keys. A smart card has to be one for PIV (NIST SP 800-73). The signatures and certificates of such keys are checked and shown on all systems.
 
 These differ from the original on purpose, because a key or a file could get lost, or a bad key could pass:
 

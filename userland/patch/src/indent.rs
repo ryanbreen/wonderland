@@ -190,6 +190,37 @@ fn body(form: Form, line: &[u8]) -> bool {
     }
 }
 
+/// An ed script that was moved to the right, as it was before. All lines from its first command on are
+/// moved as far as this one, or empty. ALONE says that nothing stands above it.
+pub(crate) fn script(data: &[u8], alone: bool) -> Option<Plain> {
+    let mut place = 0;
+    let mut lines = data.split_inclusive(|&c| c == b'\n');
+    let (first, width) = loop {
+        let line = lines.next()?;
+        let (width, rest) = indent(line);
+        let deletes = rest.strip_suffix(b"d\n").is_some_and(range);
+        if width > 0 && !rest.is_empty() && (deletes || adds(rest, false)) {
+            break (line, width);
+        }
+        if alone && !line.trim_ascii().is_empty() {
+            return None;
+        }
+        place += line.len();
+    };
+    let mut out = data[..place].to_vec();
+    let mut adding = false;
+    for line in std::iter::once(first).chain(lines) {
+        if indent(line).0 < width && line != b"\n" {
+            return None;
+        }
+        let line = outdent(line, width);
+        adding = if adding { line != b".\n" } else { line != b"\n" && adds(line, true) };
+        out.extend(line);
+    }
+    let moved = vec![(place, width)];
+    (!adding).then_some(Plain { data: out, moved })
+}
+
 /// Undo what was done to the patches in `data`, or `None` if they are as diff wrote them.
 /// Only text between patches is searched: the hunks of a patch for a patch hold others, and
 /// so does what an ed script adds.
@@ -324,6 +355,21 @@ mod tests {
         // Without the dot it is no script.
         let (text, _) = read(&format!("5a\n{near}")).unwrap();
         assert_eq!(text, format!("5a\n{PATCH}"));
+    }
+    #[test]
+    fn a_moved_ed_script_is_moved_back() {
+        let read = |text: &str, alone| {
+            let plain = script(text.as_bytes(), alone)?;
+            Some((String::from_utf8(plain.data).unwrap(), plain.moved[0].1))
+        };
+        let near = "  3c\n  new\n    more\n\n  .\n  1d\n";
+        let text = "3c\nnew\n  more\n\n.\n1d\n".to_string();
+        assert_eq!(read(near, true), Some((text.clone(), 2)));
+        assert_eq!(read(&format!("why\n{near}"), false), Some((format!("why\n{text}"), 2)));
+        // A list in a text, a script with text behind it, and one without its dot.
+        for (text, alone) in [(&*format!("why\n{near}"), true), ("  2d\nend\n", true), ("  3c\n  new\n", false)] {
+            assert_eq!(read(text, alone), None, "{text}");
+        }
     }
     #[test]
     fn many_lines_that_start_nothing_take_no_longer_each() {

@@ -32,9 +32,13 @@ impl Daemon {
             more.replace("HERE", &here)
         );
         lab.write("conf", conf.as_bytes(), 0);
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        // It says in the foreground that it cannot listen, and is in the background when this returns.
-        let (status, said) = lab.rsync(&["--daemon", "--config=conf", "--address=127.0.0.1", &format!("--port={port}")]);
+        // It says in the foreground that it cannot listen, and is in the background when this returns. Another
+        // test can get the port that was free a moment ago.
+        let start = |_| {
+            let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            (port, lab.rsync(&["--daemon", "--config=conf", "--address=127.0.0.1", &format!("--port={port}")]))
+        };
+        let (port, (status, said)) = (0..5).map(start).find(|(_, (status, _))| *status != 10).expect("no free port");
         assert_eq!((status, &said[..]), (0, ""));
         let it = Self { lab, port };
         it.until("a pid", || it.lab.read("pid").ends_with('\n'));

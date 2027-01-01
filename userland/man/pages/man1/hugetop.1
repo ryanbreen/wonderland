@@ -64,7 +64,8 @@ A system that lists no NUMA nodes, or a node without the
 .I hugepages
 directory, has no per-node huge page attributes, and hugetop writes
 \(lqPer NUMA node huge page attributes not supported\(rq and exits 1.
-Breenix lists no nodes, so it answers so.
+Breenix lists one node, whose pool of huge pages is empty. An older Breenix lists none, so
+hugetop answers so there.
 .PP
 Another user's processes are shown only to root, as the kernel keeps their
 totals to their owner.

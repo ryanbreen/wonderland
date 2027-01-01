@@ -278,8 +278,9 @@ pub fn known(path: &std::path::Path) -> io::Result<Option<Known>> {
     }))
 }
 /// The number of the mount that an open file is reached by, as in proc_pid_mountinfo(5). A bind
-/// mount of the same file system has another one, while its device is the same. None where the
-/// system does not tell.
+/// mount of the same file system has another one, while its device is the same. On FreeBSD and
+/// macOS it is the ID of statfs(2), which a nullfs(4) has of its own too. None where the system does
+/// not tell.
 pub fn mount_of(file: &std::fs::File) -> io::Result<Option<u64>> {
     #[cfg(target_os = "linux")]
     {
@@ -301,16 +302,20 @@ pub fn mount_of(file: &std::fs::File) -> io::Result<Option<u64>> {
     }
     #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
     {
-        let _ = file;
-        Ok(None)
+        use std::os::fd::AsFd;
+        let [first, second] = super::fstatfs(file.as_fd())?.f_fsid.map(|word| u64::from(word as u32));
+        Ok(Some(first << 32 | second).filter(|id| *id != 0))
     }
 }
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
 #[test]
 fn a_file_tells_its_mount() {
     let mount = |path: &str| mount_of(&fs::File::open(path).unwrap()).unwrap().unwrap();
-    assert_eq!(mount("/proc/self"), mount("/proc"));
-    assert_ne!(mount("/proc"), mount("/"));
+    let (file, folder) = match cfg!(any(target_os = "linux", target_os = "breenix")) {
+        true => ("/proc/self", "/proc"),
+        false => ("/dev/null", "/dev"),
+    };
+    assert_eq!(mount(file), mount(folder));
+    assert_ne!(mount(folder), mount("/"));
 }
 #[cfg(target_os = "linux")]
 #[test]

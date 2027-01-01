@@ -468,11 +468,6 @@ either, it isn't here.
 |---|---|
 | **Shells, editors, and documents** | |
 | [`vi`](docs/commands/vi.md) | Menus and the preview window. |
-| **Network** | |
-| [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only. |
-| [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 
 **Left out on purpose.** [`make`](docs/commands/make.md) has no `load`, which takes plug-ins
 compiled against the inner C interface of GNU make and would run other people's C code inside
@@ -527,9 +522,9 @@ real program is a black box, and [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules.
   ([`tools/bcapture/README.md`](tools/bcapture/README.md)).
 - **breplay** runs the cases against a build and compares the output with the goldens
   ([`tools/breplay/README.md`](tools/breplay/README.md)).
-- `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-  Run it locally before a merge. It needs Python 3.11 or later. It does not replay the
-  suites: [Run the tests](#run-the-tests) says how to do that.
+- `python3 scripts/check.py` runs the repository's policy checks and its Python tests, and
+  sees that every command compiles. Run it locally before a merge. It needs Python 3.11 or
+  later. It does not replay the suites: [Run the tests](#run-the-tests) says how to do that.
 
 [Test records](#test-records) has the exact counts, and says which goldens are not a
 reference's output.
@@ -746,13 +741,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,675 cases. bcapture records the 19,504 marked
-`"source":"gnu"`, and the 2,171 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,986 rows, for 644 commands: 20,844 name a pinned reference
-program (1,391 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,701 cases. bcapture records the 19,527 marked
+`"source":"gnu"`, and the 2,174 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 21,010 rows, for 644 commands: 20,868 name a pinned reference
+program (1,392 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 725 of 21,675
-cases have no ORACLE row (725 of the 2,171 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 727 of 21,701
+cases have no ORACLE row (727 of the 2,174 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

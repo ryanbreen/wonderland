@@ -349,7 +349,7 @@ fn list(settings: &Settings, path: &OsStr, out: &mut impl Write) -> io::Result<b
 const NAME_LIMIT: usize = 8192;
 /// The memory for names that wait to be aligned. A longer list is aligned in
 /// parts.
-const NAMES_LIMIT: usize = 1 << 20;
+const NAMES_LIMIT: usize = 1 << 26;
 
 /// Gives the names that are still to be answered.
 fn each_name(

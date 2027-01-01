@@ -29,6 +29,7 @@ Show or edit the partition table of a disk, a block device or an image file.
   -l, --list                Show partitions, of every disk by default
       --lock[=MODE]         Lock the disk in the editor: yes, no, or nonblock,
                             which ends if another program has it
+  -n, --noauto-pt           Begin without a new table on a disk that has none
   -o, --output LIST         Show these columns, or +NAME for one more
   -s, --getsz               Show sizes in units of 1024 bytes
   -t, --type KIND           Recognize only this kind of table: dos, gpt, sun,
@@ -56,6 +57,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("list", Some('l'), Arg::Flag),
     Spec::new("list-details", Some('x'), Arg::Flag),
     Spec::new("lock", None, Arg::Optional),
+    Spec::new("noauto-pt", Some('n'), Arg::Flag),
     Spec::new("output", Some('o'), Arg::Required),
     Spec::new("protect-boot", Some('B'), Arg::Flag),
     Spec::new("sector-size", Some('b'), Arg::Required),
@@ -123,6 +125,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
             "output" => view.output = o.value,
             "getsz" => sizes = true,
             "wipe" => manner.disk = Wipe::read(o.value)?,
+            "noauto-pt" => manner.no_new_table = true,
             "protect-boot" => manner.protect_boot = true,
             "wipe-partitions" => manner.partitions = Wipe::read(o.value)?,
             "type" => {

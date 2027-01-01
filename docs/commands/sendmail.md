@@ -364,6 +364,15 @@ A list is read with the rights of whoever can put another file in its place: the
 
 A list that does not exist, is no plain file, or can be written by everybody is reported to the sender, and the other members get the message. So is an alias that leads to nobody, such as one with only a comment. If the aliases or a list cannot be read for another reason, nobody of the alias gets the message, and all of it waits in the queue. Whoever got the message at another address of it by then gets no second copy.
 
+For a list with the name NAME, an alias owner-NAME says who looks after it:
+
+```
+    readers: ann, ben@example.org, :include:/etc/mail/readers
+    owner-readers: ann
+```
+
+A message to such a list goes out under the address that owner-NAME stands for, or under owner-NAME itself if that leads to several people or to a file. So the owner hears of a member who can't get the message, and not the sender. The message for the list has its own place in the queue. An owner counts for the list that a message was sent to, and not for a list within it.
+
 A mail server on this host uses its own aliases. When it puts a recipient off and does not answer later, the aliases here also tell who has the message from the recipients that it took, as they were at that time, and those get no second copy. If one of these aliases could not be read then, it counts as it is later, and the others wait until it can be read. When the server answers again, it gets the recipient, and may send a member of two aliases a copy for each.
 
 ## Forwarding
@@ -431,8 +440,6 @@ The host in DS is called itself, and never a mail exchanger of its domain. Addre
 A message waits for five days unless an option says otherwise, and then the sender gets it back. A report that cannot be delivered goes to postmaster, or to root when nobody has that name. If root refuses it too, the message is tried until that time is over and then dropped, which the system log says. An alias that leads to more recipients than fit in an envelope of 8 MiB is refused, with a report to the sender.
 
 A filter can answer with 1 MiB at a time, and with 1 MiB of changes in all besides the body, which can be as large as a message. All filters of a message have 4 MiB of changes together. The macros of one step fill at most 256 KiB. A filter that goes beyond this counts as one that failed. Headers may occupy 64 KiB. Header lines hold up to 998 bytes. Body lines split at 998 bytes. A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes each.
-
-An alias called owner-NAME does not get the reports about the list NAME: they go to the sender.
 
 While it is sent, the message is in a file without a name in TMPDIR, or `/tmp`.
 

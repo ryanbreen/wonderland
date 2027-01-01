@@ -45,7 +45,8 @@ HEADERS = {
         sched.h pthread.h""",
     "macos": """util.h libproc.h crt_externs.h mach/mach.h mach/mach_time.h sys/sysctl.h sys/xattr.h
         sys/acl.h sys/disk.h sys/event.h sys/proc_info.h sys/clonefile.h sys/reboot.h net/if_dl.h
-        net/if_types.h net/bpf.h net/route.h sys/ttycom.h sys/random.h membership.h""",
+        net/if_types.h net/bpf.h net/route.h net/if_utun.h sys/kern_control.h sys/sys_domain.h
+        sys/ttycom.h sys/random.h membership.h""",
     "linux": """pty.h utmp.h mntent.h crypt.h sys/statfs.h sys/syscall.h sys/sysinfo.h sys/xattr.h
         sys/prctl.h sys/ptrace.h sys/epoll.h sys/inotify.h sys/reboot.h sys/klog.h sys/timex.h
         sys/personality.h sys/swap.h sys/auxv.h sys/fsuid.h sys/sendfile.h sys/random.h linux/fs.h
@@ -58,7 +59,8 @@ HEADERS = {
         linux/sched/types.h linux/mman.h""",
     "freebsd": """libutil.h login_cap.h sys/elf_common.h sys/auxv.h sys/acl.h sys/extattr.h sys/sysctl.h sys/user.h
         sys/cpuset.h sys/procctl.h sys/reboot.h sys/disk.h sys/event.h sys/consio.h sys/kbio.h
-        net/if_dl.h net/if_types.h net/bpf.h net/route.h sys/rtprio.h pthread_np.h sys/ttycom.h""",
+        net/if_dl.h net/if_types.h net/if_tun.h net/bpf.h net/route.h dev/hid/hidraw.h
+        sys/rtprio.h pthread_np.h sys/ttycom.h""",
     "breenix": "",
 }
 
@@ -181,6 +183,9 @@ freebsd/Entry: <utmpx kind=ut_type seconds=ut_tv.tv_sec micros=ut_tv.tv_usec
     id=ut_id pid=ut_pid user=ut_user line=ut_line
     host=ut_host spare=__ut_spare
 freebsd/Range: spacectl_range start=r_offset len=r_len
+freebsd/Description: hidraw_gen_descriptor data=hgd_data language=hgd_lang_id most=hgd_maxlen size=hgd_actlen
+    offset=hgd_offset config=hgd_config_index string=hgd_string_index interface=hgd_iface_index
+    setting=hgd_altif_index endpoint=hgd_endpt_index kind=hgd_report_type reserved
 cgroup.rs/Instruction: bpf_insn code registers=- offset=off value=imm
 privilege.rs/Instruction: sock_filter code jump_true=jt jump_false=jf value=k
 privilege.rs/Program: sock_fprog len filter

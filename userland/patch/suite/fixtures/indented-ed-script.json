@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "f",
+      "text": "a\nb\nc\nd\n",
+      "mtime": 1700000000
+    },
+    {
+      "kind": "file",
+      "path": "e",
+      "text": "   3c\n   new\n      more\n   .\n   1d\n",
+      "mtime": 1700000000
+    }
+  ]
+}

@@ -260,11 +260,8 @@ impl Reader {
                 break Typed::End;
             }
             if signals.interrupted() {
-                let mut seen = false;
                 let pastes = drawing.editor.is_pasting();
-                let rest = after_signal(&raw.modes, None, pastes, || {
-                    std::mem::replace(&mut seen, true)
-                })?;
+                let rest = after_signal(&raw.modes, pastes, || false)?;
                 signals.clear();
                 drawing.editor.drop_paste();
                 paste.clear();

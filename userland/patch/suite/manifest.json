@@ -682,6 +682,8 @@
     {"id": "numbers", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "numbers", "tree": ["f"]},
     {"id": "half-command", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "half-command", "tree": ["f"]},
     {"id": "number-above", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "number-above", "tree": ["f"]},
-    {"id": "numbers-below", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "numbers-below", "tree": ["f"]}
+    {"id": "numbers-below", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "numbers-below", "tree": ["f"]},
+    {"id": "indented-ed-script", "argv": ["-e", "f", "e"], "env": {"LC_ALL": "C"}, "fixture": "indented-ed-script", "tree": ["f"], "source": "gnu"},
+    {"id": "indented-ed-alone", "argv": ["f", "e"], "env": {"LC_ALL": "C"}, "fixture": "indented-ed-script", "tree": ["f"], "source": "gnu"}
   ]
 }

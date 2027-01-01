@@ -410,14 +410,17 @@ impl Troff<'_> {
     }
 
     /// A name after an escape: one character, `(` and two, or `[` and any
-    /// number up to `]`.
-    pub(crate) fn name(&mut self) -> String {
-        match self.named() {
+    /// number up to `]`. A line that ends within it is an error, and there is no name.
+    pub(crate) fn name(&mut self) -> Option<String> {
+        Some(match self.named() {
+            Some((Item::Char('\n'), _)) => return self.unfinished(),
             Some((Item::Char('('), _)) => {
                 let mut name = String::new();
                 for _ in 0..2 {
-                    if let Some((Item::Char(c), _)) = self.named() {
-                        name.push(c);
+                    match self.named() {
+                        Some((Item::Char('\n'), _)) => return self.unfinished(),
+                        Some((Item::Char(c), _)) => name.push(c),
+                        _ => (),
                     }
                 }
                 name
@@ -428,7 +431,7 @@ impl Troff<'_> {
                 self.plain_run(|c| c != '[' && c != ']', |c| name.push(c));
                 while let Some((item, _)) = self.named() {
                     match item {
-                        Item::Char('\n') => break,
+                        Item::Char('\n') => return self.unfinished(),
                         Item::Char(']') if depth == 0 => break,
                         Item::Char(c) => {
                             depth += i32::from(c == '[') - i32::from(c == ']');
@@ -441,7 +444,14 @@ impl Troff<'_> {
             }
             Some((Item::Char(c), _)) => c.to_string(),
             _ => String::new(),
-        }
+        })
+    }
+
+    /// Report a line that ends within the name after an escape. The line still ends.
+    fn unfinished(&mut self) -> Option<String> {
+        self.say("error: a newline character is not allowed in an escape sequence parameter");
+        self.push(Text::from([Item::Char('\n')]), Kind::Text, "", None);
+        None
     }
 
     /// The next character of a name, in which `\E` is an escape character too.
@@ -472,7 +482,7 @@ impl Troff<'_> {
                     }
                     _ => None,
                 };
-                let name = self.name();
+                let Some(name) = self.name() else { return };
                 if !name.is_empty() && self.warnings.has("reg") && !self.has_register(&name) {
                     self.warn_undefined("reg", "register", &name);
                 }
@@ -483,19 +493,19 @@ impl Troff<'_> {
                 self.push_str(value);
             }
             'g' => {
-                let name = self.name();
+                let Some(name) = self.name() else { return };
                 let format = self.format_of(&name);
                 self.push_str(format);
             }
             'V' => {
-                let name = self.name();
+                let Some(name) = self.name() else { return };
                 // The environment of the reader is no business of a stranger's page.
                 if !self.settings.reach.is_strict() {
                     self.push_str(std::env::var(name).unwrap_or_default());
                 }
             }
             '*' => {
-                let whole = self.name();
+                let Some(whole) = self.name() else { return };
                 let mut words = whole.split(' ');
                 let name = words.next().unwrap_or_default();
                 let args: Vec<Text> = words
@@ -510,7 +520,7 @@ impl Troff<'_> {
                 }
             }
             _ => {
-                let name = self.name();
+                let Some(name) = self.name() else { return };
                 let Some(call) = self.call() else {
                     return;
                 };
@@ -690,8 +700,13 @@ impl Troff<'_> {
             '(' => {
                 let mut name = String::new();
                 for _ in 0..2 {
-                    if let Some((Item::Char(c), _)) = self.copy() {
-                        name.push(c);
+                    match self.copy() {
+                        Some((Item::Char('\n'), _)) => {
+                            self.unfinished();
+                            return None;
+                        }
+                        Some((Item::Char(c), _)) => name.push(c),
+                        _ => (),
                     }
                 }
                 Tok::Special(name)
@@ -699,10 +714,14 @@ impl Troff<'_> {
             '[' => {
                 let mut name = String::new();
                 while let Some((Item::Char(c), _)) = self.copy() {
-                    if c == ']' || c == '\n' {
-                        break;
+                    match c {
+                        ']' => break,
+                        '\n' => {
+                            self.unfinished();
+                            return None;
+                        }
+                        c => name.push(c),
                     }
-                    name.push(c);
                 }
                 Tok::Special(name)
             }
@@ -720,12 +739,12 @@ impl Troff<'_> {
                 }
             }
             'f' => {
-                let name = self.name();
+                let name = self.name()?;
                 self.select_font(&name);
                 return None;
             }
             'F' => {
-                let name = self.name();
+                let name = self.name()?;
                 self.set_family(&name);
                 return None;
             }
@@ -736,7 +755,7 @@ impl Troff<'_> {
                 return None;
             }
             'm' | 'M' => {
-                let name = self.name();
+                let name = self.name()?;
                 self.select_color(&name, c == 'M');
                 return None;
             }
@@ -748,7 +767,7 @@ impl Troff<'_> {
                 return None;
             }
             'k' => {
-                let name = self.name();
+                let name = self.name()?;
                 let at = self.position();
                 self.set_register(&name, at);
                 return None;
@@ -806,6 +825,7 @@ impl Troff<'_> {
                 let saved = std::mem::take(&mut self.env.partial);
                 self.next();
                 if self.tok == Tok::Newline {
+                    self.warn("missing", "missing ordinary or special character");
                     self.env.partial = saved;
                     return Some(Tok::Newline);
                 }
@@ -833,7 +853,7 @@ impl Troff<'_> {
                 return None;
             }
             'Y' => {
-                let name = self.name();
+                let name = self.name()?;
                 let body = self.object(&name)?;
                 let command = super::request::device_text(&super::request::plain(&body));
                 return self.device_command(&command).map(|n| Tok::Node(Rc::new(n)));

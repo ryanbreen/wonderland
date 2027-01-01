@@ -867,6 +867,10 @@
     {"id": "tag-after-synopsis", "argv": ["-man"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "mdoc-name-before-a-macro", "argv": ["-mdoc"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "page-made-shorter", "argv": [], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "past-the-page-end", "argv": [], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "past-the-page-end", "argv": [], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "names-cut-by-a-line", "argv": ["-ww"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "missing-names", "argv": ["-ww"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "unfinished-macro", "argv": [], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "wrong-indents", "argv": [], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"}
   ]
 }
