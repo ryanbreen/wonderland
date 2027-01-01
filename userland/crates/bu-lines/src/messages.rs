@@ -579,9 +579,6 @@ impl Editor {
         if !unkept.is_empty() {
             return [b"\"", &detail[..], b"\" ", unkept.as_bytes()].concat();
         }
-        if error == super::files::IS_FOLDER {
-            return [b"E17: \"", &detail[..], b"\" is a directory"].concat();
-        }
         if error == UNWRITABLE {
             return [b"\"", &detail[..], b"\"", CANNOT_OPEN].concat();
         }
@@ -635,6 +632,8 @@ impl Editor {
             // What a script lacks is named after the message of that.
             _ if !named && error.ends_with(':') => [&text[..], b" ", detail].concat(),
             "Invalid register" => [b"E354: Invalid register name: '", detail, b"'"].concat(),
+            super::files::IS_FOLDER => [b"E17: \"", detail, b"\" is a directory"].concat(),
+            super::FOLDER if !detail.is_empty() => [b"\"", detail, b"\" is a directory"].concat(),
             "It exists" => [b"E189: \"", detail, b"\" exists (add ! to override)"].concat(),
             "Cannot open for writing" => {
                 [b"E190: Cannot open \"", detail, b"\" for writing"].concat()

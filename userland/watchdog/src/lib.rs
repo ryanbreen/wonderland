@@ -486,19 +486,23 @@ impl Daemon {
 
     /// Run the rounds until a signal, or until their number is reached.
     fn run(&mut self) -> Result<(), Down> {
-        /// The time that a quick test gets to end in its own round.
-        const FOR_TESTS: Duration = Duration::from_millis(50);
+        /// The time that a quick test gets to end in its own round. The first start of a program
+        /// on a Mac takes a quarter of a second.
+        const FOR_TESTS: Duration = Duration::from_millis(500);
         let interval = Duration::from_secs(self.config.interval as u64);
         while !self.stopped {
             self.round += 1;
             self.check_all()?;
-            self.nap(FOR_TESTS)?;
+            let start = Instant::now();
+            while !self.stopped && start.elapsed() < FOR_TESTS && self.tests_run() {
+                self.nap(Duration::from_millis(10))?;
+            }
             self.poll_tests();
             if self.stopped {
                 break;
             }
             self.show_round();
-            self.nap(interval - FOR_TESTS)?;
+            self.nap(interval.saturating_sub(start.elapsed()))?;
             if self.round == self.options.rounds {
                 say!(self.log, WARNING, "loop exit on interval counter reached");
                 break;
