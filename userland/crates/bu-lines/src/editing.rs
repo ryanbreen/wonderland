@@ -193,7 +193,7 @@ impl Editor {
         }
         found.unwrap_or_else(|| b" ".to_vec())
     }
-    fn columns(&self) -> Columns {
+    pub(crate) fn columns(&self) -> Columns {
         Columns {
             tabstop: self.num("tabstop"),
             list: false,

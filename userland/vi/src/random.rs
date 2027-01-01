@@ -7,7 +7,7 @@
 use super::{tests::edit, *};
 use bu_screen::Key;
 use std::{
-    sync::{Mutex, Once},
+    sync::{Mutex, MutexGuard, Once},
     time::Instant,
 };
 
@@ -17,19 +17,38 @@ const STEPS: usize = 60;
 
 /// What a round did up to now, to say it if the round ends in a panic or does not end.
 static STORY: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Only one test tells its story at a time.
+pub(super) fn took_turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(|failed| failed.into_inner())
+}
+pub(super) fn said(text: String) {
+    if std::env::var_os("RANDOM_TRACE").is_some() {
+        bu_sys::eprintln!("{text}");
+    }
+    if let Ok(mut story) = STORY.lock() {
+        story.push(text);
+    }
+}
+/// A round is over, and so is its story.
+pub(super) fn ended() {
+    if let Ok(mut story) = STORY.lock() {
+        story.clear();
+    }
+}
 
 /// The numbers of Knuth's generator, whose upper bits are the better ones.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
-    fn below(&mut self, end: usize) -> usize {
+    pub(super) fn below(&mut self, end: usize) -> usize {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) as usize % end
     }
-    fn one<T: Copy>(&mut self, of: &[T]) -> T {
+    pub(super) fn one<T: Copy>(&mut self, of: &[T]) -> T {
         of[self.below(of.len())]
     }
 }
@@ -75,6 +94,8 @@ const EVENTS: &[&str] = &[
     "TabEnter",
     "TabLeave",
     "TabNew",
+    "TerminalOpen",
+    "TerminalWinOpen",
     "TextChanged",
     "TextChangedI",
     "TextChangedP",
@@ -92,6 +113,17 @@ const EVENTS: &[&str] = &[
 
 /// What an event, a timer, a mapping, or a function does.
 const COMMANDS: &[&str] = &[
+    "terminal ++rows=3 cat",
+    "terminal ++curwin ++cols=9 cat",
+    "terminal ++close true",
+    "terminal ++hidden ++open true",
+    "call term_start(['seq', '40'], {'term_finish': 'close'})",
+    "call term_start(['sh', '-c', 'seq 9; read a; seq 9'], {'term_rows': 4})",
+    "call term_sendkeys('%', \"x\\r\")",
+    "silent! call term_setsize('%', 2, 5)",
+    "silent! call term_wait('%', 1)",
+    "call feedkeys(\"\\<C-W>N\", 'xt')",
+    "setlocal modifiable | silent! normal! dd",
     "bdelete!",
     "bnext!",
     "bprevious!",
@@ -106,7 +138,8 @@ const COMMANDS: &[&str] = &[
     "call cursor(99, 99)",
     "call deletebufline(1, 1, '$')",
     "call deletebufline('%', 1, '$')",
-    "call feedkeys('ab')",
+    // At each change of a command line this would never end.
+    "if mode() isnot 'c' | call feedkeys('ab') | endif",
     "call feedkeys(\"\\<Esc>\")",
     "call feedkeys(\":\\<Up>\\<Tab>\")",
     "call histdel(':')",
@@ -188,11 +221,147 @@ const COMMANDS: &[&str] = &[
     "wincmd w",
     "wincmd x",
     "windo normal! x",
+    "syn match GA /a\\|n/ conceal cchar=*",
+    "syn region GB start=/o/ end=/w/ fold keepend",
+    "syn region GC start=/^/ end=/$/ contains=ALL concealends",
+    "syn clear",
+    "syn on",
+    "set conceallevel=2 concealcursor=nvic",
+    "silent! call prop_type_add('p', {'highlight': 'Search'})",
+    "silent! call prop_type_add('q', {'highlight': 'Error', 'start_incl': 1, 'end_incl': 1, 'override': 1})",
+    "silent! call prop_type_delete('q')",
+    "silent! call prop_type_change('p', {'combine': 0, 'priority': 9})",
+    "silent! call prop_add(line('.'), col('.'), {'type': 'p', 'text': 'inside a line that is longer'})",
+    "silent! call prop_add(line('.'), 0, {'type': 'p', 'text': 'above', 'text_align': 'above', 'text_padding_left': 3})",
+    "silent! call prop_add(1, 0, {'type': 'p', 'text': repeat('below é日', 30), 'text_align': 'below', 'text_wrap': 'wrap'})",
+    "silent! call prop_add(line('$'), 0, {'type': 'p', 'text': repeat('after日', 30), 'text_wrap': 'wrap', 'text_padding_left': 90})",
+    "silent! call prop_add(1, 0, {'type': 'p', 'text': 'right', 'text_align': 'right'})",
+    "silent! call prop_add(1, 1, {'type': 'q', 'end_lnum': line('$'), 'end_col': 1})",
+    "silent! call prop_add(line('.'), col('.'), {'type': 'q', 'length': 2, 'id': 3})",
+    "silent! call prop_remove({'type': 'q'})",
+    "silent! call prop_remove({'type': 'p', 'all': 1}, 1, 3)",
+    "silent! call prop_clear(1, line('$'))",
+    "let g:a = string(prop_find({'type': 'q'}, 'b')) . string(prop_list(1, {'end_lnum': -1}))",
+    "%s/a/b\\rc/e",
+    "s/\\n//e",
+    "resize 5",
+    "set signcolumn=number number",
+    "set signcolumn=yes",
+    "sign define a text=>> texthl=Search linehl=Visual numhl=Error culhl=Todo",
+    "sign define b text=é",
+    "sign jump 2 buffer=1",
+    "sign place 1 line=1 name=a buffer=1",
+    "sign place 2 line=3 name=b buffer=2",
+    "sign place 2 line=99 name=b priority=20 buffer=1",
+    "sign undefine a",
+    "sign unplace *",
+    "sign unplace 1",
+    "set foldmethod=syntax",
+    "call matchadd('Conceal', 'e', 10, -1, {'conceal': '-'})",
+    "call clearmatches()",
+    "call setqflist([{'bufnr': 1, 'lnum': 1}, {'bufnr': 2, 'lnum': 9}])",
+    "call setqflist([], 'r')",
+    "call setloclist(0, [{'bufnr': 1, 'lnum': 1}])",
+    "copen",
+    "lopen",
+    "cclose",
+    "cnext",
+    "lnext",
+    "cdo delete",
+    "colder",
+    "vimgrep /a/ %",
+    "diffthis",
+    "windo diffthis",
+    "diffoff!",
+    "diffsplit two",
+    "set diff",
+    "set diffopt=filler,linematch:20,closeoff",
+    "set diffopt=context:0,hiddenoff",
+    "%diffget",
+    "diffget 2",
+    "1,2diffput",
+    "diffupdate!",
+    "let g:a = diff_hlID(1, 1) + diff_filler(2)",
     "tabdo close!",
+    "set spell",
+    "set nospell",
+    "windo set spell",
+    "spellgood! seven",
+    "spellwrong! one",
+    "spellrare! five",
+    "spellundo! one",
+    "spelldump",
+    "spellrepall",
+    "set spelloptions=camel",
+    "let g:a = spellbadword()",
+    "let g:a = spellsuggest('fuor', 3)",
+    "let g:j = job_start(['cat'], {'out_io': 'buffer', 'out_name': 'three', 'callback': {-> execute('bwipe!')}})",
+    "let g:j = job_start(['cat'], {'out_io': 'buffer', 'out_buf': 1, 'close_cb': {-> execute('new')}})",
+    "let g:j = job_start(['cat'], {'in_io': 'buffer', 'in_buf': 1, 'callback': {-> execute('1delete')}})",
+    "let g:j = job_start(['true'], {'exit_cb': {-> execute('only!')}})",
+    "call ch_sendraw(g:j, \"one\\ntwo\\n\")",
+    "call ch_close_in(g:j)",
+    "call ch_close(g:j)",
+    "call job_stop(g:j)",
+    "let g:a = ch_evalraw(g:j, \"x\\n\", {'timeout': 5})",
+    "unlet g:j",
+    "sleep 5m",
+    "set buftype=prompt",
+    "set buftype=prompt",
+    "startinsert",
+    "call prompt_setprompt('', 'é% ')",
+    "call prompt_setcallback('', {-> execute('new')})",
+    "call prompt_setcallback('', {t -> append(0, t)})",
+    "call prompt_setinterrupt('', {-> execute('bwipe!')})",
+    "normal! ]s1z=",
+    "normal! 1z=",
+    "let g:p = popup_create(['one', 'two é日', repeat('three ', 40)], {})",
+    "let g:p = popup_create('x', {'line': 'cursor+1', 'col': 'cursor-2', 'border': [], 'title': 'T'})",
+    "let g:p = popup_create(range(50)->map('string(v:val)'), {'pos': 'botright', 'line': 99, 'col': 3, 'maxheight': 4, 'resize': 1, 'close': 'button', 'padding': []})",
+    "let g:p = popup_create(repeat(['é日'], 9), {'mask': [[1, -1, 1, 1], [2, 1, -3, -1]], 'minwidth': 999, 'minheight': 999, 'wrap': 0})",
+    "let g:p = popup_create('', {'padding': [99, 99, 99, 99], 'border': [], 'tabpage': -1})",
+    "let g:p = popup_create(1, {'line': 2, 'firstline': 3, 'zindex': 9})",
+    "silent! let g:p = popup_create('at', {'textprop': 'q', 'pos': 'botleft', 'line': -1})",
+    "let g:p = popup_menu(['a', 'b'], {'callback': {-> execute('new')}})",
+    "let g:p = popup_dialog('?', {'filter': 'popup_filter_yesno', 'callback': {-> execute('bwipe!')}})",
+    "let g:p = popup_atcursor('here', {'callback': {-> popup_clear()}})",
+    "let g:p = popup_notification(['a', 'b'], {'time': 3})",
+    "let g:p = popup_create('f', {'filter': {id, key -> popup_close(id)}, 'mapping': 0})",
+    "let g:p = popup_create('f', {'filter': {id, key -> win_execute(id, 'normal! ' . key)}})",
+    "silent! call popup_close(g:p)",
+    "silent! call popup_hide(g:p) | call popup_show(g:p)",
+    "silent! call popup_move(g:p, {'line': 9223372036854775807, 'col': -5, 'pos': 'center'})",
+    "silent! call popup_setoptions(g:p, {'firstline': 99, 'cursorline': 1, 'scrollbar': 0})",
+    "silent! call popup_settext(g:p, range(9)->map('string(v:val)'))",
+    "silent! call popup_setbuf(g:p, 1)",
+    "silent! call win_execute(g:p, 'normal! Gox')",
+    "silent! call win_execute(g:p, 'close!')",
+    "silent! call win_execute(g:p, 'new')",
+    "silent! exe 'bwipe!' winbufnr(g:p)",
+    "call popup_clear()",
+    "call listener_add({b, s, e, a, all -> setline(1, string(all))})",
+    "call listener_add({b, s, e, a, all -> execute('silent! new')}, bufnr('$'))",
+    "silent! call listener_remove(1) | call listener_flush()",
+    "call autocmd_add([#{event: ['TextChanged', 'CursorMoved'], pattern: '*', cmd: 'silent! call autocmd_delete([{}, #{event: \"*\"}])', group: 'r', replace: v:true}])",
+    "call settagstack(win_getid(), #{items: [#{tagname: 'main', from: [9, 99, 99, 9], matchnr: 99}, #{tagname: '', from: [0, 0, 0, 0]}], curidx: 1})",
+    "call settagstack(1, gettagstack()) | silent! tnext | silent! pop",
+    "silent! call setcellwidths([[0x80, 0x10ffff, 2]])",
+    "call setcellwidths([])",
+    "silent! call assert_nobeep('normal! hhhh')",
+    "call setcharsearch(#{char: 'é', forward: 0, until: 0}) | silent! normal! ;",
+    "let g:a = string(popup_list()) . popup_locate(3, 3) . screenattr(2, 2) . string(getwininfo())",
 ];
 
 /// What someone types. A letter after < names a special key.
 const KEYS: &[&str] = &[
+    "<wN",
+    "<w.",
+    "<w\"a",
+    "<w\"=1+1<c",
+    "<\\<n",
+    "<w:q!<c",
+    "<w<c",
+    "<w<w",
     "0",
     "$",
     "G",
@@ -241,6 +410,10 @@ const KEYS: &[&str] = &[
     "<e",
     "<e",
     "<c",
+    "ifoo<c",
+    "i<wk",
+    "ix<c<w<wdd",
+    "<x<c",
     "v",
     "V",
     "<v",
@@ -263,6 +436,29 @@ const KEYS: &[&str] = &[
     "zz",
     "zt",
     "zfj",
+    "z=",
+    "z=2<c",
+    "z=1<c",
+    "2z=",
+    "zG",
+    "zW",
+    "viwzW",
+    "zuG",
+    "zuW",
+    "]s",
+    "[s",
+    "3]S",
+    "d]s",
+    "A<xs",
+    "A<xs<n<e",
+    "afuor<x<s<p<y",
+    "do",
+    "dp",
+    "2do",
+    "]c",
+    "[c",
+    "<e]c",
+    "9[c",
     "zo",
     "zE",
     "zR",
@@ -418,17 +614,9 @@ struct Round {
 }
 
 impl Round {
-    fn say(text: String) {
-        if std::env::var_os("RANDOM_TRACE").is_some() {
-            bu_sys::eprintln!("{text}");
-        }
-        if let Ok(mut story) = STORY.lock() {
-            story.push(text);
-        }
-    }
     /// A command line from the outside, as a startup file has it.
     fn run(&mut self, line: &str) {
-        Self::say(format!(":{line}"));
+        said(format!(":{line}"));
         let _ = self.vi.run_quietly(line.as_bytes(), &mut Vec::new());
     }
     fn start(seed: u64) -> Self {
@@ -443,6 +631,20 @@ impl Round {
         // Nothing of this may reach a file of the user who runs it.
         round.run("set noswapfile directory= viminfo= undodir= updatetime=0 shell=false");
         round.run("set laststatus=2 title ruler");
+        let words = std::env::temp_dir().join(format!("vi-words-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(words.join("spell"));
+        let _ = std::fs::write(
+            words.join("spell/xx.aff"),
+            "SFX A Y 1\nSFX A 0 s .\nREP 1\nREP fuor four\n",
+        );
+        let _ = std::fs::write(
+            words.join("spell/xx.dic"),
+            "5\none/A\ntwo\nfour/A\nlast\nsix o\n",
+        );
+        round.run(&format!("set runtimepath={} spelllang=xx", words.display()));
+        if round.random.below(2) == 0 {
+            round.run("set spell");
+        }
         for line in ["split two", "vsplit", "tabnew three", "split", "tabfirst"] {
             if round.random.below(3) > 0 {
                 round.run(line);
@@ -458,7 +660,11 @@ impl Round {
         let command = self.random.one(COMMANDS);
         let quoted = command.replace('\'', "''");
         let nested = self.random.one(&["", "++nested ", "++once "]);
-        let line = match self.random.below(16) {
+        let line = match self.random.below(18) {
+            16 => {
+                format!("let g:j = job_start(['true'], {{'exit_cb': {{-> execute('{quoted}')}}}})")
+            }
+            17 => format!("call prompt_setcallback('', {{-> execute('{quoted}')}})"),
             12 => {
                 let option =
                     self.random
@@ -498,7 +704,7 @@ impl Round {
     fn draw(&mut self) {
         let rows = self.random.one(&[24, 24, 24, 10, 5, 3, 2, 1]);
         let cols = self.random.one(&[80, 80, 80, 30, 12, 5, 1]);
-        Self::say(format!("frame {rows} {cols}"));
+        said(format!("frame {rows} {cols}"));
         self.vi.frame(rows, cols);
         if self.random.below(4) == 0 {
             self.vi.fire("VimResized", &mut Vec::new());
@@ -515,13 +721,17 @@ impl Round {
                 self.run(command);
             }
             2 if self.random.below(4) == 0 => self.run("autocmd!"),
+            2 => {
+                said("jobs".into());
+                self.vi.pass_jobs(out);
+            }
             3 | 4 => self.draw(),
             5 => {
-                Self::say("rest".into());
+                said("rest".into());
                 self.vi.watch_rest(out);
             }
             6..=8 => {
-                Self::say("time".into());
+                said("time".into());
                 self.vi.pass_time(out);
             }
             _ => {
@@ -532,7 +742,7 @@ impl Round {
                 let Some(key) = self.keys.pop_front() else {
                     return;
                 };
-                Self::say(format!("key {key:?}"));
+                said(format!("key {key:?}"));
                 self.vi.touched();
                 self.vi.key(key, out);
                 self.vi.look_around(out);
@@ -552,7 +762,7 @@ fn tell_story() {
     }
 }
 /// Say the seed and the steps of a round that ends in a panic, or whose last step takes long.
-fn watch(long: bool) {
+pub(super) fn watch(long: bool) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let usual = std::panic::take_hook();
@@ -577,6 +787,7 @@ fn watch(long: bool) {
 
 #[test]
 fn nothing_that_a_command_takes_away_ends_the_editor() {
+    let _turn = took_turn();
     // Events in events go ten deep, for which the stack of a test's thread is too small. This
     // much the first thread of a program has.
     let rounds = std::thread::Builder::new()
@@ -597,10 +808,8 @@ fn rounds() {
             _ => {}
         }
         let seed = first.unwrap_or(1) + round;
-        if let Ok(mut story) = STORY.lock() {
-            story.clear();
-        }
-        Round::say(format!("RANDOM_SEED={seed}"));
+        ended();
+        said(format!("RANDOM_SEED={seed}"));
         let mut round = Round::start(seed);
         for _ in 0..STEPS {
             if round.vi.editor.done() {
@@ -609,7 +818,8 @@ fn rounds() {
             round.step();
         }
     }
-    if let Ok(mut story) = STORY.lock() {
-        story.clear();
-    }
+    let _ = std::fs::remove_dir_all(
+        std::env::temp_dir().join(format!("vi-words-{}", std::process::id())),
+    );
+    ended();
 }

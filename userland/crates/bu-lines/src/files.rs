@@ -11,6 +11,7 @@ use super::{
     names::{Pattern, Rules},
     outside::Known,
     seen,
+    shell_line::{variables, Taker},
     value::Value,
     Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, RESTRICTED, UNOPENED, UNREADABLE,
     WRITE,
@@ -464,91 +465,16 @@ impl Editor {
         Ok(command)
     }
     // POSIX ex Escape. Only user-entered shell text is program source.
-    // Pass filenames through the environment even for quoted placeholders
-    // and repeated commands. No byte of a pathname enters the script.
     fn ex_shell(&mut self, cmd: &[u8]) -> Result<Command> {
         self.unrestricted()?;
         self.expect_changes();
-        let mut script = Vec::new();
-        // Measured: the last command has the names that it had when it ran.
-        let mut names = match cmd.contains(&b'!') {
-            true => self.last_names.clone(),
-            false => Vec::new(),
-        };
-        let mut quote = 0;
-        let mut escapes = false;
-        let mut it = cmd.iter().copied().peekable();
-        while let Some(b) = it.next() {
-            let escaped = std::mem::take(&mut escapes);
-            match b {
-                b'\\' => match it.next_if(|b| matches!(b, b'%' | b'#' | b'!')) {
-                    // Measured: this is so after another backslash too.
-                    Some(sign) => script.push(sign),
-                    None => {
-                        script.push(b);
-                        escapes = !escaped && quote != b'\'';
-                    }
-                },
-                b'\'' | b'"' if !escaped => {
-                    if quote == b {
-                        quote = 0;
-                    } else if quote == 0 {
-                        quote = b;
-                    }
-                    script.push(b);
-                }
-                b'%' | b'#' | b'<' => {
-                    let rest: Vec<u8> = it.clone().collect();
-                    let mut rest = &rest[..];
-                    if b == b'<' && !Self::is_special(rest) {
-                        script.push(b);
-                        continue;
-                    }
-                    let before = rest.len();
-                    let first = names.len();
-                    if let Some(listed) = self.listed_names(b, &mut rest)? {
-                        names.extend_from_slice(listed);
-                    } else {
-                        let (name, quoted) = self.changed_name(b, &mut rest)?;
-                        // The shell gets a name as one word anyway, except between these.
-                        names.push(match quoted && quote == b'"' {
-                            true => super::names::quoted_for_shell(&name),
-                            false => name,
-                        });
-                    }
-                    if let Some(last) = (before - rest.len()).checked_sub(1) {
-                        it.nth(last);
-                    }
-                    let delimiter = match quote {
-                        b'"' => b"" as &[u8],
-                        b'\'' => b"'\"",
-                        _ => b"\"",
-                    };
-                    for at in first..names.len() {
-                        if at > first {
-                            script.push(b' ');
-                        }
-                        script.extend_from_slice(delimiter);
-                        script.extend_from_slice(format!("${{EX_NAME{}}}", at + 1).as_bytes());
-                        script.extend(delimiter.iter().rev());
-                    }
-                }
-                b'!' => {
-                    if self.last_shell.is_empty() {
-                        return Err("No previous command");
-                    }
-                    script.extend_from_slice(&self.last_shell);
-                }
-                _ => script.push(b),
-            }
-        }
-        self.last_shell = script;
+        let line = self.shell_line(cmd, Taker::Escape)?;
+        (self.last_shell, self.last_names) = (line.script, line.names);
         let mut command = Command::new(OsStr::from_bytes(self.value("shell")));
         command.arg("-c").arg(OsStr::from_bytes(&self.last_shell));
-        for (at, name) in names.iter().enumerate() {
-            command.env(format!("EX_NAME{}", at + 1), OsStr::from_bytes(name));
+        for (variable, name) in variables(&self.last_names) {
+            command.env(variable, OsStr::from_bytes(name));
         }
-        self.last_names = names;
         Ok(command)
     }
     /// Text as the input of a command, on an unlinked descriptor: feeding a large text to a
@@ -652,6 +578,29 @@ impl Editor {
         } else if !self.options.script {
             writeln!(out, "!").map_err(|_| WRITE)?;
         }
+        Ok(())
+    }
+    /// Run a program of :make and :grep.
+    pub(crate) fn run_program(
+        &mut self,
+        script: &[u8],
+        names: &[Vec<u8>],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        self.unrestricted()?;
+        self.expect_changes();
+        self.warn_unsaved(out)?;
+        out.flush().map_err(|_| WRITE)?;
+        let mut command = Command::new(OsStr::from_bytes(self.value("shell")));
+        command.arg("-c").arg(OsStr::from_bytes(script));
+        for (variable, name) in variables(names) {
+            command.env(variable, OsStr::from_bytes(name));
+        }
+        let status = command.stdin(Stdio::inherit()).status();
+        let status = status.map_err(|_| "Cannot execute shell")?;
+        let code = super::value::Value::Number(status.code().unwrap_or(-1).into());
+        self.own_variables.insert(b"shell_error".to_vec(), code);
+        self.tell_here("ShellCmdPost");
         Ok(())
     }
     /// What a command gets of the text. Measured: its lines end as those of the file.

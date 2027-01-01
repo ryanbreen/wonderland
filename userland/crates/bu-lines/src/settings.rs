@@ -107,7 +107,11 @@ const OPTIONS: &[Entry] = &[
     ("equalprg", "ep", Text(b"")),
     ("errorbells", "eb", Flag(false)),
     ("errorfile", "ef", Text(b"errors.err")),
-    ("errorformat", "efm", Text(b"")),
+    (
+        "errorformat",
+        "efm",
+        Text(super::errorformat::USUAL.as_bytes()),
+    ),
     ("eventignore", "ei", Text(b"")),
     ("eventignorewin", "eiw", Text(b"")),
     ("expandtab", "et", Flag(false)),
@@ -370,6 +374,7 @@ const OPTIONS: &[Entry] = &[
     ("updatetime", "ut", Number(4000)),
     ("varsofttabstop", "vsts", Text(b"")),
     ("vartabstop", "vts", Text(b"")),
+    ("verbose", "vbs", Number(0)),
     ("verbosefile", "vfile", Text(b"")),
     ("viewdir", "vdir", Text(b"~/.vim/view")),
     ("viewoptions", "vop", Text(b"folds,options,cursor,curdir")),
@@ -420,7 +425,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("tagrelative", "tr", &[""]),
     ("tagstack", "tgst", &[""]),
     ("termencoding", "tenc", &["=", "=utf-8", "=utf8"]),
-    ("verbose", "vbs", &["=0"]),
     ("wildoptions", "wop", &["="]),
     ("winminheight", "wmh", &["=1"]),
     ("winminwidth", "wmw", &["=1"]),
@@ -477,16 +481,11 @@ const KEPT: &[&str] = &[
     "completefuzzycollect",
     "completeitemalign",
     "completepopup",
-    "concealcursor",
-    "conceallevel",
     "cryptmethod",
     "debug",
     "define",
     "delcombine",
     "dictionary",
-    "diff",
-    "diffexpr",
-    "diffopt",
     "eadirection",
     "endoffile",
     "errorfile",
@@ -555,7 +554,6 @@ const KEPT: &[&str] = &[
     "rightleft",
     "rightleftcmd",
     "selectmode",
-    "sessionoptions",
     "shellcmdflag",
     "shellpipe",
     "shellquote",
@@ -567,12 +565,6 @@ const KEPT: &[&str] = &[
     "showcmdloc",
     "showfulltag",
     "smoothscroll",
-    "spell",
-    "spellcapcheck",
-    "spellfile",
-    "spelllang",
-    "spelloptions",
-    "spellsuggest",
     "tabclose",
     "tagfunc",
     "termbidi",
@@ -586,8 +578,6 @@ const KEPT: &[&str] = &[
     "varsofttabstop",
     "vartabstop",
     "verbosefile",
-    "viewdir",
-    "viewoptions",
     "wincolor",
     "winfixbuf",
     "winfixheight",
@@ -630,6 +620,22 @@ const SIGNED: &[&str] = &[
     "ttimeoutlen",
     "undolevels",
     "undoreload",
+];
+
+/// Options that no script keeps, because they are those of a terminal or of a file.
+const UNSAVED: &[&str] = &[
+    "term",
+    "ttymouse",
+    "ttyfast",
+    "scroll",
+    "modified",
+    "fileformat",
+    "fileencoding",
+    "endofline",
+    "bomb",
+    "key",
+    "secure",
+    "previewwindow",
 ];
 
 /// Options whose value is a key.
@@ -749,6 +755,10 @@ const MOST_BOXED: usize = 10_000;
 /// Whether an option is one that is on or off.
 pub(crate) fn is_flag(name: &str) -> bool {
     matches!(lookup(name.as_bytes()), Some((_, _, Flag(_))))
+}
+/// The whole name of an option.
+pub(crate) fn full_name_of(key: &[u8]) -> Option<&'static str> {
+    lookup(key).map(|(name, ..)| name)
 }
 fn lookup(key: &[u8]) -> Option<Entry> {
     let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
@@ -961,6 +971,12 @@ const HARMLESS: &[&str] = &[
 /// Why a file cannot set an option in a modeline.
 pub(crate) fn refused_here(setting: &[u8]) -> Option<&'static str> {
     match option_of(setting) {
+        // A list of words that lies in the folder where the editor started is not for a text to choose.
+        Some(("spelllang", ..))
+            if setting.ends_with(b".spl") || setting.windows(5).any(|part| part == b".spl,") =>
+        {
+            Some(super::modelines::NOT_HERE)
+        }
         Some((name, ..)) if HARMLESS.contains(&name) => None,
         Some((name, ..)) if CODE.contains(&name) => Some(super::modelines::NOT_RUN),
         Some(_) => Some(super::modelines::NOT_HERE),
@@ -1124,6 +1140,25 @@ pub struct Local {
 }
 
 impl Local {
+    /// What a pop-up window has at first: all options are as they are without any settings.
+    /// Measured: only signs are off.
+    pub fn of_popup() -> Self {
+        let mut local = Self::default();
+        local.strings.insert("signcolumn", Held::plain(b"no"));
+        local.own.numbers.insert("scrolloff", 0);
+        local
+    }
+    /// Take the values that another one has too.
+    pub(crate) fn take(&mut self, from: &Self) {
+        self.own = from.own.clone();
+        self.flags.extend(&from.flags);
+        self.numbers.extend(&from.numbers);
+        self.strings.extend(
+            from.strings
+                .iter()
+                .map(|(name, text)| (*name, text.clone())),
+        );
+    }
     pub(crate) fn drop_text(&mut self, name: &str) {
         self.strings.remove(name);
     }
@@ -1164,7 +1199,7 @@ pub(crate) struct Settings {
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Held>,
     /// How often a value was set.
-    version: u64,
+    pub(crate) version: u64,
     shell: Vec<u8>,
     term: Vec<u8>,
     lines: Option<usize>,
@@ -1246,8 +1281,8 @@ fn string(s: &mut &[u8]) -> Vec<u8> {
             break;
         }
         *s = rest;
-        if b == b'\\' && !rest.is_empty() {
-            // Measured: it goes away in front of any character.
+        if matches!(b, b'\\' | 22) && !rest.is_empty() {
+            // Measured: they go away in front of any character.
             value.push(rest[0]);
             *s = &rest[1..];
         } else {
@@ -1279,6 +1314,32 @@ impl Editor {
                 self.settings.version += 1;
             }
         }
+    }
+    /// The options that a file had in a window. Measured: when that compared texts, and is not in
+    /// this tab page any more, the file has those of a new window instead.
+    pub(crate) fn without_comparison(&self, mut local: Local, window: usize) -> Local {
+        let compared = local.flag("diff") == Some(true) && self.ask && !self.visiting;
+        if compared && !self.windows_here.contains(&window) {
+            let fresh = &self.settings.fresh;
+            for name in OF_WINDOW {
+                local.flags.remove(name);
+                local.numbers.remove(name);
+                local.strings.remove(name);
+                local
+                    .flags
+                    .extend(fresh.flags.get_key_value(name).map(|(k, v)| (*k, *v)));
+                local
+                    .numbers
+                    .extend(fresh.numbers.get_key_value(name).map(|(k, v)| (*k, *v)));
+                local.strings.extend(
+                    fresh
+                        .strings
+                        .get_key_value(name)
+                        .map(|(k, v)| (*k, v.clone())),
+                );
+            }
+        }
+        local
     }
     /// Use the options of another file, but keep those that belong to the window alone.
     pub(crate) fn set_local_of_file(&mut self, mut local: Local) {
@@ -1336,7 +1397,7 @@ impl Editor {
                 }
                 Some((_, _, Number(default))) => {
                     let value = local.numbers.get(name).copied().unwrap_or(default);
-                    self.store_number(name, value);
+                    self.put_number(name, value);
                 }
                 Some((_, _, Text(default))) => {
                     let held = local.strings.get(name).cloned();
@@ -1390,6 +1451,7 @@ impl Editor {
             }
         }
         let kind = std::mem::take(&mut self.kind_set);
+        let syntax = std::mem::take(&mut self.syntax_set);
         if scope == Scope::Global {
             self.set_local(before.0);
             self.buffer.form = before.1;
@@ -1399,6 +1461,9 @@ impl Editor {
         }
         if level {
             self.set_fold_level(self.num("foldlevel"));
+        }
+        if syntax {
+            self.load_syntax(out)?;
         }
         if kind {
             return result.and(self.type_changed(out));
@@ -1432,7 +1497,7 @@ impl Editor {
         self.settings.scope != Scope::Local || !is_both(key)
     }
 
-    fn window_limit(&self) -> usize {
+    pub(crate) fn window_limit(&self) -> usize {
         // bu-screen Terminal::window uses btest's 24-row PTY as fallback.
         let rows = self.terminal.as_ref().map(|tty| tty.window().0);
         rows.or(self.rows).unwrap_or(24).saturating_sub(1)
@@ -1515,6 +1580,13 @@ impl Editor {
     }
 
     pub(crate) fn store_number(&mut self, key: &'static str, n: usize) {
+        if key == "undolevels" {
+            // Vim's reference manual, undo-close-block: also with the value that it has.
+            self.buffer.settle();
+        }
+        self.put_number(key, n);
+    }
+    fn put_number(&mut self, key: &'static str, n: usize) {
         let all = self.is_for_all(key);
         let own = &mut self.settings.own.numbers;
         match own.get_mut(key) {
@@ -1882,6 +1954,20 @@ impl Editor {
             }
             return Ok(());
         }
+        // Vim's reference manual, :set-default: all but those of the terminal.
+        let end = rest.iter().position(blank).unwrap_or(rest.len());
+        if name == b"all" && matches!(&rest[..end], b"&" | b"&vim" | b"&vi") {
+            *s = &rest[end..];
+            for &entry @ (key, ..) in OPTIONS {
+                if !key.starts_with("t_") && !["term", "ttymouse", "encoding"].contains(&key) {
+                    self.set_default(entry)?;
+                    self.settings.touched.push(key);
+                }
+            }
+            self.tell_syntax();
+            self.settings.version += 1;
+            return Ok(());
+        }
         let (entry, turn) = match (name.strip_prefix(b"no"), name.strip_prefix(b"inv")) {
             _ if lookup(name).is_some() => (lookup(name), Turn::On),
             (Some(name), _) if lookup(name).is_some() => (lookup(name), Turn::Off),
@@ -1917,7 +2003,15 @@ impl Editor {
         let before = self.before_option(key);
         self.change_one(entry, turn, rest, s)?;
         if key == "syntax" {
+            self.syntax_set = true;
             self.tell_syntax();
+        }
+        if key == "diffopt" {
+            self.tell_comparison();
+        }
+        let of_words = ["spelllang", "spellfile", "spelloptions", "spellcapcheck"];
+        if key == "spell" || of_words.contains(&key) && self.flag("spell") {
+            self.spelling_changed(key, out)?;
         }
         if let Some(before) = before {
             self.tell_option(key, self.settings.scope, before);
@@ -1973,6 +2067,9 @@ impl Editor {
             }
             match key {
                 "binary" => self.set_binary(on),
+                "modifiable" if on && self.runs_in(self.number) => {
+                    return Err(super::terminal::NOT_MODIFIABLE);
+                }
                 _ => self.set_flag(key, on),
             }
             return Ok(());
@@ -2129,7 +2226,26 @@ impl Editor {
                 error
             })?;
         }
-        if !is_valid(key, &value) {
+        // A session that Vim wrote has the folder of its own files here, which are for Vim. Vim's
+        // reference manual, SessionLoad-variable.
+        if matches!(key, "runtimepath" | "packpath")
+            && self
+                .scope_of(b'g', 0)
+                .items
+                .borrow()
+                .contains_key(&b"SessionLoad"[..])
+        {
+            let parts = value.split(|&b| b == b',').filter(|part| {
+                let last = part.rsplit(|&b| b == b'/').next().unwrap_or_default();
+                let digits = last.strip_prefix(b"vim").unwrap_or_default();
+                digits.is_empty() || !digits.iter().all(u8::is_ascii_digit)
+            });
+            value = parts.collect::<Vec<_>>().join(&b',');
+        }
+        // Vim's reference manual, global-local: empty, a value for one place gives way to the one
+        // for all.
+        let gives_way = value.is_empty() && self.settings.scope == Scope::Local && is_both(key);
+        if !gives_way && !is_valid(key, &value) {
             // What vi sends to a terminal stays the same.
             let sent = ["t_8b", "t_8f", "t_ut", "t_vb"].contains(&key);
             return if sent { Ok(()) } else { Err(INVALID) };
@@ -2167,6 +2283,41 @@ impl Editor {
 
     /// The value of an option in a script, with the letter of a scope before its name: for
     /// `g:` that of all windows and of files that are new.
+    /// The options whose value for all is not the one from the start. Vim's reference manual,
+    /// save-settings: some belong to the terminal or to a file.
+    pub(crate) fn changed_options(&self) -> Vec<(&'static str, Value)> {
+        let all = OPTIONS.iter().filter(|(key, ..)| !UNSAVED.contains(key));
+        let changed = all.filter(|(key, ..)| !key.starts_with("t_"));
+        let changed = changed.filter_map(|&(key, _, kind)| {
+            let value = self.option_in(b"g:", key.as_bytes())?;
+            let usual = match kind {
+                Flag(on) => on.into(),
+                Number(n) => Value::Number(self.default_number(key, n) as isize as i64),
+                Text(text) => self.text_value(key, self.default_text(key, text)),
+            };
+            let differs = match (&value, &usual) {
+                (Value::Number(one), Value::Number(other)) => one != other,
+                (Value::Text(one), Value::Text(other)) => one != other,
+                _ => true,
+            };
+            differs.then_some((key, value))
+        });
+        changed.collect()
+    }
+    /// The options of this window and of its text, with None where the value for all counts.
+    pub(crate) fn options_here(&self) -> Vec<(&'static str, Option<Value>)> {
+        let ours = |key: &str| (LOCAL.contains(&key) || is_both(key)) && !UNSAVED.contains(&key);
+        let of_type = |key: &str| ["filetype", "syntax"].contains(&key);
+        let mut keys: Vec<_> = OPTIONS.iter().map(|(key, ..)| *key).collect();
+        keys.retain(|key| ours(key));
+        // Those of the type set others.
+        keys.sort_by_key(|key| (!of_type(key), *key == "modifiable"));
+        let value = |key: &'static str| match is_both(key) && !self.has_own(key) {
+            true => (key, None),
+            false => (key, self.option_in(b"l:", key.as_bytes())),
+        };
+        keys.into_iter().map(value).collect()
+    }
     pub(crate) fn option_in(&self, scope: &[u8], name: &[u8]) -> Option<Value> {
         let known = lookup(name);
         if let Some((key, _, kind)) = known.filter(|(key, ..)| is_both(key)) {
@@ -2339,7 +2490,9 @@ impl Editor {
             "winwidth",
             "scroll",
         ];
-        if n == 0 && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth")) {
+        if n == 0
+            && (sizes.contains(&key) || matches!(key, "tabstop" | "numberwidth" | "termwinscroll"))
+        {
             return Err("Expected positive number");
         }
         // Local resource limit for indentation and display expansion.
@@ -2584,11 +2737,7 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
         "breakindentopt" => part.starts_with(b"list:"),
         // One row of a line that has many.
         "cursorlineopt" => part == b"screenline",
-        "signcolumn" => part == b"number",
-        // Differences between two texts.
-        "foldmethod" => part == b"diff",
-        "fillchars" => starts(part, &["stl:", "stlnc:", "diff:"]),
-        "listchars" => part.starts_with(b"conceal:"),
+        "fillchars" => starts(part, &["stl:", "stlnc:"]),
         // Folders above one, as in tags.
         "path" => part.contains(&b';'),
         // Either every bell is off, or none is.
@@ -2614,6 +2763,13 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
     (new != value).then_some(new)
 }
 
+/// Whether this is a size of a terminal: rows, x or *, and columns. Measured.
+fn is_size(value: &[u8]) -> bool {
+    let rows = value.iter().take_while(|b| b.is_ascii_digit()).count();
+    let (rows, rest) = value.split_at(rows);
+    let cols = matches!(rest, [b'x' | b'*', cols @ ..] if cols.iter().all(u8::is_ascii_digit));
+    value.is_empty() || !rows.is_empty() && cols
+}
 fn is_valid(key: &str, value: &[u8]) -> bool {
     match key {
         "fileformat" => Format::from_name(value).is_some(),
@@ -2627,12 +2783,18 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "filetype" | "syntax" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
+        "termwinsize" => is_size(value),
         "wincolor" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(b)),
-        "spelllang" => value
-            .iter()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_.,@".contains(b)),
+        "spelllang" => items(value).iter().all(|part| {
+            let fits = |b: &u8| b.is_ascii_alphanumeric() || b"-_.@".contains(b);
+            part.iter().all(fits)
+        }),
+        "spellfile" => value.is_empty() || items(value).iter().all(|part| part.ends_with(b".add")),
+        "spelloptions" => matches!(value, b"" | b"camel"),
+        "spellcapcheck" => value.is_empty() || super::spell::is_end(value),
+        "spellsuggest" => super::spell::is_method(value),
         "mousemodel" => [&b"extend"[..], b"popup", b"popup_setpos"].contains(&value),
         // The others are of terminals that are long gone.
         "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),
@@ -2654,8 +2816,16 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "matchpairs" => pairs(value).is_some(),
         "iskeyword" => super::classes::words(value).is_some(),
         "fillchars" => FillChars::parse(value).is_some(),
-        // Differences between two texts are not here.
-        "foldmethod" => [&b"manual"[..], b"indent", b"expr", b"marker", b"syntax"].contains(&value),
+        "foldmethod" => [
+            &b"manual"[..],
+            b"indent",
+            b"expr",
+            b"marker",
+            b"syntax",
+            b"diff",
+        ]
+        .contains(&value),
+        "diffopt" => super::compare::How::parse(value).is_some(),
         "foldmarker" => super::folds::markers(value).is_some(),
         "foldclose" => value.is_empty() || value == b"all",
         "foldopen" => value.split(|&b| b == b',').all(|part| {
@@ -2676,8 +2846,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             known.contains(&part)
         }),
         "commentstring" => value.is_empty() || value.windows(2).any(|part| part == b"%s"),
-        // The sign column has nothing to show, but it can have its place.
-        "signcolumn" => [&b"auto"[..], b"no", b"yes"].contains(&value),
+        "signcolumn" => [&b"auto"[..], b"no", b"number", b"yes"].contains(&value),
         "t_vb" => value.is_empty(),
         "t_Co" => !value.is_empty() && value.iter().all(u8::is_ascii_digit),
         // What vi sends, and all that is painted here has its own background.
@@ -2754,7 +2923,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "wildignore" | "backupskip" => !value.contains(&b'{'),
         "showbreak" => value
             .units()
-            .all(|unit| unit.scalar().is_some_and(|c| bu_locale::wcwidth(c) == 1)),
+            .all(|unit| unit.scalar().is_some_and(|c| super::width_of(c) == 1)),
         _ => true,
     }
 }
@@ -2816,6 +2985,8 @@ pub struct ListChars {
     pub nbsp: Option<char>,
     pub extends: Option<char>,
     pub precedes: Option<char>,
+    /// What stands for concealed text that has no character of its own.
+    pub conceal: Option<char>,
 }
 
 impl ListChars {
@@ -2826,7 +2997,7 @@ impl ListChars {
             let (name, tail) = rest.split_once(':')?;
             // A comma can be one of the characters itself.
             let mut chars = tail.chars();
-            let first = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+            let first = chars.next().filter(|&c| super::width_of(c) == 1)?;
             let place = match name {
                 "eol" => &mut all.eol,
                 "space" => &mut all.space,
@@ -2835,8 +3006,9 @@ impl ListChars {
                 "nbsp" => &mut all.nbsp,
                 "extends" => &mut all.extends,
                 "precedes" => &mut all.precedes,
+                "conceal" => &mut all.conceal,
                 "tab" => {
-                    let second = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+                    let second = chars.next().filter(|&c| super::width_of(c) == 1)?;
                     let mut third = None;
                     if !chars.as_str().is_empty() && !chars.as_str().starts_with(',') {
                         third = chars.next();
@@ -2869,6 +3041,8 @@ pub struct FillChars {
     pub foldopen: char,
     pub foldclose: char,
     pub foldsep: char,
+    /// The rows for lines that only another text has.
+    pub diff: char,
 }
 
 impl Default for FillChars {
@@ -2881,6 +3055,7 @@ impl Default for FillChars {
             foldopen: '-',
             foldclose: '+',
             foldsep: '|',
+            diff: '-',
         }
     }
 }
@@ -2892,7 +3067,7 @@ impl FillChars {
         while !rest.is_empty() {
             let (name, tail) = rest.split_once(':')?;
             let mut chars = tail.chars();
-            let c = chars.next().filter(|&c| bu_locale::wcwidth(c) == 1)?;
+            let c = chars.next().filter(|&c| super::width_of(c) == 1)?;
             match name {
                 "vert" => all.vert = c,
                 "eob" => all.eob = c,
@@ -2901,6 +3076,7 @@ impl FillChars {
                 "foldopen" => all.foldopen = c,
                 "foldclose" => all.foldclose = c,
                 "foldsep" => all.foldsep = c,
+                "diff" => all.diff = c,
                 _ => return None,
             }
             rest = after_comma(chars.as_str())?;

@@ -1,6 +1,7 @@
 //! Drawing of one line after a prompt. It wraps at the edge of the terminal,
 //! and it can start anywhere on the screen, so movement is relative.
-use bu_locale::{units, wcwidth};
+use super::width_of as wcwidth;
+use bu_locale::units;
 
 /// The text of one character and the columns it takes.
 type Cell = (Vec<u8>, usize);

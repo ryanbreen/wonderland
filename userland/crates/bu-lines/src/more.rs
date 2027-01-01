@@ -4,6 +4,8 @@ use super::{
     arguments::Arguments,
     buffer::{folds::Turn, Text},
     buffers::{Deletion, Each, Leaving, List, Step},
+    compare::Compare,
+    errors::{Errors, Origin, To},
     events::Events,
     folders::Reach,
     help::Help,
@@ -12,7 +14,9 @@ use super::{
     pattern::Pattern,
     picks::Picking,
     seen,
+    sessions::Saved,
     settings::Scope,
+    spell::{Say, Spell},
     tabs::Tabs,
     tags::Tags,
     windows::Opens,
@@ -73,6 +77,7 @@ pub(crate) enum More {
     Step(Step),
     Buffers,
     AddBuffer,
+    AddAlternate,
     DeleteBuffer(Deletion),
     Hide,
     /// Run a command in each file of a list.
@@ -157,6 +162,17 @@ pub(crate) enum More {
     /// The colors of code and of the screen, in colors.rs.
     Colors(Colors),
     Help(Help),
+    /// The lists of errors, in errors.rs: the quickfix list, or a location list.
+    Errors(Errors, bool),
+    /// Signs beside the lines, in signs.rs.
+    Sign,
+    /// A program in a window, in terminal/command.rs.
+    Terminal,
+    Spell(Spell),
+    /// Texts that are compared, in compare.rs.
+    Compare(Compare),
+    /// Sessions and views, in sessions.rs.
+    Saved(Saved),
     /// Refused, with the reason.
     Refused(&'static str),
     /// A command of Vim9 script, with what is wrong with it outside of that.
@@ -179,7 +195,6 @@ const NEWER_COMMAND: &str = "E476: Invalid command:";
 const NEWER_CLASS: &str = "E1316: Class can only be defined in Vim9 script";
 /// Measured: what Vim says without the language.
 pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in this version";
-pub(crate) const OWN_SYNTAX: &str = "Rules of your own for the colors are not here";
 
 /// A command's name, how short it can be, and what it is.
 pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
@@ -214,6 +229,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("files", 5, More::Buffers),
     ("ls", 2, More::Buffers),
     ("badd", 3, More::AddBuffer),
+    ("balt", 4, More::AddAlternate),
     ("bdelete", 2, More::DeleteBuffer(Deletion::Delete)),
     ("bwipeout", 2, More::DeleteBuffer(Deletion::Wipe)),
     ("bunload", 3, More::DeleteBuffer(Deletion::Unload)),
@@ -226,6 +242,8 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("argedit", 4, More::Arguments(Arguments::Edit)),
     ("argdelete", 4, More::Arguments(Arguments::Delete)),
     ("argdedupe", 6, More::Arguments(Arguments::Unique)),
+    ("arglocal", 4, More::Arguments(Arguments::Own)),
+    ("argglobal", 4, More::Arguments(Arguments::Shared)),
     ("view", 3, More::View),
     ("setlocal", 4, More::Set(Scope::Local)),
     ("setglobal", 4, More::Set(Scope::Global)),
@@ -405,6 +423,28 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("sandbox", 3, More::Before(Modifier::Sandbox)),
     ("scriptversion", 7, More::Nothing),
     ("scriptnames", 3, More::Scripted),
+    ("sign", 3, More::Sign),
+    ("terminal", 3, More::Terminal),
+    ("spellgood", 3, More::Spell(Spell::Say(Say::Good))),
+    ("spellwrong", 6, More::Spell(Spell::Say(Say::Wrong))),
+    ("spellrare", 6, More::Spell(Spell::Say(Say::Rare))),
+    ("spellundo", 6, More::Spell(Spell::Say(Say::Nothing))),
+    ("spellrepall", 6, More::Spell(Spell::Everywhere)),
+    ("spelldump", 6, More::Spell(Spell::Dump)),
+    ("spellinfo", 6, More::Spell(Spell::Info)),
+    ("mkspell", 4, More::Spell(Spell::Make)),
+    ("diffthis", 5, More::Compare(Compare::This)),
+    ("diffoff", 5, More::Compare(Compare::Off)),
+    ("diffsplit", 5, More::Compare(Compare::Split)),
+    ("diffpatch", 5, More::Compare(Compare::Patch)),
+    ("diffupdate", 3, More::Compare(Compare::Update)),
+    ("diffget", 5, More::Compare(Compare::Get)),
+    ("diffput", 6, More::Compare(Compare::Put)),
+    ("mksession", 3, More::Saved(Saved::Session)),
+    ("mkview", 5, More::Saved(Saved::View)),
+    ("mkexrc", 2, More::Saved(Saved::Settings { vimrc: false })),
+    ("mkvimrc", 3, More::Saved(Saved::Settings { vimrc: true })),
+    ("loadview", 2, More::Saved(Saved::Load)),
     ("defer", 4, More::Scripted),
     ("def", 3, More::Newer(NEWER_COMMAND)),
     ("enddef", 6, More::Newer("E193: :enddef not inside a function")),
@@ -522,6 +562,261 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("foldopen", 5, More::TurnFolds { open: true }),
     ("find", 3, More::Find { split: false }),
     ("sfind", 2, More::Find { split: true }),
+    ("cc", 2, More::Errors(Errors::Go, false)),
+    ("ll", 2, More::Errors(Errors::Go, true)),
+    ("cnext", 2, More::Errors(Errors::Next, false)),
+    ("lnext", 3, More::Errors(Errors::Next, true)),
+    ("cprevious", 2, More::Errors(Errors::Previous, false)),
+    ("lprevious", 2, More::Errors(Errors::Previous, true)),
+    ("cNext", 2, More::Errors(Errors::Previous, false)),
+    ("lNext", 2, More::Errors(Errors::Previous, true)),
+    ("cfirst", 4, More::Errors(Errors::First, false)),
+    ("lfirst", 4, More::Errors(Errors::First, true)),
+    ("crewind", 2, More::Errors(Errors::First, false)),
+    ("lrewind", 2, More::Errors(Errors::First, true)),
+    ("clast", 3, More::Errors(Errors::Last, false)),
+    ("llast", 3, More::Errors(Errors::Last, true)),
+    ("cnfile", 3, More::Errors(Errors::NextFile, false)),
+    ("lnfile", 3, More::Errors(Errors::NextFile, true)),
+    ("cpfile", 3, More::Errors(Errors::PreviousFile, false)),
+    ("lpfile", 3, More::Errors(Errors::PreviousFile, true)),
+    ("cNfile", 3, More::Errors(Errors::PreviousFile, false)),
+    ("lNfile", 3, More::Errors(Errors::PreviousFile, true)),
+    (
+        "cabove",
+        4,
+        More::Errors(
+            Errors::Near {
+                before: true,
+                columns: false,
+            },
+            false,
+        ),
+    ),
+    (
+        "labove",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: true,
+                columns: false,
+            },
+            true,
+        ),
+    ),
+    (
+        "cbelow",
+        4,
+        More::Errors(
+            Errors::Near {
+                before: false,
+                columns: false,
+            },
+            false,
+        ),
+    ),
+    (
+        "lbelow",
+        4,
+        More::Errors(
+            Errors::Near {
+                before: false,
+                columns: false,
+            },
+            true,
+        ),
+    ),
+    (
+        "cbefore",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: true,
+                columns: true,
+            },
+            false,
+        ),
+    ),
+    (
+        "lbefore",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: true,
+                columns: true,
+            },
+            true,
+        ),
+    ),
+    (
+        "cafter",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: false,
+                columns: true,
+            },
+            false,
+        ),
+    ),
+    (
+        "lafter",
+        3,
+        More::Errors(
+            Errors::Near {
+                before: false,
+                columns: true,
+            },
+            true,
+        ),
+    ),
+    ("clist", 2, More::Errors(Errors::List, false)),
+    ("llist", 3, More::Errors(Errors::List, true)),
+    ("colder", 3, More::Errors(Errors::Older, false)),
+    ("lolder", 3, More::Errors(Errors::Older, true)),
+    ("cnewer", 4, More::Errors(Errors::Newer, false)),
+    ("lnewer", 4, More::Errors(Errors::Newer, true)),
+    ("chistory", 3, More::Errors(Errors::History, false)),
+    ("lhistory", 3, More::Errors(Errors::History, true)),
+    (
+        "cfile",
+        2,
+        More::Errors(Errors::Read(Origin::File, To::Jump), false),
+    ),
+    (
+        "lfile",
+        2,
+        More::Errors(Errors::Read(Origin::File, To::Jump), true),
+    ),
+    (
+        "cgetfile",
+        2,
+        More::Errors(Errors::Read(Origin::File, To::Get), false),
+    ),
+    (
+        "lgetfile",
+        2,
+        More::Errors(Errors::Read(Origin::File, To::Get), true),
+    ),
+    (
+        "caddfile",
+        5,
+        More::Errors(Errors::Read(Origin::File, To::Add), false),
+    ),
+    (
+        "laddfile",
+        5,
+        More::Errors(Errors::Read(Origin::File, To::Add), true),
+    ),
+    (
+        "cexpr",
+        3,
+        More::Errors(Errors::Read(Origin::Value, To::Jump), false),
+    ),
+    (
+        "lexpr",
+        3,
+        More::Errors(Errors::Read(Origin::Value, To::Jump), true),
+    ),
+    (
+        "cgetexpr",
+        5,
+        More::Errors(Errors::Read(Origin::Value, To::Get), false),
+    ),
+    (
+        "lgetexpr",
+        5,
+        More::Errors(Errors::Read(Origin::Value, To::Get), true),
+    ),
+    (
+        "caddexpr",
+        5,
+        More::Errors(Errors::Read(Origin::Value, To::Add), false),
+    ),
+    (
+        "laddexpr",
+        3,
+        More::Errors(Errors::Read(Origin::Value, To::Add), true),
+    ),
+    (
+        "cbuffer",
+        2,
+        More::Errors(Errors::Read(Origin::Buffer, To::Jump), false),
+    ),
+    (
+        "lbuffer",
+        2,
+        More::Errors(Errors::Read(Origin::Buffer, To::Jump), true),
+    ),
+    (
+        "cgetbuffer",
+        5,
+        More::Errors(Errors::Read(Origin::Buffer, To::Get), false),
+    ),
+    (
+        "lgetbuffer",
+        5,
+        More::Errors(Errors::Read(Origin::Buffer, To::Get), true),
+    ),
+    (
+        "caddbuffer",
+        3,
+        More::Errors(Errors::Read(Origin::Buffer, To::Add), false),
+    ),
+    (
+        "laddbuffer",
+        5,
+        More::Errors(Errors::Read(Origin::Buffer, To::Add), true),
+    ),
+    ("make", 3, More::Errors(Errors::Make, false)),
+    ("lmake", 4, More::Errors(Errors::Make, true)),
+    ("grep", 2, More::Errors(Errors::Grep { add: false }, false)),
+    ("lgrep", 3, More::Errors(Errors::Grep { add: false }, true)),
+    (
+        "grepadd",
+        5,
+        More::Errors(Errors::Grep { add: true }, false),
+    ),
+    (
+        "lgrepadd",
+        6,
+        More::Errors(Errors::Grep { add: true }, true),
+    ),
+    (
+        "vimgrep",
+        3,
+        More::Errors(Errors::Search { add: false }, false),
+    ),
+    (
+        "lvimgrep",
+        2,
+        More::Errors(Errors::Search { add: false }, true),
+    ),
+    (
+        "vimgrepadd",
+        8,
+        More::Errors(Errors::Search { add: true }, false),
+    ),
+    (
+        "lvimgrepadd",
+        9,
+        More::Errors(Errors::Search { add: true }, true),
+    ),
+    ("helpgrep", 5, More::Errors(Errors::SearchHelp, false)),
+    ("lhelpgrep", 2, More::Errors(Errors::SearchHelp, true)),
+    ("copen", 4, More::Errors(Errors::Open, false)),
+    ("lopen", 3, More::Errors(Errors::Open, true)),
+    ("cclose", 3, More::Errors(Errors::Close, false)),
+    ("lclose", 3, More::Errors(Errors::Close, true)),
+    ("cwindow", 2, More::Errors(Errors::Window, false)),
+    ("lwindow", 2, More::Errors(Errors::Window, true)),
+    ("cbottom", 3, More::Errors(Errors::Bottom, false)),
+    ("lbottom", 3, More::Errors(Errors::Bottom, true)),
+    ("cdo", 3, More::Errors(Errors::Each { files: false }, false)),
+    ("ldo", 2, More::Errors(Errors::Each { files: false }, true)),
+    ("cfdo", 4, More::Errors(Errors::Each { files: true }, false)),
+    ("lfdo", 4, More::Errors(Errors::Each { files: true }, true)),
+    ("ltag", 2, More::Errors(Errors::Tag, true)),
 ];
 
 #[cfg(test)]
@@ -574,6 +869,12 @@ pub(crate) fn goes_by_line(mut s: &[u8]) -> bool {
     s = s.trim_ascii_start();
     s.starts_with(b"fold") && matches!(command(&mut s), Some((More::DoInFolds { .. }, _)))
 }
+/// Whether its range can end one line after the last one.
+pub(crate) fn passes_end(mut s: &[u8]) -> bool {
+    s = s.trim_ascii_start();
+    let found = s.starts_with(b"diff").then(|| command(&mut s)).flatten();
+    matches!(found, Some((More::Compare(Compare::Get), _)))
+}
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
     // python3 has a digit, and k takes the name of a mark without a blank.
@@ -617,8 +918,9 @@ pub(crate) enum Unit {
     Buffer,
     /// A file that has its text here.
     Loaded,
-    /// One of the list of errors.
-    Error,
+    /// An entry of the quickfix list or of a location list, or for a command that runs at each,
+    /// one that names a place, or the first one of each file.
+    Error(bool, Option<bool>),
     Argument,
     Window,
     Page,
@@ -704,7 +1006,7 @@ impl Editor {
             }
             Unit::Window => (1, self.window.max(1), self.windows.max(1)),
             Unit::Page => (1, self.tab.max(1), self.tabs.max(1)),
-            Unit::Error => (1, 1, 1),
+            Unit::Error(location, files) => self.entry_units(location, files),
         }
     }
     /// Read the numbers in front of a command that counts something else than lines, and leave
@@ -752,6 +1054,11 @@ impl Editor {
             _ => self.units(unit),
         };
         let first = if is_own { first } else { 1 };
+        // Measured: % can stand for nothing, if there is nothing.
+        let first = match (&low, &high) {
+            (None, None) => first.min(last),
+            _ => first,
+        };
         let low = low.map_or(first, |end| end.number(here, last));
         let high = high.map_or(last, |end| end.number(here, last));
         if low > high && unit != Unit::Count {
@@ -843,6 +1150,11 @@ impl More {
             }
             More::Tab(Tabs::First | Tabs::Last | Tabs::List) => None,
             More::Tab(_) => Some(Unit::Page),
+            More::Errors(Errors::Go, location) => Some(Unit::Error(location, None)),
+            More::Errors(Errors::Each { files }, location) => {
+                Some(Unit::Error(location, Some(files)))
+            }
+            More::Errors(what, _) => what.takes_count().then_some(Unit::Count),
             More::Step(_)
             | More::Tag(_)
             | More::SplitTag(_)
@@ -858,6 +1170,7 @@ impl More {
             | More::Colors(Colors::Match)
             | More::GoTo
             | More::Menu
+            | More::Spell(Spell::Say(_))
             | More::WindowKey => Some(Unit::Count),
             _ => None,
         }
@@ -868,6 +1181,8 @@ impl More {
     pub(crate) fn allow_range(self, counted: bool) -> Result<()> {
         match self {
             More::Before(Modifier::Verbose) if counted => Ok(()),
+            More::Errors(what, _) if !what.takes_range() => Err(NO_RANGE),
+            More::Errors(what, _) if !counted && what.takes_count() => Err(ADDRESS),
             More::Map(_)
             | More::Registers
             | More::Marks
@@ -883,6 +1198,8 @@ impl More {
             | More::View
             | More::Buffers
             | More::AddBuffer
+            | More::AddAlternate
+            | More::Saved(_)
             | More::Set(_)
             | More::First
             | More::Last
@@ -910,9 +1227,11 @@ impl More {
             | More::CopyName
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Tag(Tags::List)
-            | More::Arguments(Arguments::Unique)
+            | More::Arguments(Arguments::Unique | Arguments::Own | Arguments::Shared)
             | More::Help(_)
             | More::Nothing => Err(NO_RANGE),
+            More::Compare(what) if !matches!(what, Compare::Get | Compare::Put) => Err(NO_RANGE),
+            More::Spell(what) if !matches!(what, Spell::Say(_)) => Err(NO_RANGE),
             // A mark or a pattern names a line.
             _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
             _ => Ok(()),
@@ -951,7 +1270,8 @@ impl More {
     pub(crate) fn only_tells(self) -> bool {
         matches!(
             self,
-            More::Map(_)
+            More::Errors(Errors::List | Errors::History, _)
+                | More::Map(_)
                 | More::Registers
                 | More::Marks
                 | More::Buffers
@@ -962,6 +1282,7 @@ impl More {
                 | More::Digraphs
                 | More::Places { .. }
                 | More::Changes
+                | More::Spell(Spell::Info)
                 | More::Tag(Tags::List | Tags::Select | Tags::Jump)
                 | More::SplitTag(Tags::Select | Tags::Jump)
         )
@@ -1280,6 +1601,10 @@ impl Editor {
                 let name = self.filename(args)?;
                 self.not_loaded(&name)?;
                 self.file_command(b'S', None, args, bang, out)?;
+                if self.phase().is_some() {
+                    // Measured: it has the name, and no file.
+                    return Err(super::terminal::NO_FILE);
+                }
             }
             More::New => {
                 let how = Leaving {
@@ -1303,11 +1628,13 @@ impl Editor {
             }
             More::Buffers => return self.list_buffers(bang, args, out),
             More::AddBuffer => return self.add_buffer(args),
+            More::AddAlternate => return self.add_alternate(args),
+            More::Saved(what) => return self.save_session(what, bang, args, input, out),
             More::DeleteBuffer(what) => return self.delete_buffers(what, bang, range, args, out),
             More::Each(list) => {
                 let last = match list {
                     List::Buffers => self.last_number,
-                    List::Arguments => self.arguments.len(),
+                    _ => self.arguments.len(),
                 };
                 // Measured: with ! the text of a buffer stays, and that of an argument is lost.
                 let buffers = list == List::Buffers;
@@ -1337,7 +1664,8 @@ impl Editor {
                 return self.run_first(first, input, out);
             }
             More::Hide => {
-                // Closing the window hides its text.
+                // Closing the window hides its text. Before a command it is a word for that one.
+                self.trusted()?;
                 self.own_window(range)?;
                 return self.close_window(false, true, out);
             }
@@ -1616,6 +1944,10 @@ impl Editor {
             More::Redraw => {
                 (self.redrawn, self.answered) = (true, None);
                 self.say_pending(out)?;
+                self.fit_all_terminals(out)?;
+                if self.ask && self.typist.is_some() && self.aside.is_none() {
+                    self.window_command(super::WindowCommand::Redraw, out)?;
+                }
                 if self.ask && self.redirect.is_none() {
                     out.write_all(super::REDRAWN).map_err(|_| WRITE)?;
                 }
@@ -1744,6 +2076,18 @@ impl Editor {
                 Colors::Brackets(on) => self.colors.brackets = on,
             },
             More::Help(what) => self.help(what, args, bang, out)?,
+            More::Sign => self.sign(args, out)?,
+            More::Terminal => self.terminal_command(range, args, out)?,
+            More::Spell(what) => {
+                let count = range.map(|range| range.1);
+                return self.spell_commands(what, bang, count, args, input, out);
+            }
+            More::Compare(what) => {
+                return self.compare_command(what, bang, range, args, input, out)
+            }
+            More::Errors(what, location) => {
+                return self.errors((what, location), bang, range, args, input, out)
+            }
             // These run what comes after them, and never come here.
             More::Before(_) => {}
             More::Nothing => {}
@@ -1817,7 +2161,9 @@ impl Editor {
                 keys.extend(self.keys_to_type.remove(0).0);
             }
             let held = self.buffer.hold(true);
+            self.feeding = true;
             self.type_keys(&keys, false, mapped, out);
+            self.feeding = false;
             self.buffer.hold(held);
             self.typed = true;
             self.checkpoint()?;

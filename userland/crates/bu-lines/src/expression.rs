@@ -658,6 +658,7 @@ impl<'a> Reader<'a, '_> {
             more,
             body: Body::Expression(body.to_vec()),
             script: self.editor.script,
+            row: self.editor.sources.last().map_or(0, |source| source.row),
             outer: self.editor.frames.last().cloned(),
             boxed: self.editor.sandboxes > 0,
             ..Function::named(&name)

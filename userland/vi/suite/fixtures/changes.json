@@ -1,0 +1,64 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "tags"
+    },
+    {
+      "kind": "file",
+      "path": "tags/in.vim",
+      "text": "one\ntwo\nthree\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/after.vim",
+      "text": "call Note(gettagstack(), gettagstack(1), gettagstack(win_getid()), gettagstack(0), gettagstack(-1))\nfor x in [\"settagstack(1, {'items': [{'tagname': 'a', 'from': [1, 2, 1, 0], 'matchnr': 1, 'bufnr': 1}, {'tagname': 'b', 'from': [0, 3, 1, 0], 'matchnr': 2}]})\", \"gettagstack()\", \"settagstack(1, {'curidx': 1})\", \"gettagstack().curidx\", \"settagstack(1, {'curidx': 9})\", \"gettagstack().curidx\", \"settagstack(1, {'curidx': -2})\", \"gettagstack().curidx\", \"settagstack(1, {'items': [{'tagname': 'c', 'from': [1, 1, 1, 0]}]}, 'a')\", \"gettagstack()\", \"settagstack(1, {'curidx': 2, 'items': [{'tagname': 'd', 'from': [1, 1, 2, 0]}]}, 't')\", \"gettagstack()\", \"settagstack(1, {'items': []}, 'x')\", \"settagstack(99, {'items': []})\", \"settagstack(1, [])\", \"settagstack(1, {'items': 3})\", \"settagstack(1, {'items': [3]})\", \"settagstack(1, {'items': [{}]})\", \"gettagstack()\", \"settagstack(1, {'items': [{'tagname': 'x'}]})\", \"gettagstack()\", \"settagstack(1, {'items': [{'tagname': 'x', 'from': [1, 2]}]})\", \"settagstack(1, {'items': [{'tagname': 'x', 'from': 'z'}]})\", \"gettagstack()\", \"settagstack(1, {}, 'r')\", \"gettagstack()\", \"settagstack(1, {'items': map(range(30), {_, n -> {'tagname': 't' . n, 'from': [1, 1, 1, 0], 'user_data': 'u' . n}})})\", \"len(gettagstack().items)\", \"gettagstack().items[0]\", \"gettagstack().curidx\", \"settagstack(1, {'items': []}, 'r')\", \"gettagstack()\", \"settagstack(1, {'items': [{'tagname': 'x', 'from': [1, 2, 1, 0]}]}, 3)\", \"execute('tags')\"]\n  try\n    let r = eval(x)\n  catch\n    let r = v:exception\n  endtry\n  call Note(x, '=>', r)\nendfor\ncall writefile([\"!_TAG_FILE_SORTED\\t1\\t//\", \"foo\\tin.vim\\t2\", \"foo\\tin.vim\\t3\"], 'tags')\nset tags=tags\ncall settagstack(1, {'items': []})\ne in.vim\ntag foo\ncall Note(gettagstack(), line('.'))\n2tag foo\ncall Note(gettagstack(), line('.'))\npop\ncall Note(gettagstack().curidx, line('.'))\ncall settagstack(1, {'curidx': 3})\npop\ncall Note(line('.'))\nsplit\ncall Note(gettagstack() == gettagstack(2))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "search"
+    },
+    {
+      "kind": "file",
+      "path": "search/in.vim",
+      "text": "a b a b a b a b\n"
+    },
+    {
+      "kind": "file",
+      "path": "search/after.vim",
+      "text": "e in.vim\nfor x in [\"getcharsearch()\", \"execute('normal! 0fb')\", \"getcharsearch()\", \"execute('normal! Ta')\", \"getcharsearch()\", \"setcharsearch({'char': 'a', 'forward': 1, 'until': 0})\", \"execute('normal! 0;') . col('.')\", \"execute('normal! ,') . col('.')\", \"setcharsearch({'forward': 0})\", \"getcharsearch()\", \"setcharsearch({'char': ''})\", \"getcharsearch()\", \"execute('normal! ;') . col('.')\", \"setcharsearch({'char': 'xy'})\", \"getcharsearch()\", \"setcharsearch({'char': 'é', 'until': 'x'})\", \"getcharsearch()\", \"setcharsearch([])\", \"setcharsearch({'zz': 1})\", \"setcharsearch({'char': []})\", \"setcharsearch({'char': 5})\", \"getcharsearch()\"]\n  try\n    let r = eval(x)\n  catch\n    let r = v:exception\n  endtry\n  call Note(x, '=>', r)\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "auto"
+    },
+    {
+      "kind": "file",
+      "path": "auto/after.vim",
+      "text": "augroup Own\n  au BufEnter *.c,*.h echo 1\n  au BufWritePre <buffer> ++nested echo 3\n  au User Mine ++once echo 4\naugroup END\ncall E(\"autocmd_get({'group': 'Own'})\", \"autocmd_get({'group': 'Own', 'event': 'BufEnter', 'pattern': '*.h'})\", \"autocmd_get({'group': 'NoG'})\", \"autocmd_get({'event': 'NoE'})\", \"autocmd_add([1, {}, {'group': 'New'}])\", \"exists('#New')\", \"autocmd_add([{'group': 'New', 'event': ['BufEnter', 'BufLeave'], 'pattern': ['*.x', '*.y,*.z'], 'cmd': 'echo 9 | echo 8', 'once': 1, 'nested': v:true}])\", \"autocmd_add([{'group': 'New', 'event': 'BufEnter', 'pattern': '*.x', 'cmd': 'new', 'replace': v:true}])\", \"autocmd_add([{'group': 'New', 'event': 'BufEnter', 'bufnr': 1, 'cmd': 'buf'}])\", \"autocmd_get({'group': 'New'})\", \"autocmd_add([{'group': 'New', 'event': 'BufEnter', 'bufnr': 99, 'cmd': 'buf'}])\", \"autocmd_add([{'group': 'New', 'event': ['FileType', 5], 'pattern': 'a', 'cmd': 'x'}])\", \"autocmd_delete([{'group': 'New', 'event': 'BufEnter', 'pattern': '*.x'}])\", \"len(autocmd_get({'group': 'New'}))\", \"autocmd_delete([{'group': 'New'}])\", \"exists('#New')\", \"autocmd_delete([{'group': 'New'}])\", \"autocmd_add([{'event': 'User', 'pattern': 'Mine', 'cmd': 'let g:u = 1'}])\", \"execute('doautocmd User Mine')\", \"g:u\")\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "listen"
+    },
+    {
+      "kind": "file",
+      "path": "listen/after.vim",
+      "text": "call setline(1, map(range(1, 8), '\"line \" . v:val'))\nfunc! Heard(b, s, e, a, all)\n  call Note(' ', a:b, a:s, a:e, a:a, a:all)\n  call Try('call setline(1, \"no\")')\n  call Try('call add(a:all, 1)')\nendfunc\nlet g:id = listener_add('Heard')\nlet g:id2 = listener_add({b, s, e, a, all -> Note('two', s)}, 1)\nfor x in [\"setline(3, 'x')\", \"append(3, ['y', 'z'])\", \"deletebufline('', 5, 6)\", \"execute('normal! 2Gxx')\", \"setline(1, 'new')\", \"append(0, 'top') + setline(4, 'four')\", \"listener_remove(g:id2)\", \"setline(2, 'two')\", \"listener_remove(99)\", \"listener_remove(g:id)\", \"setline(2, 'three')\"]\n  call E(x)\n  call listener_flush()\nendfor\ncall E('listener_add(\"Heard\", 99)', 'listener_add(1)')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "last"
+    },
+    {
+      "kind": "file",
+      "path": "last/after.vim",
+      "text": "call setline(1, ['abc def', 'one'])\ncall E(\"assert_beeps('normal! h')\", \"assert_beeps('normal! l')\", \"assert_nobeep('normal! $l')\", \"assert_beeps('normal! fz')\", \"assert_nobeep('normal! x')\", \"len(v:errors)\")\nnormal! 0fe\ncall E('getcharsearch()', 'setcharsearch({\"char\": \"é!\", \"forward\": 0, \"until\": 1})', 'getcharsearch()', 'setcellwidths([[0x2500, 0x257f, 2]])', 'strwidth(\"─\")', 'getcellwidths()', 'setcellwidths([])', 'strwidth(\"─\")', 'getcharmod()', 'swapinfo(\"nofile\")')\nfunc! Own() dict\n  call Note(map(getstacktrace(), '[fnamemodify(v:val.filepath, \":t\"), v:val.lnum]'))\nendfunc\nau User X call Call()\nfunc! Call()\n  call call('Own', [], {})\nendfunc\ndo User X\n\ncall Done()\n"
+    }
+  ]
+}

@@ -11,7 +11,7 @@ use super::{
     outside::Known,
     recovery, seen,
     settings::Local,
-    Buffer, Editor, Input, Result, TagStack, MODIFIED, WRITE,
+    Buffer, Editor, Input, Phase, Result, TagStack, MODIFIED, WRITE,
 };
 use std::{collections::BTreeMap, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
@@ -85,11 +85,16 @@ impl Buffer {
     }
 
     /// Take the place of another text: its registers are for all files, and so is the clock
-    /// that names lines, so that a name is never used twice.
-    fn succeed(&mut self, old: &mut Buffer) {
-        old.finish();
+    /// that names lines, so that a name is never used twice. The change that has started in
+    /// the old one is finished, unless this is a short visit.
+    fn succeed(&mut self, old: &mut Buffer, visit: bool) {
+        if !visit {
+            old.finish();
+        }
         let held = old.hold(false);
-        old.finish();
+        if !visit {
+            old.finish();
+        }
         std::mem::swap(&mut self.registers, &mut old.registers);
         self.clock = self.clock.max(old.clock);
         self.hold(held);
@@ -115,6 +120,8 @@ pub(crate) struct Other {
     local: Local,
     /// It was never edited since it is known. It takes the options of a new file once it is.
     unused: bool,
+    /// The window that it was in last.
+    window: usize,
 }
 
 impl Other {
@@ -132,6 +139,7 @@ impl Other {
             recovery: Default::default(),
             local,
             unused: true,
+            window: 0,
         }
     }
     pub fn is_modified(&self) -> bool {
@@ -156,13 +164,23 @@ pub(crate) struct Leaving {
 pub(crate) fn is_passing(kind: &[u8]) -> bool {
     [&b"nofile"[..], b"nowrite", b"popup", b"terminal"].contains(&kind)
 }
+/// What is said of a file, with its size in words.
+fn in_words(said: String) -> String {
+    let said = said
+        .replace(" 1L, ", " 1 line, ")
+        .replace("L, ", " lines, ");
+    match said.strip_suffix('B') {
+        Some(said) => format!("{said} bytes"),
+        None => said,
+    }
+}
 /// What stands for the name of a text that has none. Measured.
 fn unnamed(kind: &[u8]) -> &'static [u8] {
     match kind {
         b"acwrite" | b"nofile" | b"terminal" => b"[Scratch]",
         b"popup" => b"[Popup]",
         b"prompt" => b"[Prompt]",
-        b"quickfix" => b"[Location List]",
+        b"quickfix" => b"[Quickfix List]",
         _ => b"[No Name]",
     }
 }
@@ -192,6 +210,11 @@ pub(crate) enum Step {
 pub(crate) enum List {
     Buffers,
     Arguments,
+    /// The entries of a list of errors, or the files that they are in.
+    Entries {
+        key: usize,
+        files: bool,
+    },
 }
 
 /// A command that runs in several files, or without a list in several windows.
@@ -275,7 +298,10 @@ impl Editor {
             // Measured: the folder of the help says nothing.
             return name.rsplit(|b| *b == b'/').next().unwrap_or(name);
         }
-        name.unwrap_or_else(|| unnamed(self.kind_of(number, "buftype")))
+        name.unwrap_or_else(|| match self.lists.shown_in(number) {
+            Some(key) if key != super::lists::QUICKFIX => b"[Location List]",
+            _ => unnamed(self.kind_of(number, "buftype")),
+        })
     }
     pub fn is_help(&self, number: usize) -> bool {
         self.kind_of(number, "buftype") == b"help"
@@ -297,6 +323,10 @@ impl Editor {
     /// is not saved stays, unless ! said that it can go. One without a file whose buftype says
     /// that nobody saves it never counts as that.
     fn farewell(&self, number: usize) -> Option<Deletion> {
+        if self.phase_of(number) == Some(Phase::Over) {
+            // Measured: the text of a program that ended goes with its last window.
+            return Some(Deletion::Wipe).filter(|_| !self.hiding);
+        }
         if self.is_unsaved(number) && self.given_up != Some(number) {
             return None;
         }
@@ -315,6 +345,12 @@ impl Editor {
             return Some(&self.name);
         }
         self.other_file(number).map(|other| &other.name[..])
+    }
+    /// The text of a file that is not the one that is edited, if it is here.
+    pub(crate) fn text_there(&mut self, number: usize) -> Option<&mut Buffer> {
+        let mut others = self.others.iter_mut();
+        let other = others.find(|other| other.number == number)?;
+        other.text.as_mut()
     }
     fn other_file(&self, number: usize) -> Option<&Other> {
         self.others.iter().find(|other| other.number == number)
@@ -451,7 +487,9 @@ impl Editor {
             },
         );
         let others = others.collect::<Result<Vec<_>>>()?;
-        let arguments = self.arguments.iter().map(|name| whole(name, false));
+        let lists = self.argument_lists.values().flatten();
+        let arguments = self.arguments.iter().chain(lists);
+        let arguments = arguments.map(|name| whole(name, false));
         let arguments = arguments.collect::<Result<Vec<_>>>()?;
         std::env::set_current_dir(path)
             .map_err(|_| self.blame(path.as_bytes(), "Cannot change directory"))?;
@@ -468,7 +506,8 @@ impl Editor {
         for (other, whole) in self.others.iter_mut().zip(others) {
             rename(&mut other.name, whole);
         }
-        for (name, whole) in self.arguments.iter_mut().zip(arguments) {
+        let lists = self.argument_lists.values_mut().flatten();
+        for (name, whole) in self.arguments.iter_mut().chain(lists).zip(arguments) {
             rename(name, whole);
         }
         Ok(())
@@ -498,7 +537,7 @@ impl Editor {
         }
     }
     /// A file that was in no list is in it again.
-    fn list_again(&mut self, number: usize) {
+    pub(crate) fn list_again(&mut self, number: usize) {
         let other = self.others.iter_mut().find(|other| other.number == number);
         if let Some(other) = other.filter(|other| !other.listed) {
             other.listed = true;
@@ -523,8 +562,34 @@ impl Editor {
         }
     }
 
+    /// The line that the cursor had in a file, or 1.
+    pub(crate) fn last_row(&mut self, number: usize) -> usize {
+        if number == self.number {
+            return self.buffer.current().max(1);
+        }
+        let row = |editor: &mut Self| editor.buffer.current().max(1);
+        self.within(number, row).unwrap_or_else(|| {
+            let other = self.others.iter().find(|other| other.number == number);
+            let place = other.and_then(|other| other.place);
+            place.map_or(1, |(row, _)| row.max(1))
+        })
+    }
+    /// :balt adds a file as :badd does, and makes it the alternate file.
+    pub(crate) fn add_alternate(&mut self, args: &[u8]) -> Result<()> {
+        self.add_buffer(args)?;
+        let name = args.strip_prefix(b"+").map_or(args, |rest| {
+            let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+            rest[digits..].trim_ascii_start()
+        });
+        let name = self.filename(name)?;
+        let number = self.number_of(&name);
+        self.set_alternate(number.filter(|&number| number != self.number));
+        Ok(())
+    }
+
     /// Fail in a window that keeps its file, as winfixbuf says.
     fn may_switch(&self, how: Leaving) -> Result<()> {
+        self.not_in_popup()?;
         match self.flag("winfixbuf") && !how.force && !how.anyway {
             true => Err(FIXED),
             false => Ok(()),
@@ -533,8 +598,12 @@ impl Editor {
     /// Decide whether the text stays when another file takes its place, or fail.
     fn parting(&mut self, how: Leaving) -> Result<bool> {
         self.can_leave()?;
-        let goes = self.farewell(self.number).is_some();
         let shown = self.elsewhere.contains(&self.number);
+        if self.runs_in(self.number) && !(shown || how.hide || self.hides(self.number)) {
+            // Measured: the program goes on without a window where a ! is there.
+            self.part_from_program(self.number, how.force)?;
+        }
+        let goes = self.farewell(self.number).is_some();
         if shown || !goes && (how.hide || self.hides(self.number)) {
             return Ok(true);
         }
@@ -546,6 +615,7 @@ impl Editor {
     }
     /// See to it that nothing is lost when the text goes away.
     fn save_or_fail(&mut self, how: Leaving) -> Result<()> {
+        self.part_from_program(self.number, how.force)?;
         if how.force || !self.buffer.modified() {
             return Ok(());
         }
@@ -600,6 +670,7 @@ impl Editor {
         given: Vec<(usize, u64)>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        self.end_running(out)?;
         let here = given.contains(&(self.number, self.buffer.revision()));
         if self.asks_to_save_all(given, out)? {
             return Ok(());
@@ -635,6 +706,12 @@ impl Editor {
         if known == Some(self.number) {
             // Neither hidden nor another window saves its text from being read again.
             self.save_or_fail(how)?;
+            if self.phase().is_some() {
+                // Measured: a file with that name takes the place of a terminal.
+                let how = Leaving { force: true, ..how };
+                self.new_buffer(how, true, out)?;
+                return self.visit(&name, how, out);
+            }
             self.back = Back::Text;
             if std::mem::take(&mut self.unlisted) {
                 self.tell("BufAdd", &name, self.number);
@@ -902,7 +979,9 @@ impl Editor {
             result?;
         }
         let mut options = match self.other_file(number) {
-            Some(other) if !other.unused => other.local.clone(),
+            Some(other) if !other.unused => {
+                self.without_comparison(other.local.clone(), other.window)
+            }
             None if number == self.number => self.local(),
             _ => self.settings.fresh(),
         };
@@ -1093,7 +1172,10 @@ impl Editor {
         if let Some((row, _)) = self.here() {
             self.left_at.insert(self.number, row);
         }
-        let left = self.stash(keep);
+        let mut left = self.stash(keep);
+        if left.local.text("buftype") == b"quickfix" && !self.elsewhere.contains(&left.number) {
+            left.listed = false;
+        }
         let goes = match left.local.text("bufhidden") {
             _ if keep => None,
             b"delete" => Some(Deletion::Delete),
@@ -1119,6 +1201,13 @@ impl Editor {
         let known = self.name.is_empty() || self.disk != Disk::Unread || !self.buffer.is_empty();
         known.then_some((self.buffer.dot.max(1), self.cursor))
     }
+    /// A window closed without the cursor: its options are those of the file from now on.
+    pub fn leave_options(&mut self, file: usize, window: usize, options: &Local) {
+        if let Some(other) = self.others.iter_mut().find(|other| other.number == file) {
+            other.local.take(options);
+            other.window = window;
+        }
+    }
     /// Take the file that is edited out of the editor.
     fn stash(&mut self, keep: bool) -> Other {
         let left = match keep {
@@ -1130,7 +1219,7 @@ impl Editor {
         // Nothing is left of a text without a name.
         let vacant = !keep && self.name.is_empty();
         let mut next = Buffer::default();
-        next.succeed(&mut self.buffer);
+        next.succeed(&mut self.buffer, self.visiting);
         let old = std::mem::replace(&mut self.buffer, next);
         Other {
             number: self.number,
@@ -1151,6 +1240,7 @@ impl Editor {
             },
             local: self.local(),
             unused: false,
+            window: self.window_id,
         }
     }
     /// Make another file the one that is edited.
@@ -1168,17 +1258,18 @@ impl Editor {
         // Vim asks about the files that are left until the last one was open.
         self.all_seen |= self.arguments.len() > 1 && self.arguments.last() == Some(&self.name);
         if let Some(mut text) = next.text {
-            text.succeed(&mut self.buffer);
+            text.succeed(&mut self.buffer, self.visiting);
             self.buffer = text;
         }
         let local = match next.unused {
             true => self.settings.fresh(),
-            false => next.local,
+            false => self.without_comparison(next.local, next.window),
         };
         self.set_local_of_file(local);
     }
     /// Name the places in the text by their rows, because the text goes away.
     fn loosen(&mut self) -> Left {
+        self.settle_entries_in(self.number);
         let number = self.number;
         let lists = || {
             self.jumps
@@ -1220,6 +1311,7 @@ impl Editor {
                 }
             }
         }
+        self.follow_loaded();
     }
 
     /// Remember where a jump came from. Each line is in the list once.
@@ -1572,16 +1664,22 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut lines = Vec::new();
-        let mut line = |number: usize, state: [bool; 6], name: &[u8], row: usize| {
-            let [listed, current, loaded, shown, modified, readonly] = state;
+        let mut line = |number: usize, state: [bool; 7], name: &[u8], row: usize| {
+            let [listed, current, loaded, shown, modified, readonly, fixed] = state;
+            let phase = self.phase_of(number);
+            let runs = phase.is_some_and(|phase| phase != super::Phase::Over);
             let wanted = |flag: &u8| match flag {
                 b'+' => modified,
-                b'-' | b'=' => readonly,
+                b'-' => fixed,
+                b'=' => readonly,
                 b'a' => shown,
                 b'h' => loaded && !shown,
                 b'u' => !listed,
                 b'%' => current,
                 b'#' => number == self.other,
+                b'R' => runs,
+                b'F' => phase.is_some() && !runs,
+                b'?' => phase.is_some() && !self.has_program_in(number),
                 _ => true,
             };
             if !(all || listed || flags.contains(&b'u')) || !flags.iter().all(wanted) {
@@ -1603,11 +1701,20 @@ impl Editor {
                     (_, true) => 'h',
                     _ => ' ',
                 },
-                mark(readonly, '='),
-                mark(modified, '+'),
+                match (phase, fixed) {
+                    _ if runs => 'R',
+                    (Some(_), _) if !self.has_program_in(number) => '?',
+                    (Some(_), _) => 'F',
+                    (_, true) => '-',
+                    _ => mark(readonly, '='),
+                },
+                mark(modified && !runs, '+'),
             )
             .into_bytes();
             text.extend(super::without_controls(self.called(number)));
+            if let Some(state) = self.terminal_state(number) {
+                text.extend([b" [", &state[..], b"]"].concat());
+            }
             text.push(b'"');
             let width = String::from_utf8_lossy(&text).chars().count();
             text.resize(text.len() + 40usize.saturating_sub(width).max(1), b' ');
@@ -1622,12 +1729,15 @@ impl Editor {
                 self.elsewhere.contains(&other.number),
                 other.is_modified(),
                 other.text.is_some() && other.local.is_readonly(),
+                other.text.is_some() && other.local.flag("modifiable") == Some(false),
             ];
             let apart = other.apart || self.elsewhere.contains(&other.number);
             let place = other.place.filter(|_| !apart);
             let row = place.map(|place| place.0);
             let known = self.left_at.get(&other.number).copied();
-            let row = row.or(known).unwrap_or(0);
+            // A window that was never left has its cursor at the start.
+            let first = usize::from(self.elsewhere.contains(&other.number));
+            let row = row.or(known).unwrap_or(0).max(first);
             line(other.number, state, &other.name, row);
         }
         let state = [
@@ -1637,6 +1747,7 @@ impl Editor {
             true,
             self.buffer.modified(),
             self.options.readonly,
+            !self.flag("modifiable"),
         ];
         line(self.number, state, &self.name, self.buffer.dot.max(1));
         lines.sort_by_key(|line| line.0);
@@ -1701,6 +1812,7 @@ impl Editor {
         numbers.sort_by_key(|&n| n == self.number);
         for number in numbers {
             self.not_home(number)?;
+            self.part_from_program(number, force)?;
             let here = number == self.number && self.buffer.modified();
             if !force && self.is_unsaved(number) && !(here && self.asks_to_save(out)?) {
                 let text = number.to_string();
@@ -1796,6 +1908,7 @@ impl Editor {
         self.others[at].local.drop_text("buftype");
         self.others[at].unused = true;
         self.maps.forget(number);
+        self.signs.forget_file(number);
         // The commands for the events that came meanwhile can still look at them.
         if !self
             .events
@@ -1806,9 +1919,35 @@ impl Editor {
             self.scopes.borrow_mut().remove(&(b'b', number));
         }
     }
+    /// The numbers of all files that are known.
+    pub(crate) fn known_files(&self) -> impl Iterator<Item = usize> + '_ {
+        std::iter::once(self.number).chain(self.others.iter().map(|other| other.number))
+    }
+    /// Take a file away that is not the one that is edited.
+    pub(crate) fn drop_file(&mut self, number: usize, what: Deletion) {
+        if let Some(at) = self.others.iter().position(|other| other.number == number) {
+            self.empty_other(at, what);
+        }
+    }
+    /// Do something with the lines of a file whose text is here.
+    pub(crate) fn with_lines<T>(
+        &mut self,
+        number: usize,
+        run: impl FnOnce(&mut super::buffer::Lines) -> T,
+    ) -> Option<T> {
+        if number == self.number {
+            return Some(run(&mut self.buffer.lines));
+        }
+        let other = self
+            .others
+            .iter_mut()
+            .find(|other| other.number == number)?;
+        other.text.as_mut().map(|text| run(&mut text.lines))
+    }
     fn forget(&mut self, at: usize) {
         let number = self.others.remove(at).number;
         self.maps.forget(number);
+        self.signs.forget_file(number);
         let lists = lists_of(&mut self.jumps, &mut self.trails);
         for list in lists {
             list.retain(|jump| jump.file != number);
@@ -1948,6 +2087,7 @@ impl Editor {
         if !plain && self.events.bare.remove(&self.number) {
             let kind = self.value("filetype").to_vec();
             self.set_text("syntax", kind);
+            return result.and(self.load_syntax(out));
         }
         result
     }
@@ -1959,13 +2099,15 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         let how = each.how;
-        let mut next = Some(each.range.0);
+        let start = each.range.0;
+        let mut next = Some(start);
         while let Some(at) = next.filter(|at| *at <= each.range.1) {
             self.checkpoint()?;
             next = match each.list {
                 // Measured: the next one is chosen now, and if the command takes it away the
                 // ones after it have no turn.
                 Some(List::Buffers) => self.listed().into_iter().find(|number| *number > at),
+                Some(List::Entries { key, files }) => self.next_place(key, files, at),
                 _ => Some(at + 1),
             };
             // The command can change the list, take a buffer away, or close windows. So each
@@ -1986,6 +2128,19 @@ impl Editor {
                 // Only the first number can be one that no file has.
                 Some(List::Buffers) if at == each.range.0 => continue,
                 Some(List::Buffers) => break,
+                Some(List::Entries { key, .. }) => {
+                    let said = self.visit_entry(key, at, how.anyway, false, out)?;
+                    let own = self.take_note();
+                    if !self.options.script {
+                        // Measured: a file after others has an empty line in front of it.
+                        if !said.is_empty() && at != start {
+                            writeln!(out).map_err(|_| WRITE)?;
+                        }
+                        for line in [in_words(said), own].iter().filter(|line| !line.is_empty()) {
+                            writeln!(out, "{line}").map_err(|_| WRITE)?;
+                        }
+                    }
+                }
                 Some(List::Arguments) => {
                     let Some(name) = self.arguments.get(at - 1).cloned() else {
                         break;
@@ -2006,15 +2161,7 @@ impl Editor {
             }
             let mut first = String::new();
             if each.list.is_some() && from != self.number {
-                let note = self.take_note();
-                let note = note
-                    .replace(" 1L, ", " 1 line, ")
-                    .replace("L, ", " lines, ");
-                // The size is in words here.
-                first = match note.strip_suffix('B') {
-                    Some(note) => format!("{note} bytes"),
-                    None => note,
-                };
+                first = in_words(self.take_note());
             }
             if each.list.is_some() {
                 self.went = None;
@@ -2114,8 +2261,9 @@ impl Editor {
             self.save_or_fail(how)?;
         }
         self.given_up = force.then_some(self.number);
+        self.hiding = hide;
         let done = self.window_command(WindowCommand::Close { force, hide }, out);
-        self.given_up = None;
+        (self.given_up, self.hiding) = (None, false);
         match done? {
             true => Ok(()),
             false => Err("Another window has this text"),
@@ -2282,15 +2430,18 @@ impl Editor {
         let next = self.others.remove(at);
         let own = (self.other, self.cursor, self.place, self.jumping);
         self.jumping = true;
+        let within = std::mem::replace(&mut self.visiting, true);
         let current = self.stash(true);
         let home = current.number;
         self.add(current);
         self.adopt(next);
+        self.visiting = within;
         self.homes.push(home);
         let before = (self.number, self.buffer.revision());
         let result = run(self);
         self.recovery.aside |= before != (self.number, self.buffer.revision());
         self.homes.pop();
+        self.visiting = true;
         let done = self.stash(true);
         self.add(done);
         let at = self.others.iter().position(|o| o.number == home);
@@ -2298,6 +2449,7 @@ impl Editor {
             let back = self.others.remove(at);
             self.adopt(back);
         }
+        self.visiting = within;
         (self.other, self.cursor, self.place, self.jumping) = own;
         Some(result)
     }
@@ -2350,6 +2502,14 @@ impl Editor {
         other.listed = false;
         self.add_new(other);
         self.last_number
+    }
+    /// Make an empty text known, which has a name but is read from nowhere.
+    pub(crate) fn new_text(&mut self, name: &[u8]) -> usize {
+        let number = self.new_file(name);
+        if let Some(other) = self.others.iter_mut().find(|other| other.number == number) {
+            (other.listed, other.text) = (true, Some(Buffer::default()));
+        }
+        number
     }
     /// Read the text of a file that stays where it is: bufload().
     pub(crate) fn load_apart(&mut self, file: usize, out: &mut dyn Write) -> Result<()> {

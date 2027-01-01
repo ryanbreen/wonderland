@@ -24,6 +24,8 @@ pub(crate) enum What {
     Files,
     /// What can come next on a command line of ex.
     Commands,
+    /// What can take the place of a wrong word.
+    Spelling,
     /// What a function finds: Vim's reference manual, complete-functions.
     Function(Asked),
 }
@@ -53,6 +55,7 @@ impl What {
             What::Lines => "whole_line",
             What::Files => "files",
             What::Commands => "cmdline",
+            What::Spelling => "spell",
             What::Function(Asked::Own) => "function",
             What::Function(Asked::Omni) => "omni",
             What::Function(Asked::Given) => "eval",
@@ -233,6 +236,7 @@ impl Visual {
                     What::Local => "Keyword Local completion (^N^P)",
                     What::Lines => "Whole line completion (^L^N^P)",
                     What::Files => "File name completion (^F^N^P)",
+                    What::Spelling => "Spelling suggestion (^S^N^P)",
                     What::Commands => "Command-line completion (^V^N^P)",
                     What::Function(Asked::Own) => "User defined completion (^U^N^P)",
                     What::Function(Asked::Omni) => "Omni completion (^O^N^P)",
@@ -275,6 +279,7 @@ impl Visual {
             | (6, What::Files)
             | (12, What::Lines)
             | (17 | 22, What::Commands)
+            | (19, What::Spelling)
             | (21, What::Function(Asked::Own))
             | (15, What::Function(Asked::Omni)) => true,
             _ => false,
@@ -309,6 +314,7 @@ impl Visual {
         let by = match (key, c.what) {
             (Key::Byte(14), _)
             | (Key::Byte(6), What::Files)
+            | (Key::Byte(19), What::Spelling)
             | (Key::Byte(21), What::Function(Asked::Own))
             | (Key::Byte(15), What::Function(Asked::Omni))
             | (Key::Byte(22 | 17), What::Commands) => Some((Move::Next, true)),
@@ -616,7 +622,7 @@ impl Visual {
             11 | 20 => return self.lacks("Completion from a dictionary is not available"),
             15 => What::Function(Asked::Omni),
             21 => What::Function(Asked::Own),
-            19 | b's' => return self.lacks("Spell checking is not available"),
+            19 | b's' => What::Spelling,
             17 | 22 => What::Commands,
             18 => return self.lacks("Completion from registers is not available"),
             // It ends a completion.
@@ -664,7 +670,9 @@ impl Visual {
         };
         match c.what {
             // What a function found is there until other text is typed.
-            What::Function(_) if c.typed == c.asked => (0..c.matches.len()).collect(),
+            What::Function(_) | What::Spelling if c.typed == c.asked => {
+                (0..c.matches.len()).collect()
+            }
             What::Words | What::Local => c.visible(self.same_case(&c.typed)),
             _ => c.visible(|a, b| a == b),
         }
@@ -684,7 +692,10 @@ impl Visual {
         let earlier = self.insertion.completion.take().filter(|c| {
             let words = |what| matches!(what, What::Words | What::Local);
             let alike = c.what == what || words(c.what) && words(what);
-            let single = matches!(what, What::Files | What::Commands | What::Function(_));
+            let single = matches!(
+                what,
+                What::Files | What::Commands | What::Spelling | What::Function(_)
+            );
             alike && c.shown.is_some() && !single
         });
         let mut asked = None;
@@ -700,9 +711,15 @@ impl Visual {
                 return Ok(());
             }
         }
+        let mut from = self.pos.col;
+        if what == What::Spelling && self.editor.flag("spell") {
+            let word = self.editor.word_before((self.pos.row, self.pos.col));
+            (from, self.pos.col) = word.unwrap_or((from, from));
+        }
         let line = self.line(self.pos.row);
         let before = &line[..self.pos.col];
         let mut start = match what {
+            What::Spelling => from,
             What::Words | What::Local => word_start(before),
             What::Lines => before
                 .iter()
@@ -814,6 +831,7 @@ impl Visual {
             What::Words | What::Local => self.known_words(&typed, start, what, backward),
             What::Lines => self.lines_like(&typed, backward),
             What::Files => files(&self.editor, &typed),
+            What::Spelling => self.words_for(start),
             What::Commands => {
                 let before = &self.line(start.row)[..self.pos.col];
                 let endings = self.editor.endings(before).map(|found| found.1);
@@ -832,6 +850,27 @@ impl Visual {
         self.offer(found);
     }
 
+    fn words_for(&mut self, start: Pos) -> Vec<Match> {
+        if !self.editor.flag("spell") {
+            return Vec::new();
+        }
+        let text = self.line(start.row)[start.col..].to_vec();
+        let end = self.pos.col - start.col;
+        let capital = self.editor.wants_capital(start.row, start.col);
+        let mut said = Vec::new();
+        let hints = self
+            .editor
+            .spell_hints(&text, end, capital, None, &mut said);
+        let hints = hints
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|hint| hint.len == end);
+        let word = |hint: bu_lines::spell::Hint| Match {
+            text: hint.text.into_bytes(),
+            ..Match::default()
+        };
+        hints.map(word).collect()
+    }
     fn offer(&mut self, matches: Vec<Match>) {
         let menu = self.has_choice(b"menuone") || self.has_choice(b"menu") && matches.len() > 1;
         if let Some(c) = &mut self.insertion.completion {
@@ -1536,6 +1575,7 @@ fn continues(what: What, character: &[u8]) -> bool {
         What::Words | What::Local => class > 1,
         What::Lines => character.first().is_some_and(|b| !b.is_ascii_control()),
         What::Files | What::Commands => character.first().is_some_and(in_name),
+        What::Spelling => false,
         What::Function(_) => class > 0 && character.first().is_some_and(|b| !b.is_ascii_control()),
     }
 }
