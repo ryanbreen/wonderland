@@ -383,7 +383,7 @@ The pairs hold where text is typed: in insert mode, for the character after \fBr
 .PP
 \fBlangmap\fR (lmap) is for the other way around: a keyboard that types other letters gives commands. It has pairs, as in \fBaA,bB\fR, or two lists with a semicolon between them, as in \fBab;AB\fR. With \fBlangremap\fR (lrm) it also changes what mappings type.
 .SS Indenting by the type of a file
-The option \fBindentexpr\fR (inde) names a type of files whose rules the lines get: css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin, less, lua, perl,
+The option \fBindentexpr\fR (inde) names a type of files whose rules the lines get: css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin, less, lua, make, perl,
 php, python, rust, scala, scss, sh, svg, swift, typescript, typescriptreact, xml, yaml, zig, or zsh. A new line then gets its indent from what the lines above leave open,
 and a line gets another one when its first word or bracket ends a block. Ctrl-F in insert mode and \fB=\fR do the same for lines that are there. :filet indent on sets it for these
 types, and cindent for others that are like C. Any other value is an expression of the script language, as in Vim, whose value is the indent of the line \fBv:lnum\fR, and \fB\-1\fR keeps the one that it has.
@@ -1670,7 +1670,8 @@ and not larger, which vi leaves out without a word, because a file could make th
 .IP \(bu 2
 Of other lists than :hi, only titles and texts of the file have colors, and the names of keys such as ^[ in them do not.
 .IP \(bu 2
-The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables.
+The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables. In a makefile, = leaves every line as it is. Below a rule, a typed line with one target before the colon loses the tab, as in test:, and so does one that only make knows, such as X = 1, X := 1, ifeq, and include.
+Vim leaves most of them the tab, and make takes them for commands of the rule above then. What can be a command of a shell keeps its tab: curl http://x, X=1, X+=1, several targets before a colon, and an else or endif without an ifeq above. Ctrl-D takes the tab away.
 \fB=\fR leaves each line of YAML and Python in the block that it is in, and the texts after << in a shell script as they are, where Vim can change what the file says. An entry at the top level of a YAML file
 that would say something else with new indents, or that vi cannot read for certain, keeps those that it has. In Java,
 a line that starts with throws, extends, or implements can too. A type that is not named under indentexpr, and is not like C, keeps the indent of the line above, also where Vim has rules for it.

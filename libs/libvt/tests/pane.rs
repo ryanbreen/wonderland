@@ -54,6 +54,14 @@ fn a_program_is_heard() {
 }
 
 #[test]
+fn a_title_put_aside_comes_back() {
+    let mut vt = TermEmu::new_pane(20, 2);
+    vt.set_title("host");
+    vt.feed(b"\x1b[22;2t\x1b]2;file - vi\x07\x1b[23;2t");
+    assert!(matches!(&vt.notices()[..], [Notice::Title(_), Notice::Title(title)] if title == b"host"));
+}
+
+#[test]
 fn a_pane_forgets_its_oldest_links() {
     let mut vt = TermEmu::new_pane(20, 2);
     let mut link = |text: &str| {

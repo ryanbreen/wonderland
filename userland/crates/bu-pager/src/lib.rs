@@ -1030,6 +1030,7 @@ fn view(
             }
             Input::Suspend => {
                 display.suspend()?;
+                bottom_align = false;
                 message = said.or(message);
                 changed = true;
                 continue;

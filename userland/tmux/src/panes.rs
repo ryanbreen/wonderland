@@ -60,6 +60,7 @@ impl Server {
             typed_ahead: Typed::default(), x: 0, y: 0, unseen: false, used: 0, resize_due: false, typed: false, focused: false, answered: [None; 2], empty,
         };
         pane.vt.set_cell_size(self.cell(window));
+        pane.vt.set_title(&pane.title);
         if !empty {
             self.launch(&mut pane, session, &command, &start.environment).map_err(|error| format!("create pane failed: {error}"))?;
         }
@@ -124,6 +125,7 @@ impl Server {
         (pane.ended, pane.modes, pane.empty, pane.input_off) = (None, Vec::new(), false, false);
         pane.vt = TermEmu::new_pane(w, h);
         pane.vt.set_cell_size(self.cell(pane.window));
+        pane.vt.set_title(&pane.title);
         let default = self.text(Place { session: Some(session), ..Place::default() }, "default-command").to_owned();
         let command = if pane.command.is_empty() && !default.is_empty() { vec![default] } else { pane.command.clone() };
         let result = self.launch(&mut pane, session, &command, &start.environment);
@@ -290,6 +292,7 @@ impl Server {
     pub fn set_title(&mut self, id: u32, title: &str) {
         let title = text::clean(title);
         let Some(pane) = self.panes.get_mut(&id).filter(|pane| pane.title != title) else { return };
+        pane.vt.set_title(&title);
         pane.title = title;
         self.redraw_pane(id);
         if let Some(target) = self.target_with(id) { self.notify("pane-title-changed", target); }
