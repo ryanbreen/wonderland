@@ -1212,8 +1212,9 @@ impl Shell {
                     let len = len.unwrap_or(0);
                     if *suffix {
                         value.truncate(value.len() - len);
-                    } else {
-                        value.drain(..len);
+                    } else if len > 0 {
+                        // A copy to another place is quicker than one to a few bytes before.
+                        *value = value[len..].to_vec();
                     }
                 }
             }

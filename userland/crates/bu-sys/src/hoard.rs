@@ -4,10 +4,11 @@
 //! asks the system for a few pages at a time, and keeps some bytes of its own with each block.
 //! Here, small blocks are cut from large pieces one after another. A block that is freed waits
 //! for the next one of its size, and never goes back to the system. Large blocks are the
-//! system allocator's.
+//! system allocator's, and a few of them wait for the next one too: a list that grows and goes
+//! over and over would have the kernel clear the same pages each time.
 //!
 //! A program that wants this names [`Hoard`] as its `#[global_allocator]`.
-use crate::heap::{layout, small, SIZES, STEP};
+use crate::heap::{layout, small, Large, SIZES, STEP};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr;
@@ -103,7 +104,7 @@ impl Blocks {
 pub struct Hoard;
 // SAFETY: a small block is cut from a piece once, with the size and the alignment of its layout,
 // and the pieces stay for good. After that it belongs either to the program or to the list of one
-// thread, whichever thread frees it. Other blocks are the system allocator's, and `small` tells
+// thread, whichever thread frees it. Other blocks are from `Large`, and `small` tells
 // the two apart by the layout, which is the same when a block is freed. Nothing here unwinds, as
 // the numbers of the sizes are below SIZES.
 //
@@ -118,7 +119,7 @@ unsafe impl GlobalAlloc for Hoard {
         match small(asked) {
             Some(size) => BLOCKS.with(|blocks| blocks.take(size)),
             // SAFETY: the caller keeps the rules of this very function.
-            None => unsafe { System.alloc(asked) },
+            None => unsafe { Large.alloc(asked) },
         }
     }
     /// # Safety
@@ -128,7 +129,7 @@ unsafe impl GlobalAlloc for Hoard {
     unsafe fn alloc_zeroed(&self, asked: Layout) -> *mut u8 {
         if small(asked).is_none() {
             // SAFETY: the caller keeps the rules of this very function.
-            return unsafe { System.alloc_zeroed(asked) };
+            return unsafe { Large.alloc_zeroed(asked) };
         }
         // SAFETY: as above.
         let block = unsafe { self.alloc(asked) };
@@ -146,8 +147,8 @@ unsafe impl GlobalAlloc for Hoard {
         match small(asked) {
             // SAFETY: `alloc` gave a block of this size, and the caller gives it up.
             Some(size) => BLOCKS.with(|blocks| unsafe { blocks.put(block, size) }),
-            // SAFETY: a large block came from the system with the same layout.
-            None => unsafe { System.dealloc(block, asked) },
+            // SAFETY: a large block came from `Large` with the same layout.
+            None => unsafe { Large.dealloc(block, asked) },
         }
     }
     /// # Safety
@@ -158,8 +159,8 @@ unsafe impl GlobalAlloc for Hoard {
         // SAFETY: the caller promises that this is a valid layout.
         let new = unsafe { Layout::from_size_align_unchecked(size, asked.align()) };
         match (small(asked), small(new)) {
-            // SAFETY: a large block came from the system with the same layout.
-            (None, None) => unsafe { System.realloc(block, asked, size) },
+            // SAFETY: a large block came from `Large` with the same layout.
+            (None, None) => unsafe { Large.realloc(block, asked, size) },
             (Some(old), Some(new)) if old == new => block,
             _ => {
                 // SAFETY: the caller keeps the rules for the new size.
@@ -190,7 +191,7 @@ fn blocks_stay_apart() {
         let bytes = unsafe { std::slice::from_raw_parts(block, size) };
         assert!(bytes.iter().all(|b| *b == byte), "{size}");
     };
-    let sizes = [1, 8, 15, 16, 17, 32, 1000, 1023, 1024, 1025, 5000];
+    let sizes = [1, 8, 15, 16, 17, 32, 1000, 1023, 1024, 1025, 5000, 90_000];
     // Miri runs this too, some thousand times slower.
     let (count, rounds) = if cfg!(miri) { (60, 3) } else { (3000, 20) };
     let work = || {

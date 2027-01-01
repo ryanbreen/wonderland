@@ -1,6 +1,7 @@
 //! Single-file text patches. Parsing and placement finish in memory, so
 //! a rejected or malformed hunk never leaves a partially written file.
 use super::content;
+use crate::lines::rows as split;
 use std::{borrow::Cow, ops::Range};
 use Trouble::{Address, End, Line, Lost, Mangled, Mark};
 
@@ -195,8 +196,8 @@ fn text(line: &[u8], bare: bool) -> &[u8] {
         line
     }
 }
-/// Add a line. A line that ended its own file without a newline gets one when there is
-/// text after it here.
+/// Add a line, or some that follow each other. A line that ended its own file without a newline
+/// gets one when there is text after it here.
 fn put(out: &mut Vec<u8>, line: &[u8]) {
     if out.last().is_some_and(|&c| c != b'\n') && !line.is_empty() {
         out.push(b'\n');
@@ -362,10 +363,6 @@ fn fill<'a>(side: &mut Side<'a>, other: &Side<'a>) {
             side.range.start = side.range.end;
         }
     }
-}
-
-fn split(s: &[u8]) -> Vec<&[u8]> {
-    s.split_inclusive(|&x| x == b'\n').collect()
 }
 
 fn parse(delta: &[u8]) -> Result<Vec<Hunk<'_>>> {
@@ -602,9 +599,15 @@ pub fn apply_defined(
     let src = split(source);
     let same = |a: &[u8], b: &[u8]| a == b || loose && loose_match(a, b);
     let mut result = Applied {
-        bytes: Vec::new(),
+        bytes: Vec::with_capacity(source.len()),
         hunks: Vec::new(),
     };
+    // Lines that stay are copied together.
+    let place = |at: usize| match src.get(at) {
+        Some(line) => line.as_ptr() as usize - source.as_ptr() as usize,
+        None => source.len(),
+    };
+    let text = |lines: Range<usize>| &source[place(lines.start)..place(lines.end)];
     let mut cursor = 0;
     let mut offset = 0;
     for (i, mut h) in parse(delta)?.into_iter().enumerate() {
@@ -626,9 +629,7 @@ pub fn apply_defined(
             continue;
         };
         shift += h.new.rows.len() as isize - h.old.rows.len() as isize;
-        for line in &src[cursor..p.start] {
-            put(&mut result.bytes, line);
-        }
+        put(&mut result.bytes, text(cursor..p.start));
         // Only trailing context dropped by fuzz can extend beyond EOF.
         let missing = h.old.rows.len().saturating_sub(src.len() - p.start);
         h.old.rows.truncate(h.old.rows.len() - missing);
@@ -648,9 +649,7 @@ pub fn apply_defined(
         for group in reject::groups(&h.old.rows, &h.new.rows) {
             let (was, now) = match group {
                 reject::Group::Kept(a, _) => {
-                    src[p.start + a.start..p.start + a.end]
-                        .iter()
-                        .for_each(|s| put(&mut result.bytes, s));
+                    put(&mut result.bytes, text(p.start + a.start..p.start + a.end));
                     continue;
                 }
                 reject::Group::Changed(a, b) => (a, &h.new.rows[b]),
@@ -677,9 +676,7 @@ pub fn apply_defined(
         offset = p.offset;
         result.hunks.push(p);
     }
-    for line in &src[cursor..] {
-        put(&mut result.bytes, line);
-    }
+    put(&mut result.bytes, text(cursor..src.len()));
     Ok(Partial {
         applied: result,
         rejected,

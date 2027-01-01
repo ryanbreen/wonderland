@@ -79,7 +79,7 @@ impl Lists {
     /// The block is from the system's allocator with the layout of this size, and the caller
     /// gives it up.
     #[inline(always)]
-    unsafe fn put<const BOUND: usize>(&self, block: *mut u8, size: usize) -> bool {
+    unsafe fn put<const BOUND: usize, const ON: bool>(&self, block: *mut u8, size: usize) -> bool {
         let kept = &self.bytes[BOUND];
         let mut bytes = kept.get() + sized::<BOUND>(size).size();
         if BOUND == LARGE && bytes > MOST[LARGE] {
@@ -87,7 +87,7 @@ impl Lists {
             self.give_back(SIZES);
             bytes = sized::<BOUND>(size).size();
         }
-        if !self.on.get() || bytes > MOST[BOUND] {
+        if !(ON || self.on.get()) || bytes > MOST[BOUND] {
             return false;
         }
         let first = &self.first[size];
@@ -148,6 +148,100 @@ impl Drop for Keeper {
     }
 }
 
+/// Get a block that is not small: one that was put aside, or one of the system's.
+///
+/// # Safety
+///
+/// The size is not 0.
+unsafe fn alloc_large(asked: Layout) -> *mut u8 {
+    let Some(size) = large(asked) else {
+        // SAFETY: the caller keeps the rule of this very function.
+        return unsafe { System.alloc(asked) };
+    };
+    let kept = LISTS.with(|lists| lists.take::<LARGE>(size));
+    // SAFETY: the layout of a size is not empty.
+    kept.unwrap_or_else(|| unsafe { System.alloc(sized::<LARGE>(size)) })
+}
+/// Put such a block aside, without a [`keep`] only if ON, or return it to the system.
+///
+/// # Safety
+///
+/// The block is from `alloc_large` with this layout, and the caller gives it up.
+unsafe fn dealloc_large<const ON: bool>(block: *mut u8, asked: Layout) {
+    let Some(size) = large(asked) else {
+        // SAFETY: a block without a size came from the system with the same layout.
+        return unsafe { System.dealloc(block, asked) };
+    };
+    // SAFETY: `alloc_large` got the block with the layout of its size, and the caller gives it up.
+    if !LISTS.with(|lists| unsafe { lists.put::<LARGE, ON>(block, size) }) {
+        // SAFETY: as above, and `put` did not take it.
+        unsafe { System.dealloc(block, sized::<LARGE>(size)) };
+    }
+}
+
+/// The blocks that are not small, for an allocator that has small ones of its own. Each thread
+/// puts them aside, up to the same bound, and what it has when it ends is lost.
+pub(crate) struct Large;
+// SAFETY: as for `Heap`, whose large blocks these are.
+unsafe impl GlobalAlloc for Large {
+    /// # Safety
+    ///
+    /// As in the trait.
+    unsafe fn alloc(&self, asked: Layout) -> *mut u8 {
+        // SAFETY: the caller keeps the rules of this very function.
+        unsafe { alloc_large(asked) }
+    }
+    /// # Safety
+    ///
+    /// As in the trait.
+    unsafe fn alloc_zeroed(&self, asked: Layout) -> *mut u8 {
+        let kept = large(asked).and_then(|size| LISTS.with(|lists| lists.take::<LARGE>(size)));
+        match (kept, large(asked)) {
+            (Some(block), _) => {
+                // SAFETY: the block has at least the size that the caller asked for.
+                unsafe { block.write_bytes(0, asked.size()) };
+                block
+            }
+            // SAFETY: the layout of a size is not empty. The system may know that it is clear.
+            (None, Some(size)) => unsafe { System.alloc_zeroed(sized::<LARGE>(size)) },
+            // SAFETY: the caller keeps the rules of this very function.
+            (None, None) => unsafe { System.alloc_zeroed(asked) },
+        }
+    }
+    /// # Safety
+    ///
+    /// As in the trait.
+    unsafe fn dealloc(&self, block: *mut u8, asked: Layout) {
+        // SAFETY: the caller keeps the rules of this very function.
+        unsafe { dealloc_large::<true>(block, asked) }
+    }
+    /// # Safety
+    ///
+    /// As in the trait. Neither size is a small one.
+    unsafe fn realloc(&self, block: *mut u8, asked: Layout, size: usize) -> *mut u8 {
+        // SAFETY: the caller promises that this is a valid layout.
+        let new = unsafe { Layout::from_size_align_unchecked(size, asked.align()) };
+        match (large(asked), large(new)) {
+            // SAFETY: a block without a size came from the system with the same layout.
+            (None, None) => unsafe { System.realloc(block, asked, size) },
+            (Some(old), Some(new)) if old == new => block,
+            _ => {
+                // SAFETY: the caller keeps the rules for the new size.
+                let other = unsafe { alloc_large(new) };
+                if !other.is_null() {
+                    // SAFETY: both blocks have that many bytes, and the new one is another one.
+                    // The caller gives the old one up.
+                    unsafe {
+                        ptr::copy_nonoverlapping(block, other, asked.size().min(size));
+                        dealloc_large::<true>(block, asked);
+                    }
+                }
+                other
+            }
+        }
+    }
+}
+
 /// The allocator.
 pub struct Heap;
 // SAFETY: every block is one of the system's allocator. A small one always has the layout of
@@ -164,13 +258,8 @@ unsafe impl GlobalAlloc for Heap {
             // SAFETY: the layout of a size is not empty.
             return kept.unwrap_or_else(|| unsafe { System.alloc(sized::<SMALL>(size)) });
         }
-        let Some(size) = large(asked) else {
-            // SAFETY: the caller keeps the rules of this very function.
-            return unsafe { System.alloc(asked) };
-        };
-        let kept = LISTS.with(|lists| lists.take::<LARGE>(size));
-        // SAFETY: as above.
-        kept.unwrap_or_else(|| unsafe { System.alloc(sized::<LARGE>(size)) })
+        // SAFETY: the caller keeps the rules of this very function.
+        unsafe { alloc_large(asked) }
     }
     /// # Safety
     ///
@@ -195,21 +284,14 @@ unsafe impl GlobalAlloc for Heap {
         if let Some(size) = small(asked) {
             // SAFETY: `alloc` got the block with the layout of its size, and the caller gives it
             // up.
-            if !LISTS.with(|lists| unsafe { lists.put::<SMALL>(block, size) }) {
+            if !LISTS.with(|lists| unsafe { lists.put::<SMALL, false>(block, size) }) {
                 // SAFETY: as above, and `put` did not take it.
                 unsafe { System.dealloc(block, sized::<SMALL>(size)) };
             }
             return;
         }
-        let Some(size) = large(asked) else {
-            // SAFETY: a block without a size came from the system with the same layout.
-            return unsafe { System.dealloc(block, asked) };
-        };
-        // SAFETY: as for a small one.
-        if !LISTS.with(|lists| unsafe { lists.put::<LARGE>(block, size) }) {
-            // SAFETY: as above, and `put` did not take it.
-            unsafe { System.dealloc(block, sized::<LARGE>(size)) };
-        }
+        // SAFETY: the caller keeps the rules of this very function.
+        unsafe { dealloc_large::<false>(block, asked) }
     }
     /// # Safety
     ///
