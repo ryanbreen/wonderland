@@ -4,7 +4,7 @@
 
 Run the shell scripts of a system.
 
-Compared with **dash 0.5.12**, the version in Debian 13, in 89 of its [92 test cases](../../userland/dash/suite).
+Compared with **dash 0.5.12**, the version in Debian 13, in 89 of its [93 test cases](../../userland/dash/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

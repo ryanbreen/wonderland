@@ -4,7 +4,7 @@
 
 Decode Unix compress and gzip data.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 6 of its [8 test cases](../../userland/uncompress/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 6 of its [10 test cases](../../userland/uncompress/suite).
 
 ## Examples
 

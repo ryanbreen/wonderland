@@ -4,7 +4,7 @@
 
 Make, show, and check keys and certificates, and try servers with TLS.
 
-Compared with **OpenSSL 3.5.10**, the version in Debian 13, in all of its [856 test cases](../../userland/openssl/suite).
+Compared with **OpenSSL 3.5.10**, the version in Debian 13, in 856 of its [863 test cases](../../userland/openssl/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
