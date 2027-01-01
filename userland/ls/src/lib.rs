@@ -627,7 +627,12 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Err(_) if o.format != Format::Long => None,
         Err(e) => return diag.usage(e.message, e.status),
     };
-    let Ok(style) = TimeStyle::resolve(None, word.as_deref().map(OsStr::as_encoded_bytes)) else {
+    let own = match &word {
+        Some(word) if word != "locale" => None,
+        _ => options::own_time_style(),
+    };
+    let style = own.as_deref().or(word.as_deref().map(OsStr::as_encoded_bytes));
+    let Ok(style) = TimeStyle::resolve(None, style) else {
         return diag.error(
             tr!("invalid time style format %s", bu_quote::diagnostic(word.unwrap_or_default())),
             2,

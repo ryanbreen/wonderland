@@ -303,9 +303,10 @@ fn fill_bytes(template: &str, parts: &[&[u8]]) -> Vec<u8> {
     out
 }
 
-/// The translation of a message that is no template, or the message.
-pub fn known_or(message: &str) -> Cow<'_, str> {
-    known(message).map_or_else(|| system(message), Cow::Owned)
+/// The same for words that the program's own catalogs can have too, such as those of a mistake in a
+/// regular expression.
+pub fn system_or_known(words: &str) -> Cow<'_, str> {
+    look(LIBRARY, words, None, &|_| true).or_else(|| known(words)).map_or(words.into(), Cow::Owned)
 }
 
 /// Words of the system, such as "No such file or directory". They are in the catalog of its C library.

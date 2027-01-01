@@ -144,6 +144,13 @@ impl Refusal {
     }
 }
 
+/// How the user's language writes the time of an old file and of a recent one, as a time style.
+pub fn own_time_style() -> Option<Vec<u8>> {
+    let old = bu_messages::known("%b %e  %Y")?;
+    let recent = bu_messages::known("%b %e %H:%M")?;
+    Some(bu_sys::carried(format!("+{old}\n{recent}").as_bytes()).into_owned())
+}
+
 /// The time style of -l, whose word may be abbreviated.
 pub fn time_style(raw: &std::ffi::OsStr) -> Result<std::ffi::OsString, Refusal> {
     if raw.as_encoded_bytes().starts_with(b"+") {

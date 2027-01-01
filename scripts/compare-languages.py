@@ -11,7 +11,7 @@ languages, and is named. Then both run in each locale. The translations of the o
 programs' licenses, so the outputs stay in memory, nothing of them is printed, and the answer is only
 `equal` or `differs`, with the numbers of the lines that differ. `marks` after one says that only its
 punctuation does, `English` that the original's line is as in C, and `ours is English` the opposite.
-Numbers in an output count as equal, because times and sizes change.
+Numbers and speeds in an output count as equal, because they change.
 """
 import http.server
 import os
@@ -91,6 +91,7 @@ def said(program, name, case, locale, site):
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
                               env={"PATH": os.environ["PATH"], "LC_ALL": locale, "HOME": folder, "TZ": "UTC"})
         out = done.stdout.replace(folder.encode(), b"HERE").replace(str(program).encode(), name.encode())
+        out = re.sub(rb" *[0-9][0-9.,]* ?[KMG]?(?=B/s|=)", b" 0", out)
         return done.returncode, re.sub(rb"[0-9]+", b"0", out)
 
 
@@ -125,7 +126,7 @@ def main():
         site = f"http://127.0.0.1:{server.server_address[1]}"
         for name in names:
             original = shutil.which(name)
-            counts, differing, english = dict.fromkeys(LOCALES, 0), [], []
+            counts, differing, english = dict.fromkeys(LOCALES, 0), {}, []
             for case in CASES[name]:
                 plain = said(original, name, case, "C", site)
                 if plain != said(ours / name, name, case, "C", site):
@@ -136,13 +137,14 @@ def main():
                     if answers[0] == answers[1]:
                         counts[locale] += 1
                     else:
-                        differing.append(f"{name} {case} in {locale}: {difference(*answers, plain)}")
+                        how = difference(*answers, plain)
+                        differing.setdefault((case, how), []).append(locale)
             whole = len(CASES[name]) - len(english)
             print(f"{name}: of {whole} cases, equal " + ", ".join(f"{n} in {locale}" for locale, n in counts.items()))
             for case in english:
                 print(f"  English differs: {name} {case}")
-            for case in differing:
-                print(f"  differs: {case}")
+            for (case, how), locales in differing.items():
+                print(f"  differs: {name} {case}: {how} in {', '.join(locales)}")
         server.shutdown()
 
 

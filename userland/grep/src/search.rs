@@ -15,7 +15,7 @@ enum Pattern {
 
 /// What is wrong with an expression, in the language of the user.
 fn said(words: &str) -> String {
-    bu_messages::known_or(words).into_owned()
+    bu_messages::system_or_known(words).into_owned()
 }
 
 fn diagnostic(e: bu_regex::Error) -> String {
