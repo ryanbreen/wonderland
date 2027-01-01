@@ -116,6 +116,7 @@ impl Server {
     pub fn grant(&mut self, id: u32, room: u32) {
         if let Some(stream) = self.streams.get_mut(&id) {
             stream.credit = stream.credit.max(room.into());
+            self.connection.widen(id.into(), room.into());
             if stream.credit > 0 && std::mem::take(&mut stream.is_held) {
                 self.hungry.insert(id);
             }

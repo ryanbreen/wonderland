@@ -241,6 +241,11 @@ impl Connection {
         draft.pad(out, least);
         self.end(now, draft, items, out);
     }
+    /// Whether the other side has an answer to come for several packets. One that gets a single
+    /// answer for all that it sent cannot tell whether more would fit (section 13.2.2).
+    pub fn owes(&self) -> bool {
+        self.spaces[Level::Application as usize].owed > 1
+    }
     /// Acknowledge what arrived.
     fn answer(
         &mut self,

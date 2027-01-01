@@ -756,8 +756,9 @@ impl Connection {
             }
         };
         if !has_keys {
-            // Keep a few packets that only came too early.
-            const KEPT: usize = 10;
+            // Keep a few packets that only came too early. A client sends what fits in its window
+            // along with the end of the handshake, and would take the rest for lost.
+            let most = if self.validated { 64 } else { 10 };
             let gone = match is_ahead {
                 // With the keys of the handshake, it is settled that none come for these.
                 true => self.confirmed || self.spaces[Level::Handshake as usize].keys.is_some(),
@@ -766,7 +767,7 @@ impl Connection {
             if level == Level::Application && !is_ahead && self.reset(whole) {
                 return Err(Fault::Reset);
             }
-            if !gone && self.early.len() < KEPT {
+            if !gone && self.early.len() < most {
                 self.early.push(whole[..end].to_vec());
             }
             return Ok(Some(end));

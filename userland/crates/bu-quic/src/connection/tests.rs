@@ -591,6 +591,36 @@ fn early_packet(server: &Connection, number: u64, frames: &[u8]) -> Vec<u8> {
     draft.seal(&mut out, &Keys::initial(b"early").0);
     out
 }
+/// A client sends as much as its window lets it along with the end of the handshake, and the server
+/// can get all of that before it looks at any. Nothing of it is lost.
+#[test]
+fn a_burst_behind_the_handshake() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    assert!(net.until(Duration::from_secs(9), |net| net.client.connection.complete));
+    let body = text(40_000);
+    let client = &mut net.client.connection;
+    client.congestion.window = 60_000.0;
+    let id = client.open_stream(true).unwrap();
+    client.write(id, &body);
+    let way = Some(Way {
+        peer: net.place,
+        local: None,
+    });
+    let server = net.server.as_mut().unwrap();
+    let mut out = Vec::new();
+    for ms in 0..60 {
+        while client.send(net.now + ms * MS, &mut out) {
+            server.connection.receive_by(net.now, &mut out, way);
+        }
+    }
+    assert!(!server.connection.complete);
+    server.shake(net.now);
+    while server.connection.accept().is_some() {}
+    let mut here = Vec::new();
+    while server.connection.read(id, &mut here) == Read::Data {}
+    assert!(here == body, "{} bytes", here.len());
+}
 /// Early data counts from its keys on until a while after the handshake, wherever the client is.
 /// It is only early for one that has shown its address.
 #[test]
