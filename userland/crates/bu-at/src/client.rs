@@ -119,6 +119,7 @@ fn plain(text: impl Into<String>) -> io::Error {
 }
 
 pub fn main(program: Program, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
     let name = program.name();
     let diagnostics = bu_diag::Diagnostics(name);

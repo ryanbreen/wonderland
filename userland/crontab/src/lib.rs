@@ -47,6 +47,7 @@ impl From<Refusal> for io::Error {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
@@ -174,6 +175,15 @@ impl Rights {
     }
     fn raise(self) -> io::Result<()> {
         self.change(self.root.then_some(0), self.group)
+    }
+    /// Before the spool changes: neither a signal nor a limit of the caller's ends this in the
+    /// middle, which would leave a part of a table behind.
+    fn settle(self) -> io::Result<()> {
+        if self.root {
+            bu_sys::process::setresuid(0, 0, 0)?;
+            bu_sys::rights::raise_limits();
+        }
+        bu_sys::rights::all_signals().block().map(drop)
     }
     /// Act as the caller from now on.
     fn give_up(self) -> io::Result<()> {
@@ -458,6 +468,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
                     return Ok(Done::Yes);
                 }
             }
+            rights.settle()?;
             fs::remove_file(&path).map_err(missing)?;
             return Ok(Done::Yes);
         }
@@ -516,6 +527,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
     if elevate {
         rights.raise()?
     }
+    rights.settle()?;
     publish(&path, &data, owner)?;
     Ok(Done::Yes)
 }

@@ -308,6 +308,7 @@ fn writer(record: &db::Record) -> io::Result<File> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
     let (uid, euid) = bu_sys::user_ids();
     let elevated = uid != 0 && (uid != euid || bu_sys::real_gid() != bu_sys::effective_gid());

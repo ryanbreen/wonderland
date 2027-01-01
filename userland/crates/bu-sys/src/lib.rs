@@ -71,6 +71,7 @@ pub mod acl;
 pub mod persona;
 pub mod posix_ipc;
 pub mod privilege;
+pub mod rights;
 pub mod procctl;
 pub mod four;
 pub mod products;

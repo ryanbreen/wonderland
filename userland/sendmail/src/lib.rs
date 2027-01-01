@@ -1864,6 +1864,7 @@ fn detach(args: &[OsString]) -> io::Result<()> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     // The mail goes its way, whether or not somebody reads what happens to it. A mailbox or
     // a queue file at the limit of the file size is an error of a write, and not the end.
     let ignored = bu_sys::signal::Sigaction::ignore();

@@ -114,6 +114,7 @@ pub fn edit(argv: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 fn start(args: impl Iterator<Item = OsString>, edits: bool) -> ExitCode {
+    bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
     let edits = *EDITS.get_or_init(|| edits);
     let args: Vec<_> = args.collect();
