@@ -40,6 +40,8 @@
     {"id":"number-sign-quoted","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"names-quoted","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"stray-signs","source":"gnu","argv":["-sf","run"],"fixture":"run"},
+    {"id":"signs-quoted","source":"gnu","argv":["-sf","run"],"fixture":"run"},
+    {"id":"recipe-quoted","source":"manual","argv":["-sf","run"],"fixture":"run"},
     {"id":"function-errors","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"target-variables","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"automatic-variables","source":"gnu","argv":["-sf","run"],"fixture":"run"},

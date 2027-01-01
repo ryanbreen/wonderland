@@ -1,0 +1,29 @@
+== bar
+one
+two
+<bar><| a><|><\| b>
+== bar-of-a-value
+one
+two
+<bar-of-a-value><a | b><|><c>
+== slashes
+one
+two
+<slashes><a\;b c\ d><|><>
+== x1.o
+one
+two
+<x1.o><a1 b\% \%><|><\| c1>
+== later
+one
+two
+<later><| a b><|><\|>
+== wild
+one
+two
+<wild><w*x w[1] w?y wzy><|><>
+== colon
+one
+two
+<colon><a:b c:d><|><>
+second:1: *** mixed implicit and normal rules: deprecated syntax

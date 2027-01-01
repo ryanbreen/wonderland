@@ -100,6 +100,8 @@ make, to an object tool, or to what `--version` says can alter a build without a
 
 It takes about two minutes, and needs a C compiler and Python. It runs the scripts of other projects, so
 start it in a container, as an ordinary user. The script has the address and the checksum of each archive.
+Everything is built in a new folder below `--work`, which is removed at the end. If something differed, the
+logs stay beside it, and the last line says where.
 
 ## Goldens
 

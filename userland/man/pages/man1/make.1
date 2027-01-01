@@ -179,6 +179,12 @@ Each line of a recipe begins with a tab, or with the first character of
 .BR .RECIPEPREFIX .
 A recipe can also follow the prerequisites after a semicolon. Files behind the bar
 have to be there, but it does not matter how old they are.
+.PP
+A backslash in front of a blank, :, |, ;, =, or # makes that sign a part of the name,
+as in
+.BR a\e\ b " for the file \(aqa b\(aq."
+In front of *, ?, and [ it asks for the file that has this sign in its name. Two of
+them in front of such a sign are one backslash, and the sign keeps its meaning.
 .TP
 .B %.o: %.c
 A pattern rule. The part that % stands for is the stem, and is the same on both
@@ -461,6 +467,10 @@ them needs.
 .IP \(bu 2
 Where rules need each other in a circle, another one of the prerequisites can be dropped.
 The same holds for a file that groups of targets, patterns, and rules of its own make at once.
+.IP \(bu 2
+\e; and \e= are parts of a name among the prerequisites here, as in all: a\e;b. GNU Make can
+begin a recipe there, which then runs what follows, or set a variable of the target. In the value
+of a variable of a target, \e; stays as it is, and GNU Make drops the backslash.
 .IP \(bu 2
 What stands in MAKEFLAGS in the environment is taken as it is: a $(...) in it is not expanded.
 .IP \(bu 2

@@ -307,6 +307,8 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
 - **`--retry N`**\
   Try up to N more times after a timeout, a name that no address was found for, an FTP reply from 400 to 499, or an HTTP status of 408, 429, 500, 502, 503, 504, 522, or 524. The pause starts at one second and doubles, up to ten minutes. A Retry-After field in the reply can make it longer. Each try starts the output file over, or from where `-C` began. An upload from a pipe cannot go out again, so there is no other try once some of it went out, and the status is 65. The original sends an empty upload then, which can replace the file on the server with nothing.
 
+  A POST, or another request that changes something, goes out only once if a server has accepted it with a status from 200 to 399. When the page after a redirect or the rest of the answer fails then, that failure is the end, and a warning says so. The original sends the request again from its start, and an order can be there twice.
+
 - **`--retry-delay SECONDS`**, **`--retry-max-time SECONDS`**\
   Set a fixed pause, or try no more once this much time has gone by since the first try. What a Retry-After field asks for has to end before that.
 

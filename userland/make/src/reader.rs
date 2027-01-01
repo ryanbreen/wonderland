@@ -5,7 +5,7 @@ use crate::{
         before, collapse, find_outside, is_blank, is_space, slashes_before, split_directory, split_word, trim, trim_end, trim_start, without_comment, without_dot,
         words, Pattern, Str,
     },
-    tree::{is_pattern, path, with_home},
+    tree::{path, with_home},
     vars::{parse_assignment, parse_define, Assignment, Export, Frame, Modifiers, Op, Origin},
     Make, Place, Res,
 };
@@ -511,11 +511,9 @@ impl Make {
     }
 
     fn include(&mut self, names: &[u8], optional: bool) -> Res<()> {
-        for word in words(names) {
-            let mut found = self.tree.glob(word);
-            if found.is_empty() {
-                found.push(with_home(word));
-            }
+        for word in self::names(names) {
+            let mut found = Vec::new();
+            self.names_of(&word, &mut found);
             for name in found {
                 self.include_one(&name, optional)?;
             }
@@ -576,7 +574,10 @@ impl Make {
         let colon = find_outside(&whole, |at, byte| (byte == b':' || byte == b';') && slashes_before(&whole, at) % 2 == 0);
         if let Some(colon) = colon.filter(|&colon| whole[colon] == b':') {
             let length = if whole[colon + 1..].starts_with(b":") { 2 } else { 1 };
-            if let Some(assignment) = parse_assignment(&whole[colon + length..]) {
+            // As the name of a prerequisite, `a\=b` is the file `a=b`.
+            let right = &whole[colon + length..];
+            let quoted = find_outside(right, |_, byte| byte == b'=').is_some_and(|at| slashes_before(right, at) % 2 == 1);
+            if let Some(assignment) = parse_assignment(right).filter(|_| !quoted) {
                 let any = self.target_variable(&whole[..colon], &assignment)?;
                 let nothing = Open { targets: Vec::new(), kind: Kind::Single, grouped: false, fixed: None, deps: Vec::new(), lines: Vec::new(), place };
                 return Ok((!any).then_some(nothing));
@@ -592,13 +593,13 @@ impl Make {
             }
             None => collapse(raw, self.posix),
         };
-        let head = before(&head, b"#;");
+        let head = if lines.is_empty() { once_more(&before(&head, b"#")) } else { before(&head, b"#;").into_owned() };
+        let head = with_equals(head);
         let mut text = self.expand(&head)?;
         if lines.is_empty() {
-            if let Some(at) = find_unquoted(&text, b';') {
-                lines.push(Line { text: text[at + 1..].into(), number });
-                text.truncate(at);
-            }
+            let (head, recipe) = divided(&text, b';');
+            lines.extend(recipe.map(|text| Line { text: text.into(), number }));
+            text = head;
         }
         if trim(&text).is_empty() {
             // Behind a macro that leaves nothing, a semicolon does no harm.
@@ -625,7 +626,7 @@ impl Make {
             left = &left[..left.len() - 1];
         }
         let mut targets = Vec::new();
-        for word in quoted_words(left, Side::Targets) {
+        for word in self::targets(left) {
             self.names_of(&word, &mut targets);
         }
         self.posix |= targets.iter().any(|target| target == b".POSIX");
@@ -636,7 +637,7 @@ impl Make {
         let mut fixed = None;
         if let Some(colon) = find_unquoted(right, b':') {
             let text = &right[..colon];
-            let mut patterns = quoted_words(text, Side::Targets);
+            let mut patterns = self::targets(text);
             let Some(mut pattern) = patterns.next() else { return Err(self.fail("missing target pattern")) };
             let mut more = patterns.next().is_some();
             if bu_bytes::find_byte(text, b'\n').is_some() {
@@ -664,7 +665,8 @@ impl Make {
             out.extend(found.into_iter().map(|(library, member)| [without_dot(&library), b"(", &member, b")"].concat()));
             return;
         }
-        if word.first() == Some(&b'~') || is_pattern(word) {
+        // The file system reads the backslashes of a name with such a sign, if the file is there.
+        if word.iter().any(|byte| b"*?[".contains(byte)) || word.first() == Some(&b'~') {
             let found = self.tree.glob(word);
             if !found.is_empty() {
                 out.extend(found.into_iter().map(|name| without_dot(&name).to_vec()));
@@ -684,7 +686,7 @@ impl Make {
         }
         let targets = self.expand(targets)?;
         let mut names = Vec::new();
-        for word in quoted_words(&targets, Side::Targets) {
+        for word in self::targets(&targets) {
             self.names_of(&word, &mut names);
         }
         let any = !names.is_empty();
@@ -782,9 +784,8 @@ impl Make {
                 _ if !fits => Added::Deps(Vec::new()),
                 (None, stem) if later => Added::Later { text: Str::from(&open.deps[..]), stem: stem.clone(), place: open.place.clone() },
                 (None, Some(stem)) => {
-                    let filled = fill_words(&open.deps, stem);
                     self.vague = true;
-                    let deps = self.deps_of(&filled);
+                    let deps = self.deps_with(&open.deps, Some(stem));
                     self.vague = false;
                     Added::Deps(deps)
                 }
@@ -842,7 +843,7 @@ impl Make {
 
     /// The first target that can be a goal is the one that make begins with.
     fn default_goal(&mut self, name: &[u8]) -> Res<()> {
-        if self.no_goal || self.running || (name.starts_with(b".") && !name.contains(&b'/')) {
+        if self.no_goal || self.running || name.contains(&b'%') || (name.starts_with(b".") && !name.contains(&b'/')) {
             return Ok(());
         }
         if self.vars.get(&b".DEFAULT_GOAL"[..]).is_some_and(|var| !var.value.is_empty()) {
@@ -899,21 +900,29 @@ impl Make {
 
     /// The prerequisites that a text names.
     pub fn deps_of(&mut self, text: &[u8]) -> Vec<Dep> {
+        self.deps_with(text, None)
+    }
+
+    /// The same with a stem in the place of the `%` of each word. Backslashes stay in a word that has none.
+    fn deps_with(&mut self, text: &[u8], stem: Option<&[u8]>) -> Vec<Dep> {
         let mut deps = Vec::new();
         let (mut order, mut wait) = (false, false);
         let mut names = Vec::new();
         for word in archive_words(text) {
-            match &word[..] {
-                b"|" => {
+            let word = match word {
+                Word::Bar => {
                     order = true;
                     continue;
                 }
-                b".WAIT" => {
+                Word::Name(word) if word == b".WAIT" => {
                     wait = true;
                     continue;
                 }
-                _ => {}
-            }
+                Word::Name(word) => match stem {
+                    Some(stem) if !Pattern::new(&word).is_plain() => fill_name(&word, stem),
+                    _ => word,
+                },
+            };
             names.clear();
             self.names_of(&word, &mut names);
             for name in &names {
@@ -932,10 +941,10 @@ impl Make {
         let mut deps = Vec::new();
         let (mut order, mut wait) = (false, false);
         for word in archive_words(text) {
-            match &word[..] {
-                b"|" => order = true,
-                b".WAIT" => wait = true,
-                _ => {
+            match word {
+                Word::Bar => order = true,
+                Word::Name(word) if word == b".WAIT" => wait = true,
+                Word::Name(word) => {
                     // A name without a `%` can be a pattern of the file system.
                     let mut names = Vec::new();
                     if Pattern::new(&word).is_plain() {
@@ -991,6 +1000,62 @@ pub fn search_path(text: &[u8]) -> Vec<Str> {
         .collect()
 }
 
+/// Halve the backslashes in front of each `;` of a line that has no recipe, as if that were read, but
+/// keep one that quotes it. The value of a variable can still begin a recipe, and a name cannot.
+fn once_more(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(at) = find_outside(&text[from..], |_, byte| byte == b';') {
+        let at = from + at;
+        let slashes = slashes_before(&text[from..at], at - from);
+        out.extend_from_slice(&text[from..at - slashes]);
+        out.resize(out.len() + (slashes / 2 | 1), b'\\');
+        out.push(b';');
+        from = at + 1;
+    }
+    out.extend_from_slice(&text[from..]);
+    out
+}
+
+/// Halve the backslashes in front of each `=` among the prerequisites of a line, up to one that none quotes.
+fn with_equals(text: Vec<u8>) -> Vec<u8> {
+    let colon = find_outside(&text, |at, byte| byte == b':' && slashes_before(&text, at) % 2 == 0);
+    let Some(mut from) = colon.filter(|_| crate::functions::find(&text, b"\\=").is_some()) else { return text };
+    let mut out = text[..from].to_vec();
+    while let Some(at) = find_outside(&text[from..], |_, byte| byte == b'=') {
+        let at = from + at;
+        let slashes = slashes_before(&text[from..at], at - from);
+        out.extend_from_slice(&text[from..at - slashes]);
+        out.resize(out.len() + slashes / 2, b'\\');
+        out.push(b'=');
+        from = at + 1;
+        if slashes % 2 == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(&text[from..]);
+    out
+}
+
+/// What stands before the first such sign that no backslash quotes, and what follows it.
+fn divided(text: &[u8], sign: u8) -> (Vec<u8>, Option<&[u8]>) {
+    let mut out = Vec::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(at) = bu_bytes::find_byte(&text[from..], sign) {
+        let at = from + at;
+        let slashes = slashes_before(&text[from..at], at - from);
+        out.extend_from_slice(&text[from..at - slashes]);
+        out.resize(out.len() + slashes / 2, b'\\');
+        if slashes % 2 == 0 {
+            return (out, Some(&text[at + 1..]));
+        }
+        out.push(sign);
+        from = at + 1;
+    }
+    out.extend_from_slice(&text[from..]);
+    (out, None)
+}
+
 /// The first place of a character that no backslash quotes.
 pub fn find_unquoted(text: &[u8], wanted: u8) -> Option<usize> {
     let mut from = 0;
@@ -1003,27 +1068,42 @@ pub fn find_unquoted(text: &[u8], wanted: u8) -> Option<usize> {
     }
 }
 
-/// Which words of a rule are read.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Side {
-    /// They end before a `:`.
-    Targets,
-    /// The first `|` is a word of its own.
-    Needs,
+/// A word of a rule. What was quoted in it is only a part of its name.
+#[derive(Debug, PartialEq)]
+pub enum Word {
+    Name(Vec<u8>),
+    /// What follows is there before the target is made, and its age does not count.
+    Bar,
 }
 
-/// Words in which backslashes can quote a blank, a `:`, a `|`, and there one another.
-pub fn quoted_words(text: &[u8], kind: Side) -> impl Iterator<Item = Vec<u8>> + '_ {
+/// The names between blanks. Backslashes can quote a blank, and there one another.
+pub fn names(text: &[u8]) -> impl Iterator<Item = Vec<u8>> + '_ {
+    quoted_words(text, |_, _| false, false)
+}
+
+/// The targets of a rule, which end before a `:`.
+pub fn targets(text: &[u8]) -> impl Iterator<Item = Vec<u8>> + '_ {
+    quoted_words(text, |next, _| next == b':', true)
+}
+
+/// The prerequisites of a rule. The first `|` that is not quoted is a word of its own.
+pub fn needs(text: &[u8]) -> impl Iterator<Item = Word> + '_ {
+    let bar = find_unquoted(text, b'|');
+    let (before, after) = text.split_at(bar.unwrap_or(text.len()));
+    // Two backslashes in front of a `:` that ends nothing are two.
+    let first = quoted_words(before, |next, slashes| next == b'|' || (next == b':' && slashes % 2 == 1), bar.is_some());
+    let second = quoted_words(after.get(1..).unwrap_or_default(), |next, slashes| next == b':' && slashes % 2 == 1, false);
+    first.map(Word::Name).chain(bar.map(|_| Word::Bar)).chain(second.map(Word::Name))
+}
+
+/// Words in which backslashes quote a blank, what `quotes` takes, and there one another. `ends` tells
+/// that they do so at the end of the text too, because a sign stood there.
+fn quoted_words<'a>(text: &'a [u8], quotes: impl Fn(u8, usize) -> bool + 'a, ends: bool) -> impl Iterator<Item = Vec<u8>> + 'a {
     let mut rest = text;
-    let mut bar = kind == Side::Needs;
     std::iter::from_fn(move || {
         rest = trim_start(rest);
         if rest.is_empty() {
             return None;
-        }
-        if bar && rest[0] == b'|' {
-            (bar, rest) = (false, &rest[1..]);
-            return Some(b"|".to_vec());
         }
         let mut word = Vec::new();
         let mut at = 0;
@@ -1032,17 +1112,14 @@ pub fn quoted_words(text: &[u8], kind: Side) -> impl Iterator<Item = Vec<u8>> + 
                 b'\\' => {
                     let slashes = rest[at..].iter().take_while(|&&byte| byte == b'\\').count();
                     at += slashes;
-                    let quotes = match rest.get(at) {
-                        Some(&next) => is_blank(next) || next == b':' || (next == b'|' && bar),
-                        None => kind == Side::Targets,
-                    };
-                    word.resize(word.len() + if quotes { slashes / 2 } else { slashes }, b'\\');
-                    if quotes && slashes % 2 == 1 {
+                    let quoted = rest.get(at).map_or(ends, |&next| is_blank(next) || quotes(next, slashes));
+                    word.resize(word.len() + if quoted { slashes / 2 } else { slashes }, b'\\');
+                    if quoted && slashes % 2 == 1 {
                         word.extend(rest.get(at));
                         at += 1;
                     }
                 }
-                byte if is_space(byte) || (byte == b'|' && bar) => break,
+                byte if is_space(byte) => break,
                 byte => {
                     word.push(byte);
                     at += 1;
@@ -1052,24 +1129,6 @@ pub fn quoted_words(text: &[u8], kind: Side) -> impl Iterator<Item = Vec<u8>> + 
         rest = rest.get(at..).unwrap_or_default();
         Some(word)
     })
-}
-
-/// Put a stem in the place of the `%` of each word.
-pub fn fill_words(text: &[u8], stem: &[u8]) -> Vec<u8> {
-    let mut filled = Vec::with_capacity(text.len());
-    let mut bar = true;
-    for word in quoted_words(text, Side::Needs) {
-        if !filled.is_empty() {
-            filled.push(b' ');
-        }
-        if word == b"|" {
-            filled.push(b'|');
-            bar = false;
-        } else {
-            requote(&fill_name(&word, stem), bar, &mut filled);
-        }
-    }
-    filled
 }
 
 /// Put a stem in the place of the first `%` of each part between blanks.
@@ -1087,27 +1146,20 @@ pub fn fill_first(text: &[u8], stem: &[u8]) -> Vec<u8> {
     filled
 }
 
-/// Quote the blanks of a name, so that it stays one word.
-fn requote(name: &[u8], bar: bool, out: &mut Vec<u8>) {
-    for &byte in name {
-        if is_blank(byte) || (bar && byte == b'|') {
-            // The backslashes before it quote one another.
-            out.resize(out.len() + slashes_before(out, out.len()) + 1, b'\\');
-        }
-        out.push(byte);
-    }
-}
-
-/// The same, where `lib(a b)` stands for `lib(a)` and `lib(b)`.
-fn archive_words(text: &[u8]) -> Vec<Vec<u8>> {
-    let mut out: Vec<Vec<u8>> = Vec::new();
+/// The prerequisites, where `lib(a b)` stands for `lib(a)` and `lib(b)`.
+fn archive_words(text: &[u8]) -> Vec<Word> {
+    let mut out: Vec<Word> = Vec::new();
     let mut library: Option<Vec<u8>> = None;
-    for word in quoted_words(text, Side::Needs) {
+    for word in needs(text) {
+        let Word::Name(word) = word else {
+            out.push(word);
+            continue;
+        };
         if let Some(name) = &library {
             let last = word.ends_with(b")");
             let member = if last { &word[..word.len() - 1] } else { &word[..] };
             if !member.is_empty() {
-                out.push([&name[..], b"(", member, b")"].concat());
+                out.push(Word::Name([&name[..], b"(", member, b")"].concat()));
             }
             if last {
                 library = None;
@@ -1119,11 +1171,11 @@ fn archive_words(text: &[u8]) -> Vec<Vec<u8>> {
             Some(open) if crate::functions::find(text, b")").is_some() => {
                 let member = &word[open + 1..];
                 if !member.is_empty() {
-                    out.push([&word[..=open], member, b")"].concat());
+                    out.push(Word::Name([&word[..=open], member, b")"].concat()));
                 }
                 library = Some(word[..open].to_vec());
             }
-            _ => out.push(word),
+            _ => out.push(Word::Name(word)),
         }
     }
     out
@@ -1159,22 +1211,27 @@ pub fn directory_for<'a>(pattern: &[u8], target: &'a [u8]) -> (&'a [u8], &'a [u8
 mod tests {
     use super::*;
 
-    #[test]
-    fn members_of_an_archive_share_its_name() {
-        let shown: Vec<Vec<u8>> = archive_words(b"x lib(a.o b.o) l(c) | y");
-        let wanted: [&[u8]; 6] = [b"x", b"lib(a.o)", b"lib(b.o)", b"l(c)", b"|", b"y"];
-        assert_eq!(shown, wanted);
+    fn shown(words: impl IntoIterator<Item = Word>) -> String {
+        let text = |word| match word {
+            Word::Name(name) => String::from_utf8(name).unwrap(),
+            Word::Bar => "BAR".to_string(),
+        };
+        words.into_iter().map(text).collect::<Vec<_>>().join(",")
     }
 
     #[test]
-    fn a_backslash_keeps_a_blank_in_a_name() {
-        let shown: Vec<Vec<u8>> = quoted_words(b" a\\ b c\\:d e\\f", Side::Needs).collect();
-        let wanted: [&[u8]; 3] = [b"a b", b"c:d", b"e\\f"];
-        assert_eq!(shown, wanted);
-        let shown: Vec<Vec<u8>> = quoted_words(b"a\\\\ b\\\\\\ c\\#\\|d|e f\\\\", Side::Needs).collect();
-        let wanted: [&[u8]; 5] = [b"a\\", b"b\\ c\\#|d", b"|", b"e", b"f\\\\"];
-        assert_eq!(shown, wanted);
-        let shown: Vec<Vec<u8>> = quoted_words(b"a|b f\\\\", Side::Targets).collect();
-        assert_eq!(shown, [&b"a|b"[..], b"f\\"]);
+    fn members_of_an_archive_share_its_name() {
+        assert_eq!(shown(archive_words(b"x lib(a.o b.o) l(c) | y")), "x,lib(a.o),lib(b.o),l(c),BAR,y");
+    }
+
+    #[test]
+    fn what_is_quoted_is_only_a_part_of_a_name() {
+        assert_eq!(shown(needs(b" a\\ b c\\:d e\\f")), "a b,c:d,e\\f");
+        assert_eq!(shown(needs(b"a\\\\ b\\\\\\ c\\#\\|d|e f\\\\")), "a\\,b\\ c\\#|d,BAR,e,f\\\\");
+        assert_eq!(shown(needs(b"\\| a | | \\|")), "|,a,BAR,|,\\|");
+        assert!(self::targets(b"a|b f\\\\").eq([&b"a|b"[..], b"f\\"]));
+        assert!(names(b"a\\ b c\\:").eq([&b"a b"[..], b"c\\:"]));
+        assert_eq!(divided(&once_more(b"a\\;b \\\\\\;"), b';'), (b"a;b ;".to_vec(), None));
+        assert_eq!(divided(b"a\\\\; b", b';'), (b"a\\".to_vec(), Some(&b" b"[..])));
     }
 }
