@@ -105,12 +105,7 @@ macro_rules! shared {
         #[inline]
         #[target_feature(enable = $features)]
         fn stream(keys: &[V], start: V, count: &mut u32) -> [V; 8] {
-            let mut lanes = [start; 8];
-            for (i, lane) in lanes.iter_mut().enumerate() {
-                *lane = counted(start, count.wrapping_add(i as u32));
-            }
-            *count = count.wrapping_add(8);
-            encrypted(keys, lanes)
+            encrypted(keys, eight_counted(start, count))
         }
 
         /// The first eight powers of the key of the hash, the highest first, and the
@@ -125,19 +120,29 @@ macro_rules! shared {
         #[inline]
         #[target_feature(enable = $features)]
         fn summed(powers: &Powers, state: V, blocks: &[V]) -> V {
-            let zero = from(0);
-            let [mut low, mut across, mut high] = [zero; 3];
+            let mut sums = [from(0); 3];
             let first = powers.len() - blocks.len();
             // The state goes in with the first block, and so last: the next group
             // waits for what comes of it.
             for (i, block) in blocks.iter().enumerate().rev() {
-                let [power, both] = powers[first + i];
                 let block = reversed(*block);
                 let block = if i == 0 { xor(block, state) } else { block };
-                low = xor(low, lows(block, power));
-                high = xor(high, highs(block, power));
-                across = xor(across, lows(xor(block, swapped(block)), both));
+                add_product(&mut sums, block, &powers[first + i]);
             }
+            reduced(sums)
+        }
+        /// Add the product of a block and a power to the sums of the low halves, those
+        /// across, and the high ones.
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn add_product([low, across, high]: &mut [V; 3], block: V, [power, both]: &[V; 2]) {
+            *low = xor(*low, lows(block, *power));
+            *high = xor(*high, highs(block, *power));
+            *across = xor(*across, lows(xor(block, swapped(block)), *both));
+        }
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn reduced([low, across, high]: [V; 3]) -> V {
             let (up, down) = split(xor(across, xor(low, high)));
             let (low, high) = (xor(low, up), xor(high, down));
             // Montgomery reduction: each step clears the lowest 64 bits, with the part
@@ -197,15 +202,38 @@ macro_rules! shared {
             }
             let mut count = 2;
             let (groups, rest) = data.as_chunks_mut::<128>();
+            // What goes out is there for the hash one group late.
+            let mut late: Option<[V; 8]> = None;
             for group in groups {
-                let mut lanes = stream(keys, start, &mut count);
-                for (block, lane) in group.as_chunks_mut::<16>().0.iter_mut().zip(&mut lanes) {
+                let group = group.as_chunks_mut::<16>().0;
+                let mut lanes;
+                if ASIDE && !SEAL {
+                    let mut text = [start; 8];
+                    for (own, block) in text.iter_mut().zip(&*group) {
+                        *own = load(block);
+                    }
+                    (lanes, state) =
+                        both(keys, eight_counted(start, &mut count), powers, state, &text);
+                } else if let Some(text) = &late {
+                    (lanes, state) =
+                        both(keys, eight_counted(start, &mut count), powers, state, text);
+                } else {
+                    lanes = stream(keys, start, &mut count);
+                }
+                for (block, lane) in group.iter_mut().zip(&mut lanes) {
                     let old = load(block);
                     let new = xor(old, *lane);
                     store(block, new);
                     *lane = if SEAL { new } else { old };
                 }
-                state = summed(powers, state, &lanes);
+                if !ASIDE {
+                    state = summed(powers, state, &lanes);
+                } else if SEAL {
+                    late = Some(lanes);
+                }
+            }
+            if let Some(text) = &late {
+                state = summed(powers, state, text);
             }
             if !rest.is_empty() {
                 let mut lanes = stream(keys, start, &mut count);
@@ -238,7 +266,27 @@ mod own {
     use core::arch::aarch64::*;
 
     type V = uint8x16_t;
+    /// Whether the hash goes along with the rounds. These processors look far enough ahead to do
+    /// both at once as they are.
+    const ASIDE: bool = false;
     shared!("neon,aes");
+
+    #[inline]
+    #[target_feature(enable = "neon,aes")]
+    fn both(keys: &[V], lanes: [V; 8], powers: &Powers, state: V, text: &[V; 8]) -> ([V; 8], V) {
+        (encrypted(keys, lanes), summed(powers, state, text))
+    }
+    /// The next eight counter blocks.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn eight_counted(start: V, count: &mut u32) -> [V; 8] {
+        let mut lanes = [start; 8];
+        for (i, lane) in lanes.iter_mut().enumerate() {
+            *lane = counted(start, count.wrapping_add(i as u32));
+        }
+        *count = count.wrapping_add(8);
+        lanes
+    }
 
     #[inline]
     #[target_feature(enable = "neon")]
@@ -348,7 +396,62 @@ mod own {
     use core::arch::x86_64::*;
 
     type V = __m128i;
+    /// Whether the hash goes along with the rounds. A round of eight blocks keeps one part of the
+    /// processor busy, and a product another one.
+    const ASIDE: bool = true;
     shared!("aes,pclmulqdq,ssse3");
+
+    /// Encrypt eight blocks, and carry the hash on over eight others.
+    #[inline]
+    #[target_feature(enable = "aes,pclmulqdq,ssse3")]
+    fn both(
+        keys: &[V],
+        mut lanes: [V; 8],
+        powers: &Powers,
+        state: V,
+        text: &[V; 8],
+    ) -> ([V; 8], V) {
+        let [first, keys @ .., last] = keys else {
+            return (lanes, state);
+        };
+        for lane in &mut lanes {
+            *lane = xor(*lane, *first);
+        }
+        // There are nine rounds or more between the first and the last.
+        let mut sums = [from(0); 3];
+        for (i, key) in keys.iter().enumerate() {
+            for lane in &mut lanes {
+                *lane = _mm_aesenc_si128(*lane, *key);
+            }
+            // The state goes in with the first block, and so last.
+            if i < 8 {
+                let block = reversed(text[7 - i]);
+                let block = if i == 7 { xor(block, state) } else { block };
+                add_product(&mut sums, block, &powers[7 - i]);
+            }
+        }
+        for lane in &mut lanes {
+            *lane = _mm_aesenclast_si128(*lane, *last);
+        }
+        (lanes, reduced(sums))
+    }
+    /// The next eight counter blocks.
+    #[inline]
+    #[target_feature(enable = "ssse3")]
+    fn eight_counted(start: V, count: &mut u32) -> [V; 8] {
+        // The last word as a number. The bytes before it stay where they are.
+        let order = _mm_set_epi8(12, 13, 14, 15, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);
+        let first = _mm_shuffle_epi8(counted(start, *count), order);
+        let mut lanes = [first; 8];
+        for (i, lane) in lanes.iter_mut().enumerate() {
+            *lane = _mm_shuffle_epi8(
+                _mm_add_epi32(first, _mm_set_epi32(i as i32, 0, 0, 0)),
+                order,
+            );
+        }
+        *count = count.wrapping_add(8);
+        lanes
+    }
 
     #[inline]
     #[target_feature(enable = "sse2")]

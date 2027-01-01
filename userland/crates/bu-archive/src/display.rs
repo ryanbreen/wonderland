@@ -164,7 +164,7 @@ impl Options {
     /// this part, and the first removal of each prefix is reported.
     pub fn unrooted(&self, name: &[u8], link: bool) -> Result<usize> {
         let mut cut = 0;
-        if self.absolute {
+        if self.absolute || extract::is_straight(name) {
             return Ok(cut);
         }
         let mut offset = 0;

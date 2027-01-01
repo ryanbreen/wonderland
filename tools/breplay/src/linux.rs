@@ -5,11 +5,11 @@ use bu_sys::Resource;
 pub use bu_sys::{kill_process_group, nonblocking};
 use std::{
     ffi::CStr,
-    fs::File,
+    fs::{self, File},
     io,
     os::{
         fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
-        unix::process::CommandExt,
+        unix::process::{CommandExt, ExitStatusExt},
     },
     path::Path,
     process::Command,
@@ -98,10 +98,63 @@ pub fn priority() -> io::Result<(i32, i32)> {
     ))
 }
 
-/// As process 1 the runner has a PID namespace of its own (pid_namespaces(7)),
+/// As process 1 of a container, start the runner as a child and wait for every process whose own
+/// parent ended, as the init of a system does. Otherwise each one stays a zombie, in its process
+/// group and in the container's count. The answer is the child's, or nothing for another process.
+pub fn init() -> io::Result<Option<std::process::ExitCode>> {
+    unsafe extern "C" {
+        fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+    }
+    if std::process::id() != 1 {
+        return Ok(None);
+    }
+    let runner = Command::new("/proc/self/exe").args(std::env::args_os().skip(1)).spawn()?;
+    loop {
+        let mut status = 0;
+        // SAFETY: waitpid(2) writes one live word. Nothing else here waits for a child.
+        let pid = unsafe { waitpid(-1, &mut status, 0) };
+        if pid < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        } else if pid as u32 == runner.id() {
+            let status = std::process::ExitStatus::from_raw(status);
+            let code = status.code().or(status.signal().map(|n| 128 + n)).unwrap_or(2);
+            return Ok(Some((code as u8).into()));
+        }
+    }
+}
+
+/// End the programs of this suite that still run, such as a daemon that left the group of its case
+/// and holds a port that a later suite asks for. They are those whose file is in the suite's own
+/// work folder.
+pub fn end_strays(root: &Path) -> io::Result<()> {
+    let root = root.canonicalize()?;
+    for entry in fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<i32>().ok()) else {
+            continue;
+        };
+        // The link of another account's process, and of one that just ended, has no answer.
+        if fs::read_link(entry.path().join("exe")).is_ok_and(|exe| exe.starts_with(&root)) {
+            use bu_sys::signal::{kill, SIGKILL};
+            const ESRCH: i32 = 3;
+            kill(pid, SIGKILL).or_else(|e| match e.raw_os_error() {
+                Some(ESRCH) => Ok(()),
+                _ => Err(e),
+            })?;
+        }
+    }
+    Ok(())
+}
+
+/// The child of `init` has a PID namespace of its own (pid_namespaces(7)),
 /// so the suite's processes are the whole account.
 pub fn private_account() -> io::Result<bool> {
-    Ok(std::process::id() == 1)
+    let program = |pid: &str| fs::read_link(format!("/proc/{pid}/exe"));
+    Ok(std::os::unix::process::parent_id() == 1
+        && program("1").is_ok_and(|init| program("self").is_ok_and(|own| own == init)))
 }
 
 /// chroot(2) needs CAP_SYS_CHROOT. Accept root only where the bounding set
@@ -299,6 +352,72 @@ fn limit_processes() -> io::Result<()> {
     set([limit, limit])
 }
 
+/// Have no case leave a core dump, which a shell tells of. core(5): a file has to hold more than a
+/// byte, and where a program takes the dump, a limit of 1 is the one that says not to start it.
+///
+/// Call it between fork and exec.
+fn limit_dumps() -> io::Result<()> {
+    const RLIMIT_CORE: i32 = 4;
+    unsafe extern "C" {
+        fn getrlimit(which: i32, pair: *mut [u64; 2]) -> i32;
+        fn setrlimit(which: i32, pair: *const [u64; 2]) -> i32;
+    }
+    let mut limits = [0; 2];
+    // SAFETY: the two calls write and read two live 64-bit words.
+    unsafe {
+        if getrlimit(RLIMIT_CORE, &mut limits) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        limits[0] = limits[1].min(1);
+        if setrlimit(RLIMIT_CORE, &limits) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// Whether this system, or the container's settings, leave out what a case asks of them. The guide
+/// has the settings of a container that has it all.
+pub fn lacks(program: &str, case: &Case) -> bool {
+    match (program, case.id.as_str()) {
+        // A container's filter of system calls refuses most values of personality(2). The answer
+        // is asked for in a thread, which has a value of its own.
+        (
+            "setarch",
+            "no-randomize" | "no-randomize-long" | "compat-layout" | "limit-3gb" | "limit-32bit"
+            | "uname26-flag" | "read-implies-exec" | "all-flags" | "verbose" | "verbose-all"
+            | "verbose-after-flag" | "end-of-options",
+        ) => {
+            static LACKS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+                const ADDR_NO_RANDOMIZE: u32 = 0x40000;
+                let ask = || bu_sys::persona::personality(ADDR_NO_RANDOMIZE).is_err();
+                std::thread::spawn(ask).join().unwrap_or(true)
+            });
+            *LACKS
+        }
+        // The first free device is there, no other one is listed, and an ordinary account may not
+        // open it.
+        ("losetup", "find" | "find-file" | "find-show" | "find-missing-file") => {
+            let listed = fs::read_dir("/sys/block").is_ok_and(|mut all| all.next().is_some());
+            listed || fs::symlink_metadata("/dev/loop0").is_err() || File::open("/dev/loop0").is_ok()
+        }
+        // The system's own hostname has no answer where no resolver knows the name.
+        ("hostname" | "dnsdomainname", "fqdn" | "domain") => {
+            let known = Command::new("/usr/bin/hostname").arg("-f").output();
+            known.is_ok_and(|known| !known.status.success())
+        }
+        // AppArmor gives a container's processes a label, and the cases are of a system without.
+        ("runcon", "show" | "compute-alone" | "type-alone") => {
+            fs::read("/proc/self/attr/current").is_ok_and(|label| !label.is_empty())
+        }
+        // An older kernel has no such value of several lines.
+        ("sysctl", "lines" | "lines-values" | "lines-binary") => {
+            !Path::new("/proc/sys/kernel/core_modes").exists()
+        }
+        _ => false,
+    }
+}
+
 /// Suites whose commands report on processes and the system from proc(5).
 /// Each one reads /proc and the account files, read-only. Other suites
 /// keep /proc closed.
@@ -466,6 +585,8 @@ pub fn command(
     let memory = memory + crate::image::image(binary)?;
     // SAFETY: only system calls and stack storage between fork and exec.
     unsafe { cmd.pre_exec(limit_processes) };
+    // SAFETY: as above.
+    unsafe { cmd.pre_exec(limit_dumps) };
     bu_sys::prepare_case_child(
         &mut cmd,
         &[
@@ -540,6 +661,18 @@ pub fn command(
             allow(&rules, settings, READ_FILE)?;
         }
     }
+    // They read the settings of the system before anything else, where it has them. Without the
+    // right to, each of them says so.
+    for (names, path, access) in [
+        (&["nano", "rnano"][..], "/etc/nanorc", READ_FILE),
+        (&["nano", "rnano"], "/usr/share/nano", READ_FILE | READ_DIR),
+        (&["waxseal"], "/etc/letsencrypt/cli.ini", READ_FILE),
+    ] {
+        let path = Path::new(path);
+        if names.contains(&program) && path.exists() {
+            allow(&rules, path, access)?;
+        }
+    }
     if matches!(program, "sa1" | "sa2") {
         // sysstat(5): a shell reads the settings, where the system has them.
         let settings = Path::new("/etc/sysstat/sysstat");
@@ -566,6 +699,8 @@ pub fn command(
     if crate::identity(program)
         || process_table(program)
         || matches!(program, "namei" | "lastcomm" | "sa" | "getfacl" | "setfacl")
+        // The id that chroot's status case runs there looks for a user.
+        || program == "chroot"
         || program == "find" && case.id == "owners"
     {
         for path in ["/etc/passwd", "/etc/group"] {

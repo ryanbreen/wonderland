@@ -17,6 +17,10 @@ struct Waiting {
     entry: Entry,
 }
 
+/// What a name comes from, if not from the command line: the device of its directory, and the
+/// kind of file that the directory says it is, or 0.
+type Origin = Option<(u64, u32)>;
+
 struct Dir {
     /// How many names wait behind its own.
     waiting: usize,
@@ -44,8 +48,8 @@ pub(super) struct Writer<'a, W> {
     unread: bool,
     /// The last name that was archived.
     name: Vec<u8>,
-    /// The names that wait, each in its directory, and the device of that.
-    stack: Vec<(Vec<u8>, Option<u64>)>,
+    /// The names that wait, each in its directory.
+    stack: Vec<(Vec<u8>, Origin)>,
     /// The directories that are being read.
     dirs: Vec<Dir>,
     /// The same directories, or those on the way to what --incremental read.
@@ -146,7 +150,7 @@ impl<W: Fill> Writer<'_, W> {
     }
     /// Archive the next name of an operand, if there is one.
     fn next(&mut self, root: &selection::Operand) -> Result<bool> {
-        let Some((leaf, parent_dev)) = self.stack.pop() else {
+        let Some((leaf, from)) = self.stack.pop() else {
             return Ok(false);
         };
         let mut name = std::mem::take(&mut self.name);
@@ -160,7 +164,7 @@ impl<W: Fill> Writer<'_, W> {
         } else {
             Spot::Below(leaf)
         };
-        let done = self.member(root, &name, spot, parent_dev, None);
+        let done = self.member(root, &name, spot, from, None);
         let failed = done.err().map(|err| self.named(&name, err));
         self.name = name;
         if let Some(err) = failed {
@@ -244,7 +248,28 @@ impl<W: Fill> Writer<'_, W> {
         extract::refused(self.o.tar, name, &bu_diag::file_error(&err))
     }
 
-    fn write(&mut self, spot: &Spot, mut e: Entry, original: &[u8]) -> Result<bool> {
+    /// Open what its folder calls a plain file without a look at it first, as it is opened in any
+    /// case. What is something else by now, or cannot be opened, is left to the way that looks.
+    fn open_ahead(&self, spot: &Spot, from: Origin) -> Option<(File, fs::Metadata)> {
+        let o = self.o;
+        let plain = o.tar && o.op == b'c' && !o.dereference && o.selection.takes_any_time();
+        if !plain || from.is_none_or(|(_, kind)| kind != FILE) {
+            return None;
+        }
+        let open = |at: bu_sys::Entry| o.metadata.open(at, false, false);
+        let file = self.way.at(spot, open).ok()?;
+        let m = file.metadata().ok()?;
+        m.is_file().then_some((file, m))
+    }
+
+    /// Write a member. A file that is open already comes with what it was then.
+    fn write(
+        &mut self,
+        spot: &Spot,
+        mut e: Entry,
+        original: &[u8],
+        ahead: Option<(File, fs::Metadata)>,
+    ) -> Result<bool> {
         // Keep padded short reads out of the link table and removal queue.
         let mut complete = true;
         let mut data = None;
@@ -254,7 +279,8 @@ impl<W: Fill> Writer<'_, W> {
             (self.o.xattrs.enabled || labels) && matches!(e.kind(), FILE | DIR) && !e.hard;
         if e.stored > 0 || collect || e.kind() == FILE && !e.hard {
             let open = |at: bu_sys::Entry| self.o.metadata.open(at, self.o.dereference, false);
-            let mut file = match self.way.at(spot, open) {
+            let (file, known) = ahead.unzip();
+            let mut file = match file.map_or_else(|| self.way.at(spot, open), Ok) {
                 Err(err) => {
                     let name = if original.is_empty() {
                         &e.name
@@ -267,7 +293,10 @@ impl<W: Fill> Writer<'_, W> {
                 Ok(file) => file,
             };
             // cpio compares nothing, and only needs the times to set one of them back.
-            let source = looks.then(|| file.metadata()).transpose()?;
+            let source = match known {
+                None if looks => Some(file.metadata()?),
+                known => known,
+            };
             let found = source.as_ref().map(Status::from);
             if self.o.tar && e.kind() != DIR && found.is_some_and(|m| (m.st_dev, m.st_ino) != e.id) {
                 return Err(bad("source changed before reading"));
@@ -431,7 +460,7 @@ impl<W: Fill> Writer<'_, W> {
         root: &selection::Operand,
         name: &[u8],
         spot: Spot,
-        parent_dev: Option<u64>,
+        from: Origin,
         dumpdir: Option<Vec<u8>>,
     ) -> Result<()> {
         let selection = &self.o.selection;
@@ -450,11 +479,13 @@ impl<W: Fill> Writer<'_, W> {
         } else {
             0
         };
-        let mut m = match self.way.at(&spot, |at| self.o.look(at)) {
+        let ahead = self.open_ahead(&spot, from);
+        let known = ahead.as_ref().map(|(_, m)| Status::from(m));
+        let mut m = match known.map_or_else(|| self.way.at(&spot, |at| self.o.look(at)), Ok) {
             // The directory named it a moment ago.
             Err(e)
                 if self.o.tar
-                    && (parent_dev.is_some() || self.listed)
+                    && (from.is_some() || self.listed)
                     && e.kind() == io::ErrorKind::NotFound =>
             {
                 // A link that leads nowhere is still there, and a snapshot has it.
@@ -484,7 +515,7 @@ impl<W: Fill> Writer<'_, W> {
         if kind == DIR && self.o.dereference {
             self.walk.check_cycle(id)?;
         }
-        let crosses = |m: &Status| selection.one_fs && parent_dev.is_some_and(|dev| dev != m.st_dev);
+        let crosses = |m: &Status| selection.one_fs && from.is_some_and(|(dev, _)| dev != m.st_dev);
         let mut boundary = crosses(&m);
         if boundary && kind != DIR {
             return self.different_device(name);
@@ -726,7 +757,7 @@ impl<W: Fill> Writer<'_, W> {
             } else {
                 None
             };
-            if !self.write(&spot, e, name)? {
+            if !self.write(&spot, e, name, ahead)? {
                 return Ok(());
             }
             let mut state = state;
@@ -762,7 +793,7 @@ impl<W: Fill> Writer<'_, W> {
                 if let (selection::Keep::Marker, Some(folder)) = (&tag.keep, folder) {
                     self.way.push(spot, id, folder, None);
                     self.dirs.push(Dir { waiting: self.stack.len(), end: name.len(), was: None });
-                    self.stack.push((tag.name().to_vec(), Some(m.st_dev)));
+                    self.stack.push((tag.name().to_vec(), Some((m.st_dev, 0))));
                 }
                 return Ok(());
             }
@@ -770,9 +801,9 @@ impl<W: Fill> Writer<'_, W> {
             self.walk.enter(self.o, root, &folder, name, id)?;
             let seen = self.o.metadata.sets_atime().then(|| folder.metadata()).transpose()?;
             let mut children = vec![];
-            let read = bu_sys::visit_names(&folder, |leaf, _, ino| {
+            let read = bu_sys::visit_names(&folder, |leaf, kind, ino| {
                 if leaf != "." && leaf != ".." {
-                    children.push((leaf.as_bytes().to_vec(), ino));
+                    children.push((leaf.as_bytes().to_vec(), ino, kind));
                 }
                 Ok(true)
             });
@@ -790,7 +821,7 @@ impl<W: Fill> Writer<'_, W> {
             self.way.push(spot, id, folder, None);
             let was = (!self.o.incremental).then_some(m);
             self.dirs.push(Dir { waiting: self.stack.len(), end: name.len(), was });
-            let names = children.into_iter().rev().map(|(leaf, _)| (leaf, Some(m.st_dev)));
+            let names = children.into_iter().rev().map(|(leaf, _, kind)| (leaf, Some((m.st_dev, kind))));
             self.stack.extend(names)
         }
         Ok(())
@@ -804,7 +835,7 @@ impl<W: Fill> Writer<'_, W> {
                 (entry.size, entry.stored) = (0, 0);
             }
             let name = entry.name.clone();
-            if let Err(err) = self.write(&spot, entry, &[]) {
+            if let Err(err) = self.write(&spot, entry, &[], None) {
                 let err = self.named(&name, err);
                 self.reject(err)?;
             }
@@ -1148,7 +1179,7 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
     let previous = Default::default();
     let mut writer = written(&o, &previous);
     let spot = Spot::Whole(root.base.join(path(root.name())));
-    writer.member(&root, root.name(), spot, Some(dev ^ 1), None)?;
+    writer.member(&root, root.name(), spot, Some((dev ^ 1, 0)), None)?;
     let header = &writer.out.inner;
     assert_eq!(header.len(), 512);
     assert!(header.starts_with(b"fixtures/\0"));
