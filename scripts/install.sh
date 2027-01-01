@@ -74,7 +74,7 @@ fi
 # and the build ends. vi, ex, and view take 1.7 GB each, often at the same time, and most others
 # less than 1 GB.
 if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
-    jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = $2 / 1048576; n = n < 3.5 ? 1 : n < 5 ? 2 : int(n); if (n < most) print n }' /proc/meminfo)
+    jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = $2 / 1048576; n = n < 4 ? 1 : n < 5 ? 2 : int(n); if (n < most) print n }' /proc/meminfo)
     if [ -n "$jobs" ]; then
         export CARGO_BUILD_JOBS="$jobs"
         echo "Building $jobs at once, for the memory that is free. CARGO_BUILD_JOBS sets another number."
