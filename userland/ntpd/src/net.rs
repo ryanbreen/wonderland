@@ -6,7 +6,10 @@ use crate::{
     log::Log,
     stamp::Stamp,
 };
-use bu_sys::socket::{self, Kind, Setting};
+use bu_sys::{
+    socket::{self, Kind, Setting},
+    udp::{self, Inbox},
+};
 use std::{
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket},
@@ -27,6 +30,8 @@ pub(super) struct Port {
     pub address: SocketAddr,
     socket: UdpSocket,
     wildcard: bool,
+    /// Each packet tells to which address it came. Only the sockets for all addresses ask.
+    inbox: Option<Inbox>,
     loopback: bool,
     pub drop: bool,
     pub sent: u64,
@@ -69,6 +74,8 @@ pub(super) struct Net {
 pub(super) struct Arrival {
     pub port: usize,
     pub from: SocketAddr,
+    /// The address here that it came to, if the socket is for several.
+    pub local: Option<IpAddr>,
     pub bytes: Vec<u8>,
     /// When it came, on the system clock and on one that nothing sets.
     pub at: Stamp,
@@ -187,6 +194,7 @@ impl Net {
         let _ = socket::set(socket.as_fd(), class, self.dscp << 2);
         let number = self.next;
         self.next += 1;
+        let tells = wildcard && udp::tell_local(&socket, address.is_ipv6()).is_ok();
         if !self.client {
             let how = if drop { "Listen and drop" } else { "Listen normally" };
             log.say("IO", &format!("{how} on {number} {name} {address}"));
@@ -197,6 +205,7 @@ impl Net {
             address,
             socket,
             wildcard,
+            inbox: tells.then(|| Inbox::new(LARGEST)),
             loopback,
             drop,
             sent: 0,
@@ -297,9 +306,16 @@ impl Net {
         Some((index, SocketAddr::new(own, self.ports[index].address.port())))
     }
 
-    pub fn send(&mut self, port: usize, to: SocketAddr, bytes: &[u8]) -> bool {
+    /// Send a packet, from the address here if there is one. An answer has to come from
+    /// the address that was asked.
+    pub fn send(&mut self, port: usize, to: SocketAddr, from: Option<IpAddr>, bytes: &[u8]) -> bool {
         let port = &mut self.ports[port];
-        let done = port.socket.send_to(bytes, to).is_ok();
+        let done = match from {
+            Some(_) => {
+                udp::send(&port.socket, (to, from), &[bytes.to_vec()], false).is_ok_and(|n| n == 1)
+            }
+            None => port.socket.send_to(bytes, to).is_ok(),
+        };
         let (one, all) = match done {
             true => (&mut port.sent, &mut self.counts.sent),
             false => (&mut port.failed, &mut self.counts.failed),
@@ -320,21 +336,35 @@ impl Net {
         self.counts.wakeups += 1;
         let mut out = Vec::new();
         let mut buffer = [0; LARGEST];
+        let mut one = (0, SocketAddr::from(([0; 4], 0)));
         for (index, port) in self.ports.iter_mut().enumerate() {
             if !ready[index] {
                 continue;
             }
             for _ in 0..TURN {
                 // An error here is one that a packet sent earlier caused.
-                let Ok((size, from)) = port.socket.recv_from(&mut buffer) else { break };
+                let came = match &mut port.inbox {
+                    Some(inbox) => inbox.receive(&port.socket),
+                    None => port.socket.recv_from(&mut buffer).map(|(size, from)| {
+                        one = (size, from);
+                        1
+                    }),
+                };
+                let Ok(came) = came else { break };
                 let (at, when) = (Stamp::now(), Instant::now());
                 if port.drop {
-                    self.counts.ignored += 1;
+                    self.counts.ignored += came as u64;
                     continue;
                 }
-                port.received += 1;
-                self.counts.received += 1;
-                out.push(Arrival { port: index, from, bytes: buffer[..size].to_vec(), at, when });
+                port.received += came as u64;
+                self.counts.received += came as u64;
+                for n in 0..came {
+                    let (bytes, from, local) = match &mut port.inbox {
+                        Some(inbox) => inbox.get(n),
+                        None => (&mut buffer[..one.0], one.1, None),
+                    };
+                    out.push(Arrival { port: index, from, local, bytes: bytes.to_vec(), at, when });
+                }
             }
         }
         Ok(out)
@@ -351,6 +381,13 @@ impl Net {
         let world = world.into_iter().filter_map(|ip| (self.probe)(SocketAddr::new(ip, PORT)));
         let all = self.own().map(|ip| (false, ip)).chain(world.map(|ip| (true, ip)));
         all.filter(|(_, ip)| !near(ip)).collect()
+    }
+    /// Whether a packet can come to this address of this host.
+    pub fn has(&self, ip: IpAddr) -> bool {
+        let is_open = |p: &Port| p.wildcard && !p.drop && p.address.is_ipv4() == ip.is_ipv4();
+        self.own().any(|own| own == ip)
+            || self.ports.iter().any(is_open)
+                && bu_sys::network_interfaces().is_ok_and(|all| all.iter().any(|i| i.address == ip))
     }
     /// The addresses that are listened on.
     pub fn own(&self) -> impl Iterator<Item = IpAddr> + '_ {

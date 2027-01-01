@@ -1,12 +1,14 @@
 //! Messages: to standard output in the foreground, to a log file when one is
 //! named, and otherwise to the system log.
 use crate::config;
+use bu_sys::Entry;
 use bu_time::{Timestamp, Zone};
 use std::{
+    ffi::OsString,
     fs::{File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
+    os::unix::{ffi::OsStringExt, fs::fchown},
+    path::{Component, Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -19,18 +21,72 @@ pub(super) struct Log {
     /// How much -d and -D ask for.
     pub debug: u32,
     /// With -u: see `open`.
-    pub guarded: bool,
+    pub guard: Guard,
     zone: Option<Zone>,
 }
 
-/// Open a file to write to. The account of -u can own the folder and put a
-/// symbolic link in the file's place, and the superuser opens the file before
-/// it becomes that account. So a `guarded` file is never reached by a link.
-pub(super) fn open(path: &Path, options: &mut OpenOptions, guarded: bool) -> io::Result<File> {
-    if guarded {
-        options.custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
+/// The user and the group of -u.
+pub(super) type Guard = Option<(u32, u32)>;
+
+/// Open a file to write at its end, and say in which folder it is. The account of -u can
+/// own a folder and put symbolic links in it, and the superuser opens the file before it
+/// becomes that account. So with a guard, only links of the superuser are followed in front
+/// of the file, and none in its place. A new file belongs to the account, which has to
+/// open it again later.
+pub(super) fn open(path: &Path, guard: Guard) -> io::Result<(File, File)> {
+    let name = Path::new(path.file_name().ok_or(io::ErrorKind::IsADirectory)?);
+    let Some((uid, gid)) = guard else {
+        let file = OpenOptions::new().append(true).create(true).open(path)?;
+        let folder = Entry { parent: None, name: above(path) }.pin_directory()?;
+        return Ok((file, folder));
+    };
+    let folder = folder(above(path))?;
+    let entry = Entry { parent: Some(&folder), name };
+    match entry.create_new(0o666) {
+        // Without the superuser, it is the account's already.
+        Ok(file) => drop(fchown(&file, Some(uid), Some(gid))),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
     }
-    options.create(true).open(path)
+    let file = entry.open_append_nofollow(0o666)?;
+    Ok((file, folder))
+}
+fn above(path: &Path) -> &Path {
+    path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+/// A folder that is reached without a link of another account than this one or the
+/// superuser.
+fn folder(path: &Path) -> io::Result<File> {
+    /// The most links on the way.
+    const LINKS: usize = 40;
+    let own = bu_sys::user_ids().1;
+    let start = |path: &Path| {
+        let name = Path::new(if path.is_absolute() { "/" } else { "." });
+        Entry { parent: None, name }.pin_directory()
+    };
+    let steps = |path: &Path| -> Vec<OsString> {
+        let steps = path.components().rev();
+        steps.filter(|c| !matches!(c, Component::RootDir)).map(|c| c.as_os_str().into()).collect()
+    };
+    let (mut at, mut rest, mut links) = (start(path)?, steps(path), 0);
+    while let Some(step) = rest.pop() {
+        let entry = Entry { parent: Some(&at), name: Path::new(&step) };
+        let status = entry.status()?;
+        if !status.is_symlink() {
+            at = entry.pin_directory_nofollow()?;
+            continue;
+        }
+        links += 1;
+        if ![0, own].contains(&status.st_uid) || links > LINKS {
+            return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
+        }
+        let target = PathBuf::from(OsString::from_vec(entry.read_link(4096)?));
+        if target.is_absolute() {
+            at = start(&target)?;
+        }
+        rest.extend(steps(&target));
+    }
+    Ok(at)
 }
 
 /// Everything but the events of single servers and of the system, which
@@ -42,11 +98,11 @@ impl Log {
         // Take the zone now: the file may be out of reach after a chroot.
         let tz = std::env::var("TZ").ok();
         let zone = Zone::load(tz.as_deref()).ok();
-        Self { foreground, file: None, mask: USUAL, debug, guarded: false, zone }
+        Self { foreground, file: None, mask: USUAL, debug, guard: None, zone }
     }
 
     pub fn open(&mut self, path: &Path) -> io::Result<()> {
-        let file = open(path, OpenOptions::new().append(true), self.guarded)?;
+        let (file, _) = open(path, self.guard)?;
         self.file = Some((path.to_owned(), file));
         Ok(())
     }

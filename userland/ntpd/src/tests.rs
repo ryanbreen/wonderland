@@ -429,6 +429,10 @@ fn the_list_of_hosts_needs_a_nonce() {
         let some = ask(&mut daemon, 10, 0, &format!("{nonce}, laddr={address}")).unwrap().1;
         assert_eq!(some.matches("ct.").count(), count, "{some}");
     }
+    // Where the system does not tell the address, the host is shown.
+    daemon.recent.note(([192, 0, 2, 50].into(), 123), [0, 0, 0, 0].into(), 0x23, 0, 0.0);
+    let some = ask(&mut daemon, 10, 0, &format!("{nonce}, laddr=127.0.0.1")).unwrap().1;
+    assert_eq!(some.matches("ct.").count(), 2, "{some}");
     assert_eq!(ask(&mut daemon, 10, 0, &format!("{nonce}, laddr=x")).unwrap().0, 0x0500);
 }
 

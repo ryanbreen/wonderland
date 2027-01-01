@@ -2,7 +2,7 @@
 //! place of a path component, cannot redirect an operation on such an entry.
 //! Std resolves whole paths, so it has no safe equivalent of these calls.
 use libbreenix::fs::{
-    Stat, AT_SYMLINK_NOFOLLOW, O_CREAT, O_DIRECTORY, O_EXCL, O_NOATIME, O_NOFOLLOW, O_NONBLOCK, O_PATH,
+    Stat, AT_SYMLINK_NOFOLLOW, O_APPEND, O_CREAT, O_DIRECTORY, O_EXCL, O_NOATIME, O_NOFOLLOW, O_NONBLOCK, O_PATH,
     O_WRONLY, W_OK,
 };
 use crate::children::visit_names;
@@ -158,6 +158,11 @@ impl Entry<'_> {
     /// Inspect the opened file before truncating. A substituted FIFO must not block.
     pub fn open_write_nofollow(&self) -> io::Result<File> {
         self.open(O_WRONLY | O_NOFOLLOW | O_NONBLOCK, 0)
+    }
+
+    /// Open a file to write at its end, and make it if it is not there.
+    pub fn open_append_nofollow(&self, mode: u32) -> io::Result<File> {
+        self.open(O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, mode)
     }
 
     /// Open a device or pipe for writing. This follows links, and waits for

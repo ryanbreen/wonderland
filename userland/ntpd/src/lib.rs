@@ -310,7 +310,8 @@ fn prepare(
         daemon.log.say("INIT", line);
     }
     let account = choices.user.as_deref().map(account::find).transpose()?;
-    (daemon.log.guarded, daemon.stats.guarded) = (account.is_some(), account.is_some());
+    let guard = account.as_ref().map(account::Account::ids);
+    (daemon.log.guard, daemon.stats.guard) = (guard, guard);
     daemon.quit = choices.quit;
     daemon.control.gate = choices.gate;
     daemon.control.leap = choices.leap;

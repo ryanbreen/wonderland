@@ -13,6 +13,12 @@ pub(super) struct Account {
     groups: Vec<u32>,
 }
 
+impl Account {
+    pub fn ids(&self) -> (u32, u32) {
+        (self.uid, self.gid)
+    }
+}
+
 /// Look up USER or USER:GROUP, by names or numbers.
 pub(super) fn find(text: &OsStr) -> io::Result<Account> {
     let bad = |what: &str, name: &[u8]| {

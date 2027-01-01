@@ -336,11 +336,13 @@ impl<C: Clock> Daemon<C> {
                 // One name can stand for several servers. Like the original,
                 // each line removes the one that came last, and those that a
                 // pool gave stay without it.
-                let index = self.peers.iter().rposition(|p| {
-                    Some(p.id) == id
-                        || p.configured && p.source.host == host
-                        || address.is_some() && p.address.map(|a| a.ip()) == address
-                });
+                // A server of a pool has an address that the pool's line can name too.
+                let has = |p: &Peer| address.is_some() && p.address.map(|a| a.ip()) == address;
+                let own = |p: &Peer| {
+                    Some(p.id) == id || p.configured && (p.source.host == host || has(p))
+                };
+                let index = self.peers.iter().rposition(own);
+                let index = index.or_else(|| self.peers.iter().rposition(has));
                 let Some(index) = index else {
                     return Err(format!("no server {}", String::from_utf8_lossy(&host)));
                 };
@@ -659,10 +661,13 @@ impl<C: Clock> Daemon<C> {
         }
         if let Some(path) = &self.files.pid {
             use std::io::Write;
-            let mut options = std::fs::OpenOptions::new();
-            let file = crate::log::open(path, options.write(true).truncate(true), self.log.guarded);
+            let file = crate::log::open(path, self.log.guard);
             let id = std::process::id().to_string();
-            if let Err(e) = file.and_then(|mut file| file.write_all(id.as_bytes())) {
+            let write = |mut file: std::fs::File| {
+                file.set_len(0)?;
+                file.write_all(id.as_bytes())
+            };
+            if let Err(e) = file.and_then(|(file, _)| write(file)) {
                 let name = bu_quote::locale(path.as_os_str());
                 self.log.say("LOG", &format!("pid file {name}: {}", bu_diag::file_error(&e)));
             }
@@ -867,7 +872,7 @@ impl<C: Clock> Daemon<C> {
                     self.nts.counts.client[0] += 1;
                     peer.leave(self.started.elapsed().as_secs_f64());
                 }
-                self.net.send(port, address, &bytes);
+                self.net.send(port, address, None, &bytes);
             }
         }
         self.report(index);
@@ -1238,7 +1243,8 @@ impl<C: Clock> Daemon<C> {
             return Ok(false);
         }
         let rate = if self.monitor || flags & access::LIMITED != 0 {
-            let local = self.net.ports.get(arrival.port).map_or(NOWHERE, |p| p.address.ip());
+            let port = || self.net.ports.get(arrival.port).map(|p| p.address.ip());
+            let local = arrival.local.or_else(port).unwrap_or(NOWHERE);
             self.recent.note((from.ip(), from.port()), local, first & 0x3f, flags, now)
         } else {
             Rate::Within
@@ -1250,7 +1256,7 @@ impl<C: Clock> Daemon<C> {
             }
             self.control_requests += 1;
             for answer in self.query(from, bytes, flags) {
-                self.net.send(arrival.port, from, &answer);
+                self.net.send(arrival.port, from, arrival.local, &answer);
             }
             return Ok(false);
         }
@@ -1395,7 +1401,7 @@ impl<C: Clock> Daemon<C> {
             Some(Err(unique)) => nts::refuse(&mut out, unique),
             None => {}
         }
-        self.net.send(arrival.port, arrival.from, &out);
+        self.net.send(arrival.port, arrival.from, arrival.local, &out);
     }
 
     /// Take the answer of a server.
@@ -2021,6 +2027,13 @@ mod tests {
         assert_eq!(unpeer("unpeer pool.example"), (true, vec![4]));
         assert_eq!(unpeer("unpeer pool.example"), (false, vec![4]));
         assert_eq!(unpeer("unpeer 192.0.2.1"), (true, vec![]));
+        // The pool goes before the server that it gave.
+        let mut daemon = self::daemon("pool 192.0.2.1");
+        daemon.resolved(1, Ok(vec![([192, 0, 2, 1], 123).into()]));
+        for left in [vec![2], vec![]] {
+            daemon.apply(config::line(b"unpeer 192.0.2.1").unwrap().remove(0)).unwrap();
+            assert_eq!(daemon.peers.iter().map(|p| p.id).collect::<Vec<_>>(), left);
+        }
     }
 
     #[test]
@@ -2047,7 +2060,7 @@ mod tests {
         let from = ([192, 0, 2, 1], 123).into();
         for (packet, lines) in [(Packet { origin: Stamp(8), ..good }, 0), (good, 1), (good, 1)] {
             let (at, when) = (Stamp::now(), Instant::now());
-            daemon.arrived(&Arrival { port: 0, from, bytes: packet.bytes(), at, when }).unwrap();
+            daemon.arrived(&Arrival { port: 0, from, local: None, bytes: packet.bytes(), at, when }).unwrap();
             let text = std::fs::read_to_string(folder.0.join("rawstats")).unwrap_or_default();
             assert_eq!(text.lines().count(), lines, "{text}");
         }
@@ -2062,13 +2075,19 @@ mod tests {
         ));
         let link = folder.0.join("protostats");
         std::os::unix::fs::symlink(folder.0.join("theirs"), &link).unwrap();
-        (daemon.log.guarded, daemon.stats.guarded) = (true, true);
+        let guard = Some((bu_sys::user_ids().1, bu_sys::effective_gid()));
+        (daemon.log.guard, daemon.stats.guard) = (guard, guard);
         assert!(daemon.stats.write(Statistic::Protocol, "x").is_err());
         assert!(daemon.log.open(&link).is_err());
         assert!(daemon.log.open(&folder.0.join("own")).is_ok());
         assert_eq!(std::fs::read(folder.0.join("theirs")).unwrap(), b"theirs");
+        // A link in front of it is fine from this account, which owns the folder too.
+        let way = folder.0.join("way");
+        std::os::unix::fs::symlink(".", &way).unwrap();
+        assert!(daemon.log.open(&way.join("new")).is_ok());
+        assert!(folder.0.join("new").is_file());
         // Without -u, a link is the choice of whoever runs the daemon.
-        (daemon.log.guarded, daemon.stats.guarded) = (false, false);
+        (daemon.log.guard, daemon.stats.guard) = (None, None);
         daemon.stats.write(Statistic::Protocol, "x").unwrap();
         assert!(std::fs::read(&link).unwrap().ends_with(b" x\n"));
     }
@@ -2142,7 +2161,7 @@ mod tests {
                 }
                 let (at, when) = (Stamp::now(), Instant::now());
                 let from = ([192, 0, 2, 1], 123).into();
-                daemon.arrived(&Arrival { port: 0, from, bytes, at, when }).unwrap();
+                daemon.arrived(&Arrival { port: 0, from, local: None, bytes, at, when }).unwrap();
             }
             let peer = &daemon.peers[0];
             (peer.reach & 1, peer.needs_keys().1)
@@ -2493,7 +2512,7 @@ mod tests {
                 }
                 let from = ([192, 0, 2, 1], 123).into();
                 let (at, when) = (Stamp::now(), Instant::now());
-                daemon.arrived(&Arrival { port: 0, from, bytes, at, when }).unwrap();
+                daemon.arrived(&Arrival { port: 0, from, local: None, bytes, at, when }).unwrap();
                 assert_eq!(daemon.peers[0].reach & 1, reach, "{flags} {key:?}");
             }
         }

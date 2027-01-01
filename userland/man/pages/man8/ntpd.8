@@ -112,8 +112,9 @@ Trust the key with this number. It can be repeated.
 Run as this user, who keeps the right to set the clock and to listen on port
 123. Linux and Breenix have such a right. The log, the file of
 .BR \-p ,
-and the statistics are then not written through a symbolic link, because this
-user could have made it.
+and the statistics are then not reached through a symbolic link that this user made, in
+their own place or in that of a folder above them. Those that ntpd makes belong to this
+user.
 .TP
 .BR \-U ", " \-\-updateinterval " SECONDS"
 No effect: ntpd finds new addresses of this host within 5 seconds.
@@ -187,7 +188,9 @@ line removes the last one that is left. A
 .B \-4
 or
 .B \-6
-before the name does not change that. The servers that a pool has given stay when the pool
+before the name does not change that. An address that a
+.B pool
+line has removes that pool first. The servers that a pool has given stay when the pool
 is removed.
 .PP
 Words after the name:

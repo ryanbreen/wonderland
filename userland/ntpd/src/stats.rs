@@ -1,9 +1,10 @@
 //! The files of the statistics and filegen lines of ntp.conf(5).
 use crate::config::{Generation, Span, Statistic};
+use bu_sys::Entry;
 use std::{
     collections::BTreeMap,
     ffi::OsString,
-    fs::{File, OpenOptions},
+    fs::File,
     io::{self, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -27,7 +28,7 @@ pub(super) struct Statistics {
     /// `enable stats`, which a statistics line turns on too.
     pub on: bool,
     /// With -u: see `log::open`.
-    pub guarded: bool,
+    pub guard: crate::log::Guard,
 }
 
 const NAMES: [(Statistic, &str); 8] = [
@@ -77,7 +78,7 @@ impl Statistics {
             sets: NAMES.map(set).into(),
             age: 0,
             on: false,
-            guarded: false,
+            guard: None,
         }
     }
     pub fn enable(&mut self, kind: Statistic) {
@@ -115,9 +116,11 @@ impl Statistics {
             let mut name = base.clone().into_os_string();
             name.push(&wanted);
             let name = PathBuf::from(name);
-            let file = crate::log::open(&name, OpenOptions::new().append(true), self.guarded)?;
-            if set.link && !wanted.is_empty() {
-                link(&name, &base);
+            let (file, folder) = crate::log::open(&name, self.guard)?;
+            if let (true, Some(name), Some(base)) = (set.link, name.file_name(), base.file_name()) {
+                if name != base {
+                    link(&folder, name.as_ref(), base.as_ref());
+                }
             }
             set.open = Some((wanted, file));
         }
@@ -134,15 +137,15 @@ impl Statistics {
 
 /// The name without a suffix leads to the current file. A plain file that has
 /// that name and no other is somebody's data, and steps aside.
-fn link(file: &Path, name: &Path) {
-    use std::os::unix::fs::MetadataExt;
-    if let Ok(old) = std::fs::symlink_metadata(name) {
-        let gone = if old.is_file() && old.nlink() == 1 {
+fn link(folder: &File, file: &Path, name: &Path) {
+    let entry = |name| Entry { parent: Some(folder), name };
+    if let Ok(old) = entry(name).status() {
+        let gone = if old.is_file() && old.st_nlink == 1 {
             let mut aside = name.as_os_str().to_owned();
             aside.push(format!(".C{}", std::process::id()));
-            std::fs::rename(name, aside)
+            entry(name).rename(&Entry { parent: Some(folder), name: aside.as_ref() })
         } else if old.is_file() {
-            std::fs::remove_file(name)
+            entry(name).remove(false)
         } else {
             return;
         };
@@ -150,7 +153,7 @@ fn link(file: &Path, name: &Path) {
             return;
         }
     }
-    let _ = std::fs::hard_link(file, name);
+    let _ = entry(file).link_to(&entry(name));
 }
 
 #[cfg(test)]
