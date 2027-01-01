@@ -69,7 +69,7 @@ Where a device's own strings are shown, a question mark stands for each control 
 
 ## Limits
 
-On Breenix the tree starts with a line for each bus, since Breenix reports no root hub, and `-v` shows only what the descriptors hold.
+On Breenix the tree starts with a line for each bus, since Breenix reports no root hub.
 
 The words for items of a human interface report are those that Debian's lsusb prints, which leaves most of them as (null).
 

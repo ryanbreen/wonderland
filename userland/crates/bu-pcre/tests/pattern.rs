@@ -287,3 +287,45 @@ fn a_lookbehind_without_a_limit_takes_no_time_for_other_text() {
     assert_eq!(find("(?<=(?>a{3}|a)a{9,})b", &("a".repeat(11) + "b")), None);
     assert_eq!(find("(?<=(?>a{3}|a)a{9,})b", &("a".repeat(12) + "b")), Some(vec![Some(12..13)]));
 }
+
+/// \y holds where one \X ends and the next one starts, whatever comes together, and a long run of what belongs together does not
+/// make it slow: neither for one search nor for one after another.
+#[test]
+fn places_between_clusters_are_those_that_clusters_leave() {
+    let options = Options { charset: Charset::Utf8, icase: false, whole: false };
+    let regex = |pattern: &str| Regex::with_any_lookbehind(pattern.as_bytes(), options).unwrap();
+    let (seam, cluster) = (regex(r"\y"), regex(r"\X"));
+    let places = |text: &str| {
+        let (searches, mut places, mut from) = (seam.searches(text.as_bytes()), Vec::new(), 0);
+        while from <= text.len() {
+            let Some(found) = searches.captures_at(from).unwrap() else { break };
+            let at = found[0].clone().unwrap().start;
+            places.push(at);
+            from = at + text[at..].chars().next().map_or(1, char::len_utf8);
+        }
+        places
+    };
+    // Flags, pictures with joiners, marks, Hangul, a character before others, ends of lines, and letters.
+    let all: Vec<char> = "🇦🇧🇨👩💻\u{200d}\u{301}\u{fe0f}🏽\u{1100}\u{1161}\u{11a8}가각\u{600}\u{903}\r\n\u{7}aé".chars().collect();
+    let mut seed = 5_u64;
+    let mut below = |limit: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as usize % limit
+    };
+    for _ in 0..3000 {
+        // Few kinds of characters come together more often than many.
+        let some: Vec<char> = (0..1 + below(5)).map(|_| all[below(all.len())]).collect();
+        let text: String = (0..below(14)).map(|_| some[below(some.len())]).collect();
+        let mut ends = vec![0];
+        while let Some(found) = cluster.find_at(&text, ends[ends.len() - 1]).unwrap() { ends.push(found.end); }
+        assert_eq!(places(&text), ends, "{text:?}");
+    }
+    for (one, step) in [("🇦🇧", 1), ("\u{1161}", 0), ("👩\u{200d}", 0)] {
+        let long = one.repeat(50_000);
+        assert_eq!(places(&long).len(), 2 + step * 49_999);
+        assert_eq!(regex(r".*\yz").find(&long), Ok(None));
+        assert_eq!(regex(r"\A(?:.\Y?)*\z").find(&long), Ok(Some(0..long.len())));
+    }
+}

@@ -470,9 +470,9 @@ either, it isn't here.
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
-| [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only, and readers for smart cards not on Breenix. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only, and readers for smart cards not on Breenix. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only, and readers for smart cards not on Breenix. |
+| [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only. |
+| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only. |
+| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only. |
 | [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
 | [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
@@ -746,12 +746,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,644 cases. bcapture records the 19,471 marked
+The suites' manifests hold 21,655 cases. bcapture records the 19,482 marked
 `"source":"gnu"`, and the 2,173 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,955 rows, for 644 commands: 20,813 name a pinned reference
+ORACLE files hold 20,966 rows, for 644 commands: 20,824 name a pinned reference
 program (1,393 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 725 of 21,644
+no reference (`none`): Breenix-only cases with no reference golden. 725 of 21,655
 cases have no ORACLE row (725 of the 2,173 marked `manual`).
 <!-- goldens: end -->
 

@@ -100,6 +100,9 @@ Print a summary of the options, and at its end the version of this jq.
 Print jq\-1.7, as Debian's jq does: the version of the language, whose number many scripts take out of this line.
 This jq is Wonderland's, and its own version is at the end of \-\-help.
 .TP
+.B \-\-build\-configuration
+Print what this jq was built for, which is also in $JQ_BUILD_CONFIGURATION.
+.TP
 .B \-\-
 End the options.
 .SH LANGUAGE
@@ -215,6 +218,9 @@ test(re), match(re), capture(re), scan(re), split(re; flags), splits(re), sub(re
 match gives an object with offset, length, string, and captures, whose numbers count characters. capture gives the named groups, (?<name>...), as an object, which is also
 the input of f. The flags are g for all matches, i for either case, x for white space and comments in the pattern, p to let . match a newline, n to
 leave out empty matches, l for the longest match of the text, and the first of those that are as long, and s, which changes nothing.
+\ew, \es, \ed, and classes such as [[:alpha:]] know the letters, spaces, and digits of all languages. \ep{NAME} is a character with a property,
+such as \ep{Letter}, \ep{Lu}, \ep{Punct}, \ep{Emoji}, or that of a script, \ep{Greek}, and \ep{^NAME} is any other one. \eX is a whole character with its
+marks, and \ey a place between two of these.
 .TP
 .B Formats
 @text, @json, @csv, @tsv, @html, @uri, @sh, @base64, @base64d, and format(name).
@@ -289,19 +295,16 @@ A pattern that can match nothing does so once at each place, also after characte
 .IP \(bu 2
 path(reduce ...) and path(foreach ...) give the path, however many steps there are.
 .IP \(bu 2
-All that compares or sorts has one order for all numbers, whether written or calculated. A calculated number has the value that jq
-prints for it, so that (1/2) == 0.5 is true. It is not equal to a written one that only rounds to it, as one of 17 digits or more can:
-for 1234567890123456789, . == floor is false, but (. + 0) == floor is true. The infinite number is greater than 1e1000.
-In the reference, a calculated number equals all written ones that round to it, also where these are not equal to each other, and
-the results of sort and group_by then depend on where each one was.
+sort, unique, group_by, and what else puts values in order have one order for all numbers. A calculated number has the place there of what jq
+prints for it, and is not the same as a written one that only rounds to it, as one of 17 digits or more can. So the results do not depend on
+where each one was. The operators, such as == and <, take a calculated number for each written one that rounds to it, as in the reference: for
+1234567890123456789, . == floor is true. The infinite number is greater than 1e1000.
 .IP \(bu 2
 A name of a group that is no plain word, as in (?<a\-b>x), can also be used in \ek<a\-b>.
 .IP \(bu 2
 A program may have carriage returns at the ends of its lines, and jq says so when all it was given is a directory.
 .SH LIMITS
-The option \-\-build\-configuration, with the variable $JQ_BUILD_CONFIGURATION, is refused.
-.PP
-In a regular expression, \ey, \eY, and (?~|...) are errors. With the flag i, ss in a pattern matches
+In a regular expression, (?~|...) and the blocks of Unicode, as in \ep{InCyrillic}, are errors. With the flag i, ss in a pattern matches
 the German sharp s, but not where a parenthesis stands between the two, as in (?:s)s.
 .PP
 JSON text can have 256 levels, as in the reference. A number whose exponent is below \-999999999 is read as 0. The last digit of the results of sin, exp, and their kind

@@ -1,12 +1,13 @@
 //! The terminal outside: what it can do, and the shortest way from what it shows to what it should show.
 use crate::cell::{self, Colour, Glyph, Look};
 use bu_terminfo::Entry;
-use std::ffi::OsStr;
+use libvt::Picture;
+use std::{ffi::OsStr, sync::Arc};
 
 #[rustfmt::skip]
-const FEATURES: [&str; 19] = [
+const FEATURES: [&str; 20] = [
     "256", "bpaste", "ccolour", "clipboard", "cstyle", "extkeys", "focus", "hyperlinks", "ignorefkeys", "margins", "mouse", "osc7",
-    "overline", "rectfill", "RGB", "strikethrough", "sync", "title", "usstyle",
+    "overline", "rectfill", "RGB", "sixel", "strikethrough", "sync", "title", "usstyle",
 ];
 
 const fn feature(name: &str) -> u32 {
@@ -37,6 +38,7 @@ pub const MOUSE: u32 = feature("mouse");
 pub const PATH: u32 = feature("osc7");
 pub const OVERLINE: u32 = feature("overline");
 pub const RGB: u32 = feature("RGB");
+pub const SIXEL: u32 = feature("sixel");
 pub const STRIKE: u32 = feature("strikethrough");
 pub const SYNC: u32 = feature("sync");
 pub const TITLE: u32 = feature("title");
@@ -101,6 +103,7 @@ impl Terminal {
                 "Cs" | "Cr" => own.has |= CURSOR_COLOUR,
                 "Sync" => own.has |= SYNC,
                 "Hls" => own.has |= LINKS,
+                "Sxl" => own.has |= SIXEL,
                 "Tc@" | "RGB@" => own.has &= !RGB,
                 _ => {}
             }
@@ -120,6 +123,14 @@ impl Terminal {
     }
 
     pub fn can(&self, feature: u32) -> bool { self.has & feature != 0 }
+
+    /// What its attributes (DA) say about it: a 4 among them stands for sixels. Whether that is news.
+    pub fn learn_attributes(&mut self, attributes: &[u8]) -> bool {
+        let has = attributes.strip_prefix(b"?").is_some_and(|numbers| numbers.split(|&byte| byte == b';').skip(1).any(|number| number == b"4"));
+        if !has || self.can(SIXEL) { return false; }
+        (self.has, self.told) = (self.has | SIXEL, self.told | SIXEL);
+        true
+    }
 
     pub fn features(&self) -> String {
         FEATURES.iter().enumerate().filter(|(at, _)| self.told >> at & 1 != 0).map(|(_, name)| *name).collect::<Vec<_>>().join(",")
@@ -160,7 +171,7 @@ impl Terminal {
 
     /// Questions, which are answered by those that know them. They come with the first screen, so that no answer
     /// reaches the shell of a client that leaves before it.
-    pub fn questions(&self) -> &'static [u8] { if self.can(MOUSE) { b"\x1b[>c\x1b[>q\x1b]10;?\x1b\\\x1b]11;?\x1b\\" } else { b"" } }
+    pub fn questions(&self) -> &'static [u8] { if self.can(MOUSE) { b"\x1b[c\x1b[>c\x1b[>q\x1b]10;?\x1b\\\x1b]11;?\x1b\\" } else { b"" } }
 
     /// What it gets last. Without a screen, nobody knows what the last one had set.
     pub fn end(&self, screen: Option<&Screen>) -> Vec<u8> {
@@ -196,6 +207,18 @@ pub struct Screen {
     pub pastes: bool,
     /// The addresses of links in it, by their numbers.
     pub links: std::collections::BTreeMap<u32, String>,
+    /// The rows of pictures in it. A cell that belongs to one has its number as that of its link.
+    pub pictures: std::collections::BTreeMap<u32, Piece>,
+    /// How many points they have together on the terminal.
+    pub picture_points: usize,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Piece {
+    pub picture: Arc<Picture>,
+    pub row: usize,
+    /// The size of a cell of the terminal in pixels.
+    pub cell: (usize, usize),
 }
 
 impl Screen {
@@ -373,6 +396,32 @@ fn moved(before: &Screen, now: &Screen, changed: &[bool]) -> Option<(usize, usiz
     best.1
 }
 
+/// Draw the pictures whose cells were written. A row of one that something lies over is not drawn, and neither is one in the last
+/// row, after which terminals scroll.
+fn draw_pictures(writer: &mut Writer, shown: &Screen, now: &Screen) {
+    let mut all: Vec<(usize, usize, &Piece, usize)> = Vec::new();
+    // Where each of them goes on: the place, the picture, and its row.
+    let mut next = std::collections::BTreeMap::new();
+    for y in 0..now.h - 1 {
+        let mut x = 0;
+        for run in now.row(y).chunk_by(|a, b| a.look.link == b.look.link) {
+            let at = x;
+            x += run.len();
+            let Some(piece) = now.pictures.get(&run[0].look.link).filter(|piece| piece.picture.cells.0 == run.len()) else { continue };
+            if shown.row(y)[at..x] == *run { continue; }
+            let picture = Arc::as_ptr(&piece.picture);
+            let index = next.remove(&(at, y, picture, piece.row)).unwrap_or(all.len());
+            match all.get_mut(index) { Some((.., rows)) => *rows += 1, None => all.push((at, y, piece, 1)) }
+            next.insert((at, y + 1, picture, piece.row + 1), index);
+        }
+    }
+    for (x, y, first, rows) in all {
+        writer.go(x, y);
+        first.picture.draw(first.row..first.row + rows, first.cell, &mut writer.out);
+        writer.at = None;
+    }
+}
+
 /// The bytes that turn what the terminal shows into something else. Without `before`, or with one of another size, nothing is
 /// known of it, and so all of its modes are set too, whatever was sent before.
 /// It is of no use afterwards, because its rows move with those of the terminal. With `rows` no other ones can have changed.
@@ -398,7 +447,9 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen, ro
     };
     let start = writer.out.len();
     let mut changed: Vec<bool> = (0..now.h).map(|y| rows.is_none_or(|rows| rows[y]) && shown.row(y) != now.row(y)).collect();
-    if let Some((top, bottom, by)) = is_known.then(|| moved(shown, now, &changed)).flatten() {
+    // A picture does not move with the rows of all terminals.
+    let moves = is_known && shown.pictures.is_empty() && now.pictures.is_empty();
+    if let Some((top, bottom, by)) = moves.then(|| moved(shown, now, &changed)).flatten() {
         changed[top..=bottom].fill(true);
         let w = now.w;
         let count = by.unsigned_abs();
@@ -436,7 +487,7 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen, ro
             let first = if to[x].width == 0 && x > 0 { x - 1 } else { x };
             // Going a short way over what is there already costs more than writing it.
             let begin = match writer.at {
-                Some((at, row)) if row == y && at < first && first - at < 4 && to[at].width != 0 => at,
+                Some((at, row)) if row == y && at < first && first - at < 4 && to[at].width != 0 && !to[at..first].iter().any(|glyph| now.pictures.contains_key(&glyph.look.link)) => at,
                 _ => first,
             };
             writer.go(begin, y);
@@ -454,6 +505,7 @@ pub fn update(terminal: &Terminal, before: Option<&mut Screen>, now: &Screen, ro
         }
     }
     if writer.graphics { writer.text("\x1b(B"); }
+    if !now.pictures.is_empty() { draw_pictures(&mut writer, shown, now); }
     let drew = writer.out.len() > start;
     writer.wear(&Look::default());
     if now.title != old.0 && terminal.can(TITLE) {
@@ -514,6 +566,28 @@ mod tests {
         screen.put(0, 0, 3, &wide[1..]);
         screen.put(2, 0, 3, &wide);
         assert!(screen.cells.iter().all(|glyph| glyph.width == 1));
+    }
+
+    #[test]
+    fn a_picture_is_drawn_when_its_cells_are_written() {
+        let terminal = Terminal { has: SIXEL, utf8: true, ..Terminal::default() };
+        let picture = Arc::new(Picture::new(b"q#1!20~-!20~", (2, 2), (10, 6)).unwrap());
+        let mut with = Screen::new(9, 4);
+        for row in 0..2 {
+            with.pictures.insert(7 + row, Piece { picture: picture.clone(), row: row as usize, cell: (10, 6) });
+            with.fill(3, row as usize, 2, 1, Glyph::space(Look { link: 7 + row, ..Look::default() }));
+        }
+        let bytes = |before: &Screen, now: &Screen| String::from_utf8(update(&terminal, Some(&mut before.clone()), now, None)).unwrap();
+        assert!(bytes(&Screen::new(9, 4), &with).contains("\x1b[1;4H\x1bP0;1q\"1;1;20;12#0;2;20;20;80!20~-#0!20~\x1b\\"));
+        // Text beside it changes nothing in it, but text over one of its rows takes that away until it is gone.
+        let x = Glyph::new('x', Look::default());
+        let (mut beside, mut over) = (with.clone(), with.clone());
+        for at in [2, 5] { beside.put(at, 0, 9, &[x]); }
+        assert_eq!(bytes(&with, &beside).matches(['P', 'x']).collect::<String>(), "xx");
+        assert!(!bytes(&with, &beside).contains("    "));
+        over.put(4, 1, 9, &[x]);
+        assert!(!bytes(&with, &over).contains("\x1bP"));
+        assert!(bytes(&over, &with).contains("\x1b[2;4H\x1bP0;1q\"1;1;20;6#0;2;20;20;80!20~\x1b\\"));
     }
 
     /// A terminal that is drawn again whole can have any mode set, and so each one comes, wanted or not.

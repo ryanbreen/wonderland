@@ -678,7 +678,7 @@ pub fn filter(show: &mut Show<'_>, address: u64) {
     });
 }
 /// One step of a filter, in the words of linux/bpf_common.h.
-fn instruction(show: &mut Show<'_>, step: Record<'_>) {
+pub fn instruction(show: &mut Show<'_>, step: Record<'_>) {
     let code = u64::from(step.u16(0));
     let jump = code & 7 == 5;
     show.put(if jump { "BPF_JUMP(" } else { "BPF_STMT(" });
@@ -713,7 +713,7 @@ fn instruction(show: &mut Show<'_>, step: Record<'_>) {
     );
     show.next();
     let value = u64::from(step.u32(4));
-    if code == 6 && crate::names::name(show.number) != Some("setsockopt") {
+    if code == 6 && matches!(crate::names::name(show.number), Some("prctl" | "seccomp" | "ptrace")) {
         filter_answer(show, value);
     } else {
         show.hex(value);

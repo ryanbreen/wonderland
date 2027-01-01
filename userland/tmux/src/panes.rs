@@ -59,6 +59,7 @@ impl Server {
             reported_path: String::new(), modes: Vec::new(), search: None, ended: None, dead_since: 0, input_off: false, pipe: None,
             typed_ahead: Typed::default(), x: 0, y: 0, unseen: false, used: 0, resize_due: false, typed: false, focused: false, answered: [None; 2], empty,
         };
+        pane.vt.set_cell_size(self.cell(window));
         if !empty {
             self.launch(&mut pane, session, &command, &start.environment).map_err(|error| format!("create pane failed: {error}"))?;
         }
@@ -73,6 +74,9 @@ impl Server {
         let shell = self.text(place, "default-shell");
         if shell.starts_with('/') { shell.to_owned() } else { "/bin/sh".to_owned() }
     }
+
+    /// The size of a cell in a window in pixels. A popup is in none.
+    pub fn cell(&self, window: u32) -> (usize, usize) { self.windows.get(&window).map_or_else(|| self.cell_of(window), |window| window.cell) }
 
     fn launch(&mut self, pane: &mut Pane, session: u32, command: &[String], environment: &[(String, String)]) -> Result<(), String> {
         let failed = |error: io::Error| bu_diag::file_error(&error).to_string();
@@ -94,7 +98,7 @@ impl Server {
         let folder = [&pane.path, &home].into_iter().find(|folder| std::path::Path::new(folder).is_dir()).cloned().unwrap_or_else(|| "/".to_owned());
         child.current_dir(os(&folder)).env("PWD", os(&folder));
         let (w, h) = pane.size();
-        let (master, pid, tty) = bu_mux::program::start(child, &winsize(w, h), true, None).map_err(failed)?;
+        let (master, pid, tty) = bu_mux::program::start(child, &winsize(w, h, self.cell(pane.window)), true, None).map_err(failed)?;
         pane.typed_ahead.join(&master, &mut self.poller, PANE | u64::from(pane.id)).map_err(failed)?;
         (pane.pid, pane.tty) = (pid, tty);
         log!("pane {} runs {command:?} with {}: process {pid} at {}, {w} by {h}, folder {folder}", pane.id, pane.shell, pane.tty);
@@ -119,6 +123,7 @@ impl Server {
         if let Some(path) = &start.path { pane.path = path.clone(); }
         (pane.ended, pane.modes, pane.empty, pane.input_off) = (None, Vec::new(), false, false);
         pane.vt = TermEmu::new_pane(w, h);
+        pane.vt.set_cell_size(self.cell(pane.window));
         let default = self.text(Place { session: Some(session), ..Place::default() }, "default-command").to_owned();
         let command = if pane.command.is_empty() && !default.is_empty() { vec![default] } else { pane.command.clone() };
         let result = self.launch(&mut pane, session, &command, &start.environment);
@@ -425,7 +430,8 @@ impl Server {
         for pane in self.panes.values_mut().filter(|pane| pane.resize_due) {
             pane.resize_due = false;
             let (w, h) = pane.size();
-            if let Some(terminal) = &pane.terminal { let _ = bu_sys::terminal::set_window_size(terminal.as_fd(), &winsize(w, h)); }
+            let cell = self.windows.get(&pane.window).map_or(pane.vt.cell_size(), |window| window.cell);
+            if let Some(terminal) = &pane.terminal { let _ = bu_sys::terminal::set_window_size(terminal.as_fd(), &winsize(w, h, cell)); }
         }
     }
 
@@ -492,6 +498,26 @@ impl Server {
         };
         self.put_pane(id, beside, wish);
         Ok(id)
+    }
+
+    /// Give the program of a popup a pane of its own beside another one.
+    pub fn move_in(&mut self, popup: u32, beside: u32, wish: &Split) -> Result<(), String> {
+        let id = self.next[2];
+        self.make_room(beside, id, wish)?;
+        let Some(mut pane) = self.panes.remove(&popup) else { return Ok(()) };
+        self.next[2] += 1;
+        pane.id = id;
+        if let Some(terminal) = &pane.terminal {
+            let _ = self.poller.remove(terminal.as_fd());
+            let _ = pane.typed_ahead.join(terminal, &mut self.poller, PANE | u64::from(id));
+        }
+        self.panes.insert(id, pane);
+        self.put_pane(id, beside, wish);
+        self.settle_pane(id);
+        self.settle_colors(id);
+        self.select_pane(id);
+        if let Some(window) = self.panes.get(&id).map(|pane| pane.window) { self.layout_changed(window); }
+        Ok(())
     }
 
     /// Change the layout for a pane that comes.
@@ -671,9 +697,9 @@ pub struct Split {
 /// A title, a name, or a path that a program sets. It is drawn again and again, so it has an end.
 fn short(bytes: &[u8]) -> String { text::from_bytes(&bytes[..bytes.len().min(1 << 16)]) }
 
-pub fn winsize(w: usize, h: usize) -> Winsize {
+pub fn winsize(w: usize, h: usize, cell: (usize, usize)) -> Winsize {
     let short = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
-    Winsize { ws_row: short(h), ws_col: short(w), ws_xpixel: short(w * HOST_CELL.0), ws_ypixel: short(h * HOST_CELL.1) }
+    Winsize { ws_row: short(h), ws_col: short(w), ws_xpixel: short(w * cell.0), ws_ypixel: short(h * cell.1) }
 }
 
 /// The first row of a pane in its cell, and its size, without the row that has its name.

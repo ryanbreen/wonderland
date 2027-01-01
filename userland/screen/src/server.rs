@@ -108,7 +108,7 @@ impl Session {
             users: vec![User::new(&name, escape)], settings, binds: BTreeMap::from([(String::new(), crate::keys::usual_binds(escape))]), maps: crate::keys::usual_maps(), maps_version: 0,
             registers: BTreeMap::new(), layouts: Vec::new(), layout_last: None, backticks: BTreeMap::new(), digraphs: BTreeMap::new(), environment, folder, timers: BTreeMap::new(), count: 0, nested: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()), names: bu_time::Times::current(),
-            leaving: false, leaves_at: None, partings: Default::default(), ready: false, first: None, first_until: Instant::now() + FIRST, unheard: Vec::new(), closing: Vec::new(), lost: Vec::new(), untold: Vec::new(), buffer: Vec::new(), asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
+            leaving: false, leaves_at: None, partings: Default::default(), ready: false, first: None, first_until: Instant::now() + FIRST, unheard: Vec::new(), closing: Vec::new(), lost: Vec::new(), untold: Vec::new(), buffer: Vec::new(), picked: None, asleep: None, load: Default::default(), current: None, previous: None, parted: None, typed_lines: Vec::new(),
             tty: String::new(), start,
         }
     }
