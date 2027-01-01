@@ -140,6 +140,8 @@ fn dimension(v: &[u8], message: &str) -> io::Result<usize> {
 struct Asked<'a> {
     /// A second w takes away the limit of the first.
     wide: bool,
+    unlimited: bool,
+    headings: u8,
     /// --context names a format of its own.
     context: bool,
     full: bool,
@@ -262,12 +264,20 @@ impl Options {
         Ok(())
     }
     // ps(1), obsolete BSD sort keys.
+    /// One option can name the fields to sort by.
+    fn sorts_once(&self) -> io::Result<()> {
+        match self.sort.is_empty() {
+            true => Ok(()),
+            false => Err(usage("multiple sort options")),
+        }
+    }
     fn old_order(&mut self, list: &[u8]) -> io::Result<()> {
         let mut desc = false;
+        self.sorts_once()?;
         if list.iter().all(|key| matches!(key, b'+' | b'-')) {
             return Err(usage("bad sorting code"));
         }
-        for &key in list {
+        for (at, &key) in list.iter().enumerate() {
             let field = match key {
                 b'+' | b'-' => {
                     desc = key == b'-';
@@ -298,6 +308,9 @@ impl Options {
                 b'y' => "priority",
                 _ => return Err(usage("bad sorting code")),
             };
+            if list[..at].contains(&key) {
+                return Err(usage("bad sorting code"));
+            }
             self.sort.push((Column::new(field.as_bytes())?, desc));
             desc = false;
         }
@@ -307,6 +320,7 @@ impl Options {
         if list.trim_ascii().is_empty() {
             return Err(usage(&missing(option)));
         }
+        self.sorts_once()?;
         for k in list.split(|&c| c == b',') {
             let key = k
                 .strip_prefix(b"-")
@@ -499,7 +513,11 @@ impl Options {
                         if given.is_some() {
                             return Err(usage(&format!("option {name} does not take an argument")));
                         }
+                        let headings = name.contains("head");
                         *flag = true;
+                        if headings {
+                            asked.headings += 1;
+                        }
                     }
                 }
                 continue;
@@ -553,11 +571,7 @@ impl Options {
                     }
                     (_, b'w') => {
                         // ps(1) wide output, then unlimited with the second w.
-                        opt.width = if asked.wide {
-                            None
-                        } else {
-                            opt.width.map(|n| n.max(132))
-                        };
+                        asked.unlimited = asked.wide;
                         asked.wide = true;
                     }
                     (true, b'A' | b'e') => opt.all = true,
@@ -571,7 +585,10 @@ impl Options {
                     (false, b'n') => opt.numeric = true,
                     (false, b'S') => opt.cumulative = true,
                     (false, b'c') => opt.comm = true,
-                    (false, b'h') => opt.hide = !settings.personality.headings,
+                    (false, b'h') => {
+                        asked.headings += 1;
+                        opt.hide = !settings.personality.headings
+                    }
                     (false, b'f') => opt.forest = true,
                     (true, b'f') => asked.full = true,
                     (true, b'F') => {
@@ -632,6 +649,12 @@ impl Options {
                                 || Column::list(fields).is_err())
                         {
                             opt.old_order(fields)?;
+                        } else if !asked.lists.is_empty() {
+                            return Err(usage(if unix {
+                                "option -O can not follow other format options"
+                            } else {
+                                "option O is neither first format nor sort order"
+                            }));
                         } else {
                             asked.lists.push(fields);
                             asked.preload = Some(dash);
@@ -760,12 +783,23 @@ impl Options {
             jobs,
             ..
         } = asked;
+        if asked.headings > 1 {
+            return Err(usage("only one heading option may be specified"));
+        }
+        // These count wherever they stand among --columns and its like.
+        if asked.wide {
+            let wide = |width: usize| width.max(132);
+            opt.width = opt.width.filter(|_| !asked.unlimited).map(wide);
+        }
         let listed = !asked.lists.is_empty();
+        // How many columns the first list has.
+        let mut first = None;
         for &list in &asked.lists {
             if list.trim_ascii().is_empty() {
                 return Err(usage(&missing("-o")));
             }
             opt.columns.extend(Column::list(list)?);
+            first = first.or(Some(opt.columns.len()));
         }
         let bsd_format = asked.bsd_format;
         if !opt.quick.is_empty() {
@@ -780,7 +814,9 @@ impl Options {
                 return Err(with("used together with forest type listings"));
             }
             if !opt.sort.is_empty() {
-                return Err(with("used together with sort options"));
+                return Err(plain(
+                    "q/-q,--quick-pid cannot be used together with sort options.",
+                ));
             }
         }
         if opt.threads && opt.forest {
@@ -830,14 +866,14 @@ impl Options {
             }
         };
         if let Some(dash) = asked.preload {
+            let more = Column::list(if full || opt.bsd && (!dash || personality.dashes) {
+                b"s,tname,time,ucomm"
+            } else {
+                b"s,tname,time,args"
+            })?;
+            let first = first.unwrap_or(0);
+            opt.columns.splice(first..first, more);
             opt.columns.insert(0, Column::new(b"pid")?);
-            opt.columns.extend(Column::list(
-                if full || opt.bsd && (!dash || personality.dashes) {
-                    b"s,tname,time,ucomm"
-                } else {
-                    b"s,tname,time,args"
-                },
-            )?);
         }
         let own = !(listed || asked.modifier || asked.label || scheduler || context);
         if own && format.is_none() && !unix_format {
@@ -947,12 +983,15 @@ impl Options {
                     keys.push("stime")
                 }
                 keys.push("tname");
-                keys.extend(match (opt.bsd && !long, personality.bsd) {
-                    (true, _) => ["stat", "bsdtime"].iter(),
-                    (false, true) => ["bsdtime"].iter(),
-                    (false, false) => ["time"].iter(),
+                if opt.bsd && !long {
+                    keys.push("stat");
+                }
+                keys.push(if opt.bsd || personality.bsd {
+                    "bsdtime"
+                } else {
+                    "time"
                 });
-                let whole = full || asked.extend || personality.whole;
+                let whole = full || asked.extend || personality.whole || opt.bsd;
                 keys.push(if whole { "args=CMD" } else { "ucmd" });
                 keys
             };

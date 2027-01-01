@@ -4,7 +4,7 @@
 
 Show a snapshot of processes and threads.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in all of its [72 test cases](../../userland/ps/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in 72 of its [83 test cases](../../userland/ps/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: with fewer fields · FreeBSD: with fewer fields · Breenix: yes
 
@@ -164,7 +164,7 @@ Any other name stands for the usual formats.
 
 ## Limits
 
-The arguments and the environment of a process are read up to 128 KiB each, as in the original. The variable `LIBPROC_HIDE_KERNEL` is not read: `--ppid` 2 `-p` 2 `--deselect` leaves out the threads of the kernel. The macros of the AIX personality, such as THREAD, are not known. The headings and columns of a personality are here, but not what its system did with other options. Unit and session names come from the control group's path alone, without asking the service manager. machine and seat, which only it could tell, always show a hyphen. So do alarm and tmout, as they do in the original. The fields that start with an underscore, which print a fixed sample, are not known. On macOS another account's process is listed without its CPU time, memory, or arguments, which only its owner and root may read: those fields show as zero, and its command as its bracketed name.
+With m or `-m`, a list in an order of its own still shows the threads below each process. The arguments and the environment of a process are read up to 128 KiB each, as in the original. The variable `LIBPROC_HIDE_KERNEL` is not read: `--ppid` 2 `-p` 2 `--deselect` leaves out the threads of the kernel. The macros of the AIX personality, such as THREAD, are not known. The headings and columns of a personality are here, but not what its system did with other options. Unit and session names come from the control group's path alone, without asking the service manager. machine and seat, which only it could tell, always show a hyphen. So do alarm and tmout, as they do in the original. The fields that start with an underscore, which print a fixed sample, are not known. On macOS another account's process is listed without its CPU time, memory, or arguments, which only its owner and root may read: those fields show as zero, and its command as its bracketed name.
 
 ## Where it works
 

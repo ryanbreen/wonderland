@@ -433,6 +433,17 @@
     {"id": "id-range", "argv": ["-p", "0"], "source": "gnu"},
     {"id": "terminal-unknown", "argv": ["-t", "nosuch"], "source": "gnu"},
     {"id": "quick-forest", "argv": ["-q", "1", "--forest"], "source": "gnu"},
-    {"id": "quick-no-item", "argv": ["-q", ","], "source": "gnu"}
+    {"id": "quick-no-item", "argv": ["-q", ","], "source": "gnu"},
+    {"id": "empty-heading-before-more", "argv": ["-p", "99999999", "-o", "s= pid,ppid=A comm"], "source": "gnu"},
+    {"id": "blank-before-field", "argv": ["-p", "99999999", "-o", " pri"], "source": "gnu"},
+    {"id": "blanks-between-fields", "argv": ["-p", "99999999", "-o", "pri  nice"], "source": "gnu"},
+    {"id": "long-with-bsd-option", "argv": ["-l", "c", "-p", "99999999"], "source": "gnu"},
+    {"id": "preload-then-more", "argv": ["-p", "99999999", "-O", "user", "-o", "ni"], "source": "gnu"},
+    {"id": "preload-after-format", "argv": ["-o", "user", "-O", "pid", "-p", "99999999"], "source": "gnu"},
+    {"id": "preload-twice", "argv": ["O", "user", "O", "pid", "-p", "99999999"], "source": "gnu"},
+    {"id": "sort-twice", "argv": ["k", "pid", "--sort=uid", "-p", "99999999"], "source": "gnu"},
+    {"id": "sort-letter-twice", "argv": ["O", "pp", "-p", "99999999"], "source": "gnu"},
+    {"id": "headings-twice", "argv": ["h", "--headers", "-p", "99999999"], "source": "gnu"},
+    {"id": "quick-sorted", "argv": ["-q", "99999999", "k", "pid"], "source": "gnu"}
   ]
 }
