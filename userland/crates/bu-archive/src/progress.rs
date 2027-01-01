@@ -27,6 +27,8 @@ pub struct Progress {
     /// An archive of cpio goes to a file or a pipe, where nobody sees how much is written at
     /// a time.
     pub(super) whole: Cell<bool>,
+    /// The archive goes to /dev/null, where GNU tar does not read the files either.
+    pub(super) lost: Cell<bool>,
     // Where the next record starts, and the number of records read before
     // the first one that `bytes` counts.
     next: Cell<u64>,

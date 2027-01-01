@@ -82,7 +82,7 @@ Choose one operation. Creation walks directories recursively. Listing and extrac
 ## Options
 
 - **`-f FILE`**, **`--file=FILE`**\
-  Read or write FILE. A name with a colon before any slash means an archive on another host, which is unsupported.
+  Read or write FILE. A name with a colon before any slash means an archive on another host, which is unsupported. An uncompressed new archive that goes to `/dev/null` counts its files without opening them, as GNU tar does. Write to a pipe instead to find out whether all of them can be read.
 
 - **`--rmt-command=PROGRAM`**, **`--rsh-command=PROGRAM`**\
   Name the programs that would reach an archive on another host. They have no effect on local archives.

@@ -16,6 +16,15 @@ pub fn input(path: impl AsRef<std::path::Path>) -> io::Result<Box<dyn io::BufRea
     }
 }
 
+/// Whether what is written there is lost: it is the device /dev/null, under any name.
+pub fn goes_nowhere(out: impl AsFd) -> bool {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let file = out.as_fd().try_clone_to_owned().map(std::fs::File::from);
+    let device = |m: std::fs::Metadata| m.file_type().is_char_device().then(|| m.rdev());
+    let here = file.and_then(|file| file.metadata()).ok().and_then(device);
+    here.is_some() && here == std::fs::metadata("/dev/null").ok().and_then(device)
+}
+
 /// An input that is over when it has ended once. Without this, a terminal waits for more text
 /// after the end that was typed, and gives it.
 pub struct ToEnd<R> {

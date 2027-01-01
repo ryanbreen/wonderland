@@ -35,6 +35,9 @@ at the same place in both. With -s, two regular files are unequal without a read
 their sizes differ, unless a skip or COUNT ends the comparison before the end of both.
 Standard input can be both operands, and then equals itself unread. Different
 skips make that an error for a file, which has no two places to read from.
+.PP
+When standard output is /dev/null, cmp stops at the first difference, as GNU cmp does, also
+with \-l.
 .SH EXAMPLE
 Compare the first 512 bytes of two files.
 .EX
