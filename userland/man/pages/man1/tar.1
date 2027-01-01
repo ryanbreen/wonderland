@@ -751,6 +751,8 @@ the shell from expanding them.
 No archive is made or emptied when a list of names or of patterns, or the directory of \-C, cannot be
 read. \-A takes only archives, \-\-delete makes none, and a member that is a hard link to itself stays
 as it is.
+\-A, \-r, and \-u that have nothing to add leave the archive as it is, and a file after \-A that is no archive
+is an error.
 A name has at most 65,536 bytes, and with \-\-listed\-incremental at most 4,096. A file to
 archive whose name is longer, as in folders that are very deep in each other, is reported as an error
 with status 2. The archive leaves it out, and has the others.

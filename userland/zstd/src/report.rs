@@ -236,9 +236,23 @@ pub fn list(files: &[&OsStr], details: bool) -> io::Result<u8> {
             status = 1;
             continue;
         }
-        let mut l = File::open(file).and_then(|f| bu_zstd::list(&mut BufReader::new(f)))?;
-        if l.frames + l.skipped == 0 {
-            l.fault = l.fault.or(Some(Fault::Unsupported));
+        let mut l = match File::open(file).and_then(|f| bu_zstd::list(&mut BufReader::new(f))) {
+            Ok(l) => l,
+            Err(e) => {
+                out.flush()?;
+                let why = format!(
+                    ": {} \nError: could not open source file ",
+                    bu_diag::file_error(&e)
+                );
+                let text = [b"zstd: ", name, why.as_bytes(), name, b" \n"].concat();
+                io::stderr().write_all(&text)?;
+                status = 1;
+                continue;
+            }
+        };
+        if l.frames + l.skipped == 0 && l.fault.is_none() {
+            // The file is empty.
+            (l.fault, l.part) = (Some(Fault::Truncated), Part::Head);
         }
         if let Some(fault) = l.fault {
             status = 1;

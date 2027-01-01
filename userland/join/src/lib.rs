@@ -64,9 +64,15 @@ fn list(s: &str) -> Result<Vec<Option<(usize, usize)>>, String> {
         Some(b'0') if field == "0" => Ok(None),
         Some(side @ (b'1' | b'2')) if field.as_bytes().get(1) == Some(&b'.') => index(&field[2..])
             .map(|k| Some((usize::from(side - b'1'), k)))
-            .ok_or_else(|| format!("invalid field number: ‘{}’", &field[2..])),
-        Some(b'0'..=b'2') => Err(format!("invalid field specifier: ‘{field}’")),
-        _ => Err(format!("invalid file number in field spec: ‘{field}’")),
+            .ok_or_else(|| format!("invalid field number: {}", bu_quote::locale(&field[2..]))),
+        Some(b'0'..=b'2') => Err(format!(
+            "invalid field specifier: {}",
+            bu_quote::locale(field)
+        )),
+        _ => Err(format!(
+            "invalid file number in field spec: {}",
+            bu_quote::locale(field)
+        )),
     };
     s.split([',', ' ', '\t']).map(field).collect()
 }
@@ -425,12 +431,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut empty = None;
     for o in parsed.options {
         let value = o.value.unwrap_or_default();
-        let rendered = bu_diag::option_value(value);
+        let rendered = bu_quote::locale(value);
         let s = value.to_str().unwrap_or_default();
         match o.name {
             "first" | "second" | "field" => {
                 let Some(k) = index(s) else {
-                    return diag.error(format!("invalid field number: ‘{rendered}’"), 1);
+                    return diag.error(format!("invalid field number: {rendered}"), 1);
                 };
                 for i in 0..2 {
                     if o.name == ["second", "first"][i] {
@@ -445,7 +451,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             "also" | "only" => {
                 let Some(i) = index(s).filter(|&n| n < 2) else {
-                    return diag.error(format!("invalid file number: ‘{rendered}’"), 1);
+                    return diag.error(format!("invalid file number: {rendered}"), 1);
                 };
                 unmatched[i] = true;
                 paired &= o.name != "only"
@@ -460,10 +466,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             "output" | "list" => {
                 if value.to_str().is_none() {
-                    return diag.error(
-                        format!("invalid file number in field spec: ‘{rendered}’"),
-                        1,
-                    );
+                    return diag.error(format!("invalid file number in field spec: {rendered}"), 1);
                 }
                 if s == "auto" && o.name == "output" {
                     cfg.auto = true
@@ -476,7 +479,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             "separator" => {
                 if value.len() > 1 && s.chars().count() != 1 && s != "\\0" {
-                    return diag.error(format!("multi-character tab ‘{rendered}’"), 1);
+                    return diag.error(format!("multi-character tab {rendered}"), 1);
                 }
                 let sep = if s == "\\0" {
                     b"\0".as_slice()
@@ -502,12 +505,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage(
             match parsed.operands.as_slice() {
                 [] => "missing operand".to_owned(),
-                [a] => format!(
-                    "missing operand after ‘{}’",
-                    a.to_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| bu_quote::diagnostic(a))
-                ),
+                [a] => format!("missing operand after {}", bu_quote::locale(a)),
                 [_, _, extra, ..] => format!("extra operand {}", bu_quote::diagnostic(extra)),
                 _ => unreachable!(),
             },

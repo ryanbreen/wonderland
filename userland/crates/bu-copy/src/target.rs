@@ -143,7 +143,13 @@ impl<'a> Target<'a> {
             Ok(held) => {
                 let now = held.metadata()?;
                 let node = Some(place);
-                (Self { node, ..Self::new(path, held) }, now)
+                (
+                    Self {
+                        node,
+                        ..Self::new(path, held)
+                    },
+                    now,
+                )
             }
             Err(e) => {
                 let now = fs::symlink_metadata(path).map_err(|_| e)?;

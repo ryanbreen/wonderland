@@ -72,6 +72,8 @@ A move to another file system copies extended attributes and access control list
 
 Combining `--backup` with `--exchange`, `--no-clobber`, or an `--update` of none or none-fail fails, and so does an unknown CONTROL, and nothing moves. Where DEST does not exist, the original moves the file first and then fails, except with `--exchange`.
 
+With `-i`, mv does not ask about a move that fails in any case, such as a directory over a file. The original asks first. When `--exchange` lacks one of the two files, the message says so, and that of the original gives an unknown error.
+
 Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 
 ## Related

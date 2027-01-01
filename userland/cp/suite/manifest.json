@@ -255,6 +255,8 @@
     {"id": "file-after-failed-tree", "argv": ["-r", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "archive-after-failed-tree", "argv": ["-a", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]},
     {"id": "link-in-the-way", "argv": ["-v", "-l", "a.txt", "b.txt"], "source": "gnu", "fixture": "mixed", "tree": ["b.txt"]},
-    {"id": "slash-kept-for-a-copy", "argv": ["--strip-trailing-slashes", "-r", "ld/", "new"], "source": "gnu", "fixture": "mixed", "tree": ["new"]}
+    {"id": "slash-kept-for-a-copy", "argv": ["--strip-trailing-slashes", "-r", "ld/", "new"], "source": "gnu", "fixture": "mixed", "tree": ["new"]},
+    {"id": "no-preserve-sticky", "argv": ["-r", "--no-preserve=mode", "e", "f"], "source": "gnu", "fixture": "sticky-folder"},
+    {"id": "verbose-before-link-error", "argv": ["-v", "-s", "a", "d"], "source": "gnu", "fixture": "link-into-folder"}
   ]
 }

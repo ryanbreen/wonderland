@@ -472,6 +472,20 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     };
     if data.is_empty() {
         s.detail(&[NO_PATCH])?;
+        // Nothing to change in FILE, and -o still gets its text.
+        if let (Some(out), Some(file)) = (output, file.as_ref().filter(|file| file.is_file())) {
+            let text = fs::read(file).map_err(|e| os_reason("open file", file.as_ref(), &e))?;
+            let verb: &[u8] = if s.dry { b"checking" } else { b"patching" };
+            let name = s.quoted(file);
+            let from = [b" (read from ", &name[..], b")"].concat();
+            s.progress(&[verb, b" file ", &s.quoted(out), &from])?;
+            if out == "-" {
+                bu_diag::stdout(|out| out.write_all(&text))
+                    .map_err(|e| bu_diag::write_reason(&e).map_or(e, write_failed))?;
+            } else if !s.dry && !same_file(file, out.as_ref()) {
+                write_output(out.as_ref(), &text, true).map_err(created(out))?;
+            }
+        }
         return Ok(0);
     }
     let dry = s.dry;

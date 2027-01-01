@@ -189,3 +189,4 @@ normal-is-not-unified	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed
 output-read-from	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
 quotes-as-in-c	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
 dry-output	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+empty-patch-with-output	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1

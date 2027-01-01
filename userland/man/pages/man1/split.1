@@ -41,6 +41,9 @@ other characters there.
 .PP
 With --hex-suffixes=f, x10 comes after x0f. The names of the original go on with other letters
 after a start that has one.
+.SH LIMITS
+\-n l/CHUNKS makes as many files as it names, also where there are more of them than bytes. The
+original can go on to the last name that there is, and then fails.
 .SH EXAMPLE
 Cut a file into pieces of 500 lines: part-00, part-01, and so on.
 .EX

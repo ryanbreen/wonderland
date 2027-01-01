@@ -855,6 +855,9 @@ impl Engine {
                 && src.is_relative()
                 && id(&fs::metadata(tree::parent(dst))?) != id(&fs::metadata(".")?)
             {
+                if matches!(opts.backup, Backup::None) {
+                    self.begin(src, dst, None);
+                }
                 let text = "can make relative symbolic links only in current directory";
                 return Err(said(
                     io::ErrorKind::InvalidInput,

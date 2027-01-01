@@ -791,6 +791,9 @@
     {"id": "missing-file-first", "argv": ["-e", "{p", "-f", "missing", "a"], "source": "gnu", "fixture": "data"},
     {"id": "error-before-empty-file", "argv": ["-e", "s", "-f", "empty", "b"], "source": "gnu", "fixture": "set-id"},
     {"id": "in-place-set-id", "argv": ["-i", "s/a/b/", "prog"], "source": "gnu", "fixture": "set-id", "tree": ["prog"]},
-    {"id": "posix-reference", "argv": ["--posix", "s/l/[\\1]/", "a"], "source": "gnu", "fixture": "data"}
+    {"id": "posix-reference", "argv": ["--posix", "s/l/[\\1]/", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "last-line-past-folder", "argv": ["$p", "a", "d", "b"], "source": "gnu", "fixture": "line-folder-line"},
+    {"id": "next-past-folder", "argv": ["n;s/^/>/", "a", "d", "b"], "source": "gnu", "fixture": "line-folder-line"},
+    {"id": "last-line-before-folder", "argv": ["-n", "$=", "a", "b", "d"], "source": "gnu", "fixture": "line-folder-line"}
   ]
 }

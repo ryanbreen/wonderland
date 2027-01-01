@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in 143 of its [156 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in 143 of its [159 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -88,6 +88,8 @@ With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are 
 `--debug` shows the commands as they are written. The original shows them as it reads them: with \\x41 as A, a new line in the new text as itself, and most backslashes of an expression twice. After g it shows the hold space, and here the pattern space.
 
 A script with an error writes nothing. The original has by then made or emptied the files of the w commands before the error. After \$, F names the file of the line here. The original names the next one where the line is the last of its file.
+
+With `-i`, a file with other text loses its set-user-ID and set-group-ID bits. The original keeps them.
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 

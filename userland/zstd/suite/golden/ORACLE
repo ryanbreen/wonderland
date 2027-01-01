@@ -85,3 +85,5 @@ test-pass-through	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed0890
 pass-through-behind	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
 long-zero	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
 long-limits-window	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+list-empty	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+filelist-after-operands	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1

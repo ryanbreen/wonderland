@@ -693,6 +693,7 @@
     {"id": "normal-is-not-unified", "argv": ["-n", "-i", "u"], "source": "gnu", "fixture": "mixed"},
     {"id": "output-read-from", "argv": ["--quoting-style=c", "-o", "o p", "a b", "u"], "source": "gnu", "fixture": "mixed"},
     {"id": "quotes-as-in-c", "argv": ["--quoting-style=locale", "é", "u"], "source": "gnu", "fixture": "mixed", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "dry-output", "argv": ["--dry-run", "-o", "-", "f", "u"], "source": "gnu", "fixture": "mixed"}
+    {"id": "dry-output", "argv": ["--dry-run", "-o", "-", "f", "u"], "source": "gnu", "fixture": "mixed"},
+    {"id": "empty-patch-with-output", "argv": ["-o", "out", "a"], "source": "gnu", "fixture": "copy-alone"}
   ]
 }

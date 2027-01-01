@@ -172,7 +172,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Some(n) if plus || !unsigned.starts_with('+') => n,
                     _ => {
                         let unit = if bytes { "bytes" } else { "lines" };
-                        return diag.error(format!("invalid number of {unit}: ‘{unsigned}’"), 1);
+                        return diag.error(
+                            format!("invalid number of {unit}: {}", bu_quote::locale(unsigned)),
+                            1,
+                        );
                     }
                 };
             }
@@ -207,13 +210,23 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         );
                     }
                 },
-                _ => return diag.error(format!("invalid PID: ‘{}’", text(o.value)), 1),
+                _ => {
+                    return diag.error(
+                        format!("invalid PID: {}", bu_quote::locale(text(o.value))),
+                        1,
+                    )
+                }
             },
             "sleep-interval" => match Numbers::current().plain(&text(o.value)).parse::<f64>() {
                 Ok(n) if n >= 0. => interval = ((n * 1e9) as u64).max(1_000_000),
                 _ => {
-                    return diag
-                        .error(format!("invalid number of seconds: ‘{}’", text(o.value)), 1);
+                    return diag.error(
+                        format!(
+                            "invalid number of seconds: {}",
+                            bu_quote::locale(text(o.value))
+                        ),
+                        1,
+                    );
                 }
             },
             "max-unchanged-stats" => match all_digits(&text(o.value)) {
@@ -221,8 +234,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 None => {
                     return diag.error(
                         format!(
-                            "invalid maximum number of unchanged stats between opens: ‘{}’",
-                            text(o.value)
+                            "invalid maximum number of unchanged stats between opens: {}",
+                            bu_quote::locale(text(o.value))
                         ),
                         1,
                     );

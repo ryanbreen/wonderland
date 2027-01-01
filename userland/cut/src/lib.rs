@@ -61,7 +61,12 @@ fn parse_ranges(list: &str, fields: bool) -> Result<Vec<(usize, usize)>, String>
                     }
                     (dash, from) = (true, at + 1);
                 }
-                _ => return Err(format!("invalid {value} ‘{}’", &list[start + at..])),
+                _ => {
+                    return Err(format!(
+                        "invalid {value} {}",
+                        bu_quote::locale(&list[start + at..])
+                    ))
+                }
             }
         }
         start += part.len() + 1;

@@ -60,19 +60,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage(
             match parsed.operands.as_slice() {
                 [] => "missing operand".to_owned(),
-                [a] => format!(
-                    "missing operand after ‘{}’",
-                    a.to_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| bu_quote::diagnostic(a))
-                ),
-                [_, _, extra, ..] => format!(
-                    "extra operand ‘{}’",
-                    extra
-                        .to_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| bu_quote::diagnostic(extra))
-                ),
+                [a] => format!("missing operand after {}", bu_quote::locale(a)),
+                [_, _, extra, ..] => format!("extra operand {}", bu_quote::locale(extra)),
                 _ => unreachable!(),
             },
             1,

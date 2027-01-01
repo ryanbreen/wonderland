@@ -245,6 +245,9 @@ write in its place, or when it is itself a file whose patch was refused. The exi
 status is then 1. GNU patch 2.8 leaves the file empty. A file whose patch was skipped is
 written to FILE as it was. GNU patch writes nothing of it.
 .PP
+Where \-p leaves nothing of the names in a patch for a file that was named, its rejects keep the whole
+names. GNU patch writes /dev/null in their place.
+.PP
 A file that takes nothing from its patch keeps its mode, also when \-\-merge marks
 every hunk as a conflict. GNU patch 2.8 sets the mode that the patch gives, which
 can let others read a private file.

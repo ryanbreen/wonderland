@@ -154,3 +154,6 @@ missing-file-first	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed089
 error-before-empty-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
 in-place-set-id	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
 posix-reference	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
+last-line-past-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
+next-past-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
+last-line-before-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sed	sed 4.9-2+deb13u1
