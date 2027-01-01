@@ -1193,10 +1193,22 @@ impl Worker {
             }
             slot.alarm = None;
             self.shared.net.begin_turn();
-            let next = match client.deadline() <= now {
-                true => client.expire(&mut self.shared),
-                false => Some(slot.interest),
-            };
+            let limit = client.deadline();
+            if limit > now {
+                let interest = slot.interest;
+                self.settle(index, Some(interest));
+                continue;
+            }
+            let mut next = client.expire(&mut self.shared);
+            // Each time limit that passes ends something, or begins anew. One that did neither
+            // would be due again at once, and so for ever.
+            if next.is_some() && client.deadline() <= limit {
+                let whom = client.link().whom();
+                client.close_exchange();
+                let text = "a time limit passed and ended nothing, closing connection";
+                self.log(Level::Alert, &format!("{text}{whom}"));
+                next = None;
+            }
             self.settle(index, next);
         }
         let is_late = |(token, inner): (&u64, &Inner)| {
@@ -1244,5 +1256,115 @@ impl Worker {
                 self.pause();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::read::{self, Ways};
+    use std::{fs, os::unix::net::UnixStream};
+
+    /// A client whose time passes, and that has that time moved by so much in each turn.
+    struct Sitting {
+        stream: Channel,
+        link: Rc<Link>,
+        deadline: Instant,
+        step: Duration,
+        turns: Rc<Cell<u32>>,
+    }
+    impl Client for Sitting {
+        fn stream(&mut self) -> &mut Channel {
+            &mut self.stream
+        }
+        fn link(&self) -> &Link {
+            &self.link
+        }
+        fn doing(&self) -> Doing {
+            Doing::Waits
+        }
+        fn deadline(&self) -> Instant {
+            self.deadline
+        }
+        fn go(&mut self, _: bool, _: &mut Shared) -> Option<Interest> {
+            Some(Interest::Read)
+        }
+        fn expire(&mut self, _: &mut Shared) -> Option<Interest> {
+            self.turns.set(self.turns.get() + 1);
+            self.deadline += self.step;
+            Some(Interest::Read)
+        }
+        fn close_exchange(&mut self) {}
+    }
+
+    /// A time limit that passes and ends nothing ends the connection, and the log says so.
+    #[test]
+    fn a_time_that_passes_for_nothing() {
+        let folder = std::env::temp_dir().join(format!("teapot-time-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("conf");
+        fs::write(&path, "error_log log; events {}").unwrap();
+        let text = |path: &std::path::Path| path.to_str().unwrap().as_bytes().to_vec();
+        let ways = Ways {
+            path: text(&path),
+            prefix: [text(&folder), b"/".to_vec()].concat(),
+            directives: Vec::new(),
+            error_log: None,
+        };
+        let read = read::configuration(&ways, crate::zone(), (None, None), &|_, _| ());
+        let Ok((config, _)) = read else {
+            panic!("the configuration");
+        };
+        config.logs.open(None).unwrap();
+        let mut worker = Worker::new(Rc::new(config), 0, 0, None, None).unwrap();
+        let day = Duration::from_secs(86400);
+        let turns = [Duration::ZERO, day].map(|step| {
+            let (own, other) = UnixStream::pair().unwrap();
+            let link = Link {
+                number: 1,
+                peer: Cell::new(None),
+                local: None,
+                address: Address::Net(([127, 0, 0, 1], 80).into()),
+                started: Instant::now(),
+                requests: Cell::new(0),
+                pipelined: Cell::new(false),
+                doing: Cell::new(Doing::Waits),
+                left: Cell::new(0),
+                origin: OnceCell::new(),
+                held: Default::default(),
+                is_plain: Cell::new(false),
+                agreed: OnceCell::new(),
+                elsewhere: None,
+                is_early: Cell::new(false),
+                token: Cell::new(0),
+                crews: Rc::clone(&worker.crews),
+                has_change: Arc::default(),
+                is_debugged: false,
+            };
+            let turns = Rc::new(Cell::new(0));
+            let client = Sitting {
+                stream: Channel::new(Stream::Local(own), false),
+                link: Rc::new(link),
+                deadline: Instant::now(),
+                step,
+                turns: Rc::clone(&turns),
+            };
+            worker.open += 1;
+            worker.slots.push(Slot {
+                client: Some(Box::new(client)),
+                ..Slot::default()
+            });
+            worker.settle(worker.slots.len() - 1, Some(Interest::Read));
+            (turns, other)
+        });
+        (0..3).for_each(|_| worker.ring());
+        assert_eq!(turns.map(|(turns, _)| turns.get()), [1, 1]);
+        let is_there = |slot: &Slot| slot.client.is_some();
+        let there: Vec<bool> = worker.slots.iter().map(is_there).collect();
+        assert_eq!(there, [false, true]);
+        worker.flush();
+        let log = fs::read_to_string(folder.join("log")).unwrap();
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(log.matches("a time limit passed").count(), 1, "{log}");
     }
 }

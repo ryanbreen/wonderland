@@ -34,6 +34,7 @@ pub(super) struct Session {
     /// When a client that has its answers has to have said so.
     unsettled: Option<Instant>,
     /// How long a client may take to close a connection of QUIC on which nothing is left to do.
+    /// From when this is set, no other time limit counts, whatever the client still does.
     parting: Option<Instant>,
     /// Whether there is more to do at once, behind the turn of other connections.
     is_busy: bool,
@@ -152,13 +153,15 @@ impl Session {
         if self.is_busy {
             return Some(Instant::now());
         }
+        if self.parting.is_some() {
+            return self.parting.into_iter().chain(self.carrier.wake()).min();
+        }
         let times = |stream: &Stream| [stream.until, stream.x.wake()].into_iter().flatten().min();
         let times = self.streams.iter().filter_map(times);
         // The rest of a head has its time also while an answer waits for the client.
         let limit = self.stuck.into_iter().chain(self.head).min();
         times
             .chain(limit.or(self.idle).or(self.unsettled))
-            .chain(self.parting)
             .chain(self.carrier.wake())
             .chain(self.inquest.as_ref().and_then(Inquest::wake))
             .min()
@@ -234,10 +237,11 @@ impl Session {
             stream.x.go_beside(net, owner);
         }
     }
-    /// Take what other servers have while the client has no room for it.
+    /// Take what other servers have while the client has no room for it, or has had its turn. An
+    /// answer without a body can have one for a cache.
     fn absorb(&mut self) {
         for stream in &mut self.streams {
-            if matches!(stream.work, Work::Answer(_)) {
+            if matches!(stream.work, Work::Answer(_) | Work::Done(_)) {
                 stream.x.absorb();
             }
         }
@@ -497,8 +501,11 @@ impl Connection {
         // A client that takes an answer may say something about it all the while.
         let is_told = event.is_some_and(|is_readable| is_readable || session.stuck.is_some())
             || self.stream.is_over();
-        let is_late = session.stuck.is_some_and(|limit| limit <= Instant::now());
-        if is_late && event.is_none() {
+        let is_past = |limit: Option<Instant>| limit.is_some_and(|limit| limit <= Instant::now());
+        if is_past(session.parting) {
+            return Next::End;
+        }
+        if is_past(session.stuck) && event.is_none() && session.parting.is_none() {
             session.close(Some(&timed_out()));
             self.stream.break_off();
             return Next::Gone;
@@ -594,6 +601,7 @@ impl Connection {
             if left == 0 {
                 // Other connections have their turn.
                 session.is_busy = session.line().is_some();
+                session.absorb();
                 return Next::Wait(Interest::Write);
             }
         }
@@ -912,7 +920,7 @@ impl Connection {
     /// What to wait for where nothing can go out.
     fn rest_streams(&mut self, session: &mut Session, shared: &Shared) -> Next {
         let now = Instant::now();
-        if session.head.is_some() {
+        if session.head.is_some() || session.parting.is_some() {
             return Next::Wait(Interest::Read);
         }
         if !session.is_idle() {
@@ -924,10 +932,8 @@ impl Connection {
             // A browser gives up what it got and did not look at yet once the connection is closed.
             let lingers = !matches!(self.settings.lingering_close, Extent::Off);
             if lingers && session.line().is_some() {
-                let limit = now + self.settings.lingering_timeout;
-                if *session.parting.get_or_insert(limit) > now {
-                    return Next::Wait(Interest::Read);
-                }
+                session.parting = Some(now + self.settings.lingering_timeout);
+                return Next::Wait(Interest::Read);
             }
             return Next::End;
         }
@@ -1010,4 +1016,8 @@ fn the_earlier_time_counts() {
     assert_eq!(session.deadline(), Some(early));
     (session.stuck, session.head) = (Some(early), Some(late));
     assert_eq!(session.deadline(), Some(early));
+    // The time of parting alone counts once it is set.
+    (session.idle, session.unsettled) = (Some(early), Some(early));
+    session.parting = Some(late);
+    assert_eq!(session.deadline(), Some(late));
 }

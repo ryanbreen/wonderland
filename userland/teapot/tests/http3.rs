@@ -175,7 +175,11 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.signal("-TERM", &self.child.id().to_string());
         let _ = self.child.wait();
+        let log = fs::read(self.folder.join("error.log")).unwrap_or_default();
         let _ = fs::remove_dir_all(&self.folder);
+        let log = String::from_utf8_lossy(&log);
+        let is_stuck = log.contains("a time limit passed");
+        assert!(!is_stuck || thread::panicking(), "{log}");
     }
 }
 /// In MORE, ADDRESS stands for the address of the server.
@@ -333,6 +337,76 @@ fn the_last_answer_gets_lost() {
     while mux.turn(Duration::from_secs(1)).is_ok() {
         assert!(begun.elapsed() < Duration::from_secs(5), "no end");
     }
+}
+
+/// Look how many seconds of a processor a worker took.
+fn is_at_rest(worker: &[u8]) {
+    let worker = str::from_utf8(worker).unwrap();
+    let out = Command::new("ps")
+        .args(["-o", "time=", "-p", worker])
+        .output();
+    let out = String::from_utf8(out.unwrap().stdout).unwrap();
+    let parts = out.trim().split(':').map(|part| part.parse::<f64>());
+    let time = parts.fold(0.0, |all, part| 60.0 * all + part.expect("a time"));
+    assert!(time < 0.4, "{time} seconds of a processor");
+}
+/// Once a client has all answers and knows that its connection ends, the end comes in time, and
+/// costs nothing until then, also where the client begins another request and never says more.
+#[test]
+fn a_request_behind_the_last_answer() {
+    let _turn = TURN.lock();
+    let more = "; location /status { stub_status; } keepalive_requests 1; lingering_timeout 1s";
+    let server = Server::new("more", 1, more);
+    let worker = ask(&mut meet(server.address).unwrap(), "/pid", b"").unwrap();
+    let ways = Rc::new(Ways::default());
+    let mut end = connect(server.address, &ways).unwrap();
+    let pump = |end: &mut Endpoint<Line, Client<'static>>, time: u64| {
+        let begun = Instant::now();
+        while begun.elapsed() < Duration::from_millis(time) {
+            end.pump(Duration::from_millis(10)).unwrap();
+        }
+    };
+    let control = end.connection.open_stream(false).unwrap();
+    end.connection.write(control, b"\0\x04\0");
+    let id = end.connection.open_stream(true).unwrap();
+    let request = b"\x01\x14\0\0\xd1\xd7\x50\x08one.test\x51\x04/pid";
+    end.connection.write(id, request);
+    end.connection.finish(id);
+    let mut answer = Vec::new();
+    while end.connection.read(id, &mut answer) != Read::End {
+        end.pump(PATIENCE).unwrap();
+    }
+    pump(&mut end, 300);
+    let id = end.connection.open_stream(true).unwrap();
+    end.connection.write(id, b"\x01");
+    end.pump(Duration::ZERO).unwrap();
+    ways.is_deaf.set(true);
+    pump(&mut end, 3000);
+    is_at_rest(&worker);
+    let status = ask(&mut meet(server.address).unwrap(), "/status", b"").unwrap();
+    let status = String::from_utf8(status).unwrap();
+    assert!(status.starts_with("Active connections: 1 "), "{status}");
+}
+/// A reload that comes when a client has waited nearly as long as it may gives it the time to
+/// close the connection, and costs nothing until then.
+#[test]
+fn a_reload_near_the_end_of_the_wait() {
+    let _turn = TURN.lock();
+    let server = Server::new("near", 1, "; keepalive_timeout 3s; lingering_timeout 3s");
+    let mut mux = meet(server.address).unwrap();
+    let worker = ask(&mut mux, "/pid", b"").unwrap();
+    let begun = Instant::now();
+    let mut until = |time: u64| {
+        while begun.elapsed() < Duration::from_millis(time) {
+            mux.turn(Duration::from_millis(50))?;
+        }
+        io::Result::Ok(())
+    };
+    until(2500).unwrap();
+    server.signal("-HUP", &server.child.id().to_string());
+    until(5000).unwrap();
+    is_at_rest(&worker);
+    assert!(until(8000).is_err(), "no end");
 }
 
 /// The numbers of the configuration count as they stand there.
