@@ -5,13 +5,13 @@
 //!
 //! The lines above are read in order, and what they leave open says where the next line goes.
 use crate::scripts::Script;
+use crate::texts::{find, letter, string_end, takes_marks, Open, Text, LONGEST, PARTS};
 use bu_lines::{interrupted, Columns};
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 /// The most lines above that are read.
 pub(crate) const FARTHEST: usize = 10_000;
-/// How many parts of a line are read between two looks for a Ctrl-C.
-const PARTS: usize = 1024;
 
 /// Words that open a block, that start a statement which does so later, that end a part of a
 /// block and start another, and that close one.
@@ -50,20 +50,22 @@ struct Style {
     kinds: &'static str,
     /// What starts a comment up to the end of the line, one mark after the other.
     remark: &'static str,
-    /// Comments and strings that can have more than one line, with their ends.
-    long: &'static [(&'static str, &'static str)],
+    /// Comments and strings that can have more than one line.
+    texts: &'static [Text],
+    /// Strings that end with their line, unless a backslash is last in that.
     quotes: &'static str,
     has: u16,
     words: Words,
 }
 
 const NO_WORDS: Words = Words("", "", "", "");
-const C_COMMENT: (&str, &str) = ("/*", "*/");
+const C_COMMENT: Text = Text::Comment("/*", "*/");
+const DEEP_COMMENT: Text = Text::Nested("/*", "*/");
 const STYLES: &[Style] = &[
     Style {
         kinds: "javascript typescript javascriptreact typescriptreact",
         remark: "//",
-        long: &[C_COMMENT, ("`", "`")],
+        texts: &[C_COMMENT, Text::Template],
         quotes: "\"'",
         has: GOES_ON | HEADS | CASES | SLASHES | TAGS,
         words: NO_WORDS,
@@ -71,23 +73,60 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "go",
         remark: "//",
-        long: &[C_COMMENT, ("`", "`")],
+        texts: &[C_COMMENT, Text::Raw("`")],
         quotes: "\"'",
         has: FLAT_CASES | WHOLE,
         words: NO_WORDS,
     },
     Style {
-        kinds: "kotlin swift scala dart groovy",
+        kinds: "kotlin scala",
         remark: "//",
-        long: &[C_COMMENT, ("\"\"\"", "\"\"\"")],
+        texts: &[DEEP_COMMENT, Text::Raw("\"\"\"")],
         quotes: "\"",
         has: GOES_ON | HEADS | CASES,
         words: NO_WORDS,
     },
     Style {
-        kinds: "rust zig",
+        kinds: "swift",
         remark: "//",
-        long: &[C_COMMENT],
+        texts: &[DEEP_COMMENT, Text::String("\"\"\""), Text::Hashes],
+        quotes: "\"",
+        has: GOES_ON | HEADS | CASES,
+        words: NO_WORDS,
+    },
+    Style {
+        kinds: "dart",
+        remark: "//",
+        texts: &[DEEP_COMMENT, Text::String("\"\"\""), Text::String("'''")],
+        quotes: "\"'",
+        has: GOES_ON | HEADS | CASES,
+        words: NO_WORDS,
+    },
+    Style {
+        kinds: "groovy",
+        remark: "//",
+        texts: &[
+            C_COMMENT,
+            Text::String("\"\"\""),
+            Text::String("'''"),
+            Text::Between("$/", "/$"),
+        ],
+        quotes: "\"'",
+        has: GOES_ON | HEADS | CASES,
+        words: NO_WORDS,
+    },
+    Style {
+        kinds: "rust",
+        remark: "//",
+        texts: &[DEEP_COMMENT, Text::Hashes, Text::String("\"")],
+        quotes: "",
+        has: GOES_ON,
+        words: NO_WORDS,
+    },
+    Style {
+        kinds: "zig",
+        remark: "//",
+        texts: &[Text::Rest("\\\\")],
         quotes: "\"",
         has: GOES_ON,
         words: NO_WORDS,
@@ -95,7 +134,7 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "css",
         remark: "",
-        long: &[C_COMMENT],
+        texts: &[C_COMMENT],
         quotes: "\"'",
         has: 0,
         words: NO_WORDS,
@@ -103,31 +142,31 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "json jsonc scss less",
         remark: "//",
-        long: &[C_COMMENT],
+        texts: &[C_COMMENT],
         quotes: "\"'",
         has: 0,
         words: NO_WORDS,
     },
     Style {
         kinds: "php",
-        remark: "//",
-        long: &[C_COMMENT],
-        quotes: "\"'",
+        remark: "// #",
+        texts: &[C_COMMENT, Text::String("\""), Text::String("'")],
+        quotes: "",
         has: KEEPS | CASES | HERE,
         words: NO_WORDS,
     },
     Style {
         kinds: "perl",
         remark: "#",
-        long: &[],
-        quotes: "\"'",
+        texts: &[Text::String("\""), Text::String("'"), Text::String("`")],
+        quotes: "",
         has: KEEPS | HERE | SLASHES,
         words: NO_WORDS,
     },
     Style {
         kinds: "sh zsh",
         remark: "#",
-        long: &[("\"", "\""), ("'", "'")],
+        texts: &[Text::String("\""), Text::Raw("'")],
         quotes: "",
         has: SHELL | HERE | WHOLE,
         words: Words(
@@ -140,7 +179,7 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "lua",
         remark: "--",
-        long: &[("--[[", "]]"), ("[[", "]]")],
+        texts: &[Text::Brackets("--"), Text::Brackets("")],
         quotes: "\"'",
         has: WHOLE,
         words: Words(
@@ -153,7 +192,7 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "python",
         remark: "#",
-        long: &[("\"\"\"", "\"\"\""), ("'''", "'''")],
+        texts: &[Text::String("\"\"\""), Text::String("'''")],
         quotes: "\"'",
         has: PYTHON,
         words: NO_WORDS,
@@ -161,7 +200,7 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "awk",
         remark: "#",
-        long: &[],
+        texts: &[],
         quotes: "\"",
         has: HEADS | CASES | SLASHES | LINES | WHOLE,
         words: NO_WORDS,
@@ -169,15 +208,15 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "nginx",
         remark: "#",
-        long: &[],
-        quotes: "\"'",
+        texts: &[Text::String("\""), Text::String("'")],
+        quotes: "",
         has: DEEPER,
         words: NO_WORDS,
     },
     Style {
         kinds: "terraform",
         remark: "# //",
-        long: &[C_COMMENT],
+        texts: &[C_COMMENT],
         quotes: "\"",
         has: HERE,
         words: NO_WORDS,
@@ -185,7 +224,7 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "cmake",
         remark: "#",
-        long: &[("\"", "\""), ("#[[", "]]"), ("[[", "]]"), ("[=[", "]=]")],
+        texts: &[Text::String("\""), Text::Brackets("#"), Text::Brackets("")],
         quotes: "",
         has: COMMANDS,
         words: Words(
@@ -198,8 +237,14 @@ const STYLES: &[Style] = &[
     Style {
         kinds: "sql",
         remark: "--",
-        long: &[C_COMMENT],
-        quotes: "\"'",
+        texts: &[
+            DEEP_COMMENT,
+            Text::Raw("'"),
+            Text::Raw("\""),
+            Text::Raw("`"),
+            Text::Dollars,
+        ],
+        quotes: "",
         has: KEEPS | SQL,
         words: Words(
             "begin then else loop repeat exception",
@@ -214,31 +259,9 @@ fn has_word(words: &str, wanted: &[u8]) -> bool {
     let mut words = words.split_ascii_whitespace();
     words.any(|word| word.as_bytes() == wanted)
 }
-fn letter(b: &u8) -> bool {
-    b.is_ascii_alphanumeric() || *b == b'_' || !b.is_ascii()
-}
 fn word(text: &[u8]) -> &[u8] {
     &text[..text.iter().take_while(|b| letter(b)).count()]
 }
-fn find(text: &[u8], wanted: &[u8]) -> Option<usize> {
-    let mut parts = text.windows(wanted.len());
-    parts.position(|part| part.eq_ignore_ascii_case(wanted))
-}
-/// Where a string or a comment ends whose rest this is, after its mark.
-fn string_end(rest: &[u8], mark: &[u8]) -> Option<usize> {
-    if !b"\"'`/|!,#".contains(&mark[0]) {
-        return find(rest, mark).map(|at| at + mark.len());
-    }
-    let mut at = 0;
-    while at < rest.len() {
-        if rest[at..].starts_with(mark) {
-            return Some(at + mark.len());
-        }
-        at += 1 + usize::from(rest[at] == b'\\');
-    }
-    None
-}
-
 /// Whether a word is alone on a line below the one that is read. The second argument says that
 /// tabs can be in front of it.
 pub(crate) type Below<'a> = &'a dyn Fn(&[u8], bool) -> bool;
@@ -278,8 +301,10 @@ impl Reader {
                 columns,
                 shift,
                 open: Vec::new(),
+                places: HashMap::new(),
                 tag: None,
                 next: 0,
+                quote: None,
                 within: None,
                 code: None,
             }),
@@ -306,7 +331,7 @@ impl Reader {
             Self::Yaml(yaml) => yaml.read(line, was),
             Self::Markup(markup) => markup.read(line),
             Self::Make(make) => make.read(line),
-            Self::Script(script) => script.read(line),
+            Self::Script(script) => script.read(line, below),
         }
     }
     /// How many blanks a line has in front that can change. In YAML a tab is text.
@@ -322,7 +347,7 @@ impl Reader {
             Self::Yaml(yaml) => yaml.text.is_some() || yaml.flow.quote != 0,
             Self::Markup(markup) => match &markup.code {
                 Some(code) => code.in_text(),
-                None => markup.within.is_some(),
+                None => markup.within.is_some() || markup.quote.is_some(),
             },
             Self::Make(_) => false,
             Self::Script(script) => script.in_text(),
@@ -331,19 +356,38 @@ impl Reader {
     /// The indent for a line that comes next, or None if it keeps the one that it has.
     /// `typed` says that the line is new, and `text` what it has so far.
     pub(crate) fn indent(&self, text: &[u8], now: usize, typed: bool) -> Option<usize> {
-        let (text, now) = (text.trim_ascii(), now as isize);
+        let (whole, text, now) = (text, text.trim_ascii(), now as isize);
         let indent = match self {
             Self::Blocks(blocks) if blocks.has(PYTHON) => blocks.python(text, now, typed),
-            Self::Blocks(blocks) => blocks.indent(text),
+            Self::Blocks(blocks) => blocks.indent(text, now, typed),
             Self::Yaml(yaml) if typed => yaml.indent(text, now),
             Self::Yaml(yaml) => yaml.move_to(text, now),
-            Self::Markup(markup) => markup.indent(text),
+            Self::Markup(markup) => markup.indent(text, now, typed),
             // A tab says what a line is, so those that are there keep theirs.
             Self::Make(make) if typed => Some(make.indent(text)),
             Self::Make(_) => None,
-            Self::Script(script) => script.indent(text),
+            Self::Script(script) => script.indent(whole),
         };
         Some(indent?.max(0) as usize)
+    }
+}
+
+/// Where the blocks of each kind are in a list of those that are open, so that the last one of a
+/// kind is known however many there are.
+#[derive(Default)]
+struct Places([Vec<usize>; 6]);
+
+impl Places {
+    fn of(&self, close: u8) -> &Vec<usize> {
+        &self.0[Self::kind(close)]
+    }
+    fn of_mut(&mut self, close: u8) -> &mut Vec<usize> {
+        &mut self.0[Self::kind(close)]
+    }
+    fn kind(close: u8) -> usize {
+        let kinds = b")]}wc";
+        let at = kinds.iter().position(|kind| *kind == close);
+        at.unwrap_or(kinds.len())
     }
 }
 
@@ -405,11 +449,24 @@ pub(crate) struct Blocks {
     shift: isize,
     row: usize,
     frames: Vec<Frame>,
-    /// The end of a comment or a string that goes on, and the column of a comment.
-    inside: Option<(Vec<u8>, Option<isize>)>,
-    /// In a shell: a backslash is one more character of that string, a command in that string
-    /// can take a text, and all of this line was searched for such texts.
-    raw: bool,
+    places: Places,
+    /// A comment or a string that goes on, and the column where a comment like those of C starts,
+    /// as it is and was.
+    inside: Option<(Open, Option<(isize, isize)>)>,
+    /// How far this line has moved.
+    moved: isize,
+    /// What comes in PHP is text, up to <?.
+    outside: bool,
+    /// The second part of s{}{} in Perl comes.
+    again: bool,
+    /// A statement of MySQL ends with a word such as $$.
+    delimited: bool,
+    /// In this line of SQL a backslash takes a ' and a " after it.
+    slashes: [bool; 2],
+    /// The string of SQL that goes on is E'...' of PostgreSQL, where it always does.
+    escaped: bool,
+    /// In a shell: a command in a string can take a text, and all of this line was searched for
+    /// such texts.
     expands: bool,
     searched: bool,
     /// The texts that come next.
@@ -447,8 +504,14 @@ impl Blocks {
             shift,
             row: 0,
             frames: Vec::new(),
+            places: Places::default(),
             inside: None,
-            raw: false,
+            moved: 0,
+            outside: false,
+            again: false,
+            delimited: false,
+            slashes: [false; 2],
+            escaped: false,
             expands: false,
             searched: false,
             here: Vec::new(),
@@ -476,8 +539,12 @@ impl Blocks {
     fn last(&self) -> &Frame {
         self.frames.last().expect("the whole text is a block")
     }
+    fn is(&self, kind: &str) -> bool {
+        self.style.kinds == kind
+    }
     fn open(&mut self, close: u8, hangs: bool, text: isize) {
         let next = self.line + self.shift;
+        self.places.of_mut(close).push(self.frames.len());
         self.frames.push(Frame {
             row: self.row,
             close,
@@ -497,13 +564,15 @@ impl Blocks {
     }
     /// Close the block that ends here, and those that are open in it.
     fn close(&mut self, close: u8) -> bool {
-        let found = self.frames.iter().rposition(|frame| frame.close == close);
-        let Some(at) = found else { return false };
+        let found = self.places.of(close).last();
+        let Some(&at) = found else { return false };
         let condition = self.frames[at].condition;
         if self.frames[at].row != self.row {
             self.line = self.frames[at].base;
         }
-        self.frames.truncate(at);
+        for frame in self.frames.drain(at..) {
+            self.places.of_mut(frame.close).pop();
+        }
         condition
     }
 
@@ -536,7 +605,8 @@ impl Blocks {
                 }
             }
         };
-        self.frames.iter().rev().find(|frame| frame.close == close)
+        let last = self.places.of(close).last();
+        last.map(|at| &self.frames[*at])
     }
 
     /// Whether a line goes on with the statement before it by what it starts with.
@@ -572,13 +642,17 @@ impl Blocks {
         has_word(self.style.words.3, &self.named(word(text)))
     }
 
-    fn indent(&self, text: &[u8]) -> Option<isize> {
+    fn indent(&self, text: &[u8], now: isize, typed: bool) -> Option<isize> {
         if let Some((_, comment)) = &self.inside {
-            return comment
-                .map(|col| col + 1)
-                .filter(|_| text.starts_with(b"*"));
+            // The * that each line of a comment has goes along with it. One that is deeper is
+            // a part of the text.
+            let (col, was) = comment.filter(|_| text.starts_with(b"*"))?;
+            return (typed || now <= was + 1).then_some(col + 1);
         }
-        if !self.here.is_empty() {
+        if !self.here.is_empty() || self.outside {
+            return None;
+        }
+        if now == 0 && self.is("perl") && here_of_line(text).is_some() {
             return None;
         }
         if let Some(frame) = self.closes(text) {
@@ -670,7 +744,7 @@ impl Blocks {
     }
 
     fn in_text(&self) -> bool {
-        !self.here.is_empty() || matches!(self.inside, Some((_, None)))
+        !self.here.is_empty() || self.outside || matches!(self.inside, Some((_, None)))
     }
 
     fn read(&mut self, line: &[u8], was: Option<isize>, below: Below) {
@@ -685,31 +759,95 @@ impl Blocks {
             return;
         }
         let blanks = line.iter().take_while(|b| b" \t".contains(b)).count();
+        let text = &line[blanks..];
         let mut at = blanks;
         self.searched = false;
         self.expands &= self.inside.is_some();
-        if let Some((end, _)) = &self.inside {
-            let found = match self.raw {
-                true => find(line, end).map(|at| at + 1),
-                false => string_end(line, end),
-            };
-            if self.has(SHELL) && !self.raw {
+        if self.has(SQL) && line.contains(&b'\\') {
+            let within = |mark| self.inside.as_ref().is_some_and(|(open, _)| open.is(mark));
+            self.slashes = [b'\'', b'"'].map(|mark| takes_marks(line, mark, within(mark)));
+        } else {
+            self.slashes = [false; 2];
+        }
+        if let Some((mut open, comment)) = self.inside.take() {
+            if self.has(SQL) && !self.escaped {
+                open.set_escapes(self.slashes);
+            }
+            let found = open.end(line);
+            if self.has(SHELL) && open.escapes() {
                 self.search(line, found, below);
             }
             let Some(found) = found else {
+                self.inside = open.goes_on(line).then_some((open, comment));
                 return;
             };
             at = found;
-            self.inside = None;
         } else {
-            let text = &line[blanks..];
-            if text.is_empty() || self.remark(text, true) {
+            if self.is("php") {
+                let first = self.row == 1 && text.starts_with(b"<");
+                self.outside |= first && !text.starts_with(b"<?");
+                if self.outside && find(text, b"<?").is_none() {
+                    return;
+                }
+            }
+            if self.is("perl") {
+                if let Some(here) = here_of_line(line) {
+                    self.here.push(here);
+                    return;
+                }
+            }
+            if text.is_empty() || self.remark(text, true) && !self.leaves(text) {
                 return;
             }
             let indent = self.width(&line[..blanks]);
-            self.start(text, indent, was.unwrap_or(indent));
+            let was = was.unwrap_or(indent);
+            self.moved = indent - was;
+            if self.has(SQL) && word(text).eq_ignore_ascii_case(b"delimiter") {
+                self.delimited = text.contains(&b'$');
+            }
+            self.start(text, indent, was);
         }
         self.scan(line, at, at == blanks, below);
+    }
+    /// Whether a comment of PHP ends with the code.
+    fn leaves(&self, text: &[u8]) -> bool {
+        self.is("php") && find(text, b"?>").is_some()
+    }
+
+    /// The comment or the string that starts at a place in a line, and how long its mark is.
+    fn text(&self, line: &[u8], at: usize, apart: bool) -> Option<(usize, Open)> {
+        let mark = line[at];
+        if self.is("perl") && b"\"'`".contains(&mark) && at > 0 && line[at - 1] == b'$' {
+            // A variable with such a name.
+            return None;
+        }
+        let texts = self.style.texts.iter().filter(|text| match text {
+            Text::Dollars => !self.delimited,
+            Text::Brackets("") => apart || !self.has(COMMANDS),
+            _ => true,
+        });
+        let texts = texts.filter_map(|text| text.start(line, at));
+        if let Some((length, open)) = texts.max_by_key(|(length, _)| *length) {
+            let before = at.checked_sub(1).map(|at| line[at]);
+            if mark == b'\'' && self.has(SHELL) && before == Some(b'$') {
+                return Some((length, Open::mark(b"'", true)));
+            }
+            return Some((length, open));
+        }
+        let quotes = self.style.quotes.as_bytes();
+        quotes.contains(&mark).then(|| (1, Open::short(mark)))
+    }
+    /// Whether a quotation mark without an end in its line starts no string, as that of don't.
+    fn is_stray(&self, line: &[u8], at: usize) -> bool {
+        let before = &line[..at];
+        let letters = before.iter().rev().take_while(|b| letter(b)).take(2);
+        match line[at] {
+            b'"' | b'\'' | b'`' if self.has(DEEPER) => {
+                before.last().is_some_and(|b| !b" \t;{}(".contains(b))
+            }
+            b'"' | b'\'' | b'`' if !self.has(SHELL | COMMANDS | PYTHON) => letters.count() == 2,
+            _ => false,
+        }
     }
 
     /// Look for the texts of a command within a string of the shell, whose end is known. Its
@@ -743,10 +881,12 @@ impl Blocks {
             .remark
             .split_ascii_whitespace()
             .map(str::as_bytes);
-        let long = self.style.long.iter();
-        let mut long = long.filter(|(start, _)| text.starts_with(start.as_bytes()));
         // In a shell and the like # is one only after a blank.
-        marks.any(|mark| text.starts_with(mark) && (apart || mark != b"#")) && long.next().is_none()
+        let starts = marks.any(|mark| text.starts_with(mark) && (apart || mark != b"#"));
+        let mut long = self.style.texts.iter();
+        starts
+            && !(self.is("php") && text.starts_with(b"#["))
+            && !long.any(|long| long.start(text, 0).is_some_and(|(_, open)| open.comment))
     }
 
     /// What the start of a line says.
@@ -804,6 +944,9 @@ impl Blocks {
         let mut parts = 0;
         // Where the last calculation of this line ends.
         let sums = line.windows(2).rposition(|marks| marks == b"))");
+        let in_last = line.trim_ascii_end().ends_with(b" in");
+        // How much is read for patterns that have no end.
+        let mut patience = 100 * LONGEST;
         let text = &line[from..];
         let case = self.is_case(text);
         let level = self.frames.len();
@@ -820,43 +963,71 @@ impl Blocks {
             }
             let rest = &line[at..];
             let apart = at == 0 || b" \t;(".contains(&line[at - 1]);
+            if self.outside {
+                let Some(code) = find(rest, b"<?") else { break };
+                let name = rest[code + 2..].strip_prefix(b"php").map_or(2, |_| 5);
+                (self.outside, self.tail) = (false, b';');
+                at += code + name;
+                continue;
+            }
             if b" \t".contains(&rest[0]) {
                 at += 1;
                 continue;
             }
-            if self.remark(rest, apart) {
-                break;
+            if self.is("php") && rest.starts_with(b"?>") {
+                (self.outside, self.tail) = (true, b'>');
+                at += 2;
+                continue;
             }
-            let long = self.style.long.iter();
-            let long = long.filter(|(start, _)| rest.starts_with(start.as_bytes()));
-            if let Some((start, end)) = long.max_by_key(|(start, _)| start.len()) {
-                let comment = start.starts_with(['/', '#']) || start.starts_with("--");
-                let shell = self.has(SHELL);
-                self.raw = shell && rest[0] == b'\'' && (at == 0 || line[at - 1] != b'$');
-                let found = match self.raw {
-                    true => find(&rest[1..], b"'").map(|at| at + 1),
-                    false => string_end(&rest[start.len()..], end.as_bytes()),
-                };
-                if shell && rest[0] == b'"' {
+            if std::mem::take(&mut self.again) {
+                if let Some(open) = brackets(rest) {
+                    at = self.take_text(line, at + 1, open);
+                    continue;
+                }
+            }
+            let starts = match self.style.kinds {
+                "perl" | "php" => at == 0 || line[at - 1] != b'$',
+                "nginx" => apart || b"{}".contains(&line[at - 1]),
+                _ => apart,
+            };
+            if self.remark(rest, starts) {
+                match find(rest, b"?>").filter(|_| self.is("php")) {
+                    Some(end) => at += end,
+                    None => break,
+                }
+                continue;
+            }
+            if let Some((length, mut open)) = self.text(line, at, apart) {
+                if self.has(SQL) {
+                    let before = line[..at]
+                        .strip_suffix(b"e")
+                        .or(line[..at].strip_suffix(b"E"));
+                    let alone = |before: &[u8]| before.last().is_none_or(|b| !letter(b));
+                    self.escaped = rest[0] == b'\'' && before.is_some_and(alone);
+                    open.set_escapes(if self.escaped {
+                        [true; 2]
+                    } else {
+                        self.slashes
+                    });
+                }
+                let found = open.end(&rest[length..]);
+                if self.has(SHELL) && rest[0] == b'"' {
                     self.search(&rest[1..], found, below);
                 }
+                let comment = open.comment;
                 match found {
-                    Some(end) => at += start.len() + end,
+                    Some(end) => at += length + end,
+                    None if !open.goes_on(line) || self.is_stray(line, at) => at += length,
                     None => {
-                        let col = comment.then(|| self.width(&line[..at]));
-                        self.inside = Some((end.as_bytes().to_vec(), col));
+                        let col = rest.starts_with(b"/*").then(|| self.width(&line[..at]));
+                        let col = col.map(|col| (col, col - self.moved));
+                        self.inside = Some((open, col));
                         at = line.len();
                     }
                 }
                 if !comment {
                     (self.tail, head, first) = (b'"', Head::No, false);
                 }
-                continue;
-            }
-            if let Some(mark) = self.style.quotes.bytes().find(|mark| *mark == rest[0]) {
-                // One without an end is no string.
-                at += string_end(&rest[1..], &[mark]).map_or(1, |end| end + 1);
-                (self.tail, head, first) = (b'"', Head::No, false);
                 continue;
             }
             if matches!(rest, [b'\'', _, b'\'', ..]) {
@@ -872,14 +1043,26 @@ impl Blocks {
             }
             if self.has(SLASHES) && rest[0] == b'/' {
                 let before = line[..at].trim_ascii_end();
-                let words = [&b"case"[..], b"return", b"print"];
+                let last = before
+                    .iter()
+                    .rev()
+                    .take(8)
+                    .take_while(|b| letter(b))
+                    .count();
+                let words = match self.is("perl") {
+                    true => "case return print split grep join if unless and or not push when while until",
+                    false => "case return print",
+                };
                 let starts = b"=(,;:!&|?{}~[\n".contains(&self.tail)
                     || first
-                    || self.tail == b'a' && words.iter().any(|word| before.ends_with(word));
-                if let Some(end) = starts.then(|| pattern_end(&rest[1..])).flatten() {
-                    at += end + 1;
-                    (self.tail, first) = (b'"', false);
-                    continue;
+                    || self.tail == b'a' && has_word(words, &before[before.len() - last..]);
+                if starts && patience > 0 {
+                    if let Some(end) = pattern_end(&rest[1..]) {
+                        at += end + 1;
+                        (self.tail, first) = (b'"', false);
+                        continue;
+                    }
+                    patience = patience.saturating_sub(rest.len());
                 }
             }
             if self.has(HERE) && rest.starts_with(b"<<") {
@@ -895,7 +1078,8 @@ impl Blocks {
                         !sum || here.is_below(below)
                     }),
                     "terraform" => here_of_terraform(&rest[2..]),
-                    _ => here_of_perl(&rest[2..]).filter(|_| apart),
+                    _ => here_of_perl(&rest[2..])
+                        .filter(|_| apart || b"=,.{[!?:&|".contains(&line[at - 1])),
                 };
                 let mark = if long { 3 } else { 2 };
                 at += mark + found.as_ref().map_or(0, |(_, length)| *length);
@@ -965,7 +1149,7 @@ impl Blocks {
             let member = matches!(self.tail, b'.' | b':' | b'$' | b'@') && at > 0 && !apart;
             let key = rest[name.len()..].starts_with(b":");
             if !member && !(key && self.has(WHOLE)) {
-                first = self.name(name, rest, first);
+                first = self.name(name, rest, first, in_last);
             } else {
                 first = false;
             }
@@ -981,6 +1165,7 @@ impl Blocks {
                 b"await" if head == Head::Word => head,
                 _ => Head::No,
             };
+            let before = self.tail;
             self.tail = b'a';
             at += name.len();
             let parts = match name {
@@ -988,7 +1173,26 @@ impl Blocks {
                 b"m" | b"qr" | b"qw" => 1,
                 _ => 0,
             };
-            if parts > 0 && !member && self.style.kinds == "perl" {
+            if self.is("perl") && !member && !b">%&-".contains(&before) {
+                let quotes = matches!(name, b"q" | b"qq" | b"qx");
+                let blanks = line[at..].iter().take_while(|b| b" \t".contains(b)).count();
+                let rest = &line[at + blanks..];
+                // In {y} and y => it is the name of a value.
+                let open = match rest.first() {
+                    _ if !quotes && parts == 0 || name == b"qw" => None,
+                    Some(mark) if quotes && blanks == 0 && b"/|!#\"'~".contains(mark) => {
+                        Some(Open::mark(&[*mark], true))
+                    }
+                    _ => brackets(rest),
+                };
+                if let Some(open) = open {
+                    self.again = parts == 2;
+                    at = self.take_text(line, at + blanks + 1, open);
+                    self.tail = b'"';
+                    continue;
+                }
+            }
+            if parts > 0 && !member && self.is("perl") {
                 if let Some(mark) = line.get(at).filter(|b| b"/|!,#".contains(b)) {
                     at += 1;
                     for _ in 0..parts {
@@ -1007,8 +1211,19 @@ impl Blocks {
         self.end(head == Head::Whole, leads);
     }
 
+    /// Go over a text from after its mark on. Returns where it ends, if it does in this line.
+    fn take_text(&mut self, line: &[u8], from: usize, mut open: Open) -> usize {
+        match open.end(&line[from..]) {
+            Some(end) => from + end,
+            None => {
+                self.inside = Some((open, None));
+                line.len()
+            }
+        }
+    }
+
     /// What a word does. Says whether a command can come after it.
-    fn name(&mut self, name: &[u8], rest: &[u8], first: bool) -> bool {
+    fn name(&mut self, name: &[u8], rest: &[u8], first: bool, in_last: bool) -> bool {
         if self.has(SQL) {
             self.name_of_sql(&name.to_ascii_lowercase(), &rest[name.len()..]);
             return false;
@@ -1022,7 +1237,7 @@ impl Blocks {
         if opens.is_empty() || self.has(SHELL) && !first {
             return false;
         }
-        if self.has(SHELL) && name == b"case" && rest.trim_ascii_end().ends_with(b" in") {
+        if self.has(SHELL) && name == b"case" && in_last {
             self.open(b'c', true, self.line + self.shift);
             return false;
         }
@@ -1174,10 +1389,38 @@ fn here_of_perl(rest: &[u8]) -> Option<(Here, usize)> {
     };
     Some((here, at + length))
 }
+/// A text of Perl that starts with a whole line: perlpod, perlform, and __END__ in perldata.
+fn here_of_line(line: &[u8]) -> Option<Here> {
+    let text = line.trim_ascii_end();
+    let (end, goes_on): (&[u8], _) = match text {
+        [b'=', b, ..] if b.is_ascii_alphabetic() && text != b"=cut" => (b"=cut", true),
+        // Nothing ends it.
+        b"__END__" | b"__DATA__" => (b"\n", false),
+        _ if text.starts_with(b"format ") && text.ends_with(b"=") => (b".", false),
+        _ => return None,
+    };
+    Some(Here {
+        end: end.to_vec(),
+        blanks: b"",
+        goes_on,
+    })
+}
+/// A text of Perl between brackets that starts here.
+fn brackets(rest: &[u8]) -> Option<Open> {
+    let (start, end) = match rest.first()? {
+        b'(' => (b"(", b")"),
+        b'[' => (b"[", b"]"),
+        b'{' => (b"{", b"}"),
+        b'<' => (b"<", b">"),
+        _ => return None,
+    };
+    Some(Open::between(start, end, true))
+}
 /// Terraform's language, Strings and Templates: <<EOF and <<-EOF.
 fn here_of_terraform(rest: &[u8]) -> Option<(Here, usize)> {
     let from = usize::from(rest.starts_with(b"-"));
-    let end = word(&rest[from..]);
+    let name = rest[from..].iter().take_while(|b| letter(b) || **b == b'-');
+    let end = &rest[from..from + name.count()];
     let here = Here {
         end: end.to_vec(),
         blanks: b" \t",
@@ -1481,12 +1724,16 @@ pub(crate) struct Markup {
     loose: bool,
     columns: Columns,
     shift: isize,
-    /// The elements that are open, with the indents of the lines where they start.
+    /// The elements that are open, with the indents of the lines where they start, and where
+    /// those of each name are among them.
     open: Vec<(Vec<u8>, isize)>,
+    places: HashMap<Vec<u8>, Vec<usize>>,
     /// A tag goes on in the next line, whose words go here.
     tag: Option<isize>,
     next: isize,
-    /// The end of a comment, or of an element whose text is another language.
+    /// The mark that ends the value of a word of this tag.
+    quote: Option<u8>,
+    /// The end of a comment, of a CDATA section, or of an element whose text is another language.
     within: Option<&'static [u8]>,
     code: Option<Box<Blocks>>,
 }
@@ -1503,6 +1750,16 @@ fn tag(text: &[u8]) -> Vec<u8> {
 }
 
 impl Markup {
+    fn last(&self, name: &[u8]) -> Option<usize> {
+        self.places.get(name)?.last().copied()
+    }
+    /// Close the elements from a place on.
+    fn close(&mut self, at: usize) {
+        for (name, _) in self.open.drain(at..) {
+            self.places.get_mut(&name).and_then(Vec::pop);
+        }
+    }
+
     fn read(&mut self, line: &[u8]) {
         let blanks = line.iter().take_while(|b| b" \t".contains(b)).count();
         let indent = self.columns.width(&line[..blanks]) as isize;
@@ -1512,6 +1769,9 @@ impl Markup {
         }
         let mut depth = self.open.len();
         let mut level = None;
+        // The blanks of a line that starts in a comment are no indent.
+        let within = matches!(self.within, Some(b"-->" | b"]]>"));
+        let indent = if within { self.next } else { indent };
         if let Some(end) = self.within {
             let Some(found) = find(line, end) else {
                 if let Some(code) = &mut self.code {
@@ -1521,9 +1781,16 @@ impl Markup {
             };
             at = found;
             (self.within, self.code) = (None, None);
-            if end == b"-->" {
-                at += 3;
+            if end.ends_with(b">") {
+                at += end.len();
             }
+        }
+        if let Some(mark) = self.quote {
+            let Some(end) = line.iter().position(|b| *b == mark) else {
+                return;
+            };
+            at = end + 1;
+            self.quote = None;
         }
         let mut goes_on = self.tag.take().is_some();
         let start = goes_on
@@ -1535,6 +1802,8 @@ impl Markup {
         // Where the words of the last tag start, if they do in this line.
         let mut words = None;
         let mut parts = 0;
+        // Where the next end of a text is, for which the line is read once.
+        let mut ahead: Option<(&[u8], usize)> = None;
         while at < line.len() {
             parts += 1;
             if parts % PARTS == 0 && interrupted() {
@@ -1544,7 +1813,10 @@ impl Markup {
                 // The words of a tag, up to its end.
                 match line[at] {
                     mark @ (b'"' | b'\'') => {
-                        at += string_end(&line[at + 1..], &[mark]).map_or(line.len(), |end| end + 1)
+                        let end = line[at + 1..].iter().position(|b| *b == mark);
+                        let value = line[..at].trim_ascii_end().ends_with(b"=");
+                        self.quote = Some(mark).filter(|_| value && end.is_none());
+                        at += end.map_or(line.len(), |end| end + 2);
                     }
                     b'>' => {
                         goes_on = false;
@@ -1554,7 +1826,7 @@ impl Markup {
                             alone || self.loose && has_word(ALONE, name)
                         };
                         if self.open.last().is_some_and(ends) {
-                            self.open.pop();
+                            self.close(self.open.len() - 1);
                             depth = depth.min(self.open.len());
                             continue;
                         }
@@ -1569,7 +1841,11 @@ impl Markup {
                             _ => None,
                         };
                         if let Some((end, kind)) = kind {
-                            if find(&line[at..], end).is_none() {
+                            ahead = match ahead {
+                                Some((other, place)) if other == end && place >= at => ahead,
+                                _ => find(&line[at..], end).map(|place| (end, at + place)),
+                            };
+                            if ahead.is_none() {
                                 self.within = Some(end);
                                 let inner = start + self.shift;
                                 let code = Blocks::new(kind, self.columns, self.shift);
@@ -1586,26 +1862,29 @@ impl Markup {
                 continue;
             }
             let rest = &line[at..];
-            if rest.starts_with(b"<!--") {
-                match find(rest, b"-->") {
-                    Some(end) => at += end + 3,
+            let texts: [(&[u8], &'static [u8]); 2] = [(b"<!--", b"-->"), (b"<![CDATA[", b"]]>")];
+            if let Some((_, end)) = texts.iter().find(|(start, _)| rest.starts_with(start)) {
+                match find(rest, end) {
+                    Some(found) => at += found + 3,
                     None => {
-                        self.within = Some(b"-->");
+                        self.within = Some(end);
                         break;
                     }
                 }
             } else if let Some(name) = rest.strip_prefix(b"</") {
                 let name = tag(name);
-                if let Some(found) = self.open.iter().rposition(|(other, _)| *other == name) {
+                if let Some(found) = self.last(&name) {
                     if found < depth {
                         (depth, level) = (found, Some(self.open[found].1));
                     }
-                    self.open.truncate(found);
+                    self.close(found);
                 }
                 at += find(rest, b">").map_or(rest.len(), |end| end + 1);
             } else if rest[0] == b'<' && rest.get(1).is_some_and(u8::is_ascii_alphabetic) {
                 let name = tag(&rest[1..]);
                 at += 1 + name.len();
+                let places = self.places.entry(name.clone()).or_default();
+                places.push(self.open.len());
                 self.open.push((name, start));
                 goes_on = true;
                 words = Some(line.len() - line[at..].trim_ascii_start().len());
@@ -1626,16 +1905,19 @@ impl Markup {
         };
     }
 
-    fn indent(&self, text: &[u8]) -> Option<isize> {
+    fn indent(&self, text: &[u8], now: isize, typed: bool) -> Option<isize> {
+        let text_of = |end: &[u8]| !end.starts_with(b"</") || end.starts_with(b"</pre");
+        if self.quote.is_some() || self.within.is_some_and(text_of) {
+            return None;
+        }
         if let Some(name) = text.strip_prefix(b"</") {
-            let name = tag(name);
-            let mut open = self.open.iter().rev();
-            if let Some((_, indent)) = open.find(|(other, _)| *other == name) {
-                return Some(*indent);
+            if let Some(found) = self.last(&tag(name)) {
+                return Some(self.open[found].1);
             }
         }
         if self.within.is_some() {
-            return self.code.as_ref().and_then(|code| code.indent(text));
+            let code = self.code.as_ref();
+            return code.and_then(|code| code.indent(text, now, typed));
         }
         Some(self.tag.unwrap_or(self.next))
     }

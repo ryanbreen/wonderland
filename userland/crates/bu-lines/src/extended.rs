@@ -66,10 +66,10 @@ impl Editor {
             .iter()
             .take_while(|b| matches!(b, b' ' | b'\t'))
             .count();
-        let kept = (0..=blanks)
-            .rev()
-            .find(|&at| columns.width(&line[..at]) <= width);
-        let kept = &line[..kept.unwrap_or(0)];
+        let fits = columns
+            .cells_of(&line[..blanks])
+            .take_while(|(_, start, cells)| start + cells <= width);
+        let kept = &line[..fits.count()];
         let from = columns.width(kept);
         [kept, &self.gap(from, width - from)].concat()
     }

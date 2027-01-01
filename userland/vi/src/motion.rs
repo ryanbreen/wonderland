@@ -253,20 +253,32 @@ impl Visual {
         let line = self.line(self.pos.row);
         let here = columns.width(&line[..self.pos.col]) + self.past_place();
         // The columns where the cursor can be: each of a tab, and the first of another character.
-        let stops: Vec<usize> = (columns.cells_of(line))
-            .flat_map(|(i, start, cells)| match line[i] {
-                b'\t' => start..start + cells,
-                _ => start..start + cells.min(1),
+        let stops = || {
+            columns.cells_of(line).map(|(i, start, cells)| match line[i] {
+                b'\t' => (start, cells),
+                _ => (start, cells.min(1)),
             })
-            .collect();
+        };
+        let (mut before, mut count) = (0, 0_usize);
+        for (start, cells) in stops() {
+            before += here.saturating_sub(start).min(cells);
+            count = count.saturating_add(cells);
+        }
         let width = columns.width(line);
-        let at = stops.partition_point(|&stop| stop < here) + here.saturating_sub(width);
+        let at = before + here.saturating_sub(width);
         let to = match back {
             true => at.saturating_sub(n),
-            false => at.saturating_add(n).min(stops.len() + MOST_TEXT),
+            false => at.saturating_add(n).min(count.saturating_add(MOST_TEXT)),
         };
-        let past = || width + to - stops.len();
-        let column = stops.get(to).copied().unwrap_or_else(past);
+        let mut left = to;
+        let found = stops().find_map(|(start, cells)| match left < cells {
+            true => Some(start + left),
+            false => {
+                left -= cells;
+                None
+            }
+        });
+        let column = found.unwrap_or(width.saturating_add(left));
         self.go_free(self.pos.row, column)
     }
     pub fn clamp(&self, p: Pos, insert: bool) -> Pos {

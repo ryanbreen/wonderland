@@ -1177,7 +1177,7 @@ impl Visual {
         }
         while end < line.len() && col < to {
             let after = next(line, end);
-            col = columns.width(&line[..after]);
+            col = columns.width_from(&line[end..after], col);
             if col > to && line[end] == b'\t' {
                 // A tab gets narrower, and what comes after it stays.
                 return (end, 0);
@@ -1307,6 +1307,8 @@ impl Visual {
             let given = self.editor.formats(b'v');
             let sentences = self.editor.formats(b'p');
             let mut found = None;
+            // The column of a place in the line, which is read once.
+            let (mut col, mut measured) = (0, 0);
             for (i, b) in line[..p.col].iter().enumerate().skip(item.unwrap_or(text)) {
                 if !blank(b) || i > 0 && blank(&line[i - 1]) {
                     continue;
@@ -1323,7 +1325,9 @@ impl Visual {
                     // A word of one letter goes with the word after it.
                     continue;
                 }
-                let fits = columns.width(&line[..i]) <= limit;
+                col = columns.width_from(&line[measured..i], col);
+                measured = i;
+                let fits = col <= limit;
                 if fits || found.is_none() {
                     found = Some(i);
                 }
@@ -1510,9 +1514,13 @@ impl Visual {
                 // Back to the place before, which can be inside a tab.
                 let columns = self.columns();
                 let wanted = places.back(columns.width(before) - 1);
-                while start > 0 && blank(&line[start - 1]) && columns.width(&line[..start]) > wanted
-                {
-                    start -= 1;
+                let blanks = line[..start].iter().rev().take_while(|b| blank(b)).count();
+                if columns.width(&line[..start]) > wanted {
+                    let near = columns
+                        .cells_of(&line[..start])
+                        .take_while(|(_, col, _)| *col <= wanted);
+                    let near = near.last().map_or(0, |(at, ..)| at);
+                    start = near.max(start - blanks);
                 }
                 fill = wanted.saturating_sub(columns.width(&line[..start]));
             }

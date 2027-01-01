@@ -58,6 +58,9 @@ mod styles;
 mod terminal;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_tests;
+mod texts;
 mod typing;
 mod watch;
 mod windows;

@@ -1,6 +1,8 @@
 //! The indents of Vim script, where the first word of a line says what it is. What these words are
 //! is from Vim's reference manual; where the lines go is from what Debian's Vim was measured to do with samples of our own.
-use bu_lines::Columns;
+use crate::styles::Below;
+use crate::texts::{string_end, PARTS};
+use bu_lines::{interrupted, Columns};
 
 fn blanks(line: &[u8]) -> usize {
     line.iter().take_while(|b| b" \t".contains(b)).count()
@@ -15,12 +17,15 @@ pub(crate) struct Script {
     shift: isize,
     /// The blocks that are open, each with its kind and the indent of its line.
     open: Vec<(Block, isize)>,
+    /// Where those of each kind are among them.
+    places: [Vec<usize>; 6],
     /// Where the next line goes, and the indent of the last one that is not a part of another.
     next: isize,
     line: isize,
     /// The last line ended with an operator, and its statement goes on.
     goes_on: bool,
-    /// The text that an assignment such as =<< END has, and whether blanks can be before its end.
+    /// The text that a command such as let x =<< END, lua << END, or append has, and whether
+    /// blanks can be before its end.
     text: Option<(Vec<u8>, bool)>,
 }
 
@@ -83,6 +88,41 @@ const COMMANDS: [(&str, &str, Does); 32] = [
     ("g", "lobal", Does::Takes),
 ];
 
+/// The commands for other languages, which can have a text in their language after <<, with the
+/// letters that a name can have after those that it needs.
+const LANGUAGES: [(&str, &str); 10] = [
+    ("lua", ""),
+    ("mz", "scheme"),
+    ("pe", "rl"),
+    ("py", "thon"),
+    ("py3", ""),
+    ("python3", ""),
+    ("pyx", ""),
+    ("pythonx", ""),
+    ("rub", "y"),
+    ("tc", "l"),
+];
+/// Those whose text starts in the next line, and ends with a dot.
+const TYPED: [(&str, &str); 3] = [("a", "ppend"), ("i", "nsert"), ("c", "hange")];
+
+/// Whether a command has one of some names.
+fn is_named(name: &[u8], (least, more): (&str, &str)) -> bool {
+    let rest = name.strip_prefix(least.as_bytes());
+    rest.is_some_and(|rest| more.as_bytes().starts_with(rest))
+}
+/// The word that ends a text, and whether blanks can be before it, from what comes after <<.
+/// Without one a dot ends it, if the command can have that.
+fn marker(rest: &[u8], dot: bool) -> Option<(Vec<u8>, bool)> {
+    let mut words = rest.split(|b| b" \t".contains(b));
+    let mut trims = false;
+    let end = words.find(|word| {
+        trims |= *word == b"trim";
+        !matches!(*word, b"" | b"trim" | b"eval")
+    });
+    let end = end.or(dot.then_some(b"."))?;
+    Some((end.to_vec(), trims))
+}
+
 /// What a command does, and where what it has starts.
 fn command(text: &[u8]) -> (Does, usize) {
     let mut at = text.iter().take_while(|b| b" \t:".contains(b)).count();
@@ -116,12 +156,8 @@ fn command(text: &[u8]) -> (Does, usize) {
                 .iter()
                 .any(|end| name.ends_with(end));
         let apart = text.get(after) != Some(&b'=') || text.get(after + 1) == Some(&b'=');
-        let found = COMMANDS.iter().find(|(least, more, _)| {
-            let more = name
-                .strip_prefix(least.as_bytes())
-                .map(|rest| more.as_bytes().starts_with(rest));
-            more == Some(true)
-        });
+        let mut commands = COMMANDS.iter();
+        let found = commands.find(|(least, more, _)| is_named(name, (least, more)));
         return match found {
             _ if maps => (Does::Takes, end),
             Some((.., does)) if apart => (*does, end),
@@ -136,6 +172,7 @@ impl Script {
             columns,
             shift,
             open: Vec::new(),
+            places: Default::default(),
             next: 0,
             line: 0,
             goes_on: false,
@@ -146,31 +183,50 @@ impl Script {
         self.text.is_some()
     }
     fn close(&mut self, block: Block) -> Option<isize> {
-        let at = self.open.iter().rposition(|(other, _)| *other == block)?;
+        let at = *self.places[block as usize].last()?;
         let base = self.open[at].1;
-        self.open.truncate(at);
+        for (other, _) in self.open.drain(at..) {
+            self.places[other as usize].pop();
+        }
         Some(base)
     }
     fn base(&self, block: Block) -> Option<isize> {
-        let mut open = self.open.iter().rev();
-        open.find(|(other, _)| *other == block)
-            .map(|(_, base)| *base)
+        let at = self.places[block as usize].last()?;
+        Some(self.open[*at].1)
+    }
+    fn push(&mut self, block: Block) {
+        self.places[block as usize].push(self.open.len());
+        self.open.push((block, self.line));
+    }
+    /// Whether a line ends the text that is open.
+    fn ends(&self, line: &[u8]) -> bool {
+        self.text.as_ref().is_some_and(|(end, deep)| {
+            let from = if *deep { blanks(line) } else { 0 };
+            line[from..] == end[..]
+        })
     }
 
-    pub(crate) fn read(&mut self, line: &[u8]) {
-        let from = blanks(line);
-        let text = line[from..].trim_ascii_end();
-        if let Some((end, deep)) = &self.text {
-            if text == end && (*deep || from == 0) {
+    pub(crate) fn read(&mut self, line: &[u8], below: Below) {
+        if self.text.is_some() {
+            if self.ends(line) {
                 self.text = None;
             }
             return;
         }
+        let from = blanks(line);
+        let text = line[from..].trim_ascii_end();
         if text.is_empty() || text[0] == b'"' || text[0] == b'#' {
             return;
         }
         let along = text[0] == b'\\';
-        if std::mem::take(&mut self.goes_on) && !along {
+        let goes_on = std::mem::take(&mut self.goes_on);
+        // A name alone in a list is no command.
+        let bracket = self
+            .open
+            .last()
+            .is_some_and(|(block, _)| *block == Block::Bracket);
+        let alone = !along && !goes_on && !bracket;
+        if goes_on && !along {
             self.next = self.line;
         } else if !along {
             self.line = self.columns.width(&line[..from]) as isize;
@@ -181,13 +237,38 @@ impl Script {
         let mut at = usize::from(along);
         // The rest of a command that goes on is no command.
         let mut starts = !along || text[1..].trim_ascii_start().starts_with(b"|");
+        // Measured: what a function takes goes two lines deeper.
+        let takes = command(text).0 == Does::Opens(Block::Function);
+        let calls = text.contains(&b'(');
+        let mut parts = 0;
         while at < text.len() {
+            parts += 1;
+            if parts % PARTS == 0 && interrupted() {
+                return;
+            }
             if std::mem::take(&mut starts) {
                 at += text[at..]
                     .iter()
                     .take_while(|b| b" \t|".contains(b))
                     .count();
                 let (does, end) = command(&text[at..]);
+                let before = text[at..at + end].trim_ascii_end();
+                let before = before.strip_suffix(b"!").unwrap_or(before);
+                let letters = before.iter().rev();
+                let name = letters.take_while(|b| b.is_ascii_alphanumeric()).count();
+                let name = &before[before.len() - name..];
+                let rest = text[at + end..].trim_ascii_start();
+                if let Some(rest) = rest.strip_prefix(b"<<") {
+                    if LANGUAGES.iter().any(|known| is_named(name, *known)) {
+                        self.text = marker(rest, true);
+                        return;
+                    }
+                }
+                let types = alone && rest.is_empty() && below(b".", false);
+                if types && TYPED.iter().any(|known| is_named(name, *known)) {
+                    self.text = Some((b".".to_vec(), false));
+                    return;
+                }
                 match does {
                     Does::Takes => return,
                     _ if along => {}
@@ -201,7 +282,7 @@ impl Script {
                     }
                     // Without parentheses it shows a function.
                     Does::Opens(Block::Function)
-                        if word(&text[at..]).starts_with(b"fu") && !text.contains(&b'(') => {}
+                        if word(&text[at..]).starts_with(b"fu") && !calls => {}
                     Does::Opens(block) => self.opens(block),
                     Does::Parts(_) => self.next = self.line + self.shift,
                     Does::Closes(block) => {
@@ -217,7 +298,9 @@ impl Script {
             let rest = &text[at..];
             at += match rest[0] {
                 b'\'' | b'"' => match rest[1..].iter().position(|b| *b == rest[0]) {
-                    Some(_) if rest[0] == b'"' => string_end(rest),
+                    Some(_) if rest[0] == b'"' => {
+                        string_end(&rest[1..], b"\"").map_or(rest.len(), |end| end + 1)
+                    }
                     Some(end) => end + 2,
                     // A comment starts here.
                     None => break,
@@ -229,9 +312,8 @@ impl Script {
                     1
                 }
                 b'(' | b'[' | b'{' => {
-                    // Measured: what a function takes goes two lines deeper.
-                    let twice = rest[0] == b'(' && command(text).0 == Does::Opens(Block::Function);
-                    self.open.push((Block::Bracket, self.line));
+                    let twice = rest[0] == b'(' && takes;
+                    self.push(Block::Bracket);
                     self.next = self.line + self.shift * if twice { 2 } else { 1 };
                     1
                 }
@@ -244,13 +326,7 @@ impl Script {
                     1
                 }
                 b'=' if rest.starts_with(b"=<<") => {
-                    let words = rest[3..]
-                        .split(|b| *b == b' ')
-                        .filter(|word| !word.is_empty());
-                    let words: Vec<_> = words.collect();
-                    if let Some(end) = words.last() {
-                        self.text = Some((end.to_vec(), words.contains(&&b"trim"[..])));
-                    }
+                    self.text = marker(&rest[3..], false);
                     return;
                 }
                 _ => 1,
@@ -258,14 +334,17 @@ impl Script {
         }
     }
     fn opens(&mut self, block: Block) {
-        self.open.push((block, self.line));
+        self.push(block);
         self.next = self.line + self.shift;
     }
 
+    /// The indent of a line whose blanks can be in front of it. A word that ends a text with
+    /// "trim" goes along with the line of the command.
     pub(crate) fn indent(&self, text: &[u8]) -> Option<isize> {
-        if let Some((end, deep)) = &self.text {
-            return (text == end).then_some(if *deep { self.line } else { 0 });
+        if let Some((_, deep)) = &self.text {
+            return (*deep && self.ends(text)).then_some(self.line);
         }
+        let text = text.trim_ascii();
         if text.starts_with(b"\\") || text.starts_with(b"\"\\ ") {
             return Some(self.line + 3 * self.shift);
         }
@@ -282,13 +361,4 @@ impl Script {
         let more = if self.goes_on { self.shift } else { 0 };
         Some(base.unwrap_or(self.next + more))
     }
-}
-
-/// How long a string is, in which a backslash takes a mark.
-fn string_end(rest: &[u8]) -> usize {
-    let mut at = 1;
-    while at < rest.len() && rest[at] != b'"' {
-        at += 1 + usize::from(rest[at] == b'\\');
-    }
-    (at + 1).min(rest.len())
 }

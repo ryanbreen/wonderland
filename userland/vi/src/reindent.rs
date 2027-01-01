@@ -5,6 +5,7 @@ use crate::edit::{control, word, Result, Text, Visual};
 use crate::motion::{blank, first, Pos};
 use crate::nesting::Nesting;
 use crate::styles::{self, FARTHEST};
+use crate::texts::{Texts, LONGEST};
 use bu_lines::Columns;
 use bu_screen::Key;
 use std::cell::OnceCell;
@@ -94,10 +95,35 @@ impl Visual {
     /// What the lines in front of a line leave open.
     fn reader(&self, row: usize) -> Reader {
         let mut reader = Reader::new(self.rules());
-        for at in Reader::start(row, |at| self.line(at))..row {
-            reader.read(self.line(at), self.lines_below(at));
+        let start = Reader::start(row, |at| self.line(at));
+        let mut texts = self.texts(start);
+        for at in start..row {
+            if bu_lines::interrupted() {
+                break;
+            }
+            let line = match &mut texts {
+                Some(texts) => texts.read(self.line(at)),
+                None => self.line(at).into(),
+            };
+            reader.read(&line, self.lines_below(at));
         }
         reader
+    }
+    /// The texts of a language that goes by the rules of C or Lisp, after the lines in front of
+    /// a line.
+    fn texts(&self, row: usize) -> Option<Texts> {
+        let kind = match self.editor.is_lisp() {
+            true => b"lisp",
+            false => self.editor.value("filetype"),
+        };
+        let mut texts = Texts::new(kind)?;
+        for at in row.saturating_sub(FARTHEST).max(1)..row {
+            if bu_lines::interrupted() {
+                break;
+            }
+            texts.read(self.line(at));
+        }
+        Some(texts)
     }
 
     fn lines_below(&self, row: usize) -> impl Iterator<Item = &[u8]> {
@@ -127,18 +153,24 @@ impl Visual {
     }
 
     /// The rules of the option indentexpr, after the lines in front of a line.
-    fn styled(&self, row: usize) -> Option<styles::Reader> {
+    fn styled(&self, row: usize) -> Result<Option<styles::Reader>> {
         let kind = self.editor.value("indentexpr");
         if kind.is_empty() || self.editor.is_lisp() {
-            return None;
+            return Ok(None);
         }
         let columns = self.rules().columns;
-        let mut reader = styles::Reader::new(kind, columns, self.editor.shift_width())?;
+        let reader = styles::Reader::new(kind, columns, self.editor.shift_width());
+        let Some(mut reader) = reader else {
+            return Ok(None);
+        };
         let below = self.words_below();
         for at in row.saturating_sub(FARTHEST).max(1)..row {
             reader.read(self.line(at), None, &|word, tabs| below(at, word, tabs));
+            if bu_lines::interrupted() {
+                return Err("Interrupted");
+            }
         }
-        Some(reader)
+        Ok(Some(reader))
     }
 
     /// Whether indentexpr has an expression of a script, and not the name of one of the rules
@@ -215,14 +247,20 @@ impl Visual {
     /// Give lines the indent of Lisp. Measured: the first of several keeps the one it has.
     fn reindent_lisp(&mut self, from: usize, to: usize) -> Result<()> {
         let mut lines = Vec::with_capacity(to + 1 - from);
+        let mut texts = self.texts(from);
         for row in from..=to {
             if bu_lines::interrupted() {
                 return Err("Interrupted");
             }
             let line = self.line(row);
             let text = &line[line.iter().take_while(|b| blank(b)).count()..];
+            let within = texts.as_ref().is_some_and(Texts::in_text);
+            if let Some(texts) = &mut texts {
+                texts.read(line);
+            }
             lines.push(Text::from(match text {
                 _ if row == from && from < to => line.to_vec(),
+                _ if within || line.len() > LONGEST => line.to_vec(),
                 [] => Vec::new(),
                 text => {
                     let indent = self.editor.lisp_indent(row, from, &lines);
@@ -246,8 +284,9 @@ impl Visual {
         if self.editor.is_lisp() {
             return self.reindent_lisp(from, to);
         }
-        let mut styled = self.styled(from);
+        let mut styled = self.styled(from)?;
         let mut reader = self.reader(if styled.is_some() { 1 } else { from });
+        let mut texts = self.texts(if styled.is_some() { 1 } else { from });
         let columns = self.columns();
         let below = self.words_below();
         let mut lines = Vec::with_capacity(to + 1 - from);
@@ -266,6 +305,7 @@ impl Visual {
                 Some(reader) => {
                     let was = columns.width(blanks);
                     let new = match reader.indent(text, was, false) {
+                        _ if line.len() > LONGEST => line.to_vec(),
                         _ if text.is_empty() && !reader.in_text() => Vec::new(),
                         Some(indent) if !line.is_empty() => indented(indent),
                         _ => line.to_vec(),
@@ -274,8 +314,19 @@ impl Visual {
                     new
                 }
                 None => {
-                    let new = indented(reader.indent(text, self.lines_below(row)).unwrap_or(0));
-                    reader.read(&new, self.lines_below(row));
+                    let within = texts.as_ref().is_some_and(Texts::in_text);
+                    let new = match within || line.len() > LONGEST {
+                        true => line.to_vec(),
+                        false => {
+                            let indent = reader.indent(text, self.lines_below(row));
+                            indented(indent.unwrap_or(0))
+                        }
+                    };
+                    let code = match &mut texts {
+                        Some(texts) => texts.read(&new),
+                        None => new.as_slice().into(),
+                    };
+                    reader.read(&code, self.lines_below(row));
                     new
                 }
             };
@@ -366,6 +417,10 @@ impl Visual {
     /// Give the line that is typed the indent of C. The cursor stays at its character.
     pub(crate) fn indent_typed(&mut self) -> Result<()> {
         let Pos { row, col } = self.pos;
+        let within = || self.texts(row).is_some_and(|texts| texts.in_text());
+        if self.line(row).len() > LONGEST || !self.indents_own() && within() {
+            return Ok(());
+        }
         let asked = match self.asks_indent() {
             true => {
                 let indent = self.asked_indent(row)?;
@@ -378,7 +433,11 @@ impl Visual {
         let line = self.line(row).to_vec();
         let old = line.iter().take_while(|b| blank(b)).count();
         let text = &line[old..];
-        let indent = match (self.styled(row), text) {
+        let styled = match asked {
+            Some(_) => None,
+            None => self.styled(row)?,
+        };
+        let indent = match (styled, text) {
             _ if asked.is_some() => asked,
             _ if self.editor.is_lisp() => Some(self.editor.lisp_indent(row, 0, &[])),
             (Some(reader), _) => Some(self.own_indent(&reader, text)),
@@ -387,6 +446,9 @@ impl Visual {
             (None, b"") => self.reader(row).indent(b"x", std::iter::empty()),
             _ => self.reader(row).indent(text, self.lines_below(row)),
         };
+        if bu_lines::interrupted() {
+            return Err("Interrupted");
+        }
         let blanks = self.editor.gap(0, indent.unwrap_or(0));
         let start = &mut self.insertion.start;
         if start.row == row {
@@ -447,7 +509,7 @@ impl Visual {
         if self.insertion.own_indent || text.is_empty() || !short && !whole {
             return Ok(false);
         }
-        let Some(reader) = self.styled(row) else {
+        let Some(reader) = self.styled(row)? else {
             return Ok(false);
         };
         let less = &text[..crate::motion::prev(text, text.len())];

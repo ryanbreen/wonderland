@@ -1294,7 +1294,7 @@ fn a_slash_in_another_line_is_no_end_of_a_comment() {
 }
 
 /// What = makes of a text of some type, and what keys make of a new one.
-fn reindented(kind: &str, text: &str) -> String {
+pub(crate) fn reindented(kind: &str, text: &str) -> String {
     let keys = format!(":set sw=4 et inde={kind}\rgg=G");
     let text = edit(text.trim_end().as_bytes(), keys.as_bytes());
     String::from_utf8(text.editor.buffer.bytes()).unwrap()

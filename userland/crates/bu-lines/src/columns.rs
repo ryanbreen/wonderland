@@ -8,13 +8,28 @@ use std::cell::RefCell;
 pub enum Stops {
     /// So many columns apart, and at least one.
     Every(usize),
-    /// Apart by each of these in turn, and from then on by the last one.
-    Apart(&'static [usize]),
+    /// Apart by each distance of a list in turn, and from then on by the last one.
+    Apart(&'static Distances),
+}
+
+#[derive(Debug)]
+pub struct Distances {
+    /// The stop after each of them.
+    stops: Vec<usize>,
+    last: usize,
+    widest: usize,
+}
+impl PartialEq for Distances {
+    /// There is one for each value of an option.
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
 }
 
 thread_local! {
-    /// The lists of distances that an option had so far.
-    static APART: RefCell<Vec<&'static [usize]>> = const { RefCell::new(Vec::new()) };
+    /// The values that an option had so far. Each list stays for good, so that a copy of it is
+    /// as small as a number.
+    static APART: RefCell<Vec<(Vec<u8>, &'static Distances)>> = const { RefCell::new(Vec::new()) };
 }
 
 impl Stops {
@@ -22,62 +37,85 @@ impl Stops {
 
     /// The stops that a value of vartabstop names, if it names any.
     pub(crate) fn named(value: &[u8]) -> Option<Self> {
+        let known = |all: &Vec<(Vec<u8>, &'static Distances)>| {
+            let mut all = all.iter().rev();
+            all.find(|(text, _)| text == value).map(|(_, list)| *list)
+        };
+        if let Some(list) = APART.with_borrow(known) {
+            return Some(Self::Apart(list));
+        }
         let number = |part| std::str::from_utf8(part).ok()?.parse().ok();
         let apart = value.split(|&b| b == b',').map(number);
         let apart: Vec<usize> = apart.collect::<Option<_>>()?;
         if apart.contains(&0) {
             return None;
         }
-        Some(Self::Apart(APART.with_borrow_mut(|known| {
-            match known.iter().find(|list| **list == apart) {
-                Some(list) => list,
-                None => {
-                    // Each list stays for good, so that a copy of it is as small as a number.
-                    known.push(apart.leak());
-                    known[known.len() - 1]
-                }
-            }
-        })))
+        let mut stop: usize = 0;
+        let add = |wide: &usize| {
+            stop = stop.saturating_add(*wide);
+            stop
+        };
+        let list: &'static Distances = Box::leak(Box::new(Distances {
+            stops: apart.iter().map(add).collect(),
+            last: *apart.last()?,
+            widest: *apart.iter().max()?,
+        }));
+        APART.with_borrow_mut(|all| all.push((value.to_vec(), list)));
+        Some(Self::Apart(list))
     }
 
-    /// The stop at a column or before it, and the one after it.
-    fn around(self, col: usize) -> (usize, usize) {
+    /// The stop at a column or before it, and the one after it. `at` is how many stops of a list
+    /// were not after the column that was asked for before this one, from where the look goes on.
+    fn around(self, col: usize, at: &mut usize) -> (usize, usize) {
         let (from, step) = match self {
             Self::Every(step) => (0, step),
-            Self::Apart(list) => {
-                let (mut from, mut step) = (0, 1);
-                for &wide in list {
-                    step = wide;
-                    if col < from + step {
-                        return (from, from + step);
-                    }
-                    from += step;
+            Self::Apart(Distances { stops, last, .. }) => {
+                if *at > 0 && stops[*at - 1] > col {
+                    *at = self.before(col);
                 }
-                (from, step)
+                while stops.get(*at).is_some_and(|stop| *stop <= col) {
+                    *at += 1;
+                }
+                let from = at.checked_sub(1).map_or(0, |before| stops[before]);
+                if let Some(stop) = stops.get(*at) {
+                    return (from, *stop);
+                }
+                (from, *last)
             }
         };
         let step = step.max(1);
         let start = from + (col - from) / step * step;
         (start, start.saturating_add(step))
     }
+    /// How many stops of a list are not after a column.
+    fn before(self, col: usize) -> usize {
+        match self {
+            Self::Every(_) => 0,
+            Self::Apart(list) => list.stops.partition_point(|stop| *stop <= col),
+        }
+    }
+    /// The same for a column alone.
+    fn around_one(self, col: usize) -> (usize, usize) {
+        self.around(col, &mut self.before(col))
+    }
     /// The last stop that is not after a column.
     pub fn back(self, col: usize) -> usize {
-        self.around(col).0
+        self.around_one(col).0
     }
     /// The first stop after a column.
     pub fn after(self, col: usize) -> usize {
-        self.around(col).1
+        self.around_one(col).1
     }
     /// How far apart the stops around a column are.
     pub fn apart(self, col: usize) -> usize {
-        let (start, end) = self.around(col);
+        let (start, end) = self.around_one(col);
         end - start
     }
     /// The most columns that a tab can have.
     pub fn widest(self) -> usize {
         match self {
             Self::Every(step) => step,
-            Self::Apart(list) => list.iter().copied().max().unwrap_or(1),
+            Self::Apart(list) => list.widest,
         }
     }
 }
@@ -90,25 +128,46 @@ pub struct Columns {
     pub list: bool,
 }
 
-impl Columns {
-    pub fn cells(self, unit: Unit, col: usize) -> usize {
+/// The cells of the characters of a line, one after the other.
+pub struct Along {
+    columns: Columns,
+    /// Where a list of stops is read on.
+    at: usize,
+}
+
+impl Along {
+    pub fn cells(&mut self, unit: Unit, col: usize) -> usize {
         match unit {
             Unit::Scalar(' '..='~') => 1,
             _ if coded(unit).is_some() => 4,
-            Unit::Scalar('\t') if !self.list => match self.tabstop {
+            Unit::Scalar('\t') if !self.columns.list => match self.columns.tabstop {
                 Stops::Every(step) => step - col % step,
-                stops => stops.after(col) - col,
+                stops => stops.around(col, &mut self.at).1 - col,
             },
             Unit::Scalar(c) if c.is_ascii_control() => 2,
             Unit::Scalar(c) => crate::width_of(c).max(0) as usize,
             Unit::Invalid(_) => 4,
         }
     }
+}
+
+impl Columns {
+    /// For characters from a column on.
+    pub fn along(self, col: usize) -> Along {
+        Along {
+            columns: self,
+            at: self.tabstop.before(col),
+        }
+    }
+    /// The cells of one character. Those of a line are for [`Along`].
+    pub fn cells(self, unit: Unit, col: usize) -> usize {
+        self.along(col).cells(unit, col)
+    }
     /// Each character's offset, column, and cells.
     pub fn cells_of(self, line: &[u8]) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
-        let mut col: usize = 0;
+        let (mut col, mut along): (usize, _) = (0, self.along(0));
         line.unit_indices().map(move |(i, unit)| {
-            let cells = self.cells(unit, col);
+            let cells = along.cells(unit, col);
             let start = col;
             col = col.saturating_add(cells);
             (i, start, cells)
@@ -131,7 +190,8 @@ impl Columns {
     }
     /// The column after some text that starts at a column.
     pub fn width_from(self, text: &[u8], column: usize) -> usize {
-        let add = |col: usize, u| col.saturating_add(self.cells(u, col));
+        let mut along = self.along(column);
+        let add = |col: usize, u| col.saturating_add(along.cells(u, col));
         text.units().fold(column, add)
     }
     // POSIX vi, display cursor column. Command mode rests on the final cell of a tab.
@@ -144,10 +204,8 @@ impl Columns {
         start.saturating_add(span.saturating_sub(1))
     }
     pub fn at_column(self, line: &[u8], goal: usize) -> usize {
-        let mut col: usize = 0;
-        for (i, unit) in line.unit_indices() {
-            col = col.saturating_add(self.cells(unit, col));
-            if col > goal {
+        for (i, start, cells) in self.cells_of(line) {
+            if start.saturating_add(cells) > goal {
                 return i;
             }
         }
