@@ -142,8 +142,12 @@ fn sound(own: &[u8]) -> Result<()> {
 /// The certificates of one authority, or of any without one.
 fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Result<()> {
     let authority = part.string()?;
+    // Measured: only the key of an authority has to be of a kind that is known.
     if !authority.is_empty() {
         sound(authority)?;
+        if !key::plain(authority) {
+            return Err(Error::Wrong("an authority of an unknown kind"));
+        }
     }
     part.string()?;
     while !part.0.is_empty() {
@@ -475,10 +479,11 @@ mod tests {
         for bad in [b"", &key[..key.len() - 1], &[&key[..], b"\0"].concat()] {
             assert!(!with(KEYS, &entry(bad)));
         }
-        // One of another kind is an entry like any other, and as the key of an authority too.
+        // One of another kind is an entry like any other, but no key of an authority.
         let other = [entry(b"ssh-dss"), entry(b"numbers")].concat();
         assert!(with(KEYS, &[entry(&other), entry(&key)].concat()));
-        assert!(with(CERTIFICATES, &[entry(&other), entry(b"")].concat()));
+        assert!(with(CERTIFICATES, &[entry(&key), entry(b"")].concat()));
+        assert!(!with(CERTIFICATES, &[entry(&other), entry(b"")].concat()));
         let certificates = |kind, data: &[u8]| {
             let mut part = Vec::new();
             part.string(b"");
