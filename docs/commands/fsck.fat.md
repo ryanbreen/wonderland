@@ -123,6 +123,7 @@ A repair keeps text that can still be read, where the reference loses some of it
 - An entry in the place of . or .. moves with its long name, and the directory grows if it has no room.
 - A label mark on a file with text is taken away, and so is a mark on the . or .. entry or a reserved bit that keeps the kernel or the reference from reading a directory.
 - A backup of the boot sector that is none is not used, and neither is one with another layout if no FAT begins where it says. If one begins where the original says, too, a second question comes before the backup takes its place. Without room between the boot sector and the FAT, no backup or information sector is written elsewhere.
+- Where the sizes in the boot sector cannot be right, and the backup of a FAT32 volume is whole, a question offers to put the backup in its place, and the check goes on with it. With `-a` and `-n` the boot sector stays, and the check ends with the error.
 - A volume without the label field of DOS 4 gets none.
 - The answer that sets a new label in place of one with lowercase letters asks for it. The reference's does nothing.
 
@@ -132,15 +133,13 @@ A device that is mounted or in use is checked with `-n` and `-b`, and is not rep
 
 `-n` changes nothing, also together with `-a`. Control characters in names, and a slash in a long one, are shown as \\ooo, and characters that are not seen or that change the direction of the text as \\uxxxx.
 
-Lost clusters become files, also those of a directory whose entry is gone. In a full root directory of FAT12 or FAT16, those that find no place stay as they are, and a line says how many. A FAT32 boot sector whose sizes are damaged is not restored from its backup: the check ends with an error, as that of the reference does. Where the first sectors of both copies of the FAT are damaged, `-F` chooses one.
+Lost clusters become files, also those of a directory whose entry is gone. In a full root directory of FAT12 or FAT16, those that find no place stay as they are, and a line says how many. Where the first sectors of both copies of the FAT are damaged, `-F` chooses one.
 
 A FAT32 volume whose boot sector has a number of entries for a root directory in front of the clusters is refused, because the clusters may not be where they seem to be. The reference goes on, and its repairs can be written over files.
 
 The FAT of an Atari floppy disk has entries of 12 bits, and that of a larger volume has 16, but not always. Where both fit, the files say which: if there is nothing wrong with the other width, it is taken, and if there is much more wrong, and no file of two clusters or more is whole with that other width, the usual one is taken. In between, the check ends with an error and writes nothing, and `--variant=atari12`, `--variant=atari16`, or `-F` has to say it.
 
 Where a full volume has an unreadable directory cluster (`-t`) whose directory cannot be changed either, because files share its clusters, the check ends with an error.
-
-The time for a directory whose clusters hold no entries grows with the square of its length.
 
 Volumes with more than two copies of the FAT, with no reserved sector, or with clusters whose size is no power of two are refused.
 

@@ -233,6 +233,8 @@ pub struct Volume {
     table: Vec<u8>,
     /// The other table, where it differs.
     pub other: Option<Vec<u8>>,
+    /// Grows with each change, for those who remember what they read.
+    pub edits: u64,
 }
 
 impl Volume {
@@ -240,6 +242,14 @@ impl Volume {
     pub fn open(storage: Box<dyn Storage>, variant: Variant) -> Result<Self> {
         let mut boot = [0; 512];
         exact(&*storage, 0, &mut boot)?;
+        Ok(Self::with_boot(&*storage, boot, variant)?(storage))
+    }
+    /// The same with this boot sector, for the storage that the result takes.
+    pub fn with_boot(
+        storage: &dyn Storage,
+        boot: [u8; 512],
+        variant: Variant,
+    ) -> Result<impl FnOnce(Box<dyn Storage>) -> Self> {
         let no = |line: &str| Err(fail(1, line));
         let sector = u32::from(word(&boot, 11));
         let per_cluster = u32::from(boot[13]);
@@ -355,7 +365,7 @@ impl Volume {
         };
         let other_width = fitting.next();
         let atari = matches!(variant, Variant::Atari(_));
-        Ok(Self {
+        Ok(move |storage| Self {
             storage,
             changes: BTreeMap::new(),
             copies: Vec::new(),
@@ -379,6 +389,7 @@ impl Volume {
             count,
             table: Vec::new(),
             other: None,
+            edits: 0,
         })
     }
 
@@ -447,6 +458,7 @@ impl Volume {
         Ok(bytes)
     }
     pub fn write(&mut self, pos: u64, bytes: &[u8]) -> Result<()> {
+        self.edits += 1;
         let mut done = 0;
         while done < bytes.len() {
             let at = pos + done as u64;
@@ -463,6 +475,10 @@ impl Volume {
             done += len;
         }
         Ok(())
+    }
+    /// The disk as it is, without the changes.
+    pub fn storage(&self) -> &dyn Storage {
+        &*self.storage
     }
     /// Change bytes of the boot sector.
     pub fn set_boot(&mut self, pos: usize, bytes: &[u8]) -> Result<()> {
@@ -487,6 +503,7 @@ impl Volume {
     }
     /// Use a table. With `resync`, every table on the disk is written from it.
     pub fn use_table(&mut self, table: Vec<u8>, resync: bool) {
+        self.edits += 1;
         self.table = table;
         if resync {
             self.resync();
@@ -496,6 +513,7 @@ impl Volume {
         self.parts = (0..self.values.bytes().div_ceil(PART)).collect();
     }
     pub fn swap_tables(&mut self) {
+        self.edits += 1;
         if let Some(other) = &mut self.other {
             std::mem::swap(other, &mut self.table);
         }
@@ -545,6 +563,7 @@ impl Volume {
     }
     pub fn set_raw(&mut self, n: u32, value: u32) {
         let at = n as usize * self.width.bits() as usize / 8;
+        self.edits += 1;
         self.values.write(&mut self.table, n, value);
         self.parts.insert(at / PART);
         if self.width == Width::Twelve {
@@ -594,6 +613,7 @@ impl Volume {
         }
         self.storage.claim()?;
         if !self.copies.is_empty() {
+            self.edits += 1;
             let mut bytes = vec![0; self.cluster as usize];
             for (source, to) in std::mem::take(&mut self.copies) {
                 match source {
@@ -628,7 +648,7 @@ impl Volume {
     }
 }
 
-fn exact(storage: &dyn Storage, pos: u64, buf: &mut [u8]) -> Result<()> {
+pub fn exact(storage: &dyn Storage, pos: u64, buf: &mut [u8]) -> Result<()> {
     let len = buf.len();
     match storage.read(pos, buf) {
         Ok(n) if n == len => Ok(()),

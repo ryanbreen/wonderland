@@ -9,6 +9,7 @@ use crate::{
 use bu_opt::{Arg, Parsed, Spec};
 use console::{Console, Quit};
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs::File,
@@ -265,6 +266,8 @@ struct Check<'a> {
     cursor: u32,
     /// The links of chains that a repair cut, as they were.
     cuts: HashMap<u32, Link>,
+    /// The last walk over clusters without entries.
+    empty: RefCell<chain::Empty>,
     /// The sector with the count of free clusters, if the volume has a good one.
     info: Option<u32>,
 }
@@ -335,8 +338,9 @@ fn look(set: Options, disk: Box<dyn Storage>, path: &OsStr, ask: &mut Console) -
         true => Variant::Atari(set.width),
         false => Variant::Standard,
     };
-    let volume = Volume::open(disk, variant)?;
+    let (volume, is_restored) = boot::open(disk, variant, ask)?;
     let mut check = Check::new(set, volume, ask);
+    check.changed = is_restored;
     check.tell_width()?;
     let has_rest = check.boot_sector()?;
     if check.set.boot_only {
@@ -395,6 +399,7 @@ impl<'a> Check<'a> {
             freed: Bits::new(volume.count + 2),
             cursor: 2,
             cuts: HashMap::new(),
+            empty: RefCell::default(),
             info: None,
             set,
             volume,

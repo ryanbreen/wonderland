@@ -160,8 +160,12 @@ or a reserved bit that keeps the kernel or the reference from reading a director
 .IP \(bu 2
 A backup of the boot sector that is none is not used, and neither is one with another
 layout if no FAT begins where it says. If one begins where the original says, too, a
-second question comes before the backup takes its place. Without room between the boot sector and the FAT, no backup or information
-sector is written elsewhere.
+second question comes before the backup takes its place. Without room between the boot
+sector and the FAT, no backup or information sector is written elsewhere.
+.IP \(bu 2
+Where the sizes in the boot sector cannot be right, and the backup of a FAT32 volume is
+whole, a question offers to put the backup in its place, and the check goes on with it.
+With \-a and \-n the boot sector stays, and the check ends with the error.
 .IP \(bu 2
 A volume without the label field of DOS 4 gets none.
 .IP \(bu 2
@@ -177,9 +181,8 @@ direction of the text as \euxxxx.
 .PP
 Lost clusters become files, also those of a directory whose entry is gone. In a full
 root directory of FAT12 or FAT16, those that find no place stay as they are, and a
-line says how many. A FAT32 boot sector whose sizes are damaged is not restored from
-its backup: the check ends with an error, as that of the reference does. Where the
-first sectors of both copies of the FAT are damaged, \-F chooses one.
+line says how many. Where the first sectors of both copies of the FAT are damaged, \-F
+chooses one.
 .PP
 A FAT32 volume whose boot sector has a number of entries for a root directory in front
 of the clusters is refused, because the clusters may not be where they seem to be. The
@@ -194,9 +197,6 @@ to say it.
 .PP
 Where a full volume has an unreadable directory cluster (\-t) whose directory cannot be
 changed either, because files share its clusters, the check ends with an error.
-.PP
-The time for a directory whose clusters hold no entries grows with the square of its
-length.
 .PP
 Volumes with more than two copies of the FAT, with no reserved sector, or with clusters
 whose size is no power of two are refused.
