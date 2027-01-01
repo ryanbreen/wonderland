@@ -32,7 +32,7 @@ A login that has no subordinate user and group IDs gets a range of each, as [use
   Accept user and group names that new accounts do not get otherwise, and say that the option is deprecated. A name still cannot be empty, longer than 255 bytes, . or .., start with `-` or +, or hold a comma, a slash, or a control character, all of which the original takes.
 
 - **`-R`**, **`--root DIR`**\
-  Select an offline account tree owned by the caller. `ENCRYPT_METHOD` in the `/etc/login.defs` of DIR chooses the method of the passwords, and SHA512 is the default there.
+  Select an offline account tree owned by the caller. `ENCRYPT_METHOD` in the `/etc/login.defs` of DIR chooses the method of the passwords, and SHA512 is the default there. An installation of Breenix in DIR gets yescrypt only if it has the program for it, which [passwd(5)](passwd.5.md) names.
 
 - **`-h`**, **`--help`**\
   Display this summary.

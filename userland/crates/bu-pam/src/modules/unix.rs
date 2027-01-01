@@ -268,7 +268,7 @@ const LONGEST: usize = 511;
 fn hashed(call: &Call, password: &[u8]) -> Result<String, &'static str> {
     let rounds = call.number("rounds=").and_then(|n| u32::try_from(n).ok());
     let sha = |id: u8| {
-        let rounds = rounds.map_or(bu_crypt::DEFAULT_ROUNDS, |rounds| rounds.clamp(1000, 999_999_999));
+        let rounds = rounds.map_or_else(bu_shadow::sha_rounds, |rounds| rounds.clamp(1000, 999_999_999));
         bu_crypt::hash(password, &format!("${id}$rounds={rounds}${}", bu_crypt::salt()?))
     };
     // It is what FreeBSD's passwd takes without a setting, and its crypt(3) has no yescrypt.
@@ -286,7 +286,7 @@ fn hashed(call: &Call, password: &[u8]) -> Result<String, &'static str> {
         return bu_crypt::hash(password, &format!("$2b${cost:02}${}{last}", &salt[..21]));
     }
     if bu_crypt::has_yescrypt() && password.len() <= bu_crypt::LONGEST_YESCRYPT {
-        return bu_crypt::yescrypt(password, rounds.map_or(5, |cost| cost.clamp(1, 11)));
+        return bu_crypt::yescrypt(password, rounds.map_or_else(bu_shadow::yescrypt_cost, |cost| cost.clamp(1, 11)));
     }
     sha(6)
 }

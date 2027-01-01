@@ -48,8 +48,10 @@ an expired password write the method yescrypt ($y$), as on Debian. Where the pro
 there, they say so and write SHA512 ($6$), and on other systems they always do. gpasswd and
 chgpasswd use the method that ENCRYPT_METHOD in /etc/login.defs names, and so do
 chpasswd with \-P and newusers with \-R. chpasswd(8) and chgpasswd(8) have \-c and \-m to
-choose another. SHA_CRYPT_MIN_ROUNDS and SHA_CRYPT_MAX_ROUNDS there count for these
-programs only. A hash of another method stays as it is when another account or another
+choose another. YESCRYPT_COST_FACTOR, SHA_CRYPT_MIN_ROUNDS, and SHA_CRYPT_MAX_ROUNDS there
+set the cost for all of these programs. In another installation, which \-R or \-P names, an account
+gets yescrypt only if the hash can be checked there: on Breenix that needs the program below, and every
+other system has the method itself. A hash of another method stays as it is when another account or another
 field changes.
 .PP
 chfn, chsh, login, newgrp, passwd, sg, su, sudo, sudoedit, sulogin, and vlock

@@ -14,7 +14,7 @@ mod others;
 mod store;
 mod subids;
 use bu_accounts::{self as ac, parse};
-pub use commands::{first_password, renew, store_hash};
+pub use commands::{first_password, renew, sha_rounds, store_hash, yescrypt_cost};
 use failure::{denied, Failure, Kind, Result};
 use std::{
     ffi::{OsStr, OsString},
