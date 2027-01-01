@@ -242,7 +242,8 @@ impl Frame {
         };
         let wanted = part.needed(id, across, size);
         if !self.is_along(across) {
-            return wanted;
+            // Those beside it can need more.
+            return wanted.max(self.least(across));
         }
         let rest = self.least(across) - part.least(across);
         self.size(across).max(wanted + rest)
@@ -866,6 +867,25 @@ mod tests {
             }
         }
         assert_eq!(wrong, 0, "of {total} cases");
+    }
+
+    #[test]
+    fn a_window_leaves_those_beside_it_the_room_they_need() {
+        let mut layout = Layout::new(1, 22, 40);
+        for (id, across) in [(1, false), (2, true), (3, false)] {
+            let (after, equal, size, least) = (true, true, None, [1, 1]);
+            let how = Split {
+                across,
+                after,
+                size,
+                equal,
+                least,
+            };
+            layout.split(id, id + 1, how).unwrap();
+        }
+        // Measured.
+        layout.resize(2, false, 1);
+        assert_eq!([1, 2, 3, 4].map(|id| layout.size(id, false)), [18, 4, 2, 2]);
     }
 
     #[test]
