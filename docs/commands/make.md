@@ -7,7 +7,7 @@ Bring files up to date by the rules of a makefile.
 Compared with **GNU Make 4.4.1**, the version in Debian 13, in all of its [293 test cases](../../userland/make/suite).
 
 > [!NOTE]
-> **What's missing:** Modules that `load` adds, and Guile. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Rules](#rules) · [Variables](#variables) · [Functions](#functions) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
@@ -382,7 +382,7 @@ Each variable of the environment is a variable of the makefile, which can change
 
 ## Limits
 
-- There is no `load`, which adds a compiled module to make, and no Guile: \$(guile ...) does nothing, and .FEATURES names neither. A makefile that asks .FEATURES first goes on.
+- Two things are left out on purpose. There is no `load`: it takes plug-ins that are compiled against the inner C interface of GNU make, and would run other people's C code inside this program. And there is no Guile, which is a whole Scheme interpreter inside make. Debian's standard make has none either, only its package make-guile does. Here \$(guile ...) does nothing, and .FEATURES names neither. A makefile that asks .FEATURES first goes on.
 - `--version` says that this is Wonderland's make. A script that looks for the words "GNU Make" at the start of the first line does not find them. `MAKE_VERSION` is 4.4.1.
 - A random order of `--shuffle` with a number is another one than that of GNU Make with the same number.
 - `-p` lists variables and rules in another order, and has no figures about its own tables. With `-d` and more than one job, a line can come once where GNU Make has it twice.
