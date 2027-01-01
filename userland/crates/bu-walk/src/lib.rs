@@ -52,6 +52,10 @@ pub struct Options {
     /// Only for `tree::walk`: open what the directory above calls a directory without a look
     /// at it first. Enter comes before that. It has no effect with `preserve_root`.
     pub direct: bool,
+    /// Only for `tree::walk`: nothing is changed, so a directory is the one that was opened,
+    /// whatever was there at the look before. An automount point is another one once it is
+    /// open. `Opened` comes after Enter then.
+    pub reads: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

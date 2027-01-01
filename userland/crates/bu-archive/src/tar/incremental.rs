@@ -302,7 +302,8 @@ impl Backup {
                 }
                 continue;
             }
-            let m = match o.source_metadata(&root.base.join(path(name))) {
+            // As in the original, a link with a slash behind it is the link.
+            let m = match o.source_metadata(&root.base.join(path(selection::trim_dir(name)))) {
                 Ok(m) => m,
                 Err(e) => {
                     writer.reject_source(name, "stat", e)?;
@@ -320,28 +321,33 @@ impl Backup {
             }
             let name = selection::trim_dir(name).to_vec();
             let mut walk = ignore::Walk::default();
-            let mut dirs = vec![(name.clone(), name, m, false)];
-            while let Some((name, prior, m, boundary)) = dirs.pop() {
+            let mut dirs = vec![(name.clone(), name, None, false)];
+            while let Some((name, prior, above, boundary)) = dirs.pop() {
                 if boundary || !root.recursive() {
                     headers.push((root, name, None));
                     continue;
                 }
-                let id = identity(&m);
                 walk.parent(&name);
+                #[cfg(test)]
+                way::looked(&name);
                 let spot = way.reach(root, &name);
                 let open = |at: bu_sys::Entry| at.open_read(way.follow, true);
                 let folder = spot.and_then(|spot| {
                     let folder = way.at(&spot, open)?;
-                    bu_walk::verify_directory(&folder, id)?;
-                    Ok(folder)
+                    Ok((Status::from(&folder.metadata()?), folder))
                 });
-                let folder = match folder {
+                let (m, folder) = match folder {
                     Ok(folder) => folder,
                     Err(e) => {
                         writer.reject_source(&name, "open", e)?;
                         continue;
                     }
                 };
+                if o.selection.one_fs && above.is_some_and(|dev| dev != m.st_dev) {
+                    headers.push((root, name, None));
+                    continue;
+                }
+                let id = identity(&m);
                 walk.enter(o, root, &folder, &name, id)?;
                 let tag = root.marker(&o.selection, || folder.try_clone());
                 let old = self
@@ -464,7 +470,7 @@ impl Backup {
                         budget = budget
                             .checked_sub(256 + next.len() + source.len())
                             .ok_or_else(|| bad("incremental metadata limit exceeded"))?;
-                        subdirs.push((next, source, child, cross));
+                        subdirs.push((next, source, Some(m.st_dev), cross));
                         b'D'
                     } else if !cross
                         && o.selection.changed(&child)

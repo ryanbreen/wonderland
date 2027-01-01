@@ -269,7 +269,7 @@ impl<W: Fill> Writer<'_, W> {
             // cpio compares nothing, and only needs the times to set one of them back.
             let source = looks.then(|| file.metadata()).transpose()?;
             let found = source.as_ref().map(Status::from);
-            if self.o.tar && found.is_some_and(|m| (m.st_dev, m.st_ino) != e.id) {
+            if self.o.tar && e.kind() != DIR && found.is_some_and(|m| (m.st_dev, m.st_ino) != e.id) {
                 return Err(bad("source changed before reading"));
             }
             if let Some(source) = found.filter(|_| collect) {
@@ -450,7 +450,7 @@ impl<W: Fill> Writer<'_, W> {
         } else {
             0
         };
-        let m = match self.way.at(&spot, |at| self.o.look(at)) {
+        let mut m = match self.way.at(&spot, |at| self.o.look(at)) {
             // The directory named it a moment ago.
             Err(e)
                 if self.o.tar
@@ -464,7 +464,9 @@ impl<W: Fill> Writer<'_, W> {
             Err(e) => return self.refuse(name, "stat", e),
             Ok(m) => m,
         };
-        let id = (m.st_dev, m.st_ino);
+        #[cfg(test)]
+        way::looked(name);
+        let mut id = (m.st_dev, m.st_ino);
         if Some(id) == self.dest || self.o.volume.is_output(id) {
             if self.o.tar && self.o.warn("ignore-archive", true) {
                 io::stderr().write_all(
@@ -482,7 +484,8 @@ impl<W: Fill> Writer<'_, W> {
         if kind == DIR && self.o.dereference {
             self.walk.check_cycle(id)?;
         }
-        let boundary = selection.one_fs && parent_dev.is_some_and(|dev| dev != m.st_dev);
+        let crosses = |m: &Status| selection.one_fs && parent_dev.is_some_and(|dev| dev != m.st_dev);
+        let mut boundary = crosses(&m);
         if boundary && kind != DIR {
             return self.different_device(name);
         }
@@ -518,6 +521,29 @@ impl<W: Fill> Writer<'_, W> {
         }
         if !self.o.confirm("add", name)? {
             return Ok(());
+        }
+        // An unchanged directory may still contain changed descendants.
+        // With -G or -g, append and update visit the children without
+        // appending directory headers (GNU 1.35 appinc and updinc).
+        let edit_dir = self.o.incremental && self.o.op != b'c' && kind == DIR;
+        let recurse =
+            self.o.tar && (!self.o.incremental || edit_dir) && m.is_dir() && root.recursive();
+        // Open the directory before emitting its header or queuing removal. A tag's directory
+        // need not be readable. What was opened is what goes into the archive, and what may be
+        // removed: an automount point is another directory once it is open.
+        let mut folder = None;
+        if recurse && !boundary {
+            let open = |at: bu_sys::Entry| self.o.metadata.open(at, self.way.follow, true);
+            let opened = match tag {
+                Some(_) => self.way.pin(&spot, None),
+                None => self.way.at(&spot, open),
+            };
+            match opened.and_then(|dir| Ok((Status::from(&dir.metadata()?), dir))) {
+                Ok((found, dir)) => (m, folder) = (found, Some(dir)),
+                Err(e) => return self.reject_source(name, "open", e),
+            }
+            id = (m.st_dev, m.st_ino);
+            boundary = crosses(&m);
         }
         let mut archive_name = name;
         if self.o.tar {
@@ -690,30 +716,6 @@ impl<W: Fill> Writer<'_, W> {
                 },
                 1,
             )?
-        }
-        // An unchanged directory may still contain changed descendants.
-        // With -G or -g, append and update visit the children without
-        // appending directory headers (GNU 1.35 appinc and updinc).
-        let edit_dir = self.o.incremental && self.o.op != b'c' && kind == DIR;
-        let recurse =
-            self.o.tar && (!self.o.incremental || edit_dir) && m.is_dir() && root.recursive();
-        // Open the directory before emitting its header or queuing removal. A tag's directory
-        // need not be readable.
-        let mut folder = None;
-        if recurse && !boundary {
-            // A folder that is removed has to be the one that was looked at.
-            let held = self.o.metadata.remove.then_some(id);
-            let open = |at: bu_sys::Entry| self.o.metadata.open(at, self.way.follow, true);
-            let opened = match tag {
-                Some(_) => self.way.pin(&spot, held),
-                None => self.way.at(&spot, open).and_then(|dir| {
-                    held.map_or(Ok(()), |id| bu_walk::verify_directory(&dir, id)).map(|()| dir)
-                }),
-            };
-            match opened {
-                Ok(dir) => folder = Some(dir),
-                Err(e) => return self.reject_source(name, "open", e),
-            }
         }
         // The time of a folder says only that its entries changed.
         let archived = m.is_dir() && self.previous.holds(&e.name);
@@ -1027,6 +1029,71 @@ fn a_folder_that_was_exchanged_keeps_what_is_outside() -> Result<()> {
                 assert!(kept.is_err(), "{moment} {link}");
                 assert!(dir.join("top/sub/file").exists() && dir.join("moved/file").exists());
             }
+        }
+        Ok(())
+    })();
+    fs::remove_dir_all(&base)?;
+    result
+}
+
+/// Another folder is opened than the one that was looked at, as where a file system is mounted by
+/// the opening. It is in the archive with all that it has, also behind more folders than are open
+/// at once, and with --remove-files it goes.
+#[test]
+fn a_folder_is_the_one_that_was_opened() -> Result<()> {
+    let base = std::env::temp_dir().join(format!("tar-opened-{}", std::process::id()));
+    fs::create_dir(&base)?;
+    let result = (|| {
+        for i in 0..8 {
+            let (incremental, remove) = (i & 1 != 0, i & 2 != 0);
+            let point = if i & 4 != 0 { "top" } else { "top/point" };
+            let dir = base.join(i.to_string());
+            fs::create_dir_all(dir.join(point))?;
+            let mut p = dir.join("other");
+            for level in 0..40 {
+                fs::create_dir(&p)?;
+                fs::write(p.join("a"), format!("first {level:02}"))?;
+                fs::write(p.join("z"), format!("last {level:02}"))?;
+                p.push("d");
+            }
+            let mut o = Options { tar: true, numeric: true, op: b'c', incremental, ..Options::default() };
+            o.metadata.sort = tar::metadata::Sort::Name;
+            o.snapshot = incremental.then(|| dir.join("snapshot"));
+            if remove {
+                o.metadata.remove_files();
+            }
+            let root = o.selection.operand(dir.clone().into(), b"top".to_vec());
+            o.files.push(root);
+            let previous = Default::default();
+            let mut writer = written(&o, &previous);
+            let (dev, ino) = way::id_of(&File::open(dir.join("other"))?)?;
+            let from = dir.clone();
+            way::when_looked_at(point.as_bytes(), move || {
+                fs::rename(from.join(point), from.join("before")).unwrap();
+                fs::rename(from.join("other"), from.join(point)).unwrap();
+            });
+            if incremental {
+                let mut backup = tar::incremental::Backup::begin(&o)?;
+                backup.scan(&o, None, &mut writer)?;
+                backup.commit(&o)?;
+                let known = format!("\0{dev}\0{ino}\0{point}\0").into_bytes();
+                assert!(fs::read(dir.join("snapshot"))?.windows(known.len()).any(|part| part == known));
+            } else {
+                writer.begin(&o.files[0]);
+                while writer.next(&o.files[0])? {}
+            }
+            assert!(dir.join("before").exists() && !dir.join("other").exists());
+            // The exchange changes the folder above.
+            assert!(writer.failure.is_none() && !writer.unread && o.unsteady.get() == (i == 0 || i == 2), "{i}");
+            let archive = writer.out.inner;
+            let holds = |text: String| archive.chunks(512).any(|block| block.starts_with(text.as_bytes()));
+            for level in 0..40 {
+                assert!(holds(format!("first {level:02}")) && holds(format!("last {level:02}")), "{i} {level}");
+            }
+            if remove {
+                o.metadata.remove_sources()?;
+            }
+            assert_eq!(dir.join("top").exists(), !remove);
         }
         Ok(())
     })();

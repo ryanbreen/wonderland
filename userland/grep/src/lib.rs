@@ -512,6 +512,7 @@ impl<W: Write> Run<'_, W> {
         let options = bu_walk::Options {
             follow,
             direct: true,
+            reads: true,
             ..Default::default()
         };
         bu_walk::tree::walk(start, options, false, |path, at, event| {

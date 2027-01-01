@@ -92,7 +92,8 @@ impl Way {
         self.levels.last()?.file.as_ref()
     }
 
-    /// Hold the folder at a spot, which has to be the one with the ID, if there is one.
+    /// Hold the folder at a spot, which has to be the one with the ID, if there is one. What was
+    /// looked at by its name gives no ID: an automount point is another folder once it is open.
     pub fn pin(&self, spot: &Spot, id: Option<Identity>) -> Result<File> {
         let file = self.at(spot, |at| if self.follow { at.pin_directory() } else { at.pin_directory_nofollow() })?;
         id.map_or(Ok(()), |id| verify_directory(&file, id))?;
@@ -175,6 +176,23 @@ impl Way {
         let file = self.pin(&spot, None)?;
         self.push(spot, id_of(&file)?, file, None);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The name of a folder in the archive, and what a test does between the look at it and its
+    /// opening.
+    static LOOKED: std::cell::RefCell<Option<(Vec<u8>, Box<dyn FnOnce()>)>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+pub(super) fn when_looked_at(name: &[u8], act: impl FnOnce() + 'static) {
+    LOOKED.set(Some((name.into(), Box::new(act))));
+}
+#[cfg(test)]
+pub(super) fn looked(name: &[u8]) {
+    if let Some((_, act)) = LOOKED.with_borrow_mut(|act| act.take_if(|(at, _)| at == name)) {
+        act();
     }
 }
 

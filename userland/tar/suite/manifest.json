@@ -1149,6 +1149,7 @@
     {"id": "in-order", "argv": ["-tsf", "-", "d/one", "d/two"], "source": "gnu"},
     {"id": "check-device", "argv": ["--check-device", "-g", "new.snar", "-cvf", "/dev/null", "one"], "source": "gnu", "fixture": "places"},
     {"id": "no-check-device", "argv": ["--no-check-device", "-g", "new.snar", "-cvf", "/dev/null", "one"], "source": "gnu", "fixture": "places"},
+    {"id": "snapshot-link", "argv": ["-g", "new.snar", "-cvf", "/dev/null", "src/"], "source": "gnu", "fixture": "dir-link"},
     {"id": "directories", "argv": ["-xvf", "-", "--no-same-owner", "-C", "one", "left", "-C", "../two", "right", "link"], "source": "gnu", "fixture": "places", "tree": ["one", "two"]},
     {"id": "abbreviated", "argv": ["-tvf", "-", "--strip=1", "--show-tr", "--full-t", "--utc"], "source": "gnu"},
     {"id": "old-archive", "argv": ["-cof", "-", "--mtime=@0", "--owner=0", "--group=0", "--mode=755", "one"], "source": "gnu", "fixture": "places"},

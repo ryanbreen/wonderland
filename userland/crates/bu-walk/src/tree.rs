@@ -1,9 +1,9 @@
 //! A walk through a tree that others can change meanwhile.
 //!
 //! Each file is addressed by its name in its open directory, and a directory counts only if
-//! it is still the one that was looked at. So a link that somebody puts in the place of a
-//! folder does not lead a change to files outside of the tree. Only the few deepest
-//! directories are open.
+//! it is still the one that was looked at, except for a walk that only reads. So a link that
+//! somebody puts in the place of a folder does not lead a change to files outside of the tree.
+//! Only the few deepest directories are open.
 use crate::{
     far::{self, Far},
     Follow, Options,
@@ -23,6 +23,8 @@ use std::{
 
 pub enum Event {
     Enter,
+    /// Only with `reads`: the device and number of the directory that was opened after Enter.
+    Opened(u64, u64),
     /// After Enter, and what is in the directory. As in the original, one that cannot be read
     /// has none, so chown leaves it as it is.
     Leave,
@@ -36,7 +38,7 @@ pub enum Event {
     Unread(io::Error),
 }
 
-/// What the visitor wants. All but `Stop` are alike for anything but Enter.
+/// What the visitor wants. All but `Stop` are alike for anything but Enter and Opened.
 pub enum Next {
     On,
     /// Stay out of the directory. Nothing more comes about it.
@@ -193,12 +195,21 @@ pub fn walk(
                 Next::On => {
                     let itself = |entry| Found::open(entry, false)?.look();
                     let link = links && follow && itself(entry).is_ok_and(|look| look.is_symlink());
-                    let read = open(entry, follow, id, me).and_then(|dir| {
+                    let held = id.filter(|_| !options.reads);
+                    let mut next = Next::On;
+                    let read = open(entry, follow, held, me).and_then(|dir| {
                         // `open` has just put the file there.
                         let file = dir.file.as_ref().ok_or(io::ErrorKind::NotFound)?;
+                        if options.reads && !ancestors.contains(&dir.id) {
+                            next = visit(here, At::Open(file), Event::Opened(dir.id.0, dir.id.1));
+                            if !matches!(next, Next::On) {
+                                return Ok((Vec::new(), dir));
+                            }
+                        }
                         Ok((bu_sys::children(file)?, dir))
                     });
                     match read {
+                        Ok(_) if !matches!(next, Next::On) => next,
                         Ok((_, dir)) if !ancestors.insert(dir.id) => visit(here, at, Event::Cycle),
                         Ok((children, dir)) => {
                             entered = Some(Level {
@@ -376,6 +387,57 @@ fn a_link_in_the_place_of_a_folder_leads_nowhere() -> io::Result<()> {
             // The link itself, which is not left because nothing was read, or all of the folder:
             // two of its directories come twice.
             assert_eq!((seen, unread), [(2, 1), (7, 0)][place], "{moment}");
+        }
+        Ok(())
+    })();
+    fs::remove_dir_all(&root)?;
+    result
+}
+
+/// A walk that only reads takes the folder that it opened, as where a file system is mounted by
+/// the opening, and comes back up to it from more levels than are open at once.
+#[test]
+fn a_walk_that_reads_takes_what_it_opened() -> io::Result<()> {
+    let root = std::env::temp_dir().join(format!("walk-reads-{}", std::process::id()));
+    fs::create_dir(&root)?;
+    let result = (|| {
+        for (follow, direct, place) in
+            [(Follow::Physical, false, ""), (Follow::Physical, true, "d"), (Follow::Logical, false, "d")]
+        {
+            let top = root.join("top");
+            let point = top.join(place);
+            fs::create_dir_all(&point)?;
+            let mut dir = root.join("other");
+            fs::create_dir(&dir)?;
+            let other = fs::metadata(&dir)?;
+            for _ in 0..2 * OPEN {
+                fs::write(dir.join("a"), "")?;
+                fs::write(dir.join("z"), "")?;
+                dir.push("in");
+                fs::create_dir(&dir)?;
+            }
+            let options = Options { follow, direct, reads: true, ..Default::default() };
+            let (mut files, mut opened) = (0, false);
+            walk(&top, options, false, |path, at, event| {
+                match event {
+                    Event::Enter if path == point => {
+                        fs::rename(path, root.join("before")).unwrap();
+                        fs::rename(root.join("other"), path).unwrap();
+                    }
+                    Event::Opened(dev, ino) if path == point => {
+                        let look = at.find(false).and_then(|found| found.look()).unwrap();
+                        assert_eq!((dev, ino), (look.dev, look.ino));
+                        opened = (dev, ino) == (other.dev(), other.ino());
+                    }
+                    Event::Enter | Event::Opened(..) | Event::Leave => (),
+                    Event::Leaf(_) => files += 1,
+                    _ => panic!("{}", path.display()),
+                }
+                Next::On
+            });
+            assert!(opened && files == 4 * OPEN, "{follow:?} {direct} {files}");
+            fs::remove_dir_all(&top)?;
+            fs::remove_dir(root.join("before"))?;
         }
         Ok(())
     })();
