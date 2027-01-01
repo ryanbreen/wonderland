@@ -9,7 +9,7 @@ z.o: %.o: %.c y.c|c\|d ; $(SHOW)
 semi: p\;q r\\\;s ; $(SHOW)
 slash: a\\ b\\\ c ; $(SHOW)
 sign: a\\\#b ; $(SHOW)
-near far c\|d out/b out/c c|d a|b p\;q r\\\;s a\\ b\\\ c a\\\#b c d: ; @echo "made $@"
+near far c\|d out/b out/c c|d a|b p\;q r\\\;s a\\ b\\\ c a\\\#b c d: ; @echo 'made' '$@'
 E
 touch x.c y.c z.c
 for goal in '' all y.o semi slash sign; do echo "== $goal"; make -s $goal 2>&1; done

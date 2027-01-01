@@ -18,8 +18,9 @@ made p;q
 made r\;s
 semi:p;q r\;s::
 == slash
-/bin/sh: 1: Syntax error: Unterminated quoted string
-make: *** [Makefile:11: a\] Error 2
+made a\
+made b\ c
+slash:a\ b\ c::
 == sign
 made a\#b
 sign:a\#b::
