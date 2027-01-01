@@ -401,6 +401,9 @@ pub struct Visual {
     pub(crate) including: bool,
     /// Whether the operator that comes next has a selection.
     pub(crate) choosing: bool,
+    /// Whether the cursor of this selection went past a character that a motion ended on, as it
+    /// does with selection=exclusive.
+    pub(crate) passed: bool,
     /// How many lines the text had then.
     pub(crate) watched_lines: usize,
     /// The last line that was changed before that, as it was.
@@ -721,8 +724,11 @@ impl Visual {
             Err(e) => self.fail(e),
             Ok(()) => {}
         }
-        if self.anchor.is_none() && !self.repeating {
-            self.sized = None;
+        if self.anchor.is_none() {
+            self.passed = false;
+            if !self.repeating {
+                self.sized = None;
+            }
         }
         // A selection can reach the end of its line, past the last character.
         let past = self.inserting || self.takes_end() || self.beyond || kept;

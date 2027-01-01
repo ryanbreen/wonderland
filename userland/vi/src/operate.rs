@@ -123,10 +123,10 @@ impl Visual {
             self.sized = None;
             if self.leaves_end() && self.anchor.is_some() && shape == Shape::Inclusive {
                 // The character that the motion ends on is selected too, if it went forward.
-                self.pos.col = match self.anchor.is_some_and(|(anchor, _)| dest > anchor) {
-                    true => next(self.line(dest.row), dest.col),
-                    false => dest.col,
-                };
+                if self.anchor.is_some_and(|(anchor, _)| dest > anchor) {
+                    self.pos.col = next(self.line(dest.row), dest.col);
+                    self.passed = true;
+                }
             }
             return Ok(());
         };
@@ -846,7 +846,12 @@ impl Visual {
     /// Vim's reference manual, selection: whether a selection is there that can have the end of a
     /// line, as it cannot with "old".
     pub(crate) fn takes_end(&self) -> bool {
-        self.anchor.is_some() && self.editor.value("selection") != b"old"
+        self.anchor.is_some() && !self.keeps_end()
+    }
+
+    /// Whether the line break after a selection is never part of it.
+    pub(crate) fn keeps_end(&self) -> bool {
+        self.editor.value("selection") == b"old"
     }
 
     /// Vim's reference manual, selection: whether the end of a selection is not part of it.
@@ -1254,7 +1259,8 @@ impl Visual {
                         };
                         let from = columns.width(&line[..at]);
                         let blanks = columns.width(&line[..at + old]) - from;
-                        let step = n * self.editor.shift_width();
+                        // Measured: the steps are those of the blanks there, wherever they are.
+                        let step = n * self.editor.shift_stops().apart(blanks);
                         let blanks = if op == b'>' {
                             blanks + step
                         } else {
@@ -1349,9 +1355,20 @@ impl Visual {
                 return Ok(true);
             }
             (b'g', b'h' | b'H' | 8) => {
-                // Measured.
-                self.unselect();
-                return Err("No character");
+                let new = match k {
+                    b'h' => Shape::Inclusive,
+                    b'H' => Shape::Lines,
+                    _ => Shape::Block,
+                };
+                if new == shape {
+                    // Measured.
+                    self.unselect();
+                    return Err("No character");
+                }
+                self.anchor = Some((anchor, new));
+                self.select = Select::Yes;
+                self.show_selecting();
+                return Ok(true);
             }
             (b'g', b'V') => {
                 self.reselects = false;
@@ -1617,7 +1634,7 @@ impl Visual {
         let size = self.size(anchor, Shape::Lines, to_end);
         self.operated = Some(size);
         self.changed_selection(size, Vec::new());
-        let to = match last < self.end() {
+        let to = match last < self.end() && !self.keeps_end() {
             true => Pos::new(last + 1, 0),
             false => Pos::new(last, self.line(last).len()),
         };
@@ -1648,7 +1665,7 @@ impl Visual {
         let line = self.line(end.row);
         if end.col < line.len() {
             Pos::new(end.row, next(line, end.col))
-        } else if end.row < self.end() {
+        } else if end.row < self.end() && !self.keeps_end() {
             Pos::new(end.row + 1, 0)
         } else {
             Pos::new(end.row, line.len())

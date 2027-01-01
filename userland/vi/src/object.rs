@@ -45,10 +45,13 @@ impl Visual {
             let span = self.find_object(p, around, k, n)?;
             return self.apply_object(op, span, around, k);
         };
-        let (from, end) = self.taken(anchor, shape);
         // Part of a line is no part of a paragraph.
-        let fresh = k == b'p' && from.row == end.row && shape != Shape::Lines;
-        if from == end || fresh {
+        let fresh = k == b'p' && anchor.row == self.pos.row && shape != Shape::Lines;
+        if self.pos < anchor && !fresh {
+            return self.object_before(around, k, n);
+        }
+        let (from, end) = self.taken(anchor, shape);
+        if anchor == self.pos || fresh {
             let mut span = self.find_object(self.pos, around, k, n)?;
             if span.from == span.to && matches!(k, b'"' | b'\'' | b'`') {
                 // Nothing is between the quotes, so they are selected.
@@ -56,9 +59,6 @@ impl Visual {
                 span.to.col += 1;
             }
             return self.select(span, shape);
-        }
-        if self.pos < anchor {
-            return Err("A text object extends a selection only at its end");
         }
         if matches!(k, b'"' | b'\'' | b'`') {
             return Err("A quoted string does not extend a selection");
@@ -102,6 +102,136 @@ impl Visual {
         let mut span = self.find_object(start.ok_or(NONE)?, around, k, n)?;
         span.from = from;
         self.select(span, shape)
+    }
+
+    /// Add the text objects before the cursor to a selection whose start it is.
+    fn object_before(&mut self, around: bool, k: u8, n: usize) -> Result<()> {
+        let (anchor, shape) = self.anchor.ok_or(NONE)?;
+        let mut p = self.pos;
+        // What is left of the count at the start of the text is nothing.
+        match k {
+            b'w' | b'W' => {
+                for _ in 0..n {
+                    p = self.word_before(p, around, k == b'W').unwrap_or(p);
+                }
+                if shape == Shape::Lines {
+                    self.anchor = Some((anchor, Shape::Inclusive));
+                }
+            }
+            b's' => {
+                for _ in 0..n {
+                    p = self.sentence_before(p, around).unwrap_or(p);
+                }
+            }
+            b'p' => {
+                for _ in 0..if around { 2 * n } else { n } {
+                    p = self.paragraph_before(p);
+                }
+            }
+            b'"' | b'\'' | b'`' => p = self.quote_before(p, around, k).ok_or(NONE)?,
+            b't' => {
+                let span = self.find_object(p, around, k, n)?;
+                return self.select(span, shape);
+            }
+            _ => {
+                let pair = pair_of(k).ok_or(NONE)?;
+                let open = self.unmatched(p, pair.0, true, n, false);
+                let open = open.or_else(|| self.unmatched(p, pair.0, false, 1, false));
+                let span = self.inside(open.ok_or(NONE)?, around, pair)?;
+                return self.select(span, shape);
+            }
+        }
+        if p == self.pos {
+            return Err(NONE);
+        }
+        self.pos = p;
+        Ok(())
+    }
+
+    /// The start of the lines of one kind, text or blanks, that are before a place.
+    fn paragraph_before(&self, p: Pos) -> Pos {
+        let white = |row: usize| self.line(row).iter().all(blank);
+        let mut row = p.row;
+        if row > 1 && white(row - 1) != white(row) {
+            row -= 1;
+        }
+        while row > 1 && white(row - 1) == white(row) {
+            row -= 1;
+        }
+        Pos::new(row, 0)
+    }
+
+    /// The start of the last quoted text that starts before a place in its line.
+    fn quote_before(&self, p: Pos, around: bool, quote: u8) -> Option<Pos> {
+        let line = self.line(p.row);
+        let (mut at, mut open, mut found) = (0, None, None);
+        while at < p.col {
+            match line[at] {
+                b'\\' => at += 1,
+                b if b == quote => {
+                    (open, found) = match open {
+                        None => (Some(at), Some(at)),
+                        Some(_) => (None, found),
+                    };
+                }
+                _ => (),
+            }
+            at += 1;
+        }
+        let start = Pos::new(p.row, found? + usize::from(!around));
+        (start < p).then_some(start)
+    }
+
+    /// The start of the word or of the blanks before a place, or of both.
+    fn word_before(&self, p: Pos, around: bool, big: bool) -> Option<Pos> {
+        let at = self.step(p, true)?;
+        let start = self.run_start(at, big);
+        if !around {
+            return Some(start);
+        }
+        if self.at_blank(at) || self.empty(at.row) {
+            // Blanks, and the word or the empty line before them.
+            let mut start = start;
+            loop {
+                let Some(at) = self.step(start, true) else {
+                    return Some(start);
+                };
+                start = self.run_start(at, big);
+                if self.empty(at.row) || !self.at_blank(at) {
+                    return Some(start);
+                }
+            }
+        }
+        let blanks = start.col > 0 && self.at_blank(Pos::new(start.row, start.col - 1));
+        Some(match blanks {
+            true => self.run_start(Pos::new(start.row, start.col - 1), big),
+            false => start,
+        })
+    }
+
+    /// The start of the sentence before a place, with the blanks before it if `around`.
+    fn sentence_before(&self, p: Pos, around: bool) -> Option<Pos> {
+        let mut at = self.step(p, true)?;
+        if self.empty(p.row) {
+            // All the empty lines are one sentence.
+            while self.empty(at.row) {
+                at = self.step(at, true)?;
+            }
+            return Some(self.sentence_at(at).0);
+        }
+        let (from, text, _) = self.sentence_at(at);
+        let white = at >= text && !self.empty(at.row);
+        if !around {
+            return Some(if white { text } else { from });
+        }
+        if white {
+            return Some(from);
+        }
+        let mut start = from;
+        while start.col > 0 && blank(&self.line(start.row)[start.col - 1]) {
+            start.col -= 1;
+        }
+        Some(start)
     }
 
     fn select(&mut self, span: Span, shape: Shape) -> Result<()> {

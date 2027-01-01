@@ -290,6 +290,10 @@ impl Visual {
         let back = k == b'b' || keys.0 == b'g';
         let ends = k == b'e';
         let mut p = self.pos;
+        if k == b'e' && !back && self.passed && self.anchor.is_some_and(|(anchor, _)| anchor < p) {
+            // Measured: the character before the cursor is where the selection ends.
+            p.col = prev(self.line(p.row), p.col);
+        }
         // "cw" on a word changes to its end, and leaves the blanks after it.
         if k == b'w' && op == Some(b'c') && !matches!(self.kind(p, big), EMPTY | BLANK) {
             let past = |p: Pos| match self.editor.closed_fold(p.row) {
@@ -354,7 +358,9 @@ impl Visual {
             }
             p = q;
         }
-        Ok((p, if ends { Inclusive } else { Exclusive }))
+        // Measured: a selection goes back to the end of a word, and never past it.
+        let takes = ends && !(back && op.is_none());
+        Ok((p, if takes { Inclusive } else { Exclusive }))
     }
 
     pub fn find_char(
@@ -753,7 +759,9 @@ impl Visual {
                 let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
                 let (line, rows) = (self.line(p.row), self.rows_of(p.row));
                 p.col = rows.at_column(line, goal);
-                let past = self.anchor.is_some() || self.goes_past();
+                // Measured: after $ it stays on the last character.
+                let past = self.goes_past() && goal != usize::MAX;
+                let past = self.anchor.is_some() || past;
                 if past && rows.place(line, line.len()).start <= goal {
                     // A selection takes the end of a shorter line too.
                     p.col = line.len();

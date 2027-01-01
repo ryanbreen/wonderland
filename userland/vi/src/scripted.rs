@@ -115,7 +115,7 @@ impl Visual {
     /// Type the keys of feedkeys(), when the keys that called it are done.
     pub(crate) fn type_waiting(&mut self, out: &mut dyn io::Write) {
         // Those that they call for in their turn come after them.
-        let mut left = 1000;
+        let mut left = self.editor.keys_to_type.len() + 10_000;
         while self.expansion == 0 && !self.editor.keys_to_type.is_empty() && left > 0 {
             left -= 1;
             let feed = self.editor.keys_to_type.remove(0);

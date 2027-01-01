@@ -1,7 +1,7 @@
 //! Select mode: a selection that what is typed takes the place of. Vim's reference manual,
 //! Select-mode, keymodel, and selectmode.
 use crate::edit::{control, Result, Visual, NO_CHARACTER};
-use crate::motion::Shape;
+use crate::motion::{Pos, Shape};
 use bu_screen::Key;
 use std::io;
 
@@ -82,7 +82,15 @@ impl Visual {
                 self.show_selecting();
             }
             Key::Byte(REPLACED) => self.prefix = Some(REPLACED),
-            Key::Backspace | Key::Delete | Key::Byte(8 | 127) => self.command((0, b'd'), out)?,
+            Key::Backspace | Key::Delete | Key::Byte(8 | 127) => {
+                if let Some((anchor, Shape::Lines)) = self.anchor.filter(|_| self.keeps_end()) {
+                    // Measured: the last line stays, without its text.
+                    let (first, last) = (anchor.min(self.pos).row, anchor.max(self.pos).row);
+                    self.anchor = Some((Pos::new(first, 0), Shape::Inclusive));
+                    self.pos = Pos::new(last, self.line(last).len());
+                }
+                self.command((0, b'd'), out)?;
+            }
             Key::Enter | Key::Byte(b' '..=b'~' | 10 | 13 | 0x80..) => {
                 self.replace_with_typed(out)?;
                 // Vim's reference manual, Select-mode-mapping: mappings of insert mode are for it.
