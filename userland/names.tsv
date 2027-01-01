@@ -5,6 +5,8 @@
 # privileged   systems install it set-user-ID or set-group-ID: only with --privileged
 # object-tool  Apple's linker rejects the archives of ar and ranlib, and none of these reads Mach-O files: on macOS,
 #              only with --object-tools
+# system-name  macOS has a command of this name, and ours does not work there. Of locale, a start file of macOS
+#              reads what only its own prints. On macOS, only with --system-names
 link	[	bracket
 link	c++filt	cxxfilt
 link	fdfind	fd
@@ -68,3 +70,18 @@ object-tool	ranlib
 object-tool	readelf
 object-tool	size
 object-tool	strip
+system-name	arp
+system-name	dmesg
+system-name	halt
+system-name	ifconfig
+system-name	iostat
+system-name	ipcs
+system-name	last
+system-name	locale
+system-name	login
+system-name	netstat
+system-name	reboot
+system-name	route
+system-name	shutdown
+system-name	sysctl
+system-name	vipw

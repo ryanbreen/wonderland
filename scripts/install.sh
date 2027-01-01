@@ -1,14 +1,16 @@
 #!/bin/sh
 # Build every command as a program of its own, and copy them all into the new folder DIR:
 #
-#   sh scripts/install.sh [--target TARGET] [--privileged] [--object-tools] [--original-names] [--tests] DIR
+#   sh scripts/install.sh [--target TARGET] [--privileged] [--object-tools] [--system-names] [--original-names]
+#                         [--tests] DIR
 #
 # On Linux the programs are static. Elsewhere they are for the system that this runs on.
 # rustup target add TARGET brings what a static program needs. On a Linux without cc, the build
 # needs the musl target of this machine's own processor too.
 # A command's second name, such as mkfs.ext4 for mkfs-ext4, is a link to its program.
 # The names that systems install set-user-ID or set-group-ID are left out, unless --privileged
-# asks for them, and so are the object tools on macOS, unless --object-tools does.
+# asks for them. On macOS, so are the object tools, unless --object-tools does, and the names that
+# macOS needs for itself, such as sysctl and ifconfig, unless --system-names does.
 # --original-names adds nginx and certbot, as links to teapot and waxseal.
 # --tests adds the folder examples on Linux, with a program that only strace's tests run.
 # It fails if a program names a folder of this machine (build-paths.sh).
@@ -16,13 +18,14 @@
 set -eu
 fail() { echo "install.sh: $*" >&2; exit 1; }
 
-target= privileged= tools= originals= tests= dir=
+target= privileged= tools= system= originals= tests= dir=
 [ "$(uname)" = Linux ] && target=$(uname -m)-unknown-linux-musl
 while [ $# -gt 0 ]; do
     case $1 in
         --target) [ $# -gt 1 ] || fail "--target needs a value"; target=$2; shift ;;
         --privileged) privileged=yes ;;
         --object-tools) tools=yes ;;
+        --system-names) system=yes ;;
         --original-names) originals=yes ;;
         --tests) tests=yes ;;
         -*) fail "unknown option: $1" ;;
@@ -31,7 +34,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "$dir" ] || fail "give the folder for the programs"
-[ "$(uname)" = Darwin ] && [ -z "$target" ] || tools=yes
+[ "$(uname)" = Darwin ] && [ -z "$target" ] || tools=yes system=yes
 mkdir -p "$dir"
 dir=$(cd "$dir" && pwd)
 [ -z "$(ls -A "$dir")" ] || fail "$dir is not empty, and nothing in it is replaced: give a new folder"
@@ -49,6 +52,7 @@ listed() { grep "^$1$tab" userland/names.tsv | cut -f 2-; }
 left=
 [ -n "$privileged" ] || left=$(listed privileged)
 [ -n "$tools" ] || left="$left $(listed object-tool)"
+[ -n "$system" ] || left="$left $(listed system-name)"
 for name in $left; do names=$(echo "$names" | grep -vxF -e "$name"); done
 
 # The folder is named, because CARGO_TARGET_DIR or a configuration of Cargo can set another one, and

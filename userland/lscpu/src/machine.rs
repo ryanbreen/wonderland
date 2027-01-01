@@ -197,6 +197,9 @@ impl Machine {
         };
         match Dir(root.join(CPU)).list("possible") {
             Some(possible) => Ok(Self::sysfs(root, possible, info.unwrap_or_default())),
+            None if cfg!(target_os = "macos") && root == Path::new("/") => {
+                Err("not supported on macOS, where sysctl(8) describes the processors".into())
+            }
             None => Self::plain(
                 info.map_err(|e| failed(root.join("proc/cpuinfo"), &e))?,
                 proc.native(),

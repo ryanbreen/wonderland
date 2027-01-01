@@ -85,6 +85,12 @@ pub fn history(bad: bool, version: &str, argv: impl Iterator<Item = OsString>) -
                 if bad && cfg!(target_os = "freebsd") {
                     return Err(db::cli::fail("FreeBSD keeps no log of failed logins"));
                 }
+                if cfg!(target_os = "macos") {
+                    return Err(db::cli::fail(match bad {
+                        true => "macOS keeps no log of failed logins",
+                        false => "not supported on macOS, where /usr/bin/last shows the logins",
+                    }));
+                }
                 files.push(OsStr::new(match bad {
                     true => db::FAILED,
                     false if Path::new(logins::DATABASE).exists() => logins::DATABASE,
