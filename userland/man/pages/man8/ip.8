@@ -472,8 +472,9 @@ none, or all.
 .B neigh get \fR[proxy] \fBADDRESS dev IFACE
 Show one neighbour, or a proxy, which needs no dev where it was added without one.
 .TP
-.B neigh add\fR|\fBchange\fR|\fBreplace\fR|\fBdel ADDRESS dev IFACE \fR[lladdr LLADDR] [nud STATE] [proxy] [router] [use] [managed] [extern_learn] [protocol PROTO]
-Change a neighbour. A proxy needs no dev, and answers then on every interface.
+.B neigh add\fR|\fBchange\fR|\fBreplace\fR|\fBdel \fR[proxy] \fBADDRESS dev IFACE \fR[lladdr LLADDR] [nud STATE] [router] [use] [managed] [extern_learn] [protocol PROTO]
+Change a neighbour, or a proxy. The word proxy stands right before the address. A
+proxy needs no dev, and answers then on every interface.
 .TP
 .B neigh flush \fR[the words of show]
 Delete the neighbours that show would list, other than the permanent and noarp
@@ -1088,15 +1089,6 @@ every other type, tunnels among them, their other settings, macsec, mptcp, l2tp,
 fou, rules of IPv6 and its routes in another table, rules by tos, uidrange, ipproto, sport, or dport,
 mtu lock and the other metrics of a route, network namespaces, nexthop, netconf, ntable, mroute, addrlabel,
 tcp_metrics, and xfrm.
-.PP
-An older Breenix refuses monitor, rule, and stats, the src, the mtu, and the table of a route, the lifetime of an
-IPv4 address, IPv6 addresses on lo, and proxies too.
-The kernel of a still older one has no netlink, so there ip reads proc(5) tables
-and interface requests. It shows addresses, links, routes, and IPv4 neighbors,
-sets a link up or down or its MTU, adds and deletes IPv4 routes with via, dev, and
-metric, and deletes IPv4 neighbors. Any other change, route get, and save fail with
-"RTNETLINK answers: Operation not supported" and status 2. Those tables don't hold
-IPv6 neighbors, or how long an address lasts, and ip leaves those out.
 .PP
 macOS has neither, so a live read or change there fails with "network
 configuration is not supported on this host".

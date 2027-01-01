@@ -157,13 +157,13 @@ A name server has two seconds for each address, and ten in a minute for all of t
 
 The working directory, the root, or the program of a process can be on a file system that another one covers, or that was detached, as umount `-l` does. lsof knows it by the number of its mount then. A server that keeps that back too has up to 2 seconds for each of these files, and with `-O` as long as it takes. Where there can be such a server, a child process does the work, so that lsof itself ends when a question to a FUSE server stays without an answer. The child ends with that server.
 
-Where the kernel does not tell the file that a UNIX domain socket is bound to, as on an older Breenix, a name finds every server that was bound to it.
+Where the kernel does not tell the file that a UNIX domain socket is bound to, a name finds every server that was bound to it.
 
 The letters c, f, and n of `-f` and +f, for addresses and counts in the kernel that it does not tell, are refused. So are +M, as the port mapper is never asked, and a file after +m, as the system gives the device numbers. A descriptor of `O_PATH` has no access mode. With `-r` and a count every listing is printed. A name that a UNIX domain socket is bound to is shown whole, spaces included, and a byte outside ASCII as it is.
 
 ## Where it works
 
-On macOS and FreeBSD the addresses of a socket are known for IPv4 only, and `-e` is refused. FILE-FLAG has the access alone there, and +m prints nothing. A file that was replaced since a process opened it is not taken for the new one of its path, and one that cannot be checked, as with the programs of other users, has no device or inode. There `-E` shows the other ends of IPv4 sockets, and on FreeBSD those of pipes. On an older Breenix it does not show those of UNIX domain sockets.
+On macOS and FreeBSD the addresses of a socket are known for IPv4 only, and `-e` is refused. FILE-FLAG has the access alone there, and +m prints nothing. A file that was replaced since a process opened it is not taken for the new one of its path, and one that cannot be checked, as with the programs of other users, has no device or inode. There `-E` shows the other ends of IPv4 sockets, and on FreeBSD those of pipes.
 
 ## Related
 

@@ -191,9 +191,7 @@ exclude syn-recv, exclude bucket, and state big leave out every connection in th
 
 On Linux and Breenix ss asks the kernel over sock\_diag(7). Packet and netlink sockets come from proc(5). Breenix has no SCTP, MPTCP, DCCP, or vsock sockets. It does not tell the control group of a socket, which `--cgroup` leaves out there, and `-E` is an error. Nor does it list a TCP socket that is bound, and neither listens nor is connected, for `-B`.
 
-The `sock_diag` of an older Breenix lists TCP sockets alone, and ss reads the tables of proc(5) for every other kind but raw and packet sockets, of which there are none. Neither holds the details that `-m`, `--tos`, `--cgroup`, and `--inet-sockopt` show, or the other end of a Unix socket, and ss leaves those out or shows 0. `-K` and autobound are errors there. A still older one has the tables alone: there the queue of a listening socket shows as 0, what `-i` shows is left out, and `-D` is an error too.
-
-On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves out raw and packet sockets, what `-i` shows, and the details that an older Breenix lacks. The number after ino: is not an inode there, but it is the same for a socket wherever ss, [lsof(8)](lsof.md), and [fuser(1)](fuser.md) show it. A newline in the path of a Unix socket shows as \\012. macOS has neither, so ss is not supported there: it says so and exits with status 1.
+On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves out raw and packet sockets, and what `-i` shows. The details that `-m`, `--tos`, `--cgroup`, and `--inet-sockopt` show, and the other end of a Unix socket, are left out or shown as 0. The number after ino: is not an inode there, but it is the same for a socket wherever ss, [lsof(8)](lsof.md), and [fuser(1)](fuser.md) show it. A newline in the path of a Unix socket shows as \\012. macOS has neither, so ss is not supported there: it says so and exits with status 1.
 
 ## Related
 

@@ -357,8 +357,8 @@ A next hop is a way out that many routes can share. A route names it by its numb
 - **`neigh get [proxy] ADDRESS dev IFACE`**\
   Show one neighbour, or a proxy, which needs no dev where it was added without one.
 
-- **`neigh add|change|replace|del ADDRESS dev IFACE [lladdr LLADDR] [nud STATE] [proxy] [router] [use] [managed] [extern_learn] [protocol PROTO]`**\
-  Change a neighbour. A proxy needs no dev, and answers then on every interface.
+- **`neigh add|change|replace|del [proxy] ADDRESS dev IFACE [lladdr LLADDR] [nud STATE] [router] [use] [managed] [extern_learn] [protocol PROTO]`**\
+  Change a neighbour, or a proxy. The word proxy stands right before the address. A proxy needs no dev, and answers then on every interface.
 
 - **`neigh flush [the words of show]`**\
   Delete the neighbours that show would list, other than the permanent and noarp ones unless nud names them.
@@ -753,8 +753,6 @@ ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and set
 A proxy answers there once this host forwards packets, and one of IPv6 once the setting net.ipv6.conf.all.proxy\_ndp is 1 too. One of IPv4 answers only where the way to its address leads out by another device than the question came by.
 
 Breenix's kernel refuses the rest with a message, mostly with status 2: links of every other type, tunnels among them, their other settings, macsec, mptcp, l2tp, and fou, rules of IPv6 and its routes in another table, rules by tos, uidrange, ipproto, sport, or dport, mtu lock and the other metrics of a route, network namespaces, nexthop, netconf, ntable, mroute, addrlabel, `tcp_metrics`, and xfrm.
-
-An older Breenix refuses monitor, rule, and stats, the src, the mtu, and the table of a route, the lifetime of an IPv4 address, IPv6 addresses on lo, and proxies too. The kernel of a still older one has no netlink, so there ip reads proc(5) tables and interface requests. It shows addresses, links, routes, and IPv4 neighbors, sets a link up or down or its MTU, adds and deletes IPv4 routes with via, dev, and metric, and deletes IPv4 neighbors. Any other change, route get, and save fail with "RTNETLINK answers: Operation not supported" and status 2. Those tables don't hold IPv6 neighbors, or how long an address lasts, and ip leaves those out.
 
 macOS has neither, so a live read or change there fails with "network configuration is not supported on this host".
 
