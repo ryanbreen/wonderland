@@ -289,12 +289,11 @@ pub struct Entry {
     pub to: u64,
     pub start: Vec<u8>,
 }
-/// What a look for one finds.
-pub enum Found {
-    Entry(Box<Entry>),
-    /// Another client got an answer that varies by these fields, as it asked for them.
-    Other(Vec<u8>),
-    Nothing,
+/// What is in the file of a key: an answer, and the names of the fields by which it varies, with a digest
+/// of what the client had for them that it was for.
+pub struct Draft {
+    pub entry: Box<Entry>,
+    pub vary: Option<(Vec<u8>, Id)>,
 }
 const MAGIC: &[u8; 8] = b"BUCACHE1";
 const FIXED: usize = 44;
@@ -375,18 +374,11 @@ impl Zone {
             until,
         })
     }
-    /// Look for the answer to a key. ROOM is for reading, and VARIANT tells what the request has
-    /// for the fields of a list.
-    pub fn find(
-        &self,
-        id: &Id,
-        key: &[u8],
-        room: &mut Vec<u8>,
-        variant: impl FnOnce(&[u8]) -> Id,
-    ) -> io::Result<Found> {
+    /// Look for the answer to a key. ROOM is for reading.
+    pub fn read(&self, id: &Id, key: &[u8], room: &mut Vec<u8>) -> io::Result<Option<Draft>> {
         let file = match File::open(as_path(&self.path(id))) {
             Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Found::Nothing),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
         room.resize(PART, 0);
@@ -397,13 +389,9 @@ impl Zone {
             count = file.read_at(room, 0)?;
         }
         let Some((mut entry, vary, from)) = Entry::read(*id, key, &room[..count], file) else {
-            return Ok(Found::Nothing);
+            return Ok(None);
         };
-        if let Some((names, theirs)) = vary {
-            if variant(names) != theirs {
-                return Ok(Found::Other(names.into()));
-            }
-        }
+        let vary = vary.map(|(names, theirs)| (names.to_vec(), theirs));
         entry.to = match count < size {
             true => {
                 entry.start = room[from..count].into();
@@ -411,11 +399,14 @@ impl Zone {
             }
             false => entry.file.metadata()?.len(),
         };
-        self.known(id, |known| {
+        Ok(Some(Draft { entry, vary }))
+    }
+    /// Count a request that gets an answer from here.
+    pub fn give(&self, entry: &Entry) {
+        self.known(&entry.id, |known| {
             (known.used, known.size) = (milliseconds(), entry.to);
             known.uses += 1;
         });
-        Ok(Found::Entry(entry))
     }
     /// Say that an answer is as good as a new one.
     pub fn renew(&self, entry: &mut Entry, life: Life) -> io::Result<()> {
@@ -813,10 +804,9 @@ fn an_answer_in_its_file() {
     let (large, mut room) = (vec![b'x'; 3 * PART], Vec::new());
     for body in [&b"body"[..], &large] {
         let id = keep(&zone, b"key", Some((b"a,b", [1; 16])), body);
-        let mut find = |key: &[u8], own| zone.find(&id, key, &mut room, |_| own).unwrap();
-        let Found::Entry(mut entry) = find(b"key", [1; 16]) else {
-            panic!("nothing is there");
-        };
+        let mut read = |key: &[u8]| zone.read(&id, key, &mut room).unwrap();
+        let Draft { mut entry, vary } = read(b"key").unwrap();
+        assert_eq!(vary, Some((b"a,b".to_vec(), [1; 16])));
         assert_eq!(
             (entry.until, entry.grace, entry.grace_for_errors),
             (7, 8, 9)
@@ -829,16 +819,14 @@ fn an_answer_in_its_file() {
         let mut all = vec![0; body.len()];
         entry.file.read_exact_at(&mut all, entry.from).unwrap();
         assert!(all == body);
-        assert!(matches!(find(b"key", [2; 16]), Found::Other(names) if names == b"a,b"));
-        assert!(matches!(find(b"other", [1; 16]), Found::Nothing));
+        assert!(read(b"other").is_none());
         let life = Life {
             until: 70,
             ..Life::default()
         };
         zone.renew(&mut entry, life).unwrap();
-        assert!(
-            matches!(find(b"key", [1; 16]), Found::Entry(own) if own.until == 70 && own.grace == 0)
-        );
+        let own = read(b"key").unwrap().entry;
+        assert_eq!((own.until, own.grace), (70, 0));
     }
     // One that is not whole leaves nothing, and a file of another kind is no answer.
     let id = digest(&[b"key"]);
@@ -852,10 +840,7 @@ fn an_answer_in_its_file() {
     for size in [0, 9, FIXED, FIXED + 5] {
         let text = fs::read(as_path(&path)).unwrap();
         fs::write(as_path(&path), &text[..size]).unwrap();
-        assert!(matches!(
-            zone.find(&id, b"key", &mut room, |_| [1; 16]).unwrap(),
-            Found::Nothing
-        ));
+        assert!(zone.read(&id, b"key", &mut room).unwrap().is_none());
         fs::write(as_path(&path), &text).unwrap();
     }
     fs::remove_dir_all(as_path(&plan.path)).unwrap();
@@ -864,8 +849,8 @@ fn an_answer_in_its_file() {
 fn a_new_time_is_for_its_own_answer() {
     let plan = plan("renew");
     let zone = Arc::new(Zone::new(&plan, None).unwrap());
-    let until = |id| match zone.find(id, b"key", &mut Vec::new(), |_| [0; 16]) {
-        Ok(Found::Entry(entry)) => (entry.until, Some(entry)),
+    let until = |id| match zone.read(id, b"key", &mut Vec::new()) {
+        Ok(Some(draft)) => (draft.entry.until, Some(draft.entry)),
         _ => (0, None),
     };
     let id = keep(&zone, b"key", None, b"old");
@@ -910,8 +895,8 @@ fn what_a_cache_gives_up() {
         keep(&zone, &[number], None, b"body");
     }
     std::thread::sleep(Duration::from_millis(3));
-    let found = zone.find(&ids[1], &[1], &mut Vec::new(), |_| [0; 16]);
-    assert!(matches!(found, Ok(Found::Entry(_))));
+    let draft = zone.read(&ids[1], &[1], &mut Vec::new()).unwrap();
+    zone.give(&draft.unwrap().entry);
     plan.max_size = 2 * 4096;
     let same = Zone::new(&plan, Some(&zone)).unwrap();
     same.clean(&|| ());

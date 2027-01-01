@@ -27,7 +27,7 @@ use std::{
     rc::Rc,
     sync::{
         atomic::{AtomicU8, Ordering},
-        Arc, Mutex,
+        mpsc, Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -2261,13 +2261,14 @@ fn an_application_gets_requests_in_records() {
 /// Something in place of a gRPC server: it sends each part of a body back as it comes, and takes no
 /// more than five bytes before it has done that. Its trailer names the connection. On /leave it
 /// takes a second request of a connection for one too many, on /sized the head has the size of the
-/// answer, and on /late and /never a body comes back only as its size: /late has room for it after a
-/// moment, and /never has none.
-fn echo_in_frames() -> u16 {
+/// answer, and on /late and /never a body comes back only as its size: /late has room for it once ROOM has
+/// news, and /never has none.
+fn echo_in_frames(room: mpsc::Receiver<()>) -> u16 {
     use bu_http::h2::{self, hpack, Frame};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let answer = |mut stream: TcpStream, number: usize| {
+    let room = Arc::new(Mutex::new(room));
+    let answer = move |mut stream: TcpStream, number: usize| {
         let mut out = Vec::new();
         h2::frame(&mut out, h2::SETTINGS, 0, 0, b"\0\x04\0\0\0\x05");
         stream.write_all(&out).unwrap();
@@ -2298,7 +2299,7 @@ fn echo_in_frames() -> u16 {
                 if is_for(b"/late") {
                     stream.write_all(&out).unwrap();
                     out.clear();
-                    std::thread::sleep(Duration::from_millis(300));
+                    let _ = room.lock().unwrap().recv();
                     for id in [0, id] {
                         h2::frame(&mut out, h2::WINDOW_UPDATE, 0, id, &[0x40, 0, 0, 0]);
                     }
@@ -2328,6 +2329,7 @@ fn echo_in_frames() -> u16 {
     };
     std::thread::spawn(move || {
         for (number, stream) in listener.incoming().flatten().enumerate() {
+            let answer = answer.clone();
             std::thread::spawn(move || answer(stream, number));
         }
     });
@@ -2342,7 +2344,7 @@ fn a_stream_goes_both_ways() {
     let _turn = TURN.lock();
     let folder = std::env::temp_dir().join(format!("teapot-streams-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    let ([port], other) = (ports(), echo_in_frames());
+    let ([port], other) = (ports(), echo_in_frames(mpsc::channel().1));
     let text = format!(
         "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
         client_body_temp_path body; upstream echo {{ server 127.0.0.1:{other}; keepalive 1; }}
@@ -2396,19 +2398,21 @@ fn a_body_goes_on_behind_the_head_of_the_answer() {
     let _turn = TURN.lock();
     let folder = std::env::temp_dir().join(format!("teapot-late-{}", std::process::id()));
     fs::create_dir_all(&folder).unwrap();
-    let ([port], other) = (ports(), echo_in_frames());
+    let (gives, room) = mpsc::channel();
+    let ([port], other) = (ports(), echo_in_frames(room));
     let text = format!(
         "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
         client_body_temp_path body; server {{ listen 127.0.0.1:{port};
         location /up {{ return 200 up; }}
-        location / {{ grpc_pass 127.0.0.1:{other}; grpc_send_timeout 1s; }} }} }}"
+        location / {{ grpc_pass 127.0.0.1:{other}; }}
+        location /never {{ grpc_pass 127.0.0.1:{other}; grpc_send_timeout 1s; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
     let server = Server::new(&folder);
     wait_for("the start", || ask_for(port, "/up", "").is_some());
     let connect = || {
         let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let limit = Some(Duration::from_secs(10));
+        let limit = Some(Duration::from_secs(60));
         stream.set_read_timeout(limit).unwrap();
         stream.set_write_timeout(limit).unwrap();
         stream
@@ -2422,11 +2426,19 @@ fn a_body_goes_on_behind_the_head_of_the_answer() {
         let head = "Host: x\r\nConnection: close\r\nTransfer-Encoding: chunked";
         write!(stream, "POST {path} HTTP/1.1\r\n{head}\r\n\r\n{SIZE:x}\r\n").unwrap();
         let body = [&vec![b'x'; SIZE][..], b"\r\n0\r\n\r\n"].concat();
-        let sent = stream.write_all(&body);
-        assert!(!sent.is_err_and(|error| is_timeout(&error)), "{path}");
-        let mut answer = Vec::new();
+        let mut sends = stream.try_clone().unwrap();
+        let sender = std::thread::spawn(move || sends.write_all(&body));
+        // The server has room once the head of its answer is here.
+        let mut answer = vec![0; 15];
+        stream.read_exact(&mut answer).unwrap();
+        assert_eq!(answer, b"HTTP/1.1 200 OK");
+        if path == "/late" {
+            gives.send(()).unwrap();
+        }
         let got = stream.read_to_end(&mut answer);
         assert!(!got.is_err_and(|error| is_timeout(&error)), "{path}");
+        let sent = sender.join().unwrap();
+        assert!(!sent.is_err_and(|error| is_timeout(&error)), "{path}");
         let end = format!("0\r\nx-size: {SIZE}\r\n\r\n");
         assert_eq!(answer.ends_with(end.as_bytes()), path == "/late");
 
@@ -2442,6 +2454,9 @@ fn a_body_goes_on_behind_the_head_of_the_answer() {
         // What there is room for: on the connection, and on the stream.
         let (mut left, mut room) = (SIZE, [65535, 65535]);
         let mut decoder = hpack::Decoder::default();
+        // Whether the server behind is told to have room, which is when its head is here and the
+        // client can send nothing more.
+        let (mut is_answered, mut is_told) = (false, path == "/never");
         let last = loop {
             let count = left.min(room[0]).min(room[1]).min(h2::FRAME);
             if count > 0 {
@@ -2452,6 +2467,10 @@ fn a_body_goes_on_behind_the_head_of_the_answer() {
                 continue;
             }
             stream.write_all(&std::mem::take(&mut out)).unwrap();
+            if is_answered && !is_told {
+                gives.send(()).unwrap();
+                is_told = true;
+            }
             let frame = Frame::read(&mut stream).expect("a frame in time");
             match frame.kind {
                 h2::SETTINGS if frame.flags & h2::END == 0 => {
@@ -2470,6 +2489,7 @@ fn a_body_goes_on_behind_the_head_of_the_answer() {
                     if frame.flags & h2::END != 0 {
                         break Some(fields);
                     }
+                    is_answered = true;
                 }
                 h2::RST_STREAM => break None,
                 _ => (),

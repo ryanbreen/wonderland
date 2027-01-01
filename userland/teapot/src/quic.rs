@@ -8,7 +8,7 @@
 //! after a reload, while the workers of before finish what they have, and not on a system that
 //! knows no better than to give all datagrams to one socket.
 use crate::{
-    conf::{Config, Settings},
+    conf::{Config, Extent, Settings},
     listen::{Address, Listener},
     log::failure,
     serve::as_path,
@@ -345,12 +345,15 @@ impl Port {
                     field: size,
                     fields: size.saturating_mul(count),
                 };
+                let (own, terms) = (connection.parameters(), connection.terms());
+                let tls = bu_tls::server::Server::over_quic(own, terms);
+                let mut server = Server::new(*connection, limits);
+                if !matches!(settings.lingering_close, Extent::Off) {
+                    server.lingers = settings.lingering_time;
+                }
                 Next::Accept(Box::new(Line {
-                    tls: bu_tls::server::Server::over_quic(
-                        connection.parameters(),
-                        connection.terms(),
-                    ),
-                    server: Server::new(*connection, limits),
+                    tls,
+                    server,
                     port: Rc::clone(self),
                     ready: Vec::new(),
                     way,
