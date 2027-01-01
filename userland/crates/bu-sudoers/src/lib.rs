@@ -79,6 +79,7 @@ impl Error {
             "values for \"CHROOT\"",
             "empty netgroup",
             "unterminated",
+            "command too long",
         ];
         self.why.starts_with("syntax error") || others.iter().any(|own| self.why.starts_with(own))
     }

@@ -130,6 +130,8 @@ pub struct Header {
     pub arrays: Option<u64>,
     pub data_depth: Option<u64>,
     pub field_depth: Option<u64>,
+    /// Where the last message is.
+    pub tail_entry: Option<u64>,
 }
 impl Header {
     pub fn read(bytes: &[u8]) -> io::Result<Self> {
@@ -168,6 +170,7 @@ impl Header {
             arrays: later(232),
             data_depth: later(240),
             field_depth: later(248),
+            tail_entry: later(264),
         };
         if header.incompatible >> INCOMPATIBLE.len() != 0 {
             return Err(io::Error::new(
@@ -802,9 +805,10 @@ impl File {
         found
     }
 
-    /// How many messages have the field, as it says.
-    pub fn count(&mut self, at: u64) -> u64 {
-        self.users(at).map_or(0, |users| users.count)
+    /// How many messages have the field, as it says. None if it has a list of more than these.
+    pub fn count(&mut self, at: u64) -> Option<u64> {
+        let users = self.users(at).ok()?;
+        (users.count > 1 || users.array == 0).then_some(users.count)
     }
 
     /// The places of the messages that have the field at this place.
@@ -1008,6 +1012,73 @@ impl File {
         }
         found.sort_unstable();
         found
+    }
+
+    /// Whether each chain of a hash table has the objects that belong to it, and ends with the one
+    /// that the table names as its last.
+    pub fn is_whole_table(&mut self, kind: u8) -> bool {
+        let header = &self.header;
+        let (table, size, own) = match kind {
+            DATA => (header.data_table, header.data_table_size, DATA_TABLE),
+            _ => (header.field_table, header.field_table_size, FIELD_TABLE),
+        };
+        let object = self.known(table.saturating_sub(16), own, 16);
+        if !object.is_ok_and(|object| object.size.checked_sub(16) == Some(size)) {
+            return false;
+        }
+        let cells = size / 16;
+        let there = table
+            .checked_add(size)
+            .is_some_and(|end| end <= self.length);
+        if !there || cells == 0 {
+            return false;
+        }
+        (0..cells).all(|cell| {
+            let Ok(ends) = self.some::<16>(table + cell * 16) else {
+                return false;
+            };
+            let (mut at, tail, mut before) = (long(&ends, 0), long(&ends, 8), 0);
+            while at > before {
+                let least = if kind == DATA { self.head() } else { 40 };
+                let next = self.known(at, kind, least);
+                let Ok(next) = next.and_then(|_| self.some::<16>(at + 16)) else {
+                    return false;
+                };
+                if long(&next, 0) % cells != cell {
+                    return false;
+                }
+                before = at;
+                at = long(&next, 8);
+            }
+            at == 0 && before == tail
+        })
+    }
+
+    /// Whether the header has nothing where nothing may be, and nothing that is unknown here.
+    pub fn has_known_header(&mut self) -> bool {
+        let known = COMPATIBLE.iter().fold(0, |all, (flag, _)| all | flag);
+        let rest = self.some::<7>(17);
+        // The list that has the last message, in a file that is new enough to name it.
+        let list = match self.header.tail_entry {
+            Some(_) => self.some::<8>(256).map_or(1, |list| word(&list, 0)),
+            None => 0,
+        };
+        self.header.compatible & !known == 0
+            && self.header.state <= 2
+            && rest.is_ok_and(|rest| rest == [0; 7])
+            && (list == 0 || self.known(list.into(), ARRAY, 24).is_ok())
+    }
+
+    /// Whether a name or a value is followed by a value of this name, or by nothing.
+    pub fn leads_on(&mut self, at: u64) -> bool {
+        let next = self.some::<8>(at + 32).map_or(1, |next| long(&next, 0));
+        next == 0 || self.known(next, DATA, self.head()).is_ok()
+    }
+
+    /// Whether the file is as long as it says.
+    pub fn is_all_there(&self) -> bool {
+        let end = self.header.size.checked_add(self.header.arena);
+        end.is_some_and(|end| end <= self.length)
     }
 
     /// Whether the hash of an object is that of its contents.

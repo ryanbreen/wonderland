@@ -84,7 +84,7 @@ fn read(bytes: &[u8], sums: Sums) -> Result<(Header, Vec<u8>), Error> {
     while let Some(block) = reader.block(&mut work)? {
         plain.extend(block);
     }
-    assert!(matches!(reader.after()?, After::End));
+    assert!(matches!(reader.after()?, After::End { .. }));
     Ok((header, plain))
 }
 
@@ -251,7 +251,7 @@ fn endings() {
         reader.first().unwrap();
         while reader.skip().unwrap().is_some() {}
         let got = match reader.after().unwrap() {
-            After::End => "end",
+            After::End { .. } => "end",
             After::Garbage { cut: false } => "garbage",
             After::Garbage { cut: true } => "cut",
             After::Member(_) => "member",

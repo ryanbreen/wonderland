@@ -17,7 +17,7 @@ const FILE: Id = [7; 16];
 const HEADER: usize = 272;
 const CELLS: usize = 61;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Message {
     real: u64,
     mono: u64,
@@ -206,7 +206,11 @@ fn write(messages: &[Message], flags: u32) -> Vec<u8> {
         }
     }
     let (array, count, tail) = w.arrays(&entries);
-    let (first, last) = (messages.first().unwrap(), messages.last().unwrap());
+    let none = Message::default();
+    let (first, last) = (
+        messages.first().unwrap_or(&none),
+        messages.last().unwrap_or(&none),
+    );
     let tables = (CELLS * 16) as u64;
     let numbers = [
         (88, HEADER as u64),
@@ -219,7 +223,7 @@ fn write(messages: &[Message], flags: u32) -> Vec<u8> {
         (144, w.objects),
         (152, entries.len() as u64),
         (160, entries.len() as u64),
-        (168, 1),
+        (168, entries.len().min(1) as u64),
         (176, array as u64),
         (184, first.real),
         (192, last.real),
@@ -228,7 +232,7 @@ fn write(messages: &[Message], flags: u32) -> Vec<u8> {
         (216, w.names.len() as u64),
         (232, lists + count),
         (256, tail),
-        (264, *entries.last().unwrap() as u64),
+        (264, entries.last().map_or(0, |&at| at as u64)),
     ];
     for (at, number) in numbers {
         w.put(at, number);
@@ -683,4 +687,96 @@ fn damaged_files_are_left_out() {
         fs::write(&path, bytes).unwrap();
         use_all(&path);
     });
+}
+
+/// What the header and the tables say has to be so as well.
+#[test]
+fn a_header_that_is_wrong_is_told() {
+    let folder = Folder::new("header");
+    let whole = write(&some(10), 0);
+    let check = |bytes: &[u8]| {
+        let path = folder.file("one.journal", bytes);
+        verify(&mut File::open(&path).unwrap()).unwrap()
+    };
+    assert_eq!(check(&whole), None);
+    assert!(check(&whole[..whole.len() - 8]).is_some());
+    // An unknown flag, what is reserved, the first and the last message, and the time of that.
+    for at in [11, 16, 17, 160, 168, 184, 192, 200, 256, 264] {
+        let mut bytes = whole.clone();
+        bytes[at] ^= 0x40;
+        assert!(check(&bytes).is_some(), "{at}");
+    }
+    // The last object of a chain.
+    for table in [HEADER + 16, HEADER + 32 + CELLS * 16] {
+        let mut ends = (0..CELLS).map(|cell| table + cell * 16 + 8);
+        let at = ends.find(|&at| whole[at..at + 8] != [0; 8]).unwrap();
+        let mut bytes = whole.clone();
+        bytes[at] ^= 8;
+        assert!(check(&bytes).is_some(), "{at}");
+        bytes[at - 8..at].copy_from_slice(&(u64::MAX - 1).to_le_bytes());
+        assert!(check(&bytes).is_some(), "{at}");
+    }
+}
+
+/// The numbers of the messages go on from the file before, also in a file that has none yet.
+#[test]
+fn a_file_without_a_message_is_whole() {
+    let folder = Folder::new("fresh");
+    let mut bytes = write(&[], KEYED | COMPACT);
+    let mut check = |at: usize, number: u64| {
+        bytes[at..at + 8].copy_from_slice(&number.to_le_bytes());
+        let path = folder.file("one.journal", &bytes);
+        verify(&mut File::open(&path).unwrap()).unwrap()
+    };
+    assert_eq!(check(160, 0), None);
+    assert_eq!(check(160, 399), None);
+    // One that was just begun has no tables either.
+    let mut begun = bytes.clone();
+    begun.truncate(HEADER);
+    begun[96..HEADER].fill(0);
+    for (kind, bytes) in [bytes, begun].into_iter().enumerate() {
+        let check = |at: usize, number: u64| {
+            let mut bytes = bytes.clone();
+            bytes[at..at + 8].copy_from_slice(&number.to_le_bytes());
+            let path = folder.file("one.journal", &bytes);
+            verify(&mut File::open(&path).unwrap()).unwrap()
+        };
+        assert_eq!(check(16, 0), None, "{kind}");
+        // It has no time, no list of messages, and tables of one size only.
+        for at in [192, 176, 112, 128] {
+            assert!(check(at, 272).is_some(), "{kind}: {at}");
+        }
+    }
+}
+
+/// A value says which messages have it, and the time of these only goes up.
+#[test]
+fn a_list_of_the_wrong_messages_is_told() {
+    let folder = Folder::new("lists");
+    let whole = write(&some(10), 0);
+    let check = |bytes: &[u8]| {
+        let path = folder.file("one.journal", bytes);
+        verify(&mut File::open(&path).unwrap()).unwrap()
+    };
+    let get = |at: usize| u64::from_le_bytes(whole[at..at + 8].try_into().unwrap()) as usize;
+    let mut at = HEADER;
+    let mut wrong = Vec::new();
+    while at < whole.len() {
+        match whole[at] {
+            // The first message that has it, and the list of the others.
+            1 if get(at + 56) == 1 => wrong.extend([(at + 40, get(at + 40) ^ 8), (at + 48, 128)]),
+            // The first value that has this name.
+            2 => wrong.extend([(at + 32, get(at + 32) + 1), (at + 32, at)]),
+            1 => wrong.push((at + 40, get(at + 40) + 8)),
+            3 if get(at + 16) == 1 => wrong.push((at + 32, 1 << 40)),
+            6 => wrong.push((at + 24, get(at + 24) ^ 16)),
+            _ => (),
+        }
+        at = (at + get(at + 8)).next_multiple_of(8);
+    }
+    for (place, number) in wrong {
+        let mut bytes = whole.clone();
+        bytes[place..place + 8].copy_from_slice(&(number as u64).to_le_bytes());
+        assert!(check(&bytes).is_some(), "{place}");
+    }
 }

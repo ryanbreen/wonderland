@@ -339,6 +339,9 @@ fn archive(
     let chosen = members::choose(o, &survey.entries);
     if matches!(o.mode, Mode::List | Mode::Verbose) {
         listing::list(o, talk, &survey, &chosen.places)?;
+        if let Some(note) = &survey.unfinished {
+            talk.note(note)?;
+        }
         let nothing = chosen.places.is_empty() && talk.status <= 1;
         return Ok(Some(if nothing { 11 } else { talk.status }));
     }

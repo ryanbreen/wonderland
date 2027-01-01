@@ -57,13 +57,15 @@ fn value(b: &[u8]) -> Result<i64> {
     if let Some(n) = usual(b) {
         return Ok(n);
     }
-    if b[0] & 128 != 0 {
-        let mut n = if b[0] == 255 {
-            -1i128
-        } else {
-            (b[0] & 127) as i128
-        };
-        for &c in &b[1..] {
+    // Some old programs have a zero byte in front.
+    let b = match b {
+        [0, rest @ ..] => rest,
+        b => b,
+    };
+    // The first byte only says that the others are a number in base 256, and its sign.
+    if let [first @ (128 | 255), rest @ ..] = b {
+        let mut n = if *first == 255 { -1i128 } else { 0 };
+        for &c in rest {
             n = n * 256 + c as i128
         }
         return n.try_into().map_err(|_| bad("base-256 overflow"));
@@ -84,21 +86,34 @@ fn value(b: &[u8]) -> Result<i64> {
     }
     Ok(n)
 }
+/// What its magic says that a header is. Any other one has no names, and no long name.
+fn format(h: &Block) -> &'static str {
+    match &h[257..265] {
+        b"ustar  \0" => "gnu",
+        [b'u', b's', b't', b'a', b'r', 0, ..] => "ustar",
+        _ => "v7",
+    }
+}
 /// Put a value that can be read in the place of each number of a header that cannot, and
 /// name those in the original's words. Without a size, the header is of no use.
 fn mend(h: &mut Block, o: &Options, failure: &mut Option<io::Error>) -> bool {
-    let named = |at: usize| h[at] != 0 && &h[257..262] == b"ustar";
-    let (user, group) = (named(265), named(297));
+    // A name that is known here stands for the number.
+    let known = |h: &Block, at: usize, table: Table| {
+        let name = field(&h[at..at + 32]);
+        !o.numeric
+            && format(h) != "v7"
+            && !name.is_empty()
+            && matches!(table.find_id(name), Ok(Some(_)))
+    };
     let mut whole = true;
-    for (range, kind, told) in [
-        (100..108, "mode_t", true),
-        (136..148, "time_t", true),
-        // A name stands for the number.
-        (108..116, "uid_t", !user || o.numeric),
-        (116..124, "gid_t", !group || o.numeric),
-        (124..136, "off_t", true),
+    for (range, kind) in [
+        (100..108, "mode_t"),
+        (136..148, "time_t"),
+        (108..116, "uid_t"),
+        (116..124, "gid_t"),
+        (124..136, "off_t"),
     ] {
-        let dest = &mut h[range];
+        let dest = &h[range.clone()];
         let fits = match kind {
             "time_t" => value(dest).is_ok(),
             "uid_t" | "gid_t" => unsigned(dest).and_then(number::<u32>).is_ok(),
@@ -107,6 +122,11 @@ fn mend(h: &mut Block, o: &Options, failure: &mut Option<io::Error>) -> bool {
         if fits {
             continue;
         }
+        let told = match kind {
+            "uid_t" => !known(h, 265, Table::Users),
+            "gid_t" => !known(h, 297, Table::Groups),
+            _ => true,
+        };
         if told {
             let text = b" where numeric ";
             let shown = reporting::in_marks(&reporting::named(field(dest)));
@@ -114,6 +134,7 @@ fn mend(h: &mut Block, o: &Options, failure: &mut Option<io::Error>) -> bool {
             report(&[b"tar: Archive contains ", &shown, &end]);
             failure.get_or_insert_with(|| bad(FAILED));
         }
+        let dest = &mut h[range];
         dest.fill(0);
         match kind {
             // One second before 1970, and the owner that stands for no owner.
@@ -226,6 +247,8 @@ enum Wrong {
     Form,
     /// The value is a number, but not in this range.
     Range(String),
+    /// It stands where no such value is asked for.
+    Excess,
 }
 
 fn whole<T: TryFrom<u64>>(v: &[u8], max: u64) -> std::result::Result<T, Wrong> {
@@ -289,7 +312,9 @@ fn record<'a>(b: &mut &'a [u8]) -> std::result::Result<Option<(&'a [u8], &'a [u8
         return Err(malformed("missing blank after length"));
     }
     let row = b.get(start + count + gap..len).unwrap_or_default();
-    let Some(eq) = row.iter().position(|&c| c == b'=') else {
+    // A keyword ends at a NUL too, and then it has no value.
+    let eq = row.iter().position(|&c| matches!(c, b'=' | 0));
+    let Some(eq) = eq.filter(|&at| row[at] == b'=') else {
         return Err(malformed("missing equal sign"));
     };
     let Some(value) = row[eq + 1..].strip_suffix(b"\n") else {
@@ -401,6 +426,12 @@ impl Pax {
                 b"GNU.sparse.size" | b"GNU.sparse.realsize" => set(&mut self.real, plain(v)),
                 b"GNU.sparse.numblocks" => set(&mut self.count, plain(v)),
                 b"GNU.sparse.major" => set(&mut self.major, plain(v)),
+                // Their number comes first, and says how many of them there are.
+                b"GNU.sparse.map" | b"GNU.sparse.offset" | b"GNU.sparse.numbytes"
+                    if self.count.is_none() =>
+                {
+                    Err(Wrong::Excess)
+                }
                 b"GNU.sparse.map" | b"GNU.sparse.offset" | b"GNU.sparse.numbytes" => {
                     self.extents(v)
                 }
@@ -442,6 +473,9 @@ impl Pax {
                 Err(Wrong::Form) => self
                     .faults
                     .push([b"Malformed extended header: invalid ", key, b"=", v].concat()),
+                Err(Wrong::Excess) => self
+                    .faults
+                    .push([b"Malformed extended header: excess ", key, b"=", v].concat()),
                 Err(Wrong::Range(range)) => self.faults.push(
                     [
                         b"Extended header ",
@@ -575,17 +609,13 @@ pub(crate) fn entry(h: &Block) -> Result<Entry> {
         _ => FILE,
     };
     let size = unsigned(&h[124..136])?;
-    // An older header has no names, whatever bytes are there.
-    let account = |at: usize| match &h[257..262] {
-        b"ustar" => field(&h[at..at + 32]).to_vec(),
-        _ => Vec::new(),
+    let tar_format = format(h);
+    let account = |at: usize| match tar_format {
+        "v7" => Vec::new(),
+        _ => field(&h[at..at + 32]).to_vec(),
     };
     Ok(Entry {
-        tar_format: match &h[257..263] {
-            b"ustar " => "gnu",
-            b"ustar\0" => "ustar",
-            _ => "v7",
-        },
+        tar_format,
         name,
         mode: kind | (unsigned(&h[100..108])? as u32 & 0o7777),
         uid: number(unsigned(&h[108..116])?)?,
@@ -946,4 +976,61 @@ fn usual_numbers_are_read_alike() {
     }
     assert_eq!(usual(b""), None);
     assert_eq!(usual(b"644 "), None);
+}
+
+/// Only two first bytes stand for a number in base 256. Another high one is damage.
+#[test]
+fn numbers_in_base_256() {
+    let read = |b: &[u8]| value(b).ok();
+    assert_eq!(read(b"\x80\0\0\0\0\0\x01\x02"), Some(258));
+    assert_eq!(read(&[255; 8]), Some(-1));
+    assert_eq!(read(b"\0000644\0"), Some(0o644));
+    assert_eq!(read(&[0; 8]), Some(0));
+    for bad in [&b"\x8b000777\0"[..], b"\xc0\0\0\0\0\0\0\x05", b"\0\x0f7001\0\0"] {
+        assert_eq!(read(bad), None, "{bad:?}");
+    }
+}
+
+/// A name that nobody here has does not stand for an owner's number, and a header with another magic
+/// has no names.
+#[test]
+fn owners_without_a_number() {
+    let whole = |magic: &[u8; 8], name: &[u8], number: &[u8; 8]| {
+        let mut h = [0; 512];
+        for at in [100, 116, 124, 136] {
+            h[at..at + 8].copy_from_slice(b"0000000\0");
+        }
+        h[108..116].copy_from_slice(number);
+        h[257..265].copy_from_slice(magic);
+        h[265..265 + name.len()].copy_from_slice(name);
+        let mut failure = None;
+        assert!(mend(&mut h, &Options::default(), &mut failure));
+        failure.is_none()
+    };
+    assert!(whole(b"ustar\x0000", b"nobody-has-it", b"0000007\0"));
+    for (magic, name, good) in [
+        (b"ustar\x0000", &b"root"[..], true),
+        (b"ustar  \0", b"root", true),
+        (b"ustar\x0000", b"nobody-has-it", false),
+        (b"ustar\x0000", b"", false),
+        (b"ustar \0\0", b"root", false),
+        (b"ustaroot", b"root", false),
+    ] {
+        assert_eq!(whole(magic, name, b"0000a00\0"), good, "{magic:?}");
+    }
+}
+
+/// Damaged records are named, and not passed over.
+#[test]
+fn damaged_records_are_faults() {
+    for (record, fault) in [
+        (&b"23 GNU.sparse.offset=5\n"[..], "excess GNU.sparse.offset=5"),
+        (b"22 GNU.sparse.map=0,5\n", "excess GNU.sparse.map=0,5"),
+        (b"11 pa\0th=f\n", "missing equal sign"),
+    ] {
+        let mut pax = Pax::default();
+        pax.parse(record, None, Some(&Options::default())).unwrap();
+        let text = String::from_utf8_lossy(&pax.faults.concat()).into_owned();
+        assert!(text.contains(fault), "{text}");
+    }
 }

@@ -380,6 +380,8 @@ fn guest_is_not_counted_twice_and_reset_does_not_wrap() {
     let old = [20, 0, 55, 0, 0, 0, 0, 0, 5, 0];
     let now = [40, 0, 3, 80, 0, 0, 0, 0, 10, 0];
     assert_eq!(cpu(now, old), [15., 0., 0., 0., 0., 0., 0., 5., 0., 80.]);
+    // A damaged counter at the end of its range.
+    assert_eq!(cpu([0, 0, 0, u64::MAX, 0, 0, 0, 0, 0, 0], [0; 10])[9], 100.);
 }
 #[test]
 fn sector_deltas_and_await() {

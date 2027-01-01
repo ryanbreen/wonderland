@@ -104,3 +104,11 @@ fn the_search_skips_no_run() {
         }
     }
 }
+#[test]
+fn a_step_past_the_end_names_no_time() {
+    let start = std::time::Instant::now();
+    for job in parse(b"55/10 * * * * a\n* * 30 2 * b\n").unwrap_or_default() {
+        assert_eq!(job.next_after(0, 60 * 24 * 365).unwrap(), None);
+    }
+    assert!(start.elapsed().as_secs() < 30);
+}

@@ -535,7 +535,8 @@ impl Job {
     }
     /// Search actual minute boundaries so skipped wall times never fire.
     pub fn next_after(&self, seconds: i64, minutes: u32) -> io::Result<Option<i64>> {
-        if self.reboot() {
+        // A field such as 55/10 matches no time at all, and a search would go through years.
+        if self.calendar.as_ref().is_none_or(|c| c.bits.contains(&0)) {
             return Ok(None);
         }
         let mut t = seconds

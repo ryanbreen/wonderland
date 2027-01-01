@@ -652,6 +652,13 @@ pub fn wide(password: &[u8]) -> Vec<u8> {
 pub fn older(body: &[u8], password: &[u8]) -> Opened<Vec<u8>> {
     let text = std::str::from_utf8(body).map_err(|_| Shut::Broken)?;
     let mut lines = text.lines();
+    // The fields stand in this order (RFC 1421 section 4.6).
+    let kind = lines
+        .next()
+        .and_then(|line| line.strip_prefix("Proc-Type:"));
+    if kind.map(str::trim) != Some("4,ENCRYPTED") {
+        return Err(Shut::Broken);
+    }
     let mut info = None;
     for line in lines.by_ref().map(str::trim) {
         if line.is_empty() {

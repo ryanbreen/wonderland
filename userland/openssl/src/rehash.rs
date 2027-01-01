@@ -134,7 +134,7 @@ fn examine(path: &Path, how: &How) -> std::result::Result<Found, Unfit> {
         if !is_list && !known.contains(&label) {
             continue;
         }
-        let Some(raw) = pem::decode(body) else {
+        let Some(raw) = pem::inside(body) else {
             continue;
         };
         let name = match is_list {

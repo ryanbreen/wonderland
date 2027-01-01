@@ -2828,3 +2828,35 @@ fn a_file_is_found_by_a_pattern_of_its_name() {
     assert_eq!(found(b"^List$"), None);
     assert_eq!(found(b"txt$"), None);
 }
+
+/// One with `abort` ends where one that it calls gave up. Without that, this took 4^100 calls.
+#[test]
+fn a_function_ends_with_the_one_that_it_called() {
+    with_file("aborted", b"one\n", |e, dir| {
+        let script = dir.join("script");
+        let lines = "let [g:n, g:s] = [0, '']\n\
+            function! Again() abort\n\
+            let g:n += 1\n\
+            call Again()\n\
+            call Again()\n\
+            call Again()\n\
+            call Again()\n\
+            endfunction\n\
+            call Again()\n\
+            function! Gives() abort\n\
+            call Nope()\n\
+            let g:s .= 'a'\n\
+            endfunction\n\
+            function! Takes() abort\n\
+            silent! call Gives()\n\
+            let g:s .= 'b'\n\
+            call Gives()\n\
+            let g:s .= 'c'\n\
+            endfunction\n\
+            call Takes()\n\
+            let g:s .= 'd'\n";
+        fs::write(&script, lines).unwrap();
+        let _ = run(e, format!("source {}", script.display()));
+        assert_eq!(printed(e, "echo g:n g:s"), "100 abd\n");
+    });
+}

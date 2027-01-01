@@ -34,6 +34,7 @@ pub fn decode(
     let mut phrase = Vec::with_capacity(capacity);
     let mut next = first;
     let mut previous = None;
+    let mut begun = false;
     let mut width = 9;
     let mut clears = 0;
     // bits12 and bits16 start each new width on a group boundary.
@@ -66,6 +67,10 @@ pub fn decode(
             }
             let code = (packed >> (bit % 8)) & ((1 << width) - 1);
             if block && code == 256 {
+                // Nothing is there yet that could be let go. Later, two in a row are harmless.
+                if !begun {
+                    return Err(invalid());
+                }
                 clears += 1;
                 next = first;
                 previous = None;
@@ -103,6 +108,7 @@ pub fn decode(
                 }
             }
             previous = Some(code);
+            begun = true;
             if next == 1 << width && next < capacity {
                 width += 1;
                 break;

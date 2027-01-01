@@ -10,7 +10,7 @@ use super::{
 use bu_cipher::{
     der::{self, Der},
     ec,
-    fresh::Rsa,
+    fresh::{self, Rsa},
     locked::{self, Cipher},
     pem,
     private::Private,
@@ -196,7 +196,8 @@ fn public_text(info: &[u8]) -> String {
 }
 fn is_sound(key: &Private) -> bool {
     match key {
-        Private::Rsa(own) | Private::Pss(own, _) => Rsa::of(own).is_some_and(|own| own.is_sound()),
+        Private::Rsa(own) | Private::Pss(own, _) => Rsa::is_sound_file(own),
+        Private::Curve(_, own) => own.is_matched(),
         Private::Field(own) => own.group.flaw().is_none(),
         Private::Quantum(own) => own.is_good(),
         // The public half of the others comes from the private one here, so it fits.
@@ -301,18 +302,22 @@ pub fn ec(args: &[OsString]) -> Result<()> {
     let key = Key::read(own.has("pubin"), path, form, first.as_ref());
     let key = key.or_else(|e| fail(format!("{}\nunable to load Key", e.text)))?;
     let gives_public = own.has("pubout") || own.has("pubin");
+    let verdict = match &key {
+        Key::Private(key) if !is_sound(key) => "EC Key Invalid!",
+        _ => "EC Key valid.",
+    };
     let mut out = Out::open("", own.value("out"))?;
     if own.has("noout") {
         if own.has("text") {
             key.show(&mut out, short)?;
         }
         if own.has("check") {
-            bu_sys::eprintln!("EC Key valid.");
+            bu_sys::eprintln!("{verdict}");
         }
         return out.close();
     }
     if own.has("check") {
-        bu_sys::eprintln!("EC Key valid.");
+        bu_sys::eprintln!("{verdict}");
     }
     bu_sys::eprintln!("writing EC key");
     if own.has("text") {
@@ -421,10 +426,11 @@ pub fn pkey(args: &[OsString]) -> Result<()> {
     }
     let mut out = Out::open("", own.value("out"))?;
     let sound = match &key {
-        _ if !own.has("check") => true,
-        Key::Private(key) => is_sound(key),
-        Key::Public(info) => match Public::read(info) {
+        Key::Private(key) if own.has("check") => is_sound(key),
+        _ if !own.has("check") && !own.has("pubcheck") => true,
+        _ => match Public::read(&info) {
             Some(Public::Field(group, y)) => group.holds(&y),
+            Some(Public::Rsa(n, e) | Public::Pss(n, e, _)) => fresh::is_public_key(n, e),
             own => own.is_some(),
         },
     };

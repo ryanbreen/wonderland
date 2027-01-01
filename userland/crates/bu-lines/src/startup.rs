@@ -528,7 +528,8 @@ impl Editor {
                 Err(error) => {
                     self.checkpoint()?;
                     self.wrong_line(error, out)?;
-                    if aborts {
+                    // Behind :silent! an error is nothing.
+                    if aborts && self.muted.is_none() {
                         return Ok(End::Aborted);
                     }
                     gave_up |= error != SAID;
@@ -566,6 +567,11 @@ impl Editor {
                     }
                 }
                 Ok(()) => (),
+            }
+            // Measured: a function with `abort` ends with one that it called. Else two that call
+            // each other twice would double the calls at each step.
+            if gave_up && aborts && self.muted.is_none() {
+                return Ok(End::Aborted);
             }
             if gave_up && self.muted.is_none() && self.frames.is_empty() {
                 self.leave_loops(joined.is_none());

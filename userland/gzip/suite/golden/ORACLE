@@ -77,3 +77,5 @@ suffix-within-known	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08
 zeros-copied	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
 zeros-dropped	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
 zeros-in-the-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+lzw-clear-twice	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 gzip	gzip 1.13-1+deb13u1
+lzw-clear-first	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 gzip	gzip 1.13-1+deb13u1

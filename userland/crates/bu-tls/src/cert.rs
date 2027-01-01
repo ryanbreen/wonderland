@@ -5,6 +5,7 @@
 mod damaged;
 pub mod describe;
 pub mod examine;
+pub mod form;
 mod name;
 pub mod objects;
 mod path;

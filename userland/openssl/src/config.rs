@@ -20,6 +20,26 @@ const FIRST: &str = "default";
 fn is_name(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
+/// Whether a setting or a section can have this name. Spaces are no part of one, except between the
+/// words of a section.
+fn can_name(text: &str, spaces: bool, dollars: bool) -> bool {
+    let signs = b"!#%&*+,-./;?@\\^_|~";
+    let fits = |b: u8| {
+        let space = spaces && matches!(b, b' ' | b'\t');
+        b.is_ascii_alphanumeric() || signs.contains(&b) || space || dollars && b == b'$'
+    };
+    text.bytes().all(fits)
+}
+/// What `openssl_conf` can set up, each with a section of its own.
+const MODULES: [&str; 7] = [
+    "oid_section",
+    "engines",
+    "providers",
+    "ssl_conf",
+    "alg_section",
+    "stbl_section",
+    "random",
+];
 
 impl Config {
     pub fn read(path: &Path) -> Result<Self> {
@@ -76,6 +96,9 @@ impl Config {
                 return Ok(None);
             };
             *section = name.trim().to_string();
+            if !can_name(section, true, self.dollars) {
+                return Ok(None);
+            }
             self.section(section);
             return Ok(Some(()));
         }
@@ -107,7 +130,11 @@ impl Config {
         let Some(value) = self.expand(value.trim(), &place) else {
             return Ok(None);
         };
-        if name.is_empty() || value.len() > LONGEST {
+        if name.is_empty()
+            || !can_name(name, false, self.dollars)
+            || value.len() > LONGEST
+            || value.contains('\0')
+        {
             return Ok(None);
         }
         self.section(&place).push((name.into(), value));
@@ -249,6 +276,9 @@ impl Config {
     /// Take in the names of object identifiers that the settings add (oid_section), or a file of
     /// theirs (oid_file), which has a number, a short name, and a long one in each line.
     pub fn objects(&self) -> Result<()> {
+        if !self.is_set_up() {
+            return fail("Error configuring OpenSSL modules");
+        }
         if let Some(path) = self.get(FIRST, "oid_file") {
             let raw = super::files::read(Some(path.as_ref())).or_else(|e| {
                 let why = bu_diag::file_error(&e);
@@ -282,6 +312,24 @@ impl Config {
             }
         }
         Ok(())
+    }
+    /// Whether every part that the setting `openssl_conf` names is known and has its section.
+    fn is_set_up(&self) -> bool {
+        let Some(first) = self.get(FIRST, "openssl_conf") else {
+            return true;
+        };
+        let known = |(name, section): &(String, String)| {
+            // What stands behind a period only tells two of them apart.
+            let name = name.split('.').next().unwrap_or_default();
+            let own = self.all(section);
+            MODULES.contains(&name)
+                && own.is_some_and(|own| {
+                    let places = matches!(name, "providers" | "ssl_conf" | "engines");
+                    let there = own.iter().all(|own| self.all(&own.1).is_some());
+                    (!places || there) && (name != "ssl_conf" || !own.is_empty())
+                })
+        };
+        self.all(&first).is_some_and(|own| own.iter().all(known))
     }
     /// All of a section in its order.
     pub fn all(&self, section: &str) -> Option<&[(String, String)]> {
@@ -321,7 +369,9 @@ fn values_and_variables() {
     assert_eq!(own.get("b", "z").unwrap(), "$x\n");
     assert_eq!(own.get("b", "name").unwrap(), "top");
     assert!(own.get("b", "nothing").is_none() && own.all("c").is_none());
-    for bad in ["[a", "word", "= x", "x = ${y"] {
+    for bad in [
+        "[a", "word", "= x", "x = ${y", "a b = x", "a:b = x", "[a=b]", "x = \0",
+    ] {
         assert!(Config::parse(bad).is_err(), "{bad}");
     }
 }

@@ -1107,7 +1107,9 @@ impl Defaults {
             }
             "syslog_maxlen" => self.syslog_maxlen = whole()?,
             "timestamp_timeout" => {
-                self.timestamp_timeout = if none { 0.0 } else { minutes()? };
+                // As seconds, it still has to be a number that the system can hold.
+                let range = |n: &f64| n.abs() < i64::MAX as f64 / 60.0;
+                self.timestamp_timeout = if none { 0.0 } else { minutes().filter(range)? };
             }
             "timestamp_type" => {
                 self.timestamp_type = match text? {
