@@ -2,12 +2,13 @@
 //! the editor itself, and what the others have of their own waits here.
 use crate::{
     again::Line,
-    display::{one_row, Drawn, Ruler, PLAIN},
+    display::{one_row, Drawn, Painted, Ruler, PLAIN},
     edit::{Result, Visual},
     layout::{Layout, Place, Side, Split},
     motion::Pos,
     paint::dressed,
     places::Where,
+    popups::tinted,
     status::{asked_width, show, Key, Shown, Value},
 };
 use bu_bytes::{ByteSlice, Unit};
@@ -35,7 +36,8 @@ pub(crate) struct Window {
     skip: usize,
     left: usize,
     scrolled: Option<(usize, usize)>,
-    settled: Option<[usize; 8]>,
+    settled: Option<[usize; 9]>,
+    filled: Option<(usize, usize)>,
     goal: Option<usize>,
     height: usize,
     cols: usize,
@@ -46,19 +48,42 @@ pub(crate) struct Window {
     left_at: BTreeMap<usize, usize>,
     options: Local,
     bound: Option<isize>,
+    leads: bool,
     folder: Folder,
     matches: Vec<Match>,
-    /// Which file of the argument list it has.
-    argument: usize,
+    /// The number of its argument list, and which file of it this is.
+    argument: (usize, usize),
+    /// What its options were before its text was compared.
+    before_comparing: Option<bu_lines::Before>,
 }
 
 impl Window {
+    pub(crate) fn of_popup(file: usize, options: Local) -> Self {
+        Self {
+            file,
+            options,
+            line: Line { id: None, row: 1 },
+            top: Line { id: None, row: 1 },
+            height: 1,
+            cols: 1,
+            ..Self::default()
+        }
+    }
+    pub(crate) fn options(&self) -> &Local {
+        &self.options
+    }
     pub(crate) fn file(&self) -> usize {
         self.file
+    }
+    pub(crate) fn compares(&self) -> bool {
+        self.options.flag("diff").unwrap_or(false)
     }
     /// Its first line, and the cursor's line and column, as they were when it was left.
     pub(crate) fn place(&self) -> (usize, usize, usize) {
         (self.top.row.max(1), self.line.row.max(1), self.col)
+    }
+    pub(crate) fn arguments(&self) -> (usize, usize) {
+        self.argument
     }
     pub(crate) fn folder(&self) -> &Folder {
         &self.folder
@@ -72,9 +97,9 @@ impl Window {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Aim {
     /// A part of the window, as a fraction.
-    part: (usize, usize),
+    pub part: (usize, usize),
     /// The size changed since, though not that of a window that was just made.
-    resized: bool,
+    pub resized: bool,
     made: bool,
     /// The cursor's row and column in the window when it was drawn.
     pub row: usize,
@@ -90,8 +115,12 @@ pub(crate) struct Windows {
     /// The windows were there from the start, which moves the keys of a command.
     pub early: bool,
     pub before: usize,
-    made: usize,
+    pub made: usize,
+    pages_made: usize,
     pub others: BTreeMap<usize, Window>,
+    /// The pop-up windows, and the window below them while one of them is the current one.
+    pub popups: BTreeMap<usize, Window>,
+    pub under: Option<usize>,
     /// The tab pages, if there are more than one, and which of them is current.
     pages: Vec<tabs::Page>,
     pub page: usize,
@@ -102,15 +131,42 @@ pub(crate) struct Windows {
     pub quiet: bool,
     /// The window that the others were last bound to.
     leader: usize,
+    /// Where the cursor was when the others were, and where Ctrl-E or Ctrl-Y left it.
+    bound_at: Option<Pos>,
+    pub rolled: Option<Pos>,
 }
 
 impl Windows {
     pub fn count(&self) -> usize {
-        self.others.len() + 1
+        self.others.len() + 1 - usize::from(self.under.is_some())
     }
 
     pub fn are_many(&self) -> bool {
-        !self.others.is_empty()
+        self.count() > 1
+    }
+    /// Leave a window that was the current one.
+    pub fn put(&mut self, id: usize, window: Window) {
+        match self.under {
+            Some(_) => self.popups.insert(id, window),
+            None => self.others.insert(id, window),
+        };
+    }
+    /// Take a window to be the current one instead of another, which was put away.
+    pub fn take(&mut self, id: usize) -> Option<Window> {
+        let old = std::mem::replace(&mut self.current, id);
+        if let Some(window) = self.others.remove(&id) {
+            self.under = None;
+            return Some(window);
+        }
+        let window = self.popups.remove(&id);
+        match window.is_some() {
+            true => self.under = Some(self.under.unwrap_or(old)),
+            false => self.current = old,
+        }
+        window
+    }
+    pub fn window(&self, id: usize) -> Option<&Window> {
+        self.others.get(&id).or_else(|| self.popups.get(&id))
     }
 }
 
@@ -130,6 +186,7 @@ impl Visual {
             left: self.left,
             scrolled: self.scrolled,
             settled: self.settled,
+            filled: self.filled,
             goal: self.goal,
             height: self.height,
             cols: self.cols,
@@ -140,9 +197,11 @@ impl Visual {
             left_at: self.editor.left_at.clone(),
             options: self.editor.window_options(),
             bound: self.bound,
+            leads: self.leads,
             folder: self.editor.folder.clone(),
             matches: self.editor.matches.clone(),
-            argument: self.editor.index,
+            argument: self.editor.argument_at(),
+            before_comparing: self.editor.before_comparing.clone(),
         }
     }
 
@@ -154,7 +213,10 @@ impl Visual {
         self.editor.matches.clone_from(&window.matches);
         self.editor.set_alternate(window.alternate);
         self.editor.left_at = window.left_at.clone();
-        self.editor.index = window.argument;
+        self.editor.enter_arguments(window.argument);
+        self.editor
+            .before_comparing
+            .clone_from(&window.before_comparing);
         self.top = self.find_line(window.top);
         self.pos = Pos::new(self.find_line(window.line), window.col);
         // Measured: a window that a selection was left in keeps the end of its line.
@@ -163,18 +225,20 @@ impl Visual {
         self.left = window.left;
         self.scrolled = window.scrolled;
         self.settled = window.settled;
+        self.filled = window.filled;
         self.goal = window.goal;
         self.height = window.height;
         self.cols = window.cols;
         self.aim = window.aim;
         self.jumped = window.jumped;
         self.bound = window.bound;
+        self.leads = window.leads;
         self.change = window.change;
     }
 
     pub(crate) fn layout(&mut self) -> &mut Layout {
         let (rows, cols) = self.room();
-        let current = self.windows.current;
+        let current = self.windows.under.unwrap_or(self.windows.current);
         let layout = self.windows.layout.take();
         let layout = layout.filter(|_| self.windows.are_many());
         let mut layout = layout.unwrap_or_else(|| Layout::new(current, rows, cols));
@@ -200,15 +264,18 @@ impl Visual {
     pub(crate) fn tell_files(&mut self) {
         let others = self.windows.others.values().map(|window| window.file);
         let pages = self.windows.pages.iter().flat_map(tabs::Page::files);
-        self.editor.elsewhere = others.chain(pages).collect();
+        let popups = self.windows.popups.values().map(|window| window.file);
+        self.editor.elsewhere = others.chain(pages).chain(popups).collect();
+        let here = self.windows.others.keys().chain([&self.windows.current]);
+        self.editor.windows_here = here.map(|id| id + crate::scripted::FIRST_WINDOW).collect();
         let windows = &self.windows;
-        self.editor.keep_folds(|id| {
+        let there = |id: usize| {
             let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
             let paged = |page: &tabs::Page| page.has(id);
-            id == windows.current
-                || windows.others.contains_key(&id)
-                || windows.pages.iter().any(paged)
-        });
+            id == windows.current || windows.window(id).is_some() || windows.pages.iter().any(paged)
+        };
+        self.editor.keep_folds(there);
+        self.editor.keep_lists(there);
     }
 
     /// The rows and columns that the current window has at least.
@@ -315,6 +382,7 @@ impl Visual {
         self.windows.before = old;
         self.windows.current = new;
         self.editor.loosen_window();
+        self.editor.before_comparing = None;
         self.editor.window_id = self.window_id();
         self.lowered = None;
         self.windows.entered = self.top;
@@ -327,12 +395,12 @@ impl Visual {
 
     /// Go to another window of this page, and leave the current one as it is.
     pub(crate) fn enter(&mut self, id: usize, out: &mut dyn io::Write) -> Result<()> {
-        let Some(window) = self.windows.others.get(&id) else {
+        let Some(window) = self.windows.window(id) else {
             return Ok(());
         };
         self.leave_window(window.file != self.editor.number(), false, false, out);
         // Those commands can have closed it, or gone there.
-        let Some(window) = self.windows.others.get(&id) else {
+        let Some(window) = self.windows.window(id) else {
             return Ok(());
         };
         let other = window.file != self.editor.number();
@@ -360,21 +428,21 @@ impl Visual {
         leave: Leave,
         out: &mut dyn io::Write,
     ) -> Result<()> {
-        let Some(next) = self.windows.others.remove(&id) else {
+        if self.windows.window(id).is_none() {
             return Ok(());
-        };
+        }
         let old = self.windows.current;
         let (own, trail) = self.leave_for(id);
         let (force, hide) = match leave {
             Leave::Open => {
                 self.editor.trails.insert(old, trail);
-                self.windows.others.insert(old, own);
+                self.windows.put(old, own);
                 (false, false)
             }
             Leave::Closed { force, hide } => (force, hide),
         };
         self.windows.before = old;
-        self.windows.current = id;
+        let next = self.windows.take(id).unwrap_or_default();
         self.arrive_in(&next, force, hide, out)
     }
 
@@ -487,6 +555,7 @@ impl Visual {
         self.editor.trails.insert(to, trail);
         let made = crate::scripted::FIRST_WINDOW + self.windows.made + 1;
         self.editor.share_folds(made);
+        self.editor.share_lists(made);
     }
 
     /// Show the text of the window that is current now.
@@ -526,6 +595,7 @@ impl Visual {
             return Ok(many);
         }
         let id = self.windows.current;
+        let compares = self.editor.flag("diff");
         let other = |vi: &Self, next| {
             let next = vi.windows.others.get(&next);
             next.is_some_and(|window| window.file != vi.editor.number())
@@ -554,6 +624,11 @@ impl Visual {
             self.switch(next, Leave::Closed { force, hide }, out)?;
             // The window before this one is gone.
             self.windows.before = self.windows.current;
+            if compares {
+                // Measured: the lines are still folded as before when the window gets its size.
+                self.fit();
+                self.end_comparison();
+            }
             self.enter_window(other, false, out);
         }
         Ok(true)
@@ -575,10 +650,21 @@ impl Visual {
         self.editor.trails.remove(&id);
         self.tell_files();
         let shown = |window: &Window| self.editor.elsewhere.contains(&window.file);
+        let compares = closed.as_ref().is_some_and(Window::compares);
+        let gone = closed.as_ref().filter(|window| !shown(window));
+        let gone = gone.map(|window| (window.file, window.options.clone()));
         if let Some(window) = closed.filter(shown) {
             // Measured: :ls knows the line of a file that another window still shows.
             let row = window.line.row;
             self.editor.left_at.entry(window.file).or_insert(row);
+        }
+        if let Some((file, options)) = gone {
+            let id = id + crate::scripted::FIRST_WINDOW;
+            self.editor.leave_options(file, id, &options);
+        }
+        if compares {
+            self.fit();
+            self.end_comparison();
         }
     }
 
@@ -632,8 +718,35 @@ impl Visual {
     /// What a command of the command line wants of the windows. Returns whether there was a
     /// window that it could be done with.
     fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
+        if self.windows.under.is_some() {
+            use WindowCommand::{
+                Close, Enter, Find, Forget, Go, Join, Keep, Key, Only, Resize, Split,
+            };
+            match command {
+                Only { .. } | Resize { .. } => return Ok(true),
+                Close { .. }
+                | Enter(_)
+                | Find { .. }
+                | Forget(_)
+                | Go(_)
+                | Join { .. }
+                | Keep(_)
+                | Key { .. }
+                | Split { .. }
+                | WindowCommand::Line { .. } => {
+                    return Err(bu_lines::IN_POPUP);
+                }
+                WindowCommand::Tab(ref tab) if !matches!(tab, bu_lines::TabCommand::List) => {
+                    return Err(bu_lines::IN_POPUP);
+                }
+                _ => {}
+            }
+        }
         match command {
             WindowCommand::Describe | WindowCommand::Nest | WindowCommand::Options(_) => {}
+            WindowCommand::Pop(file) => self.make_popup(file),
+            WindowCommand::Unpop(id) => self.drop_popup(id),
+            WindowCommand::Fill { popup, file } => self.fill_popup(popup, file),
             WindowCommand::Enter(id) => {
                 return self.go_to_window(id.saturating_sub(crate::scripted::FIRST_WINDOW), out);
             }
@@ -641,8 +754,12 @@ impl Visual {
                 return self.visit(id.saturating_sub(crate::scripted::FIRST_WINDOW), out);
             }
             WindowCommand::Return => return self.end_visit(out),
-            WindowCommand::Trails | WindowCommand::Indentation(_) => {}
-            WindowCommand::Cells { .. } | WindowCommand::Screen(_) | WindowCommand::Pointer => {}
+            WindowCommand::Trails | WindowCommand::Indentation(_) | WindowCommand::Compare => {}
+            WindowCommand::Cells { .. }
+            | WindowCommand::Screen(_)
+            | WindowCommand::ScreenLook { .. }
+            | WindowCommand::Pointer => {}
+            WindowCommand::Redraw => {}
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
             WindowCommand::Declaration { name, local } => {
                 let start = self.pos;
@@ -710,6 +827,12 @@ impl Visual {
                     if self.editor.number() == file && !self.windows.pages.is_empty() {
                         self.close_page(self.windows.page_id(), true, false, out)?;
                     }
+                }
+            }
+            WindowCommand::Before(id) => {
+                let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
+                if self.windows.others.contains_key(&id) {
+                    self.windows.before = id;
                 }
             }
             WindowCommand::Alternate(file) => {
@@ -844,6 +967,16 @@ impl Visual {
             Size::More(by) => own.saturating_add_signed(by),
         };
         if self.windows.are_many() {
+            let whole = self.layout().whole_height();
+            if !across && self.layout().size(id, false) == whole {
+                // Measured: the last line takes the rows of a window that is as high as all, and
+                // gives them back.
+                let most = whole - 1 + self.message_rows() - 1;
+                let size = size.clamp(1, most.max(1));
+                self.editor.set_message_rows(most + 1 - size);
+                self.fit();
+                return;
+            }
             self.layout().resize(id, across, size);
         } else if !across {
             // The rows below a window that is alone stay empty.
@@ -897,6 +1030,9 @@ impl Visual {
             b']' | 29 => return self.tag_key(Tags::Go, n, true, out),
             b'f' | 6 | b'F' => return self.open_named(Where::Window, key == b'F', n, out),
             _ => {}
+        }
+        if key == 13 && self.editor.is_list() {
+            return self.enter_entry(true, out);
         }
         // The other keys with Ctrl do the same as without it.
         let key = match key {
@@ -996,6 +1132,12 @@ impl Visual {
         Ok(())
     }
 
+    /// Go to the entry of a list in the line of the cursor.
+    pub(crate) fn enter_entry(&mut self, split: bool, out: &mut dyn io::Write) -> Result<()> {
+        self.reset();
+        self.unselect();
+        self.run_unseen(|editor| editor.enter_entry(split, out).map(drop))
+    }
     /// Run a command line that nobody typed, and which the message line does not show.
     pub(crate) fn run_quietly(&mut self, line: &[u8], out: &mut dyn io::Write) -> Result<()> {
         self.run_unseen(|editor| editor.command(line, &mut io::empty(), out))
@@ -1021,6 +1163,17 @@ impl Visual {
         self.number_page();
     }
 
+    /// Bring the comparison of the texts of this page up to date.
+    pub(crate) fn compare_windows(&mut self) -> bool {
+        self.editor.page_id = self.windows.page_id();
+        let others = self.windows.others.values();
+        let mut all: Vec<_> = others
+            .map(|window| (window.file, window.compares()))
+            .collect();
+        all.insert(0, (self.editor.number(), self.editor.flag("diff")));
+        self.editor.compare_texts(&all)
+    }
+
     /// Do what a command wants while the editor runs it.
     pub(crate) fn serve(
         &mut self,
@@ -1035,10 +1188,16 @@ impl Visual {
         }
         let row = self.editor.buffer.current().max(1);
         self.pos = self.clamp(Pos::new(row, self.editor.cursor), self.may_pass());
+        self.restore_view();
         let returns = matches!(command, WindowCommand::Return);
         let asks = match command {
             WindowCommand::Describe => {
                 self.editor.shapes = self.describe();
+                self.describe_popups();
+                true
+            }
+            WindowCommand::Compare => {
+                self.compare_windows();
                 true
             }
             WindowCommand::Nest => {
@@ -1073,14 +1232,37 @@ impl Visual {
             WindowCommand::Options(id) => {
                 let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
                 let paged = self.windows.pages.iter().find_map(|page| page.window(id));
-                let window = self.windows.others.get(&id).or(paged);
+                let window = self.windows.window(id).or(paged);
                 self.editor.options_there = window.map(|window| window.options.clone());
+                true
+            }
+            WindowCommand::Redraw => {
+                let (rows, cols) = self.screen;
+                if self.editor.listens() {
+                    self.tell_all(bu_lines::Editor::tell_listeners, out);
+                }
+                if rows > 0 && self.pager.is_none() {
+                    let message = self.message.clone();
+                    let (lines, row, col) = self.frame(rows, cols);
+                    self.message = message;
+                    if let Some(asker) = self.editor.asker.clone() {
+                        asker.draw(lines, (row, col));
+                    }
+                }
                 true
             }
             WindowCommand::Screen(row) => {
                 let mut lines = self.drawn.iter().chain(&self.drawn_below);
                 let line = lines.nth(row).map(|line| crate::display::bare(line));
                 self.editor.screen_row = line.unwrap_or_default();
+                true
+            }
+            WindowCommand::ScreenLook { row, col } => {
+                let mut lines = self.drawn.iter().chain(&self.drawn_below);
+                let look = lines
+                    .nth(row)
+                    .map(|line| crate::display::look_at(line, col));
+                self.editor.cells = vec![look.unwrap_or(0)];
                 true
             }
             WindowCommand::Indentation(row) => {
@@ -1121,12 +1303,15 @@ impl Visual {
     pub(crate) fn cursor_cell(&self) -> (usize, usize) {
         let (down, col) = self.cell(&self.rows(), self.pos);
         let row = self.editor.fold_start(self.pos.row);
-        (self.between(self.top, row) + down, col)
+        (
+            self.between(self.top, row) + self.missing_above(row) + self.texts_shown(row) + down,
+            col,
+        )
     }
 
     /// The row in the window, the first and the last column, and the column of the cursor for a
     /// character that is on the screen.
-    fn cells_of(&mut self, at: Pos, height: usize) -> Option<[usize; 4]> {
+    pub(crate) fn cells_of(&mut self, at: Pos, height: usize) -> Option<[usize; 4]> {
         let here = (self.pos, self.top, self.skip, self.left, self.aim);
         let own = std::mem::replace(&mut self.height, height);
         self.follow(self.pos);
@@ -1134,12 +1319,13 @@ impl Visual {
         let shows = (self.top..=self.last_shown()).contains(&row);
         self.pos = self.clamp(at, true);
         let cells = shows.then(|| {
-            let rows = self.rows();
+            let rows = self.rows_of(self.pos.row);
             let (line, wide) = (self.line(self.pos.row), rows.width.max(1));
             let end = crate::motion::next(line, self.pos.col).min(line.len());
             let width = self.editor.width_between(line, self.pos.col, end).max(1);
             let start = rows.place(line, self.pos.col).start;
             let skip = if row == self.top { self.skip } else { 0 };
+            let skip = skip.saturating_sub(self.texts_above(row));
             let (down, col) = match rows.wrap {
                 true => ((start / wide).checked_sub(skip)?, start % wide),
                 false => (0, start.checked_sub(self.left).filter(|col| *col < wide)?),
@@ -1147,7 +1333,13 @@ impl Visual {
             let col = self.margin() + col;
             let cursor = self.cursor_column(&rows, self.pos).saturating_sub(start);
             // Measured: a tab that goes on in the next row has its last columns past the screen.
-            Some([self.between(self.top, row) + down, col, col + width - 1, col + cursor])
+            let down = down + self.missing_above(row) + self.texts_shown(row);
+            Some([
+                self.between(self.top, row) + down,
+                col,
+                col + width - 1,
+                col + cursor,
+            ])
         });
         (self.pos, self.top, self.skip, self.left, self.aim) = here;
         self.height = own;
@@ -1266,6 +1458,8 @@ impl Visual {
             lines: vec![Vec::new(); rows],
             ..Default::default()
         };
+        self.compare_windows();
+        self.fit_programs(&places);
         self.bind_windows(here, &places);
         for place in &places {
             // Beside a window is a line, up to its last status line.
@@ -1313,6 +1507,15 @@ impl Visual {
         let (scrolls, moves) = (self.editor.flag("scrollbind"), self.editor.flag("cursorbind"));
         let entered = self.windows.leader != self.windows.current;
         self.windows.leader = self.windows.current;
+        // Measured: the cursors go together when a command moves this one, and not when only the
+        // text scrolled or this window was entered.
+        let rolled = self.windows.rolled.take();
+        let old = self.windows.bound_at.replace(here);
+        let still = old.is_none_or(|old| old == here) || rolled == Some(here);
+        // Measured: they do too when the option is set.
+        let set = moves && !self.leads;
+        self.leads = moves;
+        let moves = moves && (set || !entered && !still);
         self.bound = self.bound.filter(|_| scrolls && down);
         if !scrolls && !moves || self.previewed.is_some() {
             return;
@@ -1323,8 +1526,27 @@ impl Visual {
         let by = top - kept.unwrap_or(top);
         self.bound = (scrolls && down).then_some(top);
         let left = self.left;
+        let compares = self.editor.compared_version();
+        let (common, own) = (self.common_top(), self.editor.number());
         for place in places {
             self.in_window(place, |vi| {
+                let compares = compares > 0 && vi.editor.compared_version() == compares;
+                let moves = moves && vi.editor.flag("cursorbind");
+                let there = vi.editor.matching_line(own, here.row).filter(|_| compares);
+                if compares {
+                    vi.editor.update_folds();
+                }
+                if compares && scrolls && down && vi.editor.flag("scrollbind") {
+                    vi.scroll_beside(common);
+                }
+                if let Some(row) = there.filter(|_| moves) {
+                    // Measured: scrolloff does not move it from there.
+                    let row = row.min(vi.end());
+                    vi.pos = vi.clamp(Pos::new(row, here.col), false);
+                    vi.scrolled = Some((vi.top, vi.editor.fold_start(row)));
+                    vi.take_aim();
+                }
+                let by = if compares { 0 } else { by };
                 let at = vi.top as isize;
                 vi.bound = (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
                 if let Some(bound) = vi.bound.filter(|_| scrolls && by != 0) {
@@ -1337,14 +1559,14 @@ impl Visual {
                 if scrolls && across && vi.editor.flag("scrollbind") {
                     vi.left = left;
                     // The cursor stays in view.
-                    let (rows, line) = (vi.rows(), vi.line(vi.pos.row));
+                    let (rows, line) = (vi.rows_of(vi.pos.row), vi.line(vi.pos.row));
                     if !rows.wrap && rows.place(line, vi.pos.col).start < left {
                         let at = rows.at_column(line, left);
                         let hidden = rows.place(line, at).start < left;
                         vi.pos.col = if hidden { crate::motion::next(line, at) } else { at };
                     }
                 }
-                if moves && vi.editor.flag("cursorbind") {
+                if moves && there.is_none() {
                     vi.pos = vi.clamp(Pos::new(here.row.min(vi.end()), here.col), false);
                     vi.follow(vi.pos);
                 }
@@ -1363,8 +1585,33 @@ impl Visual {
     ) -> (usize, usize) {
         self.work_out(if place.status { &[0, 1] } else { &[1] });
         self.tell_folds();
-        let (text, cursor) = self.text_rows(here, current);
-        let mut text = text.into_iter();
+        let screen = self
+            .editor
+            .terminal_screen(self.editor.number(), place.height, place.width);
+        let (text, cursor) = match screen {
+            Some(shown) => {
+                let (row, col) = shown.cursor;
+                (crate::terminal::painted(shown), (row + 1, col + 1))
+            }
+            None => self.text_rows(here, current),
+        };
+        let behind = match self.editor.value("wincolor") {
+            b"" => Look::NONE,
+            name => self.editor.colors.named(name),
+        };
+        let tint = |row: Painted| match behind == Look::NONE {
+            true => row,
+            false => Painted {
+                text: tinted(
+                    &row.text,
+                    behind,
+                    Look::NONE,
+                    place.width.saturating_sub(row.cells),
+                ),
+                cells: place.width,
+            },
+        };
+        let mut text = text.into_iter().map(tint);
         for line in &mut drawn.lines[place.row..][..place.height] {
             let row = text.next().unwrap_or_default();
             line.extend(row.text);
@@ -1437,6 +1684,7 @@ impl Visual {
             b'M' if !changes.is_empty() => format!(",{changes}"),
             b'h' if editor.is_help(editor.number()) => "[Help]".into(),
             b'H' if editor.is_help(editor.number()) => ",HLP".into(),
+            b'q' if editor.is_list() => return Value::Text(name(false)),
             b'w' if editor.flag("previewwindow") => "[Preview]".into(),
             b'W' if editor.flag("previewwindow") => ",PRV".into(),
             b'r' if editor.readonly() => "[RO]".into(),
@@ -1551,15 +1799,12 @@ impl Visual {
 
     /// The rows of the screen above those for messages, and its columns.
     fn room(&self) -> (usize, usize) {
-        match self.screen {
-            (0, _) | (_, 0) => (23, 80),
-            (rows, cols) => (
-                (rows.max(2) - self.message_rows())
-                    .saturating_sub(self.tab_rows())
-                    .max(1),
-                cols,
-            ),
-        }
+        let (rows, cols) = match self.screen {
+            (0, _) | (_, 0) => (24, 80),
+            screen => screen,
+        };
+        let rows = (rows.max(2) - self.message_rows()).saturating_sub(self.tab_rows());
+        (rows.max(1), cols)
     }
 
     /// The line below a window: Vim's reference manual, status-line.
@@ -1568,6 +1813,12 @@ impl Visual {
         let (modified, readonly) = (self.editor.buffer.modified(), self.editor.readonly());
         let help = self.editor.is_help(self.editor.number());
         let preview = self.editor.flag("previewwindow");
+        if let Some(state) = self.editor.terminal_state(self.editor.number()) {
+            name.extend(b" [");
+            name.extend(state);
+            name.push(b']');
+            return self.beside_ruler(name, width, ruler);
+        }
         if modified || readonly || help || preview {
             name.push(b' ');
         }
@@ -1583,6 +1834,9 @@ impl Visual {
         if readonly {
             name.extend(b"[RO]");
         }
+        self.beside_ruler(name, width, ruler)
+    }
+    fn beside_ruler(&self, mut name: Vec<u8>, width: usize, ruler: Option<&Ruler>) -> Shown {
         let start = ruler.map_or(0, |ruler| ruler.start(width));
         let room = if ruler.is_some() { start } else { width }.saturating_sub(1);
         let cells = PLAIN.width(&name);

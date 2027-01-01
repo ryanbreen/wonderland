@@ -23,7 +23,7 @@ printf '%s\n' '%s/one/ONE/g' 'g/two/d' wq | ex notes
 
 ```
 ex [-nNRZ] [-s | - | -v] [--clean | -u VIMRC] [--cmd COMMAND] [-c COMMAND | +COMMAND]
-   [-S FILE] [-t TAG] [-w ROWS] [-w FILE | -W FILE] [FILE ...]
+   [-S FILE] [-t TAG | -q [FILE]] [-w ROWS] [-w FILE | -W FILE] [FILE ...]
 ex -r [FILE]
 ```
 
@@ -51,7 +51,7 @@ A file starts at its last line. A range without a command prints its lines, and 
 - **`-s`**, **`-`**\
   Leave out prompts and notices, for a script. A lone `-` does so too. Input that is not a terminal does the same. Then only p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and w !COMMAND would show is left out.
 
-- **`-n`**, **`-N`**, **`-e`**, **`-E`**, **`-f`**, **`-h`**, **`-U`**, **`-X`**, **`-Z`**, **`-i`**, **`--clean`**, **`--literal`**, **`--nofork`**, **`--noplugin`**, **`--not-a-term`**, **`--ttyfail`**\
+- **`-n`**, **`-N`**, **`-e`**, **`-E`**, **`-f`**, **`-h`**, **`-q`**, **`-U`**, **`-X`**, **`-Z`**, **`-i`**, **`--clean`**, **`--literal`**, **`--nofork`**, **`--noplugin`**, **`--not-a-term`**, **`--ttyfail`**\
   What they do in [vi(1)](vi.md).
 
 - **`-S FILE`**\
@@ -173,6 +173,9 @@ Names can be shortened to the letters before the brackets.
 - **`se[t]`**, **`map`**, **`unm[ap]`**, **`ab[breviate]`**, **`una[bbreviate]`**\
   Show and change options, and define keys and abbreviations for vi, which describes them.
 
+- **`mak[e]`**, **`gr[ep]`**, **`vim[grep]`**, **`cf[ile]`**, **`cex[pr]`**, **`cb[uffer]`**, **`cc`**, **`cn[ext]`**, **`cp[revious]`**, **`cl[ist]`**, **`cdo`**, **`cfdo`**\
+  Collect errors from the output of a program or places from a search, go to them, list them, and run a command at each. [vi(1)](vi.md) describes them under LISTS OF ERRORS, with their relatives.
+
 - **`so[urce]`**, **`@`**, **`cd`**, **`pre[serve]`**, **`rec[over]`**, **`ve[rsion]`**, **`vi[sual]`**, **`o[pen]`**\
   Run the commands in a file or in a register, change the directory, or with cd `-` go back to the one before, save the edits for `-r`, recover them, show the version, and start vi, with one line for open. A line of a file that starts with \\ continues the one before, but not with `-s` or `-u` until set nocompatible.
 
@@ -180,7 +183,7 @@ Names can be shortened to the letters before the brackets.
 
 In a file name, \* stands for any text, ? for one character, \[abc] for one of those characters, and \*\* for any folders. e, r, w, and the other commands that take one file refuse a pattern that several files match, and take one that no file matches as it is. n and ar take them all. A \\ in front of one of these characters, a blank, %, #, or any other character makes it plain text.
 
-% stands for the name of the file, # for the one before, and #3 for the file of buffer 3, also in ! commands. What follows can change the name: `:p` makes it a full path, `:h` keeps the folder, `:t` the last part, `:r` all but the ending, `:e` the ending, :\~ writes it from your home folder, and :. from the current one. So r %:h/list reads the file list beside this one. %\< is the name without its ending. `:s?OLD?NEW?` changes the first match of a pattern, and `:gs?OLD?NEW?` all of them, with any other character in place of ?, so w %:s?txt?bak? saves a copy with another ending. `:S` comes last, and puts the name in quotation marks for the shell, which gets any name as one word without it too. ## stands for all names of the argument list. \<cword>, \<cfile>, \<afile>, and the other names of this form stand for what [vi(1)](vi.md) says under COMMANDS OF STARTUP FILES.
+% stands for the name of the file, # for the one before, and #3 for the file of buffer 3, also in ! commands. What follows can change the name: `:p` makes it a full path, `:h` keeps the folder, `:t` the last part, `:r` all but the ending, `:e` the ending, :\~ writes it from your home folder, and :. from the current one. So r %:h/list reads the file list beside this one. %\< is the name without its ending. `:s?OLD?NEW?` changes the first match of a pattern, and `:gs?OLD?NEW?` all of them, with any other character in place of ?, so w %:s?txt?bak? saves a copy with another ending. `:S` comes last, and puts the name in quotation marks for the shell. ## stands for all names of the argument list. \<cword>, \<cfile>, \<afile>, and the other names of this form stand for what [vi(1)](vi.md) says under COMMANDS OF STARTUP FILES. In a command for the shell, as after !, r !, w !, make, grep, and terminal, each name is one word of text, whatever characters are in it and with or without quotation marks around it, so `:S` is not needed. That holds where the option shell is sh, bash, dash, csh, or fish. The quotation marks and backslashes of the line are read as sh does. With csh, make and grep need the option shellpipe to be |& tee, and a name has no line break.
 
 ## Patterns
 
@@ -215,7 +218,7 @@ A pattern is a basic regular expression, as in [grep(1)](grep.md), with Vim's ad
 
 ## Limits
 
-Many of Vim's commands beyond these are missing, among them those that the [Limits](#limits) of [vi(1)](vi.md) name. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal, and the note of a write does not show when another command follows it on the line, as in w|1p. After redir, the note of u is worded in another way than Vim's. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
+Many of Vim's commands beyond these are missing, among them those that the [Limits](#limits) of [vi(1)](vi.md) name. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain text. There is no line editing on a terminal, and the note of a write does not show when another command follows it on the line, as in w|1p. After redir, the note of u is worded in another way than Vim's. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
 
 ## Related
 

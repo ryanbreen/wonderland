@@ -671,6 +671,19 @@ impl Asks for Console {
         // A terminal that is gone ends the program at its next key.
         let _: io::Result<()> = show();
     }
+    fn draw(&self, lines: Vec<Vec<u8>>, (row, col): (usize, usize)) {
+        let show = || {
+            let mut parts = self.parts()?;
+            let (rows, cols) = parts.tty.size();
+            if let Some(display) = parts.screen.as_mut().filter(|_| rows == lines.len()) {
+                display.draw_at(rows, cols, &lines, row, col)?;
+                parts.drawn = lines;
+            }
+            Ok(())
+        };
+        // A terminal that is gone ends the program at its next key.
+        let _: io::Result<()> = show();
+    }
     fn stay(&self) {
         self.stays.set(true);
     }

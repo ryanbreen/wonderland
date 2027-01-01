@@ -1,8 +1,9 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
-use super::{format::Form, journal::Source, syntax::Painted, Result, ADDRESS};
+use super::{format::Form, journal::Source, syntax::own::Rules, syntax::Painted, Result, ADDRESS};
 use history::{Change, Edit, History};
 pub(crate) use lines::Lines;
+use properties::Step;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
@@ -10,9 +11,11 @@ use std::{
 };
 
 pub(crate) mod folds;
+pub(crate) mod heard;
 pub(crate) mod history;
 pub(crate) mod hunks;
 mod lines;
+pub(crate) mod properties;
 mod text;
 
 pub use text::Text;
@@ -63,6 +66,8 @@ pub struct Buffer {
     saved: u64,
     /// The option buftype says that nobody saves it, so that its changes are no loss.
     pub(crate) passing: bool,
+    /// A program that runs writes the text.
+    pub(crate) busy: bool,
     /// It came from a file, or is in one. Its changes are a loss, whatever buftype says.
     pub(crate) filed: bool,
     /// The form of its file, and what it was when that was read or written.
@@ -109,6 +114,15 @@ pub struct Buffer {
     history: History,
     /// Where comments, strings, and the like go on from one line to the next.
     pub(crate) painted: RefCell<Painted>,
+    /// Whether a line may have properties, and how often they came or went by themselves.
+    propertied: bool,
+    /// Whether one may be a text that is shown and is not a part of the line.
+    floating: bool,
+    marked_again: u64,
+    /// Where the change that comes next probably is.
+    near: Option<(usize, usize)>,
+    /// The rules of the user's own for that.
+    pub(crate) rules: Option<Rc<Rules>>,
 }
 
 impl Buffer {
@@ -141,7 +155,7 @@ impl Buffer {
             form.open = saved.open;
         }
         let same = self.version == self.saved || self.waived.contains(&self.version);
-        (self.filed || !self.passing) && (!same || form != saved)
+        self.busy || (self.filed || !self.passing) && (!same || form != saved)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {
@@ -246,6 +260,25 @@ impl Buffer {
             self.dot = 0;
         }
     }
+    /// Put lines in and take lines out for a program that writes the text. No undo has that, and
+    /// it is no change.
+    pub(crate) fn put_apart(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
+        self.end_loan();
+        let count = lines.len();
+        let insert = self.fresh(lines);
+        let old = self.lines.exchange(at..at + remove, insert);
+        let gone: HashSet<_> = old.iter().map(|line| line.id).collect();
+        self.marks.retain(|_, id| !gone.contains(id));
+        for folds in &mut self.lines.folds {
+            if remove > 0 {
+                folds.remove(at..at + remove);
+            }
+        }
+        if self.dot > at + remove {
+            self.dot = self.dot - remove + count;
+        }
+        self.dot = self.dot.clamp(1, self.lines.len().max(1));
+    }
     /// The form is the one of the file.
     pub(crate) fn keep_form(&mut self) {
         self.saved_form = self.form;
@@ -262,6 +295,7 @@ impl Buffer {
     }
     pub(crate) fn load(&mut self, data: impl Into<Vec<u8>>, partial: bool) {
         let data = data.into();
+        let heard = self.lines.heard.take().map(|_| heard::Heard::default());
         *self = Self {
             clock: self.clock,
             ticks: self.ticks + u64::from(self.ticks > 0 || !data.is_empty()),
@@ -278,6 +312,7 @@ impl Buffer {
                 Line { id, text }
             })
             .collect();
+        self.lines.heard = heard;
         self.clock = id;
         self.dot = self.len();
         self.partial = partial;
@@ -285,7 +320,9 @@ impl Buffer {
     pub(crate) fn fresh(&mut self, lines: Vec<Text>) -> Vec<Line> {
         lines
             .into_iter()
-            .map(|text| {
+            .map(|mut text| {
+                // Measured: a line that is copied or moved leaves its properties behind.
+                text.set_properties(Vec::new());
                 self.clock += 1;
                 Line {
                     id: self.clock,
@@ -371,7 +408,21 @@ impl Buffer {
         self.store(reg, text, RegisterShape::Lines, deleted.then_some(true));
     }
     pub(crate) fn replace(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
+        self.replace_at(at, remove, lines, None);
+    }
+    /// The same with the properties of the lines, for the bytes that took the place of others.
+    /// Without any, comparing the lines tells.
+    pub(crate) fn replace_at(
+        &mut self,
+        at: usize,
+        remove: usize,
+        lines: Vec<Text>,
+        steps: Option<&[Step]>,
+    ) {
         let mut insert = self.fresh(lines);
+        if let Some(steps) = steps {
+            self.keep_properties(at, remove, &mut insert, steps);
+        }
         // Marks and vi U both follow the first line across in-place edits.
         if remove != 0 && !insert.is_empty() {
             insert[0].id = self.lines[at].id;
@@ -380,7 +431,10 @@ impl Buffer {
     }
     /// Put lines in the place of others so that each takes the place of one, with its marks.
     pub(crate) fn replace_each(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
-        let mut insert = self.fresh(lines);
+        let insert = self.fresh(lines);
+        self.put_each(at, remove, insert);
+    }
+    fn put_each(&mut self, at: usize, remove: usize, mut insert: Vec<Line>) {
         for (new, old) in insert.iter_mut().zip(self.lines.range(at..at + remove)) {
             new.id = old.id;
         }
@@ -399,9 +453,12 @@ impl Buffer {
     }
     // Record only displaced lines. Replaying the inverse in reverse order
     // builds redo without retaining a buffer snapshot for each keystroke.
-    pub(crate) fn splice(&mut self, at: usize, remove: usize, insert: Vec<Line>) {
+    pub(crate) fn splice(&mut self, at: usize, remove: usize, mut insert: Vec<Line>) {
         if remove == 0 && insert.is_empty() {
             return;
+        }
+        if remove == 0 {
+            self.go_on(at, &mut insert);
         }
         self.part();
         self.own();
@@ -412,6 +469,9 @@ impl Buffer {
         }
         let count = insert.len();
         let old = self.lines.splice(at..at + remove, insert);
+        if count == 0 {
+            self.seam(at, false);
+        }
         self.miss(at, count, &old);
         self.keep_selection(at, count, &old);
         if !self.heirs.is_empty() {
@@ -431,18 +491,23 @@ impl Buffer {
     }
     /// Take some lines out, and put them in after `to` of the others.
     pub(crate) fn relocate(&mut self, at: usize, count: usize, to: usize) {
-        let block = self.lines.range(at..at + count).cloned().collect();
+        let mut block: Vec<_> = self.lines.range(at..at + count).cloned().collect();
+        for line in &mut block {
+            line.text.set_properties(Vec::new());
+        }
         // The ends of the last selection go along, as all marks do.
         let ends = b"<>".map(|key| self.marks.get(&key).copied());
         let selection = self.pending.selection;
         let gap = to + if to < at { 0 } else { count };
         let folds = self.lines.folds.iter_mut();
         let folds: Vec<_> = folds.map(|f| f.lift(&(at..at + count), gap)).collect();
+        let anchors = self.lines.lift(at, count, to);
         self.splice(at, count, vec![]);
         self.splice(to, 0, block);
         for (window, folds) in self.lines.folds.iter_mut().zip(folds) {
             window.put(to, folds);
         }
+        self.lines.drop_in(anchors);
         for (key, end) in b"<>".iter().zip(ends) {
             end.map(|id| self.marks.insert(*key, id));
         }
@@ -504,7 +569,9 @@ impl Buffer {
         self.start_change();
         self.alter();
         let count = kept.len();
+        self.lines.singly = true;
         let old = self.lines.splice(at..end, kept);
+        self.lines.singly = false;
         let ends = b"<>".map(|key| self.mark_of(key));
         for (Line { id, .. }, place) in gone {
             let Some(new) = self.lines.get(place).or(self.lines.last()) else {
@@ -567,6 +634,8 @@ impl Buffer {
             return Err(ADDRESS);
         }
         self.own();
+        let mut lines = self.fresh(lines);
+        self.keep_properties(at, remove, &mut lines, &[]);
         if remove == 1
             && lines.len() == 1
             && self
@@ -575,11 +644,21 @@ impl Buffer {
                 .last()
                 .is_some_and(|e| e.at == at && e.remove == 1)
         {
-            self.lines[at].text = lines[0].clone();
+            let new = std::mem::take(&mut lines[0].text);
+            let col = heard::first_other(&self.lines[at].text, &new);
+            if let Some(heard) = &mut self.lines.heard {
+                heard.add(at, 1, 1, col);
+            }
+            self.lines[at].text = new;
             self.dot = at + 1;
             self.alter();
         } else {
-            self.replace_each(at, remove, lines);
+            let count = lines.len();
+            self.put_each(at, remove, lines);
+            if remove > 0 && count > 0 {
+                self.seam(at, false);
+                self.seam(at + count, false);
+            }
         }
         Ok(())
     }

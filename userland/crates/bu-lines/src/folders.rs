@@ -130,6 +130,11 @@ impl Editor {
         }
         Ok(())
     }
+    /// The folder of the windows that have none of their own.
+    pub(crate) fn shared_folder(&self) -> Option<PathBuf> {
+        let common = self.common_folder.clone();
+        common.or_else(|| std::env::current_dir().ok())
+    }
     /// Whether the window has a folder of its own, or else its page has one.
     pub(crate) fn folder_reach(&self) -> Option<Reach> {
         match (&self.folder.own, &self.page_folder.own) {

@@ -529,7 +529,8 @@ impl Buffer {
         };
         if let Some(side) = side {
             self.pending = Change::default();
-            self.lines = side.text;
+            let mut old = std::mem::replace(&mut self.lines, side.text);
+            self.lines.inherit(&mut old);
             self.dot = side.dot;
             self.version = side.version;
             self.ticks += 1;
@@ -750,6 +751,10 @@ impl Buffer {
             let count = e.insert.len();
             let insert = std::mem::take(&mut e.insert);
             e.insert = self.lines.splice(e.at..e.at + e.remove, insert);
+            if self.has_properties() {
+                self.seam(e.at, true);
+                self.seam(e.at + count, true);
+            }
             self.miss(e.at, count, &e.insert);
             e.remove = count;
             if !self.heirs.is_empty() {

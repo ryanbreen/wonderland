@@ -1362,6 +1362,7 @@ impl Machine<'_> {
             file: None,
             row: alone.map_or(0, |(row, _)| row as usize),
             function: true,
+            from: (def.scope.script, def.lines.get(def.head.row).map_or(0, |(row, _)| *row)),
         });
         self.editor.nine.depth += 1;
         let boxed = closure.map_or(def.boxed, |closure| closure.boxed);

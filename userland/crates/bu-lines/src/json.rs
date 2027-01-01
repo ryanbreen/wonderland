@@ -9,7 +9,7 @@ use super::{
 use std::collections::BTreeMap;
 use Value::{Float, Number, Text};
 
-const WRONG: &str = "E491: JSON decode error at '%s'";
+pub(crate) const WRONG: &str = "E491: JSON decode error at '%s'";
 const TWICE: &str = "E938: Duplicate key in JSON: \"%s\"";
 const MORE: &str = "E488: Trailing characters:";
 
@@ -105,6 +105,8 @@ fn encode(value: &Value, js: bool, above: &mut Vec<*const ()>, out: &mut Vec<u8>
             false => b"-Infinity",
         }),
         Value::Function(_) => return Err("E1161: Cannot json encode a func"),
+        Value::Job(_) => return Err("E1161: Cannot json encode a job"),
+        Value::Channel(_) => return Err("E1161: Cannot json encode a channel"),
         Value::Blob(blob) => {
             out.push(b'[');
             for (n, part) in blob.items.borrow().chunks(PIECE).enumerate() {

@@ -124,7 +124,7 @@ impl Visual {
             return Ok(());
         };
         if op != b'y' {
-            self.editor.modifiable()?;
+            self.changeable()?;
         }
         let to_end = self.goal == Some(usize::MAX);
         // Without startofline the column is the same after whole lines go or move.
@@ -614,12 +614,15 @@ impl Visual {
             end.col = next(line, end.col);
         }
         let from = self.pos;
+        let kept = self.editor.buffer.kept_properties(from.row);
         self.erase(from, end)?;
         if entered {
             self.editor.show_line(from.row);
             self.insert(&[b"\n", self.indent_of(from.row).as_slice()].concat())?;
         } else {
             self.insert(&character.repeat(n))?;
+            let sizes = [from.col, end.col - from.col, character.len() * n];
+            self.editor.buffer.overwrite(from.row, kept, sizes);
             self.span(from, self.pos);
             self.pos.col = prev(self.line(self.pos.row), self.pos.col);
             // Each character is a change of its own.
@@ -634,6 +637,7 @@ impl Visual {
             return Ok(());
         }
         let line = [&self.line(a.row)[..a.col], &self.line(b.row)[b.col..]].concat();
+        self.editor.buffer.work_near(a.row, a.col);
         self.editor
             .buffer
             .edit(a.row - 1, b.row - a.row + 1, vec![line.into()])?;
@@ -1330,7 +1334,7 @@ impl Visual {
                     self.locate();
                     self.editor.make_fold((first, rows.1))?;
                 }
-                _ => self.editor.fold_key(k, rows, count)?,
+                _ => self.turn_folds(k, rows, count)?,
             }
             return Ok(true);
         }
@@ -1532,7 +1536,7 @@ impl Visual {
     /// Take whole lines away as text, and start insert mode in their place.
     pub(crate) fn change_lines(&mut self, anchor: Pos) -> Result<()> {
         self.take_count()?;
-        self.editor.modifiable()?;
+        self.changeable()?;
         let (first, last) = (anchor.row.min(self.pos.row), anchor.row.max(self.pos.row));
         let to_end = self.goal == Some(usize::MAX);
         self.origin = self.pos;

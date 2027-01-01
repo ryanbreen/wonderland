@@ -990,8 +990,8 @@ impl Compiler<'_> {
             b"null_function" | b"null_partial" => {
                 typed(Value::Function(super::no_function()), Type::function())
             }
-            b"null_job" => typed(null(), Type::Job),
-            b"null_channel" => typed(null(), Type::Channel),
+            b"null_job" => typed(Value::Job(None), Type::Job),
+            b"null_channel" => typed(Value::Channel(None), Type::Channel),
             b"null_object" => typed(Value::Object(None), Type::Object(None)),
             b"null_class" => typed(Value::Class(None), Type::Class(None)),
             _ => None,
@@ -1519,7 +1519,8 @@ pub(super) fn cannot_compare(a: &Type, order: Order, b: &Type) -> Option<String>
         (Number | Float, Number | Float) | (Text, Text) => return None,
         (Dict(_), Dict(_)) | (Function(_), Function(_)) => return None,
         (Bool, Bool) | (Null, Null) | (List(_), List(_)) => true,
-        (Blob, Blob) | (Job, Job) | (Channel, Channel) => true,
+        (Blob, Blob) => true,
+        (Job, Job) | (Channel, Channel) => !matches!(order, Order::Is | Order::IsNot),
         (Object(_), Object(_)) | (Class(_), Class(_)) => true,
         _ => false,
     };

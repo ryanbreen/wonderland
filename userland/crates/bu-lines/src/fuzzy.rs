@@ -46,6 +46,21 @@ fn same(a: char, b: char) -> bool {
     a == b || a.to_lowercase().eq(b.to_lowercase())
 }
 
+/// Where the best places of the characters of a text start in a line, and where they end.
+pub(crate) fn first_place(line: &[u8], wanted: &[u8]) -> Option<(usize, usize)> {
+    let line = String::from_utf8_lossy(line);
+    let text: Vec<char> = line.chars().take(FAR).collect();
+    let wanted = String::from_utf8_lossy(wanted);
+    let wanted: Vec<char> = wanted
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .take(MOST)
+        .collect();
+    let (_, places) = find(&text, &wanted, true)?;
+    let bytes = |count: usize| text[..count].iter().map(|c| c.len_utf8()).sum::<usize>();
+    Some((bytes(*places.first()?), bytes(*places.last()? + 1)))
+}
+
 /// The best places of some characters in a text, and what they are worth.
 fn find(text: &[char], wanted: &[char], humps: bool) -> Option<(i64, Vec<usize>)> {
     // Most texts do not have them at all.

@@ -1,0 +1,104 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "hides"
+    },
+    {
+      "kind": "file",
+      "path": "hides/main.vim",
+      "text": "set nomore nocp noruler laststatus=2 noshowcmd shortmess+=I\ncall setline(1, ['P Q R S T U V W X Y Z'] + map(range(2, 20), {_, n -> 'line ' . n . ' of the text that is behind it all'}))\nhi Own ctermfg=2 ctermbg=5\nhi Two ctermfg=3 ctermbg=6\nhi One cterm=bold\nlet g:names = ['Pmenu', 'PmenuSel', 'PmenuSbar', 'PmenuThumb', 'PopupSelected', 'PopupNotification', 'Own', 'Two', 'WarningMsg', 'One', 'Error']\nfor i in range(len(g:names))\n  call matchaddpos(g:names[i], [[1, 2 * i + 1]])\nendfor\nfunc! Rows()\n  redraw\n  return join(map(range(1, &lines), {_, r -> substitute(join(map(range(1, &columns), {_, c -> screenstring(r, c)}), ''), ' *$', '', '')}), \"|\")\nendfunc\nfunc! Scr(...)\n  call call('Note', a:000 + [Rows()])\nendfunc\nfunc! Look(r)\n  let known = {}\n  for i in range(len(g:names))\n    let a = screenattr(1, 2 * i + 1)\n    if !has_key(known, a)\n      let known[a] = g:names[i]\n    endif\n  endfor\n  let known[screenattr(1, 2)] = '-'\n  let [out, last, n] = [[], '', 0]\n  for c in range(1, &columns + 1)\n    let a = c > &columns ? '' : get(known, screenattr(a:r, c), '?')\n    if a ==# last\n      let n += 1\n    else\n      if n && last != ''\n        call add(out, last . n)\n      endif\n      let [last, n] = [a, 1]\n    endif\n  endfor\n  return join(out)\nendfunc\nfunc! Looks(what, from, to)\n  call Scr(a:what)\n  for r in range(a:from, a:to)\n    call Note(r, Look(r))\n  endfor\nendfunc\nfunc! Q(what, opts, from, to)\n  try\n    let id = popup_create(a:what, a:opts)\n  catch\n    call Note(a:what, a:opts, v:exception)\n    return\n  endtry\n  call Looks([a:what, a:opts], a:from, a:to)\n  call popup_close(id)\nendfunc\nlet id = popup_create('hello', {'line': 5, 'hidden': 1})\ncall Note(popup_getpos(id), popup_getoptions(id))\ncall Scr('hidden')\ncall Note(popup_getpos(id))\ncall Note(popup_show(id), popup_show(999), popup_hide(999))\ncall Scr('shown')\ncall Note(popup_hide(id), popup_hide(id))\ncall Scr('hidden')\ncall Note(popup_getpos(id))\ncall Try('call popup_show(win_getid())')\ncall Try('call popup_hide(win_getid())')\ncall popup_show(id)\ncall Note(popup_locate(5, 23) == id, popup_locate(5, 5), popup_locate(1, 1))\nlet id2 = popup_create('hello there', {'line': 5, 'zindex': 20})\ncall Scr('two')\ncall Note(popup_locate(5, 23) == id, popup_locate(5, 21) == id2)\ncall popup_setoptions(id2, {'zindex': 70})\ncall Scr('two')\ncall Note(popup_locate(5, 23) == id2, popup_list() == [id, id2], popup_list() == [id2, id])\ncall popup_clear()\nlet g:ids = map(range(4), {_, n -> popup_create('p' . n, {'line': n + 2, 'zindex': 50 - n})})\ncall Note(map(popup_list(), {_, v -> index(g:ids, v)}))\ntabnew\ncall Note(map(popup_list(), {_, v -> index(g:ids, v)}))\ncall Scr('tab')\ncall Note(popup_getoptions(g:ids[0]).tabpage, popup_getpos(g:ids[0]))\nlet g = popup_create('global', {'line': 3, 'tabpage': -1})\nlet h = popup_create('first', {'line': 4, 'tabpage': 1})\ncall Note(popup_getoptions(g).tabpage, popup_getoptions(h).tabpage)\ncall Note(map(popup_list(), {_, v -> v - g:ids[0]}))\ncall Scr('tab')\ncall popup_clear()\ncall Note(map(popup_list(), {_, v -> v - g:ids[0]}))\ntabprev\ncall Scr('tab')\ncall Note(map(popup_list(), {_, v -> v - g:ids[0]}))\ncall popup_close(g:ids[0])\ncall popup_clear(1)\ncall Note(popup_list())\nlet id = popup_create('last', {'tabpage': 2})\ntabonly\ncall Note(len(popup_list()), popup_getpos(id))\n"
+    },
+    {
+      "kind": "file",
+      "path": "hides/after.vim",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "hides/keys",
+      "text": ":so main.vim\r\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "moved1"
+    },
+    {
+      "kind": "file",
+      "path": "moved1/main.vim",
+      "text": "set nomore nocp noruler laststatus=2 noshowcmd shortmess+=I\ncall setline(1, ['P Q R S T U V W X Y Z'] + map(range(2, 20), {_, n -> 'line ' . n . ' of the text that is behind it all'}))\nhi Own ctermfg=2 ctermbg=5\nhi Two ctermfg=3 ctermbg=6\nhi One cterm=bold\nlet g:names = ['Pmenu', 'PmenuSel', 'PmenuSbar', 'PmenuThumb', 'PopupSelected', 'PopupNotification', 'Own', 'Two', 'WarningMsg', 'One', 'Error']\nfor i in range(len(g:names))\n  call matchaddpos(g:names[i], [[1, 2 * i + 1]])\nendfor\nfunc! Rows()\n  redraw\n  return join(map(range(1, &lines), {_, r -> substitute(join(map(range(1, &columns), {_, c -> screenstring(r, c)}), ''), ' *$', '', '')}), \"|\")\nendfunc\nfunc! Scr(...)\n  call call('Note', a:000 + [Rows()])\nendfunc\nfunc! Look(r)\n  let known = {}\n  for i in range(len(g:names))\n    let a = screenattr(1, 2 * i + 1)\n    if !has_key(known, a)\n      let known[a] = g:names[i]\n    endif\n  endfor\n  let known[screenattr(1, 2)] = '-'\n  let [out, last, n] = [[], '', 0]\n  for c in range(1, &columns + 1)\n    let a = c > &columns ? '' : get(known, screenattr(a:r, c), '?')\n    if a ==# last\n      let n += 1\n    else\n      if n && last != ''\n        call add(out, last . n)\n      endif\n      let [last, n] = [a, 1]\n    endif\n  endfor\n  return join(out)\nendfunc\nfunc! Looks(what, from, to)\n  call Scr(a:what)\n  for r in range(a:from, a:to)\n    call Note(r, Look(r))\n  endfor\nendfunc\nfunc! Q(what, opts, from, to)\n  try\n    let id = popup_create(a:what, a:opts)\n  catch\n    call Note(a:what, a:opts, v:exception)\n    return\n  endtry\n  call Looks([a:what, a:opts], a:from, a:to)\n  call popup_close(id)\nendfunc\nfunc! Cb(id, result)\n  call Note('callback', a:result, getpos('.'))\nendfunc\ncall setline(2, 'some word.ab here')\nfunc! Go(c)\n  call popup_clear()\n  call cursor(2, a:c)\n  let g:id = popup_create('hello', {'line': 5, 'moved': 'any', 'callback': 'Cb'})\n  call Note(a:c, popup_getoptions(g:id).moved)\nendfunc\n"
+    },
+    {
+      "kind": "file",
+      "path": "moved1/after.vim",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "moved1/keys",
+      "text": ":so main.vim\r:call Go(7)\rllllllll:call Go(7)\rhhhhhh:call Go(7)\rj:call Go(7)\r0:call Go(10)\rlhhl:split\r:call Note(len(popup_list()))\r\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "moved5"
+    },
+    {
+      "kind": "file",
+      "path": "moved5/main.vim",
+      "text": "set nomore nocp noruler laststatus=2 noshowcmd shortmess+=I\ncall setline(1, ['P Q R S T U V W X Y Z'] + map(range(2, 20), {_, n -> 'line ' . n . ' of the text that is behind it all'}))\nhi Own ctermfg=2 ctermbg=5\nhi Two ctermfg=3 ctermbg=6\nhi One cterm=bold\nlet g:names = ['Pmenu', 'PmenuSel', 'PmenuSbar', 'PmenuThumb', 'PopupSelected', 'PopupNotification', 'Own', 'Two', 'WarningMsg', 'One', 'Error']\nfor i in range(len(g:names))\n  call matchaddpos(g:names[i], [[1, 2 * i + 1]])\nendfor\nfunc! Rows()\n  redraw\n  return join(map(range(1, &lines), {_, r -> substitute(join(map(range(1, &columns), {_, c -> screenstring(r, c)}), ''), ' *$', '', '')}), \"|\")\nendfunc\nfunc! Scr(...)\n  call call('Note', a:000 + [Rows()])\nendfunc\nfunc! Look(r)\n  let known = {}\n  for i in range(len(g:names))\n    let a = screenattr(1, 2 * i + 1)\n    if !has_key(known, a)\n      let known[a] = g:names[i]\n    endif\n  endfor\n  let known[screenattr(1, 2)] = '-'\n  let [out, last, n] = [[], '', 0]\n  for c in range(1, &columns + 1)\n    let a = c > &columns ? '' : get(known, screenattr(a:r, c), '?')\n    if a ==# last\n      let n += 1\n    else\n      if n && last != ''\n        call add(out, last . n)\n      endif\n      let [last, n] = [a, 1]\n    endif\n  endfor\n  return join(out)\nendfunc\nfunc! Looks(what, from, to)\n  call Scr(a:what)\n  for r in range(a:from, a:to)\n    call Note(r, Look(r))\n  endfor\nendfunc\nfunc! Q(what, opts, from, to)\n  try\n    let id = popup_create(a:what, a:opts)\n  catch\n    call Note(a:what, a:opts, v:exception)\n    return\n  endtry\n  call Looks([a:what, a:opts], a:from, a:to)\n  call popup_close(id)\nendfunc\nfunc! Cb(id, result)\n  call Note('callback', a:result, getpos('.'))\nendfunc\ncall setline(2, 'some word.ab here')\nfunc! Go(c)\n  call popup_clear()\n  call cursor(2, a:c)\n  let g:id = popup_create('hello', {'line': 5, 'moved': [3, 7], 'callback': 'Cb'})\n  call Note(a:c, popup_getoptions(g:id).moved)\nendfunc\n"
+    },
+    {
+      "kind": "file",
+      "path": "moved5/after.vim",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "moved5/keys",
+      "text": ":so main.vim\r:call Go(7)\rllllllll:call Go(7)\rhhhhhh:call Go(7)\rj:call Go(7)\r0:call Go(10)\rlhhl:split\r:call Note(len(popup_list()))\r\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "propmove"
+    },
+    {
+      "kind": "file",
+      "path": "propmove/main.vim",
+      "text": "set nomore nocp noruler laststatus=2 noshowcmd shortmess+=I\ncall setline(1, ['P Q R S T U V W X Y Z'] + map(range(2, 20), {_, n -> 'line ' . n . ' of the text that is behind it all'}))\nhi Own ctermfg=2 ctermbg=5\nhi Two ctermfg=3 ctermbg=6\nhi One cterm=bold\nlet g:names = ['Pmenu', 'PmenuSel', 'PmenuSbar', 'PmenuThumb', 'PopupSelected', 'PopupNotification', 'Own', 'Two', 'WarningMsg', 'One', 'Error']\nfor i in range(len(g:names))\n  call matchaddpos(g:names[i], [[1, 2 * i + 1]])\nendfor\nfunc! Rows()\n  redraw\n  return join(map(range(1, &lines), {_, r -> substitute(join(map(range(1, &columns), {_, c -> screenstring(r, c)}), ''), ' *$', '', '')}), \"|\")\nendfunc\nfunc! Scr(...)\n  call call('Note', a:000 + [Rows()])\nendfunc\nfunc! Look(r)\n  let known = {}\n  for i in range(len(g:names))\n    let a = screenattr(1, 2 * i + 1)\n    if !has_key(known, a)\n      let known[a] = g:names[i]\n    endif\n  endfor\n  let known[screenattr(1, 2)] = '-'\n  let [out, last, n] = [[], '', 0]\n  for c in range(1, &columns + 1)\n    let a = c > &columns ? '' : get(known, screenattr(a:r, c), '?')\n    if a ==# last\n      let n += 1\n    else\n      if n && last != ''\n        call add(out, last . n)\n      endif\n      let [last, n] = [a, 1]\n    endif\n  endfor\n  return join(out)\nendfunc\nfunc! Looks(what, from, to)\n  call Scr(a:what)\n  for r in range(a:from, a:to)\n    call Note(r, Look(r))\n  endfor\nendfunc\nfunc! Q(what, opts, from, to)\n  try\n    let id = popup_create(a:what, a:opts)\n  catch\n    call Note(a:what, a:opts, v:exception)\n    return\n  endtry\n  call Looks([a:what, a:opts], a:from, a:to)\n  call popup_close(id)\nendfunc\nfunc! Cb(id, result)\n  call Note('callback', a:result)\nendfunc\nfunc! At(...)\n  let p = popup_getpos(g:id)\n  call call('Note', a:000 + [p == {} ? 'gone' : [p.line, p.col, p.height, p.width, p.firstline, p.lastline, p.visible]])\nendfunc\ncall prop_type_add('mark', {})\ncall prop_add(4, 11, {'type': 'mark', 'length': 3, 'id': 7})\nlet g:id = popup_create('note', {'textprop': 'mark', 'textpropid': 7, 'pos': 'botleft'})\ncall Scr('at')\ncall At('p')\n"
+    },
+    {
+      "kind": "file",
+      "path": "propmove/after.vim",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "propmove/keys",
+      "text": ":so main.vim\r:call append(1, ['new', 'new'])\r:call At('below')\r:call setline(6, 'ab' . getline(6))\r:call At('right')\r:normal 9Gzt\r:call At('hidden')\r:normal gg\r:call At('back')\r:new\r:redraw\r:call At('new')\r:close\r:call At('closed')\r:call prop_remove({'type': 'mark'})\r:redraw\r:call At('removed')\r\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "propclose"
+    },
+    {
+      "kind": "file",
+      "path": "propclose/main.vim",
+      "text": "set nomore nocp noruler laststatus=2 noshowcmd shortmess+=I\ncall setline(1, ['P Q R S T U V W X Y Z'] + map(range(2, 20), {_, n -> 'line ' . n . ' of the text that is behind it all'}))\nhi Own ctermfg=2 ctermbg=5\nhi Two ctermfg=3 ctermbg=6\nhi One cterm=bold\nlet g:names = ['Pmenu', 'PmenuSel', 'PmenuSbar', 'PmenuThumb', 'PopupSelected', 'PopupNotification', 'Own', 'Two', 'WarningMsg', 'One', 'Error']\nfor i in range(len(g:names))\n  call matchaddpos(g:names[i], [[1, 2 * i + 1]])\nendfor\nfunc! Rows()\n  redraw\n  return join(map(range(1, &lines), {_, r -> substitute(join(map(range(1, &columns), {_, c -> screenstring(r, c)}), ''), ' *$', '', '')}), \"|\")\nendfunc\nfunc! Scr(...)\n  call call('Note', a:000 + [Rows()])\nendfunc\nfunc! Look(r)\n  let known = {}\n  for i in range(len(g:names))\n    let a = screenattr(1, 2 * i + 1)\n    if !has_key(known, a)\n      let known[a] = g:names[i]\n    endif\n  endfor\n  let known[screenattr(1, 2)] = '-'\n  let [out, last, n] = [[], '', 0]\n  for c in range(1, &columns + 1)\n    let a = c > &columns ? '' : get(known, screenattr(a:r, c), '?')\n    if a ==# last\n      let n += 1\n    else\n      if n && last != ''\n        call add(out, last . n)\n      endif\n      let [last, n] = [a, 1]\n    endif\n  endfor\n  return join(out)\nendfunc\nfunc! Looks(what, from, to)\n  call Scr(a:what)\n  for r in range(a:from, a:to)\n    call Note(r, Look(r))\n  endfor\nendfunc\nfunc! Q(what, opts, from, to)\n  try\n    let id = popup_create(a:what, a:opts)\n  catch\n    call Note(a:what, a:opts, v:exception)\n    return\n  endtry\n  call Looks([a:what, a:opts], a:from, a:to)\n  call popup_close(id)\nendfunc\nfunc! Cb(id, result)\n  call Note('callback', a:result)\nendfunc\nfunc! At(...)\n  let p = popup_getpos(g:id)\n  call call('Note', a:000 + [p == {} ? 'gone' : [p.line, p.col, p.height, p.width, p.firstline, p.lastline, p.visible]])\nendfunc\nsplit\ncall prop_type_add('mark', {})\ncall prop_add(4, 11, {'type': 'mark', 'length': 3, 'id': 7})\nlet g:id = popup_create('note', {'textprop': 'mark', 'textpropid': 7, 'pos': 'botleft'})\ncall Scr('at')\ncall At('p')\n"
+    },
+    {
+      "kind": "file",
+      "path": "propclose/after.vim",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "propclose/keys",
+      "text": ":so main.vim\r:wincmd j\r:redraw\r:call At('other')\r:call Note(popup_getoptions(g:id).textpropwin)\r:wincmd k\r:close\r:redraw\r:call At('closed')\r\u001b:call Done()\r"
+    }
+  ]
+}
