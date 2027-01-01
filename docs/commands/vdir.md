@@ -104,6 +104,9 @@ The offsets of `-D` are those of the names in what is written, also with `--colo
 - **`LC_ALL`**, **`LC_NUMERIC`**, **`LANG`**\
   The first one that is not empty names the locale. A decimal mark in a size of `-h` is that of the locale. `--block-size='1` also puts its marks between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If they are not installed, numbers are those of the C locale.
 
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
+
 ## Related
 
 [ls(1)](ls.md), [dir(1)](dir.md)

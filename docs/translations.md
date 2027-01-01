@@ -1,0 +1,191 @@
+# Translations
+
+Some of the commands speak the language of your locale: `ls`, `dir`, `vdir`, `cp`, `mv`, `install`, `grep`,
+`egrep`, `fgrep`, `make`, `wget`, and `useradd` so far. The others speak English until they are
+[brought over](#bring-a-command-over).
+
+Our own translations are in German, Spanish, French, Italian, Brazilian Portuguese, Dutch, Polish, Russian,
+Ukrainian, Turkish, Japanese, Korean, and simplified and traditional Chinese. An AI wrote them from our English
+messages. [A correction](#correct-a-translation) is a change to one line of a text file.
+
+- [Which language you get](#which-language-you-get)
+- [Where the words come from](#where-the-words-come-from)
+- [What stays English](#what-stays-english)
+- [Install the languages](#install-the-languages)
+- [Correct a translation](#correct-a-translation)
+- [Write a message](#write-a-message)
+- [Bring a command over](#bring-a-command-over)
+- [Add a language](#add-a-language)
+- [The tools](#the-tools)
+- [What it costs](#what-it-costs)
+
+## Which language you get
+
+The rules are those of GNU gettext. The first of `LC_ALL`, `LC_MESSAGES`, and `LANG` that is not empty names the
+locale. `LANGUAGE` can then name several languages, as in `de:fr`, and each is tried in turn. A name such as
+`pt_BR.UTF-8` is tried with and without its country.
+
+In the locales C, POSIX, and C.UTF-8, without any locale, and in English, a command says exactly what it always
+said, and looks for no translation. So a script that reads what a command says should set `LC_ALL=C`, as it
+should for the original.
+
+What a command writes is in the character set of the locale. A mark that the set does not have is written in
+another way, such as `...` for `…`. A message with a letter that it does not have stays English.
+
+## Where the words come from
+
+For each language, a command asks in this order:
+
+1. the catalog of the original command, if your system has it installed, such as
+   `/usr/share/locale/de/LC_MESSAGES/coreutils.mo`, and for errors of the system that of the C library;
+2. our own catalog for that language.
+
+Then comes the next language, and English at the end. The catalogs of the originals come first, because a command
+then says what the other programs of the system say. We tried it on Debian 13 with 109 mistakes and everyday runs
+of the commands above. In German, 99 come out word for word as the originals write them, and the other ten have words or quotation
+marks that no catalog of the original has in German and ours has. With our catalogs first, a command
+would say nearly everything in other words than its neighbors. Texts of `--help` are always from our catalogs,
+because they are not the original's texts.
+
+The catalogs of the originals have licenses of their own. They are used where your system has them, and nothing of them is in
+this repository or in anything that it makes. [CLEAN-ROOM.md](../CLEAN-ROOM.md#translations) has the rule.
+
+Our catalogs are files, one for each language, and no program has any of them inside. They are looked for in a folder
+`languages` beside the program, in `/usr/local/share/wonderland/languages`, and in
+`/usr/share/wonderland/languages`. A command that runs with more rights than its caller, such as one that is
+set-user-ID, does not look beside itself. No variable names another folder.
+
+A catalog is data that a command does not trust. One that is damaged can at worst give wrong words: a translation
+whose parts are not those of the English message is not used, nor one with a control character that the
+message does not have, and a file name in a message is never read as a template.
+
+## What stays English
+
+- The manual pages.
+- `--version`, and the names of options.
+- What a command writes into a file.
+- The trace of `wget -d`, and a few names of system calls, such as `unlink:`.
+
+## Install the languages
+
+`scripts/install.sh DIR` puts them into `DIR/languages`, where the programs in `DIR` find them. The container has them in
+`/usr/share/wonderland/languages`. For a command that you built alone, or to install them for the whole system:
+
+```sh
+cargo run --manifest-path userland/Cargo.toml --release -p bu-languages -- userland/languages userland/target/languages
+sudo mkdir -p /usr/local/share/wonderland
+sudo cp -R userland/target/languages /usr/local/share/wonderland/
+```
+
+On Linux, give `--target` and `--config` to `cargo run`, as [the README](../README.md#one-command) says for
+`cargo build`.
+
+## Correct a translation
+
+The sources are `userland/languages/LANGUAGE/GROUP.po`, in gettext's text format. `GROUP` is the catalog that the original of a
+command has: `coreutils`, `grep`, `make`, `wget`, or `shadow`. `shared` has what all commands have in common. Any editor
+will do, and so will a program for translators.
+
+```po
+msgid "missing destination file operand after %s"
+msgstr "Zieldatei fehlt nach %s"
+```
+
+Change the `msgstr`, keep its parts (`%s`), and then try it:
+
+```sh
+python3 scripts/translations.py
+cargo run --manifest-path userland/Cargo.toml -p bu-languages -- userland/languages userland/target/debug/languages
+cargo build --manifest-path userland/Cargo.toml -p cp
+LC_ALL=de_DE.UTF-8 userland/target/debug/cp one
+```
+
+The first command says whether a translation has other parts than its message. Where your system has the catalogs of the
+originals, those have the first word.
+
+If the order of the parts has to change, number them: `"%2$s: %1$s"`. An empty `msgstr`, or an entry marked
+`#, fuzzy`, is left out, and the message is in English. An entry that two groups have must be the same in both.
+
+The same word is used for the same thing in a language, in all groups. In German, for example, a file is a
+`Datei`, a folder is a `Verzeichnis`, and an operand is an `Operand`. Search the files of the language before you choose a
+new word. What an option takes, such as `FILE`, is a message too, so that `--help` has the same word in the
+column of the options and in the explanation.
+
+Write a translation from our English message, and not from the original's translation.
+
+## Write a message
+
+The crate is `userland/crates/bu-messages`. A message is a template and its parts, and the template is looked up first and
+filled in after that:
+
+```rust
+use bu_messages::{tr, tr_bytes, trn};
+
+tr!("cannot open %s", name)                       // a String
+tr_bytes!("%s: No such file", path)               // bytes, for names that are no text
+trn!(count, "%d file", "%d files", count)         // the plural that the language has for this count
+```
+
+- The template is a literal. A program that gives it another number of parts does not compile.
+- Use the words of the original's template, with its `%s`, `%d`, or `%lu`, because its catalog is asked for
+  exactly that. `scripts/installed-catalogs.py` says whether it has it.
+- Translate a whole sentence, never pieces that are put together. Other languages have another order.
+- `bu_messages::system` translates the words of an error of the system, `library` what the C library says about an option,
+  and `help` a whole text of `--help`. `bu-diag`, `bu-opt`, `bu-choice`, and `bu-quote` do it for their callers.
+- `words!` marks a literal that is looked up later.
+- No program of ours may depend on a translated message. One that reads what another program says sets `LC_ALL=C` for it.
+
+`help` takes the text apart at its lines and columns: `Usage:`, each explanation of an option, each paragraph, and each word in
+capital letters that stands for what the user gives. It looks each one up, and sets it again with the
+width of the characters in mind. So write `--help` as the other commands do, with two spaces before an explanation.
+
+A command that does not call `bu_messages::begin` speaks English, whatever the shared crates can do.
+
+## Bring a command over
+
+1. Call `bu_messages::begin(&["coreutils"])` first of all, with the name of the original's catalog. `ls /usr/share/locale/de/LC_MESSAGES`
+   shows the names on a system that has them.
+2. Put each message into `tr!`, `tr_bytes!`, or `trn!`, and give the text of `--help` to `bu_messages::help`.
+   Do the same in the crates that only this command uses.
+3. Add the command to `COMMANDS` in `scripts/translations.py`, with the folders that have its messages. The script fails for a folder
+   that calls `begin` and is not there.
+4. Ask which templates the original's catalogs know, and make ours the same where only a part's kind or a mark differs:
+
+   ```sh
+   python3 scripts/translations.py templates NAME > questions
+   python3 scripts/installed-catalogs.py coreutils < questions
+   ```
+
+   The second one runs where the originals are installed. Never open their catalogs, and never print what they say.
+5. Replay the command's suite. In English, not a byte changes.
+6. `python3 scripts/translations.py missing de` prints the new messages as entries to fill in. Do it for each
+   language, and run the script without arguments at the end.
+7. Add runs of the command to `scripts/compare-languages.py`. It says whether the original and ours say the same in
+   German, Japanese, and Russian, without showing what the original says.
+8. Say on the command's manual page that it follows `LC_MESSAGES`, and add it to the first lines of this page.
+
+## Add a language
+
+Make the folder `userland/languages/LANGUAGE`, with the name that gettext has for it, such as `sv` or `pt_PT`. Each
+file begins with a header that has the character set UTF-8 and the rule of the plural. `missing LANGUAGE` prints
+everything that there is to translate. Nothing else names the languages but the lists for readers, on this page and in the README.
+
+## The tools
+
+- `scripts/translations.py` finds the messages in the sources, and says what each language lacks, which entries no source has any more,
+  and which have other parts than their message. `scripts/check.py` runs it. A missing translation is named there and is no failure.
+- `scripts/installed-catalogs.py` asks the catalogs of the originals about messages of ours, and prints numbers and our
+  own messages only.
+- `scripts/compare-languages.py` runs the originals and ours in other languages, and prints which lines differ, by number only.
+- `userland/crates/bu-languages` makes the catalogs, and the tables of the other character sets, from the text files.
+
+## What it costs
+
+In English, nothing is opened, and the start of `true`, `ls`, and `cat` takes as long as before, to within two
+millionths of a second. In another language, a catalog is opened when the first message is needed and not at the
+start, so `cat` and a plain `ls` still open none. That takes a tenth of a millisecond for a catalog of ours, and a quarter for the larger ones of
+Debian's coreutils.
+
+Each catalog of ours has 100 to 135 KB with all messages of a language. One file for each language is enough at this size: with twelve times the
+messages, a made-up one took half a millisecond to read. A file for each group would save most of that, so look at it again when
+most of the commands are brought over. The 14 languages and the tables of 26 other character sets have 2.2 MB together.

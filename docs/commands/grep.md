@@ -90,6 +90,9 @@ A repetition that starts an extended expression or one of its branches has nothi
 - **`LC_ALL`**, **`LC_COLLATE`**, **`LANG`**\
   The first one that is not empty names the locale whose sequence says what is in a range. In that of a language, such as `en_US.UTF-8` on Linux, all small letters of a script come first there, each with its accents, and then its capital letters, so \[a-c] also has á, but not B. \[0-9] has the ten digits alone, unless the set has another range or starts with ^. A range with an end that has no place is an error. In C, POSIX, and C.UTF-8, on a system without such files, and with `-P`, a range goes by the numbers of the characters.
 
+- **`LC_ALL`**, **`LC_MESSAGES`**, **`LANG`**, **`LANGUAGE`**\
+  The first of `LC_ALL`, `LC_MESSAGES`, and LANG that is not empty names the language of messages and of `--help`. LANGUAGE can then name several, as in de:fr, and they are tried in turn. Messages are in English in C, POSIX, C.UTF-8, and English, and where no translation is installed. `--version` and this page are always in English.
+
 ## Limits
 
 After a selected line that is not text in this locale, the lines of context that `-A`, `-B`, or `-C` asks for are printed as usual. The original leaves some of them out, and with `-A` it can print lines before the selected one instead, from the place where its last read of the file began. Where a line of context is itself not text, it is left out here, and the original can print `--` there.

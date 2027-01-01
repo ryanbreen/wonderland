@@ -73,6 +73,22 @@ Debian's `ssh-copy-id` is a shell script. When ours was finished and was compare
 shell's trace on, and saw many of its steps. Ours was written before that, without a look at the
 script. The checker wrote no code, passed on none of what the trace showed, and works on `ssh-copy-id` no more.
 
+## Translations
+
+The translations of an original command are works of their translators, under that program's license. So:
+
+- Nobody who works here opens, copies, or quotes them, neither the files nor what a command prints from them, and nothing that we
+  publish contains any.
+- When one of our commands runs, it may look its messages up in the catalogs that the user's system has installed.
+- Our own translations, in `userland/languages`, are written from our own English messages, without a look at the original's.
+- To see whether a catalog has a message, only a tool of ours is asked (`scripts/installed-catalogs.py`), which
+  answers yes or no, and shows no message that is not ours. Whether a command says the same as the original in another
+  language is asked in the same way (`scripts/compare-languages.py`).
+- In the locales C, POSIX, and C.UTF-8, and in English, no catalog is opened.
+
+When the translations were finished, a run of our commands in German showed the agent that wrote them about six
+messages out of the original's catalogs. It has changed none of ours since because of them.
+
 ## Two functions that live outside
 
 The function that turns the passphrase of an OpenSSH key into its secret, bcrypt_pbkdf, has
