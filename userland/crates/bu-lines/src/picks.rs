@@ -15,6 +15,14 @@ pub const PICK: &str = "Type number and <Enter> (q or empty cancels): ";
 const NAME: usize = 13;
 const BELOW: usize = 15;
 
+/// Where a tag is shown: in this window, in a new one, or in the preview window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shows {
+    Here,
+    Window,
+    Preview,
+}
+
 /// A question that waits for its answer.
 pub(crate) enum Picking {
     Tag {
@@ -23,7 +31,7 @@ pub(crate) enum Picking {
         /// The place on the tag stack that the answer changes. Without it the answer comes on
         /// top of the stack.
         visit: Option<usize>,
-        window: bool,
+        shows: Shows,
         force: bool,
     },
     /// A word at a place, and what can take its place.
@@ -94,7 +102,7 @@ impl Editor {
         if !(1..=most).contains(&number) {
             return Ok(());
         }
-        let (name, all, visit, window, force) = match picking {
+        let (name, all, visit, shows, force) = match picking {
             Picking::File { force, .. } => {
                 let name = format!("#<{number}");
                 return self.file_command(b'e', None, name.as_bytes(), force, out);
@@ -104,16 +112,20 @@ impl Editor {
                 name,
                 all,
                 visit,
-                window,
+                shows,
                 force,
-            } => (name, all, visit, window, force),
+            } => (name, all, visit, shows, force),
         };
-        if !window {
-            return self.go_to_definition(&name, all, visit, number, force, out);
+        match shows {
+            Shows::Here => {
+                return self.go_to_definition(&name, all, visit, number, force, out);
+            }
+            Shows::Preview => return self.preview_definition(name, all, number, force, out),
+            Shows::Window => {}
         }
         let from = self.number;
         self.make_window(false, None, b"", out)?;
-        let made = self.window_id;
+        let made = self.split;
         let result = self.go_to_definition(&name, all, visit, number, force, out);
         self.settle_window(from, made, result, None, input, out)
     }
@@ -122,20 +134,26 @@ impl Editor {
     pub(crate) fn choose_tag(
         &mut self,
         what: Tags,
-        window: bool,
+        shows: Shows,
         name: &[u8],
         force: bool,
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let (name, all, visit, which) = self.definitions_of(name)?;
+        let (name, all, visit, which) = match (shows, name) {
+            (Shows::Preview, b"") => {
+                let (name, all, which) = self.previewed()?;
+                (name, all, None, which)
+            }
+            _ => self.definitions_of(name)?,
+        };
         let one = all.len() == 1;
         let table = self.table_of_definitions(&all, which);
         let picking = Picking::Tag {
             name,
             all,
             visit,
-            window,
+            shows,
             force,
         };
         if what == Tags::Jump && one {

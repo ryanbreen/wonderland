@@ -78,9 +78,9 @@ impl Editor {
         dictionary([
             ("lhs", Text(shown(keys))),
             ("lhsraw", Text(keys.to_vec())),
-            ("rhs", Text(to.shown())),
+            ("rhs", Text(to.text.clone())),
             ("silent", on(to.silent)),
-            ("noremap", on(!to.again)),
+            ("noremap", on(!to.again || to.local)),
             ("script", on(to.local)),
             ("expr", on(to.expression)),
             ("buffer", on(own)),
@@ -162,10 +162,8 @@ impl Editor {
         let script = part("sid").map_or(Ok(0), |sid| sid.number())?.max(0) as usize;
         let rhs = rhs.text()?;
         let to = Mapping {
-            keys: match rhs.eq_ignore_ascii_case(b"<nop>") {
-                true => Vec::new(),
-                false => self.maps.keys(&rhs, script),
-            },
+            keys: self.maps.typed_keys(&rhs, script),
+            text: rhs,
             again: !on("noremap")?,
             local: on("script")?,
             silent: on("silent")?,

@@ -4,12 +4,12 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 383 of its [388 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 442 of its [447 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Menus and the preview window. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [Comparing texts](#comparing-texts) · [Spelling](#spelling) · [Terminals](#terminals) · [Pop-up windows](#pop-up-windows) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Folds](#folds) · [Windows and buffers](#windows-and-buffers) · [Lists of errors](#lists-of-errors) · [Comparing texts](#comparing-texts) · [Spelling](#spelling) · [Terminals](#terminals) · [Pop-up windows](#pop-up-windows) · [Menus](#menus) · [The mouse](#the-mouse) · [Command line](#command-line) · [Commands of startup files](#commands-of-startup-files) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Sessions and views](#sessions-and-views) · [Between sessions](#between-sessions) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -289,6 +289,9 @@ An operator takes the text that a motion crosses: `dw` deletes to the next word,
 - **`Ctrl-\ Ctrl-O`**\
   While text is inserted, run one command as `Ctrl-O` does, and leave the cursor where it is, also after the end of the line.
 
+- **`Ctrl-\ e`**\
+  In a command line, type an expression, whose value takes the place of the line.
+
 - **`Ctrl-Z`**\
   Stop vi and return to the shell. The shell's `fg` continues it.
 
@@ -299,6 +302,8 @@ After an operator or in a selection, `i` takes the inside of an object and `a` t
 ### Selecting
 
 `v` selects characters, `V` lines, and `Ctrl-V` a block of columns. Motions extend the selection, `o` goes to its other end, and `gv` selects the same text again, or after `p` over a selection the text that was put there. The operators then take the selection. In a block, `I` and `A` insert the text on each line, `$` extends each line to its end, and `r`, `c`, and `p` work on every line. A colon starts a command line for the selected lines, and so does `!`, for a command that they pass through.
+
+The option `selection` (sel) says whether the character at the end belongs to it: `inclusive` takes it, and `exclusive` leaves it out, so that the cursor stands behind what is selected. With `old` it belongs to it too, and the cursor cannot go past the end of a line. `:behave mswin` sets this option, selectmode, mousemodel, and keymodel as editors on Windows have them, and `:behave xterm` as vi has them at first.
 
 ### Selecting to type over
 
@@ -350,6 +355,12 @@ A register's name comes before a command.
 - **`gd`**, **`gD`**\
   Go to where the word at the cursor is declared in this function, or to the first place in the file, past comments and strings. `n` goes on from there.
 
+- **`[i`**, **`[I`**, **`[ Ctrl-I`**, **`]i`**, **`]I`**, **`] Ctrl-I`**\
+  Show the first line with the word at the cursor, in this text and in the files that it includes, list all such lines, or go to the first one. With ] they look from the cursor on. A count takes a later line. `Ctrl-W i` goes there in a new window. Comments count only with a count.
+
+- **`[d`**, **`[D`**, **`[ Ctrl-D`**, **`]d`**, **`]D`**, **`] Ctrl-D`**, **`Ctrl-W d`**\
+  Do the same for the definition of a macro.
+
 - **`K`**\
   Open the manual page for the word at the cursor or for the selection. The option `keywordprg` names another program than `man`, or with a colon in front a command of vi, such as `:help`. A count goes to the program before the word, as the section 3 does in `3K`.
 
@@ -362,9 +373,19 @@ A register's name comes before a command.
 - **`g]`**, **`g Ctrl-]`**, **`Ctrl-W g]`**, **`Ctrl-W g Ctrl-]`**\
   List the definitions of that name and ask for the number of one. With `Ctrl-]` the only one of a name needs no question. After `Ctrl-W` a new window shows it.
 
+These options say what a file includes: `include` (inc) is the pattern of a line that does, `define` (def) that of a line that defines a macro, `path` has the folders, `suffixesadd` the endings to try, and `includeexpr` an expression that makes a name of `v:fname`. They are those of C at first. `:checkpath` lists the files that are not found, and with `!` all of them.
+
 ### Digraphs
 
 `Ctrl-K` and two characters insert one that the keyboard lacks, as in `Ctrl-K a :` for ä, `Ctrl-K E u` for the Euro sign, and `Ctrl-K - >` for an arrow. They are those of RFC 1345 and some of Vim's, in either order. `Ctrl-K` works on the command line, and after `r`, `f`, `F`, `t`, and `T` too. `Ctrl-K` and a blank make a letter one with its highest bit set, and `Ctrl-K` and a special key insert its name, for `:map`. `:dig` lists the pairs, `:dig!` does so with headings, and `:dig ab 233` makes a pair stand for the character with a number. `ga` shows the pair of the character at the cursor. With the option `digraph`, a character, Backspace, and another make one too.
+
+### Letters of other languages
+
+With the option `keymap` (kmp), the keys of one keyboard type the letters of another. `:set keymap=NAME` reads `NAME_utf-8.vim` or NAME.vim in a folder `keymap` below those of `runtimepath`. vi comes with none. Such a file ends with a list after `:loadkeymap`, one pair on each line: what is typed, what it becomes, and after that a comment. A letter can be `<Char-N>` there, with its number. The variable `b:keymap_name` is what the line for the mode and `%k` in a status line show for it.
+
+The pairs hold where text is typed: in insert mode, for the character after `r`, `f`, and `t`, and in a search. `Ctrl-^` turns them off and on there, and in a command line, where they are off at first. `iminsert` (imi) and `imsearch` (ims) are 1 where they are on, and `-1` in imsearch takes what iminsert says. `:lmap`, `:lnoremap`, `:lunmap`, and `:lmapclear` make such pairs without a file.
+
+`langmap` (lmap) is for the other way around: a keyboard that types other letters gives commands. It has pairs, as in `aA,bB`, or two lists with a semicolon between them, as in `ab;AB`. With `langremap` (lrm) it also changes what mappings type.
 
 ### Indenting by the type of a file
 
@@ -392,11 +413,15 @@ M  align ) with the last line   )  how many lines back ( can be
 L  labels for goto              j  { in parentheses, as in Java
 ```
 
+### Indenting Lisp
+
+With the option `lisp`, a new line goes below the first argument of the list that is open, or two columns into it after a word of `lispwords` (lw), such as defun and let. Enter, `o`, `O`, and `cc` do so with autoindent, and `=` does it for lines that are there. With `expr:1` in `lispoptions` (lop), = asks indentexpr and not these rules. A `-` is part of a word then.
+
 ### Completing
 
-`Ctrl-N` completes the word before the cursor with the next word that starts like it, and `Ctrl-P` with the one before. They look in the files that the option `complete` names. `Ctrl-X` and then another key completes something else: `Ctrl-L` a whole line, `Ctrl-F` the name of a file, `Ctrl-V` a word as on the command line, such as the name of a command or an option, and `Ctrl-N` or `Ctrl-P` a word of this file, after which `Ctrl-X Ctrl-N` goes on with the word that follows it there. `Ctrl-X Ctrl-Z` ends a completion.
+`Ctrl-N` completes the word before the cursor with the next word that starts like it, and `Ctrl-P` with the one before. They look in the files that the option `complete` names. `Ctrl-X` and then another key completes something else: `Ctrl-L` a whole line, `Ctrl-F` the name of a file, `Ctrl-V` a word as on the command line, such as the name of a command or an option, `s` a word that is written right, `Ctrl-K` one of the files that `dictionary` (dict) names, or of the spelling with `spell` there, `Ctrl-T` one that stands on a line with the same word in a file of `thesaurus` (tsr), `Ctrl-]` a tag, `Ctrl-I` a word of this file and of those that it includes, `Ctrl-D` a macro that these define, and `Ctrl-N` or `Ctrl-P` a word of this file, after which `Ctrl-X Ctrl-N` goes on with the word that follows it there. `Ctrl-X Ctrl-Z` ends a completion.
 
-`Ctrl-X Ctrl-U` asks the function that the option `completefunc` (cfu) names, and `Ctrl-X Ctrl-O` that of `omnifunc` (ofu). It is called twice: first with 1 and an empty text, for the column where the word starts, and then with 0 and the word, for a list of texts, or of dictionaries with `word`, `abbr`, `menu`, `kind`, and others. A script or a mapping can also call `complete()`.
+`Ctrl-X Ctrl-U` asks the function that the option `completefunc` (cfu) names, and `Ctrl-X Ctrl-O` that of `omnifunc` (ofu). It is called twice: first with 1 and an empty text, for the column where the word starts, and then with 0 and the word, for a list of texts, or of dictionaries with `word`, `abbr`, `menu`, `kind`, and others. A script or a mapping can also call `complete()`. `thesaurusfunc` (tsrfu) names one for `Ctrl-X` `Ctrl-T`. What such a function gives as `info` shows beside the list, as the option completeopt says.
 
 Where several fit, a list shows them. `Ctrl-N`, `Ctrl-P`, and the arrow keys go through it, Page Up and Page Down by almost a page of it. `Ctrl-Y` takes the word that is chosen, and `Ctrl-E` brings back what was typed. `Ctrl-L` adds a character of the word, and Backspace takes one away. Any other key takes the word and does what it always does.
 
@@ -481,6 +506,21 @@ A tab page holds windows of its own, and all pages share the buffers. While ther
 
 - **`Ctrl-W T`**\
   Move the window to a page of its own.
+
+### The preview window
+
+One window of a page can show something for a look while the cursor stays where it is. It is `previewheight` (pvh) lines tall, 12 at first.
+
+- **`:ped[it] FILE`**, **`:pb[uffer] [N]`**, **`:ps[earch] PATTERN`**\
+  Show a file there, as in `:pedit +/main prog.c`, a buffer, or the place of a word in this text and in the files that it includes.
+
+- **`:pt[ag] NAME`**, **`Ctrl-W }`**, **`Ctrl-W g }`**\
+  Show the definition of a name, or that of the word at the cursor. With g, a question comes where there are several, as `:ptjump` has it. `:ptselect`, `:ptnext`, `:ptprevious`, `:ptfirst`, and `:ptlast` go through them, and `:ppop` goes back.
+
+- **`:pc[lose]`**, **`Ctrl-W z`**, **`Ctrl-W P`**\
+  Close the window, and go to it. `:pclose!` also closes it with changes, which stay in a hidden buffer.
+
+The option `previewwindow` (pvw) marks this window, and with `:setl` another one becomes it. `previewpopup` (pvp) shows a pop-up window in its place, as in `:set previewpopup=height:10,width:60`. Other parts are `highlight:` and a group of colors, and `border:off`.
 
 ## Lists of errors
 
@@ -600,9 +640,36 @@ When the program ends, its text stays and can be changed like any other. `termwi
 
 ## Pop-up windows
 
-Scripts show texts on top of the windows, as menus, questions, and notes, and mark parts of the text with properties, with which they can also show texts that are not in the file. The functions for both are in [vimscript(5)](vimscript.5.md). `:popup` is a command for menus, and not for these.
+Scripts show texts on top of the windows, as menus, questions, and notes, and mark parts of the text with properties, with which they can also show texts that are not in the file. The functions for both are in [vimscript(5)](vimscript.5.md).
 
 With the mouse, a pop-up window can be moved at its border, made larger at its lower right corner, scrolled with the wheel or at its bar, and closed with the X, if the script allows it. `Ctrl-C` closes the one on top that takes keys.
+
+## Menus
+
+A menu has items, which type keys, and other menus. vi comes with none. There is no row of menus at the top, as in a terminal with Vim. What you make shows at the pointer, in the first line of a window, or below the command line.
+
+- **`:me[nu] PATH KEYS`**\
+  Make an item, as in `:menu File.Save :w<CR>`. A dot divides the names of PATH, and a dot or a blank in a name has a \\ in front. `&` is in front of the letter that picks it, text after `<Tab>` only shows, and a name with `-` at both ends is a line between others. A number in front, as in `:10.20menu`, says where it goes: 500 is usual, and smaller ones come first. `<silent>`, `<script>`, and `<special>` are as for `:map`, and `icon=FILE` shows nothing. Without KEYS the command lists what is there.
+
+- **`:am`**, **`:nme`**, **`:vme`**, **`:xme`**, **`:sme`**, **`:ome`**, **`:ime`**, **`:cme`**, **`:tlm`**\
+  Do so for all modes, for commands, for selections of both kinds or of one, after an operator, for inserting, for the command line, and for a terminal. `:menu` is for commands, selections, and operators, and `:menu!` for the other two. `:noremenu`, `:anoremenu`, and their relatives type the keys without mappings.
+
+- **`:aun PATH`**, **`:unme PATH`**, **`:menu disable PATH`**, **`:menu enable PATH`**\
+  Take an item or a whole menu away, or have it stay without being picked. `*` is all menus.
+
+- **`:em[enu] [MODE] PATH`**\
+  Do what an item says. Tab completes PATH. With a range, such as the one of a selection, it is the item for selections.
+
+- **`:popu[p] NAME`**\
+  Show a menu at the cursor, or with `!` at the pointer. The arrow keys and the mouse go through it, Enter or a click picks a row, and Escape or a click beside it closes it. In a function, a script, or an event, the commands after it run before the menu opens.
+
+- **`:tm PATH TEXT`**, **`:tu PATH`**\
+  Give an item a text that explains it, which only `:tmenu` lists, and take it away.
+
+- **`:menut NAME OTHER`**\
+  Show another name for NAME in menus that are made after that. `:menutrans clear` forgets all.
+
+The right button shows the menu `PopUp` where the option `mousemodel` is `popup` or `popup_setpos`. Commands for the event MenuPopup run before it. It stays open when the button goes up where it went down, and with the button held, letting go over a row picks that. Items in `WinBar`, as in `:nnoremenu WinBar.Build :make<CR>`, show in the first line of this window, and a click does what they say. Some names at the top show nowhere: `ToolBar`, and those that start with `]`. With `wildmenu`, Tab after `:emenu` shows the names in a row, the down arrow goes into a menu, and the up arrow leaves it.
 
 ## The mouse
 
@@ -612,7 +679,7 @@ The terminal tells vi of the mouse where `mouse` has the letter for what vi does
   A click moves the cursor there, also into another window. Dragging selects characters, and with Alt held it selects nothing. Two clicks select a word or a text in brackets, three a line, and four a block, and dragging then adds whole words, lines, or columns. After an operator such as `d`, a click is its motion. Ctrl with a click goes to the tag under the pointer. While you insert text, a click ends that change, as a cursor key does, and the next text starts where the click was.
 
 - **`Right button`**\
-  Extend the selection from the end that is nearer to the pointer, or select from the cursor to there. Alt makes it a block, Shift searches back for the word under the pointer, and Ctrl goes back from a tag.
+  Extend the selection from the end that is nearer to the pointer, or select from the cursor to there. Alt makes it a block, Shift searches back for the word under the pointer, and Ctrl goes back from a tag. With another `mousemodel` it shows a menu, as [Menus](#menus) says.
 
 - **`Middle button`**\
   Put the text of the unnamed register where the pointer is, as `gP` does. A count puts it that often. While you insert text, it goes in at the cursor.
@@ -708,7 +775,10 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Type KEYS as commands, once or on each line of the range. `:norm!` uses no mappings.
 
 - **`:sor`**, **`:le`**, **`:ce`**, **`:ri`**, **`:ret`**\
-  Sort lines, set their indent, center them, align them on the right, and change tabs to blanks or back. `:sort u` keeps one of equal lines, `n` sorts by number, and `!` reverses the order.
+  Sort lines, set their indent, center them, align them on the right, and change tabs to blanks or back. `:sort u` keeps one of equal lines, `n` sorts by number, `l` as the locale has it, and `!` reverses the order.
+
+- **`:uni[q] [i][l][r][u] [/PATTERN/]`**\
+  Delete lines that are like the one before them. `i` ignores case, and `l` asks the locale. `u` keeps only lines that are not repeated, and `!` only those that are. What comes after a match of PATTERN counts, or with `r` the match itself.
 
 - **`:sil`**, **`:keepj`**, **`:keepp`**, **`:keepalt`**, **`:keepma`**, **`:lockm`**, **`:nos`**, **`:noa`**, **`:leg`**, **`:filt /PATTERN/`**, **`:verb`**\
   In front of another command: say nothing, note no jump, keep the last pattern, keep the file that `#` names, keep the marks in their rows, make no copy for `-r` of a file whose text is read, show only the lines that match of what `:p`, `:ls`, `:reg`, `:marks`, `:map`, `:set`, and `:mes` list, or with `:filt!` the others, and say where an option got its value, as in `:verb set ts?`. After `:sil`, `:uns` has a command speak all the same. `:noa` runs none of the commands of `:au`. `:keepma` and `:leg` run a command as it is: marks stay when lines pass through a command.
@@ -728,11 +798,26 @@ The up and down arrows go to earlier and later lines that start with what was ty
 - **`:sl N`**, **`:sl Nm`**\
   Wait N seconds, or N thousandths, which `Ctrl-C` ends.
 
+- **`:is[earch]`**, **`:il[ist]`**, **`:ij[ump]`**, **`:isp[lit]`**, **`:ds[earch]`**, **`:dli[st]`**, **`:dj[ump]`**, **`:dsp[lit]`**\
+  Do what the keys `[i`, `[I`, `[ Ctrl-I`, and `Ctrl-W i` do, and those with d, for a word, or for a pattern between slashes: `:ilist /get_/`. A range names the lines of this text to look in, a number in front of the word is that of the match, and with `!` comments count too.
+
+- **`:*COMMAND`**\
+  Run a command for the lines that are selected, or were last: `:*s/a/b/`.
+
+- **`:lan[guage] [KIND] [NAME]`**\
+  Show or set the locale of `messages`, `ctype`, `time`, or `collate`, or of all of them. It is for the names of days in `strftime()`, for sorting with `l`, and for programs that run from here. The messages of vi are in English.
+
+- **`:opt[ions]`**\
+  Open a window with all options, their values, and a few words on each. Enter on a line with `:set` sets what it says.
+
+- **`:int[ro]`**, **`:sync[bind]`**, **`:fix[del]`**\
+  Show the first words of vi, put the windows with scrollbind at the same place again, and have the key Delete work where the terminal and the option `t_kb` disagree on it.
+
 - **`:reg`**, **`:marks`**, **`:ju`**, **`:changes`**, **`:mes`**\
   List the registers, the marks, the jumps, the changes, and the messages so far.
 
-- **`:d`**, **`:y`**, **`:pu`**, **`:co`**, **`:m`**, **`:j`**, **`:>`**, **`:<`**\
-  Delete, copy to a register, put, copy, move, join, and shift lines.
+- **`:d`**, **`:y`**, **`:pu`**, **`:ip`**, **`:co`**, **`:m`**, **`:j`**, **`:>`**, **`:<`**\
+  Delete, copy to a register, put, put with the indent of this line, copy, move, join, and shift lines.
 
 - **`:a`**, **`:i`**, **`:c`**\
   Add text after a line or in front of it, or put it in place of lines. The text is typed on the lines after the command, and a line with only a dot, or Escape, ends it. After a `|`, as in `:$a|TEXT`, the text is on the command line.
@@ -949,7 +1034,7 @@ Short names are in parentheses.
 
 ### Indentation
 
-`autoindent` (ai), `copyindent` (ci), `preserveindent` (pi), `cindent` (cin), `cinkeys` (cink), `cinoptions` (cino), `cinscopedecls` (cinsd), `cinwords` (cinw), `equalprg` (ep), `expandtab` (et), `indentexpr` (inde), `shiftround` (sr), `shiftwidth` (sw), `smartindent` (si), `smarttab` (sta), `softtabstop` (sts), and `tabstop` (ts)
+`autoindent` (ai), `copyindent` (ci), `preserveindent` (pi), `cindent` (cin), `cinkeys` (cink), `cinoptions` (cino), `cinscopedecls` (cinsd), `cinwords` (cinw), `equalprg` (ep), `expandtab` (et), `indentexpr` (inde), `lisp`, `lispoptions` (lop), `lispwords` (lw), `shiftround` (sr), `shiftwidth` (sw), `smartindent` (si), `smarttab` (sta), `softtabstop` (sts), and `tabstop` (ts)
 
 ### Searching
 
@@ -1008,7 +1093,7 @@ The other letters of Vim change nothing.
 
 - `timeout` (to) and `timeoutlen` (tm) say how many thousandths of a second a key waits for the rest of a mapping, and `ttimeout` and `ttimeoutlen` (ttm) how long Escape waits for the rest of an arrow or another special key.
 - `pastetoggle` (pt) is a key that turns `paste` on and off, such as `<F2>`.
-- `mouse` is for what the mouse is used, as [The mouse](#the-mouse) says. `mousemodel` (mousem) says what the right button does: `extend` the selection, nothing with `popup`, and move the cursor with `popup_setpos`, as there is no menu. With the last two, Alt and the left button extend the selection as a block.
+- `mouse` is for what the mouse is used, as [The mouse](#the-mouse) says. `mousemodel` (mousem) says what the right button does: `extend` the selection, show a menu with `popup`, and move the cursor first with `popup_setpos`. With the last two, Alt and the left button extend the selection as a block.
 - `mousetime` (mouset) is within how many thousandths of a second clicks count as one more.
 - `ttymouse` (ttym) is how the terminal tells of the mouse: `sgr`, `urxvt`, or `xterm2` and `xterm`, which reach only 223 columns, and `xterm` only tells of clicks. vi sets it by the name of the terminal.
 
@@ -1021,9 +1106,9 @@ The other letters of Vim change nothing.
 
 ### Windows
 
-`cmdheight` (ch), `cmdwinheight` (cwh), `cursorbind` (crb), `diff`, `diffexpr` (dex), `diffopt` (dip), `equalalways` (ea), `helpheight` (hh), `hidden` (hid), `laststatus` (ls), `patchexpr` (pex), `previewwindow` (pvw), `rulerformat` (ruf), `scrollbind` (scb), `scrollopt` (sbo), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabclose` (tcl), `tabline` (tal), `tabpagemax` (tpm), `termwinkey` (twk), `termwinscroll` (twsl), `termwinsize` (tws), `winfixbuf` (wfb), `winfixheight` (wfh), `winfixwidth` (wfw), `winheight` (wh), and `winwidth` (wiw).
+`cmdheight` (ch), `cmdwinheight` (cwh), `cursorbind` (crb), `diff`, `diffexpr` (dex), `diffopt` (dip), `equalalways` (ea), `helpheight` (hh), `hidden` (hid), `laststatus` (ls), `patchexpr` (pex), `previewheight` (pvh), `previewpopup` (pvp), `previewwindow` (pvw), `rulerformat` (ruf), `scrollbind` (scb), `scrollopt` (sbo), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `switchbuf` (swb), `tabclose` (tcl), `tabline` (tal), `tabpagemax` (tpm), `termwinkey` (twk), `termwinscroll` (twsl), `termwinsize` (tws), `winfixbuf` (wfb), `winfixheight` (wfh), `winfixwidth` (wfw), `winheight` (wh), and `winwidth` (wiw).
 
-- `winfixheight` and `winfixwidth` keep the size of a window when others come and go, and with `winfixbuf` it shows no other buffer unless the command has a !. `previewwindow` only marks a window, for the status line and for scripts. A new window has none of the four.
+- `winfixheight` and `winfixwidth` keep the size of a window when others come and go, and with `winfixbuf` it shows no other buffer unless the command has a !. A new window has none of the three, and not previewwindow.
 - `tabclose` is where to go when a page closes: to the one on the left with `left`, or to the last one that was used with `uselast`.
 - `laststatus=0` shows no status line for the last window, 1 one where there are several windows, and 2 always. `showtabline` does the same for the line with the names of the pages.
 - `winheight` and `winwidth` are the least size of the window with the cursor, `cmdwinheight` is the height of the window of command lines, and `tabpagemax` how many pages `-p` and `:tab al` open.
@@ -1035,8 +1120,9 @@ The other letters of Vim change nothing.
 
 ### Completing words
 
-- `complete` (cpt) names where words come from: `.` is this text, `w` the other windows, `b`, `u`, and `U` the other buffers that are loaded, not loaded, and not listed, and `i` the files that this one includes with `#include`.
-- `completeopt` (cot) takes `menu`, `menuone`, `longest`, `noinsert`, `noselect`, and `preview`, which shows nothing.
+- `complete` (cpt) names where words come from: `.` is this text, `w` the other windows, `b`, `u`, and `U` the other buffers that are loaded, not loaded, and not listed, `i` this text and the files that it includes, `d` the macros that these define, `t` or `]` the tags, and `k` the files of `dictionary`. `kFILE` and `sFILE` are other files with words, or with the lines of a thesaurus, and `kspell` is the spelling.
+- `completeopt` (cot) takes `menu`, `menuone`, `longest`, `noinsert`, and `noselect`. What is known of a word shows in the preview window with `preview`, and with `popup` in a pop-up window beside the list, which `popuphidden` leaves hidden until a script shows it. `completepopup` (cpp) says how that window looks, as in `height:10,width:60,highlight:Pmenu,border:off`, and with `align:menu` it stands at the top of the list and not at the word.
+- `infercase` (inf) gives a word the case of what was typed, where `ignorecase` lets another one fit. `showfulltag` (sft) shows what a tag takes, from the line of its definition.
 - `pumheight` (ph) and `pumwidth` (pw) are the greatest height and the least width of the list.
 
 ### Completing on the command line
@@ -1076,23 +1162,20 @@ A startup file that was written for Vim names options that mean nothing to vi. `
 
 These keep the value that they are given, so that a script finds it again, and exists("&OPTION") is 1 for them:
 
-- **Tags and files that are included**\
-  define, include, showfulltag, tagfunc.
+- **`Tags`**\
+  tagfunc.
 
 - **Running the shell**\
   shellcmdflag, shellquote, shellredir, shelltemp, shellxescape, shellxquote.
 
 - **Completing words**\
-  completefuzzycollect, completeitemalign, completepopup, dictionary, infercase, thesaurus, thesaurusfunc.
+  completefuzzycollect and completeitemalign.
 
 - **Checking the spelling**\
   mkspellmem.
 
-- **The preview**\
-  patchmode, previewheight, previewpopup.
-
 - **Editing text**\
-  delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, lisp, lispoptions, lispwords, quoteescape, varsofttabstop, vartabstop.
+  delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, quoteescape, varsofttabstop, vartabstop.
 
 - **The screen**\
   aleph, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
@@ -1101,13 +1184,13 @@ These keep the value that they are given, so that a script finds it again, and e
   cdhome, cdpath, cedit, eadirection.
 
 - **Reading and writing files**\
-  charconvert, cryptmethod, endoffile, fsync, helpfile, helplang, shortname.
+  charconvert, cryptmethod, endoffile, fsync, helpfile, helplang, patchmode, shortname.
 
 - **`Scripts`**\
   debug, findfunc, maxmapdepth, modelineexpr, verbosefile.
 
 - **Letters of other languages**\
-  allowrevins, arabic, arabicshape, casemap, imcmdline, imdisable, iminsert, imsearch, keymap, langmap, langmenu, langnoremap, langremap, revins, rightleft, rightleftcmd, termbidi.
+  allowrevins, arabic, arabicshape, casemap, imcmdline, imdisable, langmenu, revins, rightleft, rightleftcmd, termbidi.
 
 - **The terminal, a desktop, and paper**\
   balloondelay, balloonevalterm, balloonexpr, guicursor, icon, iconstring, menuitems, printdevice, printencoding, printfont, printheader, printoptions, writedelay.
@@ -1126,9 +1209,9 @@ These are for other systems, for windows of a desktop, or for what Vim's own bui
 - **Windows of a desktop**\
   antialias, ballooneval, browsedir, clipboard, guifont, guifontset, guifontwide, guiheadroom, guiligatures, guioptions, guipty, guitablabel, guitabtooltip, linespace, macatsui, mousefocus, mousehide, mousemoveevent, mouseshape, opendevice, renderoptions, scrollfocus, toolbar, toolbariconsize, winaltkeys.
 
-These options have one value here, and another one is taken and changes nothing: `backspace` (indent,eol,start), `cpoptions` (aABceFs), `selection` (inclusive), `splitkeep` (cursor), `ambiwidth` (single), `termencoding` (utf-8), `regexpengine` (0), `wildoptions` (empty), `winminheight` and `winminwidth` (1), `emoji`, `esckeys`, `tagbsearch`, `tagrelative`, and `tagstack` (on), and `fileignorecase` (off). `:set OPTION?` shows it. Only `nocompatible` and `encoding=utf-8` say so when they get another value.
+These options have one value here, and another one is taken and changes nothing: `backspace` (indent,eol,start), `cpoptions` (aABceFs), `splitkeep` (cursor), `ambiwidth` (single), `termencoding` (utf-8), `regexpengine` (0), `wildoptions` (empty), `winminheight` and `winminwidth` (1), `emoji`, `esckeys`, `tagbsearch`, `tagrelative`, and `tagstack` (on), and `fileignorecase` (off). `:set OPTION?` shows it. Only `nocompatible` and `encoding=utf-8` say so when they get another value.
 
-In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: `block`, `insert`, and `all` of `virtualedit`, `k`, `s`, `d`, `t`, and `]` of `complete`, `fuzzy`, `nosort`, `popup`, `popuphidden`, and `preinsert` of `completeopt`, `uhex` of `display`, `list` of `breakindentopt`, `screenline` of `cursorlineopt`, `number` of `signcolumn`, `diff` of `foldmethod`, `stl`, `stlnc`, and `diff` of `fillchars`, `conceal` of `listchars`, a folder with `;` of `path`, `lastused` of `wildmode`, the letters a, b, m, p, v, w, B, M, and ] of `formatoptions`, and the single bells of `belloff`, which can be empty or `all`.
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: `block`, `insert`, and `all` of `virtualedit`, `fuzzy`, `nosort`, and `preinsert` of `completeopt`, `uhex` of `display`, `list` of `breakindentopt`, `screenline` of `cursorlineopt`, `number` of `signcolumn`, `diff` of `foldmethod`, `stl`, `stlnc`, and `diff` of `fillchars`, `conceal` of `listchars`, a folder with `;` of `path`, `lastused` of `wildmode`, the letters a, b, m, p, v, w, B, M, and ] of `formatoptions`, and the single bells of `belloff`, which can be empty or `all`.
 
 `lazyredraw` and `ttyfast` can have any value, and it changes nothing that you see. `secure` changes nothing either, because an `.exrc` of another user is never read. `nrformats` takes only the kinds above.
 
@@ -1153,6 +1236,9 @@ In the options that vi has, a word that Vim knows and that means nothing here is
 
 - **`%h`**, **`%H`**, **`%w`**, **`%W`**\
   \[Help] or ,HLP in a window with help, and \[Preview] or ,PRV in one with the option previewwindow.
+
+- **`%k`**\
+  The name of the keymap that is on, or of `b:keymap_name`.
 
 - **`%{EXPRESSION}`**, **`%!EXPRESSION`**\
   The value of an expression, as [Commands of startup files](#commands-of-startup-files) has them, or the whole line from one. It can change no text, file, window, or option, and read no key. What fails in it shows in `:messages`.
@@ -1241,9 +1327,9 @@ A session is a script that brings the windows, the tab pages, and the files back
 
 - In [Comparing texts](#comparing-texts), the changes of three or more texts can be split at other lines than in Vim where they touch each other, and `linematch` chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
 - What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it other languages.
-- A plug-in that needs menus or the preview window does not work, or not all of it. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+- The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 - The help is that of vi, and has no names of Vim's chapters beyond the common ones. `:helpfind` and help in other languages are missing. `:packadd`, `:packloadall`, and `:runtime` are refused where `:sandbox` and modelines have their rules.
-- The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
+- The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 - Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as `x`, those of the command line for `input()` and around q:, and FileType when a file is read again.
 - In an error that nobody catches, the number in `<SNR>12_Name` can be another one than in Vim, and the functions that led there are not all named.
 - About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own but those of your ftplugin files.
@@ -1257,26 +1343,26 @@ A session is a script that brings the windows, the tab pages, and the files back
 - A file for undo is not in the format of Vim, whose name for it is another one. `:wundo` and `:rundo` are missing. After such a file was read, `U` takes nothing back.
 - viminfo refuses `%`, which keeps the list of buffers. What Vim has in its file for it stays there. The older name `"` of its part `<` is one here too, where Vim takes the rest for a comment.
 - Vim drops what a command for BufWritePost or BufReadPost changed when it closes the file, and vi asks for `:q!` as for all changes. After a command for BufWritePre that goes to another folder, a name given to `:w` is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it sets readonly, `:w` needs a !.
-- These commands of Vim are missing too, and a line fails at one: `:behave`, `:fixdel`, `:iput`, `:intro`, `:language`, `:loadkeymap`, `:options`, `:syncbind`, `:uniq`, `:winpos` and `:winsize`, `:*`, `:checkpath`, `:isearch`, `:ijump`, `:dsearch`, `:djump`, and their relatives, `:hardcopy`, and the l of `:sort`. `:menu` and its relatives are taken and keep nothing, because vi shows no menu, and `:emenu` finds none. Maps for the letters of other languages, `:lmap`, are kept and do nothing.
+- These commands of Vim are missing too, and a line fails at one: `:hardcopy`, for which `:w !lp` prints a text, and `:winpos` and `:winsize`, which only a window of a desktop has.
+- Menus, keymaps, and lists of words of Vim's own do not come with vi. A menu that is taller than the screen shows as many rows as fit. The pairs of a keymap do not hold for the answer to `input()`.
 - Of the options of Vim, `-C`, `-g`, `-l`, `-T`, `-V`, `-x`, `-y`, `--log`, `--remote`, and `--startuptime` are refused.
-- These parts of Vim are not here: the preview window of `:ptag` and `:pedit`, and encryption.
+- These parts of Vim are not here: encryption, and commands from another vi, as with `--remote`.
 - In a terminal, some keys with Ctrl, Alt, or Shift send the program another sequence than in Vim. With several windows for one terminal, it has the size of the smallest. A pop-up window can show a terminal, whose keys then come from `term_sendkeys()` or a filter alone.
-- A pop-up window with a wrong option closes with the error. One in the middle that is larger than the screen is cut at its edges. What completion says about a word is not shown in one, because there is no preview.
+- A pop-up window with a wrong option closes with the error. One in the middle that is larger than the screen is cut at its edges.
 - A file that you may not read ends vi at the start with a message, and `:e` and `:n` then keep the text that is shown. Vim opens an empty text with the name of the file.
-- The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
+- Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says. vi knows no reports of the terminals of before xterm.
 - An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the other text, or from where the last motion went. Shift with the wheel only stops the operator, where Vim takes a page.
 - Where `Ctrl-V` waits for a key, the mouse only stops the waiting, and Vim types the bytes of its report. A terminal that pauses for longer than ttimeoutlen right after Escape or `ESC [`, before the rest of a report, types that rest as commands, as in Vim. Later pauses do no harm.
 - Text that is typed after the middle button put a selection there in insert mode is undone apart from it, and in Vim with it. A macro that was recorded with clicks has other bytes for them in its register than Vim's.
 - Without rules of your own, folds of `foldmethod=syntax` are only for the types of files that [Folds](#folds) names, and in C an #if 1 and the lines after the #else of an #if 0 make none. When lines change, folds by indent, expressions, and markers are always what `zx` would make them, where Vim can keep what they were until then, also after `u`, `:g`, and `:m`. Scrolling counts a closed fold of one line as one row, also where that line would take several. In foldtext, line(".") is the line of the cursor.
 - With a closed fold, `db`, `dh`, `X`, `d0`, and `d$` at the end of a line take the whole of it, as Vim's help says and as `dw` does, where Vim takes only the characters. `:foldd` and `:folddoc` with an address take the lines that it names, and Vim widens them to a closed fold. A number of a line that is too large for vi is the error "Number out of range". With `foldexpr`, a level of `-1` in the last lines is that of the line before them, where Vim drops their fold. After `:m`, `>>`, or `u` changed where folds by indent start and end, another one of them can be closed than in Vim. In syntax folds, Vim has a fold for a block of Objective-C in \[ ], for a JSX element, and for `var ( )` in one line, and lets some blocks go on to the end of the file, which vi never does. A buffer that comes back into a window has its folds as `foldlevel` says.
 - The keys after `Ctrl-W` that are not named above are refused. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
-- winminheight and winminwidth are 1. In statusline, %k shows nothing, because there are no keymaps. Where windows that keep their size leave too little room for all, another one of them can give way than in Vim. The line of the pages follows the cursor, where Vim draws it again only now and then.
-- A selection always has the character at its end, as with the usual value of the option selection in Vim.
+- winminheight and winminwidth are 1. Where windows that keep their size leave too little room for all, another one of them can give way than in Vim. The line of the pages follows the cursor, where Vim draws it again only now and then.
 - `u` after `p` over a selection brings back the selection of that time for `gv`. Vim does so for every change.
 - incsearch shows no match for the pattern of `:s` and `:g`. After `Ctrl-G` or `Ctrl-T` has gone around the end of the text, no note says so. Tab completes no mappings, and no commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list of names that is longer than the screen shows its end.
 - wildignore has no {A,B}: write a pattern for each. Where wildignore leaves no file, `:e` says so, and Vim says nothing. `:his` lists no expressions, answers, or commands of a debugger.
 - The lists of words that Vim's own `:mkspell` writes, and those that come with Vim, are files of its own kind, which vi does not read, and the other way around: give the same `.dic` and `.aff` to both. `:mkspell` shows no counts of memory, a file `.add` needs no `.add.spl` beside it, and `:spelldump!` shows no counts. For a long word, `z=` takes about a tenth of a second. Of words that are as far from the wrong one as each other, another can come first than in Vim. `:ownsyntax` is missing.
-- Completion does not take words from tags, a dictionary, a thesaurus, definitions, or registers. Each of these keys after `Ctrl-X` says so. What a completion function gives as `info` is not shown, as there is no preview. Files that are included are looked for in the folders of the option path.
+- In completion, a tag whose pattern does not start with ^ has no more to show with showfulltag.
 - The registers "+ and "\* are missing, and each says so. After the question of `:ts`, an error shows with the text and not below the list. gf opens no address of the web and no folder, and gd knows the comments of C and of common scripts, whatever the file is.
 - In the window of command lines, Tab completes nothing. ZZ closes it.
 - cinoptions refuses the letters i, J, N, E, P, \*, and #. = and cindent can give another indent than Vim to a line after a JavaScript object, in a macro of several lines that opens more than it closes, and after a case with a conditional expression.

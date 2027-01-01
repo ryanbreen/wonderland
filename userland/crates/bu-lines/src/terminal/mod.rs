@@ -314,6 +314,8 @@ impl Editor {
             return;
         };
         if let Some(buffer) = self.buffer_of(file) {
+            // A line lent to an empty text is none of those that the rows are counted by.
+            buffer.end_loan();
             let count = rows.len();
             let known = terminal.above + terminal.laid;
             let gone = gone.min(known);

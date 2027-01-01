@@ -96,6 +96,7 @@ impl Write for Output<'_> {
 fn logical_lines(text: &[u8], first: usize, joined: bool) -> Lines {
     let mut lines = Lines::new();
     let mut marker: Option<(Vec<u8>, bool)> = None;
+    let mut loads = false;
     let text = text.strip_suffix(b"\n").unwrap_or(text);
     let numbered = (1..).zip(text.split(|&b| b == b'\n'));
     for (number, line) in numbered.skip(first - 1) {
@@ -107,11 +108,14 @@ fn logical_lines(text: &[u8], first: usize, joined: bool) -> Lines {
             continue;
         }
         let start = line.trim_ascii_start();
-        match lines.last_mut().filter(|_| joined) {
+        match lines.last_mut().filter(|_| joined && !loads) {
             Some((_, last)) if start.starts_with(b"\\") => last.extend_from_slice(&start[1..]),
             Some(_) if start.starts_with(b"\"\\ ") => {}
             _ => lines.push((number, line.to_vec())),
         }
+        // The lines after :loadkeymap are no commands.
+        let name = word(line);
+        loads |= name.len() >= 5 && b"loadkeymap".starts_with(name);
         if line.contains(&b'<') && is(line, &["let", "cons", "const"]) {
             let mark = heredoc(line).and_then(|at| marker_of(&line[at..]).ok());
             marker = mark.map(|(end, _, trims)| (end, trims));

@@ -219,7 +219,7 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
             _ => end(editor, args, 0, Ends::Comment),
         },
         // The keys can have a bar with Ctrl-V in front of it.
-        More::Map(_) => {
+        More::Map(_) | More::Menu(_) => {
             let mut at = 0;
             while at < args.len() && args[at] != b'|' && !(editor.executes && args[at] == b'\n') {
                 at += match args[at..] {
@@ -229,7 +229,7 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
             }
             end(editor, args, at, Ends::Bar)
         }
-        More::Sort => {
+        More::Sort | More::Unique => {
             let slash = args.iter().position(|b| matches!(b, b'/' | b'|'));
             let from = slash.map_or(0, |at| after_pattern(args, at, editor.flag("magic")));
             end(editor, args, from, Ends::Bar)
@@ -262,6 +262,22 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
             End {
                 quotes: from == 0,
                 ..end(editor, args, from, Ends::Comment)
+            }
+        }
+        // A word goes on to the end of the line, and a bar can come after a pattern.
+        More::Included(..) => {
+            let digits = args[start..].iter().take_while(|b| b.is_ascii_digit());
+            let from = start + digits.count();
+            let from = from + blanks(&args[from..]);
+            match args.get(from) {
+                Some(b'/') => {
+                    let from = after_pattern(args, from, editor.flag("magic"));
+                    End {
+                        quotes: false,
+                        ..end(editor, args, from, Ends::Comment)
+                    }
+                }
+                _ => end(editor, args, 0, Ends::Break),
             }
         }
         // The key can be a bar.

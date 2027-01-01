@@ -2,7 +2,7 @@
 //! hold in doc/, and :helptags, which finds the names in those. Vim's reference manual,
 //! helphelp.txt.
 use super::{
-    buffers::Leaving,
+    buffers::{Leaving, ELSEWHERE},
     file,
     maps::{Side, WindowCommand},
     plugins::Part,
@@ -377,6 +377,9 @@ impl Editor {
             };
             let size = self.height_for_help(across, out)?;
             self.window_command(WindowCommand::Split { across, side, size }, out)?;
+            if self.window_id != self.split {
+                return Err(ELSEWHERE);
+            }
         }
         // The commands of events can go to another window, or close this one.
         let window = self.window_id;
@@ -394,18 +397,28 @@ impl Editor {
         }
         Ok(())
     }
-    /// Go to a window of this page that shows help, if there is one.
-    fn go_to_help(&mut self, out: &mut dyn Write) -> Result<bool> {
+    /// The window of this page that shows help.
+    fn help_window(&mut self, out: &mut dyn Write) -> Result<Option<super::Shape>> {
         let shapes = self.windows_now(out)?;
         let page = shapes
             .iter()
             .find(|shape| shape.current)
             .map(|shape| shape.page);
-        let help = shapes.iter().find(|shape| {
+        let help = shapes.into_iter().find(|shape| {
             Some(shape.page) == page && self.kind_of(shape.file, "buftype") == b"help"
         });
-        match help.map(|shape| shape.number) {
-            Some(number) => self.window_command(WindowCommand::Go(number), out),
+        Ok(help)
+    }
+    /// Go there, if there is one.
+    fn go_to_help(&mut self, out: &mut dyn Write) -> Result<bool> {
+        match self.help_window(out)? {
+            Some(shape) => {
+                let went = self.window_command(WindowCommand::Go(shape.number), out)?;
+                match went && self.window_id != shape.id {
+                    true => Err(ELSEWHERE),
+                    false => Ok(went),
+                }
+            }
             None => Ok(false),
         }
     }
@@ -503,22 +516,17 @@ impl Editor {
     }
     /// Close the window with help, if there is one.
     fn close_help(&mut self, out: &mut dyn Write) -> Result<()> {
-        let help = self.value("buftype") == b"help";
-        let before = self.window_id;
-        // A command of an event can have gone on to another window, which stays open.
-        if !help && (!self.go_to_help(out)? || self.value("buftype") != b"help") {
-            return Ok(());
-        }
         let (force, hide) = (false, false);
-        self.window_command(WindowCommand::Close { force, hide }, out)?;
-        if !help {
-            let shapes = self.windows_now(out)?;
-            if let Some(shape) = shapes.iter().find(|shape| shape.id == before) {
-                let number = shape.number;
-                self.window_command(WindowCommand::Go(number), out)?;
-            }
-        }
-        Ok(())
+        let command = match self.help_window(out)? {
+            _ if self.value("buftype") == b"help" => WindowCommand::Close { force, hide },
+            Some(shape) => WindowCommand::Shut {
+                id: shape.id,
+                force,
+                hide,
+            },
+            None => return Ok(()),
+        };
+        self.window_command(command, out).map(drop)
     }
 
     /// Write the files that :help finds its names in.

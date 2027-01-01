@@ -100,6 +100,9 @@ KEYS                                                            *normal-index*
 |CTRL-\_CTRL-O|
         While text is inserted, run one command as Ctrl-O does, and leave the
         cursor where it is, also after the end of the line.
+|CTRL-\_e|
+        In a command line, type an expression, whose value takes the place of
+        the line.
 |CTRL-Z|
         Stop vi and return to the shell.
 |gh| |gH| |g_CTRL-H|
@@ -123,6 +126,12 @@ KEYS                                                            *normal-index*
 |gd| |gD|
         Go to where the word at the cursor is declared in this function, or to
         the first place in the file, past comments and strings.
+|[i| |[I| |[_CTRL-I| |]i| |]I| |]_CTRL-I|
+        Show the first line with the word at the cursor, in this text and in
+        the files that it includes, list all such lines, or go to the first
+        one.
+|[d| |[D| |[_CTRL-D| |]d| |]D| |]_CTRL-D| |CTRL-W_d|
+        Do the same for the definition of a macro.
 |K|
         Open the manual page for the word at the cursor or for the selection.
 |F1|
@@ -174,6 +183,10 @@ KEYS                                                            *normal-index*
         Start a command line, as :
 |CTRL-W_T|
         Move the window to a page of its own.
+|:pt| |:ptag| |CTRL-W_}| |CTRL-W_g}|
+        Show the definition of a name, or that of the word at the cursor.
+|:pc| |:pclose| |CTRL-W_z| |CTRL-W_P|
+        Close the window, and go to it.
 |:cl| |:clist| |TO]|
         List the errors.
 |[c| |]c|
@@ -297,6 +310,9 @@ COMMANDS                                                        *ex-cmd-index*
 |:foldd| |:folddoopen| |:folddoc| |:folddoclosed|
         Run a command for each line that is in no closed fold, or for each
         that is in one.
+|:ped| |:pedit| |:pb| |:pbuffer| |:ps| |:psearch|
+        Show a file there, as in :pedit +/main prog.c, a buffer, or the place
+        of a word in this text and in the files that it includes.
 |:make| |:mak| |:grep| |:gr|
         Run the program of the option makeprg or grepprg, read what it prints
         into a new list, and go to the first error.
@@ -344,6 +360,25 @@ COMMANDS                                                        *ex-cmd-index*
 |:ter| |:terminal|
         Run COMMAND, or the shell, in a new window that is a terminal of its
         own.
+|:me| |:menu|
+        Make an item, as in :menu File.Save :w<CR>.
+|:am| |:amenu| |:nme| |:nmenu| |:vme| |:vmenu| |:xme| |:xmenu| |:sme| |:smenu|
+|:ome| |:omenu| |:ime| |:imenu| |:cme| |:cmenu| |:tlm| |:tlmenu|
+        Do so for all modes, for commands, for selections of both kinds or of
+        one, after an operator, for inserting, for the command line, and for a
+        terminal.
+|:aun| |:aunmenu| |:unme| |:unmenu|
+        Take an item or a whole menu away, or have it stay without being
+        picked.
+|:em| |:emenu|
+        Do what an item says.
+|:popu| |:popup|
+        Show a menu at the cursor, or with ! at the pointer.
+|:tm| |:tmenu| |:tu| |:tunmenu|
+        Give an item a text that explains it, which only :tmenu lists, and
+        take it away.
+|:menut|
+        Show another name for NAME in menus that are made after that.
 |:cq| |:cquit|
         Leave without saving with status 1, or N, so that the program that
         started vi, such as git, knows that you gave up.
@@ -412,6 +447,8 @@ COMMANDS                                                        *ex-cmd-index*
 |:sor| |:sort| |:le| |:left| |:ce| |:center| |:ri| |:right| |:ret| |:retab|
         Sort lines, set their indent, center them, align them on the right,
         and change tabs to blanks or back.
+|:uni| |:uniq|
+        Delete lines that are like the one before them.
 |:sil| |:silent| |:keepj| |:keepjumps| |:keepp| |:keeppatterns| |:keepalt|
 |:keepa| |:keepma| |:kee| |:keepmarks| |:lockm| |:loc| |:lockmarks| |:nos|
 |:noswapfile| |:noa| |:noautocmd| |:leg| |:legacy| |:filt| |:filter| |:verb|
@@ -432,12 +469,26 @@ COMMANDS                                                        *ex-cmd-index*
         Replace as :s does, with the option magic on, or off.
 |:sl| |:sleep|
         Wait N seconds, or N thousandths, which Ctrl-C ends.
+|:is| |:isearch| |:il| |:ilist| |:ij| |:ijump| |:isp| |:isplit| |:ds|
+|:dsearch| |:dli| |:dlist| |:dj| |:djump| |:dsp| |:dsplit|
+        Do what the keys [i, [I, [ Ctrl-I, and Ctrl-W i do, and those with d,
+        for a word, or for a pattern between slashes:
+|:lan| |:language|
+        Show or set the locale of messages, ctype, time, or collate, or of all
+        of them.
+|:opt| |:options|
+        Open a window with all options, their values, and a few words on each.
+|:int| |:intro| |:sync| |:syncbind| |:fix| |:fixdel|
+        Show the first words of vi, put the windows with scrollbind at the
+        same place again, and have the key Delete work where the terminal and
+        the option t_kb disagree on it.
 |:reg| |:registers| |:marks| |:ju| |:jumps| |:changes| |:mes| |:messages|
         List the registers, the marks, the jumps, the changes, and the
         messages so far.
-|:d| |:delete| |:y| |:yank| |:pu| |:put| |:co| |:copy| |:m| |:move| |:j|
-|:join| |:>| |:<|
-        Delete, copy to a register, put, copy, move, join, and shift lines.
+|:d| |:delete| |:y| |:yank| |:pu| |:put| |:ip| |:iput| |:co| |:copy| |:m|
+|:move| |:j| |:join| |:>| |:<|
+        Delete, copy to a register, put, put with the indent of this line,
+        copy, move, join, and shift lines.
 |:a| |:append| |:i| |:insert| |:c| |:change|
         Add text after a line or in front of it, or put it in place of lines.
 |:!|

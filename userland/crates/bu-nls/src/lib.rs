@@ -255,9 +255,13 @@ pub fn own_places() -> Option<Arc<Places>> {
 
 /// Whether every category of the environment names a locale that is there.
 pub fn is_installed() -> bool {
-    let get = |key: &str| env::var_os(key);
+    is_installed_in(&|key| env::var_os(key))
+}
+
+/// The same for these variables.
+pub fn is_installed_in(get: &Variables) -> bool {
     let system = System {
-        get: &get,
+        get,
         locales: Locales::of(get("LOCPATH")).reading(WEIGHTS),
     };
     // Other systems have only these.
@@ -266,7 +270,7 @@ pub fn is_installed() -> bool {
         false => 6,
     };
     CATEGORIES[..count].iter().all(|&category| {
-        let (name, _) = current(category.name);
+        let (name, _) = current_in(get, category.name);
         is_plain(&name) || system.is_there(&name, category)
     })
 }

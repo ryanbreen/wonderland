@@ -160,6 +160,8 @@ pub enum Part {
     PmenuSbar,
     PmenuThumb,
     WildMenu,
+    ToolbarLine,
+    ToolbarButton,
     MatchParen,
     ColorColumn,
     CursorLine,
@@ -180,7 +182,7 @@ pub enum Part {
     SpellRare,
     SpellLocal,
 }
-const PARTS: [&str; 49] = [
+const PARTS: [&str; 51] = [
     "Normal",
     "NonText",
     "EndOfBuffer",
@@ -211,6 +213,8 @@ const PARTS: [&str; 49] = [
     "PmenuSbar",
     "PmenuThumb",
     "WildMenu",
+    "ToolbarLine",
+    "ToolbarButton",
     "MatchParen",
     "ColorColumn",
     "CursorLine",

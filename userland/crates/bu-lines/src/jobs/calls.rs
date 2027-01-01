@@ -256,7 +256,7 @@ impl Editor {
                         .truncate(empties);
                     let file = how.open(path_of(&expanded(&name)));
                     let mut file = file.map_err(|_| about(name, NO_FILE))?;
-                    let time = crate::messages::clock(b"%a %b %e %H:%M:%S %Y", None);
+                    let time = crate::messages::clock(b"%a %b %e %H:%M:%S %Y", None, &self.times());
                     let head = [b"==== start log session ", &time[..], b" ====\n"].concat();
                     let _ = file.write_all(&head);
                     self.jobs.log = Some((file, Instant::now()));

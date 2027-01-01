@@ -19,7 +19,7 @@ use crate::terminal::Step;
 use crate::typing::meaning;
 use crate::windows::{Aim, Windows};
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, Phase, Tags, CANNOT_OPEN, UNWRITABLE};
+use bu_lines::{Editor, Phase, Shows, Tags, CANNOT_OPEN, UNWRITABLE};
 use bu_screen::Key;
 use std::{cell::RefCell, io, ops::Range, rc::Rc};
 
@@ -55,6 +55,15 @@ const G_PLACE: u8 = b'`' | 0x80;
 pub(crate) const LAST: u8 = 1;
 /// Ctrl-\, whose Ctrl-N and Ctrl-G end every mode.
 pub(crate) const LEAVE: u8 = 28;
+/// How many bytes a UTF-8 character has, which its first one tells.
+pub(crate) fn length(lead: u8) -> usize {
+    match lead {
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => 1,
+    }
+}
 /// The most that a command which goes to a line or a column in one step takes.
 const FARTHEST: usize = 999_999_999;
 /// The keys after z that are about folds.
@@ -205,6 +214,8 @@ pub struct Visual {
     pub(crate) ended: bool,
     /// The message is only what was typed, which the screen loses when it scrolls.
     pub(crate) typed: bool,
+    /// Whether the message is a line that a key has found.
+    pub(crate) found: bool,
     /// A command line started where the output of a command was, so that the whole screen
     /// comes back after it, without what was typed.
     pub(crate) returns: bool,
@@ -270,6 +281,8 @@ pub struct Visual {
     pub(crate) unlit: bool,
     /// Lines that are put get the indent of the cursor's line.
     pub(crate) aligned: bool,
+    /// Whether all windows with scrollbind go to where this one is.
+    pub(crate) binds: bool,
     /// The register that q records in, and the keys so far.
     pub recording: Option<(u8, Vec<u8>)>,
     /// The command line is that of the operator !, which dot repeats.
@@ -288,6 +301,10 @@ pub struct Visual {
     /// What selection a text was put over last.
     pub(crate) replaced: Option<Replaced>,
     pub(crate) expansion: usize,
+    /// What `expansion` is for keys that the user typed, and not a mapping.
+    pub(crate) typed_at: usize,
+    /// The bytes of a character that langmap can have another for, as far as they have come.
+    pub(crate) spelled: Vec<u8>,
     /// Lines went away before the cursor, which goes to the start of a closed fold.
     pub(crate) landed: bool,
     /// The first line that this window has by scrollbind. That can be one that its text does not
@@ -312,6 +329,10 @@ pub struct Visual {
     /// and the command line that it was typed for: its kind, its text, and the place in it.
     pub(crate) expression: (Vec<u8>, bool),
     pub(crate) outer: Option<(u8, Vec<u8>, usize)>,
+    /// Whether that line had the mappings of a language.
+    pub(crate) outer_language: bool,
+    /// The value of the expression that is typed takes the place of that line.
+    pub(crate) rewrites: bool,
     /// What the options with formats make for the window that is drawn now.
     pub(crate) formats: [Vec<bu_lines::status::Item>; 4],
     /// The mode while the windows are drawn, whichever of them is current then.
@@ -451,6 +472,7 @@ impl Visual {
             top: 1,
             ..Default::default()
         };
+        v.windows.before = crate::windows::NONE;
         v.editor.ask = true;
         v.shown = Some(v.editor.number());
         v.sync();
@@ -504,8 +526,8 @@ impl Visual {
         let known: &[u8] = match before {
             Key::Byte(b'z') => b"",
             Key::Byte(b'g') => b"QRx",
-            Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiI",
-            Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a}dDfFgiIPz",
+            Key::Byte(b'[' | b']') => b"\"*#/",
+            Key::Byte(WINDOW) => b"\x06\x0c\x1afFg",
             Key::Byte(b'q') => b":/?",
             _ => b"\x1cK",
         };
@@ -589,6 +611,7 @@ impl Visual {
         self.clipped = false;
         self.counted.clear();
         (self.said, self.typed, self.cut) = (true, false, Cut::Usual);
+        self.found = false;
     }
 
     /// Take back what this key has said.
@@ -702,7 +725,7 @@ impl Visual {
             self.sized = None;
         }
         // A selection can reach the end of its line, past the last character.
-        let past = self.inserting || self.anchor.is_some() || self.beyond || kept;
+        let past = self.inserting || self.takes_end() || self.beyond || kept;
         self.pos = self.clamp(self.pos, past);
         self.mouse.pulled &= mouse || self.anchor.is_some();
         if self.pos != from || self.anchor.is_none() {
@@ -975,6 +998,7 @@ impl Visual {
             && self.asking.is_none()
             && self.editor.question().is_none()
             && !self.editor.picks()
+            && self.editor.pulled.is_none()
             && self.op.is_none()
             && self.prefix.is_none()
             && self.count == 0
@@ -990,7 +1014,10 @@ impl Visual {
 
     /// Note on which side of the start of the selection the cursor is.
     pub(crate) fn look_ahead(&mut self) {
-        self.ahead = self.anchor.is_some_and(|(anchor, _)| self.pos <= anchor);
+        let before = self.leaves_end();
+        self.ahead = self
+            .anchor
+            .is_some_and(|(anchor, _)| before || self.pos <= anchor);
     }
 
     /// Tell the buffer where the cursor is, so that undoing the next change returns here.
@@ -1006,13 +1033,6 @@ impl Visual {
             }
             return self.dispatch(key, &[], out);
         };
-        // The first byte of a UTF-8 character tells its length.
-        let length = |lead: u8| match lead {
-            0xc2..=0xdf => 2,
-            0xe0..=0xef => 3,
-            0xf0..=0xf4 => 4,
-            _ => 1,
-        };
         if !self.partial.is_empty() && b & 0xc0 != 0x80 {
             for b in std::mem::take(&mut self.partial) {
                 self.dispatch(Key::Byte(b), &[b], out)?;
@@ -1027,6 +1047,9 @@ impl Visual {
     }
 
     fn dispatch(&mut self, key: Key, character: &[u8], out: &mut dyn io::Write) -> Result<()> {
+        if self.editor.pulled.is_some() {
+            return self.menu_key(&key, out);
+        }
         if let Some(event) = Event::of(&key) {
             return self.mouse_event(event, out);
         }
@@ -1076,7 +1099,9 @@ impl Visual {
             if key == Key::Byte(3) && nothing && self.anchor.is_none() {
                 self.say(how);
             }
-            self.editor.rang |= nothing && self.anchor.is_none();
+            // The window of :echowindow closes in place of a beep.
+            let beeps = nothing && self.anchor.is_none() && !self.editor.hide_messages(out);
+            self.editor.rang |= beeps;
             // Measured: a key that waits for another one takes any, and the selection stays.
             let waited = self.prefix.is_some() && self.anchor.is_some();
             self.reset();
@@ -1437,9 +1462,13 @@ impl Visual {
                 self.take_aim();
                 let (_, count) = self.take_count()?;
                 let what = if k == 29 { Tags::Jump } else { Tags::Select };
-                let result = self.tag_key(what, count, true, out);
+                let result = self.tag_key(what, count, Shows::Window, out);
                 self.fit();
                 result
+            }
+            (WINDOW_G, b'}') => {
+                let (_, count) = self.take_count()?;
+                self.preview_key(Tags::Jump, count, out)
             }
             (WINDOW_G, b't' | b'T' | 9) => self.command((b'g', k), out),
             (WINDOW, _) => {
@@ -1450,6 +1479,10 @@ impl Visual {
             (b'Z', b'Q') => self.ex(b"q!", out),
             // Vim's reference manual, ]f: the same as gf.
             (b'[' | b']', b'f') => self.command((b'g', b'f'), out),
+            (b'[' | b']', b'i' | b'I' | b'd' | b'D') => {
+                let (_, count) = self.take_count()?;
+                self.include_key((prefix, k), count, out).map(drop)
+            }
             (b'g' | b'[' | b']', _) => self.command((prefix, k), out),
             _ => Err(NOT_HERE),
         }
@@ -1732,6 +1765,16 @@ impl Visual {
 
     /// A command whose keys are all here. The first is 0 for a command of one key.
     pub(crate) fn command(&mut self, keys: Keys, out: &mut dyn io::Write) -> Result<()> {
+        let (goal, pos, op) = (self.goal, self.pos, self.op);
+        let result = self.command_of(keys, out);
+        if result.is_err() && op.is_none() && self.pos == pos {
+            // Measured: a motion that fails leaves the column for j and k.
+            self.goal = goal;
+        }
+        result
+    }
+
+    fn command_of(&mut self, keys: Keys, out: &mut dyn io::Write) -> Result<()> {
         // Vim's help, CTRL-V-alternative: some terminals keep Ctrl-V.
         let keys = if keys == (0, 17) { (0, 22) } else { keys };
         let k = keys.1;
@@ -1856,7 +1899,13 @@ impl Visual {
             }
         }
         let start = self.pos;
-        let (p, shape) = self.motion(keys, count, op)?;
+        let (p, shape) = match keys {
+            (b'[' | b']', 4 | 9) => match self.include_key(keys, count, out)? {
+                Some(place) => (place, Shape::Exclusive),
+                None => return Ok(()),
+            },
+            _ => self.motion(keys, count, op)?,
+        };
         // Vim's help, quote1: these motions always fill the numbered registers.
         let numbered = keys.0 == 0 && b"%(){}nN".contains(&k);
         let jumps = matches!(
@@ -2112,11 +2161,11 @@ impl Visual {
                 self.go_to_buffer(number, None, out)?;
             }
             (0, 29) => {
-                self.tag_key(Tags::Go, count, false, out)?;
+                self.tag_key(Tags::Go, count, Shows::Here, out)?;
             }
-            (b'g', b']') => self.tag_key(Tags::Select, count, false, out)?,
-            (b'g', 29) => self.tag_key(Tags::Jump, count, false, out)?,
-            (0, 20) => self.tag_key(Tags::Back, count, false, out)?,
+            (b'g', b']') => self.tag_key(Tags::Select, count, Shows::Here, out)?,
+            (b'g', 29) => self.tag_key(Tags::Jump, count, Shows::Here, out)?,
+            (0, 20) => self.tag_key(Tags::Back, count, Shows::Here, out)?,
             (b'g', b'f' | b'F') => self.open_named(Where::Here, k == b'F', count, out)?,
             (0, b'K') => self.open_manual(count, out)?,
             _ => return Ok(false),
@@ -2655,6 +2704,12 @@ impl Visual {
         to: Pos,
         shape: Shape,
     ) -> Result<()> {
+        // Measured: a search does not take the character that its offset names with "exclusive".
+        let shape = if op.is_none() {
+            Shape::Exclusive
+        } else {
+            shape
+        };
         let said = self.message.clone();
         let row = self.pos.row.min(to.row);
         let rows = (self.end(), self.tall(row));
