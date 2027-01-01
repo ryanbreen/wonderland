@@ -1,0 +1,320 @@
+# Polish messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: pl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "write error"
+msgstr "błąd zapisu"
+
+msgid "Try '%s --help' for more information."
+msgstr "„%s --help” podaje więcej informacji."
+
+msgid "invalid argument %s for %s"
+msgstr "niewłaściwy argument %s dla %s"
+
+msgid "ambiguous argument %s for %s"
+msgstr "niejednoznaczny argument %s dla %s"
+
+msgid "Valid arguments are:"
+msgstr "Właściwe argumenty to:"
+
+msgid "`"
+msgstr "„"
+
+msgid "'"
+msgstr "”"
+
+msgid "Operation not permitted"
+msgstr "Operacja niedozwolona"
+
+msgid "No such file or directory"
+msgstr "Nie ma takiego pliku ani katalogu"
+
+msgid "No such process"
+msgstr "Nie ma takiego procesu"
+
+msgid "Interrupted system call"
+msgstr "Przerwane wywołanie systemowe"
+
+msgid "Input/output error"
+msgstr "Błąd wejścia/wyjścia"
+
+msgid "No such device or address"
+msgstr "Nie ma takiego urządzenia ani adresu"
+
+msgid "Argument list too long"
+msgstr "Zbyt długa lista argumentów"
+
+msgid "Exec format error"
+msgstr "Zły format pliku wykonywalnego"
+
+msgid "Bad file descriptor"
+msgstr "Zły deskryptor pliku"
+
+msgid "No child processes"
+msgstr "Brak procesów potomnych"
+
+msgid "Resource temporarily unavailable"
+msgstr "Zasób chwilowo niedostępny"
+
+msgid "Cannot allocate memory"
+msgstr "Nie można przydzielić pamięci"
+
+msgid "Permission denied"
+msgstr "Brak dostępu"
+
+msgid "Bad address"
+msgstr "Zły adres"
+
+msgid "Block device required"
+msgstr "Wymagane urządzenie blokowe"
+
+msgid "Device or resource busy"
+msgstr "Urządzenie lub zasób zajęty"
+
+msgid "File exists"
+msgstr "Plik już istnieje"
+
+msgid "Invalid cross-device link"
+msgstr "Niewłaściwe dowiązanie między urządzeniami"
+
+msgid "No such device"
+msgstr "Nie ma takiego urządzenia"
+
+msgid "Not a directory"
+msgstr "To nie jest katalog"
+
+msgid "Is a directory"
+msgstr "To jest katalog"
+
+msgid "Invalid argument"
+msgstr "Niewłaściwy argument"
+
+msgid "Too many open files in system"
+msgstr "Zbyt wiele otwartych plików w systemie"
+
+msgid "Too many open files"
+msgstr "Zbyt wiele otwartych plików"
+
+msgid "Inappropriate ioctl for device"
+msgstr "ioctl nie pasuje do urządzenia"
+
+msgid "Text file busy"
+msgstr "Plik programu jest w użyciu"
+
+msgid "File too large"
+msgstr "Zbyt duży plik"
+
+msgid "No space left on device"
+msgstr "Brak miejsca na urządzeniu"
+
+msgid "Illegal seek"
+msgstr "Zmiana pozycji w pliku niemożliwa"
+
+msgid "Read-only file system"
+msgstr "System plików tylko do odczytu"
+
+msgid "Too many links"
+msgstr "Zbyt wiele dowiązań"
+
+msgid "Broken pipe"
+msgstr "Potok bez odbiorcy"
+
+msgid "Numerical argument out of domain"
+msgstr "Argument liczbowy poza dziedziną"
+
+msgid "Numerical result out of range"
+msgstr "Wynik liczbowy poza zakresem"
+
+msgid "Resource deadlock avoided"
+msgstr "Uniknięto zakleszczenia zasobów"
+
+msgid "File name too long"
+msgstr "Zbyt długa nazwa pliku"
+
+msgid "No locks available"
+msgstr "Brak dostępnych blokad"
+
+msgid "Function not implemented"
+msgstr "Brak takiej funkcji"
+
+msgid "Directory not empty"
+msgstr "Katalog nie jest pusty"
+
+msgid "Too many levels of symbolic links"
+msgstr "Zbyt wiele poziomów dowiązań symbolicznych"
+
+msgid "Device not a stream"
+msgstr "Urządzenie nie jest strumieniem"
+
+msgid "Protocol error"
+msgstr "Błąd protokołu"
+
+msgid "Value too large for defined data type"
+msgstr "Wartość zbyt duża dla typu danych"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "Niewłaściwy lub niepełny znak wielobajtowy"
+
+msgid "Too many users"
+msgstr "Zbyt wielu użytkowników"
+
+msgid "Socket operation on non-socket"
+msgstr "Operacja gniazda na czymś, co nim nie jest"
+
+msgid "Message too long"
+msgstr "Zbyt długi komunikat"
+
+msgid "Protocol not available"
+msgstr "Protokół niedostępny"
+
+msgid "Protocol not supported"
+msgstr "Protokół nieobsługiwany"
+
+msgid "Socket type not supported"
+msgstr "Typ gniazda nieobsługiwany"
+
+msgid "Operation not supported"
+msgstr "Operacja nieobsługiwana"
+
+msgid "Protocol family not supported"
+msgstr "Rodzina protokołów nieobsługiwana"
+
+msgid "Address family not supported by protocol"
+msgstr "Rodzina adresów nieobsługiwana przez protokół"
+
+msgid "Address already in use"
+msgstr "Adres jest już w użyciu"
+
+msgid "Cannot assign requested address"
+msgstr "Nie można przypisać żądanego adresu"
+
+msgid "Network is down"
+msgstr "Sieć jest wyłączona"
+
+msgid "Network is unreachable"
+msgstr "Sieć jest niedostępna"
+
+msgid "Network dropped connection on reset"
+msgstr "Sieć zerwała połączenie przy restarcie"
+
+msgid "Connection reset by peer"
+msgstr "Połączenie zerwane przez drugą stronę"
+
+msgid "No buffer space available"
+msgstr "Brak miejsca w buforach"
+
+msgid "Transport endpoint is already connected"
+msgstr "Gniazdo jest już połączone"
+
+msgid "Transport endpoint is not connected"
+msgstr "Gniazdo nie jest połączone"
+
+msgid "Connection timed out"
+msgstr "Upłynął czas połączenia"
+
+msgid "Connection refused"
+msgstr "Połączenie odrzucone"
+
+msgid "Host is down"
+msgstr "Host jest wyłączony"
+
+msgid "No route to host"
+msgstr "Brak trasy do hosta"
+
+msgid "Operation already in progress"
+msgstr "Operacja już trwa"
+
+msgid "Operation now in progress"
+msgstr "Operacja właśnie trwa"
+
+msgid "Stale file handle"
+msgstr "Nieaktualne odwołanie do pliku"
+
+msgid "Disk quota exceeded"
+msgstr "Przekroczony przydział dysku"
+
+msgid "No medium found"
+msgstr "Nie znaleziono nośnika"
+
+msgid "Wrong medium type"
+msgstr "Zły rodzaj nośnika"
+
+msgid "Operation canceled"
+msgstr "Operacja anulowana"
+
+msgid "Hangup"
+msgstr "Rozłączenie"
+
+msgid "Interrupt"
+msgstr "Przerwanie"
+
+msgid "Quit"
+msgstr "Wyjście"
+
+msgid "Illegal instruction"
+msgstr "Niewłaściwa instrukcja"
+
+msgid "Trace/breakpoint trap"
+msgstr "Osiągnięty punkt przerwania"
+
+msgid "Aborted"
+msgstr "Przerwany"
+
+msgid "Bus error"
+msgstr "Błąd szyny"
+
+msgid "Floating point exception"
+msgstr "Błąd zmiennoprzecinkowy"
+
+msgid "Killed"
+msgstr "Zabity"
+
+msgid "Segmentation fault"
+msgstr "Naruszenie ochrony pamięci"
+
+msgid "Alarm clock"
+msgstr "Budzik"
+
+msgid "Terminated"
+msgstr "Zakończony"
+
+msgid "User defined signal 1"
+msgstr "Sygnał użytkownika 1"
+
+msgid "User defined signal 2"
+msgstr "Sygnał użytkownika 2"
+
+msgid "Stack fault"
+msgstr "Błąd stosu"
+
+msgid "CPU time limit exceeded"
+msgstr "Przekroczony czas procesora"
+
+msgid "File size limit exceeded"
+msgstr "Przekroczony rozmiar pliku"
+
+msgid "Virtual timer expired"
+msgstr "Upłynął czas zegara wirtualnego"
+
+msgid "Profiling timer expired"
+msgstr "Upłynął czas zegara profilowania"
+
+msgid "I/O possible"
+msgstr "Możliwe wejście/wyjście"
+
+msgid "Power failure"
+msgstr "Awaria zasilania"
+
+msgid "Bad system call"
+msgstr "Złe wywołanie systemowe"
+
+msgid "Unknown signal"
+msgstr "Nieznany sygnał"
+
+msgid "POLL"
+msgstr "POLL"
