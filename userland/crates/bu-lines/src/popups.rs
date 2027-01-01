@@ -374,7 +374,8 @@ impl Editor {
     /// Make a text for a pop-up window alone.
     pub(crate) fn new_popup_text(&mut self, kind: &[u8]) -> Result<usize> {
         let file = self.new_text(b"");
-        self.there_do(file, |editor| -> Result<()> {
+        let silent = std::mem::replace(&mut self.events.none, true);
+        let set = self.there_do(file, |editor| -> Result<()> {
             for (name, value) in [
                 (&b"l:buftype"[..], Text(kind.to_vec())),
                 (b"l:bufhidden", Text(b"wipe".to_vec())),
@@ -385,8 +386,9 @@ impl Editor {
                 editor.set_value(name, &value)?;
             }
             Ok(())
-        })
-        .unwrap_or(Ok(()))?;
+        });
+        self.events.none = silent;
+        set.unwrap_or(Ok(()))?;
         Ok(file)
     }
 

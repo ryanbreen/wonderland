@@ -114,7 +114,12 @@ impl Editor {
     ) -> Result<()> {
         let name = [b"l:", option].concat();
         self.may(Changes::Windows)?;
-        self.in_window_do(shape, out, |editor, _| editor.set_value(&name, value))
+        // Measured: no command waits for an option that is set in another window.
+        let silent = self.events.none;
+        self.events.none |= !shape.current;
+        let done = self.in_window_do(shape, out, |editor, _| editor.set_value(&name, value));
+        self.events.none = silent;
+        done
     }
 
     /// Whether a file shows a list of errors, and whether that is a location list.

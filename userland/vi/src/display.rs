@@ -2001,7 +2001,7 @@ impl Visual {
     fn typed_line(&self, height: usize, cols: usize) -> Option<TypedLine> {
         // The note about a paste takes the place of the line that it goes into.
         let noted = self.message == crate::PASTING.as_bytes();
-        let sign = self.asking.filter(|_| !noted)?;
+        let sign = self.asking.filter(|_| !noted && height > 0 && cols > 0)?;
         let mut text = vec![sign; usize::from(sign != TEXT)];
         text.extend_from_slice(self.prompt.before_cursor());
         let column = PLAIN.width(&typed_text(&text));

@@ -349,11 +349,106 @@ const COMMANDS: &[&str] = &[
     "call setcellwidths([])",
     "silent! call assert_nobeep('normal! hhhh')",
     "call setcharsearch(#{char: 'é', forward: 0, until: 0}) | silent! normal! ;",
+    "pedit two",
+    "silent! pedit +99 %",
+    "pclose!",
+    "pbuffer 1",
+    "silent! psearch /o/",
+    "silent! ptag one",
+    "silent! wincmd }",
+    "silent! wincmd P",
+    "wincmd z",
+    "set previewwindow",
+    "set previewheight=1",
+    "set previewpopup=height:3,width:9",
+    "set previewpopup=",
+    "set completeopt=menuone,popup",
+    "set completeopt=menuone,popuphidden,noselect",
+    "set completeopt=menu,preview,longest",
+    "set completepopup=height:1,width:3,border:off,align:item",
+    "silent! call popup_settext(popup_findinfo(), ['a', 'b', 'c'])",
+    "silent! call popup_close(popup_findinfo())",
+    "silent! call popup_close(popup_findpreview())",
+    "silent! call complete(1, [{'word': 'one', 'info': \"first\\nsecond\"}, {'word': 'two', 'info': 'x'}])",
+    "echowindow 'one' | echowindow 'two'",
+    "menu A.B.C :new<CR>",
+    "amenu <silent> A.&D<Tab>key :bwipe!<CR>",
+    "imenu A.E <Esc>dd",
+    "amenu WinBar.One :close!<CR>",
+    "amenu WinBar.Two :new<CR>",
+    "nmenu 1.10 PopUp.New :new<CR>",
+    "anoremenu PopUp.Sub.Wipe :bwipe!<CR>",
+    "menu disable PopUp.New",
+    "silent! aunmenu PopUp",
+    "silent! aunmenu *",
+    "silent! nunmenu WinBar.One",
+    "silent! aunmenu WinBar",
+    "silent! emenu A.B.C",
+    "silent! emenu n A.D",
+    "silent! popup PopUp",
+    "silent! popup! A",
+    "let g:a = string(menu_info('A', 'a')) . string(menu_info(''))",
+    "set mousemodel=popup_setpos",
+    "silent! tmenu A.D tip",
+    "set selection=exclusive",
+    "set selection=old",
+    "set selection=inclusive",
+    "set iminsert=1",
+    "set iminsert=0 imsearch=-1",
+    "lmap o ö",
+    "lmap <buffer> e <C-O>x",
+    "set langmap=oj,ek",
+    "set langmap=",
+    "set lisp",
+    "silent! ilist /o/",
+    "silent! isplit /o/",
+    "silent! djump /o/",
+    "silent! checkpath!",
+    "set include=^o define=^f",
+    "%iput",
+    "silent! uniq",
+    "silent! uniq! /o/",
+    "silent! options",
+    "silent! intro",
+    "syncbind",
+    "set complete=.,w,b,u,t,i,kspell,ktwo,sone,d",
+    "set ignorecase infercase",
     "let g:a = string(popup_list()) . popup_locate(3, 3) . screenattr(2, 2) . string(getwininfo())",
 ];
 
 /// What someone types. A letter after < names a special key.
 const KEYS: &[&str] = &[
+    "<wz",
+    "<w}",
+    "<wg}",
+    "<wP",
+    "<wi",
+    "<wd",
+    "]i",
+    "]<i",
+    "[<d",
+    "[D",
+    ":emenu <t<t<c",
+    ":emenu A.<t",
+    ":popup PopUp<c",
+    ":popup PopUp<cj<c",
+    ":popup PopUp<ckk<e",
+    ":popup PopUp<cn",
+    "i<^a<^",
+    "/<^o<c",
+    "ve",
+    "vhd",
+    "v$y",
+    "gvc<e",
+    "<vj$d",
+    "i<x<K",
+    "i<x<T<n",
+    "io<x<i<n<n",
+    "io<x<i<x<i",
+    "if<x<d<x<d",
+    "i<x<]",
+    "io<n<n<e",
+    "o(a (b<cc<e",
     "<wN",
     "<w.",
     "<w\"a",
@@ -630,7 +725,7 @@ impl Round {
         };
         // Nothing of this may reach a file of the user who runs it.
         round.run("set noswapfile directory= viminfo= undodir= updatetime=0 shell=false");
-        round.run("set laststatus=2 title ruler");
+        round.run("set laststatus=2 title ruler mouse=a");
         let words = std::env::temp_dir().join(format!("vi-words-{}", std::process::id()));
         let _ = std::fs::create_dir_all(words.join("spell"));
         let _ = std::fs::write(
@@ -714,7 +809,20 @@ impl Round {
     /// One turn of the loop that the screen has.
     fn step(&mut self) {
         let out = &mut Vec::new();
-        match self.random.below(24) {
+        match self.random.below(26) {
+            24 | 25 => {
+                // A button goes down, moves, or up, or the wheel turns.
+                let button = self.random.one(&[0, 0, 0, 2, 2, 32, 34, 64, 65, 1]);
+                let up = self.random.one(&[b'M', b'm']);
+                let (row, col) = (self.random.below(24) + 1, self.random.below(40) + 1);
+                said(format!("mouse {button} {row} {col} {}", char::from(up)));
+                let report = format!("\x1b[<{button};{col};{row}{}", char::from(up));
+                if let Some(key) = self.vi.mouse_key(report.as_bytes()) {
+                    self.vi.touched();
+                    self.vi.key(key, out);
+                    self.vi.look_around(out);
+                }
+            }
             0 => self.set_trap(),
             1 => {
                 let command = self.random.one(COMMANDS);

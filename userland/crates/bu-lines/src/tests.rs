@@ -519,6 +519,56 @@ fn a_unique_sort_keeps_lines_that_differ_in_their_bytes() {
     });
 }
 
+/// The pinned Vim is from before :uniq, so that no case of the suite has it.
+#[test]
+fn uniq_drops_lines_that_are_like_the_one_before() {
+    let text = b"a1\na1\nA1\nb2\nc2\nc3\na1\n";
+    for (line, left) in [
+        ("uniq", "a1 A1 b2 c2 c3 a1"),
+        ("uniq i", "a1 b2 c2 c3 a1"),
+        ("uniq!", "a1"),
+        ("uniq u", "A1 b2 c2 c3 a1"),
+        ("uniq! u", "a1"),
+        ("uniq /./", "a1 b2 c3 a1"),
+        ("uniq r /./", "a1 A1 b2 c2 a1"),
+        ("2,3uniq i", "a1 a1 b2 c2 c3 a1"),
+    ] {
+        with_file("uniq", text, |e, _| {
+            run(e, line).unwrap();
+            let bytes = e.buffer.bytes();
+            let lines = String::from_utf8(bytes).unwrap();
+            assert_eq!(lines.trim_end().replace('\n', " "), left, "{line}");
+        });
+    }
+}
+
+/// What :options says each one is for is a text of its own, with their names.
+#[test]
+fn the_list_of_options_names_only_those_that_are_there() {
+    for line in include_str!("options.txt").lines() {
+        let Some((name, _)) = line.split_once('\t') else {
+            continue;
+        };
+        let known = crate::settings::names(name.as_bytes(), false);
+        assert!(known.contains(&name), "{name}");
+    }
+}
+
+/// A file can include itself, or two each other.
+#[test]
+fn files_that_include_each_other_are_read_once() {
+    with_file("includes", b"", |e, dir| {
+        let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+        write("a.h", "#include \"b.h\"\n#define one\n");
+        write("b.h", "#include \"a.h\"\n#include \"b.h\"\n#define two\n");
+        write("main", "#include \"a.h\"\n#include \"b.h\"\nthree\n");
+        run(e, format!("e {}", dir.join("main").display())).unwrap();
+        let lines = e.lines_included(false).unwrap();
+        let texts: Vec<_> = lines.iter().map(|line| &line.text[..]).collect();
+        assert_eq!(texts, [&b"#define two"[..], b"#define one", b"three"]);
+    });
+}
+
 #[test]
 fn a_sort_takes_what_is_no_number_last() {
     with_file("nan", b"nan\n2\n-inf\nnan\n1\n", |e, _| {
@@ -1647,14 +1697,13 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
     let known = known.replace(' ', ".' '.");
     assert_eq!(
         printed(&mut e, &format!("echo {known}")),
-        "1 1 1 1 ninja -v  inclusive\n"
+        "1 1 1 1 ninja -v  exclusive\n"
     );
     // Of a list what is here stays. One value that is not here leaves the option as it is.
     for (asked, stays) in [
         ("virtualedit=block,onemore", "onemore"),
         ("virtualedit=all", ""),
-        ("complete=.,kspell,w,t,k/a/b", ".,w"),
-        ("completeopt=menu,popup", "menu"),
+        ("completeopt=menu,fuzzy,popup", "menu,popup"),
         ("wildmode=longest:lastused,lastused:full", "longest,full"),
         ("formatoptions=croqwan", "roqcn"),
         ("belloff=esc,error", ""),
