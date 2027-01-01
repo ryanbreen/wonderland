@@ -835,6 +835,8 @@ impl Job<'_> {
                         _ => 0,
                     },
                 ),
+                anchors: bu_diff::Anchors::None,
+                by_indent: false,
             },
         );
         let different = d.different();
