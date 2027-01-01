@@ -147,6 +147,7 @@ fn places(p: &Proc) -> BTreeMap<u32, Place> {
         parse::<u32>(&digits[..end]).ok()
     };
     let mut places = BTreeMap::new();
+    let nodes = p.memory_nodes();
     let folder = sys(p, "devices/system/cpu");
     for item in fs::read_dir(folder).into_iter().flatten().flatten() {
         let name = item.file_name();
@@ -162,7 +163,13 @@ fn places(p: &Proc) -> BTreeMap<u32, Place> {
             .into_iter()
             .flatten()
             .flatten()
-            .find_map(|item| parse(item.file_name().as_bytes().strip_prefix(b"node")?).ok());
+            .find_map(|item| parse(item.file_name().as_bytes().strip_prefix(b"node")?).ok())
+            // Breenix names the processors in the folder of the node alone.
+            .or_else(|| {
+                let has = |cpus: &BTreeSet<usize>| cpus.contains(&(id as usize));
+                let (&node, _) = nodes.iter().find(|(_, cpus)| has(cpus))?;
+                u32::try_from(node).ok()
+            });
         places.insert(
             id,
             Place {

@@ -76,7 +76,7 @@ The kernel counts the interrupts that each processor took since it started. lsir
 
 ## Limits
 
-Breenix has `/proc/interrupts` on ARM64 only, and `/proc/softirqs` on neither processor. macOS has no such tables at all. With `-i`, a saved table can be read on each of them.
+The counts come from `/proc/interrupts` and, with `-S`, from `/proc/softirqs`, which Linux and Breenix have. An older Breenix has no `/proc/softirqs`, and macOS has no such tables at all. With `-i`, a saved table can be read on each of them.
 
 A processor that is off has no column in the table. `-C` goes by the numbers of the processors that the table names, and the lsirq of util-linux by the place of the column.
 
