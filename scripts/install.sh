@@ -9,6 +9,7 @@
 # A command's second name, such as mkfs.ext4 for mkfs-ext4, is a link to its program.
 # The names that systems install set-user-ID or set-group-ID are left out, unless --privileged
 # asks for them, and so are the object tools on macOS, unless --object-tools does.
+# The folder languages has what some of them say in other languages (docs/translations.md).
 # --original-names adds nginx and certbot, as links to teapot and waxseal.
 # --tests adds the folder examples on Linux, with a program that only strace's tests run.
 # It fails if a program names a folder of this machine (build-paths.sh).
@@ -53,8 +54,10 @@ for name in $left; do names=$(echo "$names" | grep -vxF -e "$name"); done
 
 # The folder is named, because CARGO_TARGET_DIR or a configuration of Cargo can set another one, and
 # older programs would be copied from this one then.
-set -- --manifest-path userland/Cargo.toml --target-dir userland/target --release --locked
+common="--manifest-path userland/Cargo.toml --target-dir userland/target --release --locked"
+set -- $common
 [ -z "$target" ] || set -- "$@" --target "$target"
+static=
 case $target in *-linux-musl)
     if [ "$(uname)" != Linux ] || command -v cc >/dev/null; then
         set -- "$@" --config "target.$target.linker='rust-lld'"
@@ -63,6 +66,7 @@ case $target in *-linux-musl)
         own=$(uname -m)-unknown-linux-musl
         [ -d "$(rustc --print target-libdir --target "$own")" ] ||
             fail "without cc, the build needs this first: rustup target add $own"
+        static="--target $own --config .cargo/static.toml"
         set -- "$@" --config .cargo/static.toml
     fi ;;
 esac
@@ -124,8 +128,12 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
     fi
 fi
 cargo build "$@" $(printf ' -p %s' $names)
+# The program that makes the files of the languages runs here, so it is built for this machine.
+rm -rf userland/target/languages
+cargo run $common $static -p bu-languages -- userland/languages userland/target/languages
 
 (cd "userland/target/${target:+$target/}release" && cp $names "$dir/")
+cp -R userland/target/languages "$dir/"
 sh scripts/build-paths.sh "$dir"
 case $tests$target in yes*linux*)
     cargo build "$@" -p bu-sys --example calls

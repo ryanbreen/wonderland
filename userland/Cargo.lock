@@ -1047,6 +1047,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-languages"
+version = "0.1.0"
+dependencies = [
+ "bu-locale",
+ "bu-messages",
+]
+
+[[package]]
 name = "bu-ldap"
 version = "0.1.0"
 dependencies = [
