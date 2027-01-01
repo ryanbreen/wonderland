@@ -600,7 +600,8 @@ fn a_client_that_leaves_ahead_of_an_address_is_let_go() {
 /// A server that ends in the middle of what the client says may have said something before that.
 #[test]
 fn an_answer_reaches_a_client_that_still_sends() {
-    const SIZE: usize = 150_000;
+    // The first window of a connection has room for it, so all of it is here when the server ends.
+    const SIZE: usize = 50_000;
     let to = serve(|mut stream| {
         stream.read_exact(&mut [0]).unwrap();
         stream.write_all(&[7; SIZE]).unwrap();
@@ -610,7 +611,7 @@ fn an_answer_reaches_a_client_that_still_sends() {
     let own = port();
     let blocks = format!(
         "stream {{ server {{ listen 127.0.0.1:{own}; proxy_pass 127.0.0.1:{to};
-        proxy_download_rate 100k; }} }}"
+        proxy_download_rate 40k; }} }}"
     );
     let server = Server::new("answer", &blocks, own);
     let mut stream = connect(own);

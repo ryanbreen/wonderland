@@ -1190,6 +1190,7 @@ impl Connection {
             }
             if self.since.is_none_or(|since| newest.at >= since) {
                 self.trip.sample(now - newest.at, wait, now);
+                self.congestion.look(now - newest.at, newest.at, now);
             }
         }
         // RFC 9002 section 7.8: a window that is not full does not grow.
@@ -1288,7 +1289,7 @@ impl Connection {
                 continue;
             }
             if self.since.is_none_or(|since| sent.at >= since) {
-                self.congestion.lost(sent.at, now, &self.trip);
+                self.congestion.lost(sent.at, now);
             }
             sent.items.iter().for_each(|item| self.repeat(level, item));
             run = match run {

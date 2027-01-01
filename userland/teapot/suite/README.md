@@ -70,3 +70,7 @@ and looks what a style sheet can read. The pictures and style sheets themselves 
 `bu-picture` and `bu-xslt`.
 
 `userland/teapot/tests/http3.rs` has a relay between its clients and the server that loses datagrams, sends some twice, changes their order, and gives the clients another address in the middle. Requests in both directions go through it while the server reads its configuration again. The other two tests kill a worker, whose clients have to hear of it at once, and send streams and fields that make no sense. The protocol itself has its tests in `bu-quic` and `bu-http3`.
+
+`userland/teapot/tests/waits.rs` has one worker and a client that gets its answers while a folder of 20,000 files goes, an upload waits behind that, and the file of an answer in a cache cannot be opened yet. Other clients ask for changes of files and leave before their turn, leave while the server renews an answer in its cache for them, and wait for a file that a thread reads while the worker has to rest.
+
+`userland/teapot/tests/kept.rs` has servers behind teapot that send more than the answer on a kept connection, or close it as the next request comes, and looks who gets what, and which methods come twice.
