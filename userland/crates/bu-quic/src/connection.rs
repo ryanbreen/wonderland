@@ -98,6 +98,9 @@ struct Space {
     acknowledged: Option<u64>,
     /// The packets without an answer that have to get one, in order.
     open: VecDeque<Sent>,
+    /// Those that counted as lost a short while ago, each with the time and the number of times
+    /// that the window had shrunk by then.
+    gone: VecDeque<(Sent, Instant, u32)>,
     /// When the last one of them went out.
     elicited: Option<Instant>,
     /// When the next one of them counts as lost.
@@ -1170,11 +1173,23 @@ impl Connection {
             return Err(Fault::Broken(code::PROTOCOL, reason));
         }
         space.acknowledged = space.acknowledged.max(Some(largest));
-        let mut arrived = Vec::new();
+        let (mut arrived, mut found) = (Vec::new(), Vec::new());
         for (start, end) in acknowledged(largest, ranges)? {
             let from = space.open.partition_point(|sent| sent.number < start);
             let to = space.open.partition_point(|sent| sent.number <= end);
             arrived.extend(space.open.drain(from..to));
+            let from = space.gone.partition_point(|own| own.0.number < start);
+            let to = space.gone.partition_point(|own| own.0.number <= end);
+            found.extend(space.gone.drain(from..to));
+        }
+        for (sent, _, cut) in found {
+            if self.since.is_none_or(|since| sent.at >= since) {
+                self.trip.wait_longer(sent.at, now);
+                self.congestion.found(cut);
+            }
+            for item in sent.items {
+                self.settle(level, item);
+            }
         }
         if !self.server && level == Level::Handshake {
             self.validated = true;
@@ -1263,15 +1278,18 @@ impl Connection {
     }
     /// Find the packets that got lost (RFC 9002 section 6.1).
     fn losses(&mut self, now: Instant, level: Level) {
-        const THRESHOLD: u64 = 3;
-        let late = self.trip.lateness();
+        let (late, threshold) = (self.trip.lateness(), self.trip.threshold());
+        let past = 3 * self.trip.patience();
         let space = &mut self.spaces[level as usize];
+        while space.gone.front().is_some_and(|own| own.1 + past < now) {
+            space.gone.pop_front();
+        }
         space.late = None;
         let Some(largest) = space.acknowledged else {
             return;
         };
         let gone = |sent: &&Sent| {
-            sent.number < largest && (sent.number + THRESHOLD <= largest || sent.at + late <= now)
+            sent.number < largest && (largest - sent.number >= threshold || sent.at + late <= now)
         };
         let count = space.open.iter().take_while(gone).count();
         let lost: Vec<Sent> = space.open.drain(..count).collect();
@@ -1282,7 +1300,7 @@ impl Connection {
         let longest = 3 * (self.trip.patience() + delay);
         let mut run: Option<(u64, Instant)> = None;
         let mut collapsed = false;
-        for sent in &lost {
+        for sent in lost {
             self.flying -= sent.size;
             if let [Item::Probe(_)] = sent.items[..] {
                 self.shrink();
@@ -1302,6 +1320,8 @@ impl Connection {
                     known.then_some((sent.number, sent.at))
                 }
             };
+            let cuts = self.congestion.cuts;
+            self.space(level).gone.push_back((sent, now, cuts));
         }
         if collapsed {
             self.congestion.collapsed();

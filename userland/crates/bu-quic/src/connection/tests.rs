@@ -328,6 +328,22 @@ fn over_a_good_network() {
     }
 }
 
+/// A network that only changes the order of datagrams is hardly slower than a good one.
+#[test]
+fn datagrams_out_of_order() {
+    let roots = roots();
+    let time = |late| {
+        let weather = Weather {
+            late,
+            ..Weather::default()
+        };
+        let mut net = Net::new(&roots, "localhost", host(false), weather, 1);
+        net.meet();
+        talk(&mut net, 1000, 4_000_000)
+    };
+    let (good, late) = (time(0), time(200));
+    assert!(late < 2 * good, "{late:?} instead of {good:?}");
+}
 /// Everything arrives over a network that loses, repeats, delays, and damages
 /// datagrams.
 #[test]

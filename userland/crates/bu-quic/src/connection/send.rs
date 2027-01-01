@@ -149,7 +149,9 @@ impl Connection {
         const MUCH: u64 = 65536;
         let ready = !self.path.trying && self.validated && self.sent.0 >= MUCH;
         let size = *self.path.sizes.front().filter(|_| ready)?;
-        (2.0 * size as f64 <= self.congestion.window).then_some(size)
+        // A large one that gets lost leaves a small window with no room for anything else.
+        let more = size.saturating_sub(self.path.size);
+        (8.0 * more as f64 <= self.congestion.window).then_some(size)
     }
     /// Find out whether the path carries larger datagrams (section 14.3), once
     /// there is so much to send that this helps.
