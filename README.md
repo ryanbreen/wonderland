@@ -517,9 +517,9 @@ real program is a black box, and [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules.
   ([`tools/bcapture/README.md`](tools/bcapture/README.md)).
 - **breplay** runs the cases against a build and compares the output with the goldens
   ([`tools/breplay/README.md`](tools/breplay/README.md)).
-- `python3 scripts/check.py` runs the repository's policy checks and its Python tests.
-  Run it locally before a merge. It needs Python 3.11 or later. It does not replay the
-  suites: [Run the tests](#run-the-tests) says how to do that.
+- `python3 scripts/check.py` runs the repository's policy checks and its Python tests, and
+  sees that every command compiles. Run it locally before a merge. It needs Python 3.11 or
+  later. It does not replay the suites: [Run the tests](#run-the-tests) says how to do that.
 
 [Test records](#test-records) has the exact counts, and says which goldens are not a
 reference's output.
