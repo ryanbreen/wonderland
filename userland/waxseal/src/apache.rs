@@ -66,6 +66,14 @@ impl Host {
         self.all("rewriterule")
             .any(|own| own.words.iter().eq(words.clone()))
     }
+    /// The directive that sets Strict-Transport-Security, and its file.
+    fn hsts(&self) -> Option<(&Path, &Directive)> {
+        let own = self.own.iter().find(|(_, own)| {
+            let mut words = own.words.iter();
+            own.name == "header" && words.any(|word| word.eq_ignore_ascii_case(HSTS))
+        });
+        own.map(|(path, own)| (path.as_path(), own))
+    }
     fn on(&self, port: u16) -> bool {
         self.places.iter().any(|place| {
             let own = split(place).1;
@@ -77,6 +85,9 @@ impl Host {
     }
 }
 type Key = (PathBuf, usize);
+/// What stands ahead of the mark of a site with --auto-hsts. The original has the same.
+const MARK: &str = "# DO NOT REMOVE - Managed by Certbot, VirtualHost id: ";
+const HSTS: &str = "Strict-Transport-Security";
 
 /// The address and the port of a place such as `*:80`. One without a port is for all.
 fn split(place: &str) -> (&str, Option<u16>) {
@@ -394,6 +405,15 @@ impl Apache {
         found.dedup();
         found.reverse();
         found
+    }
+    /// The mark of a site whose HSTS goes in steps.
+    fn mark(&self, host: &Host) -> Option<String> {
+        let text = self.texts.text(&host.file).get(host.start..host.end)?;
+        let text = String::from_utf8_lossy(text);
+        let mut lines = text.lines();
+        let mark = lines.find_map(|line| line.trim().strip_prefix(MARK).map(str::trim))?;
+        let good = !mark.is_empty() && mark.len() <= 64;
+        (good && mark.bytes().all(|byte| byte.is_ascii_alphanumeric())).then(|| mark.into())
     }
     /// Whether the rules of a virtual host run. The engine outside counts for one that does not
     /// say it, wherever in the files that is.
@@ -815,6 +835,7 @@ impl Site for Apache {
                 "Header always set Content-Security-Policy upgrade-insecure-requests",
             ),
             Extra::Staple => ("ssl", "SSLUseStapling on"),
+            Extra::Steps => return Err(crate::steps::unknown()),
         };
         let all = names.iter();
         let hosts: BTreeSet<Key> = all
@@ -875,6 +896,88 @@ impl Site for Apache {
             self.texts.edit(&key.0, edits);
             // One cache is enough, which the next one has to see.
             self.read()?;
+        }
+        Ok(())
+    }
+
+    fn begin_steps(&mut self, names: &[String], time: u32) -> Result<Vec<String>, String> {
+        let mut marks = Vec::new();
+        let mut placed = BTreeSet::new();
+        for name in names {
+            for key in self.answering(name, Host::tls) {
+                if !placed.insert(key.clone()) {
+                    continue;
+                }
+                let host = self.at(&key)?;
+                if host.hsts().is_some() {
+                    return Err(format!(
+                        "VirtualHost for domain {name} in file {} has a \
+                         Strict-Transport-Security header present, exiting.",
+                        host.shown.display()
+                    ));
+                }
+            }
+        }
+        if placed.is_empty() {
+            return Err(format!(
+                "No virtual host with TLS has the name {}. Install a certificate first.",
+                names.join(" or ")
+            ));
+        }
+        for key in placed.iter().rev() {
+            self.enable("headers")?;
+            // The module can be a line ahead of the virtual host.
+            let host = self.at(key)?;
+            let mark = match self.mark(&host) {
+                Some(mark) => mark,
+                None => {
+                    let random = bu_cipher::random::<16>().map_err(|why| why.to_string())?;
+                    random.iter().map(|byte| format!("{byte:02x}")).collect()
+                }
+            };
+            let mut lines = vec![format!("Header always set {HSTS} \"max-age={time}\"")];
+            if self.mark(&host).is_none() {
+                lines.insert(0, format!("{MARK}{mark}"));
+            }
+            self.texts.edit(&key.0, vec![append(&host, &lines)]);
+            marks.push(mark);
+            self.read()?;
+        }
+        Ok(marks)
+    }
+    fn marks(&self, names: &[String]) -> Vec<String> {
+        let keys: BTreeSet<Key> = names
+            .iter()
+            .flat_map(|name| self.answering(name, Host::tls))
+            .collect();
+        let hosts = self.hosts.iter().filter(|own| keys.contains(&own.key()));
+        hosts.filter_map(|own| self.mark(own)).collect()
+    }
+    fn set_step(&mut self, mark: &str, time: u32) -> Result<(), String> {
+        let hosts: Vec<_> = self.hosts.iter().cloned().collect();
+        for host in hosts.iter().rev() {
+            if self.mark(host).as_deref() != Some(mark) {
+                continue;
+            }
+            // Only the number changes, and what somebody wrote beside it stays.
+            let place = host.hsts().and_then(|(path, own)| {
+                let text = self.texts.text(path).get(own.from..own.to)?;
+                let small = text.to_ascii_lowercase();
+                let at = small.windows(8).position(|own| own == b"max-age=")? + 8;
+                let digits = text[at..].iter().take_while(|c| c.is_ascii_digit());
+                let from = own.from + at;
+                Some((path, from, from + digits.count()))
+            });
+            let Some((path, from, to)) = place else {
+                return Err(format!(
+                    "{} was unable to find the existing HSTS header from the VirtualHost at path {}.",
+                    crate::title(),
+                    host.shown.display()
+                ));
+            };
+            let new = time.to_string().into_bytes();
+            self.texts.edit(path, vec![Edit { from, to, new }]);
+            return self.read();
         }
         Ok(())
     }

@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "maybe" in "xslt_last_modified" directive, it must be "on" or "off" in ./style-last-modified:9
+{prog}: configuration file ./style-last-modified test failed

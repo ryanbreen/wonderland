@@ -139,7 +139,7 @@ pub fn text(json: &Json, name: &str) -> Option<String> {
         _ => None,
     }
 }
-fn list<'a>(json: &'a Json, name: &str) -> &'a [Json] {
+pub fn list<'a>(json: &'a Json, name: &str) -> &'a [Json] {
     match at(json, name) {
         Some(Json::Array(items)) => items,
         _ => &[],

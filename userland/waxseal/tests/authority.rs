@@ -323,6 +323,96 @@ fn a_profile_that_is_required_has_to_be_offered() {
     bad(output, "does not offer the required profile \"short\"");
 }
 
+/// Only a certificate that renews gets a longer time of Strict-Transport-Security, and one site
+/// that somebody has changed by hand does not keep the others from theirs.
+#[test]
+fn the_steps_of_auto_hsts() {
+    let place = Place::new("steps");
+    good(place.get(&["-d", "one.test", "-d", "two.test"]));
+    let root = place.root.join("apache");
+    fs::create_dir(&root).unwrap();
+    let conf = root.join("sites.conf");
+    let live = place.root.join("config/live/one.test");
+    let host = |name: &str| {
+        format!(
+            "<VirtualHost *:443>\nServerName {name}\nSSLEngine on\nSSLCertificateFile \
+             {0}/fullchain.pem\nSSLCertificateKeyFile {0}/privkey.pem\n</VirtualHost>\n",
+            live.display()
+        )
+    };
+    fs::write(&conf, host("one.test") + &host("two.test")).unwrap();
+    let control = place.root.join("control");
+    let text = format!(
+        "#!/bin/sh\ncase $* in\n*RUN_CFG) echo 'ServerRoot: \"{}\"';;\n*INCLUDES) echo '  (*) {}';;\n\
+         *MODULES) echo ' ssl_module (shared)'; echo ' headers_module (shared)';;\nesac\n",
+        root.display(),
+        conf.display()
+    );
+    fs::write(&control, text).unwrap();
+    fs::set_permissions(&control, fs::Permissions::from_mode(0o755)).unwrap();
+    let apache = |args: &[&str]| {
+        let mut command = place.command(args);
+        command.arg("--apache-ctl").arg(&control);
+        command.arg("--apache-server-root").arg(&root);
+        command.output().unwrap()
+    };
+    let site = || fs::read_to_string(&conf).unwrap();
+    let times = || {
+        let site = site();
+        let all = site.split("max-age=").skip(1);
+        all.map(|own| own.split('"').next().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    let storage = place.root.join("config/.pluginstorage.json");
+    let later = || {
+        let text = fs::read_to_string(&storage).unwrap();
+        let mut parts = text.split("\"timestamp\":");
+        let mut out = parts.next().unwrap().to_string();
+        for part in parts {
+            out += "\"timestamp\":1000";
+            out += &part[part.find(['}', ',']).unwrap()..];
+        }
+        fs::write(&storage, out).unwrap();
+    };
+    let enhance = ["enhance", "--apache", "--auto-hsts", "--cert-name"];
+    good(apache(&[&enhance[..], &["one.test"]].concat()));
+    assert_eq!(times(), ["60", "60"]);
+    let settings = place.root.join("config/renewal/one.test.conf");
+    let first = fs::read_to_string(&settings).unwrap();
+    let set = |ahead: &str, more: &str| {
+        let params = format!("[renewalparams]\ninstaller = apache\n{more}");
+        let text = ahead.to_string() + &first.replace("[renewalparams]\n", &params);
+        fs::write(&settings, text).unwrap();
+    };
+    let renew = ["renew", "--no-random-sleep-on-renew"];
+
+    later();
+    set("", "autorenew = False\n");
+    good(apache(&renew));
+    assert_eq!(times(), ["60", "60"]);
+    // It is due, and its authority is away.
+    fs::write(
+        &settings,
+        format!("renew_before_expiry = 9000 days\n{first}"),
+    )
+    .unwrap();
+    bad(
+        apache(&[&renew[..], &["--server", "http://127.0.0.1:9/dir"]].concat()),
+        "1 renew failure(s)",
+    );
+    assert_eq!(times(), ["60", "60"]);
+    set("", "");
+    good(apache(&renew));
+    assert_eq!(times(), ["300", "300"]);
+
+    // Somebody takes the header out of the first site, and leaves the mark.
+    later();
+    let line = "Header always set Strict-Transport-Security \"max-age=300\"\n";
+    fs::write(&conf, site().replacen(line, "", 1)).unwrap();
+    bad(apache(&renew), "unable to find the existing HSTS header");
+    assert_eq!(times(), ["900"]);
+}
+
 /// The copies of the old settings are there until the server has taken them, and a file that
 /// somebody else changed since stays.
 #[test]

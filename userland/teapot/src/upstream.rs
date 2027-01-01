@@ -1,9 +1,10 @@
 //! The servers behind this one: their groups, whose turn it is, and the connections to them.
 use crate::{
-    conf::Protocol,
+    conf::{Level, Protocol},
     grpc::Link,
     inner::Inner,
     listen::{Address, Stream},
+    log::cause,
     outward::{Safe, Safety, Slot},
     proxy::Url,
     resolver::Lookup,
@@ -22,7 +23,7 @@ use std::{
     hash::{BuildHasher, Hasher, RandomState},
     io,
     net::{IpAddr, SocketAddr, TcpStream, UdpSocket},
-    os::fd::AsFd,
+    os::fd::{AsFd, BorrowedFd},
     rc::{Rc, Weak},
     sync::{
         atomic::{AtomicU64, Ordering::SeqCst},
@@ -157,7 +158,8 @@ impl Net {
 #[derive(Clone, PartialEq)]
 pub struct Ways {
     pub protocol: Protocol,
-    pub from: Option<SocketAddr>,
+    /// The address that it comes from, and whether this machine may lack it.
+    pub from: Option<(SocketAddr, bool)>,
     pub keeps_alive: bool,
     /// Whether what goes there are datagrams.
     pub is_datagram: bool,
@@ -270,6 +272,53 @@ impl Raw {
         Ok(true)
     }
 }
+/// Why a socket does not get the address that it was to come from, as a log says it. That is no fault
+/// of the server.
+#[derive(Debug)]
+pub struct Rootless(pub Level, pub String);
+impl std::fmt::Display for Rootless {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.1)
+    }
+}
+impl std::error::Error for Rootless {}
+/// Give a socket the address that it comes from.
+fn come_from(
+    socket: BorrowedFd<'_>,
+    (from, is_transparent): (SocketAddr, bool),
+    to: SocketAddr,
+) -> io::Result<()> {
+    let failed = |level: Level, call: String, error: io::Error| {
+        let text = format!("{call} failed ({})", cause(&error));
+        io::Error::other(Rootless(level, text))
+    };
+    if is_transparent {
+        // The option is that of the socket, which is of the family of the server.
+        let done = match from.is_ipv4() == to.is_ipv4() {
+            true => socket::take_any_address(socket, from),
+            false => Err(io::ErrorKind::Unsupported.into()),
+        };
+        let option = match from {
+            SocketAddr::V4(_) => "setsockopt(IP_TRANSPARENT)",
+            SocketAddr::V6(_) => "setsockopt(IPV6_TRANSPARENT)",
+        };
+        done.map_err(|error| failed(Level::Alert, option.into(), error))?;
+    }
+    let done = socket::set_local(socket, from);
+    let own = Address::Net(from).to_string();
+    let own = own.strip_suffix(":0").unwrap_or(&own);
+    done.map_err(|error| failed(Level::Crit, format!("bind({own})"), error))
+}
+/// Whether the system has sockets that come from any address, if one may.
+pub fn has_transparent() -> bool {
+    let from = SocketAddr::from(([127, 0, 0, 1], 0));
+    let socket = socket::create(from, Kind::Stream);
+    let done = socket.and_then(|own| socket::take_any_address(own.as_fd(), from));
+    done.map_or_else(
+        |error| error.kind() == io::ErrorKind::PermissionDenied,
+        |()| true,
+    )
+}
 /// What a new connection with TLS has of earlier ones, and of files.
 #[derive(Default)]
 pub struct Start {
@@ -290,7 +339,7 @@ impl Socket {
                 let socket = UdpSocket::from(socket::create(*address, Kind::Datagram)?);
                 socket.set_nonblocking(true)?;
                 if let Some(from) = ways.from {
-                    socket::set_local(socket.as_fd(), from)?;
+                    come_from(socket.as_fd(), from, *address)?;
                 }
                 socket.connect(address)?;
                 Stream::Packet(socket)
@@ -299,7 +348,7 @@ impl Socket {
                 let stream = TcpStream::from(socket::create(*address, Kind::Stream)?);
                 stream.set_nonblocking(true)?;
                 if let Some(from) = ways.from {
-                    socket::set_local(stream.as_fd(), from)?;
+                    come_from(stream.as_fd(), from, *address)?;
                 }
                 if ways.keeps_alive {
                     socket::set(stream.as_fd(), Setting::KeepAlive, 1)?;

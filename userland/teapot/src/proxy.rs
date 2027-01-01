@@ -1,7 +1,7 @@
 //! What proxy_pass and its directives say, the request that goes to the other server, and the
 //! head of its answer as the client gets it.
 use crate::{
-    caching::{is_ours, Caching},
+    caching::{is_of_part, is_ours, Caching},
     conf::*,
     listen::Address,
     outward::{self, Own, Safety},
@@ -547,11 +547,14 @@ impl Exchange {
     /// How a connection to a server begins.
     pub fn ways(&mut self, onward: &Onward, target: &Target) -> Result<Ways, String> {
         let from = match &onward.bind {
-            Some(value) => {
+            Some((value, is_transparent)) => {
                 let text = self.expand(value);
                 match text.is_empty() {
                     true => None,
-                    false => Some(crate::directives::local_address(&text)?),
+                    false => {
+                        let address = crate::directives::local_address(&text)?;
+                        Some((address, *is_transparent))
+                    }
                 }
             }
             None => None,
@@ -677,6 +680,7 @@ impl Exchange {
         // HTTP/2 lets a client cut its cookies up, and before HTTP/2 there is one field of
         // them: RFC 9113 section 8.2.3.
         let mut cookies: Vec<&[u8]> = Vec::new();
+        let needs_whole = self.needs_whole();
         for (name, lower, value) in self.request.raw_fields() {
             const OURS: [&[u8]; 9] = [
                 b"host",
@@ -689,7 +693,11 @@ impl Exchange {
                 b"content-length",
                 b"http2-settings",
             ];
-            if OURS.contains(&lower) || is_set(lower) || cache.is_some() && is_ours(lower) {
+            if OURS.contains(&lower)
+                || is_set(lower)
+                || cache.is_some() && is_ours(lower)
+                || needs_whole && is_of_part(lower)
+            {
                 continue;
             }
             match lower == b"cookie" && self.request.is_framed() {
@@ -711,6 +719,19 @@ impl Exchange {
             .unwrap_or_else(|| self.method.clone())
     }
 
+    /// Whether the client asked for a part of an answer, as GET and HEAD can, and the other server
+    /// did not hear of it, since something here needs the whole. Where the configuration speaks for
+    /// the client, that counts.
+    pub fn kept_range(&self, onward: &Onward) -> bool {
+        let mut names = onward.set_header.iter().map(|(name, _)| &name[..]);
+        let is_said = names.any(|name| name.eq_ignore_ascii_case(b"range"))
+            || onward.param.iter().any(|own| own.name == b"HTTP_RANGE");
+        self.needs_whole()
+            && matches!(&self.method[..], b"GET" | b"HEAD")
+            && onward.pass_request_headers
+            && !is_said
+            && self.request.field("range").is_some()
+    }
     /// Turn the head of an answer into what the client gets of it.
     pub fn reply_of(&mut self, head: &Head, pass: &Pass, settings: &Settings) -> Reply {
         let mut reply = Reply {
