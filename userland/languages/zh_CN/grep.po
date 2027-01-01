@@ -1,0 +1,212 @@
+# Simplified Chinese messages of Wonderland: grep.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "%s: warning: recursive directory loop"
+msgstr "%s: 警告: 目录形成循环"
+
+msgid "%s: exceeded PCRE's backtracking limit"
+msgstr "%s: 超出 PCRE 的回溯上限"
+
+msgid "%s: input file is also the output"
+msgstr "%s: 输入文件同时也是输出"
+
+msgid "%s: binary file matches"
+msgstr "%s: 二进制文件匹配"
+
+msgid "(standard input)"
+msgstr "(标准输入)"
+
+msgid "Usage: %s [OPTION]... PATTERNS [FILE]..."
+msgstr "用法: %s [选项]... 模式 [文件]..."
+
+msgid "invalid context length argument"
+msgstr "上下文长度无效"
+
+msgid "conflicting matchers specified"
+msgstr "给出了互相冲突的模式类型"
+
+msgid "invalid max count"
+msgstr "最大数量无效"
+
+msgid "warning: --unix-byte-offsets (-u) is obsolete"
+msgstr "警告: --unix-byte-offsets (-u) 已过时"
+
+msgid "invalid color argument"
+msgstr "颜色参数无效"
+
+msgid "unknown binary-files type"
+msgstr "二进制文件的类型未知"
+
+msgid "unknown devices method"
+msgstr "设备的处理方式未知"
+
+msgid "Search records from files or standard input (-). A match exits 0, no match exits 1, and trouble exits 2. With -q a match takes priority over trouble."
+msgstr "在文件或标准输入 (-) 中搜索行。有匹配时状态为 0，没有时为 1，出错时为 2。使用 -q 时匹配优先于错误。"
+
+msgid "Basic (default), extended, literal or Perl patterns"
+msgstr "基本 (默认)、扩展、固定字符串或 Perl 模式"
+
+msgid "Add a pattern or newline-separated alternatives"
+msgstr "添加一个模式，或每行一个的多个模式"
+
+msgid "Add patterns from FILE, one per line"
+msgstr "添加“文件”中的模式，每行一个"
+
+msgid "Fold case (--no-ignore-case cancels)"
+msgstr "不区分大小写 (--no-ignore-case 取消)"
+
+msgid "Select records that fail to match"
+msgstr "选择不匹配的行"
+
+msgid "Require word boundaries or a whole record"
+msgstr "要求单词边界或整行匹配"
+
+msgid "Print the selected count for each file"
+msgstr "显示每个文件中选中的行数"
+
+msgid "List files with or without selected records"
+msgstr "列出有选中行或没有选中行的文件"
+
+msgid "Stop after NUM selections in each input"
+msgstr "每个输入选中 N 行后停止"
+
+msgid "Print each nonempty match separately"
+msgstr "分别显示每个非空的匹配"
+
+msgid "Stop silently on success, or suppress file errors"
+msgstr "匹配时安静退出，或不报告文件错误"
+
+msgid "Force or hide file names (--label=NAME names stdin)"
+msgstr "显示或隐藏文件名 (--label=名称 是标准输入的名称)"
+
+msgid "Show record numbers, byte positions, align with a tab"
+msgstr "显示行号或字节位置，并用制表符对齐"
+
+msgid "End file names or input and output records with NUL"
+msgstr "用 NUL 结束文件名或输入和输出的行"
+
+msgid "Include N following, preceding or surrounding records"
+msgstr "还显示之后、之前或前后的 N 行"
+
+msgid "Set or omit context divider"
+msgstr "设置或去掉上下文的分隔符"
+
+msgid "Use GREP_COLORS (always, never or auto)"
+msgstr "使用 GREP_COLORS (always、never 或 auto)"
+
+msgid "Flush each output record"
+msgstr "立即输出每一行"
+
+msgid "Treat binary files as text or skip their matches"
+msgstr "把二进制文件当作文本，或跳过其匹配"
+
+msgid "binary, text or without-match"
+msgstr "binary、text 或 without-match"
+
+msgid "Use native byte input"
+msgstr "按系统给出的样子读取字节"
+
+msgid "read or skip devices"
+msgstr "对设备用 read 或 skip"
+
+msgid "read, skip or recurse into directories"
+msgstr "对目录用 read、skip 或 recurse"
+
+msgid "Descend, following operand links or all links"
+msgstr "跟随参数中的链接或所有链接进入目录"
+
+msgid "Filter names"
+msgstr "按名称筛选"
+
+msgid "Read exclusion patterns"
+msgstr "读取排除模式"
+
+msgid "Show usage or release"
+msgstr "显示用法或版本"
+
+msgid "warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'"
+msgstr "警告: GREP_COLOR='%s' 已过时；请使用 GREP_COLORS='mt=%s'"
+
+msgid "* at start of expression"
+msgstr "表达式开头有 *"
+
+msgid "+ at start of expression"
+msgstr "表达式开头有 +"
+
+msgid "? at start of expression"
+msgstr "表达式开头有 ?"
+
+msgid "{...} at start of expression"
+msgstr "表达式开头有 {...}"
+
+msgid "warning: %s"
+msgstr "警告: %s"
+
+msgid "the -P option only supports a single pattern"
+msgstr "-P 选项只支持一个模式"
+
+msgid "character class syntax is [[:space:]], not [:space:]"
+msgstr "字符类写作 [[:space:]]，而不是 [:space:]"
+
+msgid "regular expression too big"
+msgstr "正则表达式过大"
+
+msgid "Unmatched ) or \\)"
+msgstr ") 或 \\) 不成对"
+
+msgid "Unmatched ( or \\("
+msgstr "( 或 \\( 不成对"
+
+msgid "Invalid regular expression"
+msgstr "正则表达式无效"
+
+msgid "Unmatched [, [^, [:, [., or [="
+msgstr "[、[^、[:、[. 或 [= 不成对"
+
+msgid "Trailing backslash"
+msgstr "末尾有反斜杠"
+
+msgid "Invalid preceding regular expression"
+msgstr "前面的正则表达式无效"
+
+msgid "Unmatched \\{"
+msgstr "\\{ 不成对"
+
+msgid "Invalid content of \\{\\}"
+msgstr "\\{\\} 的内容无效"
+
+msgid "Invalid character class name"
+msgstr "字符类名称无效"
+
+msgid "Invalid range end"
+msgstr "范围结尾无效"
+
+msgid "Invalid back reference"
+msgstr "反向引用无效"
+
+msgid "Invalid collation character"
+msgstr "排序字符无效"
+
+msgid "Regular expression too big"
+msgstr "正则表达式过大"
+
+msgid "PATTERNS"
+msgstr "模式"
+
+msgid "PATTERN"
+msgstr "模式"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "类型"
+
+msgid "ACTION"
+msgstr "动作"

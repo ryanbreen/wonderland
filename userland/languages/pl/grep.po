@@ -195,3 +195,18 @@ msgstr "Niewłaściwy znak porządkowania"
 
 msgid "Regular expression too big"
 msgstr "Zbyt duże wyrażenie regularne"
+
+msgid "PATTERNS"
+msgstr "WZORCE"
+
+msgid "PATTERN"
+msgstr "WZORZEC"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "RODZAJ"
+
+msgid "ACTION"
+msgstr "CZYNNOŚĆ"

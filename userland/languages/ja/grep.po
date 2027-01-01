@@ -195,3 +195,18 @@ msgstr "照合文字が正しくありません"
 
 msgid "Regular expression too big"
 msgstr "正規表現が大きすぎます"
+
+msgid "PATTERNS"
+msgstr "パターン"
+
+msgid "PATTERN"
+msgstr "パターン"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "種類"
+
+msgid "ACTION"
+msgstr "動作"

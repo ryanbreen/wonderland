@@ -744,3 +744,18 @@ msgstr "Waarschuwing: wijzigingstijd van bestand ‘%s’ ligt %s s in de toekom
 
 msgid "Removing intermediate files..."
 msgstr "Tussenbestanden worden verwijderd..."
+
+msgid "TARGET"
+msgstr "DOEL"
+
+msgid "VALUE"
+msgstr "WAARDE"
+
+msgid "DIRECTORY"
+msgstr "MAP"
+
+msgid "HOW"
+msgstr "HOE"
+
+msgid "WHAT"
+msgstr "WAT"

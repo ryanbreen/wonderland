@@ -195,3 +195,18 @@ msgstr "Carattere di ordinamento non valido"
 
 msgid "Regular expression too big"
 msgstr "Espressione regolare troppo grande"
+
+msgid "PATTERNS"
+msgstr "MODELLI"
+
+msgid "PATTERN"
+msgstr "MODELLO"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "TIPO"
+
+msgid "ACTION"
+msgstr "AZIONE"

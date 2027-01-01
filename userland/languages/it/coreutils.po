@@ -540,3 +540,57 @@ msgstr "Conservare modo, proprietario e orari se non c'è LISTA; LISTA può nomi
 
 msgid "Copy a directory into the one that a link of its name leads to"
 msgstr "Copiare una directory in quella a cui porta un collegamento dello stesso nome"
+
+msgid "NAME"
+msgstr "NOME"
+
+msgid "OPTION"
+msgstr "OPZIONE"
+
+msgid "FILE"
+msgstr "FILE"
+
+msgid "UNIT"
+msgstr "UNITÀ"
+
+msgid "STYLE"
+msgstr "STILE"
+
+msgid "WHEN"
+msgstr "QUANDO"
+
+msgid "COLS"
+msgstr "COLONNE"
+
+msgid "SOURCE"
+msgstr "ORIGINE"
+
+msgid "DEST"
+msgstr "DEST"
+
+msgid "CONTROL"
+msgstr "METODO"
+
+msgid "TEXT"
+msgstr "TESTO"
+
+msgid "DIR"
+msgstr "DIR"
+
+msgid "LABEL"
+msgstr "CONTESTO"
+
+msgid "LIST"
+msgstr "LISTA"
+
+msgid "MODE"
+msgstr "MODO"
+
+msgid "USER"
+msgstr "UTENTE"
+
+msgid "GROUP"
+msgstr "GRUPPO"
+
+msgid "PROGRAM"
+msgstr "PROGRAMMA"

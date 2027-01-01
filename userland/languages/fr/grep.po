@@ -195,3 +195,18 @@ msgstr "Caractère de tri incorrect"
 
 msgid "Regular expression too big"
 msgstr "Expression régulière trop grande"
+
+msgid "PATTERNS"
+msgstr "MOTIFS"
+
+msgid "PATTERN"
+msgstr "MOTIF"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "TYPE"
+
+msgid "ACTION"
+msgstr "ACTION"

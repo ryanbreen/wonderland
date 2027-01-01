@@ -540,3 +540,57 @@ msgstr "Ohne Angabe Modus, Eigentümer und Zeiten erhalten; LISTE kann auch link
 
 msgid "Copy a directory into the one that a link of its name leads to"
 msgstr "Ein Verzeichnis in das kopieren, auf das ein Link mit seinem Namen zeigt"
+
+msgid "NAME"
+msgstr "NAME"
+
+msgid "OPTION"
+msgstr "OPTION"
+
+msgid "FILE"
+msgstr "DATEI"
+
+msgid "UNIT"
+msgstr "EINHEIT"
+
+msgid "STYLE"
+msgstr "STIL"
+
+msgid "WHEN"
+msgstr "WANN"
+
+msgid "COLS"
+msgstr "SPALTEN"
+
+msgid "SOURCE"
+msgstr "QUELLE"
+
+msgid "DEST"
+msgstr "ZIEL"
+
+msgid "CONTROL"
+msgstr "ART"
+
+msgid "TEXT"
+msgstr "TEXT"
+
+msgid "DIR"
+msgstr "VERZ"
+
+msgid "LABEL"
+msgstr "KONTEXT"
+
+msgid "LIST"
+msgstr "LISTE"
+
+msgid "MODE"
+msgstr "MODUS"
+
+msgid "USER"
+msgstr "BENUTZER"
+
+msgid "GROUP"
+msgstr "GRUPPE"
+
+msgid "PROGRAM"
+msgstr "PROGRAMM"

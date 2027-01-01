@@ -744,3 +744,18 @@ msgstr "Attention : la date de modification du fichier « %s » est de %s s d
 
 msgid "Removing intermediate files..."
 msgstr "Suppression des fichiers intermédiaires..."
+
+msgid "TARGET"
+msgstr "CIBLE"
+
+msgid "VALUE"
+msgstr "VALEUR"
+
+msgid "DIRECTORY"
+msgstr "RÉPERTOIRE"
+
+msgid "HOW"
+msgstr "COMMENT"
+
+msgid "WHAT"
+msgstr "QUOI"

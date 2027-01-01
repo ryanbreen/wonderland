@@ -744,3 +744,18 @@ msgstr "Warnung: Datei „%s“ hat eine Änderungszeit %s s in der Zukunft"
 
 msgid "Removing intermediate files..."
 msgstr "Zwischendateien werden entfernt..."
+
+msgid "TARGET"
+msgstr "ZIEL"
+
+msgid "VALUE"
+msgstr "WERT"
+
+msgid "DIRECTORY"
+msgstr "VERZEICHNIS"
+
+msgid "HOW"
+msgstr "ART"
+
+msgid "WHAT"
+msgstr "WAS"

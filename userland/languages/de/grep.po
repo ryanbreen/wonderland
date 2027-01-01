@@ -195,3 +195,18 @@ msgstr "Ungültiges Sortierzeichen"
 
 msgid "Regular expression too big"
 msgstr "Regulärer Ausdruck zu groß"
+
+msgid "PATTERNS"
+msgstr "MUSTER"
+
+msgid "PATTERN"
+msgstr "MUSTER"
+
+msgid "NUM"
+msgstr "ANZ"
+
+msgid "TYPE"
+msgstr "ART"
+
+msgid "ACTION"
+msgstr "AKTION"

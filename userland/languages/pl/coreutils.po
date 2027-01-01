@@ -540,3 +540,57 @@ msgstr "Bez LISTY zachowaj tryb, właściciela i czasy; LISTA może też zawiera
 
 msgid "Copy a directory into the one that a link of its name leads to"
 msgstr "Kopiuj katalog do tego, do którego prowadzi dowiązanie o jego nazwie"
+
+msgid "NAME"
+msgstr "NAZWA"
+
+msgid "OPTION"
+msgstr "OPCJA"
+
+msgid "FILE"
+msgstr "PLIK"
+
+msgid "UNIT"
+msgstr "JEDNOSTKA"
+
+msgid "STYLE"
+msgstr "STYL"
+
+msgid "WHEN"
+msgstr "KIEDY"
+
+msgid "COLS"
+msgstr "KOLUMNY"
+
+msgid "SOURCE"
+msgstr "ŹRÓDŁO"
+
+msgid "DEST"
+msgstr "CEL"
+
+msgid "CONTROL"
+msgstr "SPOSÓB"
+
+msgid "TEXT"
+msgstr "TEKST"
+
+msgid "DIR"
+msgstr "KAT"
+
+msgid "LABEL"
+msgstr "KONTEKST"
+
+msgid "LIST"
+msgstr "LISTA"
+
+msgid "MODE"
+msgstr "TRYB"
+
+msgid "USER"
+msgstr "UŻYTKOWNIK"
+
+msgid "GROUP"
+msgstr "GRUPA"
+
+msgid "PROGRAM"
+msgstr "PROGRAM"

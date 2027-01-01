@@ -744,3 +744,18 @@ msgstr "Uyarı: dosya “%s” değişim zamanı %s s ileride"
 
 msgid "Removing intermediate files..."
 msgstr "Ara dosyalar siliniyor..."
+
+msgid "TARGET"
+msgstr "HEDEF"
+
+msgid "VALUE"
+msgstr "DEĞER"
+
+msgid "DIRECTORY"
+msgstr "DİZİN"
+
+msgid "HOW"
+msgstr "NASIL"
+
+msgid "WHAT"
+msgstr "NE"

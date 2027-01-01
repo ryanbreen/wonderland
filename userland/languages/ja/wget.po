@@ -1346,3 +1346,36 @@ msgstr "まとめた出力ファイルからリンクを読み戻せません"
 
 msgid "the part is longer than the server said"
 msgstr "部分がサーバーの示した長さより長いです"
+
+msgid "LINE"
+msgstr "行"
+
+msgid "SIZE"
+msgstr "サイズ"
+
+msgid "TIME"
+msgstr "時間"
+
+msgid "KIND"
+msgstr "種類"
+
+msgid "ADDRESS"
+msgstr "アドレス"
+
+msgid "WORD"
+msgstr "語"
+
+msgid "DATA"
+msgstr "データ"
+
+msgid "VERB"
+msgstr "メソッド"
+
+msgid "KEY"
+msgstr "鍵"
+
+msgid "STRING"
+msgstr "文字列"
+
+msgid "DEPTH"
+msgstr "深さ"

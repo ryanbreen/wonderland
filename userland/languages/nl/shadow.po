@@ -393,3 +393,21 @@ msgstr "geen vermelding hiervan in het aanmeldlogboek: %s"
 
 msgid "unsafe home parent"
 msgstr "onveilige map boven de persoonlijke map"
+
+msgid "OPTIONS"
+msgstr "OPTIES"
+
+msgid "LOGIN"
+msgstr "ACCOUNT"
+
+msgid "PATH"
+msgstr "PAD"
+
+msgid "DATE"
+msgstr "DATUM"
+
+msgid "HASH"
+msgstr "HASH"
+
+msgid "DAYS"
+msgstr "DAGEN"

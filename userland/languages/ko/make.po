@@ -1,0 +1,761 @@
+# Korean messages of Wonderland: make.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ko\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "touch: Archive '%s' does not exist"
+msgstr "touch: 아카이브 ‘%s’ 없음"
+
+msgid "touch: '%s' is not a valid archive"
+msgstr "touch: ‘%s’ 올바른 아카이브가 아님"
+
+msgid "touch: Member '%s' does not exist in '%s'"
+msgstr "touch: 멤버 ‘%s’ 파일이 ‘%s’ 안에 없음"
+
+msgid "references are nested too deeply"
+msgstr "참조가 너무 깊이 겹침"
+
+msgid "unterminated variable reference"
+msgstr "끝나지 않은 변수 참조"
+
+msgid "Recursive variable '%s' references itself (eventually)"
+msgstr "재귀 변수 ‘%s’ 값이 (결국) 자신을 참조함"
+
+msgid "warning: undefined variable '%s'"
+msgstr "경고: 변수 ‘%s’ 정의되지 않음"
+
+msgid "unterminated call to function '%s': missing '%c'"
+msgstr "함수 ‘%s’ 호출이 끝나지 않음: ‘%c’ 없음"
+
+msgid "insufficient number of arguments (%u) to function '%s'"
+msgstr "인수 %u개로는 모자람, 함수 ‘%s’"
+
+msgid "non-numeric first argument to 'intcmp' function"
+msgstr "함수 ‘intcmp’의 첫째 인수가 숫자가 아님"
+
+msgid "non-numeric second argument to 'intcmp' function"
+msgstr "함수 ‘intcmp’의 둘째 인수가 숫자가 아님"
+
+msgid "invalid first argument to 'word' function"
+msgstr "함수 ‘word’의 첫째 인수가 잘못됨"
+
+msgid "first argument to 'word' function must be greater than 0"
+msgstr "함수 ‘word’의 첫째 인수는 0보다 커야 함"
+
+msgid "invalid first argument to 'wordlist' function"
+msgstr "함수 ‘wordlist’의 첫째 인수가 잘못됨"
+
+msgid "invalid second argument to 'wordlist' function"
+msgstr "함수 ‘wordlist’의 둘째 인수가 잘못됨"
+
+msgid "%s: '%s' out of range"
+msgstr "%s: ‘%s’ 값이 범위를 벗어남"
+
+msgid "file: invalid file operation: %s"
+msgstr "file: 파일 작업이 잘못됨: %s"
+
+msgid "file: missing filename"
+msgstr "file: 파일 이름이 없음"
+
+msgid "file: too many arguments"
+msgstr "file: 인수가 너무 많음"
+
+msgid "open: %s: %s"
+msgstr "열기: %s: %s"
+
+msgid "read: %s: %s"
+msgstr "읽기: %s: %s"
+
+msgid "write: %s: %s"
+msgstr "쓰기: %s: %s"
+
+msgid ".  Stop."
+msgstr ".  멈춤."
+
+msgid "%s: empty value"
+msgstr "%s: 빈 값"
+
+msgid "target is .PHONY"
+msgstr "타깃이 .PHONY임"
+
+msgid "target does not exist"
+msgstr "타깃이 없음"
+
+msgid "unknown reasons"
+msgstr "알 수 없는 이유"
+
+msgid "%s: update target '%s' due to: %s"
+msgstr "%s: 타깃 ‘%s’ 갱신, 이유: %s"
+
+msgid "Putting child %p (%s) PID %s%s on the chain."
+msgstr "자식 %p (%s) PID %s%s 사슬에 더함."
+
+msgid "Live child %p (%s) PID %s %s"
+msgstr "살아 있는 자식 %p (%s) PID %s %s"
+
+msgid "read jobs pipe"
+msgstr "작업 파이프 읽기"
+
+msgid " (ignored)"
+msgstr " (무시됨)"
+
+msgid " (core dumped)"
+msgstr " (코어 덤프됨)"
+
+msgid "%s[%s: %s] Error %d%s%s"
+msgstr "%s[%s: %s] 오류 %d%s%s"
+
+msgid "*** Deleting file '%s'"
+msgstr "*** 파일 ‘%s’ 지움"
+
+msgid "*** [%s] Deleting file '%s'"
+msgstr "*** [%s] 파일 ‘%s’ 지움"
+
+msgid "Removing child %p PID %s%s from chain."
+msgstr "자식 %p PID %s%s 사슬에서 뺌."
+
+msgid "*** Waiting for unfinished jobs...."
+msgstr "*** 끝나지 않은 작업을 기다리는 중...."
+
+msgid "Reaping winning child %p PID %s %s"
+msgstr "성공한 자식 %p PID %s %s 거둠"
+
+msgid "Reaping losing child %p PID %s %s"
+msgstr "실패한 자식 %p PID %s %s 거둠"
+
+msgid "cannot keep the makefile from standard input: %s"
+msgstr "표준 입력의 makefile을 저장할 수 없음: %s"
+
+msgid "%s: Entering directory '%s'"
+msgstr "%s: 디렉터리 ‘%s’ 들어감"
+
+msgid "%s: Leaving directory '%s'"
+msgstr "%s: 디렉터리 ‘%s’ 나감"
+
+msgid "%s[%u]: Entering directory '%s'"
+msgstr "%s[%u]: 디렉터리 ‘%s’ 들어감"
+
+msgid "%s[%u]: Leaving directory '%s'"
+msgstr "%s[%u]: 디렉터리 ‘%s’ 나감"
+
+msgid "cannot catch signals"
+msgstr "시그널을 잡을 수 없음"
+
+msgid "warning:  Clock skew detected.  Your build may be incomplete."
+msgstr "경고:  시계가 어긋남.  빌드가 불완전할 수 있음."
+
+msgid "write error: stdout"
+msgstr "쓰기 오류: 표준 출력"
+
+msgid "Makefile from standard input specified twice"
+msgstr "표준 입력의 makefile이 두 번 지정됨"
+
+msgid "Reading makefile '%s'"
+msgstr "makefile ‘%s’ 읽는 중"
+
+msgid ".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"
+msgstr ".NOTINTERMEDIATE와 .SECONDARY는 함께 쓸 수 없음"
+
+msgid "%s cannot be both .NOTINTERMEDIATE and %s"
+msgstr "%s 타깃은 .NOTINTERMEDIATE이면서 %s일 수 없음"
+
+msgid "warning: -j%d forced in submake: resetting jobserver mode."
+msgstr "경고: 하위 make에서 -j%d 강제됨: 작업 서버를 재설정함."
+
+msgid "warning: jobserver unavailable: using -j1.  Add '+' to parent make rule."
+msgstr "경고: 작업 서버를 쓸 수 없음: -j1을 씀.  상위 make의 규칙에 ‘+’를 붙이십시오."
+
+msgid "creating jobs pipe"
+msgstr "작업 파이프 만들기"
+
+msgid "Using jobserver controller %s"
+msgstr "작업 서버 %s 사용"
+
+msgid "cannot open output sync mutex %s: %s"
+msgstr "출력 뮤텍스 %s 열 수 없음: %s"
+
+msgid "invalid --sync-mutex string '%s'"
+msgstr "--sync-mutex의 문자열 ‘%s’ 잘못됨"
+
+msgid "Re-executing[%u]:"
+msgstr "다시 실행하는 중[%u]:"
+
+msgid ".DEFAULT_GOAL contains more than one target"
+msgstr ".DEFAULT_GOAL에 타깃이 둘 이상 있음"
+
+msgid "No targets"
+msgstr "타깃이 없음"
+
+msgid "No targets specified and no makefile found"
+msgstr "타깃이 지정되지 않았고 makefile도 없음"
+
+msgid "the '-%c' option requires a positive integer argument"
+msgstr "옵션 ‘-%c’에는 양의 정수가 필요함"
+
+msgid "unknown output-sync type '%s'"
+msgstr "output-sync의 알 수 없는 종류 ‘%s’"
+
+msgid "unknown jobserver auth style '%s'"
+msgstr "작업 서버의 알 수 없는 스타일 ‘%s’"
+
+msgid "invalid shuffle mode: %s: '%s'"
+msgstr "섞는 방식이 잘못됨: %s: ‘%s’"
+
+msgid "Invalid value"
+msgstr "값이 잘못됨"
+
+msgid "unknown debug level specification '%s'"
+msgstr "알 수 없는 디버그 수준 ‘%s’"
+
+msgid "empty variable name"
+msgstr "빈 변수 이름"
+
+msgid "%s: unrecognized option '%s%s'"
+msgstr "%s: 알 수 없는 옵션 ‘%s%s’"
+
+msgid "%s: option '%s%s' is ambiguous; possibilities:"
+msgstr "%s: 옵션 ‘%s%s’ 모호함. 가능한 것:"
+
+msgid "%s: option '%s%s' doesn't allow an argument"
+msgstr "%s: 옵션 ‘%s%s’에는 인수를 줄 수 없음"
+
+msgid "%s: option '%s%s' requires an argument"
+msgstr "%s: 옵션 ‘%s%s’에는 인수가 필요함"
+
+msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
+msgstr "makefile의 규칙에 따라 ‘타깃’을 최신으로 만듭니다. makefile은 GNUmakefile, makefile, Makefile입니다. ‘타깃’이 없으면 makefile의 첫 타깃입니다."
+
+msgid "What to do:"
+msgstr "할 일:"
+
+msgid "make every target, whether it is old or not"
+msgstr "오래되었는지와 상관없이 모든 타깃을 만듦"
+
+msgid "print the recipes, and do not run them"
+msgstr "레시피를 표시하고 실행하지 않음"
+
+msgid "run nothing: the exit status is 1 if a target is old"
+msgstr "아무것도 실행하지 않음: 오래된 타깃이 있으면 상태 1"
+
+msgid "set the time of the targets instead of making them"
+msgstr "타깃을 만들지 않고 시간만 바꿈"
+
+msgid "after an error, go on with what does not need it"
+msgstr "오류 뒤에도 그것에 의존하지 않는 것은 계속함"
+
+msgid "stop at the first error (undoes -k)"
+msgstr "첫 오류에서 멈춤 (-k를 취소)"
+
+msgid "pass over every error of a recipe"
+msgstr "레시피의 오류를 모두 무시"
+
+msgid "take FILE as very old, and do not make it"
+msgstr "‘파일’을 아주 오래된 것으로 보고 만들지 않음"
+
+msgid "take FILE as changed just now"
+msgstr "‘파일’을 방금 바뀐 것으로 봄"
+
+msgid "a symbolic link counts with its own time too"
+msgstr "심볼릭 링크 자체의 시간도 봄"
+
+msgid "What to read:"
+msgstr "읽을 것:"
+
+msgid "read FILE as the makefile (- is standard input)"
+msgstr "‘파일’을 makefile로 읽음 (-는 표준 입력)"
+
+msgid "go to DIRECTORY first"
+msgstr "먼저 ‘디렉터리’로 감"
+
+msgid "look there for included makefiles"
+msgstr "포함할 makefile을 그곳에서 찾음"
+
+msgid "read TEXT as part of the makefile"
+msgstr "‘문자열’을 makefile의 일부로 읽음"
+
+msgid "the environment wins over the makefile"
+msgstr "환경 변수가 makefile보다 앞섬"
+
+msgid "do without the built-in rules"
+msgstr "내장 규칙을 쓰지 않음"
+
+msgid "do without the built-in variables, and rules"
+msgstr "내장 변수와 규칙을 쓰지 않음"
+
+msgid "Several jobs:"
+msgstr "여러 작업:"
+
+msgid "run N jobs at once, or as many as there are"
+msgstr "작업을 N개 또는 있는 대로 모두 함께 실행"
+
+msgid "start no further job while the load is N or more"
+msgstr "부하가 N 이상이면 새 작업을 시작하지 않음"
+
+msgid "keep the output of each job together: TYPE is none, line, target (as without one), or recurse"
+msgstr "작업마다 출력을 모음: ‘종류’는 none, line, target(없을 때), recurse"
+
+msgid "share the jobs through a fifo or a pipe"
+msgstr "FIFO나 파이프로 작업을 나눔"
+
+msgid "go through goals and prerequisites in another order: random, reverse, none, or the number of a random one"
+msgstr "타깃과 필요 항목을 다른 순서로 처리: random, reverse, none, 또는 난수 번호"
+
+msgid "What to say:"
+msgstr "알릴 것:"
+
+msgid "do not print the recipes"
+msgstr "레시피를 표시하지 않음"
+
+msgid "print them (undoes -s)"
+msgstr "레시피를 표시 (-s를 취소)"
+
+msgid "print the directory at the start and at the end"
+msgstr "시작과 끝에 디렉터리를 표시"
+
+msgid "do not, also where that is the custom"
+msgstr "보통 표시하는 때에도 표시하지 않음"
+
+msgid "print all rules and variables"
+msgstr "모든 규칙과 변수를 표시"
+
+msgid "print why each file is made or not: --debug=a"
+msgstr "파일마다 만드는 이유나 만들지 않는 이유를 표시: --debug=a"
+
+msgid "print a part of that: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), or n(one)"
+msgstr "그 일부를 표시: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), n(one)"
+
+msgid "print why each recipe runs, and every recipe"
+msgstr "레시피마다 실행하는 이유와 레시피를 표시"
+
+msgid "say when a variable has no value"
+msgstr "값이 없는 변수를 알림"
+
+msgid "print this help"
+msgstr "이 도움말을 표시"
+
+msgid "print the version"
+msgstr "버전을 표시"
+
+msgid "these have no effect"
+msgstr "다음은 아무 효과가 없음"
+
+msgid "not a directory"
+msgstr "디렉터리가 아님"
+
+msgid "%s value %s: %s"
+msgstr "값 %s, %s: %s"
+
+msgid "using default temporary directory '%s'"
+msgstr "기본 임시 디렉터리 ‘%s’ 사용"
+
+msgid "default"
+msgstr "기본"
+
+msgid "environment"
+msgstr "환경"
+
+msgid "makefile"
+msgstr "makefile"
+
+msgid "environment under -e"
+msgstr "-e의 환경"
+
+msgid "command line"
+msgstr "명령줄"
+
+msgid "'override' directive"
+msgstr "‘override’ 지시어"
+
+msgid "automatic"
+msgstr "자동"
+
+msgid " (from '%s', line %lu)"
+msgstr " (‘%s’에서, %lu번째 줄)"
+
+msgid " (from '%s', line %lu):"
+msgstr " (‘%s’에서, %lu번째 줄):"
+
+msgid " (built-in):"
+msgstr " (내장):"
+
+msgid "#  recipe to execute"
+msgstr "#  실행할 레시피"
+
+msgid "\n# Make data base, printed on %s"
+msgstr "\n# Make 데이터베이스, 출력 시각 %s"
+
+msgid "\n# Finished Make data base on %s"
+msgstr "\n# Make 데이터베이스 끝, %s"
+
+msgid "\n# Variables\n"
+msgstr "\n# 변수\n"
+
+msgid "\n# Pattern-specific Variable Values"
+msgstr "\n# 패턴별 변수 값"
+
+msgid "\n# No pattern-specific variable values."
+msgstr "\n# 패턴별 변수 값 없음."
+
+msgid "\n# %u pattern-specific variable values"
+msgstr "\n# 패턴별 변수 값 %u개"
+
+msgid "\n# Directories\n"
+msgstr "\n# 디렉터리\n"
+
+msgid "# No files, no impossibilities in %lu directories."
+msgstr "# 파일 없음, 불가능한 것 없음, 디렉터리 %lu개."
+
+msgid "# %u files, no impossibilities in %lu directories."
+msgstr "# 파일 %u개, 불가능한 것 없음, 디렉터리 %lu개."
+
+msgid "\n# Implicit Rules"
+msgstr "\n# 암시적 규칙"
+
+msgid "\n# No implicit rules."
+msgstr "\n# 암시적 규칙 없음."
+
+msgid "\n# %u implicit rules, %u (%.1f%%) terminal."
+msgstr "\n# 암시적 규칙 %u개, 그중 마지막 규칙 %u개(%.1f%%)."
+
+msgid "\n# Files"
+msgstr "\n# 파일"
+
+msgid "#  Builtin rule"
+msgstr "#  내장 규칙"
+
+msgid "#  Implicit rule search has not been done."
+msgstr "#  암시적 규칙을 찾지 않음."
+
+msgid "#  Modification time never checked."
+msgstr "#  변경 시간을 확인하지 않음."
+
+msgid "#  File has not been updated."
+msgstr "#  파일이 갱신되지 않음."
+
+msgid "# Not a target:"
+msgstr "# 타깃 아님:"
+
+msgid "#  Phony target (prerequisite of .PHONY)."
+msgstr "#  가짜 타깃(.PHONY의 필요 항목)."
+
+msgid "#  Precious file (prerequisite of .PRECIOUS)."
+msgstr "#  귀중한 파일(.PRECIOUS의 필요 항목)."
+
+msgid "#  Command line target."
+msgstr "#  명령줄 타깃."
+
+msgid "#  Implicit rule search has been done."
+msgstr "#  암시적 규칙을 찾음."
+
+msgid "#  Implicit/static pattern stem: '%s'"
+msgstr "#  암시적 또는 정적 패턴의 어간: ‘%s’"
+
+msgid "#  File is an intermediate prerequisite."
+msgstr "#  파일이 중간 필요 항목임."
+
+msgid "#  File is secondary (prerequisite of .SECONDARY)."
+msgstr "#  파일이 이차 파일임(.SECONDARY의 필요 항목)."
+
+msgid "#  Also makes:"
+msgstr "#  함께 만드는 것:"
+
+msgid "#  File is very old."
+msgstr "#  파일이 아주 오래됨."
+
+msgid "#  Last modified %s"
+msgstr "#  마지막 변경 %s"
+
+msgid "#  File does not exist."
+msgstr "#  파일이 없음."
+
+msgid "#  File has been updated."
+msgstr "#  파일이 갱신됨."
+
+msgid "#  Successfully updated."
+msgstr "#  성공적으로 갱신됨."
+
+msgid "#  Needs to be updated (-q is set)."
+msgstr "#  갱신해야 함(-q가 지정됨)."
+
+msgid "#  Failed to be updated."
+msgstr "#  갱신하지 못함."
+
+msgid "\n# VPATH Search Paths\n"
+msgstr "\n# VPATH 검색 경로\n"
+
+msgid "# No 'vpath' search paths."
+msgstr "# ‘vpath’ 검색 경로 없음."
+
+msgid "\n# %u 'vpath' search paths."
+msgstr "\n# ‘vpath’ 검색 경로 %u개."
+
+msgid "\n# No general ('VPATH' variable) search path."
+msgstr "\n# 일반 검색 경로 없음(변수 ‘VPATH’)."
+
+msgid "\n# General ('VPATH' variable) search path:\n# "
+msgstr "\n# 일반 검색 경로(변수 ‘VPATH’):\n# "
+
+msgid "recipe commences before first target"
+msgstr "첫 타깃보다 앞에 레시피가 있음"
+
+msgid "missing 'endif'"
+msgstr "‘endif’가 없음"
+
+msgid "extraneous text after '%s' directive"
+msgstr "지시어 ‘%s’ 뒤에 남는 글자가 있음"
+
+msgid "extraneous '%s'"
+msgstr "남는 ‘%s’"
+
+msgid "only one 'else' per conditional"
+msgstr "‘else’는 조건마다 하나뿐임"
+
+msgid "invalid syntax in conditional"
+msgstr "조건의 구문이 잘못됨"
+
+msgid "The 'load' operation is not supported on this platform"
+msgstr "‘load’는 이 시스템에서 지원하지 않음"
+
+msgid "missing 'endef', unterminated 'define'"
+msgstr "‘endef’가 없어 ‘define’이 끝나지 않음"
+
+msgid " (search path)"
+msgstr " (검색 경로)"
+
+msgid " (don't care)"
+msgstr " (없어도 됨)"
+
+msgid " (no ~ expansion)"
+msgstr " (~를 펼치지 않음)"
+
+msgid "makefiles include one another too deeply"
+msgstr "makefile이 서로를 너무 깊이 포함함"
+
+msgid "missing rule before recipe"
+msgstr "레시피 앞에 규칙이 없음"
+
+msgid "missing separator (did you mean TAB instead of 8 spaces?)"
+msgstr "구분자가 없음(빈칸 8개 대신 탭을 쓰려 했습니까?)"
+
+msgid "missing separator"
+msgstr "구분자가 없음"
+
+msgid "missing target pattern"
+msgstr "타깃 패턴이 없음"
+
+msgid "multiple target patterns"
+msgstr "타깃 패턴이 여러 개임"
+
+msgid "target pattern contains no '%%'"
+msgstr "타깃 패턴에 ‘%%’가 없음"
+
+msgid "grouped targets must provide a recipe"
+msgstr "묶은 타깃에는 레시피가 필요함"
+
+msgid "mixed implicit and static pattern rules"
+msgstr "암시적 규칙과 정적 패턴 규칙이 섞임"
+
+msgid "mixed implicit and normal rules"
+msgstr "암시적 규칙과 보통 규칙이 섞임"
+
+msgid "*** mixed implicit and normal rules: deprecated syntax"
+msgstr "*** 암시적 규칙과 보통 규칙이 섞임: 오래된 구문임"
+
+msgid "prerequisites cannot be defined in recipes"
+msgstr "레시피 안에서는 필요 항목을 정의할 수 없음"
+
+msgid "target '%s' doesn't match the target pattern"
+msgstr "타깃 ‘%s’ 타깃 패턴에 맞지 않음"
+
+msgid "target file '%s' has both : and :: entries"
+msgstr "타깃 파일 ‘%s’에 :와 :: 항목이 모두 있음"
+
+msgid "warning: overriding group membership for target '%s'"
+msgstr "경고: 타깃 ‘%s’의 묶음을 바꿈"
+
+msgid "target '%s' given more than once in the same rule"
+msgstr "타깃 ‘%s’ 같은 규칙에 여러 번 나옴"
+
+msgid "warning: overriding recipe for target '%s'"
+msgstr "경고: 타깃 ‘%s’의 레시피를 바꿈"
+
+msgid "warning: ignoring old recipe for target '%s'"
+msgstr "경고: 타깃 ‘%s’의 이전 레시피를 무시함"
+
+msgid ".WAIT should not have prerequisites"
+msgstr ".WAIT에는 필요 항목이 없어야 함"
+
+msgid ".WAIT should not have commands"
+msgstr ".WAIT에는 명령이 없어야 함"
+
+msgid "warning: ignoring prerequisites on suffix rule definition"
+msgstr "경고: 접미어 규칙의 필요 항목을 무시함"
+
+msgid "Looking for an implicit rule for '%s'."
+msgstr "‘%s’의 암시적 규칙을 찾는 중."
+
+msgid "No implicit rule found for '%s'."
+msgstr "‘%s’의 암시적 규칙이 없음."
+
+msgid "Found implicit rule '%s' for '%s'."
+msgstr "암시적 규칙 ‘%s’ 찾음, 타깃 ‘%s’."
+
+msgid "Searching for a compatibility rule for '%s'."
+msgstr "‘%s’의 호환 규칙을 찾는 중."
+
+msgid "Avoiding implicit rule recursion for rule '%s'."
+msgstr "암시적 규칙 ‘%s’의 재귀를 피함."
+
+msgid "Trying harder."
+msgstr "더 자세히 시도하는 중."
+
+msgid "Trying pattern rule '%s' with stem '%s'."
+msgstr "패턴 규칙 ‘%s’ 시도, 어간 ‘%s’."
+
+msgid "Rejecting rule '%s' due to impossible implicit prerequisite '%s'."
+msgstr "규칙 ‘%s’ 버림, 불가능한 암시적 필요 항목 ‘%s’."
+
+msgid "Trying implicit prerequisite '%s'."
+msgstr "암시적 필요 항목 ‘%s’ 시도."
+
+msgid "'%s' ought to exist."
+msgstr "‘%s’ 있어야 함."
+
+msgid "Found '%s'."
+msgstr "‘%s’ 찾음."
+
+msgid "Using compatibility rule '%s' due to '%s'."
+msgstr "호환 규칙 ‘%s’ 사용, 이유 ‘%s’."
+
+msgid "Prerequisite '%s' of rule '%s' does not qualify as ought to exist."
+msgstr "필요 항목 ‘%s’(규칙 ‘%s’)은 있어야 하는 것이 아님."
+
+msgid "Not found '%s'."
+msgstr "‘%s’ 찾지 못함."
+
+msgid "Looking for a rule with explicit file '%s'."
+msgstr "명시된 파일 ‘%s’ 있는 규칙을 찾는 중."
+
+msgid "Looking for a rule with intermediate file '%s'."
+msgstr "중간 파일 ‘%s’ 있는 규칙을 찾는 중."
+
+msgid "Rejecting rule '%s' due to impossible prerequisite '%s'."
+msgstr "규칙 ‘%s’ 버림, 불가능한 필요 항목 ‘%s’."
+
+msgid "cannot open jobserver %s: %s"
+msgstr "작업 서버 %s 열 수 없음: %s"
+
+msgid "invalid --jobserver-auth string '%s'"
+msgstr "--jobserver-auth의 문자열 ‘%s’ 잘못됨"
+
+msgid "Updating goal targets...."
+msgstr "최종 타깃을 갱신하는 중...."
+
+msgid "*** Target '%s' is not finished, and nothing is left to wait for.  Stop."
+msgstr "*** 타깃 ‘%s’ 끝나지 않았고 기다릴 것도 없음.  멈춤."
+
+msgid "Nothing to be done for '%s'."
+msgstr "‘%s’에 대해 할 일이 없음."
+
+msgid "'%s' is up to date."
+msgstr "‘%s’ 최신임."
+
+msgid "Target '%s' not remade because of errors."
+msgstr "타깃 ‘%s’ 오류 때문에 다시 만들지 않음."
+
+msgid "Updating makefiles...."
+msgstr "makefile을 갱신하는 중...."
+
+msgid "Failed to remake makefile '%s'."
+msgstr "makefile ‘%s’ 다시 만들지 못함."
+
+msgid "Considering target file '%s'."
+msgstr "타깃 파일 ‘%s’ 살펴보는 중."
+
+msgid "File '%s' does not exist."
+msgstr "파일 ‘%s’ 없음."
+
+msgid "Pruning file '%s'."
+msgstr "파일 ‘%s’ 가지치기."
+
+msgid "Using default recipe for '%s'."
+msgstr "‘%s’에 기본 레시피를 씀."
+
+msgid "Circular %s <- %s dependency dropped."
+msgstr "순환 의존 %s <- %s 버림."
+
+msgid "The prerequisites of '%s' are being made."
+msgstr "‘%s’의 필요 항목을 만드는 중."
+
+msgid "*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp"
+msgstr "*** 경고: .LOW_RESOLUTION_TIME 파일 ‘%s’의 시간이 고해상도임"
+
+msgid "Finished prerequisites of target file '%s'."
+msgstr "타깃 파일 ‘%s’의 필요 항목이 끝남."
+
+msgid "No recipe for '%s' and no prerequisites actually changed."
+msgstr "‘%s’에 레시피가 없고 실제로 바뀐 필요 항목도 없음."
+
+msgid "No need to remake target '%s'"
+msgstr "타깃 ‘%s’ 다시 만들 필요 없음"
+
+msgid "Prerequisite '%s' is order-only for target '%s'."
+msgstr "필요 항목 ‘%s’ 순서만 정함, 타깃 ‘%s’."
+
+msgid "Prerequisite '%s' is newer than target '%s'."
+msgstr "필요 항목 ‘%s’ 파일이 타깃 ‘%s’보다 새것임."
+
+msgid "Prerequisite '%s' of target '%s' does not exist."
+msgstr "필요 항목 ‘%s’(타깃 ‘%s’) 없음."
+
+msgid "Prerequisite '%s' is older than target '%s'."
+msgstr "필요 항목 ‘%s’ 파일이 타깃 ‘%s’보다 오래됨."
+
+msgid "Giving up on target file '%s'."
+msgstr "타깃 파일 ‘%s’ 포기함."
+
+msgid "Target '%s' is double-colon and has no prerequisites."
+msgstr "타깃 ‘%s’ 이중 콜론이고 필요 항목이 없음."
+
+msgid "Must remake target '%s'."
+msgstr "타깃 ‘%s’ 다시 만들어야 함."
+
+msgid "%sNo rule to make target '%s', needed by '%s'%s"
+msgstr "%s타깃 ‘%s’ 만들 규칙이 없음, 필요한 곳 ‘%s’%s"
+
+msgid "%sNo rule to make target '%s'%s"
+msgstr "%s타깃 ‘%s’ 만들 규칙이 없음%s"
+
+msgid "Successfully remade target file '%s'."
+msgstr "타깃 파일 ‘%s’ 성공적으로 다시 만듦."
+
+msgid "Failed to remake target file '%s'."
+msgstr "타깃 파일 ‘%s’ 다시 만들지 못함."
+
+msgid "warning: pattern recipe did not update peer target '%s'."
+msgstr "경고: 패턴 레시피가 함께 만드는 타깃 ‘%s’ 파일을 갱신하지 않음."
+
+msgid "Warning: File '%s' has modification time %s s in the future"
+msgstr "경고: 파일 ‘%s’의 변경 시간이 %s초 뒤의 미래임"
+
+msgid "Removing intermediate files..."
+msgstr "중간 파일을 지우는 중..."
+
+msgid "TARGET"
+msgstr "타깃"
+
+msgid "VALUE"
+msgstr "값"
+
+msgid "DIRECTORY"
+msgstr "디렉터리"
+
+msgid "HOW"
+msgstr "방법"
+
+msgid "WHAT"
+msgstr "내용"

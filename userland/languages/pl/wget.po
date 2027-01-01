@@ -1350,3 +1350,36 @@ msgstr "nie można odczytać odnośników ze wspólnego pliku wyjściowego"
 
 msgid "the part is longer than the server said"
 msgstr "część jest dłuższa, niż podał serwer"
+
+msgid "LINE"
+msgstr "WIERSZ"
+
+msgid "SIZE"
+msgstr "ROZMIAR"
+
+msgid "TIME"
+msgstr "CZAS"
+
+msgid "KIND"
+msgstr "RODZAJ"
+
+msgid "ADDRESS"
+msgstr "ADRES"
+
+msgid "WORD"
+msgstr "SŁOWO"
+
+msgid "DATA"
+msgstr "DANE"
+
+msgid "VERB"
+msgstr "CZASOWNIK"
+
+msgid "KEY"
+msgstr "KLUCZ"
+
+msgid "STRING"
+msgstr "TEKST"
+
+msgid "DEPTH"
+msgstr "GŁĘBOKOŚĆ"

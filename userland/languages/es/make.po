@@ -744,3 +744,18 @@ msgstr "Aviso: la hora de modificación del archivo «%s» está %s s en el futu
 
 msgid "Removing intermediate files..."
 msgstr "Se borran los archivos intermedios..."
+
+msgid "TARGET"
+msgstr "OBJETIVO"
+
+msgid "VALUE"
+msgstr "VALOR"
+
+msgid "DIRECTORY"
+msgstr "DIRECTORIO"
+
+msgid "HOW"
+msgstr "CÓMO"
+
+msgid "WHAT"
+msgstr "QUÉ"

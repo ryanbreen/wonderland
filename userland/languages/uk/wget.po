@@ -1350,3 +1350,36 @@ msgstr "не можна прочитати посилання назад зі с
 
 msgid "the part is longer than the server said"
 msgstr "частина довша, ніж сказав сервер"
+
+msgid "LINE"
+msgstr "РЯДОК"
+
+msgid "SIZE"
+msgstr "РОЗМІР"
+
+msgid "TIME"
+msgstr "ЧАС"
+
+msgid "KIND"
+msgstr "ВИД"
+
+msgid "ADDRESS"
+msgstr "АДРЕСА"
+
+msgid "WORD"
+msgstr "СЛОВО"
+
+msgid "DATA"
+msgstr "ДАНІ"
+
+msgid "VERB"
+msgstr "ДІЄСЛОВО"
+
+msgid "KEY"
+msgstr "КЛЮЧ"
+
+msgid "STRING"
+msgstr "РЯДОК"
+
+msgid "DEPTH"
+msgstr "ГЛИБИНА"

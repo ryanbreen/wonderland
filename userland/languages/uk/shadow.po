@@ -393,3 +393,21 @@ msgstr "про це немає запису в журналі входів: %s"
 
 msgid "unsafe home parent"
 msgstr "небезпечний каталог над домашнім"
+
+msgid "OPTIONS"
+msgstr "ПАРАМЕТРИ"
+
+msgid "LOGIN"
+msgstr "ІМ'Я"
+
+msgid "PATH"
+msgstr "ШЛЯХ"
+
+msgid "DATE"
+msgstr "ДАТА"
+
+msgid "HASH"
+msgstr "ГЕШ"
+
+msgid "DAYS"
+msgstr "ДНІ"

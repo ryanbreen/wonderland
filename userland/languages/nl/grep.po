@@ -195,3 +195,18 @@ msgstr "Ongeldig sorteerteken"
 
 msgid "Regular expression too big"
 msgstr "Reguliere uitdrukking te groot"
+
+msgid "PATTERNS"
+msgstr "PATRONEN"
+
+msgid "PATTERN"
+msgstr "PATROON"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "SOORT"
+
+msgid "ACTION"
+msgstr "ACTIE"

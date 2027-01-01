@@ -393,3 +393,21 @@ msgstr "brak zapisu o tym w dzienniku uwierzytelniania: %s"
 
 msgid "unsafe home parent"
 msgstr "niebezpieczny katalog nad katalogiem domowym"
+
+msgid "OPTIONS"
+msgstr "OPCJE"
+
+msgid "LOGIN"
+msgstr "KONTO"
+
+msgid "PATH"
+msgstr "ŚCIEŻKA"
+
+msgid "DATE"
+msgstr "DATA"
+
+msgid "HASH"
+msgstr "SKRÓT"
+
+msgid "DAYS"
+msgstr "DNI"

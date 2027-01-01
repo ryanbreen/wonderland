@@ -540,3 +540,57 @@ msgstr "Zonder LIJST modus, eigenaar en tijden behouden; LIJST kan ook links, xa
 
 msgid "Copy a directory into the one that a link of its name leads to"
 msgstr "Een map kopiëren in de map waarheen een koppeling met zijn naam leidt"
+
+msgid "NAME"
+msgstr "NAAM"
+
+msgid "OPTION"
+msgstr "OPTIE"
+
+msgid "FILE"
+msgstr "BESTAND"
+
+msgid "UNIT"
+msgstr "EENHEID"
+
+msgid "STYLE"
+msgstr "STIJL"
+
+msgid "WHEN"
+msgstr "WANNEER"
+
+msgid "COLS"
+msgstr "KOLOMMEN"
+
+msgid "SOURCE"
+msgstr "BRON"
+
+msgid "DEST"
+msgstr "DOEL"
+
+msgid "CONTROL"
+msgstr "METHODE"
+
+msgid "TEXT"
+msgstr "TEKST"
+
+msgid "DIR"
+msgstr "MAP"
+
+msgid "LABEL"
+msgstr "CONTEXT"
+
+msgid "LIST"
+msgstr "LIJST"
+
+msgid "MODE"
+msgstr "MODUS"
+
+msgid "USER"
+msgstr "GEBRUIKER"
+
+msgid "GROUP"
+msgstr "GROEP"
+
+msgid "PROGRAM"
+msgstr "PROGRAMMA"

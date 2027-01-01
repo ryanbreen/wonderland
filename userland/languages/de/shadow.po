@@ -393,3 +393,21 @@ msgstr "kein Vermerk davon im Anmeldeprotokoll: %s"
 
 msgid "unsafe home parent"
 msgstr "übergeordnetes Verzeichnis des Home-Verzeichnisses ist unsicher"
+
+msgid "OPTIONS"
+msgstr "OPTIONEN"
+
+msgid "LOGIN"
+msgstr "NAME"
+
+msgid "PATH"
+msgstr "PFAD"
+
+msgid "DATE"
+msgstr "DATUM"
+
+msgid "HASH"
+msgstr "HASH"
+
+msgid "DAYS"
+msgstr "TAGE"

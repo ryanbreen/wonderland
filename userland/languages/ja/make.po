@@ -744,3 +744,18 @@ msgstr "警告: ファイル「%s」の変更時刻が %s 秒先の未来です"
 
 msgid "Removing intermediate files..."
 msgstr "中間ファイルを削除します..."
+
+msgid "TARGET"
+msgstr "ターゲット"
+
+msgid "VALUE"
+msgstr "値"
+
+msgid "DIRECTORY"
+msgstr "ディレクトリ"
+
+msgid "HOW"
+msgstr "方法"
+
+msgid "WHAT"
+msgstr "内容"

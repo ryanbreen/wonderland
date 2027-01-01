@@ -393,3 +393,21 @@ msgstr "認証ログにこの記録がありません: %s"
 
 msgid "unsafe home parent"
 msgstr "ホームの親ディレクトリが安全ではありません"
+
+msgid "OPTIONS"
+msgstr "オプション"
+
+msgid "LOGIN"
+msgstr "アカウント"
+
+msgid "PATH"
+msgstr "パス"
+
+msgid "DATE"
+msgstr "日付"
+
+msgid "HASH"
+msgstr "ハッシュ"
+
+msgid "DAYS"
+msgstr "日数"

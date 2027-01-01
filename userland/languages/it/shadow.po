@@ -393,3 +393,21 @@ msgstr "nessuna traccia di questo nel registro di autenticazione: %s"
 
 msgid "unsafe home parent"
 msgstr "directory superiore della home non sicura"
+
+msgid "OPTIONS"
+msgstr "OPZIONI"
+
+msgid "LOGIN"
+msgstr "ACCOUNT"
+
+msgid "PATH"
+msgstr "PERCORSO"
+
+msgid "DATE"
+msgstr "DATA"
+
+msgid "HASH"
+msgstr "HASH"
+
+msgid "DAYS"
+msgstr "GIORNI"

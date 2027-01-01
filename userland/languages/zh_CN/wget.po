@@ -1,0 +1,1381 @@
+# Simplified Chinese messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Password for user %s: "
+msgstr "用户 %s 的密码: "
+
+msgid "Password: "
+msgstr "密码: "
+
+msgid "Username for '%s%s': "
+msgstr "“%s%s”的用户名: "
+
+msgid "Password for '%s%s@%s': "
+msgstr "“%s%s@%s”的密码: "
+
+msgid "Error spawning %s: %d"
+msgstr "启动 %s 出错: %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "读取命令 \"%s %s\" 的回应出错: %s"
+
+msgid "Converting links in %s... "
+msgstr "正在转换 %s 中的链接... "
+
+msgid "nothing to do.\n"
+msgstr "无事可做。\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "服务器回应有错误。正在关闭。\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "服务器不接受隐式 FTPS 连接。\n"
+
+msgid "Logging in as %s ... "
+msgstr "正在以 %s 登录 ... "
+
+msgid "The server refuses login.\n"
+msgstr "服务器拒绝登录。\n"
+
+msgid "Login incorrect.\n"
+msgstr "登录信息不正确。\n"
+
+msgid "Logged in!\n"
+msgstr "已登录!\n"
+
+msgid "done.    "
+msgstr "完成。    "
+
+msgid "done.\n"
+msgstr "完成。\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "未知类型“%c”，关闭控制连接。\n"
+
+msgid "done.  "
+msgstr "完成。  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "在数据连接上恢复 SSL 会话。\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "服务器不支持 AUTH TLS。退回到 FTP。\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "服务器不支持 AUTH TLS。\n"
+
+msgid " done.\n"
+msgstr " 完成。\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "服务器不接受命令“PBSZ 0”。\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "服务器不接受命令“PROT %c”。\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "服务器回应有错误，关闭控制连接。\n"
+
+msgid "Control connection closed.\n"
+msgstr "控制连接已关闭。\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s: FTP 参数无效\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "写入失败，关闭控制连接。\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> 不需要 CWD。\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD 是多余的。\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "没有目录 %s。\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "PORT 无效。\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "无法开始传输 %s。\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "无法解析对 %s 的回应。\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "无法连接到 %s 端口 %d: %s\n"
+
+msgid "(try:%2d)"
+msgstr "(尝试:%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "TLS 连接没有正常结束。"
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - 数据连接: %s; "
+
+msgid "Data transfer aborted.\n"
+msgstr "数据传输中断。\n"
+
+msgid "Removed %s.\n"
+msgstr "已删除 %s。\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s: 列表过长\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "列表类型未知，尝试按 Unix 列表解析。\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "没有文件或目录 %s。\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - 已写入标准输出 [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - 已保存 %s [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "已把 HTML 索引写入 %s [%s]。\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s: 服务器以未知格式列出文件\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "没有与模式 %s 匹配的。\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "跳过目录 %s。\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s: 文件类型未知或不受支持。\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "不进入 %s，因为它被排除或未被包含。\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "舍弃 %s (无效条目)。\n"
+
+msgid "Rejecting %s.\n"
+msgstr "舍弃 %s。\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s 被正则表达式排除或未被包含。\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "文件 %s 已存在；不下载。\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "远程文件不比本地文件 %s 新 -- 不下载。\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "远程文件比本地文件 %s 新 -- 下载。\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "大小不一致 (本地 %s) -- 下载。\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "设置 %s 的访问权限失败。\n"
+
+msgid "Removing %s.\n"
+msgstr "正在删除 %s。\n"
+
+msgid "No such file %s.\n\n"
+msgstr "没有文件 %s。\n\n"
+
+msgid "done.\n\n"
+msgstr "完成。\n\n"
+
+msgid "No such file %s.\n"
+msgstr "没有文件 %s。\n"
+
+msgid "File %s exists.\n"
+msgstr "文件 %s 存在。\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "文件已经下载过。\n"
+
+msgid "done.    \n"
+msgstr "完成。    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nREST 失败，从头开始。\n\n"
+
+msgid ", %s remaining"
+msgstr "，剩余 %s"
+
+msgid " (unauthoritative)\n"
+msgstr " (不确定)\n"
+
+msgid "Length: "
+msgstr "长度: "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "不会应用 HSTS。HSTS 数据库必须是普通文件，且不能让所有人写入。\n错误: 无法打开 HSTS 存储“%s”。HSTS 将停用。\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "无法写入 %s (%s)。\n"
+
+msgid "Giving up.\n\n"
+msgstr "放弃。\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "重试。\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "在 %s 中找到 nofollow 属性。不跟随此页面的任何链接\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "正在加载 robots.txt；请忽略错误。\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "删除 %s，因为它应被舍弃。\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s: 无法补全不完整的链接 %s。\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s: URL %s 无效: %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "在 %s 中没有找到 URL。\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "只有输出到普通文件时，-k 或 -r 才能与 -O 一起使用。"
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "无法打开 Cookie 文件 %s: %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "关闭 %s 出错: %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "已转换 %d 个文件中的链接，用时 %s 秒。\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "没有找到失效链接。\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "找到 %d 个失效链接。\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "结束 --%s--\n总用时: %s\n已下载: %d 个文件，%s，用时 %s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "超出下载配额 %s!\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "在后台继续，PID %d。\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "输出将写入 %s。\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "跳过长度错误的密钥 (%d/32): %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "错误: 无法打开目录 %s。\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "已加载 CA 证书“%s”\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "错误: 打开证书 %s 失败: (%d)。\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "%s 中的证书无法使用"
+
+msgid "cannot use the private key in %s"
+msgstr "%s 中的私钥无法使用"
+
+msgid "the private key in %s has a password"
+msgstr "%s 中的私钥有密码"
+
+msgid "the private key belongs to another certificate"
+msgstr "私钥属于另一张证书"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "错误: 加载 CRL 文件“%s”失败: (%d)\n由于出错，停用 SSL。\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "已加载 CRL 文件“%s”\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "无法建立 SSL 连接。\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "没有给出优先级，或优先级不足。"
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS: %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers 要求一项不支持的检查"
+
+msgid "The request is invalid."
+msgstr "请求无效。"
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "协商出了未启用的算法。"
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "其中一种算法不够安全。"
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS: 收到致命的 TLS 警报。\n"
+
+msgid "received alert [%d]: %s"
+msgstr "收到警报 [%d]: %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "收到了不允许或不支持的版本的数据包。"
+
+msgid "An unexpected TLS packet was received."
+msgstr "收到了意外的 TLS 数据包。"
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "公钥与固定的密钥不符!\n"
+
+msgid "WARNING"
+msgstr "警告"
+
+msgid "ERROR"
+msgstr "错误"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s: %s 的证书不可信。\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s: %s 的证书已被吊销。\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s: %s 的证书颁发者未知。\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s: %s 的证书尚未生效。\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "证书尚未生效\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s: %s 的证书已过期。\n"
+
+msgid "The certificate has expired\n"
+msgstr "证书已过期\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "证书的所有者与主机名 %s 不符\n"
+
+msgid "Close notify"
+msgstr "关闭通知"
+
+msgid "Unexpected message"
+msgstr "意外的消息"
+
+msgid "Bad record MAC"
+msgstr "记录的 MAC 错误"
+
+msgid "Decryption failed"
+msgstr "解密失败"
+
+msgid "Record overflow"
+msgstr "记录过长"
+
+msgid "Decompression failed"
+msgstr "解压失败"
+
+msgid "Handshake failed"
+msgstr "握手失败"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "没有证书 (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "证书有问题"
+
+msgid "Certificate is not supported"
+msgstr "不支持的证书"
+
+msgid "Certificate was revoked"
+msgstr "证书已被吊销"
+
+msgid "Certificate is expired"
+msgstr "证书已过期"
+
+msgid "Unknown certificate"
+msgstr "未知证书"
+
+msgid "Illegal parameter"
+msgstr "不允许的参数"
+
+msgid "CA is unknown"
+msgstr "未知的 CA"
+
+msgid "Access was denied"
+msgstr "访问被拒绝"
+
+msgid "Decode error"
+msgstr "解码错误"
+
+msgid "Decrypt error"
+msgstr "解密错误"
+
+msgid "Export restriction"
+msgstr "出口限制"
+
+msgid "Error in protocol version"
+msgstr "协议版本错误"
+
+msgid "Insufficient security"
+msgstr "安全性不足"
+
+msgid "Internal error"
+msgstr "内部错误"
+
+msgid "Inappropriate fallback"
+msgstr "不当的版本回退"
+
+msgid "User canceled"
+msgstr "用户已取消"
+
+msgid "No renegotiation is allowed"
+msgstr "不允许重新协商"
+
+msgid "An extension was expected but was not seen"
+msgstr "缺少应有的扩展"
+
+msgid "An unsupported extension was sent"
+msgstr "发送了不支持的扩展"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "无法取得指定的证书"
+
+msgid "The server name sent was not recognized"
+msgstr "所发送的服务器名称未知"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "SRP/PSK 用户名缺少或未知"
+
+msgid "Certificate is required"
+msgstr "需要证书"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "没有共同的应用协议"
+
+msgid "(unknown)"
+msgstr "(未知)"
+
+msgid "Resolving %s... "
+msgstr "正在解析 %s... "
+
+msgid "failed: %s.\n"
+msgstr "失败: %s。\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s: 无法解析主机地址 %s\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "主机没有 IPv4/IPv6 地址"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s: 无法解析本地地址 %s\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "正在连接 %s:%d... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "正在连接 %s|%s|:%d... "
+
+msgid "connected.\n"
+msgstr "已连接。\n"
+
+msgid "no answer yet.\n"
+msgstr "还没有回应。\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "无法解析代理 URL %s: %s。\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "代理 URL %s 有误: 必须是 HTTP。\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "重用到 %s:%d 的连接。\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "代理隧道失败: %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "写入 HTTP 请求失败: %s。\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "已发送 %s 请求，正在等待回应... "
+
+msgid "No data received.\n"
+msgstr "没有收到数据。\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "读取标头出错 (%s)。\n"
+
+msgid "Malformed header.\n"
+msgstr "标头格式错误。\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s 错误 %d: %s。\n"
+
+msgid "Malformed status line"
+msgstr "状态行格式错误"
+
+msgid "%s received.\n"
+msgstr "已收到 %s。\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s，因此日志留在这里。\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "现在输出写入 %s。\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "警告: HTTP 不支持通配符。\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "目标名称过长 (%d)，缩短为 %d\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s: %s:%d: 未知单词 \"%s\"\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "用法: %s [选项]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "其他选项请见“%s --help”。\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s: %s: 值 %s 无效；请用“on”或“off”。\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s: %s: 时间 %s 为负数\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s: %s: 时间 %s 无效\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s: %s: 字节数 %s 无效\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s: %s: 数字 %s 无效。\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s: %s: 值 %s 无效。\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s: %s: 编码 %s 无效。\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s: %s: %s 无效；请用“on”、“off”或“quiet”。\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s: %s: 标头 %s 无效。\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "点样式 %s 无效；保持不变。"
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s: %s: 进度类型 %s 无效。\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s: %s: 限制 %s 无效，\n    请用 [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii]。\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s: %s: WARC 标头 %s 无效。\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s: %s 第 %d 行语法错误。\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s: 未知命令 %s，文件 %s，第 %d 行。\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s: %s 第 %d 行有错误。\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "由于 %s 中的错误而退出\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s: WGETRC 指向 %s，因为以下错误而无法访问: %s。\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "不能同时详细显示和不显示。\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "给出多个 URL 时，-k 或 --convert-file-only 不能与 -O 一起使用，\n也不能与 -p 或 -r 一起使用。详情见手册。\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "不能同时使用 --post-data 和 --post-file。\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data 和 --post-file 不能与 --method 一起使用。--method 的数据由 --body-data 或 --body-file 给出\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "使用 --body-data 或 --body-file 时必须用 --method=HTTP方法 给出方法。\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "不能同时使用 --body-data 和 --body-file。\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "缺少 BODY 文件 %s: %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s: 不允许的选项 --“-n%c”\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass 需要一个值，或环境变量 WGET_ASKPASS 或 SSH_ASKPASS。\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s: 缺少 URL\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "同时给出了 --no-clobber 和 --convert-links，只有 --convert-links 生效。"
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "同时给出了 --no-clobber 和 --convert-file-only，只有 --convert-file-only 生效。"
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "不能同时比较时间和保留旧文件。\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "不能同时使用 --inet4-only 和 --inet6-only。\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "WARC 输出不能与 --no-clobber 一起使用，停用 --no-clobber。"
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "WARC 输出不能与时间比较一起使用，停用时间比较。"
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "WARC 输出不能与 --spider 一起使用。\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "WARC 输出不能与 --continue 或 --start-pos 一起使用，停用它们。"
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "不能同时使用 --ask-password 和 --password。\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "警告: 使用了 --ask-password 而没有用户名。通常不是想要的。"
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s: --execute 命令 %s 无效\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "警告: -O 与 -r 或 -p 一起使用时，下载的所有内容\n都会放进给出的那一个文件。\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "警告: 时间比较与 -O 一起使用时不起作用。详情\n见手册。\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "正则表达式 %s 无效，%s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "不建议把 --start-pos 与 --continue 一起使用；停用 --continue。\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "通过 HTTP、HTTPS、FTP 或 FTPS 下载文件。"
+
+msgid "Starting and messages:"
+msgstr "启动和消息:"
+
+msgid "go on without the terminal"
+msgstr "不带终端继续运行"
+
+msgid "take LINE as one of a settings file"
+msgstr "把“行”当作设置文件中的一行"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "读取“文件”而不是 ~/.wgetrc"
+
+msgid "read no settings file"
+msgstr "不读取设置文件"
+
+msgid "write messages to FILE"
+msgstr "把消息写入“文件”"
+
+msgid "add them to the end of FILE"
+msgstr "把消息加到“文件”末尾"
+
+msgid "also write requests, replies, and decisions"
+msgstr "还写出请求、回应和判断"
+
+msgid "silence progress and diagnostics"
+msgstr "不显示进度和消息"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "像没有 -q 和 -nv 时那样写出所有消息"
+
+msgid "print one line for each file"
+msgstr "每个文件显示一行"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "显示点或进度条 (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "使用 -q 或 -nv 时也显示进度"
+
+msgid "give speeds in bits"
+msgstr "用比特表示速度"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "每行读取一个 URL (- 是标准输入)"
+
+msgid "read the input file as HTML"
+msgstr "把输入文件作为 HTML 读取"
+
+msgid "start the links of the input file from URL"
+msgstr "输入文件中的链接以 URL 为起点"
+
+msgid "print the version, or this text"
+msgstr "显示版本或本文"
+
+msgid "Files:"
+msgstr "文件:"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "把下载的内容合并到“文件”(- 是标准输出)"
+
+msgid "save files below DIR"
+msgstr "把文件保存在“DIR”下"
+
+msgid "resume a partial file"
+msgstr "继续下载不完整的文件"
+
+msgid "leave out the first SIZE bytes"
+msgstr "略去开头的“大小”个字节"
+
+msgid "skip files that exist"
+msgstr "跳过已有的文件"
+
+msgid "rotate N copies of a file that exists"
+msgstr "为已有的文件保留 N 个副本"
+
+msgid "remove a file before writing it again"
+msgstr "重新写入之前先删除文件"
+
+msgid "skip unchanged files"
+msgstr "跳过没有更改的文件"
+
+msgid "compare times by a request of their own"
+msgstr "用单独的请求比较时间"
+
+msgid "leave new files with the current time"
+msgstr "让新文件保持当前时间"
+
+msgid "make no directories"
+msgstr "不创建目录"
+
+msgid "make them without -r too"
+msgstr "没有 -r 时也创建"
+
+msgid "make none for the host"
+msgstr "不为主机创建目录"
+
+msgid "leave out the first N of the others"
+msgstr "略去其余部分的前 N 个"
+
+msgid "start them with the name of the protocol"
+msgstr "以协议名开头"
+
+msgid "call the page of a directory NAME"
+msgstr "把目录页面命名为“名称”"
+
+msgid "end names of pages in .html or .css"
+msgstr "页面名称以 .html 或 .css 结尾"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "限制名称: unix、vms、windows、ascii、lowercase、uppercase 或 nocontrol"
+
+msgid "take the file name that the server gives"
+msgstr "采用服务器给出的文件名"
+
+msgid "take the file name that a redirect ends at"
+msgstr "采用重定向最终到达的文件名"
+
+msgid "read arguments and name files in this encoding"
+msgstr "用此编码读取参数和命名文件"
+
+msgid "read links of servers in this encoding"
+msgstr "用此编码读取服务器的链接"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "不改动 ASCII 以外的名称和链接"
+
+msgid "note the URL in the attributes of the file"
+msgstr "把 URL 写入文件的属性"
+
+msgid "Connections:"
+msgstr "连接:"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "每个文件尝试 N 次 (0 或 inf: 无限制)"
+
+msgid "wait up to TIME before another try"
+msgstr "重试之前最多等待“时间”"
+
+msgid "try again after those errors too"
+msgstr "发生这些错误之后也重试"
+
+msgid "try again after these HTTP statuses"
+msgstr "出现这些 HTTP 状态之后重试"
+
+msgid "limit each connection and each read to TIME"
+msgstr "每次连接和读取都以“时间”为限"
+
+msgid "limit one of them"
+msgstr "限制其中一项"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "在文件之间等待 (--random-wait 会改变它)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "每秒最多接收“大小”个字节"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "收到“大小”个字节后停止 -r 和 -i"
+
+msgid "connect only to IPv4 addresses"
+msgstr "只连接 IPv4 地址"
+
+msgid "connect only to IPv6 addresses"
+msgstr "只连接 IPv6 地址"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "先尝试的地址“类型”(IPv4、IPv6 或 none)"
+
+msgid "connect from this address of the machine"
+msgstr "从本机的这个地址连接"
+
+msgid "look a name up again for each connection"
+msgstr "每次连接都重新查找名称"
+
+msgid "ignore the proxies of the environment"
+msgstr "不用环境变量中的代理"
+
+msgid "log in to the proxy"
+msgstr "登录代理"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "以“名称”登录 HTTP 和 FTP 服务器"
+
+msgid "log in with WORD"
+msgstr "用“口令”登录"
+
+msgid "ask for the password"
+msgstr "询问密码"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "让“程序”询问用户名和密码"
+
+msgid "leave ~/.netrc alone"
+msgstr "不用 ~/.netrc"
+
+msgid "HTTP:"
+msgstr "HTTP:"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "HTTP 使用“名称”而不是 --user"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "HTTP 使用“口令”而不是 --password"
+
+msgid "send the login before the server asks"
+msgstr "在服务器要求之前发送登录信息"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "把“文本”作为每个 HTTP 请求的标头发送"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "自称为“名称”(--referer=URL 指明页面)"
+
+msgid "ask caches for a new copy"
+msgstr "要求缓存提供新的副本"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "接受 gzip (auto、gzip 或 none)"
+
+msgid "follow at most N redirects"
+msgstr "最多跟随 N 次重定向"
+
+msgid "open a connection for each request"
+msgstr "为每个请求打开一个连接"
+
+msgid "read each file to the end of its connection"
+msgstr "把每个文件读到连接结束"
+
+msgid "show server replies"
+msgstr "显示服务器的回应"
+
+msgid "save the header of the reply before the file"
+msgstr "把回应的标头保存在文件之前"
+
+msgid "save what comes with an error status"
+msgstr "也保存带有错误状态的内容"
+
+msgid "neither send nor take cookies"
+msgstr "不发送也不接受 Cookie"
+
+msgid "start with the cookies in FILE"
+msgstr "以“文件”中的 Cookie 开始"
+
+msgid "write the cookies to FILE at the end"
+msgstr "结束时把 Cookie 写入“文件”"
+
+msgid "write those of the session too"
+msgstr "也写入会话 Cookie"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "用 POST 把“数据”发送到每个 HTTP URL"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "改用 POST 发送“文件”的内容"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "发送“方法”，配合 --body-data 或 --body-file"
+
+msgid "check availability without saving files"
+msgstr "检查是否可用而不保存文件"
+
+msgid "HTTPS:"
+msgstr "HTTPS:"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "只用这个 TLS 版本 (TLSv1_3 或 auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "只跟随 HTTPS 链接"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "停用 TLS 身份验证 (不安全)"
+
+msgid "trust the authorities in FILE"
+msgstr "信任“文件”中的证书颁发机构"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "信任“DIR”内文件中的证书颁发机构"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "拒绝“文件”列表中的证书"
+
+msgid "show the server the certificate in FILE"
+msgstr "向服务器出示“文件”中的证书"
+
+msgid "prove it with the key in FILE"
+msgstr "用“文件”中的密钥证明它"
+
+msgid "PEM or DER"
+msgstr "PEM 或 DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "只接受有此密钥的服务器，文件或 sha256//散列"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "只用此 GnuTLS 字符串中的加密算法"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "忘记哪些主机要求 HTTPS"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "把它们保存在“文件”而不是 ~/.wget-hsts"
+
+msgid "FTP:"
+msgstr "FTP:"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "FTP 使用“名称”而不是 --user"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "FTP 使用“口令”而不是 --password"
+
+msgid "let the server open the data connection"
+msgstr "让服务器打开数据连接"
+
+msgid "take * and ? in a file name as they are"
+msgstr "把文件名中的 * 和 ? 当作普通字符"
+
+msgid "keep the listings of directories"
+msgstr "保留目录列表"
+
+msgid "give files the permissions that they have there"
+msgstr "给文件设置服务器上的访问权限"
+
+msgid "get the files that links lead to"
+msgstr "下载链接所指向的文件"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "对 ftps URL 以 TLS 开始 (端口 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "为每个数据连接开始新的 TLS 会话"
+
+msgid "have TLS for the commands only"
+msgstr "只对命令使用 TLS"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "服务器没有 TLS 时不用它继续 (不安全)"
+
+msgid "Archives:"
+msgstr "归档:"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "把收发的全部内容也写入 名称.warc.gz"
+
+msgid "add TEXT to the record that describes it"
+msgstr "把“文本”加入说明记录"
+
+msgid "begin another file after SIZE bytes"
+msgstr "在“大小”个字节后开始新文件"
+
+msgid "write an index to NAME.cdx"
+msgstr "把索引写入 名称.cdx"
+
+msgid "store nothing again that the index FILE has"
+msgstr "不再保存“文件”索引中已有的内容"
+
+msgid "write NAME.warc without gzip"
+msgstr "不用 gzip 写入 名称.warc"
+
+msgid "leave out the digests, or the messages"
+msgstr "略去散列或消息"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "把收到的内容放在“DIR”中直到完整"
+
+msgid "Recursive downloads:"
+msgstr "递归下载:"
+
+msgid "follow links to depth five"
+msgstr "跟随链接最多五层"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "跟随链接到“深度”(0 或 inf: 无限制)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "下载页面的图片和样式表"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "不限深度，并比较时间"
+
+msgid "remove each file once it is read"
+msgstr "读取后删除每个文件"
+
+msgid "make saved pages link to saved files"
+msgstr "让保存的页面指向保存的文件"
+
+msgid "change only the name in a link"
+msgstr "只更改链接中的名称"
+
+msgid "keep converted files as FILE.orig"
+msgstr "把转换过的文件保留为 文件.orig"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "只保存有这些后缀或模式的文件"
+
+msgid "save none with these"
+msgstr "不保存符合这些的文件"
+
+msgid "take only, or never, URLs that match"
+msgstr "只取或不取匹配的 URL"
+
+msgid "posix or pcre"
+msgstr "posix 或 pcre"
+
+msgid "follow links only into these directories"
+msgstr "只跟随到这些目录的链接"
+
+msgid "follow none into these"
+msgstr "不跟随到这些目录的链接"
+
+msgid "follow links only to these domains"
+msgstr "只跟随到这些域的链接"
+
+msgid "follow none to these"
+msgstr "不跟随到这些域的链接"
+
+msgid "follow links to other hosts"
+msgstr "跟随到其他主机的链接"
+
+msgid "follow relative links only"
+msgstr "只跟随相对链接"
+
+msgid "stay under the starting directory"
+msgstr "留在起始目录之下"
+
+msgid "follow links to FTP servers"
+msgstr "跟随到 FTP 服务器的链接"
+
+msgid "take only, or never, links of these elements"
+msgstr "只取或不取这些元素的链接"
+
+msgid "compare names without their case"
+msgstr "名称不区分大小写"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "像 SGML 那样结束 HTML 注释"
+
+msgid "write why links were left out to FILE"
+msgstr "把跳过链接的原因写入“文件”"
+
+msgid "[ skipping %sK ]"
+msgstr "[ 跳过 %sK ]"
+
+msgid "    in "
+msgstr "    用时 "
+
+msgid "    eta %s"
+msgstr "    剩余 %s"
+
+msgid "not enough memory to follow more links"
+msgstr "内存不足，无法跟随更多链接"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "此名称是符号链接，只有 --unlink 会替换它"
+
+msgid "the file changed between two tries"
+msgstr "文件在两次尝试之间更改了"
+
+msgid "Not a regular file"
+msgstr "不是普通文件"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "文件还有其他名称，只有 --unlink 会替换它"
+
+msgid "local file changed"
+msgstr "本地文件已更改"
+
+msgid "This run writes a file of its own there"
+msgstr "本次运行正在把自己的文件写到那里"
+
+msgid "Skipping symlink %s.\n"
+msgstr "跳过符号链接 %s。\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s: 链接不会替换本次运行正在写入的文件\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "正确的符号链接 %s -> %s 已存在\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "创建符号链接 %s -> %s\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "本次运行正在写入一个名称为备份名的文件"
+
+msgid "partial file changed during transfer"
+msgstr "不完整的文件在传输期间更改了"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "无法读取用于查找重复项的 CDX 文件 %s。\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "CDX 文件没有列出原始 URL。(缺少“a”列。)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "CDX 文件没有列出校验和。(缺少“k”列。)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "CDX 文件没有列出记录 ID。(缺少“u”列。)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "从 CDX 读取了 %d 条记录。\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "散列已停用；不会找出重复的 WARC 记录。\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "打开临时 WARC 文件失败: %s。\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "打开 WARC 文件失败。\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "打开 CDX 文件写入失败。\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "正在打开 WARC 文件 %s。\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "打开 WARC 文件 %s 出错。\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "在 CDX 文件中找到完全匹配。在 WARC 中保存引用。\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "已在“%s”前加上 http://"
+
+msgid "Unsupported scheme"
+msgstr "不支持的协议类型"
+
+msgid "Scheme missing"
+msgstr "缺少协议类型"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "IPv6 数字地址未结束"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "IPv6 数字地址无效"
+
+msgid "Invalid host name"
+msgstr "主机名无效"
+
+msgid "Bad port number"
+msgstr "端口号错误"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "来自 %s 的 Cookie 试图把域设为 %s\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "所选的身份验证: %s\n"
+
+msgid "the server refused the login"
+msgstr "服务器拒绝登录"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "未知的身份验证方式。\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "用户名和密码验证失败。\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "文件 %s 已存在；不下载。\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "根据 HSTS 规则把 URL 改为 HTTPS\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "蜘蛛模式。检查远程文件是否存在。\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "服务器上的文件 %s 没有更改。不下载。\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "位置: %s%s\n"
+
+msgid "unspecified"
+msgstr "未指定"
+
+msgid " [following]"
+msgstr " [跟随]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "错误: 重定向 (%d) 没有位置。\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "超出 %d 次重定向。\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "远程文件不存在 -- 链接失效!!!\n"
+
+msgid "(no description)"
+msgstr "(没有说明)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "远程文件存在，可能含有指向其他资源的链接 -- 下载。\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "远程文件存在，但不含链接 -- 不下载。\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "远程文件存在，可能含有更多链接，\n但递归已停用 -- 不下载。\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "远程文件存在。\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "缺少 Last-Modified 标头 -- 停用时间记录。\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "远程文件较新，下载。\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "服务器上的文件不比本地文件 %s 新 -- 不下载。\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    文件已经完整；无事可做。\n\n"
+
+msgid "ignored"
+msgstr "已忽略"
+
+msgid "invalid partial content length"
+msgstr "部分内容的长度无效"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "服务器忽略了文件 %s 的 If-Modified-Since 标头。\n选项 --no-if-modified-since 也许有用。\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "Last-Modified 标头无效 -- 忽略时间记录。\n"
+
+msgid "Saving to: %s\n"
+msgstr "保存到: %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - 在第 %s 字节处连接关闭。 "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - 在第 %s/%s 字节处读取出错 (%s)。 "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - 在第 %s 字节处读取出错 (%s)。"
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - 服务器只发送了一部分，到第 %d/%s 字节。 "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - 已写入标准输出 %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - 已保存 %s [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "无法从合并的输出文件中重新读取链接"
+
+msgid "the part is longer than the server said"
+msgstr "该部分比服务器所说的长"
+
+msgid "LINE"
+msgstr "行"
+
+msgid "SIZE"
+msgstr "大小"
+
+msgid "TIME"
+msgstr "时间"
+
+msgid "KIND"
+msgstr "类型"
+
+msgid "ADDRESS"
+msgstr "地址"
+
+msgid "WORD"
+msgstr "口令"
+
+msgid "DATA"
+msgstr "数据"
+
+msgid "VERB"
+msgstr "方法"
+
+msgid "KEY"
+msgstr "密钥"
+
+msgid "STRING"
+msgstr "字符串"
+
+msgid "DEPTH"
+msgstr "深度"

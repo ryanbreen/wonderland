@@ -540,3 +540,57 @@ msgstr "LİSTE yoksa kipi, sahibi ve zamanları koru; LİSTE links, xattr ya da 
 
 msgid "Copy a directory into the one that a link of its name leads to"
 msgstr "Dizini, kendi adındaki bir bağın götürdüğü dizine kopyala"
+
+msgid "NAME"
+msgstr "AD"
+
+msgid "OPTION"
+msgstr "SEÇENEK"
+
+msgid "FILE"
+msgstr "DOSYA"
+
+msgid "UNIT"
+msgstr "BİRİM"
+
+msgid "STYLE"
+msgstr "STİL"
+
+msgid "WHEN"
+msgstr "ZAMAN"
+
+msgid "COLS"
+msgstr "SÜTUN"
+
+msgid "SOURCE"
+msgstr "KAYNAK"
+
+msgid "DEST"
+msgstr "HEDEF"
+
+msgid "CONTROL"
+msgstr "YÖNTEM"
+
+msgid "TEXT"
+msgstr "METİN"
+
+msgid "DIR"
+msgstr "DİZİN"
+
+msgid "LABEL"
+msgstr "BAĞLAM"
+
+msgid "LIST"
+msgstr "LİSTE"
+
+msgid "MODE"
+msgstr "KİP"
+
+msgid "USER"
+msgstr "KULLANICI"
+
+msgid "GROUP"
+msgstr "GRUP"
+
+msgid "PROGRAM"
+msgstr "PROGRAM"

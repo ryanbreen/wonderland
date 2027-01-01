@@ -1348,3 +1348,36 @@ msgstr "birleşik çıktı dosyasından bağlar geri okunamaz"
 
 msgid "the part is longer than the server said"
 msgstr "bölüm sunucunun söylediğinden uzun"
+
+msgid "LINE"
+msgstr "SATIR"
+
+msgid "SIZE"
+msgstr "BOY"
+
+msgid "TIME"
+msgstr "SÜRE"
+
+msgid "KIND"
+msgstr "TÜR"
+
+msgid "ADDRESS"
+msgstr "ADRES"
+
+msgid "WORD"
+msgstr "SÖZCÜK"
+
+msgid "DATA"
+msgstr "VERİ"
+
+msgid "VERB"
+msgstr "EYLEM"
+
+msgid "KEY"
+msgstr "ANAHTAR"
+
+msgid "STRING"
+msgstr "METİN"
+
+msgid "DEPTH"
+msgstr "DERİNLİK"

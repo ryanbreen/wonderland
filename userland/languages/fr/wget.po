@@ -1348,3 +1348,36 @@ msgstr "impossible de relire les liens d'un fichier de sortie commun"
 
 msgid "the part is longer than the server said"
 msgstr "la partie est plus longue que le serveur ne l'a dit"
+
+msgid "LINE"
+msgstr "LIGNE"
+
+msgid "SIZE"
+msgstr "TAILLE"
+
+msgid "TIME"
+msgstr "DURÉE"
+
+msgid "KIND"
+msgstr "GENRE"
+
+msgid "ADDRESS"
+msgstr "ADRESSE"
+
+msgid "WORD"
+msgstr "MOT"
+
+msgid "DATA"
+msgstr "DONNÉES"
+
+msgid "VERB"
+msgstr "VERBE"
+
+msgid "KEY"
+msgstr "CLÉ"
+
+msgid "STRING"
+msgstr "TEXTE"
+
+msgid "DEPTH"
+msgstr "PROFONDEUR"

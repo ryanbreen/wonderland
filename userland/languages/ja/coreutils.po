@@ -540,3 +540,57 @@ msgstr "「一覧」がなければモード、所有者、時刻を保つ。「
 
 msgid "Copy a directory into the one that a link of its name leads to"
 msgstr "ディレクトリを、同じ名前のリンクが指すディレクトリへコピー"
+
+msgid "NAME"
+msgstr "名前"
+
+msgid "OPTION"
+msgstr "オプション"
+
+msgid "FILE"
+msgstr "ファイル"
+
+msgid "UNIT"
+msgstr "単位"
+
+msgid "STYLE"
+msgstr "スタイル"
+
+msgid "WHEN"
+msgstr "条件"
+
+msgid "COLS"
+msgstr "桁数"
+
+msgid "SOURCE"
+msgstr "コピー元"
+
+msgid "DEST"
+msgstr "宛先"
+
+msgid "CONTROL"
+msgstr "方法"
+
+msgid "TEXT"
+msgstr "文字列"
+
+msgid "DIR"
+msgstr "DIR"
+
+msgid "LABEL"
+msgstr "コンテキスト"
+
+msgid "LIST"
+msgstr "一覧"
+
+msgid "MODE"
+msgstr "モード"
+
+msgid "USER"
+msgstr "ユーザー"
+
+msgid "GROUP"
+msgstr "グループ"
+
+msgid "PROGRAM"
+msgstr "プログラム"

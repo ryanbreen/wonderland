@@ -744,3 +744,18 @@ msgstr "Attenzione: l'ora di modifica del file «%s» è %s s nel futuro"
 
 msgid "Removing intermediate files..."
 msgstr "Rimozione dei file intermedi..."
+
+msgid "TARGET"
+msgstr "OBIETTIVO"
+
+msgid "VALUE"
+msgstr "VALORE"
+
+msgid "DIRECTORY"
+msgstr "DIRECTORY"
+
+msgid "HOW"
+msgstr "COME"
+
+msgid "WHAT"
+msgstr "COSA"

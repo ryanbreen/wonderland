@@ -1348,3 +1348,36 @@ msgstr "não é possível reler os links de um arquivo de saída conjunto"
 
 msgid "the part is longer than the server said"
 msgstr "a parte é mais longa do que o servidor disse"
+
+msgid "LINE"
+msgstr "LINHA"
+
+msgid "SIZE"
+msgstr "TAMANHO"
+
+msgid "TIME"
+msgstr "TEMPO"
+
+msgid "KIND"
+msgstr "TIPO"
+
+msgid "ADDRESS"
+msgstr "ENDEREÇO"
+
+msgid "WORD"
+msgstr "PALAVRA"
+
+msgid "DATA"
+msgstr "DADOS"
+
+msgid "VERB"
+msgstr "VERBO"
+
+msgid "KEY"
+msgstr "CHAVE"
+
+msgid "STRING"
+msgstr "TEXTO"
+
+msgid "DEPTH"
+msgstr "PROFUNDIDADE"

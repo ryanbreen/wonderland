@@ -1348,3 +1348,36 @@ msgstr "kan koppelingen niet teruglezen uit een gezamenlijk uitvoerbestand"
 
 msgid "the part is longer than the server said"
 msgstr "het deel is langer dan de server zei"
+
+msgid "LINE"
+msgstr "REGEL"
+
+msgid "SIZE"
+msgstr "GROOTTE"
+
+msgid "TIME"
+msgstr "TIJD"
+
+msgid "KIND"
+msgstr "SOORT"
+
+msgid "ADDRESS"
+msgstr "ADRES"
+
+msgid "WORD"
+msgstr "WOORD"
+
+msgid "DATA"
+msgstr "GEGEVENS"
+
+msgid "VERB"
+msgstr "WERKWOORD"
+
+msgid "KEY"
+msgstr "SLEUTEL"
+
+msgid "STRING"
+msgstr "TEKST"
+
+msgid "DEPTH"
+msgstr "DIEPTE"

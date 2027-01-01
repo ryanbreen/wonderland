@@ -744,3 +744,18 @@ msgstr "Uwaga: czas zmiany pliku „%s” jest %s s w przyszłości"
 
 msgid "Removing intermediate files..."
 msgstr "Usuwanie plików pośrednich..."
+
+msgid "TARGET"
+msgstr "CEL"
+
+msgid "VALUE"
+msgstr "WARTOŚĆ"
+
+msgid "DIRECTORY"
+msgstr "KATALOG"
+
+msgid "HOW"
+msgstr "JAK"
+
+msgid "WHAT"
+msgstr "CO"

@@ -1348,3 +1348,36 @@ msgstr "impossibile rileggere i collegamenti da un file di output comune"
 
 msgid "the part is longer than the server said"
 msgstr "la parte è più lunga di quanto ha detto il server"
+
+msgid "LINE"
+msgstr "RIGA"
+
+msgid "SIZE"
+msgstr "DIMENSIONE"
+
+msgid "TIME"
+msgstr "TEMPO"
+
+msgid "KIND"
+msgstr "GENERE"
+
+msgid "ADDRESS"
+msgstr "INDIRIZZO"
+
+msgid "WORD"
+msgstr "PAROLA"
+
+msgid "DATA"
+msgstr "DATI"
+
+msgid "VERB"
+msgstr "VERBO"
+
+msgid "KEY"
+msgstr "CHIAVE"
+
+msgid "STRING"
+msgstr "TESTO"
+
+msgid "DEPTH"
+msgstr "PROFONDITÀ"

@@ -393,3 +393,21 @@ msgstr "kimlik doğrulama günlüğünde bunun kaydı yok: %s"
 
 msgid "unsafe home parent"
 msgstr "güvensiz üst ev dizini"
+
+msgid "OPTIONS"
+msgstr "SEÇENEKLER"
+
+msgid "LOGIN"
+msgstr "HESAP"
+
+msgid "PATH"
+msgstr "YOL"
+
+msgid "DATE"
+msgstr "TARİH"
+
+msgid "HASH"
+msgstr "ÖZET"
+
+msgid "DAYS"
+msgstr "GÜN"

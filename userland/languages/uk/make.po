@@ -744,3 +744,18 @@ msgstr "Увага: час зміни файлу «%s» на %s с у майбу
 
 msgid "Removing intermediate files..."
 msgstr "Вилучення проміжних файлів..."
+
+msgid "TARGET"
+msgstr "ЦІЛЬ"
+
+msgid "VALUE"
+msgstr "ЗНАЧЕННЯ"
+
+msgid "DIRECTORY"
+msgstr "КАТАЛОГ"
+
+msgid "HOW"
+msgstr "ЯК"
+
+msgid "WHAT"
+msgstr "ЩО"

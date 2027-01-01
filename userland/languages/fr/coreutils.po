@@ -540,3 +540,57 @@ msgstr "Garder mode, propriétaire et dates par défaut ; LISTE peut aussi nomm
 
 msgid "Copy a directory into the one that a link of its name leads to"
 msgstr "Copier un répertoire dans celui auquel mène un lien de même nom"
+
+msgid "NAME"
+msgstr "NOM"
+
+msgid "OPTION"
+msgstr "OPTION"
+
+msgid "FILE"
+msgstr "FICHIER"
+
+msgid "UNIT"
+msgstr "UNITÉ"
+
+msgid "STYLE"
+msgstr "STYLE"
+
+msgid "WHEN"
+msgstr "QUAND"
+
+msgid "COLS"
+msgstr "COLS"
+
+msgid "SOURCE"
+msgstr "SOURCE"
+
+msgid "DEST"
+msgstr "DEST"
+
+msgid "CONTROL"
+msgstr "MÉTHODE"
+
+msgid "TEXT"
+msgstr "TEXTE"
+
+msgid "DIR"
+msgstr "RÉP"
+
+msgid "LABEL"
+msgstr "CONTEXTE"
+
+msgid "LIST"
+msgstr "LISTE"
+
+msgid "MODE"
+msgstr "MODE"
+
+msgid "USER"
+msgstr "UTILISATEUR"
+
+msgid "GROUP"
+msgstr "GROUPE"
+
+msgid "PROGRAM"
+msgstr "PROGRAMME"

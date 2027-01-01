@@ -195,3 +195,18 @@ msgstr "Geçersiz sıralama karakteri"
 
 msgid "Regular expression too big"
 msgstr "Düzenli ifade çok büyük"
+
+msgid "PATTERNS"
+msgstr "KALIPLAR"
+
+msgid "PATTERN"
+msgstr "KALIP"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "TÜR"
+
+msgid "ACTION"
+msgstr "EYLEM"

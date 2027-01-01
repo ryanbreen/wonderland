@@ -393,3 +393,21 @@ msgstr "aucune trace de ceci dans le journal d'authentification : %s"
 
 msgid "unsafe home parent"
 msgstr "répertoire parent du répertoire personnel non sûr"
+
+msgid "OPTIONS"
+msgstr "OPTIONS"
+
+msgid "LOGIN"
+msgstr "COMPTE"
+
+msgid "PATH"
+msgstr "CHEMIN"
+
+msgid "DATE"
+msgstr "DATE"
+
+msgid "HASH"
+msgstr "HASH"
+
+msgid "DAYS"
+msgstr "JOURS"

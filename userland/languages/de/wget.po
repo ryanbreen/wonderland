@@ -1348,3 +1348,36 @@ msgstr "Links lassen sich nicht aus einer gemeinsamen Ausgabedatei zurücklesen"
 
 msgid "the part is longer than the server said"
 msgstr "der Teil ist länger, als der Server angab"
+
+msgid "LINE"
+msgstr "ZEILE"
+
+msgid "SIZE"
+msgstr "GRÖSSE"
+
+msgid "TIME"
+msgstr "ZEIT"
+
+msgid "KIND"
+msgstr "ART"
+
+msgid "ADDRESS"
+msgstr "ADRESSE"
+
+msgid "WORD"
+msgstr "WORT"
+
+msgid "DATA"
+msgstr "DATEN"
+
+msgid "VERB"
+msgstr "VERB"
+
+msgid "KEY"
+msgstr "SCHLÜSSEL"
+
+msgid "STRING"
+msgstr "TEXT"
+
+msgid "DEPTH"
+msgstr "TIEFE"

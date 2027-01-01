@@ -540,3 +540,57 @@ msgstr "Без СПИСКА сохранять режим, владельца и
 
 msgid "Copy a directory into the one that a link of its name leads to"
 msgstr "Копировать каталог в тот, на который ведёт ссылка с его именем"
+
+msgid "NAME"
+msgstr "ИМЯ"
+
+msgid "OPTION"
+msgstr "ПАРАМЕТР"
+
+msgid "FILE"
+msgstr "ФАЙЛ"
+
+msgid "UNIT"
+msgstr "ЕДИНИЦА"
+
+msgid "STYLE"
+msgstr "СТИЛЬ"
+
+msgid "WHEN"
+msgstr "КОГДА"
+
+msgid "COLS"
+msgstr "СТОЛБЦЫ"
+
+msgid "SOURCE"
+msgstr "ИСТОЧНИК"
+
+msgid "DEST"
+msgstr "ЦЕЛЬ"
+
+msgid "CONTROL"
+msgstr "СПОСОБ"
+
+msgid "TEXT"
+msgstr "ТЕКСТ"
+
+msgid "DIR"
+msgstr "КАТ"
+
+msgid "LABEL"
+msgstr "КОНТЕКСТ"
+
+msgid "LIST"
+msgstr "СПИСОК"
+
+msgid "MODE"
+msgstr "РЕЖИМ"
+
+msgid "USER"
+msgstr "ПОЛЬЗОВАТЕЛЬ"
+
+msgid "GROUP"
+msgstr "ГРУППА"
+
+msgid "PROGRAM"
+msgstr "ПРОГРАММА"

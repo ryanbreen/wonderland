@@ -1,0 +1,212 @@
+# Traditional Chinese messages of Wonderland: grep.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: zh_TW\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "%s: warning: recursive directory loop"
+msgstr "%s: 警告: 目錄形成循環"
+
+msgid "%s: exceeded PCRE's backtracking limit"
+msgstr "%s: 超出 PCRE 的回溯上限"
+
+msgid "%s: input file is also the output"
+msgstr "%s: 輸入檔同時也是輸出"
+
+msgid "%s: binary file matches"
+msgstr "%s: 二進位檔符合"
+
+msgid "(standard input)"
+msgstr "(標準輸入)"
+
+msgid "Usage: %s [OPTION]... PATTERNS [FILE]..."
+msgstr "用法: %s [選項]... 樣式 [檔案]..."
+
+msgid "invalid context length argument"
+msgstr "前後行數無效"
+
+msgid "conflicting matchers specified"
+msgstr "給了互相衝突的樣式類型"
+
+msgid "invalid max count"
+msgstr "最大數量無效"
+
+msgid "warning: --unix-byte-offsets (-u) is obsolete"
+msgstr "警告: --unix-byte-offsets (-u) 已過時"
+
+msgid "invalid color argument"
+msgstr "顏色引數無效"
+
+msgid "unknown binary-files type"
+msgstr "二進位檔的類型不明"
+
+msgid "unknown devices method"
+msgstr "裝置的處理方式不明"
+
+msgid "Search records from files or standard input (-). A match exits 0, no match exits 1, and trouble exits 2. With -q a match takes priority over trouble."
+msgstr "在檔案或標準輸入 (-) 中搜尋行。有相符時狀態為 0，沒有時為 1，發生錯誤時為 2。使用 -q 時相符優先於錯誤。"
+
+msgid "Basic (default), extended, literal or Perl patterns"
+msgstr "基本 (預設)、擴充、固定字串或 Perl 樣式"
+
+msgid "Add a pattern or newline-separated alternatives"
+msgstr "加入一個樣式，或每行一個的多個樣式"
+
+msgid "Add patterns from FILE, one per line"
+msgstr "加入「檔案」中的樣式，每行一個"
+
+msgid "Fold case (--no-ignore-case cancels)"
+msgstr "不分大小寫 (--no-ignore-case 取消)"
+
+msgid "Select records that fail to match"
+msgstr "選擇不相符的行"
+
+msgid "Require word boundaries or a whole record"
+msgstr "要求單字邊界或整行相符"
+
+msgid "Print the selected count for each file"
+msgstr "顯示每個檔案選中的行數"
+
+msgid "List files with or without selected records"
+msgstr "列出有選中行或沒有選中行的檔案"
+
+msgid "Stop after NUM selections in each input"
+msgstr "每個輸入選中 N 行後停止"
+
+msgid "Print each nonempty match separately"
+msgstr "分別顯示每個非空的相符處"
+
+msgid "Stop silently on success, or suppress file errors"
+msgstr "相符時安靜離開，或不回報檔案錯誤"
+
+msgid "Force or hide file names (--label=NAME names stdin)"
+msgstr "顯示或隱藏檔名 (--label=名稱 是標準輸入的名稱)"
+
+msgid "Show record numbers, byte positions, align with a tab"
+msgstr "顯示行號或位元組位置，並以定位字元對齊"
+
+msgid "End file names or input and output records with NUL"
+msgstr "用 NUL 結束檔名或輸入和輸出的行"
+
+msgid "Include N following, preceding or surrounding records"
+msgstr "還顯示之後、之前或前後的 N 行"
+
+msgid "Set or omit context divider"
+msgstr "設定或去掉前後行的分隔符號"
+
+msgid "Use GREP_COLORS (always, never or auto)"
+msgstr "使用 GREP_COLORS (always、never 或 auto)"
+
+msgid "Flush each output record"
+msgstr "立即輸出每一行"
+
+msgid "Treat binary files as text or skip their matches"
+msgstr "把二進位檔當作文字，或跳過其相符處"
+
+msgid "binary, text or without-match"
+msgstr "binary、text 或 without-match"
+
+msgid "Use native byte input"
+msgstr "照系統給的樣子讀取位元組"
+
+msgid "read or skip devices"
+msgstr "對裝置用 read 或 skip"
+
+msgid "read, skip or recurse into directories"
+msgstr "對目錄用 read、skip 或 recurse"
+
+msgid "Descend, following operand links or all links"
+msgstr "跟隨引數中的連結或所有連結進入目錄"
+
+msgid "Filter names"
+msgstr "依名稱篩選"
+
+msgid "Read exclusion patterns"
+msgstr "讀取排除樣式"
+
+msgid "Show usage or release"
+msgstr "顯示用法或版本"
+
+msgid "warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'"
+msgstr "警告: GREP_COLOR='%s' 已過時；請使用 GREP_COLORS='mt=%s'"
+
+msgid "* at start of expression"
+msgstr "運算式開頭有 *"
+
+msgid "+ at start of expression"
+msgstr "運算式開頭有 +"
+
+msgid "? at start of expression"
+msgstr "運算式開頭有 ?"
+
+msgid "{...} at start of expression"
+msgstr "運算式開頭有 {...}"
+
+msgid "warning: %s"
+msgstr "警告: %s"
+
+msgid "the -P option only supports a single pattern"
+msgstr "-P 選項只支援一個樣式"
+
+msgid "character class syntax is [[:space:]], not [:space:]"
+msgstr "字元類別寫作 [[:space:]]，而不是 [:space:]"
+
+msgid "regular expression too big"
+msgstr "正規表示式過大"
+
+msgid "Unmatched ) or \\)"
+msgstr ") 或 \\) 不成對"
+
+msgid "Unmatched ( or \\("
+msgstr "( 或 \\( 不成對"
+
+msgid "Invalid regular expression"
+msgstr "正規表示式無效"
+
+msgid "Unmatched [, [^, [:, [., or [="
+msgstr "[、[^、[:、[. 或 [= 不成對"
+
+msgid "Trailing backslash"
+msgstr "末尾有反斜線"
+
+msgid "Invalid preceding regular expression"
+msgstr "前面的正規表示式無效"
+
+msgid "Unmatched \\{"
+msgstr "\\{ 不成對"
+
+msgid "Invalid content of \\{\\}"
+msgstr "\\{\\} 的內容無效"
+
+msgid "Invalid character class name"
+msgstr "字元類別名稱無效"
+
+msgid "Invalid range end"
+msgstr "範圍結尾無效"
+
+msgid "Invalid back reference"
+msgstr "向後參照無效"
+
+msgid "Invalid collation character"
+msgstr "排序字元無效"
+
+msgid "Regular expression too big"
+msgstr "正規表示式過大"
+
+msgid "PATTERNS"
+msgstr "樣式"
+
+msgid "PATTERN"
+msgstr "樣式"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "類型"
+
+msgid "ACTION"
+msgstr "動作"

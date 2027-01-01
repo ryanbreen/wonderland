@@ -195,3 +195,18 @@ msgstr "Неверный символ сортировки"
 
 msgid "Regular expression too big"
 msgstr "Слишком большое регулярное выражение"
+
+msgid "PATTERNS"
+msgstr "ШАБЛОНЫ"
+
+msgid "PATTERN"
+msgstr "ШАБЛОН"
+
+msgid "NUM"
+msgstr "N"
+
+msgid "TYPE"
+msgstr "ВИД"
+
+msgid "ACTION"
+msgstr "ДЕЙСТВИЕ"
