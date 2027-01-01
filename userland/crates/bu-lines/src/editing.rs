@@ -195,7 +195,7 @@ impl Editor {
     }
     pub(crate) fn columns(&self) -> Columns {
         Columns {
-            tabstop: self.num("tabstop"),
+            tabstop: self.stops(),
             list: false,
         }
     }

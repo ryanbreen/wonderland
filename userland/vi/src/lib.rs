@@ -359,7 +359,7 @@ pub fn run_with_args(
             "input" if input => return too_many(&diag, "-"),
             "input" => input = true,
             "line" => visual = false,
-            "nocopy" => settings.push("set noswapfile"),
+            "nocopy" => settings.push("set updatecount=0"),
             "usual" => opts.usual = true,
             "local" | "literal" | "nofork" | "not-a-term" | "window file" => {}
             "restricted" => opts.restricted = true,

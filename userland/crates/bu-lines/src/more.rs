@@ -2626,7 +2626,7 @@ impl Editor {
             let line = self.buffer.line(row).unwrap_or_default();
             let text = line.trim_ascii_start();
             let columns = super::Columns {
-                tabstop: self.num("tabstop"),
+                tabstop: self.stops(),
                 list: false,
             };
             if text.is_empty() && side != Side::Left {
@@ -2652,21 +2652,44 @@ impl Editor {
     }
 
     fn retab(&mut self, (lo, hi): (usize, usize), args: &[u8], spaces: bool) -> Result<()> {
-        let mut s = args;
-        let given = number(&mut s)?;
-        if !s.trim_ascii().is_empty() {
-            return Err("Trailing characters");
+        let given = args.trim_ascii();
+        if !given.is_empty() && given != b"0" {
+            // What is wrong with the numbers, and with what is after them.
+            let end = given
+                .iter()
+                .take_while(|b| b.is_ascii_digit() || **b == b',');
+            let end = end.count();
+            match &given[end..] {
+                [] if given.starts_with(b",") || given.ends_with(b",") => {
+                    return Err(self.blame(given, super::functions::WRONG_ARGUMENT));
+                }
+                [] => self.check_stops(given)?,
+                rest if rest[0] == b' ' => {
+                    return Err(self.blame(given, super::functions::WRONG_ARGUMENT));
+                }
+                rest => {
+                    let rest = rest.to_vec();
+                    return Err(self.blame(&rest, super::functions::WRONG_ARGUMENT));
+                }
+            }
         }
         if self.buffer.is_empty() {
             return Ok(());
         }
         self.buffer.check(lo, hi)?;
         let old = super::Columns {
-            tabstop: self.num("tabstop"),
+            tabstop: self.stops(),
             list: false,
         };
-        if let Some(n) = given.filter(|&n| n > 0) {
-            self.set_number("tabstop", n)?;
+        if !matches!(given, b"" | b"0") {
+            // Measured: a number alone is for vartabstop if that has a value.
+            let mut rest = given;
+            match number(&mut rest)? {
+                Some(n) if rest.is_empty() && self.value("vartabstop").is_empty() => {
+                    self.set_number("tabstop", n)?;
+                }
+                _ => self.set_text_here("vartabstop", given.to_vec()),
+            }
         }
         let dot = self.buffer.dot;
         for row in lo..=hi {

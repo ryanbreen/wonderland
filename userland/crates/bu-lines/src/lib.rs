@@ -127,7 +127,8 @@ pub use buffer::{
 pub use buffers::{Jump, Trail};
 pub use builtin::{Nest, Shape};
 pub use calls::{Completing, Offer, Start};
-pub use columns::Columns;
+pub use classes::in_name;
+pub use columns::{Columns, Stops};
 pub use commands::{global_command, is_substitution, takes_text};
 pub use compare::{Before, Block, Mark as Compared};
 pub use endings::Ending;
@@ -156,7 +157,7 @@ pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
 use sources::names_in;
-pub use sources::{in_name, parts as parts_of_complete, Reader};
+pub use sources::{parts as parts_of_complete, Reader};
 use std::{
     borrow::Cow,
     cell::RefCell,

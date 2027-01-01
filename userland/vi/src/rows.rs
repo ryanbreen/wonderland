@@ -147,7 +147,7 @@ impl Rows {
             return false;
         }
         let tabs = line.iter().filter(|&&b| b == b'\t').count();
-        let wide = tabs.saturating_mul(self.columns.tabstop.max(2) - 1);
+        let wide = tabs.saturating_mul(self.columns.tabstop.widest().max(2) - 1);
         line.iter()
             .fold(true, |all, b| all & (is_plain(b) | (*b == b'\t')))
             && wide.saturating_add(line.len()) < self.width

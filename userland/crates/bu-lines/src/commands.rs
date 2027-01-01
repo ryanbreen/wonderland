@@ -45,7 +45,7 @@ fn suffix(s: &[u8]) -> Result<Option<u8>> {
 /// A line as ex prints it. Its tabs are blanks up to the next stop, control characters have
 /// their caret notation, and an empty line is one blank. With `list`, the characters of
 /// listchars stand for blanks and the end.
-fn printed(line: &[u8], tabstop: usize, list: Option<&ListChars>) -> Vec<u8> {
+fn printed(line: &[u8], tabstop: crate::Stops, list: Option<&ListChars>) -> Vec<u8> {
     let columns = Columns {
         tabstop,
         list: list.is_some_and(|list| list.tab.is_none()),
@@ -689,7 +689,7 @@ impl Editor {
     pub(crate) fn printed_row(&self, row: usize) -> Vec<u8> {
         let chars = ListChars::parse(self.value("listchars")).filter(|_| self.flag("list"));
         let text = self.buffer.line(row).unwrap_or_default();
-        printed(text, self.num("tabstop").max(1), chars.as_ref())
+        printed(text, self.stops(), chars.as_ref())
     }
     pub(crate) fn print(
         &mut self,
@@ -728,7 +728,7 @@ impl Editor {
                 .map_err(|_| WRITE)?;
             }
             if self.options.ex {
-                let tabstop = self.num("tabstop").max(1);
+                let tabstop = self.stops();
                 let line = printed(text, tabstop, chars.as_ref());
                 out.write_all(&seen(&line)).map_err(|_| WRITE)?
             } else if list {

@@ -1155,7 +1155,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<Option<Value>> {
         let columns = Columns {
-            tabstop: self.num("tabstop"),
+            tabstop: self.stops(),
             list: false,
         };
         Ok(Some(match name {
@@ -1271,7 +1271,11 @@ impl Editor {
                 }
                 place => number(place.map_or(0, |(_, col)| col + 1)),
             },
-            b"virtcol" => match self.place_named(&given[0])? {
+            b"virtcol" => match match &given[0] {
+                // Vim's reference manual: the end of the line of the cursor.
+                Text(name) if name == b"$" => Some((self.buffer.dot.max(1), usize::MAX)),
+                place => self.place_named(place)?,
+            } {
                 Some((row, col)) => {
                     let end = self.buffer.line(row).map_or(0, <[u8]>::len);
                     number(self.shown_column(row, col.min(end), columns) + 1)
@@ -1376,7 +1380,10 @@ impl Editor {
                 };
                 self.fold_function(name, row)?
             }
-            b"shiftwidth" => number(self.shift_width()),
+            b"shiftwidth" => {
+                let col = super::texts::number_at(given, 0, 0)?;
+                number(self.shift_stops().apart(col.max(0) as usize))
+            }
             b"nextnonblank" => {
                 let row = self.row_named(&given[0])?.max(1);
                 let mut rows = row..=self.buffer.len();
@@ -2016,7 +2023,7 @@ impl Editor {
                 let (row, col) = (self.buffer.dot.max(1), self.cursor);
                 let line = self.buffer.line(row).unwrap_or_default();
                 let columns = Columns {
-                    tabstop: self.num("tabstop"),
+                    tabstop: self.stops(),
                     list: false,
                 };
                 let items: [(&str, usize); 8] = [
@@ -2494,9 +2501,9 @@ impl Editor {
     /// getbufinfo(): what is known of the buffers, or of one.
     fn buffers_known(&mut self, which: Option<&Value>, out: &mut dyn Write) -> Result<Value> {
         let (listed, loaded) = (self.listed(), self.loaded());
-        let mut all: Vec<usize> = listed.iter().chain(&loaded).copied().collect();
+        let mut all: Vec<usize> = self.others.iter().map(|other| other.number).collect();
+        all.push(self.number);
         all.sort_unstable();
-        all.dedup();
         match which {
             Some(Value::Dict(wanted)) => {
                 let wanted = wanted.items.borrow();

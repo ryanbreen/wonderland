@@ -10,7 +10,7 @@ use bu_bytes::ByteSlice;
 use bu_lines::{
     comments::{numbered, After, End},
     settings::pairs,
-    RegisterShape,
+    RegisterShape, Stops,
 };
 use bu_screen::Key;
 
@@ -1189,26 +1189,22 @@ impl Visual {
     /// What a Tab adds at the cursor.
     fn tab(&self) -> Vec<u8> {
         let line = &self.line(self.pos.row)[..self.pos.col];
-        let step = self.tab_step(line);
+        let stops = self.tab_stops(line);
         let column = self.columns().width(line);
-        if step == self.editor.num("tabstop") && !self.editor.flag("expandtab") {
+        if stops == self.editor.stops() && !self.editor.flag("expandtab") {
             b"\t".to_vec()
         } else {
-            vec![b' '; step - column % step]
+            vec![b' '; stops.after(column) - column]
         }
     }
 
-    /// How far apart the places are that a Tab after this text goes to.
-    fn tab_step(&self, before: &[u8]) -> usize {
-        let soft = self.editor.num("softtabstop");
+    /// The places that a Tab after this text goes to.
+    fn tab_stops(&self, before: &[u8]) -> Stops {
         if self.editor.flag("smarttab") && before.iter().all(blank) {
-            self.editor.shift_width()
-        } else if soft > 0 {
-            soft
-        } else {
-            self.editor.num("tabstop")
+            return self.editor.shift_stops();
         }
-        .max(1)
+        let soft = self.editor.soft_stops();
+        soft.unwrap_or_else(|| self.editor.stops())
     }
 
     /// Without expandtab, use tabs for the blanks before the cursor.
@@ -1250,8 +1246,8 @@ impl Visual {
                 Some(open) => self.indent_after(self.line(open.row), false),
                 None => {
                     let width = self.columns().width(&line[..p.col]);
-                    let step = self.editor.shift_width();
-                    self.editor.gap(0, width.saturating_sub(1) / step * step)
+                    let steps = self.editor.shift_stops();
+                    self.editor.gap(0, steps.back(width.saturating_sub(1)))
                 }
             }
         };
@@ -1487,17 +1483,17 @@ impl Visual {
             }
         } else {
             let before = &line[..p.col];
-            let step = self.tab_step(before);
+            let places = self.tab_stops(before);
             let mut start = prev(line, p.col);
             let mut fill = 0;
             // A space that was typed goes alone.
             let typed = self.insertion.typed.last() == Some(&b' ');
-            let stops = self.editor.num("softtabstop") > 0 && !typed
+            let stops = self.editor.soft_stops().is_some() && !typed
                 || self.editor.flag("smarttab") && before.iter().all(blank);
             if stops && blank(&line[start]) {
                 // Back to the place before, which can be inside a tab.
                 let columns = self.columns();
-                let wanted = (columns.width(before) - 1) / step * step;
+                let wanted = places.back(columns.width(before) - 1);
                 while start > 0 && blank(&line[start - 1]) && columns.width(&line[..start]) > wanted
                 {
                     start -= 1;
@@ -1578,7 +1574,7 @@ impl Visual {
         let old = line.iter().take_while(|b| blank(b)).count();
         let columns = self.columns();
         let width = columns.width(&line[..old]);
-        let step = self.editor.shift_width();
+        let steps = self.editor.shift_stops();
         // "0" or "^" before Ctrl-D takes all of the indent.
         let mark = !right
             && p.col == old + 1
@@ -1586,9 +1582,9 @@ impl Visual {
             && self.insertion.typed.last() == Some(&line[old]);
         let kept = (mark && line[old] == b'^').then(|| line[..old].to_vec());
         let width = match right {
-            true => (width / step + 1) * step,
+            true => steps.after(width),
             false if mark || width == 0 => 0,
-            false => (width - 1) / step * step,
+            false => steps.back(width - 1),
         };
         let rest = old + usize::from(mark);
         let mut indent = self.editor.indent(line, width);
@@ -1657,7 +1653,7 @@ impl Visual {
         if text.len().saturating_mul(copies) > MOST_TEXT {
             return Err(TOO_LONG);
         }
-        let indents = self.indents() || self.editor.num("softtabstop") > 0;
+        let indents = self.indents() || self.editor.soft_stops().is_some();
         let wraps = self.editor.num("textwidth") + self.editor.num("wrapmargin") > 0;
         let plain = !indents && !wraps && !self.editor.flag("expandtab") && !self.insertion.replace;
         if copies > 0 && plain && turns.is_empty() && (!text.is_empty() || self.insertion.open) {

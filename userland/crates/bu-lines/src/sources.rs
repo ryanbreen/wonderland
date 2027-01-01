@@ -104,12 +104,6 @@ fn stored(name: &[u8]) -> Option<Vec<u8>> {
     fs::read(path).ok()
 }
 
-/// Whether a character can be in the name of a file in a text: Vim's reference manual,
-/// options.txt, isfname.
-pub fn in_name(b: &u8) -> bool {
-    b.is_ascii_alphanumeric() || b"/.-_+,#$%~=".contains(b) || !b.is_ascii()
-}
-
 /// The names in a folder that start with some text, in order. Those of folders end with a
 /// slash.
 pub(crate) fn names_in(folder: &[u8], start: &[u8], any_case: bool) -> Vec<Vec<u8>> {

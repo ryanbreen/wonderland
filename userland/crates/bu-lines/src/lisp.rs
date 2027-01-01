@@ -137,7 +137,7 @@ impl Editor {
     pub fn lisp_indent(&self, row: usize, from: usize, new: &[crate::Text]) -> usize {
         let words = settings::items(self.value("lispwords"));
         let columns = Columns {
-            tabstop: self.num("tabstop").max(1),
+            tabstop: self.stops(),
             list: false,
         };
         let line = |row: usize| match row.checked_sub(from).and_then(|at| new.get(at)) {

@@ -10,12 +10,12 @@ use crate::rows::Rows;
 use crate::status;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::colors::{Look, Part};
-use bu_lines::{coded, settings::FillChars, Columns, ListChars, Pattern};
+use bu_lines::{coded, settings::FillChars, Columns, ListChars, Pattern, Stops};
 use bu_screen::Key;
 use std::{borrow::Cow, cell::RefCell, cmp::Ordering};
 
 pub(crate) const PLAIN: Columns = Columns {
-    tabstop: 8,
+    tabstop: Stops::EIGHT,
     list: false,
 };
 
@@ -975,9 +975,8 @@ impl Visual {
     }
 
     pub(crate) fn columns(&self) -> Columns {
-        let tabstop = self.editor.num("tabstop");
         Columns {
-            tabstop: if tabstop == 0 { PLAIN.tabstop } else { tabstop },
+            tabstop: self.editor.stops(),
             // A tab that has characters of its own is as wide as without list.
             list: self.editor.flag("list") && self.list_chars().tab.is_none(),
         }

@@ -28,22 +28,22 @@ impl Editor {
         Ok(data)
     }
     pub fn indentation(&self, bytes: &[u8], right: bool) -> Vec<u8> {
-        let ts = self.num("tabstop").max(1);
-        let sw = self.shift_width();
+        let (tabs, steps) = (self.stops(), self.shift_stops());
         let mut width = 0;
         for &b in bytes {
             match b {
                 b' ' => width += 1,
-                b'\t' => width += ts - width % ts,
+                b'\t' => width = tabs.after(width),
                 _ => break,
             }
         }
         let round = self.flag("shiftround");
+        let last = width.saturating_sub(1);
         let n = match right {
-            true if round => (width / sw + 1) * sw,
-            true => width + sw,
-            false if round => width.saturating_sub(1) / sw * sw,
-            false => width.saturating_sub(sw),
+            true if round => steps.after(width),
+            true => width + steps.apart(width),
+            false if round => steps.back(last),
+            false => width.saturating_sub(steps.apart(last)),
         };
         self.indent(bytes, n)
     }
@@ -58,7 +58,7 @@ impl Editor {
     /// As many of the blanks that a line starts with as there is room for, and others after.
     pub fn copied_indent(&self, line: &[u8], width: usize) -> Vec<u8> {
         let columns = super::Columns {
-            tabstop: self.num("tabstop"),
+            tabstop: self.stops(),
             list: false,
         };
         let blanks = line
