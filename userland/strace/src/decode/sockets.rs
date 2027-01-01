@@ -49,14 +49,22 @@ pub fn message_flags(show: &mut Show<'_>, value: u64) {
 pub fn in_order(show: &mut Show<'_>, bytes: &[u8], name: impl FnOnce(&mut Show<'_>)) {
     show.named(|show| show.all_in_hex(bytes), |show| show.with_names(name));
 }
-fn four(show: &mut Show<'_>, address: Record<'_>, at: usize) {
+pub fn four(show: &mut Show<'_>, address: Record<'_>, at: usize) {
     let bytes: [u8; 4] = address.u32(at).to_ne_bytes();
     in_order(show, &bytes, |show| show.write(format_args!("inet_addr(\"{}\")", Ipv4Addr::from(bytes))));
 }
-fn sixteen(show: &mut Show<'_>, address: Record<'_>, at: usize, name: &str) -> Ipv6Addr {
+/// An address as inet_ntop(3) writes it: one that ends with an address of 4 bytes has that in its own form.
+pub fn written(bytes: [u8; 16]) -> String {
+    let address = Ipv6Addr::from(bytes);
+    if bytes[..12] == [0; 12] && bytes[12..14] != [0; 2] {
+        return format!("::{}", Ipv4Addr::from([bytes[12], bytes[13], bytes[14], bytes[15]]));
+    }
+    address.to_string()
+}
+pub fn sixteen(show: &mut Show<'_>, address: Record<'_>, at: usize, name: &str) -> Ipv6Addr {
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&[address.u64(at).to_ne_bytes(), address.u64(at + 8).to_ne_bytes()].concat());
-    let address = Ipv6Addr::from(bytes);
+    let address = written(bytes);
     match show.names {
         crate::options::Names::Abbreviated => show.write(format_args!("inet_pton(AF_INET6, \"{address}\", &{name})")),
         _ => {
@@ -65,9 +73,9 @@ fn sixteen(show: &mut Show<'_>, address: Record<'_>, at: usize, name: &str) -> I
             in_order(show, &bytes, |show| show.write(format_args!("inet_pton(AF_INET6, \"{address}\")")));
         }
     }
-    address
+    Ipv6Addr::from(bytes)
 }
-fn port(show: &mut Show<'_>, address: Record<'_>, at: usize) {
+pub fn port(show: &mut Show<'_>, address: Record<'_>, at: usize) {
     let port = address.u16(at);
     in_order(show, &port.to_ne_bytes(), |show| show.write(format_args!("htons({})", u16::from_be(port))));
 }
@@ -883,6 +891,9 @@ impl Show<'_> {
         const DONE: u16 = 3;
         const ERROR: u16 = 2;
         const ROUTE: u64 = 0;
+        const SOCKETS: u64 = 4;
+        const FIREWALL: u64 = 12;
+        const GENERIC: u64 = 16;
         let message = Record(bytes);
         let kind = message.u16(4);
         let body = &bytes[16..];
@@ -894,16 +905,27 @@ impl Show<'_> {
         self.number(u64::from(message.u32(0)));
         self.field("nlmsg_type");
         let is_route = protocol.0 == Some(ROUTE) && kind >= 16;
+        let is_generic = protocol.0 == Some(GENERIC) && kind >= 16;
+        let is_firewall = protocol.0 == Some(FIREWALL) && kind >= 16;
+        let is_socket = protocol.0 == Some(SOCKETS) && kind >= 16;
         let (kinds, unknown) = match protocol.0 {
             _ if kind < 16 => (NLMSG, "NLMSG_???"),
             Some(ROUTE) => (RTM, "RTM_???"),
-            Some(4) => (SOCK_DIAG, "SOCK_DIAG_???"),
+            Some(SOCKETS) => (SOCK_DIAG, "SOCK_DIAG_???"),
             Some(6) => (XFRM_MSG, "XFRM_MSG_???"),
             Some(9) => (AUDIT, "AUDIT_???"),
-            Some(16) => (&[("nlctrl", 16)][..], "GENERIC_FAMILY_???"),
             _ => (NLMSG, "NLMSG_???"),
         };
-        self.choice(kinds, u64::from(kind), unknown);
+        if is_generic {
+            match self.generic_family(kind) {
+                Some(name) => self.named(|show| show.hex(u64::from(kind)), |show| show.put(&name)),
+                None => self.unknown(u64::from(kind), "GENERIC_FAMILY_???"),
+            }
+        } else if is_firewall {
+            super::netlink::firewall_kind(self, kind);
+        } else {
+            self.choice(kinds, u64::from(kind), unknown);
+        }
         self.field("nlmsg_flags");
         const CAPPED: Set = &[("NLM_F_CAPPED", 0x100), ("NLM_F_ACK_TLVS", 0x200)];
         // What the upper flags say depends on what the message asks for.
@@ -912,6 +934,7 @@ impl Show<'_> {
             _ if matches!(protocol.0, Some(4 | 16)) && kind >= 16 => NLM_GET,
             // XFRM_MSG_GETSA and XFRM_MSG_GETPOLICY.
             18 | 21 if protocol.0 == Some(6) => NLM_GET,
+            _ if is_firewall => [NLM_NEW, NLM_DEL, NLM_GET, &[]][super::netlink::firewall_does(kind)],
             _ if !is_route => &[],
             _ => [NLM_NEW, NLM_DEL, NLM_GET, &[]][usize::from(kind & 3)],
         };
@@ -938,8 +961,15 @@ impl Show<'_> {
         self.put(", ");
         let content = Record(body);
         match kind {
-            DONE if body.len() >= 4 => self.signed(i64::from(content.i32(0))),
-            ERROR if body.len() >= 4 && depth < DEEPEST => {
+            DONE if body.len() == 4 => self.signed(i64::from(content.i32(0))),
+            ERROR if body.len() >= 20 && depth < DEEPEST => {
+                // The kernel says how long the message was, and may leave its content out.
+                let is_capped = flags & 0x100 != 0;
+                let length = if is_capped { 16 } else { (content.u32(4) as usize).clamp(16, body.len() - 4) };
+                let more = body.get(4 + length.next_multiple_of(4)..).filter(|more| !more.is_empty());
+                if more.is_some() {
+                    self.put("[");
+                }
                 self.put("{");
                 self.field("error");
                 let error = i64::from(content.i32(0));
@@ -953,15 +983,20 @@ impl Show<'_> {
                     ),
                     None => self.signed(error),
                 }
-                if body.len() >= 20 {
-                    self.field("msg");
-                    // The kernel says how long the message was, and may leave its content out.
-                    let length = (content.u32(4) as usize).clamp(16, body.len() - 4);
-                    self.netlink_message(&body[4..4 + length], protocol, depth + 1);
-                }
+                self.field("msg");
+                self.netlink_message(&body[4..4 + length], protocol, depth + 1);
                 self.put("}");
+                if let Some(more) = more {
+                    self.put(", ");
+                    super::netlink::error(self, more);
+                    self.put("]");
+                }
             }
-            _ if is_route && super::route::body(self, kind, body) => {}
+            _ if is_route && (super::route::body(self, kind, body) || super::netlink::route(self, kind, body)) => {}
+            _ if is_route => super::netlink::plain_body(self, body),
+            _ if is_socket => super::netlink::socket(self, kind, flags & 1 != 0, body),
+            _ if is_generic => super::netlink::generic(self, kind, body),
+            _ if is_firewall => super::netlink::firewall(self, body),
             _ => self.quoted_in_hex(body),
         }
         self.put("]");

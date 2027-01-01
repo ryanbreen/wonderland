@@ -323,6 +323,7 @@ impl History {
 
 /// Fit the main screen and the history of a pane to another size. The text of a wrapped line is laid out anew.
 pub fn resize(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize) {
+    let (cols, rows) = (cols.max(1), rows.max(1));
     let (old_cols, old_rows) = vt.size();
     if (cols, rows) == (old_cols, old_rows) { return; }
     history.drain(vt);
@@ -356,6 +357,7 @@ pub fn resize(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize)
 
 /// The same with the last row as what stays where it is: a higher screen shows more at its top, and a lower one loses rows there.
 pub fn resize_from_bottom(vt: &mut TermEmu, history: &mut History, cols: usize, rows: usize) {
+    let (cols, rows) = (cols.max(1), rows.max(1));
     let (old_cols, old_rows) = vt.size();
     if (cols, rows) == (old_cols, old_rows) { return; }
     history.drain(vt);
@@ -387,9 +389,9 @@ fn refit(vt: &mut TermEmu, screen: &[(Vec<Glyph>, bool)], (cols, rows): (usize, 
     let mut cells = Vec::with_capacity(cols * rows);
     for y in 0..rows {
         let (row, wrapped) = screen.get(y).map_or((&[][..], false), |(row, wrapped)| (&row[..], *wrapped));
-        cells.extend(row.iter().take(cols).map(|glyph| cell_of(vt, glyph)));
+        for glyph in row.iter().take(cols) { add_cell(vt, glyph, &mut cells); }
         cells.resize((y + 1) * cols, libvt::unwritten());
-        if wrapped { vt.continue_cell(&mut cells[(y + 1) * cols - 1]); }
+        if wrapped { vt.continue_last(&mut cells); }
     }
     vt.refit(cols, rows, cells, cursor);
 }
@@ -408,11 +410,11 @@ pub fn drop_below(vt: &mut TermEmu, history: &mut History) {
     refit(vt, &screen, (cols, rows), (x, y + count));
 }
 
-fn cell_of(vt: &mut TermEmu, glyph: &Glyph) -> Cell {
+fn add_cell(vt: &mut TermEmu, glyph: &Glyph, cells: &mut Vec<Cell>) {
     let Glyph { ch, marks, look, .. } = *glyph;
     let has = |bit: u16| look.attrs & bit != 0;
     let line = match look.attrs & cell::LINES { cell::DOUBLE => 2, cell::CURLY => 3, cell::DOTTED => 4, cell::DASHED => 5, _ => 0 };
-    vt.cell_of(&Drawn {
+    vt.add_cell(&Drawn {
         ch,
         fg: look.fg.ink(),
         bg: look.bg.ink(),
@@ -423,8 +425,8 @@ fn cell_of(vt: &mut TermEmu, glyph: &Glyph) -> Cell {
         blinks: has(cell::BLINK),
         inverse: has(cell::REVERSE),
         underline: look.attrs & cell::LINES != 0,
-        rare: Rare { marks, line_ink: look.line.ink(), line, overline: has(cell::OVERLINE), hidden: has(cell::HIDDEN), continues: false, link: look.link },
-    })
+        rare: Rare { marks, line_ink: look.line.ink(), line, overline: has(cell::OVERLINE), hidden: has(cell::HIDDEN), continues: false, link: look.link, ..Rare::default() },
+    }, cells);
 }
 
 type Rows = Vec<(Vec<Glyph>, bool)>;

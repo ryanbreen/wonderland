@@ -407,6 +407,8 @@ pub struct Session {
     pub untold: Vec<String>,
     pub buffer: Vec<u8>,
     /// The commands after a `sleep`, with their context.
+    /// The window that the command just run made or chose, if it did, for those after it. It can be none.
+    pub picked: Option<Option<Id>>,
     pub asleep: Option<(u64, VecDeque<(Context, String)>)>,
     /// The load averages, and when they were read.
     pub load: std::cell::RefCell<(Option<Instant>, String)>,

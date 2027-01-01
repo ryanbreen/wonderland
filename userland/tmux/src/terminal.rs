@@ -7,12 +7,12 @@ pub use bu_mux::terminal::*;
 const PARTS: &str = include_str!("capabilities.txt");
 
 /// What features stand for in an entry.
-const BY_FEATURE: [(&str, &str, &str); 24] = [
+const BY_FEATURE: [(&str, &str, &str); 25] = [
     ("", "Dsbp", "\x1b[?2004l"), ("", "Enbp", "\x1b[?2004h"), ("", "Dsfcs", "\x1b[?1004l"), ("", "Enfcs", "\x1b[?1004h"), ("", "tsl", "\x1b]0;"), ("", "fsl", "\x07"),
     ("ccolour", "Cr", "\x1b]112\x07"), ("ccolour", "Cs", "\x1b]12;%p1%s\x07"), ("clipboard", "Ms", "\x1b]52;%p1%s;%p2%s\x07"),
     ("cstyle", "Se", "\x1b[2 q"), ("cstyle", "Ss", "\x1b[%p1%d q"), ("hyperlinks", "Hls", "\x1b]8;%?%p1%l%tid=%p1%s%;;%p2%s\x1b\\"),
     ("margins", "Clmg", "\x1b[s"), ("margins", "Cmg", "\x1b[%i%p1%d;%p2%ds"), ("margins", "Dsmg", "\x1b[?69l"), ("margins", "Enmg", "\x1b[?69h"),
-    ("osc7", "Swd", "\x1b]7;"), ("overline", "Smol", "\x1b[53m"), ("rectfill", "Rect", ""), ("strikethrough", "smxx", "\x1b[9m"),
+    ("osc7", "Swd", "\x1b]7;"), ("overline", "Smol", "\x1b[53m"), ("rectfill", "Rect", ""), ("sixel", "Sxl", ""), ("strikethrough", "smxx", "\x1b[9m"),
     ("sync", "Sync", "\x1b[?2026%?%p1%{1}%-%tl%eh%;"), ("usstyle", "ol", "\x1b[59m"), ("usstyle", "Smulx", "\x1b[4:%p1%dm"), ("usstyle", "Setulc1", "\x1b[58:5:%p1%dm"),
 ];
 const BY_COLORS: [(&str, &str, &str); 5] = [
@@ -67,7 +67,7 @@ pub fn parts(terminal: &Terminal) -> (u32, String) {
         let feature = BY_FEATURE.iter().chain(&BY_COLORS).find(|(feature, known, _)| *known == name && (feature.is_empty() || told & named(feature) != 0));
         let functions = name.strip_prefix("kf").is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()));
         let off = functions && told & named("ignorefkeys") != 0;
-        let is_flag = matches!(name, "am" | "AX" | "bce" | "RGB" | "Tc" | "XT");
+        let is_flag = matches!(name, "am" | "AX" | "bce" | "RGB" | "Sxl" | "Tc" | "XT");
         let text = |bytes: &[u8]| format!("(string) {}", escaped(bytes));
         let value = match (own(name), &entry) {
             (Some(None), _) => None,
@@ -75,6 +75,7 @@ pub fn parts(terminal: &Terminal) -> (u32, String) {
             (Some(Some(value)), _) if matches!(name, "colors" | "U8") => Some(format!("(number) {}", value.parse().unwrap_or(0))),
             (Some(Some(value)), _) => Some(text(value.replace("\\E", "\x1b").as_bytes())),
             _ if name == "AX" && own("XT").flatten().is_some() => Some("(flag) true".to_owned()),
+            (None, _) if name == "Sxl" && feature.is_some() => Some("(flag) true".to_owned()),
             (None, _) if feature.is_some() => feature.map(|(.., value)| text(value.as_bytes())),
             (None, Some(Capability::Text(Some(value)))) if !off => Some(text(value)),
             (None, Some(Capability::Number(Some(value)))) => Some(format!("(number) {value}")),

@@ -371,6 +371,13 @@ impl Value {
             _ => false,
         }
     }
+    /// Whether a number can have been written. A whole one of up to 15 digits does not say.
+    fn is_written(&self) -> bool {
+        match self {
+            Self::Number(number) => number.abs() < 1e15 && number.trunc() == *number,
+            _ => self.digits().is_some(),
+        }
+    }
     /// The digits of a number: those that it was written with, or else the text of its double.
     fn exact(&self) -> Cow<'_, [u8]> {
         if let Some(digits) = self.digits() {
@@ -387,11 +394,19 @@ impl Value {
         }
         Cow::Owned(text)
     }
-    /// The one order of all values, which everything that compares or sorts goes by: null, false,
-    /// true, numbers, strings, arrays, and objects. Numbers go by their doubles, and those with
-    /// the same double by their digits, also if only one of them was written. So two values that
-    /// are equal to a third one are equal.
+    /// The one order of all values, which everything that sorts goes by: null, false, true,
+    /// numbers, strings, arrays, and objects. Numbers go by their doubles, and those with the same
+    /// double by their digits, also if only one of them was written. So two values that are equal
+    /// to a third one are equal.
     pub fn order(&self, other: &Self) -> Ordering {
+        self.ordered(other, true)
+    }
+    /// The order of two values for an operator: the same, but a calculated number equals each
+    /// written one that has its double.
+    pub fn against(&self, other: &Self) -> Ordering {
+        self.ordered(other, false)
+    }
+    fn ordered(&self, other: &Self, all: bool) -> Ordering {
         if let (Self::Number(a), Self::Number(b)) = (self, other) {
             return number::order(*a, *b);
         }
@@ -402,14 +417,16 @@ impl Value {
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             (Self::Array(a), Self::Array(b)) => {
                 let (a, b) = (a.as_slice(), b.as_slice());
-                let pairs = a.iter().zip(b).map(|(a, b)| a.order(b));
+                let pairs = a.iter().zip(b).map(|(a, b)| a.ordered(b, all));
                 let unequal = pairs.into_iter().find(|order| order.is_ne());
                 unequal.unwrap_or_else(|| a.len().cmp(&b.len()))
             }
-            (Self::Object(a), Self::Object(b)) => a.order(b),
+            (Self::Object(a), Self::Object(b)) => a.order(b, |a, b| a.ordered(b, all)),
             _ => match (self.number(), other.number()) {
                 (Some(a), Some(b)) => match number::order(a, b) {
-                    Ordering::Equal => number::order_digits(&self.exact(), &other.exact()),
+                    Ordering::Equal if all || self.is_written() && other.is_written() => {
+                        number::order_digits(&self.exact(), &other.exact())
+                    }
                     unequal => unequal,
                 },
                 _ => self.kind().cmp(&other.kind()),
@@ -429,7 +446,7 @@ impl PartialEq for Value {
             (Self::Array(a), Self::Array(b)) => a.as_slice() == b.as_slice(),
             (Self::Object(a), Self::Object(b)) => a == b,
             _ => match (self.number(), other.number()) {
-                (Some(a), Some(b)) => a == b && self.order(other).is_eq(),
+                (Some(a), Some(b)) => a == b && self.against(other).is_eq(),
                 _ => self.order(other).is_eq(),
             },
         }
@@ -458,6 +475,9 @@ fn there_is_one_order() {
     }
     assert!(Value::from(0.5) == written("0.50"));
     assert!(Value::from(0.5).order(&written("0.50000000000000001")).is_lt());
-    assert!(Value::from(9007199254740996.0) != written("9007199254740997"));
+    // An operator takes a calculated number for each one that is written near it.
+    let (made, long) = (Value::from(9007199254740996.0), written("9007199254740997"));
+    assert!(made == long && made.against(&long).is_eq() && made.order(&long).is_lt());
+    assert!(written("9007199254740996") != long);
     assert!(Value::from(f64::INFINITY).order(&written("1E+999999999")).is_gt());
 }

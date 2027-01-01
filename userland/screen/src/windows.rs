@@ -193,6 +193,7 @@ impl Session {
         window.used = self.counted();
         self.windows.insert(id, window);
         if new.log || defaults.log { self.start_log(id); }
+        self.picked = Some(Some(id));
         if let Some(display) = context.display { if context.unseen { self.redraw_all(); } else { self.show_window(display, Some(id)); } } else if self.parted.is_none_or(|parted| !self.windows.contains_key(&parted)) { self.current = Some(id); }
         if let Some(message) = failed {
             // Such a window goes by itself, after its reason was there to read.
