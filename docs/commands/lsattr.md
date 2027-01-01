@@ -4,7 +4,7 @@
 
 List files' inode flags.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [9 test cases](../../userland/lsattr/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [8 test cases](../../userland/lsattr/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
