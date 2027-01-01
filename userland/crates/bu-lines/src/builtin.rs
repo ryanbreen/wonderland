@@ -8,7 +8,7 @@ use super::{
     files::expanded,
     folders::Folder,
     functions::{FEW, MANY, UNKNOWN},
-    known::{has, is_known, known},
+    known::{has, is_known, known, Reach},
     locks::Changes,
     maps::WindowCommand,
     more,
@@ -156,7 +156,7 @@ impl Editor {
     /// The same for one that was found before.
     pub(crate) fn builtin_known(
         &mut self,
-        &(name, least, most, kinds, changes): &'static super::known::Known,
+        &(name, least, most, kinds, changes, reach): &'static super::known::Known,
         given: Vec<Value>,
         out: &mut dyn Write,
     ) -> Result<Value> {
@@ -168,8 +168,8 @@ impl Editor {
             return Err(self.blame(name, MANY));
         }
         self.may(changes)?;
-        if self.sandboxes > 0 {
-            self.trusts_function(name)?;
+        if reach == Reach::Beyond {
+            self.trusted()?;
         }
         super::known::check(name, kinds, &given).map_err(|error| self.blame_call(name, error))?;
         let by_pattern = name == b"split" && texts::splits_by_pattern(&given)?;
@@ -182,6 +182,16 @@ impl Editor {
             Self::on_values,
             Self::on_patterns,
             Self::on_windowing,
+            Self::on_lists,
+            Self::on_signs,
+            Self::on_popups,
+            Self::on_events,
+            Self::on_tag_stack,
+            Self::on_further,
+            Self::on_listeners,
+            Self::on_properties,
+            Self::on_spelling,
+            Self::on_comparing,
             Self::on_editing,
             Self::on_text,
             Self::on_files,
@@ -193,6 +203,9 @@ impl Editor {
             Self::on_assertions,
             Self::on_digraphs,
             Self::on_timing,
+            Self::on_jobs,
+            Self::on_terminals,
+            Self::on_prompts,
             Self::on_completing,
         ] {
             let done = run(self, name, &given, out);
@@ -369,12 +382,27 @@ impl Editor {
             b"silent".to_vec()
         };
         let list = matches!(given[0], Value::List(_));
-        let text = lines_in(&given[0])?.join(&b'\n');
+        // Measured: under :silent! only the answer has what is wrong in there.
+        let deaf = self.muted.is_some_and(|tries| self.trying <= tries);
+        let passes = |error| {
+            let ends = [
+                THROWN,
+                super::REFUSED,
+                super::interrupt::INTERRUPTED,
+                super::memory::FULL,
+            ];
+            deaf && !ends.contains(&error)
+        };
+        let text = match lines_in(&given[0]) {
+            Err(error) if list && passes(error) => return Ok(Vec::new()),
+            lines => lines?.join(&b'\n'),
+        };
         self.say_pending(out)?;
         let mut said = Vec::new();
         let mut nobody = io::empty();
         let note = self.take_note();
-        let muted = self.muted;
+        let (muted, unheard) = (self.muted, self.unheard);
+        self.unheard = how == b"silent!";
         if how == b"silent!" {
             self.muted = Some(self.trying);
         }
@@ -392,6 +420,7 @@ impl Editor {
             Err(error) if self.trying == 0 && error != THROWN && self.muted.is_none() => {
                 self.report(error, &mut said)
             }
+            Err(error) if passes(error) => self.pass_over(error, &mut said),
             result => result,
         };
         let _ = self.say_pending(&mut said);
@@ -401,6 +430,7 @@ impl Editor {
             said.extend(told);
         }
         (self.muted, self.note, self.capturing) = (muted, note, captures);
+        self.unheard = unheard;
         let goes_on = std::mem::replace(&mut self.echoes_on, echoes_on) == Some(true);
         self.redirect = redirect;
         if how != b"silent!" || result == Err(THROWN) {
@@ -1097,7 +1127,7 @@ impl Editor {
         self.went = None;
     }
     /// Change the text, and leave the cursor in its line.
-    fn change(&mut self, at: usize, remove: usize, lines: Vec<Line>) -> Result<()> {
+    pub(crate) fn change(&mut self, at: usize, remove: usize, lines: Vec<Line>) -> Result<()> {
         self.modifiable()?;
         let (dot, col) = (self.buffer.dot.max(1), self.cursor);
         let id = self.buffer.line_id(dot);
@@ -1211,10 +1241,9 @@ impl Editor {
             b"line" => {
                 if given.len() > 1 {
                     let id = given[1].number()?;
-                    let there = self
-                        .windows_now(out)?
-                        .into_iter()
-                        .find(|window| window.id as i64 == id);
+                    let all = self.windows_now(out)?;
+                    let all = all.iter().chain(&self.popup_shapes);
+                    let there = all.clone().find(|window| window.id as i64 == id);
                     let Some(window) = there else {
                         return Ok(Some(Number(0)));
                     };
@@ -1241,8 +1270,8 @@ impl Editor {
             },
             b"virtcol" => match self.place_named(&given[0])? {
                 Some((row, col)) => {
-                    let line = self.buffer.line(row).unwrap_or_default();
-                    number(columns.column(line, col.min(line.len())) + 1)
+                    let end = self.buffer.line(row).map_or(0, <[u8]>::len);
+                    number(self.shown_column(row, col.min(end), columns) + 1)
                 }
                 None => Number(0),
             },
@@ -1782,6 +1811,8 @@ impl Editor {
     /// Ask the screen where the windows are.
     pub(crate) fn windows_now(&mut self, out: &mut dyn Write) -> Result<Vec<Shape>> {
         self.shapes.clear();
+        self.popup_shapes.clear();
+        self.placed.clear();
         let went = self.went;
         if self.ask && self.aside.is_none() && self.typist.is_some() {
             self.window_command(WindowCommand::Describe, out)?;
@@ -1801,6 +1832,7 @@ impl Editor {
                 bottom: rows,
                 lines: rows,
                 place: (self.buffer.dot.max(1), self.cursor),
+                arguments: self.argument_at(),
                 ..Default::default()
             });
         }
@@ -1826,6 +1858,7 @@ impl Editor {
                     Some(number) => Value::from(number),
                     None if number_at(given, 1, 0)? != 0 => {
                         self.may(Changes::Outside)?;
+                        self.trusted()?;
                         self.add_buffer(&what.text()?)?;
                         number(self.last_number)
                     }
@@ -1893,6 +1926,7 @@ impl Editor {
                             .find(|shape| shape.last)
                             .map_or(0, |shape| shape.number),
                     ),
+                    b"" if self.in_popup() => Number(0),
                     b"" => number(
                         here.clone()
                             .find(|shape| shape.current)
@@ -1919,17 +1953,21 @@ impl Editor {
                         numbers(&here.iter().map(|shape| shape.file).collect::<Vec<_>>())
                     }
                     _ if text_at(given, 1)? == b"$" => number(here.len()),
-                    _ => number(
-                        here.iter()
-                            .find(|shape| shape.current || shape.waits)
-                            .map_or(0, |shape| shape.number),
-                    ),
+                    _ => {
+                        let last = text_at(given, 1)? == b"#";
+                        let is = |shape: &&&Shape| match last {
+                            true => shape.last && here.len() > 1,
+                            false => shape.current || shape.waits,
+                        };
+                        number(here.iter().find(is).map_or(0, |shape| shape.number))
+                    }
                 }
             }
             b"win_getid" => {
                 let all = self.windows_now(out)?;
                 let current = |shape: &&Shape| shape.current;
                 let found = match given.first() {
+                    None if self.in_popup() => return Ok(Some(number(self.window_id))),
                     None => all.iter().find(current),
                     Some(at) => {
                         let (at, page) = (at.number()?, number_at(given, 1, page as i64)?);
@@ -1979,7 +2017,7 @@ impl Editor {
                     ("coladd", 0),
                     ("curswant", columns.column(line, col.min(line.len()))),
                     ("topline", shape.top),
-                    ("topfill", 0),
+                    ("topfill", shape.fill),
                     ("leftcol", shape.left),
                     ("skipcol", 0),
                 ];
@@ -1999,7 +2037,8 @@ impl Editor {
                 let (row, col) = (part("lnum")?, part("col")?);
                 self.stand_at(row.unwrap_or(self.buffer.dot), col.unwrap_or(self.cursor));
                 if let Some(top) = part("topline")? {
-                    self.view = Some((top.max(1), part("leftcol")?.unwrap_or(0)));
+                    let (fill, left) = (part("topfill")?, part("leftcol")?);
+                    self.view = Some((top.max(1), fill.unwrap_or(0), left.unwrap_or(0)));
                 }
                 Number(0)
             }
@@ -2079,23 +2118,43 @@ impl Editor {
                 Number(0)
             }
             b"argc" => match number_at(given, 0, -1)? {
-                n @ (i64::MIN..=-2 | 1..)
-                    if self
-                        .windows_now(out)?
-                        .iter()
-                        .all(|shape| shape.id as i64 != n) =>
-                {
-                    Number(-1)
-                }
-                _ => number(self.arguments.len()),
+                0 => number(self.arguments.len()),
+                -1 => number(self.names_of_list(0).len()),
+                _ => match self.window_named(&given[0], out)? {
+                    Some(shape) => number(self.names_of_list(shape.arguments.0).len()),
+                    None => Number(-1),
+                },
             },
+            b"arglistid" => {
+                let page = number_at(given, 1, 0)?;
+                let shape = match given.first() {
+                    None => return Ok(Some(number(self.argument_list()))),
+                    Some(window) if page == 0 => self.window_named(window, out)?,
+                    Some(window) => self.window_on(page, window, out)?,
+                };
+                shape.map_or(Number(-1), |shape| number(shape.arguments.0))
+            }
             b"argidx" => number(self.index),
             b"argv" => match given.first() {
                 None => texts_of(self.arguments.clone()),
                 Some(at) => {
-                    let at = usize::try_from(at.number()?).ok();
-                    let name = at.and_then(|at| self.arguments.get(at)).cloned();
-                    Text(name.unwrap_or_default())
+                    let list = match given.get(1) {
+                        None => Some(self.argument_list()),
+                        Some(window) if window.number()? == -1 => Some(0),
+                        Some(window) => {
+                            let shape = self.window_named(window, out)?;
+                            shape.map(|shape| shape.arguments.0)
+                        }
+                    };
+                    let names = list.map_or(&[][..], |list| self.names_of_list(list));
+                    match (at.number()?, given.get(1)) {
+                        (-1, Some(_)) => texts_of(names.to_vec()),
+                        (at, _) => {
+                            let at = usize::try_from(at).ok();
+                            let name = at.and_then(|at| names.get(at)).cloned();
+                            Text(name.unwrap_or_default())
+                        }
+                    }
                 }
             },
             _ => return Ok(None),
@@ -2121,7 +2180,13 @@ impl Editor {
             0 => self.tab.max(1),
             page => usize::try_from(page).unwrap_or(0),
         };
-        let all = self.windows_now(out)?;
+        let mut all = self.windows_now(out)?;
+        if wanted >= FIRST_WINDOW as i64 || wanted == 0 && self.in_popup() {
+            all.extend(self.popup_shapes.iter().cloned());
+        }
+        if wanted == 0 && self.in_popup() {
+            return Ok(all.into_iter().find(|shape| shape.id == self.window_id));
+        }
         Ok(all.into_iter().find(|shape| match wanted {
             0 => shape.page == page && (shape.current || shape.waits),
             1000.. => shape.id as i64 == wanted,
@@ -2155,7 +2220,14 @@ impl Editor {
             }
             b"mode" => {
                 let whole = number_at(given, 0, 0)? != 0;
-                let mode = match (self.mode, whole) {
+                // A terminal can have come, or have ended, since the last key.
+                let own = match (self.mode, self.phase()) {
+                    ("n" | "nt" | "t", Some(super::Phase::Runs)) => "t",
+                    ("n" | "nt" | "t", Some(super::Phase::Rests)) => "nt",
+                    ("nt" | "t", _) => "n",
+                    (mode, _) => mode,
+                };
+                let mode = match (own, whole) {
                     ("", _) => "c",
                     // One letter says the most of it.
                     (mode, false) => &mode[..1],
@@ -2293,6 +2365,7 @@ impl Editor {
                     _ => {
                         let key = asker.key(number_at(given, 0, -1)? == -1);
                         self.answers.extend_from_slice(&key);
+                        self.key_signs = signs_of(&key);
                         key_value(name, key)
                     }
                 };
@@ -2335,7 +2408,10 @@ impl Editor {
                 return Ok(None);
             }
             return Ok(match self.key_ahead() {
-                Coming::Key(key) => Some(key_value(name, key)),
+                Coming::Key(key) => {
+                    self.key_signs = signs_of(&key);
+                    Some(key_value(name, key))
+                }
                 Coming::End => Some(key_value(name, vec![27])),
                 _ => None,
             });
@@ -2411,11 +2487,12 @@ impl Editor {
             None => {}
         }
         let shapes = self.windows_now(out)?;
+        let shown = self.popup_shapes.clone();
         let mut known: Vec<Value> = Vec::new();
         for file in all {
             let windows: Vec<_> = shapes.iter().filter(|shape| shape.file == file).collect();
             let name = self.name_of(file).unwrap_or_default().to_vec();
-            let name = if name.is_empty() {
+            let name = if name.is_empty() || self.phase_of(file).is_some() {
                 name
             } else {
                 super::absolute(&name)
@@ -2437,13 +2514,24 @@ impl Editor {
             put("listed", listed.contains(&file).into());
             put("loaded", loads.into());
             put("changed", self.is_unsaved(file).into());
-            put("changedtick", Number(self.change_tick_of(file).unwrap_or(0)));
-            put("hidden", (loads && windows.is_empty()).into());
-            put("linecount", number(count));
+            put(
+                "changedtick",
+                Number(self.change_tick_of(file).unwrap_or(0)),
+            );
+            let popups: Vec<_> = shown.iter().filter(|shape| shape.file == file).collect();
+            put(
+                "hidden",
+                (loads && windows.is_empty() && popups.is_empty()).into(),
+            );
+            put("linecount", number(count.max(1)));
             put("lnum", number(row));
             put(
                 "windows",
                 numbers(&windows.iter().map(|shape| shape.id).collect::<Vec<_>>()),
+            );
+            put(
+                "popups",
+                numbers(&popups.iter().map(|shape| shape.id).collect::<Vec<_>>()),
             );
             put("variables", Value::Dict(self.scope_of(b'b', file)));
             known.push(items.into());
@@ -2637,6 +2725,8 @@ pub struct Shape {
     /// The first line and the last one that it shows, its first column, and how many lines
     /// its text has.
     pub top: usize,
+    /// How many rows for missing lines are on top of the first line.
+    pub fill: usize,
     pub bottom: usize,
     pub left: usize,
     /// The columns or the rows of its first line that are above it.
@@ -2648,11 +2738,20 @@ pub struct Shape {
     /// Where it is on the screen, from 0, and how many columns are left of its text.
     pub corner: (usize, usize),
     pub margin: usize,
+    /// The number of its argument list, and which file of it this is.
+    pub arguments: (usize, usize),
     /// The folders of the window and of its page.
     pub folder: Folder,
     pub page_folder: Folder,
 }
 /// A key as getchar() or getcharstr() has it.
+/// Which keys were held with a key: Vim's reference manual, getcharmod().
+fn signs_of(key: &[u8]) -> i64 {
+    match key {
+        [0x80, 0xfc, signs, ..] => (*signs).into(),
+        _ => 0,
+    }
+}
 fn key_value(name: &[u8], key: Vec<u8>) -> Value {
     let plain = std::str::from_utf8(&key).ok().and_then(|key| {
         let mut all = key.chars();

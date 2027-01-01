@@ -17,7 +17,7 @@ impl Columns {
             _ if coded(unit).is_some() => 4,
             Unit::Scalar('\t') if !self.list => self.tabstop - col % self.tabstop,
             Unit::Scalar(c) if c.is_ascii_control() => 2,
-            Unit::Scalar(c) => bu_locale::wcwidth(c).max(0) as usize,
+            Unit::Scalar(c) => crate::width_of(c).max(0) as usize,
             Unit::Invalid(_) => 4,
         }
     }

@@ -3,13 +3,20 @@
 #![forbid(unsafe_code)]
 mod again;
 mod ahead;
+mod beside;
+mod beyond;
 mod cindent;
+mod compare;
 mod complete;
 mod console;
 mod count;
+#[cfg(test)]
+mod crash;
 mod digraph;
 mod display;
 mod edit;
+#[cfg(test)]
+mod fold_tests;
 mod format;
 mod insert;
 mod layout;
@@ -19,24 +26,28 @@ mod mouse;
 mod nesting;
 mod notice;
 mod object;
+#[cfg(test)]
+mod odd_tests;
 mod operate;
 mod pager;
 mod paint;
 mod pairs;
 mod places;
+mod popups;
 mod prompt;
+mod prompt_text;
+#[cfg(test)]
+mod random;
+#[cfg(test)]
+mod random_calls;
 mod reindent;
 mod rows;
 mod scripted;
 mod select;
+mod spelling;
 mod status;
 mod styles;
-#[cfg(test)]
-mod crash;
-#[cfg(test)]
-mod fold_tests;
-#[cfg(test)]
-mod random;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod typing;
@@ -54,7 +65,9 @@ use pager::{After, Pager};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, IsTerminal, Read, Write},
+    os::fd::AsFd,
     os::unix::ffi::OsStrExt,
+    path::Path,
     process::ExitCode,
     rc::Rc,
     time::{Duration, Instant},
@@ -77,6 +90,8 @@ view starts read-only. Use :w! for an explicit write.
                (vi, view)
   -O[N]        the same, side by side (vi, view)
   -p[N]        the same, each on a tab page (vi, view)
+  -d           compare the files, each in its own window beside the others, or with -o one
+               above the other (vi, view)
   -c COMMAND   run COMMAND once the first file is open
   +COMMAND     the same; +LINE goes to that line
   --cmd COMMAND
@@ -86,6 +101,8 @@ view starts read-only. Use :w! for an explicit write.
   -S FILE      run the commands in FILE once the first file is open
   -r, -L       recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
+  -q [FILE]    read the errors in FILE, or in the file that the option errorfile names, and
+               go to the first one
   -e, -E       start in ex, where -s suppresses prompts and notices (vi, view)
   -i FILE      keep histories, registers, and marks for the next session in FILE and not
                in ~/.viminfo, or with NONE not at all
@@ -118,6 +135,7 @@ macro_rules! options {
     ($s:expr, $($more:tt)*) => {
         &[
             Spec::short_only("readonly", 'R'),
+            Spec::short_only("compare", 'd'),
             $s,
             Spec::short_value("scriptout", 'W'),
             Spec::short_value("startup", 'u'),
@@ -152,6 +170,7 @@ macro_rules! options {
             Spec::short_only("recover", 'r'),
             Spec::short_only("recover", 'L'),
             Spec::new("tag", Some('t'), Arg::Required),
+            Spec::short_value("errors", 'q'),
             Spec::new("help", Some('h'), Arg::Flag),
             Spec::short_only("help", '?'),
             Spec::new("version", None, Arg::Flag),
@@ -189,7 +208,7 @@ fn has_line_mode(args: &[OsString]) -> bool {
                 b'e' | b'E' => return true,
                 b's' => return false,
                 b'o' | b'O' | b'p' => break,
-                b'W' | b'u' | b'U' | b'c' | b'S' | b'w' | b't' | b'i' => {
+                b'W' | b'u' | b'U' | b'c' | b'S' | b'w' | b't' | b'i' | b'q' => {
                     if at + 1 == letters.len() {
                         args.next();
                     }
@@ -259,10 +278,16 @@ pub fn run_with_args(
     let mut keys = Vec::new();
     let mut record = None;
     let table = if line_mode { EX_OPTIONS } else { VI_OPTIONS };
+    // Without a word after it, -q is about the file that an option names.
+    let default = [&args[..], &[OsString::new()]].concat();
     let (options, files) = match words(table, &args) {
         Ok(words) => words,
-        Err(err) => return diag.usage_os(&err, 1),
+        Err(err) => match words(table, &default) {
+            Ok(words) if words.0.last().is_some_and(|last| last.name == "errors") => words,
+            _ => return diag.usage_os(&err, 1),
+        },
     };
+    let mut files: Vec<OsString> = files.into_iter().map(OsStr::to_owned).collect();
     let mut opts = Options {
         version,
         ex: true,
@@ -272,7 +297,9 @@ pub fn run_with_args(
     let mut initial = Vec::new();
     let mut settings = Vec::new();
     let mut windows = None;
+    let mut compares = false;
     let mut kept = None;
+    let mut errors = None;
     for opt in options {
         // A script file name must be its own argument, and a session records
         // to one script output: vim refuses the second before opening it.
@@ -309,12 +336,13 @@ pub fn run_with_args(
                     "[-s SCRIPT] [-o[N]|-O[N]|-p[N]] "
                 };
                 return diag.help(
-                    &format!("Usage: {name} [-bemMnNrRZ] {flags}[--clean] [--cmd COMMAND] [-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...|-]\n{HELP}"),
+                    &format!("Usage: {name} [-bemMnNrRZ] {flags}[--clean] [--cmd COMMAND] [-c COMMAND] [-t TAG|-q [FILE]] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...|-]\n{HELP}"),
                     0,
                 );
             }
             "version" => return diag.version(version, 0),
             "readonly" => opts.readonly = true,
+            "compare" => compares = true,
             "binary" => settings.push("set binary"),
             "unwritten" => settings.push("set nowrite"),
             "unchanged" => settings.push("set nowrite nomodifiable"),
@@ -395,13 +423,31 @@ pub fn run_with_args(
             }
             "visual" => visual = true,
             "recover" => recover = true,
+            "errors" => errors = opt.value,
             "tag" if tag.is_none() => tag = opt.value,
             "tag" => return diag.error("Only one -t tag is allowed", 1),
             _ => unreachable!(),
         }
     }
 
-    if let Some(file) = files.first().filter(|_| input) {
+    if compares {
+        // Vim's reference manual, start-vimdiff: a folder has a file with the name of the first.
+        let name = files.first().and_then(|file| Path::new(file).file_name());
+        if let Some(name) = name.map(OsStr::to_owned) {
+            for file in files
+                .iter_mut()
+                .skip(1)
+                .filter(|file| Path::new(file).is_dir())
+            {
+                *file = Path::new(file).join(&name).into();
+            }
+        }
+    }
+    if let Some(file) = files.first().filter(|_| input || errors.is_some()) {
+        if errors.is_some() {
+            let reason = [b"too many files with -q: \"", file.as_bytes(), b"\""].concat();
+            return diag.usage_os(OsStr::from_bytes(&reason), 1);
+        }
         return too_many(&diag, file);
     }
     if ttyfail && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
@@ -445,8 +491,30 @@ pub fn run_with_args(
     if !list && tag.is_none() {
         known(&mut editor);
     }
+    // The startup files see how large the screen is.
+    let size = match visual {
+        true => bu_sys::terminal::window_size(std::os::fd::AsFd::as_fd(&io::stdout())).ok(),
+        false => None,
+    };
+    let size = size.map(|size| (usize::from(size.ws_row), usize::from(size.ws_col)));
+    let size = size.filter(|&(rows, cols)| rows > 0 && cols > 0);
+    if let Some((rows, cols)) = size {
+        editor.set_screen(rows);
+        editor.cols = Some(cols);
+    }
+    if compares {
+        editor.is_to_compare(true);
+    }
     if let Err(e) = editor.initialize(visual, &mut io::stdout()) {
         return diag.error(e, 1);
+    }
+    if compares {
+        editor.is_to_compare(false);
+        let how = match editor.compares_across() {
+            true => Opening::Columns,
+            false => Opening::Rows,
+        };
+        windows = windows.or(Some((how, None)));
     }
     for setting in settings {
         if let Err(e) = editor.command(setting.as_bytes(), &mut io::empty(), &mut io::sink()) {
@@ -462,6 +530,17 @@ pub fn run_with_args(
     }
     if editor.done() {
         return editor.exit.unwrap_or(0).into();
+    }
+    if let Some(file) = errors {
+        let mut said = Vec::new();
+        if let Err(e) = editor.first_errors(file.as_bytes(), &mut said) {
+            if !silent {
+                said.extend([&editor.explain(e)[..], b"\n"].concat());
+                let _ = io::stdout().write_all(&said);
+            }
+            return ExitCode::from(3);
+        }
+        initial.insert(0, b"cc".to_vec());
     }
     editor.opens_nothing = files.is_empty() && tag.is_none();
     if !silent {
@@ -542,9 +621,14 @@ pub fn run_with_args(
     }
     let placed = tag.is_some() || editor.went.is_some();
     let mut vi = Visual::new(editor);
+    if let Some(size) = size {
+        vi.screen = size;
+        vi.fit();
+    }
     let mut note = vi.editor.take_note();
     if let Some((how, count)) = windows {
-        let files: Vec<_> = files.iter().map(|s| s.as_bytes().to_vec()).collect();
+        // A command of a startup file can have gone to another folder.
+        let files = vi.editor.argument_names().to_vec();
         let opened = vi.open_windows(how, count, &files);
         if vi.editor.aborted {
             return console.end(bu_lines::REFUSED).unwrap_or(ExitCode::FAILURE);
@@ -553,6 +637,9 @@ pub fn run_with_args(
             note = String::from_utf8_lossy(&vi.editor.explain(e)).into();
         } else if !matches!(how, Opening::Pages) && !vi.message.is_empty() {
             note = String::from_utf8_lossy(&vi.message).into();
+        }
+        if compares {
+            vi.compare_all();
         }
     }
     vi.editor.note_down(note.as_bytes());
@@ -671,7 +758,7 @@ fn stop(vi: &mut Visual, console: &Console) -> io::Result<()> {
     vi.look_around(&mut said);
     if !said.is_empty() {
         let rows = console.parts()?.tty.size().0;
-        vi.print(&said, rows);
+        vi.print(&since_redraw(said), rows);
     }
     Ok(())
 }
@@ -692,6 +779,43 @@ fn since_redraw(mut text: Vec<u8>) -> Vec<u8> {
     text
 }
 
+/// Wait for a key, while programs that run beside the editor can say something. `news` is set
+/// where one of them did.
+fn wait_with_jobs(
+    console: &Console,
+    parts: &mut console::Parts,
+    vi: &mut Visual,
+    time: Duration,
+    news: &mut bool,
+) -> io::Result<Input> {
+    let start = Instant::now();
+    let stdin = io::stdin();
+    let mut keys = bu_sys::isatty(AsFd::as_fd(&stdin)).then(|| AsFd::as_fd(&stdin));
+    let mut typed = false;
+    loop {
+        let input = console.input(parts, Duration::ZERO, vi.key_patience())?;
+        if input != Input::Timeout {
+            return Ok(input);
+        }
+        if typed {
+            // There is something about this terminal that nobody can wait for.
+            keys = None;
+        }
+        *news = vi.editor.has_job_news();
+        let left = time.saturating_sub(start.elapsed());
+        if *news || left.is_zero() {
+            return Ok(input);
+        }
+        // Keys that cannot be waited for with the others are looked for often.
+        let left = if keys.is_some() {
+            left
+        } else {
+            left.min(Duration::from_millis(10))
+        };
+        typed = !vi.editor.wait_for_jobs(left, keys);
+    }
+}
+
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
@@ -701,6 +825,8 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     // Where the cursor was drawn, if nothing but a timer had its turn since.
     let mut waited = None;
     let mut at = (0, 0);
+    // When the copy went to the disk last.
+    let mut copied = Instant::now();
     vi.line_mode = false;
     vi.editor.keep_copy(0);
     while !vi.editor.done() && !vi.line_mode {
@@ -712,7 +838,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         // What the commands of the command line said.
         let unseen = std::mem::take(&mut vi.unseen);
         if !unseen.is_empty() {
-            vi.print(&unseen, parts.tty.size().0);
+            vi.print(&since_redraw(unseen), parts.tty.size().0);
         }
         // With more keys to come, a few screens a second are enough.
         let recent = drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR);
@@ -755,7 +881,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             if before != (rows, cols) && before.0 > 0 && vi.editor.awaits("VimResized") {
                 let mut said = Vec::new();
                 vi.fire("VimResized", &mut said);
-                vi.print(&said, rows);
+                vi.print(&since_redraw(said), rows);
                 (lines, row, col) = vi.frame(rows, cols);
             }
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {
@@ -795,25 +921,46 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             })?;
         }
         let mut patience = vi.patience();
-        if parts.screen.is_some() && !parts.decoder.in_paste() {
-            if let Some(due) = vi.due() {
-                // What a timer does in between makes no longer mapping of the keys.
-                patience = patience.saturating_sub(vi.since_key()).min(due);
-            }
+        let works = parts.screen.is_some() && !parts.decoder.in_paste();
+        let jobs = works && vi.editor.has_jobs();
+        let due = vi.due().filter(|_| works);
+        if jobs || due.is_some() {
+            // What a timer or a program does in between makes no longer mapping of the keys.
+            patience = patience.saturating_sub(vi.since_key());
+            patience = patience.min(due.unwrap_or(patience));
         }
-        let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
+        // The copy waits for a time without keys, whatever else goes on in it.
+        let still = vi.since_key().min(copied.elapsed());
+        let pause = vi.editor.copy_waits();
+        let pause = pause.map(|pause| pause.saturating_sub(still));
+        let pause = pause.filter(|pause| *pause <= patience);
+        let asked_at = Instant::now();
+        let mut news = false;
         let mut input = match early {
             Some(input) => input,
-            None => console.input(parts, pause.unwrap_or(patience), vi.key_patience())?,
+            None => {
+                let time = pause.unwrap_or(patience);
+                if jobs {
+                    wait_with_jobs(console, parts, vi, time, &mut news)?
+                } else {
+                    console.input(parts, time, vi.key_patience())?
+                }
+            }
         };
-        if let (Input::Timeout, Some(pause)) = (&input, pause) {
+        let pause = pause.filter(|pause| input == Input::Timeout && asked_at.elapsed() >= *pause);
+        if let Some(pause) = pause {
             // Nobody types, so this is the time to get the copy on the disk.
+            copied = Instant::now();
             if let Some(e) = vi.editor.settle_copy() {
                 vi.say(e);
                 continue;
             }
-            if !parts.decoder.in_paste() {
-                input = console.input(parts, patience - pause, vi.key_patience())?;
+            if !parts.decoder.in_paste() && !news {
+                let left = patience.saturating_sub(pause);
+                input = match jobs {
+                    true => wait_with_jobs(console, parts, vi, left, &mut news)?,
+                    false => console.input(parts, left, vi.key_patience())?,
+                };
             }
         }
         if input == Input::Timeout && parts.screen.is_some() && !parts.decoder.in_paste() {
@@ -821,20 +968,28 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             drop(own);
             bu_lines::begin_work();
             let asked = vi.editor.asked;
+            // Programs that always have something to say leave the timers their time, and the
+            // keys that wait for longer mappings.
+            if news {
+                vi.pass_jobs(&mut said);
+            }
             let passed = vi.pass_time(&mut said);
+            let given_up = news && vi.patience() <= vi.since_key();
             let worked = bu_lines::end_work();
             own = console.parts()?;
             if worked {
                 own.tty.raw()?;
             }
-            if passed {
+            if passed || news {
                 unkept = true;
                 waited =
                     Some(at).filter(|_| said.is_empty() && !worked && vi.editor.asked == asked);
                 if !said.is_empty() {
                     vi.print(&since_redraw(said), own.tty.size().0);
                 }
-                continue;
+                if !given_up {
+                    continue;
+                }
             }
         }
         let parts = &mut *own;
@@ -853,6 +1008,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 };
             }
         }
+        // The program in a terminal has a use of its own for Ctrl-Z.
+        let input = match input {
+            Input::Suspend if vi.has_program() => Input::Key(Key::Byte(26)),
+            input => input,
+        };
         match input {
             // Its end can be lost, and then all keys are text of it.
             Input::Timeout if parts.decoder.in_paste() => {

@@ -229,6 +229,7 @@ impl Editor {
                 mark: &mark,
                 area: self.area,
                 tabstop: self.num("tabstop"),
+                outer: self.outer_groups,
             },
         )
     }
@@ -504,7 +505,10 @@ impl Editor {
         // Measured: ed's commands of one address take the last one, wherever the first is. The
         // others look at the range themselves.
         if first <= last && last > Some(len) {
-            return Err(ADDRESS);
+            let next = last == Some(len + 1) && ex;
+            if !next || !super::more::passes_end(s) {
+                return Err(ADDRESS);
+            }
         }
         Ok(first.zip(last).map(|range| (range, two)))
     }

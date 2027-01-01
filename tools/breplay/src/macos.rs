@@ -324,7 +324,7 @@ pub fn command(
             (allow network-outbound (literal "/private/var/run/mDNSResponder"))"#,
         );
     }
-    if crate::recorder_shell(program, case) {
+    if crate::recorder_shell(program, case) || crate::window_terminal(program, case) {
         // Opening /dev/ptmx gives the process an extension for its own slave.
         // Other terminals stay protected, including the invoking session.
         // recorder_terminals is the recorded probe for both halves.

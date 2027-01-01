@@ -61,6 +61,9 @@ pub trait Asks {
     fn lend(&self) {}
     /// Show a message while the command that said it goes on.
     fn tell(&self, _text: &[u8]) {}
+    /// Show the screen as it is now, with the cursor at a row and a column from 1, while the
+    /// command that wants it goes on: :redraw.
+    fn draw(&self, _lines: Vec<Vec<u8>>, _at: (usize, usize)) {}
     /// Read a line that starts with a text that is already there: input().
     fn read(&self, _prompt: &[u8], _text: &[u8]) -> Option<Vec<u8>> {
         None

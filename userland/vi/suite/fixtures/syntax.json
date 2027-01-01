@@ -1,0 +1,141 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "conceal"
+    },
+    {
+      "kind": "file",
+      "path": "conceal/after.vim",
+      "text": "func! F(t, ...)\n  enew!\n  call setline(1, a:t)\n  for c in a:000\n    exe 'syn ' . c\n  endfor\n  syn sync fromstart\n  let r = []\n  for c in range(1, len(getline(1)))\n    let k = synconcealed(1, c)\n    call add(r, k[0] ? k[1] . k[2] : '-')\n  endfor\n  call Note(a:000, join(r, ' '))\nendfunc\nset cole=1 lcs=conceal:_\nlet i = ['keyword GB bb', 'keyword GB bb transparent', 'keyword GB bb conceal', 'keyword GB bb conceal cchar=2', 'match GB /bb/', 'match GB /bb/ transparent', 'match GB /bb/ conceal', 'match GB /bb/ cchar=2', 'match GB /bb/ conceal cchar=2', 'region GB start=/b/ end=/b/', 'region GB start=/b/ end=/b/ conceal', 'region GB matchgroup=GM start=/b/ end=/b/ concealends', 'region GB matchgroup=GM start=/b/ end=/b/ concealends cchar=3']\nfor o in ['match GA /(.*)/ conceal cchar=1 contains=ALL', 'match GA /(.*)/ conceal contains=ALL', 'match GA /(.*)/ contains=ALL', 'region GA start=/(/ end=/)/ conceal cchar=1 contains=ALL', 'region GA matchgroup=GN start=/(/ end=/)/ concealends cchar=1 contains=ALL', 'region GA matchgroup=GN start=/(/ end=/)/ conceal concealends cchar=1 contains=ALL', 'region GA matchgroup=GN start=/(/ end=/)/ concealends contains=ALL', 'region GA start=/(/ end=/)/ concealends contains=ALL']\n  for x in i\n    call F('a(a bb a)a', o, x)\n  endfor\nendfor\ncall F('a(a bb a)a', 'conceal on', 'keyword GA a', 'match GB /bb/', 'region GC start=/(/ end=/)/')\ncall F('a(a bb a)a', 'conceal on', 'keyword GA a', 'match GB /bb/', 'region GC matchgroup=GN start=/(/ end=/)/ contains=ALL concealends')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "files"
+    },
+    {
+      "kind": "directory",
+      "path": "files/.vim"
+    },
+    {
+      "kind": "directory",
+      "path": "files/.vim/syntax"
+    },
+    {
+      "kind": "file",
+      "path": "files/.vim/syntax/foo.vim",
+      "text": "call Note('syntax/foo', exists('b:current_syntax'), &syntax)\nsyn match FooA /a\\+/\nlet b:current_syntax = 'foo'\n"
+    },
+    {
+      "kind": "directory",
+      "path": "files/.vim/syntax/foo"
+    },
+    {
+      "kind": "file",
+      "path": "files/.vim/syntax/foo/one.vim",
+      "text": "call Note('syntax/foo/one', exists('b:current_syntax'))\n"
+    },
+    {
+      "kind": "directory",
+      "path": "files/.vim/after"
+    },
+    {
+      "kind": "directory",
+      "path": "files/.vim/after/syntax"
+    },
+    {
+      "kind": "file",
+      "path": "files/.vim/after/syntax/foo.vim",
+      "text": "call Note('after foo', exists('b:current_syntax'))\n"
+    },
+    {
+      "kind": "directory",
+      "path": "files/.vim/after/syntax/foo"
+    },
+    {
+      "kind": "file",
+      "path": "files/.vim/after/syntax/foo/two.vim",
+      "text": "call Note('after foo two', exists('b:current_syntax'))\n"
+    },
+    {
+      "kind": "file",
+      "path": "files/.vim/syntax/bar.vim",
+      "text": "call Note('syntax/bar', exists('b:current_syntax'), &syntax)\n"
+    },
+    {
+      "kind": "file",
+      "path": "files/.vim/syntax/inc.vim",
+      "text": "call Note('inc', exists('b:current_syntax'), &syntax)\nsyn match IncA /inc/\nsyn match IncB /b/ contained\nsyn keyword IncC cc\nsyn case ignore\nsyn cluster IncD contains=IncA\nsyn region IncE start=/(/ end=/)/ contains=ALLBUT,IncB\n"
+    },
+    {
+      "kind": "file",
+      "path": "files/a.txt",
+      "text": "aaa inc b cc\n"
+    },
+    {
+      "kind": "file",
+      "path": "files/after.vim",
+      "text": "syn enable\n\ncall Note('start')\nnew x1\nset ft=foo\ncall Note('1', &syntax, get(b:, 'current_syntax', '-'))\nset syntax=foo\ncall Note('again')\nset syntax=bar\ncall Note('2', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\nset syntax=foo.bar\ncall Note('3', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\nset syntax=\ncall Note('4', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\nset syntax=OFF\ncall Note('5', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\nset syntax=ON\ncall Note('6', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\nsyn clear\ncall Note('7', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\nsyn off\ncall Note('8', &syntax, get(b:, 'current_syntax', '-'), execute('syn'), &ft)\nsyn on\ncall Note('9', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\nsyn reset\ncall Note('10', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\nsyn manual\ncall Note('11', &syntax, get(b:, 'current_syntax', '-'), execute('syn'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "include"
+    },
+    {
+      "kind": "directory",
+      "path": "include/.vim"
+    },
+    {
+      "kind": "directory",
+      "path": "include/.vim/syntax"
+    },
+    {
+      "kind": "file",
+      "path": "include/.vim/syntax/inc.vim",
+      "text": "call Note('inc', exists('b:current_syntax'), &syntax)\nsyn match IncA /inc/\nsyn match IncB /b/ contained\nsyn keyword IncC cc\nsyn case ignore\nsyn cluster IncD contains=IncA\nsyn region IncE start=/(/ end=/)/ contains=ALLBUT,IncB\nsyn region IncF start=/(/ end=/)/ contains=TOP\nlet b:current_syntax = 'inc'\n"
+    },
+    {
+      "kind": "file",
+      "path": "include/a.txt",
+      "text": "aaa inc b cc (inc b) <aaa inc b cc (inc b) x>\n"
+    },
+    {
+      "kind": "file",
+      "path": "include/after.vim",
+      "text": "e a.txt\nfunc! St()\n  let l = []\n  for c in range(1, len(getline('.')))\n    call add(l, join(map(synstack(1, c), 'synIDattr(v:val, \"name\")'), '/'))\n  endfor\n  return l\nendfunc\nsyn match MyA /aaa/\nsyn include @Inc syntax/inc.vim\ncall Note(execute('syn'), execute('syn case'), execute('syn list @Inc'), get(b:, 'current_syntax', '-'))\ncall Note(St())\nsyn region MyR start=/</ end=/>/ contains=@Inc\ncall Note(St())\nsyn region MyR2 start=/</ end=/>/ contains=ALLBUT,IncB\ncall Note(St())\nsyn region MyR2 start=/</ end=/>/ contains=TOP\ncall Note(St())\nsyn region MyR2 start=/</ end=/>/ contains=CONTAINED\ncall Note(St())\nsyn clear\nsyn include syntax/inc.vim\ncall Note(execute('syn'), St())\ncall Try('syn include @Foo nofile')\ncall Try('syn include @Foo syntax/nofile.vim')\ncall Try('syn include nofile')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "edit"
+    },
+    {
+      "kind": "file",
+      "path": "edit/a.txt",
+      "text": "aaa bbb\n"
+    },
+    {
+      "kind": "file",
+      "path": "edit/b.txt",
+      "text": "aaa bbb\n"
+    },
+    {
+      "kind": "file",
+      "path": "edit/after.vim",
+      "text": "func! St()\n  return synIDattr(synID(1, 1, 0), 'name')\nendfunc\ne a.txt\nsyn match MyA /aaa/\ncall Note(St(), has('syntax'), exists('g:syntax_on'))\ne!\ncall Note(1, St())\nsyn match MyA /aaa/\nw\ncall Note(2, St())\ne b.txt\ncall Note(3, St())\ne a.txt\ncall Note(4, St())\nset hidden\nsyn match MyA /aaa/\ne b.txt\ne a.txt\ncall Note(5, St())\nsplit\ncall Note(6, St())\nnew\nsyn keyword MyA CONTAINED bar\ncall Note(execute('syn'))\nsyn on\nsyn keyword MyA bar\ncall Note(execute('syn'))\nsyn match MyA /x/ CONTAINED Contains=MyA\nsyn match MyB /[x/]y/\nsyn match MyB =x= \" comment\nsyn match MyB =y= | call Note('bar')\nsyn keyword MyB x | call Note('bar2')\nsyn region MyB start=/a|b/ end=/c/ | call Note('bar3')\ncall Note(execute('syn'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "folds"
+    },
+    {
+      "kind": "file",
+      "path": "folds/after.vim",
+      "text": "func! F(set, text)\n  enew!\n  call setline(1, a:text)\n  syn region GA start=/{/ end=/}/ fold transparent\n  exe a:set\n  syn sync fromstart\n  set fdm=syntax\n  let r = []\n  normal! zM\n  let l = 1\n  while l <= line('$')\n    call add(r, foldclosed(l) . '-' . foldclosedend(l))\n    let l = foldclosedend(l) > 0 ? foldclosedend(l) + 1 : l + 1\n  endwhile\n  normal! zR\n  let s = []\n  for l in range(1, line('$'))\n    exe l\n    normal! zc\n    call add(s, foldclosed(l) . '-' . foldclosedend(l))\n    normal! zR\n  endfor\n  call Note(a:set, a:text, map(range(1, line('$')), 'foldlevel(v:val)'), r, s)\nendfunc\nfor s in ['syn foldlevel start', 'syn foldlevel minimum']\nfor t in [['a', '{', 'b', '}', 'c'], ['{', 'x', '} else {', 'y', '}', 'z'], ['{}', 'a {}', '{ {', 'x', '} }'], ['{ a { b', 'c }', 'd', '}'], ['{', '{', 'x', '}}', 'y'], ['{', '{', 'x', '}} {', 'y', '}'], ['{', 'a', '} {} {', 'b', '}'], ['{', '} {', '} {', '}'], ['{{', '} {', '} {', '}}']]\n call F(s, t)\nendfor\nendfor\n\ncall Done()\n"
+    }
+  ]
+}

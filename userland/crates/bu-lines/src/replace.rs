@@ -1,7 +1,7 @@
 //! Vim's substitutions: what a replacement stands for, and which matches a command changes
 //! (its reference manual, change.txt, sub-replace-special and s_flags).
 use super::{
-    buffer::{Buffer, Text},
+    buffer::{properties::Step, Buffer, Text},
     commands::Waiting,
     pattern::{Alone, Found, Pattern, Place, Source},
     substitute::Substitution,
@@ -233,6 +233,8 @@ pub(super) struct Replaced {
     /// The new text, with newlines between its lines.
     pub text: Vec<u8>,
     pub count: usize,
+    /// What took the place of what, if a line has properties.
+    pub steps: Vec<Step>,
 }
 
 impl Made {
@@ -278,6 +280,9 @@ impl Made {
         let mut out = ByteString::default();
         let mut copied = Place { row, col: 0 };
         let mut count = 0;
+        let mut steps = Vec::new();
+        // Where a line starts in the text of all of them, with newlines between them.
+        let mut start = (row, 0);
         while let Some(found) = matches.next(pattern, buffer)? {
             let (from, to) = (found.from(), found.to());
             let line = buffer.line(from.row).unwrap_or_default();
@@ -293,7 +298,24 @@ impl Made {
                 line.get(from.col..).unwrap_or_default(),
                 end - from.col,
             ) {
+                let before = out.len();
                 expand(&self.0, buffer, &found, &mut out);
+                if buffer.has_properties() {
+                    let mut offset = |place: Place| {
+                        while start.0 < place.row {
+                            start.1 += buffer.line(start.0).map_or(0, <[u8]>::len) + 1;
+                            start.0 += 1;
+                        }
+                        start.1 + place.col
+                    };
+                    let at = offset(from);
+                    steps.push(Step {
+                        at,
+                        gone: offset(to) - at,
+                        come: out.len() - before,
+                        keeps: true,
+                    });
+                }
                 copied = to;
                 count += 1;
             }
@@ -307,6 +329,7 @@ impl Made {
             to: copied.row.min(buffer.rows()),
             text: out.0,
             count,
+            steps,
         }))
     }
 }

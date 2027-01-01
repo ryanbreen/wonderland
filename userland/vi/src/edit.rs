@@ -15,10 +15,11 @@ use crate::pager::Pager;
 use crate::places::Where;
 use crate::prompt::Prompt;
 use crate::rows::{LaidOut, Measured};
+use crate::terminal::Step;
 use crate::typing::meaning;
 use crate::windows::{Aim, Windows};
 use bu_bytes::ByteSlice;
-use bu_lines::{Editor, Tags, CANNOT_OPEN, UNWRITABLE};
+use bu_lines::{Editor, Phase, Tags, CANNOT_OPEN, UNWRITABLE};
 use bu_screen::Key;
 use std::{cell::RefCell, io, ops::Range, rc::Rc};
 
@@ -40,9 +41,11 @@ pub use bu_lines::classes::is_word as word;
 // excessive count before starting an edit, including multiplied counts.
 pub const MAX_COUNT: usize = 100_000;
 /// The key before the commands of the windows, Ctrl-W.
-const WINDOW: u8 = control(b'W');
+pub(crate) const WINDOW: u8 = control(b'W');
 /// Ctrl-W and g after it, as a prefix.
 const WINDOW_G: u8 = WINDOW | 0x80;
+/// zu, for one more key.
+const NOT_WORD: u8 = b'u' | 0x80;
 /// gr, which waits for a character.
 const OVER: u8 = b'r' | 0x80;
 /// g' and g`, as a prefix.
@@ -80,6 +83,7 @@ const SILENT: &[&str] = &[
     "No line to restore",
     "No matching delimiter",
     "No more lines",
+    "No more mistakes",
     "No more paragraphs",
     "No more sections",
     "No more sentences",
@@ -89,12 +93,14 @@ const SILENT: &[&str] = &[
     "No previous find",
     "No selection to make again",
     "No such character",
+    "No word here",
     "No such percentage",
     "No such text object",
     crate::object::NONE,
     "No word under the cursor",
     crate::places::ONE_LINE,
     "Start of buffer",
+    crate::prompt_text::ONLY_LAST,
     "Start of line",
     "The line is gone",
 ];
@@ -102,12 +108,12 @@ pub(crate) const NO_CHARACTER: &str = "This key has no character";
 
 /// The keys of the last change, which dot types again.
 #[derive(Clone, Default)]
-struct Change {
-    keys: Vec<Key>,
+pub(crate) struct Change {
+    pub(crate) keys: Vec<Key>,
     /// Whether they were typed over a selection.
-    over: bool,
+    pub(crate) over: bool,
     /// The size of the selection that the keys changed.
-    size: Option<Size>,
+    pub(crate) size: Option<Size>,
 }
 
 /// What the message line depends on, as it was before a key.
@@ -157,7 +163,10 @@ pub struct Visual {
     /// The top line and the cursor's after a command that scrolled, which scrolloff leaves.
     pub(crate) scrolled: Option<(usize, usize)>,
     /// What the top line was settled for, which a second look does not settle again.
-    pub(crate) settled: Option<[usize; 8]>,
+    pub(crate) settled: Option<[usize; 9]>,
+    /// A top line above which not all of the rows show that stand for the lines of other texts,
+    /// and how many do.
+    pub(crate) filled: Option<(usize, usize)>,
     /// The command that was typed last, if no operator waited for it.
     pub(crate) ran: Option<&'static [u8]>,
     /// The line that it has to leave to open folds.
@@ -202,6 +211,9 @@ pub struct Visual {
     /// The top of the screen and the rows above it before it showed where the search that is
     /// being typed goes.
     pub(crate) previewed: Option<(usize, usize)>,
+    /// What the mouse holds of a pop-up window, and where the cursor was when they were told.
+    pub(crate) popup_held: Option<crate::popups::Held>,
+    pub(crate) popup_place: Option<(usize, usize)>,
     /// What a message that is too long loses.
     pub(crate) cut: Cut,
     /// The commands of the command line run, which the message line does not show.
@@ -221,6 +233,8 @@ pub struct Visual {
     pub prompt: Prompt,
     /// What events were told last.
     pub(crate) watch: crate::watch::Watch,
+    /// What the next key is for in a terminal.
+    pub(crate) step: crate::terminal::Step,
     pub asking: Option<u8>,
     pub(crate) line_window: Option<LineWindow>,
     /// The cursor can be after the last character of its line until the next key.
@@ -279,6 +293,8 @@ pub struct Visual {
     /// The first line that this window has by scrollbind. That can be one that its text does not
     /// have, where the others have more lines.
     pub(crate) bound: Option<isize>,
+    /// The window had cursorbind when it was the current one last.
+    pub(crate) leads: bool,
     /// Whether the last commands for a change of the mode were those of InsertEnter.
     pub(crate) fired: bool,
     /// Where the search that is being typed starts, after Ctrl-G or Ctrl-T.
@@ -318,6 +334,8 @@ pub struct Visual {
     pub(crate) over: bool,
     /// Keys that a command leaves for insert mode.
     pub(crate) pushed: Vec<Key>,
+    /// The files with a prompt whose insertion Ctrl-W left.
+    pub(crate) prompted: std::collections::BTreeSet<usize>,
     /// Keys that an expression made, and that no mapping changes.
     pub(crate) following: Vec<u8>,
     pub(crate) count: usize,
@@ -335,9 +353,8 @@ pub struct Visual {
     pub(crate) trimmed: bool,
     /// Whether the motion ends where it says, also at the start of a line.
     pub(crate) exact: bool,
-    last: Rc<Change>,
+    pub(crate) last: Rc<Change>,
     pub(crate) repeating: bool,
-    find: Option<(u8, Vec<u8>)>,
     /// Where from its match a search goes, for n and N too.
     pub(crate) offset: Offset,
     /// Where the cursor was when an operator was typed.
@@ -485,9 +502,9 @@ impl Visual {
             return false;
         };
         let known: &[u8] = match before {
-            Key::Byte(b'z') => b"gGuwW=",
+            Key::Byte(b'z') => b"",
             Key::Byte(b'g') => b"QRx",
-            Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiIrsS",
+            Key::Byte(b'[' | b']') => b"\x04\t\"*#/dDiI",
             Key::Byte(WINDOW) => b"\t\x04\x06\x09\x0c\x1a}dDfFgiIPz",
             Key::Byte(b'q') => b":/?",
             _ => b"\x1cK",
@@ -514,6 +531,7 @@ impl Visual {
         if !quiet && !told && self.expansion > 0 && self.editor.throw(error) {
             return;
         }
+        self.editor.rang |= quiet || told;
         self.alert =
             (quiet || self.editor.flag("errorbells")) && self.editor.value("belloff").is_empty();
         if quiet {
@@ -627,7 +645,7 @@ impl Visual {
     pub(crate) fn raw_key(&mut self, key: Key, out: &mut dyn io::Write) {
         self.watch_line();
         self.failed = false;
-        if self.command_key(&key, out) {
+        if self.popup_key(&key, out) || self.command_key(&key, out) || self.program_key(&key, out) {
             return;
         }
         self.moved = false;
@@ -734,6 +752,11 @@ impl Visual {
     /// Open the folds at the cursor as far as the option foldopen says so for what was typed,
     /// and close others as foldclose does.
     fn open_folds(&mut self, was_inserting: bool, moved: bool) {
+        if self.editor.flag("diff") && self.editor.value("foldmethod") == b"diff" {
+            // The folds are those of the text as it is now.
+            self.compare_windows();
+            self.editor.update_folds();
+        }
         if !self.editor.has_folds() {
             return;
         }
@@ -889,6 +912,7 @@ impl Visual {
             || self.insertion.quoting()
             || self.prompt.quoting()
             || self.commanding.is_some()
+            || !matches!(self.step, Step::Program | Step::Expression)
     }
 
     /// The next command takes this register.
@@ -1052,6 +1076,7 @@ impl Visual {
             if key == Key::Byte(3) && nothing && self.anchor.is_none() {
                 self.say(how);
             }
+            self.editor.rang |= nothing && self.anchor.is_none();
             // Measured: a key that waits for another one takes any, and the selection stays.
             let waited = self.prefix.is_some() && self.anchor.is_some();
             self.reset();
@@ -1171,6 +1196,9 @@ impl Visual {
         }
         if k == b'q' && self.op.is_none() {
             return self.record_macro();
+        }
+        if k == 13 && self.op.is_none() && self.editor.is_list() {
+            return self.enter_entry(false, out);
         }
         let rotating = k == b'?' && matches!(self.op, Some((b'?', _)));
         if matches!(k, b'/' | b'?') && !rotating || k == b':' {
@@ -1305,7 +1333,7 @@ impl Visual {
             (b'f' | b'F' | b't' | b'T', _) => {
                 let (op, n) = self.take_count()?;
                 let target = if entered { b"\r" } else { character };
-                self.find = Some((prefix, target.to_vec()));
+                self.editor.looked_for = (prefix, target.to_vec());
                 self.note_command(op, (0, prefix));
                 self.goal = None;
                 let (p, shape) = self.find_char(prefix, target, n, false)?;
@@ -1331,6 +1359,18 @@ impl Visual {
                 result
             }
             (b'z', _) if self.zsize == 0 && FOLDING.contains(&k) => self.command((prefix, k), out),
+            (b'z', b'u') => {
+                self.prefix = Some(NOT_WORD);
+                Ok(())
+            }
+            (b'z' | NOT_WORD, b'g' | b'G' | b'w' | b'W') => {
+                let (_, count) = self.take_count()?;
+                self.say_word(k, prefix == NOT_WORD, count)
+            }
+            (b'z', b'=') => {
+                let (_, count) = self.take_count()?;
+                self.suggest_words(count, out)
+            }
             (b'z', _) => {
                 let (_, count) = self.take_count_to(FARTHEST)?;
                 if self.zsize != 0 {
@@ -1364,7 +1404,7 @@ impl Visual {
             (b'q', b':' | b'/' | b'?') if self.anchor.is_none() => {
                 self.open_line_window(k, b"", 0, out)
             }
-            (b'r' | OVER, _) if self.editor.modifiable().is_err() => self.editor.modifiable(),
+            (b'r' | OVER, _) if self.changeable().is_err() => self.changeable(),
             (b'r', _) => {
                 self.replace_characters(character, entered)?;
                 self.goal = None;
@@ -1754,17 +1794,38 @@ impl Visual {
         }
         let (op, count) = self.take_count_to(most)?;
         self.note_command(op, keys);
+        if op == Some(b'd') && matches!(keys, (0, b'o' | b'p')) {
+            return self.copy_change(k, count, out);
+        }
         let changes = match op {
             Some(op) => op != b'y',
             None => changes(keys, self.anchor.is_some()),
         };
         if changes {
-            let fixed = self.editor.modifiable();
+            let starts = matches!(
+                keys,
+                (0, b'i' | b'a' | b'I' | b'A' | b'R') | (b'g', b'i' | b'I')
+            );
+            let plain = op.is_none() && self.anchor.is_none();
+            if plain && starts && k != b'R' && self.resume_program() {
+                return Ok(());
+            }
+            if plain && keys == (0, b's') && self.editor.swap_dump() {
+                self.stand_where_told();
+                return Ok(());
+            }
+            let fixed = match starts && op.is_none() || keys == (0, b'J') {
+                true => self.editor.modifiable(),
+                false => self.changeable(),
+            };
             fixed.inspect_err(|_| self.anchor = None)?;
         }
         let n = count.max(1);
         if keys.0 == 0 && matches!(k, b';' | b',') {
-            let (mut kind, target) = self.find.clone().ok_or("No previous find")?;
+            let (mut kind, target) = self.editor.looked_for.clone();
+            if target.is_empty() {
+                return Err("No previous find");
+            }
             if k == b',' {
                 kind ^= 0x20;
             } // ASCII case bit swaps the search direction
@@ -1932,8 +1993,7 @@ impl Visual {
             | (b'z', b'n' | b'N' | b'o' | b'O' | b'r' | b'R' | b'v' | b'x' | b'X') => {
                 self.locate();
                 self.keys.clear();
-                self.editor
-                    .fold_key(k, (self.pos.row, self.pos.row), count)?;
+                self.turn_folds(k, (self.pos.row, self.pos.row), count)?;
             }
             (0 | b'g' | b'z', b'p' | b'P') => self.put(k == b'p', n, keys.0 == b'g')?,
             (b'z', b'j' | b'k') => return Ok(false),
@@ -2176,6 +2236,9 @@ impl Visual {
     /// Undo some changes, or redo them, and go to where the last of them was.
     fn travel(&mut self, steps: isize) -> Result<()> {
         self.editor.modifiable()?;
+        if self.editor.prompt_text().is_some() {
+            return Err(crate::prompt_text::ONLY_LAST);
+        }
         // Measured: '' goes back to where the cursor was before an undo or a redo, and U
         // goes on with the line that another command changed last.
         self.keep_original();
@@ -2258,7 +2321,7 @@ impl Visual {
             }
         }
         (self.starting, self.editor.caller) = (false, None);
-        let said = said.join(&b'\n');
+        let said = crate::since_redraw(said.join(&b'\n'));
         if said.contains(&b'\n') {
             self.unseen = said;
         } else {
@@ -2357,7 +2420,9 @@ impl Visual {
         let signs = self.sign_width();
         let (folds, goal) = (self.editor.folds_version(), self.goal_here(&self.rows()));
         let column = line.windows(3).any(|part| part == b"ret").then(|| {
-            let place = self.rows().place(self.line(start.row), start.col);
+            let place = self
+                .rows_of(start.row)
+                .place(self.line(start.row), start.col);
             self.goal.unwrap_or(place.end.saturating_sub(1))
         });
         let result = match name.trim_ascii() {
@@ -2416,7 +2481,8 @@ impl Visual {
         }
         if let Some(column) = column.filter(|_| self.editor.refitted) {
             // Measured: the cursor stays in the column of the screen.
-            self.pos.col = self.rows().at_column(self.line(self.pos.row), column);
+            let rows = self.rows_of(self.pos.row);
+            self.pos.col = rows.at_column(self.line(self.pos.row), column);
         }
         let searches = name.trim_ascii().is_empty() && matches!(line.first(), Some(b'/' | b'?'));
         let undone = undone != self.editor.buffer.undone();
@@ -2454,7 +2520,9 @@ impl Visual {
         if self.editor.hushed && result.is_ok() {
             self.message = echo.clone();
         }
-        if let Some((keys, end)) = self.editor.starts.take() {
+        // Vim's reference manual, Terminal-Normal: :startinsert does nothing there.
+        let runs = matches!(self.editor.phase(), Some(Phase::Runs | Phase::Rests));
+        if let Some((keys, end)) = self.editor.starts.take().filter(|_| !runs) {
             self.unsay();
             match keys {
                 (_, 27) => self.insertion.stops = self.insertion.once.take().is_some(),

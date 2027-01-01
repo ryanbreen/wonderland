@@ -62,11 +62,18 @@ impl Visual {
         self.watch_completion(out);
         self.watch_prompt(out);
         self.watch_mode(out);
+        if !self.normal {
+            if self.editor.listens() {
+                self.tell_all(Editor::tell_listeners, out);
+            }
+            self.watch_popups(out);
+        }
         // Measured: what :normal types is a part of its command.
         let ready = self.idle() || self.is_selecting();
         if self.normal || !ready || !self.waiting.is_empty() {
             return;
         }
+        self.return_to_prompt();
         self.watch_place("CursorMoved", out);
         self.watch_text("TextChanged", out);
     }
@@ -308,11 +315,31 @@ impl Visual {
         let timer = self.editor.next_timer();
         hold.into_iter().chain(timer).min()
     }
+    /// Let the functions run that want to know what came from programs. Returns whether some did.
+    pub(crate) fn pass_jobs(&mut self, out: &mut dyn io::Write) -> bool {
+        let mut ran = false;
+        self.tell_all(
+            |editor, out| {
+                ran = editor.run_jobs(out);
+                Ok(())
+            },
+            out,
+        );
+        if ran {
+            self.take_prompt();
+            self.watch_key(out);
+        }
+        ran
+    }
     /// Do that. Returns whether there was something.
     pub(crate) fn pass_time(&mut self, out: &mut dyn io::Write) -> bool {
         if self.due().is_none_or(|due| !due.is_zero()) {
             return false;
         }
+        // The event does not wait for a timer that is always due.
+        let holds = self
+            .holds()
+            .filter(|_| self.since_key().as_millis() >= self.editor.num("updatetime") as u128);
         if self.editor.next_timer().is_some_and(|due| due.is_zero()) {
             self.tell_all(
                 |editor, out| {
@@ -322,7 +349,8 @@ impl Visual {
                 out,
             );
             self.take_prompt();
-        } else if let Some(event) = self.holds() {
+        }
+        if let Some(event) = holds.filter(|event| self.holds() == Some(event)) {
             self.watch.held = true;
             self.watch.safe = false;
             self.fire(event, out);

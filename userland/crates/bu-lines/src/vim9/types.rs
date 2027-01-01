@@ -371,6 +371,8 @@ impl Type {
             Value::Object(object) => {
                 Type::Object(object.as_ref().map(|object| object.class.clone()))
             }
+            Value::Job(_) => Type::Job,
+            Value::Channel(_) => Type::Channel,
             Value::Class(class) => Type::Class(class.clone()),
             Value::Alias(alias) => Type::Alias(alias.clone()),
         }
@@ -424,7 +426,9 @@ impl Type {
             Type::Function(_) => Value::Function(super::no_function()),
             Type::Object(_) => Value::Object(None),
             Type::Class(_) => Value::Class(None),
-            Type::Null | Type::Job | Type::Channel => Value::Special(Special::Null),
+            Type::Job => Value::Job(None),
+            Type::Channel => Value::Channel(None),
+            Type::Null => Value::Special(Special::Null),
             _ => Value::Number(0),
         }
     }

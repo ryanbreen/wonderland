@@ -162,7 +162,8 @@ impl Visual {
             return None;
         }
         let asks = self.editor.question().is_some() || self.editor.picks();
-        if asks || self.is_taking_a_character() {
+        let filtered = self.editor.has_filters() == Some(false);
+        if asks || filtered || self.is_taking_a_character() {
             return None;
         }
         Some(match () {
@@ -172,11 +173,13 @@ impl Visual {
             () if self.is_replacing_selection() => b's',
             () if self.anchor.is_some() => b'x',
             () if self.is_operating() => b'o',
+            () if self.has_program() => b't',
             () => b'n',
         })
     }
 
     pub(crate) fn feed(&mut self, key: Key, out: &mut dyn io::Write) {
+        self.editor.buffer.work_near(self.pos.row, self.pos.col);
         let mut bytes = Vec::new();
         encode(&key, &mut bytes);
         if matches!(key, Key::Paste(_)) || bytes.is_empty() {
@@ -772,7 +775,7 @@ fn decode(bytes: &mut &[u8]) -> Option<Key> {
     *bytes = rest;
     Some(match b {
         ESCAPE => Key::Escape,
-        10 | 13 => Key::Enter,
+        13 => Key::Enter,
         8 | 127 => Key::Backspace,
         _ => Key::Byte(b),
     })

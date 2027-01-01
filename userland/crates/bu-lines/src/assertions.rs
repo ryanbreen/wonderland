@@ -149,6 +149,19 @@ impl Editor {
                 (given.get(2), wrong)
             }
             b"fails" => return self.fails(given, out).map(Some),
+            b"beeps" | b"nobeep" => {
+                let command = given[0].text()?;
+                let before = std::mem::take(&mut self.rang);
+                let mut nobody = std::io::empty();
+                let done = self.execute_text(&command, &mut super::Input::typed(&mut nobody), out);
+                let rang = std::mem::replace(&mut self.rang, before);
+                done?;
+                let (wrong, how) = match name {
+                    b"beeps" => (!rang, &b"command did not beep: "[..]),
+                    _ => (rang, &b"command did beep: "[..]),
+                };
+                (None, wrong.then(|| [how, &command].concat()))
+            }
             _ => return Ok(None),
         };
         let about = match about {

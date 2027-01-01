@@ -5,8 +5,8 @@ pub(crate) const ILLEGAL: &str = "Illegal character";
 pub(crate) const UNCLOSED: &str = "Unclosed expression sequence";
 pub(crate) const UNBALANCED: &str = "Unbalanced groups";
 const TOO_MANY: &str = "Too many groups in each other";
-/// The items that show something of the text. Those for a quickfix list, a preview, a keymap,
-/// a help file, or a file type show nothing, because there are none of these here.
+/// The items that show something of the text. The one for a keymap shows nothing, because there
+/// are none of these here.
 const FIELDS: &[u8] = b"fFtmMrRhHwWyYqknlLcvVpPbBoOa";
 
 pub enum Item {

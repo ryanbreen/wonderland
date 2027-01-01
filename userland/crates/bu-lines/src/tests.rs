@@ -1650,7 +1650,6 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
         "1 1 1 1 ninja -v  inclusive\n"
     );
     // Of a list what is here stays. One value that is not here leaves the option as it is.
-    run(&mut e, "set signcolumn=yes").unwrap();
     for (asked, stays) in [
         ("virtualedit=block,onemore", "onemore"),
         ("virtualedit=all", ""),
@@ -1659,8 +1658,7 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
         ("wildmode=longest:lastused,lastused:full", "longest,full"),
         ("formatoptions=croqwan", "roqcn"),
         ("belloff=esc,error", ""),
-        ("signcolumn=number", "yes"),
-        ("foldmethod=diff", "manual"),
+        ("foldmethod=diff", "diff"),
         ("fillchars=stl:-,vert:x", "vert:x"),
     ] {
         run(&mut e, &format!("set {asked}")).unwrap();
@@ -2632,7 +2630,7 @@ fn all_that_can_run() -> Vec<(Vec<String>, locks::Changes)> {
         ["{-> execute('w! %/made')}", "[]", "{}", "0", "0"],
         ["\"dd\"", "'x'", "0", "0", "0"],
     ];
-    for &(name, least, most, _, changes) in known::table() {
+    for &(name, least, most, _, changes, _) in known::table() {
         let counts = |list| (least..=most.min(5)).map(move |count| (list, count));
         let calls = lists.iter().flat_map(counts);
         let run = calls.map(|(list, count)| format!("{name}({})", list[..count].join(", ")));

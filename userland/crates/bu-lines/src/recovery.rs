@@ -80,6 +80,17 @@ fn process_of(path: &Path) -> Option<u32> {
     file.strip_prefix(PREFIX)?.split('-').next()?.parse().ok()
 }
 
+/// Whether a file has the name of a complete copy.
+pub(crate) fn is_copy(path: &Path) -> bool {
+    let name = path.file_name().map_or(&b""[..], |name| name.as_bytes());
+    name.starts_with(PREFIX.as_bytes()) && !name.ends_with(UNFINISHED.as_bytes())
+}
+/// The file that a copy is of, and the process that wrote it.
+pub(crate) fn copy_of(path: &Path) -> Option<(Vec<u8>, Option<u32>)> {
+    let record = read_record(path).ok()?;
+    Some((record.name, record.process))
+}
+
 fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<File> {
     // POSIX file mode bits: startup files forbid writes by others and by a group
     // that others are in, private recovery records also forbid other access and

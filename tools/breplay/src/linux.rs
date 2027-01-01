@@ -608,7 +608,7 @@ pub fn command(
         allow(&rules, Path::new(cmd.get_program()), READ_FILE | EXECUTE)?;
     }
     allow(&rules, Path::new("/dev"), READ_FILE | READ_DIR)?;
-    if crate::recorder_shell(program, case) {
+    if crate::recorder_shell(program, case) || crate::window_terminal(program, case) {
         // The pinned container has a private devpts mount, including ptmx.
         allow(&rules, Path::new("/dev/pts"), READ_FILE | WRITE_FILE)?;
     }

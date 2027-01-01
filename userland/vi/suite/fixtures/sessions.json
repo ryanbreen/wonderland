@@ -1,0 +1,177 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "simple"
+    },
+    {
+      "kind": "file",
+      "path": "simple/one",
+      "text": "one 1\none 2\none 3\none 4\none 5\none 6\none 7\none 8\none 9\none 10\none 11\none 12\none 13\none 14\none 15\none 16\none 17\none 18\none 19\none 20\none 21\none 22\none 23\none 24\none 25\none 26\none 27\none 28\none 29\none 30\none 31\none 32\none 33\none 34\none 35\none 36\none 37\none 38\none 39\none 40\none 41\none 42\none 43\none 44\none 45\none 46\none 47\none 48\none 49\none 50\none 51\none 52\none 53\none 54\none 55\none 56\none 57\none 58\none 59\n"
+    },
+    {
+      "kind": "file",
+      "path": "simple/two",
+      "text": "  two 1\n  two 2\n  two 3\n  two 4\n  two 5\n  two 6\n  two 7\n  two 8\n  two 9\n  two 10\n  two 11\n  two 12\n  two 13\n  two 14\n  two 15\n  two 16\n  two 17\n  two 18\n  two 19\n  two 20\n  two 21\n  two 22\n  two 23\n  two 24\n  two 25\n  two 26\n  two 27\n  two 28\n  two 29\n  two 30\n  two 31\n  two 32\n  two 33\n  two 34\n  two 35\n  two 36\n  two 37\n  two 38\n  two 39\n  two 40\n  two 41\n  two 42\n  two 43\n  two 44\n  two 45\n  two 46\n  two 47\n  two 48\n  two 49\n  two 50\n  two 51\n  two 52\n  two 53\n  two 54\n  two 55\n  two 56\n  two 57\n  two 58\n  two 59\n"
+    },
+    {
+      "kind": "directory",
+      "path": "simple/d"
+    },
+    {
+      "kind": "file",
+      "path": "simple/d/three",
+      "text": "{three 1\nthree 2\nthree 3\nthree 4\nthree 5\nthree 6\nthree 7\n{three 8\nthree 9\nthree 10\nthree 11\nthree 12\nthree 13\nthree 14\n{three 15\nthree 16\nthree 17\nthree 18\nthree 19\nthree 20\nthree 21\n{three 22\nthree 23\nthree 24\nthree 25\nthree 26\nthree 27\nthree 28\n{three 29\n"
+    },
+    {
+      "kind": "file",
+      "path": "simple/after.vim",
+      "text": "func! L(l)\n  if a:l[0] == 'leaf'\n    let w = getwininfo(a:l[1])[0]\n    return (a:l[1] == win_getid() ? '>' : '') . fnamemodify(bufname(w.bufnr), ':~:.') . ':' . getbufvar(w.bufnr, '&bt') . ':' . w.width . 'x' . w.height\n  endif\n  return a:l[0] . '(' . join(map(copy(a:l[1]), 'L(v:val)'), ' ') . ')'\nendfunc\nfunc! Tell(...)\n  call Note('cwd', getcwd(), 'tabs', tabpagenr('$'), 'tab', tabpagenr(), 'this', v:this_session)\n  for t in range(1, tabpagenr('$'))\n    call Note('tab', t, 'win', tabpagewinnr(t), 'last', tabpagewinnr(t, '#'), L(winlayout(t)), haslocaldir(-1, t))\n    for w in range(1, tabpagewinnr(t, '$'))\n      let id = win_getid(w, t)\n      let v = getwininfo(id)[0]\n      call Note(' ', bufname(v.bufnr), 'pos', getcurpos(id)[1:4], 'top', v.topline, 'dir', haslocaldir(w, t), a:0 ? map(copy(a:1), 'gettabwinvar(t, w, \"&\" . v:val)') : '')\n    endfor\n  endfor\n  for b in getbufinfo()\n    call Note('buf', fnamemodify(b.name, ':~:.'), b.listed, b.loaded, getbufvar(b.bufnr, '&bt'), getbufvar(b.bufnr, '&ft'))\n  endfor\n  call Note('args', argv(), argidx(), arglistid())\nendfunc\nfunc! Clear()\n  sil! tabonly!\n  sil! only!\n  sil! enew!\n  sil! %argdel\n  sil! 1,$bwipe!\n  sil! mapclear\n  sil! mapclear!\n  sil! abclear\n  let s = &cp\n  set all&\n  set nocp\n  cd ~\n  let v:this_session = ''\nendfunc\nfunc! Round(...)\n  call Note('BEFORE')\n  call call('Tell', a:000)\n  exe 'mksession! ' . $HOME . '/s.vim'\n  call Clear()\n  let v:errmsg = ''\n  exe 'source ' . $HOME . '/s.vim'\n  call Note('AFTER', v:errmsg)\n  call call('Tell', a:000)\nendfunc\ne one\n20\nnormal! 3l\ncall Round()\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "lcd"
+    },
+    {
+      "kind": "file",
+      "path": "lcd/one",
+      "text": "one 1\none 2\none 3\none 4\none 5\none 6\none 7\none 8\none 9\none 10\none 11\none 12\none 13\none 14\none 15\none 16\none 17\none 18\none 19\none 20\none 21\none 22\none 23\none 24\none 25\none 26\none 27\none 28\none 29\none 30\none 31\none 32\none 33\none 34\none 35\none 36\none 37\none 38\none 39\none 40\none 41\none 42\none 43\none 44\none 45\none 46\none 47\none 48\none 49\none 50\none 51\none 52\none 53\none 54\none 55\none 56\none 57\none 58\none 59\n"
+    },
+    {
+      "kind": "file",
+      "path": "lcd/two",
+      "text": "  two 1\n  two 2\n  two 3\n  two 4\n  two 5\n  two 6\n  two 7\n  two 8\n  two 9\n  two 10\n  two 11\n  two 12\n  two 13\n  two 14\n  two 15\n  two 16\n  two 17\n  two 18\n  two 19\n  two 20\n  two 21\n  two 22\n  two 23\n  two 24\n  two 25\n  two 26\n  two 27\n  two 28\n  two 29\n  two 30\n  two 31\n  two 32\n  two 33\n  two 34\n  two 35\n  two 36\n  two 37\n  two 38\n  two 39\n  two 40\n  two 41\n  two 42\n  two 43\n  two 44\n  two 45\n  two 46\n  two 47\n  two 48\n  two 49\n  two 50\n  two 51\n  two 52\n  two 53\n  two 54\n  two 55\n  two 56\n  two 57\n  two 58\n  two 59\n"
+    },
+    {
+      "kind": "directory",
+      "path": "lcd/d"
+    },
+    {
+      "kind": "file",
+      "path": "lcd/d/three",
+      "text": "{three 1\nthree 2\nthree 3\nthree 4\nthree 5\nthree 6\nthree 7\n{three 8\nthree 9\nthree 10\nthree 11\nthree 12\nthree 13\nthree 14\n{three 15\nthree 16\nthree 17\nthree 18\nthree 19\nthree 20\nthree 21\n{three 22\nthree 23\nthree 24\nthree 25\nthree 26\nthree 27\nthree 28\n{three 29\n"
+    },
+    {
+      "kind": "file",
+      "path": "lcd/after.vim",
+      "text": "func! L(l)\n  if a:l[0] == 'leaf'\n    let w = getwininfo(a:l[1])[0]\n    return (a:l[1] == win_getid() ? '>' : '') . fnamemodify(bufname(w.bufnr), ':~:.') . ':' . getbufvar(w.bufnr, '&bt') . ':' . w.width . 'x' . w.height\n  endif\n  return a:l[0] . '(' . join(map(copy(a:l[1]), 'L(v:val)'), ' ') . ')'\nendfunc\nfunc! Tell(...)\n  call Note('cwd', getcwd(), 'tabs', tabpagenr('$'), 'tab', tabpagenr(), 'this', v:this_session)\n  for t in range(1, tabpagenr('$'))\n    call Note('tab', t, 'win', tabpagewinnr(t), 'last', tabpagewinnr(t, '#'), L(winlayout(t)), haslocaldir(-1, t))\n    for w in range(1, tabpagewinnr(t, '$'))\n      let id = win_getid(w, t)\n      let v = getwininfo(id)[0]\n      call Note(' ', bufname(v.bufnr), 'pos', getcurpos(id)[1:4], 'top', v.topline, 'dir', haslocaldir(w, t), a:0 ? map(copy(a:1), 'gettabwinvar(t, w, \"&\" . v:val)') : '')\n    endfor\n  endfor\n  for b in getbufinfo()\n    call Note('buf', fnamemodify(b.name, ':~:.'), b.listed, b.loaded, getbufvar(b.bufnr, '&bt'), getbufvar(b.bufnr, '&ft'))\n  endfor\n  call Note('args', argv(), argidx(), arglistid())\nendfunc\nfunc! Clear()\n  sil! tabonly!\n  sil! only!\n  sil! enew!\n  sil! %argdel\n  sil! 1,$bwipe!\n  sil! mapclear\n  sil! mapclear!\n  sil! abclear\n  let s = &cp\n  set all&\n  set nocp\n  cd ~\n  let v:this_session = ''\nendfunc\nfunc! Round(...)\n  call Note('BEFORE')\n  call call('Tell', a:000)\n  exe 'mksession! ' . $HOME . '/s.vim'\n  call Clear()\n  let v:errmsg = ''\n  exe 'source ' . $HOME . '/s.vim'\n  call Note('AFTER', v:errmsg)\n  call call('Tell', a:000)\nendfunc\ne one\nsplit d/three\nlcd d\ncall Round()\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "buffers"
+    },
+    {
+      "kind": "file",
+      "path": "buffers/one",
+      "text": "one 1\none 2\none 3\none 4\none 5\none 6\none 7\none 8\none 9\none 10\none 11\none 12\none 13\none 14\none 15\none 16\none 17\none 18\none 19\none 20\none 21\none 22\none 23\none 24\none 25\none 26\none 27\none 28\none 29\none 30\none 31\none 32\none 33\none 34\none 35\none 36\none 37\none 38\none 39\none 40\none 41\none 42\none 43\none 44\none 45\none 46\none 47\none 48\none 49\none 50\none 51\none 52\none 53\none 54\none 55\none 56\none 57\none 58\none 59\n"
+    },
+    {
+      "kind": "file",
+      "path": "buffers/two",
+      "text": "  two 1\n  two 2\n  two 3\n  two 4\n  two 5\n  two 6\n  two 7\n  two 8\n  two 9\n  two 10\n  two 11\n  two 12\n  two 13\n  two 14\n  two 15\n  two 16\n  two 17\n  two 18\n  two 19\n  two 20\n  two 21\n  two 22\n  two 23\n  two 24\n  two 25\n  two 26\n  two 27\n  two 28\n  two 29\n  two 30\n  two 31\n  two 32\n  two 33\n  two 34\n  two 35\n  two 36\n  two 37\n  two 38\n  two 39\n  two 40\n  two 41\n  two 42\n  two 43\n  two 44\n  two 45\n  two 46\n  two 47\n  two 48\n  two 49\n  two 50\n  two 51\n  two 52\n  two 53\n  two 54\n  two 55\n  two 56\n  two 57\n  two 58\n  two 59\n"
+    },
+    {
+      "kind": "directory",
+      "path": "buffers/d"
+    },
+    {
+      "kind": "file",
+      "path": "buffers/d/three",
+      "text": "{three 1\nthree 2\nthree 3\nthree 4\nthree 5\nthree 6\nthree 7\n{three 8\nthree 9\nthree 10\nthree 11\nthree 12\nthree 13\nthree 14\n{three 15\nthree 16\nthree 17\nthree 18\nthree 19\nthree 20\nthree 21\n{three 22\nthree 23\nthree 24\nthree 25\nthree 26\nthree 27\nthree 28\n{three 29\n"
+    },
+    {
+      "kind": "file",
+      "path": "buffers/after.vim",
+      "text": "func! L(l)\n  if a:l[0] == 'leaf'\n    let w = getwininfo(a:l[1])[0]\n    return (a:l[1] == win_getid() ? '>' : '') . fnamemodify(bufname(w.bufnr), ':~:.') . ':' . getbufvar(w.bufnr, '&bt') . ':' . w.width . 'x' . w.height\n  endif\n  return a:l[0] . '(' . join(map(copy(a:l[1]), 'L(v:val)'), ' ') . ')'\nendfunc\nfunc! Tell(...)\n  call Note('cwd', getcwd(), 'tabs', tabpagenr('$'), 'tab', tabpagenr(), 'this', v:this_session)\n  for t in range(1, tabpagenr('$'))\n    call Note('tab', t, 'win', tabpagewinnr(t), 'last', tabpagewinnr(t, '#'), L(winlayout(t)), haslocaldir(-1, t))\n    for w in range(1, tabpagewinnr(t, '$'))\n      let id = win_getid(w, t)\n      let v = getwininfo(id)[0]\n      call Note(' ', bufname(v.bufnr), 'pos', getcurpos(id)[1:4], 'top', v.topline, 'dir', haslocaldir(w, t), a:0 ? map(copy(a:1), 'gettabwinvar(t, w, \"&\" . v:val)') : '')\n    endfor\n  endfor\n  for b in getbufinfo()\n    call Note('buf', fnamemodify(b.name, ':~:.'), b.listed, b.loaded, getbufvar(b.bufnr, '&bt'), getbufvar(b.bufnr, '&ft'))\n  endfor\n  call Note('args', argv(), argidx(), arglistid())\nendfunc\nfunc! Clear()\n  sil! tabonly!\n  sil! only!\n  sil! enew!\n  sil! %argdel\n  sil! 1,$bwipe!\n  sil! mapclear\n  sil! mapclear!\n  sil! abclear\n  let s = &cp\n  set all&\n  set nocp\n  cd ~\n  let v:this_session = ''\nendfunc\nfunc! Round(...)\n  call Note('BEFORE')\n  call call('Tell', a:000)\n  exe 'mksession! ' . $HOME . '/s.vim'\n  call Clear()\n  let v:errmsg = ''\n  exe 'source ' . $HOME . '/s.vim'\n  call Note('AFTER', v:errmsg)\n  call call('Tell', a:000)\nendfunc\nset hidden\ne one\n9\ne two\n8\ne d/three\nbadd four\nsetl nobl\ncall Round()\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "sesdir"
+    },
+    {
+      "kind": "file",
+      "path": "sesdir/one",
+      "text": "one 1\none 2\none 3\none 4\none 5\none 6\none 7\none 8\none 9\none 10\none 11\none 12\none 13\none 14\none 15\none 16\none 17\none 18\none 19\none 20\none 21\none 22\none 23\none 24\none 25\none 26\none 27\none 28\none 29\none 30\none 31\none 32\none 33\none 34\none 35\none 36\none 37\none 38\none 39\none 40\none 41\none 42\none 43\none 44\none 45\none 46\none 47\none 48\none 49\none 50\none 51\none 52\none 53\none 54\none 55\none 56\none 57\none 58\none 59\n"
+    },
+    {
+      "kind": "file",
+      "path": "sesdir/two",
+      "text": "  two 1\n  two 2\n  two 3\n  two 4\n  two 5\n  two 6\n  two 7\n  two 8\n  two 9\n  two 10\n  two 11\n  two 12\n  two 13\n  two 14\n  two 15\n  two 16\n  two 17\n  two 18\n  two 19\n  two 20\n  two 21\n  two 22\n  two 23\n  two 24\n  two 25\n  two 26\n  two 27\n  two 28\n  two 29\n  two 30\n  two 31\n  two 32\n  two 33\n  two 34\n  two 35\n  two 36\n  two 37\n  two 38\n  two 39\n  two 40\n  two 41\n  two 42\n  two 43\n  two 44\n  two 45\n  two 46\n  two 47\n  two 48\n  two 49\n  two 50\n  two 51\n  two 52\n  two 53\n  two 54\n  two 55\n  two 56\n  two 57\n  two 58\n  two 59\n"
+    },
+    {
+      "kind": "directory",
+      "path": "sesdir/d"
+    },
+    {
+      "kind": "file",
+      "path": "sesdir/d/three",
+      "text": "{three 1\nthree 2\nthree 3\nthree 4\nthree 5\nthree 6\nthree 7\n{three 8\nthree 9\nthree 10\nthree 11\nthree 12\nthree 13\nthree 14\n{three 15\nthree 16\nthree 17\nthree 18\nthree 19\nthree 20\nthree 21\n{three 22\nthree 23\nthree 24\nthree 25\nthree 26\nthree 27\nthree 28\n{three 29\n"
+    },
+    {
+      "kind": "file",
+      "path": "sesdir/after.vim",
+      "text": "func! L(l)\n  if a:l[0] == 'leaf'\n    let w = getwininfo(a:l[1])[0]\n    return (a:l[1] == win_getid() ? '>' : '') . fnamemodify(bufname(w.bufnr), ':~:.') . ':' . getbufvar(w.bufnr, '&bt') . ':' . w.width . 'x' . w.height\n  endif\n  return a:l[0] . '(' . join(map(copy(a:l[1]), 'L(v:val)'), ' ') . ')'\nendfunc\nfunc! Tell(...)\n  call Note('cwd', getcwd(), 'tabs', tabpagenr('$'), 'tab', tabpagenr(), 'this', v:this_session)\n  for t in range(1, tabpagenr('$'))\n    call Note('tab', t, 'win', tabpagewinnr(t), 'last', tabpagewinnr(t, '#'), L(winlayout(t)), haslocaldir(-1, t))\n    for w in range(1, tabpagewinnr(t, '$'))\n      let id = win_getid(w, t)\n      let v = getwininfo(id)[0]\n      call Note(' ', bufname(v.bufnr), 'pos', getcurpos(id)[1:4], 'top', v.topline, 'dir', haslocaldir(w, t), a:0 ? map(copy(a:1), 'gettabwinvar(t, w, \"&\" . v:val)') : '')\n    endfor\n  endfor\n  for b in getbufinfo()\n    call Note('buf', fnamemodify(b.name, ':~:.'), b.listed, b.loaded, getbufvar(b.bufnr, '&bt'), getbufvar(b.bufnr, '&ft'))\n  endfor\n  call Note('args', argv(), argidx(), arglistid())\nendfunc\nfunc! Clear()\n  sil! tabonly!\n  sil! only!\n  sil! enew!\n  sil! %argdel\n  sil! 1,$bwipe!\n  sil! mapclear\n  sil! mapclear!\n  sil! abclear\n  let s = &cp\n  set all&\n  set nocp\n  cd ~\n  let v:this_session = ''\nendfunc\nfunc! Round(...)\n  call Note('BEFORE')\n  call call('Tell', a:000)\n  exe 'mksession! ' . $HOME . '/s.vim'\n  call Clear()\n  let v:errmsg = ''\n  exe 'source ' . $HOME . '/s.vim'\n  call Note('AFTER', v:errmsg)\n  call call('Tell', a:000)\nendfunc\ne one\nset ssop-=curdir ssop+=sesdir\ncd d\ncall Round()\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "globals"
+    },
+    {
+      "kind": "file",
+      "path": "globals/one",
+      "text": "one 1\none 2\none 3\none 4\none 5\none 6\none 7\none 8\none 9\none 10\none 11\none 12\none 13\none 14\none 15\none 16\none 17\none 18\none 19\none 20\none 21\none 22\none 23\none 24\none 25\none 26\none 27\none 28\none 29\none 30\none 31\none 32\none 33\none 34\none 35\none 36\none 37\none 38\none 39\none 40\none 41\none 42\none 43\none 44\none 45\none 46\none 47\none 48\none 49\none 50\none 51\none 52\none 53\none 54\none 55\none 56\none 57\none 58\none 59\n"
+    },
+    {
+      "kind": "file",
+      "path": "globals/two",
+      "text": "  two 1\n  two 2\n  two 3\n  two 4\n  two 5\n  two 6\n  two 7\n  two 8\n  two 9\n  two 10\n  two 11\n  two 12\n  two 13\n  two 14\n  two 15\n  two 16\n  two 17\n  two 18\n  two 19\n  two 20\n  two 21\n  two 22\n  two 23\n  two 24\n  two 25\n  two 26\n  two 27\n  two 28\n  two 29\n  two 30\n  two 31\n  two 32\n  two 33\n  two 34\n  two 35\n  two 36\n  two 37\n  two 38\n  two 39\n  two 40\n  two 41\n  two 42\n  two 43\n  two 44\n  two 45\n  two 46\n  two 47\n  two 48\n  two 49\n  two 50\n  two 51\n  two 52\n  two 53\n  two 54\n  two 55\n  two 56\n  two 57\n  two 58\n  two 59\n"
+    },
+    {
+      "kind": "directory",
+      "path": "globals/d"
+    },
+    {
+      "kind": "file",
+      "path": "globals/d/three",
+      "text": "{three 1\nthree 2\nthree 3\nthree 4\nthree 5\nthree 6\nthree 7\n{three 8\nthree 9\nthree 10\nthree 11\nthree 12\nthree 13\nthree 14\n{three 15\nthree 16\nthree 17\nthree 18\nthree 19\nthree 20\nthree 21\n{three 22\nthree 23\nthree 24\nthree 25\nthree 26\nthree 27\nthree 28\n{three 29\n"
+    },
+    {
+      "kind": "file",
+      "path": "globals/after.vim",
+      "text": "func! L(l)\n  if a:l[0] == 'leaf'\n    let w = getwininfo(a:l[1])[0]\n    return (a:l[1] == win_getid() ? '>' : '') . fnamemodify(bufname(w.bufnr), ':~:.') . ':' . getbufvar(w.bufnr, '&bt') . ':' . w.width . 'x' . w.height\n  endif\n  return a:l[0] . '(' . join(map(copy(a:l[1]), 'L(v:val)'), ' ') . ')'\nendfunc\nfunc! Tell(...)\n  call Note('cwd', getcwd(), 'tabs', tabpagenr('$'), 'tab', tabpagenr(), 'this', v:this_session)\n  for t in range(1, tabpagenr('$'))\n    call Note('tab', t, 'win', tabpagewinnr(t), 'last', tabpagewinnr(t, '#'), L(winlayout(t)), haslocaldir(-1, t))\n    for w in range(1, tabpagewinnr(t, '$'))\n      let id = win_getid(w, t)\n      let v = getwininfo(id)[0]\n      call Note(' ', bufname(v.bufnr), 'pos', getcurpos(id)[1:4], 'top', v.topline, 'dir', haslocaldir(w, t), a:0 ? map(copy(a:1), 'gettabwinvar(t, w, \"&\" . v:val)') : '')\n    endfor\n  endfor\n  for b in getbufinfo()\n    call Note('buf', fnamemodify(b.name, ':~:.'), b.listed, b.loaded, getbufvar(b.bufnr, '&bt'), getbufvar(b.bufnr, '&ft'))\n  endfor\n  call Note('args', argv(), argidx(), arglistid())\nendfunc\nfunc! Clear()\n  sil! tabonly!\n  sil! only!\n  sil! enew!\n  sil! %argdel\n  sil! 1,$bwipe!\n  sil! mapclear\n  sil! mapclear!\n  sil! abclear\n  let s = &cp\n  set all&\n  set nocp\n  cd ~\n  let v:this_session = ''\nendfunc\nfunc! Round(...)\n  call Note('BEFORE')\n  call call('Tell', a:000)\n  exe 'mksession! ' . $HOME . '/s.vim'\n  call Clear()\n  let v:errmsg = ''\n  exe 'source ' . $HOME . '/s.vim'\n  call Note('AFTER', v:errmsg)\n  call call('Tell', a:000)\nendfunc\nlet g:Abc = 1\nlet g:ABC = 2\nlet g:abc = 3\nlet g:Text = \"a'b\\nc\\\"d\\\\\"\nlet g:Fl = 1.5\nlet g:List = [1]\nlet g:Neg = -5\nset ssop+=globals\ne one\nfunc! U()\nfor v in [\"Abc\", \"ABC\", \"abc\", \"Text\", \"Fl\", \"List\", \"Neg\"]\nsil! exe \"unlet g:\" . v\nendfor\nendfunc\nmksession! ~/s.vim\ncall U()\nso ~/s.vim\nfor v in [\"Abc\", \"ABC\", \"abc\", \"Text\", \"Fl\", \"List\", \"Neg\"]\ncall Note(v, get(g:, v, \"none\"))\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "folds"
+    },
+    {
+      "kind": "file",
+      "path": "folds/one",
+      "text": "one 1\none 2\none 3\none 4\none 5\none 6\none 7\none 8\none 9\none 10\none 11\none 12\none 13\none 14\none 15\none 16\none 17\none 18\none 19\none 20\none 21\none 22\none 23\none 24\none 25\none 26\none 27\none 28\none 29\none 30\none 31\none 32\none 33\none 34\none 35\none 36\none 37\none 38\none 39\none 40\none 41\none 42\none 43\none 44\none 45\none 46\none 47\none 48\none 49\none 50\none 51\none 52\none 53\none 54\none 55\none 56\none 57\none 58\none 59\n"
+    },
+    {
+      "kind": "file",
+      "path": "folds/two",
+      "text": "  two 1\n  two 2\n  two 3\n  two 4\n  two 5\n  two 6\n  two 7\n  two 8\n  two 9\n  two 10\n  two 11\n  two 12\n  two 13\n  two 14\n  two 15\n  two 16\n  two 17\n  two 18\n  two 19\n  two 20\n  two 21\n  two 22\n  two 23\n  two 24\n  two 25\n  two 26\n  two 27\n  two 28\n  two 29\n  two 30\n  two 31\n  two 32\n  two 33\n  two 34\n  two 35\n  two 36\n  two 37\n  two 38\n  two 39\n  two 40\n  two 41\n  two 42\n  two 43\n  two 44\n  two 45\n  two 46\n  two 47\n  two 48\n  two 49\n  two 50\n  two 51\n  two 52\n  two 53\n  two 54\n  two 55\n  two 56\n  two 57\n  two 58\n  two 59\n"
+    },
+    {
+      "kind": "directory",
+      "path": "folds/d"
+    },
+    {
+      "kind": "file",
+      "path": "folds/d/three",
+      "text": "{three 1\nthree 2\nthree 3\nthree 4\nthree 5\nthree 6\nthree 7\n{three 8\nthree 9\nthree 10\nthree 11\nthree 12\nthree 13\nthree 14\n{three 15\nthree 16\nthree 17\nthree 18\nthree 19\nthree 20\nthree 21\n{three 22\nthree 23\nthree 24\nthree 25\nthree 26\nthree 27\nthree 28\n{three 29\n"
+    },
+    {
+      "kind": "file",
+      "path": "folds/after.vim",
+      "text": "func! L(l)\n  if a:l[0] == 'leaf'\n    let w = getwininfo(a:l[1])[0]\n    return (a:l[1] == win_getid() ? '>' : '') . fnamemodify(bufname(w.bufnr), ':~:.') . ':' . getbufvar(w.bufnr, '&bt') . ':' . w.width . 'x' . w.height\n  endif\n  return a:l[0] . '(' . join(map(copy(a:l[1]), 'L(v:val)'), ' ') . ')'\nendfunc\nfunc! Tell(...)\n  call Note('cwd', getcwd(), 'tabs', tabpagenr('$'), 'tab', tabpagenr(), 'this', v:this_session)\n  for t in range(1, tabpagenr('$'))\n    call Note('tab', t, 'win', tabpagewinnr(t), 'last', tabpagewinnr(t, '#'), L(winlayout(t)), haslocaldir(-1, t))\n    for w in range(1, tabpagewinnr(t, '$'))\n      let id = win_getid(w, t)\n      let v = getwininfo(id)[0]\n      call Note(' ', bufname(v.bufnr), 'pos', getcurpos(id)[1:4], 'top', v.topline, 'dir', haslocaldir(w, t), a:0 ? map(copy(a:1), 'gettabwinvar(t, w, \"&\" . v:val)') : '')\n    endfor\n  endfor\n  for b in getbufinfo()\n    call Note('buf', fnamemodify(b.name, ':~:.'), b.listed, b.loaded, getbufvar(b.bufnr, '&bt'), getbufvar(b.bufnr, '&ft'))\n  endfor\n  call Note('args', argv(), argidx(), arglistid())\nendfunc\nfunc! Clear()\n  sil! tabonly!\n  sil! only!\n  sil! enew!\n  sil! %argdel\n  sil! 1,$bwipe!\n  sil! mapclear\n  sil! mapclear!\n  sil! abclear\n  let s = &cp\n  set all&\n  set nocp\n  cd ~\n  let v:this_session = ''\nendfunc\nfunc! Round(...)\n  call Note('BEFORE')\n  call call('Tell', a:000)\n  exe 'mksession! ' . $HOME . '/s.vim'\n  call Clear()\n  let v:errmsg = ''\n  exe 'source ' . $HOME . '/s.vim'\n  call Note('AFTER', v:errmsg)\n  call call('Tell', a:000)\nendfunc\ne one\n3,6fold\n4,5fold\n10,20fold\n12,14fold\n10\nnormal! zo\n30,33fold\n30\nnormal! zo\n25\nsplit d/three\nset fdm=marker fmr={,}\nnormal! zM\n8\nnormal! zo\nfunc! F()\nfor w in [1, 2]\ncall Note(w, map(range(1, 40), \"win_execute(win_getid(w), 'echon foldclosed(' . v:val . ')')\"), map(range(1, 40), \"win_execute(win_getid(w), 'echon foldlevel(' . v:val . ')')\"))\nendfor\nendfunc\ncall F()\ncall Round([\"fdm\", \"fen\", \"fdl\"])\ncall F()\nset ssop-=folds\nmksession! ~/s.vim\ncall Clear()\nso ~/s.vim\ncall Note(\"no folds\", &fdm)\ncall F()\nset ssop+=folds\n\ncall Done()\n"
+    }
+  ]
+}

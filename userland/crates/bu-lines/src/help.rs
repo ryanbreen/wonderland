@@ -342,6 +342,30 @@ impl Editor {
             };
             Definition::of_help(&found.text, found.file)
         };
+        self.show_help_at(&to, out)
+    }
+    /// The names of the files with help, those in a language alone or all.
+    pub(crate) fn help_texts(&self, language: Option<&[u8]>) -> Vec<Vec<u8>> {
+        let own = self
+            .manual
+            .iter()
+            .filter(|_| language.is_none_or(|own| own == b"en"));
+        let mut all: Vec<_> = own
+            .map(|(file, _)| [OWN, file.as_bytes()].concat())
+            .collect();
+        for path in self.own_files(&["doc/*.txt", "doc/*.??x"], Part::All) {
+            let name = path.as_os_str().as_bytes();
+            let end = &name[name.len().saturating_sub(3)..];
+            let own = if end == b"txt" { b"en" } else { &end[..2] };
+            if language.is_none_or(|language| language == own) && !all.iter().any(|one| one == name)
+            {
+                all.push(name.to_vec());
+            }
+        }
+        all
+    }
+    /// Show a place in the help, in the window that has help already or in a new one.
+    pub(crate) fn show_help_at(&mut self, to: &Definition, out: &mut dyn Write) -> Result<()> {
         let from = self.number;
         let (side, across) = self.shape;
         let new = matches!(side, Side::Page(_));
@@ -356,7 +380,7 @@ impl Editor {
         }
         // The commands of events can go to another window, or close this one.
         let window = self.window_id;
-        let result = self.go_to_help_name(&to, opened, out);
+        let result = self.go_to_help_name(to, opened, out);
         let opened = opened && self.window_id == window;
         if let Err(error) = result {
             if opened && self.number == from {
