@@ -404,8 +404,10 @@ fixture. Exit 2 means a setup error.
 Missing goldens, timeouts, and comparison differences fail. The diagnostic
 excerpt is limited to 4,096 characters after comparison.
 
-The supervisor uses the suite's case deadlines (times the load of the last minute for each processor,
-up to 12, so a busy machine is no failure), a 1 MiB limit per captured stream, and
+A case has 5 seconds, times the load of the last minute for each processor, up to 12, so a busy
+machine is no failure. A limit that the case names itself, `timeout_ms`, says something of the command
+and never grows. If such a case needs more, raise it there, and say why in the README of its suite.
+The supervisor also uses a 1 MiB limit per captured stream, and
 btest's 64 MiB scratch accounting.
 Each case starts with default signal actions and an empty signal mask. A
 runner launched by nohup or from a background shell ignores HUP, INT, or

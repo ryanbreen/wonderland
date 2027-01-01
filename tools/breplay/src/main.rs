@@ -1098,10 +1098,16 @@ fn run_case(
     Ok(diff.map_or(Outcome::Pass, Outcome::Fail))
 }
 
-/// How many times longer a case may take, because that many programs want each processor.
-fn patience() -> u32 {
+/// How long a case may take. A limit that it names itself says something of the command, and stays.
+/// The general one is as many times longer as programs want each processor.
+fn limit(case: &Case) -> std::time::Duration {
+    if case.own_timeout {
+        return case.timeout;
+    }
     let processors = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
-    bu_sys::load_averages().map_or(1, |[minute, ..]| (minute / processors).ceil().clamp(1.0, 12.0) as u32)
+    let times = bu_sys::load_averages()
+        .map_or(1, |[minute, ..]| (minute / processors).ceil().clamp(1.0, 12.0) as u32);
+    case.timeout * times
 }
 
 fn stage(program: &str, binary: &Path, exe: &Path, installed: bool) -> Result<()> {
@@ -1334,7 +1340,7 @@ fn replay(
                         budget,
                         case,
                         variant,
-                        Instant::now() + case.timeout * patience(),
+                        Instant::now() + limit(case),
                     )
                 };
                 if unprivileged {
