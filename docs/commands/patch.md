@@ -4,7 +4,7 @@
 
 Apply text changes to files.
 
-Compared with **GNU patch 2.8**, the version in Debian 13, in 191 of its [219 test cases](../../userland/patch/suite).
+Compared with **GNU patch 2.8**, the version in Debian 13, in 195 of its [223 test cases](../../userland/patch/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -58,7 +58,7 @@ A patch can have text in front of it and after it. It can also stand further to 
   Reverse the changes, or skip a patch that is already applied.
 
 - **`-t`**, **`-f`**\
-  Ask nothing. With `-t`, skip a patch whose file is missing, and turn a patch around when it is already applied. With `-f`, apply it as it is.
+  Ask nothing. With `-t`, skip a patch whose file is missing, and turn a patch around when it is already applied. With `-f`, apply it as it is. With `-N` too, a patch for a file that is there already, or that is gone already, is skipped.
 
 - **`-F N`**, **`-l`**\
   Allow N lines of context to differ (2 by default), or ignore differences in spaces and tabs, also at the end of a line.
@@ -102,7 +102,7 @@ A backup or a reject file never replaces a file that the patch names, or that pa
   Decide whether a patch that does not fit exactly causes a backup. It does, unless `--posix` is given or `POSIXLY_CORRECT` is set.
 
 - **`--posix`**\
-  Keep a file that a patch would delete, empty, unless `-E` is given. The other rules here already follow the standard. Setting `POSIXLY_CORRECT` does the same.
+  Keep a file that a patch would delete, empty, unless `-E` is given. Of the old name, the new name, and that of a line "Index:" above them, take the first that exists, and ask when none does, also for a new file. Setting `POSIXLY_CORRECT` does the same.
 
 ### Output
 

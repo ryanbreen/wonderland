@@ -884,6 +884,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 // As the patch has them.
                 candidates.reverse();
             }
+            if posix && (unified || context) {
+                let rows = leading.split(|&c| c == b'\n').rev();
+                let index = rows.filter_map(|row| row.strip_prefix(b"Index: ")).next();
+                let index = index.map(|name| Path::new(OsStr::from_bytes(name.trim_ascii_end())));
+                candidates.extend(index.and_then(|name| later.relative(name, strip).ok()));
+            }
             if candidates.iter().any(|path| later.touches(path)) {
                 later.flush()?;
             }
@@ -924,12 +930,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             let there = |f: &&PathBuf| {
                 (f.exists() || !follow && f.is_symlink()) && !made(later, f) && !later.frees(f)
             };
-            let best = candidates.iter().filter(there).min_by_key(|f| rank(f));
+            let mut old = candidates.iter().filter(there);
+            // POSIX takes the first name that is there, and asks when there is none.
+            let best = if posix { old.next() } else { old.min_by_key(|f| rank(f)) };
             // A patch that adds lines to nothing makes the file.
             let adds = (unified || context) && !ed && whole[0] && !candidates.is_empty();
             // Git's header can say what to do with a file and not tell its name.
             let named = !candidates.is_empty();
-            found = best.is_some() || named && (creating || dest_null || adds || clears);
+            let makes = creating || dest_null || adds || clears;
+            found = best.is_some() || named && !posix && makes;
             creating |= adds && best.is_none();
             // A new file goes where the fewest directories have to be made for it.
             let unmade = |f: &Path| {
@@ -1117,7 +1126,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 format!(",\nwhich {state}!  ").as_bytes(),
             ]
             .concat();
-            let choice = if has("force") {
+            let choice = if has("force") && !has("forward") {
                 s.progress(&[&lead, b"Applying it anyway."])?;
                 Direction::Keep
             } else {

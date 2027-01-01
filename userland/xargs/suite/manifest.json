@@ -201,7 +201,7 @@
     {"id": "escaped-blank-at-end-of-line", "argv": ["-L1", "echo"], "source": "gnu"},
     {"id": "zero-in-line", "argv": ["-d", "\\n", "echo"], "source": "gnu"},
     {"id": "zero-and-size", "argv": ["-d", "\\n", "-s", "22", "echo"], "source": "gnu"},
-    {"id": "other-blanks-before", "argv": ["printf", "[%s]"], "source": "gnu"},
+    {"id": "other-blanks-before", "argv": ["-n", "1", "echo"], "source": "gnu"},
     {"id": "other-blanks-alone", "argv": ["-r", "echo", "x"], "source": "gnu"},
     {"id": "replace-size", "argv": ["-I%", "-s", "2", "echo", "%"], "source": "gnu"}
   ]

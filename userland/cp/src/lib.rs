@@ -812,8 +812,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     if moving && strip && target.is_none() && !directory {
         bare = dest.iter().collect();
         let source = Path::new(files[0]);
-        // The slash still says that a new name is one of a directory.
-        let slash = dest.as_os_str().as_encoded_bytes().ends_with(b"/");
+        // Without -T, the slash still says that a new name is one of a directory.
+        let slash = !literal && dest.as_os_str().as_encoded_bytes().ends_with(b"/");
         let source: PathBuf = source.iter().collect();
         let is_folder = source.symlink_metadata().is_ok_and(|m| m.is_dir());
         if slash && !is_folder && bare.symlink_metadata().is_err() {

@@ -922,6 +922,19 @@ impl Engine {
                 }
                 _ => (),
             }
+            if let Operation::Install { mode, owner, group } = opts.operation {
+                if opts.compare
+                    && m.is_file()
+                    && target.is_file()
+                    && m.len() == target.len()
+                    && mode == target.mode() & 0o7777
+                    && target.uid() == owner.unwrap_or_else(|| bu_sys::user_ids().1)
+                    && target.gid() == group.unwrap_or_else(bu_sys::effective_gid)
+                    && identical(src, dst, m.len()).unwrap_or(false)
+                {
+                    return Ok(Outcome::Skipped);
+                }
+            }
             // Check the entry before following a possibly dangling link, and
             // before prompting, backing up or staging a hard-linked payload.
             if !matches!(opts.backup, Backup::Numbered)
@@ -937,19 +950,6 @@ impl Engine {
             }
             let resolved = if through { Some(resolve()?) } else { None };
             let dest = resolved.as_ref().unwrap_or(target);
-            if let Operation::Install { mode, owner, group } = opts.operation {
-                if opts.compare
-                    && m.is_file()
-                    && dest.is_file()
-                    && m.len() == dest.len()
-                    && mode == dest.mode() & 0o7777
-                    && dest.uid() == owner.unwrap_or_else(|| bu_sys::user_ids().1)
-                    && dest.gid() == group.unwrap_or_else(bu_sys::effective_gid)
-                    && identical(src, dst, m.len()).unwrap_or(false)
-                {
-                    return Ok(Outcome::Skipped);
-                }
-            }
             // A move with a backup only renames the two.
             let aside = moving && !matches!(opts.backup, Backup::None);
             let old_enough = opts.update

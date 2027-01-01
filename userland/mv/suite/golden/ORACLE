@@ -41,3 +41,4 @@ onto-dot	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012
 link-onto-its-target	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 mv	coreutils 9.7-3
 slash-at-the-target	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 mv	coreutils 9.7-3
 slash-at-a-new-name	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 mv	coreutils 9.7-3
+literal-slash-stripped	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 mv	coreutils 9.7-3

@@ -190,3 +190,7 @@ output-read-from	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902
 quotes-as-in-c	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
 dry-output	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
 empty-patch-with-output	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+forward-and-force	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+posix-first-name	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+posix-index	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+posix-new-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1

@@ -694,6 +694,10 @@
     {"id": "output-read-from", "argv": ["--quoting-style=c", "-o", "o p", "a b", "u"], "source": "gnu", "fixture": "mixed"},
     {"id": "quotes-as-in-c", "argv": ["--quoting-style=locale", "é", "u"], "source": "gnu", "fixture": "mixed", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "dry-output", "argv": ["--dry-run", "-o", "-", "f", "u"], "source": "gnu", "fixture": "mixed"},
-    {"id": "empty-patch-with-output", "argv": ["-o", "out", "a"], "source": "gnu", "fixture": "copy-alone"}
+    {"id": "empty-patch-with-output", "argv": ["-o", "out", "a"], "source": "gnu", "fixture": "copy-alone"},
+    {"id": "forward-and-force", "argv": ["-N", "-f", "a"], "source": "gnu", "fixture": "create-again", "tree": ["a"]},
+    {"id": "posix-first-name", "argv": ["--posix"], "source": "gnu", "fixture": "two-names", "tree": ["xlong", "y"]},
+    {"id": "posix-index", "argv": ["--posix", "-p0"], "source": "gnu", "fixture": "third-name", "tree": ["dir"]},
+    {"id": "posix-new-file", "argv": ["--posix", "-p0"], "source": "gnu"}
   ]
 }

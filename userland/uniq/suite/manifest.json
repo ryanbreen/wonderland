@@ -70,6 +70,6 @@
     {"id": "digits-among-letters", "argv": ["-c1i2", "a"], "source": "gnu", "fixture": "old"},
     {"id": "digits-go-on", "argv": ["-c", "-1", "-d", "-2", "a"], "source": "gnu", "fixture": "old"},
     {"id": "plus-after-input", "argv": ["a", "+2"], "source": "gnu", "fixture": "old", "env": {"_POSIX2_VERSION": "200809"}},
-    {"id": "plus-between", "argv": ["a", "+2", "out"], "source": "gnu", "fixture": "old", "tree": ["out"]}
+    {"id": "plus-between", "argv": ["a", "+2", "out"], "source": "gnu", "fixture": "old", "env": {"_POSIX2_VERSION": "200809"}, "tree": ["out"]}
   ]
 }
