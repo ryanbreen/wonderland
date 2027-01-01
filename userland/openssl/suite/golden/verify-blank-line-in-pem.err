@@ -1,0 +1,4 @@
+Error loading file blank.pem
+20A0E99DFFFF0000:error:068000A8:asn1 encoding routines:asn1_check_tlen:wrong tag:../crypto/asn1/tasn_dec.c:1231:
+20A0E99DFFFF0000:error:0688010A:asn1 encoding routines:asn1_item_embed_d2i:nested asn1 error:../crypto/asn1/tasn_dec.c:375:Type=X509
+20A0E99DFFFF0000:error:05800087:x509 certificate routines:X509_load_cert_file_ex:no certificate found:../crypto/x509/by_file.c:153:

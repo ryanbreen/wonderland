@@ -1,0 +1,4 @@
+dsa.pem: OK
+dsa-sha1.pem: OK
+dsa-sha224.pem: OK
+dsa-sha256.pem: OK
