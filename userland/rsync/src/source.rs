@@ -510,8 +510,7 @@ impl<'a> Source<'a> {
             return Some(Ok(look));
         }
         let full = tree.full(name);
-        let there = if tree.confined { crate::trust::stays(&full) } else { Ok(()) };
-        match there.and_then(|()| crate::trust::look(&full)) {
+        match if tree.confined { crate::trust::look_inside(&full) } else { crate::trust::look(&full) } {
             Ok(there) if follow || there.is_folder() => Some(Ok(there)),
             Err(e) if follow && e.kind() == io::ErrorKind::NotFound => None,
             Err(e) if follow => Some(Err(e)),

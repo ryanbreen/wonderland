@@ -320,6 +320,8 @@ fn class(text: &[u8], b: u8) -> Option<(usize, bool)> {
     }
 }
 
+/// So many files with rules can be read for one another.
+const DEEP: usize = 16;
 /// Where rules come from while they are read.
 struct Reading<'a> {
     base: Base,
@@ -334,6 +336,8 @@ struct Reading<'a> {
     nul: bool,
     /// The rules are a daemon's own.
     own: bool,
+    /// How many files had to be read for this one.
+    depth: usize,
 }
 /// The text of a file with rules, which are a daemon's OWN or not, and a path without links.
 fn text_in(name: &[u8], own: bool, want: Want) -> io::Result<Vec<u8>> {
@@ -355,7 +359,7 @@ impl Rules {
     }
     fn plain() -> Reading<'static> {
         let base = Base::Transfer(Arc::from(&b""[..]));
-        Reading { base, how: How::default(), place: None, folder: None, cleared: false, nul: false, own: false }
+        Reading { base, how: How::default(), place: None, folder: None, cleared: false, nul: false, own: false, depth: 0 }
     }
     pub fn add(&mut self, text: &[u8], way: Way, nul: bool) -> Result<(), Quit> {
         let mut reading = Reading { nul, ..Self::plain() };
@@ -395,7 +399,10 @@ impl Rules {
         let mut text = Vec::new();
         let result = match name {
             b"-" if !crate::wall::stands() => io::stdin().read_to_end(&mut text),
-            name => text_in(name, reading.own, Want::File).map(|all| {
+            // It names itself, or others do that in a ring.
+            _ if reading.depth > DEEP => Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP)),
+            // A file in the tree can name another one.
+            name => text_in(name, reading.own, if reading.folder.is_some() { Want::Rules } else { Want::File }).map(|all| {
                 text = all;
                 text.len()
             }),
@@ -436,6 +443,7 @@ impl Rules {
                 cleared: false,
                 nul,
                 own: reading.own,
+                depth: reading.depth,
             };
             self.one(line, way, &mut inner)?;
             reading.cleared |= inner.cleared;
@@ -556,6 +564,7 @@ impl Rules {
         if letter == b'.' {
             let mut inner = Reading {
                 base: reading.base.clone(), how, place: reading.place, folder: reading.folder, cleared: false, nul: reading.nul, own: reading.own,
+                depth: reading.depth + 1,
             };
             let joined = match reading.folder {
                 Some((folder, root)) if !pattern.starts_with(b"/") => {
@@ -944,7 +953,7 @@ impl Scope {
     }
     fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base, own: bool) -> Result<(), Quit> {
         let path = [folder, b"/", &merge.name].concat();
-        let text = match text_in(&path, own, Want::Inner) {
+        let text = match text_in(&path, own, Want::Rules) {
             Ok(text) => text,
             Err(e) => {
                 if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) {
@@ -954,7 +963,7 @@ impl Scope {
             }
         };
         let mut rules = Rules::default();
-        let mut reading = Reading { base, how: merge.how, place: None, folder: Some((folder, root)), cleared: false, nul: merge.nul, own };
+        let mut reading = Reading { base, how: merge.how, place: None, folder: Some((folder, root)), cleared: false, nul: merge.nul, own, depth: 0 };
         rules.text(&text, &path, Way::Filter, &mut reading)?;
         self.more.extend(rules.merges().cloned());
         self.lists.push((merge.clone(), rules.list, reading.cleared));

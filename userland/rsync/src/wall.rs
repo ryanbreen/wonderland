@@ -7,7 +7,7 @@ use crate::{
     say::{Say, Shown, IO_ANY},
     source::absolute,
     tree::Tree,
-    trust::{self, folder, parts, target},
+    trust::{self, folder, parts, target, MOST},
 };
 use bu_rsync::list::{FOLDER, LINK};
 use bu_sys::Entry;
@@ -21,8 +21,6 @@ use std::{
 /// What a system says of a name that is not there, and of a folder that is none.
 const NOTHING: i32 = 2;
 const NO_FOLDER: i32 = 20;
-/// The largest file with rules in a folder.
-const MOST: u64 = 1 << 22;
 
 /// The error for what is hidden: the same as for what is not there.
 pub fn nothing() -> io::Error {
@@ -262,12 +260,12 @@ pub fn far(start: &File, name: &[u8]) -> io::Result<trust::Way> {
         Some(at) => {
             let real = spot.held[..at].iter().fold(Vec::new(), |way, (name, _)| [&way[..], b"/", name].concat());
             let parts = spot.held.into_iter().skip(at).map(|(name, _)| name).chain(spot.rest).collect();
-            trust::Way { from: start.try_clone()?, real, parts, inside: true }
+            trust::Way { from: start.try_clone()?, real, parts, inside: Some(Vec::new()) }
         }
         None => {
             let parts = spot.rest.clone();
             let (from, real) = Spot { rest: Vec::new(), ..spot }.folder()?;
-            trust::Way { from, real, parts, inside: false }
+            trust::Way { from, real, parts, inside: None }
         }
     })
 }
