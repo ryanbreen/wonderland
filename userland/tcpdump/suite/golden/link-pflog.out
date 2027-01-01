@@ -1,0 +1,47 @@
+22:13:20.000000 rule 5/0(match): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:21.000001 rule 5/0(match): block out on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:22.000002 rule 0/0(match): pass in/out on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:23.000003 rule 5.anchor.3/0(match): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:24.000004 rule 5/0(match): pass in on em0: ::1 > ::2: no next header
+22:13:25.000005 rule 5/0(match): pass in on em0: ::1 > ::2: no next header
+22:13:26.000006 rule 5/0(match): pass in on em0: ::1 > ::2: no next header
+22:13:27.000007 rule 5/0(match): pass in on em0: 
+	0x0000:  6000 0000 0008 3b40 0000 0000 0000 0000  `.....;@........
+	0x0010:  0000 0000 0000 0001 0000 0000 0000 0000  ................
+	0x0020:  0000 0000 0000 0002 0000 0000 0000 0000  ................
+22:13:28.000008 rule 5/0(match): pass in on em0: 
+	0x0000:  4500 0021 0001 0000 4011 f6c7 c000 0201  E..!....@.......
+	0x0010:  c000 0202 03e8 07d0 000d 0000 6865 6c6c  ............hell
+	0x0020:  6f                                       o
+22:13:29.000009 rule 5/0(match): scrub in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:30.000010 rule 5/0(match): unkn(3) in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:31.000011 rule 5/0(match): nat in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:32.000012 rule 5/0(match): nonat in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:33.000013 rule 5/0(match): binat in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:34.000014 rule 5/0(match): nobinat in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:35.000015 rule 5/0(match): rdr in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:36.000016 rule 5/0(match): nordr in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:37.000017 rule 5/0(match): synproxy-drop in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:38.000018 rule 5/0(match): unkn(11) in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:39.000019 rule 5/0(match): unkn(12) in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:40.000020 rule 5/0(match): unkn(13) in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:41.000021 rule 5/1(bad-offset): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:42.000022 rule 5/2(fragment): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:43.000023 rule 5/3(short): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:44.000024 rule 5/4(normalize): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:45.000025 rule 5/5(memory): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:46.000026 rule 5/6(bad-timestamp): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:47.000027 rule 5/7(congestion): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:48.000028 rule 5/8(ip-option): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:49.000029 rule 5/9(proto-cksum): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:50.000030 rule 5/10(state-mismatch): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:51.000031 rule 5/11(state-insert): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:52.000032 rule 5/12(state-limit): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:53.000033 rule 5/13(src-limit): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:54.000034 rule 5/14(synproxy): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:55.000035 rule 5/unkn(15): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:56.000036 rule 5/unkn(16): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:57.000037 [pflog: invalid header length!]
+22:13:58.000038  [|pflog]
+22:13:59.000039 rule 5/0(match): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:14:00.000040 rule 5/0(match): pass in on em0: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5

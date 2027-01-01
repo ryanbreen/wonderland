@@ -1,0 +1,8 @@
+22:13:20.000000 V.0 DLT EN10MB (1) len 8, length 55: 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:21.000001 V.0 DLT EN10MB (1) len 16, length 63: 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:22.000002 V.0 DLT IEEE802_11 (105) len 8, length 73: DA:02:00:00:00:00:02 SA:02:00:00:00:00:01 BSSID:02:00:00:00:00:03 LLC, dsap SNAP (0xaa) Individual, ssap SNAP (0xaa) Command, ctrl 0x03: oui Ethernet (0x000000), ethertype IPv4 (0x0800), length 33: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:23.000003 V.0 DLT NULL (0) len 8, length 45: AF IPv4 (2), length 37: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:24.000004  [length 4 < 8 or > 65532] (invalid)
+22:13:25.000005  [|ppi]
+22:13:26.000006  [|ppi]
+22:13:27.000007 V.0 DLT PPI (192) len 8, length 63: V.0 DLT EN10MB (1) len 8, length 55: 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 47: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5

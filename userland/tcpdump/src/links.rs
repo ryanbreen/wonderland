@@ -2,13 +2,18 @@
 pub const NULL: u16 = 0;
 pub const ETHERNET: u16 = 1;
 pub const PPP: u16 = 9;
+pub const PPP_SERIAL: u16 = 50;
 pub const PPP_ETHER: u16 = 51;
 pub const RAW: u16 = 101;
+pub const C_HDLC: u16 = 104;
 pub const WIFI: u16 = 105;
 pub const LOOP: u16 = 108;
 pub const COOKED: u16 = 113;
 pub const RADIOTAP: u16 = 127;
 pub const LOCALTALK: u16 = 114;
+pub const PFLOG: u16 = 117;
+pub const PRISM: u16 = 119;
+pub const PPI: u16 = 192;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub const DOCSIS: u16 = 143;
 /// Those of Linux for USB, the second one for what is read from a mapped buffer.

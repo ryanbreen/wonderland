@@ -4,7 +4,9 @@
 mod appletalk;
 mod app;
 mod babel;
+mod bfd;
 mod bgp;
+mod control;
 mod dccp;
 mod decnet;
 mod dhcp;
@@ -12,6 +14,8 @@ mod dns;
 mod dtp;
 mod eigrp;
 mod esp;
+mod flow;
+mod frames;
 mod icmp;
 mod ip;
 mod isakmp;
@@ -22,6 +26,7 @@ mod lan;
 mod ldp;
 mod link;
 mod lisp;
+mod media;
 mod mobile;
 mod names;
 mod negotiate;
@@ -31,12 +36,14 @@ mod ospf;
 mod pgm;
 mod pim;
 mod ptp;
+mod radio;
 mod radius;
 mod resp;
 mod route;
 mod rsvp;
 mod rx;
 mod sctp;
+mod service;
 mod sflow;
 mod snmp;
 mod stamp;
@@ -160,20 +167,36 @@ pub struct Options {
 /// `-T`: what the payload of UDP or TCP is, whatever the ports say.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    Aodv,
+    Carp,
     Domain,
+    Netflow,
+    Pgm,
+    Ptp,
     Radius,
     Resp,
+    Rtcp,
+    Rtp,
     Snmp,
+    Someip,
     Tftp,
     Vxlan,
 }
 impl Kind {
     pub fn named(name: &[u8]) -> Option<Self> {
         Some(match name.to_ascii_lowercase().as_slice() {
+            b"aodv" => Kind::Aodv,
+            b"carp" => Kind::Carp,
+            b"cnfp" => Kind::Netflow,
             b"domain" => Kind::Domain,
+            b"pgm" => Kind::Pgm,
+            b"ptp" => Kind::Ptp,
             b"radius" => Kind::Radius,
             b"resp" => Kind::Resp,
+            b"rtcp" => Kind::Rtcp,
+            b"rtp" => Kind::Rtp,
             b"snmp" => Kind::Snmp,
+            b"someip" => Kind::Someip,
             b"tftp" => Kind::Tftp,
             b"vxlan" => Kind::Vxlan,
             _ => return None,
@@ -502,18 +525,25 @@ mod tests {
     use super::*;
     use std::ffi::OsStr;
 
-    /// The files of the suite's fixture, each a pcap file of this machine's kind of numbers.
-    fn files() -> Vec<Vec<u8>> {
+    /// The files of the suite's fixtures, each a pcap file of this machine's kind of numbers, and
+    /// what `-T` says of it.
+    fn files() -> Vec<(Option<Kind>, Vec<u8>)> {
         let digit = |b: u8| (b as char).to_digit(16).unwrap() as u8;
         [
             include_str!("../../suite/fixtures/protocols.json"),
             include_str!("../../suite/fixtures/more.json"),
+            include_str!("../../suite/fixtures/apps.json"),
         ]
         .iter()
-        .flat_map(|text| text.split("\"hex\": \"").skip(1))
-            .map(|rest| rest.split('"').next().unwrap().as_bytes())
-            .map(|hex| hex.chunks(2).map(|c| digit(c[0]) << 4 | digit(c[1])).collect())
-            .collect()
+        .flat_map(|text| text.split("\"path\": \"").skip(1))
+        .map(|entry| {
+            let name = entry.split('.').next().unwrap();
+            let hex = entry.split("\"hex\": \"").nth(1).unwrap();
+            let hex = hex.split('"').next().unwrap().as_bytes();
+            let bytes = hex.chunks(2).map(|c| digit(c[0]) << 4 | digit(c[1]));
+            (Kind::named(name.as_bytes()), bytes.collect())
+        })
+        .collect()
     }
 
     /// The text of DATA from this port over UDP or, for BGP, over TCP.
@@ -621,7 +651,7 @@ mod tests {
             (state >> 11) as usize % n
         };
         let keys = "0x1234@198.51.100.2 3des-cbc:0123456789abcdefghijklmn";
-        for file in files() {
+        for (kind, file) in files() {
             let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
             let link = number(20) as u16;
             let mut shows = [0, 1, 2, 3].map(|verbose| {
@@ -629,6 +659,7 @@ mod tests {
                     verbose,
                     ether: verbose == 1,
                     numeric: 1,
+                    kind,
                     secret: Some(b"sekret".to_vec()),
                     ..Options::default()
                 };
