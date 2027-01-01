@@ -65,6 +65,7 @@ impl Kind {
     fn of(name: &str) -> Option<Self> {
         Some(match name {
             "edit" | "ex" | "visual" | "view" | "next" | "read" | "write" | "update" | "wq"
+            | "Explore" | "Sexplore" | "Vexplore" | "Texplore"
             | "xit" | "exit" | "saveas" | "split" | "vsplit" | "sview" | "new" | "vnew"
             | "tabnew" | "tabedit" | "source" | "recover" | "args" | "argadd" | "argedit"
             | "badd" | "balt" | "arglocal" | "argglobal" | "mksession" | "mkview" | "mkexrc"

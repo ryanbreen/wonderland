@@ -30,11 +30,13 @@ struct State {
     marks: Vec<(Duration, u64)>,
     /// The bytes that the bar shows.
     shown: u64,
+    /// How often the ship of an unknown size has moved.
+    moves: usize,
     /// The last row of the table.
     row: Option<String>,
     ended: bool,
 }
-/// Prints about once a second until the end of the transfer.
+/// Prints about once a second until the end of the transfer, and a bar ten times.
 pub(crate) struct Meter {
     state: Arc<(Mutex<State>, Condvar)>,
     clock: Option<JoinHandle<()>>,
@@ -58,6 +60,7 @@ impl Meter {
             up: Flow::default(),
             marks: vec![Default::default()],
             shown: 0,
+            moves: 0,
             row: None,
             ended: false,
         };
@@ -71,13 +74,15 @@ impl Meter {
         let own = state.clone();
         let clock = std::thread::Builder::new().spawn(move || {
             let mut state = lock(&own);
-            let mut next = state.start + Duration::from_secs(1);
+            let each = Duration::from_millis(if look == Look::Bar { 100 } else { 1000 });
+            let mut next = state.start + each;
             while !state.ended {
                 let left = next.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     state.tick();
                     state.print();
-                    next += Duration::from_secs(1);
+                    state.sail();
+                    next += each;
                     continue;
                 }
                 let woken = own.1.wait_timeout(state, left);
@@ -189,6 +194,14 @@ impl State {
         console::say(line.as_bytes());
         self.row = Some(line);
     }
+    /// Without a size there is a ship that moves while data comes.
+    fn sail(&mut self) {
+        if self.look == Look::Bar && self.bytes() != self.shown && self.share().is_none() {
+            console::say(ship(self.moves, console::columns()).as_bytes());
+            self.moves += 1;
+            self.shown = self.bytes();
+        }
+    }
     fn table(&self, elapsed: Duration) -> String {
         let seconds = elapsed.as_secs_f64().max(1e-6);
         let speed = |bytes: u64| (bytes as f64 / seconds) as u64;
@@ -240,6 +253,24 @@ fn bar(share: f64, columns: usize) -> String {
     let width = columns.saturating_sub(7).clamp(1, 400);
     let filled = (width as f64 * share / 100.0) as usize;
     format!("\r{:<width$} {share:5.1}%", "#".repeat(filled))
+}
+
+/// The ship of curl(1) -# after so many moves. It goes back and forth, and over it fly four
+/// hash signs, each a step ahead of the one before. Their waves are measured from the
+/// original, at 30, 80, and 130 columns.
+fn ship(moves: usize, columns: usize) -> String {
+    const SHIP: &[u8] = b"-=O=-";
+    let width = columns.clamp(20, 400);
+    let mut row = vec![b' '; width - 1];
+    let last = row.len() - SHIP.len();
+    let at = moves % (2 * last);
+    let at = at.min(2 * last - at);
+    row[at..at + SHIP.len()].copy_from_slice(SHIP);
+    for hash in 0..4 {
+        let turn = (moves * 2 + hash * 5 + 1) as f64 / 100.0 * std::f64::consts::PI;
+        row[((1.0 - turn.cos()) / 2.0 * (width - 2) as f64) as usize] = b'#';
+    }
+    format!("\r{}", String::from_utf8_lossy(&row))
 }
 
 /// A number of bytes in five columns.
@@ -495,6 +526,7 @@ fn rows() {
             down,
             up,
             shown: 0,
+            moves: 0,
             row: None,
             marks: marks
                 .iter()
@@ -522,6 +554,16 @@ fn rows() {
         "\r100   111  100    93  100    18  93000  18000 --:--:-- --:--:-- --:--:--  108k"
     );
     assert_eq!(bar(100.0, 79), format!("\r{} 100.0%", "#".repeat(72)));
+    for (moves, columns, row) in [
+        (0, 80, "#=#=#"),
+        (4, 80, " # #-=#=- #"),
+        (31, 80, "                               -=O=-                  #    #    #    #"),
+        (31, 130, "                               -=O=-                                                     #        #       #      #"),
+        (28, 30, "                 # #-##=-"),
+    ] {
+        assert_eq!(ship(moves, columns).trim_end(), format!("\r{row}").trim_end(), "{moves}");
+        assert_eq!(ship(moves, columns).len(), columns);
+    }
     assert_eq!(
         (short(34_812_723), clock(90_061)),
         ("33.2M".into(), "25:01:01".into())

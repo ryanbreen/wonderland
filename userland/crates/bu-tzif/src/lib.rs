@@ -137,5 +137,8 @@ fn fail(cmd: &str, arg: &OsStr, message: impl std::fmt::Display) -> ExitCode {
     let _ = writeln!(err, "{message}");
     ExitCode::FAILURE
 }
+fn failed(cmd: &str, arg: &OsStr, error: &io::Error) -> ExitCode {
+    fail(cmd, arg, bu_diag::file_error(error))
+}
 #[cfg(test)]
 mod tests;

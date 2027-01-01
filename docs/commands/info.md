@@ -4,7 +4,7 @@
 
 Read manuals in the Info format.
 
-Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in all of its [97 test cases](../../userland/info/suite).
+Compared with **GNU Texinfo 7.1.1**, the version in Debian 13, in 97 of its [98 test cases](../../userland/info/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys](#keys) · [Variables](#variables) · [Key files](#key-files) · [Environment](#environment) · [Files](#files) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 

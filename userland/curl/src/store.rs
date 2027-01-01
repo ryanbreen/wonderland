@@ -191,20 +191,24 @@ pub(crate) fn keeps_tag(opts: &Options) -> bool {
 /// Take the tag of a reply for --etag-save. Standard output gets it at once.
 /// For a file the result is what to write once the body is there, as the tag
 /// would vouch for a body that is not.
-pub(crate) fn take_tag(opts: &Options, reply: &Response) -> Option<Vec<u8>> {
-    let (name, tag) = (opts.get("etag-save")?, reply.header(b"etag")?);
+pub(crate) fn take_tag(opts: &Options, reply: &Response) -> super::Result<Option<Vec<u8>>> {
+    let (Some(name), Some(tag)) = (opts.get("etag-save"), reply.header(b"etag")) else {
+        return Ok(None);
+    };
     let line = [tag, b"\n"].concat();
     if name != b"-" {
-        return Some(line);
+        return Ok(Some(line));
     }
-    let _ = std::io::Write::write_all(&mut bu_sys::DataOutput, &line);
-    None
+    let written = crate::output::Page::now().write_all(&line);
+    written.map(|()| None).map_err(|_| unsaved(&line))
 }
-pub(crate) fn save_tag(opts: &Options, line: &[u8]) {
-    if let Some(name) = opts.get("etag-save") {
-        // The file opened before the request, so nothing is left to tell.
-        let _ = std::fs::write(OsStr::from_bytes(name), line);
-    }
+pub(crate) fn save_tag(opts: &Options, line: &[u8]) -> super::Result<()> {
+    let name = opts.get("etag-save").unwrap_or_default();
+    std::fs::write(OsStr::from_bytes(name), line).map_err(|_| unsaved(line))
+}
+/// The original tells how long the line of the header was: `ETag: TAG`, with its end.
+fn unsaved(line: &[u8]) -> super::Error {
+    crate::output::unsent(line.len() + b"ETag: \r".len())
 }
 
 /// Write a file that another run may be reading: a new one takes its place in one step, with the

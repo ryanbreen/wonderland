@@ -10,6 +10,7 @@ use super::{
     messages::DAMAGED,
     names::{Pattern, Rules},
     outside::Known,
+    pieces::Pieces,
     seen,
     shell_line::{variables, Taker},
     value::Value,
@@ -30,7 +31,7 @@ use std::{
     os::fd::AsFd,
     os::unix::{
         ffi::OsStrExt,
-        fs::{MetadataExt, OpenOptionsExt},
+        fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
         process::CommandExt,
     },
     path::Path,
@@ -628,6 +629,8 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<Reading> {
         self.checked(name)?;
+        let kind = fs::metadata(OsStr::from_bytes(name)).map(|meta| meta.file_type());
+        let kind = kind.ok().filter(|_| !pipe);
         let mut data = if pipe {
             let cmd = &name[1..];
             if self.options.ex {
@@ -643,6 +646,21 @@ impl Editor {
                     child.wait().and(read)
                 })
                 .map_err(|_| "Cannot open input pipe")?
+        } else if self.options.ex && kind.is_some_and(|k| k.is_char_device() || k.is_block_device()) {
+            // Measured: a device is not opened, and the text with its name is empty.
+            if !startup {
+                return Err(self.blame(name, UNOPENED));
+            }
+            self.note = format!("{} is not a file", Self::quoted(name));
+            return Ok(Reading::text(Vec::new()));
+        } else if self.options.ex && kind.is_some_and(|k| k.is_fifo()) {
+            // It waits for a program that writes, and no longer than until Ctrl-C.
+            let path = Path::new(OsStr::from_bytes(name));
+            let read = match Pieces::open(path)? {
+                Ok(mut pieces) => pieces.all(u64::MAX)?,
+                Err(error) => Err(error),
+            };
+            read.map_err(|_| self.blame(name, UNOPENED))?
         } else {
             let mut opened = false;
             let read = fs::File::open(OsStr::from_bytes(name)).and_then(|mut file| {

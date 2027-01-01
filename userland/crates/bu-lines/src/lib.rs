@@ -7,6 +7,7 @@ mod address;
 mod alike;
 mod arguments;
 mod assertions;
+mod browse;
 mod buffer;
 mod buffers;
 mod builtin;
@@ -291,6 +292,10 @@ pub struct Editor {
     other: usize,
     /// Whether :ls leaves out the file that is edited.
     unlisted: bool,
+    /// The lists of folders by the numbers of their texts, and the name of the folder that
+    /// going up leaves.
+    listings: std::collections::HashMap<usize, browse::Listing>,
+    left_folder: Option<Vec<u8>>,
     /// The other files that are open, by their numbers.
     others: Vec<buffers::Other>,
     /// The number of a text that has a window for a while and is no file. While it is
