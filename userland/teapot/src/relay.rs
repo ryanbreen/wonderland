@@ -169,6 +169,8 @@ pub struct Relay {
     use_: Use,
     /// Whether an earlier request had the connection.
     is_kept: bool,
+    /// Whether the next one has to be new, since the server closed one that was not.
+    needs_new: bool,
     stage: Stage,
     /// When the first attempt began, and when this one did.
     first: Instant,
@@ -194,6 +196,10 @@ pub struct Relay {
     /// Whether the request asks for another protocol.
     upgrades: bool,
     framing: Framing,
+    /// How many bytes the body has by the head, if that says so, and how many of them are in `out`, or
+    /// out.
+    size: Option<u64>,
+    passed: u64,
     /// A body that proxy_set_body has in place of that of the client.
     own_body: Option<Vec<u8>>,
     /// The bytes that go out next, and how many of them did.
@@ -367,6 +373,7 @@ impl Exchange {
                 requests: 0,
             },
             is_kept: false,
+            needs_new: false,
             stage: Stage::Body,
             first: now,
             began: now,
@@ -383,6 +390,8 @@ impl Exchange {
             is_head: false,
             upgrades: false,
             framing: Framing::None,
+            size: None,
+            passed: 0,
             own_body: None,
             out: Vec::new(),
             gone: 0,
@@ -983,6 +992,11 @@ impl Relay {
                 framing => framing,
             },
         };
+        self.size = match (self.framing, x.request.body) {
+            (Framing::None, _) => Some(0),
+            (Framing::Length(size), _) | (Framing::Records, Length::Bytes(size)) => Some(size),
+            _ => None,
+        };
         self.own_body = own;
         self.is_streamed = !x.is_uploaded && self.framing != Framing::None;
         self.uses_sendfile =
@@ -997,9 +1011,10 @@ impl Relay {
         };
         let group = Rc::clone(&self.target.group);
         let address = &group.peers[number].address;
+        let needs_new = std::mem::take(&mut self.needs_new);
         // The first server gets the request at once.
         self.began = match self.tries {
-            0 => self.first,
+            0 if !needs_new => self.first,
             _ => Instant::now(),
         };
         self.tries += 1;
@@ -1051,11 +1066,12 @@ impl Relay {
                 fastcgi::end_stream(&mut self.out, fastcgi::STDIN);
             }
         }
-        (self.gone, self.is_cut) = (0, false);
+        (self.gone, self.passed, self.is_cut) = (0, 0, false);
         (self.has_sent, self.has_news) = (false, false);
         self.is_all = matches!(self.framing, Framing::None | Framing::Length(0));
         if let Some(own) = &self.own_body {
             self.out.extend(own);
+            self.passed = own.len() as u64;
             self.is_all = true;
         }
         self.input.clear();
@@ -1063,7 +1079,11 @@ impl Relay {
         self.until = Some(self.began + self.onward.connect_timeout);
         let wrong = |text| Failure::new(next::ERROR, Level::Error, text);
         let ways = x.ways(&self.onward, &self.target).map_err(wrong)?;
-        if let Some((mut socket, use_)) = group.kept(number, owner, &ways) {
+        let kept = match needs_new {
+            true => None,
+            false => group.kept(number, owner, &ways),
+        };
+        if let Some((mut socket, use_)) = kept {
             self.begin_stream(x, socket.link.take());
             (self.socket, self.use_, self.is_kept) = (Some(socket), use_, true);
             return Ok(());
@@ -1148,6 +1168,7 @@ impl Relay {
                         Ok(count) => {
                             left -= count;
                             x.upload.skip(count as u64);
+                            self.passed += count as u64;
                             self.is_all = x.upload.len() == 0;
                             self.took_more(Instant::now());
                             note(x, |attempt| attempt.sent += count as u64);
@@ -1169,19 +1190,20 @@ impl Relay {
                 // Nobody asks again for a body that the server gets as it comes.
                 let is_passed = self.is_streamed && self.stage.has_request();
                 let mut body = Vec::new();
-                match self.framing {
+                let count = match self.framing {
                     Framing::Records | Framing::Chunked => {
                         let most = match &self.inside {
                             Some(Inside::Frames(link)) => link.room().min(PART),
                             _ => PART,
                         };
-                        x.upload.read(&mut body, most)?;
+                        x.upload.read(&mut body, most)?
                     }
-                    _ if is_passed && self.out.is_empty() && x.upload.swap(&mut self.out) => (),
-                    _ => {
-                        x.upload.read(&mut self.out, PART)?;
+                    _ if is_passed && self.out.is_empty() && x.upload.swap(&mut self.out) => {
+                        self.out.len()
                     }
-                }
+                    _ => x.upload.read(&mut self.out, PART)?,
+                };
+                self.passed += count as u64;
                 self.is_all = x.is_uploaded && x.upload.len() == 0;
                 match &mut self.inside {
                     Some(Inside::Frames(link)) => link.send(&mut self.out, &body, self.is_all),
@@ -1517,11 +1539,12 @@ impl Relay {
         errors
     }
     /// The server closed a connection that was kept while the request was on its way there. That
-    /// is no failure of the server, and the same one gets the request again.
+    /// is no failure of the server, and the same one gets the request once more, on a new connection.
     fn connect_again(&mut self, x: &mut Exchange) -> Option<Head> {
         self.is_first = x.attempts.pop().is_some_and(|attempt| attempt.is_first);
         x.upload.rewind();
         self.tries -= 1;
+        self.needs_new = true;
         (self.socket, self.stage) = (None, Stage::Connect);
         None
     }
@@ -1858,7 +1881,9 @@ impl Relay {
             return;
         };
         self.target.group.leave(number, stage == Stage::Broken);
-        let is_all_out = self.is_all && self.gone == self.out.len();
+        // What is missing of a body, or too much, would count as a part of the next request.
+        let is_right = self.size.is_none_or(|size| size == self.passed);
+        let is_all_out = is_right && self.is_all && !self.is_cut && self.gone == self.out.len();
         self.may_keep &= self.inside.as_ref().is_none_or(Inside::is_free);
         let is_out = |socket: &Socket| is_all_out && socket.flush().unwrap_or(false);
         if let Some(mut socket) = socket.filter(|own| self.may_keep && is_out(own)) {

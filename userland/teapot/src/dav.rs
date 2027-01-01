@@ -191,15 +191,12 @@ pub struct Done {
     /// What else there is for the log.
     notes: Vec<(Level, String)>,
     end: Weighed<End>,
-    /// The body of the request, which goes back to it.
-    upload: Option<Box<Spool>>,
 }
 impl Done {
     fn new(end: Weighed<End>) -> Self {
         Self {
             notes: Vec::new(),
             end,
-            upload: None,
         }
     }
 }
@@ -211,7 +208,17 @@ enum End {
     Created,
 }
 /// What a request has to change.
-pub enum Work {
+pub struct Work {
+    task: Task,
+    /// The body of the request, if the change is about it. The request has it again once it goes on,
+    /// whether the change is done or not.
+    upload: Option<Lent>,
+}
+type Lent = Arc<Mutex<Box<Spool>>>;
+fn lock(upload: &Lent) -> MutexGuard<'_, Box<Spool>> {
+    upload.lock().unwrap_or_else(PoisonError::into_inner)
+}
+enum Task {
     /// It waits until no other change of its connection waits for a thread.
     Held(Box<dyn FnOnce(&Names) -> Done + Send>),
     /// A thread has it, or is to have it.
@@ -232,17 +239,22 @@ impl<W: FnOnce()> Drop for Place<W> {
     }
 }
 /// Have a thread do what may have to wait, and go on once it is done.
-fn begin(x: &mut Exchange, work: impl FnOnce(&Names) -> Done + Send + 'static) -> Outcome {
-    x.work = Some(Box::new(Work::Held(Box::new(work))));
+fn begin(
+    x: &mut Exchange,
+    upload: Option<Lent>,
+    work: impl FnOnce(&Names) -> Done + Send + 'static,
+) -> Outcome {
+    let task = Task::Held(Box::new(work));
+    x.work = Some(Box::new(Work { task, upload }));
     Outcome::Upstream
 }
 impl Exchange {
     /// Give a thread what there is to change. Without a request that waits for it, nothing is done once
-    /// its turn comes. The error is a code: no more changes may wait than the worker has connections.
-    fn give_work(&self, work: Box<dyn FnOnce(&Names) -> Done + Send>, owner: u64) -> Result<Work> {
+    /// its turn comes. No more changes may wait than the worker has connections.
+    fn give_work(&self, work: Box<dyn FnOnce(&Names) -> Done + Send>, owner: u64) -> Weighed<Task> {
         let (link, config) = (&self.link, &self.config);
         if link.has_change.swap(true, SeqCst) {
-            return Ok(Work::Held(work));
+            return Ok(Task::Held(work));
         }
         let place = Place {
             is_taken: Arc::clone(&link.has_change),
@@ -262,33 +274,34 @@ impl Exchange {
         match crew.give(task) {
             Ok(()) => (),
             Err(refused) if refused.is_full => {
-                self.log(Level::Error, "too many changes of files wait");
-                return Err(503);
+                return Err((503, "too many changes of files wait".into()));
             }
             Err(refused) => (refused.task)(),
         }
-        Ok(Work::Given(job))
+        Ok(Task::Given(job))
     }
     /// What came of the work of a thread. The first nothing means that there is no such work, and the
     /// other one that it is not done.
     pub fn end_work(&mut self, owner: u64) -> Option<Option<Outcome>> {
-        let work = match *self.work.take()? {
-            Work::Held(work) => match self.give_work(work, owner) {
-                Ok(work) => work,
-                Err(code) => return Some(Some(Outcome::Status(code))),
-            },
-            work => work,
+        let Work { task, upload } = *self.work.take()?;
+        let task = match task {
+            Task::Held(work) => self.give_work(work, owner),
+            task => Ok(task),
         };
-        let done = match &work {
-            Work::Given(job) => job.take(owner),
-            Work::Held(_) => None,
+        let done = match &task {
+            Ok(Task::Given(job)) => job.take(owner),
+            _ => None,
         };
-        let Some(done) = done else {
-            self.work = Some(Box::new(work));
-            return Some(None);
+        let done = match (done, task) {
+            (Some(done), _) => done,
+            (None, Err(refusal)) => Done::new(Err(refusal)),
+            (None, Ok(task)) => {
+                self.work = Some(Box::new(Work { task, upload }));
+                return Some(None);
+            }
         };
-        if let Some(upload) = done.upload {
-            self.upload = upload;
+        if let Some(upload) = upload {
+            self.upload = std::mem::take(&mut lock(&upload));
         }
         for (level, text) in done.notes {
             self.log(level, &text);
@@ -337,15 +350,16 @@ fn put(x: &mut Exchange) -> Result<Outcome> {
     let settings = x.settings();
     let (mode, has_folders) = (settings.dav_access, settings.create_full_put_path);
     let time = x.request.field("date").and_then(time);
-    let mut upload = std::mem::take(&mut x.upload);
-    Ok(begin(x, move |names| {
+    let upload = Arc::new(Mutex::new(std::mem::take(&mut x.upload)));
+    let lent = Arc::clone(&upload);
+    Ok(begin(x, Some(upload), move |names| {
         let new = New {
             file: &file,
             mode,
             time,
             has_folders,
         };
-        let end = match store(&new, &mut upload, names) {
+        let end = match store(&new, &mut lock(&lent), names) {
             Ok(true) => Ok(End::Empty(204)),
             Ok(false) => Ok(End::Created),
             Err(error) => {
@@ -356,10 +370,7 @@ fn put(x: &mut Exchange) -> Result<Outcome> {
                 Err(not_created(&file, &error, code))
             }
         };
-        Done {
-            upload: Some(upload),
-            ..Done::new(end)
-        }
+        Done::new(end)
     }))
 }
 /// Have the body of a request in place of a file, at once and as a whole. The answer is whether
@@ -435,7 +446,7 @@ fn delete(x: &mut Exchange) -> Result<Outcome> {
     }
     let file = file(x, &path)?;
     let (depth, is_root) = (depth_field(x), is_folder && x.is_root(&path));
-    Ok(begin(x, move |names| {
+    Ok(begin(x, None, move |names| {
         let mut notes = Vec::new();
         let end = remove_by(names, &file, is_folder, is_root, depth, &mut notes);
         Done {
@@ -488,7 +499,7 @@ fn make_folder(x: &mut Exchange) -> Result<Outcome> {
     }
     let file = public_file(x, &path)?;
     let mode = folder_mode(x.settings().dav_access);
-    Ok(begin(x, move |names| {
+    Ok(begin(x, None, move |names| {
         let made = names.turn().map_err(no_turn).and_then(|_turn| {
             let made = DirBuilder::new().mode(mode).create(as_path(bare(&file)));
             made.map_err(|error| {
@@ -544,7 +555,7 @@ fn transfer(x: &mut Exchange, moves: bool) -> Result<Outcome> {
             return Err(is_root(x, &target));
         }
     }
-    Ok(begin(x, move |names| {
+    Ok(begin(x, None, move |names| {
         let ways = Ways {
             uris: [&path, &to],
             files: [&file, &target],

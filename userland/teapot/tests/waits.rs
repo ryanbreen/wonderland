@@ -31,6 +31,10 @@ impl Drop for Server {
 }
 /// One worker for all clients, with SETTINGS in its server, and its port.
 fn start(name: &str, settings: &str) -> (PathBuf, Server, u16) {
+    start_beside(name, "", settings)
+}
+/// The same with something beside its server.
+fn start_beside(name: &str, beside: &str, settings: &str) -> (PathBuf, Server, u16) {
     let folder = std::env::temp_dir().join(format!("teapot-{name}-{}", std::process::id()));
     fs::create_dir_all(folder.join("docs")).unwrap();
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
@@ -40,7 +44,7 @@ fn start(name: &str, settings: &str) -> (PathBuf, Server, u16) {
         thread_pool one threads=1;
         events {{ worker_connections {CONNECTIONS}; }}
         http {{ access_log off; client_body_temp_path b; proxy_temp_path p;
-        proxy_cache_path cache keys_zone=z:1m; server {{ listen 127.0.0.1:{port}; root docs;
+        proxy_cache_path cache keys_zone=z:1m; {beside} server {{ listen 127.0.0.1:{port}; root docs;
         location = /other {{ return 200 other; }} {settings} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -60,10 +64,12 @@ fn start(name: &str, settings: &str) -> (PathBuf, Server, u16) {
     (folder, server, port)
 }
 /// The code of an answer.
+#[track_caller]
 fn ask(port: u16, method: &str, path: &str, body: &str) -> u16 {
     ask_as("a", port, method, path, body)
 }
 /// The same of a client with a name, which is in the field X.
+#[track_caller]
 fn ask_as(name: &str, port: u16, method: &str, path: &str, body: &str) -> u16 {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let time = Some(Duration::from_secs(60));
@@ -356,19 +362,125 @@ impl Hasty {
 #[cfg(target_os = "linux")]
 fn turn_of(server: &Server) -> fs::File {
     let folder = PathBuf::from(format!("/proc/{}/fd", server.0.id()));
-    let entries = fs::read_dir(folder).unwrap().flatten();
     let is_it = |path: &PathBuf| {
         let to = fs::read_link(path).unwrap_or_default();
         to.to_string_lossy().ends_with(" (deleted)")
     };
-    let mut files = entries.map(|entry| entry.path()).filter(is_it);
-    let path = files.next().expect("a file without a name");
-    assert!(files.next().is_none());
+    let begun = Instant::now();
+    let path = loop {
+        let entries = fs::read_dir(&folder).unwrap().flatten();
+        let files: Vec<_> = entries.map(|entry| entry.path()).filter(is_it).collect();
+        if let [path] = &files[..] {
+            break path.clone();
+        }
+        // The server listens before it has the file.
+        assert!(begun.elapsed() < Duration::from_secs(20), "{files:?}");
+        thread::sleep(Duration::from_millis(5));
+    };
     fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(path)
         .unwrap()
+}
+/// Have as many changes wait as may, each of a client of its own, which leaves.
+#[cfg(target_os = "linux")]
+fn fill(port: u16) {
+    const MOST: usize = THREADS + CONNECTIONS;
+    for number in 0..MOST + THREADS {
+        if number == MOST {
+            // The change of a thread that has not begun yet took up room, and now there is some again.
+            thread::sleep(Duration::from_millis(500));
+        }
+        let mut own = Hasty::new(port);
+        own.delete(&format!("/files/b{}", number % 90));
+        own.settle();
+    }
+}
+/// A PUT that finds no room to wait goes on with all of its body to the server that error_page leads to,
+/// and the next request on the same connection there is that of another client.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refused_change_keeps_its_body() {
+    let behind = TcpListener::bind("127.0.0.1:0").unwrap();
+    let back = behind.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&seen);
+    thread::spawn(move || {
+        for (number, mut stream) in behind.incoming().flatten().enumerate() {
+            let list = Arc::clone(&list);
+            thread::spawn(move || loop {
+                let (mut head, mut byte) = (Vec::new(), [0]);
+                while !head.ends_with(b"\r\n\r\n") {
+                    if !stream.read(&mut byte).is_ok_and(|count| count > 0) {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                // The answer does not wait for the body.
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nx");
+                let head = String::from_utf8(head).unwrap();
+                let size = head.split("Content-Length: ").nth(1);
+                let size = size.map_or(0, |rest| rest.split_once('\r').unwrap().0.parse().unwrap());
+                let mut body = vec![0; size];
+                let _ = stream.read_exact(&mut body);
+                let what = head.split(" HTTP/").next().unwrap().to_owned();
+                list.lock().unwrap().push((number, what, body));
+            });
+        }
+    });
+    let beside = format!("upstream back {{ server 127.0.0.1:{back}; keepalive 4; }}");
+    let keep = "proxy_http_version 1.1; proxy_set_header Connection \"\"";
+    let settings = format!(
+        "http2 on; proxy_read_timeout 5s;
+        location /files/ {{ alias docs/; dav_methods PUT DELETE; }}
+        location /a/ {{ alias docs/; dav_methods PUT; error_page 503 = @kept; }}
+        location /b/ {{ alias docs/; dav_methods PUT; error_page 503 = /kept; }}
+        location /c/ {{ alias docs/; dav_methods PUT; error_page 503 = @new; }}
+        location /d/ {{ alias docs/; dav_methods PUT; error_page 503 = /new; }}
+        location @kept {{ proxy_pass http://back; {keep}; }}
+        location /kept {{ proxy_pass http://back; {keep}; }}
+        location @new {{ proxy_pass http://127.0.0.1:{back}; }}
+        location /new {{ proxy_pass http://127.0.0.1:{back}; }}"
+    );
+    let (folder, server, port) = start_beside("body", &beside, &settings);
+    for number in 0..90 {
+        fs::write(folder.join(format!("docs/b{number}")), "").unwrap();
+    }
+    let turn = turn_of(&server);
+    lock_whole_file(turn.as_fd(), true).unwrap();
+    fill(port);
+    // The second one is too large for the memory, so that a file has it.
+    for size in [4, 20_000] {
+        let body = "b".repeat(size);
+        for (path, there, other) in [
+            ("/a/x", "PUT /a/x", "/kept/other"),
+            ("/b/x", "GET /kept", "/kept/other"),
+            ("/c/x", "PUT /c/x", "/new/other"),
+            ("/d/x", "GET /new", "/new/other"),
+        ] {
+            assert_eq!(ask(port, "PUT", path, &body), 200, "{path} {size}");
+            assert_eq!(ask(port, "GET", other, ""), 200, "{path} {size}");
+            let begun = Instant::now();
+            while seen.lock().unwrap().len() < 2 {
+                let is_early = begun.elapsed() < Duration::from_secs(20);
+                assert!(is_early, "{path} {size}: {:?}", seen.lock().unwrap());
+                thread::sleep(Duration::from_millis(5));
+            }
+            let found = std::mem::take(&mut *seen.lock().unwrap());
+            let [(one, first, sent), (two, second, rest)] = &found[..] else {
+                panic!("{path} {size}: {found:?}");
+            };
+            assert_eq!((&first[..], sent.len()), (there, size));
+            assert!(sent.iter().all(|byte| *byte == b'b'));
+            assert_eq!((second, rest.len()), (&format!("GET {other}"), 0));
+            assert_eq!(one == two, other == "/kept/other", "{path} {size}");
+        }
+    }
+    assert!(!folder.join("docs/x").exists());
+    lock_whole_file(turn.as_fd(), false).unwrap();
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
 }
 /// While nobody can change files, changes whose clients are gone do not pile up, and nobody makes them
 /// afterwards.
@@ -397,11 +509,7 @@ fn changes_that_nobody_waits_for() {
     }
     one.settle();
     // All threads have one that waits for its turn, and the queue is full.
-    for number in 0..THREADS - 1 + CONNECTIONS {
-        let mut own = Hasty::new(port);
-        own.delete(&format!("/files/b{number}"));
-        own.settle();
-    }
+    fill(port);
     assert_eq!(ask(port, "DELETE", "/files/b99", ""), 503);
     lock_whole_file(turn.as_fd(), false).unwrap();
     // The queue comes to its end.

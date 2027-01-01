@@ -563,8 +563,14 @@ impl Exchange {
     }
     /// Whether a part of the body is gone, or all of it, or is not to have an effect.
     pub fn has_lost_body(&self) -> bool {
+        // No server gets a head that speaks of another number of bytes than follow it.
+        let size = self.upload.size();
+        let is_other = matches!(self.request.body, Length::Bytes(length) if length != size);
         // An error page can come ahead of the look at the size.
-        self.is_lost || self.is_spent || !self.is_weighed && self.is_too_large()
+        self.is_lost
+            || self.is_spent
+            || self.is_uploaded && is_other
+            || !self.is_weighed && self.is_too_large()
     }
     /// See to it that another server can get the body from its beginning, or goes without one. The
     /// error is a code: a request that lost its body, in whatever way, goes to a server only with

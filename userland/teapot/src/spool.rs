@@ -207,6 +207,10 @@ impl Spool {
     pub fn len(&self) -> u64 {
         self.filed + self.memory.len() as u64 - self.at
     }
+    /// How many bytes came, read or not.
+    pub fn size(&self) -> u64 {
+        self.filed + self.memory.len() as u64
+    }
     /// How much of the memory is in use.
     pub fn held(&self) -> usize {
         self.memory.len()
