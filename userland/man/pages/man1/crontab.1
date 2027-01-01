@@ -4,7 +4,7 @@ crontab \- install or edit a personal schedule
 .SH SYNOPSIS
 .B crontab [\-u USER] [\-e | \-l | [\-i] \-r | [FILE] | \-n FILE]
 .SH DESCRIPTION
-Read a replacement from FILE. Omit FILE or use \- to install from standard input. \-n checks without installing. \-l prints the table, \-r removes it, after a question with \-i, and \-e edits a private copy using VISUAL, EDITOR, or vi. Only root can select a user with \-u.
+Read a replacement from FILE. Omit FILE or use \- to install from standard input. \-n checks without installing. \-l prints the table, \-r removes it, after a question with \-i, and \-e edits a private copy using VISUAL, EDITOR, or vi. Who has no table yet gets comments there that say what a line looks like. Only root can select a user with \-u.
 .PP
 The private copy for \-e is made under TMPDIR, or /tmp when it is unset. Where
 crontab is installed with rights of its own, it is always /tmp. An edit that

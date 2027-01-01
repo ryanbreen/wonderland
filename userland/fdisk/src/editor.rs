@@ -400,6 +400,15 @@ fn list_types(scheme: Scheme, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
+/// The same through a pager, if a person reads it: the list for GPT is longer than a screen.
+fn show_types(scheme: Scheme, out: &mut impl Write) -> Result<()> {
+    if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        return list_types(scheme, out);
+    }
+    out.flush()?;
+    bu_page::show(true, |mut out| list_types(scheme, &mut out))
+}
+
 /// The code of the type that an answer names: a number of the list, a code, or
 /// an alias.
 fn type_code(scheme: Scheme, answer: &str) -> Option<String> {
@@ -820,7 +829,7 @@ impl<'a, W: Write> Editor<'a, W> {
             };
             match answer.as_deref() {
                 Some("") => {}
-                Some("L" | "l") => list_types(scheme, self.out)?,
+                Some("L" | "l") => show_types(scheme, self.out)?,
                 _ => break answer,
             }
         };
@@ -1527,7 +1536,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 self.lead()?;
                 sfdisk::free(self.out, &self.table, &self.path, self.view)?
             }
-            "l" => list_types(scheme, self.out)?,
+            "l" => show_types(scheme, self.out)?,
             "I" => self.load_script()?,
             "O" => self.save_script()?,
             _ => return self.both(letter),

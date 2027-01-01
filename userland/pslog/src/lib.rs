@@ -43,7 +43,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => (),
         }
         let Some(id) = a.to_str().and_then(|v| v.parse::<u32>().ok()) else {
-            bu_sys::eprintln!("pslog: invalid process ID");
+            bu_sys::eprintln!("pslog: invalid process ID: {}", a.display());
             return ExitCode::FAILURE;
         };
         any = true;

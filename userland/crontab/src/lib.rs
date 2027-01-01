@@ -46,6 +46,24 @@ impl From<Refusal> for io::Error {
         io::Error::other(refusal)
     }
 }
+/// What the editor shows to who has no table yet.
+const FRESH: &[u8] = b"\
+# Each line is one job: five fields that say when, and the command for sh.
+#
+#   minute (0-59), hour (0-23), day of the month (1-31), month (1-12), and
+#   day of the week (0-6, and Sunday is 0)
+#
+# A * stands for each of them, 1-5 for a range, 1,15 for a list, and */10 for
+# every tenth. The times are those of this computer's clock.
+#
+# What a command prints comes as mail, and MAILTO=name sends it elsewhere.
+# This would pack a folder at 5:30 every Monday:
+#
+#   30 5 * * 1 tar -czf docs.tgz docs
+#
+# m h dom mon dow command
+";
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
@@ -481,7 +499,7 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
         match read() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 writeln!(bu_sys::messages(), "{} - using an empty one", none())?;
-                Vec::new()
+                FRESH.to_vec()
             }
             r => body(&r?).to_vec(),
         }
