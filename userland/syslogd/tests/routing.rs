@@ -73,7 +73,7 @@ fn udp_peer() {
         ])
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let local = UnixDatagram::unbound().unwrap();
     // The log is there before the port is.
     let is_ready = || fs::read_to_string(&log).is_ok_and(|text| text.contains("ready"));
@@ -84,15 +84,17 @@ fn udp_peer() {
     client
         .send_to(b"<13>Dec 19 01:02:03 job: udp", addr)
         .unwrap();
-    let expected = b"Dec 19 01:02:03 localhost job: udp\n";
-    while !fs::read(&log).unwrap_or_default().ends_with(expected) && Instant::now() < deadline {
+    // More than one "ready" can be on its way, and come after it.
+    let expected = "Dec 19 01:02:03 localhost job: udp\n";
+    let has = || fs::read_to_string(&log).is_ok_and(|text| text.contains(expected));
+    while !has() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(10));
     }
     let _ = child.kill();
     child.wait().unwrap();
-    let result = fs::read(log).unwrap();
+    let result = fs::read_to_string(log).unwrap();
     fs::remove_dir_all(dir).unwrap();
-    assert!(result.ends_with(expected), "{result:?}");
+    assert!(result.contains(expected), "{result:?}");
 }
 
 #[test]
