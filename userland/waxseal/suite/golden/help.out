@@ -18,7 +18,7 @@ Subcommands:
   certonly              get a certificate, or renew the one with the same names
   run                   get a certificate and install it; what waxseal does without a subcommand
   install               install a certificate that is there in a web server (--cert-name)
-  enhance               add --redirect, --hsts, --uir, or --staple-ocsp to a site (--cert-name)
+  enhance               add --redirect, --hsts, --auto-hsts, --uir, or --staple-ocsp to a site (--cert-name)
   rollback              take the last changes to the settings of web servers back
   renew                 renew every certificate that is due
   certificates          list the certificates

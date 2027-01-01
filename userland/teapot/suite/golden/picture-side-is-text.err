@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid parameter "ten" in ./picture-side-is-text:9
+{prog}: configuration file ./picture-side-is-text test failed

@@ -173,6 +173,52 @@ fn the_engine_outside_counts_for_a_silent_host() {
     assert!(why.unwrap_err().contains("InheritBefore"));
 }
 
+/// A site gets a mark with its first step, and each step changes the number alone, also in a file
+/// that the site includes.
+#[test]
+fn the_time_of_hsts_in_steps() {
+    let host = |name: &str, own: &str| {
+        format!("<VirtualHost *:443>\nServerName {name}\nSSLEngine on\n{own}</VirtualHost>\n")
+    };
+    let sites = host("a.test", "") + &host("b.test", "") + &host("c.test", "");
+    let mut own = apache(&sites);
+    let names = |all: &[&str]| all.iter().map(|own| own.to_string()).collect::<Vec<_>>();
+    let marks = own.begin_steps(&names(&["a.test", "c.test"]), 60).unwrap();
+    let line = |mark: &str, time: &str| {
+        format!("{MARK}{mark}\nHeader always set Strict-Transport-Security \"max-age={time}\"\n")
+    };
+    let want = |time: &str| {
+        let first = host("a.test", &line(&marks[1], "60"));
+        first + &host("b.test", "") + &host("c.test", &line(&marks[0], time))
+    };
+    assert_eq!(text(&own, "/x/sites/a.conf"), want("60"));
+    assert_eq!(own.marks(&names(&["c.test", "b.test"])), [marks[0].clone()]);
+    own.set_step(&marks[0], 86_400).unwrap();
+    assert_eq!(text(&own, "/x/sites/a.conf"), want("86400"));
+    // A mark that no site has any more.
+    own.set_step("f00", 300).unwrap();
+    let why = own
+        .begin_steps(&names(&["b.test", "a.test"]), 60)
+        .unwrap_err();
+    assert!(
+        why.contains("a.test") && why.contains("header present"),
+        "{why}"
+    );
+    assert_eq!(text(&own, "/x/sites/a.conf"), want("86400"));
+
+    let gone = format!("{MARK}f00\n");
+    let mut own = apache(&host("a.test", &gone));
+    let why = own.set_step("f00", 300).unwrap_err();
+    assert!(
+        why.contains("unable to find the existing HSTS header"),
+        "{why}"
+    );
+    let more = "Header set Strict-Transport-Security \"Max-Age=5; includeSubDomains\"\n";
+    let mut own = apache(&host("a.test", &(gone + more)));
+    own.set_step("f00", 300).unwrap();
+    assert!(text(&own, "/x/sites/a.conf").contains("\"Max-Age=300; includeSubDomains\"\n"));
+}
+
 /// The new file of a site is for those who may read the old one.
 #[test]
 fn a_new_site_is_made_out_of_the_old_one() {
@@ -201,6 +247,9 @@ fn damaged_settings() {
             return;
         }
         let _ = own.enhance(&["a.test".into()], Extra::Redirect, &files());
+        for mark in own.begin_steps(&["a.test".into()], 60).unwrap_or_default() {
+            own.set_step(&mark, 300).unwrap();
+        }
         assert!(words::read(own.texts.text(path)).is_ok());
     });
 }

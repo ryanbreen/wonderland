@@ -6,10 +6,12 @@ mod client;
 mod files;
 mod logs;
 pub mod mail;
+mod pictures;
 mod process;
 mod program;
 pub mod proxy;
 pub mod stream;
+mod styles;
 mod userid;
 
 use crate::{
@@ -436,6 +438,33 @@ table! {
     "gzip" WITH_IF, 1..1, Flag(|s| &mut s.gzip);
     "gzip_static" ALL_PLACES, 1..1, Simple(|r, _, w| {
         put(&mut r.said().gzip_static, "gzip_static", extent(&w[0])?)
+    });
+    "image_filter" LOCATION, 1..3, Simple(pictures::filter);
+    "image_filter_buffer" ALL_PLACES, 1..1, Bytes(|s| &mut s.image_filter_buffer);
+    "image_filter_interlace" ALL_PLACES, 1..1, Flag(|s| &mut s.image_filter_interlace);
+    "image_filter_jpeg_quality" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        pictures::value(r, w, true, |s| &mut s.image_filter_jpeg_quality)
+    });
+    "image_filter_max_memory" ALL_PLACES, 1..1, Bytes(|s| &mut s.image_filter_max_memory);
+    "image_filter_max_pixels" ALL_PLACES, 1..1, Number(|s| &mut s.image_filter_max_pixels);
+    "image_filter_sharpen" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        pictures::value(r, w, false, |s| &mut s.image_filter_sharpen)
+    });
+    "image_filter_transparency" ALL_PLACES, 1..1, Flag(|s| &mut s.image_filter_transparency);
+    "image_filter_webp_quality" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        pictures::value(r, w, true, |s| &mut s.image_filter_webp_quality)
+    });
+    "xml_entities" ALL_PLACES, 1..1, Simple(styles::entities);
+    "xslt_documents" ALL_PLACES, 1..1, Simple(styles::documents);
+    "xslt_last_modified" ALL_PLACES, 1..1, Flag(|s| &mut s.xslt_last_modified);
+    "xslt_max_memory" ALL_PLACES, 1..1, Bytes(|s| &mut s.xslt_max_memory);
+    "xslt_max_size" ALL_PLACES, 1..1, Bytes(|s| &mut s.xslt_max_size);
+    "xslt_max_time" ALL_PLACES, 1..1, Time(|s| &mut s.xslt_max_time);
+    "xslt_param" ALL_PLACES, 2..2, Simple(|r, _, w| styles::param(r, w, false));
+    "xslt_string_param" ALL_PLACES, 2..2, Simple(|r, _, w| styles::param(r, w, true));
+    "xslt_stylesheet" LOCATION, 1..ANY, Simple(styles::stylesheet);
+    "xslt_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| {
+        kinds_beside(r, s, w, |s| &mut s.xslt_types, b"text/xml")
     });
     "gzip_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
         let buffers = buffers("gzip_buffers", w)?;
@@ -1038,13 +1067,13 @@ fn secret(
         None => Err(format!("empty name in \"{name}\"").into()),
     }
 }
-/// The versions to take. Those before TLS 1.2 have a name, but no client gets one.
+/// The versions to take. Those of SSL have a name, but no client gets one.
 fn protocols(name: &str, words: Words<'_>) -> Result<Rc<Vec<Version>>, String> {
     let kinds = [
         ("SSLv2", None),
         ("SSLv3", None),
-        ("TLSv1", None),
-        ("TLSv1.1", None),
+        ("TLSv1", Some(Version::Tls10)),
+        ("TLSv1.1", Some(Version::Tls11)),
         ("TLSv1.2", Some(Version::Tls12)),
         ("TLSv1.3", Some(Version::Tls13)),
     ];
@@ -1053,7 +1082,7 @@ fn protocols(name: &str, words: Words<'_>) -> Result<Rc<Vec<Version>>, String> {
         versions.extend(choice(word, &kinds)?);
     }
     if versions.is_empty() {
-        return Err(format!("\"{name}\" needs \"TLSv1.2\" or \"TLSv1.3\""));
+        return Err(format!("\"{name}\" needs a version of TLS"));
     }
     Ok(Rc::new(versions))
 }
@@ -1903,10 +1932,20 @@ fn kinds(
     words: Words<'_>,
     slot: Slot<Rc<Kinds>>,
 ) -> Outcome {
+    kinds_beside(reader, source, words, slot, b"text/html")
+}
+/// The same with another one that is always there.
+fn kinds_beside(
+    reader: &mut Reader<'_>,
+    source: &Source,
+    words: Words<'_>,
+    slot: Slot<Rc<Kinds>>,
+    usual: &[u8],
+) -> Outcome {
     let mut list = match slot(reader.said()).as_deref() {
         Some(Kinds::All) => return Ok(()),
         Some(Kinds::These(list)) => list.clone(),
-        None => vec![b"text/html".to_vec()],
+        None => vec![usual.to_vec()],
     };
     let mut all = false;
     for word in words {

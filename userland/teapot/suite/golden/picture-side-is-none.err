@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid parameter "0" in ./picture-side-is-none:9
+{prog}: configuration file ./picture-side-is-none test failed

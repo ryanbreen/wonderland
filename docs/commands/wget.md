@@ -7,7 +7,7 @@ Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 245 of its [254 test cases](../../userland/wget/suite).
 
 > [!NOTE]
-> **What's missing:** Servers with TLS 1.1 or older, unless you ask for that version by name. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
 
@@ -475,7 +475,7 @@ File data streams to the destination. Each URL and request target can hold 8192 
 
 Recursion has no limit on URLs, links, or the size of a page or FTP listing. It keeps every URL it has found in memory. Use `--quota` and `--level` to bound a download from a site that generates endless pages. A listing line can hold 16 KiB, and a robots.txt file 512 KiB.
 
-HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305, or AES-128-CCM, and in TLS 1.2 also AES-256-CCM and AES in CBC mode. GNU wget speaks TLS 1.1 and 1.0 without being asked. Here a server that has nothing newer ends the download with status 4, unless `--secure-protocol` or `--ciphers` names its version. The key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
+HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305, or AES-128-CCM, and in TLS 1.2 also AES-256-CCM and AES in CBC mode. TLS 1.1 and 1.0 are there for a user who names them: a server that has nothing newer ends the download with status 4, unless `--secure-protocol` or `--ciphers` names its version. That is a choice, and will stay. The key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
 
 The handshake accepts up to 1 MiB and twelve certificates. The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots. Names must match a DNS or IP subject alternative name. RSA keys need 2048 to 16384 bits and an odd exponent from 3 on, which has at most 64 bits in a key of more than 4096 bits. Signatures in the chain need SHA-256 or better. A certificate that limits the use of its key has to allow signatures. For the RSA key exchange, key encipherment or key agreement is enough too. Unsupported critical extensions and unsupported constraints prevent trust. There is no online revocation check.
 
