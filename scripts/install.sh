@@ -4,8 +4,8 @@
 #   sh scripts/install.sh [--target TARGET] [--privileged] [--object-tools] [--original-names] [--tests] DIR
 #
 # On Linux the programs are static. Elsewhere they are for the system that this runs on.
-# rustup target add TARGET brings what a static program needs. On a Linux without cc, the build
-# needs the musl target of this machine's own processor too.
+# rustup target add TARGET brings what a static program needs. On Linux the build needs the musl
+# target of this machine's own processor too, for a program that runs during it.
 # A command's second name, such as mkfs.ext4 for mkfs-ext4, is a link to its program.
 # The names that systems install set-user-ID or set-group-ID are left out, unless --privileged
 # asks for them, and so are the object tools on macOS, unless --object-tools does.
@@ -57,16 +57,18 @@ for name in $left; do names=$(echo "$names" | grep -vxF -e "$name"); done
 common="--manifest-path userland/Cargo.toml --target-dir userland/target --release --locked"
 set -- $common
 [ -z "$target" ] || set -- "$@" --target "$target"
-static=
+# The program that makes the files of the languages runs here, so it is built for this machine.
+here=
+if [ "$(uname)" = Linux ]; then
+    own=$(uname -m)-unknown-linux-musl
+    [ -d "$(rustc --print target-libdir --target "$own")" ] || fail "the build needs this first: rustup target add $own"
+    here="--target $own --config .cargo/static.toml"
+fi
 case $target in *-linux-musl)
     if [ "$(uname)" != Linux ] || command -v cc >/dev/null; then
         set -- "$@" --config "target.$target.linker='rust-lld'"
     else
         # Without cc, the small programs that run during the build are static too.
-        own=$(uname -m)-unknown-linux-musl
-        [ -d "$(rustc --print target-libdir --target "$own")" ] ||
-            fail "without cc, the build needs this first: rustup target add $own"
-        static="--target $own --config .cargo/static.toml"
         set -- "$@" --config .cargo/static.toml
     fi ;;
 esac
@@ -128,9 +130,8 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
     fi
 fi
 cargo build "$@" $(printf ' -p %s' $names)
-# The program that makes the files of the languages runs here, so it is built for this machine.
 rm -rf userland/target/languages
-cargo run $common $static -p bu-languages -- userland/languages userland/target/languages
+cargo run $common $here -p bu-languages -- userland/languages userland/target/languages
 
 (cd "userland/target/${target:+$target/}release" && cp $names "$dir/")
 cp -R userland/target/languages "$dir/"
