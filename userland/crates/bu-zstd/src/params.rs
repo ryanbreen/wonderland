@@ -204,7 +204,7 @@ impl Long {
             hash: 20,
             min_match: 64,
             bucket: 3,
-            rate: window.saturating_sub(20).min(7),
+            rate: window.saturating_sub(20).clamp(4, 7),
         }
     }
 

@@ -4,7 +4,7 @@
 
 Compress files in the legacy LZMA format.
 
-Compared with **XZ Utils 5.8.1**, the version in Debian 13, in all of its [6 test cases](../../userland/lzma/suite).
+Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 6 of its [7 test cases](../../userland/lzma/suite).
 
 ## Examples
 
@@ -27,7 +27,7 @@ A dash or no operands selects standard input. File output normally requires a ne
 ## Options
 
 - **`-z`**, **`-d`**, **`-t`**, **`-l`**\
-  Compress, decompress, test by decoding without writing, or list XZ indexes. The last mode option takes effect.
+  Compress, decompress, test by decoding without writing, or list XZ indexes. The last mode option takes effect. `-l` needs `--format=xz` or `--format=auto`.
 
 - **`-c`**, **`--stdout`**\
   Use standard output and retain the input.

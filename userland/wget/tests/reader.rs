@@ -8,7 +8,14 @@ fn the_run_ends_with_the_reader_of_the_log() {
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
     let run = Command::new(env!("CARGO_BIN_EXE_wget"))
-        .args(["--no-config", "--no-hsts", "--no-proxy", "-O", "-", &site::site()])
+        .args([
+            "--no-config",
+            "--no-hsts",
+            "--no-proxy",
+            "-O",
+            "-",
+            &site::site(),
+        ])
         .stderr(writer)
         .output()
         .unwrap();
