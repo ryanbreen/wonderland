@@ -237,7 +237,7 @@ absolute priority 19, and `relative` adds 2 to reach 17. The `group` case
 names group 0, which setpriority(2) reads as the caller's own group. Its
 `user` case names user 0, the caller's own account, and so also changes the
 account's other processes in the same PID namespace. On Linux it runs only
-when the runner is process 1 of a container. On FreeBSD it runs only when
+when the container starts the runner itself. On FreeBSD it runs only when
 ps(1) lists no process of the account except the runner and its ancestors.
 It stays unsupported on macOS and on a shared account. The old priority in
 its output is the account's lowest nice value, from getpriority(2).
@@ -430,6 +430,13 @@ Linux requires Landlock ABI 3 or later. For the musl baseline use the pinned
 bcapture Linux image with a non-root UID, read-only inputs, an executable
 work tmpfs, no capabilities, and no network. The repository's
 [README](../../README.md#run-the-tests) has the whole command.
+
+As process 1 of a container, the runner starts itself once more and waits for each process
+whose parent ended, as the init of a system does.
+
+The cases of `runcon` that print the label of a process are unsupported where AppArmor gives
+the container one, and those of `sysctl` with a value of several lines where the kernel has no
+`kernel.core_modes`.
 
 Five suites need different container options. Without them, the cases that ask for more than the
 container has are unsupported.

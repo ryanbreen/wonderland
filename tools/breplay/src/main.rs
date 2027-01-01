@@ -1590,6 +1590,15 @@ On FreeBSD, --root before the rest runs only the cases that need root, and chang
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    match host::init() {
+        Ok(None) => (),
+        Ok(Some(code)) => return code,
+        Err(e) => {
+            eprintln!("breplay: {e}");
+            return ExitCode::from(2);
+        }
+    }
     match run() {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
