@@ -420,12 +420,14 @@ impl Make {
                 });
                 return Ok(None);
             }
-            self.debug(depth, 'i', || [b"Trying implicit prerequisite '", &need[..], b"'."].concat());
+            let kind: &[u8] = if needs[place - 1].plain { b"rule" } else { b"implicit" };
+            self.debug(depth, 'i', || [b"Trying ", kind, b" prerequisite '", &need[..], b"'."].concat());
             let known = self.names.get(&need).copied();
             let explicit = known.is_some_and(|file| {
                 // An entry of a double-colon rule stands under no name.
                 let own = if inside == 0 { self.sought } else { self.names.get(name).copied() };
-                self.files[file].flags.target || self.files[file].flags.phony || own.is_some_and(|own| self.files[own].names(file))
+                let flags = &self.files[file].flags;
+                flags.target || flags.phony || flags.chained || own.is_some_and(|own| self.files[own].names(file))
             });
             if explicit {
                 self.debug(depth, 'i', || [b"'", &need[..], b"' ought to exist."].concat());
@@ -516,7 +518,7 @@ impl Make {
             let dep = self.file(&need.name);
             if let Some(through) = &need.through {
                 let file = &mut self.files[dep];
-                file.flags.searched = true;
+                (file.flags.searched, file.flags.chained) = (true, true);
                 file.flags.mentioned |= need.plain;
                 file.flags.explicit |= need.plain;
                 file.flags.settled |= file.items.is_empty();
