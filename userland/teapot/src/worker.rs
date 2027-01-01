@@ -31,6 +31,7 @@ use std::{
     net::SocketAddr,
     os::{fd::AsFd, unix::net::UnixDatagram},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -249,7 +250,7 @@ impl Worker {
     /// Whether there is no place for another connection.
     fn is_full(&self) -> bool {
         let taken = self.open + self.alone.len() + self.config.listeners.len();
-        taken >= self.config.main.connections.unwrap_or(512)
+        taken >= self.config.main.most_connections()
     }
     /// Go on with the requests that lost their client just now.
     fn take_alone(&mut self) {
@@ -700,7 +701,7 @@ impl Worker {
         }
     }
     fn say_full(&self) {
-        let most = self.config.main.connections.unwrap_or(512);
+        let most = self.config.main.most_connections();
         let text = format!("{most} worker_connections are not enough");
         self.log(Level::Alert, &text);
     }
@@ -824,6 +825,7 @@ impl Worker {
             is_early: Cell::new(false),
             token: Cell::new(0),
             crews: Rc::clone(&self.crews),
+            has_change: Arc::default(),
             is_debugged: match &self.config.main.debugged[..] {
                 [] => false,
                 rules => verdict(rules, peer.map(|peer| peer.ip())) == Some(true),

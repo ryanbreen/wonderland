@@ -186,7 +186,10 @@ pub struct Relay {
     is_streamed: bool,
     /// Empty until the request begins, unless the loss of its body settled it before.
     method: Vec<u8>,
+    /// Whether another server may get what one has seen, as proxy_next_upstream has it.
     is_idempotent: bool,
+    /// Whether the same server may get the request twice.
+    is_repeatable: bool,
     is_head: bool,
     /// Whether the request asks for another protocol.
     upgrades: bool,
@@ -376,6 +379,7 @@ impl Exchange {
             uses_sendfile: false,
             method,
             is_idempotent: false,
+            is_repeatable: false,
             is_head: false,
             upgrades: false,
             framing: Framing::None,
@@ -665,6 +669,15 @@ fn a_protocol_that_was_asked_for() {
     assert!(!is_right(&["websocket", "h2c"], &["websocket"]));
     assert!(!is_right(&[""], &["websocket"]));
 }
+/// Whether a request does the same when it comes twice: the methods that RFC 9110 section 9.2.2 has
+/// for that, and those of WebDAV that only read. A server that closes a connection may have done
+/// what the request asks for, and a second MOVE, for example, would not find its file.
+fn is_repeatable(method: &[u8]) -> bool {
+    matches!(
+        method,
+        b"GET" | b"HEAD" | b"OPTIONS" | b"TRACE" | b"PUT" | b"DELETE"
+    ) || matches!(method, b"PROPFIND" | b"REPORT" | b"SEARCH")
+}
 /// Note something of the present attempt.
 fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
     if let Some(attempt) = x.attempts.last_mut() {
@@ -883,7 +896,11 @@ impl Relay {
         Some(
             match cache.look(x, &self.onward, &mut net.room.borrow_mut(), (aio, owner)) {
                 Step::Ask => return None,
-                Step::Later => None,
+                Step::Later => {
+                    // The news of the thread comes, and no time has to be over before.
+                    self.until = None;
+                    None
+                }
                 Step::Wait(until) => {
                     self.until = Some(until);
                     None
@@ -952,6 +969,8 @@ impl Relay {
         }
         self.choice.key = x.choice_key(&self.target.group.way);
         self.is_idempotent = !matches!(&self.method[..], b"POST" | b"LOCK" | b"PATCH");
+        self.is_repeatable =
+            is_repeatable(&self.method) || self.onward.next_upstream & next::NOT_IDEMPOTENT != 0;
         self.is_head = self.method == b"HEAD";
         let has_records = matches!(self.target.protocol, Protocol::FastCgi | Protocol::Grpc);
         let own = settings.proxy_set_body.as_ref().filter(|_| is_http);
@@ -1428,7 +1447,7 @@ impl Relay {
                 .attempts
                 .last()
                 .is_some_and(|own| own.received == count as u64);
-            let is_unused = self.is_kept && is_first && self.is_idempotent && !self.is_streamed;
+            let is_unused = self.is_kept && is_first && self.is_repeatable && !self.is_streamed;
             match result {
                 Ok(0) if is_unused => return Ok(self.connect_again(x)),
                 Ok(0) => {

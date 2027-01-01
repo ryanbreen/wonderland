@@ -908,7 +908,7 @@ These answer some methods of WebDAV (RFC 4918), and curl `-T`. All of them are o
 
   PUT writes the body of the request to a file, in place of one that is there. The body goes to a temporary file first, so that nobody sees a half of it, and the old file stays whole where the client leaves early or the disk is full. A Date field gives the file its time. DELETE removes a file, or a directory with everything in it where the URI ends with a slash. MKCOL makes a directory, for a URI with a slash at its end. COPY and MOVE need a Destination field with a path, or with the whole URI on this server, which has to be in the same location. A directory needs a slash at the end of both. What is there already is replaced, unless the client sends Overwrite: F, which gets 412 then. With Depth: 0, COPY makes the directory without what is in it.
 
-  These changes come one after the other, so that none meets a half of another one. Threads do them, up to 32 in each worker, so a large directory that goes holds up the next change, and no other request.
+  These changes come one after the other, so that none meets a half of another one. Threads do them, up to 32 in each worker, so a large directory that goes holds up the next change, and no other request. One change of each connection can wait for its turn, and the others that its client asks for come after that. One whose client leaves before it begins is not done. Where as many wait as `worker_connections` allows connections, the next one gets 503.
 
 - **`dav_access WHO:RIGHTS ...`**\
   The rights of files that PUT makes: user, group, or all, each with r or rw (default user:rw). The user keeps rw where only the others are named. Whoever can read a file can also enter a directory that is made.
@@ -1223,6 +1223,8 @@ teapot can give the requests of a location to another server that speaks HTTP, s
 
 - **`proxy_next_upstream CASE ...`**\
   When the next server of a group gets the request: error, timeout, `invalid_header`, `http_500`, `http_502`, `http_503`, `http_504`, `http_403`, `http_404`, `http_429`, or off (default error timeout). A POST, LOCK, or PATCH that a server has begun to get goes to no other without `non_idempotent`, and no request does once the client has a part of the answer. updating is taken here, and `non_idempotent` in `proxy_cache_use_stale`, but neither does anything there, as with the original.
+
+  A server can close a kept connection just as a request comes. The same server then gets GET, HEAD, OPTIONS, TRACE, PUT, DELETE, PROPFIND, REPORT, or SEARCH once more, on a new connection. With any other method, it gets that only with `non_idempotent`, because it may have done what the request asks for.
 
 - **`proxy_next_upstream_tries NUMBER`**, **`proxy_next_upstream_timeout TIME`**\
   How many servers get a request, and for how long another one may (default 0 for no limit).

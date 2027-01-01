@@ -7,7 +7,7 @@ use crate::{
     client,
     conf::*,
     content,
-    dav::{self, Done},
+    dav::{self, Work},
     inner::Beside,
     limits::{Hold, Verdict},
     listen::Address,
@@ -16,7 +16,7 @@ use crate::{
     pages,
     proxied::Origin,
     proxy::Theirs,
-    reads::{Ahead, Crews, Job, Reader},
+    reads::{Ahead, Crews, Reader},
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
     room::Place,
@@ -40,7 +40,7 @@ use std::{
     net::SocketAddr,
     path::Path,
     rc::Rc,
-    sync::Arc,
+    sync::{atomic::AtomicBool, Arc},
     time::{Duration, Instant},
 };
 
@@ -77,6 +77,8 @@ pub struct Link {
     /// What its events have, and the threads that read files for it.
     pub token: Cell<u64>,
     pub crews: Rc<Crews>,
+    /// Whether one of its requests has a change of files that waits for a thread.
+    pub has_change: Arc<AtomicBool>,
     /// Whether debug_connection names the client.
     pub is_debugged: bool,
 }
@@ -315,7 +317,7 @@ pub struct Exchange {
     /// Whether another answer was made of one that had to wait, or the code of the error.
     pub made: Option<Result<(), u16>>,
     /// What a thread does to the files that the request is about.
-    pub work: Option<Job<Done>>,
+    pub work: Option<Box<Work>>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it

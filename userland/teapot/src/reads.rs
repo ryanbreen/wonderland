@@ -41,7 +41,20 @@ pub struct Crew {
     stack: usize,
     common: Arc<Common>,
 }
+/// A task that no thread takes.
+pub struct Refused {
+    pub task: Task,
+    /// Whether as many as may wait do so. Otherwise no thread can begin.
+    pub is_full: bool,
+}
 impl Crew {
+    /// The same threads, for a caller that lets only so many tasks wait.
+    pub fn with_most(&self, most: usize) -> Self {
+        Self {
+            most,
+            ..self.clone()
+        }
+    }
     pub fn new(threads: usize, most: usize, stack: usize) -> Self {
         Self {
             threads,
@@ -50,8 +63,8 @@ impl Crew {
             common: Arc::default(),
         }
     }
-    /// Give it a task. It comes back where as many as may wait do so, or no thread can begin.
-    pub fn give(&self, task: Task) -> Result<(), Task> {
+    /// Give it a task, which can come back.
+    pub fn give(&self, task: Task) -> Result<(), Refused> {
         let mut queue = lock(&self.common.queue);
         let is_busy = queue.tasks.len() >= queue.idle;
         if is_busy && queue.count < self.threads {
@@ -60,10 +73,12 @@ impl Crew {
             let begun = thread.spawn(move || common.serve());
             queue.count += usize::from(begun.is_ok());
         } else if is_busy && queue.tasks.len() - queue.idle >= self.most {
-            return Err(task);
+            let is_full = true;
+            return Err(Refused { task, is_full });
         }
         if queue.count == 0 {
-            return Err(task);
+            let is_full = false;
+            return Err(Refused { task, is_full });
         }
         queue.tasks.push_back(task);
         self.common.more.notify_one();
@@ -185,17 +200,31 @@ impl Crews {
         token: u64,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Job<T> {
+        let (job, task) = self.task(token, || (), work);
+        if let Err(refused) = crew.give(task) {
+            (refused.task)();
+        }
+        job
+    }
+    /// A task for a crew, and what comes of it. Once `wait` is over and nobody is there any more that
+    /// it is for, it is not done at all.
+    pub fn task<T: Send + 'static>(
+        &self,
+        token: u64,
+        wait: impl FnOnce() + Send + 'static,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> (Job<T>, Task) {
         let shared = Arc::new((Mutex::new(None), AtomicU64::new(token)));
         let (own, done) = (Arc::clone(&shared), Arc::clone(&self.done));
         let task = Box::new(move || {
-            let result = work();
-            *lock(&own.0) = Some(result);
-            done.add(own.1.load(SeqCst));
+            wait();
+            if Arc::strong_count(&own) > 1 {
+                let result = work();
+                *lock(&own.0) = Some(result);
+                done.add(own.1.load(SeqCst));
+            }
         });
-        if let Err(task) = crew.give(task) {
-            task();
-        }
-        Job(shared)
+        (Job(shared), task)
     }
     /// What makes the worker look at a connection again, from any thread.
     pub fn waker(&self, token: u64) -> impl FnOnce() + Send + 'static {

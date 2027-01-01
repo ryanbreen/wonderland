@@ -23,7 +23,10 @@ use std::{
         },
     },
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering::SeqCst},
+        Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError,
+    },
     thread::{current, ThreadId},
     time::{Duration, SystemTime},
 };
@@ -145,8 +148,8 @@ impl Names {
                         work();
                     }
                 });
-                if let Err(task) = self.0.crew.give(task) {
-                    task();
+                if let Err(refused) = self.0.crew.give(task) {
+                    (refused.task)();
                 }
             }
             Err(_) => (),
@@ -207,23 +210,83 @@ enum End {
     /// Its path names something new.
     Created,
 }
+/// What a request has to change.
+pub enum Work {
+    /// It waits until no other change of its connection waits for a thread.
+    Held(Box<dyn FnOnce(&Names) -> Done + Send>),
+    /// A thread has it, or is to have it.
+    Given(Job<Done>),
+}
+/// The place of a connection among the changes that wait for a thread. It has only one, however many
+/// requests its client makes and cancels, and the next one of them goes on once this is free.
+struct Place<W: FnOnce()> {
+    is_taken: Arc<AtomicBool>,
+    wake: Option<W>,
+}
+impl<W: FnOnce()> Drop for Place<W> {
+    fn drop(&mut self) {
+        self.is_taken.store(false, SeqCst);
+        if let Some(wake) = self.wake.take() {
+            wake();
+        }
+    }
+}
 /// Have a thread do what may have to wait, and go on once it is done.
 fn begin(x: &mut Exchange, work: impl FnOnce(&Names) -> Done + Send + 'static) -> Outcome {
-    let names = x.config.memory.names.clone();
-    let crew = names.0.crew.clone();
-    let token = x.link.token.get();
-    x.work = Some(x.link.crews.start(&crew, token, move || work(&names)));
+    x.work = Some(Box::new(Work::Held(Box::new(work))));
     Outcome::Upstream
 }
 impl Exchange {
+    /// Give a thread what there is to change. Without a request that waits for it, nothing is done once
+    /// its turn comes. The error is a code: no more changes may wait than the worker has connections.
+    fn give_work(&self, work: Box<dyn FnOnce(&Names) -> Done + Send>, owner: u64) -> Result<Work> {
+        let (link, config) = (&self.link, &self.config);
+        if link.has_change.swap(true, SeqCst) {
+            return Ok(Work::Held(work));
+        }
+        let place = Place {
+            is_taken: Arc::clone(&link.has_change),
+            wake: Some(link.crews.waker(owner)),
+        };
+        let names = config.memory.names.clone();
+        let crew = names.0.crew.with_most(config.main.most_connections());
+        let own = names.clone();
+        let has_turn = move || {
+            // A thread that waits for the turn of a change has not begun with it.
+            let _turn = own.turn();
+        };
+        let (job, task) = link.crews.task(owner, has_turn, move || {
+            drop(place);
+            work(&names)
+        });
+        match crew.give(task) {
+            Ok(()) => (),
+            Err(refused) if refused.is_full => {
+                self.log(Level::Error, "too many changes of files wait");
+                return Err(503);
+            }
+            Err(refused) => (refused.task)(),
+        }
+        Ok(Work::Given(job))
+    }
     /// What came of the work of a thread. The first nothing means that there is no such work, and the
     /// other one that it is not done.
     pub fn end_work(&mut self, owner: u64) -> Option<Option<Outcome>> {
-        let work: &Job<Done> = self.work.as_ref()?;
-        let Some(done) = work.take(owner) else {
+        let work = match *self.work.take()? {
+            Work::Held(work) => match self.give_work(work, owner) {
+                Ok(work) => work,
+                Err(code) => return Some(Some(Outcome::Status(code))),
+            },
+            work => work,
+        };
+        let done = match &work {
+            Work::Given(job) => job.take(owner),
+            Work::Held(_) => None,
+        };
+        let Some(done) = done else {
+            self.work = Some(Box::new(work));
             return Some(None);
         };
-        self.work = None;
         if let Some(upload) = done.upload {
             self.upload = upload;
         }

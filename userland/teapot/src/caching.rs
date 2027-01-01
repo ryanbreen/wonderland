@@ -328,7 +328,7 @@ impl Caching {
             None => {
                 self.id = digest(&[&self.key]);
                 self.has_other = false;
-                self.read(x, room, aio)?
+                self.read(x, room, aio, owner)?
             }
         };
         loop {
@@ -351,7 +351,7 @@ impl Caching {
                 return Some(Ok(None));
             }
             self.id = digest(&[&self.key, &x.variant(&names)]);
-            found = self.read(x, room, aio)?;
+            found = self.read(x, room, aio, owner)?;
         }
     }
     /// Read the file for the present name, here or in a thread.
@@ -360,10 +360,13 @@ impl Caching {
         x: &mut Exchange,
         room: &mut Vec<u8>,
         aio: Option<&Value>,
+        owner: u64,
     ) -> Option<io::Result<Option<Draft>>> {
-        let Some(reader) = aio.and_then(|pool| x.reader(pool)) else {
+        let Some(mut reader) = aio.and_then(|pool| x.reader(pool)) else {
             return Some(self.zone.read(&self.id, &self.key, room));
         };
+        // The client of an update can be gone.
+        reader.token = owner;
         let (zone, id, key) = (Arc::clone(&self.zone), self.id, self.key.clone());
         self.looking = Some(reader.start(move || zone.read(&id, &key, &mut Vec::new())));
         None
