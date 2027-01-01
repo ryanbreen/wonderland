@@ -12,6 +12,10 @@ different ones. The table lists what holds which part.
 | `kinds`, `very-verbose` | One packet of each kind that has a decoder, and damaged ones |
 | `protocols`, `protocols-verbose` | A few packets of each protocol of routers, tunnels, key exchanges, and telephone networks, and of Redis and telnet |
 | `more`, `more-verbose`, `localtalk` | A few packets of AppleTalk, Babel, DECnet, DTP, EIGRP, IPX, IS-IS, LISP, Mobile IP, OpenFlow, PGM, PTP, RSVP, Rx, and sFlow |
+| `apps`, `apps-verbose` | AODV, BFD, MSDP, NSH, PPTP, RPKI-RTR, SOME/IP, and VXLAN-GPE at their ports |
+| `sound*`, `redundancy` | RTP, RTCP, and CARP with `-T` |
+| `flows` | NetFlow with `-T`, written by hand from Cisco's tables of versions 1, 5, and 6 |
+| `link-*`, `usb*` | Link types with a header of their own: PPP and HDLC on serial lines, pf(4), netfilter, PPI, Prism, and USB |
 | `digest-other` | `-M` with a secret that is not the right one for every segment; `more-verbose` has the right one |
 | `decrypt` | ESP with the keys of `-E` |
 | `seconds`, `since-*`, `dates`, `no-times`, `count-lines` | The times and the numbers before the lines |
@@ -26,7 +30,7 @@ different ones. The table lists what holds which part.
 
 The packets are our own. `day.pcap` and `any.pcap` are traffic of a container with itself, and
 `kinds.pcap`, `radio.pcap`, and the small files come from a generator that follows the RFCs. So do
-`protocols.pcap`, `secret.pcap`, `more.pcap`, and `localtalk.pcap`, which the unit test that damages packets at random takes too. The
+`protocols.pcap`, `secret.pcap`, `more.pcap`, `localtalk.pcap`, and those of `apps.json`, which the unit test that damages packets at random takes too. The
 interface of `any.pcap` has number 7777, so that no host knows its name.
 
 Root gives up its rights when it starts tcpdump, which a capture container refuses. So every case

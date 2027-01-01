@@ -7,6 +7,7 @@ du \- measure space under files and directories
 Walk the named trees or the current directory. Charge allocated space once
 per hard-linked file unless -l requests a count for every name.
 The names of a directory come in the order the file system gives them.
+A path can have any length, and folders can be inside each other at any depth.
 .SH OPTIONS
 .TP
 .B \-a, \-s, \-d N, \-\-max\-depth=N, \-c
@@ -26,7 +27,10 @@ Follow operand links with -D or -H, all links with -L or none with -P. Use
 .B \-\-exclude=GLOB, \-X FILE, \-t SIZE
 Skip matches of a pattern or a file of patterns. A positive threshold sets
 a minimum, a negative one a maximum magnitude. Its unit is one of K, M, G, T, P, and E, or k or m,
-in steps of 1024, also with iB after it, and with B in steps of 1000.
+in steps of 1024, also with iB after it, and with B in steps of 1000. What a range such as
+[a\-c] of a pattern has is up to LC_COLLATE, as
+.BR grep (1)
+says.
 .TP
 .B \-\-files0\-from=FILE, \-0
 Read NUL-separated names from FILE or - for standard input. Use -0 to
@@ -51,9 +55,6 @@ digits.
 .BR locale (1)
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
-.SH LIMITS
-A file whose path is longer than the system takes in one call, which is 4,096 bytes on
-Linux, is reported as an error with status 1, and the totals leave it out.
 .SH EXAMPLE
 Show the size of each directory here, and of all together.
 .EX

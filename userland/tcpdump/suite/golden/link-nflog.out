@@ -1,0 +1,25 @@
+22:13:20.000000 version 0, resource ID 5, family IPv4 (2), length 44: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:21.000001 version 0, resource ID 5, family IPv6 (10), length 56: ::1 > ::2: no next header
+22:13:22.000002 version 0, resource ID 5, family IPv4 (2), length 72: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:23.000003 version 0, resource ID 5, family IPv4 (2), length 12:  [length 0 < 20] (invalid)
+22:13:24.000004 version 0, resource ID 5, family Unknown (7), length 56: 
+	0x0000:  0200 0000 0002 0200 0000 0001 0800 4500  ..............E.
+	0x0010:  0021 0001 0000 4011 f6c7 c000 0201 c000  .!....@.........
+	0x0020:  0202 03e8 07d0 000d 0000 6865 6c6c 6f00  ..........hello.
+22:13:25.000005 version 0, resource ID 5, family Unknown (0), length 44: 
+	0x0000:  4500 0021 0001 0000 4011 f6c7 c000 0201  E..!....@.......
+	0x0010:  c000 0202 03e8 07d0 000d 0000 6865 6c6c  ............hell
+	0x0020:  6f00 0000                                o...
+22:13:26.000006 version 0, resource ID 5, family Unknown (3), length 44: 
+	0x0000:  4500 0021 0001 0000 4011 f6c7 c000 0201  E..!....@.......
+	0x0010:  c000 0202 03e8 07d0 000d 0000 6865 6c6c  ............hell
+	0x0020:  6f00 0000                                o...
+22:13:27.000007 version 0, resource ID 5, family Unknown (99), length 44: 
+	0x0000:  4500 0021 0001 0000 4011 f6c7 c000 0201  E..!....@.......
+	0x0010:  c000 0202 03e8 07d0 000d 0000 6865 6c6c  ............hell
+	0x0020:  6f00 0000                                o...
+22:13:28.000008 version 0, resource ID 5, family IPv4 (2), length 41:  [|nflog]
+22:13:29.000009  [|nflog]
+22:13:30.000010 version 1 (unknown)
+22:13:31.000011 version 0, resource ID 5, family IPv4 (2), length 4:  [length 0 < 20] (invalid)
+22:13:32.000012 version 0, resource ID 5, family IPv4 (2), length 8:  [length 0 < 20] (invalid)

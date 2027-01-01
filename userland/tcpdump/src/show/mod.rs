@@ -4,7 +4,9 @@
 mod appletalk;
 mod app;
 mod babel;
+mod bfd;
 mod bgp;
+mod control;
 mod dccp;
 mod decnet;
 mod dhcp;
@@ -12,6 +14,8 @@ mod dns;
 mod dtp;
 mod eigrp;
 mod esp;
+mod flow;
+mod frames;
 mod icmp;
 mod ip;
 mod isakmp;
@@ -22,6 +26,7 @@ mod lan;
 mod ldp;
 mod link;
 mod lisp;
+mod media;
 mod mobile;
 mod names;
 mod negotiate;
@@ -31,12 +36,14 @@ mod ospf;
 mod pgm;
 mod pim;
 mod ptp;
+mod radio;
 mod radius;
 mod resp;
 mod route;
 mod rsvp;
 mod rx;
 mod sctp;
+mod service;
 mod sflow;
 mod snmp;
 mod stamp;
@@ -160,20 +167,36 @@ pub struct Options {
 /// `-T`: what the payload of UDP or TCP is, whatever the ports say.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    Aodv,
+    Carp,
     Domain,
+    Netflow,
+    Pgm,
+    Ptp,
     Radius,
     Resp,
+    Rtcp,
+    Rtp,
     Snmp,
+    Someip,
     Tftp,
     Vxlan,
 }
 impl Kind {
     pub fn named(name: &[u8]) -> Option<Self> {
         Some(match name.to_ascii_lowercase().as_slice() {
+            b"aodv" => Kind::Aodv,
+            b"carp" => Kind::Carp,
+            b"cnfp" => Kind::Netflow,
             b"domain" => Kind::Domain,
+            b"pgm" => Kind::Pgm,
+            b"ptp" => Kind::Ptp,
             b"radius" => Kind::Radius,
             b"resp" => Kind::Resp,
+            b"rtcp" => Kind::Rtcp,
+            b"rtp" => Kind::Rtp,
             b"snmp" => Kind::Snmp,
+            b"someip" => Kind::Someip,
             b"tftp" => Kind::Tftp,
             b"vxlan" => Kind::Vxlan,
             _ => return None,
@@ -502,36 +525,50 @@ mod tests {
     use super::*;
     use std::ffi::OsStr;
 
-    /// The files of the suite's fixture, each a pcap file of this machine's kind of numbers.
-    fn files() -> Vec<Vec<u8>> {
+    /// The files of the suite's fixtures, each a pcap file of this machine's kind of numbers, and
+    /// what `-T` says of it.
+    fn files() -> Vec<(Option<Kind>, Vec<u8>)> {
         let digit = |b: u8| (b as char).to_digit(16).unwrap() as u8;
         [
             include_str!("../../suite/fixtures/protocols.json"),
             include_str!("../../suite/fixtures/more.json"),
+            include_str!("../../suite/fixtures/apps.json"),
         ]
         .iter()
-        .flat_map(|text| text.split("\"hex\": \"").skip(1))
-            .map(|rest| rest.split('"').next().unwrap().as_bytes())
-            .map(|hex| hex.chunks(2).map(|c| digit(c[0]) << 4 | digit(c[1])).collect())
-            .collect()
+        .flat_map(|text| text.split("\"path\": \"").skip(1))
+        .map(|entry| {
+            let name = entry.split('.').next().unwrap();
+            let hex = entry.split("\"hex\": \"").nth(1).unwrap();
+            let hex = hex.split('"').next().unwrap().as_bytes();
+            let bytes = hex.chunks(2).map(|c| digit(c[0]) << 4 | digit(c[1]));
+            (Kind::named(name.as_bytes()), bytes.collect())
+        })
+        .collect()
     }
 
-    /// The text of DATA from this port over UDP or, for BGP, over TCP.
-    fn shown(port: u16, data: &[u8]) -> String {
-        let mut inner = [port.to_be_bytes(), 40000u16.to_be_bytes()].concat();
-        let protocol = if port == 179 {
-            inner.extend([0, 0, 0, 1, 0, 0, 0, 1, 0x50, 0x18, 0, 0, 0, 0, 0, 0]);
-            6
-        } else {
-            inner.extend((data.len() as u16 + 8).to_be_bytes());
-            inner.extend([0; 2]);
-            17
-        };
+    const TCP: u8 = 6;
+    const UDP: u8 = 17;
+    /// A packet of IPv4 with DATA to this port, or without one in another PROTOCOL.
+    fn packet(protocol: u8, port: u16, data: &[u8]) -> Vec<u8> {
+        let mut inner = [40000u16.to_be_bytes(), port.to_be_bytes()].concat();
+        match protocol {
+            TCP => inner.extend([0, 0, 0, 1, 0, 0, 0, 1, 0x50, 0x18, 0, 0, 0, 0, 0, 0]),
+            UDP => {
+                inner.extend((data.len() as u16 + 8).to_be_bytes());
+                inner.extend([0; 2]);
+            }
+            _ => inner.clear(),
+        }
         inner.extend(data);
         let mut whole = vec![0x45, 0];
         whole.extend((inner.len() as u16 + 20).to_be_bytes());
         whole.extend([0, 0, 0, 0, 64, protocol, 0, 0, 192, 0, 2, 1, 192, 0, 2, 2]);
         whole.extend(inner);
+        whole
+    }
+    /// The text of DATA to this port over UDP or, for BGP and RPKI-RTR, over TCP.
+    fn shown(port: u16, data: &[u8]) -> String {
+        let whole = packet(if matches!(port, 179 | 323) { TCP } else { UDP }, port, data);
         let opt = Options { verbose: 1, numeric: 1, ..Options::default() };
         let stamp = Stamp::new(1, false, None);
         let mut show = Show::new(opt, stamp, Lookup::default(), Keys::default());
@@ -608,20 +645,70 @@ mod tests {
         }
     }
 
-    /// Whatever stands in a packet, or is missing from it, its text comes to an end, and is not
-    /// far longer than that of a whole one.
+    /// A unit of RPKI-RTR has eight bytes at least, also one that version 0 does not know.
     #[test]
-    fn damaged_packets_come_to_an_end() {
-        const LONGEST: usize = 40_000;
-        let mut state = 0x2026_1230_9e37_79b9u64;
-        let mut random = |n: usize| {
+    fn a_unit_says_how_long_it_is() {
+        let text = shown(323, &[0, 9, 0, 0, 0, 0, 0, 0]);
+        assert!(text.contains("Unknown PDU (9), length: 0 (invalid)"), "{text}");
+        let mut report = vec![0, 10, 0, 0, 0, 0, 0, 24, 0, 0, 0, 8];
+        report.extend([0, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let text = shown(323, &report);
+        assert!(text.contains("Unknown PDU (9), length: 0 (invalid)"), "{text}");
+    }
+
+    fn numbers(mut state: u64) -> impl FnMut(usize) -> usize {
+        move |n| {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
             (state >> 11) as usize % n
-        };
+        }
+    }
+    const LONGEST: usize = 40_000;
+
+    /// Small numbers stand for kinds and for lengths that are too short, where changes to a real
+    /// packet seldom make both.
+    #[test]
+    fn packets_of_small_numbers_come_to_an_end() {
+        use crate::links::*;
+        let mut random = numbers(0x2026_1231_9e37_79b9);
+        let mut cases = vec![];
+        cases.extend([323, 639, 1723].map(|port| (RAW, None, TCP, port)));
+        cases.extend([654, 3784, 3785, 4784, 4790, 6635, 6784, 30490].map(|port| (RAW, None, UDP, port)));
+        for kind in [Kind::Aodv, Kind::Netflow, Kind::Pgm, Kind::Ptp, Kind::Rtcp, Kind::Rtp, Kind::Someip] {
+            cases.push((RAW, Some(kind), UDP, 9));
+        }
+        cases.push((RAW, Some(Kind::Carp), 112, 0));
+        for link in [PPP_SERIAL, C_HDLC, PFLOG, NFLOG, PRISM, PPI, USB, USB_MAPPED] {
+            cases.push((link, None, 0, 0));
+        }
+        for (link, kind, protocol, port) in cases {
+            let mut shows = [0, 1, 2, 3].map(|verbose| {
+                let opt = Options { verbose, ether: verbose == 1, numeric: 1, kind, ..Options::default() };
+                Show::new(opt, Stamp::new(1, false, None), Lookup::default(), Keys::default())
+            });
+            for round in 0..4000 {
+                let mut data: Vec<u8> = (0..1 + random(100)).map(|_| [0, random(16), random(64), random(256)][random(4)] as u8).collect();
+                if link == RAW {
+                    data = packet(protocol, port, &data);
+                }
+                let kept = if random(3) == 0 { 1 + random(data.len()) } else { data.len() };
+                let length = if random(2) == 0 { data.len() } else { kept };
+                let show = &mut shows[round % 4];
+                show.packet(link, &Packet { seconds: 0, fraction: 0, length, data: &data[..kept] });
+                let said = std::mem::take(&mut show.o.0).len();
+                assert!((1..LONGEST).contains(&said), "{said} bytes for {data:02x?}");
+            }
+        }
+    }
+
+    /// Whatever stands in a packet, or is missing from it, its text comes to an end, and is not
+    /// far longer than that of a whole one.
+    #[test]
+    fn damaged_packets_come_to_an_end() {
+        let mut random = numbers(0x2026_1230_9e37_79b9);
         let keys = "0x1234@198.51.100.2 3des-cbc:0123456789abcdefghijklmn";
-        for file in files() {
+        for (kind, file) in files() {
             let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
             let link = number(20) as u16;
             let mut shows = [0, 1, 2, 3].map(|verbose| {
@@ -629,6 +716,7 @@ mod tests {
                     verbose,
                     ether: verbose == 1,
                     numeric: 1,
+                    kind,
                     secret: Some(b"sekret".to_vec()),
                     ..Options::default()
                 };

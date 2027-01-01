@@ -14,7 +14,7 @@ use bu_at::{
     job::{is_address, Head, Mail},
     spool::{self, gone, Entry, Spool, State},
 };
-use bu_login::pam;
+use bu_login::{limits::Rules, pam};
 use bu_opt::{Arg, Spec};
 use bu_sys::signal::{self, Sigaction};
 use std::{
@@ -755,6 +755,8 @@ fn run(name: &OsStr, is_private: bool, log: Log) -> io::Result<ExitCode> {
                 (None, code) => code.map_or(1, |code| code as u8).into(),
             });
         }
+        let user: &OsStr = account.name.as_ref();
+        Rules::take_for_job(NAME, user.as_encoded_bytes(), head.uid, account.gid).map_err(refusal)?;
         become_owner(&head, account, false)?;
     }
     turn_into(shell, &file)?;

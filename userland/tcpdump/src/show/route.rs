@@ -273,7 +273,32 @@ impl Show {
         Ok(())
     }
 
+    /// The Common Address Redundancy Protocol of OpenBSD (carp(4)), which has the number of VRRP.
+    fn carp(&mut self, p: Part<'_>, hops: u8) -> Done {
+        self.proto = "carp";
+        let first = p.u8(0)?;
+        let (version, kind) = (first >> 4, first & 15);
+        say!(self, "CARPv{version}-");
+        self.o.s(if kind == 1 { "advertise" } else { "unknown" });
+        say!(self, " {}: ", p.len);
+        if hops != 255 {
+            say!(self, "[ttl={hops}!] ");
+        }
+        if version != 2 || kind != 1 {
+            return Ok(());
+        }
+        say!(self, "vhid={} advbase={}", p.u8(1)?, p.u8(5)?);
+        say!(self, " advskew={} authlen={} ", p.u8(2)?, p.u8(3)?);
+        if self.opt.verbose > 0 && p.d.len() >= p.len && sum(&[p.d]) != 0 {
+            say!(self, " (bad carp cksum {:x}!)", p.u16(6)?);
+        }
+        say!(self, "counter={}", p.u64(8)?);
+        Ok(())
+    }
     pub(super) fn vrrp(&mut self, p: Part<'_>, h: &Hosts, hops: u8) -> Done {
+        if self.opt.kind == Some(Kind::Carp) {
+            return self.carp(p, hops);
+        }
         self.proto = "vrrp";
         self.o.s("VRRP");
         let first = p.u8(0)?;

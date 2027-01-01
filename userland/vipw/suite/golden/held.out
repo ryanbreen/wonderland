@@ -7,3 +7,4 @@ passwd
 passwd-
 shadow
 shadow-
+vipw: /etc/passwd is unchanged

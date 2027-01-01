@@ -71,6 +71,22 @@
     {"id": "more", "argv": ["-n", "-r", "more.pcap"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "more-verbose", "argv": ["-nvvv", "-M", "sekret", "-r", "more.pcap"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
     {"id": "localtalk", "argv": ["-nv", "-r", "localtalk.pcap"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
-    {"id": "digest-other", "argv": ["-nv", "-M", "other", "-r", "more.pcap", "tcp port 179"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}}
+    {"id": "digest-other", "argv": ["-nv", "-M", "other", "-r", "more.pcap", "tcp port 179"], "source": "gnu", "fixture": "more", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "apps", "argv": ["-n", "-r", "apps.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "apps-verbose", "argv": ["-nvv", "-r", "apps.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "sound", "argv": ["-nv", "-T", "rtp", "-r", "rtp.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "sound-quiet", "argv": ["-nq", "-T", "rtp", "-r", "rtp.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "sound-reports", "argv": ["-nv", "-T", "rtcp", "-r", "rtcp.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "redundancy", "argv": ["-nv", "-T", "carp", "-r", "carp.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "link-hdlc", "argv": ["-ne", "-r", "hdlc.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "link-ppps", "argv": ["-ne", "-r", "ppps.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "link-pflog", "argv": ["-ne", "-r", "pflog.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "link-nflog", "argv": ["-ne", "-r", "nflog.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "link-ppi", "argv": ["-ne", "-r", "ppi.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "link-prism", "argv": ["-ne", "-r", "prism.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "link-hdlc-plain", "argv": ["-n", "-r", "hdlc.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "usb", "argv": ["-n", "-r", "usb.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "usb-mapped", "argv": ["-n", "-r", "usbm.pcap"], "source": "gnu", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}},
+    {"id": "flows", "argv": ["-nv", "-T", "cnfp", "-r", "cnfp.pcap"], "source": "manual", "fixture": "apps", "env": {"BTEST_ROOT": "1", "BTEST_UNPRIVILEGED": "1"}}
   ]
 }

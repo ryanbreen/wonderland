@@ -4,6 +4,7 @@
 //! text in /usr/share/locale on macOS and FreeBSD (setlocale(3)).
 #![forbid(unsafe_code)]
 pub mod archive;
+pub mod elements;
 pub mod find;
 pub mod format;
 pub mod letters;
@@ -211,7 +212,11 @@ pub fn order(get: &Variables, reader: Reader) -> Option<Order> {
 /// Only compiled locales have them.
 pub fn places(get: &Variables, reader: Reader) -> Option<Arc<Places>> {
     match values_of(get, "LC_COLLATE", reader, PLACES)? {
-        Values::Compiled(file) => Places::new(file.words(PLACES.start).collect()).map(Arc::new),
+        Values::Compiled(file) => {
+            let places = Places::new(file.words(PLACES.start).collect())?;
+            let later = elements::Later::new(get, reader);
+            Some(Arc::new(places.with_weights(Box::new(later))))
+        }
         _ => None,
     }
 }

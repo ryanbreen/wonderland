@@ -4,7 +4,7 @@
 
 Search records for matching patterns.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in 213 of its [218 test cases](../../userland/grep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in 213 of its [219 test cases](../../userland/grep/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -110,7 +110,7 @@ A search with a back-reference ends with an error when one record takes more tha
 
 A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by the numbers of the characters in C.UTF-8. The original refuses it there.
 
-An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+An equivalence class such as \[\[=a=]] has that letter in both cases and with its accents where the locale of a language is installed as a compiled file, as on Linux. On other systems it has its one character alone. An element of several characters, such as \[\[.ch.]] in Czech, is refused everywhere.
 
 With `-E`, a ^ or \$ with \* or ? after it need not match, and such an operator changes nothing after \\b, \\B, \\\<, or \\>. The original does so for most patterns, and differs between locales and with `-o`. Without `-E`, \\b, \\B, \\\<, and \\> take no such operator.
 

@@ -83,6 +83,21 @@ fn standard_time_advance_coincides_with_move_west() {
 }
 
 #[test]
+fn a_zone_without_rules_changes_as_new_york_did() {
+    let mut db = Database::default();
+    db.parse(b"Rule X 1974 only - Jan 6 2 1 D\nRule X 1974 only - Oct lastSun 2 0 S\nZone York -5 X E%sT\n").unwrap();
+    let york = db.compile(b"York", 2038).unwrap();
+    let mut zone = Zone::new(Kind::unknown());
+    zone.extend("AAA3BBB", 2038).unwrap();
+    assert!(!zone.at(midnight(1974, 1, 7)).dst);
+    zone.change_as(&york);
+    let first = midnight(1974, 1, 6) + 5 * 3600;
+    assert_eq!((zone.at(first - 1).offset, zone.at(first).offset), (-3 * 3600, -2 * 3600));
+    assert_eq!(zone.at(first).name, b"BBB");
+    assert_eq!(zone.changes.len(), 2);
+}
+
+#[test]
 fn oversized_zone_input_is_rejected() {
     let path = std::env::temp_dir().join(format!("zone-large-{}", std::process::id()));
     fs::File::create_new(&path)

@@ -30,6 +30,7 @@ bu-bytes = { path = "../bu-bytes" }
 bu-time = { path = "../bu-time" }
 bu-regex = { path = "../bu-regex" }
 bu-walk = { path = "../bu-walk" }
+bu-nls = { path = "../bu-nls" }
 
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix = { workspace = true }

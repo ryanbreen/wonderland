@@ -1,0 +1,6 @@
+22:13:20.000000 ff 03 37 IP: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:21.000001 unicast, ethertype IPv4 (0x0800), length 37: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:22.000002 ff 03 8 LCP: LCP, Conf-Request (0x01), id 1, length 6
+22:13:23.000003 bcast, ethertype IPv4 (0x0800), length 37: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:24.000004 ff 03 52 IP6: ::1 > ::2: no next header
+22:13:25.000005  [|ppp_hdlc]
