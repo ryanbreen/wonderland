@@ -219,11 +219,8 @@ Each of these holds for one box. Most that are about yes or no also exist with n
 - **`--print-version`**, **`--version`**\
   Write the version, to where the answers go or to standard output.
 
-- **`--erase-on-exit`**\
-  Clear the screen at the end.
-
-- **`--keep-tite`**\
-  Go back to what the terminal showed before. That is so without this option too.
+- **`--erase-on-exit`**, **`--keep-tite`**\
+  Clear the screen at the end, or go back to what the terminal showed before.
 
 - **`--ignore`**\
   Do not mind options that are not known.
