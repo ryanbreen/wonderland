@@ -35,17 +35,24 @@ pub(crate) fn failed(error: io::Error, what: impl FnOnce() -> String) -> io::Err
 
 pub(crate) fn just_created(src: &Path, dst: &Path) -> io::Error {
     let (to, from) = (bu_quote::diagnostic(dst), bu_quote::diagnostic(src));
-    let text = format!("will not overwrite just-created {to} with {from}");
+    let text = tr!("will not overwrite just-created %s with %s", to, from);
     said(io::ErrorKind::AlreadyExists, text)
 }
 
-pub(crate) fn cannot<'a>(
-    action: &'a str,
-    path: &'a Path,
-) -> impl FnOnce(io::Error) -> io::Error + 'a {
-    move |error| {
-        failed(error, || {
-            format!("cannot {action} {}", bu_quote::diagnostic(path))
-        })
-    }
+/// `what` is a message with the quoted name of `path`.
+pub(crate) fn cannot(path: &Path, what: fn(String) -> String) -> impl FnOnce(io::Error) -> io::Error + '_ {
+    move |error| failed(error, || what(bu_quote::diagnostic(path)))
+}
+
+pub(crate) fn stat(name: String) -> String {
+    tr!("cannot stat %s", name)
+}
+pub(crate) fn access(name: String) -> String {
+    tr!("cannot access %s", name)
+}
+pub(crate) fn remove(name: String) -> String {
+    tr!("cannot remove %s", name)
+}
+pub(crate) fn back_up(name: String) -> String {
+    tr!("cannot backup %s", name)
 }

@@ -1,4 +1,5 @@
 //! The expansion of references to variables and functions.
+use bu_messages::{tr, tr_bytes};
 use crate::{
     functions::Function,
     text::{closing, is_space, replace_words, Pattern, Str},
@@ -45,7 +46,7 @@ impl Make {
     fn expand_reference(&mut self, text: &[u8], open: u8, out: &mut Vec<u8>) -> Res<usize> {
         self.depth += 1;
         if self.depth > DEEPEST {
-            return Err(self.fail("references are nested too deeply"));
+            return Err(self.fail(&tr!("references are nested too deeply")));
         }
         if let Some((function, start)) = Function::at(text) {
             let used = self.expand_function(function, text, start, open, out)?;
@@ -56,7 +57,7 @@ impl Make {
         let close = if open == b'(' { b')' } else { b'}' };
         let first = bu_bytes::find_byte(text, close).filter(|&at| bu_bytes::find_byte(&text[..at], b'$').is_none());
         let Some(end) = first.or_else(|| closing(text, open)) else {
-            return Err(self.fail("unterminated variable reference"));
+            return Err(self.fail(&tr!("unterminated variable reference")));
         };
         let inside = &text[..end];
         if bu_bytes::find_byte(inside, b'$').is_some() {
@@ -128,10 +129,7 @@ impl Make {
                 }
                 return Ok(());
             }
-            let mut text = b"Recursive variable '".to_vec();
-            text.extend_from_slice(name);
-            text.extend_from_slice(b"' references itself (eventually)");
-            return Err(self.fail_bytes(text));
+            return Err(self.fail_bytes(tr_bytes!("Recursive variable '%s' references itself (eventually)", name)));
         }
         self.active.push((this, called));
         let value = value.clone();
@@ -152,10 +150,7 @@ impl Make {
             [letter, b'D' | b'F'] if b"@%*<^+?".contains(letter) => &name[..1],
             _ => name,
         };
-        let mut text = b"warning: undefined variable '".to_vec();
-        text.extend_from_slice(name);
-        text.push(b'\'');
-        self.say_here(&text);
+        self.say_here(&tr_bytes!("warning: undefined variable '%s'", name));
     }
 }
 

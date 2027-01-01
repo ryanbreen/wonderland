@@ -1,11 +1,13 @@
 //! A message with places for its parts, as printf(3) writes them: `cannot open %s`. In a translation
 //! the parts can stand in another order, as in `%2$s: %1$s` (fprintf(3), "the 'numbered argument'
-//! forms"). A part is text already, so a place has no width, and it says only whether the part is a
-//! number. What a part holds is never read as a place.
+//! forms"). A part is text already, so a place says only whether it is a number, and a width such as that
+//! of `%04lo` is passed over: the program has written the part so. What a part holds is never read as a
+//! place.
 
 pub enum Piece<'a> {
     Text(&'a str),
-    /// A part by its number, and its conversion: `s` or `c` for text, and `d` for every number.
+    /// A part by its number, and its conversion: `s` or `c` for text, and `d` for each whole number in
+    /// base 10.
     Part(usize, u8),
 }
 
@@ -24,6 +26,9 @@ const fn place(text: &[u8], start: usize, next: usize) -> Option<(usize, u8, usi
         part = number - 1;
         at = digits + 1;
     }
+    while at < text.len() && matches!(text[at], b'0'..=b'9' | b'.' | b'-' | b'+' | b'#' | b'\'') {
+        at += 1;
+    }
     // How long a number is in C.
     while at < text.len() && matches!(text[at], b'l' | b'h' | b'z' | b'j' | b't') {
         at += 1;
@@ -32,7 +37,7 @@ const fn place(text: &[u8], start: usize, next: usize) -> Option<(usize, u8, usi
         return None;
     }
     let kind = match text[at] {
-        b's' | b'c' => text[at],
+        b's' | b'c' | b'o' | b'x' | b'X' | b'p' | b'f' | b'g' => text[at],
         b'd' | b'i' | b'u' => b'd',
         _ => return None,
     };
@@ -55,7 +60,7 @@ pub const fn count(template: &str) -> usize {
                     count += 1;
                     at = end;
                 }
-                _ => panic!("a message has its parts as %s, %c, or %d, and a percent sign as %%"),
+                _ => panic!("a message has its parts as %s, %c, %d, %o, %x, or %f, and a percent sign as %%"),
             }
         }
     }
@@ -144,6 +149,7 @@ mod tests {
             ("%s: %s", &["%2$s", "%n"], "%2$s: %n"),
             ("größer als %s", &["ß"], "größer als ß"),
             ("%1$s %1$s", &["a"], "a a"),
+            ("mode %04lo, %.1f%%, and %-5s.", &["0644", "9.5", "x"], "mode 0644, 9.5%, and x."),
         ] {
             assert_eq!(filled(template, parts), expected, "{template}");
         }
@@ -166,6 +172,8 @@ mod tests {
             ("%s", "%0$s", false, false),
             ("%s", "%9999999999999999999999$s", false, false),
             ("%s", "%*s", false, false),
+            ("%s", "%999999999s", false, true),
+            ("%04lo", "%d", false, false),
             ("none", "100 %% ok", false, true),
             ("none", "100 % ok", false, false),
             ("%d files", "one file", true, true),

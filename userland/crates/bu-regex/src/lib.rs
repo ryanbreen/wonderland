@@ -22,6 +22,7 @@ pub use union::Union;
 
 use bu_bytes::{Charset, Unit};
 use bu_locale::{places::OfLocale, Class};
+use bu_messages::words;
 use compile::{Assert, Inst, Item, Prog};
 use std::{ops::Range, sync::Mutex};
 
@@ -107,21 +108,21 @@ impl Error {
     /// The message that regcomp(3) has for `pattern`, as GNU's programs print it.
     pub fn regcomp(self, pattern: &[u8]) -> &'static str {
         match self {
-            Self::Parenthesis if pattern.ends_with(br"\)") => r"Unmatched ) or \)",
-            Self::Parenthesis => r"Unmatched ( or \(",
-            Self::Bracket if pattern.ends_with(b"[") => "Invalid regular expression",
-            Self::Bracket => "Unmatched [, [^, [:, [., or [=",
-            Self::Escape => "Trailing backslash",
-            Self::Repetition => "Invalid preceding regular expression",
-            Self::Brace => r"Unmatched \{",
-            Self::Bounds if !pattern.contains(&b'}') => r"Unmatched \{",
-            Self::Bounds => r"Invalid content of \{\}",
-            Self::Class => "Invalid character class name",
-            Self::Range => "Invalid range end",
-            Self::Reference => "Invalid back reference",
-            Self::Collation => "Invalid collation character",
-            Self::Limit => "Regular expression too big",
-            Self::Pattern | Self::Offset => "Invalid regular expression",
+            Self::Parenthesis if pattern.ends_with(br"\)") => words!(r"Unmatched ) or \)"),
+            Self::Parenthesis => words!(r"Unmatched ( or \("),
+            Self::Bracket if pattern.ends_with(b"[") => words!("Invalid regular expression"),
+            Self::Bracket => words!("Unmatched [, [^, [:, [., or [="),
+            Self::Escape => words!("Trailing backslash"),
+            Self::Repetition => words!("Invalid preceding regular expression"),
+            Self::Brace => words!(r"Unmatched \{"),
+            Self::Bounds if !pattern.contains(&b'}') => words!(r"Unmatched \{"),
+            Self::Bounds => words!(r"Invalid content of \{\}"),
+            Self::Class => words!("Invalid character class name"),
+            Self::Range => words!("Invalid range end"),
+            Self::Reference => words!("Invalid back reference"),
+            Self::Collation => words!("Invalid collation character"),
+            Self::Limit => words!("Regular expression too big"),
+            Self::Pattern | Self::Offset => words!("Invalid regular expression"),
         }
     }
 }

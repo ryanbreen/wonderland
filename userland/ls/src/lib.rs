@@ -5,6 +5,7 @@ mod order;
 mod render;
 use bu_collate::Collation;
 use bu_diag::Diagnostics;
+use bu_messages::tr;
 use bu_nls::Numbers;
 use bu_time::{TimeStyle, Times, Timestamp, Zone};
 use bu_walk::Follow;
@@ -245,7 +246,7 @@ impl Listing<'_> {
                 } else {
                     path
                 };
-                self.fail("access", shown, &e, 1);
+                self.fail(tr!("cannot access %s", bu_quote::diagnostic(shown)), &e, 1);
                 (None, kind)
             }
         };
@@ -259,7 +260,8 @@ impl Listing<'_> {
             let target = if long && look.is_some() {
                 fs::read_link(path)
                     .inspect_err(|e| {
-                        self.fail("read symbolic link", path, e, 1 + u8::from(operand))
+                        let message = tr!("cannot read symbolic link %s", bu_quote::diagnostic(path));
+                        self.fail(message, e, 1 + u8::from(operand))
                     })
                     .ok()
             } else {
@@ -390,10 +392,9 @@ struct Listing<'a> {
 }
 
 impl Listing<'_> {
-    fn fail(&mut self, what: &str, path: &Path, error: &io::Error, status: u8) {
-        let (path, error) = (bu_quote::diagnostic(path), bu_diag::file_error(error));
+    fn fail(&mut self, message: String, error: &io::Error, status: u8) {
         self.status = self.status.max(status);
-        self.errors.push(format!("cannot {what} {path}: {error}"));
+        self.errors.push(format!("{message}: {}", bu_diag::file_error(error)));
     }
     /// Write the messages so far, after all that was listed before them.
     fn report(&mut self, out: &mut impl Write) -> io::Result<()> {
@@ -412,7 +413,8 @@ impl Listing<'_> {
         };
         let open = entry.open_read(true, true);
         open.inspect_err(|e| {
-                self.fail("open directory", dir, e, if operand { 2 } else { 1 });
+                let message = tr!("cannot open directory %s", bu_quote::diagnostic(dir));
+                self.fail(message, e, if operand { 2 } else { 1 });
             })
             .ok()
     }
@@ -429,7 +431,7 @@ impl Listing<'_> {
             Ok(true)
         });
         if let Err(e) = read {
-            self.fail("read directory", dir, &e, 1);
+            self.fail(tr!("reading directory %s", bu_quote::diagnostic(dir)), &e, 1);
         }
     }
     fn entries<'n>(
@@ -449,7 +451,7 @@ impl Listing<'_> {
             let path = Path::new(OsStr::from_bytes(&path));
             match self.read_entry(path, name, Some((open, kind))) {
                 Ok(e) => entries.push(e),
-                Err(e) => self.fail("access", path, &e, 1),
+                Err(e) => self.fail(tr!("cannot access %s", bu_quote::diagnostic(path)), &e, 1),
             }
         }
         self.sort(entries);
@@ -465,7 +467,7 @@ impl Listing<'_> {
             match self.read_entry(p, p.as_os_str(), None) {
                 Ok(e) if !self.o.directory && e.mode & KIND == DIRECTORY => dirs.push(e),
                 Ok(e) => files.push(e),
-                Err(e) => self.fail("access", p, &e, 2),
+                Err(e) => self.fail(tr!("cannot access %s", bu_quote::diagnostic(p)), &e, 2),
             }
         }
         self.report(out)?;
@@ -512,7 +514,7 @@ impl Listing<'_> {
                         let name = bu_quote::Style::ShellEscape;
                         let name = name.quote_heading(dir.as_os_str().as_bytes());
                         let name = String::from_utf8_lossy(&name);
-                        let text = format!("{name}: not listing already-listed directory");
+                        let text = tr!("%s: not listing already-listed directory", name);
                         self.errors.push(text);
                         self.report(out)?;
                         continue;
@@ -590,6 +592,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 }
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_messages::begin(&["coreutils"]);
     let diag = Diagnostics(name);
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, 2);
@@ -626,10 +629,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     };
     let Ok(style) = TimeStyle::resolve(None, word.as_deref().map(OsStr::as_encoded_bytes)) else {
         return diag.error(
-            format_args!(
-                "invalid time style format {}",
-                bu_quote::diagnostic(word.unwrap_or_default())
-            ),
+            tr!("invalid time style format %s", bu_quote::diagnostic(word.unwrap_or_default())),
             2,
         );
     };
@@ -652,9 +652,9 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     o.color &= !plain;
     if o.color && colors.is_err() {
         if let Err(bu_color::Error::UnknownKey(key)) = &colors {
-            diag.error(format_args!("unrecognized prefix: {}", bu_quote::locale(OsStr::from_bytes(key))), 1);
+            diag.error(tr!("unrecognized prefix: %s", bu_quote::locale(OsStr::from_bytes(key))), 1);
         }
-        diag.error("unparsable value for LS_COLORS environment variable", 1);
+        diag.error(tr!("unparsable value for LS_COLORS environment variable"), 1);
         o.color = false;
     }
     if o.color {
@@ -664,7 +664,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     let has_color = |key| o.color && colors.is_set(key);
     let (orphan_color, missing_color) = (has_color("or"), has_color("mi"));
     let Some(now) = instant(SystemTime::now()) else {
-        return diag.error("time out of range", 2);
+        return diag.error(tr!("time out of range"), 2);
     };
     let times = if o.format == Format::Long {
         Times::current()

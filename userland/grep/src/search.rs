@@ -1,5 +1,6 @@
 use crate::options::Options;
 use bu_bytes::{Charset, Unit};
+use bu_messages::tr;
 use std::{borrow::Cow, collections::HashMap, io, ops::Range};
 
 /// Up to this many patterns are always in one expression.
@@ -11,8 +12,13 @@ enum Pattern {
     Perl(bu_pcre::Regex),
 }
 
+/// What is wrong with an expression, in the language of the user.
+fn said(words: &str) -> String {
+    bu_messages::known_or(words).into_owned()
+}
+
 fn diagnostic(e: bu_regex::Error) -> String {
-    e.regcomp(b"").into()
+    said(e.regcomp(b""))
 }
 
 /// The length of the symbol at the start of an expression: an escape, a bracket
@@ -72,11 +78,15 @@ struct Notes {
     too_big: bool,
 }
 impl Notes {
-    fn warn(&mut self, operator: &str) {
-        if !self.too_big {
-            let text = format!("grep: warning: {operator} at start of expression");
-            self.warnings.push(text);
-        }
+    fn warn(&mut self, operator: u8) {
+        let text = match operator {
+            _ if self.too_big => return,
+            b'*' => tr!("* at start of expression"),
+            b'+' => tr!("+ at start of expression"),
+            b'?' => tr!("? at start of expression"),
+            _ => tr!("{...} at start of expression"),
+        };
+        self.warnings.push(format!("grep: {}", tr!("warning: %s", text)));
     }
     /// Drop the repetitions that a branch of an extended expression starts
     /// with, and those of an anchor. One that allows none drops the anchor. An
@@ -100,15 +110,13 @@ impl Notes {
                 match found {
                     Some((low, Some(high), _)) if low > high => {
                         if dropped {
-                            return Err(bu_regex::Error::Bounds.regcomp(rest).into());
+                            return Err(said(bu_regex::Error::Bounds.regcomp(rest)));
                         }
                         out.push(b'\\');
                     }
                     Some((low, high, after)) => {
-                        if start && byte == b'{' {
-                            self.warn("{...}");
-                        } else if start {
-                            self.warn(char::from(byte).encode_utf8(&mut [0; 4]));
+                        if start {
+                            self.warn(byte);
                         }
                         self.too_big |= high.is_some_and(|n| n > REPEAT_MAX);
                         if low == 0 {
@@ -363,7 +371,7 @@ pub(super) fn advance(charset: Charset, s: &[u8], pos: usize) -> Option<usize> {
 impl Search {
     pub fn new(o: &Options) -> Result<Self, String> {
         if o.mode == 'P' && o.patterns.len() > 1 {
-            return Err("the -P option only supports a single pattern".into());
+            return Err(tr!("the -P option only supports a single pattern").into());
         }
         let mut literals = bu_regex::literals::Set::new(o.fold, o.charset, word);
         let mut outline = None;
@@ -385,7 +393,7 @@ impl Search {
                 plain_digits: true,
                 ..Default::default()
             };
-            bu_regex::Regex::new_bytes(raw, options).map_err(|err| err.regcomp(raw).to_string())
+            bu_regex::Regex::new_bytes(raw, options).map_err(|err| said(err.regcomp(raw)))
         };
         for raw in &o.patterns {
             let plain = !raw.iter().any(|b| br"\.^$[](){}*+?|".contains(b));
@@ -436,7 +444,7 @@ impl Search {
                 let re = bu_pcre::Regex::with_options(&expr, options).map_err(|e| e.to_string())?;
                 // The original tries an empty line first, before it reads a file.
                 re.is_match_bytes(b"")
-                    .map_err(|e| format!("(standard input): {e}"))?;
+                    .map_err(|e| format!("{}: {e}", tr!("(standard input)")))?;
                 prefixes = None;
                 // The lines are taken apart by the locale, so the pattern has to go by it too.
                 let same = re.outline().filter(|outline| outline.charset == o.charset);
@@ -454,7 +462,7 @@ impl Search {
             }
             if let Some(name) = raw.strip_prefix(b"[:").and_then(|r| r.strip_suffix(b":]")) {
                 if !name.is_empty() && name.iter().all(u8::is_ascii_alphabetic) {
-                    return Err("character class syntax is [[:space:]], not [:space:]".into());
+                    return Err(tr!("character class syntax is [[:space:]], not [:space:]").into());
                 }
             }
             let raw = &*if o.mode == 'E' {
@@ -502,7 +510,7 @@ impl Search {
             bu_sys::eprintln!("{warning}");
         }
         if notes.too_big {
-            return Err("regular expression too big".into());
+            return Err(tr!("regular expression too big").into());
         }
         literals.finish();
         if !fragments.is_empty() {

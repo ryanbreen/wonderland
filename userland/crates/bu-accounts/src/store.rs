@@ -1,6 +1,7 @@
 //! The account files under `/etc`, or under the tree that -R names: their
 //! locks, their owners and modes, and replacing them whole.
 use crate::{home_path, master, parse};
+use bu_messages::tr;
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -15,7 +16,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub type Result<T> = std::result::Result<T, String>;
 static WRITER: Mutex<()> = Mutex::new(());
 pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
-    r.map_err(|e| bu_sys::errno::reason(&e))
+    r.map_err(|e| reason(&e))
+}
+/// The words of an error in the language of the user.
+pub(crate) fn reason(error: &std::io::Error) -> String {
+    let words = bu_sys::errno::reason(error);
+    match error.get_ref() {
+        Some(_) => words,
+        None => bu_messages::system(&words).into_owned(),
+    }
 }
 pub(crate) fn owner() -> u32 {
     // Scratch-root host tests use their own identity; installed Breenix files
@@ -48,7 +57,7 @@ fn group_owner() -> u32 {
 
 pub fn require_root() -> Result<()> {
     if bu_sys::user_ids().1 != 0 {
-        return Err("root required".into());
+        return Err(tr!("root required").into());
     }
     Ok(())
 }
@@ -73,10 +82,7 @@ fn checked_as(path: &Path, directory: bool, mode: u32, ids: (u32, u32)) -> Resul
             !m.is_file() || m.nlink() != 1
         })
     {
-        return Err(format!(
-            "{}: unsafe kind, owner, link count or mode",
-            path.display()
-        ));
+        return Err(tr!("unsafe %s ownership, type, link count, or mode", path.display()));
     }
     Ok(m)
 }
@@ -169,7 +175,7 @@ impl Lock {
         let before = checked_as(&path, false, 0o600, ids)?;
         let opened = io(file.metadata())?;
         if (before.dev(), before.ino()) != (opened.dev(), opened.ino()) {
-            return Err("password lock changed during open".into());
+            return Err(tr!("password lock changed during open").into());
         }
         io(bu_sys::accounts::lock_whole_file(file.as_fd(), true))?;
         let lock = Self {
@@ -413,7 +419,7 @@ fn read_bytes(root: &Path, name: &str, mode: u32) -> Result<Vec<u8>> {
     let mut file = io(File::open(&path))?;
     let opened = io(file.metadata())?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
-        return Err("account database changed during open".into());
+        return Err(tr!("account database changed during open").into());
     }
     let mut out = Vec::new();
     io(file.read_to_end(&mut out))?;
@@ -496,7 +502,7 @@ pub fn replace_set(
                 let (name, mode, ..) = writes[j];
                 match replace(root, name, staged[j].1, mode, &mut || Ok(())) {
                     Ok(()) => crate::journal::finished(root, name, false),
-                    Err(e) => failures.push(format!("failed to restore {name}: {e}")),
+                    Err(e) => failures.push(tr!("failed to restore %s: %s", name, e)),
                 }
             }
             return Err(failures.join(", "));
@@ -517,7 +523,7 @@ fn stage(
         ("passwd" | "group", 0o644) | ("shadow" | "gshadow" | master::NAME, 0o600) | ("sudoers", 0o440)
             | ("subuid" | "subgid" | "default/useradd" | "default/useradd-", 0o644)
     ) {
-        return Err("invalid account file".into());
+        return Err(tr!("invalid account file").into());
     }
     let etc = root.join("etc");
     let scratch = staged(root, name, std::process::id());
@@ -577,7 +583,7 @@ pub fn user_process(root: &Path, uid: u32) -> Result<Option<u32>> {
     {
         use bu_sys::procinfo::{pids, task};
         let _ = root;
-        let failed = |e: std::io::Error| format!("cannot check processes: {}", bu_sys::errno::reason(&e));
+        let failed = |e: std::io::Error| tr!("cannot check processes: %s", reason(&e));
         let mut own = pids().map_err(failed)?.into_iter().filter_map(|pid| task(pid).ok());
         Ok(own.find(|task| task.state != b'Z' && task.uid.contains(&uid)).map(|task| task.pid))
     }
@@ -602,7 +608,7 @@ fn user_of_proc(root: &Path, uid: u32) -> Result<Option<u32>> {
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("cannot check processes: {}", bu_sys::errno::reason(&e))),
+            Err(e) => return Err(tr!("cannot check processes: %s", reason(&e))),
         };
         let field = |name: &[u8]| {
             let mut lines = status.split(|&b| b == b'\n');
@@ -678,11 +684,11 @@ fn copy_skel(
     names: &Names,
 ) -> Result<()> {
     if depth > 64 {
-        return Err("skeleton nesting exceeds 64 directories".into());
+        return Err(tr!("skeleton nesting exceeds 64 directories").into());
     }
     let m = io(fs::symlink_metadata(from))?;
     if !m.is_dir() || m.uid() != owner() || m.mode() & 0o022 != 0 {
-        return Err("unsafe skeleton directory".into());
+        return Err(tr!("unsafe skeleton directory").into());
     }
     for e in io(fs::read_dir(from))? {
         let e = io(e)?;
@@ -695,7 +701,7 @@ fn copy_skel(
         let m = io(fs::symlink_metadata(&src))?;
         let link = m.file_type().is_symlink();
         if m.uid() != owner() || !link && m.mode() & 0o022 != 0 {
-            return Err("unsafe skeleton entry".into());
+            return Err(tr!("unsafe skeleton entry").into());
         }
         let known = fs::symlink_metadata(&dest).ok();
         if known.is_some() && !m.is_dir() {
@@ -733,7 +739,7 @@ fn copy_skel(
             }
             io(f.sync_all())?;
         } else {
-            return Err("special files in a skeleton are refused".into());
+            return Err(tr!("special files in a skeleton are refused").into());
         }
         io(std::os::unix::fs::chown(&dest, Some(uid), Some(gid)))?;
         io(fs::set_permissions(
@@ -778,7 +784,8 @@ pub fn audit(root: &Path, program: &str, target: &str, success: bool) {
     if let Err(why) = log(root, &record) {
         let _ = writeln!(
             std::io::stderr(),
-            "{program}: warning: no record of this in the auth log: {why}"
+            "{}",
+            tr!("%s: warning: %s", program, tr!("no record of this in the auth log: %s", why))
         );
     }
 }

@@ -1,9 +1,10 @@
 //! The files of an account outside /etc: its home directory's parents and
 //! owners, its mailbox, and its entry in the log of failed logins.
 use crate::carry::Copied;
-use crate::store::{io, owner, sync_dir};
+use crate::store::{io, owner, reason, sync_dir};
 use crate::way::{Home, reach_home};
 use crate::{Result, home_path, parse};
+use bu_messages::tr;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
@@ -60,7 +61,7 @@ impl Made {
     /// Those that exist are held to the rules of `home_path`.
     pub fn create_parents(&mut self, root: &Path, home: &Path) -> Result<()> {
         if !parse::absolute(home.as_os_str().as_encoded_bytes()) {
-            return Err("invalid home".into());
+            return Err(tr!("invalid home").into());
         }
         let inner = home.strip_prefix("/").map_err(|_| "invalid home")?;
         let mut above = PathBuf::from("/");
@@ -221,7 +222,7 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String
         std::io::Result::Ok(Level { dir, path, names })
     };
     let mut failed = Vec::new();
-    let mut note = |path: &Path, why| failed.push(format!("{}: {}", path.display(), bu_sys::errno::reason(&why)));
+    let mut note = |path: &Path, why| failed.push(format!("{}: {}", path.display(), reason(&why)));
     let mut open = Vec::new();
     match top.try_clone().and_then(|dir| level(dir, path.clone())) {
         Ok(dir) => open.push(dir),
@@ -267,7 +268,7 @@ pub fn mailbox(root: &Path, user: &Path) -> Result<PathBuf> {
         (parts.next(), parts.next()),
         (Some(Component::Normal(_)), None)
     ) {
-        return Err("invalid name".into());
+        return Err(tr!("invalid name").into());
     }
     let mut dir = root.to_path_buf();
     for (part, open) in [("var", 0o022), ("mail", 0o002)] {
@@ -275,7 +276,7 @@ pub fn mailbox(root: &Path, user: &Path) -> Result<PathBuf> {
         let m = io(fs::symlink_metadata(&dir)).map_err(|e| format!("{}: {e}", dir.display()))?;
         let sticky = part == "mail" && m.mode() & 0o1000 != 0;
         if !m.is_dir() || m.uid() != owner() || m.mode() & open != 0 && !sticky {
-            return Err("unsafe mail directory".into());
+            return Err(tr!("unsafe mail directory").into());
         }
     }
     Ok(dir.join(user))

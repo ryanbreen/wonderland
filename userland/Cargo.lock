@@ -385,6 +385,7 @@ version = "0.1.0"
 name = "bu-accounts"
 version = "0.1.0"
 dependencies = [
+ "bu-messages",
  "bu-sys",
  "bu-syslog",
 ]
@@ -600,6 +601,7 @@ dependencies = [
  "bu-acl",
  "bu-choice",
  "bu-diag",
+ "bu-messages",
  "bu-quote",
  "bu-sys",
  "bu-walk",
@@ -909,6 +911,7 @@ name = "bu-human"
 version = "0.1.0"
 dependencies = [
  "bu-fmt",
+ "bu-messages",
  "bu-nls",
  "bu-quote",
 ]
@@ -1397,6 +1400,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-locale",
+ "bu-messages",
  "bu-sys",
 ]
 
@@ -1506,6 +1510,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-messages",
  "bu-mount",
  "bu-nls",
  "bu-opt",
@@ -2180,6 +2185,7 @@ dependencies = [
  "bu-choice",
  "bu-copy",
  "bu-diag",
+ "bu-messages",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -3360,10 +3366,12 @@ name = "grep"
 version = "0.1.5"
 dependencies = [
  "bu-bytes",
+ "bu-choice",
  "bu-color",
  "bu-diag",
  "bu-io",
  "bu-locale",
+ "bu-messages",
  "bu-nls",
  "bu-opt",
  "bu-pcre",
@@ -4245,6 +4253,7 @@ dependencies = [
  "bu-diag",
  "bu-human",
  "bu-locale",
+ "bu-messages",
  "bu-nls",
  "bu-opt",
  "bu-quote",
@@ -4551,6 +4560,7 @@ version = "0.1.1"
 dependencies = [
  "bu-bytes",
  "bu-glob",
+ "bu-messages",
  "bu-sys",
  "bu-time",
 ]

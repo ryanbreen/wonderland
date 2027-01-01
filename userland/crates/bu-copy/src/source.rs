@@ -17,7 +17,7 @@ enum Visit {
 }
 
 fn replaced() -> io::Error {
-    io::Error::other("another file has taken its name")
+    io::Error::other(tr!("another file has taken its name"))
 }
 
 /// Open the directory at `place`, or remove anything else. With `expected` it has to be the
@@ -51,7 +51,7 @@ impl Engine {
     pub(super) fn remove_tree(&self, src: &Path, m: &Metadata) -> io::Result<()> {
         let mut failure: Option<(io::ErrorKind, String)> = None;
         let mut fail = |path: &Path, e: io::Error| {
-            let e = cannot("remove", path)(e);
+            let e = cannot(path, failure::remove)(e);
             let (_, text) = failure.get_or_insert((e.kind(), String::new()));
             if !text.is_empty() {
                 text.push('\n');

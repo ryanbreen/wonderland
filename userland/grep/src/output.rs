@@ -1,8 +1,8 @@
-use crate::options::{Binary, Options};
+use crate::options::{Binary, Name, Options};
 use bu_bytes::Charset;
+use bu_messages::tr;
 use std::{
     collections::HashMap,
-    ffi::OsStr,
     io::{self, Write},
     ops::Range,
     os::unix::ffi::OsStrExt,
@@ -35,9 +35,10 @@ impl Palette {
                 .map(|s| format!("mt={s}"));
             if let Some(mt) = &old {
                 if colors.is_empty() {
+                    let colors = &mt[3..];
                     bu_sys::eprintln!(
-                        "grep: warning: GREP_COLOR='{}' is deprecated; use GREP_COLORS='{mt}'",
-                        &mt[3..]
+                        "grep: {}",
+                        tr!("warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'", colors, colors)
                     );
                 }
             }
@@ -103,7 +104,7 @@ pub struct Output<'a, W> {
     pub out: &'a mut W,
     pub opts: &'a Options,
     pub palette: &'a Palette,
-    pub name: &'a OsStr,
+    pub name: Name<'a>,
     pub show: bool,
     pub width: usize,
     pub suppressed: bool,

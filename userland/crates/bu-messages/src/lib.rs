@@ -67,9 +67,21 @@ macro_rules! tr {
     }};
 }
 
+/// A message that is looked up later, by `known` or `system`. It stays as it is here.
+#[macro_export]
+macro_rules! words {
+    ($message:literal) => {
+        $message
+    };
+}
+
 /// `tr!` with parts that are bytes, such as the names of files. It gives bytes.
 #[macro_export]
 macro_rules! tr_bytes {
+    ($message:literal $(,)?) => {{
+        const _: () = assert!($crate::count($message) == 0, "the message has parts that are not given");
+        $crate::filled_bytes($message, &[])
+    }};
     ($message:literal, $($part:expr),+ $(,)?) => {{
         const _: () = assert!(
             $crate::count($message) == [$(stringify!($part)),+].len(),
@@ -285,6 +297,11 @@ fn fill_bytes(template: &str, parts: &[&[u8]]) -> Vec<u8> {
     let add = |out: &mut Vec<u8>, text: &str| out.extend_from_slice(text.as_bytes());
     template::fill(template, &mut out, add, |n, out| out.extend_from_slice(parts.get(n).copied().unwrap_or_default()));
     out
+}
+
+/// The translation of a message that is no template, or the message.
+pub fn known_or(message: &str) -> Cow<'_, str> {
+    known(message).map_or_else(|| system(message), Cow::Owned)
 }
 
 /// Words of the system, such as "No such file or directory". They are in the catalog of its C library.

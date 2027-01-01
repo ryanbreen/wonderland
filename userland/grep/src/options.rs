@@ -1,11 +1,13 @@
 use bu_bytes::{ByteSlice, Charset};
 use bu_color::When;
+use bu_messages::tr;
 use bu_opt::{Arg::*, Spec};
 use std::{
     ffi::{OsStr, OsString},
     io::Read,
     os::unix::ffi::{OsStrExt, OsStringExt},
     path::Path,
+    sync::OnceLock,
 };
 
 pub const TABLE: &[Spec] = &[
@@ -130,7 +132,7 @@ pub struct Options {
     pub silent: bool,
     pub byte: bool,
     pub filename: Option<bool>,
-    pub label: OsString,
+    pub label: Option<OsString>,
     pub number: bool,
     pub tab: bool,
     pub null: bool,
@@ -148,6 +150,26 @@ pub struct Options {
     pub filters: Vec<(bool, OsString)>,
     pub excluded: Vec<OsString>,
     pub implicit: bool,
+}
+
+/// The name of a file as grep shows it. Standard input without --label has none, and its words are
+/// only looked up when they are needed.
+#[derive(Clone, Copy)]
+pub struct Name<'a>(pub Option<&'a OsStr>);
+impl<'a> Name<'a> {
+    pub fn text(self) -> &'a OsStr {
+        static INPUT: OnceLock<OsString> = OnceLock::new();
+        let input = || OsString::from_vec(bu_sys::carried(tr!("(standard input)").as_bytes()).into_owned());
+        self.0.unwrap_or_else(|| INPUT.get_or_init(input))
+    }
+    pub fn as_bytes(self) -> &'a [u8] {
+        self.text().as_bytes()
+    }
+}
+
+/// What follows a message about wrong use.
+pub fn usage() -> String {
+    format!("{}\n{}", tr!("Usage: %s [OPTION]... PATTERNS [FILE]...", "grep"), bu_diag::try_help("grep"))
 }
 
 fn lines(file: &OsStr) -> Result<Vec<Vec<u8>>, ParseError> {
@@ -198,7 +220,6 @@ impl Options {
         let mut o = Self {
             charset: Charset::of_locale(),
             flush: std::io::IsTerminal::is_terminal(&std::io::stdout()),
-            label: "(standard input)".into(),
             delim: b'\n',
             separator: Some("--".into()),
             mode: match name {
@@ -209,7 +230,9 @@ impl Options {
             ..Self::default()
         };
         let parsed = bu_opt::getopt_long(TABLE, args).map_err(|e| {
-            format!("{e}\nUsage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.")
+            let mut message = e;
+            message.push('\n');
+            message + &usage()
         })?;
         let mut supplied = false;
         let (mut before, mut after, mut both) = (None, None, 0);
@@ -237,10 +260,7 @@ impl Options {
                     .filter(|n| !n.0 || n.1 == 0)
                     .map(|n| n.1)
                     .ok_or_else(|| {
-                        format!(
-                            "{}: invalid context length argument",
-                            raw.as_bytes().diagnostic()
-                        )
+                        format!("{}: {}", raw.as_bytes().diagnostic(), tr!("invalid context length argument"))
                     })
             };
             match opt.name {
@@ -252,7 +272,7 @@ impl Options {
                         _ => 'G',
                     };
                     if o.mode != '\0' && o.mode != m {
-                        return Err("conflicting matchers specified".into());
+                        return Err(tr!("conflicting matchers specified").into());
                     }
                     o.mode = m;
                 }
@@ -274,7 +294,7 @@ impl Options {
                 "files-without-match" => o.list = Some(false),
                 "files-with-matches" => o.list = Some(true),
                 "max-count" => {
-                    let (negative, n) = count().ok_or("invalid max count")?;
+                    let (negative, n) = count().ok_or_else(|| tr!("invalid max count"))?;
                     o.max = (!negative || n == 0).then_some(n)
                 }
                 "only-matching" => o.only = true,
@@ -283,11 +303,11 @@ impl Options {
                 "byte-offset" => o.byte = true,
                 "with-filename" => o.filename = Some(true),
                 "no-filename" => o.filename = Some(false),
-                "label" => o.label = raw.to_owned(),
+                "label" => o.label = Some(raw.to_owned()),
                 "line-number" => o.number = true,
                 "initial-tab" => o.tab = true,
                 "unix-byte-offsets" => {
-                    bu_sys::eprintln!("grep: warning: --unix-byte-offsets (-u) is obsolete")
+                    bu_sys::eprintln!("grep: {}", tr!("warning: --unix-byte-offsets (-u) is obsolete"))
                 }
                 "null" => o.null = true,
                 "null-data" => o.delim = 0,
@@ -310,7 +330,7 @@ impl Options {
                         s => std::str::from_utf8(s)
                             .ok()
                             .and_then(When::parse)
-                            .ok_or("invalid color argument")?
+                            .ok_or_else(|| tr!("invalid color argument"))?
                             .enabled(
                                 bu_sys::isatty_fd(1)
                                     && std::env::var_os("TERM").is_some_and(|s| s != "dumb"),
@@ -325,14 +345,14 @@ impl Options {
                         b"binary" => Binary::Detect,
                         b"text" => Binary::Text,
                         b"without-match" => Binary::Skip,
-                        _ => return Err("unknown binary-files type".into()),
+                        _ => return Err(tr!("unknown binary-files type").into()),
                     }
                 }
                 "devices" => {
                     o.devices = Some(match v {
                         b"read" => true,
                         b"skip" => false,
-                        _ => return Err("unknown devices method".into()),
+                        _ => return Err(tr!("unknown devices method").into()),
                     })
                 }
                 "directories" => {

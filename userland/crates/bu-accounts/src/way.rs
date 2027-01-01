@@ -3,6 +3,7 @@
 //! it as its own, and nobody can turn a step that is done to another place.
 use crate::store::io;
 use crate::{Result, parse};
+use bu_messages::tr;
 use bu_sys::Entry;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -140,15 +141,15 @@ pub fn home_path(root: &Path, home: &Path) -> Result<PathBuf> {
     // This drops the slashes that say nothing.
     let home = &home.components().collect::<PathBuf>();
     if !parse::absolute(home.as_os_str().as_encoded_bytes()) {
-        return Err("invalid home".into());
+        return Err(tr!("invalid home").into());
     }
     let (Some(parent), Some(name)) = (home.parent(), home.file_name()) else {
-        return Err("invalid home".into());
+        return Err(tr!("invalid home").into());
     };
     let mut way = io(Way::new(root))?;
     io(way.walk(parent))?;
     if !way.safe {
-        return Err("unsafe home parent".into());
+        return Err(tr!("unsafe home parent").into());
     }
     Ok(way.end().path.join(name))
 }

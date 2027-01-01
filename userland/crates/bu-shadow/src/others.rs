@@ -21,7 +21,7 @@ static UNASKED: Mutex<Option<String>> = Mutex::new(None);
 /// The warning of a command that went on without a source.
 pub fn warning() -> Option<String> {
     let why = UNASKED.lock().unwrap_or_else(|held| held.into_inner()).take()?;
-    Some(format!("{why}, so the name or the ID can be another account's too"))
+    Some(bu_messages::tr!("%s, so the name or the ID can be another account's too", why))
 }
 
 impl Others {

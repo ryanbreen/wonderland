@@ -1,6 +1,37 @@
 //! Why a command stopped. The kind of a failure gives the exit status, and its
 //! words are for the reader only, so new words never change a status.
-use std::fmt::{self, Display};
+use std::{
+    borrow::Cow,
+    fmt::{self, Display},
+};
+
+/// Where the name of the command goes in a message. Its originals begin with `%s: `, and a language
+/// can have a space before that colon.
+pub(crate) const NAME: &str = "\u{1}";
+
+/// `tr!` for a message of the originals that begins with the name of the command. `Failure::report`
+/// writes the name.
+macro_rules! named {
+    ($message:literal $(, $part:expr)* $(,)?) => {
+        $crate::failure::unnamed(bu_messages::tr!($message, $crate::failure::NAME $(, $part)*))
+    };
+}
+pub(crate) use named;
+
+/// A message without the name, where that stands as in English.
+pub(crate) fn unnamed(text: String) -> String {
+    match text.strip_prefix("\u{1}: ") {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    }
+}
+/// The line of a message, with the name of the command.
+pub(crate) fn line(tool: &str, text: &str) -> String {
+    match text.contains(NAME) {
+        true => text.replace(NAME, tool),
+        false => format!("{tool}: {text}"),
+    }
+}
 
 pub(crate) type Result<T, E = Failure> = std::result::Result<T, E>;
 
@@ -49,7 +80,7 @@ pub(crate) fn denied(tool: &str) -> Failure {
         "pwconv" | "pwunconv" | "grpconv" | "grpunconv" | "vipw" | "vigr" => Kind::Status(5),
         _ => Kind::Other,
     };
-    kind.with("Permission denied.")
+    kind.with(named!("%s: Permission denied."))
 }
 impl Kind {
     pub(crate) fn with(self, text: impl Into<String>) -> Failure {
@@ -131,10 +162,10 @@ impl Failure {
         if self.whole {
             bu_sys::eprintln!("{self}");
         } else if !self.text.is_empty() {
-            bu_sys::eprintln!("{tool}: {self}");
+            bu_sys::eprintln!("{}", line(tool, &self.text));
         }
         if let Some(line) = &self.then {
-            bu_sys::eprintln!("{tool}: {line}");
+            bu_sys::eprintln!("{}", self::line(tool, line));
         }
     }
 }
@@ -148,6 +179,11 @@ impl From<String> for Failure {
         Kind::Other.with(text)
     }
 }
+impl From<Cow<'_, str>> for Failure {
+    fn from(text: Cow<'_, str>) -> Self {
+        Kind::Other.with(text)
+    }
+}
 impl From<&str> for Failure {
     fn from(text: &str) -> Self {
         Kind::Other.with(text)
@@ -158,7 +194,7 @@ impl From<bu_accounts::journal::Unopened> for Failure {
         use bu_accounts::journal::Unopened;
         match why {
             Unopened::Busy { database, path, why } => Failure {
-                then: Some(format!("cannot lock {}; try again later.", path.display())),
+                then: Some(named!("%s: cannot lock %s; try again later.", path.display())),
                 ..Kind::Busy(database).with(why)
             },
             Unopened::Failed(why) => why.into(),

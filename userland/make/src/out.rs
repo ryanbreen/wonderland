@@ -1,5 +1,6 @@
 //! What make itself writes: messages, and the lines of recipes. With -O they go to the job that
 //! they belong to, and come out with its output.
+use bu_messages::{tr, tr_bytes};
 use crate::{
     tree::{remove, Maker},
     Make, Place,
@@ -64,13 +65,13 @@ pub fn choose_directory() -> Vec<Vec<u8>> {
                 let _ = DIRECTORY.set(name);
                 return texts;
             }
-            Ok(_) => "not a directory".to_owned(),
+            Ok(_) => tr!("not a directory").into_owned(),
             Err(error) => crate::functions::reason_of(&error),
         };
-        texts.push([variable.as_bytes(), b" value ", name.as_bytes(), b": ", reason.as_bytes()].concat());
+        texts.push(tr_bytes!("%s value %s: %s", variable.as_bytes(), name.as_bytes(), reason.as_bytes()));
     }
     if !texts.is_empty() {
-        texts.push(b"using default temporary directory '/tmp'".to_vec());
+        texts.push(tr_bytes!("using default temporary directory '%s'", b"/tmp"));
     }
     texts
 }
@@ -164,7 +165,7 @@ impl Out {
     /// Write what does not count as output, so that the directory is not named for it.
     pub fn write_aside(&self, bytes: &[u8]) {
         if let Some(held) = &*self.held.borrow() {
-            let _ = (&held.out).write_all(bytes);
+            let _ = (&held.out).write_all(&bu_sys::carried(bytes));
             return;
         }
         let mut buffer = self.buffer.borrow_mut();
@@ -197,7 +198,7 @@ impl Out {
 
     pub fn error(&self, bytes: &[u8]) {
         if let Some(held) = &*self.held.borrow() {
-            let _ = held.err.as_ref().unwrap_or(&held.out).write_all(bytes);
+            let _ = held.err.as_ref().unwrap_or(&held.out).write_all(&bu_sys::carried(bytes));
             return;
         }
         self.enter();

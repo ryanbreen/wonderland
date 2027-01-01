@@ -1,6 +1,7 @@
 //! Display units for file utilities. Callers supply the environment and apply
 //! explicit options last.
 #![forbid(unsafe_code)]
+use bu_messages::tr;
 use bu_nls::{numbers, Numbers};
 use std::ffi::OsStr;
 
@@ -132,7 +133,7 @@ pub fn size(option: &str, value: &OsStr) -> Result<Units, String> {
         |units: &Units| matches!(units.size, BlockSize::Fixed(n, _) if n.get() > u64::MAX.into());
     match parsed {
         Some(size) if !large(&size) => return Ok(size),
-        Some(_) => return Err(format!("{option} argument '{shown}' too large")),
+        Some(_) => return Err(tr!("%s%s argument '%s' too large", "", option, shown)),
         None => {}
     }
     let nothing = match digits {
@@ -142,11 +143,11 @@ pub fn size(option: &str, value: &OsStr) -> Result<Units, String> {
         _ => !digits.contains(|c| c != '0'),
     };
     Err(if nothing {
-        format!("invalid {option} argument '{shown}'")
+        tr!("invalid %s%s argument '%s'", "", option, shown)
     } else if unit.is_empty() {
-        format!("{option} argument '{shown}' too large")
+        tr!("%s%s argument '%s' too large", "", option, shown)
     } else {
-        format!("invalid suffix in {option} argument '{shown}'")
+        tr!("invalid suffix in %s%s argument '%s'", "", option, shown)
     })
 }
 

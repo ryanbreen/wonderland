@@ -10,7 +10,8 @@ use bu_walk::{
     Follow,
 };
 pub use options::TABLE as OPTIONS;
-use options::{Binary, Dirs, Options};
+use bu_messages::{tr, tr_bytes};
+use options::{Binary, Dirs, Name, Options};
 use output::{Output, Palette, Row};
 use search::Search;
 use std::{
@@ -37,11 +38,14 @@ fn unseen() -> io::Result<bool> {
     Ok((out.dev(), out.ino()) == (null.dev(), null.ino()))
 }
 
-fn report(path: &OsStr, message: &str) {
-    let mut err = io::stderr().lock();
+fn report(message: &[u8]) {
+    let mut err = bu_sys::messages().lock();
     let _ = err.write_all(b"grep: ");
-    let _ = err.write_all(path.as_bytes());
-    let _ = writeln!(err, ": {message}");
+    let _ = err.write_all(message);
+    let _ = err.write_all(b"\n");
+}
+fn report_error(path: &OsStr, error: &io::Error) {
+    report(&[path.as_bytes(), b": ", file_error(error).as_bytes()].concat());
 }
 
 struct Run<'a, W> {
@@ -469,7 +473,7 @@ impl<W: Write> Run<'_, W> {
     fn error(&mut self, path: &OsStr, e: io::Error) {
         self.failed = true;
         if !self.opts.silent {
-            report(path, &file_error(&e));
+            report_error(path, &e);
         }
     }
 
@@ -478,7 +482,7 @@ impl<W: Write> Run<'_, W> {
         let path = Path::new(file);
         let show = o.filename.unwrap_or(o.files.len() > 1);
         if file == "-" {
-            return self.scan(bu_sys::stdin_file(), &o.label, show, true);
+            return self.scan(bu_sys::stdin_file(), Name(o.label.as_deref()), show, true);
         }
         let meta = match fs::metadata(path) {
             Ok(m) => m,
@@ -489,7 +493,7 @@ impl<W: Write> Run<'_, W> {
         };
         if !meta.is_dir() {
             if o.accepts(path, false, true) && (meta.is_file() || o.devices.unwrap_or(true)) {
-                self.scan(File::open(file), file, show, false)?;
+                self.scan(File::open(file), Name(Some(file)), show, false)?;
             }
             return Ok(());
         }
@@ -499,7 +503,7 @@ impl<W: Write> Run<'_, W> {
         match o.dirs {
             Dirs::Skip => return Ok(()),
             // The read fails. A name for -L or a count of 0 is written all the same.
-            Dirs::Read => return self.scan(File::open(file), file, show, false),
+            Dirs::Read => return self.scan(File::open(file), Name(Some(file)), show, false),
             Dirs::Recurse => {}
         }
         let start = path;
@@ -532,7 +536,7 @@ impl<W: Write> Run<'_, W> {
                 Event::Cycle if path != start && !o.accepts(short, true, false) => {}
                 Event::Cycle => {
                     if !o.silent {
-                        report(name, "warning: recursive directory loop");
+                        report(&tr_bytes!("%s: warning: recursive directory loop", name.as_bytes()));
                     }
                 }
                 Event::Leaf(kind) => {
@@ -562,20 +566,28 @@ impl<W: Write> Run<'_, W> {
             _ if kind == 0 || devices => File::open(path),
             _ => return Ok(()),
         };
-        self.scan(file, name, show, false)
+        self.scan(file, Name(Some(name)), show, false)
     }
 
     /// Search a file. A failed match is an error of its own kind, which names the file.
     fn scan(
         &mut self,
         file: io::Result<File>,
-        name: &OsStr,
+        name: Name<'_>,
         show: bool,
         stdin: bool,
     ) -> io::Result<()> {
         self.scan_file(file, name, show, stdin)
             .map_err(|e| match e.get_ref() {
-                Some(failed) => io::Error::other(format!("{}: {failed}", name.display())),
+                Some(failed) => {
+                    let name = name.text().display();
+                    let failed = failed.to_string();
+                    io::Error::other(match failed.as_str() {
+                        "exceeded PCRE's backtracking limit" => tr!("%s: exceeded PCRE's backtracking limit", name),
+                        // The library of Perl's expressions speaks English.
+                        _ => format!("{name}: {failed}"),
+                    })
+                }
                 None => e,
             })
     }
@@ -583,7 +595,7 @@ impl<W: Write> Run<'_, W> {
     fn scan_file(
         &mut self,
         file: io::Result<File>,
-        name: &OsStr,
+        name: Name<'_>,
         show: bool,
         stdin: bool,
     ) -> io::Result<()> {
@@ -593,7 +605,7 @@ impl<W: Write> Run<'_, W> {
         let mut f = match file {
             Ok(f) => f,
             Err(e) => {
-                self.error(name, e);
+                self.error(name.text(), e);
                 return Ok(());
             }
         };
@@ -609,7 +621,7 @@ impl<W: Write> Run<'_, W> {
         {
             self.failed = true;
             if !o.silent {
-                report(name, "input file is also the output");
+                report(&tr_bytes!("%s: input file is also the output", name.as_bytes()));
             }
             return Ok(());
         }
@@ -867,11 +879,11 @@ impl<W: Write> Run<'_, W> {
         self.room = input.buffer;
         if printer.suppressed && o.binary == Binary::Detect {
             printer.out.flush()?;
-            report(name, "binary file matches");
+            report(&tr_bytes!("%s: binary file matches", name.as_bytes()));
         }
         printer.summary(count)?;
         if let Some(e) = read_error {
-            self.error(name, e)
+            self.error(name.text(), e)
         }
         Ok(())
     }
@@ -886,6 +898,7 @@ pub fn run_with_args(
     version: &str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
+    bu_messages::begin(&["grep"]);
     let diag = Diagnostics("grep");
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, TROUBLE);
@@ -893,37 +906,22 @@ pub fn run_with_args(
     let mut o = match Options::parse(name, &options::arguments(argv.skip(1))) {
         Ok(o) => o,
         Err(options::ParseError::File(path, e)) => {
-            report(&path, &file_error(&e));
+            report_error(&path, &e);
             return TROUBLE.into();
         }
         Err(options::ParseError::Usage) => {
-            bu_sys::eprintln!("Usage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.");
+            bu_sys::eprintln!("{}", options::usage());
             return TROUBLE.into();
         }
         Err(options::ParseError::Trouble(e)) => return diag.error(e, TROUBLE),
         Err(options::ParseError::Directory(value)) => {
-            let mut err = io::stderr().lock();
-            let reason = if matches!(value.as_bytes(), b"" | b"r" | b"re") {
-                "ambiguous"
-            } else {
-                "invalid"
-            };
-            let _ = write!(err, "grep: {reason} argument ");
-            let _ = err.write_all(&bu_quote::Style::Locale.quote_bytes(value.as_bytes()));
-            let valid = bu_quote::marks(
-                " for ‘--directories’
-Valid arguments are:
-  - ‘read’
-  - ‘recurse’
-  - ‘skip’",
-            );
-            let _ = writeln!(
-                err,
-                "{valid}
-Usage: grep [OPTION]... PATTERNS [FILE]...
-Try 'grep --help' for more information."
-            );
-            return ExitCode::FAILURE;
+            let is_unknown = !matches!(value.as_bytes(), b"" | b"r" | b"re");
+            let mut message = bu_choice::refusal(is_unknown, &value, "--directories");
+            for word in ["read", "recurse", "skip"] {
+                message += "\n  - ";
+                message += &bu_quote::locale(word);
+            }
+            return diag.error(format!("{message}\n{}", options::usage()), 1);
         }
     };
     match o.mode {

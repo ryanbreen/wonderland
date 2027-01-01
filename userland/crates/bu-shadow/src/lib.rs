@@ -15,7 +15,8 @@ mod store;
 mod subids;
 use bu_accounts::{self as ac, parse};
 pub use commands::{first_password, renew, sha_rounds, store_hash, yescrypt_cost};
-use failure::{denied, Failure, Kind, Result};
+use bu_messages::tr;
+use failure::{denied, named, Failure, Kind, Result};
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -52,14 +53,14 @@ fn source_day() -> u32 {
     }
 }
 fn number(v: &[u8]) -> Result<u32> {
-    parse::id(v).ok_or_else(|| Kind::Value.with("invalid number"))
+    parse::id(v).ok_or_else(|| Kind::Value.with(tr!("invalid number")))
 }
 /// A name that a record may have.
 fn name(v: &[u8]) -> Result<&[u8]> {
     if parse::known_name(v) {
         Ok(v)
     } else {
-        Err(Kind::Value.with("invalid name"))
+        Err(Kind::Value.with(tr!("invalid name")))
     }
 }
 /// A name for a new account.
@@ -67,7 +68,7 @@ fn new_user(v: &[u8]) -> Result<&[u8]> {
     if parse::valid_name(v) {
         Ok(v)
     } else {
-        Err(Kind::Login.with(format!("invalid user name '{}'", shown(v))))
+        Err(Kind::Login.with(named!("%s: invalid user name '%s'", shown(v))))
     }
 }
 /// A name for a new group.
@@ -75,15 +76,29 @@ fn new_group(v: &[u8]) -> Result<&[u8]> {
     if parse::valid_name(v) && v.len() <= 32 {
         Ok(v)
     } else {
-        Err(Kind::Value.with(format!("invalid group name '{}'", shown(v))))
+        Err(Kind::Value.with(named!("%s: invalid group name '%s'", shown(v))))
     }
 }
+/// The message for a value that cannot be what it is for.
+type Wrong = fn(String) -> String;
+fn bad_base(v: String) -> String {
+    named!("%s: invalid base directory '%s'", v)
+}
+fn bad_home(v: String) -> String {
+    named!("%s: invalid home directory '%s'", v)
+}
+fn bad_shell(v: String) -> String {
+    named!("%s: invalid shell '%s'", v)
+}
+fn bad_skeleton(v: String) -> String {
+    tr!("invalid skeleton directory '%s'", v)
+}
 /// A home directory or a shell for a new or changed account.
-fn absolute<'a>(what: &str, v: &'a [u8]) -> Result<&'a [u8]> {
+fn absolute(wrong: Wrong, v: &[u8]) -> Result<&[u8]> {
     if parse::absolute(v) {
         Ok(v)
     } else {
-        Err(Kind::Value.with(format!("invalid {what} '{}'", shown(v))))
+        Err(Kind::Value.with(wrong(shown(v).to_string())))
     }
 }
 struct Args<'a>(bu_opt::Parsed<'a>);
@@ -114,7 +129,7 @@ impl Args<'_> {
 }
 fn root_path(args: &Args) -> Result<PathBuf> {
     if args.has("prefix") && args.has("root") {
-        return Err(Kind::Combination.with("choose one root"));
+        return Err(Kind::Combination.with(tr!("choose one root")));
     }
     let root = args.get("prefix").or(args.get("root")).map(path);
     behind_links(root.unwrap_or(Path::new("/")))
@@ -125,7 +140,7 @@ fn is_live(root: &Path) -> Result<bool> {
     let found = fs::canonicalize(root).map_err(|e| {
         let (root, why) = (root.as_os_str(), bu_diag::file_error(&e));
         let root = bu_diag::option_value(root);
-        Kind::Status(3).with(format!("cannot access chroot directory {root}: {why}"))
+        Kind::Status(3).with(named!("%s: cannot access chroot directory %s: %s", root, why))
     })?;
     Ok(found == Path::new("/"))
 }
@@ -198,8 +213,8 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     let live = is_live(&root)?;
     if args.has("selinux-user") {
         return Err(Kind::Status(3).with(match args.has("prefix") {
-            true => "-Z cannot be used with --prefix",
-            false => "-Z requires SELinux enabled kernel",
+            true => named!("%s: -Z cannot be used with --prefix"),
+            false => named!("%s: -Z requires SELinux enabled kernel"),
         }));
     }
     let defaults = tool == "useradd" && args.has("defaults");
@@ -289,6 +304,9 @@ pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
 pub fn main_under(rules: Rules, tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
+    if tool == "useradd" {
+        bu_messages::begin(&["shadow"]);
+    }
     let argv: Vec<_> = argv.skip(1).collect();
     let diag = bu_diag::Diagnostics(tool);
     let shared = command_options::options(tool);
@@ -309,13 +327,13 @@ pub fn main_under(rules: Rules, tool: &str, version: &str, argv: impl Iterator<I
         None => execute(tool, &args),
     };
     if let Some(why) = others::warning() {
-        bu_sys::eprintln!("{tool}: warning: {why}");
+        bu_sys::eprintln!("{}", tr!("%s: warning: %s", tool, why));
     }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             match why.kind {
-                Kind::Names => bu_sys::eprint!("{help}"),
+                Kind::Names => bu_sys::eprint!("{}", bu_messages::help(help)),
                 _ => why.report(tool),
             }
             ExitCode::from(why.kind.status(tool))

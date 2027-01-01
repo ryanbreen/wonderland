@@ -555,10 +555,11 @@ impl Listing<'_> {
                 .filter_map(|e| e.look.as_ref())
                 .map(|look| look.space)
                 .sum();
-            let label: &[u8] = if o.dired { b"  total " } else { b"total " };
+            let label = format!("{}{} ", if o.dired { "  " } else { "" }, tr!("total"));
+            let label = bu_sys::carried(label.as_bytes());
             let total = o.blocks.format(bytes, &self.numbers);
             self.position += label.len() + total.len() + 1;
-            out.write_all(label)?;
+            out.write_all(&label)?;
             out.write_all(&total)?;
             out.write_all(self.end())?;
         }

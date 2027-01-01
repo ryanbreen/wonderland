@@ -1,3 +1,4 @@
+use bu_messages::tr;
 use bu_human::{BlockSize, Display, Scale, Units};
 use bu_opt::{Arg, OptionValue, Spec};
 use bu_quote::Style;
@@ -157,21 +158,21 @@ pub fn time_style(raw: &std::ffi::OsStr) -> Result<std::ffi::OsString, Refusal> 
         None => word,
     };
     let mut near = WORDS.into_iter().filter(|w| w.starts_with(word));
-    let problem = match (WORDS.contains(&word), near.next(), near.next()) {
+    let is_unknown = match (WORDS.contains(&word), near.next(), near.next()) {
         (true, ..) => return Ok(word.into()),
         (_, Some(one), None) => return Ok(one.into()),
-        (_, None, _) => "invalid",
-        _ => "ambiguous",
+        (_, None, _) => true,
+        _ => false,
     };
-    let mut message = format!(
-        "{problem} argument {} for ‘time style’\nValid arguments are:",
-        bu_quote::locale(raw)
-    );
+    let mut message = bu_choice::refusal(is_unknown, raw, "time style");
     for word in WORDS {
         message.push_str("\n  - [posix-]");
         message.push_str(word);
     }
-    message.push_str("\n  - +FORMAT (e.g., +%H:%M) for a 'date'-style format");
+    // The original has this as plain text and not as a template.
+    let format = bu_messages::known("  - +FORMAT (e.g., +%H:%M) for a 'date'-style format");
+    message.push('\n');
+    message.push_str(format.as_deref().unwrap_or("  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"));
     Err(Refusal::usage(message, 2))
 }
 
@@ -412,8 +413,7 @@ impl Options {
                 bu_choice::choose(&format!("--{}", opt.name), raw, choices)
                     .map_err(|message| Refusal::usage(message, 1))?
             };
-            let invalid =
-                |what: &str| Refusal::plain(format!("invalid {what}: {}", bu_quote::locale(raw)));
+            let shown = || bu_quote::locale(raw);
             let when = match v {
                 "never" => false,
                 "auto" => tty,
@@ -548,15 +548,16 @@ impl Options {
                 }
                 "width" => {
                     let columns = line_width(raw.as_encoded_bytes());
-                    width = Some(columns.ok_or_else(|| invalid("line width"))?);
+                    width = Some(columns.ok_or_else(|| Refusal::plain(format!("{}: {}", tr!("invalid line width"), shown())))?);
                 }
                 "tabsize" => {
                     let columns = columns(raw.as_encoded_bytes()).map_err(|e| {
-                        let mut refusal = invalid("tab size");
+                        let mut message = format!("{}: {}", tr!("invalid tab size"), shown());
                         if e == NotANumber::TooLarge {
-                            refusal.message += ": Value too large for defined data type";
+                            message += ": ";
+                            message += &bu_messages::system("Value too large for defined data type");
                         }
-                        refusal
+                        Refusal::plain(message)
                     });
                     tab = Some(columns?);
                 }
@@ -585,10 +586,7 @@ impl Options {
         if !explicit && o.format != Format::Long && o.time != Time::Modified {
             o.sort = Order::Time
         }
-        let ignoring = |what: &str, value: &std::ffi::OsStr| {
-            let value = bu_quote::locale(value);
-            bu_diag::Diagnostics(name).error(format_args!("ignoring invalid {what}: {value}"), 0);
-        };
+        let warn = |message: String| _ = bu_diag::Diagnostics(name).error(message, 0);
         // Only a listing with a use for the widths warns of a variable that says none.
         let is_filled = matches!(o.format, Format::Columns | Format::Across | Format::Comma);
         let terminal = bu_sys::terminal_columns(std::io::stdout().as_fd());
@@ -599,7 +597,8 @@ impl Options {
             match line_width(value.as_encoded_bytes()) {
                 Some(columns) => o.width = columns,
                 None if is_filled || o.color => {
-                    ignoring("width in environment variable COLUMNS", &value);
+                    let value = bu_quote::locale(&value);
+                    warn(tr!("ignoring invalid width in environment variable COLUMNS: %s", value));
                 }
                 None => {}
             }
@@ -610,7 +609,8 @@ impl Options {
             match columns(value.as_encoded_bytes()) {
                 Ok(columns) => o.tab = columns,
                 Err(_) if is_filled => {
-                    ignoring("tab size in environment variable TABSIZE", &value);
+                    let value = bu_quote::locale(&value);
+                    warn(tr!("ignoring invalid tab size in environment variable TABSIZE: %s", value));
                 }
                 Err(_) => {}
             }
@@ -620,12 +620,15 @@ impl Options {
         } else if let Some(value) = env::var_os("QUOTING_STYLE") {
             match value.to_str().and_then(Style::parse) {
                 Some(style) => o.quote = style,
-                None => ignoring("value of environment variable QUOTING_STYLE", &value),
+                None => {
+                    let value = bu_quote::locale(&value);
+                    warn(tr!("ignoring invalid value of environment variable QUOTING_STYLE: %s", value));
+                }
             }
         }
         o.dired &= o.format == Format::Long;
         if o.dired && o.zero {
-            return Err(Refusal::plain("--dired and --zero are incompatible".into()));
+            return Err(Refusal::plain(tr!("--dired and --zero are incompatible").into()));
         }
         Ok(o)
     }

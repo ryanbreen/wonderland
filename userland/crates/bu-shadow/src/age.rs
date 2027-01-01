@@ -278,7 +278,7 @@ fn field_value(day: bool, value: &[u8]) -> Result<Vec<u8>> {
     Ok(match value {
         _ if day => edit::expiry(value)?,
         b"-1" => Vec::new(),
-        _ => edit::typed("numeric argument", value)?.to_string().into_bytes(),
+        _ => edit::typed(edit::bad_number, value)?.to_string().into_bytes(),
     })
 }
 fn empty(user: &[u8]) -> Row {

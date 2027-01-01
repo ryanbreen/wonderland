@@ -196,7 +196,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             return Err(format!("line {line_no}: homedir must be an absolute path").into());
         }
         if !shell.is_empty() {
-            absolute("shell", shell).map_err(|e| format!("line {line_no}: {e}"))?;
+            absolute(bad_shell, shell).map_err(|e| format!("line {line_no}: {e}"))?;
         }
         let i = if let Some(i) = old {
             // An account that exists keeps its IDs, and the fields that the
