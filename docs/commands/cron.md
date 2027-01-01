@@ -92,7 +92,7 @@ Nothing that cannot be written ends the daemon or keeps a job from running, so a
 
 A folder or a table that cannot be read is logged, and the jobs of the others run. It is tried again every minute, and so its `@reboot` entries run once when it can be read. The start of each such entry is noted just before it. A daemon that starts again before all of them have started goes on with the rest, and no entry starts twice. One is lost only if the system or the daemon ends between the note and the start. The reference makes its mark before the first entry starts, so an entry that it could not read or start then is left out until the next start of the system.
 
-The debugging option `-x` of the reference is refused. SELinux contexts are not set. Without rules in [pam.d(5)](pam.d.5.md), a command has umask 022, and neither `/etc/environment` nor `/etc/security/limits.conf` takes effect.
+The debugging option `-x` of the reference is refused. SELinux contexts are not set. Without rules in [pam.d(5)](pam.d.5.md), a command has umask 022, `/etc/environment` does not count, and `/etc/security/limits.conf` counts all the same, but for the number of logins.
 
 The commands of one table that are due in the same minute for the same account share one session of the modules. With the reference each has its own.
 

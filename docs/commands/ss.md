@@ -4,7 +4,7 @@
 
 Show sockets.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [58 test cases](../../userland/ss/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in 58 of its [59 test cases](../../userland/ss/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes · Breenix: yes
 
@@ -189,9 +189,9 @@ exclude syn-recv, exclude bucket, and state big leave out every connection in th
 
 ## Where it works
 
-On Linux ss asks the kernel over sock\_diag(7). Packet and netlink sockets come from proc(5) there too. The `sock_diag` of Breenix lists TCP sockets alone, so there ss reads the tables of proc(5) for every other kind. Neither holds the details that `-m`, `-i`, `--tos`, `--cgroup`, and `--inet-sockopt` show, or the other end of a Unix socket, and ss leaves those out or shows 0. There are no SCTP, MPTCP, DCCP, or vsock sockets, and `-K`, `-E`, and autobound are errors. An older Breenix has the tables alone: there the queue of a listening socket shows as 0, and `-D` is an error too.
+On Linux ss asks the kernel over sock\_diag(7). Packet and netlink sockets come from proc(5) there too. The `sock_diag` of Breenix lists TCP sockets alone, with the state that `-i` shows, so there ss reads the tables of proc(5) for every other kind. It has no table of raw or packet sockets, and ss shows none there. Neither holds the details that `-m`, `--tos`, `--cgroup`, and `--inet-sockopt` show, or the other end of a Unix socket, and ss leaves those out or shows 0. There are no SCTP, MPTCP, DCCP, or vsock sockets, and `-K`, `-E`, and autobound are errors. An older Breenix leaves out what `-i` shows too. A still older one has the tables alone: there the queue of a listening socket shows as 0, and `-D` is an error too.
 
-On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves out raw and packet sockets and the details that Breenix lacks. The number after ino: is not an inode there, but it is the same for a socket wherever ss, [lsof(8)](lsof.md), and [fuser(1)](fuser.md) show it. A newline in the path of a Unix socket shows as \\012. macOS has neither, so ss is not supported there: it says so and exits with status 1.
+On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves out raw and packet sockets, what `-i` shows, and the details that Breenix lacks. The number after ino: is not an inode there, but it is the same for a socket wherever ss, [lsof(8)](lsof.md), and [fuser(1)](fuser.md) show it. A newline in the path of a Unix socket shows as \\012. macOS has neither, so ss is not supported there: it says so and exits with status 1.
 
 ## Related
 

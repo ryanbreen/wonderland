@@ -101,7 +101,7 @@ The hypervisor is known on x86 by the name it gives through CPUID, for KVM, Micr
 
 ## Where it works
 
-On a system without `/sys/devices/system/cpu` lscpu reads `/proc/cpuinfo` alone. It then has no caches, frequencies, NUMA nodes, or vulnerabilities to show, takes every processor that is listed to be on line, and shows a hyphen for the sockets when the system does not say which one a processor is in. Breenix has no such directory. On x86-64 it takes the cores, sockets, and caches from CPUID.
+On a system without `/sys/devices/system/cpu` lscpu reads `/proc/cpuinfo` alone. It then has no caches, frequencies, NUMA nodes, or vulnerabilities to show, takes every processor that is listed to be on line, and shows a hyphen for the sockets when the system does not say which one a processor is in. Breenix has the directory, with its processors and its one NUMA node, but no caches, frequencies, or vulnerabilities, and no sockets, which show as a hyphen. On x86-64 lscpu takes the cores, sockets, and caches from CPUID. An older Breenix lists no node.
 
 On FreeBSD the model and the number of processors and threads come from sysctl(3), which has no vendor, flags, or caches in that form, so lscpu leaves those out. FreeBSD says which processors share a cache, not which socket they are in. When all of them share one, they are in one socket. macOS has no list of processors that lscpu can read, so there it fails unless `-s` names a directory.
 

@@ -212,7 +212,7 @@ The name of a gpt partition has at most 36 units of UTF-16. A longer one is cut,
 
 ## Where it works
 
-On Breenix a disk opens only for reading while one of its partitions is mounted, so unmount them before a change. Its kernel reads only msdos and gpt tables, so the partitions of the others are no devices there. On FreeBSD and macOS parted works on image files, and on no devices.
+The kernel of Breenix reads only msdos and gpt tables, so the partitions of the others are no devices there. On FreeBSD and macOS parted works on image files, and on no devices.
 
 ## Related
 

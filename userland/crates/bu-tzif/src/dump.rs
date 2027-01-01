@@ -16,7 +16,14 @@ fn load(arg: &OsStr, through: i64) -> Result<Zone> {
         Ok(data) => Zone::decode(&data, through),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let mut z = Zone::new(Kind::unknown());
-            z.extend(name.to_str().ok_or(BAD)?, through)?;
+            let text = name.to_str().ok_or(BAD)?;
+            z.extend(text, through)?;
+            if !text.contains(',') {
+                let rules = input(root.join("posixrules").as_os_str());
+                if let Some(rules) = rules.ok().and_then(|data| Zone::decode(&data, through).ok()) {
+                    z.change_as(&rules);
+                }
+            }
             Ok(z)
         }
         Err(_) => Err("cannot read time zone"),

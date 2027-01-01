@@ -125,8 +125,7 @@ impl<'a> Fresh<'a> {
         let (start, end) = (start.map_or(0, |at| at + 1), end.unwrap_or(bytes.len()));
         let part = |bytes| Path::new(OsStr::from_bytes(bytes));
         let above = (start > 0).then(|| {
-            let (parent, name) = (None, part(&bytes[..start]));
-            Entry { parent, name }.pin_directory()
+            bu_walk::far::at(part(&bytes[..start]), |above| above.pin_directory())
         });
         let made = Self {
             above: above.transpose()?,

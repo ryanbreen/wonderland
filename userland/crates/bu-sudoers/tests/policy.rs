@@ -70,6 +70,9 @@ fn mistakes_cost_their_line_or_the_policy() {
             Broken,
         ),
         ("ua 10.0.0=ALL", (1, 4), "address is not correct", Broken),
+        // Nothing follows, so nobody knows what the line was to say.
+        ("ua ALL=/bin/ls \\\n", (1, 16), "nothing follows the backslash", Broken),
+        ("Defaults !insults \\\n", (1, 19), "nothing follows the backslash", Broken),
         (
             "ua ALL, !10.0.0.0/33=ALL",
             (1, 10),

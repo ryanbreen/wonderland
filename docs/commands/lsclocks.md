@@ -76,7 +76,7 @@ lsclocks shows the time and the resolution of each clock: those that the kernel 
 
 ## Limits
 
-A clock that the kernel does not have is left out. macOS has realtime, monotonic, and monotonic-raw, and nothing else that lsclocks shows. Breenix has no tai and no alarm clocks, and beside its hardware clock no clocks of devices or of processes.
+A clock that the kernel does not have is left out. macOS has realtime, monotonic, and monotonic-raw, and nothing else that lsclocks shows. Breenix has no clocks of devices beside its hardware clock, and none of processes.
 
 A hardware clock is taken to run in UTC, as Linux sets it unless it is told otherwise. The lsclocks of util-linux takes it to run in the zone of TZ, or in that of the machine.
 

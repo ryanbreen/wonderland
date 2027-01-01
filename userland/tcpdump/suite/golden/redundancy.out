@@ -1,0 +1,12 @@
+22:13:20.000000 IP (tos 0x0, ttl 255, id 1, offset 0, flags [none], proto VRRP (112), length 56)
+    192.0.2.1 > 224.0.0.18: CARPv2-advertise 36: vhid=1 advbase=1 advskew=0 authlen=7 counter=5
+22:13:21.000001 IP (tos 0x0, ttl 255, id 1, offset 0, flags [none], proto VRRP (112), length 56)
+    192.0.2.1 > 224.0.0.18: CARPv2-advertise 36: vhid=255 advbase=1 advskew=100 authlen=6 counter=5
+22:13:22.000002 IP (tos 0x0, ttl 3, id 1, offset 0, flags [none], proto VRRP (112), length 56)
+    192.0.2.1 > 224.0.0.18: CARPv2-advertise 36: [ttl=3!] vhid=1 advbase=1 advskew=0 authlen=7  (bad carp cksum 0!)counter=5
+22:13:23.000003 IP (tos 0x0, ttl 255, id 1, offset 0, flags [none], proto VRRP (112), length 56)
+    192.0.2.1 > 192.0.2.2: CARPv3-advertise 36: 
+22:13:24.000004 IP (tos 0x0, ttl 255, id 1, offset 0, flags [none], proto VRRP (112), length 56)
+    192.0.2.1 > 192.0.2.2: CARPv2-unknown 36: 
+22:13:25.000005 IP (tos 0x0, ttl 255, id 1, offset 0, flags [none], proto VRRP (112), length 30)
+    192.0.2.1 > 192.0.2.2: CARPv2-advertise 10: vhid=1 advbase=1 advskew=0 authlen=7  (bad carp cksum 0!) [|carp]

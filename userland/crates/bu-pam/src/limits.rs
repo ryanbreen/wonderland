@@ -247,6 +247,13 @@ impl Rules {
     pub fn read(program: &str, account: &Account) -> Self {
         Self::gather(program, account, None).0
     }
+    /// Give this process, which starts a job of an account, what the files say about it. That is
+    /// for a system without the rules of pam.d(5), whose pam_limits(8) does it elsewhere.
+    pub fn take_for_job(program: &str, name: &[u8], uid: u32, gid: u32) -> Result<(), String> {
+        let (name, none) = (String::from_utf8_lossy(name).into_owned(), String::new);
+        let account = Account { name, uid, gid, gecos: none(), home: none(), shell: none(), groups: Vec::new() };
+        Self::read(program, &account).apply()
+    }
     /// The same for who refuses the session if a file cannot be read. With `conf`, that is
     /// the only file, and it has to be there.
     pub fn strict(program: &str, account: &Account, conf: Option<&Path>) -> Result<Self, String> {

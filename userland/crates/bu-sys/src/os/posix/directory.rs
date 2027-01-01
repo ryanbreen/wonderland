@@ -192,6 +192,12 @@ impl Entry<'_> {
         self.open(abi::O_NONBLOCK | Self::lookup(follow, directory), 0)
     }
 
+    /// `open_read` that leaves the time of the last access alone, for the owner and the superuser.
+    #[cfg(target_os = "linux")]
+    pub fn open_read_unseen(&self, follow: bool, directory: bool) -> io::Result<File> {
+        self.open(abi::O_NOATIME | abi::O_NONBLOCK | Self::lookup(follow, directory), 0)
+    }
+
     /// `open_read` for a handle that names the file but cannot read it,
     /// which needs no permission on the file and opens no device. Without
     /// `follow`, a final link is itself the file.

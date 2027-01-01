@@ -1,11 +1,6 @@
 //! choom(1): show or change how the out-of-memory killer weighs a process,
 //! through /proc/PID/oom_score (proc_pid_oom_score(5)) and
 //! /proc/PID/oom_score_adj (proc_pid_oom_score_adj(5)).
-//!
-//! Breenix keeps oom_score_adj but has no OOM killer, so it has no
-//! oom_score file. Showing a process (`-p` alone) needs that file and fails
-//! there, as it would on any kernel without it; setting a value and running a
-//! command with one work.
 #![forbid(unsafe_code)]
 use bu_intarg::Bad;
 use bu_opt::{Arg::*, Spec};

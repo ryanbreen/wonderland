@@ -100,7 +100,7 @@ The program's status once it runs; 1 when an option, the architecture, or the pe
 
 ## Notes
 
-Breenix takes the Linux and 32-bit Linux domains (the latter on x86-64 only) and the flags UNAME26, `ADDR_NO_RANDOMIZE`, `SHORT_INODE`, and `WHOLE_SECONDS`; it refuses the others with EINVAL, which setarch reports. Hosts without personality(2) report ENOSYS.
+Breenix takes the Linux and 32-bit Linux domains (the latter on x86-64 only) and every flag; it refuses the other domains with EINVAL, which setarch reports. Hosts without personality(2) report ENOSYS.
 
 ## Related
 

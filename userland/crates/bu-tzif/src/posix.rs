@@ -143,6 +143,24 @@ fn transition(s: &str, y: i64, offset: i64) -> Result<i64> {
     Ok(t + clock(time)? - offset)
 }
 impl Zone {
+    /// tzset(3): a zone that names a summer time and no rule takes the rules of the file
+    /// posixrules, which is New York's. Its changes are at the same time of day here.
+    pub(super) fn change_as(&mut self, rules: &Self) {
+        let Some(dst) = self.changes.iter().map(|(_, k)| k).find(|k| k.dst).cloned() else {
+            return;
+        };
+        let own = [self.initial.clone(), dst];
+        self.changes.clear();
+        self.footer_start = rules.footer_start;
+        let (mut last, mut before) = (0, rules.initial.offset);
+        for (t, k) in &rules.changes {
+            let next = usize::from(k.dst);
+            if next != last {
+                self.change(t + before - own[last].offset, own[next].clone());
+            }
+            (last, before) = (next, k.offset);
+        }
+    }
     pub(super) fn extend(&mut self, spec: &str, through: i64) -> Result<()> {
         // A quoted name can hold a comma, so read the names first.
         let mut rest = spec;

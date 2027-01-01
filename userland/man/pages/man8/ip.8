@@ -1066,7 +1066,7 @@ ip route add 10.2.0.0/16 dev site2
 .EE
 .SH HOSTS
 ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and
-sets one up or down, its MTU, and its name while it is down. For IPv4 and IPv6 it
+sets one up or down, its MTU, its name while it is down, and its address where the driver can. For IPv4 and IPv6 it
 lists, adds, changes, and deletes addresses, routes of the main table, and
 neighbors, and says which way a packet takes (route get). A route there is unicast
 or unreachable and has a gateway, onlink too, a device, and a metric. One of IPv6
@@ -1078,7 +1078,7 @@ devices of one queue (tuntap).
 Breenix's kernel refuses the rest with a message, mostly with status 2: links of
 every other type, tunnels among them, their other settings, macsec, mptcp, l2tp, and
 fou, routes with src or in another table,
-a peer address, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies,
+an IPv4 address with a lifetime, IPv6 addresses on lo, proxies,
 network namespaces, rule, nexthop, netconf, ntable, mroute, addrlabel,
 stats, tcp_metrics, and xfrm.
 .PP

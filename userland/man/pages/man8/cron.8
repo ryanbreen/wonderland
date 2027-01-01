@@ -106,7 +106,8 @@ mark before the first entry starts, so an entry that it could not read or start 
 left out until the next start of the system.
 .PP
 The debugging option \-x of the reference is refused. SELinux contexts are not set. Without rules in pam.d(5), a command has
-umask 022, and neither /etc/environment nor /etc/security/limits.conf takes effect.
+umask 022, /etc/environment does not count, and /etc/security/limits.conf counts all the same, but for the
+number of logins.
 .PP
 The commands of one table that are due in the same minute for the same account share one session of the modules. With the reference each has its own.
 .PP

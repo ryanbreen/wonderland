@@ -808,6 +808,7 @@
       }
     },
     {"id": "wide-120", "argv": ["-t"], "source": "gnu", "fixture": "kinds", "env": {"BU_NETCFG_ROOT": ".", "COLUMNS": "120"}},
-    {"id": "wide-40", "argv": ["-t"], "source": "gnu", "fixture": "kinds", "env": {"BU_NETCFG_ROOT": ".", "COLUMNS": "40"}}
+    {"id": "wide-40", "argv": ["-t"], "source": "gnu", "fixture": "kinds", "env": {"BU_NETCFG_ROOT": ".", "COLUMNS": "40"}},
+    {"id": "mptcp-none", "argv": ["-HnM", "sport", "=", ":29399"], "source": "gnu"}
   ]
 }

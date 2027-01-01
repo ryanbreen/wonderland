@@ -1,0 +1,19 @@
+Breakpoint 1 set at file `p.awk', line 3
+Starting program:
+Stopping in BEGIN ...
+Breakpoint 1, main() at `p.awk':3
+3           total = 0
+total = 8
+total = 8
+total = 3
+total = 3
+total = 0.5
+total = 0.5
+total = 31
+total = 31
+total = 17
+total = 17
+total = 1000
+total = 1000
+total = -8
+total = -8

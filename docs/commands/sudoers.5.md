@@ -82,7 +82,7 @@ When several rules match, the last one decides. So general rules come first, and
 - **`TAG`**\
   NOPASSWD runs the command without a password, and PASSWD asks for one. SETENV lets the caller choose the environment, with sudo `-E`, with `--preserve-env`, or with `VAR=VALUE`, and NOSETENV does not. A tag applies to the commands behind it too, until its opposite.
 
-  NOEXEC keeps the command from starting other programs, and EXEC does not. The system refuses each attempt, also one of a program that is linked statically, which the original's library cannot stop. Shells, and editors that start one, then cannot run anything but themselves. This works on Linux only. Elsewhere sudo refuses to run a command that has the tag.
+  NOEXEC keeps the command from starting other programs, and EXEC does not. The system refuses each attempt, also one of a program that is linked statically, which the original's library cannot stop. Shells, and editors that start one, then cannot run anything but themselves. This works on Linux and Breenix only. Elsewhere sudo refuses to run a command that has the tag.
 
   FOLLOW lets sudoedit edit a file through a symbolic link, and NOFOLLOW does not. MAIL mails a record of each call that the rule decides, as `mail_all_cmnds` does, and NOMAIL mails none of them.
 

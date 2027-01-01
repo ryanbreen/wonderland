@@ -452,6 +452,7 @@ dependencies = [
  "bu-locale",
  "bu-lzw",
  "bu-mac",
+ "bu-nls",
  "bu-quote",
  "bu-regex",
  "bu-sys",
@@ -4643,6 +4644,7 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-sys",
+ "bu-walk",
  "chown",
 ]
 
