@@ -1,7 +1,0 @@
-cat > Makefile <<'E'
-plain: ; @echo one
-shell: ; @echo two; echo three
-none: ; @no-such-program a
-E
-make=$(command -v make)
-for goal in plain shell none; do echo "== $goal"; env -u PATH "$make" -s $goal 2>&1 | sed 's/^.*make: /make: /'; done

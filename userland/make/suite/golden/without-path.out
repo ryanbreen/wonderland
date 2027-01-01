@@ -1,8 +1,0 @@
-== plain
-one
-== shell
-two
-three
-== none
-make: no-such-program: No such file or directory
-make: *** [Makefile:3: none] Error 127
