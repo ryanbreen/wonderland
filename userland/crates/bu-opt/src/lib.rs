@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_bytes::ByteSlice;
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Arg {
@@ -92,11 +92,9 @@ pub struct Parsed<'a> {
     pub operands: Vec<&'a OsStr>,
 }
 
-fn quoted(prefix: &str, word: &[u8], suffix: &str) -> OsString {
-    let mut message = OsString::from(prefix);
-    message.push(OsStr::from_bytes(word));
-    message.push(suffix);
-    message
+/// A message of getopt_long(3) without the name of the program, which the caller writes.
+fn refused(message: &str, parts: &[&[u8]]) -> OsString {
+    OsString::from_vec(bu_messages::library(message, parts))
 }
 fn long(table: &[Spec], word: &[u8]) -> Result<usize, OsString> {
     let prefix = word.split(|&b| b == b'=').next().unwrap();
@@ -111,16 +109,14 @@ fn long(table: &[Spec], word: &[u8]) -> Result<usize, OsString> {
         .enumerate()
         .filter(|(_, s)| s.long && s.name.is_ascii() && s.name.as_bytes().starts_with(prefix));
     let Some((index, first)) = matches.next() else {
-        return Err(quoted("unrecognized option '--", word, "'"));
+        return Err(refused("%s: unrecognized option '%s%s'", &[b"--", word]));
     };
     let mut names = vec![first.name];
     names.extend(matches.map(|(_, s)| s.name));
     if names.len() > 1 {
-        return Err(quoted(
-            "option '--",
-            word,
-            &format!("' is ambiguous; possibilities: '--{}'", names.join("' '--")),
-        ));
+        let mut message = refused("%s: option '%s%s' is ambiguous; possibilities:", &[b"--", word]);
+        message.push(format!(" '--{}'", names.join("' '--")));
+        return Err(message);
     }
     Ok(index)
 }
@@ -222,12 +218,13 @@ fn read<'a>(
             let attached = body.splitn(2, |&b| b == b'=').nth(1).map(OsStr::from_bytes);
             let value = match (spec.arg, attached) {
                 (Arg::Flag, Some(_)) => {
-                    return Err(format!("option '--{name}' doesn't allow an argument").into())
+                    let parts = [b"--", name.as_bytes()];
+                    return Err(refused("%s: option '%s%s' doesn't allow an argument", &parts));
                 }
                 (Arg::Required, None) => Some(
                     words
                         .next()
-                        .ok_or_else(|| format!("option '--{name}' requires an argument"))?,
+                        .ok_or_else(|| refused("%s: option '%s%s' requires an argument", &[b"--", name.as_bytes()]))?,
                 ),
                 _ => attached,
             };
@@ -239,7 +236,7 @@ fn read<'a>(
                 let spec = table
                     .iter()
                     .find(|s| ch.is_ascii() && s.short == Some(ch))
-                    .ok_or_else(|| quoted("invalid option -- '", &cluster[..1], "'"))?;
+                    .ok_or_else(|| refused("%s: invalid option -- '%c'", &[&cluster[..1]]))?;
                 cluster = rest;
                 let value = match spec.arg {
                     Arg::Flag => None,
@@ -247,7 +244,7 @@ fn read<'a>(
                     Arg::Required => Some(
                         words
                             .next()
-                            .ok_or_else(|| format!("option requires an argument -- '{ch}'"))?,
+                            .ok_or_else(|| refused("%s: option requires an argument -- '%c'", &[&[byte]]))?,
                     ),
                     Arg::Optional => None,
                 };

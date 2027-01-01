@@ -1,5 +1,6 @@
 //! Save inherited descriptors and SIGPIPE before Rust initializes std.
 use super::{flag_word, ignore_sigpipe, set_disposition, signal, FlagWord};
+use std::borrow::Cow;
 use std::io::{self, Write};
 use std::os::unix::process::CommandExt;
 use std::process::Command;
@@ -116,6 +117,41 @@ pub(crate) fn quiet_pipe(error: &io::Error) -> bool {
         && PIPE_ACTION.load(Ordering::Relaxed) == IGNORED
 }
 
+/// Whether a message of this program has codes of a character set other than UTF-8.
+static CARRIES: AtomicBool = AtomicBool::new(false);
+/// The last private character of Unicode has this number, and none of these is in any text.
+const CARRIED: u32 = 0x10_ff00;
+
+/// A byte of a message that is not in UTF-8, as a character, so that the message can be a `String`.
+pub fn carry(byte: u8) -> char {
+    CARRIES.store(true, Ordering::Relaxed);
+    char::from_u32(CARRIED + u32::from(byte)).unwrap_or(char::REPLACEMENT_CHARACTER)
+}
+
+/// A message as it is written, with the bytes that `carry` made characters of.
+pub fn carried(message: &[u8]) -> Cow<'_, [u8]> {
+    // In UTF-8, each of those characters has these two bytes first.
+    const START: &[u8] = b"\xf4\x8f";
+    if !CARRIES.load(Ordering::Relaxed) || !message.windows(2).any(|pair| pair == START) {
+        return message.into();
+    }
+    let mut out = Vec::with_capacity(message.len());
+    let mut rest = message;
+    while let Some((&first, tail)) = rest.split_first() {
+        rest = match rest {
+            [0xf4, 0x8f, high @ 0xbc..=0xbf, low @ 0x80..=0xbf, after @ ..] => {
+                out.push((high - 0xbc) << 6 | (low & 0x3f));
+                after
+            }
+            _ => {
+                out.push(first);
+                tail
+            }
+        };
+    }
+    out.into()
+}
+
 /// Std's standard output or standard error, for a program that calls `quiet_sigpipe`.
 pub struct Shown<W = io::StdoutLock<'static>>(W);
 
@@ -144,7 +180,11 @@ impl<W: std::os::fd::AsFd> std::os::fd::AsFd for Shown<W> {
 
 impl<W: Write> Write for Shown<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        match self.0.write(bytes) {
+        let written = match carried(bytes) {
+            Cow::Borrowed(bytes) => self.0.write(bytes),
+            Cow::Owned(codes) => self.0.write_all(&codes).map(|()| bytes.len()),
+        };
+        match written {
             Err(error) if quiet_pipe(&error) => Ok(bytes.len()),
             written => written,
         }
@@ -152,6 +192,9 @@ impl<W: Write> Write for Shown<W> {
 
     // Std's standard error keeps the parts of a message together in this one.
     fn write_fmt(&mut self, message: std::fmt::Arguments<'_>) -> io::Result<()> {
+        if CARRIES.load(Ordering::Relaxed) {
+            return self.write_all(message.to_string().as_bytes());
+        }
         passed(self.0.write_fmt(message))
     }
 
@@ -204,7 +247,7 @@ pub fn tell(message: std::fmt::Arguments<'_>, end: &str) {
 /// `eprintln!` and `eprint!` end here.
 #[doc(hidden)]
 pub fn say(message: std::fmt::Arguments<'_>, end: &str) {
-    let mut out = io::stderr().lock();
+    let mut out = messages().lock();
     let _ = out
         .write_fmt(message)
         .and_then(|()| out.write_all(end.as_bytes()));

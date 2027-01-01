@@ -549,6 +549,7 @@ dependencies = [
 name = "bu-choice"
 version = "0.1.0"
 dependencies = [
+ "bu-messages",
  "bu-quote",
 ]
 
@@ -662,6 +663,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-io",
+ "bu-messages",
  "bu-quote",
  "bu-sys",
 ]
@@ -1158,6 +1160,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-messages"
+version = "0.1.0"
+dependencies = [
+ "bu-locale",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-minix"
 version = "0.1.0"
 
@@ -1216,6 +1226,7 @@ name = "bu-opt"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-messages",
 ]
 
 [[package]]
@@ -1377,6 +1388,7 @@ version = "0.1.0"
 dependencies = [
  "bu-bytes",
  "bu-locale",
+ "bu-messages",
 ]
 
 [[package]]
@@ -3236,6 +3248,7 @@ version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-locale",
+ "bu-messages",
  "bu-opt",
  "bu-sys",
  "locale",

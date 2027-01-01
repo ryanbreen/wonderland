@@ -1,5 +1,6 @@
 //! Option values that are one of a few words, such as cp's `--sparse=always`.
 #![forbid(unsafe_code)]
+use bu_messages::tr;
 use std::ffi::OsStr;
 
 /// Words with one meaning stand together. The first of them is the value's name.
@@ -21,22 +22,29 @@ pub fn choose<'a>(
     let mut near = choices
         .iter()
         .filter(|words| words.iter().any(|&w| starts(w)));
-    let problem = match (exact, near.next(), near.next()) {
+    let is_unknown = match (exact, near.next(), near.next()) {
         (Some(words), ..) | (None, Some(words), None) => return Ok(words[0]),
-        (None, None, _) => "invalid",
-        _ => "ambiguous",
+        (None, None, _) => true,
+        _ => false,
     };
-    let mut message = format!(
-        "{problem} argument {} for {}\nValid arguments are:",
-        bu_quote::locale(value),
-        bu_quote::locale(option)
-    );
+    let mut message = refusal(is_unknown, value, option);
     for words in choices {
         let words: Vec<_> = words.iter().map(bu_quote::locale).collect();
         message.push_str("\n  - ");
         message.push_str(&words.join(", "));
     }
     Err(message)
+}
+
+/// What a message about a value begins with that is none of the possible words, or the start of several.
+/// The words follow on lines of their own.
+pub fn refusal(is_unknown: bool, value: &OsStr, option: &str) -> String {
+    let (value, option) = (bu_quote::locale(value), bu_quote::locale(option));
+    let message = match is_unknown {
+        true => tr!("invalid argument %s for %s", value, option),
+        false => tr!("ambiguous argument %s for %s", value, option),
+    };
+    format!("{message}\n{}", tr!("Valid arguments are:"))
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! GNU command diagnostics. Commands choose their documented failure status.
 #![forbid(unsafe_code)]
+use bu_messages::tr;
 use std::{
     borrow::Cow,
     ffi::OsStr,
@@ -25,7 +26,15 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 See https://spdx.org/licenses/MIT.html and https://spdx.org/licenses/Apache-2.0.html
 ";
 
-pub use bu_sys::errno::reason as file_error;
+/// Why an operation failed, as [`bu_sys::errno::reason`] says it, in the language of the user.
+pub fn file_error(error: &io::Error) -> String {
+    let reason = bu_sys::errno::reason(error);
+    // An error with a message of its own has it in that language.
+    if error.get_ref().is_some() {
+        return reason;
+    }
+    bu_messages::system(&reason).into_owned()
+}
 
 /// What a diagnostic says after the names. An `io::Error` says it in the
 /// reference's words: its own `Display` would add "(os error N)", so this is
@@ -139,7 +148,7 @@ pub fn option_value(value: &OsStr) -> bu_bytes::DisplayBytes<'_> {
 struct WriteError(io::Error);
 impl Display for WriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "write error: {}", file_error(&self.0))
+        write!(f, "{}: {}", tr!("write error"), file_error(&self.0))
     }
 }
 impl std::error::Error for WriteError {}
@@ -159,7 +168,7 @@ pub fn write_error(error: &io::Error) -> String {
     if is_write_error(error) {
         reason
     } else {
-        format!("write error: {reason}")
+        format!("{}: {reason}", tr!("write error"))
     }
 }
 /// The output of a command that goes on after a failed write, or that has nobody to tell of
@@ -228,6 +237,11 @@ pub fn print_version(name: &str, version: &str) -> io::Result<()> {
     stdout(|out| writeln!(out, "{}", version_line(name, version)))
 }
 
+/// The line after a message about wrong use.
+pub fn try_help(name: &str) -> String {
+    tr!("Try '%s --help' for more information.", name)
+}
+
 pub struct Diagnostics<'a>(pub &'a str);
 impl Diagnostics<'_> {
     pub fn error(&self, reason: impl Reason, status: u8) -> ExitCode {
@@ -260,7 +274,7 @@ impl Diagnostics<'_> {
     /// `cmd: NAME: reason` with the name's bytes as given, unquoted, as the
     /// util-linux and e2fsprogs tools print device and file names.
     pub fn plain_operand(&self, operand: impl AsRef<OsStr>, reason: impl Reason) -> ExitCode {
-        let mut stderr = io::stderr().lock();
+        let mut stderr = bu_sys::messages().lock();
         let _ = write!(stderr, "{}: ", self.0)
             .and_then(|_| stderr.write_all(operand.as_ref().as_bytes()))
             .and_then(|_| writeln!(stderr, ": {}", reason.text()));
@@ -311,19 +325,15 @@ impl Diagnostics<'_> {
     }
 
     pub fn usage_os(&self, reason: &OsStr, status: u8) -> ExitCode {
-        let mut stderr = io::stderr().lock();
+        let mut stderr = bu_sys::messages().lock();
         let _ = write!(stderr, "{}: ", self.0)
             .and_then(|_| stderr.write_all(reason.as_bytes()))
-            .and_then(|_| writeln!(stderr, "\nTry '{} --help' for more information.", self.0));
+            .and_then(|_| writeln!(stderr, "\n{}", try_help(self.0)));
         status.into()
     }
     pub fn usage(&self, reason: impl Reason, status: u8) -> ExitCode {
         self.error(
-            format_args!(
-                "{}\nTry '{} --help' for more information.",
-                reason.text(),
-                self.0
-            ),
+            format_args!("{}\n{}", reason.text(), try_help(self.0)),
             status,
         )
     }
@@ -341,7 +351,7 @@ impl Diagnostics<'_> {
     /// Report failed information writes with the same diagnostic as other reports.
     pub fn report_help(&self, text: &str, status: u8) -> ExitCode {
         let mut out = Reports::default();
-        out.bytes(&[text.as_bytes()]);
+        out.bytes(&[&bu_sys::carried(bu_messages::help(text).as_bytes())]);
         out.finish(self, status.into())
     }
     pub fn report_version(&self, version: &str, status: u8) -> ExitCode {
@@ -350,7 +360,8 @@ impl Diagnostics<'_> {
         out.finish(self, status.into())
     }
     pub fn help(&self, text: &str, status: u8) -> ExitCode {
-        self.finish(stdout(|out| out.write_all(text.as_bytes())), status)
+        let text = bu_messages::help(text);
+        self.finish(stdout(|out| out.write_all(&bu_sys::carried(text.as_bytes()))), status)
     }
     pub fn version(&self, version: &str, status: u8) -> ExitCode {
         self.finish(print_version(self.0, version), status)
@@ -374,7 +385,8 @@ pub struct Reports(Option<io::Error>);
 impl Reports {
     pub fn line(&mut self, message: std::fmt::Arguments<'_>) {
         if self.0.is_none() {
-            self.0 = stdout(|out| writeln!(out, "{message}")).err();
+            let line = format!("{message}\n");
+            self.0 = stdout(|out| out.write_all(&bu_sys::carried(line.as_bytes()))).err();
         }
     }
     pub fn bytes(&mut self, pieces: &[&[u8]]) {

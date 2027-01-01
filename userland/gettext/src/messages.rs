@@ -1,13 +1,15 @@
-//! Find the catalogs of one text domain, from "Locale Environment Variables",
-//! "The LANGUAGE variable", and "Locating Message Catalog Files" in the GNU
-//! gettext manual.
-use crate::{catalog::Catalog, output::Output};
+//! The catalogs of one text domain.
+use crate::output::{self, Output};
+use bu_locale::charset::Charset;
+use bu_messages::{
+    catalog::Catalog,
+    names::{languages, locales},
+};
 use std::{
     cell::OnceCell,
-    collections::HashSet,
     env,
-    ffi::{OsStr, OsString},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    ffi::OsStr,
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 
@@ -16,7 +18,7 @@ const DIRECTORY: &str = "/usr/share/locale";
 /// The catalogs to ask, in order. Each is read when a message gets that far.
 pub struct Messages {
     paths: Box<dyn Iterator<Item = PathBuf>>,
-    read: Vec<Catalog>,
+    read: Vec<Known>,
     /// Found when a catalog has the message.
     output: OnceCell<Output>,
 }
@@ -59,14 +61,14 @@ impl Messages {
         };
         let output = &self.output;
         let look =
-            |catalog: &Catalog| catalog.translate(&id, count, || output.get_or_init(Output::new));
+            |known: &Known| known.translate(&id, count, || output.get_or_init(Output::new));
         let found = self.read.iter().find_map(look);
         if found.is_some() {
             return found;
         }
-        for catalog in self.paths.by_ref().filter_map(|path| Catalog::open(&path)) {
-            let found = look(&catalog);
-            self.read.push(catalog);
+        for known in self.paths.by_ref().filter_map(|path| Known::new(Catalog::open(&path)?)) {
+            let found = look(&known);
+            self.read.push(known);
             if found.is_some() {
                 return found;
             }
@@ -75,114 +77,88 @@ impl Messages {
     }
 }
 
-/// The languages to try. LANGUAGE is a list, and counts only if the locale is
-/// not C.
-fn languages(set: impl Fn(&str) -> Option<OsString>) -> Vec<Vec<u8>> {
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(&set);
-    let locale = locale.map(OsString::into_vec).unwrap_or_default();
-    let language = locale.split(|&b| b == b'.').next().unwrap_or_default();
-    if matches!(language, b"" | b"C" | b"POSIX") {
-        return Vec::new();
-    }
-    let Some(list) = set("LANGUAGE") else {
-        return vec![locale];
-    };
-    let list = list.as_bytes().split(|&b| b == b':');
-    list.take_while(|name| !matches!(*name, b"C" | b"POSIX"))
-        .map(<[u8]>::to_vec)
-        .collect()
+/// A catalog, and the character set that its texts have.
+struct Known {
+    catalog: Catalog,
+    /// Without one, the bytes of a translation stay as they are.
+    charset: Option<Charset>,
 }
 
-/// The directories for each language, from the most specific to the least. The
-/// manual has the form LL_CC.ENCODING@VARIANT, and the order is the reference's.
-fn locales(languages: Vec<Vec<u8>>) -> impl Iterator<Item = OsString> {
-    let mut seen = HashSet::new();
-    languages
-        .into_iter()
-        // A name is one directory, not a path.
-        .filter(|name| !name.contains(&b'/'))
-        .flat_map(|name| variants(&name))
-        .filter(move |name| !name.is_empty() && seen.insert(name.clone()))
-        .map(OsString::from_vec)
-}
-
-fn variants(name: &[u8]) -> Vec<Vec<u8>> {
-    // Each part keeps its mark. A mark without a text is left out.
-    let part = |text: &[u8], mark: u8| {
-        let at = text.iter().position(|&b| b == mark).unwrap_or(text.len());
-        let (before, after) = text.split_at(at);
-        let after = if after.len() > 1 { after } else { b"" };
-        (before.to_vec(), after.to_vec())
-    };
-    let (name, modifier) = part(name, b'@');
-    let (name, encoding) = part(&name, b'.');
-    let (language, country) = part(&name, b'_');
-    let plain: Vec<u8> = encoding
-        .iter()
-        .filter(|b| b.is_ascii_alphanumeric())
-        .map(u8::to_ascii_lowercase)
-        .collect();
-    let prefix: &[u8] = match plain.iter().all(u8::is_ascii_digit) {
-        _ if plain.is_empty() => b"",
-        true => b".iso",
-        false => b".",
-    };
-    let plain = [prefix, &plain].concat();
-    let mut names = Vec::new();
-    for modifier in [&modifier[..], b""] {
-        for country in [&country[..], b""] {
-            for encoding in [&encoding[..], &plain, b""] {
-                names.push([&language, country, encoding, modifier].concat());
-            }
-        }
+impl Known {
+    fn new(catalog: Catalog) -> Option<Self> {
+        let charset = match catalog.charset() {
+            None => None,
+            Some(name) => Some(output::charset(name)?),
+        };
+        Some(Self { catalog, charset })
     }
-    names
+
+    /// The translation of `id`. With a count, the form that the header selects.
+    /// All forms are converted, so one that has no conversion spoils the others,
+    /// as in the reference.
+    fn translate<'a>(
+        &self,
+        id: &[u8],
+        count: Option<u64>,
+        output: impl FnOnce() -> &'a Output,
+    ) -> Option<Vec<u8>> {
+        let forms = output().convert(self.charset, self.catalog.find(id)?)?;
+        let mut forms = forms.split(|&b| b == 0);
+        let first = forms.next()?;
+        // Without that many forms the first one counts.
+        let text = match self.catalog.form(count)? {
+            0 => first,
+            form => forms.nth(form - 1).unwrap_or(first),
+        };
+        Some(text.to_vec())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bu_messages::catalog::build;
 
     #[test]
-    fn variables_in_order() {
-        for (environment, expected) in [
-            (&[][..], &[][..]),
-            (&[("LANGUAGE", "fr")], &[]),
-            (&[("LANG", "fr")], &["fr"]),
-            (&[("LANG", "fr"), ("LC_MESSAGES", "de")], &["de"]),
-            (&[("LC_MESSAGES", "fr"), ("LC_ALL", "de")], &["de"]),
-            (&[("LANG", "fr"), ("LANGUAGE", "sv:de")], &["sv", "de"]),
-            (&[("LANG", "fr"), ("LANGUAGE", "sv:C:de")], &["sv"]),
-            (&[("LC_ALL", "C"), ("LANG", "fr"), ("LANGUAGE", "fr")], &[]),
-            (&[("LC_ALL", "C.UTF-8"), ("LANGUAGE", "fr")], &[]),
-            (&[("LC_ALL", "POSIX"), ("LANGUAGE", "fr")], &[]),
+    fn character_sets() {
+        for (name, to, expected) in [
+            ("ISO-8859-1", "UTF-8", Some("café".as_bytes())),
+            ("latin1", "UTF-8", Some("café".as_bytes())),
+            ("KOI8-R", "UTF-8", Some("cafИ".as_bytes())),
+            ("\"KOI8-R\"", "UTF-8", Some("cafИ".as_bytes())),
+            ("KOI8-R; format=flowed", "'UTF-8'", Some("cafИ".as_bytes())),
+            ("KOI8-R", "ISO-8859-5", Some(b"caf\xb8")),
+            ("CP850", "ISO-8859-1//IGNORE", Some(b"caf\xda")),
+            ("ISO-8859-1", "nosuch", None),
+            // The bytes stay, and need not be valid.
+            ("UTF-8", "utf8", Some(b"caf\xe9")),
+            ("UTF-8", "ISO-8859-1", None),
+            ("US-ASCII", "UTF-8", None),
+            ("nosuch", "UTF-8", None),
         ] {
-            let set = |name: &str| {
-                let found = environment.iter().find(|(key, _)| *key == name);
-                found.map(|(_, value)| OsString::from(value))
-            };
-            let names = languages(set);
-            let expected: Vec<_> = expected.iter().map(|e| e.as_bytes().to_vec()).collect();
-            assert_eq!(names, expected, "{environment:?}");
+            let header = format!("Content-Type: text/plain; charset={name}\n");
+            let entries: &[(&[u8], &[u8])] = &[(b"", header.as_bytes()), (b"cup", b"caf\xe9")];
+            let output = Output::named(to.as_bytes());
+            let text = Catalog::parse(build(entries, false))
+                .and_then(Known::new)
+                .and_then(|known| known.translate(b"cup", None, || &output));
+            assert_eq!(text.as_deref(), expected, "{name} {to}");
         }
     }
 
-    /// The expected lists were observed with the reference.
     #[test]
-    fn directories_in_order() {
-        for (name, expected) in [
-            ("fr", "fr"),
-            (
-                "fr_FR.UTF-8",
-                "fr_FR.UTF-8 fr_FR.utf8 fr_FR fr.UTF-8 fr.utf8 fr",
-            ),
-            ("fr_FR@euro", "fr_FR@euro fr@euro fr_FR fr"),
-            ("fr.8859-1", "fr.8859-1 fr.iso88591 fr"),
-            ("fr_.@", "fr"),
-            ("../fr", ""),
+    fn a_count_selects_the_form() {
+        let header = b"Plural-Forms: nplurals=3; plural=n>1;\n";
+        let entries: &[(&[u8], &[u8])] = &[(b"", header), (b"file\0files", b"fichier\0fichiers"), (b"hi", b"salut")];
+        let known = Known::new(Catalog::parse(build(entries, true)).unwrap()).unwrap();
+        let utf8 = Output::named(b"UTF-8");
+        for (id, count, expected) in [
+            ("file", None, &b"fichier"[..]),
+            ("file", Some(0), b"fichier"),
+            ("file", Some(2), b"fichiers"),
+            ("hi", Some(5), b"salut"),
         ] {
-            let names = locales(vec![name.into()]).map(|name| name.into_string().unwrap());
-            assert_eq!(names.collect::<Vec<_>>().join(" "), expected, "{name}");
+            assert_eq!(known.translate(id.as_bytes(), count, || &utf8).as_deref(), Some(expected), "{id} {count:?}");
         }
     }
 }

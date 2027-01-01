@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_locale::Class;
-use std::{borrow::Cow, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
+use std::{borrow::Cow, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, sync::OnceLock};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Style {
@@ -55,6 +55,8 @@ impl Style {
         String::from_utf8(self.quote_bytes(text.as_bytes())).expect("quoting preserves UTF-8")
     }
 
+    /// For a message. In a translated one the marks can be characters of [`bu_sys::carry`], so a program that
+    /// writes the result itself gives it to `bu_sys::carried`.
     pub fn quote_bytes(self, text: &[u8]) -> Vec<u8> {
         self.write(text, Charset::of_locale(), plain_marks(), false)
     }
@@ -72,7 +74,9 @@ impl Style {
 
     fn write(self, text: &[u8], charset: Charset, plain: bool, heading: bool) -> Vec<u8> {
         let colon = heading && text.contains(&b':');
+        let own = matches!(self, Self::Locale | Self::CLocale).then(own_marks).flatten();
         let (open, close) = match self {
+            _ if own.is_some() => own.as_ref().map_or(("", ""), |(open, close)| (&open[..], &close[..])),
             Self::Literal => return text.to_vec(),
             Self::Shell | Self::ShellEscape => return shell(text, self, colon, false, charset),
             Self::ShellAlways => return shell(text, self, true, heading, charset),
@@ -309,6 +313,14 @@ fn the_c_locale_quotes_each_byte_of_an_accent() {
         let quoted = style.quote_in("né".as_bytes(), Charset::Bytes);
         assert_eq!(quoted, expected, "{style:?}");
     }
+}
+
+/// The quotation marks of the user's language. The originals' catalogs have them as translations of
+/// these two.
+fn own_marks() -> Option<&'static (String, String)> {
+    static MARKS: OnceLock<Option<(String, String)>> = OnceLock::new();
+    let read = || Some((bu_messages::known("`")?, bu_messages::known("'")?));
+    MARKS.get_or_init(read).as_ref()
 }
 
 /// Whether messages have the plain quotation mark `'`. The curly ones need a locale
