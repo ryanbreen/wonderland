@@ -168,7 +168,9 @@ impl Visual {
         };
         let on = popup.is_on(self.windows.page_id()) && !popup.hidden;
         self.in_popup(id, |vi| {
-            if popup.first > 0 {
+            if popup.to_end {
+                vi.show_end(popup, screen);
+            } else if popup.first > 0 {
                 vi.top = popup.first.min(vi.end());
             } else if popup.cursorline && vi.pos.row < vi.top {
                 vi.top = vi.pos.row;
@@ -187,7 +189,7 @@ impl Visual {
                 }
             }
             let top = vi.top;
-            if popup.first == 0 {
+            if popup.first == 0 && !popup.to_end {
                 vi.follow_preview(popup.role, laid.room.0);
             }
             if vi.top != top {
@@ -203,6 +205,33 @@ impl Visual {
             act(vi, laid)
         })
         .unwrap_or_default()
+    }
+
+    /// Have the last lines of the text in view, as many as there is room for.
+    fn show_end(&mut self, popup: &Popup, (h, w): (usize, usize)) {
+        let [above, after, below, before] = popup.padding;
+        let border = popup.border.map(usize::from);
+        let upward = matches!(popup.corner, Corner::BottomLeft | Corner::BottomRight);
+        let line = usize::try_from(popup.line).unwrap_or(0);
+        let room = if upward && line > 0 { line.min(h) } else { h };
+        let room = room.saturating_sub(above + below + border[0] + border[2]);
+        let room = if popup.most[0] > 0 {
+            room.min(popup.most[0])
+        } else {
+            room
+        };
+        self.cols = w
+            .saturating_sub(after + before + border[1] + border[3])
+            .max(1);
+        self.top = self.end();
+        let mut rows = self.tall(self.top);
+        while self.top > 1 {
+            rows += self.tall(self.top - 1);
+            if rows > room {
+                break;
+            }
+            self.top -= 1;
+        }
     }
 
     /// The rows and the longest line of the text from its top on, and the last line of them.
@@ -686,7 +715,7 @@ impl Visual {
     }
     fn scroll_popup(&mut self, popup: &Popup, first: usize) {
         if let Some(popup) = self.editor.popup_mut(popup.id) {
-            popup.first = first;
+            (popup.first, popup.to_end) = (first, false);
         }
     }
     fn pull_popup(&mut self, held: Held, (row, col): (usize, usize)) {

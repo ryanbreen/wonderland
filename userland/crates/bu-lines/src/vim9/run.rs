@@ -2000,9 +2000,11 @@ impl Machine<'_> {
         }
         match says {
             _ if codes.is_empty() && !matches!(says, Says::Echo | Says::On) => Ok(()),
-            Says::Echo | Says::Console | Says::Window => {
-                self.editor.echo(&text[shown..], shows > 0, self.out)
+            Says::Window => {
+                self.editor.messages.push(text.clone());
+                self.editor.say_in_window(text, None, self.out)
             }
+            Says::Echo | Says::Console => self.editor.echo(&text[shown..], shows > 0, self.out),
             Says::On => self.editor.echo(&text[shown..], true, self.out),
             Says::Message => {
                 self.editor.messages.push(text.clone());

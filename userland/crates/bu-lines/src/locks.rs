@@ -302,6 +302,7 @@ impl More {
             | More::Menu(_)
             | More::Encoding
             | More::Redraw
+            | More::Introduce
             | More::History
             | More::Directory
             | More::Nothing
@@ -343,6 +344,7 @@ impl More {
             More::Terminal => Windows,
             More::Help(_) => Windows,
             More::Before(_)
+            | More::EchoWindow
             | More::Placed(_)
             | More::Beside
             | More::Tab(Tabs::Placed)
@@ -362,6 +364,7 @@ impl More {
                 _ => Options,
             },
             More::Sort
+            | More::Unique
             | More::Align(_)
             | More::Retab
             | More::Undo
@@ -412,13 +415,15 @@ impl More {
                 Errors::Open | Errors::Window => Windows,
                 _ => Names,
             },
-            More::Set(_) | More::Events(Events::Type) => Options,
+            More::Set(_) | More::Events(Events::Type) | More::Behave => Options,
             More::DeleteMarks | More::ForgetJumps => Marks,
             // Measured: :saveas can run where the text is locked, though the text gets another
             // name.
             More::WriteAll | More::SaveAs | More::Memory { .. } => Files,
             More::Start(..) => Keyboard,
-            More::Resize | More::Folder(_) => Outside,
+            More::Resize | More::Folder(_) | More::Language | More::FixDelete => Outside,
+            More::BindScroll => Cursor,
+            More::Options => Windows,
         }
     }
 }
@@ -446,6 +451,7 @@ impl Word {
             | Word::Echo
             | Word::EchoOn
             | Word::EchoMessage
+            | Word::EchoWindow
             | Word::EchoError
             | Word::Execute
             | Word::Evaluate
@@ -468,7 +474,8 @@ impl Word {
 pub(crate) fn changes(command: u8, range: bool) -> Option<Changes> {
     use Changes::*;
     Some(match command {
-        b'a' | b'c' | b'd' | b'i' | b'j' | b'm' | b'r' | b's' | b't' | b'u' | b'x' | b'R' => Text,
+        b'a' | b'c' | b'd' | b'i' | b'j' | b'm' | b'r' | b's' | b't' | b'u' | b'x' | b'A'
+        | b'R' => Text,
         b'&' | b'~' | b'<' | b'>' => Text,
         b'!' if range => Text,
         // Measured: alone, :args and :file fail there too, and :preserve does.

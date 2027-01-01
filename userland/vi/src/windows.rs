@@ -780,6 +780,7 @@ impl Visual {
             | WindowCommand::ScreenLook { .. }
             | WindowCommand::Pointer => {}
             WindowCommand::Redraw => {}
+            WindowCommand::Bind => self.binds = true,
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
             WindowCommand::Declaration { name, local } => {
                 let start = self.pos;
@@ -1577,6 +1578,8 @@ impl Visual {
         let top = self.top as isize;
         let kept = self.bound.filter(|_| jumps || !entered);
         let by = top - kept.unwrap_or(top);
+        // :syncbind: all are at the same line now.
+        let binds = std::mem::take(&mut self.binds) && scrolls && down;
         self.bound = (scrolls && down).then_some(top);
         let left = self.left;
         let compares = self.editor.compared_version();
@@ -1601,8 +1604,10 @@ impl Visual {
                 }
                 let by = if compares { 0 } else { by };
                 let at = vi.top as isize;
-                vi.bound = (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
-                if let Some(bound) = vi.bound.filter(|_| scrolls && by != 0) {
+                let by = if binds { 0 } else { by };
+                let from = if binds { Some(top) } else { vi.bound };
+                vi.bound = (vi.editor.flag("scrollbind") && down).then(|| from.unwrap_or(at) + by);
+                if let Some(bound) = vi.bound.filter(|_| scrolls && (by != 0 || binds)) {
                     let top = usize::try_from(bound).unwrap_or(1).clamp(1, vi.end());
                     vi.top = vi.editor.fold_start(top);
                     vi.skip = 0;

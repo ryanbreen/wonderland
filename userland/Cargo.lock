@@ -1052,6 +1052,7 @@ name = "bu-lines"
 version = "0.1.0"
 dependencies = [
  "bu-bytes",
+ "bu-collate",
  "bu-crc",
  "bu-diag",
  "bu-diff",

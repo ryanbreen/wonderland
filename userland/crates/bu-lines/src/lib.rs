@@ -65,6 +65,7 @@ mod modelines;
 mod modifiers;
 mod more;
 mod names;
+mod odds;
 mod offers;
 mod openers;
 mod outside;
@@ -105,6 +106,7 @@ mod terminal;
 mod tests;
 mod texts;
 mod timers;
+mod tongues;
 mod typed;
 mod undofile;
 mod value;
@@ -616,6 +618,8 @@ pub struct Editor {
     /// <mods> names them, and whether the line that runs next is still behind them.
     mods: Vec<(usize, String)>,
     keeps_mods: bool,
+    /// The locale that :language set.
+    tongues: tongues::Tongues,
     /// How many addresses are in front of the command that runs.
     addresses: u8,
     /// Whether the files and the commands of the command line are not done yet. Measured:

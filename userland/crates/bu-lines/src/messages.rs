@@ -9,6 +9,7 @@ use super::{
     script::Thrown,
     without_controls, Editor, Result, Spot, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE,
 };
+use bu_nls::Times;
 use bu_time::{Timestamp, Zone};
 use std::{ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path};
 
@@ -518,7 +519,7 @@ fn when(time: u64) -> String {
 }
 
 /// A time, or that of now, in the form that strftime() has.
-pub(crate) fn clock(format: &[u8], time: Option<i64>) -> Vec<u8> {
+pub(crate) fn clock(format: &[u8], time: Option<i64>, names: &Times) -> Vec<u8> {
     let zone = Zone::load(std::env::var("TZ").ok().as_deref());
     let time = time.or(i64::try_from(now()).ok());
     let time = time.and_then(|time| Timestamp::new(time, 0).ok());
@@ -539,9 +540,9 @@ pub(crate) fn clock(format: &[u8], time: Option<i64>) -> Vec<u8> {
         rest = tail;
         // The C library knows no quarters.
         let known = part.len() > 1 && part[0] == b'%' && !part.ends_with(b"q");
-        let made = std::str::from_utf8(part).ok().filter(|_| known);
-        match made.and_then(|part| zone.format(time, part).ok()) {
-            Some(made) => out.extend(made.bytes()),
+        let made = known.then(|| zone.format_in(time, part, names).ok());
+        match made.flatten() {
+            Some(made) => out.extend(made),
             None => out.extend_from_slice(part),
         }
     }

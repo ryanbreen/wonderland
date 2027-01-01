@@ -274,6 +274,8 @@ pub struct Visual {
     pub(crate) unlit: bool,
     /// Lines that are put get the indent of the cursor's line.
     pub(crate) aligned: bool,
+    /// Whether all windows with scrollbind go to where this one is.
+    pub(crate) binds: bool,
     /// The register that q records in, and the keys so far.
     pub recording: Option<(u8, Vec<u8>)>,
     /// The command line is that of the operator !, which dot repeats.
@@ -1090,7 +1092,9 @@ impl Visual {
             if key == Key::Byte(3) && nothing && self.anchor.is_none() {
                 self.say(how);
             }
-            self.editor.rang |= nothing && self.anchor.is_none();
+            // The window of :echowindow closes in place of a beep.
+            let beeps = nothing && self.anchor.is_none() && !self.editor.hide_messages(out);
+            self.editor.rang |= beeps;
             // Measured: a key that waits for another one takes any, and the selection stays.
             let waited = self.prefix.is_some() && self.anchor.is_some();
             self.reset();

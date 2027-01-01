@@ -686,7 +686,10 @@ impl Editor {
             Some(Number(0)) => Some(Order::Text { any_case: false }),
             Some(Number(1)) => Some(Order::Text { any_case: true }),
             Some(Number(_)) => return Err(INVALID),
-            Some(how) => Order::named(&how.text()?),
+            Some(how) => match &how.text()?[..] {
+                b"l" => Some(Order::Locale(self.collation())),
+                how => Order::named(how),
+            },
         };
         if list.items.borrow().len() < 2 {
             return Ok(());

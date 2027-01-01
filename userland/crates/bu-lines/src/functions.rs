@@ -1869,12 +1869,7 @@ impl Editor {
             b"hlsearch" => self.flag("hlsearch").into(),
             b"vim_did_enter" => (!self.starting && !self.opening).into(),
             b"servername" => Text(Vec::new()),
-            b"lang" | b"ctype" | b"lc_time" | b"collate" => {
-                let name = ["LC_ALL", "LC_CTYPE", "LANG"]
-                    .iter()
-                    .find_map(std::env::var_os);
-                Text(name.map_or(b"C".to_vec(), |name| name.into_encoded_bytes()))
-            }
+            b"lang" | b"ctype" | b"lc_time" | b"collate" => Text(self.tongue_named(name)),
             b"foldstart" | b"foldend" | b"foldlevel" | b"lnum" => Number(0),
             b"folddashes" => Text(Vec::new()),
             b"scrollstart" | b"termresponse" => Text(Vec::new()),

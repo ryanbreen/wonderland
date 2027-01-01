@@ -140,6 +140,8 @@ pub enum WindowCommand {
     },
     /// Draw the screen while the command goes on.
     Redraw,
+    /// Bring all windows with scrollbind to where this one is.
+    Bind,
     /// Give the histories to Editor::histories, or take them back from there.
     Histories,
     /// Print the list of jumps, or that of changes.

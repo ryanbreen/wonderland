@@ -26,6 +26,7 @@ use super::{
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
+use bu_collate::Collation;
 use std::{cmp::Ordering, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Text at a side of a line's width.
@@ -50,6 +51,16 @@ pub(crate) enum More {
         closed: bool,
     },
     Sort,
+    /// Leave out lines that are like the one before.
+    Unique,
+    Language,
+    Behave,
+    /// :echowindow with a number of seconds in front of it.
+    EchoWindow,
+    FixDelete,
+    BindScroll,
+    Introduce,
+    Options,
     Align(Side),
     Retab,
     Registers,
@@ -207,6 +218,13 @@ pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in 
 pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("normal", 4, More::Normal),
     ("sort", 3, More::Sort),
+    ("uniq", 3, More::Unique),
+    ("language", 3, More::Language),
+    ("behave", 2, More::Behave),
+    ("fixdel", 3, More::FixDelete),
+    ("syncbind", 4, More::BindScroll),
+    ("intro", 3, More::Introduce),
+    ("options", 3, More::Options),
     ("left", 2, More::Align(Side::Left)),
     ("center", 2, More::Align(Side::Center)),
     ("right", 2, More::Align(Side::Right)),
@@ -348,6 +366,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("call", 3, More::Scripted),
     ("echon", 5, More::Scripted),
     ("echoerr", 5, More::Scripted),
+    ("echowindow", 5, More::EchoWindow),
     ("echohl", 5, More::Scripted),
     ("const", 4, More::Scripted),
     ("unlet", 3, More::Scripted),
@@ -1274,6 +1293,7 @@ impl More {
             }
             More::Errors(what, _) => what.takes_count().then_some(Unit::Count),
             More::Step(_)
+            | More::EchoWindow
             | More::Tag(_)
             | More::SplitTag(_)
             | More::Preview(Preview::Tag(_))
@@ -1303,6 +1323,12 @@ impl More {
             More::Errors(what, _) if !what.takes_range() => Err(NO_RANGE),
             More::Errors(what, _) if !counted && what.takes_count() => Err(ADDRESS),
             More::Map(_)
+            | More::Language
+            | More::Behave
+            | More::FixDelete
+            | More::BindScroll
+            | More::Introduce
+            | More::Options
             | More::Registers
             | More::Marks
             | More::DeleteMarks
@@ -1381,7 +1407,7 @@ impl More {
 
     /// Whether a line in a closed fold stands for all of its lines.
     pub(crate) fn takes_folds(self) -> bool {
-        self.is_of_line() || matches!(self, More::Sort | More::Retab)
+        self.is_of_line() || matches!(self, More::Sort | More::Unique | More::Retab)
     }
     /// Whether the command works on the current line if none is named.
     pub(crate) fn is_of_line(self) -> bool {
@@ -1549,10 +1575,46 @@ fn key(text: &[u8], kind: u8) -> Key {
 /// A line, the part of it that counts, and the number in that part.
 type Sorted = (Text, Vec<u8>, Key);
 
+/// What the arguments of :sort and :uniq say.
+#[derive(Default)]
+struct Rules {
+    /// The letter of a kind of numbers, or 0 for texts.
+    kind: u8,
+    icase: bool,
+    unique: bool,
+    /// What the pattern finds counts, and not what comes after it.
+    on_match: bool,
+    collation: Option<Collation>,
+    pattern: Option<Rc<Pattern>>,
+}
+
+impl Rules {
+    /// The part of a line that counts, if the pattern is in the line.
+    fn part(&self, text: &[u8], row: usize) -> Result<Option<Vec<u8>>> {
+        let part = match &self.pattern {
+            None => 0..text.len(),
+            Some(pattern) => match pattern.find_in(text, row)? {
+                Some(hit) if self.on_match => hit,
+                Some(hit) => hit.end..text.len(),
+                None => return Ok(None),
+            },
+        };
+        let mut part = text[part].to_vec();
+        // Measured: a locale orders letters by itself.
+        if self.icase && self.collation.is_none() {
+            // Measured: only the case of ASCII letters.
+            part.make_ascii_lowercase();
+        }
+        Ok(Some(part))
+    }
+}
+
 /// Put lines in order. With `text` the parts count, and otherwise the numbers in them.
-fn order(lines: &mut [Sorted], text: bool, reverse: bool) {
+fn order(lines: &mut [Sorted], text: bool, collation: Option<&Collation>, reverse: bool) {
     lines.sort_by(|a, b| {
-        if text {
+        if let Some(collation) = collation {
+            collation.compare(&a.1, &b.1)
+        } else if text {
             a.1.cmp(&b.1)
         } else {
             a.2.compare(&b.2)
@@ -1633,7 +1695,12 @@ impl Editor {
             self.file_options(&mut args)?;
         }
         let steps = matches!(what, More::Undo | More::Earlier | More::Later);
-        if steps || matches!(what, More::Sort | More::Align(_) | More::Retab) {
+        if steps
+            || matches!(
+                what,
+                More::Sort | More::Unique | More::Align(_) | More::Retab
+            )
+        {
             self.modifiable()?;
         }
         let all = (1, self.buffer.len().max(1));
@@ -1650,8 +1717,12 @@ impl Editor {
                 return self.map_command(how, &barred(args), out);
             }
             More::Normal => return self.normal(range, args, bang, out),
-            More::Sort => {
-                let result = self.sort(range.unwrap_or(all), args, bang);
+            More::Sort | More::Unique => {
+                let range = range.unwrap_or(all);
+                let result = match what {
+                    More::Sort => self.sort(range, args, bang),
+                    _ => self.unique(range, args, bang),
+                };
                 // Measured: its pattern is the last one, but not one of the search history.
                 self.sought = None;
                 return result;
@@ -1667,6 +1738,32 @@ impl Editor {
                 }
                 return Ok(());
             }
+            More::Language
+            | More::FixDelete
+            | More::BindScroll
+            | More::Introduce
+            | More::Options
+                if bang =>
+            {
+                return Err(super::own::NO_BANG);
+            }
+            More::Language => self.language_command(args, out)?,
+            // Its arguments are read where the line is.
+            More::EchoWindow => {}
+            More::Behave => return self.behave(args),
+            More::FixDelete | More::BindScroll | More::Introduce | More::Options
+                if !args.is_empty() =>
+            {
+                return Err(self.blame(args, "Trailing characters"));
+            }
+            More::FixDelete => return self.fix_delete(),
+            More::BindScroll => {
+                return self
+                    .window_command(super::WindowCommand::Bind, out)
+                    .map(drop)
+            }
+            More::Introduce => return self.introduce(out),
+            More::Options => return self.option_window(input, out),
             More::Retab => return self.retab(range.unwrap_or(all), args, bang),
             More::Digraphs => return self.digraphs(args, bang, out),
             More::Registers => return self.show_registers(args, out),
@@ -2377,31 +2474,7 @@ impl Editor {
     }
 
     fn sort(&mut self, (lo, hi): (usize, usize), args: &[u8], reverse: bool) -> Result<()> {
-        let mut s = args;
-        let (mut kind, mut icase, mut unique, mut on_match) = (0, false, false, false);
-        let mut pattern: Option<Rc<Pattern>> = None;
-        while let Some((&b, rest)) = s.split_first() {
-            let from = std::mem::replace(&mut s, rest);
-            match b {
-                b' ' | b'\t' => {}
-                b'i' => icase = true,
-                b'u' => unique = true,
-                b'r' => on_match = true,
-                b'n' | b'f' | b'x' | b'o' | b'b' if kind == 0 => kind = b,
-                b'l' => return Err("sort l is not available"),
-                b'"' => break,
-                b if !b.is_ascii_alphabetic() && pattern.is_none() => {
-                    let (text, closed) = self.pattern_field(&mut s, b)?;
-                    if !closed {
-                        return Err(self.blame(&text, OPEN_SORT));
-                    }
-                    pattern = Some(self.pattern(&text, None)?);
-                }
-                // Two kinds of numbers.
-                b'n' | b'f' | b'x' | b'o' | b'b' => return Err("Invalid argument"),
-                _ => return Err(self.blame(from, BAD_SORT)),
-            }
-        }
+        let rules = self.sort_rules(args, true)?;
         if self.buffer.is_empty() {
             return Ok(());
         }
@@ -2410,27 +2483,20 @@ impl Editor {
         for row in lo..=hi {
             self.checkpoint()?;
             let text = self.buffer.lines[row - 1].text.clone();
-            let mut part = 0..text.len();
-            if let Some(pattern) = &pattern {
-                part = match pattern.find_in(&text, row)? {
-                    Some(hit) if on_match => hit,
-                    Some(hit) => hit.end..text.len(),
-                    // Such lines come first, in the order that they have.
-                    None => 0..0,
-                };
-            }
-            let mut part = text[part].to_vec();
-            if icase {
-                // Measured: only the case of ASCII letters.
-                part.make_ascii_lowercase();
-            }
-            let key = key(&part, kind);
+            // Lines without the pattern come first, in the order that they have.
+            let part = rules.part(&text, row)?.unwrap_or_default();
+            let key = key(&part, rules.kind);
             lines.push((text, part, key));
         }
-        order(&mut lines, kind == 0, reverse);
-        if unique {
+        order(
+            &mut lines,
+            rules.kind == 0,
+            rules.collation.as_ref(),
+            reverse,
+        );
+        if rules.unique {
             lines.dedup_by(|b, a| {
-                if icase {
+                if rules.icase {
                     a.0.eq_ignore_ascii_case(&b.0)
                 } else {
                     a.0 == b.0
@@ -2442,6 +2508,85 @@ impl Editor {
         self.rework(lo, hi, lines);
         self.buffer.focus(lo);
         Ok(())
+    }
+
+    /// :uniq, as Vim's reference manual describes it: of lines in a row that are alike, the first
+    /// one stays, or with `u` only those that are like none, and with a `!` only those of which
+    /// there are several.
+    fn unique(&mut self, (lo, hi): (usize, usize), args: &[u8], repeated: bool) -> Result<()> {
+        let rules = self.sort_rules(args, false)?;
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        self.buffer.check(lo, hi)?;
+        let alone = rules.unique && !repeated;
+        let mut lines = Vec::new();
+        // The first of the lines that are alike, what counts of it, and how many there are.
+        let mut last: Option<(Text, (bool, Vec<u8>), usize)> = None;
+        let mut keep = |group: Option<(Text, (bool, Vec<u8>), usize)>| {
+            let wanted = |count: usize| {
+                if repeated {
+                    count > 1
+                } else {
+                    !alone || count == 1
+                }
+            };
+            lines.extend(group.filter(|group| wanted(group.2)).map(|group| group.0));
+        };
+        for row in lo..=hi {
+            self.checkpoint()?;
+            let text = self.buffer.lines[row - 1].text.clone();
+            // A line without the pattern is only like another one that has none.
+            let part = match rules.part(&text, row)? {
+                Some(part) => (true, part),
+                None => (false, text.to_vec()),
+            };
+            let alike = |other: &(bool, Vec<u8>)| match &rules.collation {
+                Some(collation) if other.0 && part.0 => {
+                    collation.compare(&other.1, &part.1).is_eq()
+                }
+                _ => *other == part,
+            };
+            match &mut last {
+                Some(group) if alike(&group.1) => group.2 += 1,
+                _ => keep(last.replace((text, part, 1))),
+            }
+        }
+        keep(last);
+        if lines.len() <= hi - lo {
+            self.rework(lo, hi, lines);
+        }
+        self.buffer.focus(lo.min(self.buffer.rows()));
+        Ok(())
+    }
+
+    /// Read these arguments. Only :sort knows numbers.
+    fn sort_rules(&mut self, args: &[u8], numbers: bool) -> Result<Rules> {
+        let mut s = args;
+        let mut rules = Rules::default();
+        while let Some((&b, rest)) = s.split_first() {
+            let from = std::mem::replace(&mut s, rest);
+            match b {
+                b' ' | b'\t' => {}
+                b'i' => rules.icase = true,
+                b'u' => rules.unique = true,
+                b'r' => rules.on_match = true,
+                b'n' | b'f' | b'x' | b'o' | b'b' if rules.kind == 0 && numbers => rules.kind = b,
+                b'l' => rules.collation = Some(self.collation()),
+                b'"' => break,
+                b if !b.is_ascii_alphabetic() && rules.pattern.is_none() => {
+                    let (text, closed) = self.pattern_field(&mut s, b)?;
+                    if !closed {
+                        return Err(self.blame(&text, OPEN_SORT));
+                    }
+                    rules.pattern = Some(self.pattern(&text, None)?);
+                }
+                // Two kinds of numbers.
+                b'n' | b'f' | b'x' | b'o' | b'b' if numbers => return Err("Invalid argument"),
+                _ => return Err(self.blame(from, BAD_SORT)),
+            }
+        }
+        Ok(rules)
     }
 
     fn align(&mut self, (lo, hi): (usize, usize), side: Side, args: &[u8]) -> Result<()> {

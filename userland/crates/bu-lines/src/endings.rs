@@ -216,7 +216,12 @@ impl Editor {
                 rest = after(at);
                 continue;
             }
-            let kind = kind?;
+            let Some(kind) = kind else {
+                // What a command of the user can name works for these too.
+                let (from, kind) = super::further::kind_of_word(self, line);
+                let found = self.names_of_kind(&kind, &line[from..])?;
+                return Some((from, found.into_iter().map(plain).collect()));
+            };
             // Measured: a quotation mark starts a comment.
             if first(args, b'"').is_some() {
                 return None;

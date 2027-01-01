@@ -1526,6 +1526,8 @@ pub(crate) enum Order {
     Text {
         any_case: bool,
     },
+    /// Texts in the order of a locale.
+    Locale(bu_collate::Collation),
     /// The numbers of items that are numbers, and the others before them.
     Number,
     Digits,
@@ -1536,7 +1538,6 @@ impl Order {
         Some(match name {
             b"" | b"0" => Order::Text { any_case: false },
             b"1" | b"i" => Order::Text { any_case: true },
-            b"l" => Order::Text { any_case: false },
             b"n" => Order::Number,
             b"N" => Order::Digits,
             b"f" => Order::Float,
@@ -1545,7 +1546,7 @@ impl Order {
     }
     pub fn of(&self, a: &Value, b: &Value) -> Result<Ordering> {
         Ok(match self {
-            Order::Text { any_case } => {
+            Order::Text { .. } | Order::Locale(_) => {
                 // Measured: texts come first, and what string() makes of the others orders them.
                 let rank = |value: &Value| u8::from(!matches!(value, Text(_)));
                 let shown = |value: &Value| match value {
@@ -1553,11 +1554,11 @@ impl Order {
                     value => value.written(),
                 };
                 let (one, two) = (shown(a)?, shown(b)?);
-                let (one, two) = match any_case {
-                    true => (folded(&one), folded(&two)),
-                    false => (one, two),
-                };
-                rank(a).cmp(&rank(b)).then_with(|| one.cmp(&two))
+                rank(a).cmp(&rank(b)).then_with(|| match self {
+                    Order::Text { any_case: true } => folded(&one).cmp(&folded(&two)),
+                    Order::Locale(collation) => collation.compare(&one, &two),
+                    _ => one.cmp(&two),
+                })
             }
             Order::Number => {
                 let number = |value: &Value| match value {

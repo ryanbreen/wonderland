@@ -137,6 +137,7 @@ const COMMANDS: &[(&str, usize, u8)] = &[
     ("file", 1, b'f'),
     ("global", 1, b'g'),
     ("insert", 1, b'i'),
+    ("iput", 2, b'A'),
     ("join", 1, b'j'),
     ("list", 1, b'l'),
     ("mark", 2, b'k'),
@@ -302,6 +303,7 @@ pub(crate) fn after_address(line: &[u8]) -> Option<&[u8]> {
                 }
                 rest.get(at + 1..)?
             }
+            [b'*', rest @ ..] if s.len() == line.trim_ascii_start().len() => rest,
             [b, rest @ ..] if b" \t:.$%,;+-".contains(b) || b.is_ascii_digit() => rest,
             _ => return Some(s),
         };
@@ -1454,6 +1456,9 @@ impl Editor {
                     .and(Some(whole)),
                 false => range,
             };
+            if let more::More::EchoWindow = what {
+                return self.echo_in_window(s, range.map(|range| range.1), next, out);
+            }
             let end = ends::of_more(self, what, s);
             *next = end.next;
             let plain = end.plain();
@@ -1475,6 +1480,11 @@ impl Editor {
         if cmd == b'V' && self.ask {
             // Measured: on the screen :visual is :edit.
             cmd = b'e'
+        }
+        // Only this one says where the lines start.
+        let indents = ex && cmd == b'A';
+        if indents {
+            cmd = b'x';
         }
         if b"aicdxjmtrs&~<>uR".contains(&cmd) || cmd == b'!' && range.is_some() {
             self.modifiable()?;
@@ -1776,7 +1786,11 @@ impl Editor {
                 if ex && data.is_err() && hi > 0 {
                     self.buffer.focus(hi);
                 }
-                let data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
+                let mut data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
+                if indents {
+                    let like = self.buffer.line(named.max(1)).unwrap_or_default().to_vec();
+                    data = self.indented_like(&data, &like);
+                }
                 let last = hi + data.len();
                 if ex && named > 0 {
                     // Measured: undoing it goes to the line that it had.

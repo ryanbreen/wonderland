@@ -735,7 +735,7 @@ impl Visual {
                     false => self.editor.fold_start(self.pos.row) - 1,
                 };
                 let shifted = match self.aligned {
-                    true => self.shifted_to(data, self.pos.row),
+                    true => self.editor.indented_like(data, self.line(self.pos.row)),
                     false => data.to_vec(),
                 };
                 let lines: Vec<_> = (0..n).flat_map(|_| shifted.iter().cloned()).collect();
@@ -755,23 +755,6 @@ impl Visual {
             RegisterShape::Block(width) => self.put_block(data, width, after, n, follow)?,
         }
         Ok(())
-    }
-
-    /// Lines with the indent of another one, and what is deeper in them with more.
-    fn shifted_to(&self, data: &[Text], row: usize) -> Vec<Text> {
-        let columns = self.columns();
-        let split = |line: &[u8]| line.iter().take_while(|b| blank(b)).count();
-        let indent = |line: &[u8]| columns.width(&line[..split(line)]);
-        let first = data.first().map_or(0, |line| indent(line));
-        let to = indent(self.line(row));
-        let shift = |line: &Text| {
-            if line.is_empty() {
-                return line.clone();
-            }
-            let width = (indent(line) + to).saturating_sub(first);
-            Text::from([&self.editor.gap(0, width)[..], &line[split(line)..]].concat())
-        };
-        data.iter().map(shift).collect()
     }
 
     fn put_block(

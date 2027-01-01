@@ -229,7 +229,7 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
             }
             end(editor, args, at, Ends::Bar)
         }
-        More::Sort => {
+        More::Sort | More::Unique => {
             let slash = args.iter().position(|b| matches!(b, b'/' | b'|'));
             let from = slash.map_or(0, |at| after_pattern(args, at, editor.flag("magic")));
             end(editor, args, from, Ends::Bar)

@@ -272,6 +272,7 @@ const OPTIONS: &[Entry] = &[
     ("scrollopt", "sbo", Text(b"ver,jump")),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
     ("secure", "", Flag(false)),
+    ("selection", "sel", Text(b"inclusive")),
     ("selectmode", "slm", Text(b"")),
     (
         "sessionoptions",
@@ -335,6 +336,8 @@ const OPTIONS: &[Entry] = &[
     ("t_EI", "", Text(b"")),
     ("t_SI", "", Text(b"")),
     ("t_SR", "", Text(b"")),
+    ("t_kD", "", Text(b"\x1b[3~")),
+    ("t_kb", "", Text(b"\x7f")),
     ("t_ut", "", Text(b"y")),
     ("t_vb", "", Text(b"\x1b[?5h\x1b[?5l")),
     ("tabclose", "tcl", Text(b"")),
@@ -419,7 +422,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("esckeys", "ek", &[""]),
     ("fileignorecase", "fic", &["no"]),
     ("regexpengine", "re", &["=0", "=1", "=2"]),
-    ("selection", "sel", &["=inclusive"]),
     ("splitkeep", "spk", &["=cursor"]),
     ("tagbsearch", "tbs", &[""]),
     ("tagrelative", "tr", &[""]),
@@ -752,6 +754,11 @@ pub(crate) fn is_flag(name: &str) -> bool {
 /// The whole name of an option.
 pub(crate) fn full_name_of(key: &[u8]) -> Option<&'static str> {
     lookup(key).map(|(name, ..)| name)
+}
+/// Its short name, if it has one.
+pub(crate) fn short_name_of(key: &str) -> Option<&'static str> {
+    let (_, short, _) = lookup(key.as_bytes())?;
+    (!short.is_empty()).then_some(short)
 }
 fn lookup(key: &[u8]) -> Option<Entry> {
     let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
@@ -2282,6 +2289,28 @@ impl Editor {
 
     /// The value of an option in a script, with the letter of a scope before its name: for
     /// `g:` that of all windows and of files that are new.
+    /// An option as :set takes it, such as `tabstop=8` and `nonumber`.
+    pub(crate) fn shown_setting(&self, name: &str) -> Option<Vec<u8>> {
+        let (key, _, kind) = lookup(name.as_bytes())?;
+        Some(match kind {
+            Flag(_) if self.flag(key) => key.into(),
+            Flag(_) => [b"no", key.as_bytes()].concat(),
+            Number(_) => match self.option_for(key.as_bytes())? {
+                Value::Number(n) => format!("{key}={n}").into(),
+                _ => return None,
+            },
+            Text(_) => {
+                let mut line = [key.as_bytes(), b"="].concat();
+                for b in self.value(key) {
+                    if b" \t\\|\"\n".contains(b) {
+                        line.push(b'\\');
+                    }
+                    line.push(*b);
+                }
+                line
+            }
+        })
+    }
     /// The options whose value for all is not the one from the start. Vim's reference manual,
     /// save-settings: some belong to the terminal or to a file.
     pub(crate) fn changed_options(&self) -> Vec<(&'static str, Value)> {
@@ -2792,6 +2821,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "spelloptions" => matches!(value, b"" | b"camel"),
         "spellcapcheck" => value.is_empty() || super::spell::is_end(value),
         "spellsuggest" => super::spell::is_method(value),
+        "selection" => [&b"inclusive"[..], b"exclusive", b"old"].contains(&value),
         "mousemodel" => [&b"extend"[..], b"popup", b"popup_setpos"].contains(&value),
         // The others are of terminals that are long gone.
         "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),
