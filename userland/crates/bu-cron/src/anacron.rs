@@ -552,6 +552,9 @@ mod tests {
             assert_eq!(Period::Year.days(today.as_bytes()).unwrap(), 365);
         }
     }
+    /// For the tests that start jobs, and the one that gives a lock back: between fork and exec, a
+    /// child of another thread has every open file of this process, and with it every lock.
+    static CHILDREN: std::sync::Mutex<()> = std::sync::Mutex::new(());
     fn options(spool: &Path) -> Options<'_> {
         Options {
             spool,
@@ -568,6 +571,7 @@ mod tests {
     /// The first one had no room for the date file, and there is room now.
     #[test]
     fn a_job_that_waits_without_a_date_file_does_not_run_in_a_second_one() {
+        let _children = CHILDREN.lock();
         let spool = std::env::temp_dir().join(format!("anacron-second-{}", std::process::id()));
         std::fs::create_dir_all(&spool).unwrap();
         std::fs::write(spool.join("old"), "20200101\n").unwrap();
@@ -585,6 +589,7 @@ mod tests {
     }
     #[test]
     fn a_late_date_goes_into_no_other_file() {
+        let _children = CHILDREN.lock();
         let spool = std::env::temp_dir().join(format!("anacron-late-{}", std::process::id()));
         std::fs::create_dir_all(&spool).unwrap();
         let other = spool.join("other");
@@ -600,6 +605,7 @@ mod tests {
     }
     #[test]
     fn a_date_file_that_cannot_be_opened_does_not_stop_the_others() {
+        let _children = CHILDREN.lock();
         let spool = std::env::temp_dir().join(format!("anacron-{}", std::process::id()));
         std::fs::create_dir_all(spool.join("bad")).unwrap();
         let mut options = options(&spool);

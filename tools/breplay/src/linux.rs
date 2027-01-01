@@ -5,7 +5,7 @@ use bu_sys::Resource;
 pub use bu_sys::{kill_process_group, nonblocking};
 use std::{
     ffi::CStr,
-    fs::File,
+    fs::{self, File},
     io,
     os::{
         fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
@@ -299,6 +299,40 @@ fn limit_processes() -> io::Result<()> {
     set([limit, limit])
 }
 
+/// Whether this system, or the container's settings, leave out what a case asks of them. The guide
+/// has the settings of a container that has it all.
+pub fn lacks(program: &str, case: &Case) -> bool {
+    match (program, case.id.as_str()) {
+        // A container's filter of system calls refuses most values of personality(2). The answer
+        // is asked for in a thread, which has a value of its own.
+        (
+            "setarch",
+            "no-randomize" | "no-randomize-long" | "compat-layout" | "limit-3gb" | "limit-32bit"
+            | "uname26-flag" | "read-implies-exec" | "all-flags" | "verbose" | "verbose-all"
+            | "verbose-after-flag" | "end-of-options",
+        ) => {
+            static LACKS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+                const ADDR_NO_RANDOMIZE: u32 = 0x40000;
+                let ask = || bu_sys::persona::personality(ADDR_NO_RANDOMIZE).is_err();
+                std::thread::spawn(ask).join().unwrap_or(true)
+            });
+            *LACKS
+        }
+        // The first free device is there, no other one is listed, and an ordinary account may not
+        // open it.
+        ("losetup", "find" | "find-file" | "find-show" | "find-missing-file") => {
+            let listed = fs::read_dir("/sys/block").is_ok_and(|mut all| all.next().is_some());
+            listed || fs::symlink_metadata("/dev/loop0").is_err() || File::open("/dev/loop0").is_ok()
+        }
+        // The system's own hostname has no answer where no resolver knows the name.
+        ("hostname" | "dnsdomainname", "fqdn" | "domain") => {
+            let known = Command::new("/usr/bin/hostname").arg("-f").output();
+            known.is_ok_and(|known| !known.status.success())
+        }
+        _ => false,
+    }
+}
+
 /// Suites whose commands report on processes and the system from proc(5).
 /// Each one reads /proc and the account files, read-only. Other suites
 /// keep /proc closed.
@@ -540,6 +574,18 @@ pub fn command(
             allow(&rules, settings, READ_FILE)?;
         }
     }
+    // They read the settings of the system before anything else, where it has them. Without the
+    // right to, each of them says so.
+    for (names, path, access) in [
+        (&["nano", "rnano"][..], "/etc/nanorc", READ_FILE),
+        (&["nano", "rnano"], "/usr/share/nano", READ_FILE | READ_DIR),
+        (&["waxseal"], "/etc/letsencrypt/cli.ini", READ_FILE),
+    ] {
+        let path = Path::new(path);
+        if names.contains(&program) && path.exists() {
+            allow(&rules, path, access)?;
+        }
+    }
     if matches!(program, "sa1" | "sa2") {
         // sysstat(5): a shell reads the settings, where the system has them.
         let settings = Path::new("/etc/sysstat/sysstat");
@@ -566,6 +612,8 @@ pub fn command(
     if crate::identity(program)
         || process_table(program)
         || matches!(program, "namei" | "lastcomm" | "sa" | "getfacl" | "setfacl")
+        // The id that chroot's status case runs there looks for a user.
+        || program == "chroot"
         || program == "find" && case.id == "owners"
     {
         for path in ["/etc/passwd", "/etc/group"] {

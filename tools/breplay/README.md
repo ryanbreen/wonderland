@@ -54,7 +54,7 @@ commands, install them in a new folder and replay that. The suites run the very 
 the guard above does not look at them. `--installed` says the same of one program of such a folder.
 
 ```sh
-sh scripts/install.sh --privileged --object-tools userland/target/programs
+sh scripts/install.sh --privileged --object-tools --tests userland/target/programs
 tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
 ```
 
@@ -431,7 +431,8 @@ bcapture Linux image with a non-root UID, read-only inputs, an executable
 work tmpfs, no capabilities, and no network. The repository's
 [README](../../README.md#run-the-tests) has the whole command.
 
-Five suites need different container options.
+Five suites need different container options. Without them, the cases that ask for more than the
+container has are unsupported.
 
 - `chroot` needs root for chroot(2). Drop the default capabilities, add back
   SETGID, SETUID, and SYS_CHROOT, and use `--user=0:0`. The runner accepts

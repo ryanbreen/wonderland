@@ -237,7 +237,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         }
         ("chroot", "shell") => names.push("psh"),
         ("tmux", id) if id.starts_with("control") => names.extend(["grep", "mkfifo", "sed", "sort"]),
-        ("tmux", "access" | "capture-pending") => names.extend(["grep", "rm"]),
+        ("tmux", "access") => names.extend(["grep", "sed"]),
+        ("tmux", "capture-pending") => names.extend(["grep", "rm"]),
         ("tmux", "logs") => names.extend(["grep", "ls", "mkdir", "rm", "sed", "sort", "wc"]),
         ("ssh-agent", "keys" | "limits" | "remove" | "security-keys") => names.push("ssh-add"),
         ("gpg-agent", _) if starts_shell(program, case) => names.extend(["gpg-connect-agent", "ssh-add"]),
@@ -492,6 +493,10 @@ const ACCOUNT_TOOLS: &[&str] = &[
 fn unsupported(program: &str, case: &Case, variant: &variants::Variant<'_>) -> Option<Reason> {
     if variant.unsupported.is_some() {
         return variant.unsupported;
+    }
+    #[cfg(target_os = "linux")]
+    if host::lacks(program, case) {
+        return Some(Reason::MissingFacility);
     }
     // A container has no right to the clocks, so a captured case needs none.
     if matches!(program, "adjtimex" | "hwclock") && case.source == "manual" {
