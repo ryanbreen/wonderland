@@ -181,6 +181,7 @@ impl Ip<'_> {
         } else if self.opt.family == INET6 || wanted.proxy || wanted.master.is_some() {
             // The ARP table holds IPv4 neighbours alone, with no proxies, and
             // a kernel without netlink has no bridge to be their master.
+            self.net.live()?;
             vec![]
         } else {
             self.fallback_neighbours()?
@@ -220,7 +221,12 @@ impl Ip<'_> {
             _ => (),
         }
         let to = self.address_text(n.to());
-        let name = self.link_name(n.index)?;
+        // That of each device names none, and no link has the number 0.
+        let with_device = with_device && n.index != 0;
+        let name = match n.index {
+            0 => vec![],
+            index => self.link_name(index)?,
+        };
         let kind = Self::paint(n.to());
         let hardware = n.attrs.get(HARDWARE).map(hexadecimal);
         if self.opt.brief {
@@ -346,14 +352,15 @@ impl Ip<'_> {
                 }
             }
         }
-        let (Some(to), Some(dev)) = (to, dev) else {
+        let (Some(to), true) = (to, dev.is_some() || proxy) else {
             return Err(say(&[b"Device and address are required arguments."], 1));
         };
         if !self.net.netlink() {
+            self.net.live()?;
             return Err(unsupported());
         }
         let mut header = vec![to.family, 0, 0, 0];
-        header.extend(self.index(dev)?.to_ne_bytes());
+        header.extend(dev.map_or(Ok(0), |dev| self.index(dev))?.to_ne_bytes());
         header.extend([0, 0, if proxy { PROXY } else { 0 }, 0]);
         let mut r = Request::new(GET, 0, &header);
         r.attr(TO, &to.bytes);
@@ -394,19 +401,21 @@ impl Ip<'_> {
                 }
             }
         }
-        let (Some(to), Some(dev)) = (to, dev) else {
+        // A proxy without a device answers on each.
+        let (Some(to), true) = (to, dev.is_some() || bits & PROXY != 0) else {
             return Err(say(
                 &[b"Device and destination are required arguments."],
                 255,
             ));
         };
         if !self.net.netlink() {
-            // An older Breenix deletes one through arp(7)'s ioctl, and adds none.
+            self.net.live()?;
+            // arp(7)'s ioctl can delete one. ip adds none with it.
             let four: std::result::Result<[u8; 4], _> = to.bytes[..].try_into();
             return match four {
                 Ok(a) if kind == DELETE && bits == 0 => {
                     self.net.delete_neighbor(&bu_netcfg::NeighborRequest {
-                        device: Some(dev),
+                        device: dev,
                         ..bu_netcfg::NeighborRequest::new(a.into(), 1)
                     })
                 }
@@ -421,7 +430,7 @@ impl Ip<'_> {
             PERMANENT
         });
         let mut header = vec![to.family, 0, 0, 0];
-        header.extend(self.index(dev)?.to_ne_bytes());
+        header.extend(dev.map_or(Ok(0), |dev| self.index(dev))?.to_ne_bytes());
         header.extend(state.to_ne_bytes());
         header.extend([bits, 0]);
         let mut r = Request::new(kind, flags, &header);

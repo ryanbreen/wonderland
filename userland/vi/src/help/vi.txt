@@ -2001,8 +2001,9 @@ and without a startup file, or after :syntax on in one, the colors are on. The
 languages are those of shells, Python, C, C++, JSON, YAML, JavaScript,
 TypeScript, HTML, CSS, Markdown, make, CMake, Rust, Go, Java, SQL, Lua, awk,
 diffs, commit messages of Git, INI and other files of settings, those of
-systemd and nginx, Terraform, TOML, Dockerfiles, Vim scripts, Perl, Ruby, and
-PHP. HTML has CSS and JavaScript in it, and PHP has HTML.
+systemd and nginx, Terraform, TOML, Dockerfiles, Vim scripts, Perl, Ruby, PHP,
+and the windows of :copen and :lopen. HTML has CSS and JavaScript in it, and
+PHP has HTML.
 
                                                                *:sy* *:syntax*
 :sy on, :sy enable, :sy off
@@ -3179,16 +3180,22 @@ LIMITS                                                             *vi-limits*
 
 - The rules of indentexpr are vi's own. For what is common they give the
   indents of Vim, and they can give others for chains of calls, lists in YAML,
-  pipes in a shell script, and cells of tables. In SQL, CMake, awk, Terraform,
-  and a makefile, what is in a block goes deeper than its first line however
-  deep that is, and an ifeq or an endif of a makefile never gets a tab. =
-  leaves each line of YAML and Python in the block that it is in, and the
-  texts after << in a shell script as they are, where Vim can change what the
-  file says. An entry at the top level of a YAML file that would say something
-  else with new indents, or that vi cannot read for certain, keeps those that
-  it has. In Java, a line that starts with throws, extends, or implements can
-  too. A type that is not named under indentexpr, and is not like C, keeps the
-  indent of the line above, also where Vim has rules for it.
+  pipes in a shell script, and cells of tables. In SQL, CMake, awk, and
+  Terraform, what is in a block goes deeper than its first line however deep
+  that is. In a makefile, = leaves every line as it is. Below a rule, a typed
+  line with one target before the colon loses the tab, as in test:, and so
+  does one that only make knows, such as X = 1, X := 1, ifeq, and include. Vim
+  leaves most of them the tab, and make takes them for commands of the rule
+  above then. What can be a command of a shell keeps its tab: curl http://x,
+  X=1, X+=1, several targets before a colon, and an else or endif without an
+  ifeq above. Ctrl-D takes the tab away. = leaves each line of YAML and Python
+  in the block that it is in, and the texts after << in a shell script as they
+  are, where Vim can change what the file says. An entry at the top level of a
+  YAML file that would say something else with new indents, or that vi cannot
+  read for certain, keeps those that it has. In Java, a line that starts with
+  throws, extends, or implements can too. A type that is not named under
+  indentexpr, and is not like C, keeps the indent of the line above, also
+  where Vim has rules for it.
 
                                                                       *:sball*
 - Ctrl-W T, q:, and :sball run fewer or other events than in Vim.

@@ -14,7 +14,7 @@ docker build -t wonderland-debian -f container/Dockerfile .
 docker run -it --rm wonderland-debian
 ```
 
-The build compiles every command, as many at once as there are gigabytes of free memory. On a
+The build compiles every command, as many at once as the free memory has room for. On a
 fast laptop with 8 GB for Docker it took a quarter of an hour, and 4 GB of disk. The image itself
 is 1 GB, and 440 MB when it is packed. If you have
 [built them](../README.md#all-of-them) for Linux already, with

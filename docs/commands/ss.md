@@ -189,9 +189,9 @@ exclude syn-recv, exclude bucket, and state big leave out every connection in th
 
 ## Where it works
 
-On Linux ss asks the kernel over sock\_diag(7). Packet and netlink sockets come from proc(5) there too. The `sock_diag` of Breenix lists TCP sockets alone, with the state that `-i` shows, so there ss reads the tables of proc(5) for every other kind. It has no table of raw or packet sockets, and ss shows none there. Neither holds the details that `-m`, `--tos`, `--cgroup`, and `--inet-sockopt` show, or the other end of a Unix socket, and ss leaves those out or shows 0. There are no SCTP, MPTCP, DCCP, or vsock sockets, and `-K`, `-E`, and autobound are errors. An older Breenix leaves out what `-i` shows too. A still older one has the tables alone: there the queue of a listening socket shows as 0, and `-D` is an error too.
+On Linux and Breenix ss asks the kernel over sock\_diag(7). Packet and netlink sockets come from proc(5). Breenix has no SCTP, MPTCP, DCCP, or vsock sockets. It does not tell the control group of a socket, which `--cgroup` leaves out there, and `-E` is an error. Nor does it list a TCP socket that is bound, and neither listens nor is connected, for `-B`.
 
-On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves out raw and packet sockets, what `-i` shows, and the details that Breenix lacks. The number after ino: is not an inode there, but it is the same for a socket wherever ss, [lsof(8)](lsof.md), and [fuser(1)](fuser.md) show it. A newline in the path of a Unix socket shows as \\012. macOS has neither, so ss is not supported there: it says so and exits with status 1.
+On FreeBSD ss reads the TCP, UDP, and Unix sockets with sysctl(3), and leaves out raw and packet sockets, and what `-i` shows. The details that `-m`, `--tos`, `--cgroup`, and `--inet-sockopt` show, and the other end of a Unix socket, are left out or shown as 0. The number after ino: is not an inode there, but it is the same for a socket wherever ss, [lsof(8)](lsof.md), and [fuser(1)](fuser.md) show it. A newline in the path of a Unix socket shows as \\012. macOS has neither, so ss is not supported there: it says so and exits with status 1.
 
 ## Related
 
