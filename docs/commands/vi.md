@@ -834,6 +834,9 @@ The up and down arrows go to earlier and later lines that start with what was ty
 - **`:find NAME`**, **`:sf NAME`**, **`:tabf NAME`**\
   Open a file from the folders of the option path here, in a new window, or on a new page.
 
+- **`:e FOLDER`**, **`:Ex`**, **`:Sex`**, **`:Vex`**, **`:Tex`**\
+  Show what is in a folder, as `vi FOLDER` does: the folders first, which end with a /, and then the files, both in the order of their bytes. Enter opens the file or the folder of a line, `-` goes up, and the keys that move and search do that here too. After a name, `*` is for a program, `@` and `-->` for a link, `|` for a pipe, and `=` for a socket. Enter opens no pipe, socket, or device. Nothing in the list can be changed, renamed, or deleted. `:Ex[plore]` takes the folder of this file, or the one that is named after it, `:Sex[plore]` and `:Vex[plore]` do that in a new window above or on the left, and `:Tex[plore]` on a new page.
+
 - **`:tag NAME`**, **`:tag /PATTERN`**, **`:stag NAME`**, **`:pop`**, **`:tags`**, **`:tn`**, **`:tp`**, **`:tfirst`**, **`:tlast`**\
   Go to the definition of a tag, or of the first one that a pattern matches in any case, here or in a new window, go back, list the way back, and go through the definitions where there are several. Those in this file come first, and a name with the same case comes before the others.
 
@@ -1011,7 +1014,7 @@ A command gets lines that end like those of the file. What it prints loses its c
 
 ## Encodings
 
-The text is UTF-8 in the editor. A file that is not is converted when it opens, vi says \[converted], and `:w` writes it as it was.
+The text is UTF-8 in the editor and on the screen in every locale, also in the C locale. A file that is not is converted when it opens, vi says \[converted], and `:w` writes it as it was.
 
 - **`:set fencs=ucs-bom,utf-8,latin1`**\
   The encodings to try, in this order: ucs-bom, which is a mark at the start of the file, utf-8 or default, latin1, iso-8859-15, cp1252, utf-16, utf-16le, ucs-2, and ucs-2le. The first that fits the whole file is the one, and latin1 always fits. Without any that fits, vi says \[ILLEGAL BYTE in line N], keeps the bytes, and shows them as codes.
@@ -1327,7 +1330,7 @@ A session is a script that brings the windows, the tab pages, and the files back
 
 - In [Comparing texts](#comparing-texts), the changes of three or more texts can be split at other lines than in Vim where they touch each other, and `linematch` chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
 - What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it other languages.
-- The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+- The plug-ins that come with Vim are not here, among them netrw, matchit, and vimball. The list of a folder is vi's own: it shows the files of this machine, and it does not sort them another way, rename them, or delete them.
 - The help is that of vi, and has no names of Vim's chapters beyond the common ones. `:helpfind` and help in other languages are missing. `:packadd`, `:packloadall`, and `:runtime` are refused where `:sandbox` and modelines have their rules.
 - The events of Vim that never come here are taken too: their commands wait, `:do` runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 - Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as `x`, those of the command line for `input()` and around q:, and FileType when a file is read again.

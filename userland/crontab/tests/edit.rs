@@ -35,6 +35,114 @@ fn edit_publish_and_preserve_on_error() {
 }
 
 #[test]
+fn an_edit_installs_neither_comments_nor_over_another_table() {
+    use std::{io::Write, process::Stdio};
+    let dir = std::env::temp_dir().join(format!("cron-meanwhile-{}", std::process::id()));
+    let (spool, tmp) = (dir.join("spool"), dir.join("tmp"));
+    for dir in [&dir, &spool, &tmp] {
+        fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
+    }
+    let edit = |script: &str, answer: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_crontab"))
+            .args(["-e", "-c"])
+            .arg(&spool)
+            .env("TMPDIR", &tmp)
+            .env("SPOOL", &spool)
+            .env("VISUAL", format!("sh -c '{script}' sh"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(answer).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+    };
+    let table = || fs::read_to_string(spool.join("crontab")).ok();
+
+    let ends = "awk \"{ printf \\\"%s\\r\\n\\\", \\$0 }\" \"$1\" > \"$1.new\"; cat \"$1.new\" > \"$1\"; rm \"$1.new\"";
+    assert!(edit(ends, b"").ends_with("No modification made\n"));
+    assert_eq!(table(), None);
+    let said = edit("printf \"# mine\\r\\n\\r\\n\" > \"$1\"", b"");
+    assert!(said.contains("has only comments"), "{said}");
+    assert_eq!(table(), None);
+
+    let both = "umask 077; echo \"@daily other\" > \"$SPOOL/crontab\"; echo \"@daily mine\" > \"$1\"";
+    for (answer, installed) in [
+        (&b""[..], "@daily other\n"),
+        (b"n\n", "@daily other\n"),
+        (b"y\n", "@daily mine\n"),
+    ] {
+        let _ = fs::remove_file(spool.join("crontab"));
+        let said = edit(both, answer);
+        assert!(said.contains("installed meanwhile. Replace it?"), "{said}");
+        assert_eq!(said.contains("edits left in"), installed.contains("other"));
+        assert_eq!(table().unwrap(), installed);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn of_two_edits_that_end_at_once_the_second_asks() {
+    use std::{
+        fs::File,
+        io::{BufRead, BufReader, Read},
+        os::fd::AsFd,
+        process::{Child, Stdio},
+    };
+    let dir = std::env::temp_dir().join(format!("cron-turns-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let (table, lock) = (dir.join("crontab"), dir.join(".lock-crontab"));
+    let start = |argument: &str, name: &str| -> Child {
+        Command::new(env!("CARGO_BIN_EXE_crontab"))
+            .args([argument, "-c"])
+            .arg(&dir)
+            .env("VISUAL", format!("sh -c 'echo \"@daily {name}\" > \"$1\"' sh"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    // What a crontab that was killed left there holds up nobody, and it goes.
+    fs::write(&lock, "").unwrap();
+    assert!(start("-e", "first").wait().unwrap().success());
+    assert_eq!(fs::read(&table).unwrap(), b"@daily first\n");
+    assert!(!lock.exists());
+
+    // This is the other crontab, which looked at the table before the edit ended.
+    let held = File::create(&lock).unwrap();
+    bu_sys::lock_exclusive(held.as_fd()).unwrap();
+    let mut edit = start("-e", "mine");
+    let mut told = BufReader::new(edit.stderr.take().unwrap());
+    let mut text = String::new();
+    told.read_line(&mut text).unwrap();
+    assert_eq!(text, "crontab: installing new crontab\n");
+    let mut remove = start("-r", "");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(edit.try_wait().unwrap().is_none() && remove.try_wait().unwrap().is_none());
+    assert_eq!(fs::read(&table).unwrap(), b"@daily first\n");
+    remove.kill().unwrap();
+    remove.wait().unwrap();
+    fs::write(&table, "@daily other\n").unwrap();
+    fs::remove_file(&lock).unwrap();
+    drop(held);
+    told.read_to_string(&mut text).unwrap();
+    assert!(edit.wait().unwrap().success());
+    let mut asked = String::new();
+    edit.stdout.unwrap().read_to_string(&mut asked).unwrap();
+    assert!(asked.contains("installed meanwhile. Replace it?"), "{asked}");
+    assert_eq!(fs::read(&table).unwrap(), b"@daily other\n");
+    assert!(!lock.exists());
+    let left = text.lines().find_map(|line| line.strip_prefix("crontab: edits left in "));
+    let left = std::path::Path::new(left.unwrap());
+    assert_eq!(fs::read(left).unwrap(), b"@daily mine\n");
+    fs::remove_dir_all(left.parent().unwrap()).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn install_from_implicit_stdin() {
     use std::{io::Write, process::Stdio};
     let dir = std::env::temp_dir().join(format!("cron-stdin-{}", std::process::id()));

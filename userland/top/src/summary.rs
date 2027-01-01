@@ -33,11 +33,11 @@ impl Processor {
 
 /// How many graphs fit on a line of this width, of the number that `4` asks for, and
 /// the width of each.
-fn fit(wanted: usize, width: usize) -> (usize, usize) {
+pub(super) fn fit(wanted: usize, width: usize) -> (usize, usize) {
     for n in (2..=wanted).rev() {
-        let each = width.saturating_sub((GAP + 1) * (n - 1)) / n + 1;
-        if each >= LEAST + if n == 2 { LONG } else { SHORT } {
-            return (n, each);
+        let least = LEAST + if n == 2 { LONG } else { SHORT };
+        if width.saturating_sub((GAP + 1) * (n - 1)) / n + 1 >= least {
+            return (n, least.max((width - GAP * (n - 1)) / n));
         }
     }
     (1, width)
@@ -48,9 +48,10 @@ struct Painter<'a> {
     width: usize,
 }
 impl Painter<'_> {
-    /// On the screen, the last column stays free.
-    fn line(&self) -> Line {
-        Line::new(self.width.saturating_sub(usize::from(!self.o.batch)))
+    /// On the screen, the last column stays free beside a graph.
+    fn line(&self, style: Style) -> Line {
+        let free = !self.o.batch && style != Style::Text;
+        Line::new(self.width.saturating_sub(free.into()))
     }
     fn label(&self) -> Look {
         self.o.colored(SUMMARY)
@@ -130,7 +131,7 @@ impl Painter<'_> {
             fit(self.o.adjacent, self.width)
         };
         for group in all.chunks(across) {
-            let mut line = self.line();
+            let mut line = self.line(self.o.cpu_style);
             for (i, cpu) in group.iter().enumerate() {
                 if i > 0 {
                     self.gap(&mut line);
@@ -160,7 +161,7 @@ impl Painter<'_> {
                 }
             },
         };
-        let mut line = self.line();
+        let mut line = self.line(style);
         for (i, values) in frame.memory.iter().enumerate() {
             let name = ["Mem ", "Swap"][i];
             if i == 1 {
@@ -168,7 +169,7 @@ impl Painter<'_> {
                     self.gap(&mut line);
                 } else {
                     lines.push(line.done());
-                    line = self.line();
+                    line = self.line(style);
                 }
             }
             if style == Style::Text {
@@ -309,7 +310,7 @@ impl Frame {
         let paint = Painter { o, width };
         let mut lines = Vec::new();
         if !o.hide_load {
-            let mut line = paint.line();
+            let mut line = paint.line(Style::Text);
             let title = self.title.as_str();
             if o.alternate {
                 // The name says whether the commands for tasks work.
@@ -343,7 +344,7 @@ impl Frame {
                 (stopped, "stopped,"),
                 (zombie, "zombie"),
             ];
-            let mut line = paint.line();
+            let mut line = paint.line(Style::Text);
             let label = if o.threads { "Threads:" } else { "Tasks:" };
             let items = items.map(|(n, name)| (format!("{n:4} "), name));
             paint.counts(&mut line, label, items);

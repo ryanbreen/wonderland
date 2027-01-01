@@ -886,7 +886,7 @@ impl Gpg {
                     };
                     match own.parse() {
                         _ if own.is_empty() => break usual,
-                        Ok(own @ 1024_usize..=4096) => break own.next_multiple_of(32),
+                        Ok(own @ 1024_usize..=4096) => break self.rounded(own),
                         _ => self.person("RSA keys have 1024 to 4096 bits here."),
                     }
                 };

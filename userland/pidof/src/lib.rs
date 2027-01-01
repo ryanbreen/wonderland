@@ -84,7 +84,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> io::Result<bool> {
                     };
                     break;
                 }
-                _ => return Err(io::Error::other("unknown option")),
+                _ => return Err(io::Error::other("unknown option, try 'pidof --help'")),
             }
         }
     }

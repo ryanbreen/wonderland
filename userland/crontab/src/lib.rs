@@ -46,6 +46,24 @@ impl From<Refusal> for io::Error {
         io::Error::other(refusal)
     }
 }
+/// What the editor shows to who has no table yet.
+const FRESH: &[u8] = b"\
+# Each line is one job: five fields that say when, and the command for sh.
+#
+#   minute (0-59), hour (0-23), day of the month (1-31), month (1-12), and
+#   day of the week (0-6, and Sunday is 0)
+#
+# A * stands for each of them, 1-5 for a range, 1,15 for a list, and */10 for
+# every tenth. The times are those of this computer's clock.
+#
+# What a command prints comes as mail, and MAILTO=name sends it elsewhere.
+# This would pack a folder at 5:30 every Monday:
+#
+#   30 5 * * 1 tar -czf docs.tgz docs
+#
+# m h dom mon dow command
+";
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
@@ -96,7 +114,10 @@ use bu_cron::spool::{self, denied};
 use std::{
     fs::{self, File, OpenOptions},
     io::BufRead,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::{
+        fd::AsFd,
+        unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     process::Command,
 };
@@ -213,6 +234,55 @@ fn random(dir: &Path) -> io::Result<PathBuf> {
     }
     Ok(dir.join(format!(".cron-{:032x}", u128::from_ne_bytes(bytes))))
 }
+/// The right to change one table, which only one crontab has at a time: a locked file beside it.
+/// cron does not ask for it, and passes over a name that starts with a dot.
+struct Turn {
+    path: PathBuf,
+    _locked: File,
+}
+impl Turn {
+    /// Wait for it. The system takes the lock from a crontab that ended, so what one left there
+    /// stops nobody.
+    fn take(table: &Path, owner: Option<(u32, u32)>) -> io::Result<Self> {
+        let mut name = OsString::from(".lock-");
+        name.push(table.file_name().ok_or_else(denied)?);
+        let path = table.with_file_name(name);
+        loop {
+            let mut how = OpenOptions::new();
+            how.write(true).mode(0o600).custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
+            // proc_sys_fs(5), protected_regular: in a shared folder not even root opens a file of
+            // another account with O_CREAT.
+            let file = match how.open(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => match how.create_new(true).open(&path) {
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    new => new?,
+                },
+                old => old?,
+            };
+            let own = file.metadata()?;
+            // After root, the account itself can come.
+            if let Some((uid, gid)) = owner.filter(|(uid, _)| *uid != own.uid()) {
+                std::os::unix::fs::fchown(&file, Some(uid), Some(gid))?;
+            }
+            // LOCK_EX.
+            bu_sys::process::flock(file.as_fd(), 2)?;
+            match fs::symlink_metadata(&path) {
+                Ok(there) if (there.dev(), there.ino()) == (own.dev(), own.ino()) => {
+                    return Ok(Self { path, _locked: file })
+                }
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                // The one before took this file away at its end.
+                _ => {}
+            }
+        }
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        // The lock is still held here, so this is no file that another one has locked.
+        let _ = fs::remove_file(&self.path);
+    }
+}
 fn publish(path: &Path, data: &[u8], owner: Option<(u32, u32)>) -> io::Result<()> {
     let dir = path.parent().ok_or_else(denied)?;
     let temp = random(dir)?;
@@ -257,6 +327,12 @@ fn checked(data: &[u8], name: &OsStr) -> io::Result<()> {
         None => e,
     })
 }
+/// Whether a table does nothing, as it has only comments and blank lines. An editor can give
+/// each line an end of its own.
+fn idle(data: &[u8]) -> bool {
+    let mut lines = data.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
+    lines.all(|line| line.is_empty() || line.starts_with(b"#"))
+}
 /// Ask until the answer starts with y or n. The end of the input is no answer.
 fn ask(question: &str, again: &str) -> io::Result<Option<bool>> {
     let mut input = io::stdin().lock();
@@ -277,10 +353,10 @@ fn ask(question: &str, again: &str) -> io::Result<Option<bool>> {
 enum Edited {
     Same,
     Table(Vec<u8>),
-    /// The table still has errors, and its author does not want to go on.
+    /// The table still has errors, and its author does not want to go on, or it does nothing.
     Left,
 }
-fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Edited> {
+fn edit(uid: u32, old: &[u8], fresh: bool, saved: &mut Option<PathBuf>) -> io::Result<Edited> {
     // As the reference does, the editor gets its file under TMPDIR. This runs
     // with the caller's own identity, after any spool privilege is set aside.
     let tmp = std::env::var_os("TMPDIR").filter(|t| !t.is_empty());
@@ -322,8 +398,14 @@ fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Edited>
                 return Err(bad(&format!("\"{}\" {how}", editor.display())));
             }
             let data = spool::read(&path, uid)?;
-            if data == old {
+            let unended: Vec<u8> = data.iter().copied().filter(|b| *b != b'\r').collect();
+            if data == old || fresh && unended == old {
                 return Ok(Edited::Same);
+            }
+            if fresh && idle(&data) {
+                let text = "crontab: no crontab installed, as this one has only comments";
+                writeln!(bu_sys::messages(), "{text}")?;
+                return Ok(Edited::Left);
             }
             writeln!(bu_sys::messages(), "crontab: installing new crontab")?;
             let Err(e) = checked(&data, path.as_os_str()) else {
@@ -467,9 +549,15 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
                     return Ok(Done::Yes);
                 }
             }
+            let turn = match Turn::take(&path, owner) {
+                // A table can go from a full disk, which has no room for this.
+                Err(e) if matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded) => None,
+                turn => Some(turn?),
+            };
             rights.settle()?;
-            fs::remove_file(&path).map_err(missing)?;
-            return Ok(Done::Yes);
+            let removed = fs::remove_file(&path).map_err(missing);
+            drop(turn);
+            return removed.map(|()| Done::Yes);
         }
         "list" => {
             bu_sys::stdout().write_all(body(&read().map_err(missing)?))?;
@@ -477,17 +565,18 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
         }
         _ => (),
     }
-    let old = if mode == "edit" {
-        match read() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                writeln!(bu_sys::messages(), "{} - using an empty one", none())?;
-                Vec::new()
-            }
-            r => body(&r?).to_vec(),
-        }
-    } else {
-        Vec::new()
+    let current = || match read() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        table => table.map(Some),
     };
+    let mut known = None;
+    if mode == "edit" {
+        known = current()?;
+        if known.is_none() {
+            writeln!(bu_sys::messages(), "{} - using an empty one", none())?;
+        }
+    }
+    let old = known.as_deref().map_or(FRESH, body).to_vec();
     // Only the installed spool needs privilege. The editor's exec inherits the
     // caller's effective IDs, which replace the saved IDs.
     let elevate = scratch.is_none() && mode != "dry-run";
@@ -497,7 +586,7 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
         rights.give_up()?;
     }
     let data = if mode == "edit" {
-        match edit(uid, &old, saved)? {
+        match edit(uid, &old, known.is_none(), saved)? {
             Edited::Same => {
                 writeln!(bu_sys::messages(), "No modification made")?;
                 return Ok(Done::Yes);
@@ -526,9 +615,27 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
     if elevate {
         rights.raise()?
     }
-    rights.settle()?;
-    publish(&path, &data, owner)?;
-    Ok(Done::Yes)
+    loop {
+        // One turn for the look and for what follows, or the second of two edits that end at once
+        // would replace the first without a word.
+        let turn = Turn::take(&path, owner)?;
+        let now = if mode == "edit" { current()? } else { None };
+        if now.is_none() || now == known {
+            rights.settle()?;
+            publish(&path, &data, owner)?;
+            return Ok(Done::Yes);
+        }
+        // Nobody waits for the answer to a question.
+        drop(turn);
+        known = now;
+        let text = format!(
+            "crontab: another crontab for {} was installed meanwhile. Replace it? (y/n) ",
+            name.display()
+        );
+        if ask(&text, "Please enter Y or N: ")? != Some(true) {
+            return Ok(Done::Left);
+        }
+    }
 }
 
 #[cfg(test)]

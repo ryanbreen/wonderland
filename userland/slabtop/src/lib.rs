@@ -257,7 +257,7 @@ fn run(parsed: Parsed) -> io::Result<()> {
     if once {
         return snapshot(key, page, human, &mut bu_sys::stdout());
     }
-    let mut terminal = Terminal::open_in(InputMode::Cbreak)?;
+    let mut terminal = Terminal::open_or_say(InputMode::Cbreak)?;
     let mut screen = Screen::new(bu_sys::stdout(), false)?;
     loop {
         let (rows, cols) = terminal.window();

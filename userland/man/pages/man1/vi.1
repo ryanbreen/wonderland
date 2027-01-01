@@ -948,6 +948,11 @@ the values that WINDOWS AND BUFFERS explains.
 .B :find NAME, :sf NAME, :tabf NAME
 Open a file from the folders of the option path here, in a new window, or on a new page.
 .TP
+.B :e FOLDER, :Ex, :Sex, :Vex, :Tex
+Show what is in a folder, as \fBvi FOLDER\fR does: the folders first, which end with a /, and then the files, both in the order of their bytes. Enter opens the file or the folder of a line, \fB\-\fR goes up,
+and the keys that move and search do that here too. After a name, \fB*\fR is for a program, \fB@\fR and \fB\-\->\fR for a link, \fB|\fR for a pipe, and \fB=\fR for a socket. Enter opens no pipe, socket, or device. Nothing in the list can be changed, renamed, or deleted.
+\fB:Ex[plore]\fR takes the folder of this file, or the one that is named after it, \fB:Sex[plore]\fR and \fB:Vex[plore]\fR do that in a new window above or on the left, and \fB:Tex[plore]\fR on a new page.
+.TP
 .B :tag NAME, :tag /PATTERN, :stag NAME, :pop, :tags, :tn, :tp, :tfirst, :tlast
 Go to the definition of a tag, or of the first one that a pattern matches in any case, here or in a new window, go back, list the way back, and go
 through the definitions where there are several. Those in this file come first, and a name with the same case comes before the others.
@@ -1191,7 +1196,7 @@ has its bytes as they are, whatever format or encoding it had, and ++ff and ++en
 carriage returns away with ++ff=dos. ++bin and ++nobin do that for one :e, or for one
 :r or :w.
 .SH ENCODINGS
-The text is UTF-8 in the editor. A file that is not is converted when it opens, vi says [converted], and :w writes it as it was.
+The text is UTF-8 in the editor and on the screen in every locale, also in the C locale. A file that is not is converted when it opens, vi says [converted], and :w writes it as it was.
 .TP
 .B :set fencs=ucs-bom,utf-8,latin1
 The encodings to try, in this order: ucs-bom, which is a mark at the start of the file, utf-8 or default, latin1,
@@ -1644,7 +1649,7 @@ In COMPARING TEXTS, the changes of three or more texts can be split at other lin
 .IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it other languages.
 .IP \(bu 2
-The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+The plug-ins that come with Vim are not here, among them netrw, matchit, and vimball. The list of a folder is vi\(aqs own: it shows the files of this machine, and it does not sort them another way, rename them, or delete them.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2

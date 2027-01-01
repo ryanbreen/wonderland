@@ -663,6 +663,7 @@ impl<'a> Parser<'a> {
                     version();
                     return Ok(false);
                 }
+                [b'-', b'-', _, ..] => return Err(Stop::usage(&String::from_utf8_lossy(word))),
                 [b'-', first, ..] if *first != b'-' => {
                     let text = String::from_utf8_lossy(&word[1..]).into_owned();
                     let mut next = words.clone().next().map(Vec::as_slice);

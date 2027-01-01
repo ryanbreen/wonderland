@@ -3,3 +3,5 @@ directory-gone	stderr	freebsd
 posix-switch	stdout	freebsd
 loadable-descriptors	stdout	macos
 loadable-stat	stdout	macos
+loadable-descriptors	stdout	freebsd
+loadable-stat	stdout	freebsd

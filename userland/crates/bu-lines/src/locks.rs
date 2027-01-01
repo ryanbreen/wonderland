@@ -356,6 +356,7 @@ impl More {
             More::Terminal => Windows,
             More::Help(_) => Windows,
             More::Before(_)
+            | More::Explore(_)
             | More::EchoWindow
             | More::Placed(_)
             | More::Beside

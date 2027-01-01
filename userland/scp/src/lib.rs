@@ -177,10 +177,18 @@ impl Work<'_> {
             how: self.plan.how,
             meter: &mut self.meter,
         };
-        Ok(match self.plan.how.recurses && own.is_dir() {
+        let tree = self.plan.how.recurses && own.is_dir();
+        let fine = match tree {
             true => copy.put_tree(server, own, &to, 0)?,
             false => copy.put(server, own, &to)?,
-        })
+        };
+        if let (false, Place::There(given)) = (fine || stop::ends(), &self.plan.target) {
+            let kind = if tree { "directory" } else { "file" };
+            let given = given.path.as_deref().filter(|path| !path.is_empty());
+            let given = shown(given.unwrap_or(b"."));
+            say(&format!("failed to upload {kind} {} to {given}", local(own)));
+        }
+        Ok(fine)
     }
     /// Copy what a path of the last source names, to this computer or to the target's server.
     fn get(&mut self, from: &Address, there: Option<(&[u8], bool)>) -> Result<bool> {

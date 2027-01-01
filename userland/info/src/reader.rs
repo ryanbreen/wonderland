@@ -462,7 +462,7 @@ impl<'a> Reader<'a> {
             (0, true) => "All".into(),
             (0, false) => "Top".into(),
             (_, true) => "Bot".into(),
-            (top, false) => format!("{}%", 100 * top / (total - height)),
+            (top, false) => format!("{:2}%", 100 * top / (total - height)),
         };
         let sign = if cut { '$' } else { '-' };
         let mode = format!("--{sign}--Info: {}, {total} lines --{place}", view.title());

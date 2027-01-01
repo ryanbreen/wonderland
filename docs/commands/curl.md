@@ -777,7 +777,7 @@ URLs given with `--url` and on their own share one sequence. The first `-o` or `
   Show the names of header fields in bold. A terminal gets this without the option.
 
 - **`-N`**, **`--no-buffer`**\
-  Write to standard output as soon as data arrives.
+  Write to standard output as soon as data arrives. Without this, what goes to a pipe or to a file waits until there are 4096 bytes of it, or until its transfer ends.
 
 - **`-w`**, **`--write-out FORMAT`**\
   Print FORMAT after each transfer, or the content of FILE for `@FILE`. Use %% for a percent sign, and \\n, \\r, and \\t for a new line, a carriage return, and a tab. `%{NAME}` stands for one of the values below. An unknown name produces a warning.
