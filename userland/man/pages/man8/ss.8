@@ -205,6 +205,7 @@ state SYN\-RECV, so \-K spares it. The original lists it all the same.
 On Linux ss asks the kernel over sock_diag(7). Packet and netlink sockets come
 from proc(5) there too. The sock_diag of Breenix lists TCP sockets alone, with the
 state that \-i shows, so there ss reads the tables of proc(5) for every other kind.
+It has no table of raw or packet sockets, and ss shows none there.
 Neither holds the details that \-m, \-\-tos, \-\-cgroup, and \-\-inet\-sockopt show,
 or the other end of a Unix socket, and ss leaves those out or shows 0. There are no
 SCTP, MPTCP, DCCP, or vsock sockets, and \-K, \-E, and autobound are errors. An older

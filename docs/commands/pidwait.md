@@ -48,7 +48,7 @@ A LIST has commas between its words. The last of an option that is given twice c
   Match environment names or `NAME=VALUE` entries. `--cgroup` LIST matches the cgroup v2 paths of `/proc/PID/cgroup`, which Breenix does not provide, so there it matches no process. `-H` requires a handler for the signal selected by `--signal`, normally TERM.
 
 - **`--ns PID`**, **`--nslist LIST`**\
-  Match processes that are in the same namespaces as PID: cgroup, ipc, mnt, net, pid, and time, or those of a LIST with commas, which can also have user and uts. Only Linux has namespaces. A process whose namespaces cannot be read is not selected, also with `--inverse`, and it is an error if PID is one.
+  Match processes that are in the same namespaces as PID: cgroup, ipc, mnt, net, pid, and time, or those of a LIST with commas, which can also have user and uts. Only Linux and Breenix have namespaces. A process whose namespaces cannot be read is not selected, also with `--inverse`, and it is an error if PID is one.
 
 - **`--list-full`**\
   With `-e`, name each process by its whole command line. Without `-e` this has no effect.

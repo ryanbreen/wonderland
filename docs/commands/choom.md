@@ -6,9 +6,6 @@ Show or change a process's out-of-memory adjustment.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [17 test cases](../../userland/choom/suite).
 
-> [!NOTE]
-> **Limits:** Breenix keeps the adjustment in `/proc/PID/oom_score_adj` but has no out-of-memory killer and no `/proc/PID/oom_score`, so showing a process with `-p` alone reports that the score cannot be read.
-
 ## Examples
 
 Run a build that the system ends sooner than other programs when memory runs out.

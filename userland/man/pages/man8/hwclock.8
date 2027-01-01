@@ -141,9 +141,9 @@ time that is left of the line, which can set the system clock hours wrong. This 
 nothing then.
 .PP
 The kernel decides which clocks can tell when a second starts, have parameters, and
-warn of a low voltage. Breenix has none of these, nor a time zone. There hwclock finds
-the start of a second by reading the clock again and again, \-\-systz fails, and \-\-hctosys sets
-only the clock.
+warn of a low voltage. With a clock that cannot tell, hwclock finds the start of a second by reading it
+again and again. Breenix has no parameters, no such warning, and no time zone, so there \-\-systz
+fails, and \-\-hctosys sets only the clock.
 .SH EXAMPLES
 Print the time of the hardware clock, which runs in UTC.
 .EX

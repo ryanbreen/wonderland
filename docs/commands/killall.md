@@ -52,7 +52,7 @@ A *NAME* with a slash is the path of a program, and means the processes that run
   Take only processes that started before or after that long ago. TIME is a number and one of the units s, m, h, d, w, M, and y, such as 90s. A month has 28 days, and a year 336.
 
 - **`-n PID`**, **`--ns PID`**\
-  Take only processes in the PID namespace of this one, such as those of a container. Only Linux has namespaces.
+  Take only processes in the PID namespace of this one, such as those of a container. Only Linux and Breenix have namespaces.
 
 - **`-l`**, **`--list`**\
   List the names of the signals.
