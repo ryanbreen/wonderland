@@ -362,6 +362,16 @@ fn run<'a>(
     let end = start
         .checked_add(whole)
         .ok_or_else(|| Error::other(format!("the offset {start} is past the end of the device")))?;
+    // The question and the scan take time, in which the image can be mounted. A device is claimed
+    // since it was opened.
+    let is_free = || match bu_probe::image_in_use(&file)? {
+        None => Ok(()),
+        Some(how) => Err(plain(format!(
+            "{} {}; will not make a filesystem here!",
+            target.path.to_string_lossy(),
+            how.text()
+        ))),
+    };
     // Blocks that are damaged change the layout, which is known before anything is discarded.
     if settings.scans > 0 {
         let writes = settings.scans > 1;
@@ -370,15 +380,20 @@ fn run<'a>(
                 "-cc writes over what an undo file is to keep; use -c with it",
             ));
         }
-        let tested = (format.size, (end.min(there) - start) / format.size);
-        let found = damaged::sought(&file, start, tested, writes, quiet)?;
+        let blocks = end.min(there).saturating_sub(start) / format.size;
+        let first: Option<&dyn Fn() -> Result<()>> = if writes { Some(&is_free) } else { None };
+        let found = damaged::sought(&file, start, (format.size, blocks), first, quiet)?;
         if !found.is_empty() && plan.is_journal() {
             return Err(Error::other("a journal device cannot have bad blocks"));
         }
         if !found.is_empty() {
             bad.extend(found);
             format.damaged = damaged::usable(bad, &plan)?;
-            plan = again(&format)?;
+            let new = again(&format)?;
+            if format.only {
+                damaged::stay(&plan, &new)?;
+            }
+            plan = new;
         }
     }
     for at in plan.damaged_copies() {
@@ -389,14 +404,7 @@ fn run<'a>(
         )?;
     }
     let stats = plan.stats();
-    // The question and the scan take time, in which the image can be mounted.
-    if let Some(how) = bu_probe::image_in_use(&file)? {
-        return Err(plain(format!(
-            "{} {}; will not make a filesystem here!",
-            target.path.to_string_lossy(),
-            how.text()
-        )));
-    }
+    is_free()?;
     if end > there {
         // If the image cannot grow, the undo file of the time before stays.
         file.set_len(end as u64)?;
@@ -648,6 +656,14 @@ fn what_cannot_be_is_refused_before_it_is_written() {
     std::fs::write(&other, vec![7; 2 << 20]).unwrap();
     make(&["-O", "bigalloc,extent", "-C", "512M", &other]);
     assert!(std::fs::read(&other).unwrap().iter().all(|&b| b == 7));
+    // What is to be rescued is not written over by a test, and the size of a short image is no fault.
+    make(&["-S", "-cc", &other]);
+    assert!(std::fs::read(&other).unwrap().iter().all(|&b| b == 7));
+    let short = place("short");
+    std::fs::write(&short, [7; 4096]).unwrap();
+    make(&["-c", "-E", "offset=1048576", &short, "2M"]);
+    let made = std::fs::read(&short).unwrap();
+    assert_eq!(made[(1 << 20) + 1024 + 56..][..2], [0x53, 0xef]);
     // Another device can have it.
     make(&["-J", &device, &other]);
     let made = std::fs::read(&other).unwrap();

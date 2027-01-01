@@ -27,8 +27,8 @@ pub(super) struct Statistics {
     pub age: u64,
     /// `enable stats`, which a statistics line turns on too.
     pub on: bool,
-    /// With -u: see `log::open`.
-    pub guard: crate::log::Guard,
+    /// The lines that wait until the program has become the account of -u, which opens the files.
+    pub held: Option<Vec<(Statistic, String)>>,
 }
 
 const NAMES: [(Statistic, &str); 8] = [
@@ -78,7 +78,7 @@ impl Statistics {
             sets: NAMES.map(set).into(),
             age: 0,
             on: false,
-            guard: None,
+            held: None,
         }
     }
     pub fn enable(&mut self, kind: Statistic) {
@@ -105,6 +105,10 @@ impl Statistics {
         if !self.wants(kind) {
             return Ok(());
         }
+        if let Some(held) = &mut self.held {
+            held.push((kind, text.to_owned()));
+            return Ok(());
+        }
         let set = self.sets.get_mut(&kind).expect("every kind");
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let seconds = now.as_secs();
@@ -116,7 +120,7 @@ impl Statistics {
             let mut name = base.clone().into_os_string();
             name.push(&wanted);
             let name = PathBuf::from(name);
-            let (file, folder) = crate::log::open(&name, self.guard)?;
+            let (file, folder) = crate::log::open(&name, None)?;
             if let (true, Some(name), Some(base)) = (set.link, name.file_name(), base.file_name()) {
                 if name != base {
                     link(&folder, name.as_ref(), base.as_ref());

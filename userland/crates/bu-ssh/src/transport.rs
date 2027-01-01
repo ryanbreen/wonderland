@@ -6,6 +6,7 @@ use super::{
     bound::OFFER,
     certificate::{plain, Certificate},
     cipher::{self, Cipher, MACS, MOST},
+    groups::Groups,
     host::{self, Kind},
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
     link::later,
@@ -17,6 +18,7 @@ use super::{
     Error, Result, Stream,
 };
 use bu_flate::{Packer, Unpacker, Work};
+use std::sync::{Arc, Mutex};
 
 pub mod number {
     //! The numbers of the messages here.
@@ -71,9 +73,11 @@ const BESIDE: usize = 16 << 20;
 /// What a byte of a channel can take when it is held: a message with only that byte has 10 bytes, and
 /// its length is ahead of it.
 const EACH: usize = 16;
-/// What can wait to go out when one more answer to a ping comes to it. Who asks that much and reads
-/// no answer wants the memory.
+/// What can wait to go out, in the form in which it goes, when one more answer to a ping comes to it.
+/// Who asks that much and reads no answer wants the memory. Before the login it is only `ROOM`.
 const ANSWERS: usize = 8 << 20;
+/// What the answers to pings can take that wait for new keys.
+const PONGS: usize = 256 << 10;
 /// The room for what comes from the stream: a packet, and a part of what follows it.
 const ROOM: usize = MOST + (64 << 10);
 
@@ -174,12 +178,12 @@ pub(crate) struct Transport<S> {
     pub(crate) pings: bool,
     /// The answers to pings that came while this side waits for new keys, when nothing but the
     /// exchange may go out.
-    pongs: Vec<Vec<u8>>,
+    pongs: Held,
     exchanging: bool,
     /// The keys of the host on the side of a server.
     pub(crate) own: Vec<Own>,
     pub(crate) all: Vec<Signer>,
-    pub(crate) moduli: Option<std::path::PathBuf>,
+    pub(crate) groups: Option<Arc<Mutex<Groups>>>,
     /// Whether this is that side.
     pub(crate) serves: bool,
     /// Whether the other side takes messages about extensions (RFC 8308 section 2.1).
@@ -286,11 +290,11 @@ impl<S: Stream> Transport<S> {
             guest: None,
             bound: false,
             pings: false,
-            pongs: Vec::new(),
+            pongs: Held::default(),
             exchanging: false,
             own: Vec::new(),
             all: Vec::new(),
-            moduli: None,
+            groups: None,
             serves: false,
             informed: false,
             retold: false,
@@ -569,20 +573,8 @@ impl<S: Stream> Transport<S> {
             }
             IGNORE | UNIMPLEMENTED | DEBUG => Ok(None),
             PONG if !bare => Ok(None),
-            PING if !bare => {
-                Fields(&packet[1..]).string()?;
-                let waits: usize = self.pongs.iter().map(Vec::len).sum();
-                if waits + self.out.len() - self.gone > ANSWERS {
-                    return Err(TOO_MUCH);
-                }
-                let mut answer = packet;
-                answer[0] = PONG;
-                match self.exchanging {
-                    true => self.pongs.push(answer),
-                    false => self.say(&answer)?,
-                }
-                Ok(None)
-            }
+            PING if self.rounds == 0 => Err(Error::Wrong("a ping ahead of the first keys")),
+            PING if !bare => self.answer(packet).map(|()| None),
             EXT_INFO => {
                 log::debug("SSH2_MSG_EXT_INFO received");
                 let mut fields = Fields(&packet[1..]);
@@ -606,6 +598,29 @@ impl<S: Stream> Transport<S> {
                 self.spare = packet;
                 Ok(None)
             }
+        }
+    }
+    /// Answer a ping, or keep the answer until the new keys are here.
+    fn answer(&mut self, mut ping: Vec<u8>) -> Result<()> {
+        Fields(&ping[1..]).string()?;
+        ping[0] = PONG;
+        self.trim();
+        let most = if self.inside { ANSWERS } else { ROOM };
+        if self.pongs.with(&ping) > PONGS || self.out.len() - self.gone > most {
+            return Err(TOO_MUCH);
+        }
+        match self.exchanging {
+            true => self.pongs.push(&ping),
+            false => self.say(&ping)?,
+        }
+        self.spare = ping;
+        Ok(())
+    }
+    /// What is out makes room when that is not much work.
+    pub(crate) fn trim(&mut self) {
+        if self.gone >= self.out.len() - self.gone {
+            self.out.drain(..self.gone);
+            self.gone = 0;
         }
     }
     /// Tell the other side about extensions.
@@ -1011,8 +1026,11 @@ impl<S: Stream> Transport<S> {
         self.rounds += 1;
         self.agreeing = false;
         self.exchanging = false;
-        for answer in std::mem::take(&mut self.pongs) {
+        while self.pongs.len() > 0 {
+            let mut answer = std::mem::take(&mut self.spare);
+            self.pongs.pop(&mut answer, false);
             self.say(&answer)?;
+            self.spare = answer;
         }
         Ok(())
     }

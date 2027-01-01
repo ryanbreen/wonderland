@@ -123,7 +123,7 @@ A repair keeps text that can still be read, where the reference loses some of it
 - An entry in the place of . or .. moves with its long name, and the directory grows if it has no room.
 - A label mark on a file with text is taken away, and so is a mark on the . or .. entry or a reserved bit that keeps the kernel or the reference from reading a directory.
 - A backup of the boot sector that is none is not used, and neither is one with another layout if no FAT begins where it says. If one begins where the original says, too, a second question comes before the backup takes its place. Without room between the boot sector and the FAT, no backup or information sector is written elsewhere.
-- Where the sizes in the boot sector cannot be right, and the backup of a FAT32 volume is whole, a question offers to put the backup in its place, and the check goes on with it. With `-a` and `-n` the boot sector stays, and the check ends with the error.
+- Where the sizes in the boot sector cannot be right, and the backup of a FAT32 volume is whole, a question offers to put the backup in its place, and the check goes on with it. Where there are backups that differ, as an older volume can leave one, each is shown with its sector, its size, and its label, and the one that fits the FATs and the root directory comes first. With `-a` and `-n` the boot sector stays, and the check ends with the error.
 - A volume without the label field of DOS 4 gets none.
 - The answer that sets a new label in place of one with lowercase letters asks for it. The reference's does nothing.
 

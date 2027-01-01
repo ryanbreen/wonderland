@@ -338,7 +338,7 @@ fn look(set: Options, disk: Box<dyn Storage>, path: &OsStr, ask: &mut Console) -
         true => Variant::Atari(set.width),
         false => Variant::Standard,
     };
-    let (volume, is_restored) = boot::open(disk, variant, ask)?;
+    let (volume, is_restored) = boot::open(disk, variant, &set.page, ask)?;
     let mut check = Check::new(set, volume, ask);
     check.changed = is_restored;
     check.tell_width()?;

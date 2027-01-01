@@ -480,6 +480,9 @@ impl Volume {
     pub fn storage(&self) -> &dyn Storage {
         &*self.storage
     }
+    pub fn into_storage(self) -> Box<dyn Storage> {
+        self.storage
+    }
     /// Change bytes of the boot sector.
     pub fn set_boot(&mut self, pos: usize, bytes: &[u8]) -> Result<()> {
         self.boot[pos..pos + bytes.len()].copy_from_slice(bytes);

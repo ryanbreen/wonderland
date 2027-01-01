@@ -105,11 +105,7 @@ impl<S: Stream> Link<S> {
                 Err(e) => return Err(e.into()),
             }
         }
-        // What is out makes room when that is not much work.
-        if self.0.gone >= self.waiting() {
-            self.0.out.drain(..self.0.gone);
-            self.0.gone = 0;
-        }
+        self.0.trim();
         Ok(())
     }
     /// Write all of them.

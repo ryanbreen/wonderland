@@ -65,12 +65,12 @@ fn each(
 }
 
 /// Test the blocks of a volume that starts at a byte, by reading them, or by writing
-/// patterns over what is there as well.
+/// patterns over what is there as well. `writes` is for that, and is asked directly before.
 pub fn sought(
     file: &File,
     start: usize,
     (size, blocks): (usize, usize),
-    writes: bool,
+    writes: Option<&dyn Fn() -> Result<()>>,
     quiet: bool,
 ) -> Result<Vec<usize>> {
     let mut buffer = vec![0; PART.max(size)];
@@ -85,7 +85,7 @@ pub fn sought(
         Ok(())
     };
     let done = format!("done{:49}\n", "");
-    if !writes {
+    let Some(is_free) = writes else {
         forget();
         tell("Checking for bad blocks (read-only test): ")?;
         let found = each(0..blocks, size, &mut |at, len| {
@@ -94,7 +94,8 @@ pub fn sought(
         });
         tell(&done)?;
         return Ok(found);
-    }
+    };
+    is_free()?;
     let mut found = Vec::new();
     for byte in PATTERNS {
         tell(&format!("Testing with pattern 0x{byte:02x}: "))?;
@@ -115,6 +116,17 @@ pub fn sought(
         tell(&done)?;
     }
     Ok(found)
+}
+
+/// With -S, the tables are where the volume has them, and no damaged block changes that.
+pub fn stay(old: &Plan<'_>, new: &Plan<'_>) -> Result<()> {
+    new.moves(old).map_or(Ok(()), |at| {
+        Err(plain(format!(
+            "block {at} is bad, and with it the bitmaps or the inode tables would be elsewhere than \
+             before. -S changes nothing then. If the volume was made without this block, name it in \
+             a file for -l"
+        )))
+    })
 }
 
 /// Keep those that the volume can go without, in order, and end when it cannot.
@@ -146,7 +158,46 @@ pub fn usable(mut damaged: Vec<usize>, plan: &Plan<'_>) -> Result<Vec<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bu_ext2::Format;
     use std::io::ErrorKind;
+
+    #[test]
+    fn a_volume_that_is_rescued_keeps_its_tables() {
+        let plan = |damaged: &[usize]| {
+            let format = Format {
+                blocks: 16384,
+                damaged: damaged.to_vec(),
+                ..Format::default()
+            };
+            format.plan().unwrap()
+        };
+        let old = plan(&[]);
+        // The bitmap of the first group, and a block of its table.
+        let first = old.needs().end() + 1;
+        for at in [first, first + 40] {
+            let text = stay(&old, &plan(&[at, 8000])).unwrap_err().to_string();
+            assert!(text.starts_with(&format!("block {at} ")), "{text}");
+            // It was there when the volume was made.
+            assert!(stay(&plan(&[at]), &plan(&[at, 8000])).is_ok());
+        }
+        assert!(stay(&old, &plan(&[8000])).is_ok());
+    }
+
+    /// The image can be mounted while the questions wait.
+    #[test]
+    fn a_test_writes_nothing_to_what_is_in_use() {
+        let path = std::env::temp_dir().join(format!("mke2fs-scan-{}", std::process::id()));
+        std::fs::write(&path, [7; 8192]).unwrap();
+        let file = File::options().read(true).write(true).open(&path).unwrap();
+        let busy = || Err(ErrorKind::ResourceBusy.into());
+        assert!(sought(&file, 0, (1024, 8), Some(&busy), true).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), [7; 8192]);
+        assert!(sought(&file, 0, (1024, 8), Some(&|| Ok(())), true)
+            .unwrap()
+            .is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), [0; 8192]);
+        std::fs::remove_file(&path).unwrap();
+    }
 
     #[test]
     fn a_line_counts_for_the_number_that_it_begins_with() {

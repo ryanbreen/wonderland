@@ -44,6 +44,7 @@ use bu_login::runtime::Runtime;
 use bu_ssh::{
     algorithms::Family,
     certificate,
+    groups::Groups,
     log::debug,
     serve::{self, Server, Signer, Terms},
     ticket, Error, Line,
@@ -67,6 +68,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{exit, ExitStatus},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -183,14 +185,29 @@ fn terms(config: &Config, keys: &[(Signer, Option<Vec<u8>>)]) -> Terms {
         packed: config.says_yes("compression", None),
         limit: (limit > 0).then_some(limit),
         signatures: signatures(config.word("pubkeyacceptedalgorithms", None)),
-        moduli: config
-            .given("modulifile", None)
-            .map(|own| Path::new(bu_sys::os_str(own)).into()),
+        groups: None,
         addendum: match config.word("versionaddendum", None) {
             text if text.eq_ignore_ascii_case(b"none") => Vec::new(),
             text => text.to_vec(),
         },
     }
+}
+
+/// What ModuliFile has for the key exchanges of this server.
+fn groups(config: &Config, keys: &[(Signer, Option<Vec<u8>>)]) -> Option<Groups> {
+    let file = Path::new(bu_sys::os_str(config.given("modulifile", None)?));
+    let terms = terms(config, keys);
+    let ticketed = config
+        .says_yes("gssapikeyexchange", None)
+        .then_some(terms.ticketed);
+    let exchanges = terms
+        .exchanges
+        .into_iter()
+        .chain(ticketed.into_iter().flatten());
+    Groups::read(file, exchanges)
+}
+fn shared(groups: Option<Groups>) -> Option<Arc<Mutex<Groups>>> {
+    groups.map(|own| Arc::new(Mutex::new(own)))
 }
 
 /// The signatures of a list of kinds of keys. That of a certificate has the name of a plain key.
@@ -296,6 +313,7 @@ impl Origin {
 /// What each connection is served with.
 struct House<'a> {
     keys: &'a [(Signer, Option<Vec<u8>>)],
+    groups: Option<Arc<Mutex<Groups>>>,
     config: &'a Config,
     /// This program, which is the SFTP server of a session too.
     own: &'a Path,
@@ -342,6 +360,7 @@ fn serve_input(settings: &Settings, loaded: Loaded) -> Result<(), Exit> {
     }
     let house = House {
         keys: &keys,
+        groups: shared(groups(&settings.config, &keys)),
         config: &settings.config,
         own: own.as_deref().unwrap_or(Path::new("/usr/sbin/sshd")),
         width: settings.width,
@@ -443,8 +462,12 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     if detaches {
         detach(logged, again.is_some())?;
     }
+    // The clients that come meanwhile wait in the backlog, and no later one waits for a test.
+    let mut groups = groups(&config, &keys);
+    groups.iter_mut().for_each(Groups::prepare);
     let house = House {
         keys: &keys,
+        groups: shared(groups),
         config: &config,
         own: &own,
         width,
@@ -616,6 +639,7 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     };
     let kerberos = Kerberos::new(config);
     let mut terms = terms(config, house.keys);
+    terms.groups.clone_from(&house.groups);
     if config.says_yes("gssapikeyexchange", None) {
         terms.judge = kerberos
             .realm()
@@ -886,7 +910,7 @@ mod breenix {
         let text = std::fs::read(crate::keys::DEFAULT_HOST_KEYS[2]).unwrap_or_default();
         let key = bu_ssh::Key::read(&text, None);
         let missing = |_| log(&[b"sshd: no hostkeys available -- exiting."], 1);
-        let key = Signer::Own(std::sync::Arc::new(key.map_err(missing)?));
+        let key = Signer::Own(Arc::new(key.map_err(missing)?));
         tell(&key, if generated { "generated" } else { "loaded" });
         match machine_state::keep_host_key(root) {
             Ok(true) => note!("sshd: host key kept in the machine state store"),

@@ -4,12 +4,17 @@ use crate::config;
 use bu_sys::Entry;
 use bu_time::{Timestamp, Zone};
 use std::{
-    ffi::OsString,
     fs::{File, OpenOptions},
     io::{self, Write},
-    os::unix::{ffi::OsStringExt, fs::fchown},
-    path::{Component, Path, PathBuf},
+    os::unix::fs::fchown,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
+};
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+use std::{
+    ffi::OsString,
+    os::unix::{ffi::OsStringExt, fs::MetadataExt},
+    path::Component,
 };
 
 pub(super) struct Log {
@@ -20,7 +25,7 @@ pub(super) struct Log {
     pub mask: u16,
     /// How much -d and -D ask for.
     pub debug: u32,
-    /// With -u: see `open`.
+    /// With -u, as long as this is the superuser: see `open`.
     pub guard: Guard,
     zone: Option<Zone>,
 }
@@ -56,10 +61,10 @@ fn above(path: &Path) -> &Path {
 }
 /// A folder that is reached without a link of another account than this one or the
 /// superuser.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn folder(path: &Path) -> io::Result<File> {
     /// The most links on the way.
     const LINKS: usize = 40;
-    let own = bu_sys::user_ids().1;
     let start = |path: &Path| {
         let name = Path::new(if path.is_absolute() { "/" } else { "." });
         Entry { parent: None, name }.pin_directory()
@@ -70,23 +75,56 @@ fn folder(path: &Path) -> io::Result<File> {
     };
     let (mut at, mut rest, mut links) = (start(path)?, steps(path), 0);
     while let Some(step) = rest.pop() {
-        let entry = Entry { parent: Some(&at), name: Path::new(&step) };
-        let status = entry.status()?;
-        if !status.is_symlink() {
-            at = entry.pin_directory_nofollow()?;
+        let next = Entry { parent: Some(&at), name: Path::new(&step) }.pin(false, false)?;
+        let Some(target) = target(&next)? else {
+            at = next;
             continue;
-        }
+        };
         links += 1;
-        if ![0, own].contains(&status.st_uid) || links > LINKS {
+        if links > LINKS {
             return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
         }
-        let target = PathBuf::from(OsString::from_vec(entry.read_link(4096)?));
         if target.is_absolute() {
             at = start(&target)?;
         }
         rest.extend(steps(&target));
     }
     Ok(at)
+}
+/// Where a link leads, if this is one and not that of another account. All is asked of the open
+/// link itself, as its name can be another link a moment later.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn target(link: &File) -> io::Result<Option<PathBuf>> {
+    let status = link.metadata()?;
+    if !status.is_symlink() {
+        return Ok(None);
+    }
+    if ![0, bu_sys::user_ids().1].contains(&status.uid()) {
+        return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
+    }
+    let name = Entry { parent: Some(link), name: Path::new("") }.read_link(4096)?;
+    Ok(Some(PathBuf::from(OsString::from_vec(name))))
+}
+/// There is no -u here.
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+fn folder(path: &Path) -> io::Result<File> {
+    Entry { parent: None, name: path }.pin_directory()
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[test]
+fn a_link_is_read_by_its_handle() {
+    use std::os::unix::fs::symlink;
+    let folder = std::env::temp_dir().join(format!("ntpd-link-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let [name, other] = ["name", "other"].map(|name| folder.join(name));
+    symlink("first", &name).unwrap();
+    symlink("second", &other).unwrap();
+    let link = Entry { parent: None, name: &name }.pin(false, false).unwrap();
+    std::fs::rename(&other, &name).unwrap();
+    assert_eq!(target(&link).unwrap().unwrap(), Path::new("first"));
+    assert!(target(&File::open(&folder).unwrap()).unwrap().is_none());
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Everything but the events of single servers and of the system, which

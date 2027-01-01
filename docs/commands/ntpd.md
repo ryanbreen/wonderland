@@ -80,7 +80,7 @@ Each *server* is asked like one of a `server` line with `iburst`. The lines of t
   Make the first correction a jump, however small it is.
 
 - **`-i`**, **`--jaildir DIR`**\
-  Make DIR the root directory once the files are read.
+  Make DIR the root directory once the files are read. The `driftfile` and the statistics are inside it.
 
 - **`-I`**, **`--interface IFACE`**\
   Listen on this interface, address, or network alone, and on localhost. It can be repeated, and the `interface` lines of the file then have no effect.
@@ -119,7 +119,7 @@ Each *server* is asked like one of a `server` line with `iburst`. The lines of t
   Trust the key with this number. It can be repeated.
 
 - **`-u`**, **`--user USER[:GROUP]`**\
-  Run as this user, who keeps the right to set the clock and to listen on port 123. Linux and Breenix have such a right. The log, the file of `-p`, and the statistics are then not reached through a symbolic link that this user made, in their own place or in that of a folder above them. Those that ntpd makes belong to this user.
+  Run as this user, who keeps the right to set the clock and to listen on port 123. Linux and Breenix have such a right. The log and the file of `-p` are opened before that, and so they are not reached through a symbolic link that this user made, in their own place or in that of a folder above them. Those that ntpd makes belong to this user. The statistics and the `driftfile` are opened as this user.
 
 - **`-U`**, **`--updateinterval SECONDS`**\
   No effect: ntpd finds new addresses of this host within 5 seconds.

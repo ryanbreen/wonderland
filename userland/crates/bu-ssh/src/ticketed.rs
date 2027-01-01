@@ -43,7 +43,7 @@ fn terms(exchange: &'static str, keys: bool) -> Terms {
         signatures: "ssh-ed25519".into(),
         addendum: Vec::new(),
         all: Vec::new(),
-        moduli: None,
+        groups: None,
     }
 }
 fn host() -> ticket::Host {

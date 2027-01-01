@@ -564,6 +564,39 @@ fn a_boot_sector_that_cannot_be_right_comes_back_from_its_backup() {
     assert!(status.is_err() && !said.contains("backup"), "{said}");
 }
 
+/// An older volume left its backup behind, and the damaged boot sector names that one.
+#[test]
+fn of_two_backups_the_one_that_fits_the_files_comes_first() {
+    let mut build = Builder::wide(1);
+    let start = build.chain(3);
+    build.entry(0, 0, "A       TXT", 0x20, start, 3 * SECTOR);
+    build.0[510..512].copy_from_slice(&[0x55, 0xaa]);
+    build.0[48..50].fill(0);
+    build.0[66] = 0x29;
+    build.0[71..82].copy_from_slice(b"NEW        ");
+    build.0.copy_within(0..SECTOR, 2 * SECTOR);
+    let good = build.0[..SECTOR].to_vec();
+    // It had larger clusters.
+    build.0.copy_within(0..SECTOR, SECTOR);
+    (build.0[SECTOR + 13], build.0[SECTOR + 50]) = (2, 1);
+    build.0[SECTOR + 71..SECTOR + 82].copy_from_slice(b"OLD        ");
+    (build.0[12], build.0[50]) = (0, 1);
+    let bytes = Rc::new(RefCell::new(build.0.clone()));
+    let (_, said) = run(&["-a"], &bytes, 0..0);
+    assert!(said.contains("Not automatically"), "{said}");
+    assert!(*bytes.borrow() == build.0);
+    let (_, said) = answer(&[], &bytes, "1\n1\n1\n1\n1\n");
+    assert!(bytes.borrow()[..44] == good[..44], "{said}");
+    let size = build.0.len();
+    for line in [
+        format!("sector 2: a volume of {size} bytes with the label \"NEW\". The FATs and the root directory fit"),
+        format!("sector 1: a volume of {size} bytes with the label \"OLD\". The FATs and the root directory do not"),
+        "1) Copy the one in sector 2 to the original".into(),
+    ] {
+        assert!(said.contains(&line), "{said}");
+    }
+}
+
 #[test]
 fn a_label_does_not_end_the_root_directory_in_a_file() {
     let mut build = Builder::wide(1);

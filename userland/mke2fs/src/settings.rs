@@ -305,6 +305,11 @@ impl<'a> Settings<'a> {
                 "-S leaves what is there, and cannot stand with -d",
             ));
         }
+        if set.only && set.scans > 1 {
+            return Err(Error::other(
+                "-cc writes over what -S leaves there; use -c with it",
+            ));
+        }
         Ok(set)
     }
 

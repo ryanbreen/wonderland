@@ -310,8 +310,8 @@ fn prepare(
         daemon.log.say("INIT", line);
     }
     let account = choices.user.as_deref().map(account::find).transpose()?;
-    let guard = account.as_ref().map(account::Account::ids);
-    (daemon.log.guard, daemon.stats.guard) = (guard, guard);
+    daemon.log.guard = account.as_ref().map(account::Account::ids);
+    daemon.stats.held = account.as_ref().map(|_| Vec::new());
     daemon.quit = choices.quit;
     daemon.control.gate = choices.gate;
     daemon.control.leap = choices.leap;
@@ -374,6 +374,7 @@ fn prepare(
     }
     daemon.start()?;
     account::confine(choices.jail.as_deref(), account.as_ref())?;
+    daemon.settle();
     daemon.give_keys()?;
     if child {
         daemon.synchronized = Some(Box::new(|| {

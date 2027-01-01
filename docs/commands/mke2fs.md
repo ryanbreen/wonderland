@@ -51,7 +51,7 @@ What a file system has comes from `/etc/mke2fs.conf`, by the type and by the usa
   With the feature bigalloc, give files clusters of this size, a power of 2 from the size of a block to 256 MiB (default 16 blocks). It takes shorter maps and lists to say where a large file is, and even the smallest file has a whole cluster
 
 - **`-c`**\
-  Read every block first, and set those aside that cannot be read, so that no file gets them. Given twice, or as `-cc`, write four patterns to each block as well, and read them again. Its old contents are gone then, so this is refused with an undo file. Blocks that the first superblock and the descriptors need have to be good
+  Read every block first, and set those aside that cannot be read, so that no file gets them. Given twice, or as `-cc`, write four patterns to each block as well, and read them again. Its old contents are gone then, so this is refused with an undo file, and with `-S`. Blocks that the first superblock and the descriptors need have to be good
 
 - **`-D`**\
   Accepted for the direct transfers of the reference. What is written here is on the device before mke2fs ends in any case
@@ -120,7 +120,7 @@ What a file system has comes from `/etc/mke2fs.conf`, by the type and by the usa
   Make a file system of this revision, the only one there is here
 
 - **`-S`**\
-  Write the superblocks and the group descriptors alone, with the layout that the other options give, and discard nothing. This is the last resort for a volume that lost all of its superblocks. The options have to be those that it was made with, `-b` above all, and with `metadata_csum` also its UUID for `-U`. Run [e2fsck(8)](e2fsck.md) right after it. Keep a copy of the volume first, or use `-z`: with another layout than before, the files can be lost
+  Write the superblocks and the group descriptors alone, with the layout that the other options give, and discard nothing. This is the last resort for a volume that lost all of its superblocks. The options have to be those that it was made with, `-b` above all, and with `metadata_csum` also its UUID for `-U`. Run [e2fsck(8)](e2fsck.md) right after it. Keep a copy of the volume first, or use `-z`: with another layout than before, the files can be lost. With `-c`, a bad block that would move a bitmap or an inode table is an error that names the block, and nothing is written. When the volume was made without that block, name it with `-l`
 
 - **`-T LIST`**\
   Name usage types of mke2fs.conf, separated by commas. Debian has small, floppy, big, huge, news, largefile, largefile4, and hurd. Without this option the size decides

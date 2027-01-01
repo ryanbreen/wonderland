@@ -640,13 +640,10 @@ impl<C: Clock> Daemon<C> {
         }
     }
 
-    /// The last steps before the daemon runs, which need its files and ports.
+    /// The steps before this program becomes the account of -u: its ports and the file of -p.
     pub fn start(&mut self) -> io::Result<()> {
         let tick = exp2(self.precision) * 1e6;
         self.log.say("INIT", &format!("precision = {tick:.3} usec ({})", self.precision));
-        if let Some(path) = self.files.drift.clone().filter(|_| self.control.state == State::Unset) {
-            self.read_drift(&path);
-        }
         if self.keys.trusted() > 0 {
             self.log.say("INIT", &format!("Found {} trusted keys.", self.keys.trusted()));
         }
@@ -672,12 +669,22 @@ impl<C: Clock> Daemon<C> {
                 self.log.say("LOG", &format!("pid file {name}: {}", bu_diag::file_error(&e)));
             }
         }
+        Ok(())
+    }
+    /// The steps after that, with the other files.
+    pub fn settle(&mut self) {
+        self.log.guard = None;
+        for (kind, text) in self.stats.held.take().into_iter().flatten() {
+            self.write(kind, &text);
+        }
+        if let Some(path) = self.files.drift.clone().filter(|_| self.control.state == State::Unset) {
+            self.read_drift(&path);
+        }
         // Whatever ran before this daemon may have left the clock fast.
         self.keep_rate();
         let ppm = self.control.frequency * 1e6;
         self.event(Happening::FrequencySet, &format!("{ppm:.6} PPM"));
         self.event(Happening::Restart, "");
-        Ok(())
     }
     /// Give keys to others, if the file says so. The files are read by the
     /// account that this program has from now on, which reads them again.
@@ -2066,6 +2073,7 @@ mod tests {
         }
     }
 
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
     #[test]
     fn a_guarded_file_is_not_reached_by_a_link() {
         let folder = Folder::new("link", &[("theirs", "theirs"), ("own", "")]);
@@ -2076,8 +2084,9 @@ mod tests {
         let link = folder.0.join("protostats");
         std::os::unix::fs::symlink(folder.0.join("theirs"), &link).unwrap();
         let guard = Some((bu_sys::user_ids().1, bu_sys::effective_gid()));
-        (daemon.log.guard, daemon.stats.guard) = (guard, guard);
-        assert!(daemon.stats.write(Statistic::Protocol, "x").is_err());
+        (daemon.log.guard, daemon.stats.held) = (guard, Some(Vec::new()));
+        // The statistics wait for the account.
+        daemon.write(Statistic::Protocol, "x");
         assert!(daemon.log.open(&link).is_err());
         assert!(daemon.log.open(&folder.0.join("own")).is_ok());
         assert_eq!(std::fs::read(folder.0.join("theirs")).unwrap(), b"theirs");
@@ -2086,10 +2095,11 @@ mod tests {
         std::os::unix::fs::symlink(".", &way).unwrap();
         assert!(daemon.log.open(&way.join("new")).is_ok());
         assert!(folder.0.join("new").is_file());
-        // Without -u, a link is the choice of whoever runs the daemon.
-        (daemon.log.guard, daemon.stats.guard) = (None, None);
-        daemon.stats.write(Statistic::Protocol, "x").unwrap();
-        assert!(std::fs::read(&link).unwrap().ends_with(b" x\n"));
+        // Without the rights of the superuser, a link is no harm.
+        daemon.settle();
+        let text = std::fs::read_to_string(&link).unwrap();
+        assert!(text.lines().next().unwrap().ends_with(" x"), "{text}");
+        assert_eq!(text.lines().count(), 3, "{text}");
     }
 
     #[test]

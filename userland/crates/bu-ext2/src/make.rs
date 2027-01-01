@@ -613,6 +613,27 @@ impl Plan<'_> {
     pub fn needs(&self) -> RangeInclusive<usize> {
         self.first..=self.behind(0) + self.gdt
     }
+    /// The damaged block for which this keeps a bitmap or a table of inodes elsewhere than another
+    /// plan for the same volume, which knows less of them.
+    pub fn moves(&self, other: &Self) -> Option<usize> {
+        let places = |tables: &Tables| [tables.blocks, tables.inodes, tables.table];
+        let pairs = other.tables.iter().zip(&self.tables);
+        let mut pairs = pairs.map(|(old, new)| places(old).into_iter().zip(places(new)));
+        let moved = pairs.find(|pair| pair.clone().any(|(old, new)| old != new))?;
+        // Each one is in the first free place that is large enough, so the block follows the old
+        // place closely.
+        let damaged = &self.opt.damaged;
+        let next = |from| {
+            let later = &damaged[damaged.partition_point(|&at| at < from)..];
+            let is_new = |at: &&usize| other.opt.damaged.binary_search(at).is_err();
+            later.iter().find(is_new).map(|&at| (at - from, at))
+        };
+        let near = moved
+            .filter(|(old, new)| old != new)
+            .filter_map(|(old, _)| next(old))
+            .min();
+        near.map(|(_, at)| at).or(damaged.first().copied())
+    }
     /// The copies of the superblock that have one of the damaged blocks.
     pub fn damaged_copies(&self) -> Vec<usize> {
         let bad = |at: &usize| self.opt.damaged.binary_search(at).is_ok();
