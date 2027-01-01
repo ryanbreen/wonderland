@@ -72,9 +72,52 @@ if [ -z "${SOURCE_DATE_EPOCH:-}" ] && made=$(git log -1 --format=%ct 2>/dev/null
 fi
 # Cargo runs a job for each processor, and with too many of them for the memory, Linux kills one,
 # and the build ends. vi, ex, and view take 1.7 GB each, often at the same time, and most others
-# less than 1 GB.
+# less than 1 GB. This prints how many the free memory has room for, if they are fewer than the
+# processors. A container or a unit of systemd can have less than the machine: each control group
+# that this runs in has its limit, and files that are only kept in memory make room. It asks no
+# other program, because a small system may lack it.
+fewer_jobs() {
+    free=
+    while read -r key value rest; do
+        case $key in MemAvailable:) free=$((value * 1024)) ;; esac
+    done < /proc/meminfo
+    [ ! -r /proc/self/cgroup ] || while IFS=: read -r number kinds group; do
+        case ,$kinds, in
+            ,,) top=/sys/fs/cgroup limits="memory.max memory.high" used=memory.current total= ;;
+            *,memory,*) top=/sys/fs/cgroup/memory limits=memory.limit_in_bytes used=memory.usage_in_bytes total=total_ ;;
+            *) continue ;;
+        esac
+        # In a container the group can have its name outside, which is missing here. The top is its own then.
+        while :; do
+            now=0
+            [ ! -r "$top$group/$used" ] || read -r now < "$top$group/$used"
+            [ ! -r "$top$group/memory.stat" ] || while read -r key value; do
+                case $key in "${total}active_file" | "${total}inactive_file") now=$((now - value)) ;; esac
+            done < "$top$group/memory.stat"
+            for limit in $limits; do
+                [ -r "$top$group/$limit" ] && read -r most < "$top$group/$limit" || continue
+                case $most in '' | *[!0-9]*) continue ;; esac
+                [ -n "$free" ] && [ "$free" -le $((most - now)) ] || free=$((most - now))
+            done
+            case $group in /*) group=${group%/*} ;; *) break ;; esac
+        done
+    done < /proc/self/cgroup
+    [ -n "$free" ] || return 0
+
+    # The list of processors is like 0-3,8.
+    processors=0
+    while read -r key value; do
+        [ "$key" = Cpus_allowed_list: ] || continue
+        IFS=,
+        for part in $value; do processors=$((processors + ${part#*-} - ${part%-*} + 1)); done
+    done < /proc/self/status
+    jobs=$((free / 1073741824))
+    [ "$jobs" -ge 5 ] || jobs=$((jobs < 4 ? 1 : 2))
+    [ "$jobs" -ge "$processors" ] || echo "$jobs"
+}
 if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
-    jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = $2 / 1048576; n = n < 4 ? 1 : n < 5 ? 2 : int(n); if (n < most) print n }' /proc/meminfo)
+    # Without an answer, the number is Cargo's own.
+    jobs=$(fewer_jobs 2>/dev/null) || jobs=
     if [ -n "$jobs" ]; then
         export CARGO_BUILD_JOBS="$jobs"
         echo "Building $jobs at once, for the memory that is free. CARGO_BUILD_JOBS sets another number."
