@@ -6,8 +6,8 @@ use std::{os::fd::AsFd, process};
 /// input. None when there is none.
 pub(super) fn password(opt: &Options) -> Option<OsString> {
     let prompt = match &opt.user {
-        Some(user) => format!("Password for user {}: ", bu_quote::locale(user)),
-        None => "Password: ".into(),
+        Some(user) => tr!("Password for user %s: ", bu_quote::locale(user)),
+        None => tr!("Password: ").into(),
     };
     let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty");
     let secret = match &terminal {
@@ -29,17 +29,17 @@ pub(super) fn password(opt: &Options) -> Option<OsString> {
 /// Put into a URL what it lacks of a login, which the program of --use-askpass
 /// tells.
 pub(super) fn login(program: &OsStr, url: &mut Url) -> Result<()> {
-    let start = scheme(url);
+    let start = format!("{}://", scheme(url));
     let host = line::bracketed(&url.host);
     let user = match &url.login {
         Some(login) if login.contains(&b':') => return Ok(()),
         Some(user) => url::decode(user),
-        None => ask(program, &format!("Username for '{start}://{host}': "))?,
+        None => ask(program, &tr!("Username for '%s%s': ", start, host))?,
     };
     let shown = String::from_utf8_lossy(&user);
     let secret = ask(
         program,
-        &format!("Password for '{start}://{shown}@{host}': "),
+        &tr!("Password for '%s%s@%s': ", start, shown, host),
     )?;
     url.login = Some([escape(&user), escape(&secret)].join(&b':'));
     Ok(())
@@ -52,7 +52,8 @@ fn ask(program: &OsStr, prompt: &str) -> Result<Vec<u8>> {
         .stdout(process::Stdio::piped())
         .spawn();
     let mut child = child.map_err(|e| {
-        bu_sys::eprintln!("Error spawning {name}: {}", e.raw_os_error().unwrap_or(0));
+        let code = e.raw_os_error().unwrap_or(0);
+        bu_sys::eprintln!("{}", tr!("Error spawning %s: %d", name, code));
         told(1)
     })?;
     let mut line = Vec::new();
@@ -61,9 +62,8 @@ fn ask(program: &OsStr, prompt: &str) -> Result<Vec<u8>> {
     }
     child.wait()?;
     if line.is_empty() {
-        bu_sys::eprintln!(
-            "Error reading response from command \"{name} {prompt}\": Function not implemented"
-        );
+        let why = bu_messages::system("Function not implemented");
+        bu_sys::eprintln!("{}", tr!("Error reading response from command \"%s %s\": %s", name, prompt, why));
         return Err(told(1));
     }
     line.pop_if(|end| *end == b'\n');

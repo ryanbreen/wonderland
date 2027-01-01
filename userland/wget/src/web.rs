@@ -28,9 +28,9 @@ fn covered(text: &[u8], read: impl Fn(&[u8]) -> Result<Url>) -> Result<Url> {
     Ok(url)
 }
 /// Read a URL as a person writes it: a name without a scheme is HTTP. The
-/// error starts with the URL, and has no period.
-pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, String> {
-    let wrong = |text: &[u8], reason| Err(format!("{}: {reason}", masked(text)));
+/// error has the URL, and why it is none.
+pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, (String, Cow<'static, str>)> {
+    let wrong = |text: &[u8], reason| Err((masked(text), reason));
     let mut full = text.to_vec();
     let slashes = text.windows(3).position(|w| w == b"://");
     let place = split(text, b'/').0;
@@ -43,20 +43,20 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, St
         // As in the original, this is no part of the log, and -q leaves it.
         if !opt.background {
             let text = log::harmless(&masked(text));
-            bu_sys::eprintln!("Prepended http:// to '{text}'");
+            bu_sys::eprintln!("{}", tr!("Prepended http:// to '%s'", text));
         }
     } else if slashes.is_none_or(|at| !spoken(&text[..at])) {
         let letter = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
         return match !name.is_empty() && name.iter().all(letter) {
-            true => wrong(text, "Unsupported scheme"),
-            false => wrong(text, "Scheme missing"),
+            true => wrong(text, tr!("Unsupported scheme")),
+            false => wrong(text, tr!("Scheme missing")),
         };
     }
     let spelled = letters::spelled(&full, opt);
     covered(&spelled, Url::parse).or_else(|_| wrong(&full, flaw(&spelled)))
 }
 /// Why a URL with a scheme is none.
-fn flaw(url: &[u8]) -> &'static str {
+fn flaw(url: &[u8]) -> Cow<'static, str> {
     let rest = url.windows(3).position(|w| w == b"://");
     let rest = &url[rest.map_or(0, |at| at + 3)..];
     let place = rest.split(|b| b"/?#".contains(b)).next();
@@ -64,11 +64,11 @@ fn flaw(url: &[u8]) -> &'static str {
     let host = place.rsplit(|b| *b == b'@').next().unwrap_or_default();
     let (name, port) = if let Some(inner) = host.strip_prefix(b"[") {
         let Some(end) = inner.iter().position(|b| *b == b']') else {
-            return "Unterminated IPv6 numeric address";
+            return tr!("Unterminated IPv6 numeric address");
         };
         let number = std::str::from_utf8(&inner[..end]).unwrap_or_default();
         if number.parse::<std::net::Ipv6Addr>().is_err() {
-            return "Invalid IPv6 numeric address";
+            return tr!("Invalid IPv6 numeric address");
         }
         (&inner[..end], split(&inner[end + 1..], b':').1)
     } else {
@@ -78,8 +78,8 @@ fn flaw(url: &[u8]) -> &'static str {
     let fits =
         port.is_empty() || number.is_some_and(|port| port.parse::<u16>().is_ok_and(|n| n > 0));
     match name.is_empty() || fits {
-        true => "Invalid host name",
-        false => "Bad port number",
+        true => tr!("Invalid host name"),
+        false => tr!("Bad port number"),
     }
 }
 /// Follow a reference. The scheme decides what the error is about. One that
@@ -276,11 +276,7 @@ fn exchange<'a>(
         let (reply, input) = send(url, proxy.as_ref(), opt, &user, head, &request, body)?;
         if !opt.no_cookies {
             opt.cookies.jar().store(url, &reply.head, now(), |domain| {
-                opt.note(format_args!(
-                    "Cookie coming from {} attempted to set domain to {}\n",
-                    log::plain(&url.host),
-                    log::plain(domain)
-                ));
+                opt.note(tr!("Cookie coming from %s attempted to set domain to %s\n", log::plain(&url.host), log::plain(domain)));
             });
         }
         opt.learn(url, &reply.head);
@@ -295,15 +291,12 @@ fn exchange<'a>(
             input.pass(reply.head, true);
             let token = String::from_utf8_lossy(&token).into_owned();
             let field = format!("NTLM {token}");
-            opt.note(format_args!(
-                "Authentication selected: {}\n",
-                field.trim_end()
-            ));
+            opt.note(tr!("Authentication selected: %s\n", field.trim_end()));
             continue;
         }
         let unknown = who.is_some() && !known(&reply.head);
         let answered = match ntlm.begun() {
-            true => Err(auth::denied("the server refused the login")),
+            true => Err(auth::denied(tr!("the server refused the login"))),
             false => account.auth.answer(url, &reply.head, answers),
         };
         let fields: Vec<Vec<u8>> = reply
@@ -314,10 +307,10 @@ fn exchange<'a>(
         input.skip(reply.head);
         if answered.is_err() {
             if unknown {
-                opt.note(format_args!("Unknown authentication scheme.\n"));
+                opt.note(tr!("Unknown authentication scheme.\n"));
             }
             opt.say(format_args!("\n"));
-            opt.note(format_args!("Username/Password Authentication Failed.\n"));
+            opt.note(tr!("Username/Password Authentication Failed.\n"));
             return Err(told(6));
         }
         let starts = |name: &[u8]| {
@@ -330,7 +323,7 @@ fn exchange<'a>(
         };
         if let Some(field) = starts(b"Digest").or_else(|| starts(b"Basic")) {
             let field = String::from_utf8_lossy(field);
-            opt.note(format_args!("Authentication selected: {field}\n"));
+            opt.note(tr!("Authentication selected: %s\n", field));
         }
     }
     unreachable!("a refused login ends the loop")
@@ -604,9 +597,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             }
             let name = self.opt.shown(&self.target.dirs, &self.target.name);
             let name = bu_quote::locale(name);
-            self.opt.say(format_args!(
-                "File {name} already there; not retrieving.\n\n"
-            ));
+            self.opt.say(tr!("File %s already there; not retrieving.\n\n", name));
         }
         self.target.suffix.clear();
         self.target.spare = false;
@@ -686,10 +677,10 @@ impl<'a> Fetch<'_, '_, 'a> {
                 Ok(Step::Rest) => {
                     // The server did not fail, so there is no pause.
                     if self.tries >= opt.attempts() {
-                        opt.say(format_args!("Giving up.\n\n"));
+                        opt.say(tr!("Giving up.\n\n"));
                         return Err(told(4));
                     }
-                    opt.say(format_args!("Retrying.\n\n"));
+                    opt.say(tr!("Retrying.\n\n"));
                     self.target.again(self.job, false)?;
                 }
                 Err(error) => {
@@ -718,9 +709,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let mut url = self.url.clone();
         let plain = url.clone();
         if self.job.secured(&mut url) {
-            opt.say(format_args!(
-                "URL transformed to HTTPS due to an HSTS policy\n"
-            ));
+            opt.say(tr!("URL transformed to HTTPS due to an HSTS policy\n"));
             self.url = url.clone();
             self.plain = Some(plain);
         }
@@ -733,9 +722,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             opt.patterns(&url);
         }
         if mode == Mode::Check && !self.whole {
-            opt.say(format_args!(
-                "Spider mode enabled. Check if remote file exists.\n"
-            ));
+            opt.say(tr!("Spider mode enabled. Check if remote file exists.\n"));
         }
         opt.head(&url, self.tries);
         let head = mode == Mode::Look || mode == Mode::Check && !self.whole;
@@ -773,9 +760,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         if status == 304 && since.is_some() {
             let name = bu_quote::locale(self.target.shown(opt));
-            opt.say(format_args!(
-                "File {name} not modified on server. Omitting download.\n\n"
-            ));
+            opt.say(tr!("File %s not modified on server. Omitting download.\n\n", name));
             input.skip(reply.head);
             self.stays();
             return self.reread(None).map(|()| Step::Done);
@@ -813,22 +798,20 @@ impl<'a> Fetch<'_, '_, 'a> {
         let place = reply.header(b"Location").map(<[u8]>::to_vec);
         let shown = String::from_utf8_lossy(place.as_deref().unwrap_or_default()).into_owned();
         match &place {
-            None => opt.say(format_args!("Location: unspecified\n")),
-            Some(_) => opt.say(format_args!("Location: {shown} [following]\n")),
+            None => opt.say(tr!("Location: %s%s\n", tr!("unspecified"), "")),
+            Some(_) => opt.say(tr!("Location: %s%s\n", shown, tr!(" [following]"))),
         }
         if !head {
             input.skip(reply);
         }
         let Some(place) = place else {
             opt.brief(format_args!("{}:\n", show(&self.url)));
-            opt.note(format_args!(
-                "ERROR: Redirection ({status}) without location.\n"
-            ));
+            opt.note(tr!("ERROR: Redirection (%d) without location.\n", status));
             return Err(told(8));
         };
         let limit = opt.redirects.unwrap_or(20);
         if self.hops >= limit {
-            opt.note(format_args!("{limit} redirections exceeded.\n"));
+            opt.note(tr!("%d redirections exceeded.\n", limit));
             return Err(told(8));
         }
         self.hops += 1;
@@ -837,9 +820,9 @@ impl<'a> Fetch<'_, '_, 'a> {
             // Tell a scheme apart that this program does not speak.
             let at = place.windows(3).position(|w| w == b"://");
             let error = if at.is_some_and(|at| !spoken(&place[..at])) {
-                "Unsupported scheme"
+                tr!("Unsupported scheme")
             } else {
-                "Invalid host name"
+                tr!("Invalid host name")
             };
             opt.note(format_args!("{shown}: {error}.\n"));
             told(1)
@@ -889,9 +872,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let retries = opt.retry_codes.contains(&status);
         opt.brief(format_args!("{url}:\n"));
         if self.mode == Mode::Check {
-            opt.note(format_args!(
-                "Remote file does not exist -- broken link!!!\n"
-            ));
+            opt.note(tr!("Remote file does not exist -- broken link!!!\n"));
             opt.say(format_args!("\n"));
             self.job.broken.insert(url.into_bytes(), ());
             return told(8);
@@ -904,12 +885,12 @@ impl<'a> Fetch<'_, '_, 'a> {
     }
     fn error(&self, status: u16, text: &str) {
         let text = if text.is_empty() {
-            "(no description)"
+            tr!("(no description)")
         } else {
-            text
+            text.into()
         };
         self.opt
-            .note(format_args!("{} ERROR {status}: {text}.\n", clock()));
+            .note(tr!("%s ERROR %d: %s.\n", clock(), status, text));
         self.opt.say(format_args!("\n"));
     }
 
@@ -922,26 +903,20 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         let leads = page(&reply) != Some(Kind::Other) && known;
         if opt.recursive && leads {
-            opt.say(format_args!(
-                "Remote file exists and could contain links to other resources -- \
-                 retrieving.\n\n"
-            ));
+            opt.say(tr!("Remote file exists and could contain links to other resources -- \
+                 retrieving.\n\n"));
             input.skip(reply);
             self.mode = Mode::Take;
             self.verb = b"GET".to_vec();
             return Ok(Step::Next);
         }
-        opt.say(format_args!(
-            "{}\n\n",
-            if opt.recursive {
-                "Remote file exists but does not contain any link -- not retrieving."
-            } else if leads {
-                "Remote file exists and could contain further links,\n\
-                 but recursion is disabled -- not retrieving."
-            } else {
-                "Remote file exists."
-            }
-        ));
+        opt.say(if opt.recursive {
+            tr!("Remote file exists but does not contain any link -- not retrieving.\n\n")
+        } else if leads {
+            tr!("Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n")
+        } else {
+            tr!("Remote file exists.\n\n")
+        });
         let text = String::from_utf8_lossy(&reply.reason).into_owned();
         opt.brief(format_args!(
             "{} URL: {} {} {text}\n",
@@ -956,7 +931,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             // The list is missed when it is read.
             if !opt.recursive && !self.want.list {
                 let name = self.target.shown(opt);
-                opt.note(format_args!("{name}: No such file or directory\n"));
+                opt.note(format_args!("{name}: {}\n", bu_messages::system("No such file or directory")));
             }
         }
         Ok(Step::Done)
@@ -986,25 +961,19 @@ impl<'a> Fetch<'_, '_, 'a> {
         match time {
             None => {
                 self.timeless = true;
-                opt.say(format_args!(
-                    "Last-modified header missing -- time-stamps turned off.\n"
-                ));
+                opt.say(tr!("Last-modified header missing -- time-stamps turned off.\n"));
             }
             Some(time) if local < time => {
-                opt.say(format_args!("Remote file is newer, retrieving.\n\n"));
+                opt.say(tr!("Remote file is newer, retrieving.\n\n"));
             }
             Some(_) if length.is_none() || size == length => {
-                opt.say(format_args!(
-                    "Server file no newer than local file {name} -- not retrieving.\n\n"
-                ));
+                opt.say(tr!("Server file no newer than local file %s -- not retrieving.\n\n", name));
                 self.stays();
                 return self.reread(kind).map(|()| Step::Done);
             }
             Some(_) => {
                 let size = size.unwrap_or(0);
-                opt.say(format_args!(
-                    "The sizes do not match (local {size}) -- retrieving.\n\n"
-                ));
+                opt.say(tr!("The sizes do not match (local %s) -- retrieving.\n\n", size));
             }
         }
         // The next request is for the file, however old the local one is.
@@ -1014,9 +983,7 @@ impl<'a> Fetch<'_, '_, 'a> {
 
     /// Say that nothing is missing.
     fn complete(&mut self, kind: Option<Kind>) -> Result<Step> {
-        self.opt.say(format_args!(
-            "\n    The file is already fully retrieved; nothing to do.\n\n"
-        ));
+        self.opt.say(tr!("\n    The file is already fully retrieved; nothing to do.\n\n"));
         self.stays();
         self.reread(kind).map(|()| Step::Done)
     }
@@ -1051,17 +1018,17 @@ impl<'a> Fetch<'_, '_, 'a> {
             _ => format!("{n} ({})", human(n)),
         };
         let mut text = match (part, announced(reply)) {
-            _ if opt.ignore_length => "ignored".into(),
+            _ if opt.ignore_length => tr!("ignored").into(),
             (Some((had, rest)), _) => {
-                format!("{}, {} remaining", sized(had + rest), sized(rest))
+                sized(had + rest) + &tr!(", %s remaining", sized(rest))
             }
-            (None, None) => "unspecified".into(),
+            (None, None) => tr!("unspecified").into(),
             (None, Some(size)) => sized(size),
         };
         if let Some(kind) = media(reply) {
             text += &format!(" [{}]", String::from_utf8_lossy(kind));
         }
-        opt.say(format_args!("Length: {text}\n"));
+        opt.say(format_args!("{}{text}\n", tr!("Length: ")));
     }
 
     /// Save the body of a reply.
@@ -1101,7 +1068,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             let field = reply.header(b"Content-Range").unwrap_or_default();
             let (size, whole) = range(field, had)?;
             if length.is_some_and(|n| n != size) {
-                return Err(io::Error::other("invalid partial content length"));
+                return Err(io::Error::other(tr!("invalid partial content length")));
             }
             (Some(size), Some(whole))
         } else {
@@ -1117,10 +1084,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             let same = length.is_none() || self.target.size(opt) == length;
             if fine && local >= time && same {
                 let name = bu_quote::locale(self.target.shown(opt));
-                opt.say(format_args!(
-                    "Server ignored If-Modified-Since header for file {name}.\n\
-                     You might want to add --no-if-modified-since option.\n\n"
-                ));
+                opt.say(tr!("Server ignored If-Modified-Since header for file %s.\n\
+                     You might want to add --no-if-modified-since option.\n\n", name));
                 self.stays();
                 return self.reread(kind).map(|()| Step::Done);
             }
@@ -1131,8 +1096,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         }
         let dated = opt.timestamp && !self.timeless && !self.want.rules;
         let trouble = match field {
-            None if dated => Some((true, "missing -- time-stamps turned off")),
-            Some(_) if time.is_none() => Some((false, "invalid -- time-stamp ignored")),
+            None if dated => Some((true, tr!("Last-modified header missing -- time-stamps turned off.\n"))),
+            Some(_) if time.is_none() => Some((false, tr!("Last-modified header invalid -- time-stamp ignored.\n"))),
             _ => None,
         };
         let status = reply.status;
@@ -1159,14 +1124,11 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.target.open(self.job, &first, partial)?;
         let name = self.target.shown(opt);
         let stdout = opt.output.as_deref() == Some(OsStr::new("-"));
-        opt.say(format_args!(
-            "Saving to: {}\n",
-            bu_quote::locale(if stdout {
+        opt.say(tr!("Saving to: %s\n", bu_quote::locale(if stdout {
                 OsStr::new("STDOUT")
             } else {
                 name.as_ref()
-            })
-        ));
+            })));
         let total = whole.filter(|_| !opt.ignore_length);
         let mut sent = Ok(());
         if opt.save_headers && !partial {
@@ -1206,20 +1168,20 @@ impl<'a> Fetch<'_, '_, 'a> {
                 self.job.received = self.job.received.saturating_add(wire);
                 let speed = speed(wire, spent, opt.progress.bits);
                 let at = start + wire;
-                let end = whole.map(|n| format!("/{n}")).unwrap_or_default();
                 // The end can come in the line between two chunks as well.
                 let cut = error.kind() == io::ErrorKind::UnexpectedEof || bu_http::Cut::is(&error);
-                let what = match cut {
-                    true => format!("Connection closed at byte {at}."),
-                    false => format!("Read error at byte {at}{end} ({}).", reason(&error)),
-                };
-                opt.say(format_args!("{} ({speed}) - {what} ", clock()));
+                let (time, why) = (clock(), reason(&error));
+                opt.say(match (cut, whole) {
+                    (true, _) => tr!("%s (%s) - Connection closed at byte %s. ", time, speed, at),
+                    (_, Some(whole)) => tr!("%s (%s) - Read error at byte %s/%s (%s). ", time, speed, at, whole, why),
+                    _ => tr!("%s (%s) - Read error at byte %s (%s).", time, speed, at, why) + " ",
+                });
                 let broken = error.kind() == io::ErrorKind::InvalidData && !cut && !packed;
                 // The server did what these two ask for, and would do it once more
                 // (RFC 9110 section 9.2.2, and RFC 5789). An error can come after that as well.
                 let acts = matches!(&self.verb[..], b"POST" | b"PATCH");
                 if broken || acts {
-                    opt.say(format_args!("Giving up.\n\n"));
+                    opt.say(tr!("Giving up.\n\n"));
                     return Err(told(if broken { 7 } else { 4 }));
                 }
                 return Err(retry(4));
@@ -1232,10 +1194,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let here = start + size;
         if let Some(whole) = whole.filter(|whole| partial && here < *whole) {
             let speed = speed(wire, spent, opt.progress.bits);
-            opt.say(format_args!(
-                "{} ({speed}) - The server sent only a part, up to byte {here}/{whole}. ",
-                clock()
-            ));
+            opt.say(tr!("%s (%s) - The server sent only a part, up to byte %d/%s. ", clock(), speed, here, whole));
             return Ok(Step::Rest);
         }
         // Not before the last part, as a tag can stand in two of them.
@@ -1249,8 +1208,8 @@ impl<'a> Fetch<'_, '_, 'a> {
             return Err(told(8));
         }
         match trouble {
-            Some((true, text)) => opt.note(format_args!("Last-modified header {text}.\n")),
-            Some((false, text)) => opt.say(format_args!("Last-modified header {text}.\n")),
+            Some((true, text)) => opt.note(text),
+            Some((false, text)) => opt.say(text),
             None => {}
         }
         self.job.files += 1;
@@ -1269,20 +1228,22 @@ impl<'a> Fetch<'_, '_, 'a> {
     /// The last line about a file.
     fn finish(&self, size: u64, total: Option<u64>, wire: u64, spent: Duration) {
         let opt = self.opt;
-        let total = total.map(|n| format!("/{n}")).unwrap_or_default();
         let name = self.target.shown(opt);
         let speed = speed(wire, spent, opt.progress.bits);
         let time = clock();
         if opt.output.as_deref() == Some(OsStr::new("-")) {
-            opt.say(format_args!(
-                "{time} ({speed}) - written to stdout [{size}{total}]\n\n"
-            ));
+            opt.say(match total {
+                Some(total) => tr!("%s (%s) - written to stdout %s[%s/%s]\n\n", time, speed, "", size, total),
+                None => tr!("%s (%s) - written to stdout [%s]\n\n", time, speed, size),
+            });
         } else {
             let quoted = bu_quote::locale(&name);
-            opt.say(format_args!(
-                "{time} ({speed}) - {quoted} saved [{size}{total}]\n\n"
-            ));
+            opt.say(match total {
+                Some(total) => tr!("%s (%s) - %s saved [%s/%s]\n\n", time, speed, quoted, size, total),
+                None => tr!("%s (%s) - %s saved [%s]\n\n", time, speed, quoted, size),
+            });
         }
+        let total = total.map(|n| format!("/{n}")).unwrap_or_default();
         let url = self.plain.as_ref().unwrap_or(&self.url);
         let url = show(&self.job.bare(url.clone()));
         opt.brief(format_args!(
@@ -1327,9 +1288,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         if opt.output.is_some() {
             // With -O the page is somewhere inside the combined file.
             if kind.is_some() || self.inquire()? != Kind::Other {
-                return Err(io::Error::other(
-                    "cannot read links back from a combined output file",
-                ));
+                return Err(io::Error::other(tr!("cannot read links back from a combined output file")));
             }
             return Ok(());
         }
@@ -1487,7 +1446,7 @@ impl<R: Read> Read for Part<R> {
             }
             *left = left
                 .checked_sub(n as u64)
-                .ok_or_else(|| io::Error::other("the part is longer than the server said"))?;
+                .ok_or_else(|| io::Error::other(tr!("the part is longer than the server said")))?;
         }
         Ok(n)
     }

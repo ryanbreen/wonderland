@@ -7685,6 +7685,7 @@ dependencies = [
  "bu-http",
  "bu-inet",
  "bu-locale",
+ "bu-messages",
  "bu-ntlm",
  "bu-pcre",
  "bu-quote",

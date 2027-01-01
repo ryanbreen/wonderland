@@ -198,7 +198,7 @@ impl Walk {
             opt.trace(format_args!("Deciding whether to enqueue \"{shown}\".\n"));
             let mut reason = self.judge(&url, (link, mark), depth, opt);
             if reason.is_none() {
-                let full = |_| io::Error::other("not enough memory to follow more links");
+                let full = |_| io::Error::other(tr!("not enough memory to follow more links"));
                 self.seen.try_reserve(1).map_err(full)?;
                 self.pending.try_reserve(1).map_err(full)?;
                 self.visit(&url);
@@ -260,7 +260,7 @@ pub(super) fn begin_log(opt: &Options) {
 /// Say that the file of --rejected-log cannot be written. The files are worth more than it.
 fn unlogged(opt: &Options, error: &io::Error) {
     let name = opt.rejected_log.as_deref().unwrap_or_default();
-    let (name, why) = (Path::new(name).display(), bu_inet::reason(error));
+    let (name, why) = (Path::new(name).display(), bu_diag::file_error(error));
     opt.note(format_args!("{name}: {why}\n"));
 }
 /// Add a line for a link that is not followed.

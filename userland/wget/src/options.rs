@@ -6,8 +6,9 @@ use line::{Protocol, Security};
 use std::cell::{OnceCell, RefCell, RefMut};
 
 pub(super) const HELP: &str = include_str!("help.txt");
-pub(super) const USAGE: &str = "Usage: wget [OPTION]... [URL]...\n";
-const MORE: &str = "\nTry `wget --help' for more options.\n";
+pub(super) fn usage_line() -> String {
+    tr!("Usage: %s [OPTION]... [URL]...\n", "wget")
+}
 
 /// What an option takes.
 #[derive(Clone, Copy, PartialEq)]
@@ -391,8 +392,15 @@ type Submission<'a> = (&'a [u8], Option<Vec<u8>>);
 /// status.
 #[derive(Debug)]
 pub(super) struct Stop(pub String, pub u8);
-fn usage(message: String, code: u8) -> Stop {
-    Stop(format!("wget: {message}\n{USAGE}{MORE}"), code)
+/// `line` is a whole line.
+fn usage(line: String, code: u8) -> Stop {
+    let more = tr!("Try `%s --help' for more options.\n", "wget");
+    Stop(format!("{line}{}\n{more}", usage_line()), code)
+}
+/// What the C library says of an option.
+fn misused(message: &str, parts: &[&[u8]]) -> Stop {
+    let text = bu_messages::library(message, parts);
+    usage(format!("wget: {}\n", String::from_utf8_lossy(&text)), 2)
 }
 
 /// A byte count with an optional fraction and a binary suffix.
@@ -485,45 +493,40 @@ fn long(name: &str, word: &str) -> std::result::Result<(usize, bool), Stop> {
         }
     }
     match &fits[..] {
-        [] => Err(usage(format!("unrecognized option '--{word}'"), 2)),
+        [] => Err(misused("%s: unrecognized option '%s%s'", &[b"--", word.as_bytes()])),
         [(index, off, _)] => Ok((*index, *off)),
         _ => {
             let (off, own): (Vec<_>, Vec<_>) = fits.iter().partition(|fit| fit.1);
             let names = off.iter().chain(&own).map(|fit| format!(" '--{}'", fit.2));
-            Err(usage(
-                format!(
-                    "option '--{name}' is ambiguous; possibilities:{}",
-                    names.collect::<String>()
-                ),
-                2,
-            ))
+            let text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[b"--", name.as_bytes()]);
+            let text = String::from_utf8_lossy(&text);
+            Err(usage(format!("wget: {text}{}\n", names.collect::<String>()), 2))
         }
     }
 }
 
 impl Options {
     /// Set `name`, one of the names in the table without its dashes. The error
-    /// is what follows the name in the message.
-    fn set(&mut self, name: &str, value: OsString) -> std::result::Result<(), String> {
+    /// is the whole message, which has `label` for the option or the setting.
+    fn set(&mut self, label: &str, name: &str, value: OsString) -> std::result::Result<(), String> {
         let raw = value.as_bytes();
         let quoted = || bu_quote::locale(&value);
-        let wrong = |what: &str, end: &str| format!("Invalid {what} {}{end}", quoted());
         let on = || match &raw.to_ascii_lowercase()[..] {
             b"on" | b"yes" | b"1" => Ok(true),
             b"off" | b"no" | b"0" => Ok(false),
-            _ => Err(wrong("boolean", "; use `on' or `off'.")),
+            _ => Err(tr!("%s: %s: Invalid boolean %s; use `on' or `off'.\n", "wget", label, quoted())),
         };
         let time = || {
             if raw.starts_with(b"-") {
-                return Err(format!("Negative time period {}", quoted()));
+                return Err(tr!("%s: %s: Negative time period %s\n", "wget", label, quoted()));
             }
-            period(raw).ok_or_else(|| wrong("time period", ""))
+            period(raw).ok_or_else(|| tr!("%s: %s: Invalid time period %s\n", "wget", label, quoted()))
         };
-        let bytes = || size(raw).ok_or_else(|| wrong("byte value", ""));
+        let bytes = || size(raw).ok_or_else(|| tr!("%s: %s: Invalid byte value %s\n", "wget", label, quoted()));
         // As with atoi(3), a word is zero.
         let count = || match raw {
             b"inf" => Ok(0),
-            [b'-', ..] => Err(wrong("number", ".")),
+            [b'-', ..] => Err(tr!("%s: %s: Invalid number %s.\n", "wget", label, quoted())),
             _ => {
                 let digits = raw.iter().take_while(|b| b.is_ascii_digit()).count();
                 Ok(number(&raw[..digits]).unwrap_or(0u64))
@@ -532,10 +535,10 @@ impl Options {
         let der = || match &raw.to_ascii_uppercase()[..] {
             b"PEM" => Ok(false),
             b"DER" | b"ASN1" => Ok(true),
-            _ => Err(wrong("value", ".")),
+            _ => Err(tr!("%s: %s: Invalid value %s.\n", "wget", label, quoted())),
         };
         let encoding = || match letters::named(raw) {
-            None if !raw.is_empty() => Err(wrong("encoding", ".")),
+            None if !raw.is_empty() => Err(tr!("%s: %s: Invalid encoding %s.\n", "wget", label, quoted())),
             charset => Ok(charset),
         };
         let given = |value: OsString| Some(value);
@@ -561,7 +564,8 @@ impl Options {
             "certificatetype" => self.security.certificate.1 = der()?,
             "checkcertificate" => {
                 let quiet = raw.eq_ignore_ascii_case(b"quiet");
-                let unusual = || wrong("", "; use `on', `off' or `quiet'.").replace("  ", " ");
+                let unusual =
+                    || tr!("%s: %s: Invalid %s; use `on', `off' or `quiet'.\n", "wget", label, quoted());
                 self.security.insecure = quiet || !on().map_err(|_| unusual())?;
                 self.security.quiet = quiet;
             }
@@ -570,7 +574,7 @@ impl Options {
                 self.decode = match raw {
                     b"auto" | b"gzip" => true,
                     b"none" => false,
-                    _ => return Err(wrong("value", ".")),
+                    _ => return Err(tr!("%s: %s: Invalid value %s.\n", "wget", label, quoted())),
                 }
             }
             "connecttimeout" => self.connect_timeout = Some(time()?),
@@ -614,7 +618,7 @@ impl Options {
                     || !bu_http::token(key)
                     || text.iter().any(|b| b.is_ascii_control() && *b != b'\t')
                 {
-                    return Err(wrong("header", "."));
+                    return Err(tr!("%s: %s: Invalid header %s.\n", "wget", label, quoted()));
                 } else {
                     self.headers.push((key.to_vec(), text.to_vec()));
                 }
@@ -654,7 +658,7 @@ impl Options {
             "method" => {
                 let verb = raw.to_ascii_uppercase();
                 if !verb.is_empty() && !bu_http::token(&verb) {
-                    return Err(wrong("value", "."));
+                    return Err(tr!("%s: %s: Invalid value %s.\n", "wget", label, quoted()));
                 }
                 self.method = Some(verb).filter(|verb| !verb.is_empty())
             }
@@ -687,7 +691,7 @@ impl Options {
                     b"ipv4" => Family::First4,
                     b"ipv6" => Family::First6,
                     b"none" => Family::Any,
-                    _ => return Err(wrong("value", ".")),
+                    _ => return Err(tr!("%s: %s: Invalid value %s.\n", "wget", label, quoted())),
                 };
                 // -4 and -6 are stronger, wherever they stand.
                 if self.families == (false, false) {
@@ -699,11 +703,11 @@ impl Options {
             "privatekeytype" => self.security.key.1 = der()?,
             "progress" => match self.progress.read(&value.to_string_lossy()) {
                 Ok(()) => {}
-                Err(Some(part)) => bu_sys::eprintln!(
-                    "Invalid dot style specification {}; leaving unchanged.",
-                    bu_quote::locale(part)
-                ),
-                Err(None) => return Err(wrong("progress type", ".")),
+                Err(Some(part)) => {
+                    let part = bu_quote::locale(part);
+                    bu_sys::eprintln!("{}", tr!("Invalid dot style specification %s; leaving unchanged.", part));
+                },
+                Err(None) => return Err(tr!("%s: %s: Invalid progress type %s.\n", "wget", label, quoted())),
             },
             "protocoldirectories" => self.scheme_directory = on()?,
             "proxypassword" => self.proxy_password = given(value),
@@ -719,7 +723,7 @@ impl Options {
                 self.perl = match raw {
                     b"posix" => false,
                     b"pcre" => true,
-                    _ => return Err(wrong("value", ".")),
+                    _ => return Err(tr!("%s: %s: Invalid value %s.\n", "wget", label, quoted())),
                 }
             }
             "reject" => list(raw, &mut self.reject),
@@ -729,13 +733,17 @@ impl Options {
             "removelisting" => self.keep_listing = !on()?,
             "reportspeed" => {
                 if raw != b"bits" {
-                    return Err(wrong("value", "."));
+                    return Err(tr!("%s: %s: Invalid value %s.\n", "wget", label, quoted()));
                 }
                 self.progress.bits = true
             }
             "restrictfilenames" => self.names.read(raw).map_err(|()| {
-                let kinds = "[unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii]";
-                wrong("restriction", &format!(",\n    use {kinds}."))
+                tr!(
+                    "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n",
+                    "wget",
+                    label,
+                    quoted()
+                )
             })?,
             "retrsymlinks" => self.keep_symlinks = !on()?,
             "retryconnrefused" => self.retry_refused = on()?,
@@ -748,7 +756,7 @@ impl Options {
             "savecookies" => self.save_cookies = given(value),
             "saveheaders" => self.save_headers = on()?,
             "secureprotocol" => {
-                self.security.protocol = Protocol::read(raw).ok_or_else(|| wrong("value", "."))?
+                self.security.protocol = Protocol::read(raw).ok_or_else(|| tr!("%s: %s: Invalid value %s.\n", "wget", label, quoted()))?
             }
             "serverresponse" => self.show = on()?,
             "showprogress" => self.progress.show = Some(on()?),
@@ -786,7 +794,7 @@ impl Options {
                 if raw.is_empty() {
                     self.warc.headers.clear();
                 } else if !raw.contains(&b':') || raw.iter().any(u8::is_ascii_control) {
-                    return Err(wrong("WARC header", "."));
+                    return Err(tr!("%s: %s: Invalid WARC header %s.\n", "wget", label, quoted()));
                 } else {
                     self.warc.headers.push(raw.to_vec());
                 }
@@ -815,19 +823,19 @@ impl Options {
                 continue;
             }
             let Some((name, value)) = assignment(line) else {
-                wrong += &format!("wget: Syntax error in {place} at line {at}.\n");
+                wrong += &tr!("%s: Syntax error in %s at line %d.\n", "wget", place, at);
                 continue;
             };
             let shown = String::from_utf8_lossy(name);
             let Some(setting) = setting(name) else {
                 let name = bu_quote::locale(&*shown);
-                wrong += &format!("wget: Unknown command {name} in {place} at line {at}.\n");
+                wrong += &tr!("%s: Unknown command %s in %s at line %d.\n", "wget", name, place, at);
                 continue;
             };
             let value = OsStr::from_bytes(value).to_owned();
-            if let Err(error) = self.set(setting, value) {
-                let place = format!("wget: Error in {place} at line {at}.\n");
-                wrong += &format!("wget: {shown}: {error}\n{place}");
+            if let Err(error) = self.set(&shown, setting, value) {
+                wrong += &error;
+                wrong += &tr!("%s: Error in %s at line %d.\n", "wget", place, at);
             }
         }
         if wrong.is_empty() {
@@ -847,19 +855,15 @@ impl Options {
             return self.read_settings(name).map_err(|text| {
                 let name = name.to_string_lossy();
                 let text = text.unwrap_or_default();
-                Stop(format!("{text}Exiting due to error in {name}\n"), 2)
+                Stop(text + &tr!("Exiting due to error in %s\n", name), 2)
             });
         }
         let name = match std::env::var_os("WGETRC").filter(|name| !name.is_empty()) {
             Some(name) => {
                 if let Err(e) = std::fs::metadata(&name) {
                     return Err(Stop(
-                        format!(
-                            "wget: WGETRC points to {}, which couldn't be accessed because of \
-                             error: {}.\n",
-                            name.to_string_lossy(),
-                            bu_inet::reason(&e)
-                        ),
+                        tr!("%s: WGETRC points to %s, which couldn't be accessed because of \
+                             error: %s.\n", "wget", name.to_string_lossy(), bu_diag::file_error(&e)),
                         1,
                     ));
                 }
@@ -907,39 +911,37 @@ impl Options {
         let post = self.post_data.is_some() || self.post_file.is_some();
         let body = self.body_data.is_some() || self.body_file.is_some();
         let single = self.single && self.input.is_none() && !self.walks();
-        let usage = |text: &str| format!("{text}\n{USAGE}");
+        let usage = |text: &str| text.to_owned() + &usage_line();
         [
             (
                 self.quiet && self.verbose,
-                usage("Can't be verbose and quiet at the same time."),
+                usage(&tr!("Can't be verbose and quiet at the same time.\n")),
             ),
             (
                 (self.convert || self.convert_name) && self.output.is_some() && !single,
-                usage(
+                usage(&tr!(
                     "Cannot specify both -k or --convert-file-only and -O if multiple URLs \
                      are given, or in combination\nwith -p or -r. See the manual for \
-                     details.\n",
-                ),
+                     details.\n\n"
+                )),
             ),
             (
                 self.post_data.is_some() && self.post_file.is_some(),
-                "You cannot specify both --post-data and --post-file.\n".into(),
+                tr!("You cannot specify both --post-data and --post-file.\n").into(),
             ),
             (
                 post && self.method.is_some(),
-                "You cannot use --post-data or --post-file along with --method. \
-                 --method expects data through --body-data and --body-file options\n"
-                    .into(),
+                tr!("You cannot use --post-data or --post-file along with --method. \
+                 --method expects data through --body-data and --body-file options\n").into(),
             ),
             (
                 body && self.method.is_none(),
-                "You must specify a method through --method=HTTPMethod to use with \
-                 --body-data or --body-file.\n"
-                    .into(),
+                tr!("You must specify a method through --method=HTTPMethod to use with \
+                 --body-data or --body-file.\n").into(),
             ),
             (
                 self.body_data.is_some() && self.body_file.is_some(),
-                "You cannot specify both --body-data and --body-file.\n".into(),
+                tr!("You cannot specify both --body-data and --body-file.\n").into(),
             ),
         ]
         .into_iter()
@@ -956,8 +958,8 @@ impl Options {
                 Ok(body) => Some(body),
                 Err(e) => {
                     let name = bu_quote::locale(name);
-                    let reason = bu_inet::reason(&e);
-                    self.note(format_args!("BODY data file {name} missing: {reason}\n"));
+                    let reason = bu_diag::file_error(&e);
+                    self.note(tr!("BODY data file %s missing: %s\n", name, reason));
                     return Err(told(3));
                 }
             },
@@ -1032,9 +1034,9 @@ impl Options {
                 }
                 if attached.is_some() && (off || matches!(kind, Fixed(_))) {
                     let no = if off { "no-" } else { "" };
-                    return Err(usage(
-                        format!("option '--{no}{name}' doesn't allow an argument"),
-                        2,
+                    return Err(misused(
+                        "%s: option '%s%s' doesn't allow an argument",
+                        &[b"--", format!("{no}{name}").as_bytes()],
                     ));
                 }
                 let value = match (kind, attached) {
@@ -1044,7 +1046,7 @@ impl Options {
                     (Flag, None) => "1".into(),
                     (Maybe, None) => "1".into(),
                     (Value, None) => args.pop_front().ok_or_else(|| {
-                        usage(format!("option '--{name}' requires an argument"), 2)
+                        misused("%s: option '%s%s' requires an argument", &[b"--", name.as_bytes()])
                     })?,
                 };
                 // --no-verbose turns --verbose off, and --no-parent is one of its own.
@@ -1061,14 +1063,14 @@ impl Options {
                     if letter == b'n' {
                         // What follows are the letters of -nc, -nv, and so on.
                         if letters.is_empty() {
-                            return Err(usage("option requires an argument -- 'n'".into(), 2));
+                            return Err(misused("%s: option requires an argument -- '%c'", &[b"n"]));
                         }
                         for letter in std::mem::take(&mut letters) {
                             let own = [b'n', *letter];
                             let entry = TABLE.iter().find(|entry| entry.1.as_bytes() == own);
                             let Some((_, _, Fixed(value), setting)) = entry else {
                                 let shown = char::from(*letter);
-                                return Err(usage(format!("illegal option -- `-n{shown}'"), 1));
+                                return Err(usage(tr!("%s: illegal option -- `-n%c'\n", "wget", shown), 1));
                             };
                             words.push(("no".into(), *setting, value.into()));
                         }
@@ -1076,13 +1078,13 @@ impl Options {
                     }
                     let entry = TABLE.iter().find(|entry| entry.1.as_bytes() == [letter]);
                     let Some((name, _, kind, setting)) = entry else {
-                        return Err(usage(format!("invalid option -- '{shown}'"), 2));
+                        return Err(misused("%s: invalid option -- '%c'", &[shown.to_string().as_bytes()]));
                     };
                     let value = match kind {
                         Fixed(value) => value.into(),
                         Flag | Maybe => "1".into(),
                         Value if letters.is_empty() => args.pop_front().ok_or_else(|| {
-                            usage(format!("option requires an argument -- '{shown}'"), 2)
+                            misused("%s: option requires an argument -- '%c'", &[shown.to_string().as_bytes()])
                         })?,
                         Value => OsStr::from_bytes(std::mem::take(&mut letters)).to_owned(),
                     };
@@ -1098,7 +1100,7 @@ impl Options {
         }
         for (_, setting, _) in &words {
             let text = match *setting {
-                "help" => HELP.to_owned(),
+                "help" => bu_messages::help(HELP).into_owned(),
                 "version" => bu_diag::version_line("wget", env!("CARGO_PKG_VERSION")) + "\n",
                 _ => continue,
             };
@@ -1113,23 +1115,23 @@ impl Options {
                 opt.execute(&value)?;
                 continue;
             }
-            opt.told(&format!("--{name}"), setting, &value);
-            opt.set(setting, value)
-                .map_err(|error| Stop(format!("wget: --{name}: {error}\n"), 2))?;
+            let label = format!("--{name}");
+            opt.told(&label, setting, &value);
+            opt.set(&label, setting, value).map_err(|error| Stop(error, 2))?;
         }
         if opt.ask_program.as_ref().is_some_and(|name| name.is_empty()) {
             opt.ask_program = ["WGET_ASKPASS", "SSH_ASKPASS"]
                 .iter()
                 .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()));
             if opt.ask_program.is_none() {
-                let text = "use-askpass requires a string or either environment variable \
-                            WGET_ASKPASS or SSH_ASKPASS to be set.\n";
+                let text = tr!("use-askpass requires a string or either environment variable \
+                            WGET_ASKPASS or SSH_ASKPASS to be set.\n");
                 return Err(Stop(text.into(), 2));
             }
         }
         opt.clash()?;
         if urls.is_empty() && opt.input.is_none() {
-            return Err(usage("missing URL".into(), 1));
+            return Err(usage(tr!("%s: missing URL\n", "wget"), 1));
         }
         opt.single = urls.len() == 1;
         opt.prepare()?;
@@ -1138,52 +1140,54 @@ impl Options {
     /// Options that do not go together, in the order in which the original
     /// looks at them, before it asks for a URL.
     fn clash(&mut self) -> std::result::Result<(), Stop> {
-        let stop = |text: &str| Err(Stop(format!("{text}\n{USAGE}"), 1));
+        let stop = |text: &str| Err(Stop(text.to_owned() + &usage_line(), 1));
         let converts = [
             (self.convert, "--convert-links"),
             (self.convert_name, "--convert-file-only"),
         ];
         let converts = converts.iter().find(|(given, _)| *given);
         if let Some((_, way)) = converts.filter(|_| self.no_clobber) {
-            bu_sys::eprintln!(
-                "Both --no-clobber and {way} were specified, only {way} will be used."
-            );
+            bu_sys::eprintln!("{}", match *way {
+                "--convert-links" => {
+                    tr!("Both --no-clobber and --convert-links were specified, only --convert-links will be used.")
+                }
+                _ => tr!(
+                    "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+                ),
+            });
             self.no_clobber = false;
         }
         if self.no_clobber && self.timestamp {
-            return stop("Can't timestamp and not clobber old files at the same time.");
+            return stop(&tr!("Can't timestamp and not clobber old files at the same time.\n"));
         }
         if self.families == (true, true) {
-            return stop("Cannot specify both --inet4-only and --inet6-only.");
+            return stop(&tr!("Cannot specify both --inet4-only and --inet6-only.\n"));
         }
         if self.warc.file.is_some() {
             // These would leave a reply out of the archive, or a part of it.
-            const LEAD: &str = "WARC output does not work with";
             if std::mem::take(&mut self.no_clobber) {
-                bu_sys::eprintln!("{LEAD} --no-clobber, --no-clobber will be disabled.");
+                bu_sys::eprintln!("{}", tr!("WARC output does not work with --no-clobber, --no-clobber will be disabled."));
             }
             if std::mem::take(&mut self.timestamp) {
-                bu_sys::eprintln!("{LEAD} timestamping, timestamping will be disabled.");
+                bu_sys::eprintln!("{}", tr!("WARC output does not work with timestamping, timestamping will be disabled."));
             }
             if self.spider {
-                return Err(Stop(format!("{LEAD} --spider.\n"), 1));
+                return Err(Stop(tr!("WARC output does not work with --spider.\n").into(), 1));
             }
             if std::mem::take(&mut self.resume) | self.start.take().is_some() {
-                bu_sys::eprintln!("{LEAD} --continue or --start-pos, they will be disabled.");
+                bu_sys::eprintln!("{}", tr!("WARC output does not work with --continue or --start-pos, they will be disabled."));
             }
         }
         if self.ask_password {
             if self.password.is_some() {
-                return stop("Cannot specify both --ask-password and --password.");
+                return stop(&tr!("Cannot specify both --ask-password and --password.\n"));
             }
             if [&self.user, &self.http_user, &self.ftp_user]
                 .iter()
                 .all(|user| user.is_none())
             {
-                bu_sys::eprintln!(
-                    "WARNING: No username set with --ask-password. \
-                     This is usually not what you want."
-                );
+                bu_sys::eprintln!("{}", tr!("WARNING: No username set with --ask-password. \
+                     This is usually not what you want."));
             }
         }
         Ok(())
@@ -1194,12 +1198,11 @@ impl Options {
         let found = parts.and_then(|(name, value)| Some((name, setting(name)?, value)));
         let Some((name, setting, value)) = found else {
             let line = bu_quote::locale(line);
-            return Err(Stop(format!("wget: Invalid --execute command {line}\n"), 2));
+            return Err(Stop(tr!("%s: Invalid --execute command %s\n", "wget", line), 2));
         };
         let (name, value) = (String::from_utf8_lossy(name), OsStr::from_bytes(value));
         self.told(&name, setting, value);
-        self.set(setting, value.to_owned())
-            .map_err(|error| Stop(format!("wget: {name}: {error}\n"), 2))
+        self.set(&name, setting, value.to_owned()).map_err(|error| Stop(error, 2))
     }
     /// After -d the options say what they set, and never a password.
     fn told(&self, name: &str, setting: &str, value: &OsStr) {
@@ -1221,16 +1224,12 @@ impl Options {
             return;
         }
         if self.walks() {
-            self.note(format_args!(
-                "WARNING: combining -O with -r or -p will mean that all downloaded content\n\
-                 will be placed in the single file you specified.\n\n"
-            ));
+            self.note(tr!("WARNING: combining -O with -r or -p will mean that all downloaded content\n\
+                 will be placed in the single file you specified.\n\n"));
         }
         if self.timestamp {
-            self.note(format_args!(
-                "WARNING: timestamping does nothing in combination with -O. See the manual\n\
-                 for details.\n\n"
-            ));
+            self.note(tr!("WARNING: timestamping does nothing in combination with -O. See the manual\n\
+                 for details.\n\n"));
             self.timestamp = false;
         }
     }
@@ -1244,15 +1243,13 @@ impl Options {
                 let pattern = spider::Pattern::new(text.as_bytes(), self.perl);
                 *regex = Some(pattern.map_err(|error| {
                     let text = bu_quote::locale(text);
-                    Stop(format!("Invalid regular expression {text}, {error}\n"), 1)
+                    Stop(tr!("Invalid regular expression %s, %s\n", text, error), 1)
                 })?);
             }
         }
         if self.start.is_some() && self.resume {
-            self.note(format_args!(
-                "Specifying both --start-pos and --continue is not recommended; --continue \
-                 will be disabled.\n"
-            ));
+            self.note(tr!("Specifying both --start-pos and --continue is not recommended; --continue \
+                 will be disabled.\n"));
             self.resume = false;
         }
         if self.no_iri {

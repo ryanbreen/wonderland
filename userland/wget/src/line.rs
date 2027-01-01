@@ -98,9 +98,7 @@ fn known(opt: &Options, pin: &[u8], key: &[u8]) -> bool {
         let size = hash.len() / 4 * 3 - hash.iter().rev().take_while(|b| **b == b'=').count();
         if hash.len() % 4 == 0 && size != 32 {
             let hash = bu_quote::locale(OsStr::from_bytes(hash));
-            opt.say(format_args!(
-                "Skipping key with wrong size ({size}/32): {hash}\n"
-            ));
+            opt.say(tr!("Skipping key with wrong size (%d/32): %s\n", size, hash));
         }
         pin::matches(one, key)
     })
@@ -114,9 +112,9 @@ pub(super) fn passed(error: &io::Error) -> bool {
 /// for reads and for connections.
 pub(super) fn reason(error: &io::Error) -> String {
     if passed(error) {
-        "Connection timed out".into()
+        bu_messages::system("Connection timed out").into_owned()
     } else {
-        bu_inet::reason(error)
+        bu_diag::file_error(error)
     }
 }
 
@@ -145,7 +143,7 @@ impl Security {
         if let Some(name) = &self.directory {
             if !name.is_empty() && std::fs::read_dir(name).is_err() {
                 let name = name.to_string_lossy();
-                opt.note(format_args!("ERROR: Cannot open directory {name}.\n"));
+                opt.note(tr!("ERROR: Cannot open directory %s.\n", name));
             }
             roots = Some(Authorities::directory(Path::new(name)));
         }
@@ -155,14 +153,12 @@ impl Security {
             match text.ok().and_then(|text| Authorities::issuers(&text)) {
                 Some(more) => {
                     let name = name.to_string_lossy();
-                    opt.say(format_args!("Loaded CA certificate '{name}'\n"));
+                    opt.say(tr!("Loaded CA certificate '%s'\n", name));
                     roots.get_or_insert_default().join(more)
                 }
                 None => {
                     let name = name.to_string_lossy();
-                    opt.note(format_args!(
-                        "ERROR: Failed to open cert {name}: ({code}).\n"
-                    ));
+                    opt.note(tr!("ERROR: Failed to open cert %s: (%d).\n", name, code));
                 }
             }
         }
@@ -176,29 +172,26 @@ impl Security {
             return Ok(None);
         };
         let (secret, secret_der) = key.unwrap_or_else(|| (chain.clone(), chain_der));
-        let failed = |what: &str, name: &OsString| {
-            format!("cannot use the {what} in {}", bu_quote::locale(name))
-        };
-        let read = |what: &str, name: &OsString, der: bool| {
+        type Failed = fn(&OsString) -> String;
+        let no_certificate: Failed = |name| tr!("cannot use the certificate in %s", bu_quote::locale(name));
+        let no_key: Failed = |name| tr!("cannot use the private key in %s", bu_quote::locale(name));
+        let read = |failed: Failed, name: &OsString, der: bool| {
             let data = std::fs::read(name).ok();
             // A DER file starts with the tag of a sequence.
             let data = data.filter(|data| (data.first() == Some(&48)) == der);
-            data.ok_or_else(|| failed(what, name))
+            data.ok_or_else(|| failed(name))
         };
-        let certificates = read("certificate", &chain, chain_der)?;
-        let private = read("private key", &secret, secret_der)?;
+        let certificates = read(no_certificate, &chain, chain_der)?;
+        let private = read(no_key, &secret, secret_der)?;
         let own = Identity::read(&certificates, &private);
         if own.as_ref().is_ok_and(Identity::weak) {
-            return Err(failed("certificate", &chain));
+            return Err(no_certificate(&chain));
         }
         own.map(Some).map_err(|error| match error {
-            IdentityError::Certificate => failed("certificate", &chain),
-            IdentityError::Key => failed("private key", &secret),
-            IdentityError::Encrypted => format!(
-                "the private key in {} has a password",
-                bu_quote::locale(&secret)
-            ),
-            IdentityError::Mismatch => "the private key belongs to another certificate".into(),
+            IdentityError::Certificate => no_certificate(&chain),
+            IdentityError::Key => no_key(&secret),
+            IdentityError::Encrypted => tr!("the private key in %s has a password", bu_quote::locale(&secret)),
+            IdentityError::Mismatch => tr!("the private key belongs to another certificate").into(),
         })
     }
     /// Read the authorities and --crl-file, before the first connection that
@@ -212,13 +205,11 @@ impl Security {
         let text = std::fs::read(name);
         let code = if text.is_ok() { -34 } else { -64 };
         let Some(lists) = text.ok().and_then(|text| Revocations::read(&text)) else {
-            opt.note(format_args!(
-                "ERROR: Failed to load CRL file '{shown}': ({code})\n\
-                 Disabling SSL due to encountered errors.\n"
-            ));
+            opt.note(tr!("ERROR: Failed to load CRL file '%s': (%d)\n\
+                 Disabling SSL due to encountered errors.\n", shown, code));
             return Err(told(1));
         };
-        opt.say(format_args!("Loaded CRL file '{shown}'\n"));
+        opt.say(tr!("Loaded CRL file '%s'\n", shown));
         let _ = self.lists.set(lists);
         Ok(())
     }
@@ -233,7 +224,7 @@ impl Security {
         let end = |text: String, code: u8| {
             opt.note(format_args!("{text}\n"));
             if !way.ftp {
-                opt.note(format_args!("Unable to establish SSL connection.\n"));
+                opt.note(tr!("Unable to establish SSL connection.\n"));
             }
             told(code)
         };
@@ -243,21 +234,21 @@ impl Security {
             Protocol::Old(version) => version,
             Protocol::Newest => Version::Tls13,
             Protocol::Never => {
-                let text = "GnuTLS: No or insufficient priorities were set.";
-                return Err(end(text.into(), 4));
+                let text = tr!("No or insufficient priorities were set.");
+                return Err(end(tr!("GnuTLS: %s", text), 4));
             }
         };
         self.ready(opt)?;
         let ciphers = self.ciphers.as_ref();
         let priority = ciphers.map(|text| priority::read(text.as_bytes()));
-        let refuse = |text: &str| end(format!("GnuTLS: {text}"), 4);
+        let refuse = |text: &str| end(tr!("GnuTLS: %s", text), 4);
         let priority = priority.transpose().map_err(|refusal| {
-            refuse(match refusal {
+            refuse(&match refusal {
                 Refusal::Strict => {
-                    return fail(&"--ciphers wants a check that is not supported", 5);
+                    return fail(&tr!("--ciphers wants a check that is not supported"), 5);
                 }
-                Refusal::Invalid => "The request is invalid.",
-                Refusal::Empty => "No or insufficient priorities were set.",
+                Refusal::Invalid => tr!("The request is invalid."),
+                Refusal::Empty => tr!("No or insufficient priorities were set."),
             })
         })?;
         // A string takes the place of --secure-protocol, whose PFS is one too.
@@ -309,23 +300,21 @@ impl Security {
                     told(5)
                 }
                 // What --ciphers demands, in the words of GNU wget.
-                Some(Fault::Outside) => refuse("An algorithm that is not enabled was negotiated."),
+                Some(Fault::Outside) => refuse(&tr!("An algorithm that is not enabled was negotiated.")),
                 Some(Fault::Extended) => {
-                    refuse("One of the involved algorithms has insufficient security level.")
+                    refuse(&tr!("One of the involved algorithms has insufficient security level."))
                 }
                 Some(Fault::Alert(code)) => {
                     let name = alert(code);
-                    opt.note(format_args!(
-                        "GnuTLS: A TLS fatal alert has been received.\n"
-                    ));
-                    refuse(&format!("received alert [{code}]: {name}"))
+                    opt.note(tr!("GnuTLS: A TLS fatal alert has been received.\n"));
+                    refuse(&tr!("received alert [%d]: %s", code, name))
                 }
                 Some(Fault::Version) => {
-                    refuse("A packet with illegal or unsupported version was received.")
+                    refuse(&tr!("A packet with illegal or unsupported version was received."))
                 }
-                Some(Fault::Foreign) => refuse("An unexpected TLS packet was received."),
+                Some(Fault::Foreign) => refuse(&tr!("An unexpected TLS packet was received.")),
                 _ if error.kind() == io::ErrorKind::UnexpectedEof => {
-                    refuse("The TLS connection was non-properly terminated.")
+                    refuse(&tr!("The TLS connection was non-properly terminated."))
                 }
                 _ => fail(&reason(&error), 4),
             }
@@ -339,9 +328,7 @@ impl Security {
         self.warn(opt, host, doubt.get());
         let pinned = self.pin.as_ref();
         if pinned.is_some_and(|pin| !known(opt, pin.as_bytes(), &client.public_key())) {
-            opt.note(format_args!(
-                "The public key does not match pinned public key!\n"
-            ));
+            opt.note(tr!("The public key does not match pinned public key!\n"));
             return Err(told(5));
         }
         if doubt.get().any() && !self.insecure {
@@ -353,71 +340,68 @@ impl Security {
     /// Say all that is wrong with a certificate.
     fn warn(&self, opt: &Options, host: &[u8], doubts: Doubts) {
         let host = bu_quote::locale(OsStr::from_bytes(host));
-        let level = if self.insecure { "WARNING" } else { "ERROR" };
-        let say = |text| opt.note(format_args!("{level}: The certificate of {host} {text}.\n"));
+        let level = if self.insecure { tr!("WARNING") } else { tr!("ERROR") };
         if doubts.path.or(doubts.date).is_some() {
-            say("is not trusted");
+            opt.note(tr!("%s: The certificate of %s is not trusted.\n", level, host));
         }
         match doubts.path {
-            Some(23) => say("has been revoked"),
-            Some(_) => say("doesn't have a known issuer"),
+            Some(23) => opt.note(tr!("%s: The certificate of %s has been revoked.\n", level, host)),
+            Some(_) => opt.note(tr!("%s: The certificate of %s doesn't have a known issuer.\n", level, host)),
             None => {}
         }
         match doubts.date {
             Some(9) => {
-                say("is not yet activated");
-                opt.note(format_args!("The certificate has not yet been activated\n"));
+                opt.note(tr!("%s: The certificate of %s is not yet activated.\n", level, host));
+                opt.note(tr!("The certificate has not yet been activated\n"));
             }
             Some(_) => {
-                say("has expired");
-                opt.note(format_args!("The certificate has expired\n"));
+                opt.note(tr!("%s: The certificate of %s has expired.\n", level, host));
+                opt.note(tr!("The certificate has expired\n"));
             }
             None => {}
         }
         if doubts.name {
-            opt.note(format_args!(
-                "The certificate's owner does not match hostname {host}\n"
-            ));
+            opt.note(tr!("The certificate's owner does not match hostname %s\n", host));
         }
     }
 }
 
 /// An alert of TLS (RFC 8446 section 6) in the words of GNU wget.
-fn alert(code: u8) -> &'static str {
+fn alert(code: u8) -> Cow<'static, str> {
     match code {
-        0 => "Close notify",
-        10 => "Unexpected message",
-        20 => "Bad record MAC",
-        21 => "Decryption failed",
-        22 => "Record overflow",
-        30 => "Decompression failed",
-        40 => "Handshake failed",
-        41 => "No certificate (SSL 3.0)",
-        42 => "Certificate is bad",
-        43 => "Certificate is not supported",
-        44 => "Certificate was revoked",
-        45 => "Certificate is expired",
-        46 => "Unknown certificate",
-        47 => "Illegal parameter",
-        48 => "CA is unknown",
-        49 => "Access was denied",
-        50 => "Decode error",
-        51 => "Decrypt error",
-        60 => "Export restriction",
-        70 => "Error in protocol version",
-        71 => "Insufficient security",
-        80 => "Internal error",
-        86 => "Inappropriate fallback",
-        90 => "User canceled",
-        100 => "No renegotiation is allowed",
-        109 => "An extension was expected but was not seen",
-        110 => "An unsupported extension was sent",
-        111 => "Could not retrieve the specified certificate",
-        112 => "The server name sent was not recognized",
-        115 => "The SRP/PSK username is missing or not known",
-        116 => "Certificate is required",
-        120 => "No supported application protocol could be negotiated",
-        _ => "(unknown)",
+        0 => tr!("Close notify"),
+        10 => tr!("Unexpected message"),
+        20 => tr!("Bad record MAC"),
+        21 => tr!("Decryption failed"),
+        22 => tr!("Record overflow"),
+        30 => tr!("Decompression failed"),
+        40 => tr!("Handshake failed"),
+        41 => tr!("No certificate (SSL 3.0)"),
+        42 => tr!("Certificate is bad"),
+        43 => tr!("Certificate is not supported"),
+        44 => tr!("Certificate was revoked"),
+        45 => tr!("Certificate is expired"),
+        46 => tr!("Unknown certificate"),
+        47 => tr!("Illegal parameter"),
+        48 => tr!("CA is unknown"),
+        49 => tr!("Access was denied"),
+        50 => tr!("Decode error"),
+        51 => tr!("Decrypt error"),
+        60 => tr!("Export restriction"),
+        70 => tr!("Error in protocol version"),
+        71 => tr!("Insufficient security"),
+        80 => tr!("Internal error"),
+        86 => tr!("Inappropriate fallback"),
+        90 => tr!("User canceled"),
+        100 => tr!("No renegotiation is allowed"),
+        109 => tr!("An extension was expected but was not seen"),
+        110 => tr!("An unsupported extension was sent"),
+        111 => tr!("Could not retrieve the specified certificate"),
+        112 => tr!("The server name sent was not recognized"),
+        115 => tr!("The SRP/PSK username is missing or not known"),
+        116 => tr!("Certificate is required"),
+        120 => tr!("No supported application protocol could be negotiated"),
+        _ => tr!("(unknown)"),
     }
 }
 
@@ -467,7 +451,7 @@ pub(super) fn connect(
     }
     let same = from.iter().find(|own| own.is_ipv4() == to.is_ipv4());
     let own = same
-        .ok_or_else(|| io::Error::new(Unsupported, "Address family not supported by protocol"))?;
+        .ok_or_else(|| io::Error::new(Unsupported, bu_messages::system("Address family not supported by protocol")))?;
     let socket = socket::create(to, socket::Kind::Stream)?;
     socket::set_local(socket.as_fd(), *own)?;
     socket::set_remote(socket.as_fd(), to, limit)?;
@@ -491,7 +475,7 @@ impl Options {
                 let shown = String::from_utf8_lossy(host);
                 let named = !numeric(host);
                 if named {
-                    self.say(format_args!("Resolving {shown} ({shown})... "));
+                    self.say(tr!("Resolving %s... ", format_args!("{shown} ({shown})")));
                 }
                 let limit = self.name_timeout.filter(|time| !time.is_zero());
                 let found = match limit.filter(|_| named) {
@@ -507,10 +491,8 @@ impl Options {
                 };
                 let failed = |text: &str| {
                     let shown = bu_quote::locale(&*shown);
-                    self.say(format_args!("failed: {text}.\n"));
-                    self.note(format_args!(
-                        "wget: unable to resolve host address {shown}\n"
-                    ));
+                    self.say(tr!("failed: %s.\n", text));
+                    self.note(tr!("%s: unable to resolve host address %s\n", "wget", shown));
                     if self.retry_host {
                         retry(4)
                     } else {
@@ -519,11 +501,11 @@ impl Options {
                 };
                 let found = match found {
                     Ok(found) => pick(self.family, found),
-                    Err(e) if passed(&e) => return Err(failed("Connection timed out")),
-                    Err(e) => return Err(failed(bu_inet::lookup_reason(&e))),
+                    Err(e) if passed(&e) => return Err(failed(&bu_messages::system("Connection timed out"))),
+                    Err(e) => return Err(failed(&bu_messages::system(bu_inet::lookup_reason(&e)))),
                 };
                 if found.is_empty() {
-                    return Err(failed("No IPv4/IPv6 addresses for host"));
+                    return Err(failed(&tr!("No IPv4/IPv6 addresses for host")));
                 }
                 if named {
                     let shown = found.iter().take(3).map(|address| address.ip().to_string());
@@ -558,9 +540,7 @@ impl Options {
         let found = pick(self.family, found);
         if name.is_empty() || found.is_empty() {
             let name = bu_quote::locale(name);
-            self.note(format_args!(
-                "wget: unable to resolve bind address {name}\n"
-            ));
+            self.note(tr!("%s: unable to resolve bind address %s\n", "wget", name));
             return Err(told(4));
         }
         Ok(self.net.own.get_or_init(|| found))
@@ -576,22 +556,20 @@ impl Options {
             let port = address.port();
             if numeric(host) {
                 let host = bracketed(host);
-                self.say(format_args!("Connecting to {host}:{port}... "));
+                self.say(tr!("Connecting to %s:%d... ", host, port));
             } else {
                 let (host, ip) = (String::from_utf8_lossy(host), address.ip());
-                self.say(format_args!(
-                    "Connecting to {host} ({host})|{ip}|:{port}... "
-                ));
+                self.say(tr!("Connecting to %s|%s|:%d... ", format_args!("{host} ({host})"), ip, port));
             }
         };
         let (limit, read) = self.limits();
         let mut last = None;
         let mut fail = |e: io::Error| {
-            self.note(format_args!("failed: {}.\n", reason(&e)));
+            self.note(tr!("failed: %s.\n", reason(&e)));
             last = Some(e.kind());
         };
         let done = |stream: TcpStream, address| {
-            self.say(format_args!("connected.\n"));
+            self.say(tr!("connected.\n"));
             stream.set_read_timeout(read)?;
             stream.set_write_timeout(read)?;
             Ok((stream, address))
@@ -605,7 +583,7 @@ impl Options {
         loop {
             if let Some(address) = rest.next() {
                 if open.take().is_some() {
-                    self.say(format_args!("no answer yet.\n"));
+                    self.say(tr!("no answer yet.\n"));
                 }
                 start(address);
                 let alone = waiting.is_empty() && rest.peek().is_none();
@@ -634,7 +612,7 @@ impl Options {
                 waiting.retain(|other| *other != address);
                 if open != Some(address) {
                     if open.take().is_some() {
-                        self.say(format_args!("no answer yet.\n"));
+                        self.say(tr!("no answer yet.\n"));
                     }
                     start(address);
                 }
@@ -706,13 +684,13 @@ impl Options {
         };
         let text = text.as_bytes();
         let parsed =
-            web::address(text, self).map_err(|text| format!("Error parsing proxy URL {text}"));
+            web::address(text, self).map_err(|(url, why)| tr!("Error parsing proxy URL %s: %s.\n", url, why));
         let parsed = parsed.and_then(|proxy| match proxy.scheme {
             Scheme::Http => Ok(proxy),
-            _ => Err(format!("Error in proxy URL {}: Must be HTTP", masked(text))),
+            _ => Err(tr!("Error in proxy URL %s: Must be HTTP.\n", masked(text))),
         });
         parsed.map(Some).map_err(|error| {
-            self.note(format_args!("{error}.\n"));
+            self.note(error);
             told(8)
         })
     }
@@ -780,10 +758,7 @@ impl Line {
         }
         if let Some(line) = kept {
             let host = bracketed(&line.host);
-            opt.say(format_args!(
-                "Reusing existing connection to {host}:{}.\n",
-                line.port
-            ));
+            opt.say(tr!("Reusing existing connection to %s:%d.\n", host, line.port));
             return Ok(line);
         }
         if secure {
@@ -831,8 +806,8 @@ fn pass(tcp: &mut TcpStream, url: &Url, proxy: &Url, opt: &Options) -> Result<()
         Ok(reply) => String::from_utf8_lossy(&reply.reason).into_owned(),
         Err(e) => reason(&e),
     };
-    opt.note(format_args!("Proxy tunneling failed: {text}"));
-    opt.note(format_args!("Unable to establish SSL connection.\n"));
+    opt.note(tr!("Proxy tunneling failed: %s", text));
+    opt.note(tr!("Unable to establish SSL connection.\n"));
     opt.say(format_args!("\n"));
     Err(told(4))
 }
@@ -994,14 +969,11 @@ pub(super) fn send<'a>(
     }
     let sent = request.send(line.input.get_mut(), body);
     if let Err(e) = sent {
-        opt.note(format_args!(
-            "Failed writing HTTP request: {}.\n",
-            reason(&e)
-        ));
+        opt.note(tr!("Failed writing HTTP request: %s.\n", reason(&e)));
         return Err(retry(4));
     }
     let what = if proxy.is_some() { "Proxy" } else { "HTTP" };
-    opt.say(format_args!("{what} request sent, awaiting response... "));
+    opt.say(tr!("%s request sent, awaiting response... ", what));
     let peer = line.tcp.peer_addr().ok().filter(|_| proxy.is_none());
     let peer = peer.map(|peer| peer.ip());
     let mut place = url.clone();
@@ -1015,12 +987,12 @@ pub(super) fn send<'a>(
     }
     let start = match line.input.fill_buf() {
         Ok([]) => {
-            opt.note(format_args!("No data received.\n"));
+            opt.note(tr!("No data received.\n"));
             return Err(retry(4));
         }
         // In TLS 1.3 a server can refuse a certificate this late.
         Err(e) => {
-            opt.note(format_args!("Read error ({}) in headers.\n", reason(&e)));
+            opt.note(tr!("Read error (%s) in headers.\n", reason(&e)));
             return Err(retry(4));
         }
         Ok(start) => start,
@@ -1056,19 +1028,16 @@ pub(super) fn send<'a>(
         Ok(reply) => reply,
         Err(e) if e.kind() == InvalidData && !raw.is_empty() => {
             // Another try would bring the same.
-            opt.note(format_args!("Malformed header.\n"));
+            opt.note(tr!("Malformed header.\n"));
             return Err(told(7));
         }
         Err(e) if e.kind() == InvalidData => {
             opt.say(format_args!("-1\n"));
-            opt.note(format_args!(
-                "{} ERROR -1: Malformed status line.\n",
-                clock()
-            ));
+            opt.note(tr!("%s ERROR %d: %s.\n", clock(), -1, tr!("Malformed status line")));
             return Err(retry(4));
         }
         Err(e) => {
-            opt.note(format_args!("Read error ({}) in headers.\n", reason(&e)));
+            opt.note(tr!("Read error (%s) in headers.\n", reason(&e)));
             return Err(retry(4));
         }
     };

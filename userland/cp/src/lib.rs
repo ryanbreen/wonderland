@@ -5,7 +5,7 @@ use bu_copy::{
     Xattr,
 };
 use bu_diag::{file_error, Diagnostics};
-use bu_messages::tr;
+use bu_messages::{tr, words};
 use bu_opt::{Arg, Spec};
 use bu_sys::signal;
 use std::io::BufRead;
@@ -334,9 +334,9 @@ fn help(name: &str) -> String {
   --strip-trailing-slashes  Trim source names\n"
     };
     let purpose = match name {
-        "cp" => "Copy files to DEST, or use -t DIRECTORY before the sources.",
-        "install" => "Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources.",
-        _ => "Rename or move files to DEST, or use -t DIRECTORY before the sources.",
+        "cp" => words!("Copy files to DEST, or use -t DIRECTORY before the sources."),
+        "install" => words!("Copy files to DEST and set their attributes, or use -t DIRECTORY before the sources."),
+        _ => words!("Rename or move files to DEST, or use -t DIRECTORY before the sources."),
     };
     format!(
         "Usage: {name} [OPTION]... SOURCE... DEST

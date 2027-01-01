@@ -106,6 +106,8 @@ macro_rules! trn {
 
 /// A plural, for the forms after the first, and its count.
 type Many<'a> = Option<(&'a str, u64)>;
+/// Whether a translation has the parts of its message. The next catalog can have one that does.
+type Fits<'a> = &'a dyn Fn(&str) -> bool;
 
 struct Loaded {
     catalog: Catalog,
@@ -185,7 +187,7 @@ impl Speaker {
     }
 
     /// The translation of a message, as a template in the character set of the locale.
-    fn translate(&mut self, domains: &[&str], message: &str, many: Many) -> Option<String> {
+    fn translate(&mut self, domains: &[&str], message: &str, many: Many, fits: Fits) -> Option<String> {
         for at in 0..self.languages.len() {
             let language = self.languages[at].clone();
             let encoded = |speaker: &Self, text: String| Some(speaker.charset.encode(&text)?.into_owned());
@@ -196,7 +198,7 @@ impl Speaker {
                     let line = || Some(loaded.look(&format!("{message}\n"), many)?.trim_end_matches('\n').to_owned());
                     loaded.look(message, many).or_else(line)
                 });
-                let text = found.and_then(|text| encoded(self, text));
+                let text = found.filter(|text| fits(text)).and_then(|text| encoded(self, text));
                 if text.is_some() {
                     return text;
                 }
@@ -206,7 +208,7 @@ impl Speaker {
             for folder in 0..self.folders.len() {
                 let path = self.folders[folder].join(&file);
                 let Some(loaded) = self.load(path) else { continue };
-                let found = loaded.look(message, many);
+                let found = loaded.look(message, many).filter(|text| fits(text));
                 let text = found.and_then(|text| encoded(self, text));
                 if text.is_some() {
                     return text;
@@ -243,14 +245,14 @@ fn speaker() -> Option<&'static Mutex<Speaker>> {
     SPEAKER.get_or_init(|| Speaker::new().map(Mutex::new)).as_ref()
 }
 
-fn look(domains: &[&str], message: &str, many: Many) -> Option<String> {
-    speaker()?.lock().ok()?.translate(domains, message, many)
+fn look(domains: &[&str], message: &str, many: Many, fits: Fits) -> Option<String> {
+    speaker()?.lock().ok()?.translate(domains, message, many, fits)
 }
 
 /// The same for a message of this program, if it has the parts of that one.
 fn template(message: &str, many: Many) -> Option<String> {
-    let text = look(DOMAINS.get()?, message, many)?;
-    fits(many.map_or(message, |(many, _)| many), &text, many.is_some()).then_some(text)
+    let whole = many.map_or(message, |(many, _)| many);
+    look(DOMAINS.get()?, message, many, &|text| fits(whole, text, many.is_some()))
 }
 
 /// A message without parts. `tr!` calls it.
@@ -263,7 +265,7 @@ pub fn plain(message: &'static str) -> Cow<'static, str> {
 
 /// The translation of a message that is no template, if there is one.
 pub fn known(message: &str) -> Option<String> {
-    look(DOMAINS.get()?, message, None)
+    look(DOMAINS.get()?, message, None, &|_| true)
 }
 
 /// A message with parts. `tr!` calls it.
@@ -306,7 +308,7 @@ pub fn known_or(message: &str) -> Cow<'_, str> {
 
 /// Words of the system, such as "No such file or directory". They are in the catalog of its C library.
 pub fn system(words: &str) -> Cow<'_, str> {
-    look(LIBRARY, words, None).map_or(words.into(), Cow::Owned)
+    look(LIBRARY, words, None, &|_| true).map_or(words.into(), Cow::Owned)
 }
 
 /// What the C library says of an option. Its messages begin with the name of the program, as in
@@ -314,16 +316,17 @@ pub fn system(words: &str) -> Cow<'_, str> {
 /// the result lacks the name, which is not among `parts`.
 pub fn library(message: &str, parts: &[&[u8]]) -> Vec<u8> {
     const NAME: &str = "%s: ";
-    let found = look(LIBRARY, message, None).filter(|text| text.starts_with(NAME) && fits(message, text, false));
     // Parts with numbers would count the name.
-    let text = found.as_deref().filter(|text| !text.contains('$')).unwrap_or(message);
+    let is_fit = |text: &str| text.starts_with(NAME) && !text.contains('$') && fits(message, text, false);
+    let found = look(LIBRARY, message, None, &is_fit);
+    let text = found.as_deref().unwrap_or(message);
     fill_bytes(text.strip_prefix(NAME).unwrap_or(text), parts)
 }
 
 /// The text of --help. The original has other words, so only our catalogs are asked.
 pub fn help(text: &str) -> Cow<'_, str> {
     match speaker().and_then(|speaker| speaker.lock().ok()) {
-        Some(mut speaker) => help::translated(text, |part| speaker.translate(&[], part, None)).into(),
+        Some(mut speaker) => help::translated(text, |part| speaker.translate(&[], part, None, &|_| true)).into(),
         None => text.into(),
     }
 }

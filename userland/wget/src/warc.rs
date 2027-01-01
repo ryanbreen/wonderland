@@ -173,9 +173,7 @@ struct State {
 fn load(opt: &Options, name: &OsStr) -> Option<Known> {
     let Ok(text) = std::fs::read(name) else {
         let name = bu_quote::locale(name);
-        opt.note(format_args!(
-            "Could not read CDX file {name} for deduplication.\n"
-        ));
+        opt.note(tr!("Could not read CDX file %s for deduplication.\n", name));
         return None;
     };
     let mut known = Known::new();
@@ -187,19 +185,17 @@ fn load(opt: &Options, name: &OsStr) -> Option<Known> {
         columns.iter().position(|own| *own == letter)
     };
     let mut missing = false;
-    let mut column = |letter: &str, what: &str| {
+    let mut column = |letter: &str, lacks: Cow<'static, str>| {
         let found = column(letter.as_bytes());
         if found.is_none() {
             missing = true;
-            opt.note(format_args!(
-                "CDX file does not list {what}. (Missing column '{letter}'.)\n"
-            ));
+            opt.note(lacks);
         }
         found.unwrap_or(0)
     };
-    let url = column("a", "original urls");
-    let digest = column("k", "checksums");
-    let id = column("u", "record ids");
+    let url = column("a", tr!("CDX file does not list original urls. (Missing column 'a'.)\n"));
+    let digest = column("k", tr!("CDX file does not list checksums. (Missing column 'k'.)\n"));
+    let id = column("u", tr!("CDX file does not list record ids. (Missing column 'u'.)\n"));
     if missing {
         return Some(known);
     }
@@ -212,8 +208,8 @@ fn load(opt: &Options, name: &OsStr) -> Option<Known> {
         }
     }
     let count = known.len();
-    let end = if count == 1 { "" } else { "s" };
-    opt.say(format_args!("Loaded {count} record{end} from CDX.\n\n"));
+    let text = trn!(count, "Loaded %d record from CDX.\n\n", "Loaded %d records from CDX.\n\n", count);
+    opt.say(text);
     Some(known)
 }
 /// Start the archive, if there is to be one. What is wrong is in the log.
@@ -224,18 +220,14 @@ pub(super) fn begin(opt: &mut Options) -> std::result::Result<(), ()> {
     let mut known = Known::new();
     if let Some(name) = &opt.warc.known {
         if opt.warc.undigested {
-            opt.note(format_args!(
-                "Digests are disabled; WARC deduplication will not find duplicate records.\n"
-            ));
+            opt.note(tr!("Digests are disabled; WARC deduplication will not find duplicate records.\n"));
         }
         known = load(opt, name).ok_or(())?;
     }
     if !opt.warc.no_log {
         opt.log.copy = Some(scratch(opt).map_err(|error| {
-            let reason = bu_inet::reason(&error);
-            opt.note(format_args!(
-                "Could not open temporary WARC file: {reason}.\n"
-            ));
+            let reason = bu_diag::file_error(&error);
+            opt.note(tr!("Could not open temporary WARC file: %s.\n", reason));
         })?);
     }
     let mut state = State {
@@ -249,7 +241,7 @@ pub(super) fn begin(opt: &mut Options) -> std::result::Result<(), ()> {
         failed: None,
     };
     state.volume(opt, false).map_err(|_| {
-        opt.note(format_args!("Could not open WARC file.\n"));
+        opt.note(tr!("Could not open WARC file.\n"));
     })?;
     if opt.warc.index {
         let mut name = start;
@@ -260,7 +252,7 @@ pub(super) fn begin(opt: &mut Options) -> std::result::Result<(), ()> {
         };
         let file: Result<File> = File::create(name).and_then(head);
         state.index = Some(file.map_err(|_| {
-            opt.note(format_args!("Could not open CDX file for output.\n"));
+            opt.note(tr!("Could not open CDX file for output.\n"));
         })?);
     }
     opt.archive = Some(Archive(RefCell::new(state)));
@@ -293,9 +285,9 @@ impl State {
         }
         path.push(if opt.warc.plain { ".warc" } else { ".warc.gz" });
         let shown = bu_quote::locale(&path);
-        opt.say(format_args!("Opening WARC file {shown}.\n\n"));
+        opt.say(tr!("Opening WARC file %s.\n\n", shown));
         self.file = Some(File::create(&path).inspect_err(|_| {
-            opt.note(format_args!("Error opening WARC file {shown}.\n"));
+            opt.note(tr!("Error opening WARC file %s.\n", shown));
         })?);
         self.size = 0;
         self.id = name()?;
@@ -308,7 +300,7 @@ impl State {
              robots: {robots}\r\n\
              wget-arguments: ",
             web::OWN,
-            std::env::consts::OS,
+            std::env::consts::OS
         )
         .into_bytes();
         block.extend([&opt.warc.arguments[..], b"\r\n"].concat());
@@ -431,9 +423,7 @@ impl State {
             self.known.get(&key).cloned()
         });
         if found.is_some() {
-            opt.say(format_args!(
-                "Found exact match in CDX file. Saving revisit record to WARC.\n"
-            ));
+            opt.say(tr!("Found exact match in CDX file. Saving revisit record to WARC.\n"));
         }
         self.room(opt)?;
         let id = name()?;
@@ -603,8 +593,8 @@ impl Archive {
         let state = self.0.borrow();
         if let Some(error) = &state.failed {
             let name = bu_quote::locale(&state.path);
-            let reason = bu_inet::reason(error);
-            opt.note(format_args!("Cannot write to {name} ({reason}).\n"));
+            let reason = bu_diag::file_error(error);
+            opt.note(tr!("Cannot write to %s (%s).\n", name, reason));
         }
         state.failed.is_none()
     }

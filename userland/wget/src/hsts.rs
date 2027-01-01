@@ -100,11 +100,9 @@ impl Options {
                 None => {
                     known.off = true;
                     let name = name.display();
-                    self.note(format_args!(
-                        "Will not apply HSTS. The HSTS database must be a regular and \
+                    self.note(tr!("Will not apply HSTS. The HSTS database must be a regular and \
                          non-world-writable file.\n\
-                         ERROR: could not open HSTS store at '{name}'. HSTS will be disabled.\n"
-                    ));
+                         ERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n", name));
                 }
             }
         }
@@ -188,8 +186,8 @@ impl Options {
             // The original has no word for a directory that is missing either.
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
-                let (name, reason) = (bu_quote::locale(name), bu_inet::reason(&e));
-                self.note(format_args!("Cannot write to {name} ({reason}).\n"));
+                let (name, reason) = (bu_quote::locale(name), bu_diag::file_error(&e));
+                self.note(tr!("Cannot write to %s (%s).\n", name, reason));
             }
             Ok(()) => {}
         }

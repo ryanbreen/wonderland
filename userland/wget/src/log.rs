@@ -8,7 +8,7 @@ use bu_sys::{
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
-    fmt::Arguments,
+    fmt::Display,
     io::IsTerminal,
     os::fd::AsFd,
 };
@@ -81,13 +81,13 @@ impl Log {
             return;
         }
         // Nobody may be there to read this.
-        let say = |text: String| io::stderr().lock().write_all(text.as_bytes());
+        let say = |text: String| io::stderr().lock().write_all(&bu_sys::carried(text.as_bytes()));
         if away {
-            let reason = signal.map_or(String::new(), |name| format!("{name} received.\n"));
+            let reason = signal.map_or(String::new(), |name| tr!("%s received.\n", name));
             let _ = say(format!("\n{reason}"));
         }
         let refuge = self.refuge.get_or_init(|| {
-            let refused = |e| say(format!("{e}, so the log stays here.\n"));
+            let refused = |e| say(tr!("%s, so the log stays here.\n", e));
             numbered().map_err(refused).ok()
         });
         let Some((_, name)) = refuge else {
@@ -95,13 +95,14 @@ impl Log {
         };
         if away {
             let name = bu_quote::locale(OsStr::new(name));
-            let _ = say(format!("Redirecting output to {name}.\n"));
+            let _ = say(tr!("Redirecting output to %s.\n", name));
         }
         if self.terminal {
             let _ = self.put(self.recent.borrow().as_bytes());
         }
     }
     fn put(&self, text: &[u8]) -> io::Result<()> {
+        let text = &bu_sys::carried(text)[..];
         let refuge = || Some(&self.refuge.get()?.as_ref()?.0);
         let away = self.away.get().then(refuge).flatten();
         match self.file.as_ref().or(away) {
@@ -141,7 +142,7 @@ fn numbered() -> io::Result<(File, String)> {
                 name = format!("wget-log.{index}");
             }
             Err(e) => {
-                let reason = bu_inet::reason(&e);
+                let reason = bu_diag::file_error(&e);
                 return Err(io::Error::new(e.kind(), format!("{name}: {reason}")));
             }
         }
@@ -173,7 +174,7 @@ pub(super) fn harmless(text: &str) -> String {
 impl Options {
     /// Every message ends up here, and what a server has in it cannot move the
     /// cursor or rewrite the screen.
-    pub fn always(&self, text: Arguments<'_>) {
+    pub fn always(&self, text: impl Display) {
         self.draw(&harmless(&text.to_string()))
     }
     /// The same for a bar, which rewrites its own row. A reader of the log that
@@ -183,7 +184,7 @@ impl Options {
             return;
         }
         if let Some(mut copy) = self.log.copy.as_ref() {
-            let _ = copy.write_all(text.as_bytes());
+            let _ = copy.write_all(&bu_sys::carried(text.as_bytes()));
         }
         if !self.quiet {
             self.log.settle();
@@ -198,25 +199,25 @@ impl Options {
         }
     }
     /// What only a run without -q and -nv says.
-    pub fn say(&self, text: Arguments<'_>) {
+    pub fn say(&self, text: impl Display) {
         if !self.quiet && !self.terse {
             self.always(text)
         }
     }
     /// What only -q hides.
-    pub fn note(&self, text: Arguments<'_>) {
+    pub fn note(&self, text: impl Display) {
         if !self.quiet {
             self.always(text)
         }
     }
     /// What -d adds, also to -q.
-    pub fn trace(&self, text: Arguments<'_>) {
+    pub fn trace(&self, text: impl Display) {
         if self.debug {
             self.always(text)
         }
     }
     /// What -nv says in place of the rest.
-    pub fn brief(&self, text: Arguments<'_>) {
+    pub fn brief(&self, text: impl Display) {
         if !self.quiet && self.terse {
             self.always(text)
         }
@@ -228,14 +229,14 @@ impl Options {
     pub fn patterns(&self, url: &Url) {
         let pattern = url.path().iter().any(|b| b"*[]".contains(b));
         if pattern && !self.no_glob && !url.scheme.is_ftp() {
-            self.say(format_args!("Warning: wildcards not supported in HTTP.\n"));
+            self.say(tr!("Warning: wildcards not supported in HTTP.\n"));
         }
     }
     /// The first line about a request.
     pub fn head(&self, url: &Url, tries: u64) {
         let turn = match tries {
             0 | 1 => String::new(),
-            _ => format!("(try:{tries:2})  "),
+            _ => tr!("(try:%2d)", format_args!("{tries:2}")) + "  ",
         };
         self.say(format_args!("--{}--  {turn}{}\n", clock(), show(url)));
     }
@@ -263,7 +264,7 @@ impl Options {
                 .truncate(!append)
                 .open(&name)
                 .map_err(|e| {
-                    let reason = bu_inet::reason(&e);
+                    let reason = bu_diag::file_error(&e);
                     io::Error::new(e.kind(), format!("{}: {reason}", name.to_string_lossy()))
                 })?
         });
