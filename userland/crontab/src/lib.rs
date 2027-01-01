@@ -47,6 +47,7 @@ impl From<Refusal> for io::Error {
     }
 }
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
@@ -130,8 +131,7 @@ fn allowed(uid: u32, name: &OsStr) -> io::Result<()> {
     Ok(())
 }
 /// What an installed set-user-ID or set-group-ID bit grants. The user's own files
-/// and the editor never see it.
-#[derive(Clone, Copy)]
+/// and the editor never see it. There is one record, so that what is given up is gone for all.
 struct Rights {
     uid: u32,
     gid: u32,
@@ -152,7 +152,7 @@ impl Rights {
             group: (gid != egid).then_some(egid),
         })
     }
-    fn change(self, root: Option<u32>, group: Option<u32>) -> io::Result<()> {
+    fn change(&self, root: Option<u32>, group: Option<u32>) -> io::Result<()> {
         use bu_sys::process::{setresgid, setresuid};
         // Root's ID changes the group's, so it is taken first and given up last.
         let raise = root == Some(0);
@@ -168,19 +168,27 @@ impl Rights {
         Ok(())
     }
     /// Act as the caller, and keep the way back.
-    fn lower(self) -> io::Result<()> {
+    fn lower(&self) -> io::Result<()> {
         self.change(self.root.then_some(self.uid), self.group.map(|_| self.gid))?;
         self.check(self.uid, self.gid)
     }
-    fn raise(self) -> io::Result<()> {
+    fn raise(&self) -> io::Result<()> {
         self.change(self.root.then_some(0), self.group)
     }
-    /// Act as the caller from now on.
-    fn give_up(self) -> io::Result<()> {
+    /// Before a table changes: no signal ends this in the middle, which would leave a part of one
+    /// behind, and in the installed spool no limit of the caller's does either.
+    fn settle(&self) -> io::Result<()> {
+        if self.root {
+            bu_sys::process::setresuid(0, 0, 0)?;
+            bu_sys::rights::raise_limits();
+        }
+        bu_sys::rights::all_signals().block().map(drop)
+    }
+    /// Act as the caller from now on. The record has no rights after that.
+    fn give_up(&mut self) -> io::Result<()> {
         use bu_sys::process::{setresgid, setresuid};
         if self.root {
-            // Refused when it was given up before. The two calls below decide.
-            let _ = setresuid(self.uid, 0, 0);
+            setresuid(self.uid, 0, 0)?;
         }
         if self.group.is_some() {
             setresgid(self.gid, self.gid, self.gid)?;
@@ -188,9 +196,10 @@ impl Rights {
         if self.root {
             setresuid(self.uid, self.uid, self.uid)?;
         }
+        (self.root, self.group) = (false, None);
         self.check(self.uid, self.gid)
     }
-    fn check(self, uid: u32, gid: u32) -> io::Result<()> {
+    fn check(&self, uid: u32, gid: u32) -> io::Result<()> {
         if bu_sys::user_ids() != (uid, uid) || bu_sys::effective_gid() != gid {
             return Err(denied());
         }
@@ -339,9 +348,9 @@ fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Edited>
     result
 }
 fn run(p: Parsed<'_>) -> io::Result<u8> {
-    let rights = Rights::held()?;
+    let mut rights = Rights::held()?;
     let mut saved = None;
-    let result = manage(p, rights, &mut saved);
+    let result = manage(p, &mut rights, &mut saved);
     if let Some(path) = saved {
         // Never access the caller's temporary tree with the spool identity.
         rights.give_up()?;
@@ -380,7 +389,7 @@ fn body(data: &[u8]) -> &[u8] {
     }
     rest
 }
-fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Result<Done> {
+fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io::Result<Done> {
     let uid = rights.uid;
     let mut mode = "install";
     let mut scratch = None;
@@ -458,6 +467,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
                     return Ok(Done::Yes);
                 }
             }
+            rights.settle()?;
             fs::remove_file(&path).map_err(missing)?;
             return Ok(Done::Yes);
         }
@@ -516,6 +526,7 @@ fn manage(p: Parsed<'_>, rights: Rights, saved: &mut Option<PathBuf>) -> io::Res
     if elevate {
         rights.raise()?
     }
+    rights.settle()?;
     publish(&path, &data, owner)?;
     Ok(Done::Yes)
 }
