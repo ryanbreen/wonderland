@@ -1425,14 +1425,13 @@ impl Connection {
         } else if let Some(tried) = self.tried.as_mut().filter(|own| now >= own.again) {
             (tried.due, tried.again) = (true, now + wait);
         }
-        let mut lost = false;
         for level in [Level::Initial, Level::Handshake, Level::Application] {
             if self.space(level).late.is_some_and(|time| now >= time) {
                 self.losses(now, level);
-                lost = true;
             }
         }
-        let stays = lost || self.is_held();
+        // Who looks at this late finds that both times have passed.
+        let stays = self.is_held();
         let Some((time, level)) = self.patience().filter(|_| !stays) else {
             return;
         };
