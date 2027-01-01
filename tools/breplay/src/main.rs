@@ -275,7 +275,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("less", "search-in-running-pipe") => names.extend(["seq", "sleep"]),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
         ("wget", "site-askpass") => names.push("echo"),
-        ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),
+        ("vi", "filter-lines" | "lisp-reindent") | ("ex", "filter") => names.push("tr"),
         ("vi", "jobs-split") => names.push("printf"),
         ("vi", id) if id.starts_with("jobs-") || id.starts_with("terminals-") => names.extend(["cat", "sleep"]),
         // What stands for sendmail prints the message.
@@ -349,7 +349,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
             && (case.argv.iter().any(|a| a.as_bytes().starts_with(b"sh ")) || case.env.contains_key("RSYNC_CONNECT_PROG"))
         || matches!(
             (program, case.id.as_str()),
-            ("vi", "filter-lines")
+            ("vi", "filter-lines" | "lisp-reindent")
                 | ("ex", "filter" | "list-edits" | "name-changes" | "shell-names")
                 | ("ex", "binary-reload" | "filter-empty" | "filter-nothing")
                 | ("nano", "speller" | "speller-own" | "linter" | "linter-modified" | "linter-quiet")
