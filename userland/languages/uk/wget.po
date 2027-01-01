@@ -1,0 +1,1352 @@
+# Ukrainian messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: uk\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Password for user %s: "
+msgstr "Пароль користувача %s: "
+
+msgid "Password: "
+msgstr "Пароль: "
+
+msgid "Username for '%s%s': "
+msgstr "Ім'я користувача для «%s%s»: "
+
+msgid "Password for '%s%s@%s': "
+msgstr "Пароль для «%s%s@%s»: "
+
+msgid "Error spawning %s: %d"
+msgstr "Помилка запуску %s: %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "Помилка читання відповіді команди \"%s %s\": %s"
+
+msgid "Converting links in %s... "
+msgstr "Перетворення посилань у %s... "
+
+msgid "nothing to do.\n"
+msgstr "робити нічого.\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "Помилка у відповіді сервера. Закриття.\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "Сервер не хоче неявних з'єднань FTPS.\n"
+
+msgid "Logging in as %s ... "
+msgstr "Вхід як %s ... "
+
+msgid "The server refuses login.\n"
+msgstr "Сервер відмовляє у вході.\n"
+
+msgid "Login incorrect.\n"
+msgstr "Неправильні дані для входу.\n"
+
+msgid "Logged in!\n"
+msgstr "Вхід виконано!\n"
+
+msgid "done.    "
+msgstr "готово.    "
+
+msgid "done.\n"
+msgstr "готово.\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "Невідомий тип «%c», керівне з'єднання закривається.\n"
+
+msgid "done.  "
+msgstr "готово.  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "Сеанс SSL відновлюється у з'єднанні даних.\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "Сервер не підтримує AUTH TLS. Повернення до FTP.\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "Сервер не підтримує AUTH TLS.\n"
+
+msgid " done.\n"
+msgstr " готово.\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "Сервер не прийняв команду «PBSZ 0».\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "Сервер не прийняв команду «PROT %c».\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "Помилка у відповіді сервера, керівне з'єднання закривається.\n"
+
+msgid "Control connection closed.\n"
+msgstr "Керівне з'єднання закрито.\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s: неправильний аргумент FTP\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "Помилка запису, керівне з'єднання закривається.\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> CWD не потрібна.\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD зайва.\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "Немає каталогу %s.\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "Неправильний PORT.\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "Не вдається почати передачу %s.\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "Незрозуміла відповідь на %s.\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "немає з'єднання з %s, порт %d: %s\n"
+
+msgid "(try:%2d)"
+msgstr "(спроба:%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "З'єднання TLS завершилося неправильно."
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - З'єднання даних: %s; "
+
+msgid "Data transfer aborted.\n"
+msgstr "Передачу даних перервано.\n"
+
+msgid "Removed %s.\n"
+msgstr "Вилучено: %s.\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s: список занадто довгий\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "Невідомий вид списку, спроба розбору як для Unix.\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "Немає файлу або каталогу %s.\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - записано у стандартне виведення [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - %s збережено [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "Покажчик у HTML записано в %s [%s].\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s: сервер видає список файлів у невідомому вигляді\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "Ніщо не підходить під шаблон %s.\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "Каталог %s пропущено.\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s: невідомий або непідтримуваний тип файлу.\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "Без заходу в %s: він виключений або не включений.\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "Відкинуто %s (неправильний запис).\n"
+
+msgid "Rejecting %s.\n"
+msgstr "Відкинуто %s.\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s виключено або не включено регулярним виразом.\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "Файл %s уже є; не завантажується.\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "Файл на сервері не новіший за місцевий файл %s -- не завантажується.\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "Файл на сервері новіший за місцевий файл %s -- завантажується.\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "Розміри не збігаються (місцевий %s) -- завантажується.\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "Не вдалося задати права доступу %s.\n"
+
+msgid "Removing %s.\n"
+msgstr "Вилучається %s.\n"
+
+msgid "No such file %s.\n\n"
+msgstr "Немає файлу %s.\n\n"
+
+msgid "done.\n\n"
+msgstr "готово.\n\n"
+
+msgid "No such file %s.\n"
+msgstr "Немає файлу %s.\n"
+
+msgid "File %s exists.\n"
+msgstr "Файл %s існує.\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "Файл уже завантажено.\n"
+
+msgid "done.    \n"
+msgstr "готово.    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nREST не вдалася, завантаження з початку.\n\n"
+
+msgid ", %s remaining"
+msgstr ", лишилося %s"
+
+msgid " (unauthoritative)\n"
+msgstr " (неточно)\n"
+
+msgid "Length: "
+msgstr "Довжина: "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "HSTS не застосовується. База HSTS має бути звичайним файлом, у який можуть писати не всі.\nПОМИЛКА: не вдалося відкрити базу HSTS «%s». HSTS вимикається.\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "Не вдається записати в %s (%s).\n"
+
+msgid "Giving up.\n\n"
+msgstr "Спроби припинено.\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "Нова спроба.\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "у %s знайдено атрибут nofollow. Посилання з цієї сторінки не завантажуються\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "Завантаження robots.txt; на помилки можна не зважати.\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "%s вилучається, бо має бути відкинутий.\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s: Не вдається доповнити неповне посилання %s.\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s: Неправильний URL %s: %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "У %s не знайдено жодного URL.\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "-k або -r можна поєднати з -O, лише якщо виведення йде у звичайний файл."
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "Не вдається відкрити файл кукі %s: %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "Помилка закриття %s: %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "Посилання перетворено; файлів: %d, секунд: %s.\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "Битих посилань не знайдено.\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "Знайдено %d бите посилання.\n\n"
+msgstr[1] "Знайдено %d биті посилання.\n\n"
+msgstr[2] "Знайдено %d битих посилань.\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "ЗАВЕРШЕНО --%s--\nУсього минуло часу: %s\nЗавантажено файлів: %d, %s за %s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "Квоту завантаження %s ПЕРЕВИЩЕНО!\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "Робота триває у тлі, PID %d.\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "Виведення буде записано в %s.\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "Пропущено ключ неправильного розміру (%d/32): %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "ПОМИЛКА: Не вдається відкрити каталог %s.\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "Завантажено сертифікат CA «%s»\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "ПОМИЛКА: Не вдалося відкрити сертифікат %s: (%d).\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "сертифікат у %s використати не можна"
+
+msgid "cannot use the private key in %s"
+msgstr "закритий ключ у %s використати не можна"
+
+msgid "the private key in %s has a password"
+msgstr "закритий ключ у %s захищено паролем"
+
+msgid "the private key belongs to another certificate"
+msgstr "закритий ключ належить до іншого сертифіката"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "ПОМИЛКА: Не вдалося завантажити файл CRL «%s»: (%d)\nSSL вимикається через помилки.\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "Завантажено файл CRL «%s»\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "Не вдається встановити з'єднання SSL.\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "Пріоритети не задано або їх недостатньо."
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS: %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers вимагає перевірки, яка не підтримується"
+
+msgid "The request is invalid."
+msgstr "Запит неправильний."
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "Узгоджено алгоритм, який не ввімкнено."
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "Один з алгоритмів недостатньо надійний."
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS: Отримано фатальне попередження TLS.\n"
+
+msgid "received alert [%d]: %s"
+msgstr "отримано попередження [%d]: %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "Отримано пакет недопустимої або непідтримуваної версії."
+
+msgid "An unexpected TLS packet was received."
+msgstr "Отримано несподіваний пакет TLS."
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "Відкритий ключ не збігається із закріпленим!\n"
+
+msgid "WARNING"
+msgstr "УВАГА"
+
+msgid "ERROR"
+msgstr "ПОМИЛКА"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s: Сертифікат %s не заслуговує довіри.\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s: Сертифікат %s відкликано.\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s: Сертифікат %s має невідомого видавця.\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s: Сертифікат %s ще не діє.\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "Сертифікат ще не діє\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s: Строк дії сертифіката %s минув.\n"
+
+msgid "The certificate has expired\n"
+msgstr "Строк дії сертифіката минув\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "Власник сертифіката не відповідає вузлу %s\n"
+
+msgid "Close notify"
+msgstr "Повідомлення про закриття"
+
+msgid "Unexpected message"
+msgstr "Несподіване повідомлення"
+
+msgid "Bad record MAC"
+msgstr "Неправильний MAC запису"
+
+msgid "Decryption failed"
+msgstr "Не вдалося розшифрувати"
+
+msgid "Record overflow"
+msgstr "Занадто довгий запис"
+
+msgid "Decompression failed"
+msgstr "Не вдалося розпакувати"
+
+msgid "Handshake failed"
+msgstr "Не вдалося узгодження"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "Немає сертифіката (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "Сертифікат поганий"
+
+msgid "Certificate is not supported"
+msgstr "Сертифікат не підтримується"
+
+msgid "Certificate was revoked"
+msgstr "Сертифікат відкликано"
+
+msgid "Certificate is expired"
+msgstr "Строк дії сертифіката минув"
+
+msgid "Unknown certificate"
+msgstr "Невідомий сертифікат"
+
+msgid "Illegal parameter"
+msgstr "Недопустимий параметр"
+
+msgid "CA is unknown"
+msgstr "CA невідомий"
+
+msgid "Access was denied"
+msgstr "Доступ заборонено"
+
+msgid "Decode error"
+msgstr "Помилка декодування"
+
+msgid "Decrypt error"
+msgstr "Помилка розшифрування"
+
+msgid "Export restriction"
+msgstr "Експортне обмеження"
+
+msgid "Error in protocol version"
+msgstr "Помилка версії протоколу"
+
+msgid "Insufficient security"
+msgstr "Недостатня надійність"
+
+msgid "Internal error"
+msgstr "Внутрішня помилка"
+
+msgid "Inappropriate fallback"
+msgstr "Недоречний відкат версії"
+
+msgid "User canceled"
+msgstr "Скасовано користувачем"
+
+msgid "No renegotiation is allowed"
+msgstr "Повторне узгодження не дозволено"
+
+msgid "An extension was expected but was not seen"
+msgstr "Немає очікуваного розширення"
+
+msgid "An unsupported extension was sent"
+msgstr "Надіслано непідтримуване розширення"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "Не вдалося отримати вказаний сертифікат"
+
+msgid "The server name sent was not recognized"
+msgstr "Надіслане ім'я сервера невідоме"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "Імені користувача SRP/PSK немає або воно невідоме"
+
+msgid "Certificate is required"
+msgstr "Потрібен сертифікат"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "Немає спільного прикладного протоколу"
+
+msgid "(unknown)"
+msgstr "(невідомо)"
+
+msgid "Resolving %s... "
+msgstr "Пошук адреси %s... "
+
+msgid "failed: %s.\n"
+msgstr "не вдалося: %s.\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s: не вдається знайти адресу вузла %s\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "Вузол не має адрес IPv4/IPv6"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s: не вдається знайти власну адресу %s\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "З'єднання з %s:%d... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "З'єднання з %s|%s|:%d... "
+
+msgid "connected.\n"
+msgstr "з'єднано.\n"
+
+msgid "no answer yet.\n"
+msgstr "відповіді ще немає.\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "Незрозумілий URL проксі %s: %s.\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "Помилка в URL проксі %s: Має бути HTTP.\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "Повторно використовується з'єднання з %s:%d.\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "Тунель через проксі не вдався: %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "Не вдалося записати запит HTTP: %s.\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "Запит %s надіслано, очікування відповіді... "
+
+msgid "No data received.\n"
+msgstr "Даних не отримано.\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "Помилка читання (%s) у заголовках.\n"
+
+msgid "Malformed header.\n"
+msgstr "Неправильний заголовок.\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s ПОМИЛКА %d: %s.\n"
+
+msgid "Malformed status line"
+msgstr "Неправильний рядок стану"
+
+msgid "%s received.\n"
+msgstr "Отримано %s.\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s, тому журнал лишається тут.\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "Виведення тепер іде в %s.\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "Увага: символи підстановки в HTTP не підтримуються.\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "Цільове ім'я занадто довге (%d), скорочується до %d\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s: %s:%d: невідоме слово \"%s\"\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "Використання: %s [ПАРАМЕТР]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "«%s --help» показує інші параметри.\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s: %s: Неправильне значення %s; вкажіть «on» або «off».\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s: %s: Від'ємний час %s\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s: %s: Неправильний час %s\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s: %s: Неправильна кількість байтів %s\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s: %s: Неправильне число %s.\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s: %s: Неправильне значення %s.\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s: %s: Неправильне кодування %s.\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s: %s: Неправильно: %s; вкажіть «on», «off» або «quiet».\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s: %s: Неправильний заголовок %s.\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "Неправильний стиль крапок %s; лишається попередній."
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s: %s: Неправильний вид індикатора %s.\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s: %s: Неправильне обмеження %s,\n    вкажіть [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s: %s: Неправильний заголовок WARC %s.\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s: Помилка синтаксису в %s, рядок %d.\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s: Невідома команда %s в %s, рядок %d.\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s: Помилка в %s, рядок %d.\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "Вихід через помилку в %s\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s: WGETRC вказує на %s, до якого немає доступу через помилку: %s.\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "Не можна бути водночас докладним і мовчазним.\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "-k і --convert-file-only не можна поєднати з -O, якщо вказано кілька URL, а також\nразом з -p або -r. Подробиці в посібнику.\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "Не можна вказати водночас --post-data і --post-file.\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data і --post-file не можна поєднати з --method. --method чекає дані від --body-data або --body-file\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "Для --body-data або --body-file треба вказати метод: --method=МетодHTTP.\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "Не можна вказати водночас --body-data і --body-file.\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "Немає файлу BODY %s: %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s: недопустимий параметр -- «-n%c»\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass потребує значення або змінної середовища WGET_ASKPASS чи SSH_ASKPASS.\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s: не вказано URL\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "Вказано --no-clobber і --convert-links, діє лише --convert-links."
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "Вказано --no-clobber і --convert-file-only, діє лише --convert-file-only."
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "Не можна водночас порівнювати час і зберігати старі файли.\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "Не можна вказати водночас --inet4-only і --inet6-only.\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "Запис WARC не працює з --no-clobber, --no-clobber вимикається."
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "Запис WARC не працює з порівнянням часу, воно вимикається."
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "Запис WARC не працює з --spider.\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "Запис WARC не працює з --continue і --start-pos, їх вимкнено."
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "Не можна вказати водночас --ask-password і --password.\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "УВАГА: --ask-password без імені користувача. Зазвичай це не те, що треба."
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s: Неправильна команда --execute %s\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "УВАГА: -O разом з -r або -p означає, що все завантажене\nпотрапить в один указаний файл.\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "УВАГА: порівняння часу разом з -O нічого не дає. Подробиці\nв посібнику.\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "Неправильний регулярний вираз %s, %s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "--start-pos разом з --continue не радимо; --continue вимикається.\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "Завантажує файли через HTTP, HTTPS, FTP або FTPS."
+
+msgid "Starting and messages:"
+msgstr "Запуск і повідомлення:"
+
+msgid "go on without the terminal"
+msgstr "продовжувати без термінала"
+
+msgid "take LINE as one of a settings file"
+msgstr "прийняти РЯДОК як рядок файлу налаштувань"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "читати ФАЙЛ замість ~/.wgetrc"
+
+msgid "read no settings file"
+msgstr "не читати файлів налаштувань"
+
+msgid "write messages to FILE"
+msgstr "писати повідомлення у ФАЙЛ"
+
+msgid "add them to the end of FILE"
+msgstr "дописувати їх у кінець ФАЙЛУ"
+
+msgid "also write requests, replies, and decisions"
+msgstr "писати й запити, відповіді та рішення"
+
+msgid "silence progress and diagnostics"
+msgstr "не показувати перебігу й повідомлень"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "писати всі повідомлення, як без -q і -nv"
+
+msgid "print one line for each file"
+msgstr "виводити по одному рядку на файл"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "показувати крапки або смугу (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "показувати перебіг і з -q або -nv"
+
+msgid "give speeds in bits"
+msgstr "подавати швидкість у бітах"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "читати по одному URL в рядку (- це стандартне введення)"
+
+msgid "read the input file as HTML"
+msgstr "читати вхідний файл як HTML"
+
+msgid "start the links of the input file from URL"
+msgstr "рахувати посилання вхідного файлу від URL"
+
+msgid "print the version, or this text"
+msgstr "показати версію або цей текст"
+
+msgid "Files:"
+msgstr "Файли:"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "збирати завантажене у ФАЙЛ (- це стандартне виведення)"
+
+msgid "save files below DIR"
+msgstr "зберігати файли в КАТ"
+
+msgid "resume a partial file"
+msgstr "продовжити неповний файл"
+
+msgid "leave out the first SIZE bytes"
+msgstr "пропустити перші РОЗМІР байтів"
+
+msgid "skip files that exist"
+msgstr "пропускати наявні файли"
+
+msgid "rotate N copies of a file that exists"
+msgstr "тримати N копій наявного файлу"
+
+msgid "remove a file before writing it again"
+msgstr "вилучати файл перед новим записом"
+
+msgid "skip unchanged files"
+msgstr "пропускати незмінені файли"
+
+msgid "compare times by a request of their own"
+msgstr "порівнювати час окремим запитом"
+
+msgid "leave new files with the current time"
+msgstr "лишати новим файлам поточний час"
+
+msgid "make no directories"
+msgstr "не створювати каталогів"
+
+msgid "make them without -r too"
+msgstr "створювати їх і без -r"
+
+msgid "make none for the host"
+msgstr "не створювати каталогу для вузла"
+
+msgid "leave out the first N of the others"
+msgstr "пропустити перші N з решти"
+
+msgid "start them with the name of the protocol"
+msgstr "починати їх з імені протоколу"
+
+msgid "call the page of a directory NAME"
+msgstr "називати сторінку каталогу ІМ'Я"
+
+msgid "end names of pages in .html or .css"
+msgstr "закінчувати імена сторінок на .html або .css"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "обмежити імена: unix, vms, windows, ascii, lowercase, uppercase або nocontrol"
+
+msgid "take the file name that the server gives"
+msgstr "брати ім'я файлу, яке дає сервер"
+
+msgid "take the file name that a redirect ends at"
+msgstr "брати ім'я файлу, до якого веде переспрямування"
+
+msgid "read arguments and name files in this encoding"
+msgstr "читати аргументи й називати файли в цьому кодуванні"
+
+msgid "read links of servers in this encoding"
+msgstr "читати посилання серверів у цьому кодуванні"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "не чіпати імен і посилань поза ASCII"
+
+msgid "note the URL in the attributes of the file"
+msgstr "записувати URL в атрибути файлу"
+
+msgid "Connections:"
+msgstr "З'єднання:"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "пробувати кожен файл N разів (0 або inf: без межі)"
+
+msgid "wait up to TIME before another try"
+msgstr "чекати до ЧАС перед новою спробою"
+
+msgid "try again after those errors too"
+msgstr "пробувати знову й після цих помилок"
+
+msgid "try again after these HTTP statuses"
+msgstr "пробувати знову після цих станів HTTP"
+
+msgid "limit each connection and each read to TIME"
+msgstr "обмежити ЧАСОМ кожне з'єднання і читання"
+
+msgid "limit one of them"
+msgstr "обмежити одне з них"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "чекати між файлами (--random-wait змінює це)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "приймати не більше РОЗМІР байтів за секунду"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "зупинити -r і -i, коли отримано РОЗМІР байтів"
+
+msgid "connect only to IPv4 addresses"
+msgstr "з'єднуватися лише з адресами IPv4"
+
+msgid "connect only to IPv6 addresses"
+msgstr "з'єднуватися лише з адресами IPv6"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "спершу пробувати адреси ВИДУ (IPv4, IPv6 або none)"
+
+msgid "connect from this address of the machine"
+msgstr "з'єднуватися з цієї адреси машини"
+
+msgid "look a name up again for each connection"
+msgstr "шукати ім'я заново для кожного з'єднання"
+
+msgid "ignore the proxies of the environment"
+msgstr "не використовувати проксі із середовища"
+
+msgid "log in to the proxy"
+msgstr "входити на проксі"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "входити на сервери HTTP і FTP як ІМ'Я"
+
+msgid "log in with WORD"
+msgstr "входити з паролем СЛОВО"
+
+msgid "ask for the password"
+msgstr "запитати пароль"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "хай ПРОГРАМА запитає ім'я і пароль"
+
+msgid "leave ~/.netrc alone"
+msgstr "не чіпати ~/.netrc"
+
+msgid "HTTP:"
+msgstr "HTTP:"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "для HTTP вживати ІМ'Я замість --user"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "для HTTP вживати СЛОВО замість --password"
+
+msgid "send the login before the server asks"
+msgstr "надсилати дані входу до запиту сервера"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "надсилати ТЕКСТ як заголовок кожного запиту HTTP"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "називати себе ІМ'Я (--referer=URL називає сторінку)"
+
+msgid "ask caches for a new copy"
+msgstr "просити в кешів нову копію"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "приймати gzip (auto, gzip або none)"
+
+msgid "follow at most N redirects"
+msgstr "іти не більше ніж за N переспрямуваннями"
+
+msgid "open a connection for each request"
+msgstr "відкривати з'єднання для кожного запиту"
+
+msgid "read each file to the end of its connection"
+msgstr "читати кожен файл до кінця його з'єднання"
+
+msgid "show server replies"
+msgstr "показувати відповіді сервера"
+
+msgid "save the header of the reply before the file"
+msgstr "зберігати заголовок відповіді перед файлом"
+
+msgid "save what comes with an error status"
+msgstr "зберігати те, що прийшло з помилкою"
+
+msgid "neither send nor take cookies"
+msgstr "не надсилати й не приймати кукі"
+
+msgid "start with the cookies in FILE"
+msgstr "почати з кукі з ФАЙЛУ"
+
+msgid "write the cookies to FILE at the end"
+msgstr "у кінці записати кукі у ФАЙЛ"
+
+msgid "write those of the session too"
+msgstr "записати й кукі сеансу"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "надсилати ДАНІ методом POST на кожен URL HTTP"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "надсилати замість цього вміст ФАЙЛУ методом POST"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "надсилати ДІЄСЛОВО, з --body-data або --body-file"
+
+msgid "check availability without saving files"
+msgstr "перевіряти доступність, не зберігаючи файлів"
+
+msgid "HTTPS:"
+msgstr "HTTPS:"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "лише ця версія TLS (TLSv1_3 або auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "іти лише за посиланнями з HTTPS"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "вимкнути перевірку справжності TLS (небезпечно)"
+
+msgid "trust the authorities in FILE"
+msgstr "довіряти центрам із ФАЙЛУ"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "довіряти центрам із файлів у КАТ"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "відкидати сертифікати зі списку у ФАЙЛІ"
+
+msgid "show the server the certificate in FILE"
+msgstr "показувати серверу сертифікат із ФАЙЛУ"
+
+msgid "prove it with the key in FILE"
+msgstr "підтверджувати його ключем із ФАЙЛУ"
+
+msgid "PEM or DER"
+msgstr "PEM або DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "приймати лише сервер із цим ключем, файл або sha256//ГЕШ"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "лише шифри з цього рядка GnuTLS"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "забути, які вузли вимагають HTTPS"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "тримати їх у ФАЙЛІ, а не в ~/.wget-hsts"
+
+msgid "FTP:"
+msgstr "FTP:"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "для FTP вживати ІМ'Я замість --user"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "для FTP вживати СЛОВО замість --password"
+
+msgid "let the server open the data connection"
+msgstr "дозволити серверу відкрити з'єднання даних"
+
+msgid "take * and ? in a file name as they are"
+msgstr "розуміти * і ? в імені файлу буквально"
+
+msgid "keep the listings of directories"
+msgstr "зберігати списки каталогів"
+
+msgid "give files the permissions that they have there"
+msgstr "давати файлам ті права, що вони мають там"
+
+msgid "get the files that links lead to"
+msgstr "завантажувати файли, на які ведуть посилання"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "починати з TLS для URL ftps (порт 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "починати новий сеанс TLS для кожного з'єднання даних"
+
+msgid "have TLS for the commands only"
+msgstr "використовувати TLS лише для команд"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "продовжувати без TLS, якщо сервер його не має (небезпечно)"
+
+msgid "Archives:"
+msgstr "Архіви:"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "писати й усе надіслане та отримане в ІМ'Я.warc.gz"
+
+msgid "add TEXT to the record that describes it"
+msgstr "додати ТЕКСТ до описового запису"
+
+msgid "begin another file after SIZE bytes"
+msgstr "починати новий файл після РОЗМІР байтів"
+
+msgid "write an index to NAME.cdx"
+msgstr "записати покажчик в ІМ'Я.cdx"
+
+msgid "store nothing again that the index FILE has"
+msgstr "не зберігати знову того, що є в покажчику ФАЙЛ"
+
+msgid "write NAME.warc without gzip"
+msgstr "писати ІМ'Я.warc без gzip"
+
+msgid "leave out the digests, or the messages"
+msgstr "не писати гешів або повідомлень"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "тримати отримане в КАТ, поки воно не стане повним"
+
+msgid "Recursive downloads:"
+msgstr "Рекурсивне завантаження:"
+
+msgid "follow links to depth five"
+msgstr "іти за посиланнями до глибини п'ять"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "іти за посиланнями до ГЛИБИНА (0 або inf: без межі)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "завантажувати зображення й таблиці стилів сторінки"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "іти вглиб без межі й порівнювати час"
+
+msgid "remove each file once it is read"
+msgstr "вилучати кожен файл після читання"
+
+msgid "make saved pages link to saved files"
+msgstr "спрямовувати збережені сторінки на збережені файли"
+
+msgid "change only the name in a link"
+msgstr "змінювати в посиланні лише ім'я"
+
+msgid "keep converted files as FILE.orig"
+msgstr "лишати перетворені файли як ФАЙЛ.orig"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "зберігати лише файли з цими закінченнями або шаблонами"
+
+msgid "save none with these"
+msgstr "не зберігати файлів із цими"
+
+msgid "take only, or never, URLs that match"
+msgstr "брати лише або ніколи URL, які підходять"
+
+msgid "posix or pcre"
+msgstr "posix або pcre"
+
+msgid "follow links only into these directories"
+msgstr "іти лише в ці каталоги"
+
+msgid "follow none into these"
+msgstr "не йти в ці"
+
+msgid "follow links only to these domains"
+msgstr "іти лише в ці домени"
+
+msgid "follow none to these"
+msgstr "не йти в ці"
+
+msgid "follow links to other hosts"
+msgstr "іти на інші вузли"
+
+msgid "follow relative links only"
+msgstr "іти лише за відносними посиланнями"
+
+msgid "stay under the starting directory"
+msgstr "лишатися нижче початкового каталогу"
+
+msgid "follow links to FTP servers"
+msgstr "іти на сервери FTP"
+
+msgid "take only, or never, links of these elements"
+msgstr "брати лише або ніколи посилання цих елементів"
+
+msgid "compare names without their case"
+msgstr "не розрізняти регістр в іменах"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "закінчувати коментар HTML як у SGML"
+
+msgid "write why links were left out to FILE"
+msgstr "писати у ФАЙЛ, чому посилання пропущено"
+
+msgid "[ skipping %sK ]"
+msgstr "[ пропуск %sK ]"
+
+msgid "    in "
+msgstr "    за "
+
+msgid "    eta %s"
+msgstr "    ще %s"
+
+msgid "not enough memory to follow more links"
+msgstr "не вистачає пам'яті, щоб іти за іншими посиланнями"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "Це ім'я має символьне посилання, і замінює його лише --unlink"
+
+msgid "the file changed between two tries"
+msgstr "файл змінився між двома спробами"
+
+msgid "Not a regular file"
+msgstr "Не звичайний файл"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "Файл має й інші імена, і замінює його лише --unlink"
+
+msgid "local file changed"
+msgstr "місцевий файл змінився"
+
+msgid "This run writes a file of its own there"
+msgstr "Цей запуск пише туди свій файл"
+
+msgid "Skipping symlink %s.\n"
+msgstr "Символьне посилання %s пропущено.\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s: посилання не замінить файлу, який пише цей запуск\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "Правильне символьне посилання %s -> %s уже є\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "Створюється символьне посилання %s -> %s\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "Цей запуск пише у файл з іменем резервної копії"
+
+msgid "partial file changed during transfer"
+msgstr "неповний файл змінився під час передачі"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "Не вдалося прочитати файл CDX %s для пошуку повторів.\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "У файлі CDX немає початкових URL. (Немає стовпця «a».)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "У файлі CDX немає контрольних сум. (Немає стовпця «k».)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "У файлі CDX немає ID записів. (Немає стовпця «u».)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "З CDX завантажено %d запис.\n\n"
+msgstr[1] "З CDX завантажено %d записи.\n\n"
+msgstr[2] "З CDX завантажено %d записів.\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "Геші вимкнено; повторні записи WARC не буде знайдено.\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "Не вдалося відкрити тимчасовий файл WARC: %s.\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "Не вдалося відкрити файл WARC.\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "Не вдалося відкрити файл CDX для запису.\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "Відкривається файл WARC %s.\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "Помилка відкриття файлу WARC %s.\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "Точний збіг у файлі CDX. У WARC зберігається посилання.\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "До «%s» спереду додано http://"
+
+msgid "Unsupported scheme"
+msgstr "Схема не підтримується"
+
+msgid "Scheme missing"
+msgstr "Немає схеми"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "Незакінчена числова адреса IPv6"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "Неправильна числова адреса IPv6"
+
+msgid "Invalid host name"
+msgstr "Неправильне ім'я вузла"
+
+msgid "Bad port number"
+msgstr "Неправильний номер порту"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "Кукі від %s намагалося задати домен %s\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "Вибрана перевірка справжності: %s\n"
+
+msgid "the server refused the login"
+msgstr "сервер відмовив у вході"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "Невідомий спосіб перевірки справжності.\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "Перевірка імені й пароля не вдалася.\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "Файл %s уже є; не завантажується.\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "URL змінено на HTTPS за правилом HSTS\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "Режим павука. Перевіряється, чи є файл на сервері.\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "Файл %s на сервері не змінився. Не завантажується.\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "Адреса: %s%s\n"
+
+msgid "unspecified"
+msgstr "не вказано"
+
+msgid " [following]"
+msgstr " [перехід]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "ПОМИЛКА: Переспрямування (%d) без адреси.\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "Перевищено кількість переспрямувань: %d.\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "Файлу на сервері немає -- бите посилання!!!\n"
+
+msgid "(no description)"
+msgstr "(без опису)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "Файл на сервері є і може містити посилання на інше -- завантажується.\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "Файл на сервері є, але посилань у ньому немає -- не завантажується.\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "Файл на сервері є і може містити інші посилання,\nале рекурсію вимкнено -- не завантажується.\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "Файл на сервері є.\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "Немає заголовка Last-Modified -- позначки часу вимкнено.\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "Файл на сервері новіший, завантажується.\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "Файл на сервері не новіший за місцевий файл %s -- не завантажується.\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    Файл уже завантажено повністю; робити нічого.\n\n"
+
+msgid "ignored"
+msgstr "пропущено"
+
+msgid "invalid partial content length"
+msgstr "неправильна довжина частини вмісту"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "Сервер не врахував заголовок If-Modified-Since для файлу %s.\nМоже допомогти параметр --no-if-modified-since.\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "Неправильний заголовок Last-Modified -- позначку часу пропущено.\n"
+
+msgid "Saving to: %s\n"
+msgstr "Збереження в: %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - З'єднання закрито на байті %s. "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - Помилка читання на байті %s/%s (%s). "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - Помилка читання на байті %s (%s)."
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - Сервер надіслав лише частину, до байта %d/%s. "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - записано у стандартне виведення %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - %s збережено [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "не можна прочитати посилання назад зі спільного вихідного файлу"
+
+msgid "the part is longer than the server said"
+msgstr "частина довша, ніж сказав сервер"

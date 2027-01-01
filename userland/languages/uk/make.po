@@ -1,0 +1,746 @@
+# Ukrainian messages of Wonderland: make.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: uk\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "touch: Archive '%s' does not exist"
+msgstr "touch: Архів «%s» не існує"
+
+msgid "touch: '%s' is not a valid archive"
+msgstr "touch: «%s» не є правильним архівом"
+
+msgid "touch: Member '%s' does not exist in '%s'"
+msgstr "touch: Елемента «%s» немає в «%s»"
+
+msgid "references are nested too deeply"
+msgstr "занадто глибока вкладеність посилань"
+
+msgid "unterminated variable reference"
+msgstr "незакінчене посилання на змінну"
+
+msgid "Recursive variable '%s' references itself (eventually)"
+msgstr "Рекурсивна змінна «%s» посилається (врешті) на саму себе"
+
+msgid "warning: undefined variable '%s'"
+msgstr "увага: змінну «%s» не визначено"
+
+msgid "unterminated call to function '%s': missing '%c'"
+msgstr "незакінчений виклик функції «%s»: немає «%c»"
+
+msgid "insufficient number of arguments (%u) to function '%s'"
+msgstr "недостатньо аргументів (%u) функції «%s»"
+
+msgid "non-numeric first argument to 'intcmp' function"
+msgstr "перший аргумент функції «intcmp» не число"
+
+msgid "non-numeric second argument to 'intcmp' function"
+msgstr "другий аргумент функції «intcmp» не число"
+
+msgid "invalid first argument to 'word' function"
+msgstr "неправильний перший аргумент функції «word»"
+
+msgid "first argument to 'word' function must be greater than 0"
+msgstr "перший аргумент функції «word» має бути більшим за 0"
+
+msgid "invalid first argument to 'wordlist' function"
+msgstr "неправильний перший аргумент функції «wordlist»"
+
+msgid "invalid second argument to 'wordlist' function"
+msgstr "неправильний другий аргумент функції «wordlist»"
+
+msgid "%s: '%s' out of range"
+msgstr "%s: «%s» поза діапазоном"
+
+msgid "file: invalid file operation: %s"
+msgstr "file: неправильна дія з файлом: %s"
+
+msgid "file: missing filename"
+msgstr "file: немає імені файлу"
+
+msgid "file: too many arguments"
+msgstr "file: забагато аргументів"
+
+msgid "open: %s: %s"
+msgstr "відкриття: %s: %s"
+
+msgid "read: %s: %s"
+msgstr "читання: %s: %s"
+
+msgid "write: %s: %s"
+msgstr "запис: %s: %s"
+
+msgid ".  Stop."
+msgstr ".  Стоп."
+
+msgid "%s: empty value"
+msgstr "%s: порожнє значення"
+
+msgid "target is .PHONY"
+msgstr "ціль є .PHONY"
+
+msgid "target does not exist"
+msgstr "ціль не існує"
+
+msgid "unknown reasons"
+msgstr "невідомі причини"
+
+msgid "%s: update target '%s' due to: %s"
+msgstr "%s: оновлення цілі «%s» через: %s"
+
+msgid "Putting child %p (%s) PID %s%s on the chain."
+msgstr "Нащадка %p (%s) PID %s%s додано до ланцюга."
+
+msgid "Live child %p (%s) PID %s %s"
+msgstr "Працює нащадок %p (%s) PID %s %s"
+
+msgid "read jobs pipe"
+msgstr "читання каналу завдань"
+
+msgid " (ignored)"
+msgstr " (пропущено)"
+
+msgid " (core dumped)"
+msgstr " (зроблено дамп пам'яті)"
+
+msgid "%s[%s: %s] Error %d%s%s"
+msgstr "%s[%s: %s] Помилка %d%s%s"
+
+msgid "*** Deleting file '%s'"
+msgstr "*** Вилучення файлу «%s»"
+
+msgid "*** [%s] Deleting file '%s'"
+msgstr "*** [%s] Вилучення файлу «%s»"
+
+msgid "Removing child %p PID %s%s from chain."
+msgstr "Нащадка %p PID %s%s прибрано з ланцюга."
+
+msgid "*** Waiting for unfinished jobs...."
+msgstr "*** Очікування незавершених завдань...."
+
+msgid "Reaping winning child %p PID %s %s"
+msgstr "Завершено успішного нащадка %p PID %s %s"
+
+msgid "Reaping losing child %p PID %s %s"
+msgstr "Завершено невдалого нащадка %p PID %s %s"
+
+msgid "cannot keep the makefile from standard input: %s"
+msgstr "не вдається зберегти makefile зі стандартного введення: %s"
+
+msgid "%s: Entering directory '%s'"
+msgstr "%s: Вхід у каталог «%s»"
+
+msgid "%s: Leaving directory '%s'"
+msgstr "%s: Вихід з каталогу «%s»"
+
+msgid "%s[%u]: Entering directory '%s'"
+msgstr "%s[%u]: Вхід у каталог «%s»"
+
+msgid "%s[%u]: Leaving directory '%s'"
+msgstr "%s[%u]: Вихід з каталогу «%s»"
+
+msgid "cannot catch signals"
+msgstr "не вдається перехоплювати сигнали"
+
+msgid "warning:  Clock skew detected.  Your build may be incomplete."
+msgstr "увага:  Годинники розходяться.  Збірка може бути неповною."
+
+msgid "write error: stdout"
+msgstr "помилка запису: стандартне виведення"
+
+msgid "Makefile from standard input specified twice"
+msgstr "Makefile зі стандартного введення вказано двічі"
+
+msgid "Reading makefile '%s'"
+msgstr "Читання makefile «%s»"
+
+msgid ".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"
+msgstr ".NOTINTERMEDIATE і .SECONDARY несумісні"
+
+msgid "%s cannot be both .NOTINTERMEDIATE and %s"
+msgstr "%s не може бути водночас .NOTINTERMEDIATE і %s"
+
+msgid "warning: -j%d forced in submake: resetting jobserver mode."
+msgstr "увага: -j%d нав'язано у вкладеному make: сервер завдань скинуто."
+
+msgid "warning: jobserver unavailable: using -j1.  Add '+' to parent make rule."
+msgstr "увага: сервер завдань недоступний: використовується -j1.  Додайте «+» до правила зовнішнього make."
+
+msgid "creating jobs pipe"
+msgstr "створення каналу завдань"
+
+msgid "Using jobserver controller %s"
+msgstr "Використовується сервер завдань %s"
+
+msgid "cannot open output sync mutex %s: %s"
+msgstr "не вдається відкрити м'ютекс виведення %s: %s"
+
+msgid "invalid --sync-mutex string '%s'"
+msgstr "неправильний рядок «%s» для --sync-mutex"
+
+msgid "Re-executing[%u]:"
+msgstr "Повторний запуск[%u]:"
+
+msgid ".DEFAULT_GOAL contains more than one target"
+msgstr ".DEFAULT_GOAL містить більше однієї цілі"
+
+msgid "No targets"
+msgstr "Немає цілей"
+
+msgid "No targets specified and no makefile found"
+msgstr "Цілі не вказано, і makefile не знайдено"
+
+msgid "the '-%c' option requires a positive integer argument"
+msgstr "параметр «-%c» потребує цілого додатного числа"
+
+msgid "unknown output-sync type '%s'"
+msgstr "невідомий вид «%s» для output-sync"
+
+msgid "unknown jobserver auth style '%s'"
+msgstr "невідомий стиль «%s» для сервера завдань"
+
+msgid "invalid shuffle mode: %s: '%s'"
+msgstr "неправильний спосіб перемішування: %s: «%s»"
+
+msgid "Invalid value"
+msgstr "Неправильне значення"
+
+msgid "unknown debug level specification '%s'"
+msgstr "невідомий рівень налагодження «%s»"
+
+msgid "empty variable name"
+msgstr "порожнє ім'я змінної"
+
+msgid "%s: unrecognized option '%s%s'"
+msgstr "%s: невідомий параметр «%s%s»"
+
+msgid "%s: option '%s%s' is ambiguous; possibilities:"
+msgstr "%s: параметр «%s%s» неоднозначний; можливі:"
+
+msgid "%s: option '%s%s' doesn't allow an argument"
+msgstr "%s: параметр «%s%s» не приймає аргументу"
+
+msgid "%s: option '%s%s' requires an argument"
+msgstr "%s: параметр «%s%s» потребує аргументу"
+
+msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
+msgstr "Оновлює ЦІЛі за правилами з makefile: GNUmakefile, makefile або Makefile. Без ЦІЛі це перша ціль із makefile."
+
+msgid "What to do:"
+msgstr "Що робити:"
+
+msgid "make every target, whether it is old or not"
+msgstr "збирати кожну ціль, стара вона чи ні"
+
+msgid "print the recipes, and do not run them"
+msgstr "показати рецепти й не виконувати їх"
+
+msgid "run nothing: the exit status is 1 if a target is old"
+msgstr "нічого не виконувати: стан 1, якщо якась ціль стара"
+
+msgid "set the time of the targets instead of making them"
+msgstr "змінювати час цілей замість їх збирання"
+
+msgid "after an error, go on with what does not need it"
+msgstr "після помилки продовжувати з тим, що від неї не залежить"
+
+msgid "stop at the first error (undoes -k)"
+msgstr "зупинитися на першій помилці (скасовує -k)"
+
+msgid "pass over every error of a recipe"
+msgstr "не зважати на помилки рецептів"
+
+msgid "take FILE as very old, and do not make it"
+msgstr "вважати ФАЙЛ дуже старим і не збирати його"
+
+msgid "take FILE as changed just now"
+msgstr "вважати ФАЙЛ щойно зміненим"
+
+msgid "a symbolic link counts with its own time too"
+msgstr "враховувати й час самого символьного посилання"
+
+msgid "What to read:"
+msgstr "Що читати:"
+
+msgid "read FILE as the makefile (- is standard input)"
+msgstr "читати ФАЙЛ як makefile (- це стандартне введення)"
+
+msgid "go to DIRECTORY first"
+msgstr "спочатку перейти в КАТАЛОГ"
+
+msgid "look there for included makefiles"
+msgstr "шукати там включені makefile"
+
+msgid "read TEXT as part of the makefile"
+msgstr "читати ТЕКСТ як частину makefile"
+
+msgid "the environment wins over the makefile"
+msgstr "середовище важливіше за makefile"
+
+msgid "do without the built-in rules"
+msgstr "обійтися без вбудованих правил"
+
+msgid "do without the built-in variables, and rules"
+msgstr "обійтися без вбудованих змінних і правил"
+
+msgid "Several jobs:"
+msgstr "Кілька завдань:"
+
+msgid "run N jobs at once, or as many as there are"
+msgstr "виконувати N завдань разом або всі, які є"
+
+msgid "start no further job while the load is N or more"
+msgstr "не починати завдань, поки навантаження N або більше"
+
+msgid "keep the output of each job together: TYPE is none, line, target (as without one), or recurse"
+msgstr "тримати виведення кожного завдання разом: ВИД це none, line, target (як без нього) або recurse"
+
+msgid "share the jobs through a fifo or a pipe"
+msgstr "ділити завдання через іменований канал або канал"
+
+msgid "go through goals and prerequisites in another order: random, reverse, none, or the number of a random one"
+msgstr "обходити цілі й залежності в іншому порядку: random, reverse, none або номер випадкового"
+
+msgid "What to say:"
+msgstr "Що повідомляти:"
+
+msgid "do not print the recipes"
+msgstr "не показувати рецептів"
+
+msgid "print them (undoes -s)"
+msgstr "показувати їх (скасовує -s)"
+
+msgid "print the directory at the start and at the end"
+msgstr "показувати каталог на початку й у кінці"
+
+msgid "do not, also where that is the custom"
+msgstr "не показувати його, навіть де це прийнято"
+
+msgid "print all rules and variables"
+msgstr "показати всі правила й змінні"
+
+msgid "print why each file is made or not: --debug=a"
+msgstr "показати, чому кожен файл збирається чи ні: --debug=a"
+
+msgid "print a part of that: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), or n(one)"
+msgstr "показати частину цього: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy) або n(one)"
+
+msgid "print why each recipe runs, and every recipe"
+msgstr "показати, чому виконується кожен рецепт, і кожен рецепт"
+
+msgid "say when a variable has no value"
+msgstr "повідомляти про змінні без значення"
+
+msgid "print this help"
+msgstr "показати цю довідку"
+
+msgid "print the version"
+msgstr "показати версію"
+
+msgid "these have no effect"
+msgstr "ці ні на що не впливають"
+
+msgid "not a directory"
+msgstr "не каталог"
+
+msgid "%s value %s: %s"
+msgstr "значення %s, %s: %s"
+
+msgid "using default temporary directory '%s'"
+msgstr "використовується типовий тимчасовий каталог «%s»"
+
+msgid "default"
+msgstr "типова"
+
+msgid "environment"
+msgstr "середовище"
+
+msgid "makefile"
+msgstr "makefile"
+
+msgid "environment under -e"
+msgstr "середовище з -e"
+
+msgid "command line"
+msgstr "командний рядок"
+
+msgid "'override' directive"
+msgstr "директива «override»"
+
+msgid "automatic"
+msgstr "автоматична"
+
+msgid " (from '%s', line %lu)"
+msgstr " (з «%s», рядок %lu)"
+
+msgid " (from '%s', line %lu):"
+msgstr " (з «%s», рядок %lu):"
+
+msgid " (built-in):"
+msgstr " (вбудований):"
+
+msgid "#  recipe to execute"
+msgstr "#  рецепт для виконання"
+
+msgid "\n# Make data base, printed on %s"
+msgstr "\n# База даних Make, виведена %s"
+
+msgid "\n# Finished Make data base on %s"
+msgstr "\n# Кінець бази даних Make %s"
+
+msgid "\n# Variables\n"
+msgstr "\n# Змінні\n"
+
+msgid "\n# Pattern-specific Variable Values"
+msgstr "\n# Значення змінних для шаблонів"
+
+msgid "\n# No pattern-specific variable values."
+msgstr "\n# Немає значень змінних для шаблонів."
+
+msgid "\n# %u pattern-specific variable values"
+msgstr "\n# Значень змінних для шаблонів: %u"
+
+msgid "\n# Directories\n"
+msgstr "\n# Каталоги\n"
+
+msgid "# No files, no impossibilities in %lu directories."
+msgstr "# Немає файлів, немає неможливого; каталогів: %lu."
+
+msgid "# %u files, no impossibilities in %lu directories."
+msgstr "# Файлів: %u, немає неможливого; каталогів: %lu."
+
+msgid "\n# Implicit Rules"
+msgstr "\n# Неявні правила"
+
+msgid "\n# No implicit rules."
+msgstr "\n# Немає неявних правил."
+
+msgid "\n# %u implicit rules, %u (%.1f%%) terminal."
+msgstr "\n# Неявних правил: %u, з них кінцевих: %u (%.1f%%)."
+
+msgid "\n# Files"
+msgstr "\n# Файли"
+
+msgid "#  Builtin rule"
+msgstr "#  Вбудоване правило"
+
+msgid "#  Implicit rule search has not been done."
+msgstr "#  Неявного правила не шукали."
+
+msgid "#  Modification time never checked."
+msgstr "#  Час зміни не перевіряли."
+
+msgid "#  File has not been updated."
+msgstr "#  Файл не оновлено."
+
+msgid "# Not a target:"
+msgstr "# Не ціль:"
+
+msgid "#  Phony target (prerequisite of .PHONY)."
+msgstr "#  Фіктивна ціль (залежність .PHONY)."
+
+msgid "#  Precious file (prerequisite of .PRECIOUS)."
+msgstr "#  Цінний файл (залежність .PRECIOUS)."
+
+msgid "#  Command line target."
+msgstr "#  Ціль із командного рядка."
+
+msgid "#  Implicit rule search has been done."
+msgstr "#  Неявне правило шукали."
+
+msgid "#  Implicit/static pattern stem: '%s'"
+msgstr "#  Основа неявного або статичного шаблону: «%s»"
+
+msgid "#  File is an intermediate prerequisite."
+msgstr "#  Файл є проміжною залежністю."
+
+msgid "#  File is secondary (prerequisite of .SECONDARY)."
+msgstr "#  Файл вторинний (залежність .SECONDARY)."
+
+msgid "#  Also makes:"
+msgstr "#  Створює також:"
+
+msgid "#  File is very old."
+msgstr "#  Файл дуже старий."
+
+msgid "#  Last modified %s"
+msgstr "#  Остання зміна %s"
+
+msgid "#  File does not exist."
+msgstr "#  Файл не існує."
+
+msgid "#  File has been updated."
+msgstr "#  Файл оновлено."
+
+msgid "#  Successfully updated."
+msgstr "#  Успішно оновлено."
+
+msgid "#  Needs to be updated (-q is set)."
+msgstr "#  Потребує оновлення (задано -q)."
+
+msgid "#  Failed to be updated."
+msgstr "#  Не вдалося оновити."
+
+msgid "\n# VPATH Search Paths\n"
+msgstr "\n# Шляхи пошуку VPATH\n"
+
+msgid "# No 'vpath' search paths."
+msgstr "# Немає шляхів пошуку «vpath»."
+
+msgid "\n# %u 'vpath' search paths."
+msgstr "\n# Шляхів пошуку «vpath»: %u."
+
+msgid "\n# No general ('VPATH' variable) search path."
+msgstr "\n# Немає загального шляху пошуку (змінна «VPATH»)."
+
+msgid "\n# General ('VPATH' variable) search path:\n# "
+msgstr "\n# Загальний шлях пошуку (змінна «VPATH»):\n# "
+
+msgid "recipe commences before first target"
+msgstr "рецепт починається до першої цілі"
+
+msgid "missing 'endif'"
+msgstr "немає «endif»"
+
+msgid "extraneous text after '%s' directive"
+msgstr "зайвий текст після директиви «%s»"
+
+msgid "extraneous '%s'"
+msgstr "зайвий «%s»"
+
+msgid "only one 'else' per conditional"
+msgstr "лише один «else» на умову"
+
+msgid "invalid syntax in conditional"
+msgstr "неправильний синтаксис умови"
+
+msgid "The 'load' operation is not supported on this platform"
+msgstr "«load» не підтримується в цій системі"
+
+msgid "missing 'endef', unterminated 'define'"
+msgstr "немає «endef», незакінчений «define»"
+
+msgid " (search path)"
+msgstr " (шлях пошуку)"
+
+msgid " (don't care)"
+msgstr " (неважливо)"
+
+msgid " (no ~ expansion)"
+msgstr " (~ не розкривається)"
+
+msgid "makefiles include one another too deeply"
+msgstr "файли makefile занадто глибоко включають один одного"
+
+msgid "missing rule before recipe"
+msgstr "немає правила перед рецептом"
+
+msgid "missing separator (did you mean TAB instead of 8 spaces?)"
+msgstr "немає роздільника (може, потрібна ТАБУЛЯЦІЯ замість 8 пробілів?)"
+
+msgid "missing separator"
+msgstr "немає роздільника"
+
+msgid "missing target pattern"
+msgstr "немає шаблону цілі"
+
+msgid "multiple target patterns"
+msgstr "кілька шаблонів цілі"
+
+msgid "target pattern contains no '%%'"
+msgstr "у шаблоні цілі немає «%%»"
+
+msgid "grouped targets must provide a recipe"
+msgstr "згрупованим цілям потрібен рецепт"
+
+msgid "mixed implicit and static pattern rules"
+msgstr "змішано неявні й статичні шаблонні правила"
+
+msgid "mixed implicit and normal rules"
+msgstr "змішано неявні й звичайні правила"
+
+msgid "*** mixed implicit and normal rules: deprecated syntax"
+msgstr "*** змішано неявні й звичайні правила: застарілий синтаксис"
+
+msgid "prerequisites cannot be defined in recipes"
+msgstr "у рецепті не можна задати залежності"
+
+msgid "target '%s' doesn't match the target pattern"
+msgstr "ціль «%s» не підходить під шаблон цілі"
+
+msgid "target file '%s' has both : and :: entries"
+msgstr "цільовий файл «%s» має записи і з :, і з ::"
+
+msgid "warning: overriding group membership for target '%s'"
+msgstr "увага: групу цілі «%s» замінено"
+
+msgid "target '%s' given more than once in the same rule"
+msgstr "ціль «%s» вказано кілька разів в одному правилі"
+
+msgid "warning: overriding recipe for target '%s'"
+msgstr "увага: рецепт цілі «%s» замінено"
+
+msgid "warning: ignoring old recipe for target '%s'"
+msgstr "увага: старий рецепт цілі «%s» пропущено"
+
+msgid ".WAIT should not have prerequisites"
+msgstr ".WAIT не повинна мати залежностей"
+
+msgid ".WAIT should not have commands"
+msgstr ".WAIT не повинна мати команд"
+
+msgid "warning: ignoring prerequisites on suffix rule definition"
+msgstr "увага: залежності суфіксного правила пропущено"
+
+msgid "Looking for an implicit rule for '%s'."
+msgstr "Пошук неявного правила для «%s»."
+
+msgid "No implicit rule found for '%s'."
+msgstr "Неявного правила для «%s» не знайдено."
+
+msgid "Found implicit rule '%s' for '%s'."
+msgstr "Знайдено неявне правило «%s» для «%s»."
+
+msgid "Searching for a compatibility rule for '%s'."
+msgstr "Пошук правила сумісності для «%s»."
+
+msgid "Avoiding implicit rule recursion for rule '%s'."
+msgstr "Рекурсії неявного правила «%s» запобігли."
+
+msgid "Trying harder."
+msgstr "Ще раз, ретельніше."
+
+msgid "Trying pattern rule '%s' with stem '%s'."
+msgstr "Спроба шаблонного правила «%s» з основою «%s»."
+
+msgid "Rejecting rule '%s' due to impossible implicit prerequisite '%s'."
+msgstr "Правило «%s» відкинуто через неможливу неявну залежність «%s»."
+
+msgid "Trying implicit prerequisite '%s'."
+msgstr "Спроба неявної залежності «%s»."
+
+msgid "'%s' ought to exist."
+msgstr "«%s» має існувати."
+
+msgid "Found '%s'."
+msgstr "Знайдено «%s»."
+
+msgid "Using compatibility rule '%s' due to '%s'."
+msgstr "Використовується правило сумісності «%s» через «%s»."
+
+msgid "Prerequisite '%s' of rule '%s' does not qualify as ought to exist."
+msgstr "Залежність «%s» правила «%s» не з тих, що мають існувати."
+
+msgid "Not found '%s'."
+msgstr "«%s» не знайдено."
+
+msgid "Looking for a rule with explicit file '%s'."
+msgstr "Пошук правила з явним файлом «%s»."
+
+msgid "Looking for a rule with intermediate file '%s'."
+msgstr "Пошук правила з проміжним файлом «%s»."
+
+msgid "Rejecting rule '%s' due to impossible prerequisite '%s'."
+msgstr "Правило «%s» відкинуто через неможливу залежність «%s»."
+
+msgid "cannot open jobserver %s: %s"
+msgstr "не вдається відкрити сервер завдань %s: %s"
+
+msgid "invalid --jobserver-auth string '%s'"
+msgstr "неправильний рядок «%s» для --jobserver-auth"
+
+msgid "Updating goal targets...."
+msgstr "Оновлення головних цілей...."
+
+msgid "*** Target '%s' is not finished, and nothing is left to wait for.  Stop."
+msgstr "*** Ціль «%s» не готова, і чекати більше нічого.  Стоп."
+
+msgid "Nothing to be done for '%s'."
+msgstr "Для «%s» нічого робити не треба."
+
+msgid "'%s' is up to date."
+msgstr "«%s» не потребує оновлення."
+
+msgid "Target '%s' not remade because of errors."
+msgstr "Ціль «%s» не перезібрано через помилки."
+
+msgid "Updating makefiles...."
+msgstr "Оновлення файлів makefile...."
+
+msgid "Failed to remake makefile '%s'."
+msgstr "Не вдалося перезібрати makefile «%s»."
+
+msgid "Considering target file '%s'."
+msgstr "Розглядається цільовий файл «%s»."
+
+msgid "File '%s' does not exist."
+msgstr "Файл «%s» не існує."
+
+msgid "Pruning file '%s'."
+msgstr "Файл «%s» відсічено."
+
+msgid "Using default recipe for '%s'."
+msgstr "Використовується типовий рецепт для «%s»."
+
+msgid "Circular %s <- %s dependency dropped."
+msgstr "Кругову залежність %s <- %s відкинуто."
+
+msgid "The prerequisites of '%s' are being made."
+msgstr "Залежності «%s» зараз збираються."
+
+msgid "*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp"
+msgstr "*** Увага: файл .LOW_RESOLUTION_TIME «%s» має точну позначку часу"
+
+msgid "Finished prerequisites of target file '%s'."
+msgstr "Залежності цільового файлу «%s» готові."
+
+msgid "No recipe for '%s' and no prerequisites actually changed."
+msgstr "Для «%s» немає рецепта, і жодна залежність насправді не змінилася."
+
+msgid "No need to remake target '%s'"
+msgstr "Ціль «%s» перезбирати не треба"
+
+msgid "Prerequisite '%s' is order-only for target '%s'."
+msgstr "Залежність «%s» задає лише порядок для цілі «%s»."
+
+msgid "Prerequisite '%s' is newer than target '%s'."
+msgstr "Залежність «%s» новіша за ціль «%s»."
+
+msgid "Prerequisite '%s' of target '%s' does not exist."
+msgstr "Залежності «%s» цілі «%s» не існує."
+
+msgid "Prerequisite '%s' is older than target '%s'."
+msgstr "Залежність «%s» старіша за ціль «%s»."
+
+msgid "Giving up on target file '%s'."
+msgstr "Відмова від цільового файлу «%s»."
+
+msgid "Target '%s' is double-colon and has no prerequisites."
+msgstr "Ціль «%s» з подвійною двокрапкою і без залежностей."
+
+msgid "Must remake target '%s'."
+msgstr "Ціль «%s» треба перезібрати."
+
+msgid "%sNo rule to make target '%s', needed by '%s'%s"
+msgstr "%sНемає правила, щоб зібрати ціль «%s», потрібну для «%s»%s"
+
+msgid "%sNo rule to make target '%s'%s"
+msgstr "%sНемає правила, щоб зібрати ціль «%s»%s"
+
+msgid "Successfully remade target file '%s'."
+msgstr "Цільовий файл «%s» успішно перезібрано."
+
+msgid "Failed to remake target file '%s'."
+msgstr "Не вдалося перезібрати цільовий файл «%s»."
+
+msgid "warning: pattern recipe did not update peer target '%s'."
+msgstr "увага: шаблонний рецепт не оновив парну ціль «%s»."
+
+msgid "Warning: File '%s' has modification time %s s in the future"
+msgstr "Увага: час зміни файлу «%s» на %s с у майбутньому"
+
+msgid "Removing intermediate files..."
+msgstr "Вилучення проміжних файлів..."
