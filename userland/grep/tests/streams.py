@@ -2,6 +2,9 @@
 import os
 from pathlib import Path
 import pty
+import random
+import re
+import resource
 import select
 import subprocess as sp
 import sys
@@ -38,6 +41,42 @@ class Grep(unittest.TestCase):
     def test_binary_window(self):
         (self.root / "bin").write_bytes(b"x\n" * 48000 + b"\0")
         self.check(["-I", "x", "bin"], b"", b"", 1)
+
+    def test_binary_counts(self):
+        # Zero bytes, ends of lines, and matches at and around the ends of what is read at once.
+        rnd = random.Random(1)
+        steps = [32768, 65536, 98304, 131072, 196608, 262144]
+        cases = [b"a" * n + end for n in steps for end in (b"\0x", b"\nx", b"\0", b"x\0x\nx")]
+        for _ in range(150):
+            data = bytearray(rnd.choice([b"a", b"a" * 50 + b"\n"]) * rnd.choice(steps + [300000]))
+            for step in range(0, len(data) + 1, 32768):
+                for _ in range(rnd.randrange(4)):
+                    at = max(0, step + rnd.randrange(-3, 4))
+                    data[at:at + 1] = rnd.choice([b"\0", b"\n", b"x", b"\0x", b"x\n", b"\0\0"])
+            cases.append(bytes(data) + rnd.choice([b"", b"\0", b"x", b"\0x\n"]))
+        for i, data in enumerate(cases):
+            # A record ends at either, and the last one where the file does.
+            records = re.split(rb"[\0\n]" if b"\0" in data else rb"\n", data)
+            records = records[:-1] if records[-1] == b"" else records
+            count = sum(b"x" in r for r in records)
+            for flag, n in (("-c", count), ("-vc", len(records) - count)):
+                with self.subTest(case=i, flag=flag):
+                    self.check([flag, "x"], data, b"%d\n" % n, int(n == 0))
+
+    @unittest.skipUnless(sys.platform == "linux", "the limit is one of Linux")
+    def test_memory_for_short_runs(self):
+        for text, pattern in ((b"b", "a*[ab]$"), (b"ab", "a+[ab]$")):
+            with self.subTest(pattern=pattern):
+                limit = (256 << 20, 256 << 20)
+                p = sp.run([GREP, "-Pzc", pattern], input=text * ((16 << 20) // len(text)), capture_output=True,
+                           preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, limit))
+                self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"1\n", b""))
+
+    def test_many_lookaheads(self):
+        (self.root / "patterns").write_text("(?=a)" * 50000 + "a")
+        start = time.monotonic()
+        self.check(["-Pcf", "patterns"], b"a\n", b"1\n")
+        self.assertLess(time.monotonic() - start, 0.5)
 
     def test_lines_before_a_partial_one(self):
         # Each buffer ends in half of a long line, and all lines match but those.

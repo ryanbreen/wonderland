@@ -119,6 +119,8 @@ struct Stack<'a> {
 const MAX_SAVED: usize = 500_000;
 // The most bits to keep about loops: 32 MiB.
 const MAX_SEEN: usize = 1 << 28;
+/// How many runs it remembers, which take less memory than those bits at most.
+const MAX_RUNS: usize = 1 << 18;
 impl<'a> Stack<'a> {
     fn push(&mut self, task: Task<'a>) {
         self.frames.push((task, self.top));
@@ -978,7 +980,10 @@ impl<'a> State<'a> {
         }
         // No exit is tried twice at a place that an earlier start came to.
         let least = *pos;
-        if p.max == usize::MAX && self.charset.is_boundary(self.text, least) {
+        if p.max == usize::MAX
+            && self.runs.len() < MAX_RUNS
+            && self.charset.is_boundary(self.text, least)
+        {
             let mut limit = None;
             if let Some(id) = p.memo {
                 let before = self.runs.range((id, 0)..=(id, least)).next_back();
@@ -1011,8 +1016,17 @@ impl<'a> State<'a> {
                 *pos -= self.before(*pos).map_or(0, Unit::width);
                 last = end;
             }
-            if let Some(id) = p.memo {
-                self.runs.insert((id, least), last);
+            match p.memo {
+                // A bit says enough of a run without a character.
+                Some(id) if last == least => {
+                    if self.revisited(id, least) {
+                        return Ok(Some(Stop::No));
+                    }
+                }
+                Some(id) => {
+                    self.runs.insert((id, least), last);
+                }
+                None => {}
             }
             if *pos > least {
                 stack.save(Task::Give(p, least), *pos, self.undo.len());

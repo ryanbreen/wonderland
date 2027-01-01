@@ -734,7 +734,8 @@ impl<W: Write> Run<'_, W> {
                 if fresh && len == 0 && (!binary || o.count) {
                     fresh = false;
                     if let Some(re) = lines {
-                        let mut block = &buf[..buf.len() - partial];
+                        // A NUL can have ended the record before within the last, partial line.
+                        let mut block = &buf[..buf.len().saturating_sub(partial)];
                         if binary {
                             ends_for_nulls(block, &mut copy);
                             block = &copy;

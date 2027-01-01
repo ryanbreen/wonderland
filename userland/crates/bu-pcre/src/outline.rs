@@ -50,11 +50,12 @@ fn free(branches: &Branches) -> bool {
     })
 }
 
-/// The length of the longest run of characters that stand for themselves, which is in any text
-/// for the branches. A search for a long one is a quick one.
-fn run(pieces: &[Piece]) -> usize {
+/// The lengths of the longest run of characters that stand for themselves, which is in any text
+/// for the pieces, from the last piece on, from the last two, and so on to all of them. A search
+/// for a long one is a quick one.
+fn runs(pieces: &[Piece]) -> impl Iterator<Item = usize> + '_ {
     let (mut most, mut now) = (0, 0);
-    for piece in pieces {
+    pieces.iter().rev().map(move |piece| {
         now = match &piece.atom {
             Atom::Char(set) if (piece.min, piece.max) == (1, 1) && !set.inverted => {
                 match &set.parts[..] {
@@ -65,8 +66,8 @@ fn run(pieces: &[Piece]) -> usize {
             _ => 0,
         };
         most = most.max(now);
-    }
-    most
+        most
+    })
 }
 
 impl Writer<'_> {
@@ -166,13 +167,18 @@ impl Writer<'_> {
     /// One branch. ENDS says whether nothing of the match comes before it, and after it.
     fn sequence(&mut self, pieces: &[Piece], ends: (bool, bool)) -> Option<usize> {
         let mut size = 0;
+        // What `runs` says of the pieces after each one, once a piece asks for it.
+        let mut after = Vec::new();
         for (i, piece) in pieces.iter().enumerate() {
             let rest = &pieces[i + 1..];
             if let (Atom::Look(look), true) = (&piece.atom, ends.1 && !rest.is_empty()) {
                 // A line has both this and the rest here. One of them is enough to ask for.
                 let ahead = look.positive && look.behind.is_none() && piece.max == 1;
-                let own = look.branches.iter().map(|branch| run(branch)).min();
-                if ahead && piece.min == 1 && own > Some(run(rest)) {
+                let own = look.branches.iter().map(|branch| runs(branch).last().unwrap_or(0));
+                if after.is_empty() {
+                    after.extend(runs(pieces));
+                }
+                if ahead && piece.min == 1 && own.min() > Some(after[rest.len() - 1]) {
                     self.exact = false;
                     size += self.group(&look.branches, (ends.0 && i == 0, true))?;
                     return (size <= LARGEST).then_some(size);
