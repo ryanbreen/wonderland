@@ -1,5 +1,5 @@
 //! The estimate of the round trip and the control of congestion (RFC 9002,
-//! with CUBIC of RFC 9438).
+//! with CUBIC of RFC 9438, and the end of slow start of RFC 9406).
 use std::time::{Duration, Instant};
 
 /// The finest time that a timer here can have (RFC 9002 section 6.1.2).
@@ -50,26 +50,79 @@ impl Trip {
     pub(crate) fn lateness(&self) -> Duration {
         (self.latest.max(self.smooth) * 9 / 8).max(TICK)
     }
-    /// Whether packets wait on their way: the trips take clearly longer than the shortest one.
-    fn queues(&self) -> bool {
-        self.smooth > self.least * 5 / 4 + TICK
-    }
 }
 
 /// RFC 9438 sections 4.1 and 4.6.
 const SCALE: f64 = 0.4;
 const SHRINK: f64 = 0.7;
-/// Of how many packets the share of the lost ones is the average, and how large it can be before
-/// it says that too much goes out. Radio loses one in ten now and then, and the average of that
-/// stays below this.
-const RECENT: f64 = 128.0;
-const NOISE: f64 = 1.0 / 6.0;
+
+/// What slow start knows of the trips: RFC 9406, whose section 4.3 has the numbers. Trips that get
+/// longer say that a queue fills up, before it loses what would be more than a whole window.
+#[derive(Clone)]
+struct Start {
+    /// When the present round began, which ends once something arrives that was sent since.
+    since: Option<Instant>,
+    /// The shortest trips of the round before and of this one, and how many this one had.
+    last: Duration,
+    least: Duration,
+    count: u32,
+    /// The trip that was long enough for more care, and how many rounds ago that was.
+    long: Option<Duration>,
+    rounds: u32,
+}
+impl Default for Start {
+    fn default() -> Self {
+        Self {
+            since: None,
+            last: Duration::MAX,
+            least: Duration::MAX,
+            count: 0,
+            long: None,
+            rounds: 0,
+        }
+    }
+}
+impl Start {
+    /// How many trips of a round count, by how much less the window grows with care, and for how
+    /// many rounds.
+    const COUNT: u32 = 8;
+    const CARE: f64 = 4.0;
+    const ROUNDS: u32 = 5;
+    /// Take the trip of a packet that was sent at this time. True means that slow start is over.
+    fn look(&mut self, trip: Duration, sent: Instant, now: Instant) -> bool {
+        if self.since.is_none_or(|since| sent >= since) {
+            self.rounds += 1;
+            if self.long.is_some() && self.rounds >= Self::ROUNDS {
+                return true;
+            }
+            (self.since, self.last) = (Some(now), self.least);
+            (self.least, self.count) = (Duration::MAX, 0);
+        }
+        self.least = self.least.min(trip);
+        self.count += 1;
+        if self.count < Self::COUNT {
+            return false;
+        }
+        match self.long {
+            Some(long) if self.least < long => self.long = None,
+            None if self.last < Duration::MAX => {
+                let more = (self.last / 8).clamp(4 * TICK, 16 * TICK);
+                if self.least >= self.last + more {
+                    (self.long, self.rounds) = (Some(self.least), 0);
+                }
+            }
+            _ => (),
+        }
+        false
+    }
+}
 
 /// How much may be on its way. Sizes are in bytes.
 #[derive(Clone)]
 pub(crate) struct Congestion {
     pub(crate) window: f64,
     threshold: f64,
+    start: Start,
     /// The size of a full packet.
     pub(crate) packet: f64,
     /// When the window last shrank. Packets from before do not count again.
@@ -84,12 +137,6 @@ pub(crate) struct Congestion {
     last: Option<Instant>,
     /// What Reno's window would be (section 4.3).
     reno: f64,
-    /// The bytes that arrive in a second, as an average over the last round trips, and those of
-    /// the present one with its start.
-    rate: f64,
-    round: (f64, Option<Instant>),
-    /// The part of the last packets that got lost, between 0 and 1.
-    share: f64,
     /// When and how fast the next packets can go out (RFC 9002 section 7.7).
     tokens: f64,
     filled: Option<Instant>,
@@ -101,6 +148,7 @@ impl Congestion {
             // RFC 9002 section 7.2.
             window: (10.0 * packet).min((2.0 * packet).max(14720.0)),
             threshold: f64::INFINITY,
+            start: Start::default(),
             packet,
             since: None,
             before: 0.0,
@@ -108,15 +156,21 @@ impl Congestion {
             grown: Duration::ZERO,
             last: None,
             reno: 0.0,
-            rate: 0.0,
-            round: (0.0, None),
-            share: 0.0,
             tokens: 0.0,
             filled: None,
         }
     }
     fn slow_start(&self) -> bool {
         self.window < self.threshold
+    }
+    /// Take the trip of the last packet that arrived. Only the first slow start needs it, as each
+    /// later one knows where to stop.
+    pub(crate) fn look(&mut self, trip: Duration, sent: Instant, now: Instant) {
+        if self.threshold.is_infinite() && self.start.look(trip, sent, now) {
+            // RFC 9438 section 4.8.
+            (self.threshold, self.before, self.reno) = (self.window, self.window, self.window);
+            (self.way, self.grown, self.last) = (0.0, Duration::ZERO, Some(now));
+        }
     }
     /// Packets that were sent at this time and before arrived. `limited` tells
     /// that the window held this side back.
@@ -129,14 +183,15 @@ impl Congestion {
         trip: &Trip,
     ) {
         let bytes = bytes as f64;
-        self.measure(bytes, now, trip);
-        self.share -= self.share / RECENT;
         if !limited || self.since.is_some_and(|since| sent <= since) {
             self.last = Some(now);
             return;
         }
         if self.slow_start() {
-            self.window += bytes;
+            self.window += match self.start.long {
+                Some(_) if self.threshold.is_infinite() => bytes / Start::CARE,
+                _ => bytes,
+            };
             return;
         }
         let step = self.last.map_or(Duration::ZERO, |last| now - last);
@@ -159,30 +214,13 @@ impl Congestion {
         self.window += (goal - self.window) * bytes / self.window;
         self.window = self.window.max(self.reno);
     }
-    /// Find out how much arrives in a second.
-    fn measure(&mut self, bytes: f64, now: Instant, trip: &Trip) {
-        let start = *self.round.1.get_or_insert(now);
-        let time = now - start;
-        if time >= trip.smooth.max(TICK) {
-            let rate = self.round.0 / time.as_secs_f64();
-            // While the window grows, an average is behind it.
-            self.rate = rate.max((7.0 * self.rate + rate) / 8.0);
-            self.round = (0.0, Some(now));
-        }
-        self.round.0 += bytes;
-    }
-    /// A packet that was sent at this time is lost. A network whose queues are full takes much
-    /// longer than its shortest time, and then the window shrinks as CUBIC has it. Where the
-    /// trips stay short and few packets get lost, they got lost on their way, and to send less
-    /// would lose the same share of them. So the window stays (the draft of BBR has the same
-    /// thought). Where many get lost, a network without queues is full, and the window goes back
-    /// to what the path did carry, which is the rule of TCP Westwood+.
-    pub(crate) fn lost(&mut self, sent: Instant, now: Instant, trip: &Trip) {
-        self.share += (1.0 - self.share) / RECENT;
+    /// A packet that was sent at this time is lost. The first one of each round trip shrinks the
+    /// window, and ends slow start. Nothing here can tell a packet that got lost on a bad line from
+    /// one for which a full line had no room: one that many share has losses that come as
+    /// evenly, its trips need not get longer, and whoever sends more gets more of it. So all losses
+    /// count, as others on the line would have to make room otherwise.
+    pub(crate) fn lost(&mut self, sent: Instant, now: Instant) {
         if self.since.is_some_and(|since| sent <= since) {
-            return;
-        }
-        if self.share < NOISE && !trip.queues() {
             return;
         }
         self.since = Some(now);
@@ -192,15 +230,9 @@ impl Congestion {
         } else {
             self.window
         };
-        let carried = self.rate * trip.least.as_secs_f64();
-        let least = (self.window * SHRINK).max(2.0 * self.packet);
-        self.window = carried.min(self.window).max(least);
+        self.window = (self.window * SHRINK).max(2.0 * self.packet);
         self.threshold = self.window;
         self.reno = self.window;
-        if self.window > least {
-            // The place to grow back to is this one, and from here Reno's steps count.
-            self.before = self.window;
-        }
         let segments = (self.before - self.window).max(0.0) / self.packet;
         self.way = (segments / SCALE).cbrt();
         self.grown = Duration::ZERO;
@@ -286,14 +318,10 @@ mod tests {
         let before = own.window;
         assert!(before > 1_000_000.0);
         let mut now = start + MS;
-        // A line whose queues are full.
-        trip.sample(1000 * MS, Duration::ZERO, now);
-        own.lost(start, now, &trip);
+        own.lost(start, now);
         assert_eq!(own.window, before * SHRINK);
-        trip = Trip::default();
-        trip.sample(100 * MS, Duration::ZERO, start);
         // A second loss of the same time changes nothing.
-        own.lost(start, now + MS, &trip);
+        own.lost(start, now + MS);
         assert_eq!(own.window, before * SHRINK);
         let way = own.way;
         let mut time = 0.0;
@@ -310,59 +338,84 @@ mod tests {
         assert_eq!(own.window, 2000.0);
     }
 
-    /// A few losses on a path without queues change nothing, many take the window back to what
-    /// arrived, and one where full queues make the trips long shrinks it as CUBIC does.
-    #[test]
-    fn a_loss_on_the_way() {
-        for (trips, losses, part) in [(100, 20, 1.0), (100, 30, 0.9), (300, 1, SHRINK)] {
-            let start = Instant::now();
-            let mut trip = Trip::default();
-            trip.sample(100 * MS, Duration::ZERO, start);
-            for _ in 0..100 {
-                trip.sample(trips * MS, Duration::ZERO, start);
-            }
-            let mut own = Congestion::new(1000);
-            own.window = 100_000.0;
-            own.threshold = 0.0;
-            let mut now = start;
-            for _ in 0..=10 {
-                // Of each ten packets, nine arrive.
-                own.arrived(90_000, now, false, now, &trip);
-                now += trips * MS;
-            }
-            for _ in 0..losses {
-                own.lost(now, now, &trip);
-            }
-            let found = own.window / 100_000.0;
-            assert!((found - part).abs() < 0.01, "{found} {part}");
-        }
-    }
-
-    /// With one packet in ten lost, and trips that stay short, the window grows as without
-    /// losses. With one in three, it stops where the line is full.
-    #[test]
-    fn a_window_with_losses() {
-        for (every, least, most) in [(10, 1_000_000.0, f64::INFINITY), (3, 2000.0, 100_000.0)] {
-            let mut now = Instant::now();
-            let mut trip = Trip::default();
-            trip.sample(20 * MS, Duration::ZERO, now);
-            let mut own = Congestion::new(1000);
-            for _ in 0..20 {
-                let sent = now;
-                now += 20 * MS;
-                for at in 0..(own.window.min(2_000_000.0) / 1000.0) as u32 {
-                    if at % every == every - 1 {
-                        own.lost(sent, now, &trip);
-                    } else {
-                        own.arrived(1000, sent, true, now, &trip);
-                    }
+    /// The windows of many round trips on a line that carries so much in each, with its queue: what
+    /// finds no room there is lost, and so is one packet in `every`.
+    fn windows(room: f64, every: u32) -> Vec<f64> {
+        let (mut now, mut own) = (Instant::now(), Congestion::new(1000));
+        let mut trip = Trip::default();
+        trip.sample(20 * MS, Duration::ZERO, now);
+        let mut count = 0;
+        let mut turn = || {
+            let window = own.window;
+            let sent = now + MS;
+            now += 20 * MS;
+            for at in 1..=(window / 1000.0) as u32 {
+                count += 1;
+                if f64::from(at) * 1000.0 > room || count % every == 0 {
+                    own.lost(sent, now);
+                } else {
+                    own.arrived(1000, sent, true, now, &trip);
                 }
             }
-            assert!(
-                own.window >= least && own.window <= most,
-                "{} {every}",
-                own.window
-            );
+            window
+        };
+        (0..3000).map(|_| turn()).collect()
+    }
+    fn mean(windows: &[f64]) -> f64 {
+        windows.iter().sum::<f64>() / windows.len() as f64
+    }
+
+    /// The first loss ends slow start, and on a full line whose queue is short the window stays
+    /// near what has room there, although no trip gets longer.
+    #[test]
+    fn a_full_line_with_a_short_queue() {
+        let room = 110_000.0;
+        let windows = windows(room, u32::MAX);
+        let full = windows.iter().position(|window| *window > room).unwrap();
+        let later = &windows[full + 1..];
+        // What goes out doubles until then, and shrinks at once.
+        assert!(windows[full] <= 2.0 * room && later[0] <= 3.0 * SHRINK * room);
+        let most = later[10..]
+            .iter()
+            .fold(0.0, |most: f64, own| most.max(*own));
+        assert!(most < 1.05 * room, "{most}");
+        let mean = mean(later);
+        assert!((0.75 * room..0.95 * room).contains(&mean), "{mean}");
+    }
+
+    /// On a line whose queue has room for anything, slow start ends because the trips get longer.
+    #[test]
+    fn a_long_queue() {
+        let (mut now, mut own) = (Instant::now(), Congestion::new(1000));
+        let room = 100_000.0;
+        for _ in 0..20 {
+            let time = (50 * MS).mul_f64((own.window / room).max(1.0));
+            let mut trip = Trip::default();
+            trip.sample(time, Duration::ZERO, now);
+            let sent = now + MS;
+            now = sent + time;
+            for _ in 0..(own.window / 1000.0) as u32 {
+                own.look(time, sent, now);
+                own.arrived(1000, sent, true, now, &trip);
+            }
+            if !own.slow_start() {
+                break;
+            }
+        }
+        assert!(
+            !own.slow_start() && own.window < 6.0 * room,
+            "{}",
+            own.window
+        );
+    }
+
+    /// Where losses have nothing to do with how much goes out, the window is that of every sender
+    /// which follows RFC 9438 (section 5.2 has about 1.2 / sqrt(share) packets for short trips).
+    #[test]
+    fn a_window_with_losses() {
+        for (every, least, most) in [(100, 9000.0, 18_000.0), (10, 2000.0, 6000.0)] {
+            let found = mean(&windows(f64::INFINITY, every)[1000..]);
+            assert!((least..most).contains(&found), "{found} {every}");
         }
     }
 
