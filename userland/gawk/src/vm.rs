@@ -16,8 +16,7 @@ use super::{
     streams::{nameless, standard, Environment, Kind, Lost, Room, Separator, Streams, DEFAULTS},
     syntax,
     table::{Look, Table},
-    trace,
-    units,
+    trace, units,
     value::{
         integer, number, prefix, read_numbers_as, whole, Array, Numbers, Pieces, Shape, Text,
         Value, SHORT,
@@ -1801,24 +1800,24 @@ impl Vm {
         let _ = std::io::Write::write_all(&mut out, text.as_bytes());
         true
     }
-    #[inline]
+    #[inline(always)]
     pub(super) fn enter(&mut self, f: usize, n: usize, pc: usize) -> Res<()> {
         let params = self.code.functions[f].params.len();
-        for _ in n..params {
-            self.stack.push(Unset);
+        let base = self.stack.len() - n;
+        if n != params {
+            self.stack.resize(base + params, Unset);
         }
-        if n > params {
-            let len = self.stack.len();
-            self.stack.truncate(len - (n - params));
-        }
-        let base = self.stack.len() - params;
         for v in &mut self.stack[base..] {
             if matches!(v, Long { .. }) {
                 *v = std::mem::take(v).kept();
             }
         }
         // What the caller has on the stack stays there until this returns.
-        let held = self.stack[self.base..base].iter().map(Value::held).sum();
+        let waiting = &self.stack[self.base..base];
+        let held = match waiting {
+            [Num(_)] | [Num(_), Num(_)] => 0,
+            _ => waiting.iter().map(Value::held).sum(),
+        };
         self.held += held;
         self.frames.push(Frame {
             pc,
@@ -1840,12 +1839,20 @@ impl Vm {
     /// End the innermost function with the value V. The result is where its caller goes on.
     #[inline(always)]
     pub(super) fn leave(&mut self, v: Value) -> usize {
-        self.stack.truncate(self.base);
-        self.stack.push(v);
+        match &mut self.stack[self.base..] {
+            // The only parameter of a function is most often a number.
+            [own @ Num(_)] => std::mem::replace(own, v).discard(),
+            _ => {
+                self.stack.truncate(self.base);
+                self.stack.push(v);
+            }
+        }
         let Some(frame) = self.frames.pop() else {
             return STOP;
         };
-        self.iters.truncate(frame.iters);
+        if self.iters.len() > frame.iters {
+            self.iters.truncate(frame.iters);
+        }
         self.base = frame.base;
         self.held -= frame.held;
         frame.pc
@@ -2203,6 +2210,18 @@ impl Vm {
                     let v = self.math(m, &a, &Num(y), false)?;
                     self.stack.push(v);
                 }
+                Op::MathLocalInt(m, i, y) => {
+                    let (at, y) = (self.base + i as usize, f64::from(y));
+                    if let Num(x) = self.stack[at] {
+                        if let Some(n) = quick(self.plain, m, x, y) {
+                            self.stack.push(Num(n));
+                            continue;
+                        }
+                    }
+                    let a = self.local(at)?;
+                    let v = self.math(m, &a, &Num(y), false)?;
+                    self.stack.push(v);
+                }
                 Op::Compare(cmp) => {
                     let b = self.pop();
                     let a = self.pop();
@@ -2280,6 +2299,19 @@ impl Vm {
                         Num(x) => compares(cmp, *x, y),
                         _ => {
                             let v = self.global(i as usize)?;
+                            self.satisfies(cmp, &v, &Num(y))?
+                        }
+                    };
+                    if hit == when {
+                        pc = to as usize;
+                    }
+                }
+                Op::JumpLocalInt(cmp, when, to, i, y) => {
+                    let (at, y) = (self.base + i as usize, f64::from(y));
+                    let hit = match self.stack[at] {
+                        Num(x) => compares(cmp, x, y),
+                        _ => {
+                            let v = self.local(at)?;
                             self.satisfies(cmp, &v, &Num(y))?
                         }
                     };
@@ -2415,6 +2447,19 @@ impl Vm {
                 Op::Count(i) => self.counts[i as usize] += 1,
                 Op::Fail(i) => return Err(code.texts[i as usize].as_str().into()),
                 Op::Return => {
+                    // A number, with a number as the only parameter below it, takes its place.
+                    if let [Num(own), Num(n)] = &mut self.stack[self.base..] {
+                        *own = *n;
+                        self.stack.pop();
+                        if let Some(frame) = self.frames.pop_if(|f| f.pc != STOP && f.held == 0) {
+                            if self.iters.len() > frame.iters {
+                                self.iters.truncate(frame.iters);
+                            }
+                            self.base = frame.base;
+                            pc = frame.pc;
+                            continue;
+                        }
+                    }
                     let v = self.pop();
                     match self.leave(v) {
                         STOP => return Ok(()),
@@ -2432,6 +2477,23 @@ impl Vm {
                 Op::Builtin(Builtin::Length, 0) if self.record.ascii && !self.lint => {
                     let len = self.record.text().len();
                     self.stack.push(Num(len as f64));
+                }
+                // Nothing is to be said of these numbers.
+                Op::Builtin(
+                    b @ (Builtin::Sin | Builtin::Cos | Builtin::Sqrt | Builtin::Int),
+                    1,
+                ) if self.exact.is_none()
+                    && !self.lint
+                    && matches!(self.stack.last(), Some(Num(x)) if b != Builtin::Sqrt || *x >= 0.) =>
+                {
+                    if let Some(Num(x)) = self.stack.last_mut() {
+                        *x = match b {
+                            Builtin::Sin => x.sin(),
+                            Builtin::Cos => x.cos(),
+                            Builtin::Sqrt => x.sqrt(),
+                            _ => x.trunc(),
+                        };
+                    }
                 }
                 Op::Builtin(b, n) => {
                     let v = self.builtin(b, n as usize)?;

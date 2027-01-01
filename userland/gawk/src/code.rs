@@ -258,6 +258,8 @@ pub(super) enum Op {
     Math(Math),
     /// The same with a constant on the right, which is not zero if it divides.
     MathNum(Math, f64),
+    /// The same with a parameter on the left and an integer on the right.
+    MathLocalInt(Math, u32, i32),
     Compare(Cmp),
     Negate,
     Plus,
@@ -275,6 +277,7 @@ pub(super) enum Op {
     /// The same with a number on the right, or a variable and an integer.
     JumpCompareNum(Cmp, bool, u32, f64),
     JumpGlobalInt(Cmp, bool, u32, u32, i32),
+    JumpLocalInt(Cmp, bool, u32, u32, i32),
     JumpCase(u32),
     JumpCaseMatch(u32, u32),
     JumpActive(u32, u32),
@@ -807,6 +810,7 @@ impl<'a> Compiler<'a> {
             | Op::JumpCompareNum(.., to, _)
             | Op::JumpCompareOf(.., to, _)
             | Op::JumpGlobalInt(_, _, to, ..)
+            | Op::JumpLocalInt(_, _, to, ..)
             | Op::JumpCase(to)
             | Op::JumpCaseMatch(_, to)
             | Op::JumpActive(_, to)
@@ -1081,13 +1085,9 @@ impl<'a> Compiler<'a> {
                     self.expr(a)?;
                     self.expr(b)?;
                     let op = match self.number() {
-                        Some(n) => match (self.code.ops.last(), n as i32) {
-                            (Some(&Op::Global(slot)), i)
-                                if f64::from(i) == n && self.landed < self.here() =>
-                            {
-                                self.code.ops.pop();
-                                Op::JumpGlobalInt(cmp, when, 0, slot, i)
-                            }
+                        Some(n) => match self.variable_before(n) {
+                            Some((Op::Global(slot), i)) => Op::JumpGlobalInt(cmp, when, 0, slot, i),
+                            Some((Op::Local(slot), i)) => Op::JumpLocalInt(cmp, when, 0, slot, i),
                             _ => Op::JumpCompareNum(cmp, when, 0, n),
                         },
                         None => match self.operands(1) {
@@ -1102,6 +1102,15 @@ impl<'a> Compiler<'a> {
         }
         self.expr(e)?;
         Ok(vec![self.emit(Op::JumpIf(when, 0))])
+    }
+
+    /// Take back the operation before, if it pushes a variable that a small integer N follows.
+    fn variable_before(&mut self, n: f64) -> Option<(Op, i32)> {
+        let whole = Some(n as i32).filter(|i| f64::from(*i) == n && self.landed < self.here())?;
+        match self.code.ops.last() {
+            Some(Op::Global(_) | Op::Local(_)) => Some((self.code.ops.pop()?, whole)),
+            _ => None,
+        }
     }
 
     /// Push the value of E.
@@ -1370,9 +1379,17 @@ impl<'a> Compiler<'a> {
                     if matches!(self.code.ops.last(), Some(Op::Num(n)) if zero(n)) {
                         self.emit(Op::Math(math));
                     } else {
-                        let op = self
-                            .number()
-                            .map_or(Op::Math(math), |n| Op::MathNum(math, n));
+                        let op = match self.number() {
+                            Some(n) => match self.variable_before(n) {
+                                Some((Op::Local(slot), i)) => Op::MathLocalInt(math, slot, i),
+                                Some((global, _)) => {
+                                    self.code.ops.push(global);
+                                    Op::MathNum(math, n)
+                                }
+                                None => Op::MathNum(math, n),
+                            },
+                            None => Op::Math(math),
+                        };
                         self.emit(op);
                     }
                 } else {
@@ -1716,7 +1733,8 @@ impl<'a> Compiler<'a> {
             | Op::JumpCompare(.., to)
             | Op::JumpCompareNum(.., to, _)
             | Op::JumpCompareOf(.., to, _)
-            | Op::JumpGlobalInt(_, _, to, ..) => *to = start as u32,
+            | Op::JumpGlobalInt(_, _, to, ..)
+            | Op::JumpLocalInt(_, _, to, ..) => *to = start as u32,
             op => unreachable!("{op:?}"),
         }
     }
