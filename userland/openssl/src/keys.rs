@@ -460,6 +460,18 @@ pub fn blocks(raw: &[u8], form: Option<Format>, labels: &[&[u8]]) -> Vec<Vec<u8>
     own.filter_map(|(_, own)| own).collect()
 }
 
+/// Whether this is the number of a curve of SEC 2, X9.62, WAP, RFC 5639, or SM2. Measured: with each of
+/// the 80 that `ecparam -list_curves` names, the original writes the key.
+fn is_curve(oid: &[u8]) -> bool {
+    match oid {
+        [0x2b, 0x81, 4, 0, n] => matches!(n, 1..=10 | 15..=17 | 22..=39),
+        [0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, n] => matches!(n, 1..=7),
+        [0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 0, n] => matches!(n, 1..=7 | 10..=13 | 16..=20),
+        [0x67, 0x2b, 1, 4, n] => matches!(n, 1 | 3..=12),
+        [0x2b, 0x24, 3, 3, 2, 8, 1, 1, n] => matches!(n, 1..=14),
+        _ => oid == [0x2a, 0x81, 0x1c, 0xcf, 0x55, 1, 0x82, 0x2d],
+    }
+}
 /// A public key, taken apart.
 pub enum Public<'a> {
     /// The modulus and the exponent.
@@ -524,8 +536,13 @@ impl<'a> Public<'a> {
             let mut own = Der::sequence(info).filter(|_| x509::is_key_info(info))?;
             let mut kind = own.seq()?;
             (kind.oid()? == private::EC).then_some(())?;
-            let name = kind.oid().and_then(ec::Name::of);
-            Some(name.is_none_or(|name| own.aligned_bits().is_some_and(|own| name.holds(own))))
+            let Some(oid) = kind.oid() else {
+                return kind.seq().map(|_| true);
+            };
+            Some(match ec::Name::of(oid) {
+                Some(name) => own.aligned_bits().is_some_and(|own| name.holds(own)),
+                None => is_curve(oid),
+            })
         };
         Self::read(info).is_none() && elliptic() != Some(true)
     }
