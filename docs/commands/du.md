@@ -4,7 +4,7 @@
 
 Measure space under files and directories.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 44 of its [45 test cases](../../userland/du/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [45 test cases](../../userland/du/suite).
 
 ## Examples
 
