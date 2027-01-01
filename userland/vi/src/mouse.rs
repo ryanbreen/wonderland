@@ -1002,7 +1002,7 @@ impl Visual {
                     // A drag then starts from the bracket alone.
                     word = Some(pair.map_or(whole, |_| (here, here)));
                     let (start, end) = pair.unwrap_or(whole);
-                    (start, end, Shape::Inclusive)
+                    (start, self.end_after(end), Shape::Inclusive)
                 }
                 3 => (here, here, Shape::Lines),
                 _ => (here, here, Shape::Block),
@@ -1015,6 +1015,14 @@ impl Visual {
         }
         (self.mouse.grip, self.mouse.pulled) = (Grip::Text { from, selected, word }, false);
         Ok(())
+    }
+
+    /// Where the cursor is when a selection ends with a character.
+    fn end_after(&self, last: Pos) -> Pos {
+        match self.leaves_end() {
+            true => Pos::new(last.row, next(self.line(last.row), last.col)),
+            false => last,
+        }
     }
 
     /// Start a selection. In insert mode it is as after Ctrl-O.
@@ -1062,7 +1070,7 @@ impl Visual {
         let Some((anchor, shape)) = self.anchor else {
             return false;
         };
-        let (from, to) = (anchor.min(self.pos), anchor.max(self.pos));
+        let (from, to) = self.taken(anchor, shape);
         match shape {
             Shape::Lines => (from.row..=to.row).contains(&at.row),
             Shape::Block => {
@@ -1101,8 +1109,17 @@ impl Visual {
         let shape = match clicks {
             2 => {
                 let ((first, last), (start, end)) = (self.word_at(to), self.word_at(other));
-                (other, to) = if to < other { (end, first) } else { (start, last) };
-                if block { Shape::Block } else { Shape::Inclusive }
+                let (last, end) = (self.end_after(last), self.end_after(end));
+                (other, to) = if to < other {
+                    (end, first)
+                } else {
+                    (start, last)
+                };
+                if block {
+                    Shape::Block
+                } else {
+                    Shape::Inclusive
+                }
             }
             3 => Shape::Lines,
             4 => Shape::Block,
@@ -1250,8 +1267,14 @@ impl Visual {
                     // Whole words, on both sides of the first one.
                     let (first, last) = self.word_at(self.pos);
                     let back = self.pos < start;
-                    let anchor = if back { end } else { start };
+                    // Measured: with "exclusive" the first word does not stay in it then.
+                    let anchor = if back && !self.leaves_end() {
+                        end
+                    } else {
+                        start
+                    };
                     self.anchor = Some((anchor, shape));
+                    let last = self.end_after(last);
                     (self.pos, self.goal) = (if back { first } else { last }, None);
                 }
             }

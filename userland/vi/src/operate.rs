@@ -121,6 +121,13 @@ impl Visual {
             self.moved = true;
             self.pos = dest;
             self.sized = None;
+            if self.leaves_end() && self.anchor.is_some() && shape == Shape::Inclusive {
+                // The character that the motion ends on is selected too, if it went forward.
+                self.pos.col = match self.anchor.is_some_and(|(anchor, _)| dest > anchor) {
+                    true => next(self.line(dest.row), dest.col),
+                    false => dest.col,
+                };
+            }
             return Ok(());
         };
         if op != b'y' {
@@ -836,6 +843,37 @@ impl Visual {
         }
     }
 
+    /// Vim's reference manual, selection: whether a selection is there that can have the end of a
+    /// line, as it cannot with "old".
+    pub(crate) fn takes_end(&self) -> bool {
+        self.anchor.is_some() && self.editor.value("selection") != b"old"
+    }
+
+    /// Vim's reference manual, selection: whether the end of a selection is not part of it.
+    pub(crate) fn leaves_end(&self) -> bool {
+        self.editor.value("selection") == b"exclusive"
+    }
+
+    /// The first and the last character of a selection, or the end of the last line. At least
+    /// one character is selected.
+    pub(crate) fn taken(&self, anchor: Pos, shape: Shape) -> (Pos, Pos) {
+        let (from, to) = (anchor.min(self.pos), anchor.max(self.pos));
+        (from, self.taken_up_to(from, to, shape))
+    }
+
+    fn taken_up_to(&self, from: Pos, to: Pos, shape: Shape) -> Pos {
+        let text = !matches!(shape, Shape::Lines | Shape::Block);
+        if from == to || !text || !self.leaves_end() {
+            to
+        } else if to.col > 0 {
+            // The text can have changed since.
+            let line = self.line(to.row);
+            Pos::new(to.row, prev(line, to.col.min(line.len())))
+        } else {
+            Pos::new(to.row - 1, self.line(to.row - 1).len())
+        }
+    }
+
     fn keep_selection(&mut self, anchor: Pos, pos: Pos, shape: Shape) {
         if self.repeating {
             // Measured: what dot works on was not selected.
@@ -862,8 +900,16 @@ impl Visual {
         let Some([from, to]) = self.editor.buffer.spanned() else {
             return;
         };
-        let (from, to) = (Pos::new(from.0, from.1), Pos::new(to.0, to.1));
-        self.keep_selection(from, self.clamp(to, false), shape);
+        let (from, mut to) = (Pos::new(from.0, from.1), Pos::new(to.0, to.1));
+        if shape == Shape::Inclusive && self.leaves_end() {
+            to.col = next(self.line(to.row), to.col);
+            return self.keep_put(from, to, shape, before);
+        }
+        self.keep_put(from, self.clamp(to, false), shape, before);
+    }
+
+    fn keep_put(&mut self, from: Pos, to: Pos, shape: Shape, before: (u64, Option<Selection>)) {
+        self.keep_selection(from, to, shape);
         self.replaced = Some(Replaced {
             file: self.editor.number(),
             sides: [before, (self.editor.buffer.revision(), self.selected)],
@@ -902,7 +948,7 @@ impl Visual {
                 let block = self.block_between(self.clamp(from, true), to, goal.is_some());
                 Area::Block((block.top, block.bottom), (block.left, block.right))
             }
-            _ => Area::Chars(place(from), place(to)),
+            _ => Area::Chars(place(from), place(self.taken_up_to(from, to, shape))),
         })
     }
 
@@ -1006,12 +1052,32 @@ impl Visual {
             }
         };
         self.anchor = Some((start, size.shape));
-        self.pos = end;
+        self.pos = match self.leaves_end() && size.shape == Shape::Inclusive {
+            true => self.selection_end(end),
+            false => end,
+        };
         self.goal = size.to_end.then_some(usize::MAX);
     }
 
-    /// The block between two places. With `to_end` it goes to the ends of the lines.
+    /// The block that is selected between two places. With `to_end` it goes to the ends of the
+    /// lines.
     pub(crate) fn block_between(&self, a: Pos, b: Pos, to_end: bool) -> Block {
+        let mut block = self.block_around(a, b, to_end);
+        // Measured: a block whose lower end is on the left has the column of its end.
+        if self.leaves_end() && !to_end && self.sized.is_none() {
+            let columns = self.columns();
+            let (a, b) = (a.min(b), a.max(b));
+            let edge =
+                |p: Pos| columns.width(&self.line(p.row)[..p.col.min(self.line(p.row).len())]);
+            if edge(a) < edge(b) {
+                block.right = edge(b) - 1;
+            }
+        }
+        block
+    }
+
+    /// The block with two places in its corners.
+    fn block_around(&self, a: Pos, b: Pos, to_end: bool) -> Block {
         let columns = self.columns();
         let span = |p: Pos| {
             let line = self.line(p.row);
@@ -1265,6 +1331,10 @@ impl Visual {
                     let (a, b) = (col(anchor), col(self.pos));
                     let block = self.block_between(anchor, self.pos, to_end);
                     self.sized = (!to_end).then_some((block.left, block.right));
+                    if self.leaves_end() && anchor.row != self.pos.row && !to_end {
+                        self.other_corners(anchor, block);
+                        return Ok(true);
+                    }
                     let anchor = Pos::new(anchor.row, columns.at_column(self.line(anchor.row), b));
                     self.pos.col = columns.at_column(self.line(self.pos.row), a);
                     self.anchor = Some((anchor, shape));
@@ -1360,7 +1430,8 @@ impl Visual {
         }
         self.origin = self.pos;
         let goal = self.goal.unwrap_or_else(|| self.goal_here(&self.rows()));
-        self.end_selection(anchor, shape);
+        let cursor = self.pos;
+        let anchor = self.end_selection(anchor, shape);
         let whole = lines || shape == Shape::Lines;
         let keeps = matches!(op, b'<' | b'>') && shape != Shape::Block || op == b'd' && whole;
         if keeps && !self.editor.flag("startofline") {
@@ -1478,14 +1549,16 @@ impl Visual {
                 self.select_put(shape, before);
             }
             b'I' | b'A' => {
+                // With "exclusive" the place of the cursor counts too.
+                let (from, end) = (anchor.min(cursor), anchor.max(cursor));
                 let line = self.line(end.row);
                 // Measured: a Tab at the start counts, as it ends further on.
                 let wide = self.columns().width(&line[..next(line, 0)]) > 1;
-                let col = match self.pos.col {
-                    col if op == b'I' && self.pos.row < anchor.row => col,
+                let col = match cursor.col {
+                    col if op == b'I' && cursor.row < anchor.row => col,
                     _ if op == b'I' => 0,
-                    col if wide && !to_end && (col == 0 || self.pos.row < end.row) => next(line, 0),
-                    col if col == 0 || self.pos.row < end.row => 0,
+                    col if wide && !to_end && (col == 0 || cursor.row < end.row) => next(line, 0),
+                    col if col == 0 || cursor.row < end.row => 0,
                     _ if to_end => prev(line, line.len()),
                     col => next(line, col),
                 };
@@ -1516,6 +1589,23 @@ impl Visual {
         Ok(true)
     }
 
+    /// Measured: with "exclusive" the lower corner is behind the block when it is on the right.
+    fn other_corners(&mut self, anchor: Pos, block: Block) {
+        let columns = self.columns();
+        let col = |p: Pos| columns.width(&self.line(p.row)[..p.col]);
+        let (upper, lower) = (anchor.min(self.pos), anchor.max(self.pos));
+        let (up, low) = match col(lower) > col(upper) {
+            true => (block.right, block.left),
+            false => (block.left, block.right + 1),
+        };
+        let up = Pos::new(upper.row, columns.at_column(self.line(upper.row), up));
+        let low = Pos::new(lower.row, columns.at_column(self.line(lower.row), low));
+        let first = anchor.row == upper.row;
+        let (anchor, pos) = if first { (up, low) } else { (low, up) };
+        self.anchor = Some((anchor, Shape::Block));
+        self.pos = pos;
+    }
+
     /// Take whole lines away as text, and start insert mode in their place.
     pub(crate) fn change_lines(&mut self, anchor: Pos) -> Result<()> {
         self.take_count()?;
@@ -1535,12 +1625,21 @@ impl Visual {
         self.operate(b'c', Pos::new(first, 0), to, false, false)
     }
 
-    /// End a selection at the command that uses it.
-    fn end_selection(&mut self, anchor: Pos, shape: Shape) {
+    /// End a selection at the command that uses it. The cursor is on its last character then, or
+    /// on its first. Returns the other one.
+    fn end_selection(&mut self, anchor: Pos, shape: Shape) -> Pos {
         self.anchor = None;
         self.choosing = true;
         self.keep_selection(anchor, self.pos, shape);
         self.goal = None;
+        let (from, to) = self.taken(anchor, shape);
+        let back = self.pos < anchor;
+        self.pos = if back { from } else { to };
+        if back {
+            to
+        } else {
+            from
+        }
     }
 
     /// Up to where a selection goes: past its last character, and past the end of the line
@@ -1591,7 +1690,7 @@ impl Visual {
         };
         let to_end = self.goal == Some(usize::MAX);
         self.take_count()?;
-        self.end_selection(anchor, shape);
+        let anchor = self.end_selection(anchor, shape);
         let size = self.size(anchor, shape, to_end);
         self.operated = Some(size);
         let typed = vec![Key::Byte(b'r')];

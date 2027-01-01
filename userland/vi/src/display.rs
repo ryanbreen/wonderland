@@ -818,13 +818,15 @@ impl Visual {
             _ if rows > 1 => rows.to_string(),
             _ => {
                 let line = self.line(from.row);
-                let end = next(line, to.col).min(line.len());
+                let included = !self.leaves_end();
+                let end = if included { next(line, to.col) } else { to.col };
+                let end = end.min(line.len());
                 // The end of the line counts when the selection goes up to it.
-                let past = usize::from(to.col >= line.len());
+                let past = usize::from(included && to.col >= line.len());
                 let count = line[from.col..end].units().count() + past;
                 let bytes = end - from.col + past;
                 match count == bytes {
-                    true => count.max(1).to_string(),
+                    true => count.max(usize::from(included)).to_string(),
                     false => format!("{count}-{bytes}"),
                 }
             }
@@ -1073,11 +1075,13 @@ impl Visual {
                 out.extend(rows);
             }
             let skip = skip.saturating_sub(above);
+            let ends = self.anchor.map(|(anchor, shape)| self.taken(anchor, shape));
             let selected = |i: usize, col: usize, cells: usize| {
                 selecting
-                    && self.anchor.is_some_and(|(a, shape)| {
-                        let (start, end) = (a.min(self.pos), a.max(self.pos));
-                        match shape {
+                    && self
+                        .anchor
+                        .zip(ends)
+                        .is_some_and(|((_, shape), (start, end))| match shape {
                             Shape::Lines => (start.row..=end.row).contains(&row),
                             Shape::Block => block.is_some_and(|block| {
                                 (block.top..=block.bottom).contains(&row)
@@ -1085,8 +1089,7 @@ impl Visual {
                                     && col <= block.right
                             }),
                             _ => (start..=end).contains(&Pos::new(row, i)),
-                        }
-                    })
+                        })
             };
             let matched = found.get(nth).map_or(&[][..], Vec::as_slice);
             let from = if rows.wrap {

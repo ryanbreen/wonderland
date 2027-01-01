@@ -712,9 +712,7 @@ impl Visual {
             self.sized = None;
         }
         // A selection can reach the end of its line, past the last character.
-        // Vim's reference manual, selection: with "old" a selection does not go past the line.
-        let selects = self.anchor.is_some() && self.editor.value("selection") != b"old";
-        let past = self.inserting || selects || self.beyond || kept;
+        let past = self.inserting || self.takes_end() || self.beyond || kept;
         self.pos = self.clamp(self.pos, past);
         self.mouse.pulled &= mouse || self.anchor.is_some();
         if self.pos != from || self.anchor.is_none() {
@@ -1003,7 +1001,10 @@ impl Visual {
 
     /// Note on which side of the start of the selection the cursor is.
     pub(crate) fn look_ahead(&mut self) {
-        self.ahead = self.anchor.is_some_and(|(anchor, _)| self.pos <= anchor);
+        let before = self.leaves_end();
+        self.ahead = self
+            .anchor
+            .is_some_and(|(anchor, _)| before || self.pos <= anchor);
     }
 
     /// Tell the buffer where the cursor is, so that undoing the next change returns here.
@@ -1758,6 +1759,16 @@ impl Visual {
 
     /// A command whose keys are all here. The first is 0 for a command of one key.
     pub(crate) fn command(&mut self, keys: Keys, out: &mut dyn io::Write) -> Result<()> {
+        let (goal, pos, op) = (self.goal, self.pos, self.op);
+        let result = self.command_of(keys, out);
+        if result.is_err() && op.is_none() && self.pos == pos {
+            // Measured: a motion that fails leaves the column for j and k.
+            self.goal = goal;
+        }
+        result
+    }
+
+    fn command_of(&mut self, keys: Keys, out: &mut dyn io::Write) -> Result<()> {
         // Vim's help, CTRL-V-alternative: some terminals keep Ctrl-V.
         let keys = if keys == (0, 17) { (0, 22) } else { keys };
         let k = keys.1;
@@ -2687,6 +2698,12 @@ impl Visual {
         to: Pos,
         shape: Shape,
     ) -> Result<()> {
+        // Measured: a search does not take the character that its offset names with "exclusive".
+        let shape = if op.is_none() {
+            Shape::Exclusive
+        } else {
+            shape
+        };
         let said = self.message.clone();
         let row = self.pos.row.min(to.row);
         let rows = (self.end(), self.tall(row));

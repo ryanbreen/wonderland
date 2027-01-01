@@ -1723,6 +1723,7 @@ impl Editor {
             b'd' | b'y' => {
                 print = self.print_suffix(s)?.or(flag);
                 self.buffer.check(lo, hi)?;
+                self.end_visual();
                 if cmd == b'd' && self.buffer.is_empty() {
                     // Measured: there is nothing to delete, and no register gets anything.
                     return Ok(());
@@ -1751,6 +1752,7 @@ impl Editor {
                 }
             }
             b'x' => {
+                self.end_visual();
                 let mut made = None;
                 if let Some(expression) = s.strip_prefix(b"=") {
                     if hi > len {
@@ -2061,6 +2063,7 @@ impl Editor {
                 }
                 print = suffix(s)?;
                 hi = hi.min(len);
+                self.end_visual();
                 for _ in 0..=more {
                     self.jumped = true;
                     self.shift(lo, hi, cmd == b'>')?;

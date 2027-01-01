@@ -593,6 +593,8 @@ pub struct Editor {
     /// The count of the command before the last one.
     pub count_before: usize,
     pub selected_from: Option<(usize, usize)>,
+    /// Whether a command ended the selection since the screen looked last.
+    pub unselected: bool,
     /// Whether an error names the whole command already.
     quoted: bool,
     /// The commands of the user's own.

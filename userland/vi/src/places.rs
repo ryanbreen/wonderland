@@ -110,7 +110,7 @@ impl Visual {
         let Some((anchor, shape)) = self.anchor else {
             return Ok(None);
         };
-        let (from, to) = (anchor.min(self.pos), anchor.max(self.pos));
+        let (from, to) = self.taken(anchor, shape);
         if from.row != to.row {
             return Err(ONE_LINE);
         }

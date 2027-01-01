@@ -448,8 +448,17 @@ impl Editor {
         Ok(counted)
     }
 
+    /// Measured: commands that do what an operator does end the selection, and others leave it.
+    pub(crate) fn end_visual(&mut self) {
+        if self.selected_from.take().is_some() {
+            self.mode = "n";
+            self.unselected = true;
+        }
+    }
+
     fn count_words(&self) -> Value {
         let end = self.buffer.end();
+        let exclusive = self.value("selection") == b"exclusive";
         let (mut whole, mut part) = (Sizes::default(), Sizes::default());
         let here = (self.buffer.dot.max(1), self.cursor);
         let selected = self
@@ -460,7 +469,9 @@ impl Editor {
             let columns = self.columns();
             let line = |row| self.buffer.line(row).unwrap_or_default();
             let col = |at: (usize, usize)| columns.column(line(at.0), at.1.min(line(at.0).len()));
-            (col(from).min(col(to)), col(from).max(col(to)))
+            let (left, right) = (col(from).min(col(to)), col(from).max(col(to)));
+            let less = usize::from(exclusive && left < right);
+            (left, right - less)
         });
         for row in 1..=self.buffer.len() {
             let line = self.buffer.line(row).unwrap_or_default();
@@ -490,13 +501,13 @@ impl Editor {
                 from,
                 to,
                 shape,
-                exclusive: false,
+                exclusive: exclusive && from != to,
             };
             let slice = region.of_line(row, line, block.unwrap_or_default(), self.columns());
             let past = match shape {
                 RegisterShape::Lines => true,
                 RegisterShape::Block(_) => false,
-                RegisterShape::Chars => row < to.0 || to.1 >= line.len(),
+                RegisterShape::Chars => row < to.0 || to.1 >= line.len() && !region.exclusive,
             };
             part.add(&slice.text, if past { end } else { 0 });
         }

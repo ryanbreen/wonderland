@@ -478,6 +478,11 @@ impl Visual {
     }
 }
 
+/// Whether a mode is the one of commands, with a selection or without.
+fn rests(mode: &str) -> bool {
+    mode == "n" || matches!(mode.as_bytes(), [b'v' | b'V' | 22 | b's' | b'S' | 19])
+}
+
 impl Typist for Visual {
     fn type_keys(
         &mut self,
@@ -496,6 +501,9 @@ impl Typist for Visual {
         // A command since the last keys can have left a shorter line.
         let kept = self.keep_places();
         self.find_places(&kept);
+        if std::mem::take(&mut self.editor.unselected) {
+            self.unselect();
+        }
         self.pos = self.clamp(Pos::new(row, col), self.anchor.is_some());
         // Measured: a timer or a mapping with <Cmd> types these for a command of their own, and what
         // the user was typing goes on after them.
@@ -531,11 +539,12 @@ impl Typist for Visual {
         }
         self.keys = typed;
         self.waiting = waiting;
-        self.editor.buffer.focus(self.pos.row);
-        self.editor.cursor = self.pos.col;
+        self.locate();
         let mode = self.editor.mode;
         self.inform();
-        self.editor.mode = mode;
+        if !(rests(mode) && rests(self.editor.mode)) {
+            self.editor.mode = mode;
+        }
         self.editor.swap(editor);
     }
 
@@ -580,6 +589,9 @@ impl Visual {
             *self = *own;
         }
         self.editor = editor;
+        if std::mem::take(&mut self.editor.unselected) {
+            self.unselect();
+        }
         // The commands of an event are no command line, which would do this itself.
         self.editor.settle_text();
         let answers = std::mem::take(&mut self.editor.answers);
