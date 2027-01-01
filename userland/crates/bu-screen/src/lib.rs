@@ -47,6 +47,10 @@ impl<W: Write> Screen<W> {
             ring: false,
         }
     }
+    /// Where the screen goes, for what is sent beside it.
+    pub fn out(&mut self) -> &mut W {
+        &mut self.out
+    }
     /// A resize can discard terminal cells even if the size changes back.
     pub fn invalidate(&mut self) {
         self.size = (0, 0);

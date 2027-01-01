@@ -4009,6 +4009,7 @@ name = "less"
 version = "0.1.5"
 dependencies = [
  "bu-pager",
+ "bu-sys",
 ]
 
 [[package]]
