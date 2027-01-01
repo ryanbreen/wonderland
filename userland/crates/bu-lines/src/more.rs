@@ -2749,9 +2749,10 @@ impl Editor {
                 RegisterShape::Block(_) => b'b',
             };
             text.extend([b"  ", &[kind][..], b"  \"", &[name], b"   "].concat());
-            // Long text is cut at the edge of the screen.
+            // Long text is cut at the edge of the screen, where the last column stays free.
+            let room = self.screen_columns().saturating_sub(12);
             let shown = super::without_controls(&content);
-            let end = shown.unit_indices().map(|(at, _)| at).nth(68);
+            let end = shown.unit_indices().map(|(at, _)| at).nth(room);
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');
         }
@@ -2776,6 +2777,8 @@ impl Editor {
 
     fn show_marks(&mut self, names: &[u8], out: &mut dyn Write) -> Result<()> {
         let mut list = vec![];
+        // The last column stays free.
+        let room = self.screen_columns().saturating_sub(16);
         let order = (b"'".iter().copied())
             .chain(b'a'..=b'z')
             .chain(b'A'..=b'Z')
@@ -2803,7 +2806,7 @@ impl Editor {
                 continue;
             }
             let shown = super::without_controls(line);
-            let end = shown.unit_indices().map(|(at, _)| at).nth(64);
+            let end = shown.unit_indices().map(|(at, _)| at).nth(room);
             let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');

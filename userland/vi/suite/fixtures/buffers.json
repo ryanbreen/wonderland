@@ -7,6 +7,20 @@
     },
     {
       "kind": "directory",
+      "path": "fresh"
+    },
+    {
+      "kind": "file",
+      "path": "fresh/a",
+      "text": "x\n"
+    },
+    {
+      "kind": "file",
+      "path": "fresh/after.vim",
+      "text": "set hidden\nau BufNewFile *.txt 0put ='new'\nau BufRead *.rd 0put ='read'\ncall writefile(['a'], 'a.rd')\nfor f in ['a.txt', 'a.rd']\n  exe 'e ' . f\n  call Note(f, &mod, getline(1, '$'))\n  call setline(1, 'more')\n  call Note(f, &mod)\n  sil! undo\n  call Note(f, &mod, getline(1, '$'))\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
       "path": "hidden"
     },
     {

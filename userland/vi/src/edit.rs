@@ -1605,10 +1605,11 @@ impl Visual {
                 return Ok(());
             }
             let ends_word = match key {
-                Key::Byte(b) => !word(b) && b >= b' ',
+                // Ctrl-] completes one, as it does in insert mode.
+                Key::Byte(b) => !word(b) && (b >= b' ' || b == 29),
                 _ => key == Key::Enter,
             };
-            if kind == b':' && ends_word {
+            if ends_word {
                 self.abbreviate_command();
             }
         }
@@ -2679,7 +2680,12 @@ impl Visual {
             || old != (self.editor.buffer.current(), self.editor.buffer.revision())
         {
             let row = self.editor.buffer.current().clamp(1, self.end());
-            self.pos = Pos::new(row, self.landing(row));
+            let moved = self.editor.moved;
+            let col = match moved && !self.editor.flag("startofline") {
+                true => self.editor.cursor.min(self.line(row).len()),
+                false => first(self.line(row)),
+            };
+            self.pos = Pos::new(row, col);
             self.goal = None;
         }
         self.editor.take_visual();

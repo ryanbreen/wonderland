@@ -695,7 +695,7 @@ pub(crate) fn part_of(message: &[u8]) -> Option<Part> {
 }
 
 /// How the titles of listings start.
-const TITLES: [&[u8]; 7] = [
+const TITLES: [&[u8]; 8] = [
     b"    Name              Args",
     b"Type Name Content",
     b"mark line",
@@ -703,6 +703,7 @@ const TITLES: [&[u8]; 7] = [
     b"change line",
     b"number changes",
     b"--- ",
+    b"Tab page ",
 ];
 
 /// The part of a drawn row after some columns, with the look that it has there.
@@ -1108,7 +1109,7 @@ impl Visual {
             let signs = self.sign_width();
             // Text above the screen shows as <<<, from the first column on. Measured: the number
             // of the cursor's line stays in front of it where the others are relative.
-            let kept = match relative && numbered && signs == 0 && row == self.pos.row {
+            let kept = match relative && numbered && signs == 0 && row == here.row {
                 true => row.to_string().len(),
                 false => 0,
             };
@@ -1270,8 +1271,8 @@ impl Visual {
             if number > 0 {
                 let w = number - 1;
                 let away = match relative {
-                    true if holds(self.pos) => 0,
-                    true => self.away(row, self.pos.row),
+                    true if holds(here) => 0,
+                    true => self.away(row, here.row),
                     false => 1,
                 };
                 let num = match away {
@@ -1303,7 +1304,7 @@ impl Visual {
                 }
             }
             if signs + number > 0 {
-                let own = self.look_of(match row.cmp(&self.pos.row) {
+                let own = self.look_of(match row.cmp(&here.row) {
                     _ if hidden.is_some() => Part::Folded,
                     Ordering::Equal if current && number_too => Part::CursorLineNr,
                     Ordering::Less if relative => Part::LineNrAbove,

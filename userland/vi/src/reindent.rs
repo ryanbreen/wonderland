@@ -383,7 +383,8 @@ impl Visual {
             _ if self.editor.is_lisp() => Some(self.editor.lisp_indent(row, 0, &[])),
             (Some(reader), _) => Some(self.own_indent(&reader, text)),
             // A new line goes where a statement would.
-            (None, b"") => self.reader(row).indent(b"x", self.lines_below(row)),
+            // Measured: an open line that is empty is no type of the function under it.
+            (None, b"") => self.reader(row).indent(b"x", std::iter::empty()),
             _ => self.reader(row).indent(text, self.lines_below(row)),
         };
         let blanks = self.editor.gap(0, indent.unwrap_or(0));

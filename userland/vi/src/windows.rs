@@ -577,6 +577,12 @@ impl Visual {
             self.editor.show(next.file, force, hide, out)?;
             self.start_text();
         }
+        // The place before the latest jump is one of the window.
+        let last = self.editor.count_jumps().checked_sub(1);
+        let (file, row, col) = last.and_then(|at| self.editor.jump(at)).unwrap_or_default();
+        if file == self.editor.number() {
+            let _ = self.editor.buffer.mark(b'\'', row, col);
+        }
         self.take_place(next);
         self.editor.settle_folder();
         if self.windows.quiet {

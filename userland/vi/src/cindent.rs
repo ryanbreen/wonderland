@@ -1083,15 +1083,16 @@ impl Reader {
         if let Some(Frame::Bracket(indent, _)) = self.frames.last() {
             return indent + rules.get(b'+', rules.shift);
         }
-        let mut lines = Vec::new();
         // A type can be on the line before its function.
+        let mut more = more.peekable();
         let text_of = |line: &&'a [u8]| !line.trim_ascii().is_empty();
-        lines.extend(more.filter(text_of).take(20));
+        let close = more.peek().is_some_and(text_of);
+        let lines: Vec<_> = more.filter(text_of).take(20).collect();
         if text.starts_with(b"}") {
             return 0;
         }
         let ends = code(text).last().is_some_and(|b| b";,={}:".contains(b));
-        let next = lines.split_first();
+        let next = lines.split_first().filter(|_| close);
         let next =
             next.is_some_and(|(next, rest)| is_function(next.trim_ascii(), rest.iter().copied()));
         let comment = text.starts_with(b"/*") || text.starts_with(b"//");

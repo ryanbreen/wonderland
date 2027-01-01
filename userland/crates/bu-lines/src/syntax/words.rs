@@ -38,7 +38,7 @@ pub(super) const CMAKE: usize = 38;
 pub(super) const CMAKE_NAMES: usize = 39;
 pub(super) const TERRAFORM: usize = 40;
 
-pub(super) const LANGUAGES: [Language; 41] = [
+pub(super) const LANGUAGES: [Language; 42] = [
     Language {
         names: "sh bash zsh ksh",
         folds: false,
@@ -699,6 +699,13 @@ pub(super) const LANGUAGES: [Language; 41] = [
         names: "diff patch",
         folds: false,
         scan: markup::diff,
+        start: 0,
+        words: &[],
+    },
+    Language {
+        names: "qf",
+        folds: false,
+        scan: markup::places,
         start: 0,
         words: &[],
     },

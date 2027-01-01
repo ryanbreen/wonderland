@@ -584,7 +584,11 @@ impl Editor {
 
     /// Whether some lines can be hidden now.
     pub fn has_folds(&self) -> bool {
-        self.folds().is_some_and(|folds| !folds.is_empty()) && self.flag("foldenable")
+        self.folds().is_some_and(|folds| !folds.is_empty()) && self.closes()
+    }
+    /// Whether folds close. Measured: none does while a substitution asks.
+    fn closes(&self) -> bool {
+        self.flag("foldenable") && self.question().is_none()
     }
     /// A number that is another one when folds may have changed.
     pub fn folds_version(&self) -> usize {
@@ -612,7 +616,7 @@ impl Editor {
         rows.map(tall).sum::<usize>() <= least
     }
     fn closed(&self, row: usize) -> Option<Closed> {
-        match self.flag("foldenable") {
+        match self.closes() {
             true => self.shut(row),
             false => None,
         }
@@ -672,7 +676,7 @@ impl Editor {
     /// is closed. A closed one is the last. For the column that shows them.
     pub fn folds_at(&self, row: usize) -> Vec<(usize, usize, bool)> {
         let mut all = Vec::new();
-        let Some(folds) = self.folds().filter(|_| self.flag("foldenable")) else {
+        let Some(folds) = self.folds().filter(|_| self.closes()) else {
             return all;
         };
         let closed = self.closed(row).map(|closed| closed.level);

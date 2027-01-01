@@ -37,6 +37,20 @@
       "kind": "file",
       "path": "cursors/keys",
       "text": "\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "marks"
+    },
+    {
+      "kind": "file",
+      "path": "marks/a",
+      "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n"
+    },
+    {
+      "kind": "file",
+      "path": "marks/after.vim",
+      "text": "func! K(keys)\n  exe \"normal! \" . a:keys\n  call Note(strtrans(a:keys), winnr(), line('.'), line(\"''\"))\nendfunc\nfor k in ['3G', '7G', \"\\<C-W>s\", 'G', \"\\<C-W>w\", \"''\", \"\\<C-W>w\", \"''\", \"``\", \"\\<C-W>w\"] | call K(k) | endfor\n\ncall Done()\n"
     }
   ]
 }

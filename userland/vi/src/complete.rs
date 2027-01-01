@@ -381,7 +381,8 @@ impl Visual {
                 self.insertion.prefix = Some(Prefix::Any);
                 return Ok(true);
             }
-            Key::Byte(25) => {
+            // Measured: without a menu it takes the character of the line above.
+            Key::Byte(25) if listed => {
                 self.keys.pop();
                 self.accept(selected)?;
                 return Ok(true);

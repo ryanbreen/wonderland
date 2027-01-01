@@ -38,8 +38,8 @@ programs that those of `jobs-` and `terminals-` start are cat, sleep, printf, an
 ours, and Vim starts without its plug-ins where a case is about them.
 
 Those of `errors-` (lists of errors, `errorformat`, and `:compiler`), `buffers-`, `windows-`, `tabs-` (tab stops), `filling-`
-(`formatoptions`), `synstack-`, and
-`select-` (Select mode, and a cursor after the end of a line) do the same. No program runs in them: the lists come from files and
+(`formatoptions`), `synstack-`, `typing-` (completion, abbreviations, and where the cursor goes), and `select-`
+(Select mode, and a cursor after the end of a line) do the same. No program runs in them: the lists come from files and
 from texts.
 
 [`../tests/windows.tsv`](../tests/windows.tsv) has the sizes of windows after random commands, which

@@ -633,6 +633,8 @@ pub struct Editor {
     /// where an undo by number went, and whether the text is another file's.
     pub typed: bool,
     pub moved: bool,
+    /// Where the last command that went to a line did, with the revision of the text.
+    landed: Option<(usize, u64)>,
     pub loaded: bool,
     pub went: Option<(usize, Option<usize>)>,
     /// Whether the last command was one that '' and `` go back from.

@@ -7,6 +7,20 @@
     },
     {
       "kind": "directory",
+      "path": "window"
+    },
+    {
+      "kind": "file",
+      "path": "window/a.c",
+      "text": "int a;\nint b;\nint c;\n"
+    },
+    {
+      "kind": "file",
+      "path": "window/after.vim",
+      "text": "syntax on\ncexpr ['a.c:2:3: error: no', 'hey you', 'a.c:3: what | is', 'a.c:1:2: warning: a|b 3']\ncopen\nfor l in range(1, line('$'))\n  let all = map(range(1, len(getline(l))), 'synIDattr(synIDtrans(synID(l, v:val, 1)), \"name\")[:2]')\n  call Note(getline(l), join(uniq(filter(all, 'index([\"\", \"Nor\"], v:val) < 0')), ' '))\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
       "path": "messages"
     },
     {
