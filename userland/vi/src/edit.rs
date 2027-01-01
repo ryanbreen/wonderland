@@ -1121,6 +1121,18 @@ impl Visual {
         {
             return Ok(());
         }
+        if matches!(key, Key::Enter | Key::Byte(b'-' | 13))
+            && self.editor.is_folder()
+            && self.idle()
+            && self.anchor.is_none()
+        {
+            self.reset();
+            self.locate();
+            return match self.editor.from_folder(key == Key::Byte(b'-')) {
+                Some(command) => self.ex(&command, out),
+                None => Ok(()),
+            };
+        }
         let k = match key {
             Key::Byte(b) => b,
             Key::Backspace => 8,

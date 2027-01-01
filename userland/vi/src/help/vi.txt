@@ -1652,6 +1652,18 @@ File names
     Open a file from the folders of the option path here, in a new window, or
     on a new page.
 
+                                                    *:Ex* *:Sex* *:Vex* *:Tex*
+:e FOLDER, :Ex, :Sex, :Vex, :Tex
+                                *:Explore* *:Sexplore* *:Vexplore* *:Texplore*
+    Show what is in a folder, as vi FOLDER does: the folders first, which end
+    with a /, and then the files, both in the order of their bytes. Enter
+    opens the file or the folder of a line, - goes up, and the keys that move
+    and search do that here too. After a name, * is for a program, @ and -->
+    for a link, | for a pipe, and = for a socket. Nothing in the list can be
+    changed, renamed, or deleted. :Ex[plore] takes the folder of this file, or
+    the one that is named after it, :Sex[plore] and :Vex[plore] do that in a
+    new window above or on the left, and :Tex[plore] on a new page.
+
                         *:tag* *:ta* *:stag* *:sta* *:pop* *:po* *:tags* *:tn*
                           *:tnext* *:tp* *:tprevious* *:tfirst* *:tf* *:tlast*
                                                                          *:tl*
@@ -2088,8 +2100,9 @@ long line of it. An edit that is recovered has the format that it had.
 ==============================================================================
 ENCODINGS                                                       *vi-encodings*
 
-The text is UTF-8 in the editor. A file that is not is converted when it
-opens, vi says [converted], and :w writes it as it was.
+The text is UTF-8 in the editor and on the screen in every locale, also in the
+C locale. A file that is not is converted when it opens, vi says [converted],
+and :w writes it as it was.
 
 :set fencs=ucs-bom,utf-8,latin1
     The encodings to try, in this order: ucs-bom, which is a mark at the start
@@ -2990,8 +3003,9 @@ LIMITS                                                             *vi-limits*
 - What is missing of the script language is in the |vi-limits| of |vimscript|,
   among it other languages.
 
-- The plug-ins that come with Vim are not here, among them netrw, which shows
-  folders, matchit, and vimball.
+- The plug-ins that come with Vim are not here, among them netrw, matchit, and
+  vimball. The list of a folder is vi's own: it shows the files of this
+  machine, and it does not sort them another way, rename them, or delete them.
 
 - The help is that of vi, and has no names of Vim's chapters beyond the common
   ones. :helpfind and help in other languages are missing. :packadd,

@@ -849,6 +849,41 @@ const ANSWERED: [(&[&str], &str, [&str; 3]); 14] = [
 ];
 
 #[test]
+fn a_folder_shows_what_is_in_it() {
+    let root = std::env::temp_dir().join(format!("vi-folder-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("sub/deep")).unwrap();
+    for (name, text) in [("b file", "text\n"), ("a", "first\n"), ("sub/in", "inside\n")] {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    let after = |keys: &[u8]| {
+        let mut editor = Editor::new(Options {
+            ex: true,
+            ..Default::default()
+        });
+        editor.asker = Some(std::rc::Rc::new(Always(bu_lines::Answer::Edit)));
+        let name = root.to_str().unwrap().as_bytes();
+        editor.open(name, &mut io::sink()).unwrap();
+        let mut vi = Visual::new(editor);
+        vi.start(Vec::new(), Vec::new(), true);
+        press(&mut vi, keys);
+        let text = String::from_utf8(vi.editor.buffer.bytes()).unwrap();
+        let text = text.lines().filter(|line| !line.starts_with('"'));
+        (vi.pos.row, text.collect::<Vec<_>>().join(" "))
+    };
+    let list = "../ sub/ a b file";
+    assert_eq!(after(b""), (3, list.into()));
+    assert_eq!(after(b"ddix\x1b:s/a/b/\r"), (3, list.into()));
+    assert_eq!(after(b"G\r"), (1, "text".into()));
+    assert_eq!(after(b"j\r"), (3, "../ deep/ in".into()));
+    // Up again, the cursor is on the folder that was left.
+    assert_eq!(after(b"j\rG-"), (4, list.into()));
+    assert_eq!(after(b"j\r\r"), (4, list.into()));
+    // Neither goes for a text, and a file leads to its folder.
+    assert_eq!(after(b"/^a\r\rox\x1b-:set hidden\r:Ex\r"), (3, list.into()));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn what_opens_a_file_goes_on_with_the_answer() {
     use bu_lines::Answer::{Abort, Edit, Quit};
     use std::{fs, os::unix::ffi::OsStrExt, rc::Rc};

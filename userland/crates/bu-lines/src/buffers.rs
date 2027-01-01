@@ -1026,7 +1026,9 @@ impl Editor {
         // Read it first: a file that cannot be read leaves the text as it is.
         let disk = Disk::now(name);
         let readonly = std::mem::replace(&mut self.options.readonly, self.settings.only_read);
+        let listing = self.list_folder(name);
         let read = match name {
+            _ if listing.is_some() => Ok(None),
             _ if options.text("buftype") == b"nofile" || own_help.is_some() => Ok(None),
             b"" => Ok(None),
             _ => self.read(name, true, false, out).map(Some),
@@ -1039,7 +1041,7 @@ impl Editor {
                 self.disk = Disk::Refused;
             }
         })?;
-        if self.uncopied {
+        if self.uncopied || listing.is_some() {
             options.flags.insert("swapfile", false);
         }
         let answer = match &reading {
@@ -1072,11 +1074,15 @@ impl Editor {
         let (data, form) = match &mut reading {
             Some(reading) => (std::mem::take(&mut reading.data), reading.form),
             None => {
-                let text = own_help.unwrap_or_default();
-                (text.as_bytes().to_vec(), self.fresh_form())
+                let text = own_help.unwrap_or_default().as_bytes();
+                let listed = listing.as_ref().map(|(_, text)| &text[..]);
+                (listed.unwrap_or(text).to_vec(), self.fresh_form())
             }
         };
         self.load(name, data, form);
+        if listing.is_some() {
+            self.set_flag("swapfile", false);
+        }
         if let Some(on) = asked {
             self.set_binary(on);
         }
@@ -1141,6 +1147,9 @@ impl Editor {
                 let blanks = line.iter().take_while(|b| b.is_ascii_whitespace());
                 self.cursor = blanks.count().min(line.len().saturating_sub(1));
             }
+        }
+        if let Some((listing, _)) = listing {
+            self.show_folder(name, listing);
         }
         if answer == Answer::Recover {
             self.recover(name, true)?;
