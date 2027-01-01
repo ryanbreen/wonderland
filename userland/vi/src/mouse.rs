@@ -265,7 +265,12 @@ impl Drop for Reports {
 enum Spot {
     Nothing,
     Tabs,
-    Edge { id: usize, across: bool },
+    Edge {
+        id: usize,
+        across: bool,
+    },
+    /// The row with the menus of a window, and the column there.
+    Bar(Place, usize),
     /// The text of a window, and the row and the column in it.
     Text(Place, usize, usize),
 }
@@ -286,6 +291,10 @@ impl Visual {
 
     /// The key for a report.
     pub(crate) fn mouse_key(&mut self, bytes: &[u8]) -> Option<Key> {
+        // Nothing is on the screen yet to point at.
+        if self.screen.0 == 0 {
+            return None;
+        }
         let within = Duration::from_millis(self.editor.num("mousetime") as u64);
         let mut mouse = std::mem::take(&mut self.mouse);
         let key = mouse.key(bytes, self.screen, within, |cell, event| {
@@ -302,7 +311,14 @@ impl Visual {
             other.map_or(here, |window| (place.id, window.place().0))
         });
         self.mouse = mouse;
-        key
+        // Moves count while there is a menu, also without a button.
+        let moves = || {
+            self.editor
+                .pulled
+                .is_some()
+                .then(|| Key::Function(FIRST + 1))
+        };
+        key.or_else(moves)
     }
 
     /// What a program in the current window is told of the mouse, if it happened there: xterm's
@@ -343,6 +359,11 @@ impl Visual {
         };
         for place in self.places() {
             let (down, across) = (row.checked_sub(place.row), col.checked_sub(place.col));
+            if let Some(across) =
+                across.filter(|at| place.bar && row + 1 == place.row && *at < place.width)
+            {
+                return Spot::Bar(place, across);
+            }
             let (Some(down), Some(across)) = (down, across) else {
                 continue;
             };
@@ -368,7 +389,7 @@ impl Visual {
         }
         let mut all = vec![row + 1, col + 1, 0, 0, 0, 0, 0, 0];
         let (id, down, across, there) = match self.spot() {
-            Spot::Nothing | Spot::Tabs => return all,
+            Spot::Nothing | Spot::Tabs | Spot::Bar(..) => return all,
             Spot::Text(place, down, across) => {
                 let there = self.in_window_of(&place, |vi| Some(vi.column_at(down, across)));
                 (place.id, down, across, there)
@@ -482,7 +503,7 @@ impl Visual {
         }
         Ok(())
     }
-    fn enter_from(&mut self, id: usize, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn enter_from(&mut self, id: usize, out: &mut dyn Write) -> Result<()> {
         if id == self.windows.current {
             return Ok(());
         }
@@ -610,7 +631,8 @@ impl Visual {
             }
             Act::Press(button @ (Button::Left | Button::Right)) => {
                 let spot = self.spot();
-                let extends = button == Button::Right && self.selects();
+                let model = self.editor.value("mousemodel");
+                let extends = button == Button::Right && self.selects() && model == b"extend";
                 let commands = match button {
                     Button::Left => event.held & CONTROL != 0 && matches!(spot, Spot::Text(..)),
                     _ => event.held & (SHIFT | CONTROL) != 0,
@@ -712,6 +734,24 @@ impl Visual {
         if button == Button::Left && self.press_on_fold(&spot, out)? {
             return Ok(());
         }
+        let pops = self.editor.value("mousemodel").starts_with(b"popup");
+        let beside = matches!(spot, Spot::Edge { .. } | Spot::Nothing | Spot::Bar(..));
+        if self.is_operating() && button == Button::Right && event.held == 0 && pops {
+            let result = self.open_menu(out);
+            self.reset();
+            return result;
+        }
+        if button == Button::Right && event.held & (SHIFT | CONTROL) == 0 && pops && beside {
+            self.take_back();
+            return self.open_menu(out);
+        }
+        if let Spot::Bar(place, across) = &spot {
+            self.take_back();
+            return match button {
+                Button::Left => self.press_bar(place, *across, out),
+                _ => Ok(()),
+            };
+        }
         let labels = button == Button::Left || button == Button::Right && event.held & CONTROL == 0;
         if self.is_operating() && !(matches!(spot, Spot::Tabs) && labels) {
             return self.press_as_motion(button, event, spot, out);
@@ -773,7 +813,7 @@ impl Visual {
                 }
                 return Ok(());
             }
-            Spot::Nothing => {
+            Spot::Bar(..) | Spot::Nothing => {
                 if button == Button::Left && event.held == 0 {
                     self.mouse.grip = self.below();
                     self.mouse.enters = self.window_above().map(|place| place.id);
@@ -832,7 +872,6 @@ impl Visual {
             }
             Button::Right => match self.editor.value("mousemodel") {
                 b"extend" => self.extend(event.held & ALT != 0, event.clicks),
-                // There is no menu, but the cursor goes to where it would be.
                 b"popup_setpos" => {
                     self.take_back();
                     self.follow(self.pos);
@@ -841,11 +880,11 @@ impl Visual {
                         self.unselect();
                         self.point(&place, down, across, out)?;
                     }
-                    Ok(())
+                    self.open_menu(out)
                 }
                 _ => {
                     self.take_back();
-                    Ok(())
+                    self.open_menu(out)
                 }
             },
             Button::Middle if event.held == 0 => {
@@ -967,7 +1006,7 @@ impl Visual {
                     // A drag then starts from the bracket alone.
                     word = Some(pair.map_or(whole, |_| (here, here)));
                     let (start, end) = pair.unwrap_or(whole);
-                    (start, end, Shape::Inclusive)
+                    (start, self.end_after(end), Shape::Inclusive)
                 }
                 3 => (here, here, Shape::Lines),
                 _ => (here, here, Shape::Block),
@@ -980,6 +1019,14 @@ impl Visual {
         }
         (self.mouse.grip, self.mouse.pulled) = (Grip::Text { from, selected, word }, false);
         Ok(())
+    }
+
+    /// Where the cursor is when a selection ends with a character.
+    fn end_after(&self, last: Pos) -> Pos {
+        match self.leaves_end() {
+            true => Pos::new(last.row, next(self.line(last.row), last.col)),
+            false => last,
+        }
     }
 
     /// Start a selection. In insert mode it is as after Ctrl-O.
@@ -1027,7 +1074,7 @@ impl Visual {
         let Some((anchor, shape)) = self.anchor else {
             return false;
         };
-        let (from, to) = (anchor.min(self.pos), anchor.max(self.pos));
+        let (from, to) = self.taken(anchor, shape);
         match shape {
             Shape::Lines => (from.row..=to.row).contains(&at.row),
             Shape::Block => {
@@ -1066,8 +1113,17 @@ impl Visual {
         let shape = match clicks {
             2 => {
                 let ((first, last), (start, end)) = (self.word_at(to), self.word_at(other));
-                (other, to) = if to < other { (end, first) } else { (start, last) };
-                if block { Shape::Block } else { Shape::Inclusive }
+                let (last, end) = (self.end_after(last), self.end_after(end));
+                (other, to) = if to < other {
+                    (end, first)
+                } else {
+                    (start, last)
+                };
+                if block {
+                    Shape::Block
+                } else {
+                    Shape::Inclusive
+                }
             }
             3 => Shape::Lines,
             4 => Shape::Block,
@@ -1215,8 +1271,14 @@ impl Visual {
                     // Whole words, on both sides of the first one.
                     let (first, last) = self.word_at(self.pos);
                     let back = self.pos < start;
-                    let anchor = if back { end } else { start };
+                    // Measured: with "exclusive" the first word does not stay in it then.
+                    let anchor = if back && !self.leaves_end() {
+                        end
+                    } else {
+                        start
+                    };
                     self.anchor = Some((anchor, shape));
+                    let last = self.end_after(last);
                     (self.pos, self.goal) = (if back { first } else { last }, None);
                 }
             }
@@ -1460,7 +1522,7 @@ impl Visual {
     /// The window that the pointer is on or below, where another one has the cursor.
     fn above_other(&mut self) -> Option<Place> {
         let place = match self.spot() {
-            Spot::Text(place, ..) => Some(place),
+            Spot::Text(place, ..) | Spot::Bar(place, _) => Some(place),
             Spot::Edge { id, .. } => self.places().into_iter().find(|place| place.id == id),
             Spot::Nothing => self.window_above(),
             Spot::Tabs => None,

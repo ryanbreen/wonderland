@@ -714,7 +714,7 @@ pub fn finish(
 
 impl Exchange {
     /// The threads of a pool. Without it there is no answer.
-    fn reader(&mut self, pool: &Value) -> Option<Reader> {
+    pub fn reader(&mut self, pool: &Value) -> Option<Reader> {
         let name = self.expand(pool);
         let pools = &self.config.main.pools;
         let Some(pool) = pools.iter().find(|own| own.name == name) else {

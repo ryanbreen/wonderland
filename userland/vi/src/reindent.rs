@@ -129,7 +129,7 @@ impl Visual {
     /// The rules of the option indentexpr, after the lines in front of a line.
     fn styled(&self, row: usize) -> Option<styles::Reader> {
         let kind = self.editor.value("indentexpr");
-        if kind.is_empty() {
+        if kind.is_empty() || self.editor.is_lisp() {
             return None;
         }
         let columns = self.rules().columns;
@@ -146,7 +146,8 @@ impl Visual {
     fn asks_indent(&self) -> bool {
         let code = self.editor.value("indentexpr");
         let columns = self.rules().columns;
-        !code.is_empty() && styles::Reader::new(code, columns, self.editor.shift_width()).is_none()
+        let asks = !code.is_empty() && !self.editor.is_lisp();
+        asks && styles::Reader::new(code, columns, self.editor.shift_width()).is_none()
     }
     /// The indent that this expression has for a line. The cursor stays where it is.
     fn asked_indent(&mut self, row: usize) -> Result<Option<usize>> {
@@ -211,6 +212,27 @@ impl Visual {
         Ok(())
     }
 
+    /// Give lines the indent of Lisp. Measured: the first of several keeps the one it has.
+    fn reindent_lisp(&mut self, from: usize, to: usize) -> Result<()> {
+        let mut lines = Vec::with_capacity(to + 1 - from);
+        for row in from..=to {
+            if bu_lines::interrupted() {
+                return Err("Interrupted");
+            }
+            let line = self.line(row);
+            let text = &line[line.iter().take_while(|b| blank(b)).count()..];
+            lines.push(Text::from(match text {
+                _ if row == from && from < to => line.to_vec(),
+                [] => Vec::new(),
+                text => {
+                    let indent = self.editor.lisp_indent(row, from, &lines);
+                    [self.editor.gap(0, indent).as_slice(), text].concat()
+                }
+            }));
+        }
+        self.put_reindented(from, to, lines)
+    }
+
     /// The operator =: give lines the indent of the language, or that of C, or send them to the
     /// program of equalprg.
     pub(crate) fn reindent(&mut self, from: usize, to: usize) -> Result<()> {
@@ -220,6 +242,9 @@ impl Visual {
         }
         if self.asks_indent() {
             return self.reindent_asked(from, to);
+        }
+        if self.editor.is_lisp() {
+            return self.reindent_lisp(from, to);
         }
         let mut styled = self.styled(from);
         let mut reader = self.reader(if styled.is_some() { 1 } else { from });
@@ -260,6 +285,9 @@ impl Visual {
             self.keep_nesting(from, to, &mut lines)?;
         }
         drop(below);
+        self.put_reindented(from, to, lines)
+    }
+    fn put_reindented(&mut self, from: usize, to: usize, lines: Vec<Text>) -> Result<()> {
         if (from..)
             .zip(&lines)
             .all(|(row, new)| self.line(row) == &new[..])
@@ -314,11 +342,16 @@ impl Visual {
 
     /// Whether cindent indents what is typed.
     pub(crate) fn indents_code(&self) -> bool {
-        self.editor.flag("cindent") && !self.indents_own()
+        self.editor.flag("cindent") && !self.indents_own() && !self.editor.is_lisp()
+    }
+    /// Whether the rules of Lisp do.
+    pub(crate) fn indents_lisp(&self) -> bool {
+        self.editor.is_lisp() && self.editor.flag("autoindent")
     }
     /// Whether indentexpr does. With paste nothing changes what is typed.
     pub(crate) fn indents_own(&self) -> bool {
-        !self.editor.value("indentexpr").is_empty() && !self.editor.flag("paste")
+        let own = !self.editor.value("indentexpr").is_empty() && !self.editor.is_lisp();
+        own && !self.editor.flag("paste")
     }
 
     /// The indent of the line with some text by the rules of indentexpr. Without one it keeps
@@ -347,6 +380,7 @@ impl Visual {
         let text = &line[old..];
         let indent = match (self.styled(row), text) {
             _ if asked.is_some() => asked,
+            _ if self.editor.is_lisp() => Some(self.editor.lisp_indent(row, 0, &[])),
             (Some(reader), _) => Some(self.own_indent(&reader, text)),
             // A new line goes where a statement would.
             (None, b"") => self.reader(row).indent(b"x", self.lines_below(row)),
@@ -371,6 +405,9 @@ impl Visual {
     /// O, or by the key itself, which has made the new line by then.
     pub(crate) fn indent_opened(&mut self, below: bool, entered: bool) -> Result<()> {
         self.insertion.own_indent = false;
+        if self.indents_lisp() {
+            return self.indent_typed();
+        }
         let asks = self.asks_indent();
         let keys = self
             .editor

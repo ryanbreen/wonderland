@@ -1,0 +1,59 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "keys"
+    },
+    {
+      "kind": "file",
+      "path": "keys/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall mkdir('rt/keymap', 'p')\ncall writefile(['loadkeymap', \"a\\tA\", \"b\\tB\", \"'a\\tá\", \"''\\t'\", \"i I\", \"ab Q\", \": ;\", \"/ |\", \"1 !\", \"j J\", \"xy XY\", \"<C-k> k\"], 'rt/keymap/aa.vim')\nlet &rtp = getcwd() . '/rt'\ncall setline(1, ['one two abAB áb', 'three JJ'])\nset kmp=aa\nfor k in ['iab', \"iab \", \"ia\\<C-^>a\\<C-^>ab\", 'fA', 'fa', 'tB', 'FA', 'ra', 'rab', 'Rabc', \"i'a\", \"i''\", \"i'\", 'j', 'ij', 'cwab', \"i\\<C-v>ab\", \"i\\<C-k>a:\", \"i\\<C-r>a\", 'ma', 'qaq', '\"ayy', \"ixyx\", \"oa\", \"A1\\<C-v>1\", \"iy\\<C-o>fA\", \"iy\\<C-o>ra\", 'fAfa;']\n  call feedkeys(\"\\<Esc>gg0\" . k, 'xt')\n  call Note(k, getline(1, '$'), getpos('.')[1:2], &imi)\n  let &imi = 1\n  sil %d _\n  call setline(1, ['one two abAB áb', 'three JJ'])\nendfor\ncall feedkeys(\":let g:a = 'ab'\\<CR>\", 'xt')\ncall Note(g:a)\ncall feedkeys(\":let g:a = '\\<C-^>ab'\\<CR>\", 'xt')\ncall Note(g:a, &imi, &ims)\ncall feedkeys(\"gg0/ab\\<CR>\", 'xt')\ncall Note(@/, getpos('.'))\nset ims=0\ncall feedkeys(\"gg0/ab\\<CR>\", 'xt')\ncall Note(@/, getpos('.'))\ncall feedkeys(\"gg0/\\<C-^>ab\\<CR>\", 'xt')\ncall Note(@/, getpos('.'), &imi, &ims)\ncall feedkeys(\"gg0?ab\\<CR>\", 'xt')\ncall Note(@/, getpos('.'), &imi, &ims)\nset ims=-1\ncall feedkeys(\"gg0/\\<C-^>ab\\<CR>\", 'xt')\ncall Note(@/, getpos('.'), &imi, &ims)\nset imi=1\ncall feedkeys(\":let g:a = getcharstr()\\<CR>a\", 'xt')\ncall Note(g:a)\nexe \"norm! ggSab\"\ncall Note(getline(1))\nexe \"norm ggSab\"\ncall Note(getline(1))\ncall feedkeys(\"ggSab\\<Esc>\", 'x')\ncall Note(getline(1))\ncall feedkeys(\"ggSab\\<Esc>\", 'xn')\ncall Note(getline(1))\ninoremap Z ab\nimap Y ab\ncall feedkeys(\"ggSZY\\<Esc>\", 'xt')\ncall Note(getline(1))\nimap a 1\ncall feedkeys(\"ggSaba\\<Esc>\", 'xt')\ncall Note(getline(1))\niunmap a\nlunmap <buffer> a\ncall feedkeys(\"ggSaba\\<Esc>\", 'xt')\ncall Note(getline(1))\nset kmp=\nlmapclear\ncall feedkeys(\"ggSa\\<C-^>ba\\<Esc>\", 'xt')\ncall Note(getline(1), &imi)\ncall feedkeys(\"ggSa\\<C-^>ba\\<Esc>\", 'xt')\ncall Note(getline(1), &imi)\nlmap a K\ncall feedkeys(\"ggSa\\<C-^>a\\<C-^>ba\\<Esc>\", 'xt')\ncall Note(getline(1), &imi)\nset imi=1 paste\ncall feedkeys(\"ggSa\\<Esc>\", 'xt')\ncall Note(getline(1), &imi)\nset nopaste\niab KK yes\ncall feedkeys(\"ggSaa \\<Esc>\", 'xt')\ncall Note(getline(1), &imi)\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "names"
+    },
+    {
+      "kind": "file",
+      "path": "names/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall mkdir('rt/keymap', 'p')\nlet &rtp = getcwd() . '/rt'\nfor l in [\"\\\\\\\\ y\", \"y \\\\\\\\\", \"z \\\\\", \"\\\\< w\", \"<lt> v\", \"| bar\", \"a|b c\", \"<Bar> c\", \"k <C-v>x\", \"k \\<C-v>x\", \"m <lt>CR>\", \"n <CR>x\", \"B A B C\", \"  s t\", \"\\t\\tu v\", \"<Leader>x q\", '\"x y', \"a\\\\b c\", 'x end\"com', 'end', '<silent> a', '<silent> a b', '<char-97> <char-0x62>', 'a \\b', '\\\" \"', '<Space> <Tab>', \"a  \"]\ncall writefile(['loadkeymap', 'p P', l, 'r R'], 'rt/keymap/aa.vim')\nlet v:errmsg = ''\nsil! set kmp=aa\ncall Note(l, v:errmsg, map(maplist(), {_, v -> [v.lhs, v.rhs, v.mode, v.noremap, v.buffer]}))\ncall Note(&imi)\nsetlocal kmp=\nlmapclear <buffer>\nendfor\ncall writefile(['loadkeymap', 'p P', 'only', 'r R', 'let g:q = 1'], 'rt/keymap/aa.vim')\nsil! set kmp=aa\ncall Note(exists('g:q'), &kmp, &imi)\ncall writefile(['loadkeymap x', 'let g:q = 1', 'loadkeymap', 'a b', 'let g:r = 1'], 'rt/keymap/bb.vim')\nsil! set kmp=bb\ncall Note(exists('g:q'), exists('g:r'), &kmp, &imi, split(execute('lmap'), \"\\n\"))\ncall writefile(['throw \"x\"', 'loadkeymap', 'a b', 'let g:r = 1'], 'rt/keymap/bb.vim')\ntry\nset kmp=bb\ncatch\ncall Note(v:exception, &kmp, &imi)\nendtry\ncall writefile(['loadkeymap', 'c d'], 'rt/keymap/cc.vim')\nset kmp=cc\nnew\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\ne zork\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\nset kmp=\nb 1\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\nnew\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\nset kmp=cc\nsetlocal kmp=\nnew\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\nset kmp&\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\nset kmp=cc\nset kmp<\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\nlet &kmp = 'cc'\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\nset imi=0\nlet &kmp = 'cc'\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\nbd!\ncall Note(&kmp, &imi, split(execute('lmap'), \"\\n\"))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "turning"
+    },
+    {
+      "kind": "file",
+      "path": "turning/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall setline(1, ['abc'])\nfor v in [0, 1, 2]\nfor s in [-1, 0, 1, 2]\n  let [&imi, &ims] = [v, s]\n  call feedkeys(\"gg0i\\<C-^>\", 'xt')\n  let a = [&imi, &ims]\n  let [&imi, &ims] = [v, s]\n  call feedkeys(\"/\\<C-^>\\<Esc>\", 'xt')\n  let b = [&imi, &ims]\n  let [&imi, &ims] = [v, s]\n  call feedkeys(\":\\<C-^>\\<Esc>\", 'xt')\n  call Note(v, s, a, b, [&imi, &ims])\n  lnoremap a b\n  let [&imi, &ims] = [v, s]\n  call feedkeys(\"gg0i\\<C-^>\", 'xt')\n  let a = [&imi, &ims]\n  let [&imi, &ims] = [v, s]\n  call feedkeys(\"/\\<C-^>\\<Esc>\", 'xt')\n  let b = [&imi, &ims]\n  let [&imi, &ims] = [v, s]\n  call feedkeys(\":\\<C-^>\\<Esc>\", 'xt')\n  call Note(v, s, a, b, [&imi, &ims])\n  lunmap a\nendfor\nendfor\nset imi=1\nlnoremap a b\ncall feedkeys(\":let g:x = '\\<C-r>=\\\"a\\<C-^>a\\\"\\<CR>a'\\<CR>\", 'xt')\ncall Note(g:x)\ncall feedkeys(\"ggSa\\<C-r>=\\\"a\\<C-^>a\\\"\\<CR>a\\<Esc>\", 'xt')\ncall Note(getline(1))\ncall feedkeys(\"ggS\\<C-o>:let g:x='a'\\<CR>a\\<Esc>\", 'xt')\ncall Note(getline(1), g:x)\ncall feedkeys(\"ggS\\<C-v>u61a\\<C-x>\\<C-n>a\\<Esc>\", 'xt')\ncall Note(getline(1))\ncall feedkeys(\"ggSbab bbb \\<C-x>\\<C-n>a\\<Esc>\", 'xt')\ncall Note(getline(1))\ncall feedkeys(\"ggS\\<C-k>a:a\\<Esc>..\", 'xt')\ncall Note(getline(1))\ncall feedkeys(\"gg0fbra.;.\", 'xt')\ncall Note(getline(1))\ncall feedkeys(\"gg0gra3rada\", 'xt')\ncall Note(getline(1))\ncall feedkeys(\"gg0vllrayta\", 'xt')\ncall Note(getline(1), @\")\ncall feedkeys(\"gg0mbj`b'b\", 'xt')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "letters"
+    },
+    {
+      "kind": "file",
+      "path": "letters/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nset langmap=zy,yz,AB;CD,éx,ñd\ncall setline(1, ['one two three', 'yy zz'])\nlet &rtp=getcwd()\nfunc! T(k)\n  sil %d _\n  call setline(1, ['one two three', 'yy zz aé'])\n  let @\" = ''\n  call cursor(1, 1)\n  call feedkeys(a:k, 'xt')\n  call Note(a:k, getline(1, '$'), getpos('.')[1:2], @\", mode())\nendfunc\nfor k in ['zz', 'yy', 'zw', \"iyz\\<Esc>\", 'é', 'ññ', 'ñw', 'vé', 'fz', 'jfy', 'jfé', 'ry', 'A', 'B', '\"zzz\"zp', \"zziy\\<C-r>\\<C-r>z\", \":s/o/y/\\<CR>\", \"/yy\\<CR>\", 'mzj`z', 'qziyzqu@y', \"vyy\\<Esc>\", \"iy\\<C-o>zw\", 'gzz', 'guz', \"\\<C-w>z\", '3zl', 'jdfy', 'jdfz', \"zyy\\<C-y>\"]\n  call T(k)\nendfor\nfor s in [0, 1]\nlet &langremap = s\nnmap q zz\nnnoremap Q zz\nnmap y x\nnmap z X\nimap y Y\nimap z Z\ncall T('q')\ncall T('Q')\ncall T('ly')\ncall T('lz')\ncall T('iy')\ncall T('iz')\ncall T(\"iéy\\<C-o>ly\")\nnorm zz\ncall Note(getline(1, '$'), @\")\nnorm! gg0z\ncall Note(getline(1, '$'), @\")\nnunmap y\nnunmap z\nendfor\nfor v in ['a', 'ab,c', 'a;b', 'ab;c', 'a,b', 'aa\\,b', '\\;a', 'ab;cd;e', 'abc', 'ab;cde', 'éa', 'aé', 'abc;éèñ', ',', 'ab,', ',ab']\nlet v:errmsg = ''\nexe 'sil! set langmap=' . escape(v, '\\|')\ncall Note(v, &langmap, v:errmsg)\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "held"
+    },
+    {
+      "kind": "file",
+      "path": "held/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall setline(1, ['one two', 'tab\tx'])\ninoremap ab Q\ninoremap \\<Tab>b Q\ninoremap <C-k>b Q\ninoremap éb Q\n"
+    },
+    {
+      "kind": "file",
+      "path": "held/keys",
+      "text": "i\na\nc\na\nb\né\nx\n\u000b\nb\n\u001b\nja\t\nx\n\u001b\nR\na\nx\u001b:call Done()\r"
+    }
+  ]
+}

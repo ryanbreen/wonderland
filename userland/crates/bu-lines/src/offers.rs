@@ -22,9 +22,6 @@ const WORDS: &[(&[u8], &[&str])] = &[
     (b"breakpoint", &[]),
     (b"cscope", &[]),
     (b"diff_buffer", &[]),
-    (b"keymap", &[]),
-    (b"locale", &[]),
-    (b"menu", &[]),
     (b"syntime", &[]),
 ];
 /// What can stand in front of the keys of a mapping.
@@ -72,7 +69,18 @@ impl Editor {
             return Some(some(texts(words), false));
         }
         Some(match kind {
+            b"menu" => {
+                let found = self.menu_endings("menu", word)?.1.into_iter();
+                found.map(|ending| ending.text).collect()
+            }
+            b"keymap" => some(stems(&self.files_for("keymap/*.vim", true)), false),
             b"sign" => self.sign_words(word).1,
+            b"language" => {
+                let mut all = super::tongues::names();
+                all.extend(texts(&["collate", "ctype", "messages", "time"]));
+                some(sorted(all), true)
+            }
+            b"locale" => some(sorted(super::tongues::names()), false),
             b"arglist" => some(self.arguments.clone(), false),
             b"augroup" => some(self.group_names(), false),
             b"buffer" => {

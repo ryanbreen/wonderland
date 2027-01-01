@@ -279,6 +279,7 @@ pub(crate) enum Word {
     Echo,
     EchoOn,
     EchoMessage,
+    EchoWindow,
     EchoError,
     EchoLook,
     Execute,
@@ -320,6 +321,7 @@ const WORDS: &[(&[u8], usize, Word)] = &[
     (b"echon", 5, Word::EchoOn),
     (b"echomsg", 5, Word::EchoMessage),
     (b"echoerr", 5, Word::EchoError),
+    (b"echowindow", 5, Word::EchoWindow),
     (b"echohl", 5, Word::EchoLook),
     (b"execute", 3, Word::Execute),
     (b"eval", 2, Word::Evaluate),
@@ -861,6 +863,7 @@ impl Editor {
                 self.messages.push(text.clone());
                 return self.echo(&text, false, out);
             }
+            Word::EchoWindow => return self.echo_in_window(args, None, next, out),
             Word::EchoError if after_blanks(args).is_empty() => {}
             Word::EchoError => {
                 let text = self.texts_joined(args, next, true, out)?;
@@ -989,14 +992,14 @@ impl Editor {
             false => Err(THROWN),
         }
     }
+    /// Whether a loop, a :try, or a function goes on after the command that runs now.
+    pub(crate) fn is_inside(&self) -> bool {
+        let blocks = |branch: &Branch| !matches!(branch.kind, Kind::If);
+        !self.frames.is_empty() || self.branches.iter().any(blocks)
+    }
     /// Refuse what waits for answers where a loop or a function cannot wait for it.
     pub(crate) fn cannot_wait(&mut self) -> bool {
-        let inside = !self.frames.is_empty()
-            || self
-                .branches
-                .iter()
-                .any(|branch| !matches!(branch.kind, Kind::If));
-        if inside && self.waits() {
+        if self.is_inside() && self.waits() {
             self.give_up_answers();
             return true;
         }
@@ -1365,7 +1368,7 @@ impl Editor {
         Ok(())
     }
     /// The texts of some expressions, with a blank between them.
-    fn texts_joined<'a>(
+    pub(crate) fn texts_joined<'a>(
         &mut self,
         args: &'a [u8],
         next: &mut Option<&'a [u8]>,

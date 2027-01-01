@@ -106,6 +106,9 @@ pub(crate) struct Aim {
     pub col: usize,
 }
 
+/// The number of a window that is not there.
+pub(crate) const NONE: usize = usize::MAX;
+
 #[derive(Default)]
 pub(crate) struct Windows {
     layout: Option<Layout>,
@@ -313,6 +316,7 @@ impl Visual {
             after,
             size,
             equal: self.editor.flag("equalalways"),
+            bar: usize::from(!across && self.has_bar(old)),
             least: self.least(),
         };
         let edge = matches!(side, bu_lines::Side::First | bu_lines::Side::Last);
@@ -526,6 +530,7 @@ impl Visual {
         }
         self.leave_window(false, page, false, out);
         self.split(across, side, size)?;
+        let made = self.window_id();
         if !self.editor.first {
             self.fire("WinNew", out);
             self.fire("WinEnter", out);
@@ -534,6 +539,7 @@ impl Visual {
                 self.fire("TabEnter", out);
             }
         }
+        self.editor.split = made;
         Ok(())
     }
 
@@ -609,7 +615,7 @@ impl Visual {
             if let Some(window) = self.windows.others.get(&id) {
                 let file = window.file;
                 self.close_other(id);
-                self.editor.release(file);
+                self.editor.release(file, false);
             }
             return Ok(true);
         }
@@ -689,30 +695,45 @@ impl Visual {
             let Some(window) = self.windows.others.get(&id) else {
                 continue;
             };
-            let file = window.file;
-            if !force && self.would_lose(file) {
-                result = Err(CHANGED);
-                continue;
+            match self.shut(id, window.file, (force, false), out) {
+                Err(error) if error == CHANGED => result = Err(error),
+                other => other?,
             }
-            self.tell_window("WinClosed", id, file, out);
-            if !self.is_shown_twice(file) && self.editor.awaits("BufWinLeave") {
-                let name = self.editor.name_of(file).unwrap_or_default().to_vec();
-                self.run_unseen(|editor| editor.fire_of("BufWinLeave", &name, file, out))?;
-            }
-            // The commands can have closed the window, or gone there, or left text in it that is
-            // not saved.
-            let still = self.windows.others.get(&id);
-            if still.is_none_or(|window| window.file != file) {
-                continue;
-            }
-            if !force && self.would_lose(file) {
-                result = Err(CHANGED);
-                continue;
-            }
-            self.close_other(id);
-            self.editor.release(file);
         }
         result
+    }
+    /// Close another window of this page that shows a file, unless its text would be lost.
+    fn shut(
+        &mut self,
+        id: usize,
+        file: usize,
+        (force, hide): (bool, bool),
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        let force = force || hide;
+        if !force && self.would_lose(file) {
+            return Err(CHANGED);
+        }
+        self.tell_window("WinClosed", id, file, out);
+        if !self.is_shown_twice(file) && self.editor.awaits("BufWinLeave") {
+            let name = self.editor.name_of(file).unwrap_or_default().to_vec();
+            self.run_unseen(|editor| editor.fire_of("BufWinLeave", &name, file, out))?;
+        }
+        // The commands can have closed the window, or gone there, or left text in it that is
+        // not saved.
+        let still = self.windows.others.get(&id);
+        if still.is_none_or(|window| window.file != file) {
+            return Ok(());
+        }
+        if !force && self.would_lose(file) {
+            return Err(CHANGED);
+        }
+        self.close_other(id);
+        self.editor.release(file, hide);
+        if !self.windows.others.contains_key(&self.windows.before) {
+            self.windows.before = NONE;
+        }
+        Ok(())
     }
 
     /// What a command of the command line wants of the windows. Returns whether there was a
@@ -720,11 +741,12 @@ impl Visual {
     fn window_command(&mut self, command: WindowCommand, out: &mut dyn io::Write) -> Result<bool> {
         if self.windows.under.is_some() {
             use WindowCommand::{
-                Close, Enter, Find, Forget, Go, Join, Keep, Key, Only, Resize, Split,
+                Close, Enter, Find, Forget, Go, Join, Keep, Key, Only, Resize, Shut, Split,
             };
             match command {
                 Only { .. } | Resize { .. } => return Ok(true),
                 Close { .. }
+                | Shut { .. }
                 | Enter(_)
                 | Find { .. }
                 | Forget(_)
@@ -760,6 +782,7 @@ impl Visual {
             | WindowCommand::ScreenLook { .. }
             | WindowCommand::Pointer => {}
             WindowCommand::Redraw => {}
+            WindowCommand::Bind => self.binds = true,
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
             WindowCommand::Declaration { name, local } => {
                 let start = self.pos;
@@ -792,6 +815,7 @@ impl Visual {
                     after,
                     size,
                     equal: self.editor.flag("equalalways"),
+                    bar: 0,
                     least: self.least(),
                 };
                 let sides = self.after();
@@ -813,6 +837,19 @@ impl Visual {
             }
             WindowCommand::Close { force, hide } => return self.close(force, hide, out),
             WindowCommand::Only { force } => self.only(force, out)?,
+            WindowCommand::Shut { id, force, hide } => {
+                let id = id.saturating_sub(crate::scripted::FIRST_WINDOW);
+                match self.windows.others.get(&id).map(|window| window.file) {
+                    Some(file) => {
+                        self.shut(id, file, (force, hide), out)
+                            .map_err(|error| match error {
+                                CHANGED => bu_lines::MODIFIED,
+                                error => error,
+                            })?
+                    }
+                    None => return Ok(false),
+                }
+            }
             WindowCommand::Tab(command) => return self.tab_command(command, out),
             WindowCommand::Forget(file) => {
                 self.forget_on_pages(file);
@@ -926,7 +963,7 @@ impl Visual {
             let still = self.windows.others.get(&id);
             if still.is_some_and(|window| window.file == file) && !self.would_lose(file) {
                 self.close_other(id);
-                self.editor.release(file);
+                self.editor.release(file, false);
             }
         }
         Ok(!kept.is_empty())
@@ -957,14 +994,16 @@ impl Visual {
     }
 
     fn resize(&mut self, id: usize, across: bool, size: Size) {
+        let bar = usize::from(!across && self.has_bar(id));
         let own = match !across && id == self.windows.current {
             true => self.height,
-            false => self.layout().size(id, across).saturating_sub(1),
+            false => self.layout().size(id, across).saturating_sub(1 + bar),
         };
         let size = match size {
             Size::Most => usize::MAX / 4,
-            Size::Exactly(size) => size,
-            Size::More(by) => own.saturating_add_signed(by),
+            // Measured: a window with menus keeps a row of its text.
+            Size::Exactly(size) => size.max(bar).saturating_add(bar),
+            Size::More(by) => own.saturating_add_signed(by).saturating_add(bar),
         };
         if self.windows.are_many() {
             let whole = self.layout().whole_height();
@@ -1027,7 +1066,12 @@ impl Visual {
         let ids = self.layout().ids();
         let at = ids.iter().position(|&id| id == current).unwrap_or(0);
         match key {
-            b']' | 29 => return self.tag_key(Tags::Go, n, true, out),
+            b']' | 29 => return self.tag_key(Tags::Go, n, bu_lines::Shows::Window, out),
+            b'}' => return self.preview_key(Tags::Go, count.unwrap_or(0), out),
+            b'i' | 9 | b'd' | 4 => {
+                let keys = (crate::edit::WINDOW, key);
+                return self.include_key(keys, count.unwrap_or(0), out).map(drop);
+            }
             b'f' | 6 | b'F' => return self.open_named(Where::Window, key == b'F', n, out),
             _ => {}
         }
@@ -1059,6 +1103,8 @@ impl Visual {
             }
             b'q' => return self.run_quietly(b"quit", out),
             b'c' => return self.run_quietly(b"close", out),
+            b'z' => return self.run_quietly(b"pclose", out),
+            b'P' => return self.run_unseen(|editor| editor.go_to_preview(out)),
             b'o' => self.only(false, out)?,
             b'w' | b'W' => {
                 let to = match (count, key) {
@@ -1391,10 +1437,20 @@ impl Visual {
         let last = self.editor.num("laststatus");
         let current = self.windows.current;
         let layout = self.layout();
-        match layout.fit(rows, cols) {
+        let mut all = match layout.fit(rows, cols) {
             true => layout.places(last),
             false => Layout::new(current, rows, cols).places(last),
+        };
+        for place in &mut all {
+            place.bar = place.height > 0 && self.has_bar(place.id);
+            place.row += usize::from(place.bar);
+            place.height -= usize::from(place.bar);
         }
+        all
+    }
+    /// Whether a window has menus in its first row.
+    fn has_bar(&self, id: usize) -> bool {
+        self.editor.has_bar(crate::scripted::FIRST_WINDOW + id)
     }
 
     /// The files that the other windows show.
@@ -1524,6 +1580,8 @@ impl Visual {
         let top = self.top as isize;
         let kept = self.bound.filter(|_| jumps || !entered);
         let by = top - kept.unwrap_or(top);
+        // :syncbind: all are at the same line now.
+        let binds = std::mem::take(&mut self.binds) && scrolls && down;
         self.bound = (scrolls && down).then_some(top);
         let left = self.left;
         let compares = self.editor.compared_version();
@@ -1548,8 +1606,10 @@ impl Visual {
                 }
                 let by = if compares { 0 } else { by };
                 let at = vi.top as isize;
-                vi.bound = (vi.editor.flag("scrollbind") && down).then(|| vi.bound.unwrap_or(at) + by);
-                if let Some(bound) = vi.bound.filter(|_| scrolls && by != 0) {
+                let by = if binds { 0 } else { by };
+                let from = if binds { Some(top) } else { vi.bound };
+                vi.bound = (vi.editor.flag("scrollbind") && down).then(|| from.unwrap_or(at) + by);
+                if let Some(bound) = vi.bound.filter(|_| scrolls && (by != 0 || binds)) {
                     let top = usize::try_from(bound).unwrap_or(1).clamp(1, vi.end());
                     vi.top = vi.editor.fold_start(top);
                     vi.skip = 0;
@@ -1611,6 +1671,14 @@ impl Visual {
                 cells: place.width,
             },
         };
+        if place.bar {
+            let line = &mut drawn.lines[place.row - 1];
+            line.extend(self.bar_row(place));
+            if beside.is_some() {
+                let vert = self.fill_chars().vert.to_string();
+                line.extend(dressed(self.look_of(Part::VertSplit), vert.as_bytes()));
+            }
+        }
         let mut text = text.into_iter().map(tint);
         for line in &mut drawn.lines[place.row..][..place.height] {
             let row = text.next().unwrap_or_default();
@@ -1647,7 +1715,7 @@ impl Visual {
     }
 
     /// The value of a field of statusline, rulerformat, or tabline: Vim's reference manual,
-    /// statusline. What there is none of here, such as a keymap, has no text.
+    /// statusline. What there is none of has no text.
     fn field(&self, key: u8, here: Pos, ruler: &Ruler) -> Value {
         let editor = &self.editor;
         let name = editor.name_of(editor.number()).unwrap_or_default();
@@ -1681,6 +1749,10 @@ impl Visual {
                 return Value::Text(name);
             }
             b'm' => boxed(&changes),
+            b'k' => match editor.language_shown() {
+                Some(name) => return Value::Text([b"<", &name[..], b">"].concat()),
+                None => return Value::Text(Vec::new()),
+            },
             b'M' if !changes.is_empty() => format!(",{changes}"),
             b'h' if editor.is_help(editor.number()) => "[Help]".into(),
             b'H' if editor.is_help(editor.number()) => ",HLP".into(),
@@ -1845,6 +1917,16 @@ impl Visual {
             name = one_row(&name, 0, room.max(1));
         }
         let mut line = name;
+        // Measured: the keymap is right before the ruler, if it has room there.
+        if let Some(name) = self.editor.language_shown() {
+            let name = [b"<", &name[..], b">"].concat();
+            let end = if ruler.is_some() { start } else { width }.saturating_sub(1);
+            let used = PLAIN.width(&line);
+            if let Some(at) = end.checked_sub(PLAIN.width(&name)).filter(|at| *at > used) {
+                line.resize(line.len() + at - used, b' ');
+                line.extend(name);
+            }
+        }
         if let Some(ruler) = ruler {
             let used = PLAIN.width(&line);
             line.resize(line.len() + start.saturating_sub(used), b' ');

@@ -256,6 +256,7 @@ pub(super) const FUNCTIONS: &[(&str, &str, &str)] = &[
     ("len", "n", "number"),
     ("line", "SN", "number"),
     ("line2byte", "T", "number"),
+    ("lispindent", "T", "number"),
     ("list2blob", "i", "blob"),
     ("list2str", "iB", "string"),
     ("listener_add", "*T", "number"),

@@ -725,7 +725,7 @@ impl Editor {
         let matched = about.clone();
         let full = match (name, about) {
             (_, Some(about)) => about,
-            ("FileType" | "User", _) => file.to_vec(),
+            ("FileType" | "User" | "MenuPopup", _) => file.to_vec(),
             _ if theme => file.to_vec(),
             _ if file.is_empty() => Vec::new(),
             _ => super::absolute(file),

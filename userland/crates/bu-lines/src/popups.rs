@@ -30,6 +30,8 @@ const WRONG_PLACE: &str = "E15: Invalid expression: \"%s\"";
 const ERRORS: u32 = 3;
 /// No pop-up window is as large as this, and no place is as far away.
 const FAR: i64 = 32000;
+/// Local bound for the lines that :echowindow keeps.
+const MOST_MESSAGES: usize = 1000;
 const USUAL_INDEX: i64 = 50;
 const LINES: [&str; 8] = ["═", "║", "═", "║", "╔", "╗", "╝", "╚"];
 
@@ -65,6 +67,17 @@ const CLOSES: [(&str, Closes); 3] = [
     ("click", Closes::Click),
 ];
 
+/// What a pop-up window is for, if the editor made it itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Role {
+    #[default]
+    Own,
+    Preview,
+    Info,
+    /// What :echowindow says.
+    Messages,
+}
+
 /// A property of a text that a pop-up window stands beside.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Beside {
@@ -79,6 +92,7 @@ pub struct Beside {
 pub struct Popup {
     /// The identity of the window.
     pub id: usize,
+    pub role: Role,
     /// The tab page that shows it, or all do.
     pub page: Option<usize>,
     pub hidden: bool,
@@ -94,6 +108,8 @@ pub struct Popup {
     pub most: [usize; 2],
     /// The first line that it shows, or 0 where commands scroll it.
     pub first: usize,
+    /// Whether it shows the end of its text.
+    pub to_end: bool,
     pub title: Vec<u8>,
     pub padding: [usize; 4],
     pub border: [bool; 4],
@@ -191,6 +207,7 @@ impl Popup {
     fn new(id: usize, page: usize) -> Self {
         Self {
             id,
+            role: Role::Own,
             page: Some(page),
             hidden: false,
             corner: Corner::default(),
@@ -202,6 +219,7 @@ impl Popup {
             least: [0; 2],
             most: [0; 2],
             first: 0,
+            to_end: false,
             title: Vec::new(),
             padding: [0; 4],
             border: [false; 4],
@@ -315,7 +333,7 @@ impl Editor {
     }
 
     /// The text that a function gives to a pop-up window, with the properties of each line.
-    fn popup_text(&mut self, file: usize, value: &Value) -> Result<()> {
+    pub(crate) fn popup_text(&mut self, file: usize, value: &Value) -> Result<()> {
         let mut props = Vec::new();
         let mut lines = Vec::new();
         match value {
@@ -354,13 +372,13 @@ impl Editor {
         self.there_do(file, fill).unwrap_or(Ok(()))
     }
     /// Make a text for a pop-up window alone.
-    fn new_popup_text(&mut self) -> Result<usize> {
+    pub(crate) fn new_popup_text(&mut self, kind: &[u8]) -> Result<usize> {
         let file = self.new_text(b"");
-        self.there_do(file, |editor| -> Result<()> {
-            let text = |text: &str| Text(text.into());
+        let silent = std::mem::replace(&mut self.events.none, true);
+        let set = self.there_do(file, |editor| -> Result<()> {
             for (name, value) in [
-                (&b"l:buftype"[..], text("popup")),
-                (b"l:bufhidden", text("wipe")),
+                (&b"l:buftype"[..], Text(kind.to_vec())),
+                (b"l:bufhidden", Text(b"wipe".to_vec())),
                 (b"l:swapfile", Number(0)),
                 (b"l:buflisted", Number(0)),
                 (b"l:undolevels", Number(-1)),
@@ -368,9 +386,82 @@ impl Editor {
                 editor.set_value(name, &value)?;
             }
             Ok(())
-        })
-        .unwrap_or(Ok(()))?;
+        });
+        self.events.none = silent;
+        set.unwrap_or(Ok(()))?;
         Ok(file)
+    }
+
+    /// :echowindow, which adds a line to the window of messages, for some seconds.
+    pub(crate) fn echo_in_window<'a>(
+        &mut self,
+        args: &'a [u8],
+        seconds: Option<usize>,
+        next: &mut Option<&'a [u8]>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let text = self.texts_joined(args, next, true, out)?;
+        self.messages.push(text.clone());
+        self.say_in_window(text, seconds, out)
+    }
+    /// Close that window. Returns whether there was one.
+    pub fn hide_messages(&mut self, out: &mut dyn Write) -> bool {
+        let id = self.popup_for(Role::Messages);
+        id.is_some_and(|id| self.close_popup_with(id, None, out).is_ok())
+    }
+    pub(crate) fn say_in_window(
+        &mut self,
+        text: Vec<u8>,
+        seconds: Option<usize>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        if self.typist.is_none() || !self.ask {
+            return self.echo(&text, false, out);
+        }
+        let known = self.popup_for(Role::Messages);
+        let shape = known.map(|id| self.popup_shape(id, out)).transpose()?;
+        let mut lines: Vec<Value> = Vec::new();
+        if let Some(file) = shape.flatten().map(|shape| shape.file) {
+            self.there_do(file, |editor| {
+                let from = editor.buffer.len().saturating_sub(MOST_MESSAGES) + 1;
+                let rows = (from..=editor.buffer.len()).filter_map(|row| editor.buffer.line(row));
+                lines.extend(rows.map(|line| Text(line.to_vec())));
+            });
+        }
+        lines.extend(text.split(|&b| b == b'\n').map(|line| Text(line.to_vec())));
+        let time = seconds.map_or(3000, |n| n.min(1_000_000) as i64 * 1000);
+        if let Some(id) = known {
+            let id = number(id);
+            self.on_popups(b"popup_settext", &[id.clone(), lines.into()], out)?;
+            self.on_popups(
+                b"popup_setoptions",
+                &[id, dictionary([("time", Number(time))])],
+                out,
+            )?;
+            return Ok(());
+        }
+        let word = |text: &str| Text(text.into());
+        let how = dictionary([
+            ("line", number(self.window_limit())),
+            ("col", Number(1)),
+            ("pos", word("botleft")),
+            ("tabpage", Number(-1)),
+            ("minwidth", Number(9999)),
+            ("border", [1, 0, 0, 0].map(Number).to_vec().into()),
+            ("highlight", word("MessageWindow")),
+            ("firstline", Number(-1)),
+            ("time", Number(time)),
+            ("scrollbar", Number(0)),
+            ("close", word("click")),
+            ("drag", Number(1)),
+            ("zindex", Number(300)),
+        ]);
+        if let Number(id) = self.new_popup(b"popup_create", &[lines.into(), how], out)? {
+            if let Some(popup) = self.popup_mut(id as usize) {
+                popup.role = Role::Messages;
+            }
+        }
+        Ok(())
     }
 
     /// popup_create() and those that only have other options at first.
@@ -396,14 +487,12 @@ impl Editor {
         let own = file.is_none();
         let file = match file {
             Some(file) => file,
-            None => self.new_popup_text()?,
+            None => self.new_popup_text(b"popup")?,
         };
         self.popped = 0;
         self.window_command(WindowCommand::Pop(file), out)?;
         let id = self.popped;
-        let mut popup = Popup::new(id, self.page_id);
-        popup.home = self.window_id.max(FIRST_WINDOW);
-        self.popups.push(popup);
+        self.add_popup(id, Role::Own);
         let mut make = || -> Result<()> {
             if own {
                 self.popup_text(file, what)?;
@@ -424,8 +513,18 @@ impl Editor {
         }
         Ok(number(id))
     }
+    pub(crate) fn add_popup(&mut self, id: usize, role: Role) {
+        let mut popup = Popup::new(id, self.page_id);
+        (popup.home, popup.role) = (self.window_id.max(FIRST_WINDOW), role);
+        self.popups.push(popup);
+    }
     /// What the functions with a purpose have as options where nobody says otherwise.
-    fn usual_options(&mut self, name: &[u8], wanted: &Value, out: &mut dyn Write) -> Result<Value> {
+    pub(crate) fn usual_options(
+        &mut self,
+        name: &[u8],
+        wanted: &Value,
+        out: &mut dyn Write,
+    ) -> Result<Value> {
         let text = |text: &str| Text(text.into());
         let list = |all: &[i64]| Value::from(all.iter().map(|n| Number(*n)).collect::<Vec<_>>());
         let around = || ("padding", list(&[0, 1, 0, 1]));
@@ -528,7 +627,7 @@ impl Editor {
         }))
     }
     /// Take what is new of the options. Those for the place alone are for popup_move() too.
-    fn take_popup_options(
+    pub(crate) fn take_popup_options(
         &mut self,
         id: usize,
         wanted: &Value,
@@ -580,7 +679,10 @@ impl Editor {
             own.scrollbar = flag("scrollbar")?.unwrap_or(own.scrollbar);
             own.cursorline = flag("cursorline")?.unwrap_or(own.cursorline);
             own.maps = flag("mapping")?.unwrap_or(own.maps);
-            own.first = count("firstline")?.unwrap_or(own.first);
+            if let Some(first) = count("firstline")? {
+                let sign = get("firstline").map_or(Ok(0), |own| own.number())?;
+                (own.first, own.to_end) = (first, sign < 0);
+            }
             own.title = text("title")?.unwrap_or(own.title);
             if let Some(name) = text("close")? {
                 let known = CLOSES.iter().find(|own| own.0.as_bytes() == name);
@@ -955,7 +1057,14 @@ impl Editor {
             ("minwidth", size(own.least[1])),
             ("maxheight", size(own.most[0])),
             ("maxwidth", size(own.most[1])),
-            ("firstline", size(own.first)),
+            (
+                "firstline",
+                if own.to_end {
+                    Number(-1)
+                } else {
+                    size(own.first)
+                },
+            ),
             ("title", Text(own.title)),
             ("drag", Number(own.drags.into())),
             ("dragall", Number(own.drags_all.into())),
@@ -1062,8 +1171,9 @@ impl Editor {
                 Number(0)
             }
             b"popup_filter_menu" | b"popup_filter_yesno" => self.usual_filter(name, given, out)?,
-            // The messages and the menu of a completion have windows of no such kind here.
-            b"popup_findecho" | b"popup_findinfo" | b"popup_findpreview" => Number(0),
+            b"popup_findecho" => number(self.popup_for(Role::Messages).unwrap_or(0)),
+            b"popup_findinfo" => number(self.popup_for(Role::Info).unwrap_or(0)),
+            b"popup_findpreview" => number(self.popup_for(Role::Preview).unwrap_or(0)),
             b"popup_getoptions" => match self.popup_named(&given[0], out)? {
                 Some(id) => self.popup_options(id, out)?,
                 None => dictionary([]),

@@ -137,6 +137,7 @@ const COMMANDS: &[(&str, usize, u8)] = &[
     ("file", 1, b'f'),
     ("global", 1, b'g'),
     ("insert", 1, b'i'),
+    ("iput", 2, b'A'),
     ("join", 1, b'j'),
     ("list", 1, b'l'),
     ("mark", 2, b'k'),
@@ -302,6 +303,7 @@ pub(crate) fn after_address(line: &[u8]) -> Option<&[u8]> {
                 }
                 rest.get(at + 1..)?
             }
+            [b'*', rest @ ..] if s.len() == line.trim_ascii_start().len() => rest,
             [b, rest @ ..] if b" \t:.$%,;+-".contains(b) || b.is_ascii_digit() => rest,
             _ => return Some(s),
         };
@@ -456,10 +458,10 @@ impl Editor {
         }
         Ok(())
     }
-    /// Whether the commands that come next wait for the answers to a substitution, or for the
-    /// number of a line in a list.
+    /// Whether the commands that come next wait for the answers to a substitution, for the
+    /// number of a line in a list, or for the menu that one before them opened.
     pub fn waits(&self) -> bool {
-        self.asking.is_some() || self.picks()
+        self.asking.is_some() || self.picks() || self.popping && self.frames.is_empty()
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {
@@ -521,7 +523,7 @@ impl Editor {
         result
     }
     /// Say what is wrong at the place that a step came from.
-    fn report_there(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn report_there(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
         self.checkpoint()?;
         if self.sources.is_empty() && !std::mem::replace(&mut self.headed, true) {
             let head = b"Error detected while processing command line:\n";
@@ -1454,6 +1456,9 @@ impl Editor {
                     .and(Some(whole)),
                 false => range,
             };
+            if let more::More::EchoWindow = what {
+                return self.echo_in_window(s, range.map(|range| range.1), next, out);
+            }
             let end = ends::of_more(self, what, s);
             *next = end.next;
             let plain = end.plain();
@@ -1475,6 +1480,11 @@ impl Editor {
         if cmd == b'V' && self.ask {
             // Measured: on the screen :visual is :edit.
             cmd = b'e'
+        }
+        // Only this one says where the lines start.
+        let indents = ex && cmd == b'A';
+        if indents {
+            cmd = b'x';
         }
         if b"aicdxjmtrs&~<>uR".contains(&cmd) || cmd == b'!' && range.is_some() {
             self.modifiable()?;
@@ -1713,6 +1723,7 @@ impl Editor {
             b'd' | b'y' => {
                 print = self.print_suffix(s)?.or(flag);
                 self.buffer.check(lo, hi)?;
+                self.end_visual();
                 if cmd == b'd' && self.buffer.is_empty() {
                     // Measured: there is nothing to delete, and no register gets anything.
                     return Ok(());
@@ -1741,6 +1752,7 @@ impl Editor {
                 }
             }
             b'x' => {
+                self.end_visual();
                 let mut made = None;
                 if let Some(expression) = s.strip_prefix(b"=") {
                     if hi > len {
@@ -1776,7 +1788,11 @@ impl Editor {
                 if ex && data.is_err() && hi > 0 {
                     self.buffer.focus(hi);
                 }
-                let data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
+                let mut data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
+                if indents {
+                    let like = self.buffer.line(named.max(1)).unwrap_or_default().to_vec();
+                    data = self.indented_like(&data, &like);
+                }
                 let last = hi + data.len();
                 if ex && named > 0 {
                     // Measured: undoing it goes to the line that it had.
@@ -2047,6 +2063,7 @@ impl Editor {
                 }
                 print = suffix(s)?;
                 hi = hi.min(len);
+                self.end_visual();
                 for _ in 0..=more {
                     self.jumped = true;
                     self.shift(lo, hi, cmd == b'>')?;
@@ -2087,8 +2104,9 @@ impl Editor {
                 if ex && !s.trim_ascii().is_empty() {
                     return Err("Invalid command suffix");
                 }
-                if ex && !self.elsewhere.is_empty() {
-                    self.own_window(range)?;
+                let other = range.is_some_and(|(_, at)| at.max(1) != self.window.max(1));
+                if ex && other && !self.elsewhere.is_empty() {
+                    return self.close_numbered(range, force || cmd == b'Q', false, out);
                 }
                 if !ex {
                     self.print_suffix(s)?;

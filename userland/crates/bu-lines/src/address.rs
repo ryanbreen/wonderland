@@ -472,6 +472,12 @@ impl Editor {
             *s = rest;
             return Ok(Some(((1, len), true)));
         }
+        // Vim's reference manual, :star-visual-range.
+        if let Some(rest) = s.strip_prefix(b"*").filter(|_| ex) {
+            *s = rest;
+            let ends = self.addresses(&mut &b"'<,'>"[..])?;
+            return Ok(ends.map(|ends| (ends, true)));
+        }
         // Measured: ex sees that a range is backwards before it sees that a line is not there.
         let address = |editor: &mut Self, s: &mut &[u8], after| match ex {
             true => editor.any_address(s, after),

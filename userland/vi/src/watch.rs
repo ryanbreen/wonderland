@@ -22,6 +22,8 @@ pub(crate) struct Watch {
     prompt: Option<(u8, Vec<u8>, usize)>,
     /// The menu that CompleteChanged was told of.
     menu: Option<(usize, Vec<u8>, Option<usize>)>,
+    /// The one whose selected match was explained.
+    pub(crate) info: Option<(usize, Vec<u8>, Option<usize>)>,
     /// What each window showed: its width, its height, and what is at its corner.
     windows: Option<BTreeMap<usize, [i64; 5]>>,
     /// When the last key came, and whether the events of a rest had their turn since.
@@ -59,6 +61,9 @@ impl Visual {
             self.tell_all(Editor::run_coming, out);
         }
         self.take_offers();
+        if !self.normal {
+            self.watch_info(out);
+        }
         self.watch_completion(out);
         self.watch_prompt(out);
         self.watch_mode(out);

@@ -43,6 +43,23 @@ pub enum Tags {
     List,
 }
 
+impl Tags {
+    /// Which definition the commands among them go to.
+    pub(crate) fn step(self, which: usize, n: usize, last: usize) -> Result<usize> {
+        let to = match self {
+            Tags::First => n,
+            Tags::Last => last,
+            _ if last < 2 => return Err("Only one matching tag"),
+            Tags::Next => which + n,
+            _ => which.checked_sub(n).filter(|&to| to > 0).ok_or(FIRST)?,
+        };
+        match to > last {
+            true => Err("At the last matching tag"),
+            false => Ok(to),
+        }
+    }
+}
+
 /// A place where a name is defined.
 #[derive(Clone, Default)]
 pub(crate) struct Definition {
@@ -103,6 +120,14 @@ impl Definition {
             help: true,
             ..Self::default()
         }
+    }
+
+    /// The whole line that its pattern is for. Measured: backslashes in it stay.
+    fn line(&self) -> Option<Vec<u8>> {
+        let line = self.address.strip_prefix(b"/^")?;
+        let line = line.strip_suffix(b"/").unwrap_or(line);
+        let line = line.strip_suffix(b"$").unwrap_or(line);
+        (!line.is_empty()).then(|| line.to_vec())
     }
 
     /// Its line, or a pattern for that, as a list of places has them.
@@ -263,16 +288,7 @@ impl Editor {
                 let at = place.saturating_sub(1);
                 let (all, which) = self.visited(at)?;
                 let last = all.len();
-                let to = match what {
-                    Tags::First => n,
-                    Tags::Last => last,
-                    _ if last < 2 => return Err("Only one matching tag"),
-                    Tags::Next => which + n,
-                    _ => which.checked_sub(n).filter(|&to| to > 0).ok_or(FIRST)?,
-                };
-                if to > last {
-                    return Err("At the last matching tag");
-                }
+                let to = what.step(which, n, last)?;
                 self.open_tag(&all[to - 1], force, out)?;
                 self.tag_stack.visits[at].which = to;
                 if self.note.is_empty() {
@@ -398,7 +414,12 @@ impl Editor {
     }
 
     /// Open the file of a definition, and go to its line.
-    fn open_tag(&mut self, to: &Definition, force: bool, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn open_tag(
+        &mut self,
+        to: &Definition,
+        force: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if to.help {
             return self.open_help(to, out);
         }
@@ -437,7 +458,7 @@ impl Editor {
         files
     }
     /// Whether a name is one of the file that is edited, however it is written.
-    fn is_here(&self, path: &[u8]) -> bool {
+    pub(crate) fn is_here(&self, path: &[u8]) -> bool {
         let about = |name: &[u8]| fs::metadata(OsStr::from_bytes(name));
         self.number_of(path) == Some(self.number)
             || matches!((about(path), about(&self.name)), (Ok(a), Ok(b)) if same(&a, &b))
@@ -597,6 +618,33 @@ impl Editor {
         let all = self.definitions(&[b"/", &pattern[..]].concat());
         let names: BTreeSet<_> = all.into_iter().map(|one| one.name).collect();
         names.into_iter().collect()
+    }
+
+    /// The names of tags that start with a text, for completion, each with whether it does.
+    /// With showfulltag the lines of their files come too: Vim's reference manual, compl-tag.
+    pub fn tags_like(&self, start: &[u8]) -> Vec<(Vec<u8>, bool)> {
+        let special = |&b: &u8| match b"\\.*[~^$".contains(&b) {
+            true => vec![b'\\', b],
+            false => vec![b],
+        };
+        let start: Vec<_> = start.iter().flat_map(special).collect();
+        let mut all = self.definitions(&[b"/^", &start[..]].concat());
+        let any = self.flag("ignorecase");
+        all.retain(|one| one.exact || any);
+        let full = self.flag("showfulltag");
+        let mut names: Vec<(Vec<u8>, bool)> = Vec::new();
+        let mut known = HashSet::new();
+        for one in &all {
+            if !known.insert(&one.name) {
+                continue;
+            }
+            names.push((one.name.clone(), true));
+            if full {
+                let same = all.iter().filter(|other| other.name == one.name);
+                names.extend(same.filter_map(Definition::line).map(|line| (line, false)));
+            }
+        }
+        names
     }
 
     fn list_tags(&mut self, out: &mut dyn Write) -> Result<()> {

@@ -237,6 +237,8 @@ pub struct Decoder {
     joins: bool,
     /// How long the parts of a key can be apart, if not as long as usual.
     pub key_time: Option<Duration>,
+    /// Which of the bytes of Backspace is Delete here.
+    pub delete: Option<u8>,
 }
 impl Decoder {
     /// A decoder that gives a key that it does not know as `Key::Unknown`, and not as Escape
@@ -400,6 +402,8 @@ impl Decoder {
                 (
                     if first == 10 {
                         Key::Byte(10)
+                    } else if self.delete == Some(first) {
+                        Key::Delete
                     } else {
                         byte_key(first)
                     },

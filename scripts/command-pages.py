@@ -480,16 +480,16 @@ def readme_tables():
 
     def table(heading):
         part = text.split(f"\n{heading}\n")[1].split("\n#")[0]
-        header, _, *rows = [[cell.strip() for cell in line.strip("|").split("|")]
-                            for line in part.splitlines() if line.startswith("|")]
-        return header, [(re.findall("`([^`]+)`", row[0]), row[1:]) for row in rows]
+        rows = [[cell.strip() for cell in line.strip("|").split("|")]
+                for line in part.splitlines() if line.startswith("|")]
+        return rows[:1], [(re.findall("`([^`]+)`", row[0]), row[1:]) for row in rows[2:]]
 
     def moved(link):
         """A link of README.md, as it is from docs/commands."""
         return "](" + (link[1].removeprefix("docs/commands/") if link[1].startswith("docs/commands/")
                        else "../../README.md" * link[1].startswith("#") + link[1])
 
-    systems, rows = table("### Where a command works")
+    (systems,), rows = table("### Where a command works")
     works = {name: " · ".join(f"{system}: {answer}" for system, answer in zip(systems[1:], answers))
              for names, answers in rows for name in names}
     missing = {name: re.sub(r"\]\(([^)]+)", moved, cells[0])

@@ -4,7 +4,7 @@ use super::{tests::edit, Visual};
 use std::{fs, path::Path};
 
 /// Run a test with a text, and with a folder that is there for it.
-fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Visual, &Path)) {
+pub(crate) fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Visual, &Path)) {
     let dir = std::env::temp_dir().join(format!("vi-{name}-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
@@ -16,7 +16,7 @@ fn with_file(name: &str, text: &[u8], test: impl FnOnce(&mut Visual, &Path)) {
 }
 
 /// Run a script in which Is(what, value) fails where these are not the same, and @/ is a folder.
-fn holds(e: &mut Visual, dir: &Path, lines: &str) {
+pub(crate) fn holds(e: &mut Visual, dir: &Path, lines: &str) {
     const IS: &str = "function! Is(what, value)\n\
         if type(a:what) != type(a:value) || a:what !=# a:value\n\
         call writefile([string(a:what), string(a:value)], '@/wrong')\n\
@@ -36,12 +36,14 @@ fn holds(e: &mut Visual, dir: &Path, lines: &str) {
         .concat()
         .replace("@/", &format!("{}/", dir.display()));
     fs::write(dir.join("script"), script).unwrap();
+    let mut said = Vec::new();
     let ran = e.run_quietly(
         format!("source {}", dir.join("script").display()).as_bytes(),
-        &mut Vec::new(),
+        &mut said,
     );
     let wrong = fs::read_to_string(dir.join("wrong"));
-    assert!(ran.is_ok() && wrong.is_err(), "{ran:?} {wrong:?}");
+    let said = String::from_utf8_lossy(&said);
+    assert!(ran.is_ok() && wrong.is_err(), "{ran:?} {wrong:?} {said}");
 }
 
 #[test]
