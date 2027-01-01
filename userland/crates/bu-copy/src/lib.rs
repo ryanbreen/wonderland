@@ -1637,7 +1637,27 @@ fn hand_over(
     }
 }
 
-// Only seek over blocks that were read and are zero, so that holes are kept
+/// How many bytes at the start are blocks of zeros, or are blocks that are not.
+fn run(bytes: &[u8], zeros: bool) -> usize {
+    let blocks = bytes.chunks(4096);
+    blocks
+        .take_while(|block| block.iter().all(|b| *b == 0) == zeros)
+        .map(<[u8]>::len)
+        .sum()
+}
+
+/// Where the data behind a hole begin, which need not be read. It is AT where the system knows of none.
+fn next_data(file: &File, at: u64, size: u64) -> u64 {
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
+    if let Ok(data) = bu_sys::seek_extent(file, at, false) {
+        // Blocks are compared with zero as they lie in the file.
+        return data.map_or(size, |data| data.min(size) / 4096 * 4096).max(at);
+    }
+    let _ = (file, size);
+    at
+}
+
+// Only seek over holes, and over blocks that were read and are zero, so that holes are kept
 // on every file system, and a hole that was full of data can become one. A seek
 // beyond EOF does not extend a file, so explicitly size a trailing hole.
 // An error says whether it came from reading.
@@ -1662,8 +1682,18 @@ fn transfer(
             return Ok(());
         }
     }
+    // Zeros that the output is still to be moved over, and whether the source may have a hole here.
+    let mut skip = 0;
+    let mut ask = holes && input.stream_position().is_ok_and(|at| at == 0);
+    let known = ask;
     loop {
         go_on().map_err(|e| (true, e))?;
+        if let Some(size) = size.filter(|_| ask) {
+            let end = next_data(input, length, size);
+            skip += end - length;
+            length = end;
+            input.seek(SeekFrom::Start(length)).map_err(|e| (true, e))?;
+        }
         let count = match input.read(buffer) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             result => result.map_err(|e| (true, e))?,
@@ -1681,17 +1711,23 @@ fn transfer(
             }
             continue;
         }
-        let mut start = 0;
-        for (index, block) in bytes.chunks(4096).enumerate() {
-            if block.iter().all(|b| *b == 0) {
-                let end = index * 4096;
-                output.write_all(&bytes[start..end]).map_err(writing)?;
-                let skip = SeekFrom::Current(block.len() as i64);
-                output.seek(skip).map_err(writing)?;
-                start = end + block.len();
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let zeros = run(rest, true);
+            skip += zeros as u64;
+            rest = &rest[zeros..];
+            let data = run(rest, false);
+            if data > 0 {
+                if skip > 0 {
+                    output.seek(SeekFrom::Current(skip as i64)).map_err(writing)?;
+                    skip = 0;
+                }
+                output.write_all(&rest[..data]).map_err(writing)?;
+                rest = &rest[data..];
             }
         }
-        output.write_all(&bytes[start..]).map_err(writing)?;
+        // A whole piece of zeros can be the start of a hole.
+        ask = known && skip >= count as u64;
         if last {
             break;
         }
