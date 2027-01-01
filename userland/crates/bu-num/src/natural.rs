@@ -1,7 +1,7 @@
 //! Whole numbers from zero in base 2^64, the lowest limb first, without zeros at the end.
 //! Their size is bounded by whoever makes them, not here.
 use super::transform;
-use bu_sys::products::add_four_products;
+use bu_sys::products::add_rows;
 use std::cmp::Ordering;
 
 /// Limbs from which three products of half the size take less time than four, and for a square,
@@ -145,8 +145,7 @@ impl Divisor {
 fn multiply_rows(out: &mut [u64], a: &[u64], b: &[u64]) {
     let (fours, rest) = a.as_chunks::<4>();
     for (i, m) in fours.iter().enumerate() {
-        let (row, rest) = out[4 * i..].split_at_mut(b.len());
-        rest[..4].copy_from_slice(&add_four_products(row, b, m));
+        add_rows(&mut out[4 * i..][..b.len() + 4], b, m, 0);
     }
     for (i, &m) in (4 * fours.len()..).zip(rest) {
         let (row, rest) = out[i..].split_at_mut(b.len());
@@ -158,8 +157,7 @@ fn square_rows(out: &mut [u64], a: &[u64]) {
     let (fours, _) = a.as_chunks::<4>();
     for (i, m) in fours.iter().enumerate() {
         let b = &a[4 * i + 4..];
-        let (row, rest) = out[8 * i + 4..].split_at_mut(b.len());
-        rest[..4].copy_from_slice(&add_four_products(row, b, m));
+        add_rows(&mut out[8 * i + 4..][..b.len() + 4], b, m, 0);
         // The products of the four with each other.
         let mut inner = [0; 6];
         for k in 0..3 {
