@@ -20,7 +20,8 @@ use std::{collections::VecDeque, io, mem::swap, rc::Rc, time::Instant};
 
 /// How far such a request is.
 enum At {
-    Start,
+    /// It was made then, and did not begin.
+    Start(Instant),
     /// It waits for limit_req.
     Held(Instant),
     /// Another server has it.
@@ -199,8 +200,8 @@ impl Inner {
         let mut left = TURN;
         while !matches!(self.at, At::Over) {
             let result = match self.at {
-                At::Start if self.x.slice.is_some() => self.x.go_again(),
-                At::Start => self.x.answer(),
+                At::Start(_) if self.x.slice.is_some() => self.x.go_again(),
+                At::Start(_) => self.x.answer(),
                 At::Held(until) if until > Instant::now() => break,
                 At::Held(_) => self.x.go_on(),
                 At::Fetch => match self.x.fetch(net, owner) {
@@ -324,7 +325,7 @@ impl Inner {
         match self.at {
             At::Held(until) | At::Turn(until) => Some(until),
             // It begins once its turn comes, with no news of anyone.
-            At::Start if self.x.is_part => Some(self.x.started),
+            At::Start(since) if self.x.is_part => Some(since),
             _ => self.x.wake(),
         }
     }
@@ -445,7 +446,7 @@ impl Exchange {
         (x.args, x.depth) = (args, self.depth + 1);
         self.beside().included.push_back(Box::new(Inner {
             x,
-            at: At::Start,
+            at: At::Start(Instant::now()),
             has_body: true,
             is_quiet: false,
             net: None,
@@ -459,7 +460,7 @@ impl Exchange {
     }
     /// Whether some of these have not begun, which they do before the client waits for them.
     pub fn has_new(&self) -> bool {
-        let is_new = |part: &Inner| matches!(part.at, At::Start);
+        let is_new = |part: &Inner| matches!(part.at, At::Start(_));
         let own = self.beside.as_deref();
         own.is_some_and(|own| own.included.iter().any(|part| is_new(part)))
     }
@@ -507,7 +508,7 @@ impl Exchange {
         x.is_part = true;
         self.beside().part = Some(Inner {
             x,
-            at: At::Start,
+            at: At::Start(Instant::now()),
             has_body: true,
             is_quiet: false,
             net: None,
@@ -565,7 +566,7 @@ impl Exchange {
         x.method = b"GET".to_vec();
         let inner = Inner {
             x,
-            at: At::Start,
+            at: At::Start(Instant::now()),
             has_body: false,
             is_quiet: false,
             net: None,
@@ -601,7 +602,7 @@ impl Exchange {
             }
             self.beside().others.push(Inner {
                 x,
-                at: At::Start,
+                at: At::Start(Instant::now()),
                 has_body: true,
                 is_quiet: false,
                 net: None,
