@@ -100,7 +100,7 @@ A file whose filesystem keeps no ACL, or on a host without ACLs, shows the three
 
 ## Notes
 
-Linux and Breenix keep ACLs in the `system.posix_acl_access` and `system.posix_acl_default` extended attributes; Breenix keeps them on BreenFS and answers EOPNOTSUPP on its other filesystems. macOS and FreeBSD keep other kinds of ACL, which getfacl does not show.
+Linux and Breenix keep ACLs in the `system.posix_acl_access` and `system.posix_acl_default` extended attributes; Breenix keeps them on BreenFS, ext2, ext3, ext4, and tmpfs, and answers EOPNOTSUPP on its other filesystems. macOS and FreeBSD keep other kinds of ACL, which getfacl does not show.
 
 ## Related
 

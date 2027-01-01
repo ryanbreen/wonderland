@@ -112,6 +112,16 @@
     {"id": "exchange-backup", "argv": ["-b", "--exchange", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "exchange-with-a-directory", "argv": ["-v", "--exchange", "-T", "old", "src/"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "old"], "source": "gnu"},
     {"id": "none-before-force", "argv": ["--update=none", "-f", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "old"], "source": "gnu"},
-    {"id": "through-a-moved-link", "argv": ["-v", "alias", "out", "alias"], "fixture": "slashes", "env": {"LC_ALL": "C"}, "tree": ["src"], "source": "gnu"}
+    {"id": "through-a-moved-link", "argv": ["-v", "alias", "out", "alias"], "fixture": "slashes", "env": {"LC_ALL": "C"}, "tree": ["src"], "source": "gnu"},
+    {"id": "keeps-itself", "argv": ["-n", "d", "."], "source": "gnu", "fixture": "mixed", "tree": ["d"]},
+    {"id": "onto-dot", "argv": ["-T", "d", "."], "source": "gnu", "fixture": "mixed", "tree": ["d"]},
+    {"id": "link-onto-its-target", "argv": ["-T", "ld", "d"], "source": "gnu", "fixture": "mixed", "tree": ["d", "ld"]},
+    {"id": "slash-at-the-target", "argv": ["--strip-trailing-slashes", "-v", "-T", "a.txt", "dangling/"], "source": "gnu", "fixture": "mixed", "tree": ["a.txt", "dangling"]},
+    {"id": "slash-at-a-new-name", "argv": ["--strip-trailing-slashes", "-v", "a.txt", "new/"], "source": "gnu", "fixture": "mixed", "tree": ["a.txt"]},
+    {"id": "literal-slash-stripped", "argv": ["--strip-trailing-slashes", "-T", "out/x", "new/"], "source": "gnu", "fixture": "own-name", "tree": ["new", "out"]},
+    {"id": "slash-dot-stays", "argv": ["--strip-trailing-slashes", "-v", "src", "keep/."], "source": "gnu", "fixture": "slash-dot", "tree": ["keep", "src"], "env": {"LC_ALL": "C"}},
+    {"id": "slash-dot-at-the-source", "argv": ["--strip-trailing-slashes", "-v", "src/.", "new"], "source": "gnu", "fixture": "slash-dot", "tree": ["src"], "env": {"LC_ALL": "C"}},
+    {"id": "slash-at-the-source", "argv": ["--strip-trailing-slashes", "-v", "src/", "new"], "source": "gnu", "fixture": "slash-dot", "tree": ["src"], "env": {"LC_ALL": "C"}},
+    {"id": "slash-over-a-file", "argv": ["--strip-trailing-slashes", "-v", "src/", "keep/"], "source": "gnu", "fixture": "slash-dot", "tree": ["keep"], "env": {"LC_ALL": "C"}}
   ]
 }

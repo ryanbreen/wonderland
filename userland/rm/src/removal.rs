@@ -198,7 +198,16 @@ impl<H: Host> Remover<H> {
             return Ok(());
         }
         if dots {
-            self.host.failed(whole, &Problem::Dots);
+            let has_files = || fs::read_dir(whole).is_ok_and(|mut names| names.next().is_some());
+            match fs::symlink_metadata(whole) {
+                Err(e) if self.ask == "force" && absent(&e) => (),
+                Err(e) => self.host.failed(shown, &e.into()),
+                Ok(_) if !self.recursive && has_files() => {
+                    let error = io::Error::from(io::ErrorKind::DirectoryNotEmpty);
+                    self.host.failed(shown, &error.into());
+                }
+                Ok(_) => self.host.failed(whole, &Problem::Dots),
+            }
             return Ok(());
         }
         if end < bytes.len() {

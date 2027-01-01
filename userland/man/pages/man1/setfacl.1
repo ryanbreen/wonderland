@@ -153,9 +153,9 @@ Show the help and exit.
 backup names an owner or group that does not exist, a directory cannot be
 read, or the output cannot be written, and 2 for a usage error or an ACL argument or file that cannot be read.
 .SH NOTES
-Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on
-BreenFS, where only the owner or root may set one and a
-default ACL needs a directory, and answers EOPNOTSUPP on its other
+Linux and Breenix keep ACLs in extended attributes, and there only the owner or root may set
+one, and a default ACL needs a directory. Breenix keeps them on
+BreenFS, ext2, ext3, ext4, and tmpfs, and answers EOPNOTSUPP on its other
 filesystems. macOS and FreeBSD answer EOPNOTSUPP for every ACL attribute.
 .PP
 On Linux with /proc mounted,

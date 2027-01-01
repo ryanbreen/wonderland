@@ -1,0 +1,8 @@
+{"entries": [
+  {"kind": "file", "path": "one", "text": "x{1\nxa\n{2\nk\nk\nk\nk\nq\n"},
+  {"kind": "file", "path": "two", "text": "x{1\nxa\n{2\nk\nk\nk\nk\nr\n"},
+  {"kind": "directory", "path": "dir"},
+  {"kind": "file", "path": "dir/one", "text": "x\n"},
+  {"kind": "file", "path": "steps", "text": "a\b\b\tb\n\b\tc\nabc\b\td\nx\ra\tb\n\n\r\n"},
+  {"kind": "file", "path": "empty", "text": ""}
+]}

@@ -684,6 +684,24 @@
     {"id": "number-above", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "number-above", "tree": ["f"]},
     {"id": "numbers-below", "argv": ["-i", "change", "f"], "source": "gnu", "fixture": "numbers-below", "tree": ["f"]},
     {"id": "indented-ed-script", "argv": ["-e", "f", "e"], "env": {"LC_ALL": "C"}, "fixture": "indented-ed-script", "tree": ["f"], "source": "gnu"},
-    {"id": "indented-ed-alone", "argv": ["f", "e"], "env": {"LC_ALL": "C"}, "fixture": "indented-ed-script", "tree": ["f"], "source": "gnu"}
+    {"id": "indented-ed-alone", "argv": ["f", "e"], "env": {"LC_ALL": "C"}, "fixture": "indented-ed-script", "tree": ["f"], "source": "gnu"},
+    {"id": "normal-adds-beyond-end", "argv": ["s", "n"], "source": "gnu", "fixture": "mixed"},
+    {"id": "unified-adds-beyond-end", "argv": ["-i", "u0"], "source": "gnu", "fixture": "mixed"},
+    {"id": "ed-without-name", "argv": ["-i", "e"], "source": "gnu", "fixture": "mixed"},
+    {"id": "returns-before-refusal", "argv": ["d", "crlf"], "source": "gnu", "fixture": "mixed"},
+    {"id": "returns-without-file", "argv": ["-p", "3", "-i", "crlf"], "source": "gnu", "fixture": "mixed"},
+    {"id": "normal-is-not-unified", "argv": ["-n", "-i", "u"], "source": "gnu", "fixture": "mixed"},
+    {"id": "output-read-from", "argv": ["--quoting-style=c", "-o", "o p", "a b", "u"], "source": "gnu", "fixture": "mixed"},
+    {"id": "quotes-as-in-c", "argv": ["--quoting-style=locale", "é", "u"], "source": "gnu", "fixture": "mixed", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "dry-output", "argv": ["--dry-run", "-o", "-", "f", "u"], "source": "gnu", "fixture": "mixed"},
+    {"id": "empty-patch-with-output", "argv": ["-o", "out", "a"], "source": "gnu", "fixture": "copy-alone"},
+    {"id": "forward-and-force", "argv": ["-N", "-f", "a"], "source": "gnu", "fixture": "create-again", "tree": ["a"]},
+    {"id": "posix-first-name", "argv": ["--posix"], "source": "gnu", "fixture": "two-names", "tree": ["xlong", "y"]},
+    {"id": "posix-index", "argv": ["--posix", "-p0"], "source": "gnu", "fixture": "third-name", "tree": ["dir"]},
+    {"id": "posix-new-file", "argv": ["--posix", "-p0"], "source": "gnu"},
+    {"id": "insert-beyond-the-end-again", "argv": ["-N", "--verbose", "f"], "source": "gnu", "fixture": "inserted", "tree": ["f"]},
+    {"id": "empty-through-a-link", "argv": ["-o", "copy", "f"], "source": "gnu", "fixture": "links", "tree": ["outside"]},
+    {"id": "empty-follows-a-link", "argv": ["--follow-symlinks", "-o", "copy", "f"], "source": "gnu", "fixture": "links", "tree": ["copy", "outside"]},
+    {"id": "empty-of-a-folder", "argv": ["-o", "copy", "d"], "source": "gnu", "fixture": "links", "tree": ["outside"]}
   ]
 }

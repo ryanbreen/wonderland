@@ -127,7 +127,7 @@ A *uid* or *gid* is a number or a name, and a name of digits alone is read as a 
 
 ## Notes
 
-Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on BreenFS, where only the owner or root may set one and a default ACL needs a directory, and answers EOPNOTSUPP on its other filesystems. macOS and FreeBSD answer EOPNOTSUPP for every ACL attribute.
+Linux and Breenix keep ACLs in extended attributes, and there only the owner or root may set one, and a default ACL needs a directory. Breenix keeps them on BreenFS, ext2, ext3, ext4, and tmpfs, and answers EOPNOTSUPP on its other filesystems. macOS and FreeBSD answer EOPNOTSUPP for every ACL attribute.
 
 On Linux with `/proc` mounted, `--restore` needs no permission to read a file; elsewhere it reports a file it cannot open for reading and leaves it unchanged.
 

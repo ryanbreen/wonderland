@@ -75,6 +75,8 @@ struct Settings {
     include: HashSet<std::ffi::OsString>,
     exclude: HashSet<std::ffi::OsString>,
     custom: bool,
+    /// The unit is a word such as MiB without a number, which the heading keeps.
+    binary: bool,
     fields: Vec<&'static str>,
 }
 
@@ -99,16 +101,14 @@ impl Settings {
         }
         Ok(())
     }
-    fn columns(&mut self) -> Result<(), String> {
-        if !self.fields.is_empty() {
-            for (used, flag) in [(self.inodes, 'i'), (self.portable, 'P'), (self.types, 'T')] {
-                if used {
-                    return Err(format!(
-                        "options -{flag} and --output are mutually exclusive"
-                    ));
-                }
-            }
-        } else {
+    /// --output decides about the columns alone.
+    fn conflict(&self) -> Option<String> {
+        let used = [(self.inodes, 'i'), (self.portable, 'P'), (self.types, 'T')];
+        let (_, flag) = used.into_iter().find(|(used, _)| *used && self.custom)?;
+        Some(format!("options -{flag} and --output are mutually exclusive"))
+    }
+    fn columns(&mut self) {
+        if self.fields.is_empty() {
             self.fields.push("source");
             if self.types {
                 self.fields.push("fstype");
@@ -120,7 +120,6 @@ impl Settings {
             }
             self.fields.push("target");
         }
-        Ok(())
     }
     fn selected(&self, m: &Mount) -> bool {
         (self.include.is_empty() || self.include.contains(&m.kind))
@@ -151,6 +150,7 @@ impl Settings {
                                     std::iter::successors(Some(n.get()), rest).count()
                                 };
                                 let (scale, byte) = match times(1024) > times(1000) {
+                                    true if self.binary => (Scale::Iec, "iB"),
                                     true => (Scale::Iec, ""),
                                     false => (Scale::Si, "B"),
                                 };
@@ -468,7 +468,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 } else {
                     "--block-size"
                 };
-                match bu_human::size(option, opt.value.unwrap_or_default()) {
+                let word = opt.value.unwrap_or_default();
+                settings.binary = word.to_str().filter(|word| {
+                    word.ends_with("iB") && word.starts_with(|c: char| c.is_ascii_alphabetic())
+                }).is_some();
+                match bu_human::size(option, word) {
                     Ok(unit) => requested = Some(unit),
                     Err(e) => return DIAG.error(e, 1),
                 }
@@ -478,17 +482,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "-k" => requested = bu_human::parse("1024").map(Units::from),
             "-m" => requested = bu_human::parse("1048576").map(Units::from),
             "output" => {
-                if let Err(e) = settings.output(arg) {
+                settings.custom = true;
+                let told = settings.conflict().map_or(Ok(()), Err);
+                if let Err(e) = told.and_then(|()| settings.output(arg)) {
                     return DIAG.usage(e, 1);
                 }
             }
             "-v" => {} // Accepted for compatibility with older df invocations.
             _ => unreachable!(),
         }
+        if let Some(e) = settings.conflict() {
+            return DIAG.usage(e, 1);
+        }
     }
-    if let Err(e) = settings.columns() {
-        return DIAG.usage(e, 1);
-    }
+    settings.columns();
     if let Some(kind) = settings.include.intersection(&settings.exclude).next() {
         return DIAG.error(
             format!(

@@ -95,7 +95,7 @@ on a missing file returns 2. A usage error or an ACL that is not valid
 returns 1, and so does output that cannot be written.
 .SH NOTES
 Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on
-BreenFS and answers EOPNOTSUPP on its other
+BreenFS, ext2, ext3, ext4, and tmpfs, and answers EOPNOTSUPP on its other
 filesystems, as macOS and FreeBSD do everywhere.
 .SH EXAMPLES
 Set what the owner, the group, and others may do.

@@ -4,7 +4,7 @@
 
 Evaluate a condition and return its truth status.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 41 of its [45 test cases](../../userland/test/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 43 of its [47 test cases](../../userland/test/suite).
 
 ## Examples
 

@@ -1,0 +1,4 @@
+{"entries": [
+  {"kind": "file", "path": "empty", "text": ""},
+  {"kind": "file", "path": "prog", "text": "abc\n", "mode": "04755"}
+]}

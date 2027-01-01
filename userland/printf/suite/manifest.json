@@ -145,6 +145,8 @@
     {"id": "long-double-range", "argv": ["%.10g|%.2e|%a\n", "1e400", "1e400", "1e400", "1e5000", "1e5000", "1e5000", "-1e5000", "-1e5000", "-1e5000", "1e-5000", "1e-5000", "1e-5000", "1e-4940", "1e-4940", "1e-4940", "0x1p-16494", "0x1p-16494", "0x1p-16494", "inf", "inf", "inf", "-nan", "-nan", "-nan"], "source": "gnu"},
     {"id": "half-pair", "argv": ["ab\\ud800cd"], "source": "gnu"},
     {"id": "half-pair-argument", "argv": ["<%b>", "x\\U0000DFFFy"], "source": "gnu"},
-    {"id": "beyond-unicode", "argv": ["\\U00110000 \\Uffffffff\n"], "source": "gnu"}
+    {"id": "beyond-unicode", "argv": ["\\U00110000 \\Uffffffff\n"], "source": "gnu"},
+    {"id": "end-after-a-wrong-number", "argv": ["%d\\c", "x"], "source": "gnu"},
+    {"id": "size-of-text", "argv": ["%hhq", "x"], "source": "gnu"}
   ]
 }

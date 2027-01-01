@@ -42,6 +42,11 @@
     {"id": "bad-style", "argv": ["-bq"], "source": "gnu"},
     {"id": "wide-pattern", "argv": ["-bp^.$"], "source": "gnu"},
     {"id": "raw-section", "argv": ["-d", {"hex": "ff"}], "source": "gnu"},
-    {"id": "raw-style", "argv": ["-b", {"hex": "ffe9"}], "source": "gnu"}
+    {"id": "raw-style", "argv": ["-b", {"hex": "ffe9"}], "source": "gnu"},
+    {"id": "every-blank", "argv": ["-ba", "-l", "0"], "source": "gnu"},
+    {"id": "style-goes-on", "argv": ["-b", "an"], "source": "gnu"},
+    {"id": "wrong-format", "argv": ["-n", "x"], "source": "gnu"},
+    {"id": "no-width", "argv": ["-w", "0"], "source": "gnu"},
+    {"id": "wide-width", "argv": ["-w", "3000000000"], "source": "gnu"}
   ]
 }

@@ -1,0 +1,9 @@
+{"entries": [
+  {"kind": "file", "path": "a", "text": "one\ntwo\n"},
+  {"kind": "file", "path": "a.xz", "hex": "fd377a585a000004e6d6b4460200210116000000742fe5a30100076f6e650a74776f0a0051ab9eaf5775704900012008bb19d9bb1fb6f37d010000000004595a"},
+  {"kind": "file", "path": "b.txz", "hex": "fd377a585a000004e6d6b4460200210116000000742fe5a30100076f6e650a74776f0a0051ab9eaf5775704900012008bb19d9bb1fb6f37d010000000004595a"},
+  {"kind": "file", "path": "dx", "hex": "fd377a585a000004e6d6b4460200210116000000742fe5a30100076f6e650a74776f0a0051ab9eaf5775704900012008bb19d9bb1fb6f37d010000000004595a"},
+  {"kind": "file", "path": "bad\u0001ÿ", "text": "no\n"},
+  {"kind": "file", "path": "t", "text": "no"},
+  {"kind": "file", "path": "none.xz", "hex": "fd377a585a000000ff12d9410200210116000000742fe5a30100036f6e650a000001140467a6450906729e7a010000000000595a"}
+]}

@@ -128,6 +128,16 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 impl Engine {
+    /// A tree may have itself as its copy if none of its files would be written.
+    fn onto_itself(&self, m: &Metadata) -> bool {
+        m.is_dir()
+            && (self.options.operation == Operation::HardLink
+                || matches!(
+                    self.options.overwrite,
+                    Overwrite::NoClobber | Overwrite::Refuse
+                ))
+    }
+
     // Resolve aliases before creating anything, including a move's staging area.
     // A copy into itself is possible, because it leaves out what it creates.
     pub(super) fn check_destination(
@@ -138,7 +148,7 @@ impl Engine {
         moving: bool,
     ) -> io::Result<()> {
         let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
-        if old.as_ref().map(id) == Some(id(m)) {
+        if old.as_ref().map(id) == Some(id(m)) && !self.onto_itself(m) {
             return Err(same_file(src, &self.name(dst)));
         }
         if !moving || old.is_some_and(|old| !old.is_dir()) {
@@ -307,6 +317,7 @@ impl Engine {
                             let question = Existing {
                                 name: &out,
                                 status: old,
+                                protected: false,
                             };
                             if self.options.overwrite == Overwrite::Interactive
                                 && !confirm(&question)?
@@ -331,7 +342,7 @@ impl Engine {
                         }
                     }
                     let (restore, id, dir, new) = match existing {
-                        Some(existing) if id(&existing) == id(&m) => {
+                        Some(existing) if id(&existing) == id(&m) && !self.onto_itself(&m) => {
                             return Err(same_file(path, &out))
                         }
                         Some(existing) if existing.is_dir() => {

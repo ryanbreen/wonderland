@@ -302,7 +302,7 @@ pub(crate) fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         };
         match output {
             Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-            result => result.map_err(|e| e.to_string().into_bytes()),
+            result => result.map_err(|e| bu_sys::errno::reason(&e).into_bytes()),
         }
     });
     if let Err(e) = result {

@@ -4,7 +4,7 @@
 
 Evaluate integer or string expressions.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [25 test cases](../../userland/expr/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [26 test cases](../../userland/expr/suite).
 
 > [!NOTE]
 > **Limits:** An equivalence class such as \[\[=a=]] has that letter in both cases and with its accents where the locale of a language is installed as a compiled file, as on Linux. On other systems it has its one character alone. An element of several characters, such as \[\[.ch.]] in Czech, is refused everywhere.

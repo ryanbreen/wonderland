@@ -56,14 +56,8 @@ pub fn regex(
     notes: &mut Vec<String>,
 ) -> Result<Bytes, String> {
     let re = compile(pat).map_err(|e| match e {
-        bu_regex::Error::Parenthesis => {
-            let count = |text: &[u8]| pat.windows(2).filter(|w| *w == text).count();
-            if count(br"\)") > count(br"\(") {
-                r"Unmatched ) or \)".into()
-            } else {
-                r"Unmatched ( or \(".into()
-            }
-        }
+        bu_regex::Error::Parenthesis => r"Unmatched ( or \(".into(),
+        bu_regex::Error::Close => r"Unmatched ) or \)".into(),
         bu_regex::Error::Escape => "Trailing backslash".into(),
         bu_regex::Error::Reference => "Invalid back reference".into(),
         bu_regex::Error::Repetition => "Invalid preceding regular expression".into(),

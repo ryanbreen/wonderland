@@ -54,3 +54,5 @@ maxout-uneven	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339
 maxout-narrow	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 column	bsdextrautils 2.41.5-0+deb13u1
 order-dash	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 column	bsdextrautils 2.41.5-0+deb13u1
 ascii-locale	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 column	bsdextrautils 2.41.5-0+deb13u1
+table-with-fillrows	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 column	bsdextrautils 2.41.5-0+deb13u1
+json-with-fillrows	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 column	bsdextrautils 2.41.5-0+deb13u1

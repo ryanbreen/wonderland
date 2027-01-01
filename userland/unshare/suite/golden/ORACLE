@@ -3,6 +3,9 @@ uts-long	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46
 ipc	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 unshare	util-linux 2.41.5-0+deb13u1
 net	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 unshare	util-linux 2.41.5-0+deb13u1
 mount	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 unshare	util-linux 2.41.5-0+deb13u1
+mount-shared	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 unshare	util-linux 2.41.5-0+deb13u1
+mount-read-only-tree	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 unshare	util-linux 2.41.5-0+deb13u1
+mount-subdir	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 unshare manual: unshare -m sh -c 'mount -t proc -o X-mount.subdir=sys/kernel proc d && ...'; the reference ran in a privileged container of the pinned image, because bcapture's filter of system calls refuses open_tree(2) and its companions	util-linux 2.41.5-0+deb13u1
 cgroup	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 unshare	util-linux 2.41.5-0+deb13u1
 pid-fork	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 unshare	util-linux 2.41.5-0+deb13u1
 pid-mount-proc	sha256:79a16a19c55dc1a3eb68830dc8bfb47cb05b5844b21fdd5783d465b6b6f05b46 unshare	util-linux 2.41.5-0+deb13u1

@@ -778,6 +778,22 @@
     {"id": "read-the-rest-of-a-pipe", "argv": ["-e", "1R /dev/stdin", "-e", "2r /dev/stdin", "a"], "source": "gnu", "fixture": "data"},
     {"id": "debug-spaces", "argv": ["--debug", "-n", "h\nN\nH\nx\nP\nD"], "source": "gnu"},
     {"id": "debug-in-place", "argv": ["--debug", "-i", "-n", "s/a/A/p;h;$!N;P;D", "a", "b"], "tree": ["a", "b"], "fixture": "data", "source": "gnu"},
-    {"id": "class-places", "argv": ["s/[[=a=]]/<&>/g;s/[^[=d=]]/(&)/"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
+    {"id": "class-places", "argv": ["s/[[=a=]]/<&>/g;s/[^[=d=]]/(&)/"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "extended-after-script", "argv": ["-e", "s/(a)/<&>/", "-E", "-e", "s/(l)/[\\1]/", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "sandbox-after-script", "argv": ["-n", "-e", "$w b", "--sandbox", "a"], "source": "manual", "fixture": "data", "tree": ["b"]},
+    {"id": "posix-after-script", "argv": ["-e", "s/a+/x/I", "--posix", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "class-without-brackets", "argv": ["s/[:space:]/_/", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "text-on-no-line", "argv": ["a\np", "b"], "source": "gnu", "fixture": "data"},
+    {"id": "follow-name", "argv": ["-n", "--follow-symlinks", "1F", "link"], "source": "gnu", "fixture": "data"},
+    {"id": "follow-loop", "argv": ["--follow-symlinks", "p", "loop"], "source": "gnu", "fixture": "loop"},
+    {"id": "address-before-close", "argv": ["1{p\n2}", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "wrong-before-missing-file", "argv": ["-e", "s/a", "-f", "missing", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "missing-file-first", "argv": ["-e", "{p", "-f", "missing", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "error-before-empty-file", "argv": ["-e", "s", "-f", "empty", "b"], "source": "gnu", "fixture": "set-id"},
+    {"id": "in-place-set-id", "argv": ["-i", "s/a/b/", "prog"], "source": "gnu", "fixture": "set-id", "tree": ["prog"]},
+    {"id": "posix-reference", "argv": ["--posix", "s/l/[\\1]/", "a"], "source": "gnu", "fixture": "data"},
+    {"id": "last-line-past-folder", "argv": ["$p", "a", "d", "b"], "source": "gnu", "fixture": "line-folder-line"},
+    {"id": "next-past-folder", "argv": ["n;s/^/>/", "a", "d", "b"], "source": "gnu", "fixture": "line-folder-line"},
+    {"id": "last-line-before-folder", "argv": ["-n", "$=", "a", "b", "d"], "source": "gnu", "fixture": "line-folder-line"}
   ]
 }

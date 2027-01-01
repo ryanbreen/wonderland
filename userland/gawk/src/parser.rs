@@ -495,8 +495,13 @@ impl<'a> Parser<'a> {
                     bu_sys::eprintln!("{name}: {place}: warning: {text}");
                 });
                 // Without these, nothing can be wrong. An escape may stand
-                // for one of the others.
-                if ere && text.iter().any(|b| b"([{\\".contains(b)) {
+                // for one of the others. Under --posix, a repetition can be wrong too.
+                let suspects = if self.cfg.posix {
+                    &b"([{\\*+?"[..]
+                } else {
+                    b"([{\\"
+                };
+                if ere && text.iter().any(|b| suspects.contains(b)) {
                     let checked = super::pattern::Pattern::build(&text, self.cfg, false, |_| {});
                     if let Err(e) = checked {
                         return Err(format!("error: {e}"));

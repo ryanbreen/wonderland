@@ -111,7 +111,10 @@ impl Codec {
                     return Err(child_error(2));
                 }
             }
-            Zstd => bu_zstd::decode(r, &mut w).map_err(zstd_error)?,
+            // zstd takes what is packed in the other formats, too.
+            Zstd => zstd::filter::expand(&mut r, &mut w, &Default::default(), false)
+                .map(drop)
+                .map_err(zstd_error)?,
             Bzip => match bzip2::piped(true, r, &mut w) {
                 Err(0) => {} // It showed its help, and the archive is empty.
                 done => accepted(done)??,
@@ -314,7 +317,8 @@ pub fn read(
     if let Some(file) = &file {
         if file.metadata()?.is_dir() {
             return Err(if o.tar {
-                let name = String::from_utf8_lossy(&o.archive);
+                let name = reporting::tar_name(&o.archive);
+                let name = String::from_utf8_lossy(&name);
                 io::Error::other(format!(
                     "{name}: Cannot read: Is a directory\n\
                      tar: At beginning of tape, quitting now\n\

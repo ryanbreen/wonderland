@@ -423,9 +423,14 @@ impl Options {
         let mut o = Self::new(name);
         match o.read(name, version, args) {
             Ok(ready) => Ok(ready.then_some(o)),
-            // -q leaves out the help text.
+            // -q leaves out the help text, and a second one the message too.
             Err(e) => Err(Refusal {
                 usage: e.usage && o.display >= 2,
+                message: if o.display >= 1 {
+                    e.message
+                } else {
+                    Vec::new()
+                },
                 ..e
             }),
         }
@@ -502,6 +507,7 @@ impl Options {
             },
         );
         let (mut size, mut id) = (None, None);
+        let mut lists = Vec::new();
         let mut args = args.skip(1);
         while let Some(arg) = args.next() {
             let whole_arg = arg.as_bytes().to_vec();
@@ -593,7 +599,10 @@ impl Options {
                 }
                 (b"--long", None) => o.long = Some(27),
                 (b"--long", Some(v)) => {
-                    let n = whole(v).map_err(|_| incorrect(b))? as u32;
+                    let n = match whole(v).map_err(|_| incorrect(b))? as u32 {
+                        0 => 27,
+                        n => n,
+                    };
                     if !(10..=31).contains(&n) {
                         return Err(out_of_bound());
                     }
@@ -643,25 +652,16 @@ impl Options {
                 }
                 (b"--maxdict", _) => size = Some(whole(text()?.as_bytes())? as usize),
                 (b"--dictID", _) => id = Some(whole(text()?.as_bytes())? as u32),
-                (b"--filelist", _) => {
-                    let list = text()?;
-                    let data = std::fs::read(&list).unwrap_or_default();
-                    if data.is_empty() {
-                        let text = [b"zstd: error reading ", list.as_bytes(), b" \n"].concat();
-                        return Err(refuse(1, text));
-                    }
-                    let lines = data.split(|&c| c == b'\n').filter(|line| !line.is_empty());
-                    o.files
-                        .extend(lines.map(|line| OsString::from_vec(line.to_vec())));
-                    named = true;
-                }
+                (b"--filelist", _) => lists.push(text()?),
                 (b"--output-dir-flat" | b"--output-dir-mirror", _) => {
                     let path = text()?;
                     if path.is_empty() {
                         return Err(refuse(1, "error: output dir cannot be empty string (did you mean to pass '.' instead?)\n"));
                     }
                     let mirror = key == b"--output-dir-mirror";
-                    o.dir = Some(Directory { path, mirror });
+                    if mirror || o.dir.as_ref().is_none_or(|dir| !dir.mirror) {
+                        o.dir = Some(Directory { path, mirror });
+                    }
                 }
                 (b"--format", Some(v)) => {
                     o.format = match v {
@@ -691,6 +691,19 @@ impl Options {
             train.level = o.level;
         }
         o.bench = (bench && o.train.is_none()).then_some(measure);
+        // The names in lists follow those of the command line.
+        for list in lists {
+            let data = std::fs::read(&list).unwrap_or_default();
+            if data.is_empty() {
+                let text = [b"zstd: error reading ", list.as_bytes(), b" \n"].concat();
+                return Err(refuse(1, text));
+            }
+            let lines = data.strip_suffix(b"\n").unwrap_or(&data);
+            let lines = lines.split(|&c| c == b'\n');
+            o.files
+                .extend(lines.map(|line| OsString::from_vec(line.to_vec())));
+            named = true;
+        }
         let high = if ultra || bench { MAX_LEVEL } else { 19 };
         if o.level > high {
             if o.display >= 2 {
@@ -861,7 +874,7 @@ impl Options {
     /// The largest window that decoding accepts.
     pub fn window_limit(&self) -> u64 {
         match (self.memory, self.long) {
-            (0, Some(log)) => (1 << log).max(128 << 20),
+            (0, Some(log)) => 1 << log,
             (0, None) if self.patch_from.is_some() => 1 << 31,
             (0, None) => 128 << 20,
             (n, _) => n,

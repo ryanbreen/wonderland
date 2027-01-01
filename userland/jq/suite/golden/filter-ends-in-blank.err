@@ -1,0 +1,3 @@
+{prog}: error: syntax error, unexpected end of file (Unix shell quoting issues?) at <top-level>, line 1:
+[1,    
+{prog}: 1 compile error

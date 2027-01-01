@@ -14,6 +14,7 @@ bu-io = { path = "../crates/bu-io" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-quote = { path = "../crates/bu-quote" }
 bu-regex = { path = "../crates/bu-regex" }
+bu-screen = { path = "../crates/bu-screen" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }
 bu-walk = { path = "../crates/bu-walk" }

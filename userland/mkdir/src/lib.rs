@@ -52,10 +52,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "verbose" => verbose = true,
             "mode" => {
                 let s = o.value.unwrap();
-                let Some(m) = s.to_str().and_then(|v| Made::new(v, 0o777, mask)) else {
-                    return diag.error(format!("invalid mode {}", bu_quote::locale(s)), 1);
-                };
-                mode = Some(m)
+                mode = Some((s, s.to_str().and_then(|v| Made::new(v, 0o777, mask))))
             }
             "context" if o.value.is_some() => {
                 diag.error(
@@ -66,6 +63,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
+    // Only the last mode counts.
+    let mode = match mode {
+        Some((s, None)) => return diag.error(format!("invalid mode {}", bu_quote::locale(s)), 1),
+        mode => mode.and_then(|(_, made)| made),
+    };
     let mut reports = bu_diag::Reports::default();
     let mut status = ExitCode::SUCCESS;
     for file in files {

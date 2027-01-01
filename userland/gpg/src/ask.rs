@@ -51,7 +51,12 @@ impl Desk {
         }
         let own = self.ask("GET_BOOL", word, &format!("{text} (y/N) "))?;
         let own = own.map(OsString::into_vec).unwrap_or_default();
-        Ok(own.eq_ignore_ascii_case(b"y") || own.eq_ignore_ascii_case(b"yes"))
+        // Every guide to a first key says to answer O, for okay, to this one question.
+        let words: &[&[u8]] = match word {
+            "keygen.userid.cmd" => &[b"y", b"yes", b"o", b"okay"],
+            _ => &[b"y", b"yes"],
+        };
+        Ok(words.iter().any(|word| own.eq_ignore_ascii_case(word)))
     }
     /// Whether the user allows the use of a key that wants to be asked for. Only a person can, or a
     /// script that answers in the place of one.

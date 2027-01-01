@@ -107,7 +107,8 @@ impl Style {
         }
     }
 
-    fn plain(&self, out: &mut Vec<u8>, value: &Value, level: usize) {
+    /// Without colors.
+    pub fn plain(&self, out: &mut Vec<u8>, value: &Value, level: usize) {
         match value {
             Value::Array(array) => {
                 out.push(b'[');
@@ -214,6 +215,12 @@ impl Style {
                     out.extend_from_slice(color);
                 }
                 out.push(b'}');
+            }
+            // No JSON text has this number, and what stands for it has its own color.
+            Value::Number(number) if number.is_nan() => {
+                out.extend_from_slice(&colors.null);
+                self.scalar(out, value);
+                out.extend_from_slice(RESET);
             }
             _ => self.scalar(out, value),
         }
