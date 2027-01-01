@@ -190,6 +190,21 @@ fn a_secret_stays_where_it_belongs() {
         assert_eq!(home.mode(own), 0o700);
     }
 }
+/// The questions of the guide to a first key, answered as most people do: the usual kinds, no end, a
+/// name, an address, no comment, and O for okay.
+#[test]
+fn the_guide_makes_a_key_that_works() {
+    for (at, kind) in ["9\n1", "9\n", "\n", "10\n1", "9\n3", "1\n2048"].iter().enumerate() {
+        let home = Home::new(&format!("guide-{at}"));
+        let answers = format!("{kind}\n0\nAda Lovelace\nada@example.org\n\nO\n");
+        let fixed = "--no-tty --pinentry-mode loopback --status-fd 2 --command-fd 0";
+        let args = format!("{fixed} --passphrase {WORD} --full-generate-key");
+        let (code, _, err) = home.run(&args, answers.as_bytes());
+        assert!(code == 0 && err.contains("KEY_CREATED"), "{kind:?}: {err}");
+        let signed = home.raw(&quietly("-s"), b"good morning").1;
+        assert_eq!(home.good("--batch -d", &signed), "good morning");
+    }
+}
 /// Where there is no room for a new file, the old one stays, and nothing half done is left.
 #[test]
 fn a_full_disk_costs_no_key() {

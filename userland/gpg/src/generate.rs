@@ -707,7 +707,11 @@ impl Gpg {
                 let Some(name) = self.ask_curve()? else {
                     return Ok(None);
                 };
-                let own = |usage| kind(name, Some(usage));
+                // Its two forms: one signs, and the other encrypts.
+                let own = |usage| match (name, usage & ENCRYPTS) {
+                    ("curve25519", 0) => kind("ed25519", Some(usage)),
+                    _ => kind(name, Some(usage)),
+                };
                 Ok(Some((own(usage)?, own(ENCRYPTS)?)))
             };
             let Some((first, second)) = make(usage)? else {
