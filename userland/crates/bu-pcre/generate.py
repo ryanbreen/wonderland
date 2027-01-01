@@ -144,6 +144,22 @@ for file in ("PropList.txt", "DerivedCoreProperties.txt", "emoji-data.txt"):
     for name, chars in properties.items():
         for alias in aliases[key(name)]:
             sets[alias] = chars
+# What the classes hold in Oniguruma, by the properties of Unicode Technical Standard 18, Annex C.
+known = {
+    "alpha": sets["alphabetic"],
+    "alnum": sets["alphabetic"] | sets["nd"],
+    "word": sets["alphabetic"] | sets["m"] | sets["nd"] | sets["pc"],
+    "space": sets["whitespace"],
+    "blank": sets["zs"] | {9},
+    "lower": sets["lowercase"],
+    "upper": sets["uppercase"],
+    "cased": sets["lowercase"] | sets["uppercase"],
+    "punct": sets["p"] | sets["s"],
+    "graph": sets["posix:graph"] | hidden,
+    "print": sets["posix:print"] | hidden,
+    "xdigit": {ord(c) for c in "0123456789abcdefABCDEF"},
+}
+sets.update({f"onig:{name}": chars for name, chars in known.items()})
 for fields in rows("GraphemeBreakProperty.txt"):
     sets.setdefault("gcb:" + key(fields[1]), set()).update(span(fields[0]))
 

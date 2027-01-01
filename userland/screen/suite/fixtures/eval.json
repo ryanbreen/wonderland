@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "path": "s",
+      "kind": "directory",
+      "mode": "0700"
+    },
+    {
+      "path": ".screenrc",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\n"
+    },
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "startup_message off\ndefflow off\nmsgminwait 0\nhardstatus alwayslastline \"%w\"\nscreen /bin/sh run\n"
+    },
+    {
+      "path": "run",
+      "kind": "file",
+      "text": "screen -X eval 'screen -t made 3 cat' 'stuff \"one of eval\\n\"' 'select 0' 'title first'\nscreen -X eval 'eval \"screen -t inner 4 cat\"' 'stuff \"two of eval\\n\"' 'select -' 'stuff lost' 'select 0'\nsleep 0.5\nfor i in 3 4; do screen -p $i -X hardcopy h$i; done\nsleep 0.3\ncat h3 h4 | while read -r line; do case $line in ?*) echo \"$line\";; esac; done\nscreen -Q windows; echo\nprintf '\\033[23;1H-- end --'\nread -r _\n"
+    }
+  ]
+}

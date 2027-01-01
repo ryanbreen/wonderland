@@ -21,7 +21,7 @@ is 0, because keys that come at once would count as pasted.
 | `options-global`, `options-window`, `options`, `keys`, `keys-notes`, `keys-bound`, `commands` | Every option with its first value, every key, and every command |
 | `config`, `config-errors`, `config-mistakes`, `hooks` | Configuration files with `%if`, braces, and mistakes, and hooks |
 | `first`, `split`, `window-keys`, `smaller`, `wide`, `alternate`, `drawing`, `old-terminal` | The screen, cell by cell with its styles |
-| `list-tree`, `list-buffers`, `prompt`, `confirm`, `menu`, `menu-value`, `popup`, `display-panes`, `messages`, `keys-screen` | What opens over the panes or below them |
+| `list-tree`, `list-buffers`, `prompt`, `confirm`, `menu`, `menu-value`, `popup`, `popup-menu`, `display-panes`, `messages`, `keys-screen` | What opens over the panes or below them |
 | `copy-emacs`, `copy-vi`, `copy-keys`, `search`, `mouse`, `mouse-buttons`, `mouse-select`, `menu-low`, `mouse-copy`, `paste`, `repeat` | Copying, searching, and the mouse |
 | `styled`, `status-lines`, `bell` | A status line that a user made, and what it says about windows |
 | `control`, `control-windows`, `control-output`, `control-sizes`, `control-clients`, `control-reports`, `control-terminal` | Control mode: the answers, what is told without being asked, what panes write, sizes, more than one client, `refresh-client -B`, and `-CC` on a terminal |

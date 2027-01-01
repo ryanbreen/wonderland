@@ -96,6 +96,7 @@ disk-priority	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a
 own-names	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
 descriptors-of-others	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
 processors	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
+stack	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace -k --stack-trace-frame-limit=1 -o |while read -r a b; do case $a in \>) echo '> ...';; *) echo "$a $b";; esac; done -e trace=close,dup calls close 99 dup 99	strace 6.13+ds-1; manual: the reference has -k only on other processors
 stack-too	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace --stack-trace -e trace=close -e signal=none -c -U name,calls calls close 99	strace 6.13+ds-1; manual: our own words: the reference has -k only on other processors
 stack-lines	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace --stack-trace=source calls	strace 6.13+ds-1; manual: our own words
 bad-frame-limit	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace -k --stack-trace-frame-limit=0 calls	strace 6.13+ds-1; manual: our own words: the reference has this option only on other processors
@@ -105,4 +106,9 @@ tip-none	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c
 bad-tip	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
 bad-virtual	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
 no-contexts	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace	strace 6.13+ds-1
-stack	sha256:38cffca693f7a83eae2f63adddc512405a0d2d03801832379f64143b48a8671c strace -k --stack-trace-frame-limit=1 -o |while read -r a b; do case $a in \>) echo '> ...';; *) echo "$a $b";; esac; done -e trace=close,dup calls close 99 dup 99	strace 6.13+ds-1; manual: the reference has -k only on other processors
+netlink-sockets	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 strace	strace 6.13+ds-1
+netlink-diag-requests	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 strace	strace 6.13+ds-1
+netlink-rules	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 strace	strace 6.13+ds-1
+netlink-generic	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 strace	strace 6.13+ds-1
+netlink-firewall	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 strace	strace 6.13+ds-1
+netlink-extended-errors	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 strace	strace 6.13+ds-1

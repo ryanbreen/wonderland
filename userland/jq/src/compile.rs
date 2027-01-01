@@ -294,6 +294,9 @@ impl<'a> Compiler<'a> {
         if name == "ENV" {
             return node(Kind::Special(Special::Environment, Vec::new()), ONE);
         }
+        if name == "JQ_BUILD_CONFIGURATION" {
+            return node(Kind::Literal(crate::options::build().into()), ONE);
+        }
         self.mistake(format!("${name} is not defined"), at)
     }
 

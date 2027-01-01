@@ -83,6 +83,8 @@ pub struct Window {
     pub options: Options,
     pub w: usize,
     pub h: usize,
+    /// The size of a cell in pixels, as programs in it hear it.
+    pub cell: (usize, usize),
     /// Its size when no client has a say: the first one, or that of `resize-window`.
     pub manual: (usize, usize),
     pub activity: i64,

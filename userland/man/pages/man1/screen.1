@@ -396,7 +396,8 @@ With 0 for both it runs on, and its last line counts.
 Run a command for each of these windows, users, or terminals. # alone is for all windows, and * for all displays.
 .TP
 .B eval COMMAND..., echo [\-n|\-p] TEXT, sleep SECONDS, wall TEXT
-Run several lines, show a text, wait before the next line of a file, or tell all displays something.
+Run several lines, show a text, wait before the next line of a file or of eval, or tell all displays something. In eval and in
+a file, what comes after a line that makes or chooses a window is for that window, as in eval "screen cat" "stuff text".
 .SS Keys
 .TP
 .B bind [\-c CLASS] KEY [COMMAND [ARGUMENT...]], unbindall, command [\-c CLASS]

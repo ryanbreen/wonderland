@@ -182,3 +182,17 @@ stack-too	macos-unsupported	host lacks the facility
 stack-too	freebsd-unsupported	host lacks the facility
 tip	macos-unsupported	host lacks the facility
 tip	freebsd-unsupported	host lacks the facility
+netlink-sockets	macos-unsupported	host lacks the facility
+netlink-sockets	freebsd-unsupported	host lacks the facility
+netlink-diag-requests	macos-unsupported	host lacks the facility
+netlink-diag-requests	freebsd-unsupported	host lacks the facility
+netlink-rules	macos-unsupported	host lacks the facility
+netlink-rules	freebsd-unsupported	host lacks the facility
+netlink-generic	macos-unsupported	host lacks the facility
+netlink-generic	freebsd-unsupported	host lacks the facility
+netlink-firewall	macos-unsupported	host lacks the facility
+netlink-firewall	freebsd-unsupported	host lacks the facility
+netlink-extended-errors	macos-unsupported	host lacks the facility
+netlink-extended-errors	freebsd-unsupported	host lacks the facility
+netlink-generic	golden	breenix
+netlink-firewall	golden	breenix
