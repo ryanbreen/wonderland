@@ -207,9 +207,11 @@ impl Device {
         };
         // Breenix keeps the disks in one place, and what each is attached to only in `device`.
         // On Linux that is one of the directories above already.
-        let attached = start.join("device").canonicalize().unwrap_or_default();
+        // A disk without it has no more, and an empty path would be the working directory.
+        let attached = start.join("device").canonicalize().ok();
+        let attached = attached.iter().flat_map(|dir| dir.ancestors());
         let mut found: Vec<String> = Vec::new();
-        for dir in start.ancestors().chain(attached.ancestors()) {
+        for dir in start.ancestors().chain(attached) {
             let Ok(link) = fs::read_link(dir.join("subsystem")) else {
                 continue;
             };
@@ -227,7 +229,9 @@ impl Device {
     /// Whether the disk or what it is attached to can be taken away: the
     /// nearest of them that says so decides.
     pub fn hot_plugged(&self) -> bool {
-        let place = self.disk.canonicalize().unwrap_or_default();
+        let Ok(place) = self.disk.canonicalize() else {
+            return false;
+        };
         let said = |dir: &Path| {
             let text = devices::read(&dir.join("removable"), 64).ok()?;
             match text.trim_ascii() {
