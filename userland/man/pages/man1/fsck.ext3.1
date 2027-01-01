@@ -2,7 +2,7 @@
 .SH NAME
 fsck.ext3 \- check or repair an ext2, ext3, or ext4 file system
 .SH SYNOPSIS
-.B fsck.ext3 [\-cDfktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-j DEVICE] [\-l|\-L FILE] [\-z FILE] DEVICE
+.B fsck.ext3 [\-cDfFktvV] [\-n|\-p|\-y] [\-b BLOCK] [\-B SIZE] [\-C FD] [\-E WORDS] [\-j DEVICE] [\-l|\-L FILE] [\-z FILE] DEVICE
 .SH DESCRIPTION
 Check an ext2, ext3, or ext4 file system on a block device or in an image file.
 LABEL=NAME, UUID=ID, and the like name the device that has them.
@@ -93,6 +93,10 @@ off what this check does not do.
 .TP
 .B \-f
 Inspect even a clean file system
+.TP
+.B \-F
+Have the system write what it keeps of the device and forget it, so that all is read
+from the disk. An image in a file is only written back
 .TP
 .BI \-j " DEVICE"
 Find the journal on this device. Without this option a journal that is not on the volume
@@ -445,13 +449,12 @@ replayed, it is replayed. The original takes it away, with the changes in it. Wh
 have blocks of attributes and the superblock says that there are none, its flag is set
 again. The original clears the attributes.
 .PP
-The options
-.B \-d
-and
-.B \-F
-are missing, and are refused. So are the words
+The option
+.BR \-d ,
+which shows what the original does inside, is missing and refused. So are the words
 fragcheck, optimize_extents, and ea_ver=1 of
 .BR \-E .
+e2freefrag(8) and filefrag(8) say how scattered a volume and its files are.
 .PP
 An inode above 10 that has blocks, although the superblock counts it among the reserved
 ones, ends the check with status 4: that count may be what is wrong. The original clears

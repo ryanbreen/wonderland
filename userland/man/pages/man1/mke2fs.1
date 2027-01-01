@@ -243,8 +243,8 @@ make_hugefiles in mke2fs.conf
 sync_kludge in mke2fs.conf has no effect, because everything is written once at
 the end. A number or a word of
 mke2fs.conf that is wrong is refused, where the reference may use its default.
-The reference discards the blocks before \-c reads them, and also with \-S, which
-then finds nothing. Here \-c comes first, and \-S discards nothing.
+\-c reads the blocks before they are discarded, and with \-S none are discarded, where
+the reference does that first in both cases.
 .PP
 The reference forgets all but the last list of \-E. After \-E offset=SIZE \-E
 nodiscard it writes from the start of the disk, over what is there. Here each

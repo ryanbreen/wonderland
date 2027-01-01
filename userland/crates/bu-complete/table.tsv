@@ -444,9 +444,9 @@ mkdosfs		-A -a -b: -C -c --codepage= -D: -F: -f: -g: -h: --help -I -i: --invaria
 mke2fs		-b:- -C:- -c -D -d:dir -E: -e: -F -G:- -g: --help -I:- -i:- -J: -j -L:- -l:file -M:dir -m:- -N:- -n -O: -o: -q -R: -r: -S -T: -t: -U:- -V -v --version -z:file
 mkfifo		--context? --help -m:- --mode=- --version -Z
 mkfs		-h --help -t: --type: -V --verbose --version
-mkfs.ext2		-b:- -C:- -c -D -d:dir -E: -e: -F -G:- -g: --help -I:- -i:- -J: -j -L:- -l: -M:dir -m:- -N:- -n -O: -o: -q -R: -r: -S -T: -t: -U:- -V -v --version -z:file
-mkfs.ext3	=mkfs.ext2
-mkfs.ext4	=mkfs.ext2
+mkfs.ext2	=mke2fs
+mkfs.ext3	=mke2fs
+mkfs.ext4	=mke2fs
 mkfs.fat		-A -a -b: -C -c --codepage=- -D:- -F:- -f:- -g: -h:- --help -I -i: --invariant -l:file -M: -m:file --mbr?y,n,a -n:- --offset= -R:- -r:- -S:- -s:- -v --variant= --version
 mkfs.minix		-2 -c --check -h --help -i:- --inodes:- -n:- --namelength:- -V -v --version
 mkfs.msdos	=mkdosfs

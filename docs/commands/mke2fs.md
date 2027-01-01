@@ -4,7 +4,7 @@
 
 Create an ext2, ext3, or ext4 file system.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 52 of its [59 test cases](../../userland/mke2fs/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [59 test cases](../../userland/mke2fs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -239,7 +239,7 @@ These are refused:
 - revision 0, which systems before 1995 had, for `-r` and `-E` revision
 - `make_hugefiles` in mke2fs.conf
 
-`sync_kludge` in mke2fs.conf has no effect, because everything is written once at the end. A number or a word of mke2fs.conf that is wrong is refused, where the reference may use its default. The reference discards the blocks before `-c` reads them, and also with `-S`, which then finds nothing. Here `-c` comes first, and `-S` discards nothing.
+`sync_kludge` in mke2fs.conf has no effect, because everything is written once at the end. A number or a word of mke2fs.conf that is wrong is refused, where the reference may use its default. `-c` reads the blocks before they are discarded, and with `-S` none are discarded, where the reference does that first in both cases.
 
 The reference forgets all but the last list of `-E`. After `-E` `offset=SIZE` `-E` nodiscard it writes from the start of the disk, over what is there. Here each list counts.
 
