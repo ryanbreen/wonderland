@@ -229,13 +229,14 @@ impl<'a> Reader<'a> {
 
     fn entries(&mut self, node: &Node, depth: usize, shown: bool) -> Contents {
         let o = self.options;
-        let mut names = Vec::new();
+        let (mut names, mut own_rules) = (Vec::new(), false);
         let folder = bu_sys::Entry {
             parent: None,
             name: &node.path,
         };
         let folder = folder.open_read(true, true).and_then(|folder| {
             bu_sys::visit_names(&folder, |name, kind, _| {
+                own_rules |= name == ".gitignore";
                 if name != "." && name != ".." && (o.all || !name.as_bytes().starts_with(b".")) {
                     names.push((name.to_owned(), kind));
                 }
@@ -246,10 +247,10 @@ impl<'a> Reader<'a> {
         let Ok(folder) = folder else {
             return self.unreadable();
         };
-        let rules = if o.git_ignore {
+        let rules = if o.git_ignore && own_rules {
             Rules::enter(&node.path, &node.inside, &node.rules)
         } else {
-            None
+            node.rules.clone()
         };
         let inside = o.git_ignore || o.format == Format::Html;
         let mut list = Vec::new();
