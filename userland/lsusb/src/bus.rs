@@ -243,7 +243,7 @@ pub fn tree(page: &mut Page, devices: &[Device], names: &Names, verbose: usize) 
         details(page, root, names, verbose, 4);
         branch(page, devices, &format!("{}-", root.bus), names, verbose, 4);
     }
-    // Breenix does not show the controller's own ports as a device.
+    // An older Breenix does not show the controller's own ports as a device.
     let headed = |bus| {
         let mut roots = devices.iter().filter(|d| d.name.starts_with("usb"));
         roots.any(|d| d.bus == bus)

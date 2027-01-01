@@ -17,7 +17,7 @@ fn input(a: &Args) -> Result<Secret> {
 
 pub(super) fn groups(root: &Path, db: &mut Db, a: &Args) -> Result<()> {
     passwords::one_form(a)?;
-    let method = passwords::Method::asked("chgpasswd", a, &edit::Defaults::load(root)?)?;
+    let method = passwords::Method::asked("chgpasswd", a, root, &edit::Defaults::load(root)?)?;
     let data = input(a)?;
     for (i, line) in data.0.split_inclusive(|b| *b == b'\n').enumerate() {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
@@ -252,8 +252,8 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             let method = match &method {
                 Some(method) => method,
                 // The accounts of another tree can be for a system that lacks our usual method.
-                None if a.has("root") => method.insert(passwords::Method::asked("newusers", a, &c)?),
-                None => method.insert(passwords::Method::usual("newusers")),
+                None if a.has("root") => method.insert(passwords::Method::asked("newusers", a, root, &c)?),
+                None => method.insert(passwords::Method::usual("newusers", root, &c)),
             };
             db.passwords[j][1] = method.hash(password)?;
             db.passwords[j][2] = change_day().to_string().into_bytes();

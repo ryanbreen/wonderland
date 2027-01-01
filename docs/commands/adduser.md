@@ -117,7 +117,7 @@ Only a process without elevated IDs may select an offline tree.
 
 The lines that the original's `--debug` has about its own functions, and those of the programs that it runs, such as "usermod: no changes", are not there. A long option needs two hyphens and small letters, where the original also takes `-home` and `--HOME`.
 
-A new password is stored as [passwd(1)](passwd.md) does it. `ENCRYPT_METHOD` in login.defs(5) has no effect.
+A new password is stored as [passwd(1)](passwd.md) does it. `ENCRYPT_METHOD` in login.defs(5) has no effect, and the costs there count as for passwd.
 
 If the primary group is the group users, the original lists the user in it as a member too. Here the primary group is enough.
 

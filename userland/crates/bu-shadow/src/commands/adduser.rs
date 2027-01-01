@@ -421,7 +421,8 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
     let password = !system && !a.has("disabled-password") && !a.has("disabled-login");
     if password {
         let n = lookup(&db.passwords, user)?;
-        let Ok(password) = passwords::insisted() else {
+        let c = edit::Defaults::load(root)?;
+        let Ok(password) = passwords::insisted(&|new| passwords::Method::usual("passwd", root, &c).hash(new)) else {
             return fatal(ABORTED, format!("fatal: The user `{who}' was not created."));
         };
         db.passwords[n][1] = password;

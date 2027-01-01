@@ -102,9 +102,9 @@ lscpu reads
 .I /proc/cpuinfo
 alone. It then has no caches, frequencies, NUMA nodes, or vulnerabilities to
 show, takes every processor that is listed to be on line, and shows a hyphen for
-the sockets when the system does not say which one a processor is in. Breenix has
-the directory, with its processors and its one NUMA node, but no caches, frequencies,
-or vulnerabilities, and no sockets, which show as a hyphen. On x86\-64 lscpu takes the
+the sockets when the system does not say which one a processor is in. Breenix has the directory, with its processors, their cores, sockets, and caches, and its
+one NUMA node, but no frequencies or vulnerabilities. It leaves out a cache that the
+processor does not describe. On x86\-64 lscpu takes the
 cores, sockets, and caches from CPUID. An older Breenix lists no node.
 .PP
 On FreeBSD the model and the number of processors and threads come from
