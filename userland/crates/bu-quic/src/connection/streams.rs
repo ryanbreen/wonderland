@@ -24,6 +24,8 @@ pub(super) struct Stream {
     receive: Option<Receiver>,
     read: u64,
     pub(super) window: u64,
+    /// How much of it may be on its way or wait here.
+    most: u64,
     /// The other side ended the stream early, with its code.
     failed: Option<u64>,
     /// This side does not want the rest, with its code.
@@ -92,6 +94,7 @@ impl Connection {
             receive: receive.then(Receiver::default),
             read: 0,
             window: self.windows.0,
+            most: self.windows.0,
             failed: None,
             stopped: None,
             done: false,
@@ -259,9 +262,10 @@ impl Connection {
             return Read::End;
         }
         stream.read += count;
-        // Let more come when half of the window was read.
-        if stream.going() && stream.window - stream.read < self.windows.0 / 2 {
-            stream.window = stream.read + self.windows.0;
+        // Let more come when a quarter of the window was read: what has to wait for that comes in
+        // one burst, and the socket has to have room for it.
+        if stream.going() && stream.window - stream.read <= stream.most / 4 * 3 {
+            stream.window = stream.read + stream.most;
             self.controls.insert(Control::MaxStreamData(id));
         }
         Read::Data
@@ -281,6 +285,19 @@ impl Connection {
         if self.window - self.arrived < self.windows.1 / 2 {
             self.window = self.arrived + self.windows.1;
             self.controls.insert(Control::MaxData);
+        }
+    }
+    /// Let more of a stream be on its way, for a reader that takes all of it as it comes.
+    pub fn widen(&mut self, id: u64, room: u64) {
+        let Some(stream) = self.streams.get_mut(&id) else {
+            return;
+        };
+        if room > stream.most {
+            stream.most = room;
+            if stream.going() {
+                stream.window = stream.read + room;
+                self.controls.insert(Control::MaxStreamData(id));
+            }
         }
     }
     /// Forget a stream that is over for both sides.

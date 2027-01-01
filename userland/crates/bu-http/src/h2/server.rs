@@ -2,14 +2,15 @@
 //! go in, and what they mean and the bytes for the client come out. Whatever a client can repeat
 //! or make large has a limit, so that a connection costs no more than its answers are worth.
 use super::{
-    content, frame, grant, headers, hpack, Block, Decoder, CONTINUATION, DATA, END, END_HEADERS,
-    FIRST_WINDOW, FRAME, GOAWAY, HEADERS, PING, PREFACE, PRIORITY, PRIORITY_UPDATE, PUSH_PROMISE,
-    RST_STREAM, SETTINGS, WINDOW_UPDATE,
+    content, frame, grant, headers, hpack, parting::Parting, Block, Decoder, CONTINUATION, DATA,
+    END, END_HEADERS, FIRST_WINDOW, FRAME, GOAWAY, HEADERS, PING, PREFACE, PRIORITY,
+    PRIORITY_UPDATE, PUSH_PROMISE, RST_STREAM, SETTINGS, WINDOW_UPDATE,
 };
 use crate::{fields::Field, priority::Priority};
 use std::{
     collections::{BTreeMap, VecDeque},
     io,
+    time::Instant,
 };
 
 /// Error codes (section 7).
@@ -31,6 +32,8 @@ const CANCELED: u32 = 4;
 const EARNED: u32 = 4;
 /// How many streams that ended here first are remembered, since the client may not know yet.
 const CUT: usize = 64;
+/// What a PING carries that finds out whether the client knows that the connection ends.
+const KNOWS: &[u8; 8] = b"the end?";
 
 /// What a client may do.
 #[derive(Clone, Copy)]
@@ -114,6 +117,10 @@ pub struct Server {
     /// The last stream of the client, and the last one that gets an answer, once no other will.
     last: u32,
     end: Option<u32>,
+    /// How many requests may still come that the client sent before it knew that the connection
+    /// ends, once this side said so.
+    late: Option<usize>,
+    parting: Parting,
     /// What may go to the client in all, and what came from it since it last got more room.
     room: i64,
     used: i64,
@@ -150,6 +157,8 @@ impl Server {
             ahead: BTreeMap::new(),
             last: 0,
             end: None,
+            late: None,
+            parting: Parting::default(),
             room: FIRST_WINDOW,
             used: 0,
             first: FIRST_WINDOW,
@@ -187,9 +196,23 @@ impl Server {
             grant(&mut self.out, id, more);
         }
     }
-    /// Whether no further request gets an answer.
+    /// Whether the client takes its next requests elsewhere.
     pub fn is_ending(&self) -> bool {
-        self.end.is_some()
+        self.late.is_some() || self.end.is_some()
+    }
+    /// Say that the connection ends, if it is time for that.
+    pub fn tend(&mut self, now: Instant) {
+        if self.wake().is_some_and(|time| time <= now) {
+            self.warn();
+        }
+    }
+    /// When that is, as far as it is known.
+    pub fn wake(&self) -> Option<Instant> {
+        self.parting.wake().filter(|_| !self.is_ending())
+    }
+    /// Whether none of the client's requests can be on their way any more.
+    pub fn is_settled(&self) -> bool {
+        self.late.is_none() || self.end.is_some()
     }
 
     /// Take what the client sent, up to a stream that is over ahead of its answer. What the caller
@@ -358,6 +381,7 @@ impl Server {
                 self.go_on(block, flags, events)
             }
             RST_STREAM if self.streams.remove(&id).is_some() => {
+                self.parting.go(self.streams.len(), Instant::now());
                 events.push(Event::Reset(id, None));
                 self.spend(CANCELED)
             }
@@ -366,6 +390,10 @@ impl Server {
                 self.spend(1)
             }
             PUSH_PROMISE => fail(PROTOCOL_ERROR, "sent PUSH_PROMISE frame"),
+            PING if flags & END != 0 && self.late.is_some() && payload == KNOWS => {
+                self.leave(NO_ERROR);
+                Ok(())
+            }
             PING if flags & END == 0 => {
                 frame(&mut self.out, PING, END, 0, payload);
                 self.spend(1)
@@ -573,10 +601,15 @@ impl Server {
         let later = self.ahead.split_off(&(id + 1));
         let own = std::mem::replace(&mut self.ahead, later).remove(&id);
         events.extend(own.map(|own| Event::Priority(id, own)));
-        // The client learns early which request is the last one, and takes the others elsewhere.
         self.left = self.left.saturating_sub(1);
-        if self.left == 0 {
-            self.leave(NO_ERROR);
+        self.parting.come(self.streams.len());
+        if let Some(late) = &mut self.late {
+            *late = late.saturating_sub(1);
+            if *late == 0 {
+                self.leave(NO_ERROR);
+            }
+        } else if self.left == 0 && self.parting.is_last(Instant::now()) {
+            self.warn();
         }
         Ok(())
     }
@@ -649,6 +682,15 @@ impl Server {
         Ok(())
     }
 
+    /// Say that the connection ends, but not yet which request is the last one. Others can be on
+    /// their way, and a client cannot always send those again. Once it has answered the PING, all
+    /// that it sent before it knew are here (section 6.8).
+    fn warn(&mut self) {
+        self.late = Some(self.limits.streams as usize);
+        let payload = [(WIDEST as u32).to_be_bytes(), NO_ERROR.to_be_bytes()].concat();
+        frame(&mut self.out, GOAWAY, 0, 0, &payload);
+        frame(&mut self.out, PING, 0, 0, KNOWS);
+    }
     /// Say that no request behind those that are here gets an answer.
     pub fn leave(&mut self, code: u32) {
         if self.is_over || self.end.is_some() && code == NO_ERROR {
@@ -662,6 +704,7 @@ impl Server {
     pub fn reset(&mut self, id: u32, code: u32) {
         frame(&mut self.out, RST_STREAM, 0, id, &code.to_be_bytes());
         self.streams.remove(&id);
+        self.parting.go(self.streams.len(), Instant::now());
         self.cut.push_back(id);
         if self.cut.len() > CUT {
             self.cut.pop_front();
@@ -674,6 +717,7 @@ impl Server {
             Some(stream) if !stream.has_ended => self.reset(id, NO_ERROR),
             _ => drop(self.streams.remove(&id)),
         }
+        self.parting.go(self.streams.len(), Instant::now());
     }
     /// Send the fields of an answer, or those behind its body. The answer is how many bytes
     /// they take.
@@ -1010,8 +1054,8 @@ mod tests {
         assert!(events.is_empty() && server.out.is_empty() && server.streams.is_empty());
     }
 
-    /// The last request that may come is the last one that gets an answer, also where more of them
-    /// come along with it.
+    /// What the client sent before it knew that the connection ends still gets an answer, and no
+    /// other does. With several requests at once, all of that waits for a quiet moment.
     #[test]
     fn how_many_requests() {
         let ask = |ids: &[u32]| {
@@ -1023,11 +1067,38 @@ mod tests {
         };
         let mut server = begun();
         let mut events = Vec::new();
+        let goodbye = |last: u32| {
+            let payload = [last, NO_ERROR].map(u32::to_be_bytes).concat();
+            (GOAWAY, 0, 0, payload)
+        };
+        let warning = [goodbye(WIDEST as u32), (PING, 0, 0, KNOWS.to_vec())];
+        server.allow(1, 0);
+        server.take(&ask(&[1]), &mut events).unwrap();
+        assert_eq!(frames(&server.out), warning);
+        assert!(server.is_ending() && !server.is_settled());
+        server.out.clear();
+        server.take(&ask(&[3]), &mut events).unwrap();
+        assert!(server.out.is_empty());
+        let mut input = Vec::new();
+        frame(&mut input, PING, END, 0, KNOWS);
+        input.extend(ask(&[5]));
+        server.take(&input, &mut events).unwrap();
+        assert_eq!(frames(&server.out), [goodbye(3)]);
+        assert!(events.len() == 2 && server.is_settled());
+        let mut server = begun();
+        events.clear();
         server.allow(2, 0);
         server.take(&ask(&[1, 3, 5]), &mut events).unwrap();
-        assert_eq!(events.len(), 2);
-        let goodbye = [3u32, NO_ERROR].map(u32::to_be_bytes).concat();
-        assert_eq!(frames(&server.out), [(GOAWAY, 0, 0, goodbye)]);
+        assert!(events.len() == 3 && server.out.is_empty());
+        let latest = server.wake().unwrap();
+        for id in [1, 3, 5] {
+            server.reset(id, CANCELED);
+        }
+        server.out.clear();
+        let time = server.wake().unwrap();
+        assert!(time < latest);
+        server.tend(time);
+        assert_eq!(frames(&server.out), warning);
         // An answer that is not out yet is no room for another.
         let mut server = begun();
         events.clear();

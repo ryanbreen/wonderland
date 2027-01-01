@@ -202,15 +202,22 @@ impl Carrier {
     /// connection.
     pub fn is_settled(&self) -> bool {
         match self {
-            Self::Two(_) => true,
+            Self::Two(two) => two.server.is_settled(),
             Self::Three(line) => line.is_settled(),
         }
     }
     /// When to go on even if the client says nothing.
     pub fn wake(&self) -> Option<Instant> {
         match self {
-            Self::Two(_) => None,
-            Self::Three(line) => line.wake(),
+            Self::Two(two) => two.server.wake(),
+            Self::Three(line) => line.wake().into_iter().chain(line.server.wake()).min(),
+        }
+    }
+    /// Say that the connection ends, if it is time for that.
+    pub fn tend(&mut self, now: Instant) {
+        match self {
+            Self::Two(two) => two.server.tend(now),
+            Self::Three(line) => line.server.tend(now),
         }
     }
     /// Send what waits, as far as there is room.
