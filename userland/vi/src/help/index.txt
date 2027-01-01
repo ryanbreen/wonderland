@@ -106,7 +106,8 @@ KEYS                                                            *normal-index*
 |CTRL-Z|
         Stop vi and return to the shell.
 |gh| |gH| |g_CTRL-H|
-        Select a character, a line, or a block in this way.
+        Select a character, a line, or a block in this way, or make the
+        selection one of this kind.
 |gV|
         Do not select the same text again after a mapping that started with a
         selection in this mode.
@@ -316,6 +317,8 @@ COMMANDS                                                        *ex-cmd-index*
 |:make| |:mak| |:grep| |:gr|
         Run the program of the option makeprg or grepprg, read what it prints
         into a new list, and go to the first error.
+|:comp| |:compiler|
+        Set makeprg and errorformat for a compiler:
 |:vimgrep| |:vim|
         Search files for a pattern of vi, without a program.
 |:cfile| |:cf| |:cbuffer| |:cb| |:cexpr| |:cex|
@@ -323,7 +326,7 @@ COMMANDS                                                        *ex-cmd-index*
         a name, from a buffer or some of its lines, or from a text or a list
         of lines.
 |:cc| |:cn| |:cnext| |:cp| |:cprevious| |:cfir| |:cfirst| |:cla| |:clast|
-|:cnf| |:cnfile| |:cpf| |:cpfile|
+|:cnf| |:cnfile| |:cpf| |:cpfile| |:cNf| |:cNfile|
         Go to an error by its number, to the next one, the one before, the
         first, or the last one, and to the first one of the next file or the
         last one of the file before.
@@ -337,7 +340,7 @@ COMMANDS                                                        *ex-cmd-index*
 |:difft| |:diffthis|
         Compare the text of this window with the others of this page that are
         compared.
-|:vert| |:vertical|
+|:diffs| |:diffsplit| |:vert| |:vertical|
         Open a file in a new window and compare it with this one.
 |:diffp| |:diffpatch|
         Open the text as the patch in FILE makes it, and compare it with this
@@ -547,8 +550,9 @@ COMMANDS                                                        *ex-cmd-index*
 |:fini| |:finish| |:ru| |:runtime|
         Read no more of this file, and read a file below the folders of
         runtimepath, with ! each one of that name.
-|:compiler| |:colo| |:colorscheme|
-        Read the file compiler/NAME.vim or colors/NAME.vim of these folders.
+|:colo| |:colorscheme|
+        Read the file colors/NAME.vim of these folders, or take one of vi's
+        own.
 |:pa| |:packadd| |:packl| |:packloadall|
         Read the plug-in in ~/.vim/pack/ANY/opt/NAME, with ! only make its
         folders count, and read those of the start folders now.

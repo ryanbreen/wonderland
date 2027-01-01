@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 442 of its [449 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 444 of its [449 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -125,7 +125,7 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
   Write no file until the option `write` is set, and with `-M` change no text until `modifiable` is set.
 
 - **`-n`**\
-  Keep no copy of the edits for `-r`, as with `:set noswapfile`.
+  Keep no copy of the edits for `-r`, as with `:set updatecount=0`.
 
 - **`-N`**\
   A line of the file of `-u` that starts with `\` continues the one before from the start, as in the other startup files.
@@ -297,7 +297,7 @@ An operator takes the text that a motion crosses: `dw` deletes to the next word,
 
 ### Text objects
 
-After an operator or in a selection, `i` takes the inside of an object and `a` takes all of it, with the blanks or the quotes around it: `w` and `W` are words, `s` a sentence, `p` a paragraph, `b` or `(`, `B` or `{`, `[`, and `<` a pair of brackets, `t` a pair of XML tags, and `"`, `'`, and `` ` `` a quoted string. `ciw` changes a word, and `da(` deletes a pair of parentheses with its text.
+After an operator or in a selection, `i` takes the inside of an object and `a` takes all of it, with the blanks or the quotes around it: `w` and `W` are words, `s` a sentence, `p` a paragraph, `b` or `(`, `B` or `{`, `[`, and `<` a pair of brackets, `t` a pair of XML tags, and `"`, `'`, and `` ` `` a quoted string. `ciw` changes a word, and `da(` deletes a pair of parentheses with its text. In a selection an object adds the next one, or the one before when the cursor is at the start of the selection.
 
 ### Selecting
 
@@ -310,7 +310,7 @@ The option `selection` (sel) says whether the character at the end belongs to it
 In Select mode the next character that you type takes the place of what is selected, and Backspace deletes it. The arrow keys with Shift extend the selection if the option `keymodel` (km) has `startsel`, and those without it end it with `stopsel`. `Ctrl-O` runs one command with the selection.
 
 - **`gh`**, **`gH`**, **`g Ctrl-H`**\
-  Select a character, a line, or a block in this way.
+  Select a character, a line, or a block in this way, or make the selection one of this kind.
 
 - **`Ctrl-G`**\
   Change between the two ways to select.
@@ -524,10 +524,13 @@ The option `previewwindow` (pvw) marks this window, and with `:setl` another one
 
 ## Lists of errors
 
-A list has places in files, each with a line, a column, and a text, which come from the output of a compiler, from a search, or from a script. vi keeps the last ten lists for all windows, the quickfix lists, and ten more for each window, its location lists. The commands for these start with `l` where the others start with `c`: `:lnext` for `:cnext`, `:lopen` for `:copen`, and `:lmake`, `:lgrep`, and `:lvimgrep`.
+A list has places in files, each with a line, a column, and a text, which come from the output of a compiler, from a search, or from a script. vi keeps the last ten lists for all windows, the quickfix lists, and ten more for each window, its location lists. The commands for these start with `l` where the others start with `c`: `:lnext` for `:cnext`, `:lopen` for `:copen`, and `:lmake`, `:lgrep`, and `:lvimgrep`. `:ltag` NAME makes one of all places of a tag.
 
 - **`:make [ARGS]`**, **`:grep [ARGS]`**\
   Run the program of the option `makeprg` or `grepprg`, read what it prints into a new list, and go to the first error. With `!` the cursor stays. `:grepadd` adds to the list.
+
+- **`:comp NAME`**\
+  Set makeprg and errorformat for a compiler: bash, cargo, gcc, go, javac, perl, python, rustc, shellcheck, or tsc. With cargo and go, `:make build` and `:make test` run their commands of that name. A file compiler/NAME.vim in a folder of runtimepath goes first. Without a name the command lists them all, and with `!` it is for every text.
 
 - **`:vimgrep /PATTERN/[g][j][f] FILE...`**\
   Search files for a pattern of vi, without a program. With `g` all matches of a line count, with `j` the cursor stays, and with `f` the letters of the pattern only have to come in that order. A number in front is how many matches are enough. `:vimgrepadd` adds to the list. `**` in a name is for all folders below. `:helpgrep` PATTERN searches the help.
@@ -535,7 +538,7 @@ A list has places in files, each with a line, a column, and a text, which come f
 - **`:cfile [FILE]`**, **`:cbuffer [N]`**, **`:cexpr EXPRESSION`**\
   Read a list from a file, which is that of the option `errorfile` without a name, from a buffer or some of its lines, or from a text or a list of lines. `:cgetfile`, `:cgetbuffer`, and `:cgetexpr` leave the cursor where it is, and `:caddfile`, `:caddbuffer`, and `:caddexpr` add to the list.
 
-- **`:cc [N]`**, **`:cn`**, **`:cp`**, **`:cfir`**, **`:cla`**, **`:cnf`**, **`:cpf`**\
+- **`:cc [N]`**, **`:cn`**, **`:cp`**, **`:cfir`**, **`:cla`**, **`:cnf`**, **`:cpf`**, **`:cNf`**\
   Go to an error by its number, to the next one, the one before, the first, or the last one, and to the first one of the next file or the last one of the file before. A number in front or behind says how many to pass. `:cbelow`, `:cabove`, `:cafter`, and `:cbefore` go to those that are next to the cursor.
 
 - **`:cope [HEIGHT]`**, **`:ccl`**, **`:cw`**, **`:cbo`**\
@@ -550,7 +553,7 @@ A list has places in files, each with a line, a column, and a text, which come f
 - **`:cdo COMMAND`**, **`:cfdo COMMAND`**\
   Run a command at each error, or once in each file that has one: `:cdo s/old/new/ | update`.
 
-The option `errorformat` says how a line of output looks, in patterns with a comma between them, where `%f` is the name of the file, `%l` the line, `%c` the column, and `%m` the text. The value from the start knows gcc, make, and others that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e, %k, %n, %t, %r, %p, %v, %s, %#, and %\*, with the prefixes for messages of several lines, for names of files that hold for later lines, and for folders, %D and %X. `grepformat` is the same for `:grep`. `switchbuf` says which window shows the error.
+The option `errorformat` says how a line of output looks, in patterns with a comma between them, where `%f` is the name of the file, `%l` the line, `%c` the column, and `%m` the text. The value from the start knows gcc, make with the folders that it enters and leaves, and others that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e, %k, %n, %t, %r, %p, %v, %s, %#, and %\*, with the prefixes for messages of several lines, for names of files that hold for later lines, and for folders, %D and %X. `grepformat` is the same for `:grep`. `switchbuf` says which window shows the error.
 
 The entries of a file that is open move with its lines while you edit it. A list that vi reads from a program or a file stays a text: nothing in it is run, whatever it says.
 
@@ -567,7 +570,7 @@ The entries of a file that is open move with its lines while you edit it. A list
 - **`:difft`**\
   Compare the text of this window with the others of this page that are compared. `:windo diffthis` does it for all.
 
-- **`:vert diffs FILE`**\
+- **`:diffs FILE`**, **`:vert diffs FILE`**\
   Open a file in a new window and compare it with this one. Without `:vert` the new window is above, unless `diffopt` has `vertical`.
 
 - **`:diffp FILE`**\
@@ -739,7 +742,7 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Add a file to the list, take a buffer off it, forget its text but keep it listed, and forget all of it. With ! they drop changes. They take numbers, names, and a range.
 
 - **`:sp`**, **`:vs`**, **`:new`**, **`:vne`**, **`:sv`**, **`:sb`**\
-  Divide the window, one above the other or side by side, and open the file that is named, with `:sv` read-only. `:new` and `:vne` start an empty text, and `:sb` shows a buffer. A count is the size. `:vert`, `:abo`, `:bel`, `:to`, and `:bo` in front say where the new window goes.
+  Divide the window, one above the other or side by side, and open the file that is named, with `:sv` read-only. `:vie` FILE opens it read-only in this window. `:new` and `:vne` start an empty text, and `:sb` shows a buffer. A count is the size. `:vert`, `:abo`, `:bel`, `:to`, and `:bo` in front say where the new window goes.
 
 - **`:sn`**, **`:sN`**, **`:sa`**, **`:sfir`**, **`:sla`**, **`:sbn`**, **`:sbp`**, **`:sbf`**, **`:sbl`**, **`:sbm`**\
   Divide the window for a file of the argument list or for a buffer. These go where `:n`, `:N`, `:argu`, `:fir`, `:la`, `:bn`, `:bp`, `:bf`, `:bl`, and `:bm` go.
@@ -893,8 +896,8 @@ A startup file, a file that `:so` reads, and the command line can have these com
 - **`:fini`**, **`:ru FILE`**\
   Read no more of this file, and read a file below the folders of `runtimepath`, with ! each one of that name. The files that come with Vim are not here, and `:ru` for one of them does nothing.
 
-- **`:com[piler] NAME`**, **`:colo NAME`**\
-  Read the file compiler/NAME.vim or colors/NAME.vim of these folders.
+- **`:colo NAME`**\
+  Read the file colors/NAME.vim of these folders, or take one of vi's own. `:scripte` NAME says which encoding a script is in.
 
 These events have commands of their own to run:
 
@@ -1034,7 +1037,9 @@ Short names are in parentheses.
 
 ### Indentation
 
-`autoindent` (ai), `copyindent` (ci), `preserveindent` (pi), `cindent` (cin), `cinkeys` (cink), `cinoptions` (cino), `cinscopedecls` (cinsd), `cinwords` (cinw), `equalprg` (ep), `expandtab` (et), `indentexpr` (inde), `lisp`, `lispoptions` (lop), `lispwords` (lw), `shiftround` (sr), `shiftwidth` (sw), `smartindent` (si), `smarttab` (sta), `softtabstop` (sts), and `tabstop` (ts)
+`autoindent` (ai), `copyindent` (ci), `preserveindent` (pi), `cindent` (cin), `cinkeys` (cink), `cinoptions` (cino), `cinscopedecls` (cinsd), `cinwords` (cinw), `equalprg` (ep), `expandtab` (et), `indentexpr` (inde), `lisp`, `lispoptions` (lop), `lispwords` (lw), `shiftround` (sr), `shiftwidth` (sw), `smartindent` (si), `smarttab` (sta), `softtabstop` (sts), `tabstop` (ts), `varsofttabstop` (vsts), and `vartabstop` (vts)
+
+- `vartabstop` has the widths of the columns that tabs go to, one after the other, as in `:set vts=4,20,8`, and the last one goes on to the end of the line. `varsofttabstop` does so for the Tab key and Backspace. They come before tabstop and softtabstop, and `:ret` takes such a list too.
 
 ### Searching
 
@@ -1137,7 +1142,7 @@ The other letters of Vim change nothing.
 
 `beautify` (bf), `digraph` (dg), `edcompatible` (ed), `formatexpr` (fex), `formatprg` (fp), `joinspaces` (js), `nrformats` (nf), `paragraphs` (para), `paste`, `sections` (sect), `textwidth` (tw), and `wrapmargin` (wm)
 
-- `iskeyword` (isk) has the characters of a word besides letters, as in `@,48-57,_,-`. `w`, `*`, `\<`, `Ctrl-N`, and abbreviations follow it.
+- `iskeyword` (isk) has the characters of a word besides letters, as in `@,48-57,_,-`. `w`, `*`, `\<`, `Ctrl-N`, and abbreviations follow it. `isfname` (isf) has those of the name of a file in the same way, for gf, \<cfile>, and `\f` in a pattern.
 - `formatexpr` is an expression that `gq` runs in the place of filling, for `v:count` lines from `v:lnum` on, and `includeexpr` (inex) one that makes another name of `v:fname` when `gf` finds no file.
 - `comments` (com) has what comments start with, each part after its flags and a colon, as in `b:#,://`.
 - `formatoptions` (fo) has letters for what happens to lines as they are typed and filled: `t` and `c` fill text and comments at textwidth, `r` and `o` go on with a comment after Enter and after `o`, `/` does so with // only where it starts the line, `q` lets gq fill comments, `n` keeps the indent of a numbered list, `2` takes the indent of the second line of a paragraph, `l` leaves lines alone that were long already, `1` breaks before a word of one letter, and `j` takes the marks of a comment away as lines are joined.
@@ -1175,7 +1180,7 @@ These keep the value that they are given, so that a script finds it again, and e
   mkspellmem.
 
 - **Editing text**\
-  delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, quoteescape, varsofttabstop, vartabstop.
+  delcombine, formatlistpat, insertmode, isident, jumpoptions, quoteescape.
 
 - **The screen**\
   aleph, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
@@ -1211,7 +1216,7 @@ These are for other systems, for windows of a desktop, or for what Vim's own bui
 
 These options have one value here, and another one is taken and changes nothing: `backspace` (indent,eol,start), `cpoptions` (aABceFs), `splitkeep` (cursor), `ambiwidth` (single), `termencoding` (utf-8), `regexpengine` (0), `wildoptions` (empty), `winminheight` and `winminwidth` (1), `emoji`, `esckeys`, `tagbsearch`, `tagrelative`, and `tagstack` (on), and `fileignorecase` (off). `:set OPTION?` shows it. Only `nocompatible` and `encoding=utf-8` say so when they get another value.
 
-In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: `block`, `insert`, and `all` of `virtualedit`, `fuzzy`, `nosort`, and `preinsert` of `completeopt`, `uhex` of `display`, `list` of `breakindentopt`, `screenline` of `cursorlineopt`, `number` of `signcolumn`, `diff` of `foldmethod`, `stl`, `stlnc`, and `diff` of `fillchars`, `conceal` of `listchars`, a folder with `;` of `path`, `lastused` of `wildmode`, the letters a, b, m, p, v, w, B, M, and ] of `formatoptions`, and the single bells of `belloff`, which can be empty or `all`.
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: `block`, `insert`, and `all` of `virtualedit`, `fuzzy`, `nosort`, and `preinsert` of `completeopt`, `uhex` of `display`, `list` of `breakindentopt`, `screenline` of `cursorlineopt`, `number` of `signcolumn`, `stl` and `stlnc` of `fillchars`, `conceal` of `listchars`, a folder with `;` of `path`, `lastused` of `wildmode`, the letters a, b, m, p, v, w, B, M, and ] of `formatoptions`, and the single bells of `belloff`, which can be empty or `all`.
 
 `lazyredraw` and `ttyfast` can have any value, and it changes nothing that you see. `secure` changes nothing either, because an `.exrc` of another user is never read. `nrformats` takes only the kinds above.
 
@@ -1258,7 +1263,7 @@ In the options that vi has, a word that Vim knows and that means nothing here is
   Settings for all users, which come first.
 
 - **`~/.vimrc`**, **`~/.vim/vimrc`**, **`~/.config/vim/vimrc`**, **`~/.exrc`**\
-  Your settings, one command on a line. The first that there is of these is read: the commands in the variable VIMINIT, the first two files, the third one, where the variable `XDG_CONFIG_HOME` can name another folder than `~/.config`, the commands in the variable EXINIT, and `~/.exrc`. Without any of them, vi has the settings of Debian's: incsearch, showcmd, wildmenu, `scrolloff=5`, `history=200`, `nrformats=bin,hex`, Q for gq, and a `Ctrl-U` that is a step of undo by itself.
+  Your settings, one command on a line. The first that there is of these is read: the commands in the variable VIMINIT, the first two files, the third one, where the variable `XDG_CONFIG_HOME` can name another folder than `~/.config`, the commands in the variable EXINIT, and `~/.exrc`. Without any of them, vi has the settings of Debian's: incsearch, showcmd, wildmenu, `scrolloff=5`, `history=200`, `nrformats=bin,hex`, Q for gq, and a `Ctrl-U` that is a step of undo by itself. The variable `$MYVIMRC` has the name of the file, as in `:e $MYVIMRC`, and `$MYVIMDIR` its folder `~/.vim` or `~/.config/vim`.
 
 - **`.exrc`**\
   With the option exrc, the one of the current directory runs too.
@@ -1291,7 +1296,7 @@ A session is a script that brings the windows, the tab pages, and the files back
   With Session.vim, a file Sessionx.vim is read after it. The variable `v:this_session` has the name of the session, g:SessionLoad is there while it is read, and then the event SessionLoadPost comes.
 
 - **`:mkvie [N]`**, **`:lo [N]`**\
-  Write a view of the file in this window, and bring it back: its folds, options, mappings, and the place in it. Up to ten views have a number. They are in the folder of the option `viewdir` (vdir), and `viewoptions` (vop) has the words for what is in one: cursor, curdir, folds, and options. These two lines in a startup file do it for all C files:
+  Write a view of the file in this window, and bring it back: its folds, options, mappings, and the place in it. Up to nine views have a number. They are in the folder of the option `viewdir` (vdir), and `viewoptions` (vop) has the words for what is in one: cursor, curdir, folds, and options. These two lines in a startup file do it for all C files:
 
   ```
   autocmd BufWinLeave *.c mkview
@@ -1325,7 +1330,7 @@ A session is a script that brings the windows, the tab pages, and the files back
 
 ## Limits
 
-- In [Comparing texts](#comparing-texts), the changes of three or more texts can be split at other lines than in Vim where they touch each other, and `linematch` chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
+- In [Comparing texts](#comparing-texts), the changes of three or more texts can be split at other lines than in Vim where they touch each other, and `linematch` chooses another pair in a few cases where two fit equally well. After changes of the texts, a fold can be open where it is closed in Vim, and the other way around.
 - What is missing of the script language is in the [Limits](#limits) of [vimscript(5)](vimscript.5.md), among it other languages.
 - The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 - The help is that of vi, and has no names of Vim's chapters beyond the common ones. `:helpfind` and help in other languages are missing. `:packadd`, `:packloadall`, and `:runtime` are refused where `:sandbox` and modelines have their rules.
@@ -1383,7 +1388,7 @@ A session is a script that brings the windows, the tab pages, and the files back
 
 In a few places vi does what the text shows and Vim does not:
 
-- A text object that extends a selection, or that starts in the blanks between words, can take a different amount of text.
+- A text object that extends a selection can take a different amount of text at the start and the end of the file, and with a count at empty lines.
 - A case operator changes nothing when its motion goes nowhere. Vim changes a character.
 - U does nothing after a change that left the line as it was.
 - Repeating the change of a selection that \$ extended takes the rest of each line. Vim takes as many characters as the first time.

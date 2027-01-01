@@ -275,7 +275,7 @@ Stop vi and return to the shell. The shell's \fBfg\fR continues it.
 After an operator or in a selection, \fBi\fR takes the inside of an object and \fBa\fR takes all of it, with
 the blanks or the quotes around it: \fBw\fR and \fBW\fR are words, \fBs\fR a sentence, \fBp\fR a paragraph, \fBb\fR or \fB(\fR, \fBB\fR
 or \fB{\fR, \fB[\fR, and \fB<\fR a pair of brackets, \fBt\fR a pair of XML tags, and \fB"\fR, \fB\(aq\fR, and \fB\(ga\fR a quoted
-string. \fBciw\fR changes a word, and \fBda(\fR deletes a pair of parentheses with its text.
+string. \fBciw\fR changes a word, and \fBda(\fR deletes a pair of parentheses with its text. In a selection an object adds the next one, or the one before when the cursor is at the start of the selection.
 .SS Selecting
 \fBv\fR selects characters, \fBV\fR lines, and Ctrl-V a block of columns. Motions extend the selection, \fBo\fR
 goes to its other end, and \fBgv\fR selects the same text again, or after \fBp\fR over a selection the text that
@@ -290,7 +290,7 @@ In Select mode the next character that you type takes the place of what is selec
 extend the selection if the option \fBkeymodel\fR (km) has \fBstartsel\fR, and those without it end it with \fBstopsel\fR. Ctrl-O runs one command with the selection.
 .TP
 .B gh, gH, g Ctrl-H
-Select a character, a line, or a block in this way.
+Select a character, a line, or a block in this way, or make the selection one of this kind.
 .TP
 .B Ctrl-G
 Change between the two ways to select.
@@ -550,10 +550,13 @@ The option \fBpreviewwindow\fR (pvw) marks this window, and with :setl another o
 .SH LISTS OF ERRORS
 A list has places in files, each with a line, a column, and a text, which come from the output of a compiler, from a search, or from a script.
 vi keeps the last ten lists for all windows, the quickfix lists, and ten more for each window, its location lists. The commands for these start with
-\fBl\fR where the others start with \fBc\fR: :lnext for :cnext, :lopen for :copen, and :lmake, :lgrep, and :lvimgrep.
+\fBl\fR where the others start with \fBc\fR: :lnext for :cnext, :lopen for :copen, and :lmake, :lgrep, and :lvimgrep. :ltag NAME makes one of all places of a tag.
 .TP
 .B :make [ARGS], :grep [ARGS]
 Run the program of the option \fBmakeprg\fR or \fBgrepprg\fR, read what it prints into a new list, and go to the first error. With \fB!\fR the cursor stays. :grepadd adds to the list.
+.TP
+.B :comp NAME
+Set makeprg and errorformat for a compiler: bash, cargo, gcc, go, javac, perl, python, rustc, shellcheck, or tsc. With cargo and go, \fB:make build\fR and \fB:make test\fR run their commands of that name. A file compiler/NAME.vim in a folder of runtimepath goes first. Without a name the command lists them all, and with \fB!\fR it is for every text.
 .TP
 .B :vimgrep /PATTERN/[g][j][f] FILE...
 Search files for a pattern of vi, without a program. With \fBg\fR all matches of a line count, with \fBj\fR the cursor stays, and with \fBf\fR the letters of the pattern only have to come
@@ -563,7 +566,7 @@ in that order. A number in front is how many matches are enough. :vimgrepadd add
 Read a list from a file, which is that of the option \fBerrorfile\fR without a name, from a buffer or some of its lines, or from a text or a list of lines. :cgetfile, :cgetbuffer, and :cgetexpr leave the cursor where it
 is, and :caddfile, :caddbuffer, and :caddexpr add to the list.
 .TP
-.B :cc [N], :cn, :cp, :cfir, :cla, :cnf, :cpf
+.B :cc [N], :cn, :cp, :cfir, :cla, :cnf, :cpf, :cNf
 Go to an error by its number, to the next one, the one before, the first, or the last one, and to the first one of the next file or the last one of the file before. A number in front or behind says how many to pass.
 :cbelow, :cabove, :cafter, and :cbefore go to those that are next to the cursor.
 .TP
@@ -580,7 +583,7 @@ Go back to an older list or on to a newer one, and show all of them.
 .B :cdo COMMAND, :cfdo COMMAND
 Run a command at each error, or once in each file that has one: \fB:cdo s/old/new/ | update\fR.
 .PP
-The option \fBerrorformat\fR says how a line of output looks, in patterns with a comma between them, where \fB%f\fR is the name of the file, \fB%l\fR the line, \fB%c\fR the column, and \fB%m\fR the text. The value from the start knows gcc, make, and
+The option \fBerrorformat\fR says how a line of output looks, in patterns with a comma between them, where \fB%f\fR is the name of the file, \fB%l\fR the line, \fB%c\fR the column, and \fB%m\fR the text. The value from the start knows gcc, make with the folders that it enters and leaves, and
 others that write FILE:LINE:COLUMN: TEXT. All items of Vim are known: %b, %o, %e, %k, %n, %t, %r, %p, %v, %s, %#, and %*, with the prefixes for messages of several lines, for names of files that hold for later lines, and for folders, %D and %X.
 \fBgrepformat\fR is the same for :grep. \fBswitchbuf\fR says which window shows the error.
 .PP
@@ -599,7 +602,7 @@ Get the change at the cursor from the other text, or put it there. With more tha
 .B :difft
 Compare the text of this window with the others of this page that are compared. \fB:windo diffthis\fR does it for all.
 .TP
-.B :vert diffs FILE
+.B :diffs FILE, :vert diffs FILE
 Open a file in a new window and compare it with this one. Without \fB:vert\fR the new window is above, unless \fBdiffopt\fR has \fBvertical\fR.
 .TP
 .B :diffp FILE
@@ -825,7 +828,7 @@ Add a file to the list, take a buffer off it, forget its text but keep it listed
 changes. They take numbers, names, and a range.
 .TP
 .B :sp, :vs, :new, :vne, :sv, :sb
-Divide the window, one above the other or side by side, and open the file that is named, with :sv read-only.
+Divide the window, one above the other or side by side, and open the file that is named, with :sv read-only. :vie FILE opens it read-only in this window.
 :new and :vne start an empty text, and :sb shows a buffer. A count is the size. :vert, :abo, :bel, :to, and :bo in
 front say where the new window goes.
 .TP
@@ -1031,8 +1034,8 @@ with it, and with indent those of indentation. With plugin and indent the files 
 .B :fini, :ru FILE
 Read no more of this file, and read a file below the folders of \fBruntimepath\fR, with ! each one of that name. The files that come with Vim are not here, and :ru for one of them does nothing.
 .TP
-.B :com[piler] NAME, :colo NAME
-Read the file compiler/NAME.vim or colors/NAME.vim of these folders.
+.B :colo NAME
+Read the file colors/NAME.vim of these folders, or take one of vi's own. :scripte NAME says which encoding a script is in.
 .PP
 These events have commands of their own to run:
 .IP \(bu 2
@@ -1220,7 +1223,9 @@ Short names are in parentheses.
 .SS Indentation
 \fBautoindent\fR (ai), \fBcopyindent\fR (ci), \fBpreserveindent\fR (pi), \fBcindent\fR (cin), \fBcinkeys\fR (cink), \fBcinoptions\fR (cino), \fBcinscopedecls\fR (cinsd), \fBcinwords\fR (cinw),
 \fBequalprg\fR (ep), \fBexpandtab\fR (et), \fBindentexpr\fR (inde), \fBlisp\fR, \fBlispoptions\fR (lop), \fBlispwords\fR (lw), \fBshiftround\fR (sr), \fBshiftwidth\fR (sw), \fBsmartindent\fR (si), \fBsmarttab\fR (sta),
-\fBsofttabstop\fR (sts), and \fBtabstop\fR (ts)
+\fBsofttabstop\fR (sts), \fBtabstop\fR (ts), \fBvarsofttabstop\fR (vsts), and \fBvartabstop\fR (vts)
+.IP \(bu 2
+\fBvartabstop\fR has the widths of the columns that tabs go to, one after the other, as in \fB:set vts=4,20,8\fR, and the last one goes on to the end of the line. \fBvarsofttabstop\fR does so for the Tab key and Backspace. They come before tabstop and softtabstop, and :ret takes such a list too.
 .SS Searching
 \fBgdefault\fR (gd), \fBhlsearch\fR (hls), \fBignorecase\fR (ic), \fBincsearch\fR (is), \fBmagic\fR, \fBsmartcase\fR (scs), and \fBwrapscan\fR (ws)
 .SS Screen
@@ -1392,6 +1397,7 @@ A file with an end of \fBsuffixes\fR (su) comes last.
 \fBsections\fR (sect), \fBtextwidth\fR (tw), and \fBwrapmargin\fR (wm)
 .IP \(bu 2
 \fBiskeyword\fR (isk) has the characters of a word besides letters, as in \fB@,48\-57,_,\-\fR. \fBw\fR, \fB*\fR, \fB\e<\fR, Ctrl-N, and abbreviations follow it.
+\fBisfname\fR (isf) has those of the name of a file in the same way, for gf, <cfile>, and \fB\ef\fR in a pattern.
 .IP \(bu 2
 \fBformatexpr\fR is an expression that \fBgq\fR runs in the place of filling, for \fBv:count\fR lines from \fBv:lnum\fR on, and \fBincludeexpr\fR (inex) one that makes another name of \fBv:fname\fR when \fBgf\fR finds no file.
 .IP \(bu 2
@@ -1447,7 +1453,7 @@ Checking the spelling
 mkspellmem.
 .TP
 Editing text
-delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, quoteescape, varsofttabstop, vartabstop.
+delcombine, formatlistpat, insertmode, isident, jumpoptions, quoteescape.
 .TP
 The screen
 aleph, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
@@ -1483,7 +1489,7 @@ antialias, ballooneval, browsedir, clipboard, guifont, guifontset, guifontwide, 
 .PP
 These options have one value here, and another one is taken and changes nothing: \fBbackspace\fR (indent,eol,start), \fBcpoptions\fR (aABceFs), \fBsplitkeep\fR (cursor), \fBambiwidth\fR (single), \fBtermencoding\fR (utf-8), \fBregexpengine\fR (0), \fBwildoptions\fR (empty), \fBwinminheight\fR and \fBwinminwidth\fR (1), \fBemoji\fR, \fBesckeys\fR, \fBtagbsearch\fR, \fBtagrelative\fR, and \fBtagstack\fR (on), and \fBfileignorecase\fR (off). \fB:set OPTION?\fR shows it. Only \fBnocompatible\fR and \fBencoding=utf-8\fR say so when they get another value.
 .PP
-In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBblock\fR, \fBinsert\fR, and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBdiff\fR of \fBfoldmethod\fR, \fBstl\fR, \fBstlnc\fR, and \fBdiff\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBblock\fR, \fBinsert\fR, and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBstl\fR and \fBstlnc\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
 .PP
 \fBlazyredraw\fR and \fBttyfast\fR can have any value, and it changes nothing that you see. \fBsecure\fR changes nothing either, because an \fB.exrc\fR of another user is never read. \fBnrformats\fR takes only the kinds above.
 .SH STATUS LINE
@@ -1536,7 +1542,7 @@ Your settings, one command on a line. The first that there is of these is read: 
 variable VIMINIT, the first two files, the third one, where the variable XDG_CONFIG_HOME can name another
 folder than ~/.config, the commands in the variable EXINIT, and ~/.exrc. Without any of them, vi has the
 settings of Debian's: incsearch, showcmd, wildmenu, scrolloff=5, history=200, nrformats=bin,hex, Q for gq, and
-a Ctrl-U that is a step of undo by itself.
+a Ctrl-U that is a step of undo by itself. The variable \fB$MYVIMRC\fR has the name of the file, as in \fB:e $MYVIMRC\fR, and \fB$MYVIMDIR\fR its folder ~/.vim or ~/.config/vim.
 .TP
 .B .exrc
 With the option exrc, the one of the current directory runs too.
@@ -1596,7 +1602,7 @@ mappings of windows and files, \fBoptions\fR all of them, \fBskiprtp\fR that but
 With Session.vim, a file Sessionx.vim is read after it. The variable v:this_session has the name of the session, g:SessionLoad is there while it is read, and then the event SessionLoadPost comes.
 .TP
 .B :mkvie [N], :lo [N]
-Write a view of the file in this window, and bring it back: its folds, options, mappings, and the place in it. Up to ten views have a number.
+Write a view of the file in this window, and bring it back: its folds, options, mappings, and the place in it. Up to nine views have a number.
 They are in the folder of the option \fBviewdir\fR (vdir), and \fBviewoptions\fR (vop) has the words for what is in one: cursor, curdir, folds, and options. These two lines in a startup file do it for all C files:
 .RS
 .nf
@@ -1640,7 +1646,7 @@ endif
 .EE
 .SH LIMITS
 .IP \(bu 2
-In COMPARING TEXTS, the changes of three or more texts can be split at other lines than in Vim where they touch each other, and \fBlinematch\fR chooses another pair in a few cases where two fit equally well. The cursor of the other window can be some lines away from where Vim has it after a jump.
+In COMPARING TEXTS, the changes of three or more texts can be split at other lines than in Vim where they touch each other, and \fBlinematch\fR chooses another pair in a few cases where two fit equally well. After changes of the texts, a fold can be open where it is closed in Vim, and the other way around.
 .IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it other languages.
 .IP \(bu 2
@@ -1793,8 +1799,7 @@ the command wrote.
 .PP
 In a few places vi does what the text shows and Vim does not:
 .IP \(bu 2
-A text object that extends a selection, or that starts in the blanks between words, can take a
-different amount of text.
+A text object that extends a selection can take a different amount of text at the start and the end of the file, and with a count at empty lines.
 .IP \(bu 2
 A case operator changes nothing when its motion goes nowhere. Vim changes a character.
 .IP \(bu 2

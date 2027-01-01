@@ -26,6 +26,19 @@ const UNSAFE: &str = "Not read, because another user can write to it or it canno
 /// How deep a startup file can read others.
 const DEPTH: usize = 16;
 
+/// Give $MYVIMRC and $MYVIMDIR the file that is the user's own, and the folder for the rest of them.
+fn name_own_files(path: &Path, home: &Path) {
+    let folder = match path.file_name() {
+        Some(name) if name == ".vimrc" => home.join(".vim"),
+        _ => path.parent().unwrap_or(home).to_path_buf(),
+    };
+    if env::var_os("MYVIMRC").is_none() {
+        env::set_var("MYVIMRC", path);
+        // It ends with a slash.
+        env::set_var("MYVIMDIR", folder.join(""));
+    }
+}
+
 /// How the names of the commands start that have a program of another language.
 const LANGUAGES: [&[u8]; 6] = [b"py", b"lua", b"pe", b"rub", b"tcl", b"mz"];
 
@@ -301,6 +314,9 @@ impl Editor {
             ];
             let config = config.map(|dir| (dir.join("vim/vimrc"), "vim/vimrc"));
             for (path, name) in places.into_iter().chain(config) {
+                if !found && fs::symlink_metadata(&path).is_ok() {
+                    name_own_files(&path, home);
+                }
                 found = found || self.startup_file(&path, name, out)?;
             }
         }
