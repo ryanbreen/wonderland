@@ -215,15 +215,13 @@ impl Site {
     /// Whether this host takes mail for an address, as far as it knows, after the tables had their
     /// say. The error is what the sender hears.
     pub fn takes(&self, address: &[u8]) -> Result<(), Reply> {
-        match self.lead(address, &is_account)? {
-            Some(_) => Ok(()),
-            None => Err(nobody(&unquoted(self.local(address).unwrap_or(address)), &accounts::database::find_user)),
-        }
+        let led = self.lead(address, &is_account)?;
+        led.map(drop).map_err(|name| nobody(&name, &accounts::database::find_user))
     }
 
-    /// Where the delivery takes an address first, or none for a name that nobody here has. The error
-    /// is that of a table or of the aliases.
-    fn lead(&self, address: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> Result<Option<Lead>, Reply> {
+    /// Where the delivery takes an address first, or the name that it leads to and nobody here has.
+    /// The error is that of a table or of the aliases.
+    fn lead(&self, address: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> Result<Result<Lead, Vec<u8>>, Reply> {
         let led = self.tables.person(address, |name| self.is_own(name))?;
         let address = led.as_deref().unwrap_or(address);
         // After a backslash the name means the mailbox.
@@ -235,16 +233,16 @@ impl Site {
             Some(name) => unquoted(name),
             None => match self.tables.way(address)? {
                 Some(Way::Here(name)) => unquoted(&name),
-                _ => return Ok(Some(Lead::Away(self.plain(address)))),
+                _ => return Ok(Ok(Lead::Away(self.plain(address)))),
             },
         };
         if !last {
             let aliases = self.aliases.as_ref().map_err(Clone::clone)?;
             if let Some((key, _)) = alias(aliases, &name, |_| true) {
-                return Ok(Some(Lead::Alias(key)));
+                return Ok(Ok(Lead::Alias(key)));
             }
         }
-        Ok(mailbox(&name, exists).map(Lead::Account))
+        Ok(mailbox(&name, exists).map(Lead::Account).ok_or(name))
     }
 
     /// The name and the domain of an address, with this host's if it has none. A domain has no case.
@@ -267,7 +265,7 @@ impl Site {
         }
         // One address has one way, also while nobody can say which.
         plain == other_plain || matches!((self.lead(one, exists), self.lead(other, exists)),
-            (Ok(Some(lead)), Ok(Some(other))) if lead == other)
+            (Ok(Ok(lead)), Ok(Ok(other))) if lead == other)
     }
 
     /// Whose name a message for a list goes out under, and who hears of its members: the alias
@@ -276,7 +274,7 @@ impl Site {
         if to.direct || to.plain || to.failed.is_some() {
             return None;
         }
-        let Ok(Some(Lead::Alias(list))) = self.lead(&to.address, &is_account) else { return None };
+        let Ok(Ok(Lead::Alias(list))) = self.lead(&to.address, &is_account) else { return None };
         let name = [b"owner-", &list[..]].concat();
         let value = items(self.aliases.as_ref().ok()?.get(&name)?);
         let mut one = Vec::new();
@@ -1086,6 +1084,20 @@ mod tests {
         assert_eq!(resolve(&site, "all"), boxes);
     }
 
+    /// The name that a table leads to decides, and not the one in the address.
+    #[test]
+    fn a_table_can_lead_to_nobody() {
+        let table = std::env::temp_dir().join(format!("sendmail-nobody-{}", std::process::id()));
+        fs::write(&table, "root@here\tno-such-account\n").unwrap();
+        let mut set = Settings::default();
+        set.tables[1] = Some(crate::tables::Source::File(table.clone(), false));
+        let mut site = site("");
+        site.tables = Tables::read(&set);
+        fs::remove_file(table).unwrap();
+        assert_eq!(site.takes(b"root@here").unwrap_err().code, 550);
+        assert!(site.takes(b"root@localhost").is_ok());
+    }
+
     /// Two addresses are one recipient only when their mail goes to one place.
     #[test]
     fn who_is_the_same_recipient() {
@@ -1136,7 +1148,7 @@ mod tests {
             assert_eq!(same(&site, one, other), expected, "{one} {other}");
         }
         // After a backslash the alias does not count, as in the delivery.
-        assert_eq!(site.lead(b"raw@here", &both).unwrap(), Some(Lead::Account(b"staff".to_vec())));
+        assert_eq!(site.lead(b"raw@here", &both).unwrap(), Ok(Lead::Account(b"staff".to_vec())));
         site.aliases = Err(Reply::ours(451, "4.3.0 no aliases"));
         assert!(same(&site, "bob@here", "bob@HERE") && !same(&site, "Bob@here", "bob@here"));
     }

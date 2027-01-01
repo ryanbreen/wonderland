@@ -225,15 +225,13 @@ pub fn add(path: &Path, sender: &[u8], message: &mut Saved) -> io::Result<()> {
 }
 
 /// End the line that somebody who was killed in the middle left, or this message would become a
-/// part of that one.
+/// part of that one. Where the end cannot be seen, as in a file that the user may write and not
+/// read, an empty line comes first in any case.
 fn mend(path: &Path, file: &mut File, end: u64) -> io::Result<()> {
     use std::os::unix::fs::FileExt;
-    let mut last = [b'\n'];
-    // Who may write the file may be unable to read it.
-    if end > 0 && File::open(path).and_then(|file| file.read_exact_at(&mut last, end - 1)).is_err() {
-        return Ok(());
-    }
-    if last == *b"\n" {
+    let mut last = [0];
+    let mut seen = |at| File::open(path).and_then(|file| file.read_exact_at(&mut last, at));
+    if end == 0 || seen(end - 1).is_ok() && last == *b"\n" {
         return Ok(());
     }
     file.write_all(b"\n\n")
@@ -316,6 +314,13 @@ mod tests {
         // A delivery that was killed in the middle costs the next message nothing.
         fs::write(&path, format!("{text}From c@d x\nSubj")).unwrap();
         assert!(send(b"e@f").is_ok());
+        let whole = fs::read_to_string(&path).unwrap();
+        assert!(whole.contains("\nSubj\n\nFrom e@f "), "{whole}");
+        // The same in a file that can be written and not read.
+        fs::write(&path, format!("{text}From c@d x\nSubj")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o200)).unwrap();
+        assert!(send(b"e@f").is_ok());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         let whole = fs::read_to_string(&path).unwrap();
         assert!(whole.contains("\nSubj\n\nFrom e@f "), "{whole}");
         fs::write(&path, &text).unwrap();

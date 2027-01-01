@@ -4,7 +4,11 @@
 //! The system's loader takes some variables out for such a program, as ld.so(8) has it. Ours are
 //! linked without a loader, so they do it themselves, and every program that they start is spared too.
 use crate::shell::{self, Limit};
-use std::{ffi::OsStr, io, sync::OnceLock};
+use std::{
+    ffi::{OsStr, OsString},
+    io,
+    sync::OnceLock,
+};
 
 /// What ld.so(8) takes out, besides all of `LD_*`.
 const TAKEN: &[&str] = &[
@@ -22,8 +26,6 @@ const TAKEN: &[&str] = &[
     "TMPDIR",
     "TZDIR",
 ];
-/// Where our own programs find or write a file, which those of others do not know.
-const OWN: &[&str] = &["KRB5CCNAME", "KRB5_CONFIG", "KRB5_KTNAME", "SSLKEYLOGFILE", "WONDERLAND_ORDERS"];
 
 /// Whether the system says so. It also knows of capabilities(7), which no ID shows.
 fn told() -> bool {
@@ -59,7 +61,7 @@ pub fn elevated() -> bool {
 
 fn is_taken(name: &OsStr) -> bool {
     let name = name.as_encoded_bytes();
-    name.starts_with(b"LD_") || TAKEN.iter().chain(OWN).any(|own| own.as_bytes() == name)
+    name.starts_with(b"LD_") || TAKEN.iter().any(|taken| taken.as_bytes() == name)
 }
 
 /// To be called before anything else, while there is one thread.
@@ -68,6 +70,12 @@ pub fn begin() {
         let names = std::env::vars_os().map(|(name, _)| name);
         names.filter(|name| is_taken(name)).for_each(|name| std::env::remove_var(name));
     }
+}
+
+/// A variable that names a file for a program of ours to read or write. One with more rights than
+/// its caller does without, and leaves the variable to the programs that it starts.
+pub fn own_file(name: &str) -> Option<OsString> {
+    std::env::var_os(name).filter(|_| !elevated())
 }
 
 /// For a program that has no use for more rights than its caller has: give up the others, if a
@@ -131,10 +139,10 @@ mod tests {
 
     #[test]
     fn what_a_loader_or_a_library_reads_is_taken() {
-        for name in ["LD_PRELOAD", "LD_AUDIT", "LOCPATH", "TMPDIR", "TZDIR", "KRB5_CONFIG", "SSLKEYLOGFILE"] {
+        for name in ["LD_PRELOAD", "LD_AUDIT", "LOCPATH", "TMPDIR", "TZDIR"] {
             assert!(is_taken(OsStr::new(name)), "{name}");
         }
-        for name in ["PATH", "HOME", "TZ", "TERM", "LANG", "EDITOR", "OLD_LD_X", "TMPDIRS", ""] {
+        for name in ["PATH", "HOME", "TZ", "TERM", "LANG", "EDITOR", "OLD_LD_X", "TMPDIRS", "KRB5CCNAME", ""] {
             assert!(!is_taken(OsStr::new(name)), "{name}");
         }
         // The tests run with the rights of their caller.
