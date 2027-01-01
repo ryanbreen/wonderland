@@ -295,7 +295,8 @@ fn help(name: &str) -> String {
   --copy-contents  Read special files when copying trees
   -H -L -P  Follow argument links, all links or no links
   -d  Keep symbolic and hard links
-  -p, --preserve[=LIST]  Keep mode, ownership, and timestamps by default;\n                      LIST can also name links, xattr, or all
+  -p, --preserve[=LIST]  Keep mode, ownership, and timestamps by default;
+                            LIST can also name links, xattr, or all
   --no-preserve=LIST  Exclude named attributes
   --parents  Append source paths to the target directory
   --sparse=WHEN  Seek over zeros (always, auto, never)
@@ -303,7 +304,7 @@ fn help(name: &str) -> String {
                       (auto) or not at all (never)
   --remove-destination  Unlink the old output before creating a file
   --keep-directory-symlink  Copy a directory into the one that a link of its
-                      name leads to
+                            name leads to
   -x, --one-file-system  Stay on the source filesystem\n"
         }
         "install" => {

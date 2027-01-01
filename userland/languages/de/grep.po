@@ -1,0 +1,197 @@
+# German messages of Wonderland: grep.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "%s: warning: recursive directory loop"
+msgstr "%s: Warnung: Verzeichnisse bilden eine Schleife"
+
+msgid "%s: exceeded PCRE's backtracking limit"
+msgstr "%s: PCRE-Grenze für Rücksprünge überschritten"
+
+msgid "%s: input file is also the output"
+msgstr "%s: Eingabedatei ist auch die Ausgabe"
+
+msgid "%s: binary file matches"
+msgstr "%s: Binärdatei stimmt überein"
+
+msgid "(standard input)"
+msgstr "(Standardeingabe)"
+
+msgid "Usage: %s [OPTION]... PATTERNS [FILE]..."
+msgstr "Aufruf: %s [OPTION]... MUSTER [DATEI]..."
+
+msgid "invalid context length argument"
+msgstr "ungültige Länge des Kontexts"
+
+msgid "conflicting matchers specified"
+msgstr "widersprüchliche Mustertypen angegeben"
+
+msgid "invalid max count"
+msgstr "ungültige Höchstzahl"
+
+msgid "warning: --unix-byte-offsets (-u) is obsolete"
+msgstr "Warnung: --unix-byte-offsets (-u) ist veraltet"
+
+msgid "invalid color argument"
+msgstr "ungültiges Argument für die Farbe"
+
+msgid "unknown binary-files type"
+msgstr "unbekannter Typ für Binärdateien"
+
+msgid "unknown devices method"
+msgstr "unbekanntes Verfahren für Geräte"
+
+msgid "Search records from files or standard input (-). A match exits 0, no match exits 1, and trouble exits 2. With -q a match takes priority over trouble."
+msgstr "Zeilen aus Dateien oder der Standardeingabe (-) suchen. Ein Treffer ergibt Status 0, kein Treffer 1 und ein Fehler 2. Mit -q geht ein Treffer einem Fehler vor."
+
+msgid "Basic (default), extended, literal or Perl patterns"
+msgstr "Einfache (Vorgabe), erweiterte, feste oder Perl-Muster"
+
+msgid "Add a pattern or newline-separated alternatives"
+msgstr "Ein Muster hinzufügen, oder mehrere auf eigenen Zeilen"
+
+msgid "Add patterns from FILE, one per line"
+msgstr "Muster aus DATEI hinzufügen, eines je Zeile"
+
+msgid "Fold case (--no-ignore-case cancels)"
+msgstr "Groß- und Kleinschreibung gleich behandeln (--no-ignore-case hebt es auf)"
+
+msgid "Select records that fail to match"
+msgstr "Zeilen wählen, die nicht passen"
+
+msgid "Require word boundaries or a whole record"
+msgstr "Wortgrenzen oder eine ganze Zeile verlangen"
+
+msgid "Print the selected count for each file"
+msgstr "Anzahl der Treffer je Datei ausgeben"
+
+msgid "List files with or without selected records"
+msgstr "Dateien mit oder ohne Treffer auflisten"
+
+msgid "Stop after NUM selections in each input"
+msgstr "Nach ANZ Treffern in jeder Eingabe aufhören"
+
+msgid "Print each nonempty match separately"
+msgstr "Jeden nicht leeren Treffer einzeln ausgeben"
+
+msgid "Stop silently on success, or suppress file errors"
+msgstr "Bei Erfolg still enden, oder Dateifehler unterdrücken"
+
+msgid "Force or hide file names (--label=NAME names stdin)"
+msgstr "Dateinamen immer oder nie zeigen (--label=NAME benennt die Standardeingabe)"
+
+msgid "Show record numbers, byte positions, align with a tab"
+msgstr "Zeilennummern oder Byte-Positionen zeigen, mit Tabulator ausrichten"
+
+msgid "End file names or input and output records with NUL"
+msgstr "Dateinamen oder Ein- und Ausgabezeilen mit NUL beenden"
+
+msgid "Include N following, preceding or surrounding records"
+msgstr "N Zeilen danach, davor oder auf beiden Seiten zeigen"
+
+msgid "Set or omit context divider"
+msgstr "Trenner zwischen Kontexten setzen oder weglassen"
+
+msgid "Use GREP_COLORS (always, never or auto)"
+msgstr "GREP_COLORS verwenden (always, never oder auto)"
+
+msgid "Flush each output record"
+msgstr "Jede Zeile sofort ausgeben"
+
+msgid "Treat binary files as text or skip their matches"
+msgstr "Binärdateien als Text behandeln oder ihre Treffer übergehen"
+
+msgid "binary, text or without-match"
+msgstr "binary, text oder without-match"
+
+msgid "Use native byte input"
+msgstr "Eingabe als Bytes des Systems lesen"
+
+msgid "read or skip devices"
+msgstr "read oder skip für Geräte"
+
+msgid "read, skip or recurse into directories"
+msgstr "read, skip oder recurse für Verzeichnisse"
+
+msgid "Descend, following operand links or all links"
+msgstr "Absteigen und dabei Links unter den Operanden oder allen Links folgen"
+
+msgid "Filter names"
+msgstr "Namen filtern"
+
+msgid "Read exclusion patterns"
+msgstr "Ausschlussmuster aus einer Datei lesen"
+
+msgid "Show usage or release"
+msgstr "Aufruf oder Version zeigen"
+
+msgid "warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'"
+msgstr "Warnung: GREP_COLOR='%s' ist veraltet; GREP_COLORS='mt=%s' verwenden"
+
+msgid "* at start of expression"
+msgstr "* am Anfang des Ausdrucks"
+
+msgid "+ at start of expression"
+msgstr "+ am Anfang des Ausdrucks"
+
+msgid "? at start of expression"
+msgstr "? am Anfang des Ausdrucks"
+
+msgid "{...} at start of expression"
+msgstr "{...} am Anfang des Ausdrucks"
+
+msgid "warning: %s"
+msgstr "Warnung: %s"
+
+msgid "the -P option only supports a single pattern"
+msgstr "die Option -P unterstützt nur ein einziges Muster"
+
+msgid "character class syntax is [[:space:]], not [:space:]"
+msgstr "Zeichenklassen schreibt man [[:space:]], nicht [:space:]"
+
+msgid "regular expression too big"
+msgstr "regulärer Ausdruck zu groß"
+
+msgid "Unmatched ) or \\)"
+msgstr ") oder \\) ohne Gegenstück"
+
+msgid "Unmatched ( or \\("
+msgstr "( oder \\( ohne Gegenstück"
+
+msgid "Invalid regular expression"
+msgstr "Ungültiger regulärer Ausdruck"
+
+msgid "Unmatched [, [^, [:, [., or [="
+msgstr "[, [^, [:, [. oder [= ohne Gegenstück"
+
+msgid "Trailing backslash"
+msgstr "Rückstrich am Ende"
+
+msgid "Invalid preceding regular expression"
+msgstr "Ungültiger regulärer Ausdruck davor"
+
+msgid "Unmatched \\{"
+msgstr "\\{ ohne Gegenstück"
+
+msgid "Invalid content of \\{\\}"
+msgstr "Ungültiger Inhalt von \\{\\}"
+
+msgid "Invalid character class name"
+msgstr "Ungültiger Name einer Zeichenklasse"
+
+msgid "Invalid range end"
+msgstr "Ungültiges Ende eines Bereichs"
+
+msgid "Invalid back reference"
+msgstr "Ungültiger Rückverweis"
+
+msgid "Invalid collation character"
+msgstr "Ungültiges Sortierzeichen"
+
+msgid "Regular expression too big"
+msgstr "Regulärer Ausdruck zu groß"

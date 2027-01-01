@@ -142,7 +142,8 @@ def scan(folder, helps):
         for m in CALL.finditer(source):
             add(found, literal(source, m.end())[0])
         for m in HELP.finditer(source):
-            if helps is None or m[1] in helps:
+            # After `format!(` the same text is found once more, by its quotation mark alone.
+            if (m[0] or not re.search(r"format!\(\s*$", source[:m.start()])) and (helps is None or m[1] in helps):
                 text = literal(source, m.end())[0]
                 if "format!(" in m[0]:
                     text = re.sub(r"(?m)^(\{\w+\})+", "", text)

@@ -1,0 +1,746 @@
+# Spanish messages of Wonderland: make.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: es\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "touch: Archive '%s' does not exist"
+msgstr "touch: No existe la biblioteca «%s»"
+
+msgid "touch: '%s' is not a valid archive"
+msgstr "touch: «%s» no es una biblioteca válida"
+
+msgid "touch: Member '%s' does not exist in '%s'"
+msgstr "touch: El miembro «%s» no existe en «%s»"
+
+msgid "references are nested too deeply"
+msgstr "referencias demasiado anidadas"
+
+msgid "unterminated variable reference"
+msgstr "referencia de variable sin terminar"
+
+msgid "Recursive variable '%s' references itself (eventually)"
+msgstr "La variable recursiva «%s» se refiere a sí misma (al final)"
+
+msgid "warning: undefined variable '%s'"
+msgstr "aviso: variable «%s» sin definir"
+
+msgid "unterminated call to function '%s': missing '%c'"
+msgstr "llamada sin terminar a la función «%s»: falta «%c»"
+
+msgid "insufficient number of arguments (%u) to function '%s'"
+msgstr "argumentos insuficientes (%u) para la función «%s»"
+
+msgid "non-numeric first argument to 'intcmp' function"
+msgstr "el primer argumento de la función «intcmp» no es un número"
+
+msgid "non-numeric second argument to 'intcmp' function"
+msgstr "el segundo argumento de la función «intcmp» no es un número"
+
+msgid "invalid first argument to 'word' function"
+msgstr "primer argumento no válido para la función «word»"
+
+msgid "first argument to 'word' function must be greater than 0"
+msgstr "el primer argumento de la función «word» debe ser mayor que 0"
+
+msgid "invalid first argument to 'wordlist' function"
+msgstr "primer argumento no válido para la función «wordlist»"
+
+msgid "invalid second argument to 'wordlist' function"
+msgstr "segundo argumento no válido para la función «wordlist»"
+
+msgid "%s: '%s' out of range"
+msgstr "%s: «%s» fuera de rango"
+
+msgid "file: invalid file operation: %s"
+msgstr "file: operación de archivo no válida: %s"
+
+msgid "file: missing filename"
+msgstr "file: falta el nombre de archivo"
+
+msgid "file: too many arguments"
+msgstr "file: demasiados argumentos"
+
+msgid "open: %s: %s"
+msgstr "apertura: %s: %s"
+
+msgid "read: %s: %s"
+msgstr "lectura: %s: %s"
+
+msgid "write: %s: %s"
+msgstr "escritura: %s: %s"
+
+msgid ".  Stop."
+msgstr ".  Alto."
+
+msgid "%s: empty value"
+msgstr "%s: valor vacío"
+
+msgid "target is .PHONY"
+msgstr "el objetivo es .PHONY"
+
+msgid "target does not exist"
+msgstr "el objetivo no existe"
+
+msgid "unknown reasons"
+msgstr "razones desconocidas"
+
+msgid "%s: update target '%s' due to: %s"
+msgstr "%s: se actualiza el objetivo «%s» por: %s"
+
+msgid "Putting child %p (%s) PID %s%s on the chain."
+msgstr "El hijo %p (%s) PID %s%s entra en la cadena."
+
+msgid "Live child %p (%s) PID %s %s"
+msgstr "Hijo en marcha %p (%s) PID %s %s"
+
+msgid "read jobs pipe"
+msgstr "lectura de la tubería de trabajos"
+
+msgid " (ignored)"
+msgstr " (sin efecto)"
+
+msgid " (core dumped)"
+msgstr " (volcado de memoria)"
+
+msgid "%s[%s: %s] Error %d%s%s"
+msgstr "%s[%s: %s] Error %d%s%s"
+
+msgid "*** Deleting file '%s'"
+msgstr "*** Se borra el archivo «%s»"
+
+msgid "*** [%s] Deleting file '%s'"
+msgstr "*** [%s] Se borra el archivo «%s»"
+
+msgid "Removing child %p PID %s%s from chain."
+msgstr "El hijo %p PID %s%s sale de la cadena."
+
+msgid "*** Waiting for unfinished jobs...."
+msgstr "*** Se espera a los trabajos sin terminar...."
+
+msgid "Reaping winning child %p PID %s %s"
+msgstr "Se recoge al hijo con éxito %p PID %s %s"
+
+msgid "Reaping losing child %p PID %s %s"
+msgstr "Se recoge al hijo fallido %p PID %s %s"
+
+msgid "cannot keep the makefile from standard input: %s"
+msgstr "no se puede guardar el makefile de la entrada estándar: %s"
+
+msgid "%s: Entering directory '%s'"
+msgstr "%s: se entra en el directorio «%s»"
+
+msgid "%s: Leaving directory '%s'"
+msgstr "%s: se sale del directorio «%s»"
+
+msgid "%s[%u]: Entering directory '%s'"
+msgstr "%s[%u]: se entra en el directorio «%s»"
+
+msgid "%s[%u]: Leaving directory '%s'"
+msgstr "%s[%u]: se sale del directorio «%s»"
+
+msgid "cannot catch signals"
+msgstr "no se pueden captar las señales"
+
+msgid "warning:  Clock skew detected.  Your build may be incomplete."
+msgstr "aviso:  Hay un desfase de relojes.  El resultado puede estar incompleto."
+
+msgid "write error: stdout"
+msgstr "error de escritura: salida estándar"
+
+msgid "Makefile from standard input specified twice"
+msgstr "El makefile de la entrada estándar se indicó dos veces"
+
+msgid "Reading makefile '%s'"
+msgstr "Se lee el makefile «%s»"
+
+msgid ".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"
+msgstr ".NOTINTERMEDIATE y .SECONDARY se excluyen"
+
+msgid "%s cannot be both .NOTINTERMEDIATE and %s"
+msgstr "%s no puede ser a la vez .NOTINTERMEDIATE y %s"
+
+msgid "warning: -j%d forced in submake: resetting jobserver mode."
+msgstr "aviso: -j%d forzado en el make inferior: se reinicia el servidor de trabajos."
+
+msgid "warning: jobserver unavailable: using -j1.  Add '+' to parent make rule."
+msgstr "aviso: servidor de trabajos no disponible: se usa -j1.  Se debe añadir «+» a la regla del make superior."
+
+msgid "creating jobs pipe"
+msgstr "creación de la tubería de trabajos"
+
+msgid "Using jobserver controller %s"
+msgstr "Se usa el servidor de trabajos %s"
+
+msgid "cannot open output sync mutex %s: %s"
+msgstr "no se puede abrir el mutex %s para la salida: %s"
+
+msgid "invalid --sync-mutex string '%s'"
+msgstr "cadena «%s» no válida para --sync-mutex"
+
+msgid "Re-executing[%u]:"
+msgstr "Nueva ejecución[%u]:"
+
+msgid ".DEFAULT_GOAL contains more than one target"
+msgstr ".DEFAULT_GOAL contiene más de un objetivo"
+
+msgid "No targets"
+msgstr "No hay objetivos"
+
+msgid "No targets specified and no makefile found"
+msgstr "No se indicaron objetivos y no se encontró ningún makefile"
+
+msgid "the '-%c' option requires a positive integer argument"
+msgstr "la opción «-%c» exige un entero positivo"
+
+msgid "unknown output-sync type '%s'"
+msgstr "tipo «%s» desconocido para output-sync"
+
+msgid "unknown jobserver auth style '%s'"
+msgstr "estilo «%s» desconocido para el servidor de trabajos"
+
+msgid "invalid shuffle mode: %s: '%s'"
+msgstr "modo de mezcla no válido: %s: «%s»"
+
+msgid "Invalid value"
+msgstr "Valor no válido"
+
+msgid "unknown debug level specification '%s'"
+msgstr "nivel de depuración «%s» desconocido"
+
+msgid "empty variable name"
+msgstr "nombre de variable vacío"
+
+msgid "%s: unrecognized option '%s%s'"
+msgstr "%s: opción «%s%s» desconocida"
+
+msgid "%s: option '%s%s' is ambiguous; possibilities:"
+msgstr "%s: la opción «%s%s» es ambigua; posibilidades:"
+
+msgid "%s: option '%s%s' doesn't allow an argument"
+msgstr "%s: la opción «%s%s» no admite un argumento"
+
+msgid "%s: option '%s%s' requires an argument"
+msgstr "%s: la opción «%s%s» exige un argumento"
+
+msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
+msgstr "Poner al día los OBJETIVOs según las reglas de un makefile: GNUmakefile, makefile o Makefile. Sin OBJETIVO, es el primero del makefile."
+
+msgid "What to do:"
+msgstr "Qué hacer:"
+
+msgid "make every target, whether it is old or not"
+msgstr "hacer todos los objetivos, sean antiguos o no"
+
+msgid "print the recipes, and do not run them"
+msgstr "mostrar las recetas, sin ejecutarlas"
+
+msgid "run nothing: the exit status is 1 if a target is old"
+msgstr "no ejecutar nada: el estado es 1 si un objetivo es antiguo"
+
+msgid "set the time of the targets instead of making them"
+msgstr "cambiar la hora de los objetivos en vez de hacerlos"
+
+msgid "after an error, go on with what does not need it"
+msgstr "tras un error, seguir con lo que no depende de él"
+
+msgid "stop at the first error (undoes -k)"
+msgstr "parar en el primer error (anula -k)"
+
+msgid "pass over every error of a recipe"
+msgstr "pasar por alto todos los errores de una receta"
+
+msgid "take FILE as very old, and do not make it"
+msgstr "dar ARCHIVO por muy antiguo, y no hacerlo"
+
+msgid "take FILE as changed just now"
+msgstr "dar ARCHIVO por recién cambiado"
+
+msgid "a symbolic link counts with its own time too"
+msgstr "la hora de un enlace simbólico también cuenta"
+
+msgid "What to read:"
+msgstr "Qué leer:"
+
+msgid "read FILE as the makefile (- is standard input)"
+msgstr "leer ARCHIVO como makefile (- es la entrada estándar)"
+
+msgid "go to DIRECTORY first"
+msgstr "ir primero a DIRECTORIO"
+
+msgid "look there for included makefiles"
+msgstr "buscar allí los makefiles incluidos"
+
+msgid "read TEXT as part of the makefile"
+msgstr "leer TEXTO como parte del makefile"
+
+msgid "the environment wins over the makefile"
+msgstr "el entorno prevalece sobre el makefile"
+
+msgid "do without the built-in rules"
+msgstr "prescindir de las reglas incorporadas"
+
+msgid "do without the built-in variables, and rules"
+msgstr "prescindir de las variables y reglas incorporadas"
+
+msgid "Several jobs:"
+msgstr "Varios trabajos:"
+
+msgid "run N jobs at once, or as many as there are"
+msgstr "ejecutar N trabajos a la vez, o todos los que haya"
+
+msgid "start no further job while the load is N or more"
+msgstr "no iniciar más trabajos mientras la carga sea N o más"
+
+msgid "keep the output of each job together: TYPE is none, line, target (as without one), or recurse"
+msgstr "mantener junta la salida de cada trabajo: TIPO es none, line, target (como sin TIPO) o recurse"
+
+msgid "share the jobs through a fifo or a pipe"
+msgstr "compartir los trabajos por una tubería con nombre o sin él"
+
+msgid "go through goals and prerequisites in another order: random, reverse, none, or the number of a random one"
+msgstr "recorrer metas y requisitos en otro orden: random, reverse, none o el número de uno aleatorio"
+
+msgid "What to say:"
+msgstr "Qué decir:"
+
+msgid "do not print the recipes"
+msgstr "no mostrar las recetas"
+
+msgid "print them (undoes -s)"
+msgstr "mostrarlas (anula -s)"
+
+msgid "print the directory at the start and at the end"
+msgstr "mostrar el directorio al principio y al final"
+
+msgid "do not, also where that is the custom"
+msgstr "no mostrarlo, ni donde es costumbre"
+
+msgid "print all rules and variables"
+msgstr "mostrar todas las reglas y variables"
+
+msgid "print why each file is made or not: --debug=a"
+msgstr "mostrar por qué se hace o no cada archivo: --debug=a"
+
+msgid "print a part of that: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), or n(one)"
+msgstr "mostrar una parte de eso: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy) o n(one)"
+
+msgid "print why each recipe runs, and every recipe"
+msgstr "mostrar por qué se ejecuta cada receta, y cada receta"
+
+msgid "say when a variable has no value"
+msgstr "avisar si una variable no tiene valor"
+
+msgid "print this help"
+msgstr "mostrar esta ayuda"
+
+msgid "print the version"
+msgstr "mostrar la versión"
+
+msgid "these have no effect"
+msgstr "estas no tienen efecto"
+
+msgid "not a directory"
+msgstr "no es un directorio"
+
+msgid "%s value %s: %s"
+msgstr "valor de %s, %s: %s"
+
+msgid "using default temporary directory '%s'"
+msgstr "se usa el directorio temporal predeterminado «%s»"
+
+msgid "default"
+msgstr "predeterminada"
+
+msgid "environment"
+msgstr "entorno"
+
+msgid "makefile"
+msgstr "makefile"
+
+msgid "environment under -e"
+msgstr "entorno con -e"
+
+msgid "command line"
+msgstr "línea de órdenes"
+
+msgid "'override' directive"
+msgstr "directiva «override»"
+
+msgid "automatic"
+msgstr "automática"
+
+msgid " (from '%s', line %lu)"
+msgstr " (de «%s», línea %lu)"
+
+msgid " (from '%s', line %lu):"
+msgstr " (de «%s», línea %lu):"
+
+msgid " (built-in):"
+msgstr " (incorporada):"
+
+msgid "#  recipe to execute"
+msgstr "#  receta que se ejecuta"
+
+msgid "\n# Make data base, printed on %s"
+msgstr "\n# Base de datos de Make, mostrada el %s"
+
+msgid "\n# Finished Make data base on %s"
+msgstr "\n# Fin de la base de datos de Make el %s"
+
+msgid "\n# Variables\n"
+msgstr "\n# Variables\n"
+
+msgid "\n# Pattern-specific Variable Values"
+msgstr "\n# Valores de variables propias de un patrón"
+
+msgid "\n# No pattern-specific variable values."
+msgstr "\n# Ningún valor de variables propias de un patrón."
+
+msgid "\n# %u pattern-specific variable values"
+msgstr "\n# %u valores de variables propias de un patrón"
+
+msgid "\n# Directories\n"
+msgstr "\n# Directorios\n"
+
+msgid "# No files, no impossibilities in %lu directories."
+msgstr "# Ningún archivo, ninguna imposibilidad en %lu directorios."
+
+msgid "# %u files, no impossibilities in %lu directories."
+msgstr "# %u archivos, ninguna imposibilidad en %lu directorios."
+
+msgid "\n# Implicit Rules"
+msgstr "\n# Reglas implícitas"
+
+msgid "\n# No implicit rules."
+msgstr "\n# Ninguna regla implícita."
+
+msgid "\n# %u implicit rules, %u (%.1f%%) terminal."
+msgstr "\n# %u reglas implícitas, %u (%.1f%%) terminales."
+
+msgid "\n# Files"
+msgstr "\n# Archivos"
+
+msgid "#  Builtin rule"
+msgstr "#  Regla incorporada"
+
+msgid "#  Implicit rule search has not been done."
+msgstr "#  No se ha buscado una regla implícita."
+
+msgid "#  Modification time never checked."
+msgstr "#  La hora de modificación nunca se comprobó."
+
+msgid "#  File has not been updated."
+msgstr "#  El archivo no se ha actualizado."
+
+msgid "# Not a target:"
+msgstr "# No es un objetivo:"
+
+msgid "#  Phony target (prerequisite of .PHONY)."
+msgstr "#  Objetivo ficticio (requisito de .PHONY)."
+
+msgid "#  Precious file (prerequisite of .PRECIOUS)."
+msgstr "#  Archivo valioso (requisito de .PRECIOUS)."
+
+msgid "#  Command line target."
+msgstr "#  Objetivo de la línea de órdenes."
+
+msgid "#  Implicit rule search has been done."
+msgstr "#  Se ha buscado una regla implícita."
+
+msgid "#  Implicit/static pattern stem: '%s'"
+msgstr "#  Raíz del patrón implícito o estático: «%s»"
+
+msgid "#  File is an intermediate prerequisite."
+msgstr "#  El archivo es un requisito intermedio."
+
+msgid "#  File is secondary (prerequisite of .SECONDARY)."
+msgstr "#  El archivo es secundario (requisito de .SECONDARY)."
+
+msgid "#  Also makes:"
+msgstr "#  Hace también:"
+
+msgid "#  File is very old."
+msgstr "#  El archivo es muy antiguo."
+
+msgid "#  Last modified %s"
+msgstr "#  Última modificación %s"
+
+msgid "#  File does not exist."
+msgstr "#  El archivo no existe."
+
+msgid "#  File has been updated."
+msgstr "#  El archivo se ha actualizado."
+
+msgid "#  Successfully updated."
+msgstr "#  Actualizado con éxito."
+
+msgid "#  Needs to be updated (-q is set)."
+msgstr "#  Hay que actualizarlo (-q está puesta)."
+
+msgid "#  Failed to be updated."
+msgstr "#  No se pudo actualizar."
+
+msgid "\n# VPATH Search Paths\n"
+msgstr "\n# Rutas de búsqueda VPATH\n"
+
+msgid "# No 'vpath' search paths."
+msgstr "# Ninguna ruta de búsqueda «vpath»."
+
+msgid "\n# %u 'vpath' search paths."
+msgstr "\n# %u rutas de búsqueda «vpath»."
+
+msgid "\n# No general ('VPATH' variable) search path."
+msgstr "\n# Ninguna ruta de búsqueda general (variable «VPATH»)."
+
+msgid "\n# General ('VPATH' variable) search path:\n# "
+msgstr "\n# Ruta de búsqueda general (variable «VPATH»):\n# "
+
+msgid "recipe commences before first target"
+msgstr "una receta empieza antes del primer objetivo"
+
+msgid "missing 'endif'"
+msgstr "falta «endif»"
+
+msgid "extraneous text after '%s' directive"
+msgstr "sobra texto después de la directiva «%s»"
+
+msgid "extraneous '%s'"
+msgstr "sobra «%s»"
+
+msgid "only one 'else' per conditional"
+msgstr "solo un «else» por condición"
+
+msgid "invalid syntax in conditional"
+msgstr "sintaxis no válida en la condición"
+
+msgid "The 'load' operation is not supported on this platform"
+msgstr "«load» no se admite en este sistema"
+
+msgid "missing 'endef', unterminated 'define'"
+msgstr "falta «endef», «define» sin terminar"
+
+msgid " (search path)"
+msgstr " (ruta de búsqueda)"
+
+msgid " (don't care)"
+msgstr " (no importa)"
+
+msgid " (no ~ expansion)"
+msgstr " (~ sin expandir)"
+
+msgid "makefiles include one another too deeply"
+msgstr "los makefiles se incluyen unos a otros con demasiada profundidad"
+
+msgid "missing rule before recipe"
+msgstr "falta una regla antes de la receta"
+
+msgid "missing separator (did you mean TAB instead of 8 spaces?)"
+msgstr "falta un separador (¿hacía falta un TABULADOR en vez de 8 espacios?)"
+
+msgid "missing separator"
+msgstr "falta un separador"
+
+msgid "missing target pattern"
+msgstr "falta el patrón de objetivo"
+
+msgid "multiple target patterns"
+msgstr "varios patrones de objetivo"
+
+msgid "target pattern contains no '%%'"
+msgstr "el patrón de objetivo no contiene «%%»"
+
+msgid "grouped targets must provide a recipe"
+msgstr "los objetivos agrupados necesitan una receta"
+
+msgid "mixed implicit and static pattern rules"
+msgstr "reglas implícitas y de patrón estático mezcladas"
+
+msgid "mixed implicit and normal rules"
+msgstr "reglas implícitas y normales mezcladas"
+
+msgid "*** mixed implicit and normal rules: deprecated syntax"
+msgstr "*** reglas implícitas y normales mezcladas: sintaxis obsoleta"
+
+msgid "prerequisites cannot be defined in recipes"
+msgstr "no se pueden definir requisitos en una receta"
+
+msgid "target '%s' doesn't match the target pattern"
+msgstr "el objetivo «%s» no coincide con el patrón de objetivo"
+
+msgid "target file '%s' has both : and :: entries"
+msgstr "el archivo objetivo «%s» tiene entradas con : y con ::"
+
+msgid "warning: overriding group membership for target '%s'"
+msgstr "aviso: se cambia el grupo del objetivo «%s»"
+
+msgid "target '%s' given more than once in the same rule"
+msgstr "objetivo «%s» dado varias veces en la misma regla"
+
+msgid "warning: overriding recipe for target '%s'"
+msgstr "aviso: se reemplaza la receta del objetivo «%s»"
+
+msgid "warning: ignoring old recipe for target '%s'"
+msgstr "aviso: se descarta la receta anterior del objetivo «%s»"
+
+msgid ".WAIT should not have prerequisites"
+msgstr ".WAIT no debería tener requisitos"
+
+msgid ".WAIT should not have commands"
+msgstr ".WAIT no debería tener órdenes"
+
+msgid "warning: ignoring prerequisites on suffix rule definition"
+msgstr "aviso: se descartan los requisitos de una regla de sufijo"
+
+msgid "Looking for an implicit rule for '%s'."
+msgstr "Se busca una regla implícita para «%s»."
+
+msgid "No implicit rule found for '%s'."
+msgstr "No se encontró una regla implícita para «%s»."
+
+msgid "Found implicit rule '%s' for '%s'."
+msgstr "Se encontró la regla implícita «%s» para «%s»."
+
+msgid "Searching for a compatibility rule for '%s'."
+msgstr "Se busca una regla de compatibilidad para «%s»."
+
+msgid "Avoiding implicit rule recursion for rule '%s'."
+msgstr "Se evita la recursión de la regla implícita «%s»."
+
+msgid "Trying harder."
+msgstr "Se intenta con más empeño."
+
+msgid "Trying pattern rule '%s' with stem '%s'."
+msgstr "Se prueba la regla de patrón «%s» con la raíz «%s»."
+
+msgid "Rejecting rule '%s' due to impossible implicit prerequisite '%s'."
+msgstr "Se rechaza la regla «%s» por el requisito implícito imposible «%s»."
+
+msgid "Trying implicit prerequisite '%s'."
+msgstr "Se prueba el requisito implícito «%s»."
+
+msgid "'%s' ought to exist."
+msgstr "«%s» debería existir."
+
+msgid "Found '%s'."
+msgstr "Se encontró «%s»."
+
+msgid "Using compatibility rule '%s' due to '%s'."
+msgstr "Se usa la regla de compatibilidad «%s» por «%s»."
+
+msgid "Prerequisite '%s' of rule '%s' does not qualify as ought to exist."
+msgstr "El requisito «%s» de la regla «%s» no es de los que deberían existir."
+
+msgid "Not found '%s'."
+msgstr "No se encontró «%s»."
+
+msgid "Looking for a rule with explicit file '%s'."
+msgstr "Se busca una regla con el archivo explícito «%s»."
+
+msgid "Looking for a rule with intermediate file '%s'."
+msgstr "Se busca una regla con el archivo intermedio «%s»."
+
+msgid "Rejecting rule '%s' due to impossible prerequisite '%s'."
+msgstr "Se rechaza la regla «%s» por el requisito imposible «%s»."
+
+msgid "cannot open jobserver %s: %s"
+msgstr "no se puede abrir el servidor de trabajos %s: %s"
+
+msgid "invalid --jobserver-auth string '%s'"
+msgstr "cadena «%s» no válida para --jobserver-auth"
+
+msgid "Updating goal targets...."
+msgstr "Se actualizan las metas...."
+
+msgid "*** Target '%s' is not finished, and nothing is left to wait for.  Stop."
+msgstr "*** El objetivo «%s» no está terminado, y no queda nada que esperar.  Alto."
+
+msgid "Nothing to be done for '%s'."
+msgstr "No hay nada que hacer para «%s»."
+
+msgid "'%s' is up to date."
+msgstr "«%s» está al día."
+
+msgid "Target '%s' not remade because of errors."
+msgstr "El objetivo «%s» no se rehace por los errores."
+
+msgid "Updating makefiles...."
+msgstr "Se actualizan los makefiles...."
+
+msgid "Failed to remake makefile '%s'."
+msgstr "No se pudo rehacer el makefile «%s»."
+
+msgid "Considering target file '%s'."
+msgstr "Se examina el archivo objetivo «%s»."
+
+msgid "File '%s' does not exist."
+msgstr "El archivo «%s» no existe."
+
+msgid "Pruning file '%s'."
+msgstr "Se descarta el archivo «%s»."
+
+msgid "Using default recipe for '%s'."
+msgstr "Se usa la receta predeterminada para «%s»."
+
+msgid "Circular %s <- %s dependency dropped."
+msgstr "Se quita la dependencia circular %s <- %s."
+
+msgid "The prerequisites of '%s' are being made."
+msgstr "Se están haciendo los requisitos de «%s»."
+
+msgid "*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp"
+msgstr "*** Aviso: el archivo .LOW_RESOLUTION_TIME «%s» tiene una hora de alta resolución"
+
+msgid "Finished prerequisites of target file '%s'."
+msgstr "Terminados los requisitos del archivo objetivo «%s»."
+
+msgid "No recipe for '%s' and no prerequisites actually changed."
+msgstr "No hay receta para «%s» y ningún requisito cambió de verdad."
+
+msgid "No need to remake target '%s'"
+msgstr "No hace falta rehacer el objetivo «%s»"
+
+msgid "Prerequisite '%s' is order-only for target '%s'."
+msgstr "El requisito «%s» es solo de orden para el objetivo «%s»."
+
+msgid "Prerequisite '%s' is newer than target '%s'."
+msgstr "El requisito «%s» es más reciente que el objetivo «%s»."
+
+msgid "Prerequisite '%s' of target '%s' does not exist."
+msgstr "El requisito «%s» del objetivo «%s» no existe."
+
+msgid "Prerequisite '%s' is older than target '%s'."
+msgstr "El requisito «%s» es más antiguo que el objetivo «%s»."
+
+msgid "Giving up on target file '%s'."
+msgstr "Se abandona el archivo objetivo «%s»."
+
+msgid "Target '%s' is double-colon and has no prerequisites."
+msgstr "El objetivo «%s» es de dos puntos dobles y no tiene requisitos."
+
+msgid "Must remake target '%s'."
+msgstr "Hay que rehacer el objetivo «%s»."
+
+msgid "%sNo rule to make target '%s', needed by '%s'%s"
+msgstr "%sNo hay ninguna regla para hacer el objetivo «%s», que necesita «%s»%s"
+
+msgid "%sNo rule to make target '%s'%s"
+msgstr "%sNo hay ninguna regla para hacer el objetivo «%s»%s"
+
+msgid "Successfully remade target file '%s'."
+msgstr "El archivo objetivo «%s» se rehízo con éxito."
+
+msgid "Failed to remake target file '%s'."
+msgstr "No se pudo rehacer el archivo objetivo «%s»."
+
+msgid "warning: pattern recipe did not update peer target '%s'."
+msgstr "aviso: la receta de patrón no actualizó el objetivo hermano «%s»."
+
+msgid "Warning: File '%s' has modification time %s s in the future"
+msgstr "Aviso: la hora de modificación del archivo «%s» está %s s en el futuro"
+
+msgid "Removing intermediate files..."
+msgstr "Se borran los archivos intermedios..."

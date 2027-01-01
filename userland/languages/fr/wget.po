@@ -1,0 +1,1350 @@
+# French messages of Wonderland: wget.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "Password for user %s: "
+msgstr "Mot de passe de l'utilisateur %s : "
+
+msgid "Password: "
+msgstr "Mot de passe : "
+
+msgid "Username for '%s%s': "
+msgstr "Nom d'utilisateur pour « %s%s » : "
+
+msgid "Password for '%s%s@%s': "
+msgstr "Mot de passe pour « %s%s@%s » : "
+
+msgid "Error spawning %s: %d"
+msgstr "Erreur au lancement de %s : %d"
+
+msgid "Error reading response from command \"%s %s\": %s"
+msgstr "Erreur de lecture de la réponse de la commande \"%s %s\" : %s"
+
+msgid "Converting links in %s... "
+msgstr "Conversion des liens dans %s... "
+
+msgid "nothing to do.\n"
+msgstr "rien à faire.\n"
+
+msgid "Error in server response. Closing.\n"
+msgstr "Erreur dans la réponse du serveur. Fermeture.\n"
+
+msgid "Server does not like implicit FTPS connections.\n"
+msgstr "Le serveur n'accepte pas les connexions FTPS implicites.\n"
+
+msgid "Logging in as %s ... "
+msgstr "Connexion en tant que %s ... "
+
+msgid "The server refuses login.\n"
+msgstr "Le serveur refuse la connexion.\n"
+
+msgid "Login incorrect.\n"
+msgstr "Identification incorrecte.\n"
+
+msgid "Logged in!\n"
+msgstr "Identifié !\n"
+
+msgid "done.    "
+msgstr "fait.    "
+
+msgid "done.\n"
+msgstr "fait.\n"
+
+msgid "Unknown type `%c', closing control connection.\n"
+msgstr "Type « %c » inconnu, fermeture de la connexion de contrôle.\n"
+
+msgid "done.  "
+msgstr "fait.  "
+
+msgid "Resuming SSL session in data connection.\n"
+msgstr "Reprise de la session SSL pour la connexion de données.\n"
+
+msgid "Server does not support AUTH TLS. Falling back to FTP.\n"
+msgstr "Le serveur n'a pas AUTH TLS. Retour à FTP.\n"
+
+msgid "Server does not support AUTH TLS.\n"
+msgstr "Le serveur n'a pas AUTH TLS.\n"
+
+msgid " done.\n"
+msgstr " fait.\n"
+
+msgid "Server did not accept the 'PBSZ 0' command.\n"
+msgstr "Le serveur n'a pas accepté la commande « PBSZ 0 ».\n"
+
+msgid "Server did not accept the 'PROT %c' command.\n"
+msgstr "Le serveur n'a pas accepté la commande « PROT %c ».\n"
+
+msgid "Error in server response, closing control connection.\n"
+msgstr "Erreur dans la réponse du serveur, fermeture de la connexion de contrôle.\n"
+
+msgid "Control connection closed.\n"
+msgstr "Connexion de contrôle fermée.\n"
+
+msgid "%s: invalid FTP operand\n"
+msgstr "%s : opérande FTP incorrect\n"
+
+msgid "Write failed, closing control connection.\n"
+msgstr "Échec de l'écriture, fermeture de la connexion de contrôle.\n"
+
+msgid "==> CWD not required.\n"
+msgstr "==> CWD pas nécessaire.\n"
+
+msgid "==> CWD not needed.\n"
+msgstr "==> CWD inutile.\n"
+
+msgid "No such directory %s.\n\n"
+msgstr "Répertoire %s introuvable.\n\n"
+
+msgid "Invalid PORT.\n"
+msgstr "PORT incorrect.\n"
+
+msgid "Cannot initiate %s transfer.\n"
+msgstr "Impossible de commencer le transfert %s.\n"
+
+msgid "Cannot parse %s response.\n"
+msgstr "Réponse à %s incompréhensible.\n"
+
+msgid "couldn't connect to %s port %d: %s\n"
+msgstr "pas de connexion à %s, port %d : %s\n"
+
+msgid "(try:%2d)"
+msgstr "(essai :%2d)"
+
+msgid "The TLS connection was non-properly terminated."
+msgstr "La connexion TLS ne s'est pas terminée correctement."
+
+msgid "%s (%s) - Data connection: %s; "
+msgstr "%s (%s) - Connexion de données : %s ; "
+
+msgid "Data transfer aborted.\n"
+msgstr "Transfert de données interrompu.\n"
+
+msgid "Removed %s.\n"
+msgstr "%s supprimé.\n"
+
+msgid "%s: the listing is too long\n"
+msgstr "%s : le listage est trop long\n"
+
+msgid "Unsupported listing type, trying Unix listing parser.\n"
+msgstr "Type de listage inconnu, essai avec l'analyse pour Unix.\n"
+
+msgid "No such file or directory %s.\n\n"
+msgstr "Fichier ou répertoire %s introuvable.\n\n"
+
+msgid "%s (%s) - written to stdout [%s]\n\n"
+msgstr "%s (%s) - écrit sur la sortie standard [%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s]\n\n"
+msgstr "%s (%s) - %s enregistré [%s]\n\n"
+
+msgid "Wrote HTML-ized index to %s [%s].\n"
+msgstr "Index HTML écrit dans %s [%s].\n"
+
+msgid "%s: the server lists files in an unknown form\n"
+msgstr "%s : le serveur liste les fichiers sous une forme inconnue\n"
+
+msgid "No matches on pattern %s.\n"
+msgstr "Rien ne correspond au motif %s.\n"
+
+msgid "Skipping directory %s.\n"
+msgstr "Répertoire %s omis.\n"
+
+msgid "%s: unknown/unsupported file type.\n"
+msgstr "%s : type de fichier inconnu ou non pris en charge.\n"
+
+msgid "Not descending to %s as it is excluded/not-included.\n"
+msgstr "Pas de descente dans %s, qui est exclu ou non inclus.\n"
+
+msgid "Rejecting %s (Invalid Entry).\n"
+msgstr "%s rejeté (entrée incorrecte).\n"
+
+msgid "Rejecting %s.\n"
+msgstr "%s rejeté.\n"
+
+msgid "%s is excluded/not-included through regex.\n"
+msgstr "%s est exclu ou non inclus par l'expression régulière.\n"
+
+msgid "File %s already there; not retrieving.\n"
+msgstr "Fichier %s déjà là ; non récupéré.\n"
+
+msgid "Remote file no newer than local file %s -- not retrieving.\n"
+msgstr "Le fichier distant n'est pas plus récent que le fichier local %s -- non récupéré.\n"
+
+msgid "Remote file is newer than local file %s -- retrieving.\n\n"
+msgstr "Le fichier distant est plus récent que le fichier local %s -- récupération.\n\n"
+
+msgid "The sizes do not match (local %s) -- retrieving.\n\n"
+msgstr "Les tailles diffèrent (local %s) -- récupération.\n\n"
+
+msgid "Failed to set permissions for %s.\n"
+msgstr "Impossible de fixer les droits de %s.\n"
+
+msgid "Removing %s.\n"
+msgstr "Suppression de %s.\n"
+
+msgid "No such file %s.\n\n"
+msgstr "Fichier %s introuvable.\n\n"
+
+msgid "done.\n\n"
+msgstr "fait.\n\n"
+
+msgid "No such file %s.\n"
+msgstr "Fichier %s introuvable.\n"
+
+msgid "File %s exists.\n"
+msgstr "Le fichier %s existe.\n"
+
+msgid "File has already been retrieved.\n"
+msgstr "Le fichier a déjà été récupéré.\n"
+
+msgid "done.    \n"
+msgstr "fait.    \n"
+
+msgid "\nREST failed, starting from scratch.\n\n"
+msgstr "\nÉchec de REST, reprise depuis le début.\n\n"
+
+msgid ", %s remaining"
+msgstr ", %s restants"
+
+msgid " (unauthoritative)\n"
+msgstr " (sans garantie)\n"
+
+msgid "Length: "
+msgstr "Longueur : "
+
+msgid "Will not apply HSTS. The HSTS database must be a regular and non-world-writable file.\nERROR: could not open HSTS store at '%s'. HSTS will be disabled.\n"
+msgstr "HSTS ne sera pas appliqué. La base HSTS doit être un fichier ordinaire que tous ne peuvent pas modifier.\nERREUR : impossible d'ouvrir la base HSTS « %s ». HSTS est désactivé.\n"
+
+msgid "Cannot write to %s (%s).\n"
+msgstr "Impossible d'écrire dans %s (%s).\n"
+
+msgid "Giving up.\n\n"
+msgstr "Abandon.\n\n"
+
+msgid "Retrying.\n\n"
+msgstr "Nouvel essai.\n\n"
+
+msgid "nofollow attribute found in %s. Will not follow any links on this page\n"
+msgstr "attribut nofollow trouvé dans %s. Aucun lien de cette page ne sera suivi\n"
+
+msgid "Loading robots.txt; please ignore errors.\n"
+msgstr "Chargement de robots.txt ; ignorer les erreurs.\n"
+
+msgid "Removing %s since it should be rejected.\n"
+msgstr "Suppression de %s, qui doit être rejeté.\n"
+
+msgid "%s: Cannot resolve incomplete link %s.\n"
+msgstr "%s : Impossible de résoudre le lien incomplet %s.\n"
+
+msgid "%s: Invalid URL %s: %s\n"
+msgstr "%s : URL %s incorrecte : %s\n"
+
+msgid "No URLs found in %s.\n"
+msgstr "Aucune URL trouvée dans %s.\n"
+
+msgid "-k or -r can be used together with -O only if outputting to a regular file."
+msgstr "-k ou -r ne vont avec -O que si la sortie est un fichier ordinaire."
+
+msgid "Cannot open cookies file %s: %s\n"
+msgstr "Impossible d'ouvrir le fichier de cookies %s : %s\n"
+
+msgid "Error closing %s: %s\n"
+msgstr "Erreur de fermeture de %s : %s\n"
+
+msgid "Converted links in %d files in %s seconds.\n"
+msgstr "Liens convertis dans %d fichiers en %s secondes.\n"
+
+msgid "Found no broken links.\n\n"
+msgstr "Aucun lien mort trouvé.\n\n"
+
+msgid "Found %d broken link.\n\n"
+msgid_plural "Found %d broken links.\n\n"
+msgstr[0] "%d lien mort trouvé.\n\n"
+msgstr[1] "%d liens morts trouvés.\n\n"
+
+msgid "FINISHED --%s--\nTotal wall clock time: %s\nDownloaded: %d files, %s in %s (%s)\n"
+msgstr "TERMINÉ --%s--\nTemps réel total : %s\nRécupéré : %d fichiers, %s en %s (%s)\n"
+
+msgid "Download quota of %s EXCEEDED!\n"
+msgstr "Quota de téléchargement de %s DÉPASSÉ !\n"
+
+msgid "Continuing in background, pid %d.\n"
+msgstr "Suite en arrière-plan, PID %d.\n"
+
+msgid "Output will be written to %s.\n"
+msgstr "La sortie sera écrite dans %s.\n"
+
+msgid "Skipping key with wrong size (%d/32): %s\n"
+msgstr "Clé de taille incorrecte (%d/32) omise : %s\n"
+
+msgid "ERROR: Cannot open directory %s.\n"
+msgstr "ERREUR : Impossible d'ouvrir le répertoire %s.\n"
+
+msgid "Loaded CA certificate '%s'\n"
+msgstr "Certificat d'autorité « %s » chargé\n"
+
+msgid "ERROR: Failed to open cert %s: (%d).\n"
+msgstr "ERREUR : Impossible d'ouvrir le certificat %s : (%d).\n"
+
+msgid "cannot use the certificate in %s"
+msgstr "le certificat de %s est inutilisable"
+
+msgid "cannot use the private key in %s"
+msgstr "la clé privée de %s est inutilisable"
+
+msgid "the private key in %s has a password"
+msgstr "la clé privée de %s a un mot de passe"
+
+msgid "the private key belongs to another certificate"
+msgstr "la clé privée appartient à un autre certificat"
+
+msgid "ERROR: Failed to load CRL file '%s': (%d)\nDisabling SSL due to encountered errors.\n"
+msgstr "ERREUR : Impossible de charger la liste de révocation « %s » : (%d)\nSSL est désactivé à cause des erreurs.\n"
+
+msgid "Loaded CRL file '%s'\n"
+msgstr "Liste de révocation « %s » chargée\n"
+
+msgid "Unable to establish SSL connection.\n"
+msgstr "Impossible d'établir une connexion SSL.\n"
+
+msgid "No or insufficient priorities were set."
+msgstr "Aucune priorité fixée, ou elles sont insuffisantes."
+
+msgid "GnuTLS: %s"
+msgstr "GnuTLS : %s"
+
+msgid "--ciphers wants a check that is not supported"
+msgstr "--ciphers demande une vérification qui n'est pas prise en charge"
+
+msgid "The request is invalid."
+msgstr "La demande est incorrecte."
+
+msgid "An algorithm that is not enabled was negotiated."
+msgstr "Un algorithme non activé a été négocié."
+
+msgid "One of the involved algorithms has insufficient security level."
+msgstr "L'un des algorithmes n'est pas assez sûr."
+
+msgid "GnuTLS: A TLS fatal alert has been received.\n"
+msgstr "GnuTLS : Une alerte TLS fatale est arrivée.\n"
+
+msgid "received alert [%d]: %s"
+msgstr "alerte [%d] reçue : %s"
+
+msgid "A packet with illegal or unsupported version was received."
+msgstr "Un paquet de version interdite ou non prise en charge est arrivé."
+
+msgid "An unexpected TLS packet was received."
+msgstr "Un paquet TLS inattendu est arrivé."
+
+msgid "The public key does not match pinned public key!\n"
+msgstr "La clé publique n'est pas celle qui est fixée !\n"
+
+msgid "WARNING"
+msgstr "ATTENTION"
+
+msgid "ERROR"
+msgstr "ERREUR"
+
+msgid "%s: The certificate of %s is not trusted.\n"
+msgstr "%s : Le certificat de %s n'est pas de confiance.\n"
+
+msgid "%s: The certificate of %s has been revoked.\n"
+msgstr "%s : Le certificat de %s a été révoqué.\n"
+
+msgid "%s: The certificate of %s doesn't have a known issuer.\n"
+msgstr "%s : L'émetteur du certificat de %s est inconnu.\n"
+
+msgid "%s: The certificate of %s is not yet activated.\n"
+msgstr "%s : Le certificat de %s n'est pas encore valable.\n"
+
+msgid "The certificate has not yet been activated\n"
+msgstr "Le certificat n'est pas encore valable\n"
+
+msgid "%s: The certificate of %s has expired.\n"
+msgstr "%s : Le certificat de %s a expiré.\n"
+
+msgid "The certificate has expired\n"
+msgstr "Le certificat a expiré\n"
+
+msgid "The certificate's owner does not match hostname %s\n"
+msgstr "Le titulaire du certificat ne correspond pas à l'hôte %s\n"
+
+msgid "Close notify"
+msgstr "Annonce de fermeture"
+
+msgid "Unexpected message"
+msgstr "Message inattendu"
+
+msgid "Bad record MAC"
+msgstr "MAC d'enregistrement incorrect"
+
+msgid "Decryption failed"
+msgstr "Échec du déchiffrement"
+
+msgid "Record overflow"
+msgstr "Enregistrement trop long"
+
+msgid "Decompression failed"
+msgstr "Échec de la décompression"
+
+msgid "Handshake failed"
+msgstr "Échec de la négociation"
+
+msgid "No certificate (SSL 3.0)"
+msgstr "Pas de certificat (SSL 3.0)"
+
+msgid "Certificate is bad"
+msgstr "Le certificat est mauvais"
+
+msgid "Certificate is not supported"
+msgstr "Le certificat n'est pas pris en charge"
+
+msgid "Certificate was revoked"
+msgstr "Le certificat a été révoqué"
+
+msgid "Certificate is expired"
+msgstr "Le certificat a expiré"
+
+msgid "Unknown certificate"
+msgstr "Certificat inconnu"
+
+msgid "Illegal parameter"
+msgstr "Paramètre interdit"
+
+msgid "CA is unknown"
+msgstr "L'autorité est inconnue"
+
+msgid "Access was denied"
+msgstr "Accès refusé"
+
+msgid "Decode error"
+msgstr "Erreur de décodage"
+
+msgid "Decrypt error"
+msgstr "Erreur de déchiffrement"
+
+msgid "Export restriction"
+msgstr "Restriction d'exportation"
+
+msgid "Error in protocol version"
+msgstr "Erreur de version du protocole"
+
+msgid "Insufficient security"
+msgstr "Sécurité insuffisante"
+
+msgid "Internal error"
+msgstr "Erreur interne"
+
+msgid "Inappropriate fallback"
+msgstr "Repli inapproprié"
+
+msgid "User canceled"
+msgstr "Annulé par l'utilisateur"
+
+msgid "No renegotiation is allowed"
+msgstr "Aucune renégociation permise"
+
+msgid "An extension was expected but was not seen"
+msgstr "Une extension attendue manque"
+
+msgid "An unsupported extension was sent"
+msgstr "Une extension non prise en charge a été envoyée"
+
+msgid "Could not retrieve the specified certificate"
+msgstr "Impossible d'obtenir le certificat indiqué"
+
+msgid "The server name sent was not recognized"
+msgstr "Le nom de serveur envoyé est inconnu"
+
+msgid "The SRP/PSK username is missing or not known"
+msgstr "Le nom d'utilisateur SRP/PSK manque ou est inconnu"
+
+msgid "Certificate is required"
+msgstr "Certificat nécessaire"
+
+msgid "No supported application protocol could be negotiated"
+msgstr "Aucun protocole d'application commun"
+
+msgid "(unknown)"
+msgstr "(inconnu)"
+
+msgid "Resolving %s... "
+msgstr "Résolution de %s... "
+
+msgid "failed: %s.\n"
+msgstr "échec : %s.\n"
+
+msgid "%s: unable to resolve host address %s\n"
+msgstr "%s : impossible de résoudre l'adresse de l'hôte %s\n"
+
+msgid "No IPv4/IPv6 addresses for host"
+msgstr "Aucune adresse IPv4/IPv6 pour l'hôte"
+
+msgid "%s: unable to resolve bind address %s\n"
+msgstr "%s : impossible de résoudre l'adresse locale %s\n"
+
+msgid "Connecting to %s:%d... "
+msgstr "Connexion à %s:%d... "
+
+msgid "Connecting to %s|%s|:%d... "
+msgstr "Connexion à %s|%s|:%d... "
+
+msgid "connected.\n"
+msgstr "connecté.\n"
+
+msgid "no answer yet.\n"
+msgstr "pas encore de réponse.\n"
+
+msgid "Error parsing proxy URL %s: %s.\n"
+msgstr "URL de mandataire %s incompréhensible : %s.\n"
+
+msgid "Error in proxy URL %s: Must be HTTP.\n"
+msgstr "Erreur dans l'URL de mandataire %s : ce doit être HTTP.\n"
+
+msgid "Reusing existing connection to %s:%d.\n"
+msgstr "Réutilisation de la connexion existante à %s:%d.\n"
+
+msgid "Proxy tunneling failed: %s"
+msgstr "Échec du tunnel par le mandataire : %s"
+
+msgid "Failed writing HTTP request: %s.\n"
+msgstr "Impossible d'écrire la requête HTTP : %s.\n"
+
+msgid "%s request sent, awaiting response... "
+msgstr "Requête %s envoyée, attente de la réponse... "
+
+msgid "No data received.\n"
+msgstr "Aucune donnée reçue.\n"
+
+msgid "Read error (%s) in headers.\n"
+msgstr "Erreur de lecture (%s) dans les en-têtes.\n"
+
+msgid "Malformed header.\n"
+msgstr "En-tête mal formé.\n"
+
+msgid "%s ERROR %d: %s.\n"
+msgstr "%s ERREUR %d : %s.\n"
+
+msgid "Malformed status line"
+msgstr "Ligne d'état mal formée"
+
+msgid "%s received.\n"
+msgstr "%s reçu.\n"
+
+msgid "%s, so the log stays here.\n"
+msgstr "%s, le journal reste donc ici.\n"
+
+msgid "Redirecting output to %s.\n"
+msgstr "La sortie va maintenant dans %s.\n"
+
+msgid "Warning: wildcards not supported in HTTP.\n"
+msgstr "Attention : les jokers ne sont pas pris en charge en HTTP.\n"
+
+msgid "The destination name is too long (%d), reducing to %d\n"
+msgstr "Le nom de destination est trop long (%d), il est réduit à %d\n"
+
+msgid "%s: %s:%d: unknown token \"%s\"\n"
+msgstr "%s : %s:%d : mot \"%s\" inconnu\n"
+
+msgid "Usage: %s [OPTION]... [URL]...\n"
+msgstr "Utilisation : %s [OPTION]... [URL]...\n"
+
+msgid "Try `%s --help' for more options.\n"
+msgstr "« %s --help » donne d'autres options.\n"
+
+msgid "%s: %s: Invalid boolean %s; use `on' or `off'.\n"
+msgstr "%s : %s : Booléen %s incorrect ; indiquer « on » ou « off ».\n"
+
+msgid "%s: %s: Negative time period %s\n"
+msgstr "%s : %s : Durée %s négative\n"
+
+msgid "%s: %s: Invalid time period %s\n"
+msgstr "%s : %s : Durée %s incorrecte\n"
+
+msgid "%s: %s: Invalid byte value %s\n"
+msgstr "%s : %s : Nombre d'octets %s incorrect\n"
+
+msgid "%s: %s: Invalid number %s.\n"
+msgstr "%s : %s : Nombre %s incorrect.\n"
+
+msgid "%s: %s: Invalid value %s.\n"
+msgstr "%s : %s : Valeur %s incorrecte.\n"
+
+msgid "%s: %s: Invalid encoding %s.\n"
+msgstr "%s : %s : Codage %s incorrect.\n"
+
+msgid "%s: %s: Invalid %s; use `on', `off' or `quiet'.\n"
+msgstr "%s : %s : %s incorrect ; indiquer « on », « off » ou « quiet ».\n"
+
+msgid "%s: %s: Invalid header %s.\n"
+msgstr "%s : %s : En-tête %s incorrect.\n"
+
+msgid "Invalid dot style specification %s; leaving unchanged."
+msgstr "Style de points %s incorrect ; il reste inchangé."
+
+msgid "%s: %s: Invalid progress type %s.\n"
+msgstr "%s : %s : Type de progression %s incorrect.\n"
+
+msgid "%s: %s: Invalid restriction %s,\n    use [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+msgstr "%s : %s : Restriction %s incorrecte,\n    indiquer [unix|vms|windows],[lowercase|uppercase],[nocontrol],[ascii].\n"
+
+msgid "%s: %s: Invalid WARC header %s.\n"
+msgstr "%s : %s : En-tête WARC %s incorrect.\n"
+
+msgid "%s: Syntax error in %s at line %d.\n"
+msgstr "%s : Erreur de syntaxe dans %s, ligne %d.\n"
+
+msgid "%s: Unknown command %s in %s at line %d.\n"
+msgstr "%s : Commande %s inconnue dans %s, ligne %d.\n"
+
+msgid "%s: Error in %s at line %d.\n"
+msgstr "%s : Erreur dans %s, ligne %d.\n"
+
+msgid "Exiting due to error in %s\n"
+msgstr "Fin à cause d'une erreur dans %s\n"
+
+msgid "%s: WGETRC points to %s, which couldn't be accessed because of error: %s.\n"
+msgstr "%s : WGETRC indique %s, qui est inaccessible à cause de l'erreur : %s.\n"
+
+msgid "Can't be verbose and quiet at the same time.\n"
+msgstr "Impossible d'être à la fois bavard et silencieux.\n"
+
+msgid "Cannot specify both -k or --convert-file-only and -O if multiple URLs are given, or in combination\nwith -p or -r. See the manual for details.\n\n"
+msgstr "-k ou --convert-file-only ne vont pas avec -O si plusieurs URL sont données, ni en combinaison\navec -p ou -r. Voir le manuel.\n\n"
+
+msgid "You cannot specify both --post-data and --post-file.\n"
+msgstr "--post-data et --post-file ne vont pas ensemble.\n"
+
+msgid "You cannot use --post-data or --post-file along with --method. --method expects data through --body-data and --body-file options\n"
+msgstr "--post-data et --post-file ne vont pas avec --method. --method attend des données par --body-data ou --body-file\n"
+
+msgid "You must specify a method through --method=HTTPMethod to use with --body-data or --body-file.\n"
+msgstr "Pour --body-data ou --body-file, il faut indiquer une méthode par --method=MéthodeHTTP.\n"
+
+msgid "You cannot specify both --body-data and --body-file.\n"
+msgstr "--body-data et --body-file ne vont pas ensemble.\n"
+
+msgid "BODY data file %s missing: %s\n"
+msgstr "Fichier BODY %s manquant : %s\n"
+
+msgid "%s: illegal option -- `-n%c'\n"
+msgstr "%s : option interdite -- « -n%c »\n"
+
+msgid "use-askpass requires a string or either environment variable WGET_ASKPASS or SSH_ASKPASS to be set.\n"
+msgstr "use-askpass exige une valeur, ou la variable d'environnement WGET_ASKPASS ou SSH_ASKPASS.\n"
+
+msgid "%s: missing URL\n"
+msgstr "%s : URL manquante\n"
+
+msgid "Both --no-clobber and --convert-links were specified, only --convert-links will be used."
+msgstr "--no-clobber et --convert-links indiqués, seul --convert-links compte."
+
+msgid "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
+msgstr "--no-clobber et --convert-file-only indiqués, seul --convert-file-only compte."
+
+msgid "Can't timestamp and not clobber old files at the same time.\n"
+msgstr "Impossible de comparer les dates et de garder les anciens fichiers à la fois.\n"
+
+msgid "Cannot specify both --inet4-only and --inet6-only.\n"
+msgstr "--inet4-only et --inet6-only ne vont pas ensemble.\n"
+
+msgid "WARC output does not work with --no-clobber, --no-clobber will be disabled."
+msgstr "La sortie WARC ne va pas avec --no-clobber, --no-clobber est désactivé."
+
+msgid "WARC output does not work with timestamping, timestamping will be disabled."
+msgstr "La sortie WARC ne va pas avec la comparaison des dates, qui est désactivée."
+
+msgid "WARC output does not work with --spider.\n"
+msgstr "La sortie WARC ne va pas avec --spider.\n"
+
+msgid "WARC output does not work with --continue or --start-pos, they will be disabled."
+msgstr "La sortie WARC ne va pas avec --continue ou --start-pos, qui sont désactivés."
+
+msgid "Cannot specify both --ask-password and --password.\n"
+msgstr "--ask-password et --password ne vont pas ensemble.\n"
+
+msgid "WARNING: No username set with --ask-password. This is usually not what you want."
+msgstr "ATTENTION : --ask-password sans nom d'utilisateur. Ce n'est sans doute pas voulu."
+
+msgid "%s: Invalid --execute command %s\n"
+msgstr "%s : Commande --execute %s incorrecte\n"
+
+msgid "WARNING: combining -O with -r or -p will mean that all downloaded content\nwill be placed in the single file you specified.\n\n"
+msgstr "ATTENTION : -O avec -r ou -p met tout ce qui est récupéré\ndans le seul fichier indiqué.\n\n"
+
+msgid "WARNING: timestamping does nothing in combination with -O. See the manual\nfor details.\n\n"
+msgstr "ATTENTION : la comparaison des dates ne fait rien avec -O. Voir le manuel\npour plus de détails.\n\n"
+
+msgid "Invalid regular expression %s, %s\n"
+msgstr "Expression régulière %s incorrecte, %s\n"
+
+msgid "Specifying both --start-pos and --continue is not recommended; --continue will be disabled.\n"
+msgstr "--start-pos avec --continue est déconseillé ; --continue est désactivé.\n"
+
+msgid "Retrieve files over HTTP, HTTPS, FTP, or FTPS."
+msgstr "Récupérer des fichiers par HTTP, HTTPS, FTP ou FTPS."
+
+msgid "Starting and messages:"
+msgstr "Départ et messages :"
+
+msgid "go on without the terminal"
+msgstr "continuer sans le terminal"
+
+msgid "take LINE as one of a settings file"
+msgstr "prendre LIGNE comme une ligne d'un fichier de réglages"
+
+msgid "read FILE in place of ~/.wgetrc"
+msgstr "lire FICHIER à la place de ~/.wgetrc"
+
+msgid "read no settings file"
+msgstr "ne lire aucun fichier de réglages"
+
+msgid "write messages to FILE"
+msgstr "écrire les messages dans FICHIER"
+
+msgid "add them to the end of FILE"
+msgstr "les ajouter à la fin de FICHIER"
+
+msgid "also write requests, replies, and decisions"
+msgstr "écrire aussi les requêtes, les réponses et les décisions"
+
+msgid "silence progress and diagnostics"
+msgstr "taire la progression et les messages"
+
+msgid "write all messages, as without -q and -nv"
+msgstr "écrire tous les messages, comme sans -q et -nv"
+
+msgid "print one line for each file"
+msgstr "afficher une ligne par fichier"
+
+msgid "show dots or a bar (dot:mega, bar:force)"
+msgstr "montrer des points ou une barre (dot:mega, bar:force)"
+
+msgid "show the progress even with -q or -nv"
+msgstr "montrer la progression même avec -q ou -nv"
+
+msgid "give speeds in bits"
+msgstr "donner les vitesses en bits"
+
+msgid "read one URL per line (- for stdin)"
+msgstr "lire une URL par ligne (- est l'entrée standard)"
+
+msgid "read the input file as HTML"
+msgstr "lire le fichier d'entrée comme du HTML"
+
+msgid "start the links of the input file from URL"
+msgstr "prendre les liens du fichier d'entrée à partir de URL"
+
+msgid "print the version, or this text"
+msgstr "afficher la version, ou ce texte"
+
+msgid "Files:"
+msgstr "Fichiers :"
+
+msgid "combine downloads in FILE (- for stdout)"
+msgstr "réunir ce qui est récupéré dans FICHIER (- est la sortie standard)"
+
+msgid "save files below DIR"
+msgstr "enregistrer les fichiers sous RÉP"
+
+msgid "resume a partial file"
+msgstr "reprendre un fichier incomplet"
+
+msgid "leave out the first SIZE bytes"
+msgstr "omettre les TAILLE premiers octets"
+
+msgid "skip files that exist"
+msgstr "sauter les fichiers qui existent"
+
+msgid "rotate N copies of a file that exists"
+msgstr "garder N copies d'un fichier qui existe"
+
+msgid "remove a file before writing it again"
+msgstr "supprimer un fichier avant de le réécrire"
+
+msgid "skip unchanged files"
+msgstr "sauter les fichiers inchangés"
+
+msgid "compare times by a request of their own"
+msgstr "comparer les dates par une requête à part"
+
+msgid "leave new files with the current time"
+msgstr "laisser aux nouveaux fichiers la date du moment"
+
+msgid "make no directories"
+msgstr "ne créer aucun répertoire"
+
+msgid "make them without -r too"
+msgstr "en créer même sans -r"
+
+msgid "make none for the host"
+msgstr "n'en créer aucun pour l'hôte"
+
+msgid "leave out the first N of the others"
+msgstr "omettre les N premiers des autres"
+
+msgid "start them with the name of the protocol"
+msgstr "les faire commencer par le nom du protocole"
+
+msgid "call the page of a directory NAME"
+msgstr "appeler NOM la page d'un répertoire"
+
+msgid "end names of pages in .html or .css"
+msgstr "finir les noms de pages par .html ou .css"
+
+msgid "limit names to unix, vms, windows, ascii, lowercase, uppercase, or nocontrol"
+msgstr "limiter les noms à unix, vms, windows, ascii, lowercase, uppercase ou nocontrol"
+
+msgid "take the file name that the server gives"
+msgstr "prendre le nom de fichier que donne le serveur"
+
+msgid "take the file name that a redirect ends at"
+msgstr "prendre le nom de fichier où mène une redirection"
+
+msgid "read arguments and name files in this encoding"
+msgstr "lire les arguments et nommer les fichiers dans ce codage"
+
+msgid "read links of servers in this encoding"
+msgstr "lire les liens des serveurs dans ce codage"
+
+msgid "leave names and links outside ASCII alone"
+msgstr "ne pas toucher aux noms et liens hors ASCII"
+
+msgid "note the URL in the attributes of the file"
+msgstr "noter l'URL dans les attributs du fichier"
+
+msgid "Connections:"
+msgstr "Connexions :"
+
+msgid "try each file N times (0 or inf for no limit)"
+msgstr "essayer chaque fichier N fois (0 ou inf : sans limite)"
+
+msgid "wait up to TIME before another try"
+msgstr "attendre jusqu'à DURÉE avant un nouvel essai"
+
+msgid "try again after those errors too"
+msgstr "réessayer aussi après ces erreurs"
+
+msgid "try again after these HTTP statuses"
+msgstr "réessayer après ces états HTTP"
+
+msgid "limit each connection and each read to TIME"
+msgstr "limiter chaque connexion et chaque lecture à DURÉE"
+
+msgid "limit one of them"
+msgstr "limiter l'une d'elles"
+
+msgid "pause between files (--random-wait varies it)"
+msgstr "attendre entre les fichiers (--random-wait fait varier)"
+
+msgid "receive at most SIZE bytes a second"
+msgstr "recevoir au plus TAILLE octets par seconde"
+
+msgid "stop -r and -i once SIZE bytes have arrived"
+msgstr "arrêter -r et -i après TAILLE octets reçus"
+
+msgid "connect only to IPv4 addresses"
+msgstr "ne se connecter qu'à des adresses IPv4"
+
+msgid "connect only to IPv6 addresses"
+msgstr "ne se connecter qu'à des adresses IPv6"
+
+msgid "try addresses of KIND first (IPv4, IPv6, or none)"
+msgstr "essayer d'abord les adresses de GENRE (IPv4, IPv6 ou none)"
+
+msgid "connect from this address of the machine"
+msgstr "se connecter depuis cette adresse de la machine"
+
+msgid "look a name up again for each connection"
+msgstr "chercher à nouveau le nom pour chaque connexion"
+
+msgid "ignore the proxies of the environment"
+msgstr "ignorer les mandataires de l'environnement"
+
+msgid "log in to the proxy"
+msgstr "s'identifier auprès du mandataire"
+
+msgid "log in to HTTP and FTP servers as NAME"
+msgstr "s'identifier comme NOM auprès des serveurs HTTP et FTP"
+
+msgid "log in with WORD"
+msgstr "s'identifier avec MOT"
+
+msgid "ask for the password"
+msgstr "demander le mot de passe"
+
+msgid "let PROGRAM ask for the name and the password"
+msgstr "laisser PROGRAMME demander le nom et le mot de passe"
+
+msgid "leave ~/.netrc alone"
+msgstr "ne pas toucher à ~/.netrc"
+
+msgid "HTTP:"
+msgstr "HTTP :"
+
+msgid "use NAME instead of --user for HTTP"
+msgstr "utiliser NOM au lieu de --user pour HTTP"
+
+msgid "use WORD instead of --password for HTTP"
+msgstr "utiliser MOT au lieu de --password pour HTTP"
+
+msgid "send the login before the server asks"
+msgstr "envoyer l'identification avant que le serveur la demande"
+
+msgid "send TEXT as a field of each HTTP request"
+msgstr "envoyer TEXTE comme en-tête de chaque requête HTTP"
+
+msgid "identify as NAME (--referer=URL names a page)"
+msgstr "se présenter comme NOM (--referer=URL nomme une page)"
+
+msgid "ask caches for a new copy"
+msgstr "demander une nouvelle copie aux caches"
+
+msgid "accept gzip (auto, gzip, or none)"
+msgstr "accepter gzip (auto, gzip ou none)"
+
+msgid "follow at most N redirects"
+msgstr "suivre au plus N redirections"
+
+msgid "open a connection for each request"
+msgstr "ouvrir une connexion pour chaque requête"
+
+msgid "read each file to the end of its connection"
+msgstr "lire chaque fichier jusqu'à la fin de sa connexion"
+
+msgid "show server replies"
+msgstr "montrer les réponses du serveur"
+
+msgid "save the header of the reply before the file"
+msgstr "enregistrer l'en-tête de la réponse avant le fichier"
+
+msgid "save what comes with an error status"
+msgstr "enregistrer ce qui vient avec un état d'erreur"
+
+msgid "neither send nor take cookies"
+msgstr "n'envoyer et n'accepter aucun cookie"
+
+msgid "start with the cookies in FILE"
+msgstr "commencer avec les cookies de FICHIER"
+
+msgid "write the cookies to FILE at the end"
+msgstr "écrire les cookies dans FICHIER à la fin"
+
+msgid "write those of the session too"
+msgstr "écrire aussi ceux de la session"
+
+msgid "send DATA with POST to each HTTP URL"
+msgstr "envoyer DONNÉES par POST à chaque URL HTTP"
+
+msgid "send the contents of FILE with POST instead"
+msgstr "envoyer plutôt le contenu de FICHIER par POST"
+
+msgid "send VERB, with --body-data or --body-file"
+msgstr "envoyer VERBE, avec --body-data ou --body-file"
+
+msgid "check availability without saving files"
+msgstr "vérifier la disponibilité sans enregistrer de fichiers"
+
+msgid "HTTPS:"
+msgstr "HTTPS :"
+
+msgid "take only this version of TLS (TLSv1_3, or auto)"
+msgstr "ne prendre que cette version de TLS (TLSv1_3 ou auto)"
+
+msgid "follow only links with HTTPS"
+msgstr "ne suivre que les liens en HTTPS"
+
+msgid "disable TLS identity checks (unsafe)"
+msgstr "désactiver les vérifications d'identité TLS (risqué)"
+
+msgid "trust the authorities in FILE"
+msgstr "faire confiance aux autorités de FICHIER"
+
+msgid "trust the authorities in the files of DIR"
+msgstr "faire confiance aux autorités des fichiers de RÉP"
+
+msgid "refuse the certificates that a list in FILE has"
+msgstr "refuser les certificats d'une liste dans FICHIER"
+
+msgid "show the server the certificate in FILE"
+msgstr "montrer au serveur le certificat de FICHIER"
+
+msgid "prove it with the key in FILE"
+msgstr "le prouver avec la clé de FICHIER"
+
+msgid "PEM or DER"
+msgstr "PEM ou DER"
+
+msgid "accept only a server with this key, a file or sha256//HASH"
+msgstr "n'accepter qu'un serveur ayant cette clé, un fichier ou sha256//HASH"
+
+msgid "take only the ciphers of this GnuTLS string"
+msgstr "ne prendre que les algorithmes de cette chaîne GnuTLS"
+
+msgid "forget which hosts ask for HTTPS"
+msgstr "oublier quels hôtes demandent HTTPS"
+
+msgid "keep them in FILE, not ~/.wget-hsts"
+msgstr "les garder dans FICHIER, non dans ~/.wget-hsts"
+
+msgid "FTP:"
+msgstr "FTP :"
+
+msgid "use NAME instead of --user for FTP"
+msgstr "utiliser NOM au lieu de --user pour FTP"
+
+msgid "use WORD instead of --password for FTP"
+msgstr "utiliser MOT au lieu de --password pour FTP"
+
+msgid "let the server open the data connection"
+msgstr "laisser le serveur ouvrir la connexion de données"
+
+msgid "take * and ? in a file name as they are"
+msgstr "prendre * et ? à la lettre dans un nom de fichier"
+
+msgid "keep the listings of directories"
+msgstr "garder les listages des répertoires"
+
+msgid "give files the permissions that they have there"
+msgstr "donner aux fichiers les droits qu'ils ont là-bas"
+
+msgid "get the files that links lead to"
+msgstr "récupérer les fichiers auxquels mènent les liens"
+
+msgid "begin with TLS for an ftps URL (port 990)"
+msgstr "commencer par TLS pour une URL ftps (port 990)"
+
+msgid "start a new TLS session for each data connection"
+msgstr "commencer une session TLS pour chaque connexion de données"
+
+msgid "have TLS for the commands only"
+msgstr "n'avoir TLS que pour les commandes"
+
+msgid "go on without TLS if the server has none (unsafe)"
+msgstr "continuer sans TLS si le serveur n'en a pas (risqué)"
+
+msgid "Archives:"
+msgstr "Archives :"
+
+msgid "also write what came and went to NAME.warc.gz"
+msgstr "écrire aussi ce qui est parti et arrivé dans NOM.warc.gz"
+
+msgid "add TEXT to the record that describes it"
+msgstr "ajouter TEXTE à l'enregistrement qui le décrit"
+
+msgid "begin another file after SIZE bytes"
+msgstr "commencer un autre fichier après TAILLE octets"
+
+msgid "write an index to NAME.cdx"
+msgstr "écrire un index dans NOM.cdx"
+
+msgid "store nothing again that the index FILE has"
+msgstr "ne rien remettre de ce qu'a l'index FICHIER"
+
+msgid "write NAME.warc without gzip"
+msgstr "écrire NOM.warc sans gzip"
+
+msgid "leave out the digests, or the messages"
+msgstr "omettre les empreintes, ou les messages"
+
+msgid "keep what arrives in DIR until it is complete"
+msgstr "garder dans RÉP ce qui arrive jusqu'à ce que ce soit complet"
+
+msgid "Recursive downloads:"
+msgstr "Récupération récursive :"
+
+msgid "follow links to depth five"
+msgstr "suivre les liens jusqu'à la profondeur cinq"
+
+msgid "follow links to DEPTH (0 or inf for no limit)"
+msgstr "suivre les liens jusqu'à PROFONDEUR (0 ou inf : sans limite)"
+
+msgid "fetch the images and style sheets of a page"
+msgstr "récupérer les images et feuilles de style d'une page"
+
+msgid "recurse without a depth limit and timestamp files"
+msgstr "descendre sans limite de profondeur et comparer les dates"
+
+msgid "remove each file once it is read"
+msgstr "supprimer chaque fichier une fois lu"
+
+msgid "make saved pages link to saved files"
+msgstr "faire mener les pages enregistrées aux fichiers enregistrés"
+
+msgid "change only the name in a link"
+msgstr "ne changer que le nom dans un lien"
+
+msgid "keep converted files as FILE.orig"
+msgstr "garder les fichiers convertis sous FICHIER.orig"
+
+msgid "save only files with these suffixes or patterns"
+msgstr "n'enregistrer que les fichiers à ces suffixes ou motifs"
+
+msgid "save none with these"
+msgstr "n'en enregistrer aucun de ceux-ci"
+
+msgid "take only, or never, URLs that match"
+msgstr "prendre seulement, ou jamais, les URL qui correspondent"
+
+msgid "posix or pcre"
+msgstr "posix ou pcre"
+
+msgid "follow links only into these directories"
+msgstr "ne suivre les liens que dans ces répertoires"
+
+msgid "follow none into these"
+msgstr "n'en suivre aucun dans ceux-ci"
+
+msgid "follow links only to these domains"
+msgstr "ne suivre les liens que vers ces domaines"
+
+msgid "follow none to these"
+msgstr "n'en suivre aucun vers ceux-ci"
+
+msgid "follow links to other hosts"
+msgstr "suivre les liens vers d'autres hôtes"
+
+msgid "follow relative links only"
+msgstr "ne suivre que les liens relatifs"
+
+msgid "stay under the starting directory"
+msgstr "rester sous le répertoire de départ"
+
+msgid "follow links to FTP servers"
+msgstr "suivre les liens vers des serveurs FTP"
+
+msgid "take only, or never, links of these elements"
+msgstr "prendre seulement, ou jamais, les liens de ces éléments"
+
+msgid "compare names without their case"
+msgstr "comparer les noms sans la casse"
+
+msgid "end a comment of HTML as SGML does"
+msgstr "finir un commentaire HTML comme en SGML"
+
+msgid "write why links were left out to FILE"
+msgstr "écrire dans FICHIER pourquoi des liens sont omis"
+
+msgid "[ skipping %sK ]"
+msgstr "[ %sK sautés ]"
+
+msgid "    in "
+msgstr "    en "
+
+msgid "    eta %s"
+msgstr "    reste %s"
+
+msgid "not enough memory to follow more links"
+msgstr "pas assez de mémoire pour suivre plus de liens"
+
+msgid "A symbolic link has this name, and only --unlink replaces it"
+msgstr "Un lien symbolique porte ce nom, et seul --unlink le remplace"
+
+msgid "the file changed between two tries"
+msgstr "le fichier a changé entre deux essais"
+
+msgid "Not a regular file"
+msgstr "Pas un fichier ordinaire"
+
+msgid "The file has other names too, and only --unlink replaces it"
+msgstr "Le fichier a aussi d'autres noms, et seul --unlink le remplace"
+
+msgid "local file changed"
+msgstr "fichier local changé"
+
+msgid "This run writes a file of its own there"
+msgstr "Cette exécution écrit là un fichier à elle"
+
+msgid "Skipping symlink %s.\n"
+msgstr "Lien symbolique %s omis.\n"
+
+msgid "%s: no link takes the place of a file that this run writes\n\n"
+msgstr "%s : aucun lien ne remplace un fichier que cette exécution écrit\n\n"
+
+msgid "Already have correct symlink %s -> %s\n\n"
+msgstr "Le bon lien symbolique %s -> %s est déjà là\n\n"
+
+msgid "Creating symlink %s -> %s\n"
+msgstr "Création du lien symbolique %s -> %s\n"
+
+msgid "This run writes to a file with the name of a backup"
+msgstr "Cette exécution écrit dans un fichier au nom d'une sauvegarde"
+
+msgid "partial file changed during transfer"
+msgstr "le fichier incomplet a changé pendant le transfert"
+
+msgid "Could not read CDX file %s for deduplication.\n"
+msgstr "Impossible de lire le fichier CDX %s pour trouver les doublons.\n"
+
+msgid "CDX file does not list original urls. (Missing column 'a'.)\n"
+msgstr "Le fichier CDX ne liste pas les URL d'origine. (Colonne « a » manquante.)\n"
+
+msgid "CDX file does not list checksums. (Missing column 'k'.)\n"
+msgstr "Le fichier CDX ne liste pas les sommes de contrôle. (Colonne « k » manquante.)\n"
+
+msgid "CDX file does not list record ids. (Missing column 'u'.)\n"
+msgstr "Le fichier CDX ne liste pas les ID d'enregistrement. (Colonne « u » manquante.)\n"
+
+msgid "Loaded %d record from CDX.\n\n"
+msgid_plural "Loaded %d records from CDX.\n\n"
+msgstr[0] "%d enregistrement chargé du CDX.\n\n"
+msgstr[1] "%d enregistrements chargés du CDX.\n\n"
+
+msgid "Digests are disabled; WARC deduplication will not find duplicate records.\n"
+msgstr "Les empreintes sont désactivées ; les doublons ne seront pas trouvés dans le WARC.\n"
+
+msgid "Could not open temporary WARC file: %s.\n"
+msgstr "Impossible d'ouvrir le fichier WARC temporaire : %s.\n"
+
+msgid "Could not open WARC file.\n"
+msgstr "Impossible d'ouvrir le fichier WARC.\n"
+
+msgid "Could not open CDX file for output.\n"
+msgstr "Impossible d'ouvrir le fichier CDX en écriture.\n"
+
+msgid "Opening WARC file %s.\n\n"
+msgstr "Ouverture du fichier WARC %s.\n\n"
+
+msgid "Error opening WARC file %s.\n"
+msgstr "Erreur d'ouverture du fichier WARC %s.\n"
+
+msgid "Found exact match in CDX file. Saving revisit record to WARC.\n"
+msgstr "Correspondance exacte dans le fichier CDX. Un renvoi est écrit dans le WARC.\n"
+
+msgid "Prepended http:// to '%s'"
+msgstr "http:// mis devant « %s »"
+
+msgid "Unsupported scheme"
+msgstr "Protocole non pris en charge"
+
+msgid "Scheme missing"
+msgstr "Protocole manquant"
+
+msgid "Unterminated IPv6 numeric address"
+msgstr "Adresse numérique IPv6 sans fin"
+
+msgid "Invalid IPv6 numeric address"
+msgstr "Adresse numérique IPv6 incorrecte"
+
+msgid "Invalid host name"
+msgstr "Nom d'hôte incorrect"
+
+msgid "Bad port number"
+msgstr "Numéro de port incorrect"
+
+msgid "Cookie coming from %s attempted to set domain to %s\n"
+msgstr "Un cookie venu de %s a voulu prendre %s pour domaine\n"
+
+msgid "Authentication selected: %s\n"
+msgstr "Identification choisie : %s\n"
+
+msgid "the server refused the login"
+msgstr "le serveur a refusé l'identification"
+
+msgid "Unknown authentication scheme.\n"
+msgstr "Méthode d'identification inconnue.\n"
+
+msgid "Username/Password Authentication Failed.\n"
+msgstr "Échec de l'identification par nom et mot de passe.\n"
+
+msgid "File %s already there; not retrieving.\n\n"
+msgstr "Fichier %s déjà là ; non récupéré.\n\n"
+
+msgid "URL transformed to HTTPS due to an HSTS policy\n"
+msgstr "URL changée en HTTPS selon une règle HSTS\n"
+
+msgid "Spider mode enabled. Check if remote file exists.\n"
+msgstr "Mode araignée. Vérification de l'existence du fichier distant.\n"
+
+msgid "File %s not modified on server. Omitting download.\n\n"
+msgstr "Fichier %s inchangé sur le serveur. Non récupéré.\n\n"
+
+msgid "Location: %s%s\n"
+msgstr "Emplacement : %s%s\n"
+
+msgid "unspecified"
+msgstr "non indiqué"
+
+msgid " [following]"
+msgstr " [suivi]"
+
+msgid "ERROR: Redirection (%d) without location.\n"
+msgstr "ERREUR : Redirection (%d) sans emplacement.\n"
+
+msgid "%d redirections exceeded.\n"
+msgstr "%d redirections dépassées.\n"
+
+msgid "Remote file does not exist -- broken link!!!\n"
+msgstr "Le fichier distant n'existe pas -- lien mort !!!\n"
+
+msgid "(no description)"
+msgstr "(pas de description)"
+
+msgid "Remote file exists and could contain links to other resources -- retrieving.\n\n"
+msgstr "Le fichier distant existe et peut mener à d'autres ressources -- récupération.\n\n"
+
+msgid "Remote file exists but does not contain any link -- not retrieving.\n\n"
+msgstr "Le fichier distant existe mais n'a aucun lien -- non récupéré.\n\n"
+
+msgid "Remote file exists and could contain further links,\nbut recursion is disabled -- not retrieving.\n\n"
+msgstr "Le fichier distant existe et peut avoir d'autres liens,\nmais la récursion est désactivée -- non récupéré.\n\n"
+
+msgid "Remote file exists.\n\n"
+msgstr "Le fichier distant existe.\n\n"
+
+msgid "Last-modified header missing -- time-stamps turned off.\n"
+msgstr "En-tête Last-Modified manquant -- dates désactivées.\n"
+
+msgid "Remote file is newer, retrieving.\n\n"
+msgstr "Le fichier distant est plus récent, récupération.\n\n"
+
+msgid "Server file no newer than local file %s -- not retrieving.\n\n"
+msgstr "Le fichier du serveur n'est pas plus récent que le fichier local %s -- non récupéré.\n\n"
+
+msgid "\n    The file is already fully retrieved; nothing to do.\n\n"
+msgstr "\n    Le fichier est déjà complet ; rien à faire.\n\n"
+
+msgid "ignored"
+msgstr "ignoré"
+
+msgid "invalid partial content length"
+msgstr "longueur de contenu partiel incorrecte"
+
+msgid "Server ignored If-Modified-Since header for file %s.\nYou might want to add --no-if-modified-since option.\n\n"
+msgstr "Le serveur a ignoré l'en-tête If-Modified-Since pour le fichier %s.\nL'option --no-if-modified-since peut aider.\n\n"
+
+msgid "Last-modified header invalid -- time-stamp ignored.\n"
+msgstr "En-tête Last-Modified incorrect -- date ignorée.\n"
+
+msgid "Saving to: %s\n"
+msgstr "Enregistrement dans : %s\n"
+
+msgid "%s (%s) - Connection closed at byte %s. "
+msgstr "%s (%s) - Connexion fermée à l'octet %s. "
+
+msgid "%s (%s) - Read error at byte %s/%s (%s). "
+msgstr "%s (%s) - Erreur de lecture à l'octet %s/%s (%s). "
+
+msgid "%s (%s) - Read error at byte %s (%s)."
+msgstr "%s (%s) - Erreur de lecture à l'octet %s (%s)."
+
+msgid "%s (%s) - The server sent only a part, up to byte %d/%s. "
+msgstr "%s (%s) - Le serveur n'a envoyé qu'une partie, jusqu'à l'octet %d/%s. "
+
+msgid "%s (%s) - written to stdout %s[%s/%s]\n\n"
+msgstr "%s (%s) - écrit sur la sortie standard %s[%s/%s]\n\n"
+
+msgid "%s (%s) - %s saved [%s/%s]\n\n"
+msgstr "%s (%s) - %s enregistré [%s/%s]\n\n"
+
+msgid "cannot read links back from a combined output file"
+msgstr "impossible de relire les liens d'un fichier de sortie commun"
+
+msgid "the part is longer than the server said"
+msgstr "la partie est plus longue que le serveur ne l'a dit"
