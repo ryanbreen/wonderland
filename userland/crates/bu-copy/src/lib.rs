@@ -10,6 +10,8 @@ mod attributes;
 mod backup;
 mod beside;
 mod caught;
+#[cfg(test)]
+mod changing;
 mod failure;
 mod replacing;
 mod source;
@@ -1749,14 +1751,42 @@ fn run(bytes: &[u8], zeros: bool) -> usize {
         .sum()
 }
 
+/// What a test does to the source ahead of each call that asks it or reads it.
+fn step() {
+    #[cfg(test)]
+    changing::step();
+}
+
 /// Where the data behind a hole begin, which need not be read. It is AT where the system knows of none.
-fn next_data(file: &File, at: u64, size: u64) -> u64 {
+/// The source can change at any time, so only what it is at this moment counts.
+fn next_data(file: &File, at: u64) -> u64 {
     #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
-    if let Ok(data) = bu_sys::seek_extent(file, at, false) {
-        // Blocks are compared with zero as they lie in the file.
-        return data.map_or(size, |data| data.min(size) / 4096 * 4096).max(at);
+    {
+        let ask = || {
+            step();
+            bu_sys::seek_extent(file, at, false)
+        };
+        let state = || {
+            step();
+            let m = file.metadata().ok()?;
+            let times = (m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+            Some((m.len(), times))
+        };
+        match ask() {
+            // Blocks are compared with zero as they lie in the file.
+            Ok(Some(data)) => return (data / 4096 * 4096).max(at),
+            // A hole at the end and no more file have the same answer, and the size comes from
+            // another call. Both hold together only if nothing has changed the file around them.
+            Ok(None) => {
+                let before = state();
+                if matches!(ask(), Ok(None)) && state() == before {
+                    return before.map_or(at, |(size, _)| size.max(at));
+                }
+            }
+            Err(_) => {}
+        }
     }
-    let _ = (file, size);
+    let _ = file;
     at
 }
 
@@ -1789,22 +1819,33 @@ fn transfer(
     let mut skip = 0;
     let mut ask = holes && input.stream_position().is_ok_and(|at| at == 0);
     let known = ask;
+    // Where the last read ended.
+    let mut met = length;
     loop {
         go_on().map_err(|e| (true, e))?;
-        if let Some(size) = size.filter(|_| ask) {
-            let end = next_data(input, length, size);
-            skip += end - length;
-            length = end;
+        if ask {
+            let data = next_data(input, length);
+            skip += data - length;
+            length = data;
+            step();
             input.seek(SeekFrom::Start(length)).map_err(|e| (true, e))?;
         }
+        step();
         let count = match input.read(buffer) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             result => result.map_err(|e| (true, e))?,
         };
         if count == 0 {
+            if length > met {
+                // The source can have lost a part of the hole since.
+                step();
+                let size = input.metadata().map_err(|e| (true, e))?.len();
+                length = size.clamp(met, length);
+            }
             break;
         }
         length += count as u64;
+        met = length;
         let bytes = &buffer[..count];
         let last = Some(length) == size && count < buffer.len();
         if !holes {
