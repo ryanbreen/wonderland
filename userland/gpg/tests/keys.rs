@@ -205,6 +205,36 @@ fn the_guide_makes_a_key_that_works() {
         assert_eq!(home.good("--batch -d", &signed), "good morning");
     }
 }
+/// A size that no key has is not taken without a word, and no warning is about a file that the
+/// program itself made of what it checked.
+#[test]
+fn sizes_and_files_are_told_as_they_are() {
+    let home = Home::new("told");
+    for (size, text) in [
+        (500, "keysize invalid; using 3072 bits"),
+        (1025, "keysize rounded up to 1056 bits"),
+        (5000, "keysize invalid; using 4096 bits"),
+    ] {
+        let plan = format!("%dry-run\n%no-protection\nKey-Type: RSA\nKey-Length: {size}\nName-Real: Ada Lovelace\n%commit\n");
+        let (_, _, err) = home.run("--batch --gen-key", plan.as_bytes());
+        assert!(err.contains(text), "{size}: {err}");
+    }
+    home.good(&quietly("--quick-gen-key ada@example.org"), b"");
+    let signed = home.raw(&quietly("-s"), b"good morning").1;
+    fs::write(home.path("notes.asc"), signed).unwrap();
+    let (asc, notes) = (home.path("notes.asc"), home.path("notes"));
+    let warns = |args: &str| {
+        let (code, _, err) = home.run(args, b"");
+        assert_eq!(code, 0, "{err}");
+        err.contains("was NOT verified!")
+    };
+    let verify = format!("--verify {}", asc.display());
+    let output = format!("--batch --yes --output {} {verify}", notes.display());
+    assert!(!warns(&output));
+    assert_eq!(fs::read(&notes).unwrap(), b"good morning");
+    assert!(!warns(&output));
+    assert!(warns(&verify));
+}
 /// Where there is no room for a new file, the old one stays, and nothing half done is left.
 #[test]
 fn a_full_disk_costs_no_key() {

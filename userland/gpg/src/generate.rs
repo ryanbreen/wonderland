@@ -801,6 +801,14 @@ impl Gpg {
         let own = Item::read(&own.data).and_then(|own| store::dated(&own, created, false));
         own.ok_or_else(none)
     }
+    /// The size that a key gets whose user asked for this one, who hears about it.
+    pub fn rounded(&self, own: usize) -> usize {
+        let taken = size(own);
+        if taken != own {
+            self.person(format_args!("A key of {own} bits is rounded up to {taken} bits."));
+        }
+        taken
+    }
     fn ask_bits(&self, usual: usize) -> Result<Option<usize>> {
         let text = format!("How many bits is the key to have, from 1024 to 4096? ({usual}) ");
         loop {
@@ -809,7 +817,7 @@ impl Gpg {
             };
             match own.parse::<usize>() {
                 _ if own.is_empty() => return Ok(Some(usual)),
-                Ok(own @ 1024..=4096) => return Ok(Some(size(own))),
+                Ok(own @ 1024..=4096) => return Ok(Some(self.rounded(own))),
                 _ => self.person("RSA keys have 1024 to 4096 bits here."),
             }
         }
@@ -1100,7 +1108,7 @@ impl Block {
         self.row(name).map_or(0, |own| own.2)
     }
     /// The kind of the key or of its subkey.
-    fn make(&self, sub: bool) -> std::result::Result<Option<(Make, u8)>, (usize, String)> {
+    fn make(&self, gpg: &Gpg, sub: bool) -> std::result::Result<Option<(Make, u8)>, (usize, String)> {
         let name = |own: &str| match sub {
             true => format!("sub{own}"),
             false => own.to_owned(),
@@ -1118,7 +1126,20 @@ impl Block {
         };
         let bits = match self.text(&name("key-length")) {
             Some(own) => match own.parse::<usize>() {
-                Ok(own) => size(own),
+                Ok(own) => {
+                    // A size that no key has here becomes the usual one, or the largest.
+                    let taken = if own < 1024 { 3072 } else { size(own) };
+                    match own {
+                        _ if taken == own => {}
+                        1024..=4096 => gpg
+                            .con
+                            .log(format_args!("keysize rounded up to {taken} bits")),
+                        _ => gpg
+                            .con
+                            .log(format_args!("keysize invalid; using {taken} bits")),
+                    }
+                    taken
+                }
                 Err(_) => return Err((self.line(&name("key-length")), "invalid value".into())),
             },
             None => 3072,
@@ -1175,12 +1196,12 @@ impl Block {
             let time = time.and_then(|own| u32::try_from(own).ok());
             plan.created = time.ok_or((at, "invalid creation date".to_owned()))?;
         }
-        let first = self.make(false)?;
+        let first = self.make(gpg, false)?;
         let (make, own) = first.ok_or((0, "no Key-Type".to_owned()))?;
         (plan.make, plan.usage) = (Source::New(make), own);
         // A private key that is there already.
         plan.grip = self.text("key-grip");
-        let sub = self.make(true)?;
+        let sub = self.make(gpg, true)?;
         plan.subs = Vec::from_iter(sub.map(|own| (Source::New(own.0), own.1)));
         if let Some(own) = self.text("expire-date") {
             let own = end(&own, plan.created);

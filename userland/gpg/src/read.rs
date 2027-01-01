@@ -10,7 +10,10 @@ use bu_pgp::{
 use std::{
     ffi::{OsStr, OsString},
     io::Read,
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::MetadataExt,
+    },
 };
 
 /// The name of a file without the end that says what is in it.
@@ -170,7 +173,11 @@ impl Gpg {
         let beside = plain(name).filter(|own| {
             let ends = [&b".gpg"[..], b".pgp"];
             let signs = !ends.iter().any(|end| name.as_bytes().ends_with(end));
-            verifies && !detached.get() && signs && std::path::Path::new(own).exists()
+            // Unlike the original, this says nothing of the file that --output just made of it.
+            let file = |name: &OsStr| std::fs::metadata(name).ok().map(|own| (own.dev(), own.ino()));
+            let made = self.set.output.as_deref().and_then(file);
+            let there = file(own);
+            verifies && !detached.get() && signs && there.is_some() && there != made
         });
         if let Some(own) = beside {
             let own = shown(own.as_encoded_bytes());

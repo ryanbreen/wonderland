@@ -488,7 +488,7 @@ Options that only matter for other programs are accepted and do nothing, so an e
 ### Check and read
 
 - **`--verify [file [data...]]`**\
-  Check a message that has its signature in it, or, with *data*, a signature that stands in a file of its own. A signature alone, such as `notes.tar.asc`, is about the file with the same name without its end. Several files with data are signed as one. When `notes.asc` holds its own message and *notes* is there too, a warning says that nothing was checked about the latter.
+  Check a message that has its signature in it, or, with *data*, a signature that stands in a file of its own. A signature alone, such as `notes.tar.asc`, is about the file with the same name without its end. Several files with data are signed as one. When `notes.asc` holds its own message and *notes* is there too, a warning says that nothing was checked about the latter, unless `--output` just wrote it.
 
 - **`--verify-files file...`**\
   Check several messages, or those whose names standard input has, one on each line.
