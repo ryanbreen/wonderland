@@ -134,10 +134,11 @@ fn fail(cmd: &str, arg: &OsStr, message: impl std::fmt::Display) -> ExitCode {
         let _ = err.write_all(arg.as_bytes());
         let _ = err.write_all(b": ");
     }
-    // The number that Rust adds to an error of the system says nothing to a user.
-    let message = message.to_string();
-    let _ = writeln!(err, "{}", message.split(" (os error ").next().unwrap_or_default());
+    let _ = writeln!(err, "{message}");
     ExitCode::FAILURE
+}
+fn failed(cmd: &str, arg: &OsStr, error: &io::Error) -> ExitCode {
+    fail(cmd, arg, bu_diag::file_error(error))
 }
 #[cfg(test)]
 mod tests;
