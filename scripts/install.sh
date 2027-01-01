@@ -70,10 +70,11 @@ esac
 if [ -z "${SOURCE_DATE_EPOCH:-}" ] && made=$(git log -1 --format=%ct 2>/dev/null); then
     export SOURCE_DATE_EPOCH="$made"
 fi
-# Cargo runs a job for each processor, and one can take about 1 GB. With too many of them for the
-# memory, Linux kills one, and the build ends.
+# Cargo runs a job for each processor, and with too many of them for the memory, Linux kills one,
+# and the build ends. vi, ex, and view take 1.7 GB each, often at the same time, and most others
+# less than 1 GB.
 if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
-    jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = int($2 / 1048576); if (n < most) print (n < 1 ? 1 : n) }' /proc/meminfo)
+    jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = $2 / 1048576; n = n < 3.5 ? 1 : n < 5 ? 2 : int(n); if (n < most) print n }' /proc/meminfo)
     if [ -n "$jobs" ]; then
         export CARGO_BUILD_JOBS="$jobs"
         echo "Building $jobs at once, for the memory that is free. CARGO_BUILD_JOBS sets another number."
