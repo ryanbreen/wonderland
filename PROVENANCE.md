@@ -36,7 +36,7 @@ the commit in. **Other** counts commits that no such merge brought in (direct
 commits, and merges with other subjects). The path's history starts where the
 path was created; code that moved into it from another Breenix path keeps its
 earlier history at that path. Pull request N is
-https://github.com/ryanbreen/breenix/pull/N, and commit C is https://github.com/ryanbreen/breenix/commit/C.
+`https://github.com/ryanbreen/breenix/pull/N`, and commit C is `https://github.com/ryanbreen/breenix/commit/C`.
 
 ## Commands
 

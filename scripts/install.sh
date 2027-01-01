@@ -37,6 +37,12 @@ dir=$(cd "$dir" && pwd)
 [ -z "$(ls -A "$dir")" ] || fail "$dir is not empty, and nothing in it is replaced: give a new folder"
 cd "$(dirname "$0")/.."
 
+# Cargo without rustup does not read rust-toolchain.toml, and fails later with words about rust-src.
+case $(rustc --version 2>&1 || :) in
+    *nightly* | *dev*) ;;
+    *) fail "this needs rustup (https://rustup.rs), which brings the compiler that rust-toolchain.toml names: rustc --version says: $(rustc --version 2>&1 || :)" ;;
+esac
+
 names=$(grep -v -e '^#' -e / userland/core.tsv)
 tab=$(printf '\t')
 listed() { grep "^$1$tab" userland/names.tsv | cut -f 2-; }
@@ -63,6 +69,15 @@ esac
 # ntpd keeps the time when it was built. That of the commit gives the same program every time.
 if [ -z "${SOURCE_DATE_EPOCH:-}" ] && made=$(git log -1 --format=%ct 2>/dev/null); then
     export SOURCE_DATE_EPOCH="$made"
+fi
+# Cargo runs a job for each processor, and one can take about 1 GB. With too many of them for the
+# memory, Linux kills one, and the build ends.
+if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
+    jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = int($2 / 1048576); if (n < most) print (n < 1 ? 1 : n) }' /proc/meminfo)
+    if [ -n "$jobs" ]; then
+        export CARGO_BUILD_JOBS="$jobs"
+        echo "Building $jobs at once, for the memory that is free. CARGO_BUILD_JOBS sets another number."
+    fi
 fi
 cargo build "$@" $(printf ' -p %s' $names)
 

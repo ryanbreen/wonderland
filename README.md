@@ -530,8 +530,8 @@ reference's output.
 > set-user-ID, and don't replace your system's own tools with them. The TLS and SSH code is
 > brand new too, so don't trust it with your secrets.
 
-Install [rustup](https://rustup.rs). It reads the compiler version from
-`rust-toolchain.toml`.
+Install [rustup](https://rustup.rs), even if your system has Rust. It reads the compiler
+version from `rust-toolchain.toml`. On Alpine, it also needs the package `libgcc`.
 
 ### One command
 
