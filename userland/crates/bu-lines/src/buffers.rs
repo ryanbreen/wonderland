@@ -954,6 +954,7 @@ impl Editor {
             self.make_room(number, name, keep);
             self.follow_folder();
             self.loaded = true;
+            self.landed = None;
             // Measured: Vim looks whether the file is another one when it is entered.
             self.unsure = self.ask;
             // Another window that shows the file has its own place there.

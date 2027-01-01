@@ -759,6 +759,7 @@ impl Editor {
         (self.side, self.started) = (None, None);
         self.cut = !self.options.ex && self.in_global;
         self.loaded = true;
+        self.landed = None;
         let partial = !self.options.ex && !data.is_empty() && !data.ends_with(b"\n");
         self.buffer.load(data, partial);
         self.buffer.passing = super::buffers::is_passing(self.value("buftype"));

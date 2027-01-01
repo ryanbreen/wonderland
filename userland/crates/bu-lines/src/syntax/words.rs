@@ -703,13 +703,6 @@ pub(super) const LANGUAGES: [Language; 42] = [
         words: &[],
     },
     Language {
-        names: "qf",
-        folds: false,
-        scan: markup::places,
-        start: 0,
-        words: &[],
-    },
-    Language {
         names: "gitcommit",
         folds: false,
         scan: markup::commit,
@@ -1450,5 +1443,12 @@ pub(super) const LANGUAGES: [Language; 42] = [
                 "if",
             ),
         ],
+    },
+    Language {
+        names: "qf",
+        folds: false,
+        scan: markup::places,
+        start: 0,
+        words: &[],
     },
 ];

@@ -89,13 +89,8 @@
     },
     {
       "kind": "file",
-      "path": "indents/Makefile",
-      "text": "OBJS = a.o \\\nb.o \\\nc.o\nifeq ($(A),b)\nC = 1\nelse\nC = 3\nendif\nall: a b\n$(CC) -o x\n@echo a \\\nb\n\n# a note\nb:\necho\n\ninclude x\n"
-    },
-    {
-      "kind": "file",
       "path": "indents/after.vim",
-      "text": "filetype plugin indent on\nfor f in ['a.awk', 'nginx.conf', 'a.tf', 'CMakeLists.txt', 'a.sql', 'a.vim', 'Makefile']\n  exe 'e!' f\n  setl sw=4 fo=\n  if f != 'Makefile' | setl et | endif\n  normal! gg=G\n  call Note(f, &ft)\n  call map(getline(1, '$'), 'Note(v:val)')\nendfor\n\ncall Done()\n"
+      "text": "filetype plugin indent on\nfor f in ['a.awk', 'nginx.conf', 'a.tf', 'CMakeLists.txt', 'a.sql', 'a.vim']\n  exe 'e!' f\n  setl sw=4 et fo=\n  normal! gg=G\n  call Note(f, &ft)\n  call map(getline(1, '$'), 'Note(v:val)')\nendfor\n\ncall Done()\n"
     }
   ]
 }

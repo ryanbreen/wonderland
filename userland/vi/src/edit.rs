@@ -2340,7 +2340,7 @@ impl Visual {
 
     /// Run the commands of the command line, with what was said of the file before them.
     pub(crate) fn start(&mut self, note: Vec<u8>, commands: Vec<Vec<u8>>, first: bool) {
-        if first {
+        if first && self.editor.explains {
             // Measured: only a later file starts at its first text.
             self.pos.col = 0;
         }
