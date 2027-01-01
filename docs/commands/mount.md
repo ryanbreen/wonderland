@@ -72,7 +72,7 @@ With one operand, look for the rest in `/etc/fstab`, first for a line with that 
 
 A bind mount keeps the nosuid, nodev, noexec, and ro of the mount that it shows, unless an option such as suid or rw says otherwise.
 
-On Breenix, an smb mount and the default automatic pass over `/etc/shares` run `/sbin/smbfsd`, which exits with mount's status. A listing prefers `/proc/self/mountinfo` and falls back to `/proc/mounts`. `LIBMOUNT_MTAB` selects a mountinfo fixture for listings. A table of more than 256 MiB is refused. The daemon handshake is limited to 4096 bytes. The kernel of Breenix binds and moves directories, but not files, and it refuses strictatime, recursive, X-mount.idmap, and X-mount.subdir. It takes sync and dirsync only for a filesystem on a disk, and noatime, nodiratime, and lazytime only for ext2, ext3, ext4, and FAT. What is mounted below a shared mount does not spread to its peers there.
+On Breenix, an smb mount and the default automatic pass over `/etc/shares` run `/sbin/smbfsd`, which exits with mount's status. A listing prefers `/proc/self/mountinfo` and falls back to `/proc/mounts`. `LIBMOUNT_MTAB` selects a mountinfo fixture for listings. A table of more than 256 MiB is refused. The daemon handshake is limited to 4096 bytes. The kernel of Breenix refuses strictatime, nosymfollow, and X-mount.idmap. It takes sync and dirsync only for a filesystem on a disk, and lazytime only for ext2, ext3, ext4, and FAT. A message there does not name the option that a filesystem refuses, because that kernel does not say which. An older Breenix refuses recursive and X-mount.subdir too, takes noatime and nodiratime only for ext2, ext3, ext4, and FAT, and does not spread what is mounted below a shared mount to its peers.
 
 ## Options
 
@@ -266,7 +266,7 @@ A number can have a suffix such as K, MiB, or GB. If a loop device shows the sam
 
 Nothing is recorded in `/run/mount/utab`, so a list does not repeat options that the kernel does not know, such as loop and user, and [umount(1)](umount.md) does not find the uhelper option there. The verity options (verity.hashdevice and the others) go to the filesystem like any other word, and so are refused.
 
-X-mount.subdir stays inside the filesystem: neither .. nor a symbolic link leads out of it. The original can follow one to a directory of the host, and mounts that. A list of options with a quotation mark that is not closed is refused, where the original takes it as it is. A kernel without open\_tree(2) and its companions, or a value of more than 255 bytes, means mount(2), which cannot do subdir, idmap, or recursive, so those are refused then.
+X-mount.subdir stays inside the filesystem: neither .. nor a symbolic link leads out of it. The original can follow one to a directory of the host, and mounts that. A list of options with a quotation mark that is not closed is refused, where the original takes it as it is. A kernel without open\_tree(2) and its companions, such as that of an older Breenix, or a value of more than 255 bytes, means mount(2), which cannot do subdir, idmap, or recursive, so those are refused then.
 
 With several types, only those are tried. The original mounts what an image file holds even if the list does not name it.
 
