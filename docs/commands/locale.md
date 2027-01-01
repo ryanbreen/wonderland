@@ -63,6 +63,8 @@ The values come from the compiled files of the locale, which [localedef(1)](loca
 
 A write that fails is an error with status 1, and the original says nothing and ends with 0. Without character maps in `/usr/share/i18n/charmaps`, `-m` in the original is an error. Without `/usr/lib/locale`, C.UTF-8 in the original gives a warning and stands for C. `LC_CTYPE` prints all keywords of the category, as in GNU, where the locale of macOS prints only the character set, which its start file for zsh reads. So `scripts/install.sh` leaves this command out there.
 
+For a name without a character set, such as `fr_FR` or a link to a locale, charmap in that one is an empty line, and here the character set of the folder that the `LC_CTYPE` of that name is in, links followed.
+
 ## Environment
 
 - **`LANG`**, **`LC_ALL`**, **`LC_COLLATE`**, **`LC_CTYPE`**, **`LC_MESSAGES`**, **`LC_TIME`**, **`...`**\

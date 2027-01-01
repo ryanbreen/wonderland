@@ -181,20 +181,13 @@ impl Setting {
             Ok(file) if !find::is_builtin(name) => Values::File(file),
             _ if bu_nls::is_built_in(name, category) => Values::Default("UTF-8".into()),
             _ if bu_nls::has_lines(name, category) => Values::Lines {
-                codeset: codeset_of_lines(name),
+                codeset: String::from_utf8_lossy(&bu_nls::codeset_of_lines(name)).into_owned(),
                 category: category.name,
                 lines: bu_nls::lines(name, category).unwrap_or_default(),
             },
             _ => Values::Default(builtin(name).unwrap_or("ANSI_X3.4-1968").into()),
         }
     }
-}
-
-/// The character set of a locale of macOS or FreeBSD, which is the end of its name. Without that,
-/// it is UTF-8.
-fn codeset_of_lines(name: &OsStr) -> String {
-    let codeset = find::codeset_of_name(name).unwrap_or(b"UTF-8");
-    String::from_utf8_lossy(codeset).into_owned()
 }
 
 /// The name of the character set of the locale that the environment selects,
@@ -210,7 +203,9 @@ pub fn current_codeset() -> String {
                 String::from_utf8_lossy(find::codeset(&file, category)).into_owned()
             }
             (None, Err(_)) if bu_nls::is_built_in(&name, category) => "UTF-8".into(),
-            (None, Err(_)) if bu_nls::has_lines(&name, category) => codeset_of_lines(&name),
+            (None, Err(_)) if bu_nls::has_lines(&name, category) => {
+                String::from_utf8_lossy(&bu_nls::codeset_of_lines(&name)).into_owned()
+            }
             (None, Err(_)) => return "ANSI_X3.4-1968".into(),
         };
         if category.name == "LC_CTYPE" {
@@ -239,7 +234,7 @@ pub fn character_set() -> (Vec<u8>, Option<Translit>) {
             let codeset = find::codeset(&file, ctype).to_vec();
             (codeset, Some(Translit::File(file)))
         }
-        Err(_) => (codeset.unwrap_or(b"UTF-8").to_vec(), None),
+        Err(_) => (bu_nls::codeset_of_lines(&name), None),
     }
 }
 

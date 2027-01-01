@@ -21,7 +21,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::ops::Range;
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 pub use times::{Era, Times};
 
@@ -165,6 +165,20 @@ pub fn has_lines(name: &OsStr, category: Category) -> bool {
         if is_common { category.name } else { "LC_TIME" },
     );
     path.is_file() || category.name == "LC_MESSAGES" && path.join(category.name).is_file()
+}
+
+/// The character set of a locale of macOS or FreeBSD, which is the end of its name. A name without
+/// that can be a link, or its LC_CTYPE can be one, so the folder that has the file says it then. A
+/// folder that does not say it either is UTF-8.
+pub fn codeset_of_lines(name: &OsStr) -> Vec<u8> {
+    if let Some(codeset) = find::codeset_of_name(name) {
+        return codeset.to_vec();
+    }
+    let path = text_path(&|key| env::var_os(key), name, "LC_CTYPE");
+    let real = path.canonicalize().unwrap_or(path);
+    let folder = real.parent().and_then(Path::file_name);
+    let codeset = folder.and_then(find::codeset_of_name);
+    codeset.unwrap_or(b"UTF-8").to_vec()
 }
 
 /// The lines of text that macOS and FreeBSD have for a category, without those of LC_CTYPE and
