@@ -126,7 +126,7 @@ pub struct Options {
     pub(crate) lists: Vec<(Identity, Vec<u8>)>,
     pub(super) list_error: Option<io::Error>,
     /// Why a list cannot be read, which is said once all options are known.
-    late: Option<io::Error>,
+    pub(crate) late: Option<io::Error>,
     pub(super) unusable: Option<(Vec<u8>, Rc<PathBuf>, io::Error)>,
     pub dereference: bool,
     pub check_links: bool,
