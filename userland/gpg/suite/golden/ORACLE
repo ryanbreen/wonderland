@@ -522,7 +522,7 @@ subpackets-some	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8
 subpackets-people	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 subpackets-bad	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 trustdb-rebuild	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
-algorithms	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what the code of this program has	gpg 2.4.7-21+deb13u1+b5
+algorithms	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	manual: what the code of this program has, with the name that the original gives each processor	gpg 2.4.7-21+deb13u1+b5
 import-nothing	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 show-nothing	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5
 unwrap	sha256:f7de8ac846b2b90ffd1de9cb34bee7e8252894d0aad41a72b15452ba8b949280 gpg	gpg 2.4.7-21+deb13u1+b5

@@ -252,6 +252,7 @@ runs.
 | `getent` | FreeBSD | 1 | unknown | GNU's output with the system's own `/etc/hosts`. |
 | `getfacl` | FreeBSD | 1 | unknown | The original's output with the system's own group names. |
 | `getfacl` | macOS | 1 | unknown | The original's output with the system's own group names. |
+| `gpg` | x86-64 | 1 | gpg 2.4.7-21+deb13u1+b5 | The names that the original gives an x86-64 processor. |
 | `groups` | FreeBSD | 1 | FreeBSD 15.2 | The system's own accounts. |
 | `setarch` | x86-64 | 7 | util-linux 2.41.5-0+deb13u1 | The original on an x86-64 kernel, with records of its own. |
 | `id` | FreeBSD | 2 | FreeBSD 15.2 | The system's own accounts. |

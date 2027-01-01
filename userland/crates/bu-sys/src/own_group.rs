@@ -297,9 +297,10 @@ mod known {
                 2u32.to_le_bytes().into_iter().chain(entries).collect::<Vec<u8>>()
             };
             const NONE: u32 = u32::MAX;
-            let plain = list(&[(1, 6, NONE), (4, 6, NONE), (0x20, 4, NONE)]);
-            let user = list(&[(1, 6, NONE), (2, 6, 1001), (4, 4, NONE), (0x10, 6, NONE), (0x20, 4, NONE)]);
-            let group = list(&[(1, 6, NONE), (4, 4, NONE), (8, 6, 1001), (0x10, 6, NONE), (0x20, 4, NONE)]);
+            // The owner has to get into the folder, and can then remove it.
+            let plain = list(&[(1, 7, NONE), (4, 6, NONE), (0x20, 4, NONE)]);
+            let user = list(&[(1, 7, NONE), (2, 6, 1001), (4, 4, NONE), (0x10, 6, NONE), (0x20, 4, NONE)]);
+            let group = list(&[(1, 7, NONE), (4, 4, NONE), (8, 6, 1001), (0x10, 6, NONE), (0x20, 4, NONE)]);
             assert!(is_basic(&plain));
             for list in [&user[..], &group, b"", &plain[..27], &plain[..12]] {
                 assert!(!is_basic(list), "{list:?}");
