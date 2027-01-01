@@ -32,9 +32,7 @@ extern "C" {
 }
 
 fn native(mask: u64) -> io::Result<u32> {
-    if mask > i32::MAX as u64 {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
+    let mask32 = u32::try_from(mask).map_err(|_| io::ErrorKind::InvalidInput)?;
     let mut set = 0;
     // SAFETY: sigemptyset(3) writes one 32-bit sigset_t to the exclusive word.
     checked(unsafe { sigemptyset(&mut set) })?;
@@ -42,7 +40,23 @@ fn native(mask: u64) -> io::Result<u32> {
         // SAFETY: sigaddset(3) updates the same initialized word and checks the number.
         checked(unsafe { sigaddset(&mut set, n) })?;
     }
-    Ok(set)
+    // No signal has the last bit, but a program can start with an action that has it, and has
+    // to be able to give that back.
+    Ok(set | mask32 & 1 << 31)
+}
+#[test]
+fn an_action_keeps_the_bit_without_a_signal() {
+    // INFO, which nothing else here uses.
+    const SIGNAL: i32 = 29;
+    let mut first = Sigaction::default();
+    sigaction(SIGNAL, None, Some(&mut first)).unwrap();
+    let mask = 1 << 31 | sigmask(SIGCHLD);
+    let wide = Sigaction { mask, ..first };
+    sigaction(SIGNAL, Some(&wide), None).unwrap();
+    let mut now = Sigaction::default();
+    sigaction(SIGNAL, Some(&first), Some(&mut now)).unwrap();
+    assert_eq!(now.mask, mask);
+    assert!(native(1 << 32).is_err());
 }
 
 fn error_number(code: i32) -> io::Result<()> {

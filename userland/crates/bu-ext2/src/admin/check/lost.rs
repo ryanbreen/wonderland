@@ -13,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) type Places = [usize; 3];
 
 /// How many descriptors on each side are asked.
+/// What can speak for the places of the bitmaps.
+const SIGNS: usize = 6;
 const NEAR: usize = 4;
 
 pub(super) fn places(group: &Group) -> Places {
@@ -98,7 +100,7 @@ impl Volume<'_> {
                 // that it is not elsewhere.
                 let empty = free + (total - found.len()) * self.disk.ipg <= all;
                 let mut tried = Vec::new();
-                let mut fits = None;
+                let mut best: Option<(usize, (Places, usize))> = None;
                 for at in self.candidates(g, &sound) {
                     let blocks = at.into_iter().zip([1, 1, self.disk.table]);
                     let mut clear = !tried.contains(&at)
@@ -112,14 +114,23 @@ impl Volume<'_> {
                                     .all(|(other, m)| other >= at + n || other + m <= at)
                         });
                     tried.push(at);
-                    if clear {
-                        fits = self.fits(g, at, empty)?.map(|unused| (at, unused));
+                    let fits = if clear {
+                        self.fits(g, at, empty)?
+                    } else {
+                        None
+                    };
+                    let Some(unused) = fits else {
+                        continue;
+                    };
+                    let signs = self.signs(g, at);
+                    if best.is_none_or(|(most, _)| signs > most) {
+                        best = Some((signs, (at, unused)));
                     }
-                    if fits.is_some() {
+                    if signs == SIGNS {
                         break;
                     }
                 }
-                let Some((at, unused)) = fits else {
+                let Some((at, unused)) = best.map(|(_, fits)| fits) else {
                     left.push(g);
                     continue;
                 };
@@ -177,6 +188,49 @@ impl Volume<'_> {
             all.push([start + i, start + room + i, table]);
         }
         all
+    }
+    /// How much says that the bitmaps of a group are in these places, up to `SIGNS`: what
+    /// the group itself has is in use there, and so are its inodes, and a copy of its
+    /// descriptor names them. Any of that can be damaged, and a bitmap that no inode needed
+    /// yet was never written.
+    fn signs(&mut self, g: usize, at: Places) -> usize {
+        let inodes = (self.block(at[1]), self.run(at[2], self.disk.table));
+        let (Ok(used), Ok(table)) = inodes else {
+            return 0;
+        };
+        let most = |bits: &mut dyn Iterator<Item = bool>| {
+            let (mut all, mut set) = (0, 0);
+            bits.for_each(|is_set| {
+                all += 1;
+                set += usize::from(is_set);
+            });
+            set * 8 >= all * 7
+        };
+        let copied = self.copies_of(g).contains(&at);
+        let disk = &self.disk;
+        let inodes = table.chunks_exact(disk.inode_bytes()).take(disk.ipg);
+        let there = inodes
+            .enumerate()
+            .filter(|(_, inode)| word(inode, 0) != 0 && word(inode, 26) != 0);
+        let known = most(&mut there.map(|(i, _)| bit(&used, i)));
+        // Behind the last inode all bits are set.
+        let filled = most(&mut (disk.ipg..disk.size * 8).map(|i| bit(&used, i)));
+        // Groups that keep their tables together have them in one of them.
+        let mut maps = BTreeMap::new();
+        let (first, per, ratio) = (disk.first, disk.per, disk.ratio);
+        let (tables, size) = (at[2], disk.table);
+        let mut taken = |block: usize| {
+            let (h, i) = ((block - first) / per, (block - first) % per);
+            let map = maps.entry(h).or_insert_with(|| {
+                let other = self.group(h).block_map;
+                self.block(if h == g { at[0] } else { other }).ok()
+            });
+            map.as_ref().is_some_and(|map| bit(map, i / ratio))
+        };
+        let own = [taken(at[0]), taken(at[1])];
+        let table = most(&mut (tables..tables + size).map(taken));
+        let signs = [known, filled, own[0], own[1], table, copied];
+        signs.into_iter().filter(|&sign| sign).count()
     }
     /// Whether the inodes of a group lie in a place: they have the right checksums
     /// there, or those in use are the ones that the bitmap says. A place without

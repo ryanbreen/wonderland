@@ -121,7 +121,9 @@ impl Settings {
     }
     /// The same name with where it is from.
     pub fn server(&self, facts: &Facts) -> Name {
-        self.server.clone().unwrap_or_else(|| Name::given(self.host(facts)))
+        self.server
+            .clone()
+            .unwrap_or_else(|| Name::given(self.host(facts)))
     }
     pub fn user(&self, facts: &Facts) -> Vec<u8> {
         let own = self.found.get("user").and_then(|all| all.first());

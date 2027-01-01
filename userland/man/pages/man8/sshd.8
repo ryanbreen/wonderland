@@ -375,7 +375,7 @@ address, and end after 45 seconds. Logins need a key as always.
 With \-\-allow\-peer, end as soon as FILE exists. It is an absolute path.
 .SH CONFIGURATION
 sshd_config(5) describes the file. sshd reads all that OpenSSH's sshd does. It
-warns about a line that asks for a comfort that it lacks, such as IPQoS,
+warns about a line that asks for a comfort that it lacks, such as FingerprintHash md5,
 and goes on. It does not start with a line that restricts or protects something
 in a way that it cannot, such as HostKeyAlgorithms without any algorithm that it
 has. The page lists the lines of both kinds.
@@ -475,7 +475,8 @@ sftp\-server(8) does.
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks
 for it, and neither this server nor OpenSSH's does.
 .PP
-There is no login by host, and the key of the server cannot be in a security key. Of Kerberos, only
+There is no login by host. It would need a program beside ssh(1) that runs as root on each client and signs with the key of that computer, and
+OpenSSH has it turned off. Also, the key of the server cannot be in a security key. Of Kerberos, only
 the kinds of encryption with AES work, and the tickets of a session go into files.
 .PP
 A user with a root directory, by ChrootDirectory or limits.conf(5), gets no tunnel, and neither does one for whom DisableForwarding is yes. PermitTunnel
@@ -485,13 +486,7 @@ OpenSSH's sshd runs /etc/ssh/sshrc for its internal SFTP server too. This one do
 break the transfer.
 .PP
 What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then
-takes none of it for 10 minutes loses the rest. The original waits without an end.
-.PP
-The ssh of OpenSSH hides the rhythm of your typing with a server that offers a message for it, and this one offers none.
-Wonderland's ssh hides it with every server.
-.PP
-sshd does not tell clients which other host keys it has. So UpdateHostKeys of ssh_config(5) learns none from it, and before you
-take an old host key away, users need the new one in their known_hosts by another way, such as ssh\-keyscan(1).
+takes none of it for 10 minutes loses the rest. The original waits without an end. While 64 MiB are left in such connections, no new one begins.
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO

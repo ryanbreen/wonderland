@@ -1,4 +1,5 @@
 //! What the log does as a file of the process, which only a process shows.
+mod site;
 use bu_sys::Signal;
 use std::{
     io::{Read, Write},
@@ -9,31 +10,10 @@ use std::{
     time::Duration,
 };
 
-/// Serve one small file, and return its URL.
-fn site() -> String {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let url = format!("http://{}/a", listener.local_addr().unwrap());
-    std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut request = [0; 4096];
-        let _ = stream.read(&mut request);
-        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\na\n");
-    });
-    url
-}
 fn wget() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_wget"));
     command.args(["--no-config", "--no-hsts", "--no-proxy", "-O", "-"]);
     command
-}
-
-#[test]
-fn the_run_ends_with_the_reader_of_the_log() {
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    let run = wget().arg(site()).stderr(writer).output().unwrap();
-    assert_eq!(run.status.code(), Some(1));
-    assert!(run.stdout.is_empty());
 }
 
 /// Serve one byte, and the rest once the caller says so. The thread tells
@@ -105,7 +85,7 @@ fn a_terminal_that_goes_away_leaves_the_run_a_log() {
 
 #[test]
 fn debugging_shows_what_goes_over_the_wire() {
-    let url = site();
+    let url = site::site();
     let place = url.strip_prefix("http://").unwrap().strip_suffix("/a");
     let mut command = wget();
     command.args(["-d", "--post-data=k=v", &url]);

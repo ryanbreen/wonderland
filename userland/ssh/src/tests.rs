@@ -89,7 +89,9 @@ impl Home {
         let mut peer = Peer::unknown();
         peer.address = address.map(|address| address.parse().unwrap());
         let found = check(&plan, &mut Book::read(&plan), &peer, &bytes(key));
-        found.ok().map(|Trusted { sure, updates, .. }| (sure, updates))
+        found
+            .ok()
+            .map(|Trusted { sure, updates, .. }| (sure, updates))
     }
 }
 impl Drop for Home {
@@ -153,8 +155,18 @@ fn a_host_is_proven_by_its_key_alone() {
         // Nobody has looked at these.
         ("host", "", &["StrictHostKeyChecking=accept-new"], false),
         ("host", "", &["StrictHostKeyChecking=no"], false),
-        ("host", "[web]:2222 {other}\n", &["StrictHostKeyChecking=no"], false),
-        ("host", "@revoked * {host}\n", &["StrictHostKeyChecking=no"], false),
+        (
+            "host",
+            "[web]:2222 {other}\n",
+            &["StrictHostKeyChecking=no"],
+            false,
+        ),
+        (
+            "host",
+            "@revoked * {host}\n",
+            &["StrictHostKeyChecking=no"],
+            false,
+        ),
         ("host", known, &near, false),
     ] {
         home.known(lines);
@@ -162,7 +174,11 @@ fn a_host_is_proven_by_its_key_alone() {
         let mut peer = Peer::unknown();
         peer.address = Some("127.0.0.1:2222".parse().unwrap());
         let found = check(&plan, &mut Book::read(&plan), &peer, &bytes(key)).ok();
-        assert_eq!(found.map(|found| found.proven), Some(want), "{lines} {options:?}");
+        assert_eq!(
+            found.map(|found| found.proven),
+            Some(want),
+            "{lines} {options:?}"
+        );
     }
 }
 #[test]

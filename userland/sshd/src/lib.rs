@@ -6,23 +6,37 @@
 //! check with a diagnostic.
 #![forbid(unsafe_code)]
 
-
 use bu_ssh::patterns;
 
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "breenix",
+    test
+))]
 mod access;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod command;
 mod config;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod connection;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "breenix",
+    test
+))]
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod door;
 mod file;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod forward;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "breenix",
+    test
+))]
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod grant;
 #[cfg_attr(target_os = "macos", allow(dead_code, unused_macros, unused_imports))]
@@ -39,7 +53,12 @@ mod password;
 mod peer;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod penalty;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "breenix",
+    test
+))]
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod pid;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
@@ -53,7 +72,12 @@ mod steps;
 mod terminal;
 #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
 mod ticket;
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "breenix",
+    test
+))]
 mod visit;
 
 use bu_ssh::{log::Level, system};

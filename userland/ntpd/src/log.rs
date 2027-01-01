@@ -1,13 +1,20 @@
 //! Messages: to standard output in the foreground, to a log file when one is
 //! named, and otherwise to the system log.
 use crate::config;
+use bu_sys::Entry;
 use bu_time::{Timestamp, Zone};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
-    os::unix::fs::OpenOptionsExt,
+    os::unix::fs::fchown,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
+};
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+use std::{
+    ffi::OsString,
+    os::unix::{ffi::OsStringExt, fs::MetadataExt},
+    path::Component,
 };
 
 pub(super) struct Log {
@@ -18,19 +25,106 @@ pub(super) struct Log {
     pub mask: u16,
     /// How much -d and -D ask for.
     pub debug: u32,
-    /// With -u: see `open`.
-    pub guarded: bool,
+    /// With -u, as long as this is the superuser: see `open`.
+    pub guard: Guard,
     zone: Option<Zone>,
 }
 
-/// Open a file to write to. The account of -u can own the folder and put a
-/// symbolic link in the file's place, and the superuser opens the file before
-/// it becomes that account. So a `guarded` file is never reached by a link.
-pub(super) fn open(path: &Path, options: &mut OpenOptions, guarded: bool) -> io::Result<File> {
-    if guarded {
-        options.custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
+/// The user and the group of -u.
+pub(super) type Guard = Option<(u32, u32)>;
+
+/// Open a file to write at its end, and say in which folder it is. The account of -u can
+/// own a folder and put symbolic links in it, and the superuser opens the file before it
+/// becomes that account. So with a guard, only links of the superuser are followed in front
+/// of the file, and none in its place. A new file belongs to the account, which has to
+/// open it again later.
+pub(super) fn open(path: &Path, guard: Guard) -> io::Result<(File, File)> {
+    let name = Path::new(path.file_name().ok_or(io::ErrorKind::IsADirectory)?);
+    let Some((uid, gid)) = guard else {
+        let file = OpenOptions::new().append(true).create(true).open(path)?;
+        let folder = Entry { parent: None, name: above(path) }.pin_directory()?;
+        return Ok((file, folder));
+    };
+    let folder = folder(above(path))?;
+    let entry = Entry { parent: Some(&folder), name };
+    match entry.create_new(0o666) {
+        // Without the superuser, it is the account's already.
+        Ok(file) => drop(fchown(&file, Some(uid), Some(gid))),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
     }
-    options.create(true).open(path)
+    let file = entry.open_append_nofollow(0o666)?;
+    Ok((file, folder))
+}
+fn above(path: &Path) -> &Path {
+    path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+/// A folder that is reached without a link of another account than this one or the
+/// superuser.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn folder(path: &Path) -> io::Result<File> {
+    /// The most links on the way.
+    const LINKS: usize = 40;
+    let start = |path: &Path| {
+        let name = Path::new(if path.is_absolute() { "/" } else { "." });
+        Entry { parent: None, name }.pin_directory()
+    };
+    let steps = |path: &Path| -> Vec<OsString> {
+        let steps = path.components().rev();
+        steps.filter(|c| !matches!(c, Component::RootDir)).map(|c| c.as_os_str().into()).collect()
+    };
+    let (mut at, mut rest, mut links) = (start(path)?, steps(path), 0);
+    while let Some(step) = rest.pop() {
+        let next = Entry { parent: Some(&at), name: Path::new(&step) }.pin(false, false)?;
+        let Some(target) = target(&next)? else {
+            at = next;
+            continue;
+        };
+        links += 1;
+        if links > LINKS {
+            return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
+        }
+        if target.is_absolute() {
+            at = start(&target)?;
+        }
+        rest.extend(steps(&target));
+    }
+    Ok(at)
+}
+/// Where a link leads, if this is one and not that of another account. All is asked of the open
+/// link itself, as its name can be another link a moment later.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn target(link: &File) -> io::Result<Option<PathBuf>> {
+    let status = link.metadata()?;
+    if !status.is_symlink() {
+        return Ok(None);
+    }
+    if ![0, bu_sys::user_ids().1].contains(&status.uid()) {
+        return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
+    }
+    let name = Entry { parent: Some(link), name: Path::new("") }.read_link(4096)?;
+    Ok(Some(PathBuf::from(OsString::from_vec(name))))
+}
+/// There is no -u here.
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+fn folder(path: &Path) -> io::Result<File> {
+    Entry { parent: None, name: path }.pin_directory()
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[test]
+fn a_link_is_read_by_its_handle() {
+    use std::os::unix::fs::symlink;
+    let folder = std::env::temp_dir().join(format!("ntpd-link-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let [name, other] = ["name", "other"].map(|name| folder.join(name));
+    symlink("first", &name).unwrap();
+    symlink("second", &other).unwrap();
+    let link = Entry { parent: None, name: &name }.pin(false, false).unwrap();
+    std::fs::rename(&other, &name).unwrap();
+    assert_eq!(target(&link).unwrap().unwrap(), Path::new("first"));
+    assert!(target(&File::open(&folder).unwrap()).unwrap().is_none());
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// Everything but the events of single servers and of the system, which
@@ -42,11 +136,11 @@ impl Log {
         // Take the zone now: the file may be out of reach after a chroot.
         let tz = std::env::var("TZ").ok();
         let zone = Zone::load(tz.as_deref()).ok();
-        Self { foreground, file: None, mask: USUAL, debug, guarded: false, zone }
+        Self { foreground, file: None, mask: USUAL, debug, guard: None, zone }
     }
 
     pub fn open(&mut self, path: &Path) -> io::Result<()> {
-        let file = open(path, OpenOptions::new().append(true), self.guarded)?;
+        let (file, _) = open(path, self.guard)?;
         self.file = Some((path.to_owned(), file));
         Ok(())
     }

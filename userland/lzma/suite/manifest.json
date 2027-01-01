@@ -59,6 +59,14 @@
       ],
       "source": "gnu",
       "cross_decode": true
+    },
+    {
+      "id": "list-refused",
+      "argv": [
+        "-l",
+        "nofile"
+      ],
+      "source": "gnu"
     }
   ]
 }

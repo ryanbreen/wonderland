@@ -70,6 +70,13 @@ impl Volume<'_> {
         }
         Ok(all)
     }
+    /// Whether a block of that file lists nothing, and is as `empty_list` writes it.
+    pub fn is_empty_list(&mut self, n: usize, inode: &[u8], at: usize) -> Result<bool> {
+        let list = self.orphan_list(n, inode, at)?;
+        let block = self.block(at)?;
+        let unused = !self.disk.has_sums() && long(&block, block.len() - 4) != 0;
+        Ok(matches!(list, List::Sound(list) if list.is_empty()) && !unused)
+    }
     /// Empty a block of that file.
     pub fn empty_list(&mut self, n: usize, inode: &[u8], at: usize) {
         let mut block = vec![0; self.disk.size];

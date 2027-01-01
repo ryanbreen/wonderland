@@ -110,7 +110,12 @@ fn inverse(a: &Natural, n: &Natural) -> Natural {
 /// The odd primes below 2^13, as many together as have a product below 2^32.
 pub(crate) fn small_primes() -> Vec<(u64, Vec<u64>)> {
     let mut groups = vec![(1, Vec::new())];
-    let is_prime = |n: &u64| (3..).step_by(2).take_while(|d| d * d <= *n).all(|d| n % d != 0);
+    let is_prime = |n: &u64| {
+        (3..)
+            .step_by(2)
+            .take_while(|d| d * d <= *n)
+            .all(|d| n % d != 0)
+    };
     for prime in (3..1 << 13).step_by(2).filter(is_prime) {
         match groups.last_mut() {
             Some((product, group)) if *product * prime >> 32 == 0 => {
@@ -147,17 +152,19 @@ fn is_strong<const N: usize>(raw: &[u8]) -> bool {
     let less = n.sub(Num::ONE).0;
     let zeros = less.0.iter().take_while(|limb| **limb == 0).count();
     let twos = 64 * zeros + less.0[zeros].trailing_zeros() as usize;
-    [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41].iter().all(|base| {
-        let mut own = Num::ZERO;
-        own.0[0] = *base;
-        let mut power = f.secret_power(f.encode(own), less.bits().take(64 * N - twos));
-        let mut left = twos;
-        while power != last && left > 1 && power != one {
-            power = f.square(power);
-            left -= 1;
-        }
-        power == last || power == one && left == twos
-    })
+    [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41]
+        .iter()
+        .all(|base| {
+            let mut own = Num::ZERO;
+            own.0[0] = *base;
+            let mut power = f.secret_power(f.encode(own), less.bits().take(64 * N - twos));
+            let mut left = twos;
+            while power != last && left > 1 && power != one {
+                power = f.square(power);
+                left -= 1;
+            }
+            power == last || power == one && left == twos
+        })
 }
 /// The same in the smallest numbers that have room for so many bits, up to 10240.
 fn strong(bits: usize, raw: &[u8]) -> bool {
@@ -246,6 +253,24 @@ pub fn is_prime(raw: &[u8]) -> Option<bool> {
     let is_strong = own.is_odd() && strong(bits, &bytes(&own));
     Some(is_strong && (bits <= 64 || own.passes_lucas()))
 }
+/// Whether a number of up to 10240 bits is a safe prime: one more than twice another prime. That it
+/// is one takes two powers and a test of Lucas, and nearly each number that is none fails early.
+///
+/// The half is a prime by the test to two and that of Lucas, which no number is known to pass
+/// together without being one. The whole number is one then too, by the criterion of Pocklington:
+/// two to what is one less than it is one, the half is more than its root, and three does not
+/// divide it.
+pub fn is_safe_prime(raw: &[u8]) -> bool {
+    let whole = number(raw);
+    let bits = whole.bits();
+    let half = whole.shr(1);
+    if !(64..=10_240).contains(&bits) || !whole.is_odd() || !half.is_odd() {
+        return false;
+    }
+    let small = small_primes();
+    let odd = |own: &Natural| !has_factor(own.limbs(), &small) && likely(&bytes(own));
+    odd(&half) && odd(&whole) && half.passes_lucas()
+}
 /// A random prime of 2 to 4096 bits, whose two highest are set. A safe one, of at least 6 bits,
 /// is one more than twice another prime.
 pub fn new_prime(bits: usize, safe: bool) -> io::Result<Vec<u8>> {
@@ -260,7 +285,9 @@ pub fn new_prime(bits: usize, safe: bool) -> io::Result<Vec<u8>> {
         let mut raw = random::<512>()?[..bits.div_ceil(8)].to_vec();
         raw[0] &= 255 >> (raw.len() * 8 - bits);
         let highest = Natural::from(3u64).shl(bits - 2);
-        let half = number(&raw).combine(&highest, |a, b| a | b).combine(&one, |a, b| a | b);
+        let half = number(&raw)
+            .combine(&highest, |a, b| a | b)
+            .combine(&one, |a, b| a | b);
         let whole = half.shl(1).add(&one);
         let bad = |own: &Natural| bits > 16 && has_factor(own.limbs(), &small);
         if bad(&half) || safe && bad(&whole) {
@@ -372,11 +399,7 @@ impl Rsa {
             let fits = (32..=4096).contains(&own.bits());
             is_odd && fits && strong(own.bits(), &bytes(own)) && own.passes_lucas()
         };
-        undone(&p)
-            && undone(&q)
-            && qi.mul(&q).div_rem(&p).1 == one
-            && prime(&p)
-            && prime(&q)
+        undone(&p) && undone(&q) && qi.mul(&q).div_rem(&p).1 == one && prime(&p) && prime(&q)
     }
     /// RSAPrivateKey (RFC 8017 appendix A.1.2).
     pub fn der(&self) -> Vec<u8> {
@@ -484,16 +507,32 @@ mod tests {
         }
         // 2047 passes the test to two, and the last one passes those to two, three, five, and seven.
         let other = Natural::power_of_two(128).add(&Natural::from(1u64));
-        for odd in [other.clone(), Natural::from(2047u64), Natural::from(3_215_031_751u64)] {
+        for odd in [
+            other.clone(),
+            Natural::from(2047u64),
+            Natural::from(3_215_031_751u64),
+        ] {
             assert!(!is_strong::<4>(&bytes(&odd)));
         }
         assert!(!other.passes_lucas());
         let small = small_primes();
-        assert_eq!(small.iter().map(|(_, group)| group.len()).sum::<usize>(), 1027);
+        assert_eq!(
+            small.iter().map(|(_, group)| group.len()).sum::<usize>(),
+            1027
+        );
         assert!(!has_factor(other.limbs(), &small));
         assert!(has_factor(less(127, 1).mul_small(8191).limbs(), &small));
-        for (own, good) in [(0u64, false), (1, false), (2, true), (4, false), (8191, true),
-            (8193, false), (65537, true), (3_215_031_751, false), (u64::MAX - 58, true)] {
+        for (own, good) in [
+            (0u64, false),
+            (1, false),
+            (2, true),
+            (4, false),
+            (8191, true),
+            (8193, false),
+            (65537, true),
+            (3_215_031_751, false),
+            (u64::MAX - 58, true),
+        ] {
             assert_eq!(is_prime(&own.to_be_bytes()), Some(good), "{own}");
         }
         assert_eq!(is_prime(&[255; 1281]), None);

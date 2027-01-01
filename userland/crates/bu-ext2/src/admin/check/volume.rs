@@ -518,7 +518,9 @@ impl<'a> Volume<'a> {
     }
     /// The inode of the file that lists orphans, if there is one.
     pub fn orphan_file(&self) -> Option<usize> {
-        (self.disk.compat() & ORPHAN_FILE != 0).then(|| long(&self.disk.sb, 0x280))
+        let n = long(&self.disk.sb, 0x280);
+        let fits = (self.first_inode()..=self.inodes()).contains(&n);
+        (fits && self.disk.compat() & ORPHAN_FILE != 0).then_some(n)
     }
     /// The inode of the file that counts what users, groups, or projects have, if
     /// there is one.

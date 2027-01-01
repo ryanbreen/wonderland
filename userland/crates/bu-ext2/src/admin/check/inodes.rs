@@ -543,8 +543,22 @@ impl Volume<'_> {
             }
             if !expected {
                 // One that nobody has written yet has no checksum.
-                if inode.iter().any(|&b| b != 0) {
+                if inode.iter().all(|&b| b == 0) {
+                    return Ok(false);
+                }
+                let before = inode.clone();
+                let flags = self.stray_flags(n, inode)?;
+                if flags & INLINE != 0 && flags & EXTENT_MAP != 0 {
+                    let text =
+                        format!("Inode {n} seems to have inline data but extent flag is set.");
+                    if self.ask(Problem::new(text).line())? {
+                        put32(inode, 32, flags & !(INLINE | EXTENT_MAP));
+                    }
+                }
+                if *inode == before {
                     self.checksum(n, inode)?;
+                } else {
+                    self.stage_inode(n, inode.clone())?;
                 }
                 return Ok(false);
             }
@@ -552,7 +566,11 @@ impl Volume<'_> {
         // Where only the count of links is wrong, that is set right with the others.
         if n >= first && !self.is_live(n, inode)? {
             let deleted = long(inode, 20);
-            if mode(inode) != 0 && (deleted == 0 || self.chains(deleted)) {
+            let odd = match deleted {
+                0 => mode(inode) != 0,
+                _ => self.chains(deleted),
+            };
+            if odd {
                 let fix = if deleted == 0 {
                     let text = format!("Deleted inode {n} has zero dtime.");
                     self.ask(Problem::new(text))?
@@ -792,12 +810,21 @@ impl Volume<'_> {
             if matches!(run.place, super::super::files::Use::Data(_)) {
                 self.census.bad += run.count;
             }
-            if let Some(b) = twice.first().map(|run| run.start) {
+            let mut twice = twice.into_iter().flatten();
+            if let Some(b) = twice.find(|&b| !self.is_spare_copy(b)) {
                 let text = format!("Block {b} is damaged, and the filesystem needs it.");
                 self.hide(Problem::new(text).line().relocate())?;
             }
         }
         Ok(false)
+    }
+    /// Whether a block holds a copy of the superblock or of the descriptors, which the
+    /// volume can go without.
+    fn is_spare_copy(&self, block: usize) -> bool {
+        let g = (block - self.disk.first) / self.disk.per;
+        let copies = self.disk.copies(g);
+        let has = |(first, count)| (first..first + count + copies.reserved).contains(&block);
+        g > 0 && (copies.superblock == Some(block) || copies.descriptors.is_some_and(has))
     }
     /// Give an inode a new checksum when nothing else was wrong with it.
     fn checksum(&mut self, n: usize, inode: &[u8]) -> Result<()> {
@@ -1086,7 +1113,8 @@ impl Volume<'_> {
         let tree = word(inode, 40) == 0xf30a;
         let target = inode[40..100].iter().position(|&b| b == 0);
         let mut problems = Vec::new();
-        if flags & ENCRYPTED != 0 {
+        // One that is reserved and not in use needs no policy.
+        if flags & ENCRYPTED != 0 && (mode(inode) != 0 || n >= self.first_inode()) {
             match self.policy_of(inode)? {
                 // Without its flag what it holds could not be read, whatever the
                 // superblock says of the feature.
@@ -2018,7 +2046,10 @@ impl Volume<'_> {
             None
         };
         if let Some(text) = wrong {
+            // One that starts behind the end of the file holds none of it.
+            let inside = first == 0 || first < length(&self.inode(n)?).div_ceil(self.disk.size);
             let cut = (1..count).contains(&most)
+                && inside
                 && first >= walk.end
                 && self.exists(block, most)
                 && walk.count + most <= self.disk.blocks;

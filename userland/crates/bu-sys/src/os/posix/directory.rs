@@ -216,6 +216,11 @@ impl Entry<'_> {
         self.output(abi::O_NONBLOCK, 0)
     }
 
+    /// Open a file to write at its end, and make it if it is not there.
+    pub fn open_append_nofollow(&self, mode: u32) -> io::Result<File> {
+        self.output(abi::O_CREAT | abi::O_APPEND, mode)
+    }
+
     /// Open a device or pipe for writing. This follows links, and waits for
     /// the reader of a FIFO.
     pub fn open_write(&self) -> io::Result<File> {

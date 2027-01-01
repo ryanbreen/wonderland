@@ -362,6 +362,13 @@ impl Command {
             let text = "Compression and decompression with --robot are not supported yet.";
             return Err(text.into());
         }
+        if self.mode == Mode::List && !matches!(self.opt.format, Format::Auto | Format::Xz) {
+            let text = "--list works only on .xz files (--format=xz or --format=auto)";
+            return Err(match self.opt.format {
+                Format::Lzma => format!("{text}\nTry 'lzmainfo' with .lzma files."),
+                _ => text.into(),
+            });
+        }
         if self.files.is_empty() && self.names.is_none() {
             self.files.push("-".into())
         }

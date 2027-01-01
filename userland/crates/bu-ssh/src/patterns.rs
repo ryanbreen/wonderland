@@ -170,7 +170,6 @@ pub fn networks_hold(list: &[u8]) -> bool {
         .all(|entry| !matches!(network(entry), Some(Err(()))))
 }
 
-
 /// USER@HOST, or USER for any host.
 pub fn split(entry: &[u8]) -> (&[u8], Option<&[u8]>) {
     match entry.iter().rposition(|b| *b == b'@') {
@@ -280,7 +279,11 @@ mod tests {
             ("other.example", false),
         ] {
             let ip = "10.0.0.2".parse().ok();
-            assert_eq!(client(entries.as_bytes(), Some(b"nameb.example"), ip), found, "{entries}");
+            assert_eq!(
+                client(entries.as_bytes(), Some(b"nameb.example"), ip),
+                found,
+                "{entries}"
+            );
         }
     }
 

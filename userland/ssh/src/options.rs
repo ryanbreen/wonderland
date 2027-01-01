@@ -669,22 +669,9 @@ impl Plan {
         }
         let settings = &self.settings;
         let no = |what: &str, why: &str| Some(format!("ssh: {what} is not supported: {why}"));
-        for (name, shown, why) in [
-            (
-                "hostbasedauthentication",
-                "HostbasedAuthentication",
-                "use a key",
-            ),
-            (
-                "proxyusefdpass",
-                "ProxyUseFdpass",
-                "ProxyCommand has to carry the data",
-            ),
-        ] {
-            if !matches!(settings.word(name), b"no" | b"false") {
-                return no(shown, why);
-            }
-        }
-        None
+        let hosts = settings.yes("hostbasedauthentication");
+        hosts
+            .then(|| no("HostbasedAuthentication", "use a key"))
+            .flatten()
     }
 }

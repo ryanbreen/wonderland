@@ -1073,19 +1073,26 @@ impl Distant {
         let mask = ((1u64 << self.p.rate) - 1) << (top - 1).saturating_sub(self.p.rate);
         let slots = 1usize << self.p.bucket;
         let mut done = part.start;
-        let from = part.index(self.next);
-        for (i, &byte) in data.iter().enumerate().skip(from) {
-            self.hash = (self.hash << 1).wrapping_add(GEAR[usize::from(byte)]);
-            if self.hash & mask != 0 {
-                continue;
-            }
-            let Some(at) = (i + 1).checked_sub(width) else {
+        let mut place = part.index(self.next);
+        loop {
+            // It stays in a register for the time of the search.
+            let mut hash = self.hash;
+            let chosen = data[place..].iter().position(|&byte| {
+                hash = (hash << 1).wrapping_add(GEAR[usize::from(byte)]);
+                hash & mask == 0
+            });
+            self.hash = hash;
+            let Some(passed) = chosen else {
+                break;
+            };
+            place += passed + 1;
+            let Some(at) = place.checked_sub(width) else {
                 continue;
             };
             if part.position(at) < self.first {
                 continue;
             }
-            let text = &data[at..i + 1];
+            let text = &data[at..place];
             let key = text.chunks(8).fold(0u64, |key, some| {
                 let mut bytes = [0; 8];
                 bytes[..some.len()].copy_from_slice(some);
@@ -1096,6 +1103,7 @@ impl Distant {
             let row = (key >> (64 - self.p.hash)) as usize & !(slots - 1);
             let tag = key as u32;
             let row = &mut self.table[row..row + slots];
+            let mut skip = false;
             if at >= done {
                 let mut best = (0, 0, 0);
                 for &[old, more] in row.iter() {
@@ -1116,10 +1124,18 @@ impl Distant {
                 if best.1 != 0 {
                     done = best.0 + best.1;
                     self.found.push(best);
+                    // The old copy of a repeat serves the next one too, if it stays in
+                    // the window for long enough.
+                    skip = (best.2 as usize) < part.reach / 2;
                 }
             }
             row.copy_within(..slots - 1, 1);
             row[0] = [part.position(at), tag];
+            if skip && done - width > place {
+                place = done - width;
+                self.hash = 0;
+                self.first = part.position(place);
+            }
         }
         self.next = part.position(part.end);
     }
