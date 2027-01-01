@@ -96,6 +96,8 @@ struct State<'a> {
     waiting: bool,
     /// The widths of the columns of -ls, which grow with what they held.
     widths: output::Widths,
+    /// The last parts of the places where something is mounted, once a test asks for them.
+    mounted: OnceCell<Option<HashSet<OsString>>>,
 }
 impl State<'_> {
     fn origin(&self) -> io::Result<&File> {
@@ -127,6 +129,8 @@ struct Entry<'a> {
     /// The bits of the mode that say the kind, as the file has them or its
     /// directory does.
     kind: u32,
+    /// The number that the directory has for the file, or 0.
+    inode: u64,
     /// Looked for when a test or an action asks, because that takes longer than
     /// to read the name.
     meta: OnceCell<Metadata>,
@@ -143,6 +147,25 @@ impl Entry<'_> {
         }
         let meta = metadata(self.leaf, self.follow, true)?;
         Ok(self.meta.get_or_init(|| meta))
+    }
+    /// The number of the file, without a look at it if the directory can tell.
+    fn inode(&self, s: &State) -> io::Result<u64> {
+        let mounted = || {
+            let all = bu_sys::mounts().ok()?.into_iter();
+            Some(
+                all.filter_map(|m| Some(Path::new(&m.target).file_name()?.to_owned()))
+                    .collect(),
+            )
+        };
+        // Some file systems have no number there, and say so with one of these.
+        let is_told =
+            !matches!(self.inode, 0 | 0xffff_ffff | u64::MAX) && self.meta.get().is_none();
+        // The directory has the number of what a mounted file covers.
+        let names = s.mounted.get_or_init(mounted).as_ref().filter(|_| is_told);
+        if names.is_some_and(|names| !names.contains(self.leaf.as_os_str())) {
+            return Ok(self.inode);
+        }
+        Ok(self.meta()?.ino())
     }
     fn at(&self) -> bu_sys::Entry<'_> {
         bu_sys::Entry {
@@ -395,12 +418,12 @@ impl Expr {
                     _ => actual == *bits,
                 }
             }
+            Self::Count(field, n) if field == "-inum" => n.test(e.inode(s)?.into()),
             Self::Count(field, n) => {
                 let m = e.meta()?;
                 n.test(match field.as_str() {
                     "-uid" => m.uid() as i128,
                     "-gid" => m.gid() as i128,
-                    "-inum" => m.ino() as i128,
                     _ => m.nlink() as i128,
                 })
             }
@@ -424,7 +447,11 @@ impl Expr {
                 };
                 let is_free = known.is_none() && now().map_err(failed)?.is_none();
                 if is_free && s.plan.acts > *before {
-                    let table = if *user { accounts::Table::Users } else { accounts::Table::Groups };
+                    let table = if *user {
+                        accounts::Table::Users
+                    } else {
+                        accounts::Table::Groups
+                    };
                     accounts::doubt(table).map_or(Ok(()), |why| Err(failed(why)))?;
                 }
                 is_free
@@ -572,8 +599,8 @@ struct Frame {
     dir: Option<Rc<File>>,
 }
 enum Step {
-    /// A name, and its kind if the directory says it.
-    Enter(PathBuf, u32),
+    /// A name, and its kind and number if the directory says them.
+    Enter(PathBuf, u32, u64),
     Leave,
 }
 
@@ -667,6 +694,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
         kinds: HashMap::new(),
         waiting: false,
         widths: output::Widths::default(),
+        mounted: OnceCell::new(),
         quit: false,
     };
     let terminal = bu_sys::isatty_fd(1);
@@ -743,7 +771,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
         };
         // The directory that is the current one now, if it is known.
         let mut place: Option<Rc<File>> = None;
-        let mut stack = vec![Step::Enter(first.leaf, 0)];
+        let mut stack = vec![Step::Enter(first.leaf, 0, 0)];
         let mut display = root.clone();
         let mut frames: Vec<Frame> = Vec::new();
         let mut ancestors = HashSet::new();
@@ -759,8 +787,8 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                 bytes.truncate(frame.display_len);
                 display = OsString::from_vec(bytes).into();
             }
-            let (v, told, previous) = match step {
-                Step::Enter(leaf, kind) => {
+            let (v, told, inode, previous) = match step {
+                Step::Enter(leaf, kind, inode) => {
                     if !frames.is_empty() {
                         display.push(&leaf);
                     }
@@ -770,6 +798,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                             depth: frames.len(),
                         },
                         kind,
+                        inode,
                         None,
                     )
                 }
@@ -805,7 +834,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     if !plan.depth {
                         continue;
                     }
-                    (v, 0, Some((meta, identity)))
+                    (v, 0, 0, Some((meta, identity)))
                 }
             };
             // find is single-threaded. Resolve std metadata, link and access
@@ -888,6 +917,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                     root,
                     depth: v.depth,
                     kind,
+                    inode,
                     meta: meta.map(OnceCell::from).unwrap_or_default(),
                     follow,
                     parent: &parent,
@@ -938,7 +968,7 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
                         // In the order of the file system, as the reference has it.
                         children?;
                         let steps = names.drain(..).rev();
-                        stack.extend(steps.map(|child| Step::Enter(child.name.into(), child.kind)));
+                        stack.extend(steps.map(|c| Step::Enter(c.name.into(), c.kind, c.inode)));
                     } else {
                         ancestors.remove(&id);
                     }
