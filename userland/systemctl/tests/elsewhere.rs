@@ -17,6 +17,6 @@ fn a_system_without_breenix_keeps_its_own() {
             .unwrap();
         assert_eq!(out.status.code(), Some(1), "{words:?}");
         assert!(out.stdout.is_empty());
-        assert!(String::from_utf8_lossy(&out.stderr).contains("this one speaks for svc(8)"));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("neither systemd nor"));
     }
 }

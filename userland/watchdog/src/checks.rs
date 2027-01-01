@@ -636,6 +636,11 @@ impl Daemon {
         self.tests = tests;
         next
     }
+    /// Whether a test has not ended yet.
+    pub fn tests_run(&self) -> bool {
+        let mut running = self.tests.iter().filter_map(|test| test.running.as_ref());
+        running.any(|test| held(&test.trial).ended.is_none())
+    }
     /// Take the results of the tests that have ended, or that took too long.
     pub fn poll_tests(&mut self) {
         self.watch_tests();
