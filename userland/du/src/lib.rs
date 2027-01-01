@@ -504,6 +504,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => unreachable!(),
         }
     }
+    if settings.inodes && settings.apparent {
+        let text = "warning: options --apparent-size and -b are ineffective with --inodes";
+        DIAG.error(text, 0);
+    }
     if summary {
         if settings.all {
             return DIAG.usage("cannot both summarize and show all entries", 1);

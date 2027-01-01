@@ -98,6 +98,9 @@
         "new"
       ]
     },
-    {"id": "bad-time-word", "argv": ["--time=bad", "new"], "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "bad-time-word", "argv": ["--time=bad", "new"], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "first-time-wrong", "argv": ["-t", "0", "-t", "01010000", "a.txt"], "source": "gnu", "fixture": "mixed"},
+    {"id": "time-before-names", "argv": ["-d", "nonsense"], "source": "gnu"},
+    {"id": "reference-before-names", "argv": ["-r", "nowhere"], "source": "gnu"}
   ]
 }

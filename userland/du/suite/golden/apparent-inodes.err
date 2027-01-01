@@ -1,0 +1,2 @@
+{prog}: warning: options --apparent-size and -b are ineffective with --inodes
+{prog}: cannot access 'nowhere': No such file or directory

@@ -39,3 +39,5 @@ length-is-no-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 length-with-text	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 test	coreutils 9.7-3
 order-less	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 test	coreutils 9.7-3
 order-greater	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 test	coreutils 9.7-3
+open-group-of-two	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 test	coreutils 9.7-3
+open-group-operator	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 test	coreutils 9.7-3

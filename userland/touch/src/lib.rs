@@ -131,15 +131,68 @@ fn legacy_stamp(word: &OsStr) -> Option<(&str, String)> {
         .then(|| (text, format!("{year}{}.00", &text[..8])))
 }
 
+type Times = [(i64, i64); 2];
+
+/// The times that the words of -t (NUMERIC) or -d mean, from TIMES on.
+fn resolve(input: &OsStr, numeric: bool, mut times: Times) -> Result<Times, ExitCode> {
+    let Some(input) = input.to_str() else {
+        return Err(DIAG.error(
+            format!("invalid date format {}", bu_quote::locale(input)),
+            1,
+        ));
+    };
+    let tz = std::env::var_os("TZ");
+    let zone = match Zone::load(match tz.as_deref() {
+        Some(value) => match value.to_str() {
+            Some(v) => Some(v),
+            None => {
+                return Err(DIAG.error(
+                    format!("invalid time zone {}", bu_quote::diagnostic(value)),
+                    1,
+                ))
+            }
+        },
+        None => None,
+    }) {
+        Ok(z) => z,
+        Err(_) => return Err(DIAG.error("invalid time zone", 1)),
+    };
+    for stamp in &mut times {
+        let result = Timestamp::new(stamp.0, stamp.1 as u32).and_then(|base| {
+            if numeric {
+                if let Some(prefix) = input.strip_suffix(".60") {
+                    zone.parse_numeric(&format!("{prefix}.59"), base, true)
+                        .and_then(|t| Timestamp::new(t.seconds() + 1, 0))
+                } else {
+                    zone.parse_numeric(input, base, true)
+                }
+            } else {
+                zone.parse(input, base)
+            }
+        });
+        match result {
+            Ok(time) => *stamp = (time.seconds(), i64::from(time.nanoseconds())),
+            Err(_) => {
+                return Err(DIAG.error(
+                    format!("invalid date format {}", bu_quote::locale(input)),
+                    1,
+                ));
+            }
+        }
+    }
+    Ok(times)
+}
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
         return DIAG.error(e, 1);
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let mut parsed = match bu_opt::getopt_native(OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => return DIAG.usage_os(&e, 1),
+    let (mut parsed, rest) = bu_opt::getopt_partial(OPTIONS, &args);
+    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
+        return DIAG.error("clock out of range", 1);
     };
+    let now = (now.as_secs() as i64, now.subsec_nanos() as i64);
     let (mut access, mut modify, mut no_create, mut link) = (false, false, false, false);
     let (mut numeric, mut date, mut reference) = (None, None, None);
     for opt in parsed.options {
@@ -174,7 +227,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     );
                 }
             }
-            "-t" => numeric = Some(arg),
+            // The time of each -t is looked at, also where a later one takes its place.
+            "-t" => match resolve(arg, true, [now; 2]) {
+                Ok(_) => numeric = Some(arg),
+                Err(code) => return code,
+            },
             "date" => date = Some(arg),
             "reference" => reference = Some(arg),
             "help" => return DIAG.report_help(HELP, 0),
@@ -182,11 +239,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => unreachable!(),
         }
     }
+    if let Err(e) = rest {
+        return DIAG.usage_os(&e, 1);
+    }
     if numeric.is_some() && (date.is_some() || reference.is_some()) {
         return DIAG.usage("cannot specify times from more than one source", 1);
-    }
-    if parsed.operands.is_empty() {
-        return DIAG.usage("missing file operand", 1);
     }
     // The pre-2001 syntax is ambiguous with a numeric filename. A date
     // outside the documented year range remains a file operand.
@@ -229,57 +286,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
     }
     if let Some(input) = numeric.or(date) {
-        let Some(input) = input.to_str() else {
-            return DIAG.error(
-                format!("invalid date format {}", bu_quote::locale(input)),
-                1,
-            );
-        };
-        let tz = std::env::var_os("TZ");
-        let zone = match Zone::load(match tz.as_deref() {
-            Some(value) => match value.to_str() {
-                Some(v) => Some(v),
-                None => {
-                    return DIAG.error(
-                        format!("invalid time zone {}", bu_quote::diagnostic(value)),
-                        1,
-                    )
-                }
-            },
-            None => None,
-        }) {
-            Ok(z) => z,
-            Err(_) => return DIAG.error("invalid time zone", 1),
-        };
         if reference.is_none() {
-            let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
-                return DIAG.error("clock out of range", 1);
-            };
-            times = [(now.as_secs() as i64, now.subsec_nanos() as i64); 2];
+            times = [now; 2];
         }
-        for stamp in &mut times {
-            let result = Timestamp::new(stamp.0, stamp.1 as u32).and_then(|base| {
-                if numeric.is_some() {
-                    if let Some(prefix) = input.strip_suffix(".60") {
-                        zone.parse_numeric(&format!("{prefix}.59"), base, true)
-                            .and_then(|t| Timestamp::new(t.seconds() + 1, 0))
-                    } else {
-                        zone.parse_numeric(input, base, true)
-                    }
-                } else {
-                    zone.parse(input, base)
-                }
-            });
-            match result {
-                Ok(time) => *stamp = (time.seconds(), i64::from(time.nanoseconds())),
-                Err(_) => {
-                    return DIAG.error(
-                        format!("invalid date format {}", bu_quote::locale(input)),
-                        1,
-                    );
-                }
-            }
+        match resolve(input, numeric.is_some(), times) {
+            Ok(found) => times = found,
+            Err(code) => return code,
         }
+    }
+    if parsed.operands.is_empty() {
+        return DIAG.usage("missing file operand", 1);
     }
     if access != modify {
         times[usize::from(access)] = OMIT;

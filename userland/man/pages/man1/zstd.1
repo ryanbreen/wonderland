@@ -71,7 +71,8 @@ An error does not undo the files before it: they stay converted, and their input
 Leave holes for long runs of zeros in restored files, or write them out.
 .TP
 .B \-\-pass\-through, \-\-no\-pass\-through
-With \-d, copy inputs that are not compressed, or refuse them.
+With \-d, copy inputs that are not compressed, or refuse them. With \-t, such an input passes the test
+although nothing of it was verified, so leave the option out to check files.
 .TP
 .B \-\-exclude\-compressed
 Skip files whose suffix belongs to a compressed format.
@@ -250,6 +251,9 @@ ZSTD_CLEVEL supplies a default level, and ZSTD_NBTHREADS a default for \-T.
 .SH LIMITS
 Results differ in size from those of other encoders. Every Zstandard reader takes them.
 The three ways to train share one method, and choose other dictionaries than those of other programs.
+An input, a dictionary, or an output of the same run is never replaced, also with \-f, and an output that
+joins several inputs is left out when one of them cannot be read.
+\-T, \-B, and \-M without a number right behind them are refused.
 As in the original, the older format that lz4 \-l writes is not read, and lz4 files are made and read without
 the dictionary of \-D.
 .SH EXAMPLES

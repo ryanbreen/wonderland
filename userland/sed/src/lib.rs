@@ -55,10 +55,22 @@ const OPTIONS: &[Spec] = &[
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
+/// How a part of the script is taken. An option counts for the parts after it.
+#[derive(Default, Clone, Copy)]
+struct Mode {
+    extended: bool,
+    posix: bool,
+}
+/// A part of the script: how long it is, and the file it comes from.
+struct Source {
+    len: usize,
+    path: Option<ByteString>,
+    mode: Mode,
+}
 #[derive(Default)]
 struct Config {
     quiet: bool,
-    extended: bool,
+    sandbox: bool,
     edit: Option<ByteString>,
     follow: bool,
     separate: bool,
@@ -66,7 +78,6 @@ struct Config {
     unbuffered: bool,
     width: usize,
     posix: bool,
-    sandbox: bool,
     debug: bool,
     charset: Charset,
 }
@@ -147,8 +158,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         charset: Charset::of_locale(),
         ..Default::default()
     };
-    let mut scripts = Vec::new();
+    let mut scripts: Vec<ByteString> = Vec::new();
     let mut sources = Vec::new();
+    let mut mode = Mode::default();
+    let join = |scripts: &[ByteString]| {
+        let parts: Vec<_> = scripts.iter().map(|s| s.as_slice()).collect();
+        parts.join(&b'\n')
+    };
+    let refuse = |(status, message): (u8, Vec<u8>)| {
+        let _ = io::stderr().write_all(&[b"sed: ".as_slice(), &message, b"\n"].concat());
+        ExitCode::from(status)
+    };
     for option in parsed.options {
         let value = ByteString::from(option.value.unwrap_or_default());
         match option.name {
@@ -156,7 +176,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
             "quiet" | "silent" => config.quiet = true,
             "expression" => {
-                sources.push((value.len(), None));
+                sources.push(Source {
+                    len: value.len(),
+                    path: None,
+                    mode,
+                });
                 scripts.push(value)
             }
             "file" => {
@@ -167,13 +191,25 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     value.as_os_str()
                 };
                 if let Err(e) = bu_io::input(path).and_then(|mut f| f.read_to_end(&mut script)) {
+                    // What is wrong before this file comes first.
+                    let before = script::compile(&join(&scripts), &config, &sources).err();
+                    let wrong = |message: &[u8]| {
+                        !message.ends_with(b"unmatched `{'") && !message.starts_with(b"can't find")
+                    };
+                    if let Some(error) = before.filter(|e| wrong(&e.1)) {
+                        return refuse(error);
+                    }
                     let _ = file_error(b"couldn't open file ", &value, &e);
                     return 4.into();
                 }
-                sources.push((script.len(), Some(value)));
+                sources.push(Source {
+                    len: script.len(),
+                    path: Some(value),
+                    mode,
+                });
                 scripts.push(script)
             }
-            "regexp-extended" | "" => config.extended = true,
+            "regexp-extended" | "" => mode.extended = true,
             "in-place" => {
                 config.edit = Some(value);
                 config.separate = true
@@ -188,7 +224,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(0)
             }
-            "posix" => config.posix = true,
+            "posix" => {
+                config.posix = true;
+                mode.posix = true
+            }
+            // It holds for every script, wherever it stands.
             "sandbox" => config.sandbox = true,
             "debug" => config.debug = true,
             "binary" => {}
@@ -204,21 +244,18 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         if files.is_empty() {
             return diag.usage("missing script", 1);
         }
-        sources.push((files[0].len(), None));
+        sources.push(Source {
+            len: files[0].len(),
+            path: None,
+            mode,
+        });
         scripts.push(files.remove(0));
     }
-    let source = scripts
-        .iter()
-        .map(|s| s.as_slice())
-        .collect::<Vec<_>>()
-        .join(&b'\n');
+    let source = join(&scripts);
     config.quiet |= source.starts_with(b"#n");
     let program = match script::compile(&source, &config, &sources) {
         Ok(p) => p,
-        Err((status, message)) => {
-            let _ = io::stderr().write_all(&[b"sed: ".as_slice(), &message, b"\n"].concat());
-            return status.into();
-        }
+        Err(error) => return refuse(error),
     };
     if files.is_empty() {
         if config.edit.is_some() {

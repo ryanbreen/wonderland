@@ -496,6 +496,14 @@ fn locate(
 ) -> Option<Placement> {
     let old = &hunk.old;
     let guess = old.range.start as i128 + offset as i128;
+    // Lines without context that belong after the end of a shorter file go to its end.
+    if old.rows.is_empty() && guess > src.len() as i128 {
+        return Some(Placement {
+            start: src.len(),
+            offset,
+            fuzz: 0,
+        });
+    }
     // An insertion has only context on the input side. Count the
     // common edges on both sides so fuzz never crosses the insertion.
     let prefix = old

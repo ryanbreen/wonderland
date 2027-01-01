@@ -69,6 +69,8 @@ its marks between groups of digits.
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
 .SH LIMITS
+All digits of a number count when it is rounded, so 9.95 with \-\-round=down stays 9.95. An input that is
+no number is printed as it was, with a suffix that it has.
 A width in a format is at most 1000000, and a precision at most 1000. The original loses a
 character of the text before the number for each pair of percent signs there that has more
 text behind it. Here that text stays.

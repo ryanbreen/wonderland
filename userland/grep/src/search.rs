@@ -1,5 +1,6 @@
 use crate::options::Options;
 use bu_bytes::{Charset, Unit};
+use bu_regex::symbol;
 use std::{borrow::Cow, collections::HashMap, io, ops::Range};
 
 /// Up to this many patterns are always in one expression.
@@ -13,30 +14,6 @@ enum Pattern {
 
 fn diagnostic(e: bu_regex::Error) -> String {
     e.regcomp(b"").into()
-}
-
-/// The length of the symbol at the start of an expression: an escape, a bracket
-/// expression, or one byte.
-fn symbol(rest: &[u8]) -> usize {
-    match rest[0] {
-        b'\\' => rest.len().min(2),
-        b'[' => {
-            // A `]` that comes first, and those of `[:class:]`, close nothing.
-            let mut at = 1 + usize::from(rest.get(1) == Some(&b'^'));
-            at += usize::from(rest.get(at) == Some(&b']'));
-            while at < rest.len() && rest[at] != b']' {
-                if let Some(&kind @ (b':' | b'.' | b'=')) =
-                    rest.get(at + 1).filter(|_| rest[at] == b'[')
-                {
-                    let close = rest[at + 2..].windows(2).position(|w| w == [kind, b']']);
-                    at += close.map_or(0, |n| n + 3);
-                }
-                at += 1;
-            }
-            rest.len().min(at + 1)
-        }
-        _ => 1,
-    }
 }
 
 /// The bounds of the interval that REST starts with, and the text after it. A
@@ -89,6 +66,8 @@ impl Notes {
         let (mut start, mut dropped) = (true, false);
         // The length of an anchor just before.
         let mut anchor = 0;
+        // How many groups are open, and whether an interval was dropped just before.
+        let (mut depth, mut interval_before) = (0, false);
         let mut rest = raw;
         while let Some(&byte) = rest.first() {
             if start || dropped {
@@ -116,7 +95,10 @@ impl Notes {
                         }
                         if byte == b'{' {
                             (start, dropped) = (false, true);
+                        } else if depth > 0 && after.first() == Some(&b')') && !interval_before {
+                            return Err(bu_regex::Error::Parenthesis.regcomp(b"").into());
                         }
+                        interval_before = byte == b'{';
                         rest = after;
                         continue;
                     }
@@ -124,6 +106,12 @@ impl Notes {
                 }
             }
             let (this, after) = rest.split_at(symbol(rest));
+            interval_before = false;
+            match byte {
+                b'(' => depth += 1,
+                b')' => depth = usize::saturating_sub(depth, 1),
+                _ => (),
+            }
             let anchors = matches!(byte, b'^' | b'$')
                 || matches!(this, [b'\\', b'b' | b'B' | b'<' | b'>' | b'`' | b'\'']);
             // The original holds a pattern to a \b or a \< whatever follows it.
@@ -362,7 +350,7 @@ pub(super) fn advance(charset: Charset, s: &[u8], pos: usize) -> Option<usize> {
 
 impl Search {
     pub fn new(o: &Options) -> Result<Self, String> {
-        if o.mode == 'P' && o.patterns.len() > 1 {
+        if o.mode == 'P' && o.patterns.windows(2).any(|pair| pair[0] != pair[1]) {
             return Err("the -P option only supports a single pattern".into());
         }
         let mut literals = if o.exact && !o.fold {
@@ -374,7 +362,9 @@ impl Search {
         let mut regex = Vec::new();
         let mut arms = Vec::new();
         let mut fragments = Vec::new();
-        let mut prefixes = Some(Starts::new(bu_regex::literals::Set::new(o.fold, o.charset, word)));
+        let mut prefixes = Some(Starts::new(bu_regex::literals::Set::new(
+            o.fold, o.charset, word,
+        )));
         let many = o.patterns.len() > MANY;
         let mut texts: Vec<Cow<[u8]>> = Vec::new();
         let mut anchored = true;
@@ -456,10 +446,8 @@ impl Search {
                 regex.push(Pattern::Perl(re));
                 continue;
             }
-            if let Some(name) = raw.strip_prefix(b"[:").and_then(|r| r.strip_suffix(b":]")) {
-                if !name.is_empty() && name.iter().all(u8::is_ascii_alphabetic) {
-                    return Err("character class syntax is [[:space:]], not [:space:]".into());
-                }
+            if bu_regex::bare_class(raw) {
+                return Err("character class syntax is [[:space:]], not [:space:]".into());
             }
             let raw = &*if o.mode == 'E' {
                 notes.extended(raw)?

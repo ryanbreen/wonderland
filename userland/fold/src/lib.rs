@@ -71,8 +71,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         let range = ": Numerical result out of range";
                         return diag.error(
                             format!(
-                                "invalid number of columns: ‘{}’{}",
-                                bu_diag::option_value(&value),
+                                "invalid number of columns: {}{}",
+                                bu_quote::locale(&value),
                                 if digits { range } else { "" }
                             ),
                             1,

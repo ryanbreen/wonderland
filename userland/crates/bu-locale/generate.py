@@ -27,9 +27,9 @@ for line in (data / "UnicodeData.txt").read_text().splitlines():
         start = end
     if category == "Nd":
         digits.append(end)
-    if category in {"Mn", "Me", "Cf"}:
+    if category in {"Mn", "Me"}:
         width[end] = 0
-    elif category[0] in "LMNPS" or category in {"Zs", "Co"}:
+    elif category[0] in "LMNPS" or category in {"Zs", "Co", "Cf"}:
         width[start:end + 1] = bytes([1]) * (end - start + 1)
 
 for cp in points("EastAsianWidth.txt", {"W", "F"}):
@@ -38,8 +38,16 @@ for cp in points("EastAsianWidth.txt", {"W", "F"}):
 for cp in points("DerivedCoreProperties.txt", {"Default_Ignorable_Code_Point"}):
     if width[cp] != 255:
         width[cp] = 0
-for cp in range(0x1160, 0x1200):
-    width[cp] = 0
+# The vowels and last consonants of Korean syllables are part of the first one.
+for cp in (*range(0x1160, 0x1200), *range(0xD7B0, 0xD7FC)):
+    if width[cp] != 255:
+        width[cp] = 0
+# As in Debian's C library: a terminal shows a soft hyphen, a first consonant without a
+# letter of its own holds the place of one, and the circled tens on black squares are wide.
+width[0xAD] = 1
+width[0x115F] = 2
+for cp in range(0x3248, 0x3250):
+    width[cp] = 2
 
 with (here / "src/width.rs").open("w") as out:
     # Preserve the original header for byte-for-byte regeneration. The

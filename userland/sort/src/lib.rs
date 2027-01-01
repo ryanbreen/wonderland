@@ -36,7 +36,7 @@ const OPTIONS: &[Spec] = &[
     // Only the long form takes a method. In -cu the u is a second flag.
     Spec::new("check", None, Arg::Optional),
     Spec::new("", Some('c'), Arg::Flag),
-    Spec::new("quiet-check", Some('C'), Arg::Flag),
+    Spec::short_only("quiet-check", 'C'),
     Spec::new("compress-program", None, Arg::Required),
     Spec::new("debug", None, Arg::Flag),
     Spec::new("files0-from", None, Arg::Required),
@@ -308,8 +308,9 @@ fn check(file: &OsStr, order: &Order, end: u8, quiet: bool) -> io::Result<u8> {
     };
     if !quiet {
         let mut err = io::stderr().lock();
-        let name = bu_diag::input_name(file);
-        write!(err, "sort: {name}:{number}: disorder: ")?;
+        err.write_all(b"sort: ")?;
+        err.write_all(file.as_encoded_bytes())?;
+        write!(err, ":{number}: disorder: ")?;
         err.write_all(line)?;
         err.write_all(&[end])?
     }
@@ -455,7 +456,12 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             }
             // Once a size of memory. It has no effect.
             "y" => {}
-            "random-source" => source = o.value,
+            "random-source" => {
+                if source.is_some() && source != o.value {
+                    return Err(io::Error::other("multiple random sources specified"));
+                }
+                source = o.value
+            }
             "debug" => order.debug = true,
             "sort" => order.flags.set(match s {
                 "numeric" => 'n',

@@ -51,7 +51,8 @@ the order the file system gives them.
 .TP
 .B \-\-include=GLOB, \-\-exclude=GLOB, \-\-exclude\-dir=GLOB
 Limit names during traversal. --exclude-from=FILE reads exclusion
-patterns.
+patterns. An excluded file that is named as an operand is still opened first, so that a missing one is
+reported, and a FIFO without a writer makes grep wait, unless \-D skip is given.
 .TP
 .B \-a, \-I, \-U, \-\-binary\-files=TYPE
 Read binary data as text, treat it as having no matches, or use native byte
@@ -63,8 +64,8 @@ printed, and a line that matches after it gives a message in place of the text.
 Use NUL records with -z or end printed filenames with NUL using -Z.
 .TP
 .B \-\-color[=WHEN], \-\-colour[=WHEN], \-\-line\-buffered
-Apply GREP_COLORS always, never, or automatically. Use line buffering to
-flush each result.
+Apply GREP_COLORS always, never, or automatically. Another WHEN shows the help. Use line
+buffering to flush each result.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_CTYPE ", " LANG

@@ -111,6 +111,7 @@
     {"id": "small-threshold-unit", "argv": ["-t1g", "root"], "fixture": "sizes", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "no-threshold-count", "argv": ["-t", "-K", "root"], "fixture": "sizes", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "threshold-of-nothing", "argv": ["-b", "-t", "0K", "root/small"], "fixture": "sizes", "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "range-places", "argv": ["-a", "--apparent-size", "--block-size=1", "--exclude=[a-c]", "names/a", "names/\u00c1", "names/B", "names/C", "names/d", "names/\u00e9"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
+    {"id": "range-places", "argv": ["-a", "--apparent-size", "--block-size=1", "--exclude=[a-c]", "names/a", "names/\u00c1", "names/B", "names/C", "names/d", "names/\u00e9"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
+    {"id": "apparent-inodes", "argv": ["--inodes", "-b", "-s", "nowhere"], "source": "gnu"}
   ]
 }

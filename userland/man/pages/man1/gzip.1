@@ -86,7 +86,8 @@ if present. Discard directory components and keep output beside the input.
 .TP
 .BR \-S " SUF, " \-\-suffix= SUF
 Append SUF when compressing. Recognize it in addition to the usual
-endings when expanding files. Use 1 to 30 bytes without a slash.
+endings when expanding files. The longest one that fits goes: with -S z, data.gz becomes data, and
+-f replaces a file of that name. Use 1 to 30 bytes without a slash.
 .TP
 .B \-q, \-\-quiet, \-\-silent
 Suppress optional warnings, list headings, and totals. Exit status still
@@ -96,7 +97,8 @@ destination is still reported.
 .B \-v, \-\-verbose
 Report file conversions or successful integrity checks on standard error.
 Zero bytes after the last member, such as those of a tape, then give a warning and exit status 2.
-Without \-v they are passed over. Other bytes there always give the warning.
+Without \-v they are passed over. Other bytes there always give the warning. With \-dcf, or zcat \-f,
+all of these bytes are copied to the output after the data, zeros too, as zgrep and zdiff do.
 With \-l, include the method, checksum, and timestamp.
 .TP
 .B \-a, \-\-ascii

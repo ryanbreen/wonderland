@@ -4,7 +4,7 @@
 
 Rename files or move them between directories.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [38 test cases](../../userland/mv/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [48 test cases](../../userland/mv/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -46,7 +46,7 @@ With several sources DEST must be a directory. Across filesystems the move copie
   Replace only older files by default. Choose all, none, or none-fail to replace unconditionally, skip, or fail on a skip. The last `--update` or `-u` counts, wherever it stands. With none or none-fail, neither `-f` nor `-i` makes mv replace a file, and with `-n` no `--update` does.
 
 - **`--strip-trailing-slashes`**\
-  Trim slashes from the ends of source names. The original does so only where DEST is a directory.
+  Trim slashes from the ends of source names, and from DEST unless it is a directory. So a link that DEST names with a slash gives way itself. Only slashes go: a name that ends in /. still asks for a directory. What is no directory cannot get a new name when either name had a slash.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.
@@ -71,6 +71,8 @@ A move to another file system copies into a new directory beside DEST, whose nam
 A move to another file system copies extended attributes and access control lists. On FreeBSD it does not copy the lists, and only the extended attributes of the user namespace go along. File flags, chflags(1), are not copied on any system. Where the other one keeps no extended attributes, mv says that they are lost and goes on; the original says nothing. When one cannot be copied for another reason, such as a full file system or a directory that refuses attributes, mv fails and the source stays; the original gives a message and removes it. Only an attribute that the system keeps for itself, such as a capability when you are not root, is left out with a message. Where it keeps no access control lists, mv says so, and gives the file's group only what the list allowed it. The original gives it all that the list's mask allows. Where the group cannot go along, the new group and others get only the permissions that both had, and the original gives the new group all that the first one had. A backup that would replace a file that the same command just moved is refused; the original replaces it.
 
 Combining `--backup` with `--exchange`, `--no-clobber`, or an `--update` of none or none-fail fails, and so does an unknown CONTROL, and nothing moves. Where DEST does not exist, the original moves the file first and then fails, except with `--exchange`.
+
+With `-i`, mv does not ask about a move that fails in any case, such as a directory over a file. The original asks first. When `--exchange` lacks one of the two files, the message says so, and that of the original gives an unknown error.
 
 Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 

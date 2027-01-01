@@ -1,0 +1,4 @@
+{"entries": [
+  {"kind": "file", "path": "a", "text": "A"},
+  {"kind": "file", "path": "b", "text": "BCD"}
+]}
