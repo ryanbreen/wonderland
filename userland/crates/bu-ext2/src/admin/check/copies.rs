@@ -79,7 +79,7 @@ pub(in crate::admin) fn load(
         }
     }
     let given_up = first.is_some();
-    let (disk, copy) = match source.asked {
+    let (mut disk, mut copy) = match source.asked {
         Some(block) => asked(f, block, source.size)?,
         None if backups_only => {
             if !source.seek {
@@ -134,6 +134,24 @@ pub(in crate::admin) fn load(
                 ))?;
                 (table, old) = (Ok(other), true);
                 break;
+            }
+        }
+        // The superblock may be what is wrong, such as how many blocks it reserves.
+        if !old && source.seek && source.asked.is_none() {
+            if let Some((backup, g)) = found(f, source.size)? {
+                let other = descriptors(f, &backup, Some(g));
+                let other = other
+                    .ok()
+                    .filter(|other| self::flaw(&backup, other).is_none());
+                if let Some(other) = other {
+                    say(Event::Line(&format!(
+                        "ext2fs_check_desc: Corrupt group descriptor: bad block for {what}"
+                    )))?;
+                    say(Event::Line(
+                        "e2fsck: Group descriptors look bad... trying backup blocks...",
+                    ))?;
+                    (disk, copy, table, old) = (backup, Some(g), Ok(other), true);
+                }
             }
         }
     }
@@ -229,8 +247,13 @@ fn found(f: &mut File, asked: Option<usize>) -> Result<Option<(Disk, usize)>> {
                 continue;
             };
             let same = disk.sb[104..120] == sb[104..120];
-            // The first superblock can say that it belongs to another volume.
-            let strange = word(&sb, 56) == 0xef53 && !same && made(&disk.sb) != made(&sb);
+            // The first superblock can say that it belongs to another volume, which has a
+            // size of its own. Where only the UUID and the time differ, they are damaged.
+            let sizes = [0, 4, 24, 32, 40].map(|at| long(&disk.sb, at) == long(&sb, at));
+            let strange = word(&sb, 56) == 0xef53
+                && !same
+                && made(&disk.sb) != made(&sb)
+                && sizes.contains(&false);
             if understood(&disk.sb).is_ok() && !strange {
                 copies.push((same, disk, g));
             }

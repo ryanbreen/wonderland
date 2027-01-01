@@ -438,6 +438,10 @@ fn garbage_in_a_reserved_inode_does_not_stop_the_other_repairs() {
         (5, 1, 0x80, false),
         (3, 26, 1, true),
         (3, 1, 0x80, false),
+        // Flags of a directory without case, of a value, and of an encrypted file.
+        (6, 35, 0x40, true),
+        (6, 34, 0x20, true),
+        (6, 33, 0x08, false),
     ] {
         let node = inode_at(&mut f, n);
         // The checksum is right, so that nothing but the number is odd.
@@ -464,6 +468,70 @@ fn garbage_in_a_reserved_inode_does_not_stop_the_other_repairs() {
     let kept = read(&mut f, to, 256).unwrap();
     assert_eq!([28..32, 40..100].map(|part| kept[part].to_vec()), blocks);
     assert!(!repair(&mut f).unwrap().repaired);
+}
+#[test]
+fn what_a_superblock_says_of_its_features_can_be_wrong() {
+    let mut f = made("features");
+    let good = read(&mut f, 0, 4096 * BLOCK).unwrap();
+    let [compat, incompat, restrict] = [92, 96, 100].map(|at| long(&good, BLOCK + at));
+    let cases: [(&str, &[(usize, usize)], bool); 5] = [
+        // The blocks for growth reach over the bitmaps, and a copy knows better.
+        ("growth", &[(204, 300 << 16)], true),
+        ("another volume", &[(104, 77), (0x108, 99)], false),
+        (
+            "no such inode",
+            &[(92, compat | ORPHAN_FILE), (0x280, 1 << 23)],
+            true,
+        ),
+        ("no feature", &[(0x280, 1 << 23)], true),
+        (
+            "seed",
+            &[(96, incompat | SEED), (100, restrict & !METADATA_SUMS)],
+            true,
+        ),
+    ];
+    for (name, changes, sealed) in cases {
+        write(&mut f, 0, &good).unwrap();
+        let mut sb = good[BLOCK..2 * BLOCK].to_vec();
+        changes
+            .iter()
+            .for_each(|&(at, value)| put32(&mut sb, at, value));
+        match sealed {
+            true => put_superblock(&mut f, 1, sb),
+            false => write(&mut f, BLOCK, &sb).unwrap(),
+        }
+        assert!(repair(&mut f).unwrap().halted.is_none(), "{name}");
+        assert!(!repair(&mut f).unwrap().repaired, "{name}");
+        assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>(), "{name}");
+        let now = read(&mut f, BLOCK, BLOCK).unwrap();
+        assert_eq!(
+            [long(&now, 92), long(&now, 96)],
+            [compat, incompat],
+            "{name}"
+        );
+        assert_eq!(word(&now, 206), word(&good, BLOCK + 206), "{name}");
+    }
+}
+#[test]
+fn an_extent_behind_the_end_of_its_file_takes_no_blocks() {
+    let mut f = made("behind");
+    let (node, unused) = (inode_at(&mut f, 14), inode_at(&mut f, 24));
+    for (at, value) in [(52, 1_000_000u32), (56, 24_000)] {
+        write(&mut f, node + at, &value.to_le_bytes()).unwrap();
+    }
+    let mut sb = read(&mut f, BLOCK, BLOCK).unwrap();
+    for at in [0x2c, 0x30, 0x108] {
+        put32(&mut sb, at, 1_700_000_000);
+    }
+    put_superblock(&mut f, 1, sb);
+    // The next one in a chain of deleted files that there is not.
+    write(&mut f, unused, &[0; 256]).unwrap();
+    write(&mut f, unused + 20, &[5]).unwrap();
+    assert!(repair(&mut f).unwrap().halted.is_none());
+    assert!(!repair(&mut f).unwrap().repaired);
+    assert_eq!(read(&mut f, unused + 20, 1).unwrap(), [0]);
+    let others: Vec<_> = FILES.filter(|n| ![14, 24].contains(n)).collect();
+    assert_eq!(whole(&mut f), others);
 }
 #[test]
 fn a_new_journal_leaves_no_device_for_one() {

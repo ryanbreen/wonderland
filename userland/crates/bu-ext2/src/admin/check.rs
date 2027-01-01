@@ -568,6 +568,8 @@ impl<'a> Volume<'a> {
             }
         }
         self.tally.repaired |= !self.looks() && (self.old || word(&self.disk.sb, 58) & 1 == 0);
+        // The copies take the place of what was damaged.
+        self.tally.modified |= !self.looks() && self.old;
         // What was noted until now is no reason to say more of a volume that is clean.
         let quiet = self.followed && !asked && self.mode == Mode::Preen && !self.tally.repaired;
         if quiet {
@@ -679,18 +681,12 @@ impl<'a> Volume<'a> {
                     desc,
                     desc != 0 && !(desc.is_power_of_two() && desc <= 1024),
                 ),
-                (
-                    "orphan_file_inum",
-                    long(sb, 640),
-                    self.orphan_file()
-                        .map_or(long(sb, 640) != 0, |n| n < first || n > self.inodes()),
-                ),
             ];
             match odd.iter().find(|(_, _, odd)| *odd) {
                 Some((name, value, _)) => {
                     format!("Corruption found in superblock.  ({name} = {value}).")
                 }
-                None => return Ok(()),
+                None => return self.names_orphan_file(),
             }
         };
         self.told(&text)?;
@@ -806,6 +802,15 @@ impl<'a> Volume<'a> {
         let mut found = None;
         let mut settled = None;
         let mut settle = |fixed| settled = Some(fixed && settled.unwrap_or(true));
+        if self.disk.incompat() & SEED != 0 && !self.disk.has_sums() {
+            let text = "Superblock metadata_csum_seed is not necessary without metadata_csum.";
+            let fixed = self.ask(Problem::new(text).after("").quiet())?;
+            if fixed {
+                let features = self.disk.incompat() & !SEED;
+                put32(&mut self.disk.sb, 96, features);
+            }
+            settle(fixed);
+        }
         for g in 0..self.count() {
             let group = self.group(g);
             let placed = self.is_placed(&group, g);
