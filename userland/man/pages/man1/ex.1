@@ -241,6 +241,8 @@ quotation marks for the shell. ## stands for all names of the argument list.
 .BR vi (1)
 says under COMMANDS OF STARTUP FILES. In a command for the shell, as after !, r !, w !, make, grep, and terminal, each name is
 one word of text, whatever characters are in it and with or without quotation marks around it, so :S is not needed.
+That holds where the option shell is sh, bash, dash, csh, or fish. The quotation marks and backslashes of the line are read as sh does.
+With csh, make and grep need the option shellpipe to be |& tee, and a name has no line break.
 .SH PATTERNS
 A pattern is a basic regular expression, as in
 .BR grep (1),
