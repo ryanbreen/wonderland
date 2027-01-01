@@ -183,7 +183,7 @@
     {
       "kind": "file",
       "path": "tags/m.c",
-      "text": "#include \"a.h\"\n#include \"a.h\"\n#include \"b.h\"\n#include \"sub\"\n#include \"/etc/hostname\"\nfoo\n"
+      "text": "#include \"a.h\"\n#include \"a.h\"\n#include \"b.h\"\n#include \"sub\"\n#include \"/etc/passwd\"\nfoo\n"
     },
     {
       "kind": "directory",
