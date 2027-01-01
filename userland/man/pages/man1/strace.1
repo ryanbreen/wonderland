@@ -236,8 +236,9 @@ it to anybody.
 Write a trace into a folder where only you can make files. \-o and \-ff follow a symbolic link that has the name of
 the file, and in a folder such as /tmp somebody else can put one there, because FILE.PID is easy to guess.
 .SH LIMITS
-These are refused with a message: \-\-secontext, \-\-stack\-trace=source, which shows the lines of the source, and
-\-e kvm=vcpu, which says why a virtual processor stopped.
+These are refused with a message: \-\-secontext, which needs a system that labels files for SELinux,
+\-\-stack\-trace=source, which shows the lines of the source, and \-e kvm=vcpu, which says why a virtual processor
+stopped.
 .PP
 A 32\-bit program on a 64\-bit system is followed, and its calls have their names, but their arguments are shown
 as six hexadecimal numbers. In the tables of \-c and \-C their names end with @32. \-P, \-\-trace\-fds, \-e read, and
@@ -246,8 +247,13 @@ x32 programs on x86\-64 cannot be chosen: @x32 is refused. \-k shows no function
 .PP
 A call that strace does not know in detail has its arguments as hexadecimal numbers, and so has an
 argument of ioctl(2) or prctl(2) that depends on a request that it does not know. The time and the signals that
-io_uring_enter(2) takes together are shown as an address. Netlink messages have their headers by name, and what follows by name for links, addresses, routes,
-and neighbors. The rest of them is shown in hexadecimal.
+io_uring_enter(2) takes together are shown as an address.
+.PP
+Netlink messages have their headers by name, and what follows by name for links, addresses, routes, neighbors, rules,
+queues, next hops, network namespaces, the questions and answers of sock_diag(7), and nlctrl, which tells about the families of generic netlink. Of a message to another family or to the firewall, the
+header is shown by name, and of its attributes the numbers, with their bytes in hexadecimal. The entries of a bridge
+and its virtual networks, the counters of RTM_GETSTATS, and the messages of IPsec and of the audit system are
+hexadecimal after the first header, and so are the options of a queue and what TCP keeps about a connection.
 .PP
 What the kernel fills in for BPF_PROG_TEST_RUN of bpf(2) is shown behind =>, after what was there. A ring of io_uring that
 is named by its index among the registered ones is a number, also with \-y, and \-P and \-\-trace\-fds don't count it.

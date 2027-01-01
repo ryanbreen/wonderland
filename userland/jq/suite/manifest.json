@@ -943,6 +943,24 @@
         "def found($p; $f): [match($p; $f) | [.offset, .length, .string]];\n(\"ÿ aÿ\" | found(\"\\\\x{ff}\", \"\\\\xff\", \"a\\\\x{FF}\"; \"gi\")), (\"\\ufeffx\" | found(\"\\\\x{feff}\"; \"gi\")),\n(\"ß ss SS\" | found(\"(?-i:ss)\", \"(?-i)ss\", \"ss(?-i) ss\", \"(?-i:s)s\", \"\\\\x73s\", \"\\\\Qss\\\\E\", \"[ß]\", \"[^ß]s\", \"[ss]\", \"ß{1,2}\", \"s(?#x)s\", \"(?<!ss) \"; \"gi\")),\n(\"ß ss SS\" | found(\"(?i:ss)\", \"(?i)ss\", \"ss|(?i)ss\", \"(?x) s s # ß(\"; \"g\")),\n(\"aab\" + \"x\" * 5000 + \"ab\" | found(\"(?<=a{1,256})b\", \"(?<=a{2,300}).\"; \"gl\")),\n(\"cla\", \"claß\", \"passs\", \"paßß\", \"ﬀ\" | found(\"^class ?$\", \"^pass #+\\n +$\", \"^ff(?#+)?$\"; \"xi\")), (\"id:  5 7\" | found(\"(?<=\\\\s*)\\\\d+\"; \"g\"))"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "classes",
+      "argv": [
+        "-c",
+        "-n",
+        "def all($p): [match($p; \"g\").string];\n(\"हिन्दी 日本語 a_1\" | all(\"[[:word:]]+\", \"[[:alnum:]]+\", \"[[:alpha:]]+\", \"\\\\b.\")),\n(\"€5 + ©x, «y» !?\" | all(\"[[:punct:]]\", \"\\\\p{Punct}\", \"\\\\p{PosixPunct}\", \"\\\\p{Symbol}\", \"\\\\p{currency symbol}\")),\n(\"Ab1 é\\u0301 Ω\\u00a0٣\" | all(\"\\\\p{Letter}\", \"\\\\p{Alnum}+\", \"\\\\p{^Alpha}\", \"\\\\P{Digit}+\", \"[\\\\p{Lower}\\\\p{Decimal_Number}]\", \"\\\\p{Greek}\", \"[[:xdigit:]]\", \"[[:upper:]]\")),\n(\"e\\u0301x👨‍👩‍👧🇫🇷🇩🇪\\r\\n가\" | [match(\"\\\\Y\"; \"g\").offset], all(\"\\\\y(?s:.)+?\\\\y\")),\n(\"ab\" | try test(\"\\\\p{Bogus}\") catch ., try test(\"(?<n>a)(?<n>b)\\\\g<n>\") catch .)"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "long-numbers",
+      "argv": [
+        "-n",
+        "-c",
+        "1234567890123456789, 0.10000000000000000001 | ., (. == . + 0), (. < . + 0), (. >= . + 0), ([.] == [. + 0]), ({a: .} != {a: (. + 0)}), (. + 0 | . == 1234567890123456788, . == 1234567890123456789)"
+      ],
+      "source": "gnu"
     }
   ]
 }

@@ -1,16 +1,18 @@
 #![no_std]
 
 extern crate alloc;
-use alloc::{boxed::Box, collections::{BTreeMap, VecDeque}, format, string::String, vec, vec::Vec};
+use alloc::{boxed::Box, collections::{BTreeMap, VecDeque}, format, string::String, sync::Arc, vec, vec::Vec};
 
 mod composed;
 mod grid;
 mod pane;
 mod screen;
+mod sixel;
 mod rewrap;
 
 use grid::Grid;
-pub use pane::{is_regional, joins, unwritten, used, widens, Drawn, Main, Notice, Rare, Rows, MARKS};
+pub use pane::{is_regional, joins, unwritten, used, widens, Drawn, Main, Notice, Rare, Rows, Strip, MARKS};
+pub use sixel::{Picture, POINTS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
@@ -147,7 +149,7 @@ struct Pen {
 }
 
 const NOTHING_RARE: Rare = Rare {
-    marks: ['\0'; pane::MARKS], line_ink: Ink::Default, line: 0, overline: false, hidden: false, continues: false, link: 0,
+    marks: ['\0'; pane::MARKS], line_ink: Ink::Default, line: 0, overline: false, hidden: false, continues: false, link: 0, picture: 0, piece: 0,
 };
 
 impl Pen {
@@ -256,6 +258,8 @@ const CSI_BYTES: usize = 255;
 const STRING_BYTES: usize = 512;
 /// A pane's can be a whole text for the clipboard, or a picture for the terminal outside.
 const PANE_STRING_BYTES: usize = 1 << 20;
+/// A picture can be longer.
+const PICTURE_BYTES: usize = 1 << 24;
 const TITLES: usize = 10;
 
 /// A control sequence (ECMA-48, section 5.4) as far as it has been read.
@@ -870,7 +874,7 @@ impl TermEmu {
             b'H' => self.tab_stops[self.cursor_x] = true,
             b'7' => self.saved_cursor = self.cursor_state(),
             b'8' => self.restore_cursor(self.saved_cursor),
-            b'Z' => self.reply(ATTRIBUTES),
+            b'Z' => self.reply(self.attributes()),
             b'c' => self.reset(),
             // DECKPAM and DECKPNM.
             b'=' | b'>' => self.application_keypad = byte == b'=',
@@ -1014,7 +1018,7 @@ impl TermEmu {
                 _ => {}
             },
             // DA.
-            b'c' if first == 0 => self.reply(ATTRIBUTES),
+            b'c' if first == 0 => self.reply(self.attributes()),
             // SM and RM.
             b'h' | b'l' => {
                 for mode in sequence.parameters() {
@@ -1316,7 +1320,6 @@ impl TermEmu {
 
     /// Put graphics of ASCII on the screen, as many at once as the row takes.
     fn put_ascii(&mut self, text: &[u8]) {
-        let style = self.space();
         let draws = self.charsets.draws();
         let graphic = |byte: u8| match byte {
             b'_'..=b'~' if draws => SPECIAL_GRAPHICS[usize::from(byte - b'_')],
@@ -1329,6 +1332,8 @@ impl TermEmu {
             if self.insert { self.edit_characters(b'@', now.len()); }
             let start = self.cursor_y * self.cols + self.cursor_x;
             self.cut_wide(start);
+            // The pen of a pane can have got another place in its list, because a row that is full went on.
+            let style = self.space();
             for (cell, &byte) in self.cells[start..start + now.len()].iter_mut().zip(now) {
                 *cell = Cell { ch: graphic(byte), ..style };
             }
@@ -1594,7 +1599,12 @@ impl TermEmu {
     }
 
     fn string_byte(&mut self, byte: u8) {
-        if self.string.len() < if self.pane.is_some() { PANE_STRING_BYTES } else { STRING_BYTES } { self.string.push(byte); } else { self.string_too_long = true; }
+        let most = match self.parser {
+            _ if self.pane.is_none() => STRING_BYTES,
+            Parser::String(b'P') if !self.is_screen() => PICTURE_BYTES,
+            _ => PANE_STRING_BYTES,
+        };
+        if self.string.len() < most { self.string.push(byte); } else { self.string_too_long = true; }
     }
 
     /// Carry out a control string. An answer to a command of xterm's ends as the command did.

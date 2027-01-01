@@ -2,6 +2,7 @@
 use bu_sys::{
     events::{Interest, Poller},
     terminal::{Termios, Winsize, TCSANOW},
+    IUTF8,
 };
 use std::{
     collections::VecDeque,
@@ -20,13 +21,15 @@ const MOST: usize = 1 << 26;
 pub fn start(mut child: Command, size: &Winsize, utf8: bool, modes: Option<&Termios>) -> io::Result<(File, i32, String)> {
     let (master, slave) = bu_sys::process::terminal_pair()?;
     bu_sys::terminal::set_window_size(master.as_fd(), size)?;
-    match modes {
-        // Its speeds stay, because one of 0 would hang it up.
-        Some(modes) => if let Ok(own) = bu_sys::terminal_attributes(slave.as_fd()) {
-            let _ = bu_sys::set_terminal_attributes(slave.as_fd(), TCSANOW, &Termios { c_ispeed: own.c_ispeed, c_ospeed: own.c_ospeed, ..*modes });
-        },
-        // One erase of the terminal's own line editor takes a whole character.
-        None => { let _ = bu_sys::set_utf8_input(slave.as_fd(), utf8); }
+    if let Ok(own) = bu_sys::terminal_attributes(slave.as_fd()) {
+        let modes = match modes {
+            // Its speeds stay, because one of 0 would hang it up.
+            Some(modes) => Termios { c_ispeed: own.c_ispeed, c_ospeed: own.c_ospeed, ..*modes },
+            // One erase of the terminal's own line editor takes a whole character.
+            None => Termios { c_iflag: if utf8 { own.c_iflag | IUTF8 } else { own.c_iflag & !IUTF8 }, ..own },
+        };
+        // This does not wait until all is read: others can write to this terminal already, and only we read.
+        let _ = bu_sys::set_terminal_attributes(slave.as_fd(), TCSANOW, &modes);
     }
     let tty = bu_sys::identity::session::terminal_name(slave.as_raw_fd());
     bu_sys::launch::give_terminal(&mut child, slave, [true; 3])?;
