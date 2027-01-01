@@ -8,6 +8,9 @@ Linux, as an ordinary user, in a container with a C compiler: it runs the script
 unpacked at the same place, and the commands stand in one folder in front of PATH, so that only the commands differ.
 An archive that is missing in FOLDER (./archives) is fetched from its project, and its checksum has to agree.
 
+The work is done in a new folder below the one of --work (./projects-work), and nothing else there is touched. It is
+removed at the end. If something differs, the logs stay beside it, and the last line says where.
+
 The exit status is 1 if a build, a test, or an installed file differs: its name, kind, mode, links, or content.
 """
 import argparse
@@ -17,6 +20,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -56,10 +60,16 @@ def archive(folder, address, digest):
     return path
 
 
+def empty(folder):
+    """A folder of this run, as new."""
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir()
+
+
 def fill(folder, commands, ours):
     """Put links to ours in the folder, or to the system's programs of the same names. sh is dash in both."""
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True)
+    empty(folder)
     for program in commands.iterdir():
         other = shutil.which(program.name, path="/usr/bin:/bin:/usr/sbin:/sbin")
         # A program that the system lacks would change what a script finds.
@@ -86,8 +96,7 @@ def build(name, lines, packed, side, work):
     """The exit status and time of each phase, and the installed files."""
     top, stage, logs = work / "tree", work / "stage", work / "logs"
     for folder in (top, stage):
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
+        empty(folder)
     logs.mkdir(exist_ok=True)
     shell = str(work / "bin/sh")
     env = {"PATH": f"{work}/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(work), "LC_ALL": "C.UTF-8",
@@ -118,7 +127,24 @@ def main():
     args = parser.parse_args()
     if unknown := set(args.names) - set(PROJECTS):
         parser.error(f"no such project: {', '.join(sorted(unknown))}")
-    work, bad = args.work.resolve(), 0
+    args.work.mkdir(parents=True, exist_ok=True)
+    # Everything happens in this folder, and its path is the same for both sides.
+    work, bad = Path(tempfile.mkdtemp(prefix="run-", dir=args.work.resolve())), 1
+    logs = work / "logs"
+    try:
+        bad = compare(args, work)
+    finally:
+        if bad and logs.exists():
+            kept = args.work.resolve() / f"logs-{work.name}"
+            logs.rename(kept)
+        shutil.rmtree(work)
+    print(f"{bad} of {len(args.names or PROJECTS)} projects differ." + (f" The logs are in {kept}" if bad else ""))
+    return 1 if bad else 0
+
+
+def compare(args, work):
+    """Build each project on both sides, and print what differs. The number of those that do."""
+    bad = 0
     for name in args.names or PROJECTS:
         address, digest, lines = PROJECTS[name]
         packed = archive(args.archives, address, digest).resolve()
@@ -135,8 +161,7 @@ def main():
             if files.get(path) != others.get(path):
                 print(f"  {path}: {files.get(path, 'missing')} | {others.get(path, 'missing')}")
         bad += not same
-    print(f"{bad} of {len(args.names or PROJECTS)} projects differ. The logs are in {work / 'logs'}")
-    return 1 if bad else 0
+    return bad
 
 
 if __name__ == "__main__":
