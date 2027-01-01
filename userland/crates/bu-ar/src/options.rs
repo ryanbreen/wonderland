@@ -10,14 +10,16 @@ const HELP: &str = "Usage: ar [-]OP[FLAGS] [OPTIONS] [POSITION] [COUNT] ARCHIVE 
   d  delete members             m  move members
   t  list names                 p  print member data
   x  extract files              s  rebuild the symbol index
-  a  place after POSITION       b, i  place before POSITION
-  c  expect creation            v  show actions or details
-  D  reproducible (default)     U  store file metadata
-  f  shorten names              P  use full paths
-  N  select occurrence COUNT    o  restore extraction times
-  O  list data offsets          u  replace newer files only
-  S  omit index                 T, --thin  reference external files
-  l, --record-libdeps LIST      record linker arguments
+FLAGS, which scripts look for in these brackets:
+  [a] place after POSITION      [b], [i] place before POSITION
+  [c] expect creation           [v] show actions or details
+  [D] reproducible (default)    [U] store file metadata
+  [f] shorten names             [P] use full paths
+  [N] select occurrence COUNT   [o] restore extraction times
+  [O] list data offsets         [u] replace newer files only
+  [S] omit index                [T], --thin  reference external files
+  [l], --record-libdeps LIST    record linker arguments
+OPTIONS:
   --output DIR                  extract into DIR
   V, --version                  show version
   @FILE                         read more arguments from FILE

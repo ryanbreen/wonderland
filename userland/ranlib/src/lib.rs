@@ -8,9 +8,12 @@ use std::{
 };
 
 const USAGE: &str = "Usage: ranlib [-D|-U] [-t] [@FILE] ARCHIVE ...
-Rebuild archive indexes with deterministic (-D) or current (-U) metadata.
-Use -t to update the index date. @FILE stands for the words in FILE.
---plugin FILE is accepted, and has no effect.
+Rebuild the indexes of archives.
+  -D             write no date, owner, or mode into the index (the default)
+  -U             write the current ones
+  -t             only update the date of the index
+  @FILE          stands for the words in FILE
+  --plugin FILE  accepted, without effect
 ";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
