@@ -421,12 +421,15 @@ fn an_ed_script_applies_whole_or_not_at_all() {
         "u",
         "x",
         "g#2#d",
+        "@@ -2 +2 @@",
     ] {
         let (status, text) = run(&format!("1d\n{command}\n"));
         assert_eq!(status, Some(2), "{command}");
         assert!(text.contains("malformed patch at line 2: "), "{text}");
         tree.check(&[("f", "1\n.x\n.y\n3\n")]);
     }
+    // A heading that is cut says nothing.
+    assert_eq!(run("diff --git ").0, Some(2));
     // These do not change the text, or are none.
     assert_eq!(run("Some words.\n1d\nw\nq\n10 lines\n").0, Some(0));
     tree.check(&[("f", ".x\n.y\n3\n")]);

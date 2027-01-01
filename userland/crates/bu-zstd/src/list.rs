@@ -70,6 +70,10 @@ fn frame(input: &mut (impl Read + Seek), l: &mut Listing, end: u64) -> Result<()
     let single = h & 32 != 0;
     if !single {
         let x = read(input, 1)?;
+        // No decoder takes a window over 2 to the 31st.
+        if x >> 3 > 21 {
+            return Err(fault(Fault::Corrupt));
+        }
         let base = 1024u64 << (x >> 3);
         l.window = base + base / 8 * (x & 7);
     }

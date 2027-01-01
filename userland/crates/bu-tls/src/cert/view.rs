@@ -43,21 +43,27 @@ pub struct Signed<'a> {
     /// What is inside the AlgorithmIdentifier.
     pub algorithm: Der<'a>,
     pub signature: &'a [u8],
+    /// How many bits of its last byte do not count. No signature ends within a byte.
+    pub spare: u8,
 }
 impl<'a> Signed<'a> {
+    /// From what is inside the bit string of the signature.
+    pub fn new(text: &'a [u8], algorithm: Der<'a>, bits: &'a [u8]) -> Option<Self> {
+        let (spare, signature) = bits.split_first()?;
+        Some(Self {
+            text,
+            algorithm,
+            signature,
+            spare: *spare,
+        })
+    }
     /// Read one, and give what is inside the text too.
     pub fn read(raw: &'a [u8]) -> Option<(Self, Der<'a>)> {
         let mut whole = Der::sequence(raw)?;
         let (text, inside) = whole.element(48)?;
-        let own = Self {
-            text,
-            algorithm: algorithm(&mut whole)?,
-            signature: whole
-                .read(3)
-                .filter(|own| is_whole(3, own))?
-                .split_first()?
-                .1,
-        };
+        let algorithm = algorithm(&mut whole)?;
+        let bits = whole.read(3).filter(|own| is_whole(3, own))?;
+        let own = Self::new(text, algorithm, bits)?;
         whole.end()?;
         Some((own, Der(inside)))
     }
@@ -66,7 +72,7 @@ impl<'a> Signed<'a> {
     pub fn made_by(&self, info: &[u8]) -> Option<bool> {
         let algorithm = super::examine::algorithm(self.algorithm)?;
         let key = key(info)?;
-        Some(key.made(algorithm, self.text, self.signature))
+        Some(self.spare == 0 && key.made(algorithm, self.text, self.signature))
     }
     /// The same with the identifier of whoever signed, which only a key for SM2 has.
     pub fn made_by_named(&self, info: &[u8], id: &[u8]) -> Option<bool> {
@@ -76,7 +82,7 @@ impl<'a> Signed<'a> {
             return Some(false);
         };
         let digest = sm2::sm3(&[&sm2::front(id, point)?, self.text]);
-        Some(key.made_digest(algorithm, &digest, self.signature, Salt::ANY))
+        Some(self.spare == 0 && key.made_digest(algorithm, &digest, self.signature, Salt::ANY))
     }
 }
 /// Whether this is a SubjectPublicKeyInfo, with a key of any kind.

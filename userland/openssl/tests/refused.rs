@@ -79,6 +79,23 @@ fn certificates_that_disagree() {
     folder.put("bad", &[&raw[..], b"\0"].concat());
     assert_ne!(folder.run("verify -CAfile bad bad"), 0);
 }
+/// A signature is a number of whole bytes.
+#[test]
+fn signatures_that_end_within_a_byte() {
+    let folder = Folder::new("bits");
+    assert_eq!(folder.run("x509 -in server.pem -outform DER -out own"), 0);
+    let verify = "verify -CAfile root.pem -untrusted int.pem";
+    assert_eq!(folder.run(&format!("{verify} own")), 0);
+    let mut raw = folder.read("own");
+    let last = raw.len() - 1;
+    // The signature is the last part, and its first byte says how many bits do not count.
+    let at = (0..last).rev().find(|at| raw[*at..].starts_with(&[3, (last - at - 1) as u8, 0]));
+    raw[at.unwrap() + 2] = 1;
+    assert_eq!(raw[last] & 1, 0);
+    folder.put("bad", &raw);
+    assert_eq!(folder.run("x509 -in bad -noout"), 0);
+    assert_eq!(folder.run(&format!("{verify} bad")), 2);
+}
 /// The signer's digest stands at the beginning of the message too, for who reads it in one pass.
 #[test]
 fn a_digest_that_nobody_announced() {
@@ -109,4 +126,21 @@ fn settings_that_say_nothing() {
         assert_eq!(ask(&format!("{start}{good}")), 1, "{start}");
     }
     assert_eq!(ask(good.trim_end_matches("CN=a\n")), 1);
+}
+/// An attribute of a bag whose kind is no object identifier.
+#[test]
+fn a_store_with_a_damaged_attribute() {
+    let folder = Folder::new("store");
+    let make = "pkcs12 -export -in self.pem -inkey rsa.key -name a -nomac -keypbe NONE \
+                -certpbe NONE -passout pass: -out own";
+    assert_eq!(folder.run(make), 0);
+    let read = "pkcs12 -passin pass: -nodes -in";
+    assert_eq!(folder.run(&format!("{read} own")), 0);
+    // friendlyName, 1.2.840.113549.1.9.20, whose last part gets a first byte of 128.
+    let mut raw = folder.read("own");
+    let name = b"\x2a\x86\x48\x86\xf7\x0d\x01\x09\x14";
+    let at = raw.windows(name.len()).position(|own| own == name).unwrap();
+    raw[at + 7] = 0x80;
+    folder.put("bad", &raw);
+    assert_eq!(folder.run(&format!("{read} bad")), 1);
 }

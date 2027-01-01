@@ -406,6 +406,9 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
             return Err(super::invalid(format!(
                 "patch line {number} contains NUL byte"
             )));
+        } else if script && line.starts_with(b"@@ -") {
+            // A command of an ed script in front of it would be all that is carried out.
+            return Err(wrong_line("malformed patch", data, pos, line));
         } else if line.starts_with(b"@@ ") {
             unified = true;
             if let Some(at) = alone.take().filter(|_| line.starts_with(b"@@ -")) {

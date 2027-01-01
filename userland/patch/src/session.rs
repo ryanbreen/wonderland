@@ -675,7 +675,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             continue;
         }
         // A heading of Git's alone says nothing.
-        if bare && git.known == first_row {
+        if bare && git.known == first_row.min(chunk.len()) {
             continue;
         }
         idle = false;

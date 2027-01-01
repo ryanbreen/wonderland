@@ -493,7 +493,7 @@ impl Run {
             let member = self.member(reader, None);
             match member.and_then(|()| Ok(reader.after()?)) {
                 Ok(After::Member(_)) => {}
-                Ok(After::End) => return true,
+                Ok(After::End { .. }) => return true,
                 Ok(After::Garbage { .. }) => {
                     self.garbage(source);
                     self.error(source.name(), LATER);
@@ -613,7 +613,7 @@ impl Run {
             first = false;
             match reader.after() {
                 // A member that failed keeps the others from their names.
-                Ok(After::End) => return good && self.publish(waiting),
+                Ok(After::End { .. }) => return good && self.publish(waiting),
                 Ok(After::Garbage { cut }) => {
                     self.garbage(source);
                     let saves =

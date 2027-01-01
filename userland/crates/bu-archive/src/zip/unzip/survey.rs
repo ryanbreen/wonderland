@@ -58,6 +58,8 @@ pub(super) struct Survey {
     pub notes: Vec<Note>,
     /// Why there are no totals: the directory ends too early.
     pub broken: Option<Note>,
+    /// What to say at the end: something else stands behind the directory.
+    pub unfinished: Option<Note>,
     /// How many members the last record gives.
     pub count: u64,
     /// What else it gives.
@@ -432,27 +434,23 @@ impl Survey {
                 }
             }
             let (at, z) = place.ok_or_else(|| bad("the Zip64 end record is damaged"))?;
-            if entries == u64::from(u16::MAX) {
+            let (this, other) = (u64::from(volume), u64::from(first));
+            let all = [
                 // Only the low half counts below.
-                entries = wide(&z, 32);
+                (entries, u16::MAX.into(), wide(&z, 32)),
+                (here, u16::MAX.into(), wide(&z, 24)),
+                (size, u32::MAX.into(), wide(&z, 40)),
+                (start, u32::MAX.into(), wide(&z, 48)),
+                (this, u16::MAX.into(), long(&z, 16).into()),
+                (other, u16::MAX.into(), long(&z, 20).into()),
+            ];
+            // A record that says something else than the last one is not its other half.
+            if all.iter().all(|(own, full, wide)| own == full || own == wide) {
+                [entries, here, size, start] = [all[0].2, all[1].2, all[2].2, all[3].2];
+                (volume, first) = (long(&z, 16), long(&z, 20));
+                end = at;
+                moved = Some(i128::from(at) - i128::from(wide(&locator, 8)));
             }
-            if here == u64::from(u16::MAX) {
-                here = wide(&z, 24);
-            }
-            if size == u64::from(u32::MAX) {
-                size = wide(&z, 40);
-            }
-            if start == u64::from(u32::MAX) {
-                start = wide(&z, 48);
-            }
-            if volume == u32::from(u16::MAX) {
-                volume = long(&z, 16);
-            }
-            if first == u32::from(u16::MAX) {
-                first = long(&z, 20);
-            }
-            end = at;
-            moved = Some(i128::from(at) - i128::from(wide(&locator, 8)));
         }
         self.volumes = (volume, first);
         self.count = entries;
@@ -494,6 +492,13 @@ impl Survey {
             let what = b" bytes in zipfile\n";
             self.note(2, &[b"error [", name, b"]:  missing ", bytes, what, anyway]);
         }
+        if longer < 0 {
+            let what = format!("]:  {} extra bytes at beginning or within zipfile\n", -longer);
+            self.note(1, &[b"warning [", name, what.as_bytes(), anyway]);
+        } else if longer > 0 {
+            let what = format!("]:  missing {longer} bytes in zipfile\n");
+            self.note(2, &[b"error [", name, what.as_bytes(), anyway]);
+        }
         if longer != 0 {
             let text = format!(
                 "]:  reported length of central directory is
@@ -532,8 +537,8 @@ impl Survey {
             };
             self.entries.push(found);
         }
-        if self.entries.len() as u16 != count || !rest.is_empty() && !rest.starts_with(b"PK\x05\x05")
-        {
+        let listed = matches!(o.mode, Mode::List | Mode::Verbose | Mode::Info);
+        if self.entries.len() as u16 != count {
             let text = format!(
                 "error:  expected central file header signature not found (file #{}).
   (please check that you have transferred or created the zipfile in the
@@ -542,6 +547,17 @@ impl Survey {
                 self.entries.len() + 1
             );
             self.broken = Some(Note(text.into_bytes(), 3));
+        } else if !rest.is_empty() {
+            let mut text = b"
+note:  didn't find end-of-central-dir signature at end of central dir.\n"
+                .to_vec();
+            if !listed {
+                text.extend_from_slice(
+                    b"  (please check that you have transferred or created the zipfile in the
+  appropriate BINARY mode and that you have compiled UnZip properly)\n",
+                );
+            }
+            self.unfinished = Some(Note(text, 1));
         }
         Ok(())
     }
@@ -680,7 +696,9 @@ impl Found {
         self.accessed = self.accessed.or(accessed);
         self.owner = self.owner.or(fields.owner);
         e.offset = start;
-        if e.compressed > boundary - start {
+        // Three numbers of four bytes, at least, follow the data then.
+        let after = if e.flags & DESCRIPTOR == 0 { 0 } else { 12 };
+        if e.compressed.saturating_add(after) > boundary - start {
             return Ok(false);
         }
         let packed = e.compressed.saturating_sub(e.overhead());

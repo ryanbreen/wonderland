@@ -94,3 +94,16 @@ fn each_byte_is_a_character_in_the_c_locale() {
     assert_eq!(find("é".as_bytes(), "É".as_bytes(), true), None);
     assert_eq!(find(b"AB", b"\xffab", true), Some(1..3));
 }
+
+/// Each of them says what the first one says. The time does not grow with the square of their number.
+#[test]
+fn a_star_of_a_star_is_one() {
+    let many = |n: usize| format!("^h.{}t$", "*".repeat(n));
+    let start = std::time::Instant::now();
+    for n in [1, 2, 20_000] {
+        let regex = Regex::new(&many(n), Options::default()).unwrap();
+        assert_eq!(regex.is_match("hello t"), Ok(true), "{n}");
+        assert_eq!(regex.is_match("hello u"), Ok(false), "{n}");
+    }
+    assert!(start.elapsed().as_secs() < 5);
+}
