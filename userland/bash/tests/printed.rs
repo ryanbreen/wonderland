@@ -221,3 +221,22 @@ fn printing_runs_the_exit_trap() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// A number in front of a redirection is a descriptor, and no name of a file for the one before it.
+#[test]
+fn a_descriptor_is_no_file() {
+    for (line, token) in [
+        ("echo > 3>f", "3"),
+        ("echo <<< 3>f", "3"),
+        ("cat << 12<f", "12"),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_bash"))
+            .args(["-n", "-c", line])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{line}: {text}");
+        let wanted = format!("syntax error near unexpected token `{token}'");
+        assert!(text.contains(&wanted), "{line}: {text}");
+    }
+}

@@ -1766,6 +1766,9 @@ impl<'a> Parser<'a> {
     /// A word that is not a command name or assignment.
     fn operand(&mut self) -> Parsed<Option<Word>> {
         self.skip_blank();
+        if self.is_descriptor() {
+            return self.unexpected();
+        }
         let start = self.input.pos;
         let mut parts = self.word(Mode::Word)?;
         if self.dialect.braces {
@@ -1773,6 +1776,15 @@ impl<'a> Parser<'a> {
         }
         mark_tildes(&mut parts, false);
         Ok((!parts.is_empty()).then(|| self.finish(start, parts)))
+    }
+
+    /// Whether the number of a descriptor is here, in front of a redirection of its own.
+    fn is_descriptor(&mut self) -> bool {
+        let mut digits = 0;
+        while self.at(digits).is_some_and(|b| b.is_ascii_digit()) {
+            digits += 1;
+        }
+        digits > 0 && matches!(self.at(digits), Some(b'<' | b'>'))
     }
 
     /// Whether `<(` or `>(` is here.
@@ -1896,6 +1908,9 @@ impl<'a> Parser<'a> {
         self.skip_blank();
         if operator.starts_with("<<") {
             let line = self.input.line;
+            if self.is_descriptor() {
+                return self.unexpected();
+            }
             let Some((delimiter, quoted)) = self.delimiter()? else {
                 return self.unexpected();
             };

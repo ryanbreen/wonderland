@@ -235,10 +235,11 @@ fn can_sign(info: &[u8], algorithm: Der) -> bool {
             [0x2b, 14, 3, 2, 15 | 29] | [0x2b, 0x24, 3, 3, 1, 2] => true,
             _ => false,
         },
-        // id-ecPublicKey: ECDSA with SHA-1, a hash of its own, SHA-2, and SHA-3.
+        // id-ecPublicKey: ECDSA with SHA-1, a hash of its own, SHA-2, and SHA-3, and SM2.
         b"\x2a\x86\x48\xce\x3d\x02\x01" => match signed {
             [0x2a, 0x86, 0x48, 0xce, 0x3d, 4, rest @ ..] => matches!(rest, [1 | 3] | [3, 1..=4]),
             [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 3, last] => matches!(last, 9..=12),
+            [0x2a, 0x81, 0x1c, 0xcf, 0x55, 1, 0x83, 0x75] => true,
             _ => false,
         },
         // The others have one name for both.
