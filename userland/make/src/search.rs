@@ -2,7 +2,7 @@
 use crate::{
     builtin,
     files::{Dep, FileId, Line, Recipe, Rule},
-    reader::{directory_for, fill_behind, quoted_words, search_path},
+    reader::{directory_for, fill_behind, quoted_words, search_path, Side},
     text::{find_outside, is_space, slashes_before, split_directory, trim_start, words, Pattern, Str},
     vars::{Automatic, Frame},
     Make, Res,
@@ -398,7 +398,7 @@ impl Make {
                 let end = find_outside(rest, |at, byte| is_space(byte) && slashes_before(rest, at) % 2 == 0).unwrap_or(rest.len());
                 let (word, tail) = rest.split_at(end);
                 rest = tail;
-                for word in quoted_words(&self.expand_need(name, word, [&directory[..], &stem[..]].concat(), inside == 0)?) {
+                for word in quoted_words(&self.expand_need(name, word, [&directory[..], &stem[..]].concat(), inside == 0)?, Side::Needs) {
                     match &word[..] {
                         b"|" => order = true,
                         b".WAIT" => wait = true,

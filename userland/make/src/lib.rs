@@ -854,7 +854,10 @@ impl Make {
         if given.is_empty() {
             let text = self.expand_name(b".DEFAULT_GOAL")?;
             let mut names = words(&text);
-            if let Some(name) = names.next() {
+            if let Some(&goal) = self.names.get(&text[..]).filter(|&&goal| self.files[goal].flags.target) {
+                // The name of the first target can hold blanks.
+                goals.push(goal);
+            } else if let Some(name) = names.next() {
                 if names.next().is_some() {
                     return Err(self.fail(".DEFAULT_GOAL contains more than one target"));
                 }
