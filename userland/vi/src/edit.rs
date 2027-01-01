@@ -1129,7 +1129,11 @@ impl Visual {
             self.reset();
             self.locate();
             return match self.editor.from_folder(key == Key::Byte(b'-')) {
-                Some(command) => self.ex(&command, out),
+                Some(Ok(command)) => self.ex(&command, out),
+                Some(Err(text)) => {
+                    self.say(text);
+                    Ok(())
+                }
                 None => Ok(()),
             };
         }

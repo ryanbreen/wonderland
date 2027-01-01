@@ -1659,10 +1659,11 @@ File names
     with a /, and then the files, both in the order of their bytes. Enter
     opens the file or the folder of a line, - goes up, and the keys that move
     and search do that here too. After a name, * is for a program, @ and -->
-    for a link, | for a pipe, and = for a socket. Nothing in the list can be
-    changed, renamed, or deleted. :Ex[plore] takes the folder of this file, or
-    the one that is named after it, :Sex[plore] and :Vex[plore] do that in a
-    new window above or on the left, and :Tex[plore] on a new page.
+    for a link, | for a pipe, and = for a socket. Enter opens no pipe, socket,
+    or device. Nothing in the list can be changed, renamed, or deleted.
+    :Ex[plore] takes the folder of this file, or the one that is named after
+    it, :Sex[plore] and :Vex[plore] do that in a new window above or on the
+    left, and :Tex[plore] on a new page.
 
                         *:tag* *:ta* *:stag* *:sta* *:pop* *:po* *:tags* *:tn*
                           *:tnext* *:tp* *:tprevious* *:tfirst* *:tf* *:tlast*

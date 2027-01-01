@@ -884,6 +884,49 @@ fn a_folder_shows_what_is_in_it() {
 }
 
 #[test]
+fn a_list_stays_with_its_folder_and_opens_only_files() {
+    let root = std::env::temp_dir().join(format!("vi-place-{}", std::process::id()));
+    for (folder, text) in [("a", "right\n"), ("b", "wrong\n")] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        std::fs::write(root.join(folder).join("report"), text).unwrap();
+    }
+    std::os::unix::net::UnixListener::bind(root.join("a/socket")).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", root.join("a/endless")).unwrap();
+    let mut editor = Editor::new(Options {
+        ex: true,
+        ..Default::default()
+    });
+    editor.asker = Some(std::rc::Rc::new(Always(bu_lines::Answer::Edit)));
+    let name = root.join("a");
+    let name = name.to_str().unwrap();
+    editor.open(name.as_bytes(), &mut io::sink()).unwrap();
+    let mut vi = Visual::new(editor);
+    vi.start(Vec::new(), Vec::new(), true);
+    let mut after = |keys: &str| {
+        press(&mut vi, keys.as_bytes());
+        let text = String::from_utf8(vi.editor.buffer.bytes()).unwrap();
+        (text, String::from_utf8(vi.message.clone()).unwrap())
+    };
+    // The list is of a, by the name that a has in a.
+    after(&format!(":cd {name}\r:e .\r:cd ../b\r"));
+    let list = after("").0;
+    for name in ["socket", "endless"] {
+        let (text, said) = after(&format!("/^{name}\r\r"));
+        assert_eq!((text, said), (list.clone(), format!("\"{name}\" is not a file")));
+    }
+    assert_eq!(after("/^report\r\r").0, "right\n");
+    assert_eq!(after(":e #\r").0, list);
+    // Also where the list went away before another folder became the current one.
+    after(&format!(":cd {name}\r:bw!\r:e .\r/^report\r\r:cd ../b\r"));
+    assert_eq!(after(":e #\r").0, list);
+    assert_eq!(after("/^report\r\r").0, "right\n");
+    // As the original does it, the text of a device is empty.
+    let (text, said) = after(":e /dev/zero\r");
+    assert_eq!((&text[..], &said[..]), ("", "\"/dev/zero\" is not a file"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn what_opens_a_file_goes_on_with_the_answer() {
     use bu_lines::Answer::{Abort, Edit, Quit};
     use std::{fs, os::unix::ffi::OsStrExt, rc::Rc};

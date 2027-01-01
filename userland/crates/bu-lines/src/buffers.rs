@@ -484,13 +484,15 @@ impl Editor {
         // Measured: a text that is no file keeps its name.
         let own_help = |name: &[u8]| name.starts_with(super::help::OWN);
         let fixed = |name: &[u8], kind: &[u8]| kind == b"nofile" || own_help(name);
-        let own = match fixed(&self.name, self.value("buftype")) {
+        // The list of a folder is as much at its place as a file.
+        let is_folder = |name: &[u8]| std::path::Path::new(OsStr::from_bytes(name)).is_dir();
+        let own = match fixed(&self.name, self.value("buftype")) && !is_folder(&self.name) {
             true => None,
             false => whole(&self.name, self.buffer.modified())?,
         };
         let others = self.others.iter();
         let others = others.map(
-            |other| match fixed(&other.name, other.local.text("buftype")) {
+            |other| match fixed(&other.name, other.local.text("buftype")) && !is_folder(&other.name) {
                 true => Ok(None),
                 false => whole(&other.name, other.is_modified()),
             },
@@ -1150,7 +1152,10 @@ impl Editor {
         }
         if let Some((listing, _)) = listing {
             self.show_folder(name, listing);
+        } else {
+            self.listings.remove(&self.number);
         }
+        self.drop_listings();
         if answer == Answer::Recover {
             self.recover(name, true)?;
             self.note = "Recovery completed. Look at the text before you save it.".into();
@@ -1940,6 +1945,7 @@ impl Editor {
             }
             Deletion::Wipe => self.forget(at),
         }
+        self.drop_listings();
     }
     fn tell_deletion(&mut self, at: usize, what: Deletion) {
         let (name, number) = (self.others[at].name.clone(), self.others[at].number);
@@ -2061,6 +2067,7 @@ impl Editor {
                 Deletion::Wipe => self.forget(at),
             }
         }
+        self.drop_listings();
         Ok(())
     }
     /// :enew.
