@@ -36,7 +36,9 @@ The policy checks:
 - container: the Debian image in container/ has a place for every command
   (scripts/container.py says how to give it one);
 - stripped: each program with release settings of its own in userland/Cargo.toml asks for
-  strip there too, because Cargo does not take that from [profile.release] for it.
+  strip there too, because Cargo does not take that from [profile.release] for it;
+- compiles: `cargo check` accepts every package of userland/ for this system, because a change
+  to a crate can break a command that nobody built with it.
 
 The Python tests are tests/*_test.py and userland/batteries/*_test.py.
 """
@@ -394,11 +396,21 @@ def check_stripped(problems):
             problems.append(f"userland/Cargo.toml: [{section}] lacks strip = \"symbols\"")
 
 
+def check_compiles(problems):
+    run = subprocess.run(["cargo", "check", "--workspace", "--locked", "--quiet", "--keep-going",
+                          "--message-format=short"], cwd=ROOT / "userland",
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if run.returncode:
+        errors = [line for line in run.stdout.splitlines() if re.search(r"\berror\b.*:", line)]
+        problems.extend(f"cargo check: {line}" for line in errors or [run.stdout.strip()])
+
+
 def policy():
     problems = []
     for check in (check_licenses, check_crates, check_libbreenix, check_unsafe,
                   check_private_paths, check_goldens, check_manual_pages, check_completions,
-                  check_command_pages, check_help_text, check_container, check_stripped):
+                  check_command_pages, check_help_text, check_container, check_stripped,
+                  check_compiles):
         before = len(problems)
         check(problems)
         print(f"check: {check.__name__.removeprefix('check_')}: "

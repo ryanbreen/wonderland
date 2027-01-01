@@ -18,12 +18,11 @@ This repository's own pull requests merge with merge commits. Before opening one
 python3 scripts/check.py
 ```
 
-which runs the policy checks and the Python tests. It needs Git, Python 3.11 or later, and
-the Rust toolchain that `rust-toolchain.toml` names, because some of the tests build
-commands with Cargo. [rustup](https://rustup.rs) installs that toolchain the first time
-Cargo runs here. On Linux, add the target for
-[static programs](README.md#one-command) too. The `python3` in Apple's developer tools is
-too old. The checks do not
+which runs the policy checks, one of them a `cargo check` of every command, and the Python
+tests. It needs Git, Python 3.11 or later, and the Rust toolchain that `rust-toolchain.toml`
+names. [rustup](https://rustup.rs) installs that toolchain the first time Cargo runs here. On
+Linux, add the target for [static programs](README.md#one-command) too. The `python3` in
+Apple's developer tools is too old. The checks do not
 replay the suites of the commands: [the README](README.md#run-the-tests) says how to run
 one suite, and all of them.
 
