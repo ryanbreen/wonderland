@@ -349,12 +349,16 @@ fn blocks_stay_apart() {
         let threads: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
     });
-    for (block, size, byte) in lists.into_iter().flatten() {
-        whole(block as *mut u8, size, byte);
-        // SAFETY: the block has this layout, and nothing uses it any more.
-        unsafe { Hoard.dealloc(block as *mut u8, of(size)) };
-    }
-    drop(work());
+    let free = |list: Vec<(usize, usize, u8)>| {
+        for (block, size, byte) in list {
+            whole(block as *mut u8, size, byte);
+            // SAFETY: the block has this layout, and nothing uses it any more.
+            unsafe { Hoard.dealloc(block as *mut u8, of(size)) };
+        }
+    };
+    lists.into_iter().for_each(free);
+    // This thread gets its blocks from those lists now.
+    free(work());
 }
 
 /// Threads that come and go one after another take no more memory than one, also for what the
