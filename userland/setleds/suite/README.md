@@ -21,10 +21,6 @@ host tests in `src/tests.rs` hold what it recorded:
 The stand-in console cannot run under btest or breplay, so those cases are
 host tests only.
 
-Breenix serves KDGETLED and KDSETLED but not KDGKBLED or KDSKBLED.
-There, -L works and the other forms report "Breenix does not provide
-KDGKBLED yet".
-
 Usage text, which bcapture does not record, and the version line, which is
 Wonderland's own, are host tests in `tests/cli.rs`, with the command lines
 the reference answers with its usage (an unrecognized argument).

@@ -171,40 +171,6 @@ fn verbose_reports_old_and_new_settings() {
 }
 
 #[test]
-fn lights_alone_need_no_flag_request() {
-    // Breenix serves the lights but not KDGKBLED yet.
-    let pending = || {
-        Some(Err(io::Error::new(
-            ErrorKind::Unsupported,
-            "Breenix does not provide KDGKBLED yet",
-        )))
-    };
-    let fake = Fake {
-        flags: pending(),
-        lights: 0x01,
-        ..Fake::default()
-    };
-    let (out, sent) = go(&["-L", "-v", "+num"], &fake);
-    assert_eq!(sent, ["KDSETLED 0x3"]);
-    assert!(out.starts_with("Old leds:             NumLock off   CapsLock off   ScrollLock on \n"));
-    for words in [&["+num"][..], &[][..], &["-D", "-L", "+num"][..]] {
-        let fake = Fake {
-            flags: pending(),
-            ..Fake::default()
-        };
-        let e = run(&request(words), &fake, &mut Vec::new()).unwrap_err();
-        assert_eq!(
-            e,
-            Failure(
-                "Unable to read keyboard flags: Breenix does not provide KDGKBLED yet".into(),
-                71
-            )
-        );
-        assert!(fake.sent.borrow().is_empty());
-    }
-}
-
-#[test]
 fn a_non_console_is_refused_before_any_change() {
     let fake = Fake::default();
     let e = run(&request(&["-L", "+num"]), &fake, &mut Vec::new()).unwrap_err();

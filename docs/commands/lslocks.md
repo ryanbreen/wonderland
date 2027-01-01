@@ -107,7 +107,7 @@ In a container the kernel hides a lock whose process has ended, though another p
 
 ## Where it works
 
-The locks come from `/proc/locks`, which Linux and Breenix have. Breenix does not list a lock that still waits, nor tell who has a locked file open, so BLOCKER and HOLDERS are empty there. macOS and FreeBSD do not have it, so lslocks fails there, but for `-H`.
+The locks come from `/proc/locks`, which Linux and Breenix have. Both list a lock that still waits behind the one that it waits for. macOS and FreeBSD do not have it, so lslocks fails there, but for `-H`.
 
 ## Related
 

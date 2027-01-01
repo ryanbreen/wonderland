@@ -5,11 +5,14 @@ fn decode(bytes: &[u8], name: &str) -> Option<Table> {
     let (rows, kept) = split(bytes, name);
     kept.is_empty().then_some(rows)
 }
+fn own_hash(new: &[u8]) -> Result<Vec<u8>> {
+    passwords::Method::usual("passwd", Path::new("/"), &edit::Defaults::default()).hash(new)
+}
 #[test]
 fn passwd_default_cost() {
     let secret = Secret(b"new\xffpassword".to_vec());
     let mut ask = |_: &str| Ok(Secret(secret.0.clone()));
-    let field = passwords::new_password(6, None, &mut passwords::aloud, &mut ask).unwrap();
+    let field = passwords::new_password(6, None, &own_hash, &mut passwords::aloud, &mut ask).unwrap();
     assert!(usual(&field));
 }
 
@@ -38,7 +41,7 @@ fn login_defs_names_the_method_and_its_rounds() {
             options: options.iter().map(option).collect(),
             operands: vec![],
         });
-        let hash = passwords::Method::asked(tool, &args, c).unwrap().hash(b"new").unwrap();
+        let hash = passwords::Method::asked(tool, &args, Path::new("/"), c).unwrap().hash(b"new").unwrap();
         let text = String::from_utf8(hash).unwrap();
         text.rsplitn(3, '$').last().unwrap().to_string()
     };
@@ -80,8 +83,66 @@ fn login_defs_names_the_method_and_its_rounds() {
     assert!(method("gpasswd", &[], &config).starts_with("$1"));
 }
 
+/// As Debian 13's passwd, chpasswd, and newusers do.
+#[test]
+fn every_program_takes_the_costs_of_login_defs() {
+    let root = tree("costs", true);
+    let defs = b"YESCRYPT_COST_FACTOR 2\nSHA_CRYPT_MAX_ROUNDS 7000\nENCRYPT_METHOD YESCRYPT\n";
+    fs::write(root.join("etc/login.defs"), defs).unwrap();
+    let wanted = match () {
+        () if cfg!(target_os = "freebsd") => "$6$rounds=500000$",
+        () if yescrypt() => "$y$j85$",
+        () => "$6$rounds=7000$",
+    };
+    let none = Args(bu_opt::Parsed { options: vec![], operands: vec![] });
+    let mut db = password_db();
+    passwords::batch_from(&root, &mut db, &none, &b"ann:new-Word-1\n"[..]).unwrap();
+    assert!(db.passwords[0][1].starts_with(wanted.as_bytes()), "chpasswd");
+    let mut answers = [&b"new-Word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
+    renew_row(&root, &mut db, "ann", false, &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
+    assert!(db.passwords[0][1].starts_with(wanted.as_bytes()), "passwd");
+    db.passwords[0][1].clear();
+    first_row(&root, &mut db, "ann", &Secret(b"New-word-3".to_vec())).unwrap();
+    assert!(db.passwords[0][1].starts_with(wanted.as_bytes()), "the first password");
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Another installation of Breenix needs the program for yescrypt itself. Every other system has the method
+/// in its C library.
+#[test]
+fn a_hash_is_one_that_the_other_installation_can_check() {
+    if !yescrypt() {
+        return;
+    }
+    let root = tree("other", true);
+    let option = |name, value| bu_opt::OptionValue { name, value: Some(OsStr::new(value)) };
+    let start = |options: Vec<bu_opt::OptionValue<'static>>| {
+        let mut db = password_db();
+        let args = Args(bu_opt::Parsed { options, operands: vec![] });
+        passwords::batch_from(&root, &mut db, &args, &b"ann:new-Word-1\n"[..])?;
+        Ok::<_, Failure>(String::from_utf8_lossy(&db.passwords[0][1][..3]).into_owned())
+    };
+    assert_eq!(start(vec![]).unwrap(), "$y$");
+    fs::create_dir_all(root.join("usr/libexec")).unwrap();
+    fs::create_dir_all(root.join("usr/lib")).unwrap();
+    fs::write(root.join("usr/lib/os-release"), "NAME=\"Breenix\"\nID=breenix\n").unwrap();
+    assert_eq!(start(vec![]).unwrap(), "$6$");
+    fs::write(root.join("etc/login.defs"), "ENCRYPT_METHOD YESCRYPT\n").unwrap();
+    assert_eq!(start(vec![option("prefix", "/x")]).unwrap(), "$6$");
+    let why = start(vec![option("crypt-method", "YESCRYPT")]).unwrap_err().to_string();
+    assert!(why.ends_with(" has no /usr/libexec/yescrypt-hash"), "{why}");
+    let program = root.join("usr/libexec/yescrypt-hash");
+    fs::write(&program, "").unwrap();
+    fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    assert_eq!(start(vec![]).unwrap(), "$y$");
+    // A name that nobody knows gives SHA512 with -P, as the page says.
+    fs::write(root.join("etc/login.defs"), "ENCRYPT_METHOD NONSENSE\n").unwrap();
+    assert_eq!(start(vec![option("prefix", "/x")]).unwrap(), "$6$");
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn yescrypt() -> bool {
-    cfg!(target_os = "linux") && bu_crypt::has_yescrypt()
+    cfg!(any(target_os = "linux", target_os = "breenix")) && bu_crypt::has_yescrypt()
 }
 /// Whether a hash is of the method for new passwords here.
 fn usual(hash: &[u8]) -> bool {
@@ -102,7 +163,7 @@ fn renewal_default_cost() {
     let mut db = password_db();
     let old = Secret(b"old password".to_vec());
     let new = Secret(b"new\xffpassword".to_vec());
-    db.passwords[0][1] = passwords::Method::usual("passwd").hash(&old.0).unwrap();
+    db.passwords[0][1] = own_hash(&old.0).unwrap();
     let mut answers = [&old, &new, &new].into_iter();
     let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().0.clone()));
     renew_row(Path::new("/"), &mut db, "ann", false, &mut ask).unwrap();
@@ -121,7 +182,7 @@ fn a_renewal_needs_a_password_and_quietly_gives_the_reason() {
     assert_eq!(why.to_string(), "The account has no password, and only root can give it one.");
     assert!(db == before);
 
-    db.passwords[0][1] = passwords::Method::usual("passwd").hash(b"Old-word-1").unwrap();
+    db.passwords[0][1] = own_hash(b"Old-word-1").unwrap();
     let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-3"].into_iter();
     let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().to_vec()));
     let why = renew_row(Path::new("/"), &mut db, "ann", true, &mut ask).unwrap_err();
@@ -135,7 +196,7 @@ fn a_minimum_age_holds_no_password_of_passwd() {
     fs::write(root.join("etc/login.defs"), b"PASS_MIN_DAYS 5\n").unwrap();
     let mut db = password_db();
     db.passwords.clear();
-    db.users[0][1] = passwords::Method::usual("passwd").hash(b"Old-word-1").unwrap();
+    db.users[0][1] = own_hash(b"Old-word-1").unwrap();
     let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
     renew_row(&root, &mut db, "ann", false, &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
     let today = ac::today().to_string().into_bytes();
@@ -156,7 +217,7 @@ fn a_first_password_fills_only_an_install_lock_or_an_empty_field() {
         assert_eq!(db.passwords[0][2], ac::today().to_string().into_bytes());
     }
     // A hash, an administrator's lock in front of one, `*`, and any other lock stay as they are.
-    let set = passwords::Method::usual("passwd").hash(b"old password").unwrap();
+    let set = own_hash(b"old password").unwrap();
     let locked = [&b"!"[..], &set].concat();
     for field in [set, locked, b"*".to_vec(), b"!!".to_vec(), b"!*".to_vec()] {
         let mut db = password_db();
@@ -1681,7 +1742,7 @@ fn accounts_without_shadow_can_change() {
 #[test]
 fn a_password_that_has_to_be_changed_can_be() {
     let today = ac::today();
-    let hash = String::from_utf8(passwords::Method::usual("passwd").hash(b"Old-word-1").unwrap()).unwrap();
+    let hash = String::from_utf8(own_hash(b"Old-word-1").unwrap()).unwrap();
     for (last, min, max, inactive, taken) in [
         (today - 5, "20", "99999", "", false),
         (today - 5, "20", "3", "", true),
@@ -1692,7 +1753,7 @@ fn a_password_that_has_to_be_changed_can_be() {
         let line = format!("ann:{hash}:{last}:{min}:{max}:7:{inactive}::");
         let row: Row = line.split(':').map(|field| field.as_bytes().to_vec()).collect();
         let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
-        let new = passwords::own(&row, true, &mut passwords::aloud, &mut |_| Ok(Secret(answers.next().unwrap().to_vec())));
+        let new = passwords::own(&row, true, &own_hash, &mut passwords::aloud, &mut |_| Ok(Secret(answers.next().unwrap().to_vec())));
         assert_eq!(new.is_ok(), taken, "{last} {min} {max}");
     }
 }

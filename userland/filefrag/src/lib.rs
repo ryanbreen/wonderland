@@ -1,10 +1,10 @@
 //! filefrag(8): report how a file's blocks are laid out, from FIEMAP, or from
 //! FIBMAP when FIEMAP is unsupported or -B asks for it.
 //!
-//! Breenix answers FIEMAP on BreenFS only, with FIEMAP_FLAG_SYNC as its one
-//! request flag; any other flag (-x, -P) gets EBADR. Its FIBMAP is root's
-//! alone, as on Linux. The ext4 extent status cache (-E) and its pre-load
-//! (-P) exist only on Linux's ext4; elsewhere they report the refusal.
+//! Breenix answers FIEMAP on BreenFS, ext2, and ext4. BreenFS refuses -x with
+//! EBADR, as it has no blocks for attributes. FIBMAP is root's alone, as on
+//! Linux. The ext4 extent status cache (-E) and its pre-load (-P) exist only
+//! on Linux's ext4; elsewhere they report the refusal.
 //! The output layout follows e2fsprogs 1.47.2's filefrag as observed in the
 //! pinned capture image on loop-mounted ext4 and btrfs images.
 #![forbid(unsafe_code)]

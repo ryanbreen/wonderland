@@ -13,7 +13,7 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn a_random_salt_gives_a_whole_hash() {
-    let yescrypt = cfg!(target_os = "linux") && bu_crypt::has_yescrypt();
+    let yescrypt = cfg!(any(target_os = "linux", target_os = "breenix")) && bu_crypt::has_yescrypt();
     for (args, start) in [
         (&["-m", "scrypt", "-R", "6"][..], "$7$BU..../...."),
         (&["-m", "bcrypt"], "$2b$05$"),

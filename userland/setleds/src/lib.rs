@@ -10,7 +10,7 @@ use bu_sys::console::{self, LED_CAPS, LED_NUM, LED_SCROLL};
 use std::{
     ffi::OsString,
     fs::File,
-    io::{self, ErrorKind, Write},
+    io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     process::ExitCode,
 };
@@ -134,22 +134,15 @@ pub fn run(
     keyboard: &impl Keyboard,
     out: &mut impl Write,
 ) -> Result<(), Failure> {
-    // Lights alone need no flags. Breenix serves the lights but not
-    // KDGKBLED, so there only -L works.
-    let lights_only = request.leds && !request.default && !request.flags;
-    let flags = match keyboard.flags() {
-        Ok(flags) => Some(flags),
-        Err(e) if lights_only && e.kind() == ErrorKind::Unsupported => None,
-        Err(e) => return Err(refused("Unable to read keyboard flags", &e)),
-    };
+    let flags = keyboard.flags().map_err(|e| refused("Unable to read keyboard flags", &e))?;
     let lights = keyboard.lights().map_err(|e| {
         refused(
             "Error reading current led setting. Maybe stdin is not a VT?: ioctl KDGETLED",
             &e,
         )
     })?;
-    let current = flags.unwrap_or(0) & 0x07;
-    let default = flags.unwrap_or(0) >> 4 & 0x07;
+    let current = flags & 0x07;
+    let default = flags >> 4 & 0x07;
     let write = |out: &mut dyn Write, text: String| {
         out.write_all(text.as_bytes())
             .map_err(|e| Failure(bu_diag::file_error(&e), 1))

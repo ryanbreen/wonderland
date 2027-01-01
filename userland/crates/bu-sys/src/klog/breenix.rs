@@ -19,12 +19,14 @@ fn result(raw: u64) -> Result<u64> {
 mod numbers {
     pub const SYSLOG: u64 = 116;
     pub const ADJTIMEX: u64 = 171;
+    pub const SETTIMEOFDAY: u64 = 170;
     pub const SETAFFINITY: u64 = 122;
 }
 #[cfg(target_arch = "x86_64")]
 mod numbers {
     pub const SYSLOG: u64 = 103;
     pub const ADJTIMEX: u64 = 159;
+    pub const SETTIMEOFDAY: u64 = 164;
     pub const SETAFFINITY: u64 = 203;
 }
 use numbers::*;
@@ -204,9 +206,12 @@ pub fn rtc_request(fd: BorrowedFd<'_>, request: u64, words: &mut [u64; 3]) -> Re
     .map(|_| ())
 }
 
-/// The kernel keeps no time zone.
-pub fn set_zone(_: i32) -> Result<()> {
-    Err(ErrorKind::Unsupported.into())
+/// settimeofday(2) with a zone alone.
+pub fn set_zone(minutes_west: i32) -> Result<()> {
+    // struct timezone: the minutes west, and an unused kind of daylight saving time.
+    let zone = [minutes_west, 0];
+    // SAFETY: a null time, and one live struct timezone that the kernel reads.
+    result(unsafe { syscall2(SETTIMEOFDAY, 0, zone.as_ptr() as u64) }).map(|_| ())
 }
 
 /// Read the rate the userspace realtime fast path consumes, independently of

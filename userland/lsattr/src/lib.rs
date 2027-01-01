@@ -7,8 +7,8 @@
 //! over; its long name could not be observed (the image's kernel has no
 //! casefolding) and is taken from chattr(1)'s description.
 //! The project (-p) and version (-v) columns use FS_IOC_FSGETXATTR and
-//! FS_IOC_GETVERSION, which Breenix does not provide yet; there the kernel's
-//! refusal is reported as for any file whose filesystem lacks them.
+//! FS_IOC_GETVERSION; the kernel's refusal is reported for a file whose
+//! filesystem lacks them.
 #![forbid(unsafe_code)]
 use bu_opt::{Arg, Spec};
 use bu_sys::storage::flag;
