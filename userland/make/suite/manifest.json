@@ -35,6 +35,7 @@
     {"id":"circular","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"flags-in-variables","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"levels","source":"gnu","argv":["-sf","run"],"fixture":"run"},
+    {"id":"levels-without-output","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"function-errors","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"target-variables","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"automatic-variables","source":"gnu","argv":["-sf","run"],"fixture":"run"},

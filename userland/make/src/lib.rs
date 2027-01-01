@@ -346,9 +346,6 @@ impl Make {
         self.plan_directory();
         self.starting = false;
         self.read_makefiles()?;
-        if !self.options.debug.basic {
-            self.out.enter();
-        }
         self.after_reading()?;
         if self.options.no_builtin_variables && !self.vars.contains_key(&b"GNUMAKEFLAGS"[..]) {
             self.warn_undefined(b"GNUMAKEFLAGS");
