@@ -6931,6 +6931,7 @@ dependencies = [
 name = "tftp"
 version = "0.1.1"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-inet",
  "bu-sys",
@@ -6942,6 +6943,7 @@ dependencies = [
 name = "tftpd"
 version = "0.1.1"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-inet",
  "bu-opt",

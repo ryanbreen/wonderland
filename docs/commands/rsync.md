@@ -444,6 +444,9 @@ An option that can be turned off has a second form with `--no-` ahead of its nam
 - **`--insecure-links`**\
   In the paths of the destination and of options such as `--backup-dir` and `--link-dest`, follow a symbolic link whoever owns it. Without this, only links of root and of the user who runs rsync are followed.
 
+- **`--confine-root=folder`**\
+  Refuse what leads out of *folder*, an absolute path: the paths of `--backup-dir`, `--partial-dir`, `--temp-dir`, and the folders to compare with or to link from, the files with rules in the folders of a copy and those that they name, and the names of a `--files-from` list, also with `-L`. Such a file with rules is a regular file of at most 4 MiB. A backup that is refused leaves the file as it was, and `--delete` never removes *folder* itself. The source and the destination themselves can be anywhere, and so can the files that are read ahead of the copy. The option protects against links and names, and not against somebody who may move the folders above. It is for this side only, and a daemon refuses it from a client.
+
 - **`-z`**, **`--compress`**\
   Compress what is sent. This helps on a slow connection.
 
@@ -706,7 +709,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 
 ## Limits
 
-- `--confine-root` and `--crtimes` are refused.
+- `--crtimes` is refused.
 - The flags ACL, BIND, HASH, and IO of `--debug` are taken and say nothing.
 - Refused, where the original goes on or tries: an address with a port that is no number, a daemon that asks twice for a password, a line break in the name of a module, a user, or, below protocol 30, a path, and a folder for `--early-input`.
 - The names of a list that the other computer has (`--files-from=host:file`) go through no symbolic link below the source and not above it, except for a last one with `-L`. Such a name is left out, with the status 23.

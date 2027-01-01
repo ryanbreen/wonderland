@@ -85,7 +85,7 @@ ifquery	-l --state	-l,--list --state --read-environment -a,--all --allow -v,--ve
 #witness	e2fsck	-b	headless-named-alone	-fy	-b	513	disk
 #witness	e2fsck	-B	headless-named	-fy	-b	1537	-B	1024	disk
 fdisk	-l	-l,--list -b:,--sector-size: -B,--protect-boot -c?,--compatibility? -L?,--color? -x,--list-details --lock? -n,--noauto-pt --nocheck-collisions -o:,--output: --bytes -s,--getsz -t:,--type: -u?,--units? -C:,--cylinders: -H:,--heads: -S:,--sectors: -w:,--wipe: -W:,--wipe-partitions: -V,--version
-sfdisk	-d -l	-d,--dump -l,--list -J,--json -q,--quiet -a,--append -A,--activate -b,--backup --bytes -f,--force -F,--list-free -g,--show-geometry -n,--no-act -N:,--partno: -o:,--output: -s,--show-size -T,--list-types -u:,--unit: -V,--verify -X:,--label: --delete --disk-id --part-type --part-label --part-uuid --part-attrs --no-reread --no-tell-kernel --color? --lock? --move-data? -L,--Linux -r,--reorder --relocate: --discard-free --sector-size: -O:,--backup-file: --backup-pt-sectors -w:,--wipe: -W:,--wipe-partitions:
+sfdisk	-d -l	-d,--dump -l,--list -J,--json -q,--quiet -a,--append -A,--activate -b,--backup --bytes -f,--force -F,--list-free -g,--show-geometry -n,--no-act -N:,--partno: -o:,--output: -s,--show-size -T,--list-types -u:,--unit: -V,--verify -X:,--label: --delete --disk-id --part-type --part-label --part-uuid --part-attrs --no-reread --no-tell-kernel --color? --lock? --move-data? --move-use-fsync -L,--Linux -r,--reorder --relocate: --discard-free --sector-size: -O:,--backup-file: --backup-pt-sectors -w:,--wipe: -W:,--wipe-partitions:
 tune2fs	-l -L -c -C -m -r	-l -L: -c: -C: -m: -r: -e: -f -i: -I: -j -J: -o: -u: -g: -E: -M: -O: -Q: -T: -U: -z:
 dumpe2fs	-h -g	-h -g -b -f -i -m -x -V -o:
 e2label	@file @source-dest	@file @source-dest
@@ -355,7 +355,7 @@ nslookup	-type	-type:,-ty:,-querytype:,-query:,-qu:,-q: -class:,-cl: -domain:,-d
 rdate	-p -s -n -u	-4 -6 -a -b: -c -n -o: -p -s -t: -u -v
 ss	-tulpn -s -a @state	-tulpn -s,--summary -a,--all @state -t,--tcp -u,--udp -l,--listening -p,--processes -n,--numeric -H,--no-header -4,--ipv4 -6,--ipv6 -h,--help -V,--version -N:,--net: -O,--oneline -r,--resolve -o,--options -e,--extended -m,--memory -i,--info --inet-sockopt -K,--kill -w,--raw -x,--unix -S,--sctp --vsock --tipc --xdp -d,--dccp -0,--packet -f:,--family: -A:,--query: -D:,--diag: -F:,--filter: -E,--events -Z,--context -z,--contexts --cgroup --bpf
 telnet	@host-port @escape	@host-port @escape -4 -6 -8,--binary -L,--binary-output -e:,--escape: -E,--no-escape -a,--login -K,--no-login -b:,--bind: -c,--no-rc -d,--debug -l:,--user: -n:,--trace: -r,--rlogin -X:,--disable-auth: -x,--encrypt -k:,--realm:
-tftp	-m	-4 -6 -c -m: -V,--version -v --help
+tftp	-m	-4 -6 -c -l -m: -R: -V,--version -v --help
 ftp	-n -p -v	-n,--no-login -p,--passive -v,--verbose -4,--ipv4 -6,--ipv6 -A,--active -d,--debug -e,--no-edit -g,--no-glob -i,--no-prompt -N:,--netrc: --prompt? -t,--trace @user @get @put @mget @ls @cd @binary
 sendmail	-t -f -i -oi	-t -f: -i -oi -A: -b: -B: -C: -d? -D: -F: -G -h: -L: -n -N: -o: -O: -p: -q? -Q? -r: -R: -v -V: -X:
 passwd	-l -u -d -e -S	-l,--lock -u,--unlock -d,--delete -e,--expire -s,--stdin -S,--status -a,--all -i:,--inactive: -k,--keep-tokens -n:,--mindays: -q,--quiet -r:,--repository: -R:,--root: -P:,--prefix: -w:,--warndays: -x:,--maxdays:

@@ -1249,6 +1249,8 @@
     {"id": "update-checkpoints", "argv": ["-b1", "-uf", "a", "--checkpoint=1", "new"], "source": "gnu", "fixture": "edit"},
     {"id": "concat-checkpoints", "argv": ["-Af", "a", "--checkpoint=1", "b", "b"], "source": "gnu", "fixture": "edit"},
     {"id": "label-checkpoints", "argv": ["-b1", "-rf", "label.tar", "--checkpoint=1", "new"], "source": "gnu", "fixture": "label-alone"},
-    {"id": "pax-raw-name", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--format=pax", "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/E/%f", {"hex": "636166e9"}], "source": "gnu", "fixture": "raw-name"}
+    {"id": "pax-raw-name", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--format=pax", "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/E/%f", {"hex": "636166e9"}], "source": "gnu", "fixture": "raw-name"},
+    {"id": "utc-alone", "argv": ["-tf", "-", "--utc", "--numeric-owner"], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "compare-transformed", "argv": ["-dvf", "plain.tar", "--transform=s,^,new-,", "--show-transformed-names"], "env": {"LC_ALL": "C"}, "fixture": "decoder", "source": "gnu"}
   ]
 }

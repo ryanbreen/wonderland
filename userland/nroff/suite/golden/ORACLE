@@ -129,3 +129,7 @@ tag-after-synopsis	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 mdoc-name-before-a-macro	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
 page-made-shorter	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
 past-the-page-end	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 nroff	groff-base 1.23.0-9
+names-cut-by-a-line	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nroff	groff-base 1.23.0-9
+missing-names	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nroff	groff-base 1.23.0-9
+unfinished-macro	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nroff	groff-base 1.23.0-9
+wrong-indents	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nroff	groff-base 1.23.0-9

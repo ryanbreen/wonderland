@@ -270,6 +270,25 @@ impl Site {
             (Ok(Some(lead)), Ok(Some(other))) if lead == other)
     }
 
+    /// Whose name a message for a list goes out under, and who hears of its members: the alias
+    /// owner-NAME, or the one address that it stands for.
+    pub fn owner(&self, to: &Recipient) -> Option<Vec<u8>> {
+        if to.direct || to.plain || to.failed.is_some() {
+            return None;
+        }
+        let Ok(Some(Lead::Alias(list))) = self.lead(&to.address, &is_account) else { return None };
+        let name = [b"owner-", &list[..]].concat();
+        let value = items(self.aliases.as_ref().ok()?.get(&name)?);
+        let mut one = Vec::new();
+        if let [item] = value.as_slice() {
+            let special = matches!(item[0], b'/' | b'|' | b':' | b'\\');
+            if !special && message::addresses(item, &mut one).is_err() {
+                one.clear();
+            }
+        }
+        Some(self.qualify(if let [one] = one.as_slice() { one } else { &name }))
+    }
+
     /// Whether virtusertable has a line for the address.
     pub fn stands_for(&self, address: &[u8]) -> bool {
         !matches!(self.tables.person(address, |name| self.is_own(name)), Ok(None))
@@ -1166,6 +1185,19 @@ mod tests {
 
     /// What is wrong with a part of an alias, and what goes to /dev/null, does not take the
     /// place of the mailbox of the same name.
+    #[test]
+    fn a_list_has_an_owner() {
+        let site = site(
+            "all: a, b\nowner-all: Keeper <keep@far.example>\nteam: c\nowner-team: d, e\n\
+             logs: f\nowner-logs: /var/log/x\nplain: g\n",
+        );
+        let owner = |name: &[u8], direct| site.owner(&Recipient::new(name.to_vec(), direct));
+        assert_eq!(owner(b"ALL+x", false).unwrap(), b"keep@far.example");
+        assert_eq!(owner(b"team", false), Some(site.qualify(b"owner-team")));
+        assert_eq!(owner(b"logs", false), Some(site.qualify(b"owner-logs")));
+        assert_eq!([owner(b"plain", false), owner(b"owner-all", false), owner(b"all", true)], [None, None, None]);
+    }
+
     #[test]
     fn an_alias_that_names_itself_keeps_its_mailbox() {
         let site = site(

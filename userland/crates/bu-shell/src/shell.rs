@@ -1542,7 +1542,13 @@ impl Shell {
             } else if self.has_news(notify) {
                 Err(io::ErrorKind::Interrupted.into())
             } else {
-                self.traps.wait_input(seen)
+                // What is there after a signal was typed after it, and is for the next prompt.
+                let signal = io::ErrorKind::Interrupted;
+                let key = self.traps.wait_input(seen);
+                key.and_then(|()| match self.traps.interrupting() {
+                    Some(_) => Err(signal.into()),
+                    None => Ok(()),
+                })
             };
             // The rest of a line that the terminal has edited is there, too.
             let stops = || notify || self.traps.interrupting().is_some();

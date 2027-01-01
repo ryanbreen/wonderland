@@ -23,7 +23,28 @@ const HELP: &str = "Usage: ar [-]OP[FLAGS] [OPTIONS] [POSITION] [COUNT] ARCHIVE 
   @FILE                         read more arguments from FILE
   --help                        show usage
   -M                            follow the script on standard input
-Plugins and alternate BFD targets are unavailable.";
+  --target FORMAT               format of the members, which is known from each
+  --plugin FILE                 no effect, since no plugin is needed";
+/// The names of formats that --target takes.
+const FORMATS: [&str; 17] = [
+    "elf64-littleaarch64",
+    "elf64-bigaarch64",
+    "elf32-littleaarch64",
+    "elf32-bigaarch64",
+    "elf32-littlearm",
+    "elf32-bigarm",
+    "elf64-x86-64",
+    "elf32-x86-64",
+    "elf32-i386",
+    "elf32-iamcu",
+    "elf64-little",
+    "elf64-big",
+    "elf32-little",
+    "elf32-big",
+    "binary",
+    "plugin",
+    "default",
+];
 
 #[derive(Default)]
 pub(super) struct Options {
@@ -123,6 +144,7 @@ impl Options {
         let mut script = false;
         let mut deterministic = false;
         let mut words = Vec::new();
+        let mut format = None;
         let mut args = expand(args)?.into_iter();
         // Options can stand anywhere, up to a double dash.
         while let Some(word) = args.next() {
@@ -145,8 +167,8 @@ impl Options {
                         })
                 };
                 match name {
-                    b"plugin" => return Err("--plugin requires plugin support".into()),
-                    b"target" => return Err("--target requires BFD target support".into()),
+                    b"plugin" => drop(operand()?),
+                    b"target" => format = Some(operand()?),
                     b"output" => opt.output = Some(operand()?.into()),
                     b"record-libdeps" => opt.deps = Some(operand()?.into_vec()),
                     b"thin" if value.is_none() => opt.thin = true,
@@ -276,6 +298,10 @@ impl Options {
             );
         }
         opt.archive = words.next().ok_or_else(|| misused(""))?.into();
+        if format.is_some_and(|name| FORMATS.iter().all(|one| name != *one)) {
+            let text = [opt.archive.as_os_str().as_bytes(), b": invalid bfd target"].concat();
+            return Err(super::Error(text, super::FAILURE));
+        }
         opt.inputs = words.collect();
         if opt.deps.is_some() {
             // The record is one more file, after the first.

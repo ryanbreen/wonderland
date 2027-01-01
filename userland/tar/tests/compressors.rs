@@ -24,7 +24,7 @@ fn create(dir: &std::path::Path, variable: (&str, &str), args: &[&str]) -> (Vec<
 }
 
 /// The formats keep the level in a byte of their own (RFC 1952 section 2.3.1, the bzip2
-/// file header, and the dictionary of an .xz block), and zstd gives another size.
+/// file header, the dictionary of an .xz block, and the window of RFC 8878 section 3.1.1.1.2).
 #[test]
 fn variables_choose_the_level() {
     let dir = std::env::temp_dir().join(format!("tar-variables-{}", std::process::id()));
@@ -71,9 +71,11 @@ fn variables_choose_the_level() {
             "XZ_OPT={level}"
         );
     }
-    let quick = make("ZSTD_CLEVEL", "1", "--zstd").0.len();
-    let small = make("ZSTD_CLEVEL", "19", "--zstd").0.len();
-    assert!(small < quick, "{small} {quick}");
+    // Behind the magic number and a byte of flags stands the window: 512 KiB and 8 MiB.
+    for (level, window) in [("1", 0x48), ("19", 0x68)] {
+        let (packed, _) = make("ZSTD_CLEVEL", level, "--zstd");
+        assert_eq!(packed[5], window, "ZSTD_CLEVEL={level}");
+    }
     let (_, said) = make("ZSTD_CLEVEL", "x", "--zstd");
     let word = "Ignore environment variable setting ZSTD_CLEVEL=x: not a valid integer value \n";
     assert_eq!(said, word);

@@ -176,7 +176,7 @@ impl Move {
     }
 
     /// Carry the data. The result is what the log is lacking, for a report at the end.
-    pub fn carry(&self, f: &mut File, log: Option<File>) -> Result<Option<String>> {
+    pub fn carry(&self, f: &mut File, log: Option<File>, settles: bool) -> Result<Option<String>> {
         if f.metadata()?.file_type().is_block_device() {
             // The kernel keeps what it read of a disk apart from what a partition wrote, so
             // that could be older. ENOTTY is a kernel that does not.
@@ -187,7 +187,7 @@ impl Move {
             }
         }
         let place = [self.from, self.to, self.size].map(|n| (n * self.sector) as u64);
-        copy(f, log, place).map_err(|e| self.failed(&e))
+        copy(f, log, place, settles).map_err(|e| self.failed(&e))
     }
 }
 
@@ -271,11 +271,13 @@ impl Disk for File {
 ///
 /// Only the disk can end this halfway, and then the steps are taken back, the last one first.
 /// The kernel tells of a write that failed only when the disk is to settle, so no step goes
-/// over data whose copy has not settled yet. The result is what the log is lacking.
+/// over data whose copy has not settled yet. With SETTLES, each one waits for that. The result
+/// is what the log is lacking.
 fn copy(
     disk: &mut impl Disk,
     mut log: Option<impl Write>,
     [from, to, size]: [u64; 3],
+    settles: bool,
 ) -> Result<Option<String>> {
     let step = STEP as u64;
     // The offset and the length of a step.
@@ -286,7 +288,7 @@ fn copy(
     };
     let apart = from.abs_diff(to);
     // So many steps in a row touch nothing that one of them has read, but for its own source.
-    let window = (apart / step).max(1);
+    let window = if settles { 1 } else { (apart / step).max(1) };
     let steps = size.div_ceil(step);
     let (mut data, mut spare) = (vec![0; STEP], vec![0; STEP]);
     let mut missing = None;
@@ -435,7 +437,7 @@ mod tests {
             let (from, to) = (from * 512, to * 512);
             for room in [40, 0] {
                 let mut now = Broken::new(disk(from), u64::MAX, false);
-                let missing = copy(&mut now, Some(Full(room)), [from, to, SIZE].map(|n| n as u64));
+                let missing = copy(&mut now, Some(Full(room)), [from, to, SIZE].map(|n| n as u64), false);
                 let text = format!("the log ends at step {}: ", room / 40);
                 assert!(missing.unwrap().unwrap().starts_with(&text));
                 assert!(now.settled.get());
@@ -457,7 +459,7 @@ mod tests {
                 let before = disk(from);
                 let bad = (low + room.min(SIZE) * quarter / 4 + 5) as u64;
                 let mut now = Broken::new(before.clone(), bad, late);
-                let failed = copy(&mut now, None::<Full>, [from, to, SIZE].map(|n| n as u64));
+                let failed = copy(&mut now, None::<Full>, [from, to, SIZE].map(|n| n as u64), quarter % 2 == 0);
                 let text = failed.unwrap_err().to_string();
                 assert!(text.ends_with(" old place, and the partition table was not changed"), "{text}");
                 assert!(now.settled.get() || text.contains("still"), "{text}");
