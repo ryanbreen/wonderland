@@ -280,12 +280,18 @@ impl Options {
             || self.tasks == Some(true)
     }
     pub fn some_file(&self) -> bool {
-        !self.internet.is_empty()
-            || self.unix
+        !self.internet.is_empty() || self.some_other_file()
+    }
+    fn some_other_file(&self) -> bool {
+        self.unix
             || self.nfs
             || self.fewer_links.is_some()
             || self.files.given()
             || self.descriptors.given()
+    }
+    /// -i is all there is to choose by, so that no other kind of socket can be shown.
+    pub fn internet_only(&self) -> bool {
+        !self.internet.is_empty() && !self.some_other_file() && !self.some_process()
     }
 }
 /// What the command line asks for.

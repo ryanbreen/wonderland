@@ -369,7 +369,8 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
             sockets.load_inet6(p, proto);
         }
     }
-    if !o.terse || o.unix || o.files.given() || o.ends.is_some() {
+    let others = !o.terse && !o.internet_only();
+    if others || o.unix || o.files.given() || o.ends.is_some() {
         let _ = sockets.load_unix(p);
         sockets.load_others(p, !o.skip_internet);
         if o.files.given() {
