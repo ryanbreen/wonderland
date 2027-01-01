@@ -736,7 +736,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
         return status;
     }
-    opts.follow = follow.unwrap_or(if opts.recursive {
+    // A hard link is one to what a symbolic link leads to, also within a tree.
+    opts.follow = follow.unwrap_or(if opts.recursive && opts.operation != Operation::HardLink {
         Follow::Physical
     } else {
         Follow::Logical

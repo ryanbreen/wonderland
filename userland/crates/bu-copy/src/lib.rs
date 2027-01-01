@@ -993,10 +993,10 @@ impl Engine {
             if opts.operation == Operation::HardLink && id(target) == id(m) {
                 return Ok(Outcome::Skipped);
             }
-            // Unlinking a distinct hard link leaves the source name intact.
+            // Unlinking or renaming a distinct hard link leaves the source name intact.
             // Never apply this exception to a followed symlink or a path alias.
             let split_link = (opts.remove_destination
-                || aside
+                || !matches!(opts.backup, Backup::None)
                 || matches!(opts.operation, Operation::Install { .. }))
                 && source.is_file()
                 && source.nlink() > 1

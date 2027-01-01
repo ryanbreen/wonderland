@@ -100,3 +100,6 @@ link-in-the-way	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902c
 slash-kept-for-a-copy	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
 no-preserve-sticky	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
 verbose-before-link-error	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
+recursive-hard-links-follow	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
+tree-onto-itself-with-n	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
+tree-onto-itself-with-l	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3

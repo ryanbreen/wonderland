@@ -257,6 +257,9 @@
     {"id": "link-in-the-way", "argv": ["-v", "-l", "a.txt", "b.txt"], "source": "gnu", "fixture": "mixed", "tree": ["b.txt"]},
     {"id": "slash-kept-for-a-copy", "argv": ["--strip-trailing-slashes", "-r", "ld/", "new"], "source": "gnu", "fixture": "mixed", "tree": ["new"]},
     {"id": "no-preserve-sticky", "argv": ["-r", "--no-preserve=mode", "e", "f"], "source": "gnu", "fixture": "sticky-folder"},
-    {"id": "verbose-before-link-error", "argv": ["-v", "-s", "a", "d"], "source": "gnu", "fixture": "link-into-folder"}
+    {"id": "verbose-before-link-error", "argv": ["-v", "-s", "a", "d"], "source": "gnu", "fixture": "link-into-folder"},
+    {"id": "recursive-hard-links-follow", "argv": ["-r", "-l", "d", "e"], "source": "gnu", "fixture": "tree-with-links"},
+    {"id": "tree-onto-itself-with-n", "argv": ["-r", "-n", "-v", "d/s", "d"], "source": "gnu", "fixture": "directory-in-a-directory"},
+    {"id": "tree-onto-itself-with-l", "argv": ["-r", "-l", "d/s", "d"], "source": "gnu", "fixture": "directory-in-a-directory"}
   ]
 }

@@ -13,8 +13,10 @@ Descend into directories. Archive mode also keeps links and file
 attributes.
 .TP
 .B \-P, \-H, \-L
-Copy links as links, follow operand links only or follow all links. Use -d
-to retain link relationships without following links.
+Copy links as links, follow operand links only, or follow all links. Use -d
+to retain link relationships without following links. Without any of them, a link is
+followed, but with -r it is copied as a link, unless -l is given too: -rl makes
+hard links to the files that symbolic links lead to, and -al to the links themselves.
 .TP
 .B \-p, \-\-preserve[=LIST]
 Keep mode, ownership, and timestamps. LIST can also name links, xattr, or all.
