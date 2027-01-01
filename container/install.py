@@ -175,7 +175,7 @@ def alternatives(names, target):
         if query.returncode:
             continue  # It follows another name, as updatedb follows locate.
         head, _, choices = query.stdout.partition("\n\n")
-        links = dict(re.findall(r"^ (\S+) (\S+)$", head.split("Slaves:")[1].split("Status:")[0], re.M))
+        links = dict(re.findall(r"^ (\S+) (\S+)$", head.partition("Slaves:")[2].split("Status:")[0], re.M))
         value = re.search(r"^Value: (.+)$", head, re.M)[1]
         chosen = next(part for part in choices.split("\n\n") if part.startswith(f"Alternative: {value}\n"))
         follows = re.findall(r"^ (\S+) (\S+)$", chosen.partition("Slaves:")[2], re.M)

@@ -13,7 +13,7 @@
       "fixture": "files",
       "env": {
         "TERM": "xterm",
-        "VIMINIT": "set nocompatible noswapfile"
+        "VIMINIT": "set nocompatible noswapfile t_RV= t_u7= t_RB= t_RF="
       },
       "steps": [
         {
@@ -51,7 +51,7 @@
       "fixture": "files",
       "env": {
         "TERM": "xterm",
-        "VIMINIT": "set nocompatible noswapfile"
+        "VIMINIT": "set nocompatible noswapfile t_RV= t_u7= t_RB= t_RF="
       },
       "steps": [
         {
@@ -83,7 +83,7 @@
       "fixture": "files",
       "env": {
         "TERM": "xterm",
-        "VIMINIT": "set nocompatible noswapfile"
+        "VIMINIT": "set nocompatible noswapfile t_RV= t_u7= t_RB= t_RF="
       },
       "steps": [
         {
