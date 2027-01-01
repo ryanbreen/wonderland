@@ -394,6 +394,10 @@ impl Args {
     pub fn has(&self, name: &str) -> bool {
         self.opts.contains_key(name)
     }
+    /// Whether every option is one of these.
+    pub fn only(&self, names: &[&str]) -> bool {
+        self.opts.keys().all(|name| names.contains(name))
+    }
     pub fn get(&self, name: &str) -> Option<&[u8]> {
         self.opts.get(name)?.last().map(Vec::as_slice)
     }

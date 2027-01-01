@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_elf::{
     cli::*,
+    load::Parts,
     names::{self, Names},
     targets,
     versions::Versions,
@@ -508,7 +509,9 @@ fn execute(a: &Args, w: &mut dyn Write) -> Result {
         heading: format == Format::Bsd && a.0.operands.len() > 1,
         index: a.has("print-armap"),
     };
-    objects(a, w, report, |elf, file, archive, w| {
+    let more = a.has("line-numbers") || a.has("synthetic");
+    let parts = if more { Parts::All } else { Parts::Symbols };
+    objects(a, w, (parts, report), |elf, file, archive, w| {
         listing.file(elf, file, archive.map(|(path, _)| path), w)
     })
 }

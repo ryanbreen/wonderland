@@ -31,7 +31,7 @@ pub(super) struct Mode {
 }
 
 impl Mode {
-    fn new(args: &Args, strip: bool) -> Self {
+    pub fn new(args: &Args, strip: bool) -> Self {
         // `strip` with no word on what to drop drops everything.
         let implied = strip
             && ![

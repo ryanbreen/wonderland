@@ -8,12 +8,13 @@ use bu_elf::{
     },
     contents::Debugging,
     functions::Functions,
+    load::{load, Parts},
     Elf, Section, Symbol, ABSOLUTE, RESERVED,
 };
 use std::{
     collections::{HashMap, VecDeque},
     ffi::{OsStr, OsString},
-    io::{self, BufRead, Read, Write},
+    io::{self, BufRead, Seek, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -86,22 +87,22 @@ impl Source<'_, '_> {
     fn debug(&self) -> bu_dwarf::Debug<'_> {
         bu_dwarf::Debug::parse(!self.elf.layout.little, |name| self.data.get(name))
     }
-    /// The places that a number may mean: in the section with a name, or in any.
-    fn places(&self, n: u64, section: Option<usize>) -> Vec<(usize, u64)> {
-        let sections = self.elf.sections.iter().enumerate();
-        let inside = |s: &Section| {
-            let start = if section.is_some() { 0 } else { s.addr };
-            n.checked_sub(start).filter(|n| *n < s.size)
-        };
-        let base = |i: usize, s: &Section| match self.elf.kind {
-            1 => self.elf.spread(i),
-            _ => s.addr,
-        };
-        sections
-            .filter(|(i, s)| section.map_or(s.flags & 2 != 0, |section| section == *i))
-            .filter_map(|(i, s)| Some((i, base(i, s).wrapping_add(inside(s)?))))
-            .collect()
-    }
+}
+/// The places that a number may mean: in the section with a name, or in any.
+fn places(elf: &Elf, n: u64, section: Option<usize>) -> Vec<(usize, u64)> {
+    let sections = elf.sections.iter().enumerate();
+    let inside = |s: &Section| {
+        let start = if section.is_some() { 0 } else { s.addr };
+        n.checked_sub(start).filter(|n| *n < s.size)
+    };
+    let base = |i: usize, s: &Section| match elf.kind {
+        1 => elf.spread(i),
+        _ => s.addr,
+    };
+    sections
+        .filter(|(i, s)| section.map_or(s.flags & 2 != 0, |section| section == *i))
+        .filter_map(|(i, s)| Some((i, base(i, s).wrapping_add(inside(s)?))))
+        .collect()
 }
 
 /// For each section of `from`, the index of the one of the same name in `to`. Of sections with
@@ -117,22 +118,39 @@ fn matches(from: &Elf<'_>, to: &Elf<'_>) -> Vec<Option<usize>> {
 
 fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
     let path = OsStr::from_bytes(a.get("exe").unwrap_or(b"a.out"));
-    let mut bytes = Vec::new();
-    let read = (|| {
-        cli::open(path)?.read_to_end(&mut bytes)?;
-        cli::target(a).map(drop)
-    })();
-    if let Err(e) = read {
+    let failed = |e| {
         cli::complain("addr2line", path, &e);
-        return Err(bad(""));
+        bad("")
+    };
+    let mut file = cli::open(path).map_err(failed)?;
+    let same = file.try_clone().map_err(failed)?;
+    let mut bytes = load(same, Parts::Symbols).map_err(failed)?;
+    cli::target(a).map_err(failed)?;
+    // The debugging information of a large file takes long to read, and a number that no section
+    // has needs none of it.
+    let nowhere = Elf::object(&bytes).is_ok_and(|elf| {
+        let outside = |n| places(&elf, n, None).is_empty();
+        let known = |word: &&OsStr| number(word.as_bytes().trim_ascii()).is_some_and(outside);
+        let words = &a.0.operands;
+        let own = elf.section(b".gnu_debuglink").is_none() && !a.has("section");
+        own && !words.is_empty() && words.iter().all(known)
+    });
+    // A pipe has been read whole.
+    if !nowhere && file.rewind().is_ok() {
+        bytes = load(file, Parts::All).map_err(failed)?;
     }
-    let elf = match Elf::object(&bytes) {
+    let mut elf = match Elf::object(&bytes) {
         Ok(elf) => elf,
         Err(text) => {
             cli::complain("addr2line", path, &bad(text));
             return Err(bad(""));
         }
     };
+    if nowhere {
+        // These bytes were not read.
+        let contents = elf.sections.iter_mut().filter(|s| s.kind == 1);
+        contents.for_each(|s| s.data = &[]);
+    }
     let digits = elf.digits();
     let style = if a.has("demangle") {
         bu_elf::names::style(a.get("demangle"))?
@@ -199,7 +217,7 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
         verbose: false,
         ..Options::default()
     };
-    let mut functions = Functions::new(&symbols, source.elf.machine);
+    let mut functions = Functions::new(if nowhere { &[] } else { &symbols }, source.elf.machine);
     let mut show = |word: &[u8]| -> io::Result<()> {
         let machine = source.elf.machine;
         let (n, home) = address(word, &symbols, &decoder, machine).unwrap_or_default();
@@ -213,7 +231,7 @@ fn run(a: &Args, out: &mut dyn Write) -> io::Result<()> {
             Some(_) => None,
             None => section,
         };
-        let places = source.places(n, section);
+        let places = places(source.elf, n, section);
         let with = |&(i, pc): &(usize, u64)| Some((i, pc, debug.frames(there(i, pc)?)));
         let found = places.iter().filter_map(with).find(|f| !f.2.is_empty());
         let (index, pc, mut frames) = match (found, places.first()) {

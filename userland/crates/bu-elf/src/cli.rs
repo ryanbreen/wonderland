@@ -1,5 +1,9 @@
 //! Shared option and byte-oriented I/O for ELF inspection commands.
-use super::{screen::Screen, Elf};
+use super::{
+    load::{load, Parts},
+    screen::Screen,
+    Elf,
+};
 pub use bu_ar::tell;
 pub use bu_opt::{unlisted, Arg, Spec};
 use std::{
@@ -37,6 +41,10 @@ pub struct Args<'a>(pub bu_opt::Parsed<'a>, pub &'a str);
 impl<'a> Args<'a> {
     pub fn has(&self, k: &str) -> bool {
         self.0.options.iter().any(|o| o.name == k)
+    }
+    /// Whether every option is one of these.
+    pub fn only(&self, keys: &[&str]) -> bool {
+        self.0.options.iter().all(|o| keys.contains(&o.name))
     }
     pub fn get(&self, k: &str) -> Option<&'a [u8]> {
         self.0
@@ -221,7 +229,7 @@ pub enum ArchiveReport {
 pub fn objects(
     a: &Args,
     w: &mut dyn Write,
-    report: ArchiveReport,
+    (parts, report): (Parts, ArchiveReport),
     mut show: impl FnMut(&Elf, &[u8], Option<(&[u8], bu_ar::Header)>, &mut dyn Write) -> Result,
 ) -> Result {
     files(a, |file| {
@@ -239,9 +247,8 @@ pub fn objects(
             return show(&Elf::raw(&bytes, wide), file.as_bytes(), None, w);
         }
         match bu_ar::Archive::detect(input, Path::new(file))? {
-            bu_ar::Input::Object(mut f) => {
-                let mut bytes = Vec::new();
-                f.read_to_end(&mut bytes)?;
+            bu_ar::Input::Object(f) => {
+                let bytes = load(f, parts)?;
                 match read(a, &bytes) {
                     Ok(elf) => show(&elf, file.as_bytes(), None, w),
                     Err(msg) => {
