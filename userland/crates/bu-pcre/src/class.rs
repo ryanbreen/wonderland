@@ -301,6 +301,48 @@ impl Set {
     pub fn has_ascii(&self, byte: u8) -> bool {
         self.ascii >> byte & 1 != 0
     }
+    /// How many characters of ASCII at the start of TEXT are in it, one after another.
+    pub fn run(&self, text: &[u8]) -> usize {
+        let only = |ascii: &[u8]| {
+            let ends = |&b: &u8| !b.is_ascii() || !self.has_ascii(b);
+            ascii.iter().position(ends).unwrap_or(ascii.len())
+        };
+        // A period stops at one character alone, which whole blocks are compared with.
+        let Some(stop) = self.lacks() else {
+            return only(text);
+        };
+        let mut at = 0;
+        for block in text.chunks_exact(32) {
+            if block.iter().fold(false, |hit, &b| hit | (b == stop) | (b >= 0x80)) {
+                break;
+            }
+            at += block.len();
+        }
+        at + only(&text[at..])
+    }
+    /// The one character of ASCII that is not in it. Any other byte, if all are.
+    fn lacks(&self) -> Option<u8> {
+        match !self.ascii {
+            0 => Some(0x80),
+            rest if rest.is_power_of_two() => Some(rest.trailing_zeros() as u8),
+            _ => None,
+        }
+    }
+    /// The last place in TEXT with a character of ASCII in it, or with one that is not ASCII.
+    pub fn last(&self, text: &[u8]) -> Option<usize> {
+        let mut end = text.len();
+        if self.ascii.is_power_of_two() {
+            let one = self.ascii.trailing_zeros() as u8;
+            for block in text.rchunks_exact(32) {
+                if block.iter().fold(false, |hit, &b| hit | (b == one) | (b >= 0x80)) {
+                    break;
+                }
+                end -= block.len();
+            }
+        }
+        let text = &text[..end];
+        text.iter().rposition(|&b| !b.is_ascii() || self.has_ascii(b))
+    }
     pub fn matches(&self, c: char) -> bool {
         match u8::try_from(c) {
             Ok(b) if b.is_ascii() => self.has_ascii(b),

@@ -158,11 +158,7 @@ impl Prefix {
         let len = self.bytes.len();
         let last = text.len().checked_sub(len)?;
         if len == 1 {
-            return scan(
-                text.len(),
-                |i| zeros(chunk(text, i) ^ self.first),
-                |i| (text[i] == self.first as u8).then_some(i..i + 1),
-            );
+            return find_byte(text, self.bytes[0]).map(|i| i..i + 1);
         }
         if let Some(end) = text.len().checked_sub(PAIRS + 1) {
             let mut i = 0;

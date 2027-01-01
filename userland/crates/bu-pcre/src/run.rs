@@ -3,6 +3,7 @@ use super::Captures;
 use super::{class, Atom, Behind, Branches, Condition, Empty, Error, Look, Piece, Regex, Result, Verb};
 use bu_bytes::{Charset, Unit};
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 mod longest;
@@ -82,6 +83,14 @@ impl Default for Levels {
         }
     }
 }
+/// Where a search by steps ended: before the first reference, at one that is not in the text
+/// at this place, or behind it.
+#[derive(Clone, Copy)]
+enum Echo {
+    Before,
+    At(usize),
+    Behind,
+}
 struct Call {
     id: usize,
     parent: Levels,
@@ -152,6 +161,13 @@ struct State<'t> {
     /// A bit for each place from the origin on and loop where its exit was tried.
     seen: Vec<u64>,
     loops: usize,
+    /// The same for a loop over one character: the first and the last place of each run that it
+    /// went over, by the loop and the first place.
+    runs: BTreeMap<(usize, usize), usize>,
+    /// The first step that was a run without an end, and where its last one began and ended.
+    latest: Option<(*const Step, usize, usize)>,
+    /// How far the steps came with the first reference.
+    echo: Echo,
     // Slot zero records the current reported start (\K).
     slots: Vec<Option<Range<usize>>>,
     undo: Vec<Undo>,
@@ -271,6 +287,12 @@ pub fn search<'t>(
             }
         }
     }
+    // No match starts anywhere but at the start of the text.
+    let fixed = |seq: &Vec<Piece>| match seq.first() {
+        Some(piece) => matches!(piece.atom, Atom::Anchor('^', false) | Atom::Anchor('A', _)) && piece.min > 0,
+        None => false,
+    };
+    let once = !re.verbs && re.branches.iter().all(fixed);
     let mut start = earliest;
     let mut straight = re.straight.as_ref();
     if straight.is_some() {
@@ -336,7 +358,7 @@ pub fn search<'t>(
                 Ok(Ok(end)) => return Ok(Some(state.finish(start, end))),
                 Ok(Err(jump)) => {
                     start = jump.max(next);
-                    if start > text.len() {
+                    if start > text.len() || once {
                         break;
                     }
                     continue;
@@ -360,7 +382,7 @@ pub fn search<'t>(
             Err(Stop::Skip(pos)) => resume = resume.max(pos),
             Err(_) => {}
         }
-        if resume > text.len() {
+        if resume > text.len() || once {
             break;
         }
         start = resume;
@@ -441,6 +463,9 @@ impl<'a> State<'a> {
             steps,
             seen: Vec::new(),
             loops: re.loops,
+            runs: BTreeMap::new(),
+            latest: None,
+            echo: Echo::Before,
             slots: Vec::new(),
             undo: Vec::new(),
             longest: Default::default(),
@@ -463,7 +488,22 @@ impl<'a> State<'a> {
         self.slots.fill(None);
         self.undo.clear();
         let mut run = None;
+        self.echo = Echo::Before;
         let end = self.steps(&straight.steps, start, &mut run)?;
+        if let (None, Some(run), true) = (end, run, straight.echo) {
+            return Ok(Err(match self.echo {
+                Echo::Before => run.max(start),
+                // From a later start in the run, the reference is at this place as well, and has
+                // to begin with what is at that start.
+                Echo::At(place) => {
+                    let next = start + 1..run.max(start + 1);
+                    let first = self.text.get(place);
+                    let found = first.and_then(|b| self.text[next.clone()].iter().position(|c| c == b));
+                    found.map_or(next.end, |i| next.start + i)
+                }
+                Echo::Behind => start,
+            }));
+        }
         Ok(end.ok_or(run.filter(|_| straight.jump).unwrap_or(start)))
     }
     /// Go over STEPS from POS. RUN becomes the end of the first run of characters.
@@ -477,12 +517,28 @@ impl<'a> State<'a> {
             match step {
                 Step::Char(set, min, max) => {
                     let (from, mut count) = (pos, 0);
+                    if *max == usize::MAX {
+                        // From a place in the latest run, this one ends where that did.
+                        if let Some((same, start, end)) = self.latest {
+                            if std::ptr::eq(same, step) && start <= from && from < end {
+                                pos = end;
+                                count = self.charset.units(&self.text[from..end]).take(*min).count();
+                            }
+                        }
+                        if pos == from {
+                            pos += set.run(&self.text[from..]);
+                            count = pos - from;
+                        }
+                    }
                     while count < *max {
                         let Some(next) = self.step(set, pos) else {
                             break;
                         };
                         pos = next;
                         count += 1;
+                    }
+                    if *max == usize::MAX && pos > from {
+                        self.latest = Some((step, from, pos));
                     }
                     self.spend((pos - from) / 16 + 1)?;
                     run.get_or_insert(pos);
@@ -508,10 +564,16 @@ impl<'a> State<'a> {
                 }
                 // Nothing goes back to where it was not.
                 Step::Atom(Atom::Reset) => self.slots[0] = Some(pos..pos),
-                Step::Atom(atom) => match self.consume(atom, pos)? {
-                    Some(end) => pos = end,
-                    None => return Ok(None),
-                },
+                Step::Atom(atom) => {
+                    let end = self.consume(atom, pos)?;
+                    if let (Atom::Ref(..), Echo::Before) = (atom, self.echo) {
+                        self.echo = end.map_or(Echo::At(pos), |_| Echo::Behind);
+                    }
+                    match end {
+                        Some(end) => pos = end,
+                        None => return Ok(None),
+                    }
+                }
                 Step::Beside(side) => {
                     self.tick()?;
                     if side
@@ -727,13 +789,13 @@ impl<'a> State<'a> {
                         },
                         _ => None,
                     };
-                    loop {
-                        pos -= self.before(pos).map_or(0, Unit::width);
-                        let next = self.text.get(pos).filter(|b| b.is_ascii());
-                        let fails = after.zip(next).is_some_and(|(set, b)| !set.has_ascii(*b));
-                        if !fails || pos <= least {
-                            break;
+                    match after.map(|set| set.last(&self.text[least..pos])) {
+                        Some(None) => pos = least,
+                        Some(Some(last)) => {
+                            pos = least + last + 1;
+                            pos -= self.before(pos).map_or(0, Unit::width);
                         }
+                        None => pos -= self.before(pos).map_or(0, Unit::width),
                     }
                     if pos > least {
                         stack.save(Give(p, least), pos, self.undo.len());
@@ -916,6 +978,47 @@ impl<'a> State<'a> {
         }
         // No exit is tried twice at a place that an earlier start came to.
         let least = *pos;
+        if p.max == usize::MAX && self.charset.is_boundary(self.text, least) {
+            let mut limit = None;
+            if let Some(id) = p.memo {
+                let before = self.runs.range((id, 0)..=(id, least)).next_back();
+                if before.is_some_and(|(_, &last)| last >= least) {
+                    return Ok(Some(Stop::No));
+                }
+                let next = self.runs.range((id, least)..=(id, usize::MAX)).next();
+                limit = next.map(|(&(_, first), &last)| (first, last));
+            }
+            let end = limit.map_or(self.text.len(), |(first, _)| first);
+            loop {
+                if let Atom::Char(set) = &p.atom {
+                    let run = set.run(&self.text[*pos..end]);
+                    self.spend(run)?;
+                    *pos += run;
+                }
+                if limit.is_some() && *pos >= end {
+                    break;
+                }
+                self.tick()?;
+                match self.consume(&p.atom, *pos)? {
+                    Some(end) => *pos = end,
+                    None => break,
+                }
+            }
+            let mut last = *pos;
+            if let Some((first, end)) = limit.filter(|_| *pos >= end) {
+                // That run goes on where this one came to it.
+                self.runs.remove(&(p.memo.unwrap_or(0), first));
+                *pos -= self.before(*pos).map_or(0, Unit::width);
+                last = end;
+            }
+            if let Some(id) = p.memo {
+                self.runs.insert((id, least), last);
+            }
+            if *pos > least {
+                stack.save(Task::Give(p, least), *pos, self.undo.len());
+            }
+            return Ok(None);
+        }
         let mut last = None;
         let mut n = p.min;
         while !p.memo.is_some_and(|id| self.revisited(id, *pos)) {

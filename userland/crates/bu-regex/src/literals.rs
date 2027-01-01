@@ -2,7 +2,10 @@
 //! bytes. The states near its root, where a search spends its time, have a row
 //! that names the next state for every byte. The others list what follows them.
 use bu_bytes::{Charset, Unit};
-use std::{collections::VecDeque, ops::Range};
+use std::{
+    collections::{HashSet, VecDeque},
+    ops::Range,
+};
 
 /// The entries of all rows together. Each takes 4 bytes. Few of them put most states
 /// of a test among the others.
@@ -52,6 +55,8 @@ pub struct Set {
     rows: Vec<u32>,
     /// Few letters start a text, so that a search is mostly at the root.
     rare: bool,
+    /// The texts themselves, where they are asked about as whole lines and nothing else.
+    lines: Option<HashSet<Box<[u8]>>>,
 }
 
 impl Set {
@@ -80,12 +85,25 @@ impl Set {
             shift: 0,
             rows: Vec::new(),
             rare: false,
+            lines: None,
+        }
+    }
+
+    /// A set to ask whether a whole line is one of the texts, with no automaton. Only searches
+    /// that are EXACT can ask it.
+    pub fn of_lines(charset: Charset, word: fn(Unit) -> bool) -> Self {
+        Self {
+            lines: Some(HashSet::new()),
+            ..Self::new(false, charset, word)
         }
     }
 
     /// Whether it was made of no text at all.
     pub fn is_empty(&self) -> bool {
-        self.states.len() == 1 && !self.states[0].literal
+        match &self.lines {
+            Some(lines) => lines.is_empty(),
+            None => self.states.len() == 1 && !self.states[0].literal,
+        }
     }
 
     /// Characters are compared, and not bytes.
@@ -114,6 +132,10 @@ impl Set {
 
     /// Add a text. The number is for `finish`.
     pub fn insert(&mut self, bytes: &[u8]) -> u32 {
+        if let Some(lines) = &mut self.lines {
+            lines.insert(bytes.into());
+            return 0;
+        }
         let mut at = 0;
         let mut depth = 0;
         if self.by_character() {
@@ -386,6 +408,9 @@ impl Set {
 
     /// Whether TEXT is one of the texts.
     fn is(&self, text: &[u8]) -> bool {
+        if let Some(lines) = &self.lines {
+            return lines.contains(text);
+        }
         let mut at = 0;
         for &b in text {
             let column = self.columns[usize::from(b)];

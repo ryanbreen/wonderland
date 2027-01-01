@@ -1,7 +1,7 @@
 //! Whole-match scans for simple ASCII programs. A match cannot start or
 //! end inside a UTF-8 scalar, even when the input also has malformed bytes.
 use super::prefix::{chunk, scan, splat, zeros};
-use super::{Inst, Item, Prog};
+use super::{Assert, Inst, Item, Prog};
 use std::ops::Range;
 
 pub(super) enum Scan {
@@ -31,6 +31,16 @@ impl Scan {
             Self::Choices(choices) => choices.find(text),
             Self::More(more) => more.find(text),
         }
+    }
+}
+
+/// The start or the end of the text, if the program asks for no more than that.
+pub(super) fn anchor(p: &Prog) -> Option<Assert> {
+    match body(p)? {
+        &[Inst::Assert(
+            a @ (Assert::LineStart | Assert::LineEnd | Assert::TextStart | Assert::TextEnd),
+        )] if !p.newline => Some(a),
+        _ => None,
     }
 }
 

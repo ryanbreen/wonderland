@@ -113,16 +113,20 @@ pub fn apply(
     let mut count = 0;
     let mut changed = false;
     let mut previous = None;
+    let mut groups = Captures::new();
     loop {
-        let found = if whole {
+        if whole {
             let span = regex.find_at_bytes(text, from).map_err(io::Error::other)?;
-            span.map(|span| vec![Some(span)])
+            let Some(span) = span else { break };
+            groups.clear();
+            groups.push(Some(span));
         } else {
-            regex
-                .captures_at_bytes(text, from)
-                .map_err(io::Error::other)?
-        };
-        let Some(groups) = found else { break };
+            let found = regex.captures_at_bytes(text, from);
+            let Some(found) = found.map_err(io::Error::other)? else {
+                break;
+            };
+            groups = found;
+        }
         let span = groups[0].as_ref().unwrap();
         // A zero-width match immediately following a match at the same
         // boundary does not count, even before the requested occurrence.
@@ -170,30 +174,39 @@ pub fn apply(
 }
 
 /// TEXT without ambiguity, in lines of WIDTH that SEP ends.
-pub fn list(text: &[u8], width: usize, sep: u8) -> String {
-    let mut out = String::new();
+pub fn list(mut text: &[u8], width: usize, sep: u8) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() + text.len() / 16 + 2);
+    let most = if width > 0 { width - 1 } else { usize::MAX };
     let mut col = 0;
-    for &b in text {
-        let token = match b {
-            b'\\' => "\\\\".into(),
-            b'\n' => "\\n".into(),
-            b'\t' => "\\t".into(),
-            b'\r' => "\\r".into(),
-            7 => "\\a".into(),
-            8 => "\\b".into(),
-            11 => "\\v".into(),
-            12 => "\\f".into(),
-            32..=126 => char::from(b).to_string(),
-            _ => format!("\\{b:03o}"),
+    while let Some(&b) = text.first() {
+        let digit = |shift: u32| b'0' + (b >> shift & 7);
+        let token: &[u8] = match b {
+            b'\\' => br"\\",
+            b'\n' => br"\n",
+            b'\t' => br"\t",
+            b'\r' => br"\r",
+            7 => br"\a",
+            8 => br"\b",
+            11 => br"\v",
+            12 => br"\f",
+            b' '..=b'~' => &[b],
+            _ => &[b'\\', digit(6), digit(3), digit(0)],
         };
-        if width > 0 && col + token.len() >= width {
-            out.push('\\');
-            out.push(char::from(sep));
+        if col + token.len() > most {
+            out.extend_from_slice(&[b'\\', sep]);
             col = 0;
         }
+        out.extend_from_slice(token);
         col += token.len();
-        out.push_str(&token);
+        text = &text[1..];
+        // What stands for itself is copied as far as the line has room.
+        let room = text.len().min(most.saturating_sub(col));
+        let plain = |&&b: &&u8| matches!(b, b' '..=b'~') && b != b'\\';
+        let run = text[..room].iter().take_while(plain).count();
+        out.extend_from_slice(&text[..run]);
+        col += run;
+        text = &text[run..];
     }
-    out.push('$');
+    out.push(b'$');
     out
 }

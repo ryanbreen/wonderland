@@ -30,6 +30,8 @@ pub struct Straight {
     /// Whether no match can start inside the first run of characters after one that
     /// started with the run failed.
     pub jump: bool,
+    /// Whether the first reference is to the first run of characters, which is all of its group.
+    pub echo: bool,
     /// The bytes that can be before a match, if one has to be there.
     pub before: Option<Box<[bool; 256]>>,
     /// What every match starts with, if that is more than one byte.
@@ -129,11 +131,33 @@ impl Straight {
         let text = Text::new(&steps, charset);
         Some(Self {
             text,
+            echo: echo(&steps),
             steps,
             jump,
             before,
         })
     }
+}
+
+fn echo(steps: &[Step]) -> bool {
+    let open = steps.iter().take_while(|step| matches!(step, Step::Open(_)));
+    let rest = &steps[open.count()..];
+    let [Step::Char(_, 1.., usize::MAX), rest @ ..] = rest else {
+        return false;
+    };
+    let whole: Vec<usize> = rest
+        .iter()
+        .map_while(|step| match step {
+            Step::Close(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let first = rest.iter().find_map(|step| match step {
+        Step::Atom(Atom::Ref(ids, fold)) => Some((ids, fold)),
+        _ => None,
+    });
+    let lazy = rest.iter().any(|step| matches!(step, Step::Lazy(..)));
+    matches!(first, Some((ids, Fold::None)) if matches!(&ids[..], [id] if whole.contains(id))) && !lazy
 }
 
 /// The bytes that can be before a match whose first step is STEP, if one has to be there.
@@ -286,6 +310,9 @@ mod tests {
             r"\d{1,3}\b",
             r"(\d)\1",
             r"(\w+)=\1",
+            r"((\w+)) \2",
+            r"(\w+) \1=",
+            r"(\w+) (?i:\1)=",
             r"\w+\K=",
             r#"".*?""#,
             r#""[^"]*""#,
