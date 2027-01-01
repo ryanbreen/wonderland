@@ -95,7 +95,8 @@ fn byte_suffix_and_environment_precedence() {
         .arg(OsStr::from_bytes(b"missing.\xff"))
         .output()
         .unwrap();
-    assert!(missing.stderr.starts_with(b"xz: missing.\xff: "));
+    // xz(1) shows a byte that cannot be printed as a question mark.
+    assert!(missing.stderr.starts_with(b"xz: missing.?: "));
     assert_eq!(
         data.unwrap(),
         &include_bytes!("../suite/inputs/encode-6.in")[..30]

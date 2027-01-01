@@ -4,7 +4,7 @@
 
 Report space on mounted filesystems.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [26 test cases](../../userland/df/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [27 test cases](../../userland/df/suite).
 
 ## Examples
 

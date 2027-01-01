@@ -9,7 +9,8 @@ mod search;
 mod zip;
 pub use deflate::{GzipPacker, Packer};
 pub use framing::{
-    decode, decode_live, decode_member, encode, encode_rsyncable, GzipUnpacker, Stats,
+    decode, decode_and_copy, decode_live, decode_member, encode, encode_rsyncable, GzipUnpacker,
+    Stats,
 };
 pub use inflate::Unpacker;
 pub use zip::{unzip, Rest};

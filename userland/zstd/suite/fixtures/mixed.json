@@ -1,0 +1,13 @@
+{"entries": [
+  {"kind": "file", "path": "a", "text": "one\ntwo\n"},
+  {"kind": "file", "path": "a.zst", "hex": "28b52ffd04584100006f6e650a74776f0ae6a60e40"},
+  {"kind": "file", "path": "cut", "hex": "28b52ffd04587d3300daf2901909b0eba269da8762470797019c019f0171329c5c9369f2996c2697c964f2982c2687c960724b66c957b2955c2553c953b2941c2543c92599241fc94672914c240fc94272900c2477648e7c23dbc835328d3c23cbc831328c5c9129f2896c2297c824f2882c2287c820724366c817b2855c2153c813b2841c2143c80599201fc80672814c200fc80272800c20b7311b5f636b5c8da9f13496c6d1181a9731191f63635c8c89f13016c6c11818f7625e7c17dbc575315d3c17cbc571315c5c8b69f1596c1697c564f1582c1687c560712b66c557b1555c1553c553b1541c1543c5a598141fc54671514c140fc54271500c1477624e7c13dbc435314d3c13cbc431314c5c8929f1496c1297c424f1482c1287c420712366c417b1455c1153c413"},
+  {"kind": "file", "path": "head", "hex": "28b52ffd04"},
+  {"kind": "file", "path": "block", "hex": "28b52ffd045841"},
+  {"kind": "file", "path": "short", "text": "no"},
+  {"kind": "symlink", "path": "l", "target": "a.zst"},
+  {"kind": "file", "path": "names", "text": "a.zst\n\nshort\n"},
+  {"kind": "file", "path": "old", "text": "old\n"},
+  {"kind": "file", "path": "junk.zst", "hex": "28b52ffd04584100006f6e650a74776f0ae6a60e406d6f7265206a756e6b0a"},
+  {"kind": "directory", "path": "flat"}
+]}

@@ -62,7 +62,7 @@ impl Format {
                 continue;
             }
             if spec.is_some() {
-                return Err("format string has too many % directives".into());
+                return Err(format!("format {} has too many % directives", quote(s)));
             }
             left = std::mem::take(&mut part);
             let mut field = "%".to_owned();
@@ -199,6 +199,19 @@ fn blocks_have_the_numbers_one_by_one() {
         }
     }
 }
+/// Write an infinite number again and again.
+fn endless(negative: bool, sep: &[u8]) -> Result<ExitCode, String> {
+    let word = if negative { "-inf" } else { "inf" };
+    let result = bu_diag::stdout(|out| {
+        out.write_all(word.as_bytes())?;
+        loop {
+            out.write_all(sep)?;
+            out.write_all(word.as_bytes())?;
+        }
+    });
+    Ok(Diagnostics("seq").finish(result, 0))
+}
+
 fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, String> {
     let d = Diagnostics("seq");
     let args: Vec<_> = argv.skip(1).collect();
@@ -217,16 +230,22 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         match o.name {
             "help" => return Ok(d.help(HELP, 0)),
             "version" => return Ok(d.version(env!("CARGO_PKG_VERSION"), 0)),
-            "format" => {
-                fmt = Some(match Format::parse(o.value.unwrap().as_bytes()) {
-                    Ok(f) => f,
-                    Err(msg) => return Ok(d.error(msg, 1)),
-                })
-            }
+            "format" => fmt = o.value,
             "separator" => sep = o.value.unwrap().as_bytes(),
             _ => equal = true,
         }
     }
+    match parsed.operands.as_slice() {
+        [] => return Err("missing operand".into()),
+        [_, _, _, extra, ..] => {
+            return Err(format!("extra operand {}", quote(extra.as_bytes())));
+        }
+        _ => (),
+    }
+    let mut fmt = match fmt.map(|text| Format::parse(text.as_bytes())).transpose() {
+        Ok(fmt) => fmt,
+        Err(message) => return Ok(d.error(message, 1)),
+    };
     if equal && fmt.is_some() {
         return Err("format string may not be specified when printing equal width strings".into());
     }
@@ -241,11 +260,10 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         })
         .collect::<Result<_, _>>()?;
     let (first, step, last): (&str, &str, &str) = match &words[..] {
-        [] => return Err("missing operand".into()),
-        [(_, end)] => ("1", "1", end),
+        [(_, a), (_, b), (_, end), ..] => (a, b, end),
         [(_, a), (_, end)] => (a, "1", end),
-        [(_, a), (_, b), (_, end)] => (a, b, end),
-        _ => return Err(format!("extra operand {}", Locale.quote(words[3].0))),
+        [(_, end)] => ("1", "1", end),
+        [] => return Err("missing operand".into()),
     };
     // A message has the operand as it was given.
     let given = |s: &str| {
@@ -265,6 +283,13 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         )
     };
     for word in [first, step, last] {
+        if word
+            .trim_start_matches(['+', '-'])
+            .eq_ignore_ascii_case("nan")
+        {
+            let name = quote(b"not-a-number");
+            return Err(format!("invalid {name} argument: {}", given(word)));
+        }
         if !infinite(word) {
             parse(word)?;
         }
@@ -290,7 +315,8 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode, Strin
         if first.starts_with('-') == by.is_negative() && end.is_some() {
             return Ok(ExitCode::SUCCESS);
         }
-        return Err(format!("invalid floating point argument: {}", given(first)));
+        // It stays what it is, whatever is added to it.
+        return endless(first.starts_with('-'), sep);
     }
     let mut x = parse(first)?;
     let hex = |s: &str| bu_fmt::hex_prefix(s.trim_start()).is_some();

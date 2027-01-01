@@ -1,0 +1,8 @@
+{"entries": [
+  {"kind": "file", "path": "j.gz", "hex": "1f8b0800000000000203cbcf4be52a29cfe70200e60bba12080000006a756e6b0a"},
+  {"kind": "file", "path": "ab.gz", "hex": "1f8b0800000000000203cbcf4be52a29cfe70200e60bba1208000000"},
+  {"kind": "file", "path": "abcz", "hex": "1f8b0800000000000203cbcf4be52a29cfe70200e60bba1208000000"},
+  {"kind": "file", "path": "plain", "text": "plain\n"},
+  {"kind": "symlink", "path": "nowhere", "target": "no"},
+  {"kind": "file", "path": "e.gz", "hex": ""}
+]}

@@ -1,0 +1,5 @@
+Strms  Blocks   Compressed Uncompressed  Ratio  Check   Filename
+    1       1         64 B          8 B  8.000  CRC64   a.xz
+    1       1         64 B          8 B  8.000  CRC64   b.txz
+-------------------------------------------------------------------------------
+    2       2        128 B         16 B  8.000  CRC64   2 files

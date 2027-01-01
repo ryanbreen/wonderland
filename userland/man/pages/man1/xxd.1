@@ -54,6 +54,10 @@ changes nothing. The xxd of Debian 13 does not have this option yet.
 1 for a mistake in the arguments, 2 for the input, 3 for the output, 4 for a
 position that the input cannot reach, 5 for an address that the output is
 already past, and 255 for a kind of dump that -r cannot read.
+.SH LIMITS
+With \-r, text that is not part of a dump can give other bytes than in the original, which also looks for
+the rest of a line in the next one. With \-e, a group that \-c cuts short is shown like one at the end of
+the file.
 .SH EXAMPLE
 Print the first 32 bytes as plain hexadecimal digits.
 .EX

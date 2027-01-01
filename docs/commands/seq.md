@@ -4,7 +4,7 @@
 
 Print an arithmetic sequence.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [34 test cases](../../userland/seq/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [37 test cases](../../userland/seq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

@@ -1,7 +1,7 @@
 //! Adapted from libs/libbreenix-libc/src/regex/compile.rs. Each atom
 //! occupies a contiguous Thompson program fragment. Inserting a branch
 //! relocates local jumps, so bounded repeats can copy the whole fragment.
-use super::{Error, Options};
+use super::{Error, Lone, Options};
 use bu_bytes::{Charset, Unit};
 use bu_locale::{places::OfLocale, Class};
 use std::ops::Range;
@@ -220,6 +220,7 @@ struct Parser<'a> {
     i: usize,
     ere: bool,
     sed: bool,
+    lone: Lone,
     separator: bool,
     places: OfLocale,
     plain_digits: bool,
@@ -340,9 +341,9 @@ impl Parser<'_> {
     }
 
     fn piece(&mut self, first: bool) -> Result<()> {
-        let start = self.len();
+        let mut start = self.len();
         let group = self.groups;
-        let quantifiable = self.atom(first)?;
+        let mut quantifiable = self.atom(first)?;
         // The code of a group, until a quantifier changes it.
         let mut group = quantifiable && self.groups > group;
         if self.separator && !quantifiable {
@@ -358,6 +359,24 @@ impl Parser<'_> {
                 .any(|mark| rest.starts_with(mark))
             {
                 return Ok(());
+            }
+            // So is a brace, but GNU sed refuses it.
+            if rest.starts_with(b"\\{") {
+                if self.sed {
+                    return Err(Error::Repetition);
+                }
+                self.i += 2;
+                self.literal(b'{')?;
+                quantifiable = true;
+            }
+        }
+        if !quantifiable && self.ere && self.lone == Lone::Anchors {
+            let repeats = |c| b"*+?".contains(&c) || c == b'{' && self.ere_interval();
+            if let Some(c) = self.peek().filter(|&c| first && repeats(c)) {
+                self.i += 1;
+                start = self.len();
+                self.literal(c)?;
+                quantifiable = true;
             }
         }
         loop {
@@ -390,7 +409,14 @@ impl Parser<'_> {
                 return Ok(());
             };
             if !quantifiable {
-                return Err(Error::Repetition);
+                if self.lone != Lone::Anchors {
+                    return Err(Error::Repetition);
+                }
+                // Once or often is the same for a place.
+                if min == 0 {
+                    self.prog.insts.truncate(start as usize);
+                }
+                continue;
             }
             // As in GNU's programs, a quantifier after another applies to
             // all before it. None asks for the shortest match.
@@ -684,12 +710,12 @@ impl Parser<'_> {
                 self.emit(Inst::Assert(Assert::LineEnd))?;
                 Ok(false)
             }
-            b'*' if !self.ere || first && !self.sed => {
+            b'*' if !self.ere || first && self.lone != Lone::Never => {
                 self.literal(b'*')?;
                 Ok(true)
             }
-            b'{' if self.ere && self.sed => Err(Error::Repetition),
-            b'+' | b'?' | b'{' if self.ere && first && !self.sed => {
+            b'{' if self.ere && (self.sed || first && self.lone == Lone::Never) => Err(Error::Repetition),
+            b'+' | b'?' | b'{' if self.ere && first && self.lone != Lone::Never => {
                 self.literal(c)?;
                 Ok(true)
             }
@@ -736,7 +762,7 @@ impl Parser<'_> {
         };
         match c {
             b'(' if !self.ere => self.group(),
-            b')' if !self.ere => Err(Error::Parenthesis),
+            b')' if !self.ere => Err(Error::Close),
             b'{' if !self.ere && !self.separator => {
                 if first {
                     self.literal(b'{')?;
@@ -899,6 +925,7 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
         i: 0,
         ere: options.extended,
         sed: options.sed,
+        lone: if options.sed { Lone::Never } else { options.lone },
         separator,
         places: options.places,
         plain_digits: options.plain_digits,
@@ -934,7 +961,7 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
     parser.alternation()?;
     if parser.peek().is_some() {
         // Only an unmatched close of a group stops the top level.
-        return Err(Error::Parenthesis);
+        return Err(Error::Close);
     }
     parser.emit(Inst::Save(1))?;
     parser.emit(Inst::Match)?;

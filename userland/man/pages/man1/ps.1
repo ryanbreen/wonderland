@@ -43,7 +43,8 @@ of a terminal can leave out pts/ or tty, so \-t 0 is pts/0. The BSD option U is 
 .B \-o FIELDS, \-O FIELDS, \-\-no\-headers
 Set columns or add to the defaults. Fields include pid, ppid, user, %cpu,
 %mem, etime, and comm. Append =TEXT to rename a column, and :WIDTH to a field for
-another width. The BSD option O takes fields too, or else the letters below.
+another width. Between two fields stands one comma or one blank, so "pid, comm" is an error, and TEXT
+ends at either. The BSD option O takes fields too, or else the letters below.
 .TP
 .B O [+|\-]LETTER...
 Sort by c (command), C (share of the processor), f (flags), g (process group),
@@ -197,6 +198,7 @@ or a locale that is not installed, they are in English.
 .BR locale (1)
 says where the files of a locale are.
 .SH LIMITS
+With m or \-m, a list in an order of its own still shows the threads below each process.
 The arguments and the environment of a process are read up to 128 KiB each, as in the
 original.
 The variable LIBPROC_HIDE_KERNEL is not read: \-\-ppid 2 \-p 2 \-\-deselect leaves out
@@ -205,7 +207,8 @@ known. The headings and columns of a personality are here, but not what its syst
 did with other options.
 Unit and session names come from the control group's path alone, without
 asking the service manager. machine and seat, which only it could tell, always show
-a hyphen. So do alarm and tmout, as they do in the original. The fields that start with an
+a hyphen. So do alarm and tmout, as they do in the original. The field environ shows the
+environment, where the original shows a hyphen. The fields that start with an
 underscore, which print a fixed sample, are not known.
 On macOS another account's process is listed without its CPU time,
 memory, or arguments, which only its owner and root may read: those fields

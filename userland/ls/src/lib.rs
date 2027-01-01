@@ -595,10 +595,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         return diag.error(e, 2);
     }
     let args = argv.skip(1).collect::<Vec<_>>();
-    let parsed = match bu_opt::getopt_long(SPECS, &args) {
-        Ok(p) => p,
-        Err(e) => return diag.usage(e, 2),
-    };
+    let (parsed, rest) = bu_opt::getopt_partial(SPECS, &args);
     for opt in &parsed.options {
         match opt.name {
             "help" => return diag.help(&HELP.replace("NAME", name), 0),
@@ -611,6 +608,9 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Err(e) if e.hint => return diag.usage(e.message, e.status),
         Err(e) => return diag.error(e.message, e.status),
     };
+    if let Err(e) = rest {
+        return diag.usage(e.to_string_lossy(), 2);
+    }
     let mut paths = parsed
         .operands
         .into_iter()

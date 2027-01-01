@@ -1,0 +1,4 @@
+{"entries": [
+  {"kind": "file", "path": "a.skip", "text": "hit\n"},
+  {"kind": "file", "path": "data", "text": "hit\n"}
+]}

@@ -135,6 +135,8 @@
     {"id": "debug-refused", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "debug-overflow", "argv": ["--debug", "-f", "-", "+%s"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "zone-without-rule-later", "argv": ["-d", "TZ=\"CET-1CEST\" 2000-04-10 06:00", "+%s"], "source": "gnu"},
-    {"id": "zone-before-rules", "argv": ["-d", "TZ=\"EST5EDT,M3.2.0,M11.1.0\" 1960-07-01 06:00", "+%s"], "source": "gnu"}
+    {"id": "zone-before-rules", "argv": ["-d", "TZ=\"EST5EDT,M3.2.0,M11.1.0\" 1960-07-01 06:00", "+%s"], "source": "gnu"},
+    {"id": "several-formats", "argv": ["-R", "--rfc-3339=x"], "source": "gnu"},
+    {"id": "several-times", "argv": ["-d", "0", "-r", "x", "-R", "-R"], "source": "gnu"}
   ]
 }

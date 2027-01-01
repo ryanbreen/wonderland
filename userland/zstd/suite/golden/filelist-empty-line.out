@@ -1,0 +1,5 @@
+Frames  Skips  Compressed  Uncompressed  Ratio  Check  Filename
+     1      0      21   B                       XXH64  a.zst
+File "short" not compressed by zstd 
+----------------------------------------------------------------- 
+     1      0      21   B                       XXH64  1 files

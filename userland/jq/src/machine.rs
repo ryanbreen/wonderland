@@ -4,6 +4,7 @@ use crate::formats;
 use crate::input::Inputs;
 use crate::object::Object;
 use crate::operate::{self, binary, compare, fail, index, negate, told, Result, Stop};
+use crate::print::Style;
 use crate::regex::Patterns;
 use crate::syntax::{Change, Operator};
 use crate::tree::{Function, Kind, Node, Shape, Shapes, Tree};
@@ -156,6 +157,8 @@ pub struct Machine {
     /// Where the modules are looked for, and the directory of the program.
     pub search: Value,
     pub origin: Value,
+    /// How what debug says is written.
+    pub notes: Style,
     labels: Cell<u64>,
     /// The end of the stack.
     limit: usize,
@@ -176,13 +179,14 @@ enum Leg {
 
 impl Machine {
     /// STACK is how much of it there is from here on.
-    pub fn new(inputs: Inputs, search: Value, origin: Value, stack: usize) -> Self {
+    pub fn new(inputs: Inputs, search: Value, origin: Value, notes: Style, stack: usize) -> Self {
         Self {
             inputs: RefCell::new(inputs),
             patterns: Patterns::default(),
             environment: std::cell::OnceCell::new(),
             search,
             origin,
+            notes,
             labels: Cell::new(0),
             limit: here().saturating_sub(stack),
         }

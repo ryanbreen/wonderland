@@ -137,7 +137,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Some(n) => n,
                     None => {
                         let unit = if bytes { "bytes" } else { "lines" };
-                        return diag.error(format!("invalid number of {unit}: ‘{amount}’"), 1);
+                        return diag.error(
+                            format!("invalid number of {unit}: {}", bu_quote::locale(&amount)),
+                            1,
+                        );
                     }
                 };
             }

@@ -19,6 +19,8 @@ mod chain;
 pub mod filter;
 mod options;
 mod report;
+use bu_bytes::Charset;
+use bu_locale::Class;
 use report::Totals;
 #[derive(PartialEq, Eq, Clone, Copy, Default)]
 enum Mode {
@@ -55,13 +57,37 @@ struct Command {
     /// The sizes of --block-list, with the numbers of their chains.
     blocks: Vec<(usize, u8)>,
 }
+/// A name as messages and lists show it: what cannot be printed is a question mark.
+fn shown(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, unit) in Charset::of_locale().unit_indices(name) {
+        let bytes = &name[i..i + unit.width()];
+        if unit.scalar().is_some_and(|c| Class::Print.matches(c)) {
+            out.extend(bytes);
+        } else {
+            out.push(b'?');
+        }
+    }
+    out
+}
 fn suffixed(suffix: &[u8]) -> io::Error {
     let suffix = String::from_utf8_lossy(suffix);
     io::Error::other(format!("File already has '{suffix}' suffix, skipping"))
 }
 fn target(path: &Path, cmd: &Command) -> io::Result<OsString> {
     let name = path.as_os_str().as_bytes();
-    if let Some(suffix) = &cmd.suffix {
+    // A name that ends in a suffix of the format has it, also where -S gives another one.
+    let own: &[&str] = match (cmd.mode, cmd.opt.format) {
+        (_, Format::Raw) => &[],
+        (Mode::Compress, Format::Lzma) => &[".lzma", ".tlz"],
+        (Mode::Compress, _) => &[".xz", ".txz"],
+        _ => &[".xz", ".lzma", ".lz", ".txz", ".tlz"],
+    };
+    let ends = own.iter().find(|s| name.ends_with(s.as_bytes()));
+    if let (Some(suffix), Mode::Compress) = (ends, cmd.mode) {
+        return Err(suffixed(suffix.as_bytes()));
+    }
+    if let Some(suffix) = cmd.suffix.as_ref().filter(|_| ends.is_none()) {
         if cmd.mode == Mode::Compress {
             if name.ends_with(suffix.as_bytes()) {
                 return Err(suffixed(suffix.as_bytes()));
@@ -77,23 +103,17 @@ fn target(path: &Path, cmd: &Command) -> io::Result<OsString> {
         }
     }
     if cmd.mode == Mode::Compress {
-        let (suffix, tar) = if cmd.opt.format == Format::Lzma {
-            (".lzma", ".tlz")
-        } else {
-            (".xz", ".txz")
-        };
-        if let Some(old) = [suffix, tar].iter().find(|s| name.ends_with(s.as_bytes())) {
-            return Err(suffixed(old.as_bytes()));
-        }
         let mut result = path.as_os_str().to_owned();
-        result.push(suffix);
+        result.push(if cmd.opt.format == Format::Lzma {
+            ".lzma"
+        } else {
+            ".xz"
+        });
         return Ok(result);
     }
-    for suffix in [".xz", ".lzma", ".lz", ".txz", ".tlz"] {
-        if let Some(base) = name.strip_suffix(suffix.as_bytes()) {
-            if base.is_empty() || base.ends_with(b"/") {
-                break;
-            }
+    if let Some(suffix) = ends {
+        let base = &name[..name.len() - suffix.len()];
+        if !base.is_empty() && !base.ends_with(b"/") {
             let mut result = OsString::from_vec(base.to_vec());
             if suffix.starts_with(".t") {
                 result.push(".tar")
@@ -310,11 +330,14 @@ fn convert(
             (r.count, w.count)
         };
         let mut err = io::stderr().lock();
-        err.write_all(if path == Path::new("-") {
-            b"(stdin)"
-        } else {
-            path.as_os_str().as_bytes()
-        })?;
+        err.write_all(
+            if path == Path::new("-") {
+                b"(stdin)".to_vec()
+            } else {
+                shown(path.as_os_str().as_bytes())
+            }
+            .as_slice(),
+        )?;
         writeln!(
             err,
             ": {} / {} {}",
@@ -562,13 +585,16 @@ impl Run<'_> {
                 .then(|| target(Path::new(path), self.cmd).ok())
                 .flatten();
         let operand = destination.as_deref().unwrap_or(path);
-        let _ = err.write_all(if console {
-            b"(stdout)"
-        } else if path == "-" {
-            b"(stdin)"
-        } else {
-            operand.as_bytes()
-        });
+        let _ = err.write_all(
+            if console {
+                b"(stdout)".to_vec()
+            } else if path == "-" {
+                b"(stdin)".to_vec()
+            } else {
+                shown(operand.as_bytes())
+            }
+            .as_slice(),
+        );
         let _ = writeln!(err, ": {msg}");
         if let Some(need) = e
             .get_ref()
@@ -595,6 +621,12 @@ impl Run<'_> {
             if r.by_ref().take(MIB as u64).read_until(sep, &mut buf)? == 0 {
                 return Ok(());
             }
+            if sep != 0 && buf.contains(&0) {
+                return Err(io::Error::other(
+                    "Null character found when reading filenames; \
+                     maybe you meant to use '--files0' instead of '--files'?",
+                ));
+            }
             if buf.pop() != Some(sep) {
                 return Err(io::Error::other(
                     "Unexpected end of input when reading filenames",
@@ -602,12 +634,6 @@ impl Run<'_> {
             }
             if buf.is_empty() {
                 continue;
-            }
-            if buf.contains(&0) {
-                return Err(io::Error::other(
-                    "Null character found when reading filenames; \
-                     maybe you meant to use '--files0' instead of '--files'?",
-                ));
             }
             self.file(if buf == b"-" {
                 OsStr::new("./-")

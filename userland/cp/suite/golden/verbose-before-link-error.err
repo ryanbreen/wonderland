@@ -1,0 +1,1 @@
+{prog}: d/a: can make relative symbolic links only in current directory

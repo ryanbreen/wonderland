@@ -1,6 +1,6 @@
 use super::{report_error, Format, Job, Result};
 use bu_diff::Diff;
-use std::{io::Write, ops::Range, os::unix::fs::MetadataExt};
+use std::{borrow::Cow, io::Write, ops::Range, os::unix::fs::MetadataExt};
 
 use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
@@ -88,6 +88,51 @@ pub(super) fn check_palette(palette: &[u8]) -> bool {
         }
     }
     true
+}
+/// A line without the steps back that would go beyond its start.
+fn steps(line: &[u8]) -> Cow<'_, [u8]> {
+    if !line.contains(&8) {
+        return line.into();
+    }
+    let mut out = Vec::new();
+    let mut col = 0usize;
+    for &c in line {
+        col = match c {
+            8 if col == 0 => continue,
+            8 => col - 1,
+            b'\t' => col + 8 - col % 8,
+            _ => col + usize::from(c >= b' '),
+        };
+        out.push(c);
+    }
+    out.into()
+}
+/// The lines of each page of `text`, which holds 56. A form feed ends its line and its page,
+/// with a newline after it, but adds no page to one that is full.
+fn pages(mut text: &[u8]) -> Vec<Vec<Cow<'_, [u8]>>> {
+    let mut pages = Vec::new();
+    let mut full = false;
+    while !text.is_empty() {
+        let mut page = Vec::new();
+        let mut feed = false;
+        while !feed && page.len() < 56 && !text.is_empty() {
+            let end = text.iter().position(|&c| c == b'\n' || c == 12);
+            let at = end.unwrap_or(text.len());
+            feed = text.get(at) == Some(&12);
+            if at > 0 || !feed {
+                page.push(steps(&text[..at]));
+            } else if std::mem::take(&mut full) {
+                feed = false;
+            }
+            let fed = text.get(at) == Some(&12) && text.get(at + 1) == Some(&b'\n');
+            text = text.get(at + 1 + usize::from(fed)..).unwrap_or_default();
+        }
+        full = page.len() == 56;
+        if feed || !page.is_empty() {
+            pages.push(page);
+        }
+    }
+    pages
 }
 fn color_prefix(line: &[u8]) -> Option<(&[u8], &[u8])> {
     let rest = line.strip_prefix(b"\x1b[")?;
@@ -252,6 +297,7 @@ impl Job<'_> {
                 out.extend_from_slice(data);
                 continue;
             }
+            let start = out.len();
             if prefix > 0 && self.has("initial-tab") {
                 if prefix == 2 || line[0] != b' ' {
                     out.push(line[0]);
@@ -260,23 +306,38 @@ impl Job<'_> {
             } else {
                 out.extend_from_slice(&line[..prefix])
             }
+            let flag = (prefix == 2).then(|| out[start..].to_vec());
             if self.has("expand-tabs")
                 && (prefix > 0 || matches!(self.format, Format::Ed | Format::ForwardEd))
             {
-                self.expand_tabs(data, &mut out);
+                self.expand_tabs(data, &flag.unwrap_or_default(), &mut out);
             } else {
                 out.extend_from_slice(data)
             }
         }
         out
     }
-    fn expand_tabs(&self, line: &[u8], out: &mut Vec<u8>) {
+    /// Write spaces for the tabs of a line. After a carriage return, which goes back over what
+    /// stands before the line, `flag` is written again.
+    fn expand_tabs(&self, line: &[u8], flag: &[u8], out: &mut Vec<u8>) {
         let mut col = 0;
-        for &c in line {
+        for (at, &c) in line.iter().enumerate() {
             if c == b'\t' {
                 let pad = self.tab - col % self.tab;
                 out.resize(out.len() + pad, b' ');
                 col += pad;
+            } else if c == b'\r' {
+                out.push(c);
+                if line.get(at + 1).is_some_and(|&next| next != b'\n') {
+                    out.extend(flag);
+                }
+                col = 0;
+            } else if c == 8 {
+                // No step back goes beyond the start.
+                if col > 0 {
+                    out.push(c);
+                    col -= 1;
+                }
             } else {
                 out.push(c);
                 col += usize::from(c.is_ascii_graphic() || c == b' ');
@@ -292,11 +353,17 @@ impl Job<'_> {
             .and_then(|t| zone.format(t, "%Y-%m-%d %H:%M"))
             .map_err(|_| "invalid page date")?;
         let title = [self.header.as_slice(), b" ", a, b" ", b].concat();
-        let lines: Vec<_> = bytes.split_inclusive(|&c| c == b'\n').collect();
+        let width = if super::posix_locale("LC_CTYPE") {
+            title.len()
+        } else {
+            bu_screen::columns(&title)
+        };
         let mut out = Vec::new();
-        for (i, page) in lines.chunks(56).enumerate() {
+        for (i, page) in pages(bytes).iter().enumerate() {
             let label = format!("Page {}", i + 1);
-            let gap = 72usize.saturating_sub(date.len() + title.len() + label.len());
+            let gap = 72usize
+                .saturating_sub(date.len() + width + label.len())
+                .max(2);
             write!(out, "\n\n{date}").unwrap();
             out.resize(out.len() + gap / 2, b' ');
             out.extend(&title);
@@ -304,6 +371,7 @@ impl Job<'_> {
             writeln!(out, "{label}\n\n").unwrap();
             for line in page {
                 out.extend_from_slice(line);
+                out.push(b'\n');
             }
             out.resize(out.len() + 61 - page.len(), b'\n');
         }
@@ -366,7 +434,7 @@ impl Job<'_> {
             for i in range.clone() {
                 let mut expanded = Vec::new();
                 let s = if self.has("expand-tabs") {
-                    self.expand_tabs(&d.lines(old)[i], &mut expanded);
+                    self.expand_tabs(&d.lines(old)[i], b"", &mut expanded);
                     &expanded
                 } else {
                     &d.lines(old)[i]

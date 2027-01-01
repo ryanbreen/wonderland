@@ -117,6 +117,7 @@ Show who started each process.
 ps \-eo pid,ppid,comm | column \-r 3 \-i 1 \-p 2
 .EE
 .SH LIMITS
+A file that cannot be read makes the exit status 1, whatever else was printed, and a NUL byte does not end a line.
 A tree of more than 192 levels is printed as a list.
 .PP
 Which columns of a table that is too wide give way, and by how much, is as in the
