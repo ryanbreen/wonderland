@@ -156,7 +156,7 @@ impl Settings {
         let path = path.as_os_str().as_bytes();
         self.patterns
             .iter()
-            .any(|pattern| bu_walk::matches_path_suffix(pattern.as_bytes(), path, || None))
+            .any(|pattern| bu_walk::matches_path_suffix(pattern.as_bytes(), path, bu_nls::own_places))
     }
 }
 

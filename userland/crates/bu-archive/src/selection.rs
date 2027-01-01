@@ -100,10 +100,10 @@ impl Pattern {
             // Stars span slashes. Match the optional leading directories and
             // descendants directly to avoid nested scans of path components.
             let matches = |p: &[u8]| {
-                bu_walk::matches_bytes(p, name, flags.fold)
+                bu_walk::matches_in_locale(p, name, flags.fold, bu_nls::own_places)
                     || (!anchored
                         && !p.starts_with(b"*")
-                        && bu_walk::matches_bytes(&[b"*/", p].concat(), name, flags.fold))
+                        && bu_walk::matches_in_locale(&[b"*/", p].concat(), name, flags.fold, bu_nls::own_places))
             };
             if matches(text) {
                 return true;
@@ -160,7 +160,7 @@ pub(super) fn match_components(text: &[u8], name: &[u8], fold: bool, exact: bool
     for p in text.split(|&b| b == b'/') {
         if !components
             .next()
-            .is_some_and(|c| bu_walk::matches_bytes(p, c, fold))
+            .is_some_and(|c| bu_walk::matches_in_locale(p, c, fold, bu_nls::own_places))
         {
             return false;
         }
@@ -449,7 +449,7 @@ impl Selection {
     pub fn excluded_for_compare_or_delete(&self, name: &[u8]) -> bool {
         self.exclude
             .iter()
-            .any(|p| bu_walk::matches_path_suffix(&p.text, name, || None))
+            .any(|p| bu_walk::matches_path_suffix(&p.text, name, bu_nls::own_places))
     }
 }
 

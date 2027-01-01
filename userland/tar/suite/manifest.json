@@ -1249,6 +1249,7 @@
     {"id": "update-checkpoints", "argv": ["-b1", "-uf", "a", "--checkpoint=1", "new"], "source": "gnu", "fixture": "edit"},
     {"id": "concat-checkpoints", "argv": ["-Af", "a", "--checkpoint=1", "b", "b"], "source": "gnu", "fixture": "edit"},
     {"id": "label-checkpoints", "argv": ["-b1", "-rf", "label.tar", "--checkpoint=1", "new"], "source": "gnu", "fixture": "label-alone"},
-    {"id": "pax-raw-name", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--format=pax", "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/E/%f", {"hex": "636166e9"}], "source": "gnu", "fixture": "raw-name"}
+    {"id": "pax-raw-name", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--format=pax", "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/E/%f", {"hex": "636166e9"}], "source": "gnu", "fixture": "raw-name"},
+    {"id": "range-places", "argv": ["-cvf", "/dev/null", "--exclude=[a-c]", "--exclude=[[=d=]]", "names/a", "names/Á", "names/B", "names/C", "names/d", "names/é"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

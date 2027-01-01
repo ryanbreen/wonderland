@@ -599,7 +599,7 @@ Different from bash:
 - `RANDOM` gives other numbers for the same seed, at every compatibility level.
 - At level 51 and below, the original expands a subscript in an arithmetic expression twice, so that a command in the text of a variable runs. Here it does not.
 - An associative array lists its subscripts in the order in which they came.
-- In the expression after =\~, an equivalence class such as \[\[=a=]] has its one character alone. After an empty last round of a repeated group, `BASH_REMATCH` has the text of the round before: \[\[ one,two,two =\~ ((\[^,]\*)\*,){2} ]] gives two for the second group, and the original gives an empty text.
+- In the expression after =\~, an equivalence class such as \[\[=a=]] has more than its one character only where the locale is installed as a compiled file, as on Linux. After an empty last round of a repeated group, `BASH_REMATCH` has the text of the round before: \[\[ one,two,two =\~ ((\[^,]\*)\*,){2} ]] gives two for the second group, and the original gives an empty text.
 - `declare -f` and `--pretty-print` show a command substitution as it was written. What they write does the same as the commands when it runs. The original writes 1\<>FILE as \<>FILE, and text that is not valid after the here-document of a command with &. Of the commands behind a here-document, `--pretty-print` there makes one command of two, without the semicolon.
 - A trap for EXIT also runs when the shell cannot read its commands, as in bash \< DIRECTORY.
 - `set +B` counts from the next line.

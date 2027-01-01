@@ -968,6 +968,7 @@
     {"id": "limit-only-invert-context", "argv": ["-m1", "-A3", "-ovn", "ab"], "source": "gnu"},
     {"id": "limit-color-context", "argv": ["-m1", "-C2", "-n", "--color=always", "b"], "source": "gnu", "env": {"GREP_COLORS": "sl=1:cx=2"}},
     {"id": "context-after-binary", "argv": ["-A1", "x", "bin", "text"], "source": "gnu", "fixture": "binary-first"},
-    {"id": "excluded-loop", "argv": ["-R", "--exclude-dir=loop", "x", "."], "source": "gnu", "fixture": "loop"}
+    {"id": "excluded-loop", "argv": ["-R", "--exclude-dir=loop", "x", "."], "source": "gnu", "fixture": "loop"},
+    {"id": "class-places", "argv": ["-n", "^[[=b=]á]$"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

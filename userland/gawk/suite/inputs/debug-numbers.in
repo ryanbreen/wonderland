@@ -1,0 +1,17 @@
+break 2
+run
+set total = 0x1p3
+print total
+set total = 0x1.8p1
+print total
+set total = 0x.8
+print total
+set total = 0X1F
+print total
+set total = 017
+print total
+set total = 1e3
+print total
+set total = -0x1p3
+print total
+quit

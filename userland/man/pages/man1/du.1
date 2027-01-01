@@ -26,7 +26,10 @@ Follow operand links with -D or -H, all links with -L or none with -P. Use
 .B \-\-exclude=GLOB, \-X FILE, \-t SIZE
 Skip matches of a pattern or a file of patterns. A positive threshold sets
 a minimum, a negative one a maximum magnitude. Its unit is one of K, M, G, T, P, and E, or k or m,
-in steps of 1024, also with iB after it, and with B in steps of 1000.
+in steps of 1024, also with iB after it, and with B in steps of 1000. What a range such as
+[a\-c] of a pattern has is up to LC_COLLATE, as
+.BR grep (1)
+says.
 .TP
 .B \-\-files0\-from=FILE, \-0
 Read NUL-separated names from FILE or - for standard input. Use -0 to

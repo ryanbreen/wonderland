@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 415 of its [431 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 415 of its [432 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -297,7 +297,7 @@ tar -xM -V backup -f first -f second
   Load rules from `.cvsignore`, `.gitignore`, `.bzrignore`, and `.hgignore` when walking directories. Bazaar accepts RE: expressions. Mercurial starts in regular expression mode and accepts syntax switches. On creation, name existing paths. On listing and extraction, name archive members as stored, before rewriting or stripping components. Put matching options before the patterns they govern, including lists read with `-T` or `-X`. Quote patterns to keep the shell from expanding them.
 
 - **`--wildcards`**, **`--no-wildcards`**\
-  Use shell patterns or literal names. Member requests start literal. Exclusions start with pattern matching enabled.
+  Use shell patterns or literal names. Member requests start literal. Exclusions start with pattern matching enabled. What a range such as \[a-c] has is up to `LC_COLLATE`, as [grep(1)](grep.md) says.
 
 - **`--anchored`**, **`--no-anchored`**\
   Start matching at the beginning of the path or at any component. Member requests start anchored and exclusions start unanchored.

@@ -664,7 +664,7 @@ pub(super) fn localize(text: &mut [u8]) {
 
 /// The hexadecimal number, infinity, or NaN that strtod finds at the start of
 /// S, and its length.
-fn strtod_only(s: &[u8], mark: u8) -> Option<(f64, usize)> {
+pub(crate) fn strtod_only(s: &[u8], mark: u8) -> Option<(f64, usize)> {
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let signed = |n: f64| if s[0] == b'-' { -n } else { n };
     let rest = &s[sign..];

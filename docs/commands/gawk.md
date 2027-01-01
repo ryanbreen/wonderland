@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 378 and with **GNU Awk 5.4.2** in 1 of its [379 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 378 and with **GNU Awk 5.4.2** in 1 of its [380 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -318,7 +318,7 @@ After a connection that failed, ERRNO names the reason, such as Connection refus
 
 In the debugger, a condition and the text of eval that have an error are refused with a message, and the session goes on. The original can end or crash there, and also at return from a function that a sort calls to compare, which ours refuses. In eval and in a condition, next, nextfile, and exit do nothing but say so, also in the functions called there, and getline without a file says so and gives 0. A return outside of a function is refused in the same way. A watch of NR, FNR, or NF stops when a record is read, which the original passes over. Of a `.gawkrc`, only the lines with option count, and not outfile, because the folder can be someone else's. For the same reason, `.gawk_history` and `.gawkrc` are not written where a symbolic link, a file with a second name, or a file of another user has that name, and a warning says so. The original writes through a link. A value from the input that looks like a number is shown as one, where the original shows its text until the program has used it as a number. With `-M`, a whole number that a command has without a point and an exponent keeps all its digits, as in the program, where the original rounds it to PREC. The words of help are ours.
 
-A pattern of `fnmatch()` cannot name an equivalence class with accented letters, so \[\[=e=]] matches e alone.
+A pattern of `fnmatch()` has accented letters in an equivalence class such as \[\[=e=]] only where the locale is installed as a compiled file, as on Linux.
 
 `fts()` returns `-1` where an element of PATHS is an array, and the original gives 0. If PATHS is empty, it returns 0, and the original `-1` with a warning. For a dead link under `FTS_LOGICAL`, and for each link under `FTS_NOCHDIR`, the original warns that it is unable to read the link, and gives no linkval. Ours gives linkval without a warning. A folder that cannot be read is told as an error under its own ".", and what follows keeps its place, where the original puts it inside that folder.
 

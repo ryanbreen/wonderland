@@ -961,6 +961,7 @@
     {"id": "output-in-blocks", "argv": ["out", "-fprint", "out", "-size", "0", "-printf", "%p is empty\n"], "source": "gnu", "tree": ["out"]},
     {"id": "ls-quote", "argv": ["a\"b", "-ls"], "source": "gnu", "fixture": "ls-quote", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " a\\\"b", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]},
     {"id": "age-forms", "argv": ["f", "-mtime", "+0x10", "-mtime", "+1e3", "-mtime", "+-1", "-mtime", "-inf"], "fixture": "kinds", "source": "gnu"},
-    {"id": "age-not-a-number", "argv": ["f", "-mtime", "nan"], "fixture": "kinds", "source": "gnu"}
+    {"id": "age-not-a-number", "argv": ["f", "-mtime", "nan"], "fixture": "kinds", "source": "gnu"},
+    {"id": "class-places", "argv": ["names/a", "names/Á", "names/B", "names/bb", "names/C", "names/d", "names/é", "names/z", "-name", "[[=a=]]*", "-printf", "n %f\\n", "-o", "-name", "[![=b=]C-z]", "-printf", "o %f\\n", "-o", "-regex", "names/[[=é=]]", "-printf", "r %f\\n"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}}
   ]
 }

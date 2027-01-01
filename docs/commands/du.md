@@ -4,7 +4,7 @@
 
 Measure space under files and directories.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [44 test cases](../../userland/du/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 44 of its [45 test cases](../../userland/du/suite).
 
 > [!NOTE]
 > **Limits:** On macOS and FreeBSD, a file whose path is longer than the system takes in one call, which is 1,024 bytes, is reported as an error with status 1, and the totals leave it out. Elsewhere a path can have any length.
@@ -40,7 +40,7 @@ Walk the named trees or the current directory. Charge allocated space once per h
   Follow operand links with `-D` or `-H`, all links with `-L` or none with `-P`. Use `-x` to stay on one device.
 
 - **`--exclude=GLOB`**, **`-X FILE`**, **`-t SIZE`**\
-  Skip matches of a pattern or a file of patterns. A positive threshold sets a minimum, a negative one a maximum magnitude. Its unit is one of K, M, G, T, P, and E, or k or m, in steps of 1024, also with iB after it, and with B in steps of 1000.
+  Skip matches of a pattern or a file of patterns. A positive threshold sets a minimum, a negative one a maximum magnitude. Its unit is one of K, M, G, T, P, and E, or k or m, in steps of 1024, also with iB after it, and with B in steps of 1000. What a range such as \[a-c] of a pattern has is up to `LC_COLLATE`, as [grep(1)](grep.md) says.
 
 - **`--files0-from=FILE`**, **`-0`**\
   Read NUL-separated names from FILE or `-` for standard input. Use `-0` to terminate results with NUL.

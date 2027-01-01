@@ -105,13 +105,13 @@ fn take(input: &mut &[u8], charset: Charset) -> Option<Unit> {
 
 // Commit to a collating symbol or equivalence class only after its closing
 // delimiter. Otherwise the opening bracket is a literal member of the set.
-fn symbol(input: &mut &[u8], charset: Charset) -> Option<Unit> {
+fn symbol(input: &mut &[u8], charset: Charset) -> Option<(Unit, bool)> {
     let (&mark @ (b'.' | b'='), mut rest) = input.split_first()? else {
         return None;
     };
     let unit = take(&mut rest, charset)?;
     *input = rest.strip_prefix(&[mark, b']'])?;
-    Some(unit)
+    Some((unit, mark == b'='))
 }
 
 /// Whether a character is in a range of the locale. One without a place is not, and
@@ -144,9 +144,10 @@ fn consume(pattern: &[u8], c: Unit, fold: bool, charset: Charset, places: OfLoca
                 return (hit != negate).then_some(rest);
             }
             first = false;
+            let mut is_class = false;
             if lo == Unit::Scalar('[') {
-                if let Some(unit) = symbol(&mut rest, charset) {
-                    lo = unit;
+                if let Some((unit, class)) = symbol(&mut rest, charset) {
+                    (lo, is_class) = (unit, class);
                 } else if rest.starts_with(b".") {
                     return None;
                 } else if let Some(class_body) = rest.strip_prefix(b":") {
@@ -185,7 +186,7 @@ fn consume(pattern: &[u8], c: Unit, fold: bool, charset: Charset, places: OfLoca
                 rest = &rest[1..];
                 let mut hi = take(&mut rest, charset)?;
                 if hi == Unit::Scalar('[') {
-                    hi = symbol(&mut rest, charset).unwrap_or(hi);
+                    hi = symbol(&mut rest, charset).map_or(hi, |(unit, _)| unit);
                 }
                 let of_locale = if charset == Charset::Utf8 { places() } else { None };
                 hit |= match (of_locale.as_deref(), lo, hi, c) {
@@ -194,6 +195,10 @@ fn consume(pattern: &[u8], c: Unit, fold: bool, charset: Charset, places: OfLoca
                     }
                     _ => (key(lo)..=key(hi)).contains(&key(c)),
                 };
+            } else if let (true, Unit::Scalar(lo), Unit::Scalar(c)) = (is_class, lo, c) {
+                let of_locale = if charset == Charset::Utf8 { places() } else { None };
+                hit |= of_locale.is_some_and(|places| places.is_same(lo, c))
+                    || key(Unit::Scalar(lo)) == key(Unit::Scalar(c));
             } else {
                 hit |= key(lo) == key(c);
             }

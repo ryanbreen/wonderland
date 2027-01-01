@@ -103,7 +103,7 @@ impl Rule {
             }
             Self::Glob(p) => {
                 let leaf = name.rsplit(|&b| b == b'/').next().unwrap_or_default();
-                Ok(bu_walk::matches_bytes(p, leaf, false))
+                Ok(bu_walk::matches_in_locale(p, leaf, false, bu_nls::own_places))
             }
             Self::Regex(re) => re
                 .is_match_bytes(relative)
