@@ -372,9 +372,10 @@ fn run(net: &mut Net, argv: Args, w: &mut dyn Write) -> Result<()> {
     if events && (has("kill") || wanted.automatic) {
         return Err(misuse(&[b"-E takes neither -K nor autobound"]));
     }
-    let lists_only = cfg!(target_os = "breenix") && !net.fixture();
-    if lists_only || !net.answers(Netlink::SockDiag) {
-        // Without sock_diag(7), or with Breenix's, nothing below can be done or known.
+    // Breenix's sock_diag(7) has no groups that hear of the sockets that close.
+    let silent = events && cfg!(target_os = "breenix") && !net.fixture();
+    if silent || !net.answers(Netlink::SockDiag) {
+        // Without sock_diag(7) nothing below can be done or known.
         let why = [
             (events, "tell of sockets that close"),
             (has("kill"), "close sockets"),
