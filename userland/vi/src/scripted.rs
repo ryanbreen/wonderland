@@ -75,6 +75,15 @@ impl Visual {
         self.number_window();
         self.editor.mode = self.drawing.unwrap_or_else(|| self.mode_name());
         self.editor.selected_from = self.anchor.map(|(from, _)| (from.row, from.col));
+        let marks = self
+            .selected
+            .as_ref()
+            .map(crate::operate::Selection::past_marks);
+        let marks = marks.unwrap_or_default();
+        let corners = self.outside.map(|known| known.filter(|_| self.is_free()));
+        let [here, start] = corners.map(Option::unwrap_or_default);
+        self.editor.beyond =
+            [here, start, marks[0], marks[1]].map(|(p, past)| ((p.row, p.col), past));
         let last = self.selected.as_ref().map(|last| last.shape);
         let shape = self.anchor.map(|(_, shape)| shape).or(last);
         self.editor.last_selection = match shape {

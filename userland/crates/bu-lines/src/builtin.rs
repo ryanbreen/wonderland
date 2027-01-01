@@ -1053,6 +1053,16 @@ impl Editor {
         }
     }
 
+    /// How far a place that has a name is past its text: the option virtualedit.
+    fn past(&self, what: &Value, place: (usize, usize)) -> usize {
+        let names: [&[u8]; 4] = [b".", b"v", b"'<", b"'>"];
+        let Text(text) = what else { return 0 };
+        let at = names.iter().position(|name| *name == &text[..]);
+        let known = at.and_then(|at| self.beyond.get(at));
+        known
+            .filter(|known| known.0 == place)
+            .map_or(0, |known| known.1)
+    }
     /// The place that line(), col(), and getpos() name, or None if there is no such place.
     pub(crate) fn place_named(&self, value: &Value) -> Result<Option<(usize, usize)>> {
         let rows = self.buffer.len().max(1);
@@ -1118,7 +1128,11 @@ impl Editor {
     pub(crate) fn stand_at(&mut self, row: usize, col: usize) {
         self.buffer.focus(row);
         let line = self.buffer.line(self.buffer.dot).unwrap_or_default();
-        let last = match self.mode.starts_with(['i', 'R']) {
+        let mut words = self.value("virtualedit").split(|&b| b == b',');
+        let past = words.any(|word| word == b"onemore");
+        let selects = self.mode.starts_with(['v', 'V', '\x16', 's', 'S', '\x13'])
+            && self.value("selection") != b"old";
+        let last = match past || selects || self.mode.starts_with(['i', 'R']) {
             true => line.len(),
             false => line.len() - line.units().next_back().map_or(0, |unit| unit.width()),
         };
@@ -1277,8 +1291,14 @@ impl Editor {
                 place => self.place_named(place)?,
             } {
                 Some((row, col)) => {
-                    let end = self.buffer.line(row).map_or(0, <[u8]>::len);
-                    number(self.shown_column(row, col.min(end), columns) + 1)
+                    let line = self.buffer.line(row).unwrap_or_default();
+                    let free = self.mode.starts_with('\x16') && line.get(col) == Some(&b'\t');
+                    let free = free && self.value("virtualedit").contains(&b'b');
+                    number(match self.past(&given[0], (row, col)) {
+                        0 if free => columns.width(&line[..col]) + 1,
+                        0 => self.shown_column(row, col.min(line.len()), columns) + 1,
+                        past => columns.width(&line[..col.min(line.len())]) + past + 1,
+                    })
                 }
                 None => Number(0),
             },
@@ -1293,10 +1313,22 @@ impl Editor {
                     // Vim's reference manual, getpos(): whole lines have no last column.
                     col = i32::MAX as usize;
                 }
-                let mut all = vec![0, row, col, 0];
+                let what = match given.first().filter(|_| name == b"getpos") {
+                    Some(what) => what.clone(),
+                    None => Text(b".".to_vec()),
+                };
+                let past = match place {
+                    Some(place) => self.past(&what, place),
+                    None => 0,
+                };
+                let mut all = vec![0, row, col, past];
                 if name == b"getcurpos" {
                     let line = self.buffer.line(row).unwrap_or_default();
-                    all.push(columns.column(line, (col.max(1) - 1).min(line.len())) + 1);
+                    let at = (col.max(1) - 1).min(line.len());
+                    all.push(match past {
+                        0 => columns.column(line, at) + 1,
+                        past => columns.width(&line[..at]) + past + 1,
+                    });
                 }
                 numbers(&all)
             }

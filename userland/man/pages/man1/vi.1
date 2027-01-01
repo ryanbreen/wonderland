@@ -1289,7 +1289,9 @@ The other letters of Vim change nothing.
 \fBwhichwrap\fR (ww) names the keys that go on to the next line or the one before: \fBb\fR and \fBs\fR for Backspace and
 the space bar, \fBh\fR, \fBl\fR, \fB<\fR, and \fB>\fR for the arrows, \fB~\fR, and \fB[\fR and \fB]\fR for the arrows while text is inserted.
 .IP \(bu 2
-\fBvirtualedit=onemore\fR (ve) lets the cursor go to the place after the last character of a line.
+\fBvirtualedit\fR (ve) is a list. With \fBonemore\fR the cursor can go to the place after the last character of a line. With
+\fBblock\fR the corners of a selection of a block can be after the end of a line and inside a tab. Each line of its copy is as
+wide as the block then, and \fBc\fR, \fBr\fR, and \fBA\fR put blanks into a line that ends before the block.
 .IP \(bu 2
 \fBtildeop\fR (top) makes \fB~\fR wait for a motion, as \fBg~\fR does.
 .SS Saving
@@ -1489,7 +1491,7 @@ antialias, ballooneval, browsedir, clipboard, guifont, guifontset, guifontwide, 
 .PP
 These options have one value here, and another one is taken and changes nothing: \fBbackspace\fR (indent,eol,start), \fBcpoptions\fR (aABceFs), \fBsplitkeep\fR (cursor), \fBambiwidth\fR (single), \fBtermencoding\fR (utf-8), \fBregexpengine\fR (0), \fBwildoptions\fR (empty), \fBwinminheight\fR and \fBwinminwidth\fR (1), \fBemoji\fR, \fBesckeys\fR, \fBtagbsearch\fR, \fBtagrelative\fR, and \fBtagstack\fR (on), and \fBfileignorecase\fR (off). \fB:set OPTION?\fR shows it. Only \fBnocompatible\fR and \fBencoding=utf-8\fR say so when they get another value.
 .PP
-In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBblock\fR, \fBinsert\fR, and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBstl\fR and \fBstlnc\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBinsert\fR and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBstl\fR and \fBstlnc\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
 .PP
 \fBlazyredraw\fR and \fBttyfast\fR can have any value, and it changes nothing that you see. \fBsecure\fR changes nothing either, because an \fB.exrc\fR of another user is never read. \fBnrformats\fR takes only the kinds above.
 .SH STATUS LINE

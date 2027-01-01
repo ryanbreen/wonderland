@@ -2364,8 +2364,11 @@ Moving the cursor ~
   and [ and ] for the arrows while text is inserted.
 
                                                         *'virtualedit'* *'ve'*
-- virtualedit=onemore (ve) lets the cursor go to the place after the last
-  character of a line.
+- virtualedit (ve) is a list. With onemore the cursor can go to the place
+  after the last character of a line. With block the corners of a selection of
+  a block can be after the end of a line and inside a tab. Each line of its
+  copy is as wide as the block then, and c, r, and A put blanks into a line
+  that ends before the block.
 
                                                            *'tildeop'* *'top'*
 - tildeop (top) makes ~ wait for a motion, as g~ does.
@@ -2831,12 +2834,12 @@ OPTION? shows it. Only nocompatible and encoding=utf-8 say so when they get
 another value.
 
 In the options that vi has, a word that Vim knows and that means nothing here
-is left out, and the others count: block, insert, and all of virtualedit,
-fuzzy, nosort, and preinsert of completeopt, uhex of display, list of
-breakindentopt, screenline of cursorlineopt, number of signcolumn, stl and
-stlnc of fillchars, conceal of listchars, a folder with ; of path, lastused of
-wildmode, the letters a, b, m, p, v, w, B, M, and ] of formatoptions, and the
-single bells of belloff, which can be empty or all.
+is left out, and the others count: insert and all of virtualedit, fuzzy,
+nosort, and preinsert of completeopt, uhex of display, list of breakindentopt,
+screenline of cursorlineopt, number of signcolumn, stl and stlnc of fillchars,
+conceal of listchars, a folder with ; of path, lastused of wildmode, the
+letters a, b, m, p, v, w, B, M, and ] of formatoptions, and the single bells
+of belloff, which can be empty or all.
 
                         *'nrformats'* *'nf'* *'lazyredraw'* *'lz'* *'ttyfast'*
                                                              *'tf'* *'secure'*

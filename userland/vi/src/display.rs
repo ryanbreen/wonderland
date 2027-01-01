@@ -521,6 +521,10 @@ fn render(
         if ends || line.is_empty() && own.over != Look::NONE {
             paint.put(b" ", 1, own);
         }
+        while behind.free.is_some_and(|last| paint.col <= last) && paint.col < paint.edge {
+            let own = look(line.len(), paint.col, 1);
+            paint.put(b" ", 1, own);
+        }
     }
     paint.put_tail(&tail(paint.col));
     if behind.goes_on(paint.col) {
@@ -1010,6 +1014,8 @@ impl Visual {
         let (whole, number_too) = (lined_as(b"line"), lined_as(b"number"));
         let entry = self.editor.current_entry();
         let block = self.block();
+        let free = self.anchor.filter(|_| selecting && self.is_free());
+        let free = free.map(|(anchor, _)| self.block_between(anchor, self.pos, false).right);
         let marked = self.marked_on_screen(&shown, selecting);
         let columns = self.columns_behind(here);
         let (nothing, special) = (self.look_of(Part::NonText), self.look_of(Part::SpecialKey));
@@ -1226,6 +1232,9 @@ impl Visual {
                 },
                 cursor: cursor_at.filter(|_| row == here.row && hidden.is_none()),
                 block: block.is_some(),
+                free: free.filter(|_| {
+                    block.is_some_and(|block| (block.top..=block.bottom).contains(&row))
+                }),
                 special,
                 nothing,
                 concealed: conceal,
@@ -1554,6 +1563,9 @@ impl Visual {
         let line = self.line(here.row);
         let own = self.rows_of(here.row);
         let rows = if own.inside.is_empty() { rows } else { &own };
+        if self.is_free() && self.outside[0].is_some_and(|(p, _)| p == here) {
+            return rows.place(line, here.col).start + self.past_place();
+        }
         match self.inserting || self.ahead || self.editor.flag("list") {
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
@@ -1569,6 +1581,9 @@ impl Visual {
         let line = self.line(self.pos.row);
         let own = self.rows_of(self.pos.row);
         let rows = if own.inside.is_empty() { rows } else { &own };
+        if self.is_free() && self.outside[0].is_some_and(|(p, _)| p == self.pos) {
+            return rows.place(line, self.pos.col).start + self.past_place();
+        }
         match self.ahead {
             true => rows.place(line, self.pos.col).start,
             false => rows.column(line, self.pos.col),
@@ -2143,11 +2158,14 @@ impl Visual {
         let line = self.line(here.row);
         let column = 1 + match self.inserting || self.ahead {
             _ if self.editor.closed_fold(here.row).is_some() => 0,
+            _ if self.is_free() && self.outside[0].is_some_and(|(p, _)| p == here) => {
+                rows.place(line, here.col).start + self.past_place()
+            }
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
         };
         let location = match byte == column {
-            _ if self.line(here.row).is_empty() && !self.inserting => format!("{row},0-1"),
+            _ if self.line(here.row).is_empty() && !self.inserting => format!("{row},0-{column}"),
             true => format!("{row},{byte}"),
             false => format!("{row},{byte}-{column}"),
         };

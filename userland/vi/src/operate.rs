@@ -26,6 +26,20 @@ pub struct Selection {
     goal: Option<usize>,
     /// The columns that the marks < and > got.
     columns: [usize; 2],
+    /// How far the cursor and the start were past their places.
+    beyond: [Option<usize>; 2],
+}
+
+impl Selection {
+    /// The places of the marks < and >, and how far each is past its place.
+    pub(crate) fn past_marks(&self) -> [(Pos, usize); 2] {
+        let [pos, anchor] = self.beyond.map(Option::unwrap_or_default);
+        let (pos, anchor) = ((self.pos, pos), (self.anchor, anchor));
+        match self.anchor <= self.pos {
+            true => [anchor, pos],
+            false => [pos, anchor],
+        }
+    }
 }
 
 /// The last selection before and after a text was put over it, each with the revision of the
@@ -895,6 +909,11 @@ impl Visual {
             shape,
             goal: (self.selected_to_end || self.goal == Some(usize::MAX)).then_some(usize::MAX),
             columns: [from.col, to.col],
+            beyond: [(0, pos), (1, anchor)].map(|(at, place)| {
+                let known = self.outside[at].filter(|(p, _)| *p == place);
+                let known = known.filter(|_| shape == Shape::Block && self.frees_blocks());
+                known.map(|(_, beyond)| beyond)
+            }),
         });
         let _ = self.editor.buffer.mark(b'<', from.row, from.col);
         let _ = self.editor.buffer.mark(b'>', to.row, to.col);
@@ -977,6 +996,7 @@ impl Visual {
             shape: self.selected.map_or(Shape::Inclusive, |last| last.shape),
             goal: None,
             columns,
+            beyond: [None; 2],
         };
         let mut last = match self.selected {
             Some(last) if last.columns == columns => last,
@@ -995,6 +1015,11 @@ impl Visual {
         self.show_selecting();
         self.pos = last.pos;
         self.goal = last.goal;
+        let at = |beyond: Option<usize>, p: Pos| beyond.map(|beyond| (p, beyond));
+        self.outside = [
+            at(last.beyond[0], last.pos),
+            at(last.beyond[1], last.anchor),
+        ];
         Ok(())
     }
 
@@ -1072,13 +1097,24 @@ impl Visual {
         if self.leaves_end() && !to_end && self.sized.is_none() {
             let columns = self.columns();
             let (a, b) = (a.min(b), a.max(b));
-            let edge =
-                |p: Pos| columns.width(&self.line(p.row)[..p.col.min(self.line(p.row).len())]);
-            if edge(a) < edge(b) {
-                block.right = edge(b) - 1;
+            let edge = |p: Pos| {
+                let (least, most) = self.past(p).unwrap_or_default();
+                let col = columns.width(&self.line(p.row)[..p.col.min(self.line(p.row).len())]);
+                (col + least, col + most)
+            };
+            if edge(a).0 < edge(b).1 {
+                block.right = edge(b).1 - 1;
             }
         }
         block
+    }
+
+    /// How far a corner of a block is past its place at least and at most, if it can be.
+    fn past(&self, p: Pos) -> Option<(usize, usize)> {
+        let here = self.outside.iter().flatten().filter(|known| known.0 == p);
+        let here = here.map(|&(_, beyond)| beyond);
+        let (least, most) = (here.clone().min()?, here.max()?);
+        self.frees_blocks().then_some((least, most))
     }
 
     /// The block with two places in its corners.
@@ -1087,6 +1123,10 @@ impl Visual {
         let span = |p: Pos| {
             let line = self.line(p.row);
             let left = columns.width(&line[..p.col.min(line.len())]);
+            if matches!(line.get(p.col), None | Some(b'\t')) && self.frees_blocks() {
+                let (least, most) = self.past(p).unwrap_or_default();
+                return (left + least, left + most);
+            }
             let end = columns.width(&line[..next(line, p.col.min(line.len()))]);
             (left, end.saturating_sub(1).max(left))
         };
@@ -1193,25 +1233,33 @@ impl Visual {
         if matches!(op, b'd' | b'c' | b'y') {
             let mut text = Vec::<Text>::new();
             let width = self.block_width(block);
+            let free = self.frees_blocks() && !self.trimmed;
+            if free && width.saturating_mul(block.bottom - block.top + 1) > MOST_TEXT {
+                return Err(TOO_LONG);
+            }
             // A line that ends before the block is blank there. All such lines share the
             // blanks, because one long line can make them many.
             let mut blanks = None;
             for row in rows.clone() {
                 text.push(match self.part(row, block) {
                     Some(part) => {
-                        let text = self.part_text(row, &part);
+                        let mut text = self.part_text(row, &part);
+                        if free {
+                            text.resize(text.len() + width - part.cells, b' ');
+                        }
                         let blanks = text.iter().rev().take_while(|b| blank(b)).count();
                         let end = text.len() - if self.trimmed { blanks } else { 0 };
                         Text::from(&text[..end])
                     }
                     None if self.trimmed => Text::default(),
-                    None if columns.width(self.line(row)) < block.left => blanks
+                    None if free || columns.width(self.line(row)) < block.left => blanks
                         .get_or_insert_with(|| Text::from(vec![b' '; width]))
                         .clone(),
                     None => Text::default(),
                 });
             }
-            if op == b'd' && text.len() == 1 && text[0].is_empty() {
+            let bare = text.len() == 1 && free && self.line(block.top).is_empty();
+            if op == b'd' && (bare || text.len() == 1 && text[0].is_empty()) {
                 self.pos = from;
                 self.editor.buffer.touch(from.row);
                 return Ok(());
@@ -1241,7 +1289,7 @@ impl Visual {
         let mut reached = Vec::new();
         for row in rows {
             let line = self.line(row);
-            if columns.width(line) >= block.left {
+            if columns.width(line) >= block.left || self.frees_blocks() {
                 reached.push(row);
             }
             let new = match (op, self.part(row, block)) {
@@ -1301,7 +1349,11 @@ impl Visual {
             _ => (),
         }
         if op == b'c' {
-            self.begin_block(reached, Edge::Column(block.left), None)?;
+            let edge = match self.frees_blocks() {
+                true => Edge::Padded(block.left),
+                false => Edge::Column(block.left),
+            };
+            self.begin_block(reached, edge, None)?;
         }
         Ok(())
     }
@@ -1330,7 +1382,19 @@ impl Visual {
                 return Ok(true);
             }
             (0, b'o' | b'O') => {
-                if k == b'O' && shape == Shape::Block {
+                if k == b'O' && self.is_free() {
+                    let columns = self.columns();
+                    let col = |p: Pos, at: usize| {
+                        let past = self.outside[at].filter(|known| known.0 == p);
+                        columns.width(&self.line(p.row)[..p.col]) + past.map_or(0, |past| past.1)
+                    };
+                    let (a, b) = (col(anchor, 1), col(self.pos, 0));
+                    let (here, anchor) =
+                        (self.place_at(self.pos.row, a), self.place_at(anchor.row, b));
+                    self.pos = here.0;
+                    self.anchor = Some((anchor.0, shape));
+                    self.outside = [Some(here), Some(anchor)];
+                } else if k == b'O' && shape == Shape::Block {
                     // The other corner on the same line.
                     let columns = self.columns();
                     let col = |p: Pos| columns.width(&self.line(p.row)[..p.col]);
@@ -1347,6 +1411,7 @@ impl Visual {
                 } else {
                     self.anchor = Some((self.pos, shape));
                     self.pos = anchor;
+                    self.outside.swap(0, 1);
                 }
                 return Ok(true);
             }
@@ -1722,9 +1787,24 @@ impl Visual {
         let to = self.selection_end(end);
         let block = self.block_between(anchor, self.pos, to_end);
         let mut changed = Vec::new();
+        let free = shape == Shape::Block && self.frees_blocks() && !to_end;
+        let rows = end.row - from.row + 1;
+        if free && block.right.saturating_mul(rows) > MOST_TEXT {
+            return Err(TOO_LONG);
+        }
         for row in from.row..=end.row {
             let line = self.line(row);
             let mut new;
+            let width = if free { self.columns().width(line) } else { 0 };
+            if free && width <= block.right {
+                // Blanks lead to the block, and its columns are all filled.
+                let (at, short) = self.columns().reach(line, block.left);
+                new = line[..at].to_vec();
+                new.resize(new.len() + short, b' ');
+                new.extend(with.repeat(block.right + 1 - block.left));
+                changed.push(new);
+                continue;
+            }
             if shape == Shape::Block {
                 let Some(part) = self.part(row, block) else {
                     changed.push(line.to_vec());

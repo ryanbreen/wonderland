@@ -1694,7 +1694,8 @@ impl Visual {
                 let line = self.line(start.row).get(start.col..).unwrap_or_default();
                 text = line[..text.len().min(line.len())].to_vec();
             }
-            if !text.contains(&b'\n') {
+            // Without text the other lines stay as they are.
+            if !text.is_empty() && !text.contains(&b'\n') {
                 for row in rows.into_iter().skip(1) {
                     let Some(col) = self.edge(row, edge)? else {
                         continue;

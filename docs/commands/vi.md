@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 444 of its [467 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 444 of its [469 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -1082,7 +1082,7 @@ The other letters of Vim change nothing.
 
 - `startofline` (sol) puts the cursor on the first text of a line after commands such as `G`, `Ctrl-D`, `dd`, and `:20`, and `nostartofline` keeps its column.
 - `whichwrap` (ww) names the keys that go on to the next line or the one before: `b` and `s` for Backspace and the space bar, `h`, `l`, `<`, and `>` for the arrows, `~`, and `[` and `]` for the arrows while text is inserted.
-- `virtualedit=onemore` (ve) lets the cursor go to the place after the last character of a line.
+- `virtualedit` (ve) is a list. With `onemore` the cursor can go to the place after the last character of a line. With `block` the corners of a selection of a block can be after the end of a line and inside a tab. Each line of its copy is as wide as the block then, and `c`, `r`, and `A` put blanks into a line that ends before the block.
 - `tildeop` (top) makes `~` wait for a motion, as `g~` does.
 
 ### Saving
@@ -1216,7 +1216,7 @@ These are for other systems, for windows of a desktop, or for what Vim's own bui
 
 These options have one value here, and another one is taken and changes nothing: `backspace` (indent,eol,start), `cpoptions` (aABceFs), `splitkeep` (cursor), `ambiwidth` (single), `termencoding` (utf-8), `regexpengine` (0), `wildoptions` (empty), `winminheight` and `winminwidth` (1), `emoji`, `esckeys`, `tagbsearch`, `tagrelative`, and `tagstack` (on), and `fileignorecase` (off). `:set OPTION?` shows it. Only `nocompatible` and `encoding=utf-8` say so when they get another value.
 
-In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: `block`, `insert`, and `all` of `virtualedit`, `fuzzy`, `nosort`, and `preinsert` of `completeopt`, `uhex` of `display`, `list` of `breakindentopt`, `screenline` of `cursorlineopt`, `number` of `signcolumn`, `stl` and `stlnc` of `fillchars`, `conceal` of `listchars`, a folder with `;` of `path`, `lastused` of `wildmode`, the letters a, b, m, p, v, w, B, M, and ] of `formatoptions`, and the single bells of `belloff`, which can be empty or `all`.
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: `insert` and `all` of `virtualedit`, `fuzzy`, `nosort`, and `preinsert` of `completeopt`, `uhex` of `display`, `list` of `breakindentopt`, `screenline` of `cursorlineopt`, `number` of `signcolumn`, `stl` and `stlnc` of `fillchars`, `conceal` of `listchars`, a folder with `;` of `path`, `lastused` of `wildmode`, the letters a, b, m, p, v, w, B, M, and ] of `formatoptions`, and the single bells of `belloff`, which can be empty or `all`.
 
 `lazyredraw` and `ttyfast` can have any value, and it changes nothing that you see. `secure` changes nothing either, because an `.exrc` of another user is never read. `nrformats` takes only the kinds above.
 

@@ -609,6 +609,9 @@ pub struct Editor {
     /// The count of the command before the last one.
     pub count_before: usize,
     pub selected_from: Option<(usize, usize)>,
+    /// How far the cursor, the start of the selection, and the marks < and > are past these
+    /// places: the option virtualedit.
+    pub beyond: [((usize, usize), usize); 4],
     /// Whether a command ended the selection since the screen looked last.
     pub unselected: bool,
     /// Whether an error names the whole command already.

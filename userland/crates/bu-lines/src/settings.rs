@@ -2316,8 +2316,11 @@ impl Editor {
             self.check_stops(&value)?;
         }
         if key == "virtualedit" {
-            let known: [&[u8]; 4] = [b"", b"onemore", b"none", b"NONE"];
-            if value.split(|&b| b == b',').any(|part| !known.contains(&part)) {
+            let known: [&[u8]; 5] = [b"", b"block", b"onemore", b"none", b"NONE"];
+            if value
+                .split(|&b| b == b',')
+                .any(|part| !known.contains(&part))
+            {
                 return Err(INVALID);
             }
         }
@@ -2916,7 +2919,7 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
     let among = |part: &[u8], all: &[&str]| all.iter().any(|a| part == a.as_bytes());
     let lacking = |part: &[u8]| match key {
         // Columns without text.
-        "virtualedit" => among(part, &["block", "insert", "all"]),
+        "virtualedit" => among(part, &["insert", "all"]),
         "completeopt" => among(part, &["fuzzy", "nosort", "preinsert"]),
         "display" => part == b"uhex",
         "breakindentopt" => part.starts_with(b"list:"),

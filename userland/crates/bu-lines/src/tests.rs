@@ -1707,7 +1707,7 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
     );
     // Of a list what is here stays. One value that is not here leaves the option as it is.
     for (asked, stays) in [
-        ("virtualedit=block,onemore", "onemore"),
+        ("virtualedit=insert,onemore", "onemore"),
         ("virtualedit=all", ""),
         ("completeopt=menu,fuzzy,popup", "menu,popup"),
         ("wildmode=longest:lastused,lastused:full", "longest,full"),
