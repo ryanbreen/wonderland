@@ -1,5 +1,5 @@
 //! ip rule: ip-rule(8). Attribute numbers are those of the kernel's published
-//! rt-rule netlink specification. Breenix routes without policy rules.
+//! rt-rule netlink specification. Breenix has rules of IPv4 alone.
 use crate::args::*;
 use crate::names::Set;
 use crate::out::{Json, Paint, Row};

@@ -271,6 +271,28 @@ fn a_line_of_a_batch_has_no_options() {
     assert_eq!(ip(&root.0, &["-b", file]), (String::new(), want, Some(1)));
 }
 
+/// A host without these requests says so, as the page has it, and not that a kernel refused.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_host_without_netlink_says_so_of_a_proxy() {
+    for command in [
+        "neigh add proxy 192.0.2.1",
+        "neigh del proxy 192.0.2.1",
+        "neigh get proxy 192.0.2.1",
+        "neigh show proxy",
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ip"))
+            .args(command.split(' '))
+            .env_remove("BU_NETCFG_ROOT")
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        let want = "network configuration is not supported on this host";
+        assert!(err.contains(want), "{command}: {err}");
+        assert!(out.stdout.is_empty() && !out.status.success(), "{command}");
+    }
+}
+
 #[test]
 fn a_closed_pipe_ends_it_quietly() {
     use std::os::unix::process::ExitStatusExt;

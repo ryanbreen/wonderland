@@ -355,10 +355,10 @@ A next hop is a way out that many routes can share. A route names it by its numb
   STATE is permanent, noarp, reachable, stale, delay, probe, incomplete, failed, none, or all.
 
 - **`neigh get [proxy] ADDRESS dev IFACE`**\
-  Show one neighbour, or a proxy.
+  Show one neighbour, or a proxy, which needs no dev where it was added without one.
 
-- **`neigh add|change|replace|del ADDRESS dev IFACE [lladdr LLADDR] [nud STATE] [proxy] [router] [use] [managed] [extern_learn] [protocol PROTO]`**\
-  Change a neighbour.
+- **`neigh add|change|replace|del [proxy] ADDRESS dev IFACE [lladdr LLADDR] [nud STATE] [router] [use] [managed] [extern_learn] [protocol PROTO]`**\
+  Change a neighbour, or a proxy. The word proxy stands right before the address. A proxy needs no dev, and answers then on every interface.
 
 - **`neigh flush [the words of show]`**\
   Delete the neighbours that show would list, other than the permanent and noarp ones unless nud names them.
@@ -748,11 +748,11 @@ This is what ip does where a script may expect something else:
 
 ## Where it works
 
-ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and sets one up or down, its MTU, its name while it is down, and its address where the driver can. For IPv4 and IPv6 it lists, adds, changes, and deletes addresses, routes of the main table, and neighbors, and says which way a packet takes (route get). A route there is unicast or unreachable and has a gateway, onlink too, a device, and a metric. One of IPv6 may have an end, as an IPv6 address may. monitor shows changes of links, addresses, routes, and neighbors, and those of other objects never come. It makes and deletes links of the type bond, with the settings that its message names, and TUN and TAP devices of one queue (tuntap).
+ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and sets one up or down, its MTU, its name while it is down, and its address where the driver can. For IPv4 and IPv6 it lists, adds, changes, and deletes addresses, routes, neighbors, and proxies of neighbors, and says which way a packet takes (route get). An address may have an end, and one of IPv4 a scope. lo takes addresses too, of IPv6 with the prefix 128. A route there is unicast or unreachable and has a gateway, onlink too, a device, a source (src), an MTU, and a metric. One of IPv6 may have an end, and one of IPv4 may be in another table. It lists, adds, and deletes the rules of IPv4, by from, to, iif, oif, fwmark, and not, which look up a table, with `suppress_prefixlength` too, or are unreachable. The rule of the table local stays. stats has the group link. monitor shows changes of links, addresses, routes, rules, and neighbors, and those of other objects never come. It makes and deletes links of the type bond, with the settings that its message names, and TUN and TAP devices of one queue (tuntap).
 
-Breenix's kernel refuses the rest with a message, mostly with status 2: links of every other type, tunnels among them, their other settings, macsec, mptcp, l2tp, and fou, routes with src or in another table, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies, network namespaces, rule, nexthop, netconf, ntable, mroute, addrlabel, stats, `tcp_metrics`, and xfrm.
+A proxy answers there once this host forwards packets, and one of IPv6 once the setting net.ipv6.conf.all.proxy\_ndp is 1 too. One of IPv4 answers only where the way to its address leads out by another device than the question came by.
 
-An older Breenix refuses monitor too. The kernel of a still older one has no netlink, so there ip reads proc(5) tables and interface requests. It shows addresses, links, routes, and IPv4 neighbors, sets a link up or down or its MTU, adds and deletes IPv4 routes with via, dev, and metric, and deletes IPv4 neighbors. Any other change, route get, and save fail with "RTNETLINK answers: Operation not supported" and status 2. Those tables don't hold IPv6 neighbors, or how long an address lasts, and ip leaves those out.
+Breenix's kernel refuses the rest with a message, mostly with status 2: links of every other type, tunnels among them, their other settings, macsec, mptcp, l2tp, and fou, rules of IPv6 and its routes in another table, rules by tos, uidrange, ipproto, sport, or dport, mtu lock and the other metrics of a route, network namespaces, nexthop, netconf, ntable, mroute, addrlabel, `tcp_metrics`, and xfrm.
 
 macOS has neither, so a live read or change there fails with "network configuration is not supported on this host".
 

@@ -7,19 +7,9 @@ publish = false
 description = "Placeholder. A build for Breenix takes the real library from a Breenix checkout."
 
 # The oldest Breenix commit whose kernel and libbreenix have what the commands use.
-# `bdev sync-userland` stops at an older machine. A build for Breenix needs a tree from
-# 145d55c1 on, whose linker takes --strip-all.
-#
-# Commands that do more with a newer init, and as much as before with an older one:
-#   systemctl   unit files          c2a0cae84d0784c13b7f5026b8305cf5fac9b695
-# And with a newer kernel:
-#   gpg-agent, lsusb, ssh, ssh-add, ssh-agent, and ssh-keygen
-#               USB devices         9c535f5182e28d68639318ef78201df656236014
-#   htop, hugetop, lscpu, mpstat, nc, ps, sar, ss, and top
-#               figures of waiting and of TCP, signed TCP, and a memory node
-#                                   0ad269e041a19c3fca335dfadf73317a16acca40
+# `bdev sync-userland` stops at an older machine.
 [package.metadata]
-breenix = "31a9b1c0614a4510192fed783d33b5e9aaf090fa"
+breenix = "e602e0d4c01d3aa8c5937caa09fe40fe050b954e"
 
 [workspace]
 
