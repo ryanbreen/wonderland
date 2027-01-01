@@ -50,11 +50,20 @@ impl Trip {
     pub(crate) fn lateness(&self) -> Duration {
         (self.latest.max(self.smooth) * 9 / 8).max(TICK)
     }
+    /// Whether packets wait on their way: the trips take clearly longer than the shortest one.
+    fn queues(&self) -> bool {
+        self.smooth > self.least * 5 / 4 + TICK
+    }
 }
 
 /// RFC 9438 sections 4.1 and 4.6.
 const SCALE: f64 = 0.4;
 const SHRINK: f64 = 0.7;
+/// Of how many packets the share of the lost ones is the average, and how large it can be before
+/// it says that too much goes out. Radio loses one in ten now and then, and the average of that
+/// stays below this.
+const RECENT: f64 = 128.0;
+const NOISE: f64 = 1.0 / 6.0;
 
 /// How much may be on its way. Sizes are in bytes.
 #[derive(Clone)]
@@ -79,6 +88,8 @@ pub(crate) struct Congestion {
     /// the present one with its start.
     rate: f64,
     round: (f64, Option<Instant>),
+    /// The part of the last packets that got lost, between 0 and 1.
+    share: f64,
     /// When and how fast the next packets can go out (RFC 9002 section 7.7).
     tokens: f64,
     filled: Option<Instant>,
@@ -99,6 +110,7 @@ impl Congestion {
             reno: 0.0,
             rate: 0.0,
             round: (0.0, None),
+            share: 0.0,
             tokens: 0.0,
             filled: None,
         }
@@ -118,6 +130,7 @@ impl Congestion {
     ) {
         let bytes = bytes as f64;
         self.measure(bytes, now, trip);
+        self.share -= self.share / RECENT;
         if !limited || self.since.is_some_and(|since| sent <= since) {
             self.last = Some(now);
             return;
@@ -159,11 +172,17 @@ impl Congestion {
         self.round.0 += bytes;
     }
     /// A packet that was sent at this time is lost. A network whose queues are full takes much
-    /// longer than its shortest time, and then the window shrinks as CUBIC has it. Where bytes
-    /// arrive as fast as the window lets them, the packet got lost on its way, and the window
-    /// goes back only to what the path did carry, which is the rule of TCP Westwood+.
+    /// longer than its shortest time, and then the window shrinks as CUBIC has it. Where the
+    /// trips stay short and few packets get lost, they got lost on their way, and to send less
+    /// would lose the same share of them. So the window stays (the draft of BBR has the same
+    /// thought). Where many get lost, a network without queues is full, and the window goes back
+    /// to what the path did carry, which is the rule of TCP Westwood+.
     pub(crate) fn lost(&mut self, sent: Instant, now: Instant, trip: &Trip) {
+        self.share += (1.0 - self.share) / RECENT;
         if self.since.is_some_and(|since| sent <= since) {
+            return;
+        }
+        if self.share < NOISE && !trip.queues() {
             return;
         }
         self.since = Some(now);
@@ -267,8 +286,12 @@ mod tests {
         let before = own.window;
         assert!(before > 1_000_000.0);
         let mut now = start + MS;
+        // A line whose queues are full.
+        trip.sample(1000 * MS, Duration::ZERO, now);
         own.lost(start, now, &trip);
         assert_eq!(own.window, before * SHRINK);
+        trip = Trip::default();
+        trip.sample(100 * MS, Duration::ZERO, start);
         // A second loss of the same time changes nothing.
         own.lost(start, now + MS, &trip);
         assert_eq!(own.window, before * SHRINK);
@@ -287,11 +310,11 @@ mod tests {
         assert_eq!(own.window, 2000.0);
     }
 
-    /// A loss on a path without queues takes the window back to what arrived, and one where full
-    /// queues make the trips long shrinks it as CUBIC does.
+    /// A few losses on a path without queues change nothing, many take the window back to what
+    /// arrived, and one where full queues make the trips long shrinks it as CUBIC does.
     #[test]
     fn a_loss_on_the_way() {
-        for (trips, part) in [(100, 0.9), (300, SHRINK)] {
+        for (trips, losses, part) in [(100, 20, 1.0), (100, 30, 0.9), (300, 1, SHRINK)] {
             let start = Instant::now();
             let mut trip = Trip::default();
             trip.sample(100 * MS, Duration::ZERO, start);
@@ -307,9 +330,35 @@ mod tests {
                 own.arrived(90_000, now, false, now, &trip);
                 now += trips * MS;
             }
-            own.lost(now, now, &trip);
+            for _ in 0..losses {
+                own.lost(now, now, &trip);
+            }
             let found = own.window / 100_000.0;
             assert!((found - part).abs() < 0.01, "{found} {part}");
+        }
+    }
+
+    /// With one packet in ten lost, and trips that stay short, the window grows as without
+    /// losses. With one in three, it stops where the line is full.
+    #[test]
+    fn a_window_with_losses() {
+        for (every, least, most) in [(10, 1_000_000.0, f64::INFINITY), (3, 2000.0, 100_000.0)] {
+            let mut now = Instant::now();
+            let mut trip = Trip::default();
+            trip.sample(20 * MS, Duration::ZERO, now);
+            let mut own = Congestion::new(1000);
+            for _ in 0..20 {
+                let sent = now;
+                now += 20 * MS;
+                for at in 0..(own.window.min(2_000_000.0) / 1000.0) as u32 {
+                    if at % every == every - 1 {
+                        own.lost(sent, now, &trip);
+                    } else {
+                        own.arrived(1000, sent, true, now, &trip);
+                    }
+                }
+            }
+            assert!(own.window >= least && own.window <= most, "{} {every}", own.window);
         }
     }
 
