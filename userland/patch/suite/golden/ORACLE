@@ -180,3 +180,12 @@ number-above	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 numbers-below	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 patch	patch 2.8-2+deb13u1
 indented-ed-script	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 patch	patch 2.8-2+deb13u1
 indented-ed-alone	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 patch	patch 2.8-2+deb13u1
+normal-adds-beyond-end	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+unified-adds-beyond-end	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+ed-without-name	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+returns-before-refusal	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+returns-without-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+normal-is-not-unified	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+output-read-from	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+quotes-as-in-c	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+dry-output	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1

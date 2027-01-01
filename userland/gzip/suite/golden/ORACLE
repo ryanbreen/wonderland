@@ -63,3 +63,13 @@ unknown-method	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 no-time	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gzip	gzip 1.13-1+deb13u1
 long-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gzip	gzip 1.13-1+deb13u1
 list-empty-files	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gzip	gzip 1.13-1+deb13u1
+forced-rest-to-output	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+forced-rest-in-place	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+forced-test-of-rest	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+suffix-z-beside-gz	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+suffix-z-has-gz	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+input-ends-operands	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+link-to-nothing	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+totals-after-refusal	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+lzw-refused	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+ambiguous-t	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1

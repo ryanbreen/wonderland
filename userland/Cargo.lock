@@ -2410,6 +2410,7 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-regex",
+ "bu-screen",
  "bu-sys",
  "bu-time",
  "bu-walk",
@@ -5232,6 +5233,7 @@ dependencies = [
 name = "patch"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-copy",
  "bu-diag",
  "bu-diff",
@@ -7794,7 +7796,9 @@ dependencies = [
 name = "xz"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-sys",
  "bu-xz",

@@ -582,6 +582,14 @@
     {"id": "bad-filters", "argv": ["--filters=x86:start=4KiB arm:start=4k,start=x lzma2"], "source": "gnu"},
     {"id": "header-room", "argv": ["-c"], "source": "gnu"},
     {"id": "cut-code", "argv": ["-dc"], "source": "gnu"},
-    {"id": "list-format", "argv": ["-l", "-Fraw", "nofile"], "source": "gnu"}
+    {"id": "list-format", "argv": ["-l", "-Fraw", "nofile"], "source": "gnu"},
+    {"id": "suffix-beside-known", "argv": ["-dkv", "-S", "x", "a.xz", "dx"], "source": "gnu", "fixture": "mixed"},
+    {"id": "suffix-on-known", "argv": ["-k", "-S", ".new", "a.xz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "list-after-error", "argv": ["-l", "t", "a.xz", "b.txz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "list-no-check", "argv": ["-l", "none.xz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "unprintable-name", "argv": ["-d", "bad\u0001ÿ"], "source": "gnu", "fixture": "mixed"},
+    {"id": "chain-with-blocks", "argv": ["--delta", "--block-size=1KiB", "-c", "a"], "source": "gnu", "fixture": "mixed"},
+    {"id": "chain-with-timeout", "argv": ["--delta", "--flush-timeout=5", "-c", "a"], "source": "gnu", "fixture": "mixed"},
+    {"id": "names-have-null", "argv": ["--files"], "source": "gnu", "fixture": "mixed"}
   ]
 }

@@ -97,7 +97,7 @@ decode-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 list-odd	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 list-stdin	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 raw-suffix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
-robot-refused	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+robot-refused	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
 memlimit-decompress	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 memlimit-joined	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 memlimit-delta	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
@@ -150,3 +150,11 @@ bad-filters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 header-room	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 cut-code	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
 list-format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 xz	xz-utils 5.8.1-1+deb13u2
+suffix-beside-known	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
+suffix-on-known	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
+list-after-error	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
+list-no-check	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
+unprintable-name	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
+chain-with-blocks	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
+chain-with-timeout	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
+names-have-null	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2

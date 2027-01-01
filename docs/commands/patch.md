@@ -4,7 +4,7 @@
 
 Apply text changes to files.
 
-Compared with **GNU patch 2.8**, the version in Debian 13, in 181 of its [209 test cases](../../userland/patch/suite).
+Compared with **GNU patch 2.8**, the version in Debian 13, in 181 of its [218 test cases](../../userland/patch/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -179,7 +179,7 @@ Some cases differ from GNU patch 2.8, which can lose text in them:
 - **`--merge`**\
   The line numbers in messages are those of the result, also after hunks that added or removed lines.
 
-With `-o`, a file that is there already stays as it is when patch read no file to write in its place, or when it is itself a file whose patch was refused. The exit status is then 1. GNU patch 2.8 leaves the file empty.
+With `-o`, a file that is there already stays as it is when patch read no file to write in its place, or when it is itself a file whose patch was refused. The exit status is then 1. GNU patch 2.8 leaves the file empty. A file whose patch was skipped is written to FILE as it was. GNU patch writes nothing of it.
 
 A file that takes nothing from its patch keeps its mode, also when `--merge` marks every hunk as a conflict. GNU patch 2.8 sets the mode that the patch gives, which can let others read a private file.
 

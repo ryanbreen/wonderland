@@ -129,6 +129,9 @@ pub struct BlockInfo {
 }
 impl Listing {
     pub fn check_names(&self, between: &str) -> String {
+        if self.checks == 0 {
+            return "None".into();
+        }
         let names = [
             "None",
             "CRC32",

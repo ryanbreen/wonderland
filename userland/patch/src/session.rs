@@ -54,6 +54,16 @@ enum ReadOnly {
     Fail,
 }
 
+/// A name as messages show it. As in the original, no locale changes that.
+pub(crate) fn quoted(style: bu_quote::Style, name: &[u8]) -> Vec<u8> {
+    let mut out = style.quote_in(name, bu_bytes::Charset::Bytes);
+    if style == bu_quote::Style::Escape && name.contains(&b' ') {
+        let parts: Vec<_> = name.split(|&c| c == b' ').collect();
+        let parts = parts.iter().map(|part| quoted(style, part));
+        out = parts.collect::<Vec<_>>().join(&b' ');
+    }
+    out
+}
 struct Session<'a> {
     options: &'a Parsed<'a>,
     output: Option<&'a OsStr>,
@@ -121,7 +131,7 @@ impl Session<'_> {
         Ok(refused)
     }
     fn quoted(&self, name: impl AsRef<OsStr>) -> Vec<u8> {
-        self.quoting.quote_bytes(name.as_ref().as_bytes())
+        quoted(self.quoting, name.as_ref().as_bytes())
     }
     /// The answer to a question, without its newline. It is empty when no
     /// terminal is there to answer.
@@ -709,6 +719,15 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             _ if bare => begin + git.known,
             _ => begin + chunk.len(),
         };
+        if !ed && !bare {
+            let start = &delta[offsets.first().copied().unwrap_or(0)..];
+            if has("unified") && !start.starts_with(b"@@ ")
+                || has("context") && !start.starts_with(b"***************")
+                || has("normal") && !start.first().is_some_and(u8::is_ascii_digit)
+            {
+                return Err(invalid(GARBAGE));
+            }
+        }
         let kind = if ed {
             "an ed script"
         } else if bare || unified || delta[skip.min(delta.len())..].starts_with(b"@@") {
@@ -734,6 +753,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         if let Some((_, width)) = indents.get(next).filter(within) {
             let text = format!("(Patch is indented {width} space{}.)", plural(*width));
             s.progress(&[text.as_bytes()])?;
+        }
+        if returns {
+            s.progress(&[b"(Stripping trailing CRs from patch; use --binary to disable.)"])?;
         }
         let follow = has("follow-symlinks");
         // Pass over a patch that has no file, and count its hunks.
@@ -853,6 +875,10 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             }
             for path in &candidates {
                 later.vacate(path);
+            }
+            // No name belongs to such a script, so without one, or a word above it, it is no patch.
+            if ed && candidates.is_empty() && unusable.is_empty() && leading.is_empty() {
+                return Err(garbage(&s));
             }
             if candidates.is_empty() {
                 let named = heads.iter().flatten();
@@ -1097,18 +1123,6 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         if !skipped {
             s.version(leading, &source)?;
         }
-        if !ed && !bare {
-            let start = &delta[offsets.first().copied().unwrap_or(0)..];
-            if has("unified") && !start.starts_with(b"@@ ")
-                || has("context") && !start.starts_with(b"***************")
-                || has("normal") && !start.first().is_some_and(u8::is_ascii_digit)
-            {
-                return Err(invalid(GARBAGE));
-            }
-        }
-        if returns {
-            s.progress(&[b"(Stripping trailing CRs from patch; use --binary to disable.)"])?;
-        }
         if (!ed || bare) && !skipped {
             let verb: &[u8] = if dry { b"checking" } else { b"patching" };
             let what: &[u8] = match kind {
@@ -1116,7 +1130,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 Kind::Link => b" symbolic link ",
             };
             if let Some(o) = output {
-                let how = moved.unwrap_or_else(|| [b" (read from ", &shown[..], b")"].concat());
+                let how = moved.unwrap_or_else(|| [b" (read from ", name, b")"].concat());
                 s.progress(&[verb, what, &s.quoted(o), &how])?;
             } else {
                 s.progress(&[verb, what, &shown, &moved.unwrap_or_default()])?;
@@ -1389,7 +1403,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let vanishes = bytes.is_empty() && goes && !failed;
         if output.is_some() {
             // A file that is not there gives no text, unless the patch makes it.
-            if !dry && !refused && (exists || creating || !bytes.is_empty()) {
+            if !refused && (exists || creating || !bytes.is_empty()) {
                 combined.get_or_insert_default().extend(bytes);
             }
             continue;
@@ -1537,6 +1551,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                 like,
                 // The time of a link stays that of its making.
                 time: time.filter(|_| !link),
+                read: None,
                 mode,
                 link,
             };
@@ -1569,15 +1584,16 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         s.detail(&[b"Hmm...  Ignoring the trailing garbage."])?;
     }
     s.detail(&[b"done"])?;
+    // What goes to standard output changes no file.
+    if let (Some("-"), Some(text)) = (output.and_then(OsStr::to_str), &combined) {
+        bu_diag::stdout(|out| out.write_all(text))
+            .map_err(|e| bu_diag::write_reason(&e).map_or(e, write_failed))?;
+    }
     if !dry {
         for line in &later.removed {
             s.detail(&[line])?;
         }
-        match output {
-            Some(path) if path == "-" => {
-                bu_diag::stdout(|out| out.write_all(&combined.unwrap_or_default()))
-                    .map_err(|e| bu_diag::write_reason(&e).map_or(e, write_failed))?
-            }
+        match output.filter(|o| *o != "-") {
             Some(name) => {
                 let path = Path::new(name);
                 let regular = fs::metadata(path).is_ok_and(|m| m.is_file());

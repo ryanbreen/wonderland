@@ -342,7 +342,7 @@ impl Parser<'_> {
     fn piece(&mut self, first: bool) -> Result<()> {
         let start = self.len();
         let group = self.groups;
-        let quantifiable = self.atom(first)?;
+        let mut quantifiable = self.atom(first)?;
         // The code of a group, until a quantifier changes it.
         let mut group = quantifiable && self.groups > group;
         if self.separator && !quantifiable {
@@ -358,6 +358,15 @@ impl Parser<'_> {
                 .any(|mark| rest.starts_with(mark))
             {
                 return Ok(());
+            }
+            // So is a brace, but GNU sed refuses it.
+            if rest.starts_with(b"\\{") {
+                if self.sed {
+                    return Err(Error::Repetition);
+                }
+                self.i += 2;
+                self.literal(b'{')?;
+                quantifiable = true;
             }
         }
         loop {

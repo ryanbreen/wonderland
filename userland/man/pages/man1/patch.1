@@ -242,7 +242,8 @@ or removed lines.
 .PP
 With \-o, a file that is there already stays as it is when patch read no file to
 write in its place, or when it is itself a file whose patch was refused. The exit
-status is then 1. GNU patch 2.8 leaves the file empty.
+status is then 1. GNU patch 2.8 leaves the file empty. A file whose patch was skipped is
+written to FILE as it was. GNU patch writes nothing of it.
 .PP
 A file that takes nothing from its patch keeps its mode, also when \-\-merge marks
 every hunk as a conflict. GNU patch 2.8 sets the mode that the patch gives, which
