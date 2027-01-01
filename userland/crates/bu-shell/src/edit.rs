@@ -250,9 +250,10 @@ impl Shell {
                 return Ok(End::Moved);
             }
             let key = self.traps.wait_input(seen);
-            match key.and_then(|()| read_key(modes, &mut || false)) {
+            let mut ends = || self.traps.interrupting() == Some(SIGINT);
+            match key.and_then(|()| read_key(modes, &mut ends)) {
                 Ok(Key::End) => return Ok(End::Input),
-                // The loop looks for one before it takes the key.
+                // The next look at the signals finds it.
                 Ok(Key::Signal) => {}
                 Ok(Key::Byte(byte)) => {
                     // A window that changed with the key moved the rows.

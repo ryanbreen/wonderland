@@ -8,6 +8,7 @@ use crate::{
 use bu_sys::{
     screen::{poll_input, DISABLED, VDISCARD},
     set_terminal_attributes, shell as sys,
+    signal::SignalSet,
     terminal::{cc, iflag, lflag, window_size, TCSADRAIN, TCSANOW},
     Termios,
 };
@@ -108,6 +109,19 @@ pub fn window() -> (usize, usize) {
         count => count.into(),
     };
     (or(size.ws_row, 24), or(size.ws_col, 80))
+}
+
+/// Wait for a key. A signal of this set ends the wait, also one that came before and that nobody
+/// would look at ahead of the next key: `came` says whether there was one.
+pub fn wait_key(signals: SignalSet, came: impl FnOnce() -> bool) -> io::Result<()> {
+    let old = signals.block()?;
+    let result = if came() {
+        Err(io::ErrorKind::Interrupted.into())
+    } else {
+        old.wait_input(io::stdin().as_fd())
+    };
+    old.restore()?;
+    result
 }
 
 /// What the terminal had for a read.

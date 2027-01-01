@@ -327,3 +327,4 @@ words-of-commands	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 words-hosts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, hosts of ssh and files on them; the reference offers files there without a file of rules	bash 5.2.37-2+b10
 words-of-files	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, the kind of file that a command takes, and names made to run a command; the reference offers any file	bash 5.2.37-2+b10
 words-of-systems	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bash manual: after TAB, manual pages, targets, and jobs; the reference offers files there without a file of rules	bash 5.2.37-2+b10
+typed-after-interrupt	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 bash manual: bash --norc -i on a terminal; Ctrl-C and a line in one write, which runs whole here	bash 5.2.37-2+b10

@@ -43,4 +43,5 @@ dash differs from the reference on purpose in these places, which the cases leav
   `$x` begins with white space, and `"${@#PATTERN}"` where a parameter begins with `-` or `*`.
 - An interactive shell prompts only for lines that it reads from the standard input, and
   not for those of a script after `set -i`.
+- A line that comes right after Ctrl-C runs whole. The case `typed-after-interrupt` shows it.
 - An unset `PS1` gives no prompt, and `PS4` is expanded once for each line of `set -x`.

@@ -17,11 +17,12 @@ use bu_prompt::{
     init::{self, Surroundings, Target},
     screen::Screen,
     settings::Switch,
-    terminal::{after_signal, change_modes, ready, window, Drawing, Output, Raw},
+    terminal::{after_signal, change_modes, read_key, ready, wait_key, window, Drawing, Key, Output, Raw},
 };
 use bu_sys::{
+    handlers::caught,
     screen::DISABLED,
-    shell as sys,
+    signal::SIGINT,
     terminal::{cc, lflag},
     terminal_attributes,
 };
@@ -681,9 +682,16 @@ fn wait_for_key(
     drawing: &mut Drawing,
     raw: &mut Raw,
 ) -> io::Result<Waited> {
-    // What was typed after the key waits, and what was pasted with it is gone.
+    let came = shell.arrivals();
+    // What was typed after the key waits, and what was pasted with it is gone. Another Ctrl-C ends
+    // what was typed after the first.
     let after_key = |drawing: &mut Drawing| {
-        let rest = after_signal(&raw.modes, drawing.editor.is_pasting(), || false)?;
+        let mut seen = caught(SIGINT);
+        let again = || {
+            let now = caught(SIGINT);
+            std::mem::replace(&mut seen, now) != now
+        };
+        let rest = after_signal(&raw.modes, drawing.editor.is_pasting(), again)?;
         drawing.editor.drop_paste();
         drawing.editor.queue_all(&rest);
         Ok(Waited::Signal)
@@ -726,18 +734,19 @@ fn wait_for_key(
             return Ok(Waited::Again);
         }
     }
-    if shell.is_interrupted() {
-        return after_key(drawing);
-    }
-    let mut byte = [0];
-    match sys::read(0, &mut byte) {
-        Ok(0) => Ok(Waited::End),
-        // It came before Ctrl-C, and is gone with the line.
-        Ok(_) if shell.is_interrupted() => Ok(Waited::Again),
+    let key = match wait_key(shell.awaited(), || shell.arrivals() != came) {
+        Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
+        // The read says what is wrong.
+        _ => read_key(&raw.modes, &mut || shell.is_interrupted()),
+    };
+    match key {
+        Ok(Key::End) => Ok(Waited::End),
+        // The next look at the signals finds it.
+        Ok(Key::Signal) => Ok(Waited::Again),
         // A line that is typed ahead can be for a command, so the terminal still makes a newline
         // of a carriage return. Both are Enter.
-        Ok(_) if byte[0] == b'\n' && !pastes => Ok(Waited::Key(b'\r')),
-        Ok(_) => Ok(Waited::Key(byte[0])),
+        Ok(Key::Byte(b'\n')) if !pastes => Ok(Waited::Key(b'\r')),
+        Ok(Key::Byte(byte)) => Ok(Waited::Key(byte)),
         Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(Waited::Again),
         Err(error) => Err(error),
     }

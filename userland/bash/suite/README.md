@@ -325,6 +325,7 @@ At a terminal:
   and ends. The reference still calls it stopped there, and `wait` gives 148.
 - `bind` refuses a line without a colon. The reference takes a part of it as a key.
 - After Ctrl-C at a prompt with a trap for INT, the next `read` starts with an empty line.
+- A line that comes right after Ctrl-C runs whole. The case `typed-after-interrupt` shows it.
 - The action of a trap for HUP or TERM that `kill` sends to a shell at its prompt runs with the next
   line, as in dash. The reference ends at once, without the action.
 - `exit` in the action of a trap at a prompt says `exit`, as elsewhere.
