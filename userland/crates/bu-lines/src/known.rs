@@ -285,6 +285,7 @@ const FUNCTIONS: &[Known] = &{
         ("len", 1, 1, "", Nothing, Within),
         ("line", 1, 2, ".n", Nothing, Within),
         ("line2byte", 1, 1, "n", Nothing, Within),
+        ("lispindent", 1, 1, "", Nothing, Within),
         ("list2blob", 1, 1, "L", Nothing, Within),
         ("list2str", 1, 2, "Ln", Nothing, Within),
         ("listener_add", 1, 2, "", Script, Beyond),
@@ -702,7 +703,7 @@ pub(crate) fn has(feature: &[u8]) -> bool {
     }
     const KNOWN: &str = "autocmd autochdir channel cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand job jumplist \
-        keymap lambda langmap linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
+        keymap lambda langmap lispindent linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
         path_extra persistent_undo popupwin quickfix reltime signs smartindent spell statusline syntax system terminal termguicolors \
         textobjects textprop timers title unix user_commands vertsplit vim9script virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";

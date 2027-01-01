@@ -941,6 +941,14 @@ impl Editor {
                 },
             },
             b"searchcount" => self.count_found(given.first())?,
+            b"lispindent" => {
+                let row = self.row_named(&given[0])?;
+                let there = (1..=self.buffer.len().max(1)).contains(&row);
+                match there {
+                    true => number(self.lisp_indent(row, 0, &[])),
+                    false => Number(-1),
+                }
+            }
             b"cindent" => {
                 let row = self.row_named(&given[0])?;
                 if row == 0 || row > self.buffer.len().max(1) {

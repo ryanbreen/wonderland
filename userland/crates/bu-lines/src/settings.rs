@@ -197,7 +197,7 @@ const OPTIONS: &[Entry] = &[
     ("linebreak", "lbr", Flag(false)),
     ("lisp", "", Flag(false)),
     ("lispoptions", "lop", Text(b"")),
-    ("lispwords", "lw", Text(b"")),
+    ("lispwords", "lw", Text(super::lisp::WORDS)),
     ("list", "", Flag(false)),
     ("listchars", "lcs", Text(b"eol:$")),
     ("loadplugins", "lpl", Flag(true)),
@@ -1815,6 +1815,7 @@ impl Editor {
         match key {
             "number" => self.numbered = on,
             "ignorecase" => self.ignore_case = on,
+            "lisp" => super::classes::set_dash(on),
             "readonly" => self.options.readonly = on,
             "endofline" => return self.buffer.form.open = !on,
             "bomb" => return self.buffer.form.mark = on,
@@ -2861,6 +2862,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
         "termwinsize" => is_size(value),
+        "lispoptions" => [&b""[..], b"expr:0", b"expr:1"].contains(&value),
         "keymap" => super::keymap::is_name(value),
         "wincolor" => value
             .iter()

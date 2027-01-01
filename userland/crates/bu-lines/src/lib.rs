@@ -55,6 +55,7 @@ mod keymap;
 mod kinds;
 mod known;
 mod library;
+mod lisp;
 mod listeners;
 mod lists;
 mod locks;

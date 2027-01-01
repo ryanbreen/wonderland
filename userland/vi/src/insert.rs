@@ -452,7 +452,10 @@ impl Visual {
     }
 
     fn smart(&self) -> bool {
-        self.editor.flag("smartindent") && !self.indents_code() && !self.indents_own()
+        !self.editor.is_lisp()
+            && self.editor.flag("smartindent")
+            && !self.indents_code()
+            && !self.indents_own()
     }
 
     /// Whether a new line starts with the indent of the one it comes from.
@@ -464,7 +467,7 @@ impl Visual {
     /// The indent of a new line next to this text, and with `below` after it.
     fn indent_after(&self, line: &[u8], below: bool) -> Vec<u8> {
         // With cindent, cinkeys says whether a new line has an indent.
-        if !self.indents() || self.indents_code() {
+        if !self.indents() || self.indents_code() || self.indents_lisp() {
             return vec![];
         }
         let blanks = line.iter().take_while(|b| blank(b)).count();

@@ -13,6 +13,15 @@ thread_local! {
     static WORDS: Cell<Option<Set>> = const { Cell::new(None) };
 }
 
+thread_local! {
+    /// Whether a dash is a part of words, as the option lisp has it.
+    static DASH: Cell<bool> = const { Cell::new(false) };
+}
+/// Take a dash for a part of words, or not.
+pub(crate) fn set_dash(on: bool) {
+    DASH.set(on);
+}
+
 /// The characters that a value of iskeyword names: Vim's reference manual, isfname. None if
 /// a part of it means nothing.
 pub(crate) fn words(value: &[u8]) -> Option<Set> {
@@ -84,6 +93,9 @@ pub fn is_word(b: u8) -> bool {
 
 /// The class of a character.
 pub fn class(c: char) -> u16 {
+    if c == '-' && DASH.get() {
+        return 2;
+    }
     if let Some(set) = WORDS.get().filter(|_| u32::from(c) < 256) {
         let c = u32::from(c);
         return match set[c as usize / 64] >> (c % 64) & 1 {

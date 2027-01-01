@@ -10,7 +10,7 @@ const FUNCTIONS: &str =
      getcellwidths getcharmod getcharsearch getcmdcomplpat getcmdcompltype getcmdprompt \
      getfontname getimstatus getloclist getmouseshape getqflist getstacktrace gettagstack \
      interrupt job_getchannel job_info job_setoptions job_start job_status job_stop libcall \
-     libcallnr lispindent listener_add listener_flush listener_remove luaeval menu_info \
+     libcallnr listener_add listener_flush listener_remove luaeval menu_info \
      mzeval perleval popup_atcursor popup_beval popup_clear popup_close popup_create \
      popup_dialog popup_filter_menu popup_filter_yesno popup_findecho popup_findinfo \
      popup_findpreview popup_getoptions popup_getpos popup_hide popup_list popup_locate \
