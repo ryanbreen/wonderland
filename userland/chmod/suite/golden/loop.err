@@ -1,0 +1,2 @@
+{prog}: cannot access 'loop': Too many levels of symbolic links
+{prog}: cannot operate on dangling symlink 'dangling'

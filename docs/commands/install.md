@@ -4,7 +4,7 @@
 
 Copy files with selected permissions and ownership.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 36 of its [40 test cases](../../userland/install/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 48 of its [52 test cases](../../userland/install/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -37,7 +37,7 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
   Skip equivalent files with `-C` or retain source times with `-p`. Lowercase `-c` accepts the usual copy behavior. With a MODE that has set-ID or sticky bits, `-C` has no effect, and install warns of that.
 
 - **`-s`**, **`--strip`**, **`--strip-program=PROGRAM`**\
-  Run [strip(1)](strip.md) on each new file, or PROGRAM instead, with the file's name as its one argument. Install fails, and removes the new file, when the program does.
+  Run [strip(1)](strip.md) on each new file, or PROGRAM instead, with the file's name as its one argument. Install fails, and removes the new file, when the program does. An existing file at DEST stays until then, and the name that the program gets is a temporary one beside it.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.
@@ -55,7 +55,7 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
 
 On FreeBSD and macOS a new directory always takes the group of its parent, and so does everything made in it. A set-group-ID bit of the parent has no meaning there, and a directory that install makes does not get it.
 
-The `-C` option conflicts with `-p` and with `-s`. When strip fails and `-b` saved an earlier file, install puts that file back; the original leaves only the backup. A backup that would replace a file that the same command just installed is refused, as in install `-b` x/f\~ x/f DIR where DIR has an f; the original replaces it. When another program puts a file at DEST during the copy with `-b`, install fails, and leaves that file and the backup, with the limits that [cp(1)](cp.md) names for FreeBSD and NFS. Wonderland sets no security labels. With `-s`, the program works on the file's name. Afterward, install gives the owner and mode only to a regular file of its own user with no other name, and fails otherwise. That does not tell what somebody else put there meanwhile, so do not use `-s` in a directory that others can change. `-Z` has no effect and `--context=LABEL` gives a warning. `--preserve-context` also warns and is ignored.
+The `-C` option conflicts with `-p` and with `-s`. When a directory cannot be made, the message says why. A link that leads to the source stays as it is, and so does a file at DEST when the source cannot be read. When strip fails and `-b` saved an earlier file, install puts that file back; the original leaves only the backup. A backup that would replace a file that the same command just installed is refused, as in install `-b` x/f\~ x/f DIR where DIR has an f; the original replaces it. When another program puts a file at DEST during the copy with `-b`, install fails, and leaves that file and the backup, with the limits that [cp(1)](cp.md) names for FreeBSD and NFS. Wonderland sets no security labels. With `-s`, the program works on the file's name. Afterward, install gives the owner and mode only to a regular file of its own user with no other name, and fails otherwise. That does not tell what somebody else put there meanwhile, so do not use `-s` in a directory that others can change. `-Z` has no effect and `--context=LABEL` gives a warning. `--preserve-context` also warns and is ignored.
 
 ## Related
 

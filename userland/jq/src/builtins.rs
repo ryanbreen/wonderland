@@ -13,6 +13,7 @@ use crate::tree::{Kind as TreeKind, Node, Tree};
 use crate::utf8;
 use crate::value::{Kind, Value};
 use std::cmp::Ordering;
+use std::io::Write as _;
 
 /// A function that makes one value from others.
 pub type Native = fn(&Machine, Value, &mut [Value; 4]) -> Result<Value>;
@@ -273,8 +274,11 @@ const NATIVE: &[(&str, usize, Native)] = &[
     ("input_line_number", 0, |machine, _, _| {
         Ok(machine.inputs.borrow_mut().line_number().into())
     }),
-    ("debug", 0, |_, value, _| {
-        tell(&vec!["DEBUG:".into(), value.clone()].into(), "\n");
+    ("debug", 0, |machine, value, _| {
+        let mut line = Vec::new();
+        machine.notes.write(&mut line, &vec!["DEBUG:".into(), value.clone()].into());
+        line.push(b'\n');
+        let _ = bu_sys::messages().write_all(&line);
         Ok(value)
     }),
     ("stderr", 0, |_, value, _| {

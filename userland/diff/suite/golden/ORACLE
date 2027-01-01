@@ -115,3 +115,12 @@ look-alikes-brief	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 look-alikes-brief-same	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
 look-alikes-labels	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
 look-alikes-ed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 diff	diffutils 1:3.10-4
+function-line-alone	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4
+function-line-brace	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4
+expand-steps-back	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4
+expand-steps-back-context	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4
+ambiguous-in	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4
+labels-before-color	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4
+width-before-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4
+directory-ends-merge	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4
+input-ends-directory	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 diff	diffutils 1:3.10-4

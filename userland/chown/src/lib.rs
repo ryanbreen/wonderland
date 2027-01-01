@@ -210,17 +210,19 @@ impl Change<'_> {
         }
     }
 
-    /// `path` is the file's name in messages, and `deref` whether a link was followed.
+    /// `path` is the file's name in messages, and `deref` whether a link was followed. INSIDE
+    /// is for what is found in a tree. The result is whether there was anything to look at.
     fn apply(
         &self,
         path: &Path,
         found: io::Result<Found>,
         deref: bool,
+        inside: bool,
         verbose: bool,
         changes: bool,
         out: &mut impl Write,
         complain: &mut dyn FnMut(String),
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         // Most files change without a word.
         let quoted = || bu_quote::diagnostic(path);
         // An error stands between the reports before it and the one on its file.
@@ -233,19 +235,23 @@ impl Change<'_> {
             Err(e) => {
                 let q = quoted();
                 let dangling = deref && path.is_symlink();
+                let circular = is_loop(&e);
                 let reason = file_error(&e);
                 let Self::Owner(to, _, group_only, new) = self else {
                     complain(
                         out,
                         match dangling {
-                            true => format!("cannot operate on dangling symlink {q}"),
-                            false => format!("cannot access {q}: {reason}"),
+                            true if inside => format!("cannot dereference {q}: {reason}"),
+                            true if !circular => {
+                                format!("cannot operate on dangling symlink {q}")
+                            }
+                            _ => format!("cannot access {q}: {reason}"),
                         },
                     );
                     if verbose {
                         writeln!(out, "{q} could not be accessed").map_err(|e| file_error(&e))?;
                     }
-                    return Ok(());
+                    return Ok(false);
                 };
                 let verb = if dangling { "dereference" } else { "access" };
                 complain(out, format!("cannot {verb} {q}: {reason}"));
@@ -253,7 +259,7 @@ impl Change<'_> {
                     let line = left_alone(&q, to, *group_only, new);
                     out.write_all(line.as_bytes()).map_err(|e| file_error(&e))?;
                 }
-                return Ok(());
+                return Ok(true);
             }
         };
         if let Self::Owner(to, from, group_only, new) = self {
@@ -273,7 +279,7 @@ impl Change<'_> {
                     line.push("\n");
                     out.write_all(line.as_bytes()).map_err(|e| file_error(&e))?;
                 }
-                return Ok(());
+                return Ok(true);
             }
             // A call without a new owner or group still has the system clear the
             // set-user-ID and set-group-ID bits of a program, as any call does.
@@ -325,7 +331,7 @@ impl Change<'_> {
                     )
                     .map_err(|e| file_error(&e))?
                 }
-                return Ok(());
+                return Ok(true);
             }
             let old = m.mode & 0o7777;
             let new = match self {
@@ -364,8 +370,13 @@ impl Change<'_> {
                 }
             }
         }
-        Ok(())
+        Ok(true)
     }
+}
+
+/// Whether links lead to each other without an end.
+fn is_loop(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(bu_sys::errno::ELOOP)
 }
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -400,7 +411,8 @@ pub fn run_with_args(
             reference = word == "--reference";
             if let Some(s) = word
                 .to_str()
-                .filter(|s| s.starts_with('-') && mode(s, 0, false, 0).is_some())
+                .filter(|s| s.starts_with('-') && *s != "-" && !s.starts_with("--"))
+                .filter(|s| mode(s, 0, false, 0).is_some())
             {
                 minus_modes.push(s.to_owned());
                 return false;
@@ -585,15 +597,36 @@ pub fn run_with_args(
                             file_error(&e)
                         ));
                         let told = verbose.then(|| change.unread(path, out));
-                        told.unwrap_or(Ok(())).map_err(|e| file_error(&e))
+                        told.unwrap_or(Ok(())).map(|()| true).map_err(|e| file_error(&e))
                     }
                     Event::Leaf(_) if !(follow || verbose || changes) && change.at_once(at) => {
                         return Next::On;
                     }
                     // A link back to a folder on the way is changed, and not entered again.
                     _ => {
-                        let found = at.find(follow);
-                        change.apply(path, found, follow, verbose, changes, out, &mut complain)
+                        let enters = matches!(event, Event::Enter);
+                        // chmod looks at what a link named to it leads to, also to leave it alone.
+                        let found = match at.find(follow) {
+                            Ok(link)
+                                if chmod
+                                    && !follow
+                                    && walk.follow != Follow::Physical
+                                    && root == path
+                                    && path.is_symlink() =>
+                            {
+                                fs::metadata(path).err().filter(is_loop).map_or(Ok(link), Err)
+                            }
+                            found => found,
+                        };
+                        let inside = deref == Some(true) && root != path;
+                        let (verbose, complain) = (verbose, &mut complain);
+                        let seen = change
+                            .apply(path, found, follow, inside, verbose, changes, out, complain);
+                        // A directory that cannot be reached is not entered.
+                        if enters && matches!(seen, Ok(false)) {
+                            return Next::Skip;
+                        }
+                        seen
                     }
                 };
                 if let Err(e) = r {

@@ -1,7 +1,7 @@
 //! Regular expressions, and their matches in a text.
 use super::{cli::Config, parser, units, ByteSlice, Res};
 use bu_bytes::Charset;
-use bu_regex::{Captures, Options, Regex, Union};
+use bu_regex::{Captures, Lone, Options, Regex, Union};
 use std::ops::Range;
 
 /// A regular expression, whose failures are messages.
@@ -99,6 +99,7 @@ fn options(cfg: &Config, icase: bool) -> Options {
         word_edges: bu_regex::WordEdges::Sed,
         latin1_icase: !cfg.ascii,
         icase,
+        lone: if cfg.posix { Lone::Never } else { Lone::Anchors },
         ..Default::default()
     }
 }

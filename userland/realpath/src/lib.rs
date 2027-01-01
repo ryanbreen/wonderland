@@ -244,12 +244,7 @@ fn acceptable(path: &Path, policy: Policy, rest: &VecDeque<OsString>) -> io::Res
         return Ok(());
     }
     let directory = !rest.is_empty();
-    let found = if directory || policy == Policy::Existing {
-        fs::metadata(path)
-    } else {
-        path.symlink_metadata()
-    };
-    match found {
+    match fs::metadata(path) {
         Ok(m) if directory && !m.is_dir() => Err(io::ErrorKind::NotADirectory.into()),
         Err(e) if e.kind() != io::ErrorKind::NotFound || dots || policy == Policy::Existing => {
             Err(e)

@@ -6,12 +6,15 @@ use bu_bytes::ByteString;
 use bu_diag::Labeled;
 use std::{
     collections::HashMap,
-    fs::{self, File},
+    fs::{self, File, Permissions},
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::fs::{fchown, FileExt, MetadataExt},
+    os::unix::fs::{fchown, FileExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+use std::{
+    ffi::OsStr,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+};
 
 #[derive(Debug)]
 pub struct FileFailure(pub Vec<u8>, pub u8);
@@ -38,7 +41,9 @@ pub struct Input<'a> {
     files: std::slice::Iter<'a, ByteString>,
     current: Option<BufReader<File>>,
     source: &'a [u8],
-    pub name: &'a [u8],
+    /// The file that is open now, as F names it, and the one of the record.
+    opened: Vec<u8>,
+    pub name: Vec<u8>,
     pub line: usize,
     pub failed: bool,
     config: &'a Config,
@@ -49,19 +54,23 @@ impl<'a> Input<'a> {
             files: files.iter(),
             current: None,
             source: b"",
-            name: b"",
+            opened: Vec::new(),
+            name: Vec::new(),
             line: 0,
             failed: false,
             config,
         }
     }
-    fn open(&self, path: &ByteString) -> io::Result<BufReader<File>> {
+    fn open(&mut self, path: &ByteString) -> io::Result<BufReader<File>> {
         let stdin = self.config.edit.is_none() && matches!(path.as_slice(), b"-" | b"/dev/stdin");
-        let file = if stdin {
-            bu_sys::stdin_file().map_err(unreadable_stdin)?
+        let (file, name) = if stdin {
+            let file = bu_sys::stdin_file().map_err(unreadable_stdin)?;
+            (file, path.to_vec())
         } else {
-            File::open(target(path, self.config.follow)?)?
+            let target = target(path, self.config.follow)?;
+            (File::open(&target)?, target.into_os_string().into_vec())
         };
+        self.opened = name;
         Ok(if self.config.unbuffered {
             BufReader::with_capacity(1, file)
         } else {
@@ -83,20 +92,21 @@ impl<'a> Input<'a> {
         }
         Ok(())
     }
-    // Only '$' needs lookahead. Do not advance the visible filename or
-    // line number until a record is actually consumed.
+    // Only '$', n, and N need lookahead. Do not advance the visible filename or
+    // line number until a record is actually consumed. A directory on the way is no
+    // line, and no error.
     pub fn last(&mut self) -> io::Result<bool> {
+        self.ended(true)
+    }
+    fn ended(&mut self, ahead: bool) -> io::Result<bool> {
         loop {
             if let Some(input) = &mut self.current {
-                if !input
-                    .fill_buf()
-                    .map_err(|e| match self.source {
-                        b"-" => unreadable_stdin(e),
-                        name => failure(b"read error on ", name, e),
-                    })?
-                    .is_empty()
-                {
-                    return Ok(false);
+                match input.fill_buf() {
+                    Ok([]) => {}
+                    Ok(_) => return Ok(false),
+                    Err(e) if ahead && e.kind() == io::ErrorKind::IsADirectory => {}
+                    Err(e) if self.source == b"-" => return Err(unreadable_stdin(e)),
+                    Err(e) => return Err(failure(b"read error on ", self.source, e)),
                 }
                 self.current = None;
             }
@@ -119,7 +129,7 @@ impl<'a> Input<'a> {
     /// Read the next record into RECORD, whose buffer is used again. False,
     /// with RECORD as it was, if there is none.
     pub fn read(&mut self, record: &mut Record) -> io::Result<bool> {
-        if self.last()? {
+        if self.ended(false)? {
             return Ok(false);
         }
         record.text.clear();
@@ -128,7 +138,7 @@ impl<'a> Input<'a> {
     }
     /// Add the next record to RECORD, after a separator.
     pub fn append(&mut self, record: &mut Record) -> io::Result<bool> {
-        if self.last()? {
+        if self.ended(false)? {
             return Ok(false);
         }
         record.text.push(self.config.sep);
@@ -155,7 +165,7 @@ impl<'a> Input<'a> {
                 }
             }
         }
-        self.name = self.source;
+        self.name.clone_from(&self.opened);
         self.line += 1;
         Ok(())
     }
@@ -366,7 +376,11 @@ pub fn target(name: &ByteString, follow: bool) -> io::Result<PathBuf> {
             .is_symlink()
         {
             if !seen.insert(path.clone()) {
-                return Err(io::Error::other("Too many levels of symbolic links"));
+                return Err(failure(
+                    b"couldn't follow symlink ",
+                    name,
+                    io::Error::other("Too many levels of symbolic links"),
+                ));
             }
             let next = fs::read_link(&path).map_err(|e| unresolved(&path, e))?;
             path = path.with_file_name(next);
@@ -408,10 +422,10 @@ pub fn edit(
         let file = out.get_ref().get_ref();
         let staged = file.metadata()?;
         if (staged.uid(), staged.gid()) != (metadata.uid(), metadata.gid()) {
-            // Changing ownership can clear the set-ID bits. Restore mode last.
             fchown(file, Some(metadata.uid()), Some(metadata.gid()))?;
         }
-        file.set_permissions(metadata.permissions())
+        // Another text in a program does not run with the rights of its owner.
+        file.set_permissions(Permissions::from_mode(metadata.mode() & 0o1777))
     })?;
     let backup = if suffix.is_empty() || suffix == b"*" {
         None

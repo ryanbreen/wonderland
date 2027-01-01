@@ -75,6 +75,8 @@ pub(crate) struct Look {
     /// The file whose owner and mode it gets.
     pub like: Option<fs::Metadata>,
     pub time: Option<SystemTime>,
+    /// When it was last read, if that is not the time above.
+    pub read: Option<SystemTime>,
     /// This replaces the mode.
     pub mode: Option<u32>,
     /// Whether it is a symbolic link, which has nothing of the above.
@@ -92,6 +94,7 @@ impl Look {
         let like = fs::metadata(path)?;
         Ok(Self {
             time: like.modified().ok(),
+            read: like.accessed().ok(),
             like: Some(like),
             ..Self::default()
         })
@@ -151,7 +154,11 @@ pub(crate) fn stage(path: &Path, bytes: &[u8], look: Look) -> io::Result<()> {
             0o666 & !mask
         };
         f.set_permissions(fs::Permissions::from_mode(look.mode.unwrap_or(bits)))?;
-        look.time.map_or(Ok(()), |time| f.set_modified(time))
+        let Some(time) = look.time else {
+            return Ok(());
+        };
+        let read = look.read.unwrap_or(time);
+        f.set_times(fs::FileTimes::new().set_modified(time).set_accessed(read))
     })();
     if result.is_err() {
         let _ = fs::remove_file(path);

@@ -4,7 +4,7 @@
 
 Combine records from parallel inputs.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [10 test cases](../../userland/paste/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [11 test cases](../../userland/paste/suite).
 
 > [!NOTE]
 > **Limits:** A character of LIST outside ASCII is one separator, written whole. The original takes each of its bytes for a separator of its own.

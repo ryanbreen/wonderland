@@ -20,7 +20,7 @@ use checksum::Hash;
 pub use decode::{decode, decode_with, frames, Limits, Unpacker};
 pub use dict::Dictionary;
 pub use encode::{encode, encode_with, Settings, Stream};
-pub use list::{list, Listing};
+pub use list::{list, Listing, Part};
 pub use params::{Long, Params, MAX_LEVEL, MIN_LEVEL};
 pub use train::{learned, train, Trained, Training, SMALLEST};
 

@@ -2274,6 +2274,7 @@ dependencies = [
  "bu-diag",
  "bu-io",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -2410,6 +2411,7 @@ dependencies = [
  "bu-opt",
  "bu-quote",
  "bu-regex",
+ "bu-screen",
  "bu-sys",
  "bu-time",
  "bu-walk",
@@ -2986,6 +2988,7 @@ dependencies = [
  "bu-io",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -4999,6 +5002,7 @@ dependencies = [
  "bu-diag",
  "bu-io",
  "bu-opt",
+ "bu-quote",
  "bu-regex",
  "bu-sys",
 ]
@@ -5232,6 +5236,7 @@ dependencies = [
 name = "patch"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-copy",
  "bu-diag",
  "bu-diff",
@@ -6886,6 +6891,7 @@ dependencies = [
  "bu-diag",
  "bu-io",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -7794,7 +7800,9 @@ dependencies = [
 name = "xz"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-locale",
  "bu-opt",
  "bu-sys",
  "bu-xz",

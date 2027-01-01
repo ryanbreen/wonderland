@@ -209,7 +209,8 @@
       ],
       "source": "gnu"
     },
-    {"id": "dot-at-end", "argv": ["-p", "-m", "700", "a/b/.", "c/./", "file/."], "source": "gnu", "fixture": "sample", "env": {"LC_ALL": "C"}, "tree": ["a", "c"]}
+    {"id": "dot-at-end", "argv": ["-p", "-m", "700", "a/b/.", "c/./", "file/."], "source": "gnu", "fixture": "sample", "env": {"LC_ALL": "C"}, "tree": ["a", "c"]},
+    {"id": "last-mode", "argv": ["-m", "8", "-m", "750", "new"], "source": "gnu", "fixture": "mixed", "tree": ["new"]}
   ],
   "provenance": "Verbose parents output captured by bcapture with the oracle in ORACLE. Only the executable prefix was replaced with the command basename."
 }

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_choice::{choose, Choices};
 use bu_copy::{
-    Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Replacing, Sparse,
+    trimmed, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Replacing, Sparse,
     Xattr,
 };
 use bu_diag::{file_error, Diagnostics};
@@ -11,7 +11,10 @@ use std::io::BufRead;
 use std::{
     fs,
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -74,7 +77,6 @@ const INSTALL: [Spec; 11] = [
     Spec::new("strip", Some('s'), Arg::Flag),
     Spec::new("strip-program", None, Arg::Required),
     Spec::short_only("c", 'c'),
-    Spec::new("preserve-context", None, Arg::Flag),
     Spec::new("directory", Some('d'), Arg::Flag),
     Spec::new("mode", Some('m'), Arg::Required),
     Spec::new("owner", Some('o'), Arg::Required),
@@ -82,6 +84,7 @@ const INSTALL: [Spec; 11] = [
     Spec::short_only("D", 'D'),
     Spec::new("compare", Some('C'), Arg::Flag),
     Spec::new("preserve-timestamps", Some('p'), Arg::Flag),
+    Spec::new("preserve-context", None, Arg::Flag),
 ];
 fn quote(p: &Path) -> String {
     bu_quote::diagnostic(p)
@@ -185,7 +188,65 @@ struct Install {
     owner: Option<u32>,
     group: Option<u32>,
 }
+/// What install was asked for, which it looks at once the names are known to be right.
+#[derive(Default)]
+struct Asked<'a> {
+    mode: Option<&'a std::ffi::OsStr>,
+    owner: Option<&'a std::ffi::OsStr>,
+    group: Option<&'a std::ffi::OsStr>,
+}
 impl Install {
+    fn settle(
+        &mut self,
+        asked: &Asked,
+        opts: &mut Options,
+        d: &Diagnostics,
+    ) -> Result<(), ExitCode> {
+        if let Some(mode) = asked.mode {
+            let text = mode.to_str();
+            let Some((text, bits)) = text.and_then(|s| Some((s, chown::mode(s, 0, false, 0)?)))
+            else {
+                return Err(d.error(format!("invalid mode {}", bu_quote::locale(mode)), 1));
+            };
+            (self.mode, self.made) = (Some(bits), chown::Made::new(text, 0, 0));
+        }
+        if self.strip {
+            opts.strip.get_or_insert_with(|| "strip".into());
+        } else if opts.strip.take().is_some() {
+            let text = "ignoring --strip-program option as -s option was not specified";
+            d.error(format!("WARNING: {text}"), 0);
+        }
+        if opts.compare && opts.preserve.timestamps {
+            let text = "options --compare (-C) and --preserve-timestamps are mutually exclusive";
+            return Err(d.usage(text, 1));
+        }
+        if opts.compare && self.strip {
+            let text = "options --compare (-C) and --strip are mutually exclusive";
+            return Err(d.usage(text, 1));
+        }
+        if opts.compare && self.bits() & 0o7000 != 0 {
+            opts.compare = false;
+            let text =
+                "the --compare (-C) option is ignored when you specify a mode with non-permission bits";
+            d.error(text, 0);
+        }
+        if let Some(owner) = asked.owner {
+            let invalid =
+                |why| d.error(format!("invalid user {}{why}", bu_quote::diagnostic(owner)), 1);
+            self.owner = Some(chown::user(owner).map_err(invalid)?.0);
+        }
+        if let Some(group) = asked.group {
+            let invalid =
+                |why| d.error(format!("invalid group {}{why}", bu_quote::diagnostic(group)), 1);
+            self.group = Some(chown::group(group).map_err(invalid)?);
+        }
+        opts.operation = Operation::Install {
+            mode: self.bits(),
+            owner: self.owner,
+            group: self.group,
+        };
+        Ok(())
+    }
     fn bits(&self) -> u32 {
         self.mode.unwrap_or(0o755)
     }
@@ -201,6 +262,11 @@ impl Install {
         }
         // With a slash at its end, the name of a link means where the link leads.
         let bare = |path: &'p Path| path.components().as_path();
+        // A dot is there as soon as the directory that it is in.
+        let path = match path.as_os_str().as_bytes().ends_with(b"/.") {
+            true => bare(path),
+            false => path,
+        };
         let before = path.is_dir();
         let mut old = before;
         let mut missing = Vec::new();
@@ -231,6 +297,19 @@ impl Install {
                     old |= p == path;
                     continue;
                 }
+                // A link in the way leads to no directory.
+                Err(e)
+                    if e.kind() == io::ErrorKind::AlreadyExists
+                        && !parent
+                        && bare(p).is_symlink() =>
+                {
+                    match p.metadata() {
+                        Err(e) if e.kind() != io::ErrorKind::NotADirectory => {
+                            return Err(here(Step::Mode(e).into()))
+                        }
+                        _ => return Err(here(e)),
+                    }
+                }
                 made => made.map_err(|e| chown::unmade(p, p == path && self.directory, e))?,
             }
             if verbose {
@@ -245,13 +324,17 @@ impl Install {
             let at = fresh.as_ref().map(chown::Fresh::entry);
             let at = at.unwrap_or(bu_sys::Entry { parent, name });
             let found = bu_sys::Found::open(at, before).map_err(here)?;
-            if !found.look().map_err(here)?.is_dir() {
+            let now = found.look().map_err(here)?;
+            if !now.is_dir() {
                 return Err(here(io::ErrorKind::NotADirectory.into()));
             }
-            if self.owner.is_some() || self.group.is_some() {
+            // Whoever may not change a directory can still ask for what it is.
+            let given = self.owner.is_none_or(|owner| owner == now.uid)
+                && self.group.is_none_or(|group| group == now.gid);
+            if !given {
                 found
                     .chown(self.owner, self.group)
-                    .map_err(|e| here(io::Error::new(e.kind(), OwnershipError(e))))?
+                    .map_err(|e| here(Step::Ownership(e).into()))?
             }
             let now = found.look().map_err(here)?.mode & 0o7777;
             let bits = match self.made {
@@ -259,7 +342,9 @@ impl Install {
                 Some(made) => made.full(now),
                 None => 0o755,
             };
-            found.set_mode(bits).map_err(here)?;
+            if bits != now {
+                found.set_mode(bits).map_err(|e| here(Step::Mode(e).into()))?;
+            }
         }
         Ok(())
     }
@@ -272,8 +357,35 @@ const NAMES_OWNERSHIP: bool = cfg!(any(
     target_os = "freebsd"
 ));
 
+/// What was refused once the directory was there.
+#[derive(Debug)]
+enum Step {
+    Ownership(io::Error),
+    Mode(io::Error),
+}
+impl Step {
+    fn reason(&self) -> &io::Error {
+        match self {
+            Self::Ownership(e) | Self::Mode(e) => e,
+        }
+    }
+}
+impl std::fmt::Display for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.reason().fmt(f)
+    }
+}
+impl std::error::Error for Step {}
+impl From<Step> for io::Error {
+    fn from(step: Step) -> Self {
+        Self::new(step.reason().kind(), step)
+    }
+}
 fn ownership(e: &io::Error) -> Option<&io::Error> {
     e.get_ref()?.downcast_ref::<OwnershipError>().map(|e| &e.0)
+}
+fn step(e: &io::Error) -> Option<&Step> {
+    e.get_ref()?.downcast_ref()
 }
 
 /// The last part of a name, if it is `.` or `..`.
@@ -284,6 +396,10 @@ fn dots(name: &std::ffi::OsStr) -> Option<&'static str> {
         Some(b"..") => Some(".."),
         _ => None,
     }
+}
+
+fn slashed(name: &Path) -> bool {
+    name.as_os_str().as_bytes().ends_with(b"/")
 }
 
 fn help(name: &str) -> String {
@@ -395,7 +511,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         table.push(Spec::new("no-copy", None, Arg::Flag));
         table.push(Spec::new("exchange", None, Arg::Flag))
     } else if installing {
-        table.extend(INSTALL)
+        table.splice(1..1, INSTALL);
     } else {
         table.extend(COPY)
     }
@@ -405,13 +521,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         Err(e) => return d.usage_os(&e, 1),
     };
     let mut install = Install::default();
+    let mut asked = Asked::default();
     let (mut verbose, mut parents, mut literal, mut strip) = (false, false, false, false);
     let mut replacing = Replacing::default();
     let mut context = false;
     let (mut target, mut follow) = (None, None);
     for o in parsed.options {
         let val = match o.name {
-            "owner" | "group" | "backup" | "suffix" | "target-directory" | "context"
+            "mode" | "owner" | "group" | "backup" | "suffix" | "target-directory" | "context"
             | "strip-program" => None,
             _ => match o.value {
                 None => None,
@@ -529,31 +646,9 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "no-copy" => opts.rename_only = true,
             "exchange" => opts.exchange = true,
             "keep-directory-symlink" => opts.keep_directory_symlink = true,
-            "mode" => match chown::mode(s, 0, false, 0) {
-                Some(n) => {
-                    install.mode = Some(n);
-                    install.made = chown::Made::new(s, 0, 0)
-                }
-                None => return d.error(format!("invalid mode {}", bu_quote::locale(s)), 1),
-            },
-            "owner" => match chown::user(o.value.unwrap()) {
-                Ok((n, _)) => install.owner = Some(n),
-                Err(why) => {
-                    return d.error(
-                        format!("invalid user {}{why}", bu_quote::diagnostic(o.value.unwrap())),
-                        1,
-                    )
-                }
-            },
-            "group" => match chown::group(o.value.unwrap()) {
-                Ok(n) => install.group = Some(n),
-                Err(why) => {
-                    return d.error(
-                        format!("invalid group {}{why}", bu_quote::diagnostic(o.value.unwrap())),
-                        1,
-                    )
-                }
-            },
+            "mode" => asked.mode = o.value,
+            "owner" => asked.owner = o.value,
+            "group" => asked.group = o.value,
             "strip" => install.strip = true,
             "strip-program" => opts.strip = o.value.map(std::ffi::OsString::from),
             "directory" => install.directory = true,
@@ -590,9 +685,6 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         return d.error(text, 1);
     }
     let mut files = parsed.operands;
-    if files.is_empty() {
-        return d.usage("missing file operand", 1);
-    }
     if install.directory {
         if install.strip {
             let text = "the strip option may not be used when installing a directory";
@@ -604,42 +696,25 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 1,
             );
         }
+    }
+    if installing && replacing.backs_up() {
+        if let Err(e) = replacing.backups() {
+            return d.usage(e, 1);
+        }
+    }
+    if files.is_empty() {
+        return d.usage("missing file operand", 1);
+    }
+    if install.directory {
         // -T allows two names here, as it does for a copy.
         if let Some(extra) = files.get(2).filter(|_| literal) {
             return d.usage(format!("extra operand {}", quote(Path::new(extra))), 1);
         }
     }
-    if installing {
-        if opts.compare && opts.preserve.timestamps {
-            return d.usage(
-                "options --compare (-C) and --preserve-timestamps are mutually exclusive",
-                1,
-            );
-        }
-        if opts.compare && install.strip {
-            let text = "options --compare (-C) and --strip are mutually exclusive";
-            return d.usage(text, 1);
-        }
-        if install.strip {
-            opts.strip.get_or_insert_with(|| "strip".into());
-        } else if opts.strip.take().is_some() {
-            let text = "ignoring --strip-program option as -s option was not specified";
-            d.error(format!("WARNING: {text}"), 0);
-        }
-        opts.operation = Operation::Install {
-            mode: install.bits(),
-            owner: install.owner,
-            group: install.group,
-        };
-    }
     opts.overwrite = replacing.overwrite();
     opts.update = replacing.older();
-    if replacing.backs_up() {
+    if !moving && replacing.backs_up() {
         let keeps = matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse);
-        if moving && (opts.exchange || keeps) {
-            let text = "cannot combine --backup with --exchange, -n, or --update=none-fail";
-            return d.usage(text, 1);
-        }
         if keeps {
             let text = "--backup is mutually exclusive with -n or --update=none-fail";
             return d.usage(text, 1);
@@ -649,28 +724,23 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             Err(e) => return d.usage(e, 1),
         };
     }
-    let ignored = opts.compare && install.bits() & 0o7000 != 0;
-    opts.compare &= !ignored;
-    let ignore = || {
-        let text =
-            "the --compare (-C) option is ignored when you specify a mode with non-permission bits";
-        if ignored {
-            d.error(text, 0);
-        }
-    };
     if install.directory {
-        ignore();
+        if let Err(status) = install.settle(&asked, &mut opts, &d) {
+            return status;
+        }
         let mut status = ExitCode::SUCCESS;
         for f in files {
             end_without_reader();
             if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
-                let refused = ownership(&e);
-                let what = if NAMES_OWNERSHIP && refused.is_some() {
-                    "change owner and permissions of"
-                } else {
-                    "create directory"
+                let refused = step(&e);
+                let what = match refused {
+                    Some(Step::Ownership(_)) if NAMES_OWNERSHIP => {
+                        "change owner and permissions of"
+                    }
+                    Some(Step::Mode(_)) => "change permissions of",
+                    _ => "create directory",
                 };
-                let reason = file_error(refused.unwrap_or(&e));
+                let reason = file_error(refused.map_or(&e, Step::reason));
                 status = d.error(
                     format!("cannot {what} {}: {reason}", bu_quote::locale(f)),
                     1,
@@ -679,7 +749,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
         return status;
     }
-    opts.follow = follow.unwrap_or(if opts.recursive {
+    // A hard link is one to what a symbolic link leads to, also within a tree.
+    opts.follow = follow.unwrap_or(if opts.recursive && opts.operation != Operation::HardLink {
         Follow::Physical
     } else {
         Follow::Logical
@@ -698,7 +769,11 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             1,
         );
     }
-    if target.is_some() && install.leading {
+    let settles = target.is_some() && install.leading;
+    if settles {
+        if let Err(status) = install.settle(&asked, &mut opts, &d) {
+            return status;
+        }
         match install.mkdir(dest, verbose) {
             // What is in the way is reported below, as it is without -D.
             Err((_, e)) if e.kind() == io::ErrorKind::NotADirectory => {}
@@ -731,7 +806,39 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         let reason = file_error(&reason);
         return d.error(format!("{what} {}: {reason}", quote(dest)), 1);
     }
-    ignore();
+    if moving && replacing.backs_up() {
+        if opts.exchange || matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse) {
+            let text = "cannot combine --backup with --exchange, -n, or --update=none-fail";
+            return d.usage(text, 1);
+        }
+        opts.backup = match replacing.backups() {
+            Ok(b) => b,
+            Err(e) => return d.usage(e, 1),
+        };
+    }
+    if installing && !settles {
+        if let Err(status) = install.settle(&asked, &mut opts, &d) {
+            return status;
+        }
+    }
+    if moving && strip && target.is_none() && !directory {
+        let bare = trimmed(dest);
+        let source = trimmed(Path::new(files[0]));
+        // Without -T, a slash at either name still says that a new name is one of a directory.
+        let slash = !literal && [Path::new(files[0]), dest].iter().any(|n| slashed(n));
+        // Only a rename refuses it: a copy to another file system goes ahead.
+        let folder = bare.parent().filter(|p| !p.as_os_str().is_empty());
+        let there = folder.unwrap_or(Path::new(".")).metadata();
+        let renames = source.symlink_metadata().is_ok_and(|from| {
+            !from.is_dir() && there.is_ok_and(|to| to.is_dir() && to.dev() == from.dev())
+        });
+        if slash && renames && !opts.exchange && bare.symlink_metadata().is_err() {
+            let reason = file_error(&io::ErrorKind::NotADirectory.into());
+            let (from, to) = (quote(source), quote(bare));
+            return d.error(format!("cannot move {from} to {to}: {reason}"), 1);
+        }
+        dest = bare;
+    }
     if !directory && parents {
         return d.usage("with --parents, the destination must be a directory", 1);
     }
@@ -744,7 +851,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     } else {
         |text| _ = Diagnostics("cp").error(text, 0)
     });
-    let default_move = moving && opts.overwrite == Overwrite::Replace;
+    let replaces = moving || opts.force || opts.remove_destination;
     let mut engine = Engine::new(opts);
     let mut status = ExitCode::SUCCESS;
     // Moving a link can take away the name that leads to the directory.
@@ -755,12 +862,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             dest = &way
         }
     }
+    if directory {
+        dest = trimmed(dest)
+    }
     for f in files {
         end_without_reader();
-        let stripped: PathBuf;
-        let src = if strip {
-            stripped = Path::new(f).iter().collect();
-            stripped.as_path()
+        // cp does it only for what it puts into a directory.
+        let src = if strip && (moving || directory) {
+            trimmed(Path::new(f))
         } else {
             Path::new(f)
         };
@@ -793,16 +902,17 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
         let mut declined = false;
         let result = engine.run(src, &dst, |there| {
-            if default_move {
-                let mode = there.status.permissions().mode() & 0o7777;
-                let bits = bu_sys::mode_string(mode);
-                bu_sys::eprint!(
-                    "mv: replace {}, overriding mode {mode:04o} ({})? ",
-                    quote(there.name),
-                    &bits[1..]
-                );
-            } else {
-                bu_sys::eprint!("{name}: overwrite {}? ", quote(there.name));
+            let mode = there.status.permissions().mode() & 0o7777;
+            let bits = bu_sys::mode_string(mode);
+            let (to, bits) = (quote(there.name), &bits[1..]);
+            match there.protected {
+                true if replaces => {
+                    bu_sys::eprint!("{name}: replace {to}, overriding mode {mode:04o} ({bits})? ")
+                }
+                true => bu_sys::eprint!(
+                    "{name}: unwritable {to} (mode {mode:04o}, {bits}); try anyway? "
+                ),
+                false => bu_sys::eprint!("{name}: overwrite {to}? "),
             }
             io::stderr().flush()?;
             let mut answer = Vec::new();
@@ -838,6 +948,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     {
                         let prefix = if installing { "" } else { "-r not specified; " };
                         format!("{prefix}omitting directory {}", quote(src))
+                    }
+                    // rename(2) says so about a directory and a name below it.
+                    _ if moving && e.kind() == io::ErrorKind::InvalidInput && src.is_dir() => {
+                        format!(
+                            "cannot move {} to a subdirectory of itself, {}",
+                            quote(src),
+                            engine.shown(&dst)
+                        )
                     }
                     _ if e.raw_os_error().is_some() || ownership(&e).is_some() => format!(
                         "cannot {} {} to {}: {reason}",

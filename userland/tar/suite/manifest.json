@@ -1254,6 +1254,19 @@
     {"id": "pax-raw-name", "argv": ["-cf", "-", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@946684800", "--format=pax", "--pax-option=delete=atime,delete=ctime,exthdr.name=%d/E/%f", {"hex": "636166e9"}], "source": "gnu", "fixture": "raw-name"},
     {"id": "range-places", "argv": ["-cvf", "/dev/null", "--exclude=[a-c]", "--exclude=[[=d=]]", "names/a", "names/Á", "names/B", "names/C", "names/d", "names/é"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
     {"id": "utc-alone", "argv": ["-tf", "-", "--utc", "--numeric-owner"], "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "compare-transformed", "argv": ["-dvf", "plain.tar", "--transform=s,^,new-,", "--show-transformed-names"], "env": {"LC_ALL": "C"}, "fixture": "decoder", "source": "gnu"}
+    {"id": "compare-transformed", "argv": ["-dvf", "plain.tar", "--transform=s,^,new-,", "--show-transformed-names"], "env": {"LC_ALL": "C"}, "fixture": "decoder", "source": "gnu"},
+    {"id": "list-to-stdout", "argv": ["-tO", "-f", "t.tar"], "source": "gnu", "fixture": "mixed"},
+    {"id": "late-exclude-removes", "argv": ["-cf", "x", "a", "--remove-files", "--exclude=t"], "source": "gnu", "fixture": "mixed"},
+    {"id": "zstd-reads-gzip", "argv": ["--zstd", "-tf", "t.tgz"], "source": "gnu", "fixture": "mixed"},
+    {"id": "names-of-no-archive", "argv": ["-tf", "text", "a", "b"], "source": "gnu", "fixture": "mixed"},
+    {"id": "label-in-listing", "argv": ["-cvv", "-V", "mark", "-f", "x", "-T", "/dev/null"], "source": "gnu", "fixture": "mixed", "env": {"TZ": "UTC"}},
+    {"id": "style-in-messages", "argv": ["-tf", "t.tar", "--quoting-style=c", "no:ne"], "source": "gnu", "fixture": "mixed"},
+    {"id": "start-before-directory", "argv": ["-xf", "t.tar", "-K", "d", "-C", "e"], "source": "gnu", "fixture": "mixed"},
+    {"id": "density-option", "argv": ["s1"], "source": "gnu", "fixture": "mixed"},
+    {"id": "list-missing-without-operation", "argv": ["-T", "none"], "source": "gnu", "fixture": "mixed"},
+    {"id": "nothing-and-no-patterns", "argv": ["-cf", "x", "-X", "none"], "source": "gnu", "fixture": "mixed"},
+    {"id": "directory-missing-for-names", "argv": ["-tf", "t.tar", "-C", "none", "a"], "source": "gnu", "fixture": "mixed"},
+    {"id": "compare-long", "argv": ["-dvv", "-f", "t.tar", "--no-recursion", "d"], "source": "gnu", "fixture": "mixed", "env": {"TZ": "UTC"}},
+    {"id": "dereference-same-file", "argv": ["-c", "-f", "-", "-h", "--sort=name", "--mtime=1970-01-02", "--mode=644", "--owner=u:1", "--group=g:1", "d"], "source": "gnu", "fixture": "links-to-one-file", "env": {"TZ": "UTC"}}
   ]
 }

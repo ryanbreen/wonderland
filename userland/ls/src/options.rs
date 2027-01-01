@@ -367,7 +367,7 @@ impl Options {
         let (mut quote, mut width, mut tab) = (None, None, None);
         let names = Style::NAMES.map(|(name, _)| [name]);
         let quoting = names.each_ref().map(|name| &name[..]);
-        let mut explicit = false;
+        let (mut explicit, mut timed) = (false, false);
         // Whether an option asked for the long format, which vdir has without one. Only
         // then does -1 leave it.
         let mut long = false;
@@ -492,6 +492,7 @@ impl Options {
                 "-u" => o.time = Time::Access,
                 "-c" => o.time = Time::Change,
                 "time" => {
+                    timed = true;
                     o.time = match v {
                         "atime" => Time::Access,
                         "ctime" => Time::Change,
@@ -582,7 +583,8 @@ impl Options {
         } else if kibibytes {
             o.blocks = bu_human::parse("1024").unwrap().into()
         }
-        if !explicit && o.format != Format::Long && o.time != Time::Modified {
+        // To name the modification time sorts by it too.
+        if !explicit && o.format != Format::Long && (timed || o.time != Time::Modified) {
             o.sort = Order::Time
         }
         let ignoring = |what: &str, value: &std::ffi::OsStr| {

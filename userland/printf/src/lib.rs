@@ -295,8 +295,10 @@ impl<'a> Arguments<'a> {
             return Ok(true);
         }
         // All integer conversions already use the widest supported type.
+        let mut sized = false;
         while input.first().is_some_and(|b| b"hlLjzt".contains(b)) {
             *input = &input[1..];
+            sized = true;
         }
         let kind = if let Some((&b, rest)) = input.split_first() {
             *input = rest;
@@ -325,6 +327,7 @@ impl<'a> Arguments<'a> {
         let text = "bcqs".contains(kind);
         if !(self.shell && text)
             && (flags.contains('\'') && !self.shell && !"diufFgG".contains(kind)
+                || sized && !self.shell && "bq".contains(kind)
                 || flags.contains('#') && !"oxXaAeEfFgG".contains(kind)
                 || flags.contains('0') && "cs".contains(kind)
                 || precision.is_some() && kind == 'c')
@@ -713,13 +716,14 @@ fn render(
                 out.write_all(&text)?;
             } else if marker == b'\\' {
                 if !escape::one(out, &mut input, Mode::Format(charset))? {
-                    return Ok(args.failed);
+                    // The end that \c asks for is a success, whatever came before it.
+                    return Ok(args.failed && shell);
                 }
             } else if let Some(rest) = input.strip_prefix(b"%") {
                 out.write_all(b"%")?;
                 input = rest;
             } else if !args.field(out, &mut input)? {
-                return Ok(args.failed);
+                return Ok(args.failed && shell);
             }
         }
         out.write_all(input)?;

@@ -106,6 +106,7 @@
     {"id": "links", "argv": ["--no-dereference", "l1", "l2"], "source": "gnu", "fixture": "folders"},
     {"id": "links-streams", "argv": ["--no-dereference", "old.gz", "new.gz"], "source": "gnu", "fixture": "code"},
     {"id": "one-link", "argv": ["--no-dereference", "same.gz"], "source": "gnu", "fixture": "one-link"},
-    {"id": "compressed-and-plain", "argv": ["a.gz", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "compressed-and-plain"}
+    {"id": "compressed-and-plain", "argv": ["a.gz", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "compressed-and-plain"},
+    {"id": "zeros-after-the-member", "argv": ["p.gz", "q"], "source": "gnu", "fixture": "zeros"}
   ]
 }

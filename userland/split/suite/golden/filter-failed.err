@@ -1,0 +1,1 @@
+{prog}: with FILE='a baa', exit 3 from command: exit 3

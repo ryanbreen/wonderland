@@ -79,6 +79,8 @@ const TABLE: &[Spec] = &[
     Spec::new("long-help", Some('H'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
+const ROBOT: &str = "Compression and decompression with --robot are not supported yet.";
+
 /// The power of two that a suffix stands for.
 pub(super) fn scale(suffix: &[u8]) -> Option<u32> {
     match suffix.split_first() {
@@ -358,10 +360,6 @@ impl Command {
     }
     /// Check the options together, and fit compression into its memory limit.
     fn finish(&mut self, name: &str, chain: &Chain) -> Usage<()> {
-        if self.robot && self.mode != Mode::List {
-            let text = "Compression and decompression with --robot are not supported yet.";
-            return Err(text.into());
-        }
         if self.mode == Mode::List && !matches!(self.opt.format, Format::Auto | Format::Xz) {
             let text = "--list works only on .xz files (--format=xz or --format=auto)";
             return Err(match self.opt.format {
@@ -388,7 +386,9 @@ impl Command {
         let xz = mode == Mode::Compress && matches!(o.format, Format::Auto | Format::Xz);
         if !xz && !self.blocks.is_empty() {
             if self.verbose >= 0 {
-                bu_sys::eprintln!("{name}: --block-list is ignored unless compressing to the .xz format");
+                bu_sys::eprintln!(
+                    "{name}: --block-list is ignored unless compressing to the .xz format"
+                );
             }
             self.blocks.clear();
         }
@@ -396,9 +396,24 @@ impl Command {
             bu_sys::eprintln!("{name}: Using a preset in raw mode is discouraged.\n{name}: The exact options of the presets may vary between software versions.")
         }
         if mode == Mode::Compress || o.format == Format::Raw {
-            chain.check(o, mode == Mode::Compress)?;
+            let compress_waits = mode == Mode::Compress
+                && self.timeout > 0
+                && o.format != Format::Lzma
+                && o.threaded()
+                && self.verbose >= 0;
+            // One thread finds out later than several what is wrong with a chain.
+            if compress_waits {
+                bu_sys::eprintln!(
+                    "{name}: Switching to single-threaded mode due to --flush-timeout"
+                );
+            }
+            let several = o.threaded() && o.block_size == 0 && self.timeout == 0;
+            chain.check(o, mode == Mode::Compress && several)?;
         }
         if mode != Mode::Compress {
+            if self.robot && mode != Mode::List {
+                return Err(ROBOT.into());
+            }
             o.memory = self.decode;
             if o.mt_memory == 0 {
                 o.mt_memory = soft_limit();
@@ -428,11 +443,11 @@ impl Command {
         }
         let o = &mut self.opt;
         let single = matches!(o.format, Format::Lzma | Format::Raw);
-        if self.timeout > 0 && o.format != Format::Lzma && o.threaded() && self.verbose >= 0 {
-            bu_sys::eprintln!("{name}: Switching to single-threaded mode due to --flush-timeout");
-        }
         if self.timeout > 0 || single {
             (o.threads, o.threaded_one) = (1, false)
+        }
+        if self.robot {
+            return Err(ROBOT.into());
         }
         self.fit(name)
     }

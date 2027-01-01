@@ -90,6 +90,8 @@
     {"id": "tab-after-seven", "argv": [], "source": "gnu"},
     {"id": "prefix-lead", "argv": ["-p", " # "], "source": "gnu"},
     {"id": "prefix-spaces", "argv": ["-p", "  "], "source": "gnu"},
-    {"id": "late-width", "argv": ["-u", "-40"], "source": "gnu"}
+    {"id": "late-width", "argv": ["-u", "-40"], "source": "gnu"},
+    {"id": "short-width-replaced", "argv": ["-5u", "-w", "8"], "source": "gnu"},
+    {"id": "last-width-counts", "argv": ["-w", "y", "-w", "8"], "source": "gnu"}
   ]
 }
