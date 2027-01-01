@@ -66,13 +66,22 @@ impl Talk {
     }
 }
 impl Hello {
+    /// A message without a name or protocols has empty ones.
     pub fn value(&self, hint: Hint) -> Option<Vec<u8>> {
-        match hint {
-            Hint::Version => self.version.map(Into::into),
-            Hint::Name => self.name.clone(),
-            Hint::Protocols => self.protocols.clone(),
-        }
+        let version = self.version?;
+        Some(match hint {
+            Hint::Version => version.into(),
+            Hint::Name => self.name.clone().unwrap_or_default(),
+            Hint::Protocols => self.protocols.clone().unwrap_or_default(),
+        })
     }
+}
+#[test]
+fn a_first_message_without_a_name() {
+    let mut hello = Hello::default();
+    assert_eq!(hello.value(Hint::Name), None);
+    hello.version = Some("TLSv1.3");
+    assert_eq!(hello.value(Hint::Name), Some(Vec::new()));
 }
 impl Exchange {
     /// How much went each way, for the log.

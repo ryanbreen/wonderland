@@ -359,6 +359,36 @@ fn requests_up_to_the_limits() {
         }
     }
 }
+/// A browser can show an answer only once it has sent all, so the rest of a body that nobody wants
+/// may come behind the answer.
+#[test]
+fn a_body_behind_its_answer() {
+    let _turn = TURN.lock();
+    let server = Server::new("behind", 1, "");
+    let mut mux = meet(server.address).unwrap();
+    let body = text(3_000_000, 0);
+    let head = "PUT /pid HTTP/1.1\r\nHost: one.test\r\nContent-Length: 3000000\r\n\r\n";
+    let id = mux.ask(head.as_bytes(), true, |_| ()).unwrap();
+    let mut answer = Vec::new();
+    while mux.read(id, &mut answer).unwrap() != Got::End {
+        mux.turn(PATIENCE).unwrap();
+    }
+    assert!(answer.starts_with(b"HTTP/3 200"), "{answer:?}");
+    let (mut sent, begun) = (0, Instant::now());
+    while sent < body.len() {
+        let room = mux.room(id).expect("the server stopped the body");
+        let room = room.min(body.len() - sent).min(1 << 16);
+        mux.part(id, &body[sent..sent + room]);
+        sent += room;
+        mux.flush().unwrap();
+        let wait = if room > 0 { Duration::ZERO } else { PATIENCE };
+        mux.turn(wait).unwrap();
+        assert!(begun.elapsed() < PATIENCE, "{sent} bytes");
+    }
+    mux.finish(id);
+    mux.leave(id);
+    assert!(ask(&mut mux, "/pid", b"").is_ok());
+}
 
 /// Large files end in the order that the client wants. A frame can say so ahead of a request, and
 /// counts more than its field.

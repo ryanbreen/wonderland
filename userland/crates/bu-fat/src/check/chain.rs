@@ -32,6 +32,15 @@ struct Walk {
     left: HashSet<u32>,
 }
 
+/// What the last walk over clusters without entries found. It is the same from each of
+/// them, as long as nothing was changed.
+#[derive(Default)]
+pub struct Empty {
+    when: (u64, usize),
+    passed: HashSet<u32>,
+    has_entries: bool,
+}
+
 impl Check<'_> {
     pub fn chain(&mut self, id: u32) -> Result<Next> {
         let node = &mut self.nodes[id as usize];
@@ -222,22 +231,36 @@ impl Check<'_> {
     /// Whether a cluster has entries of a directory, or is empty in front of one that has
     /// some.
     fn has_entries(&self, from: u32) -> Result<bool> {
-        let mut seen = HashSet::new();
+        let when = (self.volume.edits, self.cuts.len());
+        {
+            let last = self.empty.borrow();
+            if last.when == when && last.passed.contains(&from) {
+                return Ok(last.has_entries);
+            }
+        }
+        let mut passed = HashSet::new();
+        let mut has_entries = false;
         let mut at = from;
-        while self.volume.has(at) && seen.insert(at) {
+        while self.volume.has(at) && passed.insert(at) {
             let slots = self.entries_at(at)?;
             if !self.holds_entries(&slots) {
                 break;
             }
             if slots.iter().any(|s| !s.is_free()) {
-                return Ok(true);
+                has_entries = true;
+                break;
             }
             match self.link_before_cut(at) {
                 Link::Next(next) => at = next,
                 _ => break,
             }
         }
-        Ok(false)
+        *self.empty.borrow_mut() = Empty {
+            when,
+            passed,
+            has_entries,
+        };
+        Ok(has_entries)
     }
     /// A cluster that a directory names, and a file too. New entries in it would be
     /// written over the text of the file.

@@ -196,6 +196,11 @@ pub(super) fn execute(tool: &str, a: &Args, rules: Rules) -> Result<()> {
     // stop it while it has the lock of all accounts, or while a module looks at a secret.
     if live && real != 0 && matches!(tool, "passwd" | "chfn" | "chsh" | "gpasswd" | "newgrp") {
         bu_sys::accounts::session::become_root().map_err(ioerr)?;
+        // No limit of theirs ends it in the middle of a file either. newgrp writes none, and its
+        // shell keeps the limits that the caller has.
+        if tool != "newgrp" {
+            bu_sys::rights::raise_limits();
+        }
     }
     if tool == "newgrp" {
         return groups::enter(a, uid, None);

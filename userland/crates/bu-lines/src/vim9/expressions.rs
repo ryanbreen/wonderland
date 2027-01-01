@@ -308,7 +308,19 @@ impl Compiler<'_> {
         }
         if equal && (null(&a) || null(&b)) {
             let (null_first, wanted) = (null(&a), matches!(order, Order::Equal | Order::Is));
+            let same = matches!(order, Order::Is | Order::IsNot);
+            if same && self.loose() {
+                return truth(Expr::AnyCompare(order, folds, pair(a, b)));
+            }
+            if let (true, Null, Null) = (same, &a.kind, &b.kind) {
+                let sign = order.sign();
+                return self.fail(format!("E1037: Cannot use \"{sign}\" with special"));
+            }
             let other = if null_first { b } else { a };
+            if same && matches!(other.code, Expr::Value(_)) {
+                // Measured: no other constant is null itself.
+                return truth(Expr::Value(Value::from_truth(!wanted)));
+            }
             return truth(Expr::IsNull(wanted, other.boxed()));
         }
         if matches!((&a.kind, &b.kind), (Object(_), Object(_))) && !equal {

@@ -1061,7 +1061,8 @@ fn screens_match_vim() {
     let table = include_str!("../tests/screens.tsv");
     let folder = std::env::temp_dir().join(format!("vi-screens-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    // The names on the status lines are relative. No other test uses the current folder.
+    // The names on the status lines are relative. Only the random tests have such names too.
+    let _turn = super::random::took_turn();
     std::env::set_current_dir(&folder).unwrap();
     let (files, cases) = table.split_once("\n= ").unwrap();
     for file in files.lines() {

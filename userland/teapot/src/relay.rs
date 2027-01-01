@@ -169,6 +169,8 @@ pub struct Relay {
     use_: Use,
     /// Whether an earlier request had the connection.
     is_kept: bool,
+    /// Whether the next one has to be new, since the server closed one that was not.
+    needs_new: bool,
     stage: Stage,
     /// When the first attempt began, and when this one did.
     first: Instant,
@@ -186,11 +188,18 @@ pub struct Relay {
     is_streamed: bool,
     /// Empty until the request begins, unless the loss of its body settled it before.
     method: Vec<u8>,
+    /// Whether another server may get what one has seen, as proxy_next_upstream has it.
     is_idempotent: bool,
+    /// Whether the same server may get the request twice.
+    is_repeatable: bool,
     is_head: bool,
     /// Whether the request asks for another protocol.
     upgrades: bool,
     framing: Framing,
+    /// How many bytes the body has by the head, if that says so, and how many of them are in `out`, or
+    /// out.
+    size: Option<u64>,
+    passed: u64,
     /// A body that proxy_set_body has in place of that of the client.
     own_body: Option<Vec<u8>>,
     /// The bytes that go out next, and how many of them did.
@@ -364,6 +373,7 @@ impl Exchange {
                 requests: 0,
             },
             is_kept: false,
+            needs_new: false,
             stage: Stage::Body,
             first: now,
             began: now,
@@ -376,9 +386,12 @@ impl Exchange {
             uses_sendfile: false,
             method,
             is_idempotent: false,
+            is_repeatable: false,
             is_head: false,
             upgrades: false,
             framing: Framing::None,
+            size: None,
+            passed: 0,
             own_body: None,
             out: Vec::new(),
             gone: 0,
@@ -414,6 +427,9 @@ impl Exchange {
     pub fn fetch(&mut self, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
         if let Some(whole) = self.whole.take() {
             return self.go_on_whole(whole);
+        }
+        if let Some(outcome) = self.end_work(owner) {
+            return outcome;
         }
         if let Some(outcome) = self.go_first(net, owner) {
             return outcome;
@@ -662,6 +678,15 @@ fn a_protocol_that_was_asked_for() {
     assert!(!is_right(&["websocket", "h2c"], &["websocket"]));
     assert!(!is_right(&[""], &["websocket"]));
 }
+/// Whether a request does the same when it comes twice: the methods that RFC 9110 section 9.2.2 has
+/// for that, and those of WebDAV that only read. A server that closes a connection may have done
+/// what the request asks for, and a second MOVE, for example, would not find its file.
+fn is_repeatable(method: &[u8]) -> bool {
+    matches!(
+        method,
+        b"GET" | b"HEAD" | b"OPTIONS" | b"TRACE" | b"PUT" | b"DELETE"
+    ) || matches!(method, b"PROPFIND" | b"REPORT" | b"SEARCH")
+}
 /// Note something of the present attempt.
 fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
     if let Some(attempt) = x.attempts.last_mut() {
@@ -793,7 +818,7 @@ impl Relay {
             self.stage = Stage::Cache;
         }
         if self.stage == Stage::Cache {
-            if let Some(outcome) = self.look(x, net) {
+            if let Some(outcome) = self.look(x, net, owner) {
                 return outcome;
             }
             (self.stage, self.until) = (Stage::Resolve, None);
@@ -859,7 +884,7 @@ impl Relay {
         }
     }
     /// See what a cache has. Nothing means that the server gets the request.
-    fn look(&mut self, x: &mut Exchange, net: &Rc<Net>) -> Option<Option<Outcome>> {
+    fn look(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Option<Option<Outcome>> {
         if self.cache.is_none() {
             // $proxy_host is the same for all sockets.
             let name = &self.target.group.name;
@@ -876,9 +901,15 @@ impl Relay {
             }
         }
         let cache = self.cache.as_mut()?;
+        let aio = self.settings.aio.as_ref();
         Some(
-            match cache.look(x, &self.onward, &mut net.room.borrow_mut()) {
+            match cache.look(x, &self.onward, &mut net.room.borrow_mut(), (aio, owner)) {
                 Step::Ask => return None,
+                Step::Later => {
+                    // The news of the thread comes, and no time has to be over before.
+                    self.until = None;
+                    None
+                }
                 Step::Wait(until) => {
                     self.until = Some(until);
                     None
@@ -947,6 +978,8 @@ impl Relay {
         }
         self.choice.key = x.choice_key(&self.target.group.way);
         self.is_idempotent = !matches!(&self.method[..], b"POST" | b"LOCK" | b"PATCH");
+        self.is_repeatable =
+            is_repeatable(&self.method) || self.onward.next_upstream & next::NOT_IDEMPOTENT != 0;
         self.is_head = self.method == b"HEAD";
         let has_records = matches!(self.target.protocol, Protocol::FastCgi | Protocol::Grpc);
         let own = settings.proxy_set_body.as_ref().filter(|_| is_http);
@@ -958,6 +991,11 @@ impl Relay {
                 Framing::Length(_) | Framing::Chunked if has_records => Framing::Records,
                 framing => framing,
             },
+        };
+        self.size = match (self.framing, x.request.body) {
+            (Framing::None, _) => Some(0),
+            (Framing::Length(size), _) | (Framing::Records, Length::Bytes(size)) => Some(size),
+            _ => None,
         };
         self.own_body = own;
         self.is_streamed = !x.is_uploaded && self.framing != Framing::None;
@@ -973,9 +1011,10 @@ impl Relay {
         };
         let group = Rc::clone(&self.target.group);
         let address = &group.peers[number].address;
+        let needs_new = std::mem::take(&mut self.needs_new);
         // The first server gets the request at once.
         self.began = match self.tries {
-            0 => self.first,
+            0 if !needs_new => self.first,
             _ => Instant::now(),
         };
         self.tries += 1;
@@ -1027,11 +1066,12 @@ impl Relay {
                 fastcgi::end_stream(&mut self.out, fastcgi::STDIN);
             }
         }
-        (self.gone, self.is_cut) = (0, false);
+        (self.gone, self.passed, self.is_cut) = (0, 0, false);
         (self.has_sent, self.has_news) = (false, false);
         self.is_all = matches!(self.framing, Framing::None | Framing::Length(0));
         if let Some(own) = &self.own_body {
             self.out.extend(own);
+            self.passed = own.len() as u64;
             self.is_all = true;
         }
         self.input.clear();
@@ -1039,7 +1079,11 @@ impl Relay {
         self.until = Some(self.began + self.onward.connect_timeout);
         let wrong = |text| Failure::new(next::ERROR, Level::Error, text);
         let ways = x.ways(&self.onward, &self.target).map_err(wrong)?;
-        if let Some((mut socket, use_)) = group.kept(number, owner, &ways) {
+        let kept = match needs_new {
+            true => None,
+            false => group.kept(number, owner, &ways),
+        };
+        if let Some((mut socket, use_)) = kept {
             self.begin_stream(x, socket.link.take());
             (self.socket, self.use_, self.is_kept) = (Some(socket), use_, true);
             return Ok(());
@@ -1124,6 +1168,7 @@ impl Relay {
                         Ok(count) => {
                             left -= count;
                             x.upload.skip(count as u64);
+                            self.passed += count as u64;
                             self.is_all = x.upload.len() == 0;
                             self.took_more(Instant::now());
                             note(x, |attempt| attempt.sent += count as u64);
@@ -1145,19 +1190,20 @@ impl Relay {
                 // Nobody asks again for a body that the server gets as it comes.
                 let is_passed = self.is_streamed && self.stage.has_request();
                 let mut body = Vec::new();
-                match self.framing {
+                let count = match self.framing {
                     Framing::Records | Framing::Chunked => {
                         let most = match &self.inside {
                             Some(Inside::Frames(link)) => link.room().min(PART),
                             _ => PART,
                         };
-                        x.upload.read(&mut body, most)?;
+                        x.upload.read(&mut body, most)?
                     }
-                    _ if is_passed && self.out.is_empty() && x.upload.swap(&mut self.out) => (),
-                    _ => {
-                        x.upload.read(&mut self.out, PART)?;
+                    _ if is_passed && self.out.is_empty() && x.upload.swap(&mut self.out) => {
+                        self.out.len()
                     }
-                }
+                    _ => x.upload.read(&mut self.out, PART)?,
+                };
+                self.passed += count as u64;
                 self.is_all = x.is_uploaded && x.upload.len() == 0;
                 match &mut self.inside {
                     Some(Inside::Frames(link)) => link.send(&mut self.out, &body, self.is_all),
@@ -1423,7 +1469,7 @@ impl Relay {
                 .attempts
                 .last()
                 .is_some_and(|own| own.received == count as u64);
-            let is_unused = self.is_kept && is_first && self.is_idempotent && !self.is_streamed;
+            let is_unused = self.is_kept && is_first && self.is_repeatable && !self.is_streamed;
             match result {
                 Ok(0) if is_unused => return Ok(self.connect_again(x)),
                 Ok(0) => {
@@ -1493,11 +1539,12 @@ impl Relay {
         errors
     }
     /// The server closed a connection that was kept while the request was on its way there. That
-    /// is no failure of the server, and the same one gets the request again.
+    /// is no failure of the server, and the same one gets the request once more, on a new connection.
     fn connect_again(&mut self, x: &mut Exchange) -> Option<Head> {
         self.is_first = x.attempts.pop().is_some_and(|attempt| attempt.is_first);
         x.upload.rewind();
         self.tries -= 1;
+        self.needs_new = true;
         (self.socket, self.stage) = (None, Stage::Connect);
         None
     }
@@ -1834,7 +1881,9 @@ impl Relay {
             return;
         };
         self.target.group.leave(number, stage == Stage::Broken);
-        let is_all_out = self.is_all && self.gone == self.out.len();
+        // What is missing of a body, or too much, would count as a part of the next request.
+        let is_right = self.size.is_none_or(|size| size == self.passed);
+        let is_all_out = is_right && self.is_all && !self.is_cut && self.gone == self.out.len();
         self.may_keep &= self.inside.as_ref().is_none_or(Inside::is_free);
         let is_out = |socket: &Socket| is_all_out && socket.flush().unwrap_or(false);
         if let Some(mut socket) = socket.filter(|own| self.may_keep && is_out(own)) {

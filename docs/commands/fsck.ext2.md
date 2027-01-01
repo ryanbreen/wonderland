@@ -40,7 +40,7 @@ fsck.ext2 -fck /dev/sdb1
 ## Usage
 
 ```
-fsck.ext2 [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS] [-j DEVICE]
+fsck.ext2 [-cDfFktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS] [-j DEVICE]
           [-l|-L FILE] [-z FILE] DEVICE
 ```
 
@@ -95,6 +95,9 @@ The repairs are written together at the end of the check. If the image has been 
 
 - **`-f`**\
   Inspect even a clean file system
+
+- **`-F`**\
+  Have the system write what it keeps of the device and forget it, so that all is read from the disk. An image in a file is only written back
 
 - **`-j DEVICE`**\
   Find the journal on this device. Without this option a journal that is not on the volume itself is looked for by its UUID.
@@ -264,7 +267,7 @@ When a name leads to an inode that its group says was never used, the check begi
 
 When a journal is there that the superblock does not know of, but says has to be replayed, it is replayed. The original takes it away, with the changes in it. When inodes have blocks of attributes and the superblock says that there are none, its flag is set again. The original clears the attributes.
 
-The options `-d` and `-F` are missing, and are refused. So are the words fragcheck, `optimize_extents`, and `ea_ver=1` of `-E`.
+The option `-d`, which shows what the original does inside, is missing and refused. So are the words fragcheck, `optimize_extents`, and `ea_ver=1` of `-E`. [e2freefrag(8)](e2freefrag.md) and [filefrag(8)](filefrag.md) say how scattered a volume and its files are.
 
 An inode above 10 that has blocks, although the superblock counts it among the reserved ones, ends the check with status 4: that count may be what is wrong. The original clears or changes such an inode, which can be a file.
 

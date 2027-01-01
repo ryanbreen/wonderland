@@ -1,9 +1,10 @@
 //! proxy_cache: which requests get an answer that is kept, and which answers are.
 use crate::{
-    cache::{digest, seconds, Claim, Entry, Found, Front, Id, Life, Store, Zone},
+    cache::{digest, seconds, Claim, Draft, Entry, Front, Id, Life, Store, Zone},
     conf::*,
     log::failure,
     proxy::{ignored, Head},
+    reads::Job,
     request::Length,
     serve::Exchange,
     units,
@@ -62,9 +63,13 @@ pub struct Caching {
     /// When this one no longer waits for the answer to another one.
     limit: Option<Instant>,
     store: Option<Store>,
+    /// The look of a thread for it.
+    looking: Option<Job<io::Result<Option<Draft>>>>,
 }
 /// What to do with a request.
 pub enum Step {
+    /// A thread looks for the answer.
+    Later,
     Ask,
     Wait(Instant),
     Give(Kept, Box<Entry>),
@@ -228,15 +233,26 @@ impl Exchange {
             may_store: protocol == Protocol::Http || self.method != b"HEAD",
             limit: None,
             store: None,
+            looking: None,
         }))
     }
 }
 
 impl Caching {
-    /// Look for the answer, and say what to do.
-    pub fn look(&mut self, x: &mut Exchange, settings: &Onward, room: &mut Vec<u8>) -> Step {
+    /// Look for the answer, and say what to do. AIO names the threads that look for it, if it is not
+    /// the worker itself, and OWNER gets their news.
+    pub fn look(
+        &mut self,
+        x: &mut Exchange,
+        settings: &Onward,
+        room: &mut Vec<u8>,
+        (aio, owner): (Option<&Value>, u64),
+    ) -> Step {
+        let Some(found) = self.find(x, room, aio, owner) else {
+            return Step::Later;
+        };
         let update = x.update.take();
-        let entry = match self.find(x, room) {
+        let entry = match found {
             Ok(entry) => entry,
             Err(error) => {
                 x.log(
@@ -292,28 +308,68 @@ impl Caching {
         self.old = Some(entry);
         Step::Ask
     }
-    fn find(&mut self, x: &Exchange, room: &mut Vec<u8>) -> io::Result<Option<Box<Entry>>> {
-        let is_head = x.is_head();
-        let whole = |entry: Box<Entry>| {
-            // An answer to HEAD has no body, and nobody else can have it.
-            let size = entry.to - entry.from;
-            let has_none = is_head || matches!(entry.head.status, 204 | 304);
-            Some(entry).filter(|own| has_none || own.head.length.is_none_or(|own| own == size))
+    /// The answer, if there is one for a request like this. The first nothing means that a thread looks
+    /// for it.
+    fn find(
+        &mut self,
+        x: &mut Exchange,
+        room: &mut Vec<u8>,
+        aio: Option<&Value>,
+        owner: u64,
+    ) -> Option<io::Result<Option<Box<Entry>>>> {
+        let mut found = match self.looking.take() {
+            Some(job) => match job.take(owner) {
+                Some(found) => found,
+                None => {
+                    self.looking = Some(job);
+                    return None;
+                }
+            },
+            None => {
+                self.id = digest(&[&self.key]);
+                self.has_other = false;
+                self.read(x, room, aio, owner)?
+            }
         };
-        self.id = digest(&[&self.key]);
-        self.has_other = false;
-        let variant = |names: &[u8]| x.variant(names);
-        let names = match self.zone.find(&self.id, &self.key, room, variant)? {
-            Found::Entry(entry) => return Ok(whole(entry)),
-            Found::Other(names) => names,
-            Found::Nothing => return Ok(None),
+        loop {
+            let (entry, vary) = match found {
+                Ok(Some(Draft { entry, vary })) => (entry, vary),
+                Ok(None) => return Some(Ok(None)),
+                Err(error) => return Some(Err(error)),
+            };
+            let other = vary.filter(|(names, theirs)| x.variant(names) != *theirs);
+            let Some((names, _)) = other else {
+                self.zone.give(&entry);
+                // An answer to HEAD has no body, and nobody else can have it.
+                let size = entry.to - entry.from;
+                let has_none = x.is_head() || matches!(entry.head.status, 204 | 304);
+                let is_whole = has_none || entry.head.length.is_none_or(|own| own == size);
+                return Some(Ok(Some(entry).filter(|_| is_whole)));
+            };
+            // Another client got an answer that varies by these fields, as it asked for them.
+            if std::mem::replace(&mut self.has_other, true) {
+                return Some(Ok(None));
+            }
+            self.id = digest(&[&self.key, &x.variant(&names)]);
+            found = self.read(x, room, aio, owner)?;
+        }
+    }
+    /// Read the file for the present name, here or in a thread.
+    fn read(
+        &mut self,
+        x: &mut Exchange,
+        room: &mut Vec<u8>,
+        aio: Option<&Value>,
+        owner: u64,
+    ) -> Option<io::Result<Option<Draft>>> {
+        let Some(mut reader) = aio.and_then(|pool| x.reader(pool)) else {
+            return Some(self.zone.read(&self.id, &self.key, room));
         };
-        self.has_other = true;
-        self.id = digest(&[&self.key, &x.variant(&names)]);
-        Ok(match self.zone.find(&self.id, &self.key, room, variant)? {
-            Found::Entry(entry) => whole(entry),
-            _ => None,
-        })
+        // The client of an update can be gone.
+        reader.token = owner;
+        let (zone, id, key) = (Arc::clone(&self.zone), self.id, self.key.clone());
+        self.looking = Some(reader.start(move || zone.read(&id, &key, &mut Vec::new())));
+        None
     }
     /// Nobody has an answer.
     fn miss(&mut self, x: &mut Exchange, settings: &Onward) -> Step {

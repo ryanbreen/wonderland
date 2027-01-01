@@ -45,23 +45,29 @@ mod fuzzy;
 mod help;
 mod here;
 mod histories;
+mod includes;
+mod infos;
 mod interrupt;
 mod jobs;
 mod journal;
 mod json;
+mod keymap;
 mod kinds;
 mod known;
 mod library;
+mod lisp;
 mod listeners;
 mod lists;
 mod locks;
 mod maps;
 mod memory;
+pub mod menus;
 mod messages;
 mod modelines;
 mod modifiers;
 mod more;
 mod names;
+mod odds;
 mod offers;
 mod openers;
 mod outside;
@@ -71,6 +77,7 @@ mod picks;
 mod pieces;
 mod plugins;
 mod popups;
+mod preview;
 mod props;
 mod recovery;
 mod redirect;
@@ -101,6 +108,7 @@ mod terminal;
 mod tests;
 mod texts;
 mod timers;
+mod tongues;
 mod typed;
 mod undofile;
 mod value;
@@ -125,27 +133,29 @@ pub use endings::Ending;
 pub use folders::Folder;
 pub use further::width_of;
 pub use histories::{history_of, History};
+pub use includes::{Line, Matches, Wanted};
+pub use infos::Aside;
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use locks::Lock;
 pub use maps::{
     modified_key, modifiers, shown as shown_keys, Mapping, Side, Size, TabCommand, Typist,
-    WindowCommand, CLICK, MOUSE, SPECIAL,
+    WindowCommand, CLICK, IGNORED_KEY, MOUSE, SPECIAL,
 };
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
 pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
-pub use picks::PICK;
-pub use popups::{Beside, Closes, Corner, Placed, Popup, NOT_HERE as IN_POPUP};
+pub use picks::{Shows, PICK};
+pub use popups::{Beside, Closes, Corner, Placed, Popup, Role, NOT_HERE as IN_POPUP};
 pub use props::{Floating, Marked};
 pub use recovery::{save_at_panic, Copied};
 pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
 use sources::names_in;
-pub use sources::{in_name, Reader};
+pub use sources::{in_name, parts as parts_of_complete, Reader};
 use std::{
     borrow::Cow,
     cell::RefCell,
@@ -246,6 +256,23 @@ pub struct Options {
 
 /// Stands where :redraw came in what commands print for a screen.
 pub const REDRAWN: &[u8] = b"\x1b[2J";
+
+/// Keys that a command types when it is done.
+#[derive(Clone, Debug, Default)]
+pub struct Feed {
+    /// Keys before the others that are never mapped.
+    pub before: Vec<u8>,
+    pub keys: Vec<u8>,
+    pub mapped: bool,
+    /// Whether they come before the rest of a mapping.
+    pub first: bool,
+    /// Whether only mappings of a script's own can come in them.
+    pub local: bool,
+    /// Whether the message line shows no command that they type.
+    pub silent: bool,
+    /// Whether they count as typed by the user, so that the mappings of a language are for them.
+    pub typed: bool,
+}
 
 #[derive(Default)]
 pub struct Editor {
@@ -409,6 +436,10 @@ pub struct Editor {
     errors: std::cell::OnceCell<value::Value>,
     /// The number that the window has as long as it is there.
     pub window_id: usize,
+    /// The window that was made last, and the file that a command went to last, wherever the
+    /// commands of their events went from there.
+    pub split: usize,
+    opened: usize,
     /// The functions of scripts, how many have a number for their name, and how many have none.
     functions: BTreeMap<Vec<u8>, Rc<functions::Function>>,
     numbered_functions: usize,
@@ -529,9 +560,10 @@ pub struct Editor {
     counted: Option<value::Value>,
     /// The first line and the first column that the window is to show.
     pub view: Option<(usize, usize, usize)>,
-    /// Keys of feedkeys(), and whether each of them can be mapped, and comes before the rest of
-    /// a mapping.
-    pub keys_to_type: Vec<(Vec<u8>, bool, bool)>,
+    /// Keys of feedkeys() and of menus.
+    pub keys_to_type: Vec<Feed>,
+    /// Only the mappings of a script itself count for the keys that come next.
+    pub own_keys: bool,
     /// The command line that is typed: its kind, its text, and the place in it.
     pub typing: Option<(u8, Vec<u8>, usize)>,
     /// Whether a function changed that.
@@ -549,6 +581,15 @@ pub struct Editor {
     hiding: bool,
     /// The keys that are typed now are those of feedkeys(), and not of :normal.
     pub feeding: bool,
+    /// Whether these keys count as typed by the user.
+    pub fed_as_typed: bool,
+    menus: menus::AllMenus,
+    /// The menu that waits for a key or the mouse.
+    pub pulled: Option<menus::Shown>,
+    /// Whether the rest of the command line waits for it. Nothing else does.
+    pub popping: bool,
+    /// The path to the menu that a function asked for last, which opens before the next key.
+    next_menu: Option<Vec<Vec<u8>>>,
     /// Whether a menu of completion is there.
     pub menu: bool,
     /// What functions are told of the completion that goes on, and the matches that complete()
@@ -566,12 +607,20 @@ pub struct Editor {
     /// The count of the command before the last one.
     pub count_before: usize,
     pub selected_from: Option<(usize, usize)>,
+    /// Whether a command ended the selection since the screen looked last.
+    pub unselected: bool,
     /// Whether an error names the whole command already.
     quoted: bool,
     /// The commands of the user's own.
     own: Vec<own::Own>,
     /// Whether :set gave the option filetype a value.
     kind_set: bool,
+    /// The same for the option keymap.
+    keymap_set: bool,
+    /// The mappings that :loadkeymap made, by the numbers of the files that they are for.
+    keymaps: BTreeMap<usize, Vec<Vec<u8>>>,
+    /// What langmap says.
+    letters: keymap::Letters,
     syntax_set: bool,
     /// What types the keys of :normal.
     pub typist: Option<Box<dyn Typist>>,
@@ -591,6 +640,8 @@ pub struct Editor {
     /// <mods> names them, and whether the line that runs next is still behind them.
     mods: Vec<(usize, String)>,
     keeps_mods: bool,
+    /// The locale that :language set.
+    tongues: tongues::Tongues,
     /// How many addresses are in front of the command that runs.
     addresses: u8,
     /// Whether the files and the commands of the command line are not done yet. Measured:
@@ -647,6 +698,11 @@ pub struct Editor {
     /// A screen editor's column, and the text that it has selected.
     pub cursor: usize,
     pub tag_stack: TagStack,
+    /// The tag that the preview window shows, and how high it is to be, if a key says that.
+    previewed: Option<preview::Previewed>,
+    pub preview_height: Option<usize>,
+    /// Whether a file is to show in the pop-up window for the preview.
+    previews: bool,
     /// A list that waits for the number of one of its lines.
     picking: Option<commands::Waiting>,
     pub area: Option<pattern::Area>,
@@ -896,6 +952,8 @@ impl Editor {
             manual: &[],
             // The first window, as win_getid() numbers them.
             window_id: 1000,
+            split: 1000,
+            opened: 1,
             options,
             ..Default::default()
         };

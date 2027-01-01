@@ -388,6 +388,23 @@ impl Volume<'_> {
         Ok(())
     }
 
+    /// The superblock names an inode for the file that lists orphans that can be one.
+    pub fn names_orphan_file(&mut self) -> Result<()> {
+        if self.disk.compat() & ORPHAN_FILE == 0 || self.orphan_file().is_some() {
+            return Ok(());
+        }
+        let problem = match self.disk.compat() & JOURNAL {
+            0 => Problem::new("Superblock has orphan file without journal.").line(),
+            _ => {
+                let n = long(&self.disk.sb, 0x280);
+                Problem::new(format!("Orphan file inode {n} is not regular file."))
+            }
+        };
+        if self.ask(problem.clear())? {
+            self.no_orphan_file();
+        }
+        Ok(())
+    }
     /// Whether the volume can have the file that lists orphans which it names. A
     /// file of something else that takes its place would be lost, and without a
     /// journal there is none.

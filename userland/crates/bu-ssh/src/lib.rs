@@ -26,6 +26,7 @@ pub mod file;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 pub mod granted;
+pub mod groups;
 pub mod hard;
 mod host;
 mod kex;
@@ -52,6 +53,7 @@ mod tests;
 pub mod ticket;
 #[cfg(test)]
 mod ticketed;
+pub mod traffic;
 mod transport;
 pub mod tunnel;
 mod windows;

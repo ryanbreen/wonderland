@@ -387,7 +387,7 @@ fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
         return Err(Error::other(text));
     }
     // The claim lasts as long as the test.
-    let (disk, _claim) = match asked.step {
+    let (disk, claim) = match asked.step {
         Step::Read => (File::open(path).map_err(opening(path))?, None),
         _ => writable(path, asked.internal, asked.force).map_err(|e| match e.raw_os_error() {
             Some(_) => opening(path)(e),
@@ -396,6 +396,15 @@ fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
     };
     let known = asked.skip.map(listed).transpose()?.unwrap_or_default();
     let mut list = asked.list.map(|name| output(name, &disk)).transpose()?;
+    // The list can come slowly through a pipe, and the image can be mounted meanwhile.
+    if asked.step != Step::Read && !asked.force && claim.is_none() {
+        if let Some(how) = bu_probe::image_in_use(&disk)? {
+            return Err(Error::other(format!(
+                "it {}, and is not tested",
+                how.text()
+            )));
+        }
+    }
     let clock = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();

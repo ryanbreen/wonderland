@@ -4,13 +4,13 @@ use crate::{
     conf::{Level, Strip},
     log::{cause, failure, shown},
     owned::{id, id_of, Id},
+    reads::{Crew, Job},
     request::{decode_path, encode, hex, host_name, Escaped, Length},
     serve::{as_path, is_unsafe, Exchange, Location, Outcome, Reply},
-    spool::{beside, clear, new_file, unused, Held, UNDONE},
+    spool::{beside, clear, new_file, unused, Held, Spool, UNDONE},
 };
-use bu_sys::accounts::lock_whole_file;
+use bu_sys::accounts::{lock_whole_file, try_lock_whole_file};
 use std::{
-    cell::{Cell, OnceCell},
     collections::HashMap,
     ffi::OsString,
     fs::{self, DirBuilder, File, OpenOptions, Permissions},
@@ -19,11 +19,15 @@ use std::{
         fd::AsFd,
         unix::{
             ffi::OsStrExt,
-            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+            fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt},
         },
     },
     path::{Path, PathBuf},
-    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering::SeqCst},
+        Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError,
+    },
+    thread::{current, ThreadId},
     time::{Duration, SystemTime},
 };
 
@@ -61,16 +65,34 @@ fn refuse(x: &Exchange, (code, text): Refusal) -> u16 {
 }
 
 /// The names of the files that clients write. Only one request of the whole server has its turn to
-/// change them, from the look at what is there until all is done. This is the file of a record lock,
-/// which has no name. All workers have it from the master, those of an older configuration too, and
-/// the system takes the lock from one that dies.
+/// change them, from the look at what is there until all is done. Another one can need long for that,
+/// with a large folder to delete, so threads wait for their turn, and never a worker. It is a record
+/// lock on a file which has no name. All workers have it from the master, those of an older
+/// configuration too, and the system takes the lock from one that dies.
 #[derive(Clone, Default)]
-pub struct Names(Rc<Lock>);
-#[derive(Default)]
+pub struct Names(Arc<Lock>);
 struct Lock {
-    file: OnceCell<File>,
-    /// How many turns this process has, each within the one before.
-    turns: Cell<u32>,
+    file: OnceLock<File>,
+    /// The thread of this process that has the turn, and how often, each within the one before.
+    holder: Mutex<Option<(ThreadId, u32)>>,
+    free: Condvar,
+    /// The threads of this process for such work.
+    crew: Crew,
+    /// What went wrong without a request that could say so.
+    said: Mutex<Vec<String>>,
+}
+impl Default for Lock {
+    fn default() -> Self {
+        // A path can have some two thousand folders, one within the other, with a few calls for each.
+        const STACK: usize = 1 << 23;
+        Self {
+            file: OnceLock::new(),
+            holder: Mutex::default(),
+            free: Condvar::new(),
+            crew: Crew::new(32, usize::MAX, STACK),
+            said: Mutex::default(),
+        }
+    }
 }
 impl Names {
     /// Make the file if there is none yet, for a moment beside the one at PATH.
@@ -81,32 +103,218 @@ impl Names {
         }
         Ok(())
     }
-    /// Wait for the turn, which lasts as long as the answer.
+    fn holder(&self) -> MutexGuard<'_, Option<(ThreadId, u32)>> {
+        let holder = self.0.holder.lock();
+        holder.unwrap_or_else(PoisonError::into_inner)
+    }
+    /// Wait for the turn, which lasts as long as the answer. Within a turn there can be another one.
     pub fn turn(&self) -> io::Result<Turn> {
         let file = self.0.file.get().ok_or(ErrorKind::NotFound)?;
-        if self.0.turns.get() == 0 {
+        let (mut holder, own) = (self.holder(), current().id());
+        while holder.is_some_and(|(other, _)| other != own) {
+            let woken = self.0.free.wait(holder);
+            holder = woken.unwrap_or_else(PoisonError::into_inner);
+        }
+        let count = holder.map_or(0, |(_, count)| count);
+        *holder = Some((own, count + 1));
+        drop(holder);
+        let turn = Turn(self.clone());
+        if count == 0 {
             lock_whole_file(file.as_fd(), true)?;
         }
-        self.0.turns.set(self.0.turns.get() + 1);
-        Ok(Turn(self.clone()))
+        Ok(turn)
+    }
+    /// The turn if nobody has it, without any wait.
+    fn try_turn(&self) -> io::Result<Option<Turn>> {
+        let file = self.0.file.get().ok_or(ErrorKind::NotFound)?;
+        let (mut holder, own) = (self.holder(), current().id());
+        let count = match *holder {
+            Some((other, _)) if other != own => return Ok(None),
+            Some((_, count)) => count,
+            None if !try_lock_whole_file(file.as_fd())? => return Ok(None),
+            None => 0,
+        };
+        *holder = Some((own, count + 1));
+        Ok(Some(Turn(self.clone())))
+    }
+    /// Do something in a turn: now if nobody has it, and else in a thread once it is free.
+    pub fn soon(&self, work: impl FnOnce() + Send + 'static) {
+        match self.try_turn() {
+            Ok(Some(_turn)) => work(),
+            Ok(None) => {
+                let own = self.clone();
+                let task = Box::new(move || {
+                    if own.turn().is_ok() {
+                        work();
+                    }
+                });
+                if let Err(refused) = self.0.crew.give(task) {
+                    (refused.task)();
+                }
+            }
+            Err(_) => (),
+        }
+    }
+    /// Keep a message for the log of the worker.
+    pub fn say(&self, text: String) {
+        let said = self.0.said.lock();
+        said.unwrap_or_else(PoisonError::into_inner).push(text);
+    }
+    pub fn said(&self) -> Vec<String> {
+        let said = self.0.said.lock();
+        std::mem::take(&mut said.unwrap_or_else(PoisonError::into_inner))
+    }
+    /// Wait until the threads have done all there is. Without that, a worker that ends would leave
+    /// files behind that are not done.
+    pub fn settle(&self) {
+        self.0.crew.settle();
     }
 }
 pub struct Turn(Names);
 impl Drop for Turn {
     fn drop(&mut self) {
-        let Lock { file, turns } = &*self.0 .0;
-        turns.set(turns.get() - 1);
-        if let Some(file) = file.get().filter(|_| turns.get() == 0) {
-            let _ = lock_whole_file(file.as_fd(), false);
+        let mut holder = self.0.holder();
+        *holder = holder
+            .map(|(own, count)| (own, count - 1))
+            .filter(|own| own.1 > 0);
+        if holder.is_none() {
+            if let Some(file) = self.0 .0.file.get() {
+                let _ = lock_whole_file(file.as_fd(), false);
+            }
+            self.0 .0.free.notify_one();
         }
     }
 }
-fn turn(x: &Exchange) -> Result<Turn> {
-    let turn = x.config.memory.names.turn();
-    turn.map_err(|error| {
-        let text = format!("fcntl() failed ({})", cause(&error));
-        refuse(x, (500, text))
-    })
+
+/// What a thread has to say of a request once it is done.
+pub struct Done {
+    /// What else there is for the log.
+    notes: Vec<(Level, String)>,
+    end: Weighed<End>,
+}
+impl Done {
+    fn new(end: Weighed<End>) -> Self {
+        Self {
+            notes: Vec::new(),
+            end,
+        }
+    }
+}
+/// The answer to a request that could be.
+enum End {
+    /// One without a body.
+    Empty(u16),
+    /// Its path names something new.
+    Created,
+}
+/// What a request has to change.
+pub struct Work {
+    task: Task,
+    /// The body of the request, if the change is about it. The request has it again once it goes on,
+    /// whether the change is done or not.
+    upload: Option<Lent>,
+}
+type Lent = Arc<Mutex<Box<Spool>>>;
+fn lock(upload: &Lent) -> MutexGuard<'_, Box<Spool>> {
+    upload.lock().unwrap_or_else(PoisonError::into_inner)
+}
+enum Task {
+    /// It waits until no other change of its connection waits for a thread.
+    Held(Box<dyn FnOnce(&Names) -> Done + Send>),
+    /// A thread has it, or is to have it.
+    Given(Job<Done>),
+}
+/// The place of a connection among the changes that wait for a thread. It has only one, however many
+/// requests its client makes and cancels, and the next one of them goes on once this is free.
+struct Place<W: FnOnce()> {
+    is_taken: Arc<AtomicBool>,
+    wake: Option<W>,
+}
+impl<W: FnOnce()> Drop for Place<W> {
+    fn drop(&mut self) {
+        self.is_taken.store(false, SeqCst);
+        if let Some(wake) = self.wake.take() {
+            wake();
+        }
+    }
+}
+/// Have a thread do what may have to wait, and go on once it is done.
+fn begin(
+    x: &mut Exchange,
+    upload: Option<Lent>,
+    work: impl FnOnce(&Names) -> Done + Send + 'static,
+) -> Outcome {
+    let task = Task::Held(Box::new(work));
+    x.work = Some(Box::new(Work { task, upload }));
+    Outcome::Upstream
+}
+impl Exchange {
+    /// Give a thread what there is to change. Without a request that waits for it, nothing is done once
+    /// its turn comes. No more changes may wait than the worker has connections.
+    fn give_work(&self, work: Box<dyn FnOnce(&Names) -> Done + Send>, owner: u64) -> Weighed<Task> {
+        let (link, config) = (&self.link, &self.config);
+        if link.has_change.swap(true, SeqCst) {
+            return Ok(Task::Held(work));
+        }
+        let place = Place {
+            is_taken: Arc::clone(&link.has_change),
+            wake: Some(link.crews.waker(owner)),
+        };
+        let names = config.memory.names.clone();
+        let crew = names.0.crew.with_most(config.main.most_connections());
+        let own = names.clone();
+        let has_turn = move || {
+            // A thread that waits for the turn of a change has not begun with it.
+            let _turn = own.turn();
+        };
+        let (job, task) = link.crews.task(owner, has_turn, move || {
+            drop(place);
+            work(&names)
+        });
+        match crew.give(task) {
+            Ok(()) => (),
+            Err(refused) if refused.is_full => {
+                return Err((503, "too many changes of files wait".into()));
+            }
+            Err(refused) => (refused.task)(),
+        }
+        Ok(Task::Given(job))
+    }
+    /// What came of the work of a thread. The first nothing means that there is no such work, and the
+    /// other one that it is not done.
+    pub fn end_work(&mut self, owner: u64) -> Option<Option<Outcome>> {
+        let Work { task, upload } = *self.work.take()?;
+        let task = match task {
+            Task::Held(work) => self.give_work(work, owner),
+            task => Ok(task),
+        };
+        let done = match &task {
+            Ok(Task::Given(job)) => job.take(owner),
+            _ => None,
+        };
+        let done = match (done, task) {
+            (Some(done), _) => done,
+            (None, Err(refusal)) => Done::new(Err(refusal)),
+            (None, Ok(task)) => {
+                self.work = Some(Box::new(Work { task, upload }));
+                return Some(None);
+            }
+        };
+        if let Some(upload) = upload {
+            self.upload = std::mem::take(&mut lock(&upload));
+        }
+        for (level, text) in done.notes {
+            self.log(level, &text);
+        }
+        Some(Some(match done.end {
+            Ok(End::Empty(status)) => Outcome::Reply(empty(status)),
+            Ok(End::Created) => {
+                self.location = Some(Location::new(encode(&self.path, Escaped::Path)));
+                Outcome::Reply(empty(201))
+            }
+            Err(refusal) => Outcome::Status(refuse(self, refusal)),
+        }))
+    }
 }
 
 /// The answer to a method that dav_methods names, or nothing for others.
@@ -139,37 +347,43 @@ fn put(x: &mut Exchange) -> Result<Outcome> {
         return Ok(x.await_upload());
     }
     let file = public_file(x, &path)?;
-    match store(x, &file) {
-        Ok(true) => Ok(Outcome::Reply(empty(204))),
-        Ok(false) => Ok(created(x, &path)),
-        Err(error) => {
-            let code = match error.kind() {
-                ErrorKind::IsADirectory => 409,
-                _ => 500,
-            };
-            Err(refuse(x, not_created(&file, &error, code)))
-        }
-    }
-}
-/// Have the body of the request in place of a file, at once and as a whole. The answer is whether
-/// there was one.
-fn store(x: &mut Exchange, file: &[u8]) -> io::Result<bool> {
     let settings = x.settings();
-    let new = New {
-        file,
-        mode: settings.dav_access,
-        time: x.request.field("date").and_then(time),
-        has_folders: settings.create_full_put_path,
-    };
-    let own = match x.upload.take_name()? {
+    let (mode, has_folders) = (settings.dav_access, settings.create_full_put_path);
+    let time = x.request.field("date").and_then(time);
+    let upload = Arc::new(Mutex::new(std::mem::take(&mut x.upload)));
+    let lent = Arc::clone(&upload);
+    Ok(begin(x, Some(upload), move |names| {
+        let new = New {
+            file: &file,
+            mode,
+            time,
+            has_folders,
+        };
+        let end = match store(&new, &mut lock(&lent), names) {
+            Ok(true) => Ok(End::Empty(204)),
+            Ok(false) => Ok(End::Created),
+            Err(error) => {
+                let code = match error.kind() {
+                    ErrorKind::IsADirectory => 409,
+                    _ => 500,
+                };
+                Err(not_created(&file, &error, code))
+            }
+        };
+        Done::new(end)
+    }))
+}
+/// Have the body of a request in place of a file, at once and as a whole. The answer is whether
+/// there was one.
+fn store(new: &New, upload: &mut Spool, names: &Names) -> io::Result<bool> {
+    let own = match upload.take_name()? {
         Some((from, name)) => {
             dress(from, new.mode, new.time)?;
             Some(name)
         }
         None => None,
     };
-    let names = x.config.memory.names.clone();
-    new.place(&names, own, |to| x.upload.write_to(to))
+    new.place(names, own, |to| upload.write_to(to))
 }
 /// The time that a field has.
 pub fn time(field: &[u8]) -> Option<SystemTime> {
@@ -231,30 +445,50 @@ fn delete(x: &mut Exchange) -> Result<Outcome> {
         return Err(x.refused(409, &format!("insufficient URI depth:{depth} to DELETE")));
     }
     let file = file(x, &path)?;
-    let _turn = turn(x)?;
-    let found = fs::symlink_metadata(as_path(&file));
-    let found = found.map_err(|error| refuse(x, not_found(&file, &error, 409)))?;
+    let (depth, is_root) = (depth_field(x), is_folder && x.is_root(&path));
+    Ok(begin(x, None, move |names| {
+        let mut notes = Vec::new();
+        let end = remove_by(names, &file, is_folder, is_root, depth, &mut notes);
+        Done {
+            notes,
+            ..Done::new(end.map(|()| End::Empty(204)))
+        }
+    }))
+}
+fn remove_by(
+    names: &Names,
+    file: &[u8],
+    is_folder: bool,
+    is_root: bool,
+    depth: std::result::Result<Depth, String>,
+    notes: &mut Vec<(Level, String)>,
+) -> Weighed<()> {
+    let _turn = names.turn().map_err(no_turn)?;
+    let found = fs::symlink_metadata(as_path(file));
+    let found = found.map_err(|error| not_found(file, &error, 409))?;
     if found.is_dir() && !is_folder {
-        let text = failure("DELETE", &file, &self::is_folder());
-        return Err(x.refused(409, &text));
+        return Err((409, failure("DELETE", file, &self::is_folder())));
     }
-    match (is_folder, depth_field(x)) {
+    let depth = depth.map_err(|text| notes.push((Level::Error, text))).ok();
+    match (is_folder, depth) {
         (_, Some(Depth::All)) | (false, Some(Depth::One)) => (),
-        (true, _) => return Err(x.refused(400, "\"Depth\" header must be infinity")),
-        (false, _) => return Err(x.refused(400, "\"Depth\" header must be 0 or infinity")),
+        (true, _) => return Err((400, "\"Depth\" header must be infinity".into())),
+        (false, _) => return Err((400, "\"Depth\" header must be 0 or infinity".into())),
     }
-    if is_folder && x.is_root(&path) {
-        return Err(is_root(x, &file));
+    if is_root {
+        return Err((403, of_root(file)));
     }
-    remove(as_path(bare(&file))).map_err(|error| {
+    remove(as_path(bare(file))).map_err(|error| {
         let code = match error.kind() {
             ErrorKind::PermissionDenied if !is_folder => 403,
             ErrorKind::NotFound => 404,
             _ => 500,
         };
-        refuse(x, (code, failure("unlink()", bare(&file), &error)))
-    })?;
-    Ok(Outcome::Reply(empty(204)))
+        (code, failure("unlink()", bare(file), &error))
+    })
+}
+fn no_turn(error: io::Error) -> Refusal {
+    (500, format!("fcntl() failed ({})", cause(&error)))
 }
 
 fn make_folder(x: &mut Exchange) -> Result<Outcome> {
@@ -265,18 +499,21 @@ fn make_folder(x: &mut Exchange) -> Result<Outcome> {
     }
     let file = public_file(x, &path)?;
     let mode = folder_mode(x.settings().dav_access);
-    let _turn = turn(x)?;
-    let made = DirBuilder::new().mode(mode).create(as_path(bare(&file)));
-    made.map_err(|error| {
-        let code = match error.kind() {
-            ErrorKind::AlreadyExists => 405,
-            ErrorKind::NotFound | ErrorKind::NotADirectory => 409,
-            ErrorKind::PermissionDenied => 403,
-            _ => 500,
-        };
-        refuse(x, (code, failure("mkdir()", bare(&file), &error)))
-    })?;
-    Ok(created(x, &path))
+    Ok(begin(x, None, move |names| {
+        let made = names.turn().map_err(no_turn).and_then(|_turn| {
+            let made = DirBuilder::new().mode(mode).create(as_path(bare(&file)));
+            made.map_err(|error| {
+                let code = match error.kind() {
+                    ErrorKind::AlreadyExists => 405,
+                    ErrorKind::NotFound | ErrorKind::NotADirectory => 409,
+                    ErrorKind::PermissionDenied => 403,
+                    _ => 500,
+                };
+                (code, failure("mkdir()", bare(&file), &error))
+            })
+        });
+        Done::new(made.map(|()| End::Created))
+    }))
 }
 
 /// COPY and MOVE.
@@ -291,7 +528,8 @@ fn transfer(x: &mut Exchange, moves: bool) -> Result<Outcome> {
         let text = format!("both URI \"{path}\" and \"Destination\" URI \"{to}\" {text}");
         return Err(x.refused(409, &text));
     }
-    let is_bare = match depth_field(x) {
+    let depth = depth_field(x).map_err(|text| x.log(Level::Error, &text));
+    let is_bare = match depth.ok() {
         Some(Depth::All) => false,
         Some(Depth::One) if !moves => true,
         _ if moves => return Err(x.refused(400, "\"Depth\" header must be infinity")),
@@ -317,25 +555,27 @@ fn transfer(x: &mut Exchange, moves: bool) -> Result<Outcome> {
             return Err(is_root(x, &target));
         }
     }
-    let ways = Ways {
-        uris: [&path, &to],
-        files: [&file, &target],
-        from: as_path(bare(&file)),
-        to: as_path(bare(&target)),
-        is_folder,
-        is_bare,
-        moves,
-        verb: if moves { "MOVE" } else { "COPY" },
-        overwrites,
-        names: &x.config.memory.names,
-    };
-    let mut notes = Vec::new();
-    let result = ways.go(&mut notes);
-    for text in notes {
-        x.log(Level::Crit, &text);
-    }
-    result.map_err(|refusal| refuse(x, refusal))?;
-    Ok(Outcome::Reply(empty(if is_folder { 201 } else { 204 })))
+    Ok(begin(x, None, move |names| {
+        let ways = Ways {
+            uris: [&path, &to],
+            files: [&file, &target],
+            from: as_path(bare(&file)),
+            to: as_path(bare(&target)),
+            is_folder,
+            is_bare,
+            moves,
+            verb: if moves { "MOVE" } else { "COPY" },
+            overwrites,
+            names,
+        };
+        let mut notes = Vec::new();
+        let end = ways.go(&mut notes);
+        let notes = notes.into_iter().map(|text| (Level::Crit, text));
+        Done {
+            notes: notes.collect(),
+            ..Done::new(end.map(|()| End::Empty(if is_folder { 201 } else { 204 })))
+        }
+    }))
 }
 /// The path that the client names as the other end. It is one on this server, and in the
 /// location that the request is in: another one can have other rules, or files that another
@@ -391,16 +631,15 @@ enum Depth {
     Children,
     All,
 }
-fn depth_field(x: &Exchange) -> Option<Depth> {
-    Some(match x.request.field("depth") {
+/// The error is what there is to say of a field that is none.
+fn depth_field(x: &Exchange) -> std::result::Result<Depth, String> {
+    Ok(match x.request.field("depth") {
         None | Some(b"infinity") => Depth::All,
         Some(b"0") => Depth::One,
         Some(b"1") => Depth::Children,
         Some(word) => {
             let word = shown(word);
-            let text = format!("client sent invalid \"Depth\" header: \"{word}\"");
-            x.log(Level::Error, &text);
-            return None;
+            return Err(format!("client sent invalid \"Depth\" header: \"{word}\""));
         }
     })
 }
@@ -451,19 +690,15 @@ fn empty(status: u16) -> Reply {
         ..Reply::default()
     }
 }
-fn created(x: &mut Exchange, path: &[u8]) -> Outcome {
-    x.location = Some(Location::new(encode(path, Escaped::Path)));
-    Outcome::Reply(empty(201))
-}
 fn is_folder() -> io::Error {
     io::Error::from_raw_os_error(21)
 }
 fn is_root(x: &Exchange, file: &[u8]) -> u16 {
+    x.refused(403, &of_root(file))
+}
+fn of_root(file: &[u8]) -> String {
     let file = shown(file);
-    x.refused(
-        403,
-        &format!("\"{file}\" is what root or alias names, and stays"),
-    )
+    format!("\"{file}\" is what root or alias names, and stays")
 }
 /// What to say of a file that is not there. A path through something that is no folder has a code of
 /// its own.
@@ -744,6 +979,47 @@ fn mark(found: &fs::Metadata, leads_to: Option<PathBuf>) -> Mark {
     (number, times, leads_to.map(PathBuf::into_os_string))
 }
 
+/// Whether a file was written so short a time ago that another change can have the same time. Some
+/// file systems count in steps of two seconds, and many in ticks of a few milliseconds.
+fn is_fresh(found: &fs::Metadata) -> bool {
+    const STEP: Duration = Duration::from_secs(2);
+    let time = [found.modified(), changed(found)];
+    let now = SystemTime::now();
+    let ages = time
+        .into_iter()
+        .flatten()
+        .map(|time| now.duration_since(time));
+    // One in the future can be from any time.
+    ages.into_iter()
+        .any(|age| age.map_or(true, |age| age <= STEP))
+}
+fn changed(found: &fs::Metadata) -> io::Result<SystemTime> {
+    let (seconds, rest) = (found.ctime(), found.ctime_nsec());
+    let time = u64::try_from(seconds).ok().zip(u32::try_from(rest).ok());
+    let time = time.map(|(seconds, rest)| Duration::new(seconds, rest));
+    let time = time.and_then(|time| SystemTime::UNIX_EPOCH.checked_add(time));
+    time.ok_or_else(|| ErrorKind::InvalidData.into())
+}
+/// Whether two files have the same bytes.
+fn is_equal(one: &Path, other: &Path) -> io::Result<bool> {
+    const PART: usize = 1 << 16;
+    let files = [File::open(one)?, File::open(other)?];
+    let [size, same] = [files[0].metadata()?.len(), files[1].metadata()?.len()];
+    let mut parts = [vec![0; PART], vec![0; PART]];
+    let mut at = 0;
+    while at < size && size == same {
+        let count = usize::try_from(size - at).unwrap_or(PART).min(PART);
+        for (file, part) in files.iter().zip(&mut parts) {
+            file.read_exact_at(&mut part[..count], at)?;
+        }
+        if parts[0][..count] != parts[1][..count] {
+            return Ok(false);
+        }
+        at += count as u64;
+    }
+    Ok(size == same)
+}
+
 /// A copy of files and folders, by a name that goes away with it. A copy for a move has links as
 /// they are, and any other one has what they lead to.
 struct Tree<'a> {
@@ -757,6 +1033,9 @@ struct Tree<'a> {
     skipped: Vec<String>,
     /// What was copied by its path, and the path of its copy, and what that is.
     copied: HashMap<PathBuf, (Mark, PathBuf, Id)>,
+    /// The files among them that were written so short a time before that their times do not show
+    /// whether they were written again.
+    fresh: Vec<PathBuf>,
 }
 impl<'a> Tree<'a> {
     fn new(ways: &'a Ways) -> io::Result<Self> {
@@ -769,6 +1048,7 @@ impl<'a> Tree<'a> {
             around: Vec::new(),
             skipped: Vec::new(),
             copied: HashMap::new(),
+            fresh: Vec::new(),
         };
         let new = unused(to.as_os_str().as_bytes());
         tree.copy(&from, as_path(&new))?;
@@ -822,6 +1102,12 @@ impl<'a> Tree<'a> {
                 }
             }
         }
+        for path in &self.fresh {
+            let copy = self.copied.get(path).map(|known| &known.1);
+            if !copy.is_some_and(|copy| is_equal(path, copy).unwrap_or(false)) {
+                return Ok(false);
+            }
+        }
         Ok(count == self.copied.len())
     }
     /// Copy to a name that nothing has.
@@ -852,6 +1138,9 @@ impl<'a> Tree<'a> {
         let mut options = OpenOptions::new();
         let new = options.write(true).create_new(true).mode(0o600).open(to)?;
         self.note(from, to, mark(&found, None), id_of(&new.metadata()?));
+        if is_fresh(&found) {
+            self.fresh.push(from.into());
+        }
         io::copy(&mut &file, &mut &new)?;
         dress(&new, found.mode(), found.modified().ok())
     }

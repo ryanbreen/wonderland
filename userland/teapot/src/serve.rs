@@ -6,7 +6,8 @@ use crate::{
     caching::Kept,
     client,
     conf::*,
-    content, dav,
+    content,
+    dav::{self, Work},
     inner::Beside,
     limits::{Hold, Verdict},
     listen::Address,
@@ -39,7 +40,7 @@ use std::{
     net::SocketAddr,
     path::Path,
     rc::Rc,
-    sync::Arc,
+    sync::{atomic::AtomicBool, Arc},
     time::{Duration, Instant},
 };
 
@@ -76,6 +77,8 @@ pub struct Link {
     /// What its events have, and the threads that read files for it.
     pub token: Cell<u64>,
     pub crews: Rc<Crews>,
+    /// Whether one of its requests has a change of files that waits for a thread.
+    pub has_change: Arc<AtomicBool>,
     /// Whether debug_connection names the client.
     pub is_debugged: bool,
 }
@@ -313,6 +316,8 @@ pub struct Exchange {
     pub whole: Option<Box<Whole>>,
     /// Whether another answer was made of one that had to wait, or the code of the error.
     pub made: Option<Result<(), u16>>,
+    /// What a thread does to the files that the request is about.
+    pub work: Option<Box<Work>>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
@@ -421,6 +426,7 @@ impl Exchange {
             attempts: Vec::new(),
             slice: None,
             whole: None,
+            work: None,
             made: None,
             kept: None,
             known: [None, None],
@@ -478,12 +484,23 @@ impl Exchange {
             let (files, number) = (&self.config.logs, Some(self.link.number));
             return report(files, &self.clock, logs, level, number, &line);
         }
+        report(
+            &self.config.logs,
+            &self.clock,
+            logs,
+            level,
+            Some(self.link.number),
+            &(text.to_owned() + &self.tail()),
+        );
+    }
+    /// What a message has behind its text: which request it is about.
+    pub fn tail(&self) -> String {
         let server = match self.talk {
             Some(_) => self.link.address.to_string(),
             None => shown(self.server_name()),
         };
         let kind = self.talk.as_ref().map_or("", |talk| talk.kind());
-        let mut line = format!("{text}, {kind}client: {}, server: {server}", self.client());
+        let mut line = format!(", {kind}client: {}, server: {server}", self.client());
         for (name, value) in [
             (
                 "request",
@@ -504,14 +521,7 @@ impl Exchange {
         if self.talk.as_ref().is_some_and(|talk| talk.is_proxying) {
             line += &self.moved();
         }
-        report(
-            &self.config.logs,
-            &self.clock,
-            logs,
-            level,
-            Some(self.link.number),
-            &line,
-        );
+        line
     }
 
     /// The answer to a request whose head holds, or how long the request has to wait for it.
@@ -553,8 +563,14 @@ impl Exchange {
     }
     /// Whether a part of the body is gone, or all of it, or is not to have an effect.
     pub fn has_lost_body(&self) -> bool {
+        // No server gets a head that speaks of another number of bytes than follow it.
+        let size = self.upload.size();
+        let is_other = matches!(self.request.body, Length::Bytes(length) if length != size);
         // An error page can come ahead of the look at the size.
-        self.is_lost || self.is_spent || !self.is_weighed && self.is_too_large()
+        self.is_lost
+            || self.is_spent
+            || self.is_uploaded && is_other
+            || !self.is_weighed && self.is_too_large()
     }
     /// See to it that another server can get the body from its beginning, or goes without one. The
     /// error is a code: a request that lost its body, in whatever way, goes to a server only with

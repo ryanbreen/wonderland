@@ -181,15 +181,7 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
 
 /// The signals that can be blocked, held off through a commit and its audit.
 fn deferred() -> Result<bu_sys::SignalSet> {
-    let mut blocked = bu_sys::SignalSet::default();
-    for n in 1..=bu_sys::signal::LAST_NAMED {
-        if let Some(s) = bu_sys::Signal::from_number(n) {
-            if !matches!(s, bu_sys::Signal::KILL | bu_sys::Signal::STOP) {
-                blocked.insert(s)
-            }
-        }
-    }
-    Ok(blocked.block().map_err(ioerr)?)
+    Ok(bu_sys::rights::all_signals().block().map_err(ioerr)?)
 }
 
 /// useradd, chage, and the others that share `edit` and `run`.
@@ -295,6 +287,7 @@ pub fn main(tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> 
 }
 /// The same for one that follows rules.
 pub fn main_under(rules: Rules, tool: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
     let argv: Vec<_> = argv.skip(1).collect();
     let diag = bu_diag::Diagnostics(tool);

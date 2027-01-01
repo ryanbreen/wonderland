@@ -36,11 +36,11 @@ impl Storage for Disk {
     fn read(&self, pos: u64, buf: &mut [u8]) -> Result<usize> {
         let pos = pos as usize;
         let bytes = self.bytes.borrow();
-        let end = (pos + buf.len()).min(bytes.len());
+        let end = (pos + buf.len()).min(bytes.len()).max(pos);
         if pos < self.broken.end && end > self.broken.start {
             return Err(io::Error::other("broken"));
         }
-        buf[..end - pos].copy_from_slice(&bytes[pos..end]);
+        buf[..end - pos].copy_from_slice(bytes.get(pos..end).unwrap_or_default());
         Ok(end - pos)
     }
     fn write(&mut self, pos: u64, new: &[u8]) -> Result<()> {
@@ -514,6 +514,87 @@ fn an_old_backup_does_not_replace_a_boot_sector_that_fits() {
     let bytes = Rc::new(RefCell::new(bytes));
     let (_, said) = answer(&[], &bytes, "2\n1\n");
     assert!(bytes.borrow()[..SECTOR] == old[..SECTOR], "{said}");
+}
+
+#[test]
+fn a_boot_sector_that_cannot_be_right_comes_back_from_its_backup() {
+    let mut build = Builder::wide(1);
+    let start = build.chain(2);
+    build.entry(0, 0, "A       TXT", 0x20, start, 2 * SECTOR);
+    build.0[510..512].copy_from_slice(&[0x55, 0xaa]);
+    build.0.copy_within(0..SECTOR, 2 * SECTOR);
+    let good = build.0;
+    // The size of a sector, of a cluster, and of the volume, the reserved sectors, the number
+    // of tables, the entries of a root directory, and two sizes of a table.
+    for (at, value) in [
+        (12, 0),
+        (11, 7),
+        (13, 3),
+        (19, 65000),
+        (14, 0),
+        (16, 9),
+        (17, 5),
+    ]
+    .into_iter()
+    .chain([(36, 0), (22, 1)])
+    {
+        let mut bad = good.clone();
+        bad[at] = value as u8;
+        if at == 19 {
+            bad[at + 1] = (value >> 8) as u8;
+        }
+        if value == 7 {
+            bad[at + 1] = 7;
+        }
+        let bytes = Rc::new(RefCell::new(bad.clone()));
+        let (_, said) = run(&["-a"], &bytes, 0..0);
+        assert!(said.contains("Not automatically"), "{at}: {said}");
+        assert!(bytes.borrow()[..SECTOR] == bad[..SECTOR], "{said}");
+        let (status, said) = answer(&[], &bytes, "1\n1\n1\n1\n");
+        assert_eq!(status.unwrap(), 1, "{at}: {said}");
+        assert!(bytes.borrow()[..SECTOR] == good[..SECTOR], "{at}: {said}");
+        let (status, said) = run(&["-n"], &bytes, 0..0);
+        assert_eq!(status.unwrap(), 0, "{at}: {said}");
+    }
+    // Another disk, with such a backup from before.
+    let mut other = good.clone();
+    other[11..36].fill(0);
+    other[3 * SECTOR..DATA].fill(0);
+    let (status, said) = answer(&[], &Rc::new(RefCell::new(other)), "1\n1\n");
+    assert!(status.is_err() && !said.contains("backup"), "{said}");
+}
+
+/// An older volume left its backup behind, and the damaged boot sector names that one.
+#[test]
+fn of_two_backups_the_one_that_fits_the_files_comes_first() {
+    let mut build = Builder::wide(1);
+    let start = build.chain(3);
+    build.entry(0, 0, "A       TXT", 0x20, start, 3 * SECTOR);
+    build.0[510..512].copy_from_slice(&[0x55, 0xaa]);
+    build.0[48..50].fill(0);
+    build.0[66] = 0x29;
+    build.0[71..82].copy_from_slice(b"NEW        ");
+    build.0.copy_within(0..SECTOR, 2 * SECTOR);
+    let good = build.0[..SECTOR].to_vec();
+    // It had larger clusters.
+    build.0.copy_within(0..SECTOR, SECTOR);
+    (build.0[SECTOR + 13], build.0[SECTOR + 50]) = (2, 1);
+    build.0[SECTOR + 71..SECTOR + 82].copy_from_slice(b"OLD        ");
+    (build.0[12], build.0[50]) = (0, 1);
+    let bytes = Rc::new(RefCell::new(build.0.clone()));
+    let (_, said) = run(&["-a"], &bytes, 0..0);
+    assert!(said.contains("Not automatically"), "{said}");
+    assert!(*bytes.borrow() == build.0);
+    let (_, said) = answer(&[], &bytes, "1\n1\n1\n1\n1\n");
+    assert!(bytes.borrow()[..44] == good[..44], "{said}");
+    let size = build.0.len();
+    for line in [
+        format!("sector 2: a volume of {size} bytes with the label \"NEW\". The FATs and the root directory fit"),
+        format!("sector 1: a volume of {size} bytes with the label \"OLD\". The FATs and the root directory do not"),
+        "1) Copy the one in sector 2 to the original".into(),
+    ] {
+        assert!(said.contains(&line), "{said}");
+    }
 }
 
 #[test]

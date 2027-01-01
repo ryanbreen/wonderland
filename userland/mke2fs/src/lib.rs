@@ -5,7 +5,6 @@ use bu_opt::{Arg, Parsed, Spec};
 use bu_uuid::Uuid;
 use std::{
     ffi::{OsStr, OsString},
-    fs::File,
     io::{self, Error, ErrorKind, IsTerminal, Result, Write},
     os::{
         fd::AsFd,
@@ -16,6 +15,7 @@ use std::{
 };
 
 mod conf;
+mod damaged;
 mod extended;
 mod settings;
 use conf::Conf;
@@ -28,7 +28,8 @@ An image that does not exist is made when SIZE is given.
   -T LIST     Usage: small, floppy, news, largefile, and others of that file
   -b BYTES    Use blocks of this size, or of at least this size after a minus
   -C BYTES    Use clusters of this size, with -O bigalloc
-  -c          Read every block first, and stop when one is bad
+  -c          Read every block first, and set bad ones aside; -cc writes as well
+  -D          Accepted for direct transfers, which change nothing here
   -d DIR      Copy the files in DIR to the new filesystem
   -E LIST     Set extended options, such as stride=16 or nodiscard
   -e ACTION   On an error, continue, remount-ro, or panic
@@ -40,6 +41,7 @@ An image that does not exist is made when SIZE is given.
   -J LIST     Add a journal: size=N MiB, location=N, or device=NAME
   -j          Add a journal
   -L LABEL    Store up to 16 bytes of the volume name
+  -l FILE     Set the blocks aside that FILE lists as bad
   -M DIR      Record DIR as the last mount point
   -m PERCENT  Reserve this share of blocks (default 5)
   -N COUNT    Request this many inodes, rounded up by group
@@ -47,6 +49,7 @@ An image that does not exist is made when SIZE is given.
   -O LIST     Add features, or remove them after a caret
   -o SYSTEM   Record linux, hurd, freebsd, or lites as the creator
   -q          Suppress progress output
+  -S          Write superblocks and group descriptors alone
   -U UUID     Use this UUID, or random, time, or clear
   -v          Show more of the layout
   -z FILE     Keep what is overwritten in FILE, for e2undo
@@ -188,27 +191,6 @@ fn proceed(out: &mut impl Write, conf: &Conf) -> Result<()> {
     Err(stopped())
 }
 
-/// Read every block, as -c asks. The bad block list of the reference is not
-/// made: a device with a bad block is refused.
-fn scan(file: &File, bytes: std::ops::Range<usize>) -> Result<()> {
-    use std::os::unix::fs::FileExt;
-    let mut buffer = vec![0; 1 << 20];
-    let mut at = bytes.start;
-    while at < bytes.end {
-        let n = buffer.len().min(bytes.end - at);
-        file.read_exact_at(&mut buffer[..n], at as u64)
-            .map_err(|e| {
-                let reason = bu_diag::file_error(&e);
-                Error::other(format!(
-                    "bad block between bytes {at} and {}: {reason}",
-                    at + n
-                ))
-            })?;
-        at += n;
-    }
-    Ok(())
-}
-
 /// The device or the image, and how large it is to be.
 struct Target<'a> {
     path: &'a OsStr,
@@ -317,7 +299,7 @@ fn run<'a>(
     }
     settings.choose(target.path, conf, bytes, out, force)?;
     let sector = bu_probe::sector(&file)? as usize;
-    let format = settings.format((target.asked, there), sector, quiet, out, force)?;
+    let mut format = settings.format((target.asked, there), sector, quiet, out, force)?;
     let looked = start;
     let start = settings.offset();
     // The type can have an offset of its own.
@@ -326,13 +308,18 @@ fn run<'a>(
     }
     // Work the layout out first, so that a bad one changes nothing.
     let discard = settings.discard()?;
-    let mut plan = format.clone().plan().map_err(|e| match e.kind() {
-        ErrorKind::StorageFull => {
-            let device = target.path.to_string_lossy();
-            plain(format!("{device}: {e} while setting up superblock"))
-        }
-        _ => e,
-    })?;
+    let lay_out = |format: &Format<'a>| {
+        format.clone().plan().map_err(|e| match e.kind() {
+            ErrorKind::StorageFull => {
+                let device = target.path.to_string_lossy();
+                plain(format!("{device}: {e} while setting up superblock"))
+            }
+            _ => e,
+        })
+    };
+    let listed = settings.damaged.map(damaged::listed).transpose()?;
+    let mut bad = listed.unwrap_or_default();
+    let mut plan = lay_out(&format)?;
     let stats = plan.stats();
     // A journal that another filesystem uses stays with that. The one that this takes the
     // place of is none.
@@ -353,6 +340,19 @@ fn run<'a>(
     if stats.small {
         writeln!(bu_sys::messages(), "\nFilesystem too small for a journal")?;
     }
+    // Files go elsewhere when a block is set aside.
+    let again = |format: &Format<'a>| {
+        let mut plan = lay_out(format)?;
+        if let Some(source) = &source {
+            plan.fill(source)?;
+        }
+        Ok::<_, Error>(plan)
+    };
+    if !bad.is_empty() && !plan.is_journal() {
+        bad = damaged::usable(bad, &plan)?;
+        format.damaged.clone_from(&bad);
+        plan = again(&format)?;
+    }
     if dry {
         describe(out, &stats, &format, verbose)?;
         return Ok(());
@@ -362,29 +362,49 @@ fn run<'a>(
     let end = start
         .checked_add(whole)
         .ok_or_else(|| Error::other(format!("the offset {start} is past the end of the device")))?;
-    // A bad block stops this while the old contents are still there.
-    if has("c") {
-        if !quiet {
-            write!(
-                bu_sys::messages(),
-                "Checking for bad blocks (read-only test): "
-            )?;
-        }
-        let scanned = scan(&file, start..end.min(there));
-        if !quiet {
-            let result = if scanned.is_ok() { "done" } else { "failed" };
-            writeln!(bu_sys::messages(), "{result}{:49}", "")?;
-        }
-        scanned?;
-    }
-    // The question and the scan take time, in which the image can be mounted.
-    if let Some(how) = bu_probe::image_in_use(&file)? {
-        return Err(plain(format!(
+    // The question and the scan take time, in which the image can be mounted. A device is claimed
+    // since it was opened.
+    let is_free = || match bu_probe::image_in_use(&file)? {
+        None => Ok(()),
+        Some(how) => Err(plain(format!(
             "{} {}; will not make a filesystem here!",
             target.path.to_string_lossy(),
             how.text()
-        )));
+        ))),
+    };
+    // Blocks that are damaged change the layout, which is known before anything is discarded.
+    if settings.scans > 0 {
+        let writes = settings.scans > 1;
+        if writes && (settings.undo.is_some() || settings.undo_folder()?.1) {
+            return Err(Error::other(
+                "-cc writes over what an undo file is to keep; use -c with it",
+            ));
+        }
+        let blocks = end.min(there).saturating_sub(start) / format.size;
+        let first: Option<&dyn Fn() -> Result<()>> = if writes { Some(&is_free) } else { None };
+        let found = damaged::sought(&file, start, (format.size, blocks), first, quiet)?;
+        if !found.is_empty() && plan.is_journal() {
+            return Err(Error::other("a journal device cannot have bad blocks"));
+        }
+        if !found.is_empty() {
+            bad.extend(found);
+            format.damaged = damaged::usable(bad, &plan)?;
+            let new = again(&format)?;
+            if format.only {
+                damaged::stay(&plan, &new)?;
+            }
+            plan = new;
+        }
     }
+    for at in plan.damaged_copies() {
+        writeln!(
+            bu_sys::messages(),
+            "Warning: the backup superblock/group descriptors at block {at} contain\n\tbad \
+             blocks.\n"
+        )?;
+    }
+    let stats = plan.stats();
+    is_free()?;
     if end > there {
         // If the image cannot grow, the undo file of the time before stays.
         file.set_len(end as u64)?;
@@ -400,7 +420,7 @@ fn run<'a>(
         Medium::Used
     };
     // What a log keeps is gone when it is discarded first.
-    if discard && !target.fresh && log.is_none() {
+    if discard && !target.fresh && !format.only && log.is_none() {
         let erased = bu_ext2::erase(&file, start, whole)?;
         if !quiet {
             let result = match &erased {
@@ -439,6 +459,18 @@ fn run<'a>(
         } else {
             progress(out, tables, stats.groups, &done)?;
         }
+    }
+    if format.only {
+        let device = target.path.to_string_lossy();
+        writeln!(
+            bu_sys::messages(),
+            "{device} may be further corrupted by superblock rewrite"
+        )?;
+        if !quiet && stats.journal > 0 {
+            writeln!(out, "Skipping journal creation in super-only mode")?;
+        }
+    } else if !quiet && !plan.is_journal() {
+        let done = format!("done{:28}", "");
         progress(out, "Writing inode tables", stats.groups, &done)?;
         if stats.journal > 0 {
             writeln!(out, "Creating journal ({} blocks): done", stats.journal)?;
@@ -624,6 +656,14 @@ fn what_cannot_be_is_refused_before_it_is_written() {
     std::fs::write(&other, vec![7; 2 << 20]).unwrap();
     make(&["-O", "bigalloc,extent", "-C", "512M", &other]);
     assert!(std::fs::read(&other).unwrap().iter().all(|&b| b == 7));
+    // What is to be rescued is not written over by a test, and the size of a short image is no fault.
+    make(&["-S", "-cc", &other]);
+    assert!(std::fs::read(&other).unwrap().iter().all(|&b| b == 7));
+    let short = place("short");
+    std::fs::write(&short, [7; 4096]).unwrap();
+    make(&["-c", "-E", "offset=1048576", &short, "2M"]);
+    let made = std::fs::read(&short).unwrap();
+    assert_eq!(made[(1 << 20) + 1024 + 56..][..2], [0x53, 0xef]);
     // Another device can have it.
     make(&["-J", &device, &other]);
     let made = std::fs::read(&other).unwrap();

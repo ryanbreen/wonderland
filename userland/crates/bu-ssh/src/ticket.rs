@@ -17,13 +17,41 @@ use std::{net::IpAddr, sync::Arc};
 /// exchange that it is without a ticket. The end of the second one is the MD5 digest of the
 /// mechanism in base64.
 const NAMES: [[&str; 3]; 7] = [
-    ["gss-gex-sha1-", "gss-gex-sha1-toWM5Slw5Ew8Mqkay+al2g==", "diffie-hellman-group-exchange-sha1"],
-    ["gss-group1-sha1-", "gss-group1-sha1-toWM5Slw5Ew8Mqkay+al2g==", "diffie-hellman-group1-sha1"],
-    ["gss-group14-sha1-", "gss-group14-sha1-toWM5Slw5Ew8Mqkay+al2g==", "diffie-hellman-group14-sha1"],
-    ["gss-group14-sha256-", "gss-group14-sha256-toWM5Slw5Ew8Mqkay+al2g==", "diffie-hellman-group14-sha256"],
-    ["gss-group16-sha512-", "gss-group16-sha512-toWM5Slw5Ew8Mqkay+al2g==", "diffie-hellman-group16-sha512"],
-    ["gss-nistp256-sha256-", "gss-nistp256-sha256-toWM5Slw5Ew8Mqkay+al2g==", "ecdh-sha2-nistp256"],
-    ["gss-curve25519-sha256-", "gss-curve25519-sha256-toWM5Slw5Ew8Mqkay+al2g==", "curve25519-sha256"],
+    [
+        "gss-gex-sha1-",
+        "gss-gex-sha1-toWM5Slw5Ew8Mqkay+al2g==",
+        "diffie-hellman-group-exchange-sha1",
+    ],
+    [
+        "gss-group1-sha1-",
+        "gss-group1-sha1-toWM5Slw5Ew8Mqkay+al2g==",
+        "diffie-hellman-group1-sha1",
+    ],
+    [
+        "gss-group14-sha1-",
+        "gss-group14-sha1-toWM5Slw5Ew8Mqkay+al2g==",
+        "diffie-hellman-group14-sha1",
+    ],
+    [
+        "gss-group14-sha256-",
+        "gss-group14-sha256-toWM5Slw5Ew8Mqkay+al2g==",
+        "diffie-hellman-group14-sha256",
+    ],
+    [
+        "gss-group16-sha512-",
+        "gss-group16-sha512-toWM5Slw5Ew8Mqkay+al2g==",
+        "diffie-hellman-group16-sha512",
+    ],
+    [
+        "gss-nistp256-sha256-",
+        "gss-nistp256-sha256-toWM5Slw5Ew8Mqkay+al2g==",
+        "ecdh-sha2-nistp256",
+    ],
+    [
+        "gss-curve25519-sha256-",
+        "gss-curve25519-sha256-toWM5Slw5Ew8Mqkay+al2g==",
+        "curve25519-sha256",
+    ],
 ];
 /// What the settings call them, as `ssh -Q kex-gss` lists it.
 pub fn known() -> impl Iterator<Item = &'static str> {
@@ -34,7 +62,9 @@ pub fn known() -> impl Iterator<Item = &'static str> {
 pub fn exchanges(list: &[u8]) -> std::result::Result<Vec<&'static str>, &[u8]> {
     let mut out = Vec::new();
     for name in list.split(|b| *b == b',') {
-        let own = NAMES.iter().find(|[short, whole, _]| [short, whole].iter().any(|own| own.as_bytes() == name));
+        let own = NAMES
+            .iter()
+            .find(|[short, whole, _]| [short, whole].iter().any(|own| own.as_bytes() == name));
         let [_, whole, _] = own.ok_or(name)?;
         if !out.contains(whole) {
             out.push(*whole);
@@ -218,12 +248,19 @@ fn string(bytes: &[u8]) -> Vec<u8> {
 }
 /// Take the token of a client, who has to want a proof of this side, and to sign. An error has its
 /// text, and a token that says the same.
-fn judged(host: &Host, token: &[u8], from: Option<IpAddr>) -> std::result::Result<(Guest, Vec<u8>), (String, Vec<u8>)> {
+fn judged(
+    host: &Host,
+    token: &[u8],
+    from: Option<IpAddr>,
+) -> std::result::Result<(Guest, Vec<u8>), (String, Vec<u8>)> {
     let said = |denied: Denied| (denied.to_string(), denied.token);
     let (guest, proof) = host.accept(token, from).map_err(said)?;
     match guest.whole && !proof.is_empty() {
         true => Ok((guest, proof)),
-        false => Err(("A client has to ask for a proof, and to sign".into(), Vec::new())),
+        false => Err((
+            "A client has to ask for a proof, and to sign".into(),
+            Vec::new(),
+        )),
     }
 }
 
@@ -280,7 +317,8 @@ impl<S: Stream> Login<S> {
                     }
                     proven = true;
                     let signature = context.vouch(&told);
-                    self.line.send(&[&[SIGNED], &string(&signature)[..]].concat())?;
+                    self.line
+                        .send(&[&[SIGNED], &string(&signature)[..]].concat())?;
                 }
                 TROUBLE => trouble(fields)?,
                 // The error in it is that of the message before.

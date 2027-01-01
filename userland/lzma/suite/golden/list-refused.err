@@ -1,0 +1,2 @@
+{prog}: --list works only on .xz files (--format=xz or --format=auto)
+{prog}: Try 'lzmainfo' with .lzma files.

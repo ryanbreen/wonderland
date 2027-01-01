@@ -9,6 +9,7 @@ use bu_quic::{Connection, Read as Part};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
+    time::{Duration, Instant},
 };
 
 /// The name of HTTP/0.9 over QUIC, by which implementations test each other.
@@ -37,6 +38,8 @@ pub struct Server {
     pub connection: Connection,
     /// Those of the fields can change until `begin`.
     pub limits: Limits,
+    /// How long the rest of a body may come in that nobody wants, once its answer is out.
+    pub lingers: Duration,
     /// What goes beside the requests, once the handshake is over. HTTP/0.9 has nothing there.
     control: Option<Control>,
     is_plain: bool,
@@ -45,8 +48,8 @@ pub struct Server {
     ahead: BTreeMap<u32, Priority>,
     /// Those that can go on without news from the client.
     hungry: BTreeSet<u32>,
-    /// Streams with a whole answer, on which the client still sends its request.
-    unread: Vec<u64>,
+    /// Streams with a whole answer, on which the client still sends its request, and until when it may.
+    unread: Vec<(u64, Option<Instant>)>,
     /// How many requests may still come, and how many streams that are over still count.
     left: usize,
     unsent: usize,
@@ -63,6 +66,7 @@ impl Server {
         Self {
             connection,
             limits,
+            lingers: Duration::ZERO,
             control: None,
             is_plain: false,
             streams: BTreeMap::new(),
@@ -119,7 +123,7 @@ impl Server {
     pub fn is_settled(&self) -> bool {
         let own = self.control.as_ref();
         let knows = own.is_none_or(|control| self.connection.flushed(control.own));
-        knows && self.connection.is_settled()
+        knows && self.unread.is_empty() && self.connection.is_settled()
     }
 
     /// Take what the connection has. After a failure the client knows why, and nothing else
@@ -130,14 +134,22 @@ impl Server {
         }
         let result = self.look(events);
         // The client need not send the rest of a body that nobody wants (section 4.1). A client
-        // that hears this before it has the answer can take it for a failure.
-        let connection = &mut self.connection;
-        self.unread.retain(|id| {
-            let has_answer = connection.flushed(*id);
-            if has_answer {
+        // that hears this before it has the answer can take it for a failure, and a browser can wait
+        // for ever to send the rest, and show no answer. So the rest may come for a while.
+        let (connection, lingers) = (&mut self.connection, self.lingers);
+        self.unread.retain_mut(|(id, until)| {
+            if !connection.flushed(*id) {
+                return true;
+            }
+            if connection.discard(*id) {
+                return false;
+            }
+            let now = Instant::now();
+            let may_come = *until.get_or_insert(now + lingers) > now;
+            if !may_come {
                 connection.stop_stream(*id, code::NO_ERROR);
             }
-            !has_answer
+            may_come
         });
         if let Some(control) = &mut self.control {
             control.answer(&mut self.connection);
@@ -433,7 +445,7 @@ impl Server {
     fn end(&mut self, id: u32) {
         self.connection.finish(id.into());
         if self.streams.remove(&id).is_some_and(|own| !own.has_ended) {
-            self.unread.push(id.into());
+            self.unread.push((id.into(), None));
         }
     }
     /// Send the fields of an answer, or those behind its body. The result is how many bytes

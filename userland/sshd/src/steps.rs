@@ -146,12 +146,17 @@ impl Steps {
     }
     /// The next steps, as a client reads them. A client tries `none` by itself.
     pub fn offers(&self) -> String {
-        let all = Method::ALL[1..].iter().filter(|method| self.takes(**method));
-        all.map(|method| method.name()).collect::<Vec<_>>().join(",")
+        let all = Method::ALL[1..]
+            .iter()
+            .filter(|method| self.takes(**method));
+        all.map(|method| method.name())
+            .collect::<Vec<_>>()
+            .join(",")
     }
     /// No password counts any more, nor an answer. What is left are the lists without either.
     pub fn end_passwords(&mut self) {
-        let is_other = |(method, _): &Step| !matches!(method, Method::Password | Method::Interactive);
+        let is_other =
+            |(method, _): &Step| !matches!(method, Method::Password | Method::Interactive);
         self.lists.retain(|list| list.iter().all(is_other));
     }
     /// A step is done. The answer is whether it was the last one of a list.
@@ -213,7 +218,11 @@ mod tests {
             assert!(steps.takes(Interactive) && steps.has(Interactive) == fits);
         }
         // PasswordAuthentication no is enough to keep passwords out, but where PAM asks.
-        for (pam, asks) in [("", false), ("UsePAM no", false), ("UsePAM yes\nUsePAM no", true)] {
+        for (pam, asks) in [
+            ("", false),
+            ("UsePAM no", false),
+            ("UsePAM yes\nUsePAM no", true),
+        ] {
             let settings = settings(&[], &format!("PasswordAuthentication no\n{pam}"));
             let steps = Steps::new(&settings.config, &Connection::default());
             assert_eq!(steps.offers(), "publickey,keyboard-interactive");

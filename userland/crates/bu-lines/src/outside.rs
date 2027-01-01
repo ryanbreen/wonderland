@@ -111,7 +111,8 @@ impl Editor {
         }
         match now {
             Disk::Missing => {
-                self.known.disk = Some(now);
+                // Without a file there is no mode that could be another one.
+                (self.known.disk, self.known.mode) = (Some(now), None);
                 return Some(Change::Gone);
             }
             Disk::File(..) if before == Disk::Missing && self.known.disk.is_none() => {

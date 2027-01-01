@@ -13,6 +13,7 @@ use crate::{
 use bu_sys::{
     events::{self, Event, Interest, Poller},
     socket::{self, Kind, Setting},
+    terminal::poll_inputs,
     Common,
 };
 use bu_tls::Identity;
@@ -470,6 +471,14 @@ impl Socket {
     pub fn has_input(&self) -> bool {
         let is_held = self.safe.as_ref().is_some_and(|safe| safe.has_input());
         is_held || self.raw.place(|place| place.has_input)
+    }
+    /// The same as `is_quiet`, by what the socket has now. The events of this turn can be older than
+    /// that, and what comes behind an answer would be the answer to the next request.
+    fn is_free(&mut self) -> bool {
+        let ready = poll_inputs(&[self.raw.stream.fd()], 0);
+        let has_input = !ready.is_ok_and(|ready| ready == [false]);
+        self.raw.place(|place| place.has_input = has_input);
+        self.is_quiet()
     }
     /// Whether the server said nothing since its last answer. What TLS says for itself, such as a
     /// ticket, does not count.
@@ -967,13 +976,14 @@ impl Group {
             let place = kept.iter().rposition(fits)?;
             let mut own = kept.remove(place)?;
             // Something to read is the end, or an answer that nobody asked for.
-            if own.socket.is_quiet() {
+            if own.socket.is_free() {
                 own.socket.give(Some(owner));
                 return Some((own.socket, own.use_));
             }
         }
     }
-    /// Keep a connection for another request, if this one may be.
+    /// Keep a connection for another request, if this one may be. The last read left nothing there, and
+    /// what comes from now on is found before anybody gets the connection.
     pub fn keep(&self, number: usize, mut socket: Socket, use_: Use) {
         let Some(keep) = &self.keep else {
             return;

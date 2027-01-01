@@ -2,12 +2,15 @@
 //! transport, which come and go without waiting once a user is logged in.
 use super::{
     bound::OFFER,
-    certificate, hard,
+    certificate,
+    channel::GLOBAL,
+    groups::Groups,
+    hard,
     host::{self, Kind, Proof},
     kex,
     transport::{
         number::{GROUP, GROUP_INIT, GROUP_REQUEST, KEX_INIT},
-        Agreed, Made, Offer, Own, Transport, SIGNATURES,
+        Agreed, Made, Offer, Own, Transport, PINGS, SIGNATURES,
     },
     wire::{Fields, Put},
     Agent, Error, Key, Link, Result, Stream,
@@ -18,7 +21,7 @@ use std::{
     net::IpAddr,
     os::unix::net::UnixStream,
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -27,6 +30,12 @@ const ODD: Error = Error::Wrong("something that a client does not send");
 /// begins like that of its own: it then says when nobody reads the output of a program, which
 /// would otherwise never end in `ssh host yes | head -1`.
 const VERSION: &[u8] = b"SSH-2.0-OpenSSH_compatible_Wonderland";
+
+/// What a server says about its keys once the user is logged in, and how a client asks it to prove
+/// that it has one of them. A capture of OpenSSH 10.0 shows both: each has the keys as strings, and
+/// the proof has a signature for each, of this name, the session, and the key.
+const KEYS: &[u8] = b"hostkeys-00@openssh.com";
+pub const PROVE: &[u8] = b"hostkeys-prove-00@openssh.com";
 
 /// A key of the server.
 #[derive(Clone)]
@@ -79,6 +88,8 @@ pub struct Terms {
     /// The keys, each with what the client sees of it, which is the public half or a certificate,
     /// and with the names of the signatures that the client may ask for.
     pub keys: Vec<(Signer, Vec<u8>, Vec<&'static str>)>,
+    /// All keys of the server, also those with which it begins no connection.
+    pub all: Vec<Signer>,
     pub exchanges: Vec<&'static str>,
     /// Those that need a ticket, and who judges it for a client at this address.
     pub ticketed: Vec<&'static str>,
@@ -91,6 +102,9 @@ pub struct Terms {
     pub limit: Option<u64>,
     /// The signatures of users that the server takes, as a list.
     pub signatures: String,
+    /// The groups for an exchange in which the server chooses one. Without them, or one that fits,
+    /// it takes one of RFC 7919.
+    pub groups: Option<Arc<Mutex<Groups>>>,
     /// What follows the name of the server when it greets a client.
     pub addendum: Vec<u8>,
 }
@@ -115,14 +129,23 @@ impl<S: Stream> Link<S> {
         let mut line = Transport::new(stream, offer);
         line.serves = true;
         let addendum = Some(&terms.addendum[..]).filter(|text| !text.is_empty());
-        let name = [Some(VERSION), addendum].into_iter().flatten().collect::<Vec<_>>();
+        let name = [Some(VERSION), addendum]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
         line.versions = [Vec::new(), name.join(&b' ')];
         let own = |(key, shown, names)| Own { key, shown, names };
         line.own = terms.keys.into_iter().map(own).collect();
+        line.all = terms.all;
+        line.groups = terms.groups;
         line.greet()?;
         line.exchange(None)?;
         if line.informed {
-            line.inform(&[(SIGNATURES, terms.signatures.as_bytes()), (OFFER, b"0")])?;
+            line.inform(&[
+                (SIGNATURES, terms.signatures.as_bytes()),
+                (OFFER, b"0"),
+                (PINGS, b"0"),
+            ])?;
         }
         Ok(Self(line))
     }
@@ -137,6 +160,52 @@ impl<S: Stream> Link<S> {
     /// The user is logged in, and the message that says so is on its way.
     pub fn enter(&mut self) {
         self.0.enter();
+    }
+    /// Tell the client all keys of this server, so that it knows a new one before an old one goes.
+    pub fn tell_keys(&mut self) -> Result<()> {
+        let mut message = vec![GLOBAL];
+        message.string(KEYS);
+        message.push(0);
+        self.0
+            .all
+            .iter()
+            .for_each(|key| message.string(key.public()));
+        match self.0.all.is_empty() {
+            true => Ok(()),
+            false => self.0.say(&message),
+        }
+    }
+    /// The answer to a client that wants a proof for each of these keys. None if one of them is no
+    /// key of this server, or cannot sign now.
+    pub fn prove(&self, mut keys: Fields) -> Result<Option<Vec<u8>>> {
+        let agreed = self
+            .0
+            .agreed
+            .as_ref()
+            .map(|agreed| certificate::plain(agreed.host.as_bytes()));
+        let (mut answer, mut left) = (Vec::new(), self.0.all.iter().collect::<Vec<_>>());
+        while !keys.0.is_empty() {
+            let key = keys.string()?;
+            let Some(at) = left.iter().position(|own| own.public() == key) else {
+                return Ok(None);
+            };
+            // Each key signs once, so that a long list is no work.
+            let own = left.swap_remove(at);
+            let names = algorithms(own);
+            let same = names.iter().find(|name| Some(name.as_bytes()) == agreed);
+            let mut told = Vec::new();
+            told.string(PROVE);
+            told.string(self.session());
+            told.string(key);
+            let Some(name) = same.or(names.first()) else {
+                return Ok(None);
+            };
+            let Ok(made) = own.sign(name, &told) else {
+                return Ok(None);
+            };
+            answer.string(&made);
+        }
+        Ok(Some(answer).filter(|answer| !answer.is_empty()))
     }
 }
 
@@ -214,7 +283,15 @@ pub(crate) fn grouped<S: Stream>(
     }
     let mut fields = Fields(&message[1..]);
     let sizes = [fields.number()?, fields.number()?, fields.number()?];
-    let own = dh::Secret::named(size(sizes)?)?;
+    let listed = line.groups.as_deref().map(|groups| {
+        let mut groups = groups.lock().unwrap_or_else(|e| e.into_inner());
+        let found = groups.take(sizes);
+        found.map_or(Ok(None), |[modulus, base]| dh::Secret::new(modulus, base))
+    });
+    let own = match listed.transpose()?.flatten() {
+        Some(own) => own,
+        None => dh::Secret::named(size(sizes)?)?,
+    };
     let mut reply = vec![answers];
     own.field().into_iter().for_each(|own| reply.integer(own));
     line.say(&reply)?;

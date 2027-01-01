@@ -1,0 +1,266 @@
+Moving and searching
+whichwrap	the keys that go on to the next line or the one before
+startofline	move to the first text of a line with G, Ctrl-D, dd, and so on
+virtualedit	let the cursor go where no character is
+wrapscan	go on at the other end of the text
+incsearch	show what is found while the pattern is typed
+hlsearch	color everything that the last pattern finds
+ignorecase	let small and capital letters be the same in patterns
+smartcase	but not in a pattern that has a capital letter
+magic	let characters such as . and * have their meaning in patterns
+matchpairs	the characters that % goes between
+path	the folders in which gf and :find look
+suffixesadd	the endings that they try after a name
+includeexpr	an expression that makes a file's name of what a line includes
+include	the pattern of a line that includes a file
+define	the pattern of a line that defines a macro
+tags	the files that say where names are defined
+tagcase	whether the case of letters counts in names of tags
+taglength	how many characters of a tag count, or 0 for all
+scrollbind	scroll together with the other windows that have this
+scrollopt	how these windows scroll together
+cursorbind	move the cursor together with the other windows that have this
+keywordprg	the program that K runs
+Indenting and tabs
+tabstop	how many columns a tab takes
+shiftwidth	how many columns < and > move a line, or 0 for tabstop
+softtabstop	how many columns the Tab key goes on, or 0 for a whole tab
+expandtab	insert spaces for a tab
+smarttab	use shiftwidth for the Tab key at the start of a line
+shiftround	move lines to multiples of shiftwidth
+autoindent	start a new line with the indent of the one before
+smartindent	indent one step more after a brace
+cindent	indent C code
+cinoptions	how to indent C code
+cinkeys	the keys that indent a line of C code again
+cinwords	the words after which a line of C code is deeper
+cinscopedecls	the words that name a scope in a class of C++
+indentexpr	an expression for the indent of a line
+indentkeys	the keys that indent a line again with it
+copyindent	copy the tabs and the spaces of the indent as they are
+preserveindent	keep the tabs and the spaces of the indent as they are
+lisp	indent Lisp code
+lispwords	the words after which Lisp code is indented by two columns
+lispoptions	expr to use indentexpr for Lisp code
+equalprg	a program that = runs
+Text
+textwidth	the column at which lines are broken, or 0 for none
+wrapmargin	the same, counted from the right edge of the window
+formatoptions	what happens to lines as they are typed and filled
+formatexpr	an expression that gq runs in the place of filling
+formatprg	a program that gq runs in the place of filling
+comments	what a comment starts with
+commentstring	a comment, with %s for its text
+joinspaces	put two spaces after a period when lines are joined
+nrformats	the kinds of numbers that Ctrl-A counts up
+iskeyword	the characters of a word
+paragraphs	the macros of troff that start a paragraph
+sections	the macros of troff that start a section
+digraph	type two characters and Backspace between them for a digraph
+paste	take typed text as it is
+pastetoggle	a key that turns paste on and off
+tildeop	have ~ wait for a motion
+operatorfunc	the function that g@ calls
+gdefault	replace every match of a line with :s
+edcompatible	keep the flags g and c of :s
+Undoing
+undolevels	how many changes can be undone
+undofile	keep the changes for the next session
+undodir	the folders for these files
+undoreload	up to how many lines :e can be undone
+Screen
+number	show the number of each line
+relativenumber	show how far each line is from the cursor
+numberwidth	the least number of columns for these numbers
+signcolumn	when to show the columns for signs
+list	show tabs and the ends of lines
+listchars	what list shows for them
+fillchars	the characters of edges and of rows without text
+wrap	fold lines that are longer than the window
+linebreak	fold them between words
+breakat	the characters after which linebreak can fold
+breakindent	give the rows after the first one the indent of the line
+breakindentopt	how to do that
+showbreak	text that starts these rows
+display	how to show a last line that does not fit
+scroll	how many lines Ctrl-D and Ctrl-U scroll
+scrolloff	how many lines to keep in view above and below the cursor
+scrolljump	the least number of lines to scroll
+sidescroll	the least number of columns to scroll sideways
+sidescrolloff	how many columns to keep in view beside the cursor
+cursorline	mark the line with the cursor
+cursorlineopt	which part of that line
+cursorcolumn	mark the column with the cursor
+colorcolumn	columns to color
+conceallevel	whether to hide the text that a syntax conceals
+concealcursor	the modes in which that is so in the line with the cursor too
+ruler	show where the cursor is
+rulerformat	what the ruler shows
+statusline	what the status line shows
+laststatus	when the last window has a status line
+showcmd	show the keys of a command that is not done
+showmode	show the mode
+showmatch	show the other bracket of a pair as it is typed
+matchtime	for how many tenths of a second
+title	name the file in the title of the terminal
+titlestring	what that title is
+visualbell	flash the screen for a beep
+errorbells	beep for errors
+belloff	what never beeps
+more	stop after each screen of long output
+shortmess	what messages leave out
+report	the number of lines that changed from which on to say so
+Colors
+syntax	the language by whose rules the text is colored
+background	whether the background is dark or light
+termguicolors	use the colors that guifg and guibg name
+synmaxcol	up to which column a line is colored
+wincolor	the highlight group of this window
+Windows and pages
+cmdheight	the rows for messages and the command line
+cmdwinheight	the height of the window of command lines
+equalalways	give all windows the same size when one comes or goes
+splitbelow	open a new window below
+splitright	open a new window at the right
+winheight	the least height of the window with the cursor
+winwidth	its least width
+winfixheight	keep the height of this window
+winfixwidth	keep the width of this window
+winfixbuf	show no other file in this window
+helpheight	the least height of a window with help
+hidden	keep a text with changes when no window shows it
+switchbuf	which window to use for a buffer that is shown already
+previewheight	the height of the preview window
+previewwindow	this is the preview window
+previewpopup	show it as a pop-up window, and with what size
+showtabline	when to show the names of the pages
+tabline	what that line shows
+tabpagemax	how many pages -p opens
+tabclose	where to go when a page closes
+window	how many lines Ctrl-F scrolls
+Folds
+foldenable	close folds
+foldmethod	where folds come from
+foldlevel	folds that are deeper than this are closed
+foldlevelstart	the foldlevel that a file starts with
+foldcolumn	how many columns show the folds
+foldtext	an expression for the text of a closed fold
+foldopen	the commands that open folds
+foldclose	all to close the folds that the cursor leaves
+foldminlines	how many lines a fold needs to close
+foldnestmax	how deep folds can be
+foldmarker	the marks of foldmethod=marker
+foldexpr	the expression of foldmethod=expr
+foldignore	the characters that foldmethod=indent skips
+Comparing texts
+diff	this window compares its text with others
+diffopt	how texts are compared
+diffexpr	an expression that compares two files
+patchexpr	an expression that applies a patch
+Completing
+complete	where Ctrl-N looks for words
+completeopt	how the list of words works
+completefunc	the function of Ctrl-X Ctrl-U
+omnifunc	the function of Ctrl-X Ctrl-O
+pumheight	the greatest height of the list
+pumwidth	its least width
+completepopup	the look of the window with more about a word
+wildmenu	show the names for Tab on the command line in a row
+wildmode	what each Tab does there
+wildchar	the key that completes there
+wildcharm	the same for a key in a mapping
+wildignore	patterns of names to leave out
+wildignorecase	let small and capital letters be the same in names of files
+suffixes	endings of files that come last
+history	how many command lines to keep
+Spelling
+spell	check the spelling
+spelllang	the languages
+spellfile	the file for words that you add
+spellcapcheck	the pattern of the end of a sentence
+spelloptions	camel to take each part of a word such as readLine
+spellsuggest	how many suggestions z= shows, and how it finds them
+Keys and the mouse
+timeout	wait only for a while for the rest of a mapping
+timeoutlen	for how many thousandths of a second
+ttimeout	the same for the rest of a special key
+ttimeoutlen	for how many thousandths of a second
+remap	let the keys of a mapping be mapped too
+langmap	the keys that other letters stand for in commands
+langremap	use langmap in the keys of mappings too
+keymap	the name of a table of letters for typing in another language
+iminsert	1 while that table counts in insert mode
+imsearch	the same for patterns, or -1 to use iminsert
+selection	whether a selection has the character at its end
+selectmode	what starts a selection that a typed letter replaces
+keymodel	what the arrows do with Shift
+mouse	the modes in which the mouse works
+mousemodel	what the right button does
+mousetime	how fast the clicks of a double click are
+ttymouse	how the terminal tells of the mouse
+term	the kind of the terminal
+Files
+fileencoding	the character set of the file
+fileencodings	the character sets to try
+fileformat	the line ends of the file: unix, dos, or mac
+fileformats	the line ends to look for
+bomb	start the file with a byte order mark
+binary	save the bytes as they are
+endofline	end the last line with a line break
+fixendofline	add one where the file has none
+readonly	ask before the file is saved
+modifiable	let the text be changed
+modified	the text has changes that are not saved
+write	let files be written
+writeany	write over any file without a !
+autoread	read a file again that another program changed
+autowrite	save a text with changes before another file comes
+autowriteall	the same before more commands
+confirm	ask what to do about changes
+backup	keep the file as it was before
+writebackup	keep it while the file is written
+backupcopy	whether to write the file in place
+backupdir	the folders for these copies
+backupext	the ending of their names
+backupskip	the files that need none
+swapfile	keep a copy of the text for a crash
+directory	the folders for these copies
+swapsync	have each of these copies reach the disk
+updatecount	after how many characters to write the copy
+updatetime	after how many thousandths of a second without a key
+autochdir	make the folder of the file the current one
+filetype	the type of the text
+buftype	what the text is, if it is no file
+bufhidden	what becomes of the text when no window shows it
+buflisted	show it in the list of :ls
+modeline	read options in the first and the last lines of a file
+modelines	how many of these lines
+Programs and errors
+shell	the program that runs commands
+shellpipe	how the output of :make goes to a file
+makeprg	the program of :make
+makeef	the file for its errors
+makeencoding	the character set of its output
+errorfile	the file of -q and :cf
+errorformat	how to read errors
+grepprg	the program of :grep
+grepformat	how to read what it finds
+quickfixtextfunc	the function that makes the lines of a list of errors
+termwinkey	the key that starts a command in a terminal window
+termwinscroll	how many lines a terminal window keeps
+termwinsize	the size of the terminal in it
+warn	warn about changes that are not saved before a shell runs
+Scripts and sessions
+loadplugins	load plug-ins at the start
+runtimepath	the folders with scripts
+packpath	the folders with packages
+exrc	read the .exrc of the current folder
+eventignore	the events that run nothing
+eventignorewin	the same for this window
+maxfuncdepth	how deep functions can call each other
+verbose	tell of what scripts do
+viminfo	what to keep between sessions
+viminfofile	the file for that
+sessionoptions	what :mksession saves
+viewoptions	what :mkview saves
+viewdir	the folder for views

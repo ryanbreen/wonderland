@@ -510,7 +510,10 @@ pub fn check(plan: &Plan, book: &mut Book, peer: &Peer, key: &[u8]) -> Result<Tr
         .is_some_and(|address| address.ip().to_canonical().is_loopback());
     if near && settings.yes("nohostauthenticationforlocalhost") {
         log::debug("Forcing accepting of host key for loopback/localhost.");
-        return Ok(Trusted { proven: false, ..SURE });
+        return Ok(Trusted {
+            proven: false,
+            ..SURE
+        });
     }
     let strict = settings.word("stricthostkeychecking");
     let loose = strict == b"false";

@@ -149,10 +149,13 @@ Those with an asterisk may be in a Match block.
   The socket of an [ssh-agent(1)](ssh-agent.md) that holds the private host keys (default none). `SSH_AUTH_SOCK` takes the path from this variable of the server. A path that is not absolute begins in the folder where sshd starts. OpenSSH's looks for it below / once it has left the foreground. The absolute path must fit the address of a socket, about 100 bytes. When it does not, or no agent answers there, sshd says so at the start, and has only the keys that it can read itself. A HostKey file can be a public key, which others may read, or a private one with a passphrase, or be missing: sshd reads the public key from it or from FILE.pub. A private key that sshd can read needs no agent. When the agent does not sign, the connection ends and the log says so.
 
 - **`HostKey FILE`**\
-  A host key file, as for `-h` of sshd. With no HostKey line and no `-h`, sshd uses `ssh_host_rsa_key`, `ssh_host_ecdsa_key`, and `ssh_host_ed25519_key` in `/etc/ssh`, those that are there. On Breenix it generates the Ed25519 key from the kernel's random pool on the first start that finds none.
+  A host key file, as for `-h` of sshd. With no HostKey line and no `-h`, sshd uses `ssh_host_rsa_key`, `ssh_host_ecdsa_key`, and `ssh_host_ed25519_key` in `/etc/ssh`, those that are there. On Breenix it generates the Ed25519 key from the kernel's random pool on the first start that finds none. Once a client is logged in, sshd tells it all of its keys, so that it can learn a new one before you take an old one away (UpdateHostKeys of [ssh\_config(5)](ssh_config.5.md)).
 
 - **`Include FILE ...`**\
   Read these files here. A path that is not absolute starts at `/etc/ssh`, and wildcards name several files, in the order of their names. A file that is not there is left out. A Match line in FILE ends with it, and in a Match block it adds to the conditions of the block.
+
+- **`IPQoS KIND [KIND] *`**\
+  The mark for packets while the client has a session with a terminal, and the one for all others (default ef cs1). One KIND is for both. It is a name such as af21, cs1, or le, a number, or none. The older names lowdelay, throughput, and reliability count as none.
 
 - **`KbdInteractiveAuthentication yes|no *`**\
   Whether clients can use the method keyboard-interactive (default yes). As in OpenSSH, it asks something only with UsePAM yes: for the password, and for a new one when the old one is too old. On a system with rules in [pam.d(5)](pam.d.5.md), their modules ask. Without that, nobody logs in with it, whatever this line says.
@@ -189,6 +192,9 @@ Those with an asterisk may be in a Match block.
 
 - **`MaxStartups START[:RATE:FULL]`**\
   How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.
+
+- **`ModuliFile FILE`**\
+  The groups for a key exchange in which the server chooses one, diffie-hellman-group-exchange-sha256 (default `/etc/ssh/moduli`). [ssh-keygen(1)](ssh-keygen.md) makes such a file with `-M`, and says what is in it. When KexAlgorithms has that exchange, sshd reads the file when it starts and at SIGHUP, picks one of each size at random, and tests it: a number that is no safe prime is said in the log, and another one is taken. That takes a second at most, before the first client comes in. A client gets the size that it asks for, or the next larger one, and none of less than 2048 bits. Without the file, or a line that fits, sshd takes a group of RFC 7919.
 
 - **`PAMServiceName NAME *`**\
   The service whose rules count with UsePAM yes (default sshd).
@@ -324,7 +330,7 @@ HostbasedAcceptedAlgorithms restricts what sshd never does, and so always holds:
 
 - **`HostbasedAuthentication yes`**, **`HostbasedUsesNameFromPacketOnly`**, **`IgnoreRhosts`**, **`IgnoreUserKnownHosts`**
 
-- **`IPQoS`**, **`ModuliFile`**, **`SecurityKeyProvider`**, **`SshdSessionPath`**, **`SshdAuthPath`**
+- **`SecurityKeyProvider`**, **`SshdSessionPath`**, **`SshdAuthPath`**
 
 - **`UseBlocklist yes`**\
   Only FreeBSD's sshd has this keyword, and only there is it known. sshd tells blocklistd(8) nothing.

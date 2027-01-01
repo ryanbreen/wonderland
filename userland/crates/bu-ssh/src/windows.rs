@@ -110,7 +110,11 @@ impl Windows {
     pub(crate) fn used(&self, message: &[u8]) -> usize {
         let own = Fields(&message[1..]).number();
         let known = own.is_ok_and(|own| self.0.contains_key(&own));
-        if known { size(message) } else { 0 }
+        if known {
+            size(message)
+        } else {
+            0
+        }
     }
 }
 /// The bytes of data in a message.

@@ -729,6 +729,9 @@ fn after(row: &[u8], cols: usize) -> Vec<u8> {
 impl Visual {
     /// The mode, as showmode shows it, and the register that a macro goes to.
     pub(crate) fn mode(&self) -> String {
+        let language = self.editor.language_shown().filter(|_| self.inserting);
+        let language = language.map(|name| format!(" ({})", String::from_utf8_lossy(&name)));
+        let language = language.unwrap_or_default();
         let paste = if self.editor.flag("paste") {
             " (paste)"
         } else {
@@ -747,7 +750,7 @@ impl Visual {
                 (true, true) => "VREPLACE",
             };
             let kind = match () {
-                () if self.inserting => format!("{kind}{paste}"),
+                () if self.inserting => format!("{kind}{language}{paste}"),
                 () if once => format!("({})", kind.to_ascii_lowercase()),
                 () => String::new(),
             };
@@ -818,13 +821,15 @@ impl Visual {
             _ if rows > 1 => rows.to_string(),
             _ => {
                 let line = self.line(from.row);
-                let end = next(line, to.col).min(line.len());
+                let included = !self.leaves_end();
+                let end = if included { next(line, to.col) } else { to.col };
+                let end = end.min(line.len());
                 // The end of the line counts when the selection goes up to it.
-                let past = usize::from(to.col >= line.len());
+                let past = usize::from(included && to.col >= line.len());
                 let count = line[from.col..end].units().count() + past;
                 let bytes = end - from.col + past;
                 match count == bytes {
-                    true => count.max(1).to_string(),
+                    true => count.max(usize::from(included)).to_string(),
                     false => format!("{count}-{bytes}"),
                 }
             }
@@ -1073,11 +1078,13 @@ impl Visual {
                 out.extend(rows);
             }
             let skip = skip.saturating_sub(above);
+            let ends = self.anchor.map(|(anchor, shape)| self.taken(anchor, shape));
             let selected = |i: usize, col: usize, cells: usize| {
                 selecting
-                    && self.anchor.is_some_and(|(a, shape)| {
-                        let (start, end) = (a.min(self.pos), a.max(self.pos));
-                        match shape {
+                    && self
+                        .anchor
+                        .zip(ends)
+                        .is_some_and(|((_, shape), (start, end))| match shape {
                             Shape::Lines => (start.row..=end.row).contains(&row),
                             Shape::Block => block.is_some_and(|block| {
                                 (block.top..=block.bottom).contains(&row)
@@ -1085,8 +1092,7 @@ impl Visual {
                                     && col <= block.right
                             }),
                             _ => (start..=end).contains(&Pos::new(row, i)),
-                        }
-                    })
+                        })
             };
             let matched = found.get(nth).map_or(&[][..], Vec::as_slice);
             let from = if rows.wrap {
@@ -1616,10 +1622,20 @@ impl Visual {
         let own = command.starts_with(b"com");
         let places = [&b"marks"[..], b"ju", b"changes"];
         let places = places.iter().any(|name| command.starts_with(name));
+        let menus = self.editor.lists_menus();
         pager.screen(&self.drawn, rows, cols, |line| {
             let title = TITLES.iter().any(|title| line.starts_with(title));
             if let Some(part) = title.then_some(Part::Title).or(part_of(line)) {
                 return dressed(self.look_of(part), line);
+            }
+            if menus {
+                let start = line.trim_ascii_start();
+                if start.first().is_some_and(u8::is_ascii_digit) {
+                    let at = line.len() - start.len();
+                    let at = at + start.iter().position(|b| *b == b' ').map_or(0, |at| at + 1);
+                    let name = dressed(self.look_of(Part::Directory), &line[at..]);
+                    return [&line[..at], &name].concat();
+                }
             }
             if let Some(at) = places.then(|| self.own_text(line)).flatten() {
                 let text = dressed(self.look_of(Part::Directory), &line[at..]);
@@ -1701,6 +1717,7 @@ impl Visual {
         let mut drawn = self.draw(here);
         self.draw_popups(&mut drawn.lines, 0..rows - below, true);
         self.draw_matches(&mut drawn);
+        self.draw_pulled(&mut drawn);
         if self.inserting && self.completing().is_some() {
             drawn.ruler = None;
         }
@@ -1777,9 +1794,18 @@ impl Visual {
             screen.resize(rows - 1, Vec::new());
             lines.splice(..rows - 1, screen);
         }
+        // Measured: a key that can be the start of a mapping shows at the cursor while it waits.
+        let waits = match self.waiting.last() {
+            Some(Key::Byte(b @ b' '..=b'~')) if self.inserting && self.asking.is_none() => Some(*b),
+            _ => None,
+        };
+        // A screen that is too small for its windows can have no row for the cursor.
+        let at = cursor.0.wrapping_sub(1);
+        if let Some((line, b)) = lines.get_mut(at).zip(waits) {
+            *line = with(line, cursor.1 - 1, 1, &[b]);
+        }
         if let Some(sign) = self.insertion.sign().filter(|_| self.inserting) {
-            // A screen of one row with tab pages has no row for the text.
-            if let Some(line) = lines.get_mut(cursor.0 - 1) {
+            if let Some(line) = lines.get_mut(at) {
                 let sign = with_carets(sign);
                 let piece = dressed(self.look_of(Part::SpecialKey), &sign);
                 *line = with(line, cursor.1 - 1, PLAIN.width(&sign), &piece);
@@ -1976,12 +2002,16 @@ impl Visual {
     fn typed_line(&self, height: usize, cols: usize) -> Option<TypedLine> {
         // The note about a paste takes the place of the line that it goes into.
         let noted = self.message == crate::PASTING.as_bytes();
-        let sign = self.asking.filter(|_| !noted)?;
+        let sign = self.asking.filter(|_| !noted && height > 0 && cols > 0)?;
         let mut text = vec![sign; usize::from(sign != TEXT)];
         text.extend_from_slice(self.prompt.before_cursor());
         let column = PLAIN.width(&typed_text(&text));
         // Ctrl-V and Ctrl-R show that they wait for a key.
         text.extend_from_slice(self.prompt.waiting());
+        // And so does a key that can be the start of a mapping.
+        if let Some(Key::Byte(b @ b' '..=b'~')) = self.waiting.last() {
+            text.push(*b);
+        }
         text.extend_from_slice(&self.prompt.line()[self.prompt.before_cursor().len()..]);
         let text = typed_text(&text);
         let mut starts = match height {

@@ -144,6 +144,9 @@ Lines before the first Host or Match are for every host. After one, they are for
 - **`ProxyCommand`**\
   Connect through a command: what it reads and writes is the connection. Your shell starts it. It can have %h, %n, %p, and %r. none turns off a later line.
 
+- **`ProxyUseFdpass`**\
+  yes: the command makes the connection, hands it to ssh, and ends, as [nc(1)](nc.md) with `-F` does. Then nothing stands between ssh and the server. It is no otherwise.
+
 - **`ProxyJump`**\
   Connect by way of other hosts, with commas between them, as with `-J`. Of ProxyJump and ProxyCommand, the first counts. In a block for many hosts, one of those in between can be the host that ssh connects to: only those before it count then.
 
@@ -473,17 +476,13 @@ They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include
 
 ## Limits
 
-ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With another value than no, none, or their usual one, ssh says so and does not connect:
-
-- HostbasedAuthentication and ProxyUseFdpass
-
-These only shape the first of them, and change nothing: EnableSSHKeysign and HostbasedAcceptedAlgorithms.
+ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. With HostbasedAuthentication yes, ssh says that it has no login by host, and does not connect: that would need a program beside ssh that runs as root and signs with the key of this computer. EnableSSHKeysign and HostbasedAcceptedAlgorithms, which are about it, change nothing.
 
 Three checks are stricter than the original's. A key with the mark `@revoked` in a file of known hosts is refused even when VerifyHostKeyDNS finds it in DNS, and also when only a line about the address has the mark and CheckHostIP is on. When the address of a new host has another key in the files, ssh writes the new host down only if the connection goes on. The original writes it down first, and its key then counts as known.
 
 LogVerbose names files and lines of this ssh, which are not those of OpenSSH, and a place has no name of a function.
 
-ObscureKeystrokeTiming sends a request that no server knows in place of a key, and the server says no to it, as RFC 4254 asks of it. A server that hangs up at such a request needs no here. The length of a message still tells a key with several bytes, such as an arrow, from a letter, and with Compression it can tell a key from what stands in its place. More than 64 bytes at once, as from a paste, go out without all this.
+ObscureKeystrokeTiming sends a message in place of a key that the server answers, when it says that it has one for this (`ping@openssh.com`). Any other server gets a request that none knows, and says no to it, as RFC 4254 asks of it. A server that hangs up at such a request needs no here. The length of a message still tells a key with several bytes, such as an arrow, from a letter, and with Compression it can tell a key from what stands in its place. More than 64 bytes at once, as from a paste, go out without all this.
 
 Match version compares with the name of this ssh, and not with one that starts with OpenSSH.
 

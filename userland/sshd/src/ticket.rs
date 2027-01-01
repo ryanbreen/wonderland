@@ -51,7 +51,8 @@ impl Kerberos {
         };
         let read = || {
             let read: Result<_, bu_krb5::Error> = read();
-            read.map_err(|why| note!("sshd: no logins with Kerberos: {why}")).ok()
+            read.map_err(|why| note!("sshd: no logins with Kerberos: {why}"))
+                .ok()
         };
         self.realm.get_or_init(read).as_ref()
     }
@@ -99,7 +100,10 @@ impl Gate<'_> {
             let account = &status.entry.account;
             self.root(asker, account, method, false)?;
             self.unlocked(&status)?;
-            match realm.conf.lets(&who, &account.name, account.uid, Path::new(&account.home)) {
+            match realm
+                .conf
+                .lets(&who, &account.name, account.uid, Path::new(&account.home))
+            {
                 true => Ok(status),
                 false => Err(format!("{who} may not log in as this user")),
             }
@@ -109,7 +113,11 @@ impl Gate<'_> {
                 let how = format!(": {who}");
                 let mut tickets: Vec<_> = guest.gift.into_iter().collect();
                 // The step before this one can have brought it.
-                if let Some(old) = self.tickets.take().filter(|old| tickets.is_empty() && old.who == who) {
+                if let Some(old) = self
+                    .tickets
+                    .take()
+                    .filter(|old| tickets.is_empty() && old.who == who)
+                {
                     tickets = old.tickets;
                 }
                 self.tickets = Some(Held {
@@ -124,7 +132,12 @@ impl Gate<'_> {
                 }
             }
             Err(why) => {
-                note!("Failed {} for {} from {}: {who}", method.name(), asker.shown(), self.from());
+                note!(
+                    "Failed {} for {} from {}: {who}",
+                    method.name(),
+                    asker.shown(),
+                    self.from()
+                );
                 Answer::Bad(why)
             }
         })
@@ -145,7 +158,12 @@ impl Gate<'_> {
     /// The realm is asked about anybody, and in the same way, so that how long it takes says nothing
     /// about this machine. Whoever would not get in with the right password is asked about with one
     /// that is nobody's, because a right one takes the realm another question.
-    pub(crate) fn sign_in(&self, asker: &Asker, status: Option<&Status>, secret: &Secret) -> Option<Held> {
+    pub(crate) fn sign_in(
+        &self,
+        asker: &Asker,
+        status: Option<&Status>,
+        secret: &Secret,
+    ) -> Option<Held> {
         if secret.0.is_empty() {
             return None;
         }
@@ -159,7 +177,9 @@ impl Gate<'_> {
         let may = status.is_some_and(lets);
         let secret = if may { &secret.0[..] } else { NOBODYS };
         let client = Client::sign_in(&realm.conf, &asker.user, secret, &realm.host);
-        let client = client.map_err(|why| debug(&format!("Kerberos password: {why}"))).ok()?;
+        let client = client
+            .map_err(|why| debug(&format!("Kerberos password: {why}")))
+            .ok()?;
         let cache = client.cache().filter(|cache| may && cache.owner == who)?;
         Some(Held {
             who: cache.owner.clone(),
@@ -192,7 +212,9 @@ impl Held {
                 true => ScratchFile::to_the_end,
                 false => ScratchFile::create,
             };
-            let guard = as_user(account, || write(create(path.clone().into())?, &self.who, &self.tickets))?;
+            let guard = as_user(account, || {
+                write(create(path.clone().into())?, &self.who, &self.tickets)
+            })?;
             let guard = match config.says_yes(self.cleanup, None) {
                 true => Some(guard),
                 false => guard.keep().map(|()| None)?,
@@ -206,12 +228,22 @@ impl Held {
             })
         };
         let made: io::Result<_> = make();
-        let said = |why| fault!("sshd: no file for the tickets of '{}': {}", account.name, bu_diag::file_error(&why));
+        let said = |why| {
+            fault!(
+                "sshd: no file for the tickets of '{}': {}",
+                account.name,
+                bu_diag::file_error(&why)
+            )
+        };
         made.map_err(said).ok()
     }
 }
 /// Write a new file. Half of one goes again.
-fn write((guard, mut file): (ScratchFile, fs::File), who: &Principal, tickets: &[Ticket]) -> io::Result<ScratchFile> {
+fn write(
+    (guard, mut file): (ScratchFile, fs::File),
+    who: &Principal,
+    tickets: &[Ticket],
+) -> io::Result<ScratchFile> {
     let mut bytes = cache::write(who, tickets);
     let done = file.write_all(&bytes);
     bu_sys::wipe(&mut bytes);
@@ -224,7 +256,10 @@ impl Cache {
     }
     /// The client came with a new ticket. A program reads the old file or the new one.
     pub fn renew(&self, guest: Guest) {
-        let Some(ticket) = guest.gift.filter(|_| self.follows && guest.client == self.who) else {
+        let Some(ticket) = guest
+            .gift
+            .filter(|_| self.follows && guest.client == self.who)
+        else {
             return;
         };
         let replace = || {
