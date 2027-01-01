@@ -555,6 +555,8 @@ pub(super) fn javascript_code(scan: &mut Scan, rest: u8) {
                 scan.push(TEMPLATE);
                 template(scan, false);
             }
+            // A text of one character after a backslash is special with its marks.
+            b'\'' if scan.peek(1) == b'\\' && scan.peek(3) == b'\'' => scan.put(4, b'X'),
             b'"' | b'\'' => {
                 scan.put(1, b'S');
                 scan.push(if b == b'"' { PLAIN_1 } else { PLAIN_2 });

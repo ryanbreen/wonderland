@@ -82,6 +82,14 @@ struct Part {
     cells: usize,
 }
 
+fn plural(count: usize) -> &'static str {
+    if count == 1 {
+        ""
+    } else {
+        "s"
+    }
+}
+
 fn case(c: char, op: u8) -> char {
     let one = |mut mapped: std::char::ToUppercase| match (mapped.next(), mapped.next()) {
         (Some(up), None) => up,
@@ -355,7 +363,7 @@ impl Visual {
                 self.change_case(a, b, op)?;
                 self.span(a, b);
                 if rows > self.editor.num("report") {
-                    self.tell(format!("{rows} lines changed"));
+                    self.tell(format!("{rows} line{} changed", plural(rows)));
                 }
                 return Ok(());
             }
@@ -383,7 +391,9 @@ impl Visual {
         }
         if op == b'y' {
             self.pos = from;
-            self.report_copied(rows, "");
+            if lines || rows > 1 {
+                self.report_copied(rows, "");
+            }
             match lines {
                 true => self.editor.buffer.span_lines(from.row, to.row),
                 false => self.span(from, to),
@@ -569,8 +579,8 @@ impl Visual {
 
     fn report_shift(&mut self, rows: usize, sign: char, times: usize) {
         if rows > self.editor.num("report") {
-            let s = if times > 1 { "s" } else { "" };
-            self.tell(format!("{rows} lines {sign}ed {times} time{s}"));
+            let (s, each) = (plural(rows), plural(times));
+            self.tell(format!("{rows} line{s} {sign}ed {times} time{each}"));
         }
     }
 
@@ -735,7 +745,7 @@ impl Visual {
                 self.span(start, self.pos);
                 let more = (data.len() - 1) * n;
                 if more > self.editor.num("report") {
-                    self.tell(format!("{more} more lines"));
+                    self.tell(format!("{more} more line{}", plural(more)));
                 }
                 if follow {
                     return Ok(());
@@ -770,7 +780,7 @@ impl Visual {
                     Pos::new(at + 1, first(self.line(at + 1)))
                 };
                 if count > self.editor.num("report") {
-                    self.tell(format!("{count} more lines"));
+                    self.tell(format!("{count} more line{}", plural(count)));
                 }
             }
             RegisterShape::Block(width) => self.put_block(data, width, after, n, follow)?,
@@ -840,7 +850,8 @@ impl Visual {
         let corner = Pos::new(row, columns.reach(self.line(row), left).0);
         self.span(corner, Pos::new(row + data.len() - 1, end));
         if data.len() - old > self.editor.num("report") {
-            self.tell(format!("{} more lines", data.len() - old));
+            let more = data.len() - old;
+            self.tell(format!("{more} more line{}", plural(more)));
         }
         self.pos = if follow {
             Pos::new(row + data.len() - 1, end)

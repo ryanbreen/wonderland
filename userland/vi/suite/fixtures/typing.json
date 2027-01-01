@@ -60,6 +60,20 @@
       "kind": "file",
       "path": "accept/after.vim",
       "text": "for o in ['menu,preview', 'menuone', '']\n  let &cot = o\n  for l in ['mnopqrstuvwx', 'abzdefghijklzzz']\n    for k in [\"\\<C-N>\\<C-Y>\", \"\\<C-N>\\<C-N>\\<C-Y>\", \"\\<C-P>\\<C-Y>\\<C-Y>\", \"\\<C-N>\\<C-E>\"]\n      for w in ['jj', 'ab']\n        %d | call setline(1, ['abcdefghijkl', '', l])\n        call feedkeys('2GS' . w . k . \"\\<Esc>\", 'tx')\n        call Note(o, l, strtrans(k), w, getline(2), col('.'))\n      endfor\n    endfor\n  endfor\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "said"
+    },
+    {
+      "kind": "file",
+      "path": "said/a",
+      "text": "one two\nthree\nfour\n"
+    },
+    {
+      "kind": "file",
+      "path": "said/after.vim",
+      "text": "set report=0\nfor k in ['ggyl', 'ggyw', 'ggvjy', 'ggyy', 'ggp', 'gg>>', 'ggguu', 'ggguj', 'gg>j', \"gg\\<C-V>y\"]\n  call Note(k, execute(\"normal! \" . k))\nendfor\n\ncall Done()\n"
     }
   ]
 }

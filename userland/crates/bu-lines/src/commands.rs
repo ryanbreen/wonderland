@@ -906,7 +906,8 @@ impl Editor {
             self.note = text;
         }
         self.jumped |= !ids.is_empty();
-        self.table = true;
+        // In a function it is not what the command line on the screen does.
+        self.table |= self.sources.is_empty() && self.caller.is_none();
         let result = self.over_lines(ids, (kind, print), s, input, out);
         if !self.options.ex {
             self.cut = false;
