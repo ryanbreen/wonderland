@@ -3,6 +3,7 @@ use bu_part::{Partition, Scheme, Table};
 use bu_screen::{Decoder, Input, InputMode, Key, Prompt, Screen, Terminal};
 use sfdisk::{change, wipe::Found, View};
 use std::{
+    collections::HashSet,
     ffi::OsStr,
     fs::File,
     io::{self, Error, IsTerminal, Result, Write},
@@ -151,8 +152,49 @@ struct Ui {
     path: Vec<u8>,
 }
 
+const SMALL: &str = "The screen is too small";
+
+/// What a list shows on a screen of this size, and how many names have a place there. It takes
+/// that place from the lines above it. `None` is for a screen on which the name that Enter takes
+/// would not be there, or look like another one.
+fn list(above: &[Vec<u8>], title: &str, names: &[String], at: usize, (height, width): (usize, usize)) -> Option<(Vec<Vec<u8>>, usize)> {
+    // The last line is for the keys.
+    let body = height.saturating_sub(1);
+    let room = names.len().min(10).max(body.saturating_sub(above.len() + 2)).min(body.saturating_sub(2));
+    let cut = |name: &String| name.as_bytes()[..name.len().min(width.saturating_sub(5))].to_vec();
+    let cuts: HashSet<_> = names.iter().map(cut).collect();
+    let whole: HashSet<_> = names.iter().collect();
+    if room == 0 || cuts.len() < whole.len() {
+        return None;
+    }
+    let mut lines = above[..above.len().min(body - 2 - room)].to_vec();
+    lines.extend([title.as_bytes().to_vec(), Vec::new()]);
+    let top = at.saturating_sub(room / 2).min(names.len().saturating_sub(room));
+    for (i, name) in names.iter().enumerate().skip(top).take(room) {
+        lines.push(format!("{} {name}", if i == at { ">> " } else { "   " }).into_bytes());
+    }
+    Some((lines, room))
+}
+
+enum Heard {
+    Key(Key),
+    /// The screen has another size, and what is on it has to fit that.
+    Resize,
+    End,
+}
+
 impl Ui {
     fn key(&mut self, status: &[u8]) -> Result<Option<Key>> {
+        loop {
+            match self.hear(status)? {
+                Heard::Key(key) => return Ok(Some(key)),
+                Heard::Resize => {}
+                Heard::End => return Ok(None),
+            }
+        }
+    }
+
+    fn hear(&mut self, status: &[u8]) -> Result<Heard> {
         loop {
             if let Some(screen) = &mut self.screen {
                 let (height, width) = self.terminal.size();
@@ -171,14 +213,15 @@ impl Ui {
                 screen.draw(height, width, &lines, false)?;
             }
             match self.keys.read(&mut self.terminal, Duration::MAX)? {
-                Input::Key(Key::Byte(3 | 4)) | Input::Eof | Input::Signal(_) => return Ok(None),
-                Input::Key(key) => return Ok(Some(key)),
+                Input::Key(Key::Byte(3 | 4)) | Input::Eof | Input::Signal(_) => return Ok(Heard::End),
+                Input::Key(key) => return Ok(Heard::Key(key)),
                 Input::Suspend => {
                     if let Some(screen) = &mut self.screen {
                         screen.suspend(&self.terminal, false)?;
                     }
                 }
-                Input::Resize | Input::Timeout => (),
+                Input::Resize => return Ok(Heard::Resize),
+                Input::Timeout => (),
             }
         }
     }
@@ -204,17 +247,22 @@ impl Ui {
     fn pick(&mut self, title: &str, names: &[String], mut at: usize) -> Result<Option<usize>> {
         let above = self.lines.clone();
         let chosen = loop {
-            let room = self.terminal.size().0.saturating_sub(above.len() + 3).max(1);
-            let top = at.saturating_sub(room / 2).min(names.len().saturating_sub(room));
-            self.lines.clone_from(&above);
-            self.lines.extend([title.as_bytes().to_vec(), Vec::new()]);
-            for (i, name) in names.iter().enumerate().skip(top).take(room) {
-                self.lines.push(format!("{} {name}", if i == at { ">> " } else { "   " }).into_bytes());
-            }
-            let Some(key) = self.key(b"Up, Down, or a letter to choose, Enter to take it, and Escape to go back")? else {
-                return Err(io::Error::new(io::ErrorKind::Interrupted, "input interrupted"));
+            let shown = list(&above, title, names, at, self.terminal.size());
+            let fits = shown.is_some();
+            let (lines, room) = shown.unwrap_or_default();
+            self.lines = lines;
+            let keys = match fits {
+                true => "Up, Down, or a letter to choose, Enter to take it, and Escape to go back",
+                false => SMALL,
+            };
+            let key = match self.hear(keys.as_bytes())? {
+                Heard::Key(key) => key,
+                Heard::Resize => continue,
+                Heard::End => return Err(io::Error::new(io::ErrorKind::Interrupted, "input interrupted")),
             };
             match key {
+                Key::Escape | Key::Byte(b'q') if !fits => break None,
+                _ if !fits => {}
                 Key::Up => at = at.saturating_sub(1),
                 Key::Down => at = (at + 1).min(names.len() - 1),
                 Key::PageUp => at = at.saturating_sub(room),
@@ -241,13 +289,9 @@ impl Ui {
     /// The type for a partition: a line of a list, or what is typed where there is no screen.
     fn kind(&mut self, table: &Table, now: &str) -> Result<Option<String>> {
         if self.screen.is_some() {
-            let all = bu_part::types::table(table.scheme);
-            let names = all.iter().map(|(code, name)| match table.is_gpt() {
-                true => (*name).to_string(),
-                false => format!("{name}  ({code})"),
-            });
-            let at = all.iter().position(|(code, _)| code.eq_ignore_ascii_case(now)).unwrap_or(0);
-            return Ok(self.pick("The type of the partition:", &names.collect::<Vec<_>>(), at)?.map(|at| all[at].0.into()));
+            let (names, at) = kinds(table.scheme, now);
+            let (codes, names): (Vec<_>, Vec<_>) = names.into_iter().unzip();
+            return Ok(self.pick("The type of the partition:", &names, at)?.map(|at| codes[at].clone()));
         }
         let Some(input) = self.prompt("Type (linux, swap, uefi, lvm, raid, or code): ")? else { return Ok(None) };
         let code = std::str::from_utf8(input.trim_ascii()).map_err(|_| Error::other("invalid type"))?;
@@ -268,6 +312,8 @@ impl Ui {
         }
         self.lines = head.split(|b| *b == b'\n').map(<[u8]>::to_vec).collect();
         self.lines.push(Vec::new());
+        // A low screen has the partitions rather than what is above them.
+        self.lines.truncate(self.terminal.size().0.saturating_sub(6));
         let visible = self.terminal.size().0.saturating_sub(self.lines.len() + 5).max(1);
         // The columns of the list that fdisk shows, with the free areas among the partitions.
         let columns = sfdisk::columns(table, View::default())?;
@@ -459,6 +505,24 @@ impl Ui {
     }
 }
 
+/// The types for a partition and what the list says of them, and which one it has now. One that
+/// has no name here comes first, by its number or its GUID.
+fn kinds(scheme: Scheme, now: &str) -> (Vec<(String, String)>, usize) {
+    let all = bu_part::types::table(scheme).iter().map(|(code, name)| {
+        let shown = match scheme {
+            Scheme::Gpt => (*name).to_string(),
+            _ => format!("{name}  ({code})"),
+        };
+        ((*code).to_string(), shown)
+    });
+    let mut all: Vec<_> = all.collect();
+    let at = all.iter().position(|(code, _)| code.eq_ignore_ascii_case(now)).unwrap_or_else(|| {
+        all.insert(0, (now.to_string(), format!("{now}  (the type now)")));
+        0
+    });
+    (all, at)
+}
+
 /// What a new table can be.
 const LABELS: [(&str, &str); 5] = [
     ("gpt", "for a computer with UEFI, and for a large disk"),
@@ -561,9 +625,17 @@ pub(super) fn run(
             ui.display(&table, &layout, cursor, extra, (&menu, at))?;
         }
         let hint = if status.is_empty() { menu[at].2 } else { &status };
-        let Some(input) = ui.key(hint.as_bytes())? else {
-            return Ok(());
+        // The names of the columns, a partition, and this line.
+        let small = interactive && ui.terminal.size().0 < 3;
+        let hint = if small { SMALL } else { hint };
+        let input = match ui.hear(hint.as_bytes())? {
+            Heard::Key(input) => input,
+            Heard::Resize => continue,
+            Heard::End => return Ok(()),
         };
+        if small && input != Key::Byte(b'q') {
+            continue;
+        }
         status.clear();
         let action = match input {
             Key::Byte(b'W') => b'W',
@@ -598,5 +670,44 @@ pub(super) fn run(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_is_seen_can_be_chosen() {
+        let above = vec![b"above".to_vec(); 30];
+        for scheme in [Scheme::Gpt, Scheme::Dos, Scheme::Sun, Scheme::Sgi] {
+            let names: Vec<_> = kinds(scheme, "").0.into_iter().map(|(_, name)| name).collect();
+            for (height, width) in [(24, 80), (10, 80), (4, 80), (50, 132), (200, 80)] {
+                for at in 0..names.len() {
+                    let (lines, _) = list(&above, "Types:", &names, at, (height, width)).unwrap();
+                    assert!(lines.len() < height, "{height}");
+                    let chosen = format!(">>  {}", names[at]).into_bytes();
+                    assert_eq!(lines.iter().filter(|line| **line == chosen).count(), 1);
+                }
+            }
+            for size in [(3, 80), (24, 8), (1, 1), (0, 0)] {
+                assert!(list(&above, "Types:", &names, 0, size).is_none(), "{size:?}");
+            }
+        }
+        // The first words are enough for what a label can be.
+        let labels = LABELS.map(|(name, what)| format!("{name:<7}{what}"));
+        assert!(list(&[], "", &labels, 4, (12, 20)).is_some());
+    }
+
+    #[test]
+    fn a_type_without_a_name_stays() {
+        let own = "01234567-89AB-CDEF-0123-456789ABCDEF";
+        for (scheme, now) in [(Scheme::Gpt, own), (Scheme::Dos, "f7")] {
+            let (names, at) = kinds(scheme, now);
+            assert_eq!((&names[at].0[..], names[at].1.contains(now)), (now, true));
+        }
+        let (names, at) = kinds(Scheme::Dos, "83");
+        assert_eq!(names[at].0, "83");
+        assert_eq!(names.len(), bu_part::types::table(Scheme::Dos).len());
     }
 }
