@@ -4,7 +4,7 @@
 
 Keep programs running in sessions that a terminal can leave and come back to.
 
-Compared with **tmux 3.5a**, the version in Debian 13, in all of its [106 test cases](../../userland/tmux/suite).
+Compared with **tmux 3.5a**, the version in Debian 13, in all of its [108 test cases](../../userland/tmux/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -444,7 +444,7 @@ Without `-t`, a command is about the pane that it was typed or run in.
   Show a menu. An empty name is a line between entries, and a `-` before one turns it off. A position is a number, or C, R, P, M, W, or S for the middle, the right side, the pane, the mouse, the window, and the line beside the status line. `-O` keeps it open when the button is let go.
 
 - **`display-popup (popup) [-BCE] [-b LINES] [-c CLIENT] [-d FOLDER] [-e NAME=VALUE] [-h HEIGHT] [-s STYLE] [-S STYLE] [-t PANE] [-T TITLE] [-w WIDTH] [-x POSITION] [-y POSITION] [COMMAND]`**\
-  Run a program in a box over the panes. `-E` closes it with the program, `-EE` only if that succeeded, `-B` leaves out the border, and `-C` closes one that is open.
+  Run a program in a box over the panes. `-E` closes it with the program, `-EE` only if that succeeded, `-B` leaves out the border, and `-C` closes one that is open. The left button at the border moves the box, and at the lower right corner changes its size. The right button at the border, or beside the box, opens a menu: close the box, paste, fill the screen, put it in the middle, or make its program a pane of the window. If the box is closed before its program ends, the status of display-popup is 129.
 
 - **`choose-tree [-GNrswZ]`**, **`choose-client`**, **`choose-buffer [-NrZ] [-F FORMAT] [-f FILTER] [-K FORMAT] [-O ORDER] [-t PANE] [COMMAND]`**\
   Pick from a list in the pane. Enter takes the line, x ends or deletes it, t tags it, X does that to all tagged, f filters, O changes the order, r turns it round, v shows the preview or not, C-s searches, and : types a command for the tagged ones. `-s` and `-w` start with sessions or windows folded, and `-N` without the preview. In choose-buffer, e opens the buffer in the editor of the option editor, and what is saved there takes its place when the editor ends with status 0. With another status the buffer stays as it was. If the buffer has another text by then or is gone, or if the editor was cut off, the text is in a new buffer, and a message names that.
@@ -633,7 +633,7 @@ show `-g`, show `-gw`, and show `-s` list all options with their values. A flag 
 ### Window
 
 - **`aggressive-resize`**, **`window-size`**\
-  A window that several clients show has the size of the largest, the smallest, or the latest one, or stays as resize-window made it with manual. With aggressive-resize, only clients count that look at it.
+  A window that several clients show has the size of the largest, the smallest, or the latest one, or stays as resize-window made it with manual. With aggressive-resize, only clients count that look at it. A window that no client has in front of it keeps its size until one does, so its programs are not told of sizes in between.
 
 - **`automatic-rename`**, **`automatic-rename-format`**\
   Name windows after the program that runs in them.
@@ -778,6 +778,8 @@ TERM in a pane is tmux-256color, and what that entry of terminfo promises works:
 
 What scrolls off the top goes to the history of the pane. It is wrapped again when the pane gets another width.
 
+A program can show a picture as sixels. It lies on the cells where it was drawn, scrolls with them, and is cut to the pane; of a picture that is higher than the pane, the end is shown. What is written over it hides those rows of the picture that it touches. The history, copy mode, and a pane that got another size do not have it. A client whose terminal says that it has sixels, or whose terminal-features have sixel, draws the picture in the size of its own cells. Others show SIXEL IMAGE with the columns and rows that it takes, and so does a picture that would make those that are drawn at once larger than 16,777,216 points together.
+
 ## Files
 
 - **`/etc/tmux.conf`**, **`~/.tmux.conf`**, **`~/.config/tmux/tmux.conf`**\
@@ -835,8 +837,6 @@ A user with `-r` at server-access sees the session and can leave it, switch to a
 `Unchanged.` The option xterm-keys and the flag `-q` are taken and do nothing, as in the original. The features margins and rectfill say what this tmux has no use for.
 
 ## Limits
-
-The border of a popup has no menu. Pictures as sixels are not shown.
 
 A user with `-r` at server-access can do less than in the original. The commands are attach-session, detach-client, switch-client, and list-clients, for the client of that user alone, in control mode too. They cannot move the current window or pane of the owner, have no use for the mouse in menus and popups, and get no variables of the environment, options, buffers, or output of programs from a format, but only the names, numbers, and sizes of clients, sessions, windows, and panes.
 

@@ -10,8 +10,14 @@ pub(super) struct Longest {
 }
 
 /// Look at every way to match from every start. The steps are those of all of them.
-pub fn longest(re: &Regex, text: &[u8], offset: usize, steps: usize) -> Result<Option<Captures>> {
-    let mut state = State::new(re, text, offset, steps, (true, true));
+pub fn longest(
+    re: &Regex,
+    text: &[u8],
+    offset: usize,
+    steps: usize,
+    regions: &Cell<(usize, usize)>,
+) -> Result<Option<Captures>> {
+    let mut state = State::new(re, text, offset, steps, (true, true), regions);
     state.longest.on = true;
     let mut stack = Stack::default();
     let mut start = offset;

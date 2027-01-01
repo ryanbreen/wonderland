@@ -17,7 +17,7 @@ const FRAME: Duration = Duration::from_millis(16);
 /// only those are made anew then.
 pub struct Seen {
     from: Basis,
-    rares: usize,
+    rares: (usize, usize),
     cells: Vec<libvt::Cell>,
 }
 
@@ -126,7 +126,7 @@ impl Session {
         let mut seen = display.seen.take().filter(|seen| is_known && Some(seen.from) == from);
         let window = from.and_then(|from| self.windows.get(&from.0));
         // Which rows of the window have another text than in the last frame. A list of rare looks that began anew says nothing of that.
-        let rows: Option<Vec<bool>> = seen.as_mut().zip(window).filter(|(seen, window)| seen.rares <= window.vt.rare_count()).map(|(seen, window)| {
+        let rows: Option<Vec<bool>> = seen.as_mut().zip(window).filter(|(seen, window)| window.vt.looks_as_with(seen.rares)).map(|(seen, window)| {
             seen.rares = window.vt.rare_count();
             let old = seen.cells.chunks_exact_mut(window.vt.size().0.max(1)).enumerate();
             old.map(|(y, old)| { let new = window.vt.row(y); let changed = old != new; if changed { old.copy_from_slice(new); } changed }).collect()

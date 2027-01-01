@@ -3,10 +3,10 @@ use super::sockets::{hardware, in_order, interface};
 use crate::options::Names;
 use crate::show::{Record, Show};
 use bu_calls::*;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::Ipv4Addr;
 
 /// Shows the value of an attribute: its name, its data, and the address family of the message.
-type Value = fn(&mut Show<'_>, &str, &[u8], u8);
+pub type Value = fn(&mut Show<'_>, &str, &[u8], u8);
 
 /// What follows the header of a message, if its kind is known here.
 pub fn body(show: &mut Show<'_>, kind: u16, bytes: &[u8]) -> bool {
@@ -91,13 +91,14 @@ pub fn body(show: &mut Show<'_>, kind: u16, bytes: &[u8]) -> bool {
     true
 }
 
+/// Where the attribute after the first one of these begins, or 0.
+pub fn after(bytes: &[u8]) -> usize {
+    let length = usize::from(Record(bytes).u16(0));
+    let next = length.next_multiple_of(4);
+    if bytes.len() < 4 || length < 4 || next >= bytes.len() { 0 } else { next }
+}
 /// A row of struct nlattr, each with its value. One alone has no brackets of its own around it.
-fn attributes(show: &mut Show<'_>, bytes: &[u8], family: u8, set: Set, unknown: &str, value: Value) {
-    let after = |bytes: &[u8]| {
-        let length = usize::from(Record(bytes).u16(0));
-        let next = length.next_multiple_of(4);
-        if bytes.len() < 4 || length < 4 || next >= bytes.len() { 0 } else { next }
-    };
+pub fn attributes(show: &mut Show<'_>, bytes: &[u8], family: u8, set: Set, unknown: &str, value: Value) {
     let several = after(bytes) != 0;
     if several {
         show.put("[");
@@ -154,12 +155,13 @@ fn attribute(show: &mut Show<'_>, bytes: &[u8], family: u8, set: Set, unknown: &
 }
 
 /// A number of the size that the attribute has to have. Of another size it is only bytes.
-fn number(show: &mut Show<'_>, data: &[u8], size: usize) -> Option<u64> {
+pub fn number(show: &mut Show<'_>, data: &[u8], size: usize) -> Option<u64> {
     let part = Record(data);
     let value = match size {
         _ if data.len() < size => None,
         1 => Some(u64::from(part.u8(0))),
         2 => Some(u64::from(part.u16(0))),
+        8 => Some(part.u64(0)),
         _ => Some(u64::from(part.u32(0))),
     };
     if value.is_none() {
@@ -167,38 +169,38 @@ fn number(show: &mut Show<'_>, data: &[u8], size: usize) -> Option<u64> {
     }
     value
 }
-fn plain(show: &mut Show<'_>, data: &[u8], size: usize) {
+pub fn plain(show: &mut Show<'_>, data: &[u8], size: usize) {
     if let Some(value) = number(show, data, size) {
         show.number(value);
     }
 }
-fn device(show: &mut Show<'_>, data: &[u8]) {
+pub fn device(show: &mut Show<'_>, data: &[u8]) {
     if let Some(index) = number(show, data, 4) {
         interface(show, index as u32);
     }
 }
 /// An address of the family of the message.
-fn host(show: &mut Show<'_>, data: &[u8], family: u8) {
+pub fn host(show: &mut Show<'_>, data: &[u8], family: u8) {
     if let (2, Some(&bytes)) = (family, data.first_chunk::<4>()) {
         in_order(show, &bytes, |show| show.write(format_args!("inet_addr(\"{}\")", Ipv4Addr::from(bytes))));
     } else if let (10, Some(&bytes)) = (family, data.first_chunk::<16>()) {
-        let address = Ipv6Addr::from(bytes);
+        let address = super::sockets::written(bytes);
         in_order(show, &bytes, |show| show.write(format_args!("inet_pton(AF_INET6, \"{address}\")")));
     } else {
         show.quoted_in_hex(data);
     }
 }
 /// A text, of which the zero at the end goes without saying.
-fn text(show: &mut Show<'_>, data: &[u8]) {
-    let data = data.strip_suffix(&[0]).unwrap_or(data);
-    let most = show.config.length.min(data.len());
-    show.quoted(&data[..most]);
-    if most < data.len() {
+pub fn text(show: &mut Show<'_>, data: &[u8]) {
+    let shown = &data[..show.config.length.min(data.len())];
+    let whole = shown.strip_suffix(&[0]);
+    show.quoted(whole.unwrap_or(shown));
+    if whole.is_none() {
         show.put("...");
     }
 }
 /// The numbers of a structure, one after the other, of which the first ones have to be there.
-fn numbers(show: &mut Show<'_>, data: &[u8], names: &[&str], size: usize) {
+pub fn numbers(show: &mut Show<'_>, data: &[u8], names: &[&str], size: usize) {
     if data.len() < size * names.len().min(23) {
         return show.quoted_in_hex(data);
     }
@@ -377,9 +379,16 @@ fn address(show: &mut Show<'_>, name: &str, data: &[u8], family: u8) {
     }
 }
 
-fn protocol(show: &mut Show<'_>, data: &[u8]) {
-    if let Some(protocol) = number(show, data, 1) {
-        show.choice(IPPROTO, protocol, "IPPROTO_???");
+/// A number of any size up to 8 bytes.
+pub fn small(data: &[u8]) -> Option<u64> {
+    let mut bytes = [0; 8];
+    bytes.get_mut(..data.len())?.copy_from_slice(data);
+    Some(u64::from_le_bytes(bytes))
+}
+pub fn protocol(show: &mut Show<'_>, data: &[u8]) {
+    match small(data) {
+        Some(protocol) => show.choice(IPPROTO, protocol, "IPPROTO_???"),
+        None => show.quoted_in_hex(data),
     }
 }
 fn route(show: &mut Show<'_>, name: &str, data: &[u8], family: u8) {

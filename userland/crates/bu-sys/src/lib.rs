@@ -195,7 +195,7 @@ pub fn terminal_columns(fd: std::os::fd::BorrowedFd<'_>) -> Option<u16> {
 }
 
 /// stty(1)'s iutf8, the same bit on Breenix, Linux, macOS, and FreeBSD.
-const IUTF8: u32 = 0x4000;
+pub const IUTF8: u32 = 0x4000;
 
 /// Set whether the terminal's line editing erases whole UTF-8 characters.
 pub fn set_utf8_input(fd: std::os::fd::BorrowedFd<'_>, on: bool) -> io::Result<()> {

@@ -57,7 +57,7 @@ pub fn compare(operator: Operator, left: &Value, right: &Value) -> bool {
             (Some(a), Some(b)) if a.is_nan() && b.is_nan() => {
                 matches!(operator, Operator::Less | Operator::LessOrEqual)
             }
-            _ => compared(operator, left.order(right)),
+            _ => compared(operator, left.against(right)),
         },
     }
 }

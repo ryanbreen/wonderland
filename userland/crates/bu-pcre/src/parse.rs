@@ -14,6 +14,8 @@ type Names<'a> = HashMap<&'a str, Vec<usize>>;
 
 struct Parser<'a> {
     charset: Charset,
+    /// Whether the pattern can have what Oniguruma knows and PCRE2 does not.
+    oniguruma: bool,
     rest: &'a [u8],
     flags: Flags,
     /// Whether the classes and \b know all characters.
@@ -43,9 +45,10 @@ struct Parser<'a> {
     whole_called: bool,
 }
 
-pub fn compile(pattern: &[u8], options: Options, any_behind: bool) -> Result<Regex> {
+pub fn compile(pattern: &[u8], options: Options, oniguruma: bool) -> Result<Regex> {
     let mut p = Parser {
         charset: options.charset,
+        oniguruma,
         rest: pattern,
         flags: Flags {
             i: options.icase,
@@ -108,7 +111,7 @@ pub fn compile(pattern: &[u8], options: Options, any_behind: bool) -> Result<Reg
         return Err(Syntax(NO_GROUP));
     }
     if p.looks_behind {
-        behind::measure(&branches, groups, p.charset, p.reset, any_behind)?;
+        behind::measure(&branches, groups, p.charset, p.reset, oniguruma)?;
     }
     if possess && p.whole_called {
         settle_ends(&mut branches);
@@ -207,7 +210,8 @@ fn first_bytes(branches: &Branches, bytes: &mut [bool; 256]) -> Option<bool> {
                     bytes[128..].fill(true);
                     false
                 }
-                Atom::Anchor(..) | Atom::Edge(..) | Atom::Reset | Atom::Look(_) => true,
+                Atom::Anchor(..) | Atom::Edge(..) | Atom::Seam(..) => true,
+                Atom::Reset | Atom::Look(_) => true,
                 Atom::Group(inner, _) | Atom::Atomic(inner) => first_bytes(inner, bytes)?,
                 _ => return None,
             };
@@ -242,7 +246,12 @@ fn max_bytes(seq: &[Piece]) -> usize {
         let width = match &p.atom {
             Atom::Char(_) | Atom::Newline(_) => 4,
             Atom::Invalid(_) | Atom::Byte => 1,
-            Atom::Anchor(..) | Atom::Edge(..) | Atom::Reset | Atom::Look(_) | Atom::Verb(_) => 0,
+            Atom::Anchor(..)
+            | Atom::Seam(..)
+            | Atom::Edge(..)
+            | Atom::Reset
+            | Atom::Look(_)
+            | Atom::Verb(_) => 0,
             Atom::Ref(..) | Atom::Call(_) | Atom::Cluster(_) => usize::MAX,
             Atom::Group(b, _) | Atom::Atomic(b) | Atom::Cond(_, b) => {
                 b.iter().map(|s| max_bytes(s)).max().unwrap_or(0)
@@ -1009,6 +1018,7 @@ impl<'a> Parser<'a> {
                 let set = Set::new(vec![word], false, Fold::None);
                 Ok(Atom::Edge(c == 'b', set))
             }
+            'y' | 'Y' if self.oniguruma => Ok(Atom::Seam(c == 'y', Clusters::new())),
             'K' if self.assertions == 0 => Ok(Atom::Reset),
             'K' => Err(Syntax(
                 "\\K is not allowed in lookarounds (but see PCRE2_EXTRA_ALLOW_LOOKAROUND_BSK)",
@@ -1197,6 +1207,16 @@ impl<'a> Parser<'a> {
     }
     /// A class of characters by its letter.
     fn kind(&self, c: char) -> Part {
+        if self.oniguruma && self.unicode {
+            let name = match c.to_ascii_lowercase() {
+                's' => "onig:space",
+                'w' => "onig:word",
+                _ => "",
+            };
+            if let Some(set) = Property::named(name) {
+                return Part::Property(set, c.is_ascii_uppercase());
+            }
+        }
         let name = match (c.to_ascii_lowercase(), self.flags.ascii) {
             ('d', [false, ..]) => "nd",
             ('s', [_, false, ..]) => "xps",
@@ -1211,6 +1231,13 @@ impl<'a> Parser<'a> {
     /// A class of characters by the name that POSIX gives it.
     fn posix(&self, name: &str, negated: bool) -> Result<Part> {
         class::posix(name, 'a', false).ok_or(Syntax("unknown POSIX class name"))?;
+        if self.oniguruma && self.unicode {
+            let cased = self.flags.i && matches!(name, "lower" | "upper");
+            let set = Property::named(&format!("onig:{}", if cased { "cased" } else { name }));
+            if let Some(set) = set {
+                return Ok(Part::Property(set, negated));
+            }
+        }
         let set = match name {
             "alpha" => "l",
             "lower" | "upper" if self.flags.i => "lc",

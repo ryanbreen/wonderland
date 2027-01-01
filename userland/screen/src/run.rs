@@ -95,12 +95,16 @@ impl Session {
     /// Run the lines that are left of files, until one of them sleeps.
     pub fn run_lines(&mut self, mut lines: VecDeque<(Context, String)>) {
         while let Some((context, line)) = lines.pop_front() {
-            let shown = |session: &Self| context.display.and_then(|id| session.displays.get(&id)).map_or(session.current, |display| display.window());
+            let shown = |session: &Self| context.display.and_then(|id| session.displays.get(&id)).and_then(|display| display.window());
             let before = shown(self);
+            let picked = self.picked.take();
             self.run_line(&context, &line);
             // The lines after one that makes or chooses a window are for that window.
             let after = shown(self);
-            if after != before { for (context, _) in &mut lines { context.window = after; } }
+            if after != before { self.picked = Some(after); }
+            // A window that is gone leaves none.
+            else if context.display.is_none() && self.picked.is_none() && context.window.is_some_and(|id| !self.windows.contains_key(&id)) { self.picked = Some(None); }
+            match self.picked { Some(window) => for (context, _) in &mut lines { context.window = window; }, None => self.picked = picked }
             if let Some((_, more)) = &mut self.asleep { more.extend(lines); return; }
         }
     }
@@ -781,11 +785,11 @@ impl Session {
                 [option, text] if option == "-p" => { let text = self.expand_text(self.place(context), text); self.say(context, &text); }
                 words => { let text = words[0].clone(); self.say(context, &text); }
             },
-            "eval" => for line in words { let context = Context { depth: context.depth, ..context.clone() }; self.run_line(&context, line); },
+            "eval" => self.run_lines(words.iter().map(|line| (context.clone(), line.clone())).collect()),
             "layout" => self.layout(context, words),
             "next" | "prev" => self.show_beside(context, name == "next"),
             "other" => {
-                let other = context.display.and_then(|id| self.displays.get(&id)).map_or(self.previous, |display| display.other).filter(|id| self.windows.contains_key(id));
+                let other = context.display.and_then(|id| self.displays.get(&id)).and_then(|display| display.other).filter(|id| self.windows.contains_key(id));
                 // Without one before it, the next one is as good.
                 match other { Some(other) => self.pick(context, Some(other)), None => self.show_beside(context, true) }
             }
@@ -879,8 +883,8 @@ impl Session {
     /// Show a window at the display, or make it the one for the next display.
     fn pick(&mut self, context: &Context, window: Option<Id>) {
         if window.is_some() && !self.has_right(context.user, self.window(window), 'r') { let user = self.users[context.user].name.clone(); return self.refuse(context, &format!("select: permission denied (user {user})")); }
-        // Without a display there is nothing to choose a window for.
-        if let Some(id) = context.display { self.show_window(id, window); }
+        // Without a display there is nothing to choose a window for but the commands after this one.
+        if let Some(id) = context.display { self.show_window(id, window); } else { self.picked = Some(window); }
     }
 
     fn show_beside(&mut self, context: &Context, next: bool) {

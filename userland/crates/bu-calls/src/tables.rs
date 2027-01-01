@@ -7649,3 +7649,656 @@ pub const IOCB_FLAG: Set = &[
     ("IOCB_FLAG_RESFD", 1),
     ("IOCB_FLAG_IOPRIO", 2),
 ];
+
+pub const NLMSGERR_ATTR: Set = &[
+    ("NLMSGERR_ATTR_UNUSED", 0),
+    ("NLMSGERR_ATTR_MSG", 1),
+    ("NLMSGERR_ATTR_OFFS", 2),
+    ("NLMSGERR_ATTR_COOKIE", 3),
+    ("NLMSGERR_ATTR_POLICY", 4),
+    ("NLMSGERR_ATTR_MISS_TYPE", 5),
+    ("NLMSGERR_ATTR_MISS_NEST", 6),
+];
+
+pub const TCP_STATE: Set = &[
+    ("TCP_ESTABLISHED", 1),
+    ("TCP_SYN_SENT", 2),
+    ("TCP_SYN_RECV", 3),
+    ("TCP_FIN_WAIT1", 4),
+    ("TCP_FIN_WAIT2", 5),
+    ("TCP_TIME_WAIT", 6),
+    ("TCP_CLOSE", 7),
+    ("TCP_CLOSE_WAIT", 8),
+    ("TCP_LAST_ACK", 9),
+    ("TCP_LISTEN", 10),
+    ("TCP_CLOSING", 11),
+    ("TCP_NEW_SYN_RECV", 12),
+    ("TCP_BOUND_INACTIVE", 13),
+];
+
+pub const SHUTDOWN: Set = &[
+    ("RCV_SHUTDOWN", 1),
+    ("SEND_SHUTDOWN", 2),
+];
+
+pub const SK_MEMINFO: Set = &[
+    ("SK_MEMINFO_RMEM_ALLOC", 0),
+    ("SK_MEMINFO_RCVBUF", 1),
+    ("SK_MEMINFO_WMEM_ALLOC", 2),
+    ("SK_MEMINFO_SNDBUF", 3),
+    ("SK_MEMINFO_FWD_ALLOC", 4),
+    ("SK_MEMINFO_WMEM_QUEUED", 5),
+    ("SK_MEMINFO_OPTMEM", 6),
+    ("SK_MEMINFO_BACKLOG", 7),
+    ("SK_MEMINFO_DROPS", 8),
+];
+
+pub const INET_DIAG: Set = &[
+    ("INET_DIAG_NONE", 0),
+    ("INET_DIAG_MEMINFO", 1),
+    ("INET_DIAG_INFO", 2),
+    ("INET_DIAG_VEGASINFO", 3),
+    ("INET_DIAG_CONG", 4),
+    ("INET_DIAG_TOS", 5),
+    ("INET_DIAG_TCLASS", 6),
+    ("INET_DIAG_SKMEMINFO", 7),
+    ("INET_DIAG_SHUTDOWN", 8),
+    ("INET_DIAG_DCTCPINFO", 9),
+    ("INET_DIAG_PROTOCOL", 10),
+    ("INET_DIAG_SKV6ONLY", 11),
+    ("INET_DIAG_LOCALS", 12),
+    ("INET_DIAG_PEERS", 13),
+    ("INET_DIAG_PAD", 14),
+    ("INET_DIAG_MARK", 15),
+    ("INET_DIAG_BBRINFO", 16),
+    ("INET_DIAG_CLASS_ID", 17),
+    ("INET_DIAG_MD5SIG", 18),
+    ("INET_DIAG_ULP_INFO", 19),
+    ("INET_DIAG_SK_BPF_STORAGES", 20),
+    ("INET_DIAG_CGROUP_ID", 21),
+    ("INET_DIAG_SOCKOPT", 22),
+];
+
+pub const INET_DIAG_REQ: Set = &[
+    ("INET_DIAG_REQ_NONE", 0),
+    ("INET_DIAG_REQ_BYTECODE", 1),
+    ("INET_DIAG_REQ_SK_BPF_STORAGES", 2),
+    ("INET_DIAG_REQ_PROTOCOL", 3),
+];
+
+pub const INET_DIAG_BC: Set = &[
+    ("INET_DIAG_BC_NOP", 0),
+    ("INET_DIAG_BC_JMP", 1),
+    ("INET_DIAG_BC_S_GE", 2),
+    ("INET_DIAG_BC_S_LE", 3),
+    ("INET_DIAG_BC_D_GE", 4),
+    ("INET_DIAG_BC_D_LE", 5),
+    ("INET_DIAG_BC_AUTO", 6),
+    ("INET_DIAG_BC_S_COND", 7),
+    ("INET_DIAG_BC_D_COND", 8),
+    ("INET_DIAG_BC_DEV_COND", 9),
+    ("INET_DIAG_BC_MARK_COND", 10),
+    ("INET_DIAG_BC_S_EQ", 11),
+    ("INET_DIAG_BC_D_EQ", 12),
+    ("INET_DIAG_BC_CGROUP_COND", 13),
+];
+
+pub const INET_ULP_INFO: Set = &[
+    ("INET_ULP_INFO_UNSPEC", 0),
+    ("INET_ULP_INFO_NAME", 1),
+    ("INET_ULP_INFO_TLS", 2),
+    ("INET_ULP_INFO_MPTCP", 3),
+];
+
+pub const SK_DIAG_BPF_STORAGE_REP: Set = &[
+    ("SK_DIAG_BPF_STORAGE_REP_NONE", 0),
+    ("SK_DIAG_BPF_STORAGE", 1),
+];
+
+pub const SK_DIAG_BPF_STORAGE: Set = &[
+    ("SK_DIAG_BPF_STORAGE_NONE", 0),
+    ("SK_DIAG_BPF_STORAGE_PAD", 1),
+    ("SK_DIAG_BPF_STORAGE_MAP_ID", 2),
+    ("SK_DIAG_BPF_STORAGE_MAP_VALUE", 3),
+];
+
+pub const UDIAG_SHOW: Set = &[
+    ("UDIAG_SHOW_NAME", 1),
+    ("UDIAG_SHOW_VFS", 2),
+    ("UDIAG_SHOW_PEER", 4),
+    ("UDIAG_SHOW_ICONS", 8),
+    ("UDIAG_SHOW_RQLEN", 16),
+    ("UDIAG_SHOW_MEMINFO", 32),
+    ("UDIAG_SHOW_UID", 64),
+];
+
+pub const UNIX_DIAG: Set = &[
+    ("UNIX_DIAG_NAME", 0),
+    ("UNIX_DIAG_VFS", 1),
+    ("UNIX_DIAG_PEER", 2),
+    ("UNIX_DIAG_ICONS", 3),
+    ("UNIX_DIAG_RQLEN", 4),
+    ("UNIX_DIAG_MEMINFO", 5),
+    ("UNIX_DIAG_SHUTDOWN", 6),
+    ("UNIX_DIAG_UID", 7),
+];
+
+pub const NDIAG_SHOW: Set = &[
+    ("NDIAG_SHOW_MEMINFO", 1),
+    ("NDIAG_SHOW_GROUPS", 2),
+    ("NDIAG_SHOW_RING_CFG", 4),
+    ("NDIAG_SHOW_FLAGS", 8),
+];
+
+pub const NDIAG_FLAG: Set = &[
+    ("NDIAG_FLAG_CB_RUNNING", 1),
+    ("NDIAG_FLAG_PKTINFO", 2),
+    ("NDIAG_FLAG_BROADCAST_ERROR", 4),
+    ("NDIAG_FLAG_NO_ENOBUFS", 8),
+    ("NDIAG_FLAG_LISTEN_ALL_NSID", 16),
+    ("NDIAG_FLAG_CAP_ACK", 32),
+];
+
+pub const NETLINK_DIAG: Set = &[
+    ("NETLINK_DIAG_MEMINFO", 0),
+    ("NETLINK_DIAG_GROUPS", 1),
+    ("NETLINK_DIAG_RX_RING", 2),
+    ("NETLINK_DIAG_TX_RING", 3),
+    ("NETLINK_DIAG_FLAGS", 4),
+];
+
+pub const PACKET_SHOW: Set = &[
+    ("PACKET_SHOW_INFO", 1),
+    ("PACKET_SHOW_MCLIST", 2),
+    ("PACKET_SHOW_RING_CFG", 4),
+    ("PACKET_SHOW_FANOUT", 8),
+    ("PACKET_SHOW_MEMINFO", 16),
+    ("PACKET_SHOW_FILTER", 32),
+];
+
+pub const PACKET_DIAG: Set = &[
+    ("PACKET_DIAG_INFO", 0),
+    ("PACKET_DIAG_MCLIST", 1),
+    ("PACKET_DIAG_RX_RING", 2),
+    ("PACKET_DIAG_TX_RING", 3),
+    ("PACKET_DIAG_FANOUT", 4),
+    ("PACKET_DIAG_UID", 5),
+    ("PACKET_DIAG_MEMINFO", 6),
+    ("PACKET_DIAG_FILTER", 7),
+];
+
+pub const PDI: Set = &[
+    ("PDI_RUNNING", 1),
+    ("PDI_AUXDATA", 2),
+    ("PDI_ORIGDEV", 4),
+    ("PDI_VNETHDR", 8),
+    ("PDI_LOSS", 16),
+];
+
+pub const TPACKET: Set = &[
+    ("TPACKET_V1", 0),
+    ("TPACKET_V2", 1),
+    ("TPACKET_V3", 2),
+];
+
+pub const FR_ACT: Set = &[
+    ("FR_ACT_UNSPEC", 0),
+    ("FR_ACT_TO_TBL", 1),
+    ("FR_ACT_GOTO", 2),
+    ("FR_ACT_NOP", 3),
+    ("FR_ACT_RES3", 4),
+    ("FR_ACT_RES4", 5),
+    ("FR_ACT_BLACKHOLE", 6),
+    ("FR_ACT_UNREACHABLE", 7),
+    ("FR_ACT_PROHIBIT", 8),
+];
+
+pub const FIB_RULE: Set = &[
+    ("FIB_RULE_PERMANENT", 1),
+    ("FIB_RULE_INVERT", 2),
+    ("FIB_RULE_UNRESOLVED", 4),
+    ("FIB_RULE_IIF_DETACHED", 8),
+    ("FIB_RULE_OIF_DETACHED", 16),
+    ("FIB_RULE_FIND_SADDR", 0x10000),
+];
+
+pub const FRA: Set = &[
+    ("FRA_UNSPEC", 0),
+    ("FRA_DST", 1),
+    ("FRA_SRC", 2),
+    ("FRA_IIFNAME", 3),
+    ("FRA_GOTO", 4),
+    ("FRA_UNUSED2", 5),
+    ("FRA_PRIORITY", 6),
+    ("FRA_UNUSED3", 7),
+    ("FRA_UNUSED4", 8),
+    ("FRA_UNUSED5", 9),
+    ("FRA_FWMARK", 10),
+    ("FRA_FLOW", 11),
+    ("FRA_TUN_ID", 12),
+    ("FRA_SUPPRESS_IFGROUP", 13),
+    ("FRA_SUPPRESS_PREFIXLEN", 14),
+    ("FRA_TABLE", 15),
+    ("FRA_FWMASK", 16),
+    ("FRA_OIFNAME", 17),
+    ("FRA_PAD", 18),
+    ("FRA_L3MDEV", 19),
+    ("FRA_UID_RANGE", 20),
+    ("FRA_PROTOCOL", 21),
+    ("FRA_IP_PROTO", 22),
+    ("FRA_SPORT_RANGE", 23),
+    ("FRA_DPORT_RANGE", 24),
+    ("FRA_DSCP", 25),
+];
+
+pub const TCA: Set = &[
+    ("TCA_UNSPEC", 0),
+    ("TCA_KIND", 1),
+    ("TCA_OPTIONS", 2),
+    ("TCA_STATS", 3),
+    ("TCA_XSTATS", 4),
+    ("TCA_RATE", 5),
+    ("TCA_FCNT", 6),
+    ("TCA_STATS2", 7),
+    ("TCA_STAB", 8),
+    ("TCA_PAD", 9),
+    ("TCA_DUMP_INVISIBLE", 10),
+    ("TCA_CHAIN", 11),
+    ("TCA_HW_OFFLOAD", 12),
+    ("TCA_INGRESS_BLOCK", 13),
+    ("TCA_EGRESS_BLOCK", 14),
+    ("TCA_DUMP_FLAGS", 15),
+    ("TCA_EXT_WARN_MSG", 16),
+];
+
+pub const TCA_STATS: Set = &[
+    ("TCA_STATS_UNSPEC", 0),
+    ("TCA_STATS_BASIC", 1),
+    ("TCA_STATS_RATE_EST", 2),
+    ("TCA_STATS_QUEUE", 3),
+    ("TCA_STATS_APP", 4),
+    ("TCA_STATS_RATE_EST64", 5),
+    ("TCA_STATS_PAD", 6),
+    ("TCA_STATS_BASIC_HW", 7),
+    ("TCA_STATS_PKT64", 8),
+];
+
+pub const TCA_STAB: Set = &[
+    ("TCA_STAB_UNSPEC", 0),
+    ("TCA_STAB_BASE", 1),
+    ("TCA_STAB_DATA", 2),
+];
+
+pub const TCA_ROOT: Set = &[
+    ("TCA_ROOT_UNSPEC", 0),
+    ("TCA_ROOT_TAB", 1),
+    ("TCA_ROOT_FLAGS", 2),
+    ("TCA_ROOT_COUNT", 3),
+    ("TCA_ROOT_TIME_DELTA", 4),
+    ("TCA_ROOT_EXT_WARN_MSG", 5),
+];
+
+pub const TCA_ACT: Set = &[
+    ("TCA_ACT_UNSPEC", 0),
+    ("TCA_ACT_KIND", 1),
+    ("TCA_ACT_OPTIONS", 2),
+    ("TCA_ACT_INDEX", 3),
+    ("TCA_ACT_STATS", 4),
+    ("TCA_ACT_PAD", 5),
+    ("TCA_ACT_COOKIE", 6),
+    ("TCA_ACT_FLAGS", 7),
+    ("TCA_ACT_HW_STATS", 8),
+    ("TCA_ACT_USED_HW_STATS", 9),
+    ("TCA_ACT_IN_HW_COUNT", 10),
+];
+
+pub const TCA_ACT_FLAG: Set = &[
+    ("TCA_ACT_FLAG_LARGE_DUMP_ON", 1),
+    ("TCA_ACT_FLAG_TERSE_DUMP", 2),
+];
+
+pub const TCA_ACT_FLAGS: Set = &[
+    ("TCA_ACT_FLAGS_NO_PERCPU_STATS", 1),
+    ("TCA_ACT_FLAGS_SKIP_HW", 2),
+    ("TCA_ACT_FLAGS_SKIP_SW", 4),
+];
+
+pub const TCA_ACT_HW_STATS: Set = &[
+    ("TCA_ACT_HW_STATS_IMMEDIATE", 1),
+    ("TCA_ACT_HW_STATS_DELAYED", 2),
+];
+
+pub const NETNSA: Set = &[
+    ("NETNSA_NONE", 0),
+    ("NETNSA_NSID", 1),
+    ("NETNSA_PID", 2),
+    ("NETNSA_FD", 3),
+    ("NETNSA_TARGET_NSID", 4),
+    ("NETNSA_CURRENT_NSID", 5),
+];
+
+pub const NETCONFA: Set = &[
+    ("NETCONFA_UNSPEC", 0),
+    ("NETCONFA_IFINDEX", 1),
+    ("NETCONFA_FORWARDING", 2),
+    ("NETCONFA_RP_FILTER", 3),
+    ("NETCONFA_MC_FORWARDING", 4),
+    ("NETCONFA_PROXY_NEIGH", 5),
+    ("NETCONFA_IGNORE_ROUTES_WITH_LINKDOWN", 6),
+    ("NETCONFA_INPUT", 7),
+    ("NETCONFA_BC_FORWARDING", 8),
+];
+
+pub const NDTA: Set = &[
+    ("NDTA_UNSPEC", 0),
+    ("NDTA_NAME", 1),
+    ("NDTA_THRESH1", 2),
+    ("NDTA_THRESH2", 3),
+    ("NDTA_THRESH3", 4),
+    ("NDTA_CONFIG", 5),
+    ("NDTA_PARMS", 6),
+    ("NDTA_STATS", 7),
+    ("NDTA_GC_INTERVAL", 8),
+    ("NDTA_PAD", 9),
+];
+
+pub const NDTPA: Set = &[
+    ("NDTPA_UNSPEC", 0),
+    ("NDTPA_IFINDEX", 1),
+    ("NDTPA_REFCNT", 2),
+    ("NDTPA_REACHABLE_TIME", 3),
+    ("NDTPA_BASE_REACHABLE_TIME", 4),
+    ("NDTPA_RETRANS_TIME", 5),
+    ("NDTPA_GC_STALETIME", 6),
+    ("NDTPA_DELAY_PROBE_TIME", 7),
+    ("NDTPA_QUEUE_LEN", 8),
+    ("NDTPA_APP_PROBES", 9),
+    ("NDTPA_UCAST_PROBES", 10),
+    ("NDTPA_MCAST_PROBES", 11),
+    ("NDTPA_ANYCAST_DELAY", 12),
+    ("NDTPA_PROXY_DELAY", 13),
+    ("NDTPA_PROXY_QLEN", 14),
+    ("NDTPA_LOCKTIME", 15),
+    ("NDTPA_QUEUE_LENBYTES", 16),
+    ("NDTPA_MCAST_REPROBES", 17),
+    ("NDTPA_PAD", 18),
+    ("NDTPA_INTERVAL_PROBE_TIME_MS", 19),
+];
+
+pub const IFAL: Set = &[
+    ("IFAL_ADDRESS", 1),
+    ("IFAL_LABEL", 2),
+];
+
+pub const NHA: Set = &[
+    ("NHA_UNSPEC", 0),
+    ("NHA_ID", 1),
+    ("NHA_GROUP", 2),
+    ("NHA_GROUP_TYPE", 3),
+    ("NHA_BLACKHOLE", 4),
+    ("NHA_OIF", 5),
+    ("NHA_GATEWAY", 6),
+    ("NHA_ENCAP_TYPE", 7),
+    ("NHA_ENCAP", 8),
+    ("NHA_GROUPS", 9),
+    ("NHA_MASTER", 10),
+    ("NHA_FDB", 11),
+    ("NHA_RES_GROUP", 12),
+    ("NHA_RES_BUCKET", 13),
+];
+
+pub const NHA_RES_GROUP: Set = &[
+    ("NHA_RES_GROUP_PAD", 0),
+    ("NHA_RES_GROUP_BUCKETS", 1),
+    ("NHA_RES_GROUP_IDLE_TIMER", 2),
+    ("NHA_RES_GROUP_UNBALANCED_TIMER", 3),
+    ("NHA_RES_GROUP_UNBALANCED_TIME", 4),
+];
+
+pub const NHA_RES_BUCKET: Set = &[
+    ("NHA_RES_BUCKET_PAD", 0),
+    ("NHA_RES_BUCKET_INDEX", 1),
+    ("NHA_RES_BUCKET_IDLE_TIME", 2),
+    ("NHA_RES_BUCKET_NH_ID", 3),
+];
+
+pub const NEXTHOP_GRP_TYPE: Set = &[
+    ("NEXTHOP_GRP_TYPE_MPATH", 0),
+    ("NEXTHOP_GRP_TYPE_RES", 1),
+];
+
+pub const CTRL_CMD: Set = &[
+    ("CTRL_CMD_UNSPEC", 0),
+    ("CTRL_CMD_NEWFAMILY", 1),
+    ("CTRL_CMD_DELFAMILY", 2),
+    ("CTRL_CMD_GETFAMILY", 3),
+    ("CTRL_CMD_NEWOPS", 4),
+    ("CTRL_CMD_DELOPS", 5),
+    ("CTRL_CMD_GETOPS", 6),
+    ("CTRL_CMD_NEWMCAST_GRP", 7),
+    ("CTRL_CMD_DELMCAST_GRP", 8),
+    ("CTRL_CMD_GETMCAST_GRP", 9),
+    ("CTRL_CMD_GETPOLICY", 10),
+];
+
+pub const CTRL_ATTR: Set = &[
+    ("CTRL_ATTR_UNSPEC", 0),
+    ("CTRL_ATTR_FAMILY_ID", 1),
+    ("CTRL_ATTR_FAMILY_NAME", 2),
+    ("CTRL_ATTR_VERSION", 3),
+    ("CTRL_ATTR_HDRSIZE", 4),
+    ("CTRL_ATTR_MAXATTR", 5),
+    ("CTRL_ATTR_OPS", 6),
+    ("CTRL_ATTR_MCAST_GROUPS", 7),
+    ("CTRL_ATTR_POLICY", 8),
+    ("CTRL_ATTR_OP_POLICY", 9),
+    ("CTRL_ATTR_OP", 10),
+];
+
+pub const CTRL_ATTR_OP: Set = &[
+    ("CTRL_ATTR_OP_UNSPEC", 0),
+    ("CTRL_ATTR_OP_ID", 1),
+    ("CTRL_ATTR_OP_FLAGS", 2),
+];
+
+pub const CTRL_ATTR_MCAST_GRP: Set = &[
+    ("CTRL_ATTR_MCAST_GRP_UNSPEC", 0),
+    ("CTRL_ATTR_MCAST_GRP_NAME", 1),
+    ("CTRL_ATTR_MCAST_GRP_ID", 2),
+];
+
+pub const CTRL_ATTR_POLICY: Set = &[
+    ("CTRL_ATTR_POLICY_UNSPEC", 0),
+    ("CTRL_ATTR_POLICY_DO", 1),
+    ("CTRL_ATTR_POLICY_DUMP", 2),
+];
+
+pub const NL_POLICY_TYPE_ATTR: Set = &[
+    ("NL_POLICY_TYPE_ATTR_UNSPEC", 0),
+    ("NL_POLICY_TYPE_ATTR_TYPE", 1),
+    ("NL_POLICY_TYPE_ATTR_MIN_VALUE_S", 2),
+    ("NL_POLICY_TYPE_ATTR_MAX_VALUE_S", 3),
+    ("NL_POLICY_TYPE_ATTR_MIN_VALUE_U", 4),
+    ("NL_POLICY_TYPE_ATTR_MAX_VALUE_U", 5),
+    ("NL_POLICY_TYPE_ATTR_MIN_LENGTH", 6),
+    ("NL_POLICY_TYPE_ATTR_MAX_LENGTH", 7),
+    ("NL_POLICY_TYPE_ATTR_POLICY_IDX", 8),
+    ("NL_POLICY_TYPE_ATTR_POLICY_MAXTYPE", 9),
+    ("NL_POLICY_TYPE_ATTR_BITFIELD32_MASK", 10),
+    ("NL_POLICY_TYPE_ATTR_PAD", 11),
+    ("NL_POLICY_TYPE_ATTR_MASK", 12),
+];
+
+pub const NL_ATTR_TYPE: Set = &[
+    ("NL_ATTR_TYPE_INVALID", 0),
+    ("NL_ATTR_TYPE_FLAG", 1),
+    ("NL_ATTR_TYPE_U8", 2),
+    ("NL_ATTR_TYPE_U16", 3),
+    ("NL_ATTR_TYPE_U32", 4),
+    ("NL_ATTR_TYPE_U64", 5),
+    ("NL_ATTR_TYPE_S8", 6),
+    ("NL_ATTR_TYPE_S16", 7),
+    ("NL_ATTR_TYPE_S32", 8),
+    ("NL_ATTR_TYPE_S64", 9),
+    ("NL_ATTR_TYPE_BINARY", 10),
+    ("NL_ATTR_TYPE_STRING", 11),
+    ("NL_ATTR_TYPE_NUL_STRING", 12),
+    ("NL_ATTR_TYPE_NESTED", 13),
+    ("NL_ATTR_TYPE_NESTED_ARRAY", 14),
+    ("NL_ATTR_TYPE_BITFIELD32", 15),
+    ("NL_ATTR_TYPE_SINT", 16),
+    ("NL_ATTR_TYPE_UINT", 17),
+];
+
+pub const GENL: Set = &[
+    ("GENL_ADMIN_PERM", 1),
+    ("GENL_CMD_CAP_DO", 2),
+    ("GENL_CMD_CAP_DUMP", 4),
+    ("GENL_CMD_CAP_HASPOL", 8),
+    ("GENL_UNS_ADMIN_PERM", 16),
+];
+
+pub const NFNL_MSG_BATCH: Set = &[
+    ("NFNL_MSG_BATCH_BEGIN", 16),
+    ("NFNL_MSG_BATCH_END", 17),
+];
+
+pub const NFNL_SUBSYS: Set = &[
+    ("NFNL_SUBSYS_NONE", 0),
+    ("NFNL_SUBSYS_CTNETLINK", 1),
+    ("NFNL_SUBSYS_CTNETLINK_EXP", 2),
+    ("NFNL_SUBSYS_QUEUE", 3),
+    ("NFNL_SUBSYS_ULOG", 4),
+    ("NFNL_SUBSYS_OSF", 5),
+    ("NFNL_SUBSYS_IPSET", 6),
+    ("NFNL_SUBSYS_ACCT", 7),
+    ("NFNL_SUBSYS_CTNETLINK_TIMEOUT", 8),
+    ("NFNL_SUBSYS_CTHELPER", 9),
+    ("NFNL_SUBSYS_NFTABLES", 10),
+    ("NFNL_SUBSYS_NFT_COMPAT", 11),
+    ("NFNL_SUBSYS_HOOK", 12),
+];
+
+pub const IPCTNL_MSG_CT: Set = &[
+    ("IPCTNL_MSG_CT_NEW", 0),
+    ("IPCTNL_MSG_CT_GET", 1),
+    ("IPCTNL_MSG_CT_DELETE", 2),
+    ("IPCTNL_MSG_CT_GET_CTRZERO", 3),
+    ("IPCTNL_MSG_CT_GET_STATS_CPU", 4),
+    ("IPCTNL_MSG_CT_GET_STATS", 5),
+    ("IPCTNL_MSG_CT_GET_DYING", 6),
+    ("IPCTNL_MSG_CT_GET_UNCONFIRMED", 7),
+];
+
+pub const IPCTNL_MSG_EXP: Set = &[
+    ("IPCTNL_MSG_EXP_NEW", 0),
+    ("IPCTNL_MSG_EXP_GET", 1),
+    ("IPCTNL_MSG_EXP_DELETE", 2),
+    ("IPCTNL_MSG_EXP_GET_STATS_CPU", 3),
+];
+
+pub const NFQNL_MSG: Set = &[
+    ("NFQNL_MSG_PACKET", 0),
+    ("NFQNL_MSG_VERDICT", 1),
+    ("NFQNL_MSG_CONFIG", 2),
+    ("NFQNL_MSG_VERDICT_BATCH", 3),
+];
+
+pub const NFULNL_MSG: Set = &[
+    ("NFULNL_MSG_PACKET", 0),
+    ("NFULNL_MSG_CONFIG", 1),
+];
+
+pub const OSF_MSG: Set = &[
+    ("OSF_MSG_ADD", 0),
+    ("OSF_MSG_REMOVE", 1),
+];
+
+pub const IPSET_CMD: Set = &[
+    ("IPSET_CMD_NONE", 0),
+    ("IPSET_CMD_PROTOCOL", 1),
+    ("IPSET_CMD_CREATE", 2),
+    ("IPSET_CMD_DESTROY", 3),
+    ("IPSET_CMD_FLUSH", 4),
+    ("IPSET_CMD_RENAME", 5),
+    ("IPSET_CMD_SWAP", 6),
+    ("IPSET_CMD_LIST", 7),
+    ("IPSET_CMD_SAVE", 8),
+    ("IPSET_CMD_ADD", 9),
+    ("IPSET_CMD_DEL", 10),
+    ("IPSET_CMD_TEST", 11),
+    ("IPSET_CMD_HEADER", 12),
+    ("IPSET_CMD_TYPE", 13),
+    ("IPSET_CMD_RESTORE", 16),
+    ("IPSET_CMD_HELP", 17),
+    ("IPSET_CMD_VERSION", 18),
+    ("IPSET_CMD_QUIT", 19),
+    ("IPSET_CMD_COMMIT", 20),
+];
+
+pub const NFNL_MSG_ACCT: Set = &[
+    ("NFNL_MSG_ACCT_NEW", 0),
+    ("NFNL_MSG_ACCT_GET", 1),
+    ("NFNL_MSG_ACCT_GET_CTRZERO", 2),
+    ("NFNL_MSG_ACCT_DEL", 3),
+    ("NFNL_MSG_ACCT_OVERQUOTA", 4),
+];
+
+pub const IPCTNL_MSG_TIMEOUT: Set = &[
+    ("IPCTNL_MSG_TIMEOUT_NEW", 0),
+    ("IPCTNL_MSG_TIMEOUT_GET", 1),
+    ("IPCTNL_MSG_TIMEOUT_DELETE", 2),
+    ("IPCTNL_MSG_TIMEOUT_DEFAULT_SET", 3),
+    ("IPCTNL_MSG_TIMEOUT_DEFAULT_GET", 4),
+];
+
+pub const NFNL_MSG_CTHELPER: Set = &[
+    ("NFNL_MSG_CTHELPER_NEW", 0),
+    ("NFNL_MSG_CTHELPER_GET", 1),
+    ("NFNL_MSG_CTHELPER_DEL", 2),
+];
+
+pub const NFT_MSG: Set = &[
+    ("NFT_MSG_NEWTABLE", 0),
+    ("NFT_MSG_GETTABLE", 1),
+    ("NFT_MSG_DELTABLE", 2),
+    ("NFT_MSG_NEWCHAIN", 3),
+    ("NFT_MSG_GETCHAIN", 4),
+    ("NFT_MSG_DELCHAIN", 5),
+    ("NFT_MSG_NEWRULE", 6),
+    ("NFT_MSG_GETRULE", 7),
+    ("NFT_MSG_DELRULE", 8),
+    ("NFT_MSG_NEWSET", 9),
+    ("NFT_MSG_GETSET", 10),
+    ("NFT_MSG_DELSET", 11),
+    ("NFT_MSG_NEWSETELEM", 12),
+    ("NFT_MSG_GETSETELEM", 13),
+    ("NFT_MSG_DELSETELEM", 14),
+    ("NFT_MSG_NEWGEN", 15),
+    ("NFT_MSG_GETGEN", 16),
+    ("NFT_MSG_TRACE", 17),
+    ("NFT_MSG_NEWOBJ", 18),
+    ("NFT_MSG_GETOBJ", 19),
+    ("NFT_MSG_DELOBJ", 20),
+    ("NFT_MSG_GETOBJ_RESET", 21),
+    ("NFT_MSG_NEWFLOWTABLE", 22),
+    ("NFT_MSG_GETFLOWTABLE", 23),
+    ("NFT_MSG_DELFLOWTABLE", 24),
+    ("NFT_MSG_GETRULE_RESET", 25),
+    ("NFT_MSG_DESTROYTABLE", 26),
+    ("NFT_MSG_DESTROYCHAIN", 27),
+    ("NFT_MSG_DESTROYRULE", 28),
+    ("NFT_MSG_DESTROYSET", 29),
+    ("NFT_MSG_DESTROYSETELEM", 30),
+    ("NFT_MSG_DESTROYOBJ", 31),
+    ("NFT_MSG_DESTROYFLOWTABLE", 32),
+    ("NFT_MSG_GETSETELEM_RESET", 33),
+];
+
+pub const NFNL_MSG_COMPAT: Set = &[
+    ("NFNL_MSG_COMPAT_GET", 0),
+];
+
+pub const NFNL_MSG_HOOK: Set = &[
+    ("NFNL_MSG_HOOK_GET", 0),
+];

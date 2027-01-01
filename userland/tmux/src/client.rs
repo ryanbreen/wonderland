@@ -136,6 +136,12 @@ impl Client {
         self.cell = (pixels.0 / self.width as u32, pixels.1 / self.height as u32);
     }
 
+    /// The size of a cell in pixels, if its terminal tells it.
+    pub fn pixels(&self) -> Option<(usize, usize)> {
+        let (w, h) = self.cell;
+        (self.control.is_none() && w > 0 && h > 0).then_some((w.min(256) as usize, h.min(256) as usize))
+    }
+
     pub fn send(&mut self, kind: Kind, body: &[u8]) {
         match kind { Kind::Output => crate::log::copy(body), kind => log!("to client {}: {kind:?}, {} bytes", self.id, body.len()) }
         self.peer.send(kind, body);

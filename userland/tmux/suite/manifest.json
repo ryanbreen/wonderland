@@ -7251,6 +7251,283 @@
           "terminal_only": true
         }
       ]
+    },
+    {
+      "id": "popup-menu",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one"
+      ],
+      "source": "gnu",
+      "fixture": "mouse",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "set-buffer pasted ; display-popup -x 2 -y 12 -w 40 -h 8 \"echo in the box; exec cat\""
+        },
+        {
+          "wait": "exec cat\"",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "in the box",
+          "row": 6,
+          "col": 4
+        },
+        {
+          "send": "\u001b[<2;20;5M"
+        },
+        {
+          "wait": "To Vertical Pane",
+          "row": 13,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "p"
+        },
+        {
+          "wait": "pasted",
+          "row": 7,
+          "col": 4
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "pasted",
+          "row": 8,
+          "col": 4
+        },
+        {
+          "send": "\u001b[<2;70;20M"
+        },
+        {
+          "wait": "Centre",
+          "any_col": true,
+          "row": 20
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[<34;66;20M\u001b[<2;66;20m"
+        },
+        {
+          "wait": "in the box",
+          "row": 10,
+          "col": 22
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[<2;20;9M"
+        },
+        {
+          "wait": "Fill Space",
+          "any_col": true,
+          "row": 13
+        },
+        {
+          "send": "F"
+        },
+        {
+          "wait": "in the box",
+          "row": 2,
+          "col": 2,
+          "prompt": {
+            "row": 5,
+            "text": "│                                                                              │",
+            "cursor_col": 2
+          }
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u001b[<2;40;1M"
+        },
+        {
+          "wait": "To Horizontal Pane",
+          "any_col": true,
+          "row": 8
+        },
+        {
+          "send": "h"
+        },
+        {
+          "wait": "in the box",
+          "row": 1,
+          "col": 42
+        },
+        {
+          "send": "typed\r"
+        },
+        {
+          "wait": "typed",
+          "row": 5,
+          "col": 42
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "wait": ":kill-server",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
+      "id": "sixel",
+      "argv": [
+        "-S",
+        "s",
+        "-f",
+        "conf",
+        "new-session",
+        "-s",
+        "main",
+        "-n",
+        "one",
+        ". ./pictures"
+      ],
+      "source": "gnu",
+      "fixture": "pictures",
+      "env": {
+        "SHELL": "/bin/sh",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "[main] 0:one*",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "wait": "below",
+          "row": 5,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "20",
+          "row": 22,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "two",
+          "row": 6,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "SIXEL IMAGE (20x2)",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "^[[?1;2;4c",
+          "row": 1,
+          "col": 1
+        },
+        {
+          "screen": true
+        },
+        {
+          "send": "\u0002:"
+        },
+        {
+          "wait": ":",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "kill-server"
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
     }
   ]
 }
