@@ -706,7 +706,7 @@ impl Kept {
 pub(super) fn held(f: &File, size: usize, blocks: usize) -> Result<usize> {
     Ok(match bu_probe::size(f)? as usize {
         0 => blocks,
-        bytes => bytes.div_ceil(size),
+        bytes => bytes / size,
     })
 }
 impl Disk {

@@ -638,3 +638,15 @@ fn a_benchmark_ends_at_the_highest_level() {
     assert_eq!(levels(&["-b20", "-e30"]), ["-20", "-21", "-22"]);
     assert_eq!(levels(&["-b30", "-e40"]), ["-22"]);
 }
+
+/// A frame with the reserved bit, or with a window of 2 to the 32nd, is not good for a listing
+/// either.
+#[test]
+fn a_listing_refuses_what_no_decoder_takes() {
+    let scratch = Scratch::new("reserved");
+    for (bits, next, status) in [(0x20, 1, 0), (0x28, 1, 1), (0, 21 << 3, 0), (0, 22 << 3, 1)] {
+        let frame = [0x28, 0xb5, 0x2f, 0xfd, bits, next, 9, 0, 0, b'x'];
+        scratch.write("a.zst", &frame);
+        assert_eq!(scratch.zstd(&["-l", "a.zst"]).status.code(), Some(status));
+    }
+}

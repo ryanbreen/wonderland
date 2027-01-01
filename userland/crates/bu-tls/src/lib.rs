@@ -42,6 +42,7 @@ mod wait;
 pub mod x509 {
     pub use crate::cert::describe::{extension, integer, line, parts, text, time};
     pub use crate::cert::examine::*;
+    pub use crate::cert::form;
     pub use crate::cert::objects::*;
     pub use crate::cert::view::*;
     /// The authorities that the system trusts.

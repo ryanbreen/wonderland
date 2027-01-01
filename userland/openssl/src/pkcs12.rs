@@ -342,7 +342,7 @@ fn show(own: &Args, found: &Package, out: &mut Out, save: &mut Save) -> Result<(
                     let is_own = bag.attributes.iter().any(|own| own.0 == pkcs12::ID);
                     let skipped = is_own && own.has("cacerts") || !is_own && own.has("clcerts");
                     if !skipped {
-                        certificate(out, bag);
+                        certificate(out, bag)?;
                     }
                 }
                 Content::Key | Content::SealedKey if !own.has("nokeys") => key(out, bag, save)?,
@@ -386,15 +386,15 @@ fn attributes(out: &mut Out, title: &str, all: &[(Vec<u8>, Vec<u8>)]) {
         out.line(shown);
     }
 }
-fn certificate(out: &mut Out, bag: &Bag) {
+fn certificate(out: &mut Out, bag: &Bag) -> Result<()> {
     let Some(view) = View::read(&bag.raw) else {
-        bu_sys::eprintln!("Warning: a certificate of the package cannot be read");
-        return;
+        return fail("Error outputting keys and certificates");
     };
     attributes(out, "Bag Attributes", &bag.attributes);
     out.line(names::USUAL.titled("subject=", view.subject, 0));
     out.line(names::USUAL.titled("issuer=", view.issuer, 0));
     keys::put(out, false, "CERTIFICATE", &bag.raw);
+    Ok(())
 }
 /// What a PrivateKeyInfo has beside the key (RFC 5958 section 2).
 fn beside(raw: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {

@@ -220,7 +220,13 @@ impl Run {
             .map_err(Failure::Output)?;
             match reader.after()? {
                 After::Member(next) => header = next,
-                After::End => return Ok(()),
+                After::End { zeros } => {
+                    if zeros {
+                        let text = b"ignoring trailing zero bytes in lzop file";
+                        self.warning(source.name(), text);
+                    }
+                    return Ok(());
+                }
                 After::Garbage { .. } => {
                     self.warning(source.name(), b"ignoring trailing garbage in lzop file");
                     return Ok(());

@@ -88,6 +88,8 @@ pub struct Blocks {
     /// Keys of a version that nobody can use any more.
     pub old: usize,
     failed: Option<Failure>,
+    /// A key or a signature was there that cannot be understood.
+    broken: bool,
     /// The packets are those of a file that belongs to a program.
     of_file: bool,
 }
@@ -110,6 +112,7 @@ impl Blocks {
             next: None,
             old: 0,
             failed: None,
+            broken: false,
             of_file: false,
         }
     }
@@ -185,6 +188,7 @@ impl Blocks {
                             found = Some((Keyblock::new(own), behind.map(|own| vec![own])));
                         }
                         Err(why) => {
+                            self.broken = true;
                             error(self, kind, &why);
                             skips = true;
                         }
@@ -196,7 +200,10 @@ impl Blocks {
                     (Ok(own), None) if own.class == 0x20 => {
                         return Ok(Some(Found::Revocation(own)))
                     }
-                    (Err(why), _) => error(self, kind, &why),
+                    (Err(why), _) => {
+                        self.broken = true;
+                        error(self, kind, &why);
+                    }
                     _ => {}
                 },
                 tag::USER_ID | tag::ATTRIBUTE => {
@@ -234,6 +241,7 @@ impl Blocks {
                         }
                         own => {
                             if let Err(why) = own {
+                                self.broken = true;
                                 error(self, kind, &why);
                             }
                             skips = true;
@@ -448,7 +456,15 @@ impl Ring {
                 }
             };
             let raw = own.to_vec();
-            self.entries.push(match found {
+            // One that cannot be read to its end may lack what takes it back. So may the one in
+            // front of a key that is none.
+            let lost = blocks.broken && found.is_none();
+            if let Some(last) = self.entries.last_mut().filter(|_| lost) {
+                if let Entry::Key(own) = last {
+                    *last = Entry::Other(std::mem::take(&mut own.raw));
+                }
+            }
+            self.entries.push(match found.filter(|_| done.is_ok() && !blocks.broken) {
                 Some(block) => Entry::Key(Box::new(Stored {
                     block,
                     raw,
@@ -457,6 +473,9 @@ impl Ring {
                 None => Entry::Other(raw),
             });
             done?;
+            if lost {
+                return Err(Failure::invalid_packet());
+            }
         }
         Ok(())
     }

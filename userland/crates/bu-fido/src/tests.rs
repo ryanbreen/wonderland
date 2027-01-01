@@ -199,6 +199,10 @@ fn damaged_answers() {
     let made = all(Tape(Wire(key, VecDeque::new()), tape.clone()));
     assert_eq!(status(made), status::PIN_MISSING);
     let good = vec![tape.borrow().clone()];
+    // The curve makes a table that stays when it has had some use. That is no memory for an answer.
+    for _ in 0..20 {
+        bu_cipher::ec::Name::P256.secret(&[1; 80]).public();
+    }
     bu_damage::run("answers", 5_000, 200_000, &good, |bytes| {
         let script = bytes.as_chunks::<64>().0.to_vec();
         let _ = all(Script(script, 0));
