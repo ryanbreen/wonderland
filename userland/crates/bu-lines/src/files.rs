@@ -657,6 +657,7 @@ impl Editor {
                 Ok(data) => data,
                 Err(e) => {
                     let missing = e.kind() == io::ErrorKind::NotFound;
+                    let folder = e.kind() == io::ErrorKind::IsADirectory;
                     self.io_error(name, e);
                     if startup && missing && self.options.ex {
                         self.tell_new(name);
@@ -672,7 +673,8 @@ impl Editor {
                     if opened && !self.options.ex {
                         return Err(UNREADABLE);
                     }
-                    return Err(self.blame(name, UNOPENED));
+                    let why = if folder && self.options.ex { FOLDER } else { UNOPENED };
+                    return Err(self.blame(name, why));
                 }
             }
         };

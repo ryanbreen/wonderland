@@ -494,7 +494,7 @@ fn exchange(
 
 /// What a program of systemd's words says on a system whose services are not Breenix's.
 pub fn stranger(name: &str) -> String {
-    format!("{name}: this one speaks for svc(8), and the services here are not Breenix's")
+    format!("{name}: this system has neither systemd nor the services of Breenix")
 }
 
 #[cfg(test)]

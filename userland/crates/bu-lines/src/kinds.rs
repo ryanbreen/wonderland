@@ -267,7 +267,7 @@ const KINDS: &[Kind] = &[
         "makefile Makefile GNUmakefile Makefile.am Makefile.in",
         "make gmake",
         "noexpandtab shiftwidth=0 softtabstop=0 formatoptions-=t formatoptions+=croql comments=b:#",
-        PLAIN,
+        own!("make"),
     ),
     Kind(
         "cmake",

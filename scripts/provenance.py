@@ -211,7 +211,7 @@ def render(breenix, s):
         "commits, and merges with other subjects). The path's history starts where the",
         "path was created; code that moved into it from another Breenix path keeps its",
         "earlier history at that path. Pull request N is",
-        f"{BREENIX_URL}/pull/N, and commit C is {BREENIX_URL}/commit/C.",
+        f"`{BREENIX_URL}/pull/N`, and commit C is `{BREENIX_URL}/commit/C`.",
     ]
     section = None
     for name, path in rows:

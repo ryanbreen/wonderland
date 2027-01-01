@@ -19,15 +19,12 @@ RUN rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
 COPY libs libs
 COPY userland userland
 COPY scripts/install.sh scripts/build-paths.sh scripts/
-# The compiler takes up to 1 GB for one command, so there is a job for each GB that is free, or one for each
-# processor if those are fewer. What cargo leaves behind is not kept. The day of the packages is the time of the
-# build for ntpd, which keeps it, so that the same source gives the same programs.
+# What cargo leaves behind is not kept. The day of the packages is the time of the build for ntpd, which keeps it,
+# so that the same source gives the same programs.
 RUN set -eu; \
     case $TARGETARCH in arm64) target=aarch64 ;; amd64) target=x86_64 ;; esac; \
-    jobs=$(awk -v most="$(nproc)" '/^MemAvailable:/ { n = int($2 / 1048576); print (n < 1 ? 1 : n > most ? most : n) }' /proc/meminfo); \
-    echo "$jobs jobs at once"; \
     export SOURCE_DATE_EPOCH=$(date -ud "${SNAPSHOT%T*}" +%s); \
-    CARGO_BUILD_JOBS=$jobs sh scripts/install.sh --target $target-unknown-linux-musl --privileged --original-names /programs; \
+    sh scripts/install.sh --target $target-unknown-linux-musl --privileged --original-names /programs; \
     rm -rf userland/target
 
 # With a folder that has these programs already, `--build-context wonderland=FOLDER` leaves the stage above out.

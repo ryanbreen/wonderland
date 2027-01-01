@@ -657,6 +657,8 @@ impl TermEmu {
     pub fn cursor(&self) -> (usize, usize) { (self.cursor_x, self.cursor_y) }
     pub fn alternate_screen(&self) -> bool { self.alternate }
     pub fn title(&self) -> &str { &self.title }
+    /// The title that the window has without its programs, which one that puts it aside gets back.
+    pub fn set_title(&mut self, title: &str) { self.title = String::from(title); }
     pub fn application_cursor_keys(&self) -> bool { self.application_cursor_keys }
     /// Whether the number pad's keys that type something send their codes (DECKPAM) in its place.
     /// A program that asks for them, as each does that sends `smkx` of `xterm-256color`, gets them
