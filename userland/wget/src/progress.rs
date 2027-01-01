@@ -61,10 +61,7 @@ impl Style {
     }
 }
 
-/// The columns of a text.
-fn columns(text: &str) -> usize {
-    text.chars().map(|c| bu_locale::wcwidth(c).max(0) as usize).sum()
-}
+
 /// Three digits, however large the number is.
 fn digits(value: f64) -> String {
     let places = match value {
@@ -200,8 +197,8 @@ impl<'a> Meter<'a> {
     pub fn since(self, start: Instant) -> Self {
         Self { start, ..self }
     }
-    fn show(&self, text: &str) {
-        self.opt.draw(text);
+    fn show(&self, text: impl AsRef<[u8]>) {
+        self.opt.draw(text.as_ref());
     }
     fn open(&mut self) {
         let had = self.had;
@@ -219,11 +216,11 @@ impl<'a> Meter<'a> {
                 dots.dots = left / size;
                 dots.spare = left % size;
                 let skipped = dots.rows * row / 1024;
-                let mut text = String::new();
+                let mut text = Message::default();
                 if skipped > 0 {
-                    text = "\n        ".to_owned() + &tr!("[ skipping %sK ]", skipped);
+                    text = text!("\n        %s", tr!("[ skipping %sK ]", skipped));
                 }
-                text += &format!("\n{skipped:6}K");
+                text += format_args!("\n{skipped:6}K");
                 for dot in 0..dots.dots {
                     text += if dot % group == 0 { " ," } else { "," };
                 }
@@ -326,7 +323,7 @@ impl<'a> Meter<'a> {
         let field = bar.width / 4;
         // The words before the time can take more columns than in English.
         let within = tr!("    in ");
-        let more = columns(&within).saturating_sub(7).max(columns(&tr!("    eta %s", "")).saturating_sub(8));
+        let more = within.columns().saturating_sub(7).max(tr!("    eta %s", "").columns().saturating_sub(8));
         let room = bar.width.saturating_sub(field + 40 + more).max(4);
         let name = bar.title(field, style.still || done.is_some());
         let part = |size: u64, of: u64| (size as f64 / of as f64 * room as f64) as usize;
@@ -377,20 +374,18 @@ impl<'a> Meter<'a> {
             None => format!("--.-K{mark}"),
         };
         let time = match (done, self.whole) {
-            (Some(time), _) => format!("{within}{}", spent(time, " ")),
+            (Some(time), _) => within + spent(time, " "),
             (None, Some(whole)) if now >= Duration::from_secs(3) && self.got > 0 => {
                 let rest = whole.saturating_sub(there) as f64;
                 let left = rest * now.as_secs_f64() / self.got as f64;
                 tr!("    eta %s", long(left, " "))
             }
-            _ => String::new(),
+            _ => Message::default(),
         };
-        let time = format!("{time}{:1$}", "", (15 + more).saturating_sub(columns(&time)));
+        let blank = " ".repeat((15 + more).saturating_sub(time.columns()));
         bar.ticks += 1;
         let size = short(there);
-        self.show(&format!(
-            "\r{name} {percent}[{line}]{size:>8}  {rate}{time}"
-        ));
+        self.show(Message::default() + format_args!("\r{name} {percent}[{line}]{size:>8}  {rate}") + time + blank);
     }
 }
 impl Bar {

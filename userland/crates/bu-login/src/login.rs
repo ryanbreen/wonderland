@@ -396,7 +396,7 @@ impl Login<'_> {
     /// Records go out before the delay, so hanging up does not hide a guess.
     fn refuse(&self, name: &str, known: bool, why: &str) {
         if let Err(missed) = log(NAME, name, name, self.tty, Some(why), "") {
-            complain(NAME, &[b"auth log: ", missed.why.as_bytes()]);
+            complain(NAME, &[b"auth log: ", &missed.why]);
         }
         // login.defs(5): an unknown name may be a password typed too early.
         let shown = if known || self.config.yes("LOG_UNKFAIL_ENAB", false) {
@@ -455,7 +455,7 @@ impl Login<'_> {
             return fail(why);
         }
         if let Err(missed) = log(NAME, &account.name, &account.name, self.tty, None, "") {
-            complain(NAME, &[b"auth log: ", missed.why.as_bytes()]);
+            complain(NAME, &[b"auth log: ", &missed.why]);
         }
         let store = Store(root());
         let name = account.name.as_bytes();

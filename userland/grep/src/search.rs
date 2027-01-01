@@ -1,6 +1,6 @@
 use crate::options::Options;
 use bu_bytes::{Charset, Unit};
-use bu_messages::tr;
+use bu_messages::{text, tr, Message};
 use bu_regex::symbol;
 use std::{borrow::Cow, collections::HashMap, io, ops::Range};
 
@@ -14,12 +14,12 @@ enum Pattern {
 }
 
 /// What is wrong with an expression, in the language of the user.
-fn said(words: &str) -> String {
-    bu_messages::system_or_known(words).into_owned()
+fn diagnostic(e: bu_regex::Error) -> Message {
+    bu_messages::system_or_known(e.regcomp(b""))
 }
-
-fn diagnostic(e: bu_regex::Error) -> String {
-    said(e.regcomp(b""))
+/// The library of Perl's expressions speaks English.
+fn perl(e: bu_pcre::Error) -> Message {
+    e.to_string().into()
 }
 
 /// The bounds of the interval that REST starts with, and the text after it. A
@@ -50,7 +50,7 @@ fn interval(rest: &[u8]) -> Option<(u32, Option<u32>, &[u8])> {
 /// What grep says of the repetitions that have nothing to repeat.
 #[derive(Default)]
 struct Notes {
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
     /// An interval was too large, which ends the search for more.
     too_big: bool,
 }
@@ -63,12 +63,12 @@ impl Notes {
             b'?' => tr!("? at start of expression"),
             _ => tr!("{...} at start of expression"),
         };
-        self.warnings.push(format!("grep: {}", tr!("warning: %s", text)));
+        self.warnings.push(text!("grep: %s", tr!("warning: %s", text)));
     }
     /// Drop the repetitions that a branch of an extended expression starts
     /// with, and those of an anchor. One that allows none drops the anchor. An
     /// interval that starts a branch and ends before it begins is text.
-    fn extended(&mut self, raw: &[u8]) -> Result<Vec<u8>, String> {
+    fn extended(&mut self, raw: &[u8]) -> Result<Vec<u8>, Message> {
         const REPEAT_MAX: u32 = 32767;
         let mut out = Vec::with_capacity(raw.len() + 1);
         // At the start of a branch, or after what no longer is but has
@@ -89,7 +89,7 @@ impl Notes {
                 match found {
                     Some((low, Some(high), _)) if low > high => {
                         if dropped {
-                            return Err(said(bu_regex::Error::Bounds.regcomp(rest)));
+                            return Err(bu_messages::system_or_known(bu_regex::Error::Bounds.regcomp(rest)));
                         }
                         out.push(b'\\');
                     }
@@ -168,7 +168,7 @@ impl Pattern {
         charset: Charset,
         bytes: &[u8],
         mut from: usize,
-    ) -> Result<Option<Range<usize>>, String> {
+    ) -> Result<Option<Range<usize>>, Message> {
         // A preceding literal can end inside a valid scalar.
         while !matches!(self, Self::Fragments(_)) && !charset.is_boundary(bytes, from) {
             from += 1;
@@ -177,16 +177,16 @@ impl Pattern {
             Self::Posix(re) | Self::Fragments(re) => {
                 re.find_at_bytes(bytes, from).map_err(diagnostic)
             }
-            Self::Perl(re) => re.find_at_bytes(bytes, from).map_err(|e| e.to_string()),
+            Self::Perl(re) => re.find_at_bytes(bytes, from).map_err(perl),
         }
     }
 }
 
 impl Pattern {
-    fn is_match(&self, bytes: &[u8]) -> Result<bool, String> {
+    fn is_match(&self, bytes: &[u8]) -> Result<bool, Message> {
         match self {
             Self::Posix(re) | Self::Fragments(re) => re.is_match_bytes(bytes).map_err(diagnostic),
-            Self::Perl(re) => re.is_match_bytes(bytes).map_err(|e| e.to_string()),
+            Self::Perl(re) => re.is_match_bytes(bytes).map_err(perl),
         }
     }
 }
@@ -357,9 +357,9 @@ pub(super) fn advance(charset: Charset, s: &[u8], pos: usize) -> Option<usize> {
 }
 
 impl Search {
-    pub fn new(o: &Options) -> Result<Self, String> {
+    pub fn new(o: &Options) -> Result<Self, Message> {
         if o.mode == 'P' && o.patterns.windows(2).any(|pair| pair[0] != pair[1]) {
-            return Err(tr!("the -P option only supports a single pattern").into());
+            return Err(tr!("the -P option only supports a single pattern"));
         }
         let mut literals = bu_regex::literals::Set::new(o.fold, o.charset, word);
         let mut outline = None;
@@ -383,7 +383,7 @@ impl Search {
                 plain_digits: true,
                 ..Default::default()
             };
-            bu_regex::Regex::new_bytes(raw, options).map_err(|err| said(err.regcomp(raw)))
+            bu_regex::Regex::new_bytes(raw, options).map_err(|err| bu_messages::system_or_known(err.regcomp(raw)))
         };
         for raw in &o.patterns {
             let plain = !raw.iter().any(|b| br"\.^$[](){}*+?|".contains(b));
@@ -431,10 +431,10 @@ impl Search {
                     whole: o.exact,
                 };
                 let expr = [left, raw, right].concat();
-                let re = bu_pcre::Regex::with_options(&expr, options).map_err(|e| e.to_string())?;
+                let re = bu_pcre::Regex::with_options(&expr, options).map_err(perl)?;
                 // The original tries an empty line first, before it reads a file.
                 re.is_match_bytes(b"")
-                    .map_err(|e| format!("{}: {e}", tr!("(standard input)")))?;
+                    .map_err(|e| text!("%s: %s", tr!("(standard input)"), perl(e)))?;
                 prefixes = None;
                 // The lines are taken apart by the locale, so the pattern has to go by it too.
                 let same = re.outline().filter(|outline| outline.charset == o.charset);
@@ -451,7 +451,7 @@ impl Search {
                 continue;
             }
             if bu_regex::bare_class(raw) {
-                return Err(tr!("character class syntax is [[:space:]], not [:space:]").into());
+                return Err(tr!("character class syntax is [[:space:]], not [:space:]"));
             }
             let raw = &*if o.mode == 'E' {
                 notes.extended(raw)?
@@ -494,11 +494,11 @@ impl Search {
             }
         }
         // An error in any pattern comes before these.
-        for warning in &notes.warnings {
-            bu_sys::eprintln!("{warning}");
+        for warning in notes.warnings {
+            warning.tell_line();
         }
         if notes.too_big {
-            return Err(tr!("regular expression too big").into());
+            return Err(tr!("regular expression too big"));
         }
         literals.finish();
         if !fragments.is_empty() {
@@ -622,7 +622,7 @@ impl Search {
 
     // An empty vector inside Some can represent a
     // zero-width match. It counts but emits no -o row.
-    pub fn spans(&self, bytes: &[u8], all: bool) -> Result<Option<Vec<Range<usize>>>, String> {
+    pub fn spans(&self, bytes: &[u8], all: bool) -> Result<Option<Vec<Range<usize>>>, Message> {
         let mut spans = None;
         let mut pos = 0;
         // A failed search stays exhausted. A later hit remains valid until

@@ -928,7 +928,7 @@ fn a_home_that_cannot_move_is_named_with_its_new_place() {
     ac::journal::open(&root, &mut ac::journal::no_hook).unwrap();
     let why = ac::Made::default().move_home(&root, from.clone(), to.clone()).unwrap_err();
     let named = format!("cannot rename directory {} to {}: ", from.display(), to.display());
-    assert!(why.starts_with(&named), "{why}");
+    assert!(why.starts_with(named.as_bytes()), "{why:?}");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1131,7 +1131,7 @@ fn an_error_at_any_step_of_recovery_loses_nothing() {
                     } else {
                         recoverable(&root, &want, &context);
                         let why = done.expect_err(&context);
-                        assert!(why.contains("etc/.account-edit-"), "{context}: {why}");
+                        assert!(why.text().unwrap().contains("etc/.account-edit-"), "{context}: {why:?}");
                         ac::journal::reclaim(&root, &mut ac::journal::no_hook).unwrap();
                     }
                     assert!(databases(&root) == want, "{context}");
@@ -1339,7 +1339,7 @@ fn a_published_file_without_the_marker_is_refused() {
             // Lookups of the private directory, the twelve possible files, and
             // the state file.
             let (done, _) = missed(root, 14);
-            if !done.is_err_and(|why| why.contains(named)) || contents(&etc) != before {
+            if !done.is_err_and(|why| why.text().unwrap().contains(named)) || contents(&etc) != before {
                 wrong.push(format!("{n}, ENOENT"));
                 return;
             }
@@ -1456,7 +1456,7 @@ fn a_journal_without_some_of_its_files_is_refused() {
             }
             let before = contents(&etc);
             let done = ac::journal::reclaim(&root, &mut ac::journal::no_hook);
-            let named = done.is_err_and(|why| why.contains(private.to_str().unwrap()));
+            let named = done.is_err_and(|why| why.text().unwrap().contains(private.to_str().unwrap()));
             if named && contents(&etc) == before {
                 for name in &gone {
                     fs::rename(aside.join(name), private.join(name)).unwrap();

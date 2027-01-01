@@ -226,6 +226,12 @@ msgstr "%s: “%s%s” seçeneği argüman almaz"
 msgid "%s: option '%s%s' requires an argument"
 msgstr "%s: “%s%s” seçeneği argüman ister"
 
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: bilinmeyen seçenek “%c”"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: “%c” seçeneği argüman ister"
+
 msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
 msgstr "HEDEFleri bir makefile'ın kurallarına göre günceller: GNUmakefile, makefile ya da Makefile. HEDEF yoksa makefile'daki ilk hedef kullanılır."
 

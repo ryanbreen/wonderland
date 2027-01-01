@@ -212,7 +212,7 @@ pub fn present(kind: &str, name: &[u8]) -> Failure {
         _ => named!("%s: user '%s' already exists", shown(name)),
     })
 }
-pub fn shown(name: &[u8]) -> impl std::fmt::Display + '_ {
+pub fn shown(name: &[u8]) -> bu_bytes::DisplayBytes<'_> {
     bu_diag::option_value(OsStr::from_bytes(name))
 }
 pub fn members(value: &[u8]) -> impl Iterator<Item = &[u8]> {
@@ -251,7 +251,7 @@ impl Db {
         Cow::Owned(users)
     }
     /// Refuse what only shadow(5) can hold.
-    pub(super) fn need_shadow(&self, kind: Kind, text: &str) -> Result<()> {
+    pub(super) fn need_shadow(&self, kind: Kind, text: impl Into<Words>) -> Result<()> {
         match self.plain {
             true => Err(kind.with(text)),
             false => Ok(()),
@@ -347,7 +347,7 @@ impl Db {
             let (group, name) = (shown(&group[0]), shown(name));
             let remedy = match known {
                 true => tr!("%s takes the name out", format_args!("groupmems -g '{group}' -d '{name}'")),
-                false => tr!("only gshadow has that group, and grpconv takes it out").into(),
+                false => tr!("only gshadow has that group, and grpconv takes it out"),
             };
             return Err(Kind::Exists.with(tr!(
                 "group '%s' still names '%s', and the account would get its rights; %s",

@@ -22,7 +22,7 @@ pub fn limits(call: &mut Call) -> Code {
     let database = match Database::read_for_login(Path::new("/")) {
         Ok(database) => database,
         Err(error) => {
-            call.log(ERROR, &error);
+            call.log(ERROR, &error.lossy());
             return Code::SessionErr;
         }
     };
@@ -216,9 +216,9 @@ fn furnish(home: &Path, skeleton: &Path, user: &User, mode: u32, mask: u32) -> R
     }
     let root = Path::new("/");
     let mut made = Made::default();
-    made.create_parents(root, home)?;
+    made.create_parents(root, home).map_err(|why| why.lossy())?;
     // It is root's, and closed, until every file in it is the user's.
-    made.fill_home(root, home, (0, 0), 0o700, &[skeleton], &|_| false)?;
+    made.fill_home(root, home, (0, 0), 0o700, &[skeleton], &|_| false).map_err(|why| why.lossy())?;
     settle(home, user, mode, mask).map_err(|error| bu_diag::file_error(&error))?;
     made.keep();
     Ok(())

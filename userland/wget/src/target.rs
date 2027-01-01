@@ -33,6 +33,12 @@ impl std::fmt::Display for Name {
     }
 }
 
+impl Part for Name {
+    fn put(&self, out: &mut Message) {
+        format_args!("{self}").put(out);
+    }
+}
+
 pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> {
     Entry {
         parent: parent.as_ref(),
@@ -768,7 +774,7 @@ impl Target {
             };
             let place = opt.placed(dirs, name).to_string();
             let place = place.trim_end_matches('/');
-            opt.note(format_args!("{place}: {}\n", bu_diag::file_error(&e)));
+            opt.note(text!("%s: %s\n", place, bu_diag::reason(&e)));
             e
         };
         if !self.ready {
@@ -868,7 +874,7 @@ impl Target {
     /// program writes goes through one.
     pub fn link(&mut self, job: &mut Job<'_>, url: &Url, to: &[u8]) -> Result<()> {
         let opt = job.opt;
-        let quoted = |name: &OsStr| bu_quote::locale(name).to_string();
+        let quoted = |name: &OsStr| bu_quote::marked(name);
         if opt.checks() || opt.delete || to.is_empty() {
             let name = quoted(self.shown(opt).as_ref());
             opt.say(tr!("Skipping symlink %s.\n", name));
@@ -920,7 +926,7 @@ impl Target {
             place.symlink(to)
         };
         made.map_err(|error| {
-            opt.note(format_args!("symlink: {}\n\n", bu_diag::file_error(&error)));
+            opt.note(text!("symlink: %s\n\n", bu_diag::reason(&error)));
             told(3)
         })?;
         opt.say(format_args!("\n"));
@@ -963,20 +969,20 @@ impl Target {
     pub fn begin(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
         let opt = job.opt;
         self.prepare(job, url, append).inspect_err(|e| {
-            let (name, reason) = (self.shown(opt), bu_diag::file_error(e));
-            opt.note(format_args!("{name}: {reason}\n"));
+            let (name, reason) = (self.shown(opt), bu_diag::reason(e));
+            opt.note(text!("%s: %s\n", name, reason));
         })
     }
     /// Say that a write failed.
     pub fn unwritable(&self, opt: &Options, error: &io::Error) -> io::Error {
-        let name = bu_quote::locale(self.shown(opt));
+        let name = bu_quote::marked(self.shown(opt));
         opt.say(format_args!("\n"));
         if error.kind() == io::ErrorKind::InvalidData {
             // The server is at fault, not the output.
             opt.note(format_args!("wget: {error}\n"));
             return told(4);
         }
-        opt.note(tr!("Cannot write to %s (%s).\n", name, bu_diag::file_error(error)));
+        opt.note(tr!("Cannot write to %s (%s).\n", name, bu_diag::reason(error)));
         told(3)
     }
     fn prepare(&mut self, job: &mut Job<'_>, url: &Url, append: bool) -> Result<()> {
@@ -1115,8 +1121,8 @@ impl Target {
             false => Ok(()),
         };
         if let Err(error) = set(file) {
-            let (name, reason) = (self.shown(job.opt), bu_diag::file_error(&error));
-            job.opt.note(format_args!("utime({name}): {reason}\n"));
+            let (name, reason) = (self.shown(job.opt), bu_diag::reason(&error));
+            job.opt.note(text!("utime(%s): %s\n", name, reason));
         }
     }
 }

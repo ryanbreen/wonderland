@@ -158,7 +158,8 @@ mod tests {
             ("GB18030", "文件", b"\xce\xc4\xbc\xfe"),
         ] {
             assert_eq!(set(name).decode(bytes).as_deref(), Some(text), "{name}");
-            assert!(set(name).encode(text, false).is_some(), "{name}");
+            // A message looks a letter up by halves.
+            assert!(table(name).unwrap().as_chunks::<6>().0.is_sorted(), "{name}");
         }
     }
 }

@@ -1,6 +1,6 @@
 //! The jobserver: a fifo or a pipe with one byte for each job that may run besides the first one
 //! of each make. Whoever takes a byte puts it back when its job is done.
-use bu_messages::tr;
+use bu_messages::{tr, Message};
 use crate::tree::{remove, Maker};
 use bu_sys::{
     events::{Interest, Poller},
@@ -106,7 +106,7 @@ impl Server {
     }
 
     /// Use the one that the make above names. An error with a text is worth a message.
-    pub fn join(auth: &[u8]) -> Result<Self, Option<String>> {
+    pub fn join(auth: &[u8]) -> Result<Self, Option<Message>> {
         let shown = String::from_utf8_lossy(auth).into_owned();
         if let Some(path) = auth.strip_prefix(b"fifo:") {
             let path = Path::new(OsStr::from_bytes(path));

@@ -5,7 +5,7 @@ mod order;
 mod render;
 use bu_collate::Collation;
 use bu_diag::Diagnostics;
-use bu_messages::tr;
+use bu_messages::{text, tr, Message};
 use bu_nls::Numbers;
 use bu_time::{TimeStyle, Times, Timestamp, Zone};
 use bu_walk::Follow;
@@ -375,7 +375,7 @@ struct Listing<'a> {
     all_colors: &'a bu_color::Colors,
     status: u8,
     /// Messages that wait for what goes before them.
-    errors: Vec<String>,
+    errors: Vec<Message>,
     position: usize,
     names: Vec<usize>,
     directories: Vec<usize>,
@@ -392,9 +392,9 @@ struct Listing<'a> {
 }
 
 impl Listing<'_> {
-    fn fail(&mut self, message: String, error: &io::Error, status: u8) {
+    fn fail(&mut self, message: Message, error: &io::Error, status: u8) {
         self.status = self.status.max(status);
-        self.errors.push(format!("{message}: {}", bu_diag::file_error(error)));
+        self.errors.push(text!("%s: %s", message, error));
     }
     /// Write the messages so far, after all that was listed before them.
     fn report(&mut self, out: &mut impl Write) -> io::Result<()> {
@@ -598,7 +598,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         return diag.error(e, 2);
     }
     let args = argv.skip(1).collect::<Vec<_>>();
-    let (parsed, rest) = bu_opt::getopt_partial(SPECS, &args);
+    let (parsed, rest) = bu_opt::getopt(SPECS, &args);
     for opt in &parsed.options {
         match opt.name {
             "help" => return diag.help(&HELP.replace("NAME", name), 0),
@@ -612,7 +612,8 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Err(e) => return diag.error(e.message, e.status),
     };
     if let Err(e) = rest {
-        return diag.usage(e.to_string_lossy(), 2);
+        let shown = |word: &[u8], out: &mut Vec<u8>| out.extend_from_slice(String::from_utf8_lossy(word).as_bytes());
+        return diag.usage(e.with_plain(shown), 2);
     }
     let mut paths = parsed
         .operands
@@ -658,7 +659,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     o.color &= !plain;
     if o.color && colors.is_err() {
         if let Err(bu_color::Error::UnknownKey(key)) = &colors {
-            diag.error(tr!("unrecognized prefix: %s", bu_quote::locale(OsStr::from_bytes(key))), 1);
+            diag.error(tr!("unrecognized prefix: %s", bu_quote::marked(OsStr::from_bytes(key))), 1);
         }
         diag.error(tr!("unparsable value for LS_COLORS environment variable"), 1);
         o.color = false;

@@ -226,6 +226,12 @@ msgstr "%s : l'option « %s%s » n'accepte pas d'argument"
 msgid "%s: option '%s%s' requires an argument"
 msgstr "%s : l'option « %s%s » exige un argument"
 
+msgid "%s: invalid option -- '%c'"
+msgstr "%s : option « %c » inconnue"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s : l'option « %c » exige un argument"
+
 msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
 msgstr "Mettre les CIBLEs à jour selon les règles d'un makefile : GNUmakefile, makefile ou Makefile. Sans CIBLE, c'est la première du makefile."
 

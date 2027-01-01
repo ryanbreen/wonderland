@@ -1,4 +1,4 @@
-use bu_messages::tr;
+use bu_messages::{text, tr, Message};
 use bu_human::{BlockSize, Display, Scale, Units};
 use bu_opt::{Arg, OptionValue, Spec};
 use bu_quote::Style;
@@ -123,19 +123,19 @@ pub enum Indicator {
 
 /// Why the options cannot be used. The words of a choice end ls with status 1.
 pub struct Refusal {
-    pub message: String,
+    pub message: Message,
     pub status: u8,
     pub hint: bool,
 }
 impl Refusal {
-    fn usage(message: String, status: u8) -> Self {
+    fn usage(message: Message, status: u8) -> Self {
         Self {
             message,
             status,
             hint: true,
         }
     }
-    fn plain(message: String) -> Self {
+    fn plain(message: Message) -> Self {
         Self {
             message,
             status: 2,
@@ -144,11 +144,10 @@ impl Refusal {
     }
 }
 
-/// How the user's language writes the time of an old file and of a recent one, as a time style.
+/// How the locale of LC_TIME writes the time of an old file and of a recent one, as a time style.
 pub fn own_time_style() -> Option<Vec<u8>> {
-    let old = bu_messages::known("%b %e  %Y")?;
-    let recent = bu_messages::known("%b %e %H:%M")?;
-    Some(bu_sys::carried(format!("+{old}\n{recent}").as_bytes()).into_owned())
+    let [old, recent] = bu_messages::dates(["%b %e  %Y", "%b %e %H:%M"])?;
+    Some(text!("+%s\n%s", old, recent).into_bytes())
 }
 
 /// The time style of -l, whose word may be abbreviated.
@@ -173,14 +172,12 @@ pub fn time_style(raw: &std::ffi::OsStr) -> Result<std::ffi::OsString, Refusal> 
     };
     let mut message = bu_choice::refusal(is_unknown, raw, "time style");
     for word in WORDS {
-        message.push_str("\n  - [posix-]");
-        message.push_str(word);
+        message = message + "\n  - [posix-]" + word;
     }
     // The original has this as plain text and not as a template.
-    let format = bu_messages::known("  - +FORMAT (e.g., +%H:%M) for a 'date'-style format");
-    message.push('\n');
-    message.push_str(format.as_deref().unwrap_or("  - +FORMAT (e.g., +%H:%M) for a 'date'-style format"));
-    Err(Refusal::usage(message, 2))
+    let format = bu_messages::words!("  - +FORMAT (e.g., +%H:%M) for a 'date'-style format");
+    let format = bu_messages::known(format).unwrap_or(format.into());
+    Err(Refusal::usage(message + "\n" + format, 2))
 }
 
 pub struct Options {
@@ -420,7 +417,7 @@ impl Options {
                 bu_choice::choose(&format!("--{}", opt.name), raw, choices)
                     .map_err(|message| Refusal::usage(message, 1))?
             };
-            let shown = || bu_quote::locale(raw);
+            let shown = || bu_quote::marked(raw);
             let when = match v {
                 "never" => false,
                 "auto" => tty,
@@ -556,14 +553,14 @@ impl Options {
                 }
                 "width" => {
                     let columns = line_width(raw.as_encoded_bytes());
-                    width = Some(columns.ok_or_else(|| Refusal::plain(format!("{}: {}", tr!("invalid line width"), shown())))?);
+                    width = Some(columns.ok_or_else(|| Refusal::plain(text!("%s: %s", tr!("invalid line width"), shown())))?);
                 }
                 "tabsize" => {
                     let columns = columns(raw.as_encoded_bytes()).map_err(|e| {
-                        let mut message = format!("{}: {}", tr!("invalid tab size"), shown());
+                        let mut message = text!("%s: %s", tr!("invalid tab size"), shown());
                         if e == NotANumber::TooLarge {
                             message += ": ";
-                            message += &bu_messages::system("Value too large for defined data type");
+                            message += bu_messages::system("Value too large for defined data type");
                         }
                         Refusal::plain(message)
                     });
@@ -595,7 +592,7 @@ impl Options {
         if !explicit && o.format != Format::Long && (timed || o.time != Time::Modified) {
             o.sort = Order::Time
         }
-        let warn = |message: String| _ = bu_diag::Diagnostics(name).error(message, 0);
+        let warn = |message: Message| _ = bu_diag::Diagnostics(name).error(message, 0);
         // Only a listing with a use for the widths warns of a variable that says none.
         let is_filled = matches!(o.format, Format::Columns | Format::Across | Format::Comma);
         let terminal = bu_sys::terminal_columns(std::io::stdout().as_fd());
@@ -606,7 +603,7 @@ impl Options {
             match line_width(value.as_encoded_bytes()) {
                 Some(columns) => o.width = columns,
                 None if is_filled || o.color => {
-                    let value = bu_quote::locale(&value);
+                    let value = bu_quote::marked(&value);
                     warn(tr!("ignoring invalid width in environment variable COLUMNS: %s", value));
                 }
                 None => {}
@@ -618,7 +615,7 @@ impl Options {
             match columns(value.as_encoded_bytes()) {
                 Ok(columns) => o.tab = columns,
                 Err(_) if is_filled => {
-                    let value = bu_quote::locale(&value);
+                    let value = bu_quote::marked(&value);
                     warn(tr!("ignoring invalid tab size in environment variable TABSIZE: %s", value));
                 }
                 Err(_) => {}
@@ -630,14 +627,14 @@ impl Options {
             match value.to_str().and_then(Style::parse) {
                 Some(style) => o.quote = style,
                 None => {
-                    let value = bu_quote::locale(&value);
+                    let value = bu_quote::marked(&value);
                     warn(tr!("ignoring invalid value of environment variable QUOTING_STYLE: %s", value));
                 }
             }
         }
         o.dired &= o.format == Format::Long;
         if o.dired && o.zero {
-            return Err(Refusal::plain(tr!("--dired and --zero are incompatible").into()));
+            return Err(Refusal::plain(tr!("--dired and --zero are incompatible")));
         }
         Ok(o)
     }

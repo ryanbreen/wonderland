@@ -41,9 +41,9 @@
 //! A saved file gets its name when it is whole, so recovery has no use for a copy
 //! that is cut short. A directory that is not empty and has no state file, or
 //! that lacks any other file that its state implies, is a refusal.
-use crate::store::{flush, keep_old, reason};
+use crate::store::{flush, keep_old};
 use crate::{master, replace_set, Result};
-use bu_messages::tr;
+use bu_messages::{text, tr, Message};
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -61,8 +61,8 @@ pub fn no_hook(_: &'static str) -> io::Result<()> {
     Ok(())
 }
 
-fn failure(e: io::Error) -> String {
-    reason(&e)
+fn failure(e: io::Error) -> Message {
+    bu_messages::reason(&e)
 }
 
 /// Each is a link to the PID file of the writer that holds it.
@@ -185,8 +185,8 @@ fn published(root: &Path, name: &str, mode: u32, hook: Hook) -> Result<Option<Ve
     read(root, name, mode)
 }
 
-fn incomplete() -> String {
-    tr!("the saved files are not those that the account journal lists").into()
+fn incomplete() -> Message {
+    tr!("the saved files are not those that the account journal lists")
 }
 
 struct Table {
@@ -267,12 +267,12 @@ pub enum Unopened {
         /// The name of the database under etc.
         database: &'static str,
         path: PathBuf,
-        why: String,
+        why: Message,
     },
-    Failed(String),
+    Failed(Message),
 }
-impl From<String> for Unopened {
-    fn from(why: String) -> Self {
+impl From<Message> for Unopened {
+    fn from(why: Message) -> Self {
         Self::Failed(why)
     }
 }
@@ -315,7 +315,7 @@ fn take(dir: &Path, etc: &Path, name: &'static str) -> std::result::Result<(), U
             })
         }
         linked => linked.map_err(|e| {
-            Unopened::Failed(tr!("cannot acquire %s: %s", name, reason(&e)))
+            Unopened::Failed(tr!("cannot acquire %s: %s", name, e))
         }),
     }
 }
@@ -498,7 +498,7 @@ fn save_set(
         }
         let optional = matches!(name, "shadow" | "gshadow");
         if now.is_none() && (!optional || new.is_some()) {
-            return Err(format!("missing {name}"));
+            return Err(text!("missing %s", name));
         }
         tables.push(Table {
             name,
@@ -545,7 +545,7 @@ pub fn commit(root: &Path, hook: Hook) -> Result<()> {
 /// After a commit, keep each database that the set replaced as `NAME-`. The copies
 /// have no other use then. The answer is what could not be kept, which does not
 /// undo the set.
-pub fn keep_originals(root: &Path) -> Vec<String> {
+pub fn keep_originals(root: &Path) -> Vec<Message> {
     let dir = own(root);
     let replaced = databases(root).iter().filter(|(name, _)| replacement(&dir, name).exists());
     let kept = replaced.map(|(name, mode)| {
@@ -651,8 +651,8 @@ fn holds_locks(root: &Path, dir: &Path, hook: Hook) -> Result<bool> {
     Ok(true)
 }
 
-fn unlocked() -> String {
-    tr!("a lock file of a lost edit is missing").into()
+fn unlocked() -> Message {
+    tr!("a lock file of a lost edit is missing")
 }
 
 /// Put back the databases that a lost writer replaced. Anything that this does
@@ -853,15 +853,15 @@ fn remove_empty(dir: &Path, hook: Hook) -> Result<()> {
     }
 }
 
-fn stateless() -> String {
-    tr!("the account journal does not have one state file").into()
+fn stateless() -> Message {
+    tr!("the account journal does not have one state file")
 }
 
 /// The directory listing gives the state. A lookup that misses a file cannot
 /// turn one state into another.
 fn recover(root: &Path, dir: &Path, hook: Hook) -> Result<()> {
     if !lookup(dir, hook)?.is_some_and(|m| m.is_dir()) {
-        return Err(tr!("the account journal is not a directory").into());
+        return Err(tr!("the account journal is not a directory"));
     }
     let names = list(dir, hook)?;
     if names.is_empty() {
@@ -963,7 +963,7 @@ pub fn read(root: &Path, name: &str, mode: u32) -> Result<Option<Vec<u8>>> {
     let mut file = File::open(path).map_err(failure)?;
     let opened = file.metadata().map_err(failure)?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
-        return Err(tr!("account database changed").into());
+        return Err(tr!("account database changed"));
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(failure)?;
@@ -986,7 +986,7 @@ mod tests {
             fs::write(&path, "1").unwrap();
             let theirs = fs::metadata(&path).unwrap().ino();
             let why = replace(&dir, &path).unwrap_err();
-            assert_eq!(why, format!("lock {} already used by PID 1", path.display()));
+            assert_eq!(why, text!("lock %s already used by PID 1", path.display()));
             assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
             assert!(!displaced(&dir, &path).exists());
             fs::write(&path, "2147483646").unwrap();

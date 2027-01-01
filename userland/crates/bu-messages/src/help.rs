@@ -25,7 +25,7 @@ fn columns(c: char) -> usize {
     wcwidth(c).max(0) as usize
 }
 
-fn width(text: &str) -> usize {
+pub(crate) fn width(text: &str) -> usize {
     text.chars().map(columns).sum()
 }
 

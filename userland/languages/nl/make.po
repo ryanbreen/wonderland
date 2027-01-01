@@ -226,6 +226,12 @@ msgstr "%s: optie ‘%s%s’ staat geen argument toe"
 msgid "%s: option '%s%s' requires an argument"
 msgstr "%s: optie ‘%s%s’ vereist een argument"
 
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: onbekende optie ‘%c’"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: optie ‘%c’ vereist een argument"
+
 msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
 msgstr "De DOELen bijwerken volgens de regels van een makefile: GNUmakefile, makefile of Makefile. Zonder DOEL is dat het eerste van de makefile."
 

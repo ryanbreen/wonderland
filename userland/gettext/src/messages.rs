@@ -34,7 +34,7 @@ impl Messages {
                 let mut file = domain;
                 file.push(".mo");
                 let file = Path::new("LC_MESSAGES").join(file);
-                let locales = locales(languages(set));
+                let locales = locales(languages("LC_MESSAGES", set));
                 Box::new(locales.map(move |locale| Path::new(&directory).join(locale).join(&file)))
             }
             _ => Box::new(std::iter::empty()),

@@ -1,35 +1,72 @@
 //! Why a command stopped. The kind of a failure gives the exit status, and its
 //! words are for the reader only, so new words never change a status.
+use bu_messages::{text, Message, Part};
 use std::{
-    borrow::Cow,
+    cell::Cell,
     fmt::{self, Display},
 };
 
-/// Where the name of the command goes in a message. Its originals begin with `%s: `, and a language
-/// can have a space before that colon.
-pub(crate) const NAME: &str = "\u{1}";
+/// A message that the name of the command belongs to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Words {
+    text: Message,
+    /// Where the name goes. The originals' messages begin with `%s: `, and a language can have it in
+    /// another place or a space before the colon. Nothing for `NAME: text`.
+    name: Option<usize>,
+}
 
-/// `tr!` for a message of the originals that begins with the name of the command. `Failure::report`
-/// writes the name.
+/// `tr!` for a message of the originals that begins with the name of the command, whose place it keeps.
 macro_rules! named {
-    ($message:literal $(, $part:expr)* $(,)?) => {
-        $crate::failure::unnamed(bu_messages::tr!($message, $crate::failure::NAME $(, $part)*))
-    };
+    ($message:literal $(, $part:expr)* $(,)?) => {{
+        let name = $crate::failure::Name::default();
+        let text = bu_messages::tr!($message, name $(, $part)*);
+        $crate::failure::Words::new(text, &name)
+    }};
 }
 pub(crate) use named;
 
-/// A message without the name, where that stands as in English.
-pub(crate) fn unnamed(text: String) -> String {
-    match text.strip_prefix("\u{1}: ") {
-        Some(rest) => rest.to_owned(),
-        None => text,
+/// The part that stands for the name of the command, and notes where that is.
+#[derive(Default)]
+pub(crate) struct Name(Cell<usize>);
+impl Part for Name {
+    fn put(&self, out: &mut Message) {
+        self.0.set(out.len());
     }
 }
-/// The line of a message, with the name of the command.
-pub(crate) fn line(tool: &str, text: &str) -> String {
-    match text.contains(NAME) {
-        true => text.replace(NAME, tool),
-        false => format!("{tool}: {text}"),
+impl Words {
+    pub(crate) fn new(text: Message, name: &Name) -> Self {
+        match (name.0.get(), text.strip_prefix(": ")) {
+            (0, Some(text)) => text.into(),
+            (at, _) => Self { text, name: Some(at) },
+        }
+    }
+    /// The whole line.
+    pub(crate) fn line(&self, tool: &str) -> Message {
+        match self.name {
+            Some(at) => self.text.with_part(at, tool) + "\n",
+            None => text!("%s: %s\n", tool, self.text),
+        }
+    }
+}
+/// Without the name.
+impl Part for Words {
+    fn put(&self, out: &mut Message) {
+        self.text.put(out);
+    }
+}
+impl From<Message> for Words {
+    fn from(text: Message) -> Self {
+        Self { text, name: None }
+    }
+}
+impl From<String> for Words {
+    fn from(text: String) -> Self {
+        Message::from(text).into()
+    }
+}
+impl From<&str> for Words {
+    fn from(text: &str) -> Self {
+        Message::from(text).into()
     }
 }
 
@@ -83,7 +120,7 @@ pub(crate) fn denied(tool: &str) -> Failure {
     kind.with(named!("%s: Permission denied."))
 }
 impl Kind {
-    pub(crate) fn with(self, text: impl Into<String>) -> Failure {
+    pub(crate) fn with(self, text: impl Into<Words>) -> Failure {
         Failure {
             kind: self,
             text: text.into(),
@@ -133,59 +170,59 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Failure {
     pub kind: Kind,
-    text: String,
+    text: Words,
     /// The text is a complete report, which adduser(8) gives without its name.
     whole: bool,
     /// A second line of the report.
-    then: Option<String>,
+    then: Option<Words>,
 }
 impl Failure {
     /// adduser(8)'s own text, such as "fatal: The user `ann' does not exist."
-    pub(crate) fn whole(status: u8, text: impl Into<String>) -> Self {
+    pub(crate) fn whole(status: u8, text: impl Into<Words>) -> Self {
         Failure {
             whole: true,
             ..Kind::Status(status).with(text)
         }
     }
+    /// The same words for a failure of another kind.
+    pub(crate) fn turned(self, kind: Kind) -> Self {
+        kind.with(self.text)
+    }
     /// The same failure in other words.
-    pub(crate) fn said(mut self, words: impl FnOnce(&str) -> String) -> Self {
-        self.text = words(&self.text);
+    pub(crate) fn said(mut self, words: impl FnOnce(&Message) -> Words) -> Self {
+        self.text = words(&self.text.text);
         self
     }
     /// The same with a second line.
-    pub(crate) fn and(mut self, line: String) -> Self {
-        self.then = Some(line);
+    pub(crate) fn and(mut self, line: impl Into<Words>) -> Self {
+        self.then = Some(line.into());
         self
     }
     /// Report the failure of `tool`. One without words has been reported.
     pub(crate) fn report(&self, tool: &str) {
         if self.whole {
-            bu_sys::eprintln!("{self}");
-        } else if !self.text.is_empty() {
-            bu_sys::eprintln!("{}", line(tool, &self.text));
+            text!("%s\n", self).tell();
+        } else if !self.text.text.is_empty() {
+            self.text.line(tool).tell();
         }
         if let Some(line) = &self.then {
-            bu_sys::eprintln!("{}", self::line(tool, line));
+            line.line(tool).tell();
         }
     }
 }
+/// For the commands that do not speak the user's language.
 impl Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.text)
+        f.write_str(&self.text.text.lossy())
     }
 }
-impl From<String> for Failure {
-    fn from(text: String) -> Self {
-        Kind::Other.with(text)
+impl Part for Failure {
+    fn put(&self, out: &mut Message) {
+        self.text.put(out);
     }
 }
-impl From<Cow<'_, str>> for Failure {
-    fn from(text: Cow<'_, str>) -> Self {
-        Kind::Other.with(text)
-    }
-}
-impl From<&str> for Failure {
-    fn from(text: &str) -> Self {
+impl<W: Into<Words>> From<W> for Failure {
+    fn from(text: W) -> Self {
         Kind::Other.with(text)
     }
 }
@@ -201,8 +238,8 @@ impl From<bu_accounts::journal::Unopened> for Failure {
         }
     }
 }
-impl From<Failure> for String {
+impl From<Failure> for Message {
     fn from(why: Failure) -> Self {
-        why.text
+        why.text.text
     }
 }

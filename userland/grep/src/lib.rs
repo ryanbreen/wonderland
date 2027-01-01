@@ -4,13 +4,13 @@ mod output;
 mod search;
 
 use bu_bytes::Charset;
-use bu_diag::{file_error, write_error, Diagnostics, TROUBLE};
+use bu_diag::{Diagnostics, TROUBLE};
 use bu_walk::{
     tree::{At, Event, Next},
     Follow,
 };
 pub use options::TABLE as OPTIONS;
-use bu_messages::{tr, tr_bytes};
+use bu_messages::{text, tr};
 use options::{Binary, Dirs, Name, Options};
 use output::{Output, Palette, Row};
 use search::Search;
@@ -38,14 +38,11 @@ fn unseen() -> io::Result<bool> {
     Ok((out.dev(), out.ino()) == (null.dev(), null.ino()))
 }
 
-fn report(message: &[u8]) {
-    let mut err = bu_sys::messages().lock();
-    let _ = err.write_all(b"grep: ");
-    let _ = err.write_all(message);
-    let _ = err.write_all(b"\n");
+fn report(message: impl bu_messages::Part) {
+    text!("grep: %s\n", message).tell();
 }
 fn report_error(path: &OsStr, error: &io::Error) {
-    report(&[path.as_bytes(), b": ", file_error(error).as_bytes()].concat());
+    report(text!("%s: %s", path.as_bytes(), error));
 }
 
 struct Run<'a, W> {
@@ -540,7 +537,7 @@ impl<W: Write> Run<'_, W> {
                 Event::Cycle if path != start && !o.accepts(short, true, false) => {}
                 Event::Cycle => {
                     if !o.silent {
-                        report(&tr_bytes!("%s: warning: recursive directory loop", name.as_bytes()));
+                        report(tr!("%s: warning: recursive directory loop", name.as_bytes()));
                     }
                 }
                 Event::Leaf(kind) => {
@@ -582,17 +579,20 @@ impl<W: Write> Run<'_, W> {
         stdin: bool,
     ) -> io::Result<()> {
         self.scan_file(file, name, show, stdin)
-            .map_err(|e| match e.get_ref() {
-                Some(failed) => {
-                    let name = name.text().display();
-                    let failed = failed.to_string();
-                    io::Error::other(match failed.as_str() {
-                        "exceeded PCRE's backtracking limit" => tr!("%s: exceeded PCRE's backtracking limit", name),
-                        // The library of Perl's expressions speaks English.
-                        _ => format!("{name}: {failed}"),
-                    })
+            .map_err(|e| {
+                if e.get_ref().is_none() {
+                    return e;
                 }
-                None => e,
+                let name = match name.0 {
+                    Some(name) => text!("%s", format_args!("{}", name.display())),
+                    None => tr!("(standard input)"),
+                };
+                let failed = bu_diag::reason(&e);
+                io::Error::other(match failed == "exceeded PCRE's backtracking limit" {
+                    true => tr!("%s: exceeded PCRE's backtracking limit", name),
+                    // The library of Perl's expressions speaks English.
+                    false => text!("%s: %s", name, failed),
+                })
             })
     }
 
@@ -625,7 +625,7 @@ impl<W: Write> Run<'_, W> {
         {
             self.failed = true;
             if !o.silent {
-                report(&tr_bytes!("%s: input file is also the output", name.as_bytes()));
+                report(tr!("%s: input file is also the output", name.as_bytes()));
             }
             return Ok(());
         }
@@ -883,7 +883,7 @@ impl<W: Write> Run<'_, W> {
         self.room = input.buffer;
         if printer.suppressed && o.binary == Binary::Detect {
             printer.out.flush()?;
-            report(&tr_bytes!("%s: binary file matches", name.as_bytes()));
+            report(tr!("%s: binary file matches", name.as_bytes()));
         }
         printer.summary(count)?;
         if let Some(e) = read_error {
@@ -914,7 +914,7 @@ pub fn run_with_args(
             return TROUBLE.into();
         }
         Err(options::ParseError::Usage) => {
-            bu_sys::eprintln!("{}", options::usage());
+            options::usage().tell_line();
             return TROUBLE.into();
         }
         Err(options::ParseError::Trouble(e)) => return diag.error(e, TROUBLE),
@@ -922,10 +922,9 @@ pub fn run_with_args(
             let is_unknown = !matches!(value.as_bytes(), b"" | b"r" | b"re");
             let mut message = bu_choice::refusal(is_unknown, &value, "--directories");
             for word in ["read", "recurse", "skip"] {
-                message += "\n  - ";
-                message += &bu_quote::locale(word);
+                message = message + "\n  - " + bu_quote::marked(word);
             }
-            return diag.error(format!("{message}\n{}", options::usage()), 1);
+            return diag.error(text!("%s\n%s", message, options::usage()), 1);
         }
     };
     match o.mode {
@@ -984,6 +983,6 @@ pub fn run_with_args(
     match result {
         Ok(()) => status.into(),
         Err(e) if e.get_ref().is_some() => diag.error(e, TROUBLE),
-        Err(e) => diag.error(write_error(&e), TROUBLE),
+        Err(e) => diag.error(bu_diag::write_failure(&e), TROUBLE),
     }
 }

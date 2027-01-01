@@ -118,14 +118,9 @@ pub fn fits(message: &str, translation: &str, plural: bool) -> bool {
     ours == theirs
 }
 
-/// Fill a template in. `add` adds text, and `write` a part by its number.
-pub fn fill<T>(template: &str, out: &mut T, add: fn(&mut T, &str), mut write: impl FnMut(usize, &mut T)) {
-    for piece in pieces(template).unwrap_or_default() {
-        match piece {
-            Piece::Text(text) => add(out, text),
-            Piece::Part(part, _) => write(part, out),
-        }
-    }
+/// Fill a template in, by writing each of its pieces.
+pub fn fill(template: &str, write: impl FnMut(Piece<'_>)) {
+    pieces(template).unwrap_or_default().into_iter().for_each(write);
 }
 
 #[cfg(test)]
@@ -134,7 +129,10 @@ mod tests {
 
     fn filled(template: &str, parts: &[&str]) -> String {
         let mut out = String::new();
-        fill(template, &mut out, String::push_str, |n, out| out.push_str(parts[n]));
+        fill(template, |piece| match piece {
+            Piece::Text(text) => out.push_str(text),
+            Piece::Part(n, _) => out.push_str(parts[n]),
+        });
         out
     }
 

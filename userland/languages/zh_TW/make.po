@@ -226,6 +226,12 @@ msgstr "%s: 選項「%s%s」不接受引數"
 msgid "%s: option '%s%s' requires an argument"
 msgstr "%s: 選項「%s%s」需要引數"
 
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: 不明的選項「%c」"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: 選項「%c」需要引數"
+
 msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
 msgstr "依 makefile 的規則更新「目標」: GNUmakefile、makefile 或 Makefile。沒有「目標」時為 makefile 中的第一個目標。"
 

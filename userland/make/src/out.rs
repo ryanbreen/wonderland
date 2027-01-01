@@ -1,6 +1,6 @@
 //! What make itself writes: messages, and the lines of recipes. With -O they go to the job that
 //! they belong to, and come out with its output.
-use bu_messages::{tr, tr_bytes};
+use bu_messages::{tr, Message};
 use crate::{
     tree::{remove, Maker},
     Make, Place,
@@ -56,7 +56,7 @@ pub fn directory() -> &'static OsStr {
 }
 
 /// Take the first directory for temporary files that is one. What there is to say about the others.
-pub fn choose_directory() -> Vec<Vec<u8>> {
+pub fn choose_directory() -> Vec<Message> {
     let mut texts = Vec::new();
     for variable in ["MAKE_TMPDIR", "TMPDIR"] {
         let Some(name) = std::env::var_os(variable).filter(|name| !name.is_empty()) else { continue };
@@ -65,13 +65,13 @@ pub fn choose_directory() -> Vec<Vec<u8>> {
                 let _ = DIRECTORY.set(name);
                 return texts;
             }
-            Ok(_) => tr!("not a directory").into_owned(),
+            Ok(_) => tr!("not a directory"),
             Err(error) => crate::functions::reason_of(&error),
         };
-        texts.push(tr_bytes!("%s value %s: %s", variable.as_bytes(), name.as_bytes(), reason.as_bytes()));
+        texts.push(tr!("%s value %s: %s", variable, name.as_bytes(), reason));
     }
     if !texts.is_empty() {
-        texts.push(tr_bytes!("using default temporary directory '%s'", b"/tmp"));
+        texts.push(tr!("using default temporary directory '%s'", b"/tmp"));
     }
     texts
 }
@@ -150,7 +150,7 @@ pub struct Out {
     trouble: RefCell<Option<io::Error>>,
     pub held: RefCell<Option<Rc<Held>>>,
     /// The line that names the directory, which goes in front of the first output.
-    pub first: RefCell<Option<Vec<u8>>>,
+    pub first: RefCell<Option<Message>>,
     /// Whether that line was written.
     pub entered: Cell<bool>,
 }
@@ -165,7 +165,7 @@ impl Out {
     /// Write what does not count as output, so that the directory is not named for it.
     pub fn write_aside(&self, bytes: &[u8]) {
         if let Some(held) = &*self.held.borrow() {
-            let _ = (&held.out).write_all(&bu_sys::carried(bytes));
+            let _ = (&held.out).write_all(bytes);
             return;
         }
         let mut buffer = self.buffer.borrow_mut();
@@ -198,7 +198,7 @@ impl Out {
 
     pub fn error(&self, bytes: &[u8]) {
         if let Some(held) = &*self.held.borrow() {
-            let _ = held.err.as_ref().unwrap_or(&held.out).write_all(&bu_sys::carried(bytes));
+            let _ = held.err.as_ref().unwrap_or(&held.out).write_all(bytes);
             return;
         }
         self.enter();
@@ -266,7 +266,7 @@ impl Make {
     }
 
     /// A line for -d, as deep as its target is.
-    pub fn debug(&self, depth: u32, kind: char, text: impl FnOnce() -> Vec<u8>) {
+    pub fn debug<T: AsRef<[u8]>>(&self, depth: u32, kind: char, text: impl FnOnce() -> T) {
         let debug = &self.options.debug;
         let wanted = match kind {
             'b' => debug.basic,
@@ -276,7 +276,7 @@ impl Make {
         };
         if wanted {
             let mut line = vec![b' '; depth as usize];
-            line.extend_from_slice(&text());
+            line.extend_from_slice(text().as_ref());
             line.push(b'\n');
             self.out.write_aside(&line);
         }

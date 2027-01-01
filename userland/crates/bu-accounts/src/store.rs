@@ -1,7 +1,7 @@
 //! The account files under `/etc`, or under the tree that -R names: their
 //! locks, their owners and modes, and replacing them whole.
 use crate::{home_path, master, parse};
-use bu_messages::tr;
+use bu_messages::{reason, text, tr, Message};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -13,18 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub type Result<T> = std::result::Result<T, String>;
+pub type Result<T> = std::result::Result<T, Message>;
 static WRITER: Mutex<()> = Mutex::new(());
 pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
     r.map_err(|e| reason(&e))
-}
-/// The words of an error in the language of the user.
-pub(crate) fn reason(error: &std::io::Error) -> String {
-    let words = bu_sys::errno::reason(error);
-    match error.get_ref() {
-        Some(_) => words,
-        None => bu_messages::system(&words).into_owned(),
-    }
 }
 pub(crate) fn owner() -> u32 {
     // Scratch-root host tests use their own identity; installed Breenix files
@@ -57,7 +49,7 @@ fn group_owner() -> u32 {
 
 pub fn require_root() -> Result<()> {
     if bu_sys::user_ids().1 != 0 {
-        return Err(tr!("root required").into());
+        return Err(tr!("root required"));
     }
     Ok(())
 }
@@ -175,7 +167,7 @@ impl Lock {
         let before = checked_as(&path, false, 0o600, ids)?;
         let opened = io(file.metadata())?;
         if (before.dev(), before.ino()) != (opened.dev(), opened.ino()) {
-            return Err(tr!("password lock changed during open").into());
+            return Err(tr!("password lock changed during open"));
         }
         io(bu_sys::accounts::lock_whole_file(file.as_fd(), true))?;
         let lock = Self {
@@ -391,7 +383,7 @@ pub fn lookup(passwd: &str, group: &str, name: &str) -> Option<Account> {
     })
 }
 fn read_file(root: &Path, name: &str, mode: u32) -> Result<String> {
-    String::from_utf8(read_bytes(root, name, mode)?).map_err(|e| e.to_string())
+    String::from_utf8(read_bytes(root, name, mode)?).map_err(|e| e.to_string().into())
 }
 
 /// Whether a password file may be read as it stands. Distributions give
@@ -419,7 +411,7 @@ fn read_bytes(root: &Path, name: &str, mode: u32) -> Result<Vec<u8>> {
     let mut file = io(File::open(&path))?;
     let opened = io(file.metadata())?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
-        return Err(tr!("account database changed during open").into());
+        return Err(tr!("account database changed during open"));
     }
     let mut out = Vec::new();
     io(file.read_to_end(&mut out))?;
@@ -497,15 +489,15 @@ pub fn replace_set(
             checkpoint()
         };
         if let Err(error) = publish() {
-            let mut failures = vec![error];
+            let mut failures = error;
             for j in (0..count).rev() {
                 let (name, mode, ..) = writes[j];
                 match replace(root, name, staged[j].1, mode, &mut || Ok(())) {
                     Ok(()) => crate::journal::finished(root, name, false),
-                    Err(e) => failures.push(tr!("failed to restore %s: %s", name, e)),
+                    Err(e) => failures = failures + ", " + tr!("failed to restore %s: %s", name, e),
                 }
             }
-            return Err(failures.join(", "));
+            return Err(failures);
         }
     }
     Ok(())
@@ -523,7 +515,7 @@ fn stage(
         ("passwd" | "group", 0o644) | ("shadow" | "gshadow" | master::NAME, 0o600) | ("sudoers", 0o440)
             | ("subuid" | "subgid" | "default/useradd" | "default/useradd-", 0o644)
     ) {
-        return Err(tr!("invalid account file").into());
+        return Err(tr!("invalid account file"));
     }
     let etc = root.join("etc");
     let scratch = staged(root, name, std::process::id());
@@ -684,11 +676,11 @@ fn copy_skel(
     names: &Names,
 ) -> Result<()> {
     if depth > 64 {
-        return Err(tr!("skeleton nesting exceeds 64 directories").into());
+        return Err(tr!("skeleton nesting exceeds 64 directories"));
     }
     let m = io(fs::symlink_metadata(from))?;
     if !m.is_dir() || m.uid() != owner() || m.mode() & 0o022 != 0 {
-        return Err(tr!("unsafe skeleton directory").into());
+        return Err(tr!("unsafe skeleton directory"));
     }
     for e in io(fs::read_dir(from))? {
         let e = io(e)?;
@@ -701,7 +693,7 @@ fn copy_skel(
         let m = io(fs::symlink_metadata(&src))?;
         let link = m.file_type().is_symlink();
         if m.uid() != owner() || !link && m.mode() & 0o022 != 0 {
-            return Err(tr!("unsafe skeleton entry").into());
+            return Err(tr!("unsafe skeleton entry"));
         }
         let known = fs::symlink_metadata(&dest).ok();
         if known.is_some() && !m.is_dir() {
@@ -739,7 +731,7 @@ fn copy_skel(
             }
             io(f.sync_all())?;
         } else {
-            return Err(tr!("special files in a skeleton are refused").into());
+            return Err(tr!("special files in a skeleton are refused"));
         }
         io(std::os::unix::fs::chown(&dest, Some(uid), Some(gid)))?;
         io(fs::set_permissions(
@@ -782,11 +774,8 @@ pub fn audit(root: &Path, program: &str, target: &str, success: bool) {
         cmd: "",
     };
     if let Err(why) = log(root, &record) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "{}",
-            tr!("%s: warning: %s", program, tr!("no record of this in the auth log: %s", why))
-        );
+        let why = tr!("no record of this in the auth log: %s", why.why);
+        text!("%s\n", tr!("%s: warning: %s", program, why)).tell();
     }
 }
 
@@ -813,13 +802,13 @@ fn create_log(path: &Path) -> std::io::Result<()> {
 #[derive(Debug)]
 pub struct Missed {
     /// The path of the log, and what is wrong.
-    pub why: String,
+    pub why: Message,
     /// Whether syslogd or `/dev/kmsg` has the record.
     pub elsewhere: bool,
 }
 impl std::fmt::Display for Missed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.why)
+        f.write_str(&self.why.lossy())
     }
 }
 
@@ -859,7 +848,7 @@ pub fn log(
     written.and(sent).map_err(|why| {
         let told = tell_syslogd(root, record.program, line.trim_end());
         Missed {
-            why: format!("{}: {why}", path.display()),
+            why: text!("%s: %s", path.display(), why),
             elsewhere: told.is_ok() || kept,
         }
     })
@@ -965,7 +954,7 @@ pub fn reconcile_system(root: &Path, checkpoint: &mut dyn FnMut() -> Result<()>)
             Ok(_) if name == "passwd" => Some(read_bytes(root, name, mode)?),
             Ok(_) => Some(read_file(root, name, mode)?.into_bytes()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(bu_sys::errno::reason(&e)),
+            Err(e) => return Err(reason(&e)),
         };
         let mut merged = present.clone().unwrap_or_default();
         for line in incoming.lines() {
@@ -977,7 +966,7 @@ pub fn reconcile_system(root: &Path, checkpoint: &mut dyn FnMut() -> Result<()>)
                 _ => parse::Shadow::parse(line.as_bytes()).is_some(),
             };
             if !valid {
-                return Err(format!("invalid factory {name} entry"));
+                return Err(text!("invalid factory %s entry", name));
             }
             // Existing display names may contain arbitrary non-UTF-8 bytes.
             let key = line_name(line).as_bytes();

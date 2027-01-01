@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_locale::Class;
+use bu_messages::{Message, Part};
 use std::{borrow::Cow, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, sync::OnceLock};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,13 +53,17 @@ impl Style {
         }
     }
     pub fn quote(self, text: &str) -> String {
-        String::from_utf8(self.quote_bytes(text.as_bytes())).expect("quoting preserves UTF-8")
+        String::from_utf8(self.as_text(text.as_bytes())).expect("quoting preserves UTF-8")
     }
 
-    /// For a message. In a translated one the marks can be characters of [`bu_sys::carry`], so a program that
-    /// writes the result itself gives it to `bu_sys::carried`.
     pub fn quote_bytes(self, text: &[u8]) -> Vec<u8> {
         self.write(text, Charset::of_locale(), plain_marks(), false)
+    }
+
+    /// The same where only UTF-8 will do. The marks of a language in another character set stay out.
+    fn as_text(self, text: &[u8]) -> Vec<u8> {
+        let own = own_marks().is_some_and(|(open, close)| open.text().and(close.text()).is_none());
+        self.write_with(text, Charset::of_locale(), plain_marks(), false, !own)
     }
 
     /// Quote the name of a directory that ls puts before a colon, so that no
@@ -73,10 +78,17 @@ impl Style {
     }
 
     fn write(self, text: &[u8], charset: Charset, plain: bool, heading: bool) -> Vec<u8> {
+        self.write_with(text, charset, plain, heading, true)
+    }
+
+    /// `own` says whether the marks can be those of the user's language.
+    fn write_with(self, text: &[u8], charset: Charset, plain: bool, heading: bool, own: bool) -> Vec<u8> {
         let colon = heading && text.contains(&b':');
-        let own = matches!(self, Self::Locale | Self::CLocale).then(own_marks).flatten();
+        let own = (own && matches!(self, Self::Locale | Self::CLocale)).then(own_marks).flatten();
+        if let Some((open, close)) = own {
+            return [&open[..], &self.inside(text, charset, close, heading), close].concat();
+        }
         let (open, close) = match self {
-            _ if own.is_some() => own.as_ref().map_or(("", ""), |(open, close)| (&open[..], &close[..])),
             Self::Literal => return text.to_vec(),
             Self::Shell | Self::ShellEscape => return shell(text, self, colon, false, charset),
             Self::ShellAlways => return shell(text, self, true, heading, charset),
@@ -99,14 +111,19 @@ impl Style {
             Self::CLocale => ("\"", "\""),
             Self::Escape => ("", ""),
         };
-        let mut out = open.as_bytes().to_vec();
+        [open.as_bytes(), &self.inside(text, charset, close.as_bytes(), heading), close.as_bytes()].concat()
+    }
+
+    /// What stands between the marks.
+    fn inside(self, text: &[u8], charset: Charset, close: &[u8], heading: bool) -> Vec<u8> {
+        let mut out = Vec::with_capacity(text.len());
         for (i, unit) in charset.unit_indices(text) {
             let bytes = &text[i..i + unit.width()];
             if nonprinting(unit) {
                 escape(&mut out, bytes);
             } else {
                 if bytes == b"\\"
-                    || bytes == close.as_bytes()
+                    || bytes == close
                     || (self == Self::Escape && bytes == b" " && !heading)
                     || (heading && bytes == b":")
                 {
@@ -115,7 +132,6 @@ impl Style {
                 out.extend_from_slice(bytes);
             }
         }
-        out.extend_from_slice(close.as_bytes());
         out
     }
 }
@@ -317,8 +333,8 @@ fn the_c_locale_quotes_each_byte_of_an_accent() {
 
 /// The quotation marks of the user's language. The originals' catalogs have them as translations of
 /// these two.
-fn own_marks() -> Option<&'static (String, String)> {
-    static MARKS: OnceLock<Option<(String, String)>> = OnceLock::new();
+fn own_marks() -> Option<&'static (Message, Message)> {
+    static MARKS: OnceLock<Option<(Message, Message)>> = OnceLock::new();
     let read = || Some((bu_messages::known("`")?, bu_messages::known("'")?));
     MARKS.get_or_init(read).as_ref()
 }
@@ -347,8 +363,45 @@ pub fn marks(message: &str) -> Cow<'_, str> {
     }
 }
 
-/// Locale-style diagnostics escape malformed bytes in octal.
+/// The same for a whole message.
+pub fn message_marks(message: &Message) -> Message {
+    let is_curly = |bytes: &[u8]| matches!(bytes, [0xe2, 0x80, 0x98 | 0x99]);
+    if !plain_marks() || !message.windows(3).any(is_curly) {
+        return message.clone();
+    }
+    message.with_plain(|mut text, out| {
+        while let Some(at) = text.windows(3).position(is_curly) {
+            out.extend_from_slice(&text[..at]);
+            out.push(b'\'');
+            text = &text[at + 3..];
+        }
+        out.extend_from_slice(text);
+    })
+}
+
+/// A name or a value in the quotation marks of the user's language, as a part of a message. What is no
+/// character is in octal.
+pub fn marked(value: impl AsRef<OsStr>) -> Message {
+    let (open, close) = message_quotes();
+    open + Style::Locale.inside(value.as_ref().as_bytes(), Charset::of_locale(), &close, false) + close
+}
+
+/// Words of the program itself in the same marks.
+pub fn in_marks(words: impl Part) -> Message {
+    let (open, close) = message_quotes();
+    open + words + close
+}
+
+fn message_quotes() -> (Message, Message) {
+    match own_marks() {
+        Some(own) => own.clone(),
+        None if plain_marks() => ("'".into(), "'".into()),
+        None => ("‘".into(), "’".into()),
+    }
+}
+
+/// The same as text, for a program that does not speak the user's language.
 pub fn locale(value: impl AsRef<OsStr>) -> String {
-    String::from_utf8(Style::Locale.quote_bytes(value.as_ref().as_bytes()))
+    String::from_utf8(Style::Locale.as_text(value.as_ref().as_bytes()))
         .expect("locale quoting escapes malformed bytes")
 }

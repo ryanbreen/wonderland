@@ -1,5 +1,5 @@
 //! Members of archives that ar(1) makes: `library(member)`.
-use bu_messages::tr_bytes;
+use bu_messages::{text, tr, Message};
 use crate::{
     text::{Map, Str},
     tree::{path, Time},
@@ -28,10 +28,10 @@ pub fn members(library: &[u8]) -> io::Result<Option<Map<Str, Time>>> {
 }
 
 /// Set the time of a member. The whole message otherwise.
-pub fn touch(library: &[u8], member: &[u8]) -> Result<(), Vec<u8>> {
-    let about = |error: io::Error| [b"touch: ", library, b": ", crate::functions::reason_of(&error).as_bytes()].concat();
+pub fn touch(library: &[u8], member: &[u8]) -> Result<(), Message> {
+    let about = |error: io::Error| text!("touch: %s: %s", library, crate::functions::reason_of(&error));
     let mut file = match File::options().read(true).write(true).open(path(library)) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(tr_bytes!("touch: Archive '%s' does not exist", library)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(tr!("touch: Archive '%s' does not exist", library)),
         opened => opened.map_err(about)?,
     };
     let mut place = None;
@@ -41,9 +41,9 @@ pub fn touch(library: &[u8], member: &[u8]) -> Result<(), Vec<u8>> {
         }
     });
     if !archive.map_err(about)? {
-        return Err(tr_bytes!("touch: '%s' is not a valid archive", library));
+        return Err(tr!("touch: '%s' is not a valid archive", library));
     }
-    let Some(place) = place else { return Err(tr_bytes!("touch: Member '%s' does not exist in '%s'", member, library)) };
+    let Some(place) = place else { return Err(tr!("touch: Member '%s' does not exist in '%s'", member, library)) };
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
     file.seek(SeekFrom::Start(place + 16)).and_then(|_| file.write_all(format!("{seconds:<12}").as_bytes())).map_err(about)
 }

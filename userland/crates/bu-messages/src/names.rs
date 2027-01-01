@@ -6,10 +6,10 @@ use std::{
     os::unix::ffi::{OsStrExt, OsStringExt},
 };
 
-/// The languages to try. LANGUAGE is a list, and counts only if the locale is
-/// not C. `set` has the variables that are not empty.
-pub fn languages(set: impl Fn(&str) -> Option<OsString>) -> Vec<Vec<u8>> {
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(&set);
+/// The languages to try for a category, such as LC_MESSAGES. LANGUAGE is a list, and counts only if the
+/// locale is not C. `set` has the variables that are not empty.
+pub fn languages(category: &str, set: impl Fn(&str) -> Option<OsString>) -> Vec<Vec<u8>> {
+    let locale = ["LC_ALL", category, "LANG"].into_iter().find_map(&set);
     let locale = locale.map(OsString::into_vec).unwrap_or_default();
     let language = locale.split(|&b| b == b'.').next().unwrap_or_default();
     if matches!(language, b"" | b"C" | b"POSIX") {
@@ -39,11 +39,11 @@ pub fn locales(languages: Vec<Vec<u8>>) -> impl Iterator<Item = OsString> {
 
 /// The same for the messages of our own programs, which need no names with a character set, because
 /// a catalog says itself which one it has. They are English where the list comes to English.
-pub(crate) fn own(set: impl Fn(&str) -> Option<OsString>) -> Vec<OsString> {
+pub(crate) fn own(category: &str, set: impl Fn(&str) -> Option<OsString>) -> Vec<OsString> {
     let is_english = |name: &Vec<u8>| {
         name.strip_prefix(b"en").is_some_and(|rest| matches!(rest.first(), None | Some(b'_' | b'.' | b'@')))
     };
-    let languages = languages(set).into_iter().take_while(|name| !is_english(name)).collect();
+    let languages = languages(category, set).into_iter().take_while(|name| !is_english(name)).collect();
     let is_plain = |name: &OsString| {
         let name = name.as_bytes();
         name.iter().all(|b| b.is_ascii_alphanumeric() || b"_@-".contains(b))
@@ -150,10 +150,10 @@ mod tests {
             (&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "pt_BR:en:de")], &["pt_BR", "en", "de"], "pt_BR pt"),
             (&[("LANG", "de"), ("LANGUAGE", "../x:..:fr")], &["../x", "..", "fr"], "fr"),
         ] {
-            let names = languages(with(environment));
+            let names = languages("LC_MESSAGES", with(environment));
             let expected: Vec<_> = expected.iter().map(|e| e.as_bytes().to_vec()).collect();
             assert_eq!(names, expected, "{environment:?}");
-            let names = own(with(environment)).join(OsStr::new(" "));
+            let names = own("LC_MESSAGES", with(environment)).join(OsStr::new(" "));
             assert_eq!(names, own_names, "{environment:?}");
         }
     }

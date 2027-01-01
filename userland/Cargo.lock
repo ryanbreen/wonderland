@@ -1175,6 +1175,7 @@ dependencies = [
 name = "bu-messages"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-locale",
  "bu-sys",
 ]
@@ -1517,6 +1518,7 @@ name = "bu-shadow"
 version = "0.1.0"
 dependencies = [
  "bu-accounts",
+ "bu-bytes",
  "bu-crypt",
  "bu-diag",
  "bu-messages",

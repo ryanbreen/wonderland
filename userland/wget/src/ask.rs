@@ -6,8 +6,8 @@ use std::{os::fd::AsFd, process};
 /// input. None when there is none.
 pub(super) fn password(opt: &Options) -> Option<OsString> {
     let prompt = match &opt.user {
-        Some(user) => tr!("Password for user %s: ", bu_quote::locale(user)),
-        None => tr!("Password: ").into(),
+        Some(user) => tr!("Password for user %s: ", bu_quote::marked(user)),
+        None => tr!("Password: "),
     };
     let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty");
     let secret = match &terminal {
@@ -16,7 +16,7 @@ pub(super) fn password(opt: &Options) -> Option<OsString> {
             secret.ok()?.0.clone()
         }
         Err(_) => {
-            bu_sys::eprint!("{prompt}");
+            prompt.tell();
             let mut line = Vec::new();
             io::stdin().lock().read_until(b'\n', &mut line).ok()?;
             line.pop_if(|end| *end == b'\n');
@@ -45,15 +45,15 @@ pub(super) fn login(program: &OsStr, url: &mut Url) -> Result<()> {
     Ok(())
 }
 /// The first line that the program writes.
-fn ask(program: &OsStr, prompt: &str) -> Result<Vec<u8>> {
+fn ask(program: &OsStr, prompt: &Message) -> Result<Vec<u8>> {
     let name = program.to_string_lossy();
     let child = process::Command::new(program)
-        .arg(prompt)
+        .arg(OsStr::from_bytes(prompt))
         .stdout(process::Stdio::piped())
         .spawn();
     let mut child = child.map_err(|e| {
         let code = e.raw_os_error().unwrap_or(0);
-        bu_sys::eprintln!("{}", tr!("Error spawning %s: %d", name, code));
+        tr!("Error spawning %s: %d", name, code).tell_line();
         told(1)
     })?;
     let mut line = Vec::new();
@@ -63,7 +63,7 @@ fn ask(program: &OsStr, prompt: &str) -> Result<Vec<u8>> {
     child.wait()?;
     if line.is_empty() {
         let why = bu_messages::system("Function not implemented");
-        bu_sys::eprintln!("{}", tr!("Error reading response from command \"%s %s\": %s", name, prompt, why));
+        tr!("Error reading response from command \"%s %s\": %s", name, prompt, why).tell_line();
         return Err(told(1));
     }
     line.pop_if(|end| *end == b'\n');

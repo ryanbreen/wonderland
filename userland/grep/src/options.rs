@@ -1,6 +1,6 @@
 use bu_bytes::{ByteSlice, Charset};
 use bu_color::When;
-use bu_messages::tr;
+use bu_messages::{text, tr, Message};
 use bu_opt::{Arg::*, Spec};
 use std::{
     ffi::{OsStr, OsString},
@@ -159,7 +159,7 @@ pub struct Name<'a>(pub Option<&'a OsStr>);
 impl<'a> Name<'a> {
     pub fn text(self) -> &'a OsStr {
         static INPUT: OnceLock<OsString> = OnceLock::new();
-        let input = || OsString::from_vec(bu_sys::carried(tr!("(standard input)").as_bytes()).into_owned());
+        let input = || OsString::from_vec(tr!("(standard input)").into_bytes());
         self.0.unwrap_or_else(|| INPUT.get_or_init(input))
     }
     pub fn as_bytes(self) -> &'a [u8] {
@@ -168,8 +168,8 @@ impl<'a> Name<'a> {
 }
 
 /// What follows a message about wrong use.
-pub fn usage() -> String {
-    format!("{}\n{}", tr!("Usage: %s [OPTION]... PATTERNS [FILE]...", "grep"), bu_diag::try_help("grep"))
+pub fn usage() -> Message {
+    text!("%s\n%s", tr!("Usage: %s [OPTION]... PATTERNS [FILE]...", "grep"), bu_diag::try_help("grep"))
 }
 
 fn lines(file: &OsStr) -> Result<Vec<Vec<u8>>, ParseError> {
@@ -185,13 +185,13 @@ fn lines(file: &OsStr) -> Result<Vec<Vec<u8>>, ParseError> {
 pub enum ParseError {
     File(OsString, std::io::Error),
     Usage,
-    Trouble(String),
+    Trouble(Message),
     Directory(OsString),
 }
 
-impl<T: Into<String>> From<T> for ParseError {
-    fn from(message: T) -> Self {
-        Self::Trouble(message.into())
+impl From<Message> for ParseError {
+    fn from(message: Message) -> Self {
+        Self::Trouble(message)
     }
 }
 
@@ -229,11 +229,11 @@ impl Options {
             },
             ..Self::default()
         };
-        let parsed = bu_opt::getopt_long(TABLE, args).map_err(|e| {
-            let mut message = e;
-            message.push('\n');
-            message + &usage()
-        })?;
+        let (parsed, rest) = bu_opt::getopt(TABLE, args);
+        if let Err(e) = rest {
+            let shown = |word: &[u8], out: &mut Vec<u8>| out.extend_from_slice(word.diagnostic().to_string().as_bytes());
+            return Err(text!("%s\n%s", e.with_plain(shown), usage()).into());
+        }
         let mut supplied = false;
         // Another word for --color shows the help, once the other options are fine.
         let mut help = false;
@@ -262,7 +262,7 @@ impl Options {
                     .filter(|n| !n.0 || n.1 == 0)
                     .map(|n| n.1)
                     .ok_or_else(|| {
-                        format!("{}: {}", raw.as_bytes().diagnostic(), tr!("invalid context length argument"))
+                        text!("%s: %s", raw.as_bytes().diagnostic(), tr!("invalid context length argument"))
                     })
             };
             match opt.name {
@@ -309,7 +309,7 @@ impl Options {
                 "line-number" => o.number = true,
                 "initial-tab" => o.tab = true,
                 "unix-byte-offsets" => {
-                    bu_sys::eprintln!("grep: {}", tr!("warning: --unix-byte-offsets (-u) is obsolete"))
+                    text!("grep: %s", tr!("warning: --unix-byte-offsets (-u) is obsolete")).tell_line()
                 }
                 "null" => o.null = true,
                 "null-data" => o.delim = 0,

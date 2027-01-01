@@ -1,6 +1,6 @@
 //! Brings targets up to date: goes through their prerequisites, finds out what is old, and has
 //! the recipes run. One that has to wait for a job is left, and taken up again after it.
-use bu_messages::{tr, tr_bytes};
+use bu_messages::{text, tr};
 use crate::{
     files::{Added, Dep, FileId, Stamp, State, Status},
     job::Job,
@@ -81,7 +81,7 @@ fn rank(stamp: Stamp) -> (u8, Time) {
 impl Make {
     /// Make the goals in their order.
     pub fn update_goals(&mut self, goals: &[FileId]) -> Res<Status> {
-        self.debug(0, 'b', || tr_bytes!("Updating goal targets...."));
+        self.debug(0, 'b', || tr!("Updating goal targets...."));
         let mut goals = goals.to_vec();
         self.shuffle(&mut goals, |_| false);
         let mut worst = Status::Good;
@@ -143,7 +143,7 @@ impl Make {
     /// Nothing runs and nothing is ready, but this goal is not done. That ought not to be, and it
     /// is no success.
     fn say_unfinished(&self, goal: FileId) {
-        self.say(&tr_bytes!("*** Target '%s' is not finished, and nothing is left to wait for.  Stop.", &self.files[goal].name));
+        self.say(&tr!("*** Target '%s' is not finished, and nothing is left to wait for.  Stop.", &self.files[goal].name));
     }
 
     fn report(&mut self, goal: FileId, turn: Turn, worst: &mut Status, open: &mut Vec<(FileId, Turn)>) {
@@ -167,9 +167,9 @@ impl Make {
             Status::Good if idle && !self.options.question && !self.is_silent() => {
                 let bare = file.recipe.is_none();
                 let text = if bare && file.double.iter().all(|&one| self.files[one].recipe.is_none()) || file.flags.phony {
-                    tr_bytes!("Nothing to be done for '%s'.", file.path())
+                    tr!("Nothing to be done for '%s'.", file.path())
                 } else {
-                    tr_bytes!("'%s' is up to date.", &file.path()[..])
+                    tr!("'%s' is up to date.", &file.path()[..])
                 };
                 self.tell(&text);
             }
@@ -180,7 +180,7 @@ impl Make {
 
     fn say_not_remade(&self, id: FileId) {
         if self.options.keep_going && !self.options.just_print && !self.options.question {
-            self.say(&tr_bytes!("Target '%s' not remade because of errors.", &self.files[id].name));
+            self.say(&tr!("Target '%s' not remade because of errors.", &self.files[id].name));
         }
     }
 
@@ -209,7 +209,7 @@ impl Make {
     /// Make the makefiles themselves. The answer is whether one of them changed. Those that are
     /// among the goals keep to -n, -q, and -t, and all others are made for real.
     pub fn update_makefiles(&mut self, goals: &[FileId]) -> Res<bool> {
-        self.debug(0, 'b', || tr_bytes!("Updating makefiles...."));
+        self.debug(0, 'b', || tr!("Updating makefiles...."));
         let shown = (self.options.debug.clone(), self.options.trace);
         if !shown.0.makefiles {
             (self.options.debug, self.options.trace) = (Default::default(), false);
@@ -277,7 +277,7 @@ impl Make {
         for &at in &failed {
             let makefile = &self.makefiles[at];
             let name = &self.files[makefile.file].name;
-            self.say_at(makefile.place.as_ref(), &tr_bytes!("Failed to remake makefile '%s'.", name));
+            self.say_at(makefile.place.as_ref(), &tr!("Failed to remake makefile '%s'.", name));
         }
         if failed.is_empty() || any_changed {
             Ok(any_changed)
@@ -363,7 +363,7 @@ impl Make {
         }
         if let Some(trouble) = self.makefiles[at].trouble.take().filter(|trouble| !trouble.is_empty()) {
             let makefile = &self.makefiles[at];
-            let text = [&self.files[makefile.file].name[..], b": ", trouble.as_bytes()].concat();
+            let text = text!("%s: %s", &self.files[makefile.file].name, trouble);
             self.say_at(makefile.place.as_ref(), &text);
         }
     }
@@ -412,13 +412,13 @@ impl Make {
         file.flags.check = check;
         if file.phase == 5 {
             let name = file.name.clone();
-            self.debug(depth, 'v', || tr_bytes!("Considering target file '%s'.", &name));
-            self.debug(depth + 1, 'b', || tr_bytes!("File '%s' does not exist.", &name));
+            self.debug(depth, 'v', || tr!("Considering target file '%s'.", &name));
+            self.debug(depth + 1, 'b', || tr!("File '%s' does not exist.", &name));
         }
     }
 
     fn say_considered(&self, file: FileId, depth: u32) {
-        self.debug(depth, 'v', || tr_bytes!("Pruning file '%s'.", &self.files[file].name));
+        self.debug(depth, 'v', || tr!("Pruning file '%s'.", &self.files[file].name));
     }
 
     /// Name the files that a file in between which is not there was looked at for.
@@ -498,7 +498,7 @@ impl Make {
         }
         let name = self.files[id].name.clone();
         if !check {
-            self.debug(depth, 'v', || tr_bytes!("Considering target file '%s'.", &name));
+            self.debug(depth, 'v', || tr!("Considering target file '%s'.", &name));
         }
         self.files[id].state = State::Open;
         if !self.files[id].flags.scoped {
@@ -507,7 +507,7 @@ impl Make {
         let stamp = self.stamp(id);
         let missing = stamp == Stamp::Missing || self.files[id].flags.phony;
         if missing && !check {
-            self.debug(depth + 1, 'b', || tr_bytes!("File '%s' does not exist.", &name));
+            self.debug(depth + 1, 'b', || tr!("File '%s' does not exist.", &name));
         }
         let flags = self.files[id].flags;
         if self.files[id].recipe.is_none() && !flags.phony && !flags.searched {
@@ -516,7 +516,7 @@ impl Make {
             if !self.search_rule(id, depth + 1)? && !flags.target {
                 let default = self.names.get(&b".DEFAULT"[..]).copied();
                 if let Some(recipe) = default.and_then(|file| self.files[file].recipe.clone()) {
-                    self.debug(depth + 1, 'i', || tr_bytes!("Using default recipe for '%s'.", &name));
+                    self.debug(depth + 1, 'i', || tr!("Using default recipe for '%s'.", &name));
                     self.files[id].recipe = Some(recipe);
                     self.files[id].flags.by_default = true;
                 }
@@ -697,7 +697,7 @@ impl Make {
                 self.files[peer].deps.retain(|other| std::mem::take(&mut first) || other.joined || other.file != dep.file);
             }
         }
-        let text = tr_bytes!("Circular %s <- %s dependency dropped.", &self.files[id].name[..], &self.files[dep.file].name[..]);
+        let text = tr!("Circular %s <- %s dependency dropped.", &self.files[id].name[..], &self.files[dep.file].name[..]);
         self.say(&text);
     }
 
@@ -712,7 +712,7 @@ impl Make {
         let file = &mut self.files[id];
         file.visit = self.work.visits;
         file.state = State::Waiting;
-        self.debug(self.files[id].depth, 'v', || tr_bytes!("The prerequisites of '%s' are being made.", &self.files[id].name));
+        self.debug(self.files[id].depth, 'v', || tr!("The prerequisites of '%s' are being made.", &self.files[id].name));
     }
 
     /// Whether a file that waits does so for this one.
@@ -795,7 +795,7 @@ impl Make {
         }
         if let (true, false, Stamp::At(time)) = (self.files[id].flags.low_resolution, self.files[id].flags.phony, self.files[id].stamp) {
             if time % 1_000_000_000 != 0 {
-                let text = tr_bytes!("*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp", &self.files[id].name[..]);
+                let text = tr!("*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp", &self.files[id].name[..]);
                 self.say(&text);
             }
         }
@@ -813,12 +813,12 @@ impl Make {
         }
         let depth = self.files[id].depth;
         let name = self.files[id].name.clone();
-        self.debug(depth, 'v', || tr_bytes!("Finished prerequisites of target file '%s'.", &name));
+        self.debug(depth, 'v', || tr!("Finished prerequisites of target file '%s'.", &name));
         self.explain(id);
         if self.files[id].recipe.is_none() && !self.options.always && (self.files[id].flags.target || !self.files[id].deps.is_empty()) {
-            self.debug(depth, 'v', || tr_bytes!("No recipe for '%s' and no prerequisites actually changed.", &name));
+            self.debug(depth, 'v', || tr!("No recipe for '%s' and no prerequisites actually changed.", &name));
         }
-        self.debug(depth, 'v', || [&tr_bytes!("No need to remake target '%s'", &name)[..], b"."].concat());
+        self.debug(depth, 'v', || [&tr!("No need to remake target '%s'", &name)[..], b"."].concat());
         self.done(id, Status::Good);
         Ok(true)
     }
@@ -853,13 +853,13 @@ impl Make {
             let name = &self.files[dep.file].name;
             let depth = file.depth + 1;
             if dep.order {
-                self.debug(depth, 'v', || tr_bytes!("Prerequisite '%s' is order-only for target '%s'.", name, &file.name));
+                self.debug(depth, 'v', || tr!("Prerequisite '%s' is order-only for target '%s'.", name, &file.name));
             } else if !self.files[dep.file].flags.absent && self.outdates(dep.file, id) {
-                self.debug(depth, 'b', || tr_bytes!("Prerequisite '%s' is newer than target '%s'.", name, &file.name));
+                self.debug(depth, 'b', || tr!("Prerequisite '%s' is newer than target '%s'.", name, &file.name));
             } else if self.files[dep.file].flags.absent || self.files[dep.file].state == State::Checked {
-                self.debug(depth, 'b', || tr_bytes!("Prerequisite '%s' of target '%s' does not exist.", name, &file.name));
+                self.debug(depth, 'b', || tr!("Prerequisite '%s' of target '%s' does not exist.", name, &file.name));
             } else {
-                self.debug(depth, 'v', || tr_bytes!("Prerequisite '%s' is older than target '%s'.", name, &file.name));
+                self.debug(depth, 'v', || tr!("Prerequisite '%s' is older than target '%s'.", name, &file.name));
             }
         }
     }
@@ -868,9 +868,9 @@ impl Make {
     fn make(&mut self, id: FileId) -> Res<()> {
         let depth = self.files[id].depth;
         let name = self.files[id].name.clone();
-        self.debug(depth, 'v', || tr_bytes!("Finished prerequisites of target file '%s'.", &name));
+        self.debug(depth, 'v', || tr!("Finished prerequisites of target file '%s'.", &name));
         if let Some(status) = self.has_failed_dep(id) {
-            self.debug(depth, 'v', || tr_bytes!("Giving up on target file '%s'.", &name));
+            self.debug(depth, 'v', || tr!("Giving up on target file '%s'.", &name));
             self.files[id].flags.given_up = true;
             self.done(id, status);
             return Ok(());
@@ -892,9 +892,9 @@ impl Make {
         }
         self.explain(id);
         if self.files[id].is_double && self.files[id].deps.is_empty() {
-            self.debug(depth, 'b', || tr_bytes!("Target '%s' is double-colon and has no prerequisites.", &name));
+            self.debug(depth, 'b', || tr!("Target '%s' is double-colon and has no prerequisites.", &name));
         }
-        self.debug(depth, 'b', || tr_bytes!("Must remake target '%s'.", &name));
+        self.debug(depth, 'b', || tr!("Must remake target '%s'.", &name));
         self.files[id].flags.remade = true;
         if let Some(shown) = self.files[id].shown.take() {
             self.files[id].deps = shown;
@@ -929,13 +929,13 @@ impl Make {
         self.files[id].flags.refused = false;
         self.tell_trouble();
         let end = if self.options.keep_going { ".".into() } else { tr!(".  Stop.") };
-        let (name, end) = (&self.files[id].name, end.as_bytes());
+        let name = &self.files[id].name;
         let text = match self.files[id].parent {
             Some(parent) => {
                 let parent = &self.files[parent].name;
-                tr_bytes!("%sNo rule to make target '%s', needed by '%s'%s", b"*** ", name, parent, end)
+                tr!("%sNo rule to make target '%s', needed by '%s'%s", b"*** ", name, parent, end)
             }
-            None => tr_bytes!("%sNo rule to make target '%s'%s", b"*** ", name, end),
+            None => tr!("%sNo rule to make target '%s'%s", b"*** ", name, end),
         };
         if !self.options.keep_going {
             self.say(&text);
@@ -960,11 +960,11 @@ impl Make {
                 file.flags.absent = true;
             }
             if file.phase == 3 {
-                self.debug(depth, 'b', || tr_bytes!("Successfully remade target file '%s'.", &self.files[id].name));
+                self.debug(depth, 'b', || tr!("Successfully remade target file '%s'.", &self.files[id].name));
             }
         } else {
             if status == Status::Failed && self.options.keep_going && self.files[id].phase == 3 && !self.files[id].flags.given_up {
-                self.debug(depth, 'b', || tr_bytes!("Failed to remake target file '%s'.", &self.files[id].name));
+                self.debug(depth, 'b', || tr!("Failed to remake target file '%s'.", &self.files[id].name));
             }
             self.work.worst = self.work.worst.max(status);
             if !self.options.keep_going {
@@ -1000,7 +1000,7 @@ impl Make {
             if self.files[id].flags.peered && changed && absent && !self.options.just_print {
                 let line = self.files[id].broken;
                 let place = self.files[id].recipe.as_ref().map(|recipe| recipe.place(line.unwrap_or_else(|| recipe.first_line())));
-                self.say_at(place.as_ref(), &tr_bytes!("warning: pattern recipe did not update peer target '%s'.", &self.files[peer].name));
+                self.say_at(place.as_ref(), &tr!("warning: pattern recipe did not update peer target '%s'.", &self.files[peer].name));
             }
             if self.files[peer].state == State::Fresh {
                 self.files[peer].flags.started = true;
@@ -1282,7 +1282,7 @@ impl Make {
         let seconds = ahead as f64 / 1e9;
         let shown = if seconds >= 99.5 { format!("{}", seconds as u64) } else { two_digits(seconds) };
         let shown = if (99.5..100.0).contains(&seconds) { "1e+02".to_owned() } else { shown };
-        let text = tr_bytes!("Warning: File '%s' has modification time %s s in the future", self.files[id].path(), shown);
+        let text = tr!("Warning: File '%s' has modification time %s s in the future", self.files[id].path(), shown);
         self.say(&text);
         self.work.skewed = true;
     }
@@ -1304,14 +1304,14 @@ impl Make {
                     Ok(true) => {}
                     Ok(false) => continue,
                     Err(error) => {
-                        let text = [b"unlink: ", &file.name[..], b": ", crate::functions::reason_of(&error).as_bytes()].concat();
+                        let text = [b"unlink: ", &file.name[..], b": ", &crate::functions::reason_of(&error)[..]].concat();
                         self.say(&text);
                         continue;
                     }
                 }
             }
             if !std::mem::replace(&mut said, true) {
-                self.debug(0, 'b', || tr_bytes!("Removing intermediate files..."));
+                self.debug(0, 'b', || tr!("Removing intermediate files..."));
             }
             names.push(self.files[id].name.clone());
         }

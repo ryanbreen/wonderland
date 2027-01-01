@@ -226,6 +226,12 @@ msgstr "%s: параметр «%s%s» не приймає аргументу"
 msgid "%s: option '%s%s' requires an argument"
 msgstr "%s: параметр «%s%s» потребує аргументу"
 
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: невідомий параметр «%c»"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: параметр «%c» потребує аргументу"
+
 msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
 msgstr "Оновлює ЦІЛі за правилами з makefile: GNUmakefile, makefile або Makefile. Без ЦІЛі це перша ціль із makefile."
 

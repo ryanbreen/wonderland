@@ -562,8 +562,7 @@ impl Listing<'_> {
                 .filter_map(|e| e.look.as_ref())
                 .map(|look| look.space)
                 .sum();
-            let label = format!("{}{} ", if o.dired { "  " } else { "" }, tr!("total"));
-            let label = bu_sys::carried(label.as_bytes());
+            let label = text!("%s%s ", if o.dired { "  " } else { "" }, tr!("total"));
             let total = o.blocks.format(bytes, &self.numbers);
             self.position += label.len() + total.len() + 1;
             out.write_all(&label)?;

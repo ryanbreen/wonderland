@@ -37,9 +37,6 @@ msgstr "número máximo no válido"
 msgid "warning: --unix-byte-offsets (-u) is obsolete"
 msgstr "aviso: --unix-byte-offsets (-u) está obsoleto"
 
-msgid "invalid color argument"
-msgstr "argumento de color no válido"
-
 msgid "unknown binary-files type"
 msgstr "tipo desconocido para los archivos binarios"
 

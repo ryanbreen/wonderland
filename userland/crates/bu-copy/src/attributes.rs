@@ -344,7 +344,7 @@ impl Engine {
 
     fn warn(&self, error: &io::Error) {
         if let Some(warn) = self.options.warn {
-            warn(message(error).unwrap_or_default());
+            warn(message(error).unwrap_or(&Message::default()));
         }
     }
 
@@ -509,7 +509,7 @@ impl Engine {
         }
         let (moving, link) = (self.stage.is_some(), m.is_symlink());
         let mut errors: Vec<io::Error> = Vec::new();
-        let mut problem = |name: &[u8], e: io::Error, what: &dyn Fn() -> String| {
+        let mut problem = |name: &[u8], e: io::Error, what: &dyn Fn() -> Message| {
             let e = failed(e, what);
             if level == Xattr::Require || moving && !reserved(name, &e) {
                 errors.push(e);
@@ -575,8 +575,12 @@ impl Engine {
         let Some(first) = errors.first() else {
             return Ok(());
         };
-        let texts: Vec<_> = errors.iter().filter_map(message).collect();
-        Err(said(first.kind(), texts.join("\n")))
+        let mut text = Message::default();
+        for one in errors.iter().filter_map(message) {
+            text.next_line();
+            text += one;
+        }
+        Err(said(first.kind(), text))
     }
 
     /// The permissions could not be changed.

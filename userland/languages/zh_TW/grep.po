@@ -37,9 +37,6 @@ msgstr "最大數量無效"
 msgid "warning: --unix-byte-offsets (-u) is obsolete"
 msgstr "警告: --unix-byte-offsets (-u) 已過時"
 
-msgid "invalid color argument"
-msgstr "顏色引數無效"
-
 msgid "unknown binary-files type"
 msgstr "二進位檔的類型不明"
 

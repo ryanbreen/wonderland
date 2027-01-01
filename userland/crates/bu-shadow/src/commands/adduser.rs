@@ -26,7 +26,7 @@ const NO_SKELETON: u8 = 75;
 const FAILED: u8 = 82;
 
 /// Refuse with the reference's text.
-fn fatal<T>(status: u8, text: impl Into<String>) -> Result<T> {
+fn fatal<T>(status: u8, text: impl Into<Words>) -> Result<T> {
     Err(Failure::whole(status, text))
 }
 fn free(db: &Db, kind: &str, id: u32) -> bool {
@@ -395,7 +395,7 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
         options,
         operands: vec![],
     });
-    let files = edit::add(db, &args, root, user).map_err(|why| Kind::Status(FAILED).with(why))?;
+    let files = edit::add(db, &args, root, user).map_err(|why| why.turned(Kind::Status(FAILED)))?;
 
     let (mut others, mut notes) = (vec![], vec![]);
     if !system {
@@ -505,7 +505,7 @@ impl Added {
         let dest = ac::home_path(root, home)?;
         let (uid, gid) = (number(&row[2])?, number(&row[3])?);
         let shown = shown(&row[5]);
-        if let Some(owner) = edit::home_there(root, home).map_err(|why| Kind::Status(FAILED).with(why))? {
+        if let Some(owner) = edit::home_there(root, home).map_err(|why| why.turned(Kind::Status(FAILED)))? {
             if self.system {
                 return Ok(made);
             }

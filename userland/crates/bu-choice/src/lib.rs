@@ -1,6 +1,6 @@
 //! Option values that are one of a few words, such as cp's `--sparse=always`.
 #![forbid(unsafe_code)]
-use bu_messages::tr;
+use bu_messages::{text, tr, Message, Part};
 use std::ffi::OsStr;
 
 /// Words with one meaning stand together. The first of them is the value's name.
@@ -10,10 +10,10 @@ pub type Choices<'a> = &'a [&'a [&'a str]];
 /// whole message, with the words that are possible. `option` is what it calls
 /// the option, such as "--sparse".
 pub fn choose<'a>(
-    option: &str,
+    option: impl Part,
     value: impl AsRef<OsStr>,
     choices: Choices<'a>,
-) -> Result<&'a str, String> {
+) -> Result<&'a str, Message> {
     let value = value.as_ref();
     let starts = |word: &str| word.as_bytes().starts_with(value.as_encoded_bytes());
     let exact = choices
@@ -29,22 +29,22 @@ pub fn choose<'a>(
     };
     let mut message = refusal(is_unknown, value, option);
     for words in choices {
-        let words: Vec<_> = words.iter().map(bu_quote::locale).collect();
-        message.push_str("\n  - ");
-        message.push_str(&words.join(", "));
+        for (i, word) in words.iter().enumerate() {
+            message = message + if i == 0 { "\n  - " } else { ", " } + bu_quote::marked(word);
+        }
     }
     Err(message)
 }
 
 /// What a message about a value begins with that is none of the possible words, or the start of several.
 /// The words follow on lines of their own.
-pub fn refusal(is_unknown: bool, value: &OsStr, option: &str) -> String {
-    let (value, option) = (bu_quote::locale(value), bu_quote::locale(option));
+pub fn refusal(is_unknown: bool, value: &OsStr, option: impl Part) -> Message {
+    let (value, option) = (bu_quote::marked(value), bu_quote::in_marks(option));
     let message = match is_unknown {
         true => tr!("invalid argument %s for %s", value, option),
         false => tr!("ambiguous argument %s for %s", value, option),
     };
-    format!("{message}\n{}", tr!("Valid arguments are:"))
+    text!("%s\n%s", message, tr!("Valid arguments are:"))
 }
 
 #[cfg(test)]
@@ -56,14 +56,13 @@ mod tests {
         let when: Choices = &[&["never", "no", "none"], &["always", "yes"], &["auto"]];
         assert_eq!(choose("--x", "n", when), Ok("never"));
         assert_eq!(choose("--x", "yes", when), Ok("always"));
-        let ambiguous = choose("--x", "a", when).unwrap_err();
+        let refused = |value| choose("--x", value, when).unwrap_err().text().unwrap().to_owned();
+        let ambiguous = refused("a");
         let start = bu_quote::marks("ambiguous argument ‘a’ for ‘--x’\nValid");
         let end = "\n  - ‘never’, ‘no’, ‘none’\n  - ‘always’, ‘yes’\n  - ‘auto’";
         assert!(ambiguous.starts_with(&*start), "{ambiguous}");
         assert!(ambiguous.ends_with(&*bu_quote::marks(end)), "{ambiguous}");
-        assert!(choose("--x", "q", when).unwrap_err().starts_with("invalid"));
-        assert!(choose("--x", "", when)
-            .unwrap_err()
-            .starts_with("ambiguous"));
+        assert!(refused("q").starts_with("invalid"));
+        assert!(refused("").starts_with("ambiguous"));
     }
 }

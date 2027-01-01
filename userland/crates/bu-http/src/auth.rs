@@ -13,15 +13,15 @@ use std::{
 
 /// Not transport trouble: the server wants a login we cannot give it.
 #[derive(Debug)]
-pub struct Denied(std::borrow::Cow<'static, str>);
+pub struct Denied(&'static str);
 impl std::fmt::Display for Denied {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(self.0)
     }
 }
 impl std::error::Error for Denied {}
-pub fn denied(reason: impl Into<std::borrow::Cow<'static, str>>) -> io::Error {
-    io::Error::other(Denied(reason.into()))
+pub fn denied(reason: &'static str) -> io::Error {
+    io::Error::other(Denied(reason))
 }
 pub fn is_denied(error: &io::Error) -> bool {
     error.get_ref().is_some_and(|e| e.is::<Denied>())

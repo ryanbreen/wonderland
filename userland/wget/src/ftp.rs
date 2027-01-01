@@ -525,7 +525,7 @@ impl<'a> Session<'a> {
         }
         let kind = [kind.to_ascii_uppercase()];
         let letter = char::from(kind[0]);
-        own.step(format_args!("{}==> TYPE {letter} ... ", tr!("done.\n")));
+        own.step(tr!("done.\n") + "==> TYPE " + letter + " ... ");
         if !own.send("TYPE", &kind)?.starts_with(b"2") {
             own.step(format_args!("\n"));
             opt.say(tr!("Unknown type `%c', closing control connection.\n", letter));
@@ -585,7 +585,7 @@ impl<'a> Session<'a> {
             self.step(format_args!("==> {verb} {arg} ... "));
             if !self.send(verb, arg.as_bytes())?.starts_with(b"2") {
                 self.opt.note(match arg {
-                    "0" => tr!("Server did not accept the 'PBSZ 0' command.\n").into(),
+                    "0" => tr!("Server did not accept the 'PBSZ 0' command.\n"),
                     _ => tr!("Server did not accept the 'PROT %c' command.\n", arg),
                 });
                 return Err(told(1));
@@ -612,7 +612,7 @@ impl<'a> Session<'a> {
         })
     }
     /// What the log has in place of the commands and replies of -S.
-    fn step(&self, text: impl std::fmt::Display) {
+    fn step(&self, text: impl Part) {
         if !self.opt.show {
             self.opt.say(text)
         }
@@ -628,10 +628,10 @@ impl<'a> Session<'a> {
     }
     /// What the server says of a transfer that ended. `known` is what the line
     /// about it begins with.
-    fn verdict(&mut self, known: &str) -> Result<Vec<u8>> {
+    fn verdict(&mut self, known: &Message) -> Result<Vec<u8>> {
         self.reply().map_err(|_| {
             let opt = self.opt;
-            opt.note(format_args!("{known}{}", tr!("Control connection closed.\n")));
+            opt.note(text!("%s%s", known, tr!("Control connection closed.\n")));
             retry(4)
         })
     }
@@ -722,7 +722,7 @@ impl<'a> Session<'a> {
                 if !answer.starts_with(b"5") {
                     return Err(self.broken());
                 }
-                let name = bu_quote::locale(OsStr::from_bytes(own));
+                let name = bu_quote::marked(OsStr::from_bytes(own));
                 self.opt.say(format_args!("\n"));
                 self.opt.note(tr!("No such directory %s.\n\n", name));
                 return Err(told(8));
@@ -742,7 +742,7 @@ impl<'a> Session<'a> {
             (false, false) => "EPSV",
         };
         self.step(format_args!("==> {verb} ... "));
-        let failed = |own: &Self, text: &str, error| {
+        let failed = |own: &Self, text: Message, error| {
             own.step(format_args!("\n"));
             own.opt.note(text);
             error
@@ -759,18 +759,18 @@ impl<'a> Session<'a> {
                 address => format!("|2|{address}|{port}|"),
             };
             if !self.send(verb, arg.as_bytes())?.starts_with(b"2") {
-                return Err(failed(self, &tr!("Invalid PORT.\n"), retry(4)));
+                return Err(failed(self, tr!("Invalid PORT.\n"), retry(4)));
             }
             Data::Waits(listener, peer.ip())
         } else {
             let answer = self.send(verb, b"")?;
             if !answer.starts_with(b"2") {
                 let text = tr!("Cannot initiate %s transfer.\n", verb);
-                return Err(failed(self, &text, told(8)));
+                return Err(failed(self, text, told(8)));
             }
             let Ok(port) = bu_ftp::passive_port(&answer) else {
                 let text = tr!("Cannot parse %s response.\n", verb);
-                return Err(failed(self, &text, retry(4)));
+                return Err(failed(self, text, retry(4)));
             };
             let mut address = peer;
             address.set_port(port);
@@ -1005,19 +1005,18 @@ impl<'a> Visit<'_, 'a> {
     }
     fn head(&self, shown: &Url, name: &Name, tries: u64) {
         let shown = self.show(shown);
-        let name = bu_quote::locale(name);
+        let name = bu_quote::marked(name);
         let turn = match tries {
             1 => "          ".into(),
-            _ => "  ".to_owned() + &tr!("(try:%2d)", format_args!("{tries:2}")),
+            _ => text!("  %s", tr!("(try:%2d)", format_args!("{tries:2}"))),
         };
-        self.opt
-            .say(format_args!("--{}--  {shown}\n{turn} => {name}\n", clock()));
+        self.opt.say(text!("--%s--  %s\n%s => %s\n", clock(), shown, turn, name));
     }
     /// Take the data connection, with TLS if there is to be any, and wait for
     /// what it brings first.
     fn feed(&self, data: Data) -> Result<Feed> {
         let data = data.stream(self.opt).map_err(|error| {
-            self.opt.note(format_args!("accept: {}\n", reason(&error)));
+            self.opt.note(text!("accept: %s\n", reason(&error)));
             retry(4)
         })?;
         let session = self.session.as_ref().expect("the caller has one");
@@ -1063,7 +1062,7 @@ impl<'a> Visit<'_, 'a> {
         if let Some(error) = trouble {
             let cut = error.kind() == io::ErrorKind::UnexpectedEof;
             let text = match &feed.data {
-                Talk::Secure(_) if cut => tr!("The TLS connection was non-properly terminated.").into(),
+                Talk::Secure(_) if cut => tr!("The TLS connection was non-properly terminated."),
                 _ => reason(&error),
             };
             opt.note(tr!("%s (%s) - Data connection: %s; ", clock(), speed(count, spent, opt.progress.bits), text));
@@ -1072,7 +1071,7 @@ impl<'a> Visit<'_, 'a> {
                 if opt.show {
                     opt.note(format_args!("\n"));
                 }
-                let answer = session.verdict("")?;
+                let answer = session.verdict(&Message::default())?;
                 if !answer.starts_with(b"2") {
                     opt.note(tr!("Data transfer aborted.\n"));
                 }
@@ -1105,7 +1104,7 @@ impl<'a> Visit<'_, 'a> {
                         self.job.received = self.job.received.saturating_add(text.len() as u64);
                         self.job.files += 1;
                     } else {
-                        let name = bu_quote::locale(&name);
+                        let name = bu_quote::marked(&name);
                         opt.say(tr!("Removed %s.\n", name));
                     }
                     return Ok(text);
@@ -1148,9 +1147,9 @@ impl<'a> Visit<'_, 'a> {
             }
             session = self.session.as_mut().expect("the transfer used it");
             let speed = speed(size, spent, opt.progress.bits);
-            let known = format!("{} ({speed}) - ", clock());
+            let known = text!("%s (%s) - ", clock(), speed);
             if !session.verdict(&known)?.starts_with(b"2") {
-                opt.note(format_args!("{known}{}", tr!("Data transfer aborted.\n")));
+                opt.note(known + tr!("Data transfer aborted.\n"));
                 self.steady = true;
                 return Err(retry(4));
             }
@@ -1197,7 +1196,7 @@ impl<'a> Visit<'_, 'a> {
         if !opt.show {
             opt.say(format_args!("\n"));
         }
-        opt.note(tr!("No such file or directory %s.\n\n", bu_quote::locale(".")));
+        opt.note(tr!("No such file or directory %s.\n\n", bu_quote::marked(".")));
         told(8)
     }
     /// The last line about a file.
@@ -1208,7 +1207,7 @@ impl<'a> Visit<'_, 'a> {
         if name.0 == "-" {
             opt.say(tr!("%s (%s) - written to stdout [%s]\n\n", time, speed, size));
         } else {
-            let quoted = bu_quote::locale(name);
+            let quoted = bu_quote::marked(name);
             opt.say(tr!("%s (%s) - %s saved [%s]\n\n", time, speed, quoted, size));
         }
         opt.brief(format_args!(
@@ -1233,7 +1232,7 @@ impl<'a> Visit<'_, 'a> {
             out.write_all(&page)?;
             out.flush()?;
         }
-        let (name, size) = (bu_quote::locale(name), page.len());
+        let (name, size) = (bu_quote::marked(name), page.len());
         opt.say(tr!("Wrote HTML-ized index to %s [%s].\n", name, size));
         Ok(())
     }
@@ -1277,7 +1276,7 @@ impl<'a> Visit<'_, 'a> {
         };
         let items = self.chosen(items, url, name, pattern);
         if items.is_empty() && !name.is_empty() {
-            let shown = bu_quote::locale(OsStr::from_bytes(name));
+            let shown = bu_quote::marked(OsStr::from_bytes(name));
             if pattern {
                 opt.say(tr!("No matches on pattern %s.\n", shown));
                 return Ok(());
@@ -1294,7 +1293,7 @@ impl<'a> Visit<'_, 'a> {
                 self.job.status = 1;
                 return Ok(());
             }
-            let shown = bu_quote::locale(OsStr::from_bytes(&item.name));
+            let shown = bu_quote::marked(OsStr::from_bytes(&item.name));
             match item.kind {
                 Kind::Directory if deep => continue,
                 Kind::Directory => {
@@ -1341,7 +1340,7 @@ impl<'a> Visit<'_, 'a> {
                 let path = url::decode(next.path());
                 let path = path.strip_prefix(b"/").unwrap_or(&path);
                 let path = path.strip_suffix(b"/").unwrap_or(path);
-                opt.say(tr!("Not descending to %s as it is excluded/not-included.\n", bu_quote::locale(OsStr::from_bytes(path))));
+                opt.say(tr!("Not descending to %s as it is excluded/not-included.\n", bu_quote::marked(OsStr::from_bytes(path))));
                 continue;
             }
             if let Err(error) = self.tree(&next, &next, b"", false, true, depth + 1) {
@@ -1368,7 +1367,7 @@ impl<'a> Visit<'_, 'a> {
                 _ if pattern => bu_walk::matches_bytes(name, &item.name, opt.ignore_case),
                 _ => item.name == name,
             };
-            let shown = || bu_quote::locale(OsStr::from_bytes(&item.name));
+            let shown = || bu_quote::marked(OsStr::from_bytes(&item.name));
             if !fits || matches!(&item.name[..], b"." | b"..") {
                 return false;
             }
@@ -1418,7 +1417,7 @@ impl<'a> Visit<'_, 'a> {
         item: Option<&Item>,
     ) -> Result<()> {
         let opt = self.opt;
-        let quoted = bu_quote::locale(target.shown(opt));
+        let quoted = bu_quote::marked(target.shown(opt));
         if self.keeps(target) {
             opt.say(tr!("File %s already there; not retrieving.\n", quoted));
             self.note(url, target);
@@ -1518,7 +1517,7 @@ impl<'a> Visit<'_, 'a> {
         let opt = self.opt;
         let name = url::decode(&url.path()[url.dir().len()..]);
         let label = log::plain(&name);
-        let named = bu_quote::locale(OsStr::from_bytes(&name));
+        let named = bu_quote::marked(OsStr::from_bytes(&name));
         let missing = || {
             opt.note(tr!("No such file %s.\n\n", named));
             told(8)
@@ -1608,7 +1607,7 @@ impl<'a> Visit<'_, 'a> {
                 _ => format!("{n} ({})", human(n)),
             };
             let rest = match start {
-                0 => String::new(),
+                0 => Message::default(),
                 _ => tr!(", %s remaining", sized(size.saturating_sub(start))),
             };
             let end = if listed.is_none() {
@@ -1616,7 +1615,7 @@ impl<'a> Visit<'_, 'a> {
             } else {
                 "\n".into()
             };
-            opt.say(format_args!("{}{}{rest}{end}", tr!("Length: "), sized(size)));
+            opt.say(tr!("Length: ") + sized(size) + rest + end);
         };
         // The log has the length before what it says about TLS.
         if private {
@@ -1657,15 +1656,11 @@ impl<'a> Visit<'_, 'a> {
         let (count, spent) = result?;
         self.job.received = self.job.received.saturating_add(count);
         let session = self.session.as_mut().expect("the transfer used it");
-        let known = format!(
-            "{} ({}) - ",
-            clock(),
-            speed(count, spent, opt.progress.bits)
-        );
+        let known = text!("%s (%s) - ", clock(), speed(count, spent, opt.progress.bits));
         let answer = session.verdict(&known)?;
         let whole = start + count;
         if !answer.starts_with(b"2") || size.is_some_and(|size| size > whole) {
-            opt.note(format_args!("{known}{}", tr!("Data transfer aborted.\n")));
+            opt.note(known + tr!("Data transfer aborted.\n"));
             self.steady = true;
             return Err(retry(4));
         }

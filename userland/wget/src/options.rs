@@ -6,7 +6,7 @@ use line::{Protocol, Security};
 use std::cell::{OnceCell, RefCell, RefMut};
 
 pub(super) const HELP: &str = include_str!("help.txt");
-pub(super) fn usage_line() -> String {
+pub(super) fn usage_line() -> Message {
     tr!("Usage: %s [OPTION]... [URL]...\n", "wget")
 }
 
@@ -391,16 +391,15 @@ type Submission<'a> = (&'a [u8], Option<Vec<u8>>);
 /// The messages that end the program before it does anything, whole, and its
 /// status.
 #[derive(Debug)]
-pub(super) struct Stop(pub String, pub u8);
+pub(super) struct Stop(pub Message, pub u8);
 /// `line` is a whole line.
-fn usage(line: String, code: u8) -> Stop {
+fn usage(line: Message, code: u8) -> Stop {
     let more = tr!("Try `%s --help' for more options.\n", "wget");
-    Stop(format!("{line}{}\n{more}", usage_line()), code)
+    Stop(line + usage_line() + '\n' + more, code)
 }
 /// What the C library says of an option.
-fn misused(message: &str, parts: &[&[u8]]) -> Stop {
-    let text = bu_messages::library(message, parts);
-    usage(format!("wget: {}\n", String::from_utf8_lossy(&text)), 2)
+fn misused(message: &str, parts: &[&dyn Part]) -> Stop {
+    usage(text!("wget: %s\n", bu_messages::library(message, parts)), 2)
 }
 
 /// A byte count with an optional fraction and a binary suffix.
@@ -493,14 +492,13 @@ fn long(name: &str, word: &str) -> std::result::Result<(usize, bool), Stop> {
         }
     }
     match &fits[..] {
-        [] => Err(misused("%s: unrecognized option '%s%s'", &[b"--", word.as_bytes()])),
+        [] => Err(misused("%s: unrecognized option '%s%s'", &[&"--", &word])),
         [(index, off, _)] => Ok((*index, *off)),
         _ => {
             let (off, own): (Vec<_>, Vec<_>) = fits.iter().partition(|fit| fit.1);
             let names = off.iter().chain(&own).map(|fit| format!(" '--{}'", fit.2));
-            let text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[b"--", name.as_bytes()]);
-            let text = String::from_utf8_lossy(&text);
-            Err(usage(format!("wget: {text}{}\n", names.collect::<String>()), 2))
+            let text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &name]);
+            Err(usage(text!("wget: %s%s\n", text, names.collect::<String>()), 2))
         }
     }
 }
@@ -508,9 +506,9 @@ fn long(name: &str, word: &str) -> std::result::Result<(usize, bool), Stop> {
 impl Options {
     /// Set `name`, one of the names in the table without its dashes. The error
     /// is the whole message, which has `label` for the option or the setting.
-    fn set(&mut self, label: &str, name: &str, value: OsString) -> std::result::Result<(), String> {
+    fn set(&mut self, label: &str, name: &str, value: OsString) -> std::result::Result<(), Message> {
         let raw = value.as_bytes();
-        let quoted = || bu_quote::locale(&value);
+        let quoted = || bu_quote::marked(&value);
         let on = || match &raw.to_ascii_lowercase()[..] {
             b"on" | b"yes" | b"1" => Ok(true),
             b"off" | b"no" | b"0" => Ok(false),
@@ -704,8 +702,8 @@ impl Options {
             "progress" => match self.progress.read(&value.to_string_lossy()) {
                 Ok(()) => {}
                 Err(Some(part)) => {
-                    let part = bu_quote::locale(part);
-                    bu_sys::eprintln!("{}", tr!("Invalid dot style specification %s; leaving unchanged.", part));
+                    let part = bu_quote::marked(part);
+                    tr!("Invalid dot style specification %s; leaving unchanged.", part).tell_line();
                 },
                 Err(None) => return Err(tr!("%s: %s: Invalid progress type %s.\n", "wget", label, quoted())),
             },
@@ -812,10 +810,10 @@ impl Options {
     }
     /// Read a file of settings. The error is what to print about all of it, or
     /// None for a file that cannot be read.
-    fn read_settings(&mut self, name: &OsStr) -> std::result::Result<(), Option<String>> {
+    fn read_settings(&mut self, name: &OsStr) -> std::result::Result<(), Option<Message>> {
         let text = std::fs::read(name).map_err(|_| None)?;
         let place = name.to_string_lossy();
-        let mut wrong = String::new();
+        let mut wrong = Message::default();
         for (index, line) in text.split(|b| *b == b'\n').enumerate() {
             let at = index + 1;
             let line = line.trim_ascii();
@@ -828,7 +826,7 @@ impl Options {
             };
             let shown = String::from_utf8_lossy(name);
             let Some(setting) = setting(name) else {
-                let name = bu_quote::locale(&*shown);
+                let name = bu_quote::marked(&*shown);
                 wrong += &tr!("%s: Unknown command %s in %s at line %d.\n", "wget", name, place, at);
                 continue;
             };
@@ -863,7 +861,7 @@ impl Options {
                 if let Err(e) = std::fs::metadata(&name) {
                     return Err(Stop(
                         tr!("%s: WGETRC points to %s, which couldn't be accessed because of \
-                             error: %s.\n", "wget", name.to_string_lossy(), bu_diag::file_error(&e)),
+                             error: %s.\n", "wget", name.to_string_lossy(), bu_diag::reason(&e)),
                         1,
                     ));
                 }
@@ -907,19 +905,19 @@ impl Options {
         auth::Login::new(url.login.as_deref(), user, password)
     }
     /// Options that GNU refuses together, with its messages.
-    pub fn conflict(&self) -> Option<String> {
+    pub fn conflict(&self) -> Option<Message> {
         let post = self.post_data.is_some() || self.post_file.is_some();
         let body = self.body_data.is_some() || self.body_file.is_some();
         let single = self.single && self.input.is_none() && !self.walks();
-        let usage = |text: &str| text.to_owned() + &usage_line();
+        let usage = |text: Message| text + usage_line();
         [
             (
                 self.quiet && self.verbose,
-                usage(&tr!("Can't be verbose and quiet at the same time.\n")),
+                usage(tr!("Can't be verbose and quiet at the same time.\n")),
             ),
             (
                 (self.convert || self.convert_name) && self.output.is_some() && !single,
-                usage(&tr!(
+                usage(tr!(
                     "Cannot specify both -k or --convert-file-only and -O if multiple URLs \
                      are given, or in combination\nwith -p or -r. See the manual for \
                      details.\n\n"
@@ -927,21 +925,21 @@ impl Options {
             ),
             (
                 self.post_data.is_some() && self.post_file.is_some(),
-                tr!("You cannot specify both --post-data and --post-file.\n").into(),
+                tr!("You cannot specify both --post-data and --post-file.\n"),
             ),
             (
                 post && self.method.is_some(),
                 tr!("You cannot use --post-data or --post-file along with --method. \
-                 --method expects data through --body-data and --body-file options\n").into(),
+                 --method expects data through --body-data and --body-file options\n"),
             ),
             (
                 body && self.method.is_none(),
                 tr!("You must specify a method through --method=HTTPMethod to use with \
-                 --body-data or --body-file.\n").into(),
+                 --body-data or --body-file.\n"),
             ),
             (
                 self.body_data.is_some() && self.body_file.is_some(),
-                tr!("You cannot specify both --body-data and --body-file.\n").into(),
+                tr!("You cannot specify both --body-data and --body-file.\n"),
             ),
         ]
         .into_iter()
@@ -957,8 +955,8 @@ impl Options {
             (None, Some(name)) => match std::fs::read(name) {
                 Ok(body) => Some(body),
                 Err(e) => {
-                    let name = bu_quote::locale(name);
-                    let reason = bu_diag::file_error(&e);
+                    let name = bu_quote::marked(name);
+                    let reason = bu_diag::reason(&e);
                     self.note(tr!("BODY data file %s missing: %s\n", name, reason));
                     return Err(told(3));
                 }
@@ -1036,7 +1034,7 @@ impl Options {
                     let no = if off { "no-" } else { "" };
                     return Err(misused(
                         "%s: option '%s%s' doesn't allow an argument",
-                        &[b"--", format!("{no}{name}").as_bytes()],
+                        &[&"--", &format!("{no}{name}")],
                     ));
                 }
                 let value = match (kind, attached) {
@@ -1046,7 +1044,7 @@ impl Options {
                     (Flag, None) => "1".into(),
                     (Maybe, None) => "1".into(),
                     (Value, None) => args.pop_front().ok_or_else(|| {
-                        misused("%s: option '%s%s' requires an argument", &[b"--", name.as_bytes()])
+                        misused("%s: option '%s%s' requires an argument", &[&"--", &name])
                     })?,
                 };
                 // --no-verbose turns --verbose off, and --no-parent is one of its own.
@@ -1078,13 +1076,13 @@ impl Options {
                     }
                     let entry = TABLE.iter().find(|entry| entry.1.as_bytes() == [letter]);
                     let Some((name, _, kind, setting)) = entry else {
-                        return Err(misused("%s: invalid option -- '%c'", &[shown.to_string().as_bytes()]));
+                        return Err(misused("%s: invalid option -- '%c'", &[&shown]));
                     };
                     let value = match kind {
                         Fixed(value) => value.into(),
                         Flag | Maybe => "1".into(),
                         Value if letters.is_empty() => args.pop_front().ok_or_else(|| {
-                            misused("%s: option requires an argument -- '%c'", &[shown.to_string().as_bytes()])
+                            misused("%s: option requires an argument -- '%c'", &[&shown])
                         })?,
                         Value => OsStr::from_bytes(std::mem::take(&mut letters)).to_owned(),
                     };
@@ -1100,8 +1098,8 @@ impl Options {
         }
         for (_, setting, _) in &words {
             let text = match *setting {
-                "help" => bu_messages::help(HELP).into_owned(),
-                "version" => bu_diag::version_line("wget", env!("CARGO_PKG_VERSION")) + "\n",
+                "help" => bu_messages::help(HELP),
+                "version" => (bu_diag::version_line("wget", env!("CARGO_PKG_VERSION")) + "\n").into(),
                 _ => continue,
             };
             return Err(Stop(text, 0));
@@ -1126,7 +1124,7 @@ impl Options {
             if opt.ask_program.is_none() {
                 let text = tr!("use-askpass requires a string or either environment variable \
                             WGET_ASKPASS or SSH_ASKPASS to be set.\n");
-                return Err(Stop(text.into(), 2));
+                return Err(Stop(text, 2));
             }
         }
         opt.clash()?;
@@ -1140,54 +1138,56 @@ impl Options {
     /// Options that do not go together, in the order in which the original
     /// looks at them, before it asks for a URL.
     fn clash(&mut self) -> std::result::Result<(), Stop> {
-        let stop = |text: &str| Err(Stop(text.to_owned() + &usage_line(), 1));
+        let stop = |text: Message| Err(Stop(text + usage_line(), 1));
         let converts = [
             (self.convert, "--convert-links"),
             (self.convert_name, "--convert-file-only"),
         ];
         let converts = converts.iter().find(|(given, _)| *given);
         if let Some((_, way)) = converts.filter(|_| self.no_clobber) {
-            bu_sys::eprintln!("{}", match *way {
+            let text = match *way {
                 "--convert-links" => {
                     tr!("Both --no-clobber and --convert-links were specified, only --convert-links will be used.")
                 }
                 _ => tr!(
                     "Both --no-clobber and --convert-file-only were specified, only --convert-file-only will be used."
                 ),
-            });
+            };
+            text.tell_line();
             self.no_clobber = false;
         }
         if self.no_clobber && self.timestamp {
-            return stop(&tr!("Can't timestamp and not clobber old files at the same time.\n"));
+            return stop(tr!("Can't timestamp and not clobber old files at the same time.\n"));
         }
         if self.families == (true, true) {
-            return stop(&tr!("Cannot specify both --inet4-only and --inet6-only.\n"));
+            return stop(tr!("Cannot specify both --inet4-only and --inet6-only.\n"));
         }
         if self.warc.file.is_some() {
             // These would leave a reply out of the archive, or a part of it.
             if std::mem::take(&mut self.no_clobber) {
-                bu_sys::eprintln!("{}", tr!("WARC output does not work with --no-clobber, --no-clobber will be disabled."));
+                tr!("WARC output does not work with --no-clobber, --no-clobber will be disabled.").tell_line();
             }
             if std::mem::take(&mut self.timestamp) {
-                bu_sys::eprintln!("{}", tr!("WARC output does not work with timestamping, timestamping will be disabled."));
+                tr!("WARC output does not work with timestamping, timestamping will be disabled.").tell_line();
             }
             if self.spider {
-                return Err(Stop(tr!("WARC output does not work with --spider.\n").into(), 1));
+                return Err(Stop(tr!("WARC output does not work with --spider.\n"), 1));
             }
             if std::mem::take(&mut self.resume) | self.start.take().is_some() {
-                bu_sys::eprintln!("{}", tr!("WARC output does not work with --continue or --start-pos, they will be disabled."));
+                tr!("WARC output does not work with --continue or --start-pos, they will be disabled.").tell_line();
             }
         }
         if self.ask_password {
             if self.password.is_some() {
-                return stop(&tr!("Cannot specify both --ask-password and --password.\n"));
+                return stop(tr!("Cannot specify both --ask-password and --password.\n"));
             }
             if [&self.user, &self.http_user, &self.ftp_user]
                 .iter()
                 .all(|user| user.is_none())
             {
-                bu_sys::eprintln!("{}", tr!("WARNING: No username set with --ask-password. \
-                     This is usually not what you want."));
+                let text = tr!("WARNING: No username set with --ask-password. \
+                     This is usually not what you want.");
+                text.tell_line();
             }
         }
         Ok(())
@@ -1197,7 +1197,7 @@ impl Options {
         let parts = assignment(line.as_bytes());
         let found = parts.and_then(|(name, value)| Some((name, setting(name)?, value)));
         let Some((name, setting, value)) = found else {
-            let line = bu_quote::locale(line);
+            let line = bu_quote::marked(line);
             return Err(Stop(tr!("%s: Invalid --execute command %s\n", "wget", line), 2));
         };
         let (name, value) = (String::from_utf8_lossy(name), OsStr::from_bytes(value));
@@ -1242,7 +1242,7 @@ impl Options {
             if let Some(text) = given {
                 let pattern = spider::Pattern::new(text.as_bytes(), self.perl);
                 *regex = Some(pattern.map_err(|error| {
-                    let text = bu_quote::locale(text);
+                    let text = bu_quote::marked(text);
                     Stop(tr!("Invalid regular expression %s, %s\n", text, error), 1)
                 })?);
             }

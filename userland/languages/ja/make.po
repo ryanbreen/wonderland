@@ -226,6 +226,12 @@ msgstr "%s: オプション「%s%s」は引数を取りません"
 msgid "%s: option '%s%s' requires an argument"
 msgstr "%s: オプション「%s%s」には引数が必要です"
 
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: 不明なオプション「%c」"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: オプション「%c」には引数が必要です"
+
 msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
 msgstr "makefile のルールに従って「ターゲット」を更新します。makefile は GNUmakefile、makefile、または Makefile です。「ターゲット」がなければ makefile の最初のターゲットです。"
 

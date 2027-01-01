@@ -135,8 +135,7 @@ impl Defaults {
     pub(super) fn days(&self, key: &str) -> Vec<u8> {
         let value = self.value(key, b"-1");
         let days = count(value).or_else(|| {
-            let text = shown(value);
-            bu_sys::eprint!("{}", tr!("configuration error - cannot parse %s value: '%s'", key, text));
+            tr!("configuration error - cannot parse %s value: '%s'", key, shown(value)).tell();
             None
         });
         days.flatten()
@@ -150,8 +149,7 @@ impl Defaults {
             .filter_map(|key| {
                 let value = self.0.get(key.as_bytes())?;
                 count(value).unwrap_or_else(|| {
-                    let text = shown(value);
-                    bu_sys::eprintln!("{}", tr!("configuration error - cannot parse %s value: '%s'", key, text));
+                    tr!("configuration error - cannot parse %s value: '%s'", key, shown(value)).tell_line();
                     None
                 })
             })
@@ -291,7 +289,7 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
             let user = match db.users.iter().find(|row| row[3] == gid) {
                 Some(row) => Some(row[0].clone()),
                 None => others::of_group(db.others.users(None), number(&gid)?)
-                    .map_err(|why| format!("cannot remove group '{}': {why}", shown(old)))?,
+                    .map_err(|why| text!("cannot remove group '%s': %s", shown(old), why))?,
             };
             if let Some(user) = user {
                 let text = format!("cannot remove the primary group of user '{}'", shown(&user));
@@ -368,27 +366,27 @@ pub(super) fn free(db: &Db, kind: &str, id: u32) -> bool {
 }
 /// A number that the original names by its kind when it is none.
 pub(super) fn typed(wrong: Wrong, value: &[u8]) -> Result<u32> {
-    parse::id(value).ok_or_else(|| Kind::Value.with(wrong(shown(value).to_string())))
+    parse::id(value).ok_or_else(|| Kind::Value.with(wrong(shown(value))))
 }
-fn bad_uid(v: String) -> String {
+fn bad_uid(v: DisplayBytes) -> Words {
     named!("%s: invalid user ID '%s'", v)
 }
-fn bad_gid(v: String) -> String {
+fn bad_gid(v: DisplayBytes) -> Words {
     named!("%s: invalid group ID '%s'", v)
 }
-pub(super) fn bad_number(v: String) -> String {
+pub(super) fn bad_number(v: DisplayBytes) -> Words {
     named!("%s: invalid numeric argument '%s'", v)
 }
-fn bad_field(v: String) -> String {
+fn bad_field(v: DisplayBytes) -> Words {
     named!("%s: invalid field '%s'", v)
 }
-fn bad_comment(v: String) -> String {
+fn bad_comment(v: DisplayBytes) -> Words {
     named!("%s: invalid comment '%s'", v)
 }
 /// A value that can be a field of a record.
 fn plain(wrong: Wrong, value: &[u8]) -> Result<&[u8]> {
     if value.iter().any(|b| *b == b':' || b.is_ascii_control()) {
-        return Err(Kind::Value.with(wrong(shown(value).to_string())));
+        return Err(Kind::Value.with(wrong(shown(value))));
     }
     Ok(value)
 }
@@ -430,7 +428,7 @@ pub(super) fn check_shell(tool: &str, root: &Path, shell: &[u8]) {
     let runs = |m: fs::Metadata| m.is_file() && m.mode() & 0o111 != 0;
     let file = root.join(path(relative(shell)));
     if !shell.is_empty() && !fs::metadata(file).is_ok_and(runs) {
-        warn(tool, &named!("%s: Warning: missing or non-executable shell '%s'", raw(shell)))
+        warn(tool, named!("%s: Warning: missing or non-executable shell '%s'", shell))
     }
 }
 /// The password and the members that groupadd and groupmod set.
@@ -531,7 +529,7 @@ fn membership(
 /// A name for a new account, or with --badname any name that a record may have.
 fn login<'a>(a: &Args, tool: &str, user: &'a [u8]) -> Result<&'a [u8]> {
     if a.has("badname") {
-        warn(tool, &tr!("WARNING: --badname is deprecated and will be removed"));
+        warn(tool, tr!("WARNING: --badname is deprecated and will be removed"));
     }
     login_name(a.has("badname"), user)
 }
@@ -590,7 +588,7 @@ pub(super) fn give_ranges(
     }
     Ok(())
 }
-fn only_with(option: &str, other: &str) -> String {
+fn only_with(option: &str, other: &str) -> Words {
     named!("%s: %s flag is only allowed with the %s flag", option, other)
 }
 /// Options that cannot act here, or not together.
@@ -681,8 +679,8 @@ impl Files {
             match home_there(root, &home.path)? {
                 Some(_) => {
                     let home = home.path.as_os_str().as_bytes();
-                    warn("useradd", &tr!("warning: the home directory %s already exists.", raw(home)));
-                    warn("useradd", &tr!("Not copying any file from skel directory into it."));
+                    warn("useradd", tr!("warning: the home directory %s already exists.", home));
+                    warn("useradd", tr!("Not copying any file from skel directory into it."));
                 }
                 None => {
                     let skeletons: Vec<_> = home.skeletons.iter().map(|dir| &**dir).collect();
@@ -700,7 +698,7 @@ impl Files {
         if let Some(new) = self.new.as_ref().filter(|new| new.clear) {
             if let Err(e) = ac::clear_failures(root, new.ids.0) {
                 let why = tr!("the failed logins of the ID were not cleared: %s", e);
-                bu_sys::eprintln!("{}", tr!("%s: warning: %s", tool, why));
+                tr!("%s: warning: %s", tool, why).tell_line();
             }
         }
         if let Some(removal) = &self.removal {
@@ -714,7 +712,7 @@ impl Files {
         if from != to {
             failed = ac::rehome(root, path(home), from, to).unwrap_or_else(|why| vec![why]);
             if let Err(e) = ac::give_mailbox(root, path(user), from.0, to.0) {
-                bu_sys::eprintln!("{tool}: warning: the owner of the mailbox did not change: {e}");
+                text!("%s: warning: the owner of the mailbox did not change: %s", tool, e).tell_line();
             }
         }
         if new != user {
@@ -727,7 +725,7 @@ impl Files {
         }
     }
     /// Say what had to stay in the old home of an account that has moved.
-    pub(super) fn left_behind(&self, tool: &str, kept: &[String]) {
+    pub(super) fn left_behind(&self, tool: &str, kept: &[Message]) {
         name_files(tool, kept);
         if let (Some((from, _)), false) = (&self.moved, kept.is_empty()) {
             let from = from.as_os_str().as_bytes();
@@ -737,10 +735,10 @@ impl Files {
 }
 
 /// Name the first files with which something failed.
-fn name_files(tool: &str, failed: &[String]) {
+fn name_files(tool: &str, failed: &[Message]) {
     const SHOWN: usize = 10;
     for why in failed.iter().take(SHOWN) {
-        bu_sys::eprintln!("{tool}: {why}");
+        text!("%s: %s", tool, why).tell_line();
     }
     if failed.len() > SHOWN {
         bu_sys::eprintln!("{tool}: and {} more", failed.len() - SHOWN);
@@ -764,10 +762,10 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
         (days, expiry(setting("expiredate", "EXPIRE"))?)
     };
     if a.has("expiredate") {
-        db.need_shadow(Kind::Combination, &named!("%s: shadow passwords required for -e"))?;
+        db.need_shadow(Kind::Combination, named!("%s: shadow passwords required for -e"))?;
     }
     if a.has("inactive") {
-        db.need_shadow(Kind::Combination, &named!("%s: shadow passwords required for -f"))?;
+        db.need_shadow(Kind::Combination, named!("%s: shadow passwords required for -f"))?;
     }
     if index(&db.users, user).is_some() || db.others.uid_of(user).is_some() {
         return Err(present("user", user));
@@ -786,18 +784,17 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     let system_max = c.number("SYS_UID_MAX", min.saturating_sub(1))?;
     if system && uid > system_max {
         let name = shown(user);
-        let text = tr!("%s warning: %s's uid %d is greater than SYS_UID_MAX %d", "useradd", name, uid, system_max);
-        bu_sys::eprintln!("{text}");
+        tr!("%s warning: %s's uid %d is greater than SYS_UID_MAX %d", "useradd", name, uid, system_max).tell_line();
     } else if !system && !(min..=max).contains(&uid) {
-        let text = tr!(
+        tr!(
             "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range.",
             "useradd",
             shown(user),
             uid,
             min,
             max
-        );
-        bu_sys::eprintln!("{text}");
+        )
+        .tell_line();
     }
     let private = a.has("user-group")
         || !a.has("no-user-group") && c.value("USERGROUPS_ENAB", b"yes") != b"no";
@@ -868,7 +865,7 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
                 "user" => named!("%s: can't create subordinate user IDs"),
                 _ => named!("%s: can't create subordinate group IDs"),
             };
-            status.with(String::from(why)).and(line)
+            why.turned(status).and(line)
         })?;
     }
     let mut new = New {
@@ -913,18 +910,9 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     })
 }
 
-/// A name as it is, for a message.
-fn raw(name: &[u8]) -> String {
-    let mut out = String::new();
-    for chunk in name.utf8_chunks() {
-        out.push_str(chunk.valid());
-        out.extend(chunk.invalid().iter().map(|byte| bu_sys::carry(*byte)));
-    }
-    out
-}
 /// Write a message of `named!` or `tr!`.
-fn warn(tool: &str, text: &str) {
-    bu_sys::eprintln!("{}", failure::line(tool, text));
+fn warn(tool: &str, text: impl Into<Words>) {
+    text.into().line(tool).tell();
 }
 pub(super) fn warning(tool: &str, pieces: &[&[u8]]) {
     let mut err = std::io::stderr().lock();
@@ -1026,7 +1014,7 @@ impl Removal {
     /// well. One that stays in any case is not looked at. Without `mounts`, only what one
     /// user owns goes, whatever is mounted there. The `known` accounts are those of the other
     /// sources. If there can be more of them, the home can be one of theirs.
-    pub(super) fn shares_home(&self, db: &Db, root: &Path, mounts: bool, known: &others::Known) -> Result<Option<String>> {
+    pub(super) fn shares_home(&self, db: &Db, root: &Path, mounts: bool, known: &others::Known) -> Result<Option<Message>> {
         let (home, Some(Ok(place))) = &self.home else {
             return Ok(None);
         };
@@ -1036,15 +1024,15 @@ impl Removal {
         let homes: Vec<_> = others.iter().map(|(_, home)| path(home)).collect();
         if let Some(at) = ac::home_in_use(root, path(home), &homes)? {
             let (user, home) = (shown(others[at].0), place.display());
-            return Ok(Some(format!("user '{user}' has a home in {home} too")));
+            return Ok(Some(text!("user '%s' has a home in %s too", user, home)));
         }
         if let Some(why) = unasked {
-            return Ok(Some(format!("another user can have {} too: {why}", place.display())));
+            return Ok(Some(text!("another user can have %s too: %s", place.display(), why)));
         }
         // Of a link only the link goes.
         if mounts && fs::symlink_metadata(place).is_ok_and(|m| m.is_dir()) {
             if let Some(mount) = ac::mounted_in(place)? {
-                return Ok(Some(format!("{} is a mount point", mount.display())));
+                return Ok(Some(text!("%s is a mount point", mount.display())));
             }
         }
         Ok(None)
@@ -1058,9 +1046,9 @@ impl Removal {
         };
         let mail = match &self.mailbox {
             Some(Ok(place)) => {
-                fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {}", bu_diag::file_error(&e)))
+                fs::remove_file(place).map_err(|e| text!("%smail spool: %s", UNREMOVED, e))
             }
-            Some(Err(why)) => Err(why.clone()),
+            Some(Err(why)) => Err(why.clone().into()),
             None if tool == "deluser" => Ok(()),
             None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),
         };
@@ -1070,13 +1058,13 @@ impl Removal {
                 Ok(m) if m.is_symlink() => fs::remove_file(place).map_err(ioerr),
                 _ => ac::remove_home(place),
             }
-                .map_err(|e| format!("{UNREMOVED}directory {}: {e}", place.display())),
-            Some(Err(why)) => Err(why.clone()),
+                .map_err(|e| text!("%sdirectory %s: %s", UNREMOVED, place.display(), e)),
+            Some(Err(why)) => Err(why.clone().into()),
             None if tool == "deluser" => Ok(()),
             None => absent(b" home directory", home),
         };
         match (mail, home) {
-            (Err(mail), Err(home)) => Err(format!("{mail}\n{tool}: {home}")),
+            (Err(mail), Err(home)) => Err(text!("%s\n%s: %s", mail, tool, home)),
             (mail, home) => mail.and(home),
         }
         .map_err(|why| Kind::Files.with(why))
@@ -1138,7 +1126,7 @@ pub(super) fn user(
                 true => None,
                 false => match others::of_group(db.others.users(Some(&row)), number(&row[3])?) {
                     Ok(other) => other.map(|_| b" is the primary group of another user and is not removed.".to_vec()),
-                    Err(why) => Some(format!(" is not removed: {why}").into_bytes()),
+                    Err(why) => Some([b" is not removed: ", &why[..]].concat()),
                 },
             };
             let stays: Option<&[u8]> = if db.groups[k][2] != row[3] {
@@ -1171,7 +1159,7 @@ pub(super) fn user(
                 known.1 = None;
             }
             if let Some(why) = removal.shares_home(db, root, true, &known)? {
-                return Err(format!("shared home: {why}").into());
+                return Err(text!("shared home: %s", why).into());
             }
             files.removal = Some(removal);
         }
@@ -1251,8 +1239,7 @@ pub(super) fn user(
                 Some(old) => {
                     let dest = dest.map_err(|why| {
                         let (from, to) = (shown(&home), shown(v));
-                        let text = format!("cannot rename directory {from} to {to}: {why}");
-                        Kind::Files.with(text)
+                        Kind::Files.with(text!("cannot rename directory %s to %s: %s", from, to, why))
                     })?;
                     files.moved = Some((old, dest))
                 }

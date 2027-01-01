@@ -29,7 +29,7 @@ fn covered(text: &[u8], read: impl Fn(&[u8]) -> Result<Url>) -> Result<Url> {
 }
 /// Read a URL as a person writes it: a name without a scheme is HTTP. The
 /// error has the URL, and why it is none.
-pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, (String, Cow<'static, str>)> {
+pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, (String, Message)> {
     let wrong = |text: &[u8], reason| Err((masked(text), reason));
     let mut full = text.to_vec();
     let slashes = text.windows(3).position(|w| w == b"://");
@@ -43,7 +43,7 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, (S
         // As in the original, this is no part of the log, and -q leaves it.
         if !opt.background {
             let text = log::harmless(&masked(text));
-            bu_sys::eprintln!("{}", tr!("Prepended http:// to '%s'", text));
+            tr!("Prepended http:// to '%s'", text).tell_line();
         }
     } else if slashes.is_none_or(|at| !spoken(&text[..at])) {
         let letter = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
@@ -56,7 +56,7 @@ pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, (S
     covered(&spelled, Url::parse).or_else(|_| wrong(&full, flaw(&spelled)))
 }
 /// Why a URL with a scheme is none.
-fn flaw(url: &[u8]) -> Cow<'static, str> {
+fn flaw(url: &[u8]) -> Message {
     let rest = url.windows(3).position(|w| w == b"://");
     let rest = &url[rest.map_or(0, |at| at + 3)..];
     let place = rest.split(|b| b"/?#".contains(b)).next();
@@ -296,7 +296,7 @@ fn exchange<'a>(
         }
         let unknown = who.is_some() && !known(&reply.head);
         let answered = match ntlm.begun() {
-            true => Err(auth::denied(tr!("the server refused the login"))),
+            true => Err(auth::denied(words!("the server refused the login"))),
             false => account.auth.answer(url, &reply.head, answers),
         };
         let fields: Vec<Vec<u8>> = reply
@@ -596,7 +596,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                 self.opt.patterns(&self.url);
             }
             let name = self.opt.shown(&self.target.dirs, &self.target.name);
-            let name = bu_quote::locale(name);
+            let name = bu_quote::marked(name);
             self.opt.say(tr!("File %s already there; not retrieving.\n\n", name));
         }
         self.target.suffix.clear();
@@ -759,7 +759,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             return Ok(Step::Whole);
         }
         if status == 304 && since.is_some() {
-            let name = bu_quote::locale(self.target.shown(opt));
+            let name = bu_quote::marked(self.target.shown(opt));
             opt.say(tr!("File %s not modified on server. Omitting download.\n\n", name));
             input.skip(reply.head);
             self.stays();
@@ -824,7 +824,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             } else {
                 tr!("Invalid host name")
             };
-            opt.note(format_args!("{shown}: {error}.\n"));
+            opt.note(text!("%s: %s.\n", shown, error));
             told(1)
         })?;
         // The wget manual: a POST becomes a GET, except after a 307.
@@ -931,7 +931,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             // The list is missed when it is read.
             if !opt.recursive && !self.want.list {
                 let name = self.target.shown(opt);
-                opt.note(format_args!("{name}: {}\n", bu_messages::system("No such file or directory")));
+                opt.note(text!("%s: %s\n", name, bu_messages::system("No such file or directory")));
             }
         }
         Ok(Step::Done)
@@ -956,7 +956,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         let (Some(local), true) = (self.target.modified, opt.timestamp) else {
             return Ok(Step::Next);
         };
-        let name = bu_quote::locale(self.target.shown(opt));
+        let name = bu_quote::marked(self.target.shown(opt));
         let size = self.target.size(opt);
         match time {
             None => {
@@ -1014,21 +1014,19 @@ impl<'a> Fetch<'_, '_, 'a> {
     fn measure(&self, reply: &Response, part: Option<(u64, u64)>) {
         let opt = self.opt;
         let sized = |n: u64| match n {
-            0..1024 => n.to_string(),
-            _ => format!("{n} ({})", human(n)),
+            0..1024 => text!("%s", n),
+            _ => text!("%s (%s)", n, human(n)),
         };
         let mut text = match (part, announced(reply)) {
-            _ if opt.ignore_length => tr!("ignored").into(),
-            (Some((had, rest)), _) => {
-                sized(had + rest) + &tr!(", %s remaining", sized(rest))
-            }
-            (None, None) => tr!("unspecified").into(),
+            _ if opt.ignore_length => tr!("ignored"),
+            (Some((had, rest)), _) => sized(had + rest) + tr!(", %s remaining", sized(rest)),
+            (None, None) => tr!("unspecified"),
             (None, Some(size)) => sized(size),
         };
         if let Some(kind) = media(reply) {
-            text += &format!(" [{}]", String::from_utf8_lossy(kind));
+            text += format_args!(" [{}]", String::from_utf8_lossy(kind));
         }
-        opt.say(format_args!("{}{text}\n", tr!("Length: ")));
+        opt.say(tr!("Length: ") + text + '\n');
     }
 
     /// Save the body of a reply.
@@ -1083,7 +1081,7 @@ impl<'a> Fetch<'_, '_, 'a> {
             let fine = fine && !self.want.rules;
             let same = length.is_none() || self.target.size(opt) == length;
             if fine && local >= time && same {
-                let name = bu_quote::locale(self.target.shown(opt));
+                let name = bu_quote::marked(self.target.shown(opt));
                 opt.say(tr!("Server ignored If-Modified-Since header for file %s.\n\
                      You might want to add --no-if-modified-since option.\n\n", name));
                 self.stays();
@@ -1124,7 +1122,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.target.open(self.job, &first, partial)?;
         let name = self.target.shown(opt);
         let stdout = opt.output.as_deref() == Some(OsStr::new("-"));
-        opt.say(tr!("Saving to: %s\n", bu_quote::locale(if stdout {
+        opt.say(tr!("Saving to: %s\n", bu_quote::marked(if stdout {
                 OsStr::new("STDOUT")
             } else {
                 name.as_ref()
@@ -1237,7 +1235,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                 None => tr!("%s (%s) - written to stdout [%s]\n\n", time, speed, size),
             });
         } else {
-            let quoted = bu_quote::locale(&name);
+            let quoted = bu_quote::marked(&name);
             opt.say(match total {
                 Some(total) => tr!("%s (%s) - %s saved [%s/%s]\n\n", time, speed, quoted, size, total),
                 None => tr!("%s (%s) - %s saved [%s]\n\n", time, speed, quoted, size),

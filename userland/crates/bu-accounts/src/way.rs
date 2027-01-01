@@ -3,7 +3,7 @@
 //! it as its own, and nobody can turn a step that is done to another place.
 use crate::store::io;
 use crate::{Result, parse};
-use bu_messages::tr;
+use bu_messages::{text, tr};
 use bu_sys::Entry;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -141,15 +141,15 @@ pub fn home_path(root: &Path, home: &Path) -> Result<PathBuf> {
     // This drops the slashes that say nothing.
     let home = &home.components().collect::<PathBuf>();
     if !parse::absolute(home.as_os_str().as_encoded_bytes()) {
-        return Err(tr!("invalid home").into());
+        return Err(tr!("invalid home"));
     }
     let (Some(parent), Some(name)) = (home.parent(), home.file_name()) else {
-        return Err(tr!("invalid home").into());
+        return Err(tr!("invalid home"));
     };
     let mut way = io(Way::new(root))?;
     io(way.walk(parent))?;
     if !way.safe {
-        return Err(tr!("unsafe home parent").into());
+        return Err(tr!("unsafe home parent"));
     }
     Ok(way.end().path.join(name))
 }
@@ -318,8 +318,7 @@ pub fn home_in_use(root: &Path, home: &Path, others: &[&Path]) -> Result<Option<
             Ok(()) => drop(homes.insert(io(place(&way.end().dir))?, at)),
             Err(why) if absent(&why) => {}
             Err(why) => {
-                let (home, why) = (home.display(), bu_sys::errno::reason(&why));
-                return Err(format!("cannot tell where the home {home} is: {why}"));
+                return Err(text!("cannot tell where the home %s is: %s", home.display(), why));
             }
         }
     }

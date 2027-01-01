@@ -226,6 +226,12 @@ msgstr "%s: 选项“%s%s”不接受参数"
 msgid "%s: option '%s%s' requires an argument"
 msgstr "%s: 选项“%s%s”需要参数"
 
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: 未知选项“%c”"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: 选项“%c”需要参数"
+
 msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
 msgstr "按 makefile 的规则更新“目标”: GNUmakefile、makefile 或 Makefile。没有“目标”时为 makefile 中的第一个目标。"
 

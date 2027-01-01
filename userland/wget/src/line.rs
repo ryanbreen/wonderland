@@ -97,7 +97,7 @@ fn known(opt: &Options, pin: &[u8], key: &[u8]) -> bool {
         };
         let size = hash.len() / 4 * 3 - hash.iter().rev().take_while(|b| **b == b'=').count();
         if hash.len() % 4 == 0 && size != 32 {
-            let hash = bu_quote::locale(OsStr::from_bytes(hash));
+            let hash = bu_quote::marked(OsStr::from_bytes(hash));
             opt.say(tr!("Skipping key with wrong size (%d/32): %s\n", size, hash));
         }
         pin::matches(one, key)
@@ -110,11 +110,11 @@ pub(super) fn passed(error: &io::Error) -> bool {
 }
 /// The words for an error of a connection. A limit that passed has one name
 /// for reads and for connections.
-pub(super) fn reason(error: &io::Error) -> String {
+pub(super) fn reason(error: &io::Error) -> Message {
     if passed(error) {
-        bu_messages::system("Connection timed out").into_owned()
+        bu_messages::system("Connection timed out")
     } else {
-        bu_diag::file_error(error)
+        bu_diag::reason(error)
     }
 }
 
@@ -165,16 +165,16 @@ impl Security {
         roots
     }
     /// The certificate and the key to show. Either file can hold both.
-    fn identity(&self) -> std::result::Result<Option<Identity>, String> {
+    fn identity(&self) -> std::result::Result<Option<Identity>, Message> {
         let given = |(name, der): &'_ (Option<OsString>, bool)| Some((name.clone()?, *der));
         let key = given(&self.key);
         let Some((chain, chain_der)) = given(&self.certificate).or(key.clone()) else {
             return Ok(None);
         };
         let (secret, secret_der) = key.unwrap_or_else(|| (chain.clone(), chain_der));
-        type Failed = fn(&OsString) -> String;
-        let no_certificate: Failed = |name| tr!("cannot use the certificate in %s", bu_quote::locale(name));
-        let no_key: Failed = |name| tr!("cannot use the private key in %s", bu_quote::locale(name));
+        type Failed = fn(&OsString) -> Message;
+        let no_certificate: Failed = |name| tr!("cannot use the certificate in %s", bu_quote::marked(name));
+        let no_key: Failed = |name| tr!("cannot use the private key in %s", bu_quote::marked(name));
         let read = |failed: Failed, name: &OsString, der: bool| {
             let data = std::fs::read(name).ok();
             // A DER file starts with the tag of a sequence.
@@ -190,8 +190,8 @@ impl Security {
         own.map(Some).map_err(|error| match error {
             IdentityError::Certificate => no_certificate(&chain),
             IdentityError::Key => no_key(&secret),
-            IdentityError::Encrypted => tr!("the private key in %s has a password", bu_quote::locale(&secret)),
-            IdentityError::Mismatch => tr!("the private key belongs to another certificate").into(),
+            IdentityError::Encrypted => tr!("the private key in %s has a password", bu_quote::marked(&secret)),
+            IdentityError::Mismatch => tr!("the private key belongs to another certificate"),
         })
     }
     /// Read the authorities and --crl-file, before the first connection that
@@ -221,14 +221,14 @@ impl Security {
         host: &[u8],
         way: Way,
     ) -> Result<(TcpStream, Client<TcpStream>)> {
-        let end = |text: String, code: u8| {
-            opt.note(format_args!("{text}\n"));
+        let end = |text: Message, code: u8| {
+            opt.note(text + '\n');
             if !way.ftp {
                 opt.note(tr!("Unable to establish SSL connection.\n"));
             }
             told(code)
         };
-        let fail = |text: &dyn std::fmt::Display, code| end(format!("wget: {text}"), code);
+        let fail = |text: Message, code| end(text!("wget: %s", text), code);
         let oldest = match self.protocol {
             Protocol::Any | Protocol::Secret => Version::Tls12,
             Protocol::Old(version) => version,
@@ -241,11 +241,11 @@ impl Security {
         self.ready(opt)?;
         let ciphers = self.ciphers.as_ref();
         let priority = ciphers.map(|text| priority::read(text.as_bytes()));
-        let refuse = |text: &str| end(tr!("GnuTLS: %s", text), 4);
+        let refuse = |text: Message| end(tr!("GnuTLS: %s", text), 4);
         let priority = priority.transpose().map_err(|refusal| {
-            refuse(&match refusal {
+            refuse(match refusal {
                 Refusal::Strict => {
-                    return fail(&tr!("--ciphers wants a check that is not supported"), 5);
+                    return fail(tr!("--ciphers wants a check that is not supported"), 5);
                 }
                 Refusal::Invalid => tr!("The request is invalid."),
                 Refusal::Empty => tr!("No or insufficient priorities were set."),
@@ -256,7 +256,7 @@ impl Security {
             Protocol::Secret if priority.is_none() => priority::read(b"PFS").ok(),
             _ => None,
         };
-        let identity = self.identity().map_err(|text| fail(&text, 5))?;
+        let identity = self.identity().map_err(|text| fail(text, 5))?;
         let lax = self.insecure && self.quiet;
         let doubt = Cell::new(Doubts::default());
         let trust = match self.roots.get() {
@@ -300,23 +300,23 @@ impl Security {
                     told(5)
                 }
                 // What --ciphers demands, in the words of GNU wget.
-                Some(Fault::Outside) => refuse(&tr!("An algorithm that is not enabled was negotiated.")),
+                Some(Fault::Outside) => refuse(tr!("An algorithm that is not enabled was negotiated.")),
                 Some(Fault::Extended) => {
-                    refuse(&tr!("One of the involved algorithms has insufficient security level."))
+                    refuse(tr!("One of the involved algorithms has insufficient security level."))
                 }
                 Some(Fault::Alert(code)) => {
                     let name = alert(code);
                     opt.note(tr!("GnuTLS: A TLS fatal alert has been received.\n"));
-                    refuse(&tr!("received alert [%d]: %s", code, name))
+                    refuse(tr!("received alert [%d]: %s", code, name))
                 }
                 Some(Fault::Version) => {
-                    refuse(&tr!("A packet with illegal or unsupported version was received."))
+                    refuse(tr!("A packet with illegal or unsupported version was received."))
                 }
-                Some(Fault::Foreign) => refuse(&tr!("An unexpected TLS packet was received.")),
+                Some(Fault::Foreign) => refuse(tr!("An unexpected TLS packet was received.")),
                 _ if error.kind() == io::ErrorKind::UnexpectedEof => {
-                    refuse(&tr!("The TLS connection was non-properly terminated."))
+                    refuse(tr!("The TLS connection was non-properly terminated."))
                 }
-                _ => fail(&reason(&error), 4),
+                _ => fail(reason(&error), 4),
             }
         })?;
         if let Some(known) = way.doubt {
@@ -339,7 +339,7 @@ impl Security {
     }
     /// Say all that is wrong with a certificate.
     fn warn(&self, opt: &Options, host: &[u8], doubts: Doubts) {
-        let host = bu_quote::locale(OsStr::from_bytes(host));
+        let host = bu_quote::marked(OsStr::from_bytes(host));
         let level = if self.insecure { tr!("WARNING") } else { tr!("ERROR") };
         if doubts.path.or(doubts.date).is_some() {
             opt.note(tr!("%s: The certificate of %s is not trusted.\n", level, host));
@@ -367,7 +367,7 @@ impl Security {
 }
 
 /// An alert of TLS (RFC 8446 section 6) in the words of GNU wget.
-fn alert(code: u8) -> Cow<'static, str> {
+fn alert(code: u8) -> Message {
     match code {
         0 => tr!("Close notify"),
         10 => tr!("Unexpected message"),
@@ -489,8 +489,8 @@ impl Options {
                         receive.recv_timeout(limit).unwrap_or_else(late)
                     }
                 };
-                let failed = |text: &str| {
-                    let shown = bu_quote::locale(&*shown);
+                let failed = |text: Message| {
+                    let shown = bu_quote::marked(&*shown);
                     self.say(tr!("failed: %s.\n", text));
                     self.note(tr!("%s: unable to resolve host address %s\n", "wget", shown));
                     if self.retry_host {
@@ -501,11 +501,11 @@ impl Options {
                 };
                 let found = match found {
                     Ok(found) => pick(self.family, found),
-                    Err(e) if passed(&e) => return Err(failed(&bu_messages::system("Connection timed out"))),
-                    Err(e) => return Err(failed(&bu_messages::system(bu_inet::lookup_reason(&e)))),
+                    Err(e) if passed(&e) => return Err(failed(bu_messages::system("Connection timed out"))),
+                    Err(e) => return Err(failed(bu_messages::system(bu_inet::lookup_reason(&e)))),
                 };
                 if found.is_empty() {
-                    return Err(failed(&tr!("No IPv4/IPv6 addresses for host")));
+                    return Err(failed(tr!("No IPv4/IPv6 addresses for host")));
                 }
                 if named {
                     let shown = found.iter().take(3).map(|address| address.ip().to_string());
@@ -539,7 +539,7 @@ impl Options {
         let found = bu_inet::endpoints_of(name.as_bytes(), 0, self.family).unwrap_or_default();
         let found = pick(self.family, found);
         if name.is_empty() || found.is_empty() {
-            let name = bu_quote::locale(name);
+            let name = bu_quote::marked(name);
             self.note(tr!("%s: unable to resolve bind address %s\n", "wget", name));
             return Err(told(4));
         }
@@ -803,7 +803,7 @@ fn pass(tcp: &mut TcpStream, url: &Url, proxy: &Url, opt: &Options) -> Result<()
     let reply = Response::read_raw(&mut input, true, &mut Vec::new());
     let text = match reply {
         Ok(reply) if reply.status == 200 => return Ok(()),
-        Ok(reply) => String::from_utf8_lossy(&reply.reason).into_owned(),
+        Ok(reply) => String::from_utf8_lossy(&reply.reason).into(),
         Err(e) => reason(&e),
     };
     opt.note(tr!("Proxy tunneling failed: %s", text));

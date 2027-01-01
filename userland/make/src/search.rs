@@ -1,5 +1,5 @@
 //! Finds a pattern rule for a file that has no recipe, and puts the suffix rules among them.
-use bu_messages::tr_bytes;
+use bu_messages::tr;
 use crate::{
     builtin,
     files::{Dep, FileId, Line, Recipe, Rule},
@@ -88,7 +88,7 @@ impl Make {
                     continue;
                 }
                 let place = recipe.place(recipe.first_line());
-                self.say_at(Some(&place), &tr_bytes!("warning: ignoring prerequisites on suffix rule definition"));
+                self.say_at(Some(&place), &tr!("warning: ignoring prerequisites on suffix rule definition"));
             }
             found.push((from, to, recipe.clone()));
         }
@@ -225,7 +225,7 @@ impl Make {
         self.avoided.clear();
         self.sought = Some(file);
         let name = self.files[file].kept_name().clone();
-        self.debug(depth, 'i', || tr_bytes!("Looking for an implicit rule for '%s'.", &name[..]));
+        self.debug(depth, 'i', || tr!("Looking for an implicit rule for '%s'.", &name[..]));
         let mut found = self.find_rule(&name, depth, 0)?;
         if found.is_none() {
             if let Some((library, member)) = crate::archive::parts(&name) {
@@ -244,14 +244,14 @@ impl Make {
                 Ok(true)
             }
             None => {
-                self.debug(depth, 'i', || tr_bytes!("No implicit rule found for '%s'.", &name[..]));
+                self.debug(depth, 'i', || tr!("No implicit rule found for '%s'.", &name[..]));
                 Ok(false)
             }
         }
     }
 
-    fn found_text(&self, found: &Match, name: &[u8]) -> Vec<u8> {
-        tr_bytes!("Found implicit rule '%s' for '%s'.", self.rule_text(found.rule), name)
+    fn found_text(&self, found: &Match, name: &[u8]) -> bu_messages::Message {
+        tr!("Found implicit rule '%s' for '%s'.", self.rule_text(found.rule), name)
     }
 
     /// A rule as the makefile would have it, without its recipe.
@@ -289,7 +289,7 @@ impl Make {
         let mut found = self.find_rule_with(name, depth, inside, false)?;
         if found.is_none() && self.doubted {
             // Older ones took any name that the makefile has.
-            self.debug(depth, 'i', || tr_bytes!("Searching for a compatibility rule for '%s'.", name));
+            self.debug(depth, 'i', || tr!("Searching for a compatibility rule for '%s'.", name));
             found = self.find_rule_with(name, depth, inside, true)?;
         }
         self.doubted = doubted;
@@ -326,7 +326,7 @@ impl Make {
         if inside > 0 && self.options.debug.implicit {
             for at in 0..self.rules.len() {
                 if self.rules[at].busy {
-                    self.debug(depth, 'i', || tr_bytes!("Avoiding implicit rule recursion for rule '%s'.", &self.rule_text(at)[..]));
+                    self.debug(depth, 'i', || tr!("Avoiding implicit rule recursion for rule '%s'.", &self.rule_text(at)[..]));
                 }
             }
         }
@@ -359,7 +359,7 @@ impl Make {
         candidates.sort_unstable();
         for harder in [false, true] {
             if harder {
-                self.debug(depth, 'i', || tr_bytes!("Trying harder."));
+                self.debug(depth, 'i', || tr!("Trying harder."));
             }
             for &(_, at, which) in &candidates {
                 if harder && self.rules[at].terminal {
@@ -379,7 +379,7 @@ impl Make {
         let (directory, base) = directory_for(text, name);
         let stem: Str = pattern.stem(base).unwrap_or(b"").into();
         let directory: Str = directory.into();
-        self.debug(depth, 'i', || tr_bytes!("Trying pattern rule '%s' with stem '%s'.", &self.rule_text(at)[..], &stem[..]));
+        self.debug(depth, 'i', || tr!("Trying pattern rule '%s' with stem '%s'.", &self.rule_text(at)[..], &stem[..]));
         let mut needs: Vec<Need> = Vec::with_capacity(rule.deps.len());
         for dep in &rule.deps {
             let name = fill_behind(&dep.text, &directory, &stem);
@@ -417,11 +417,11 @@ impl Make {
             place += 1;
             if self.impossible.contains(&need) {
                 self.debug(depth, 'i', || {
-                    tr_bytes!("Rejecting rule '%s' due to impossible implicit prerequisite '%s'.", &self.rule_text(at)[..], &need[..])
+                    tr!("Rejecting rule '%s' due to impossible implicit prerequisite '%s'.", &self.rule_text(at)[..], &need[..])
                 });
                 return Ok(None);
             }
-            self.debug(depth, 'i', || tr_bytes!("Trying implicit prerequisite '%s'.", &need[..]));
+            self.debug(depth, 'i', || tr!("Trying implicit prerequisite '%s'.", &need[..]));
             let known = self.names.get(&need).copied();
             let explicit = known.is_some_and(|file| {
                 // An entry of a double-colon rule stands under no name.
@@ -429,34 +429,34 @@ impl Make {
                 self.files[file].flags.target || self.files[file].flags.phony || own.is_some_and(|own| self.files[own].names(file))
             });
             if explicit {
-                self.debug(depth, 'i', || tr_bytes!("'%s' ought to exist.", &need[..]));
+                self.debug(depth, 'i', || tr!("'%s' ought to exist.", &need[..]));
                 continue;
             }
             if self.tree.exists(&need) || self.search_paths(&need).is_some() || self.library(&need).is_some() {
-                self.debug(depth, 'i', || tr_bytes!("Found '%s'.", &need[..]));
+                self.debug(depth, 'i', || tr!("Found '%s'.", &need[..]));
                 continue;
             }
             let mentioned = known.is_some_and(|file| self.files[file].flags.mentioned);
             if mentioned && any {
-                self.debug(depth, 'i', || tr_bytes!("Using compatibility rule '%s' due to '%s'.", &self.rule_text(at)[..], &need));
+                self.debug(depth, 'i', || tr!("Using compatibility rule '%s' due to '%s'.", &self.rule_text(at)[..], &need));
                 needs[place - 1].vague = true;
                 continue;
             }
             if mentioned {
                 self.doubted = true;
                 self.debug(depth, 'i', || {
-                    tr_bytes!("Prerequisite '%s' of rule '%s' does not qualify as ought to exist.", &need[..], &self.rule_text(at))
+                    tr!("Prerequisite '%s' of rule '%s' does not qualify as ought to exist.", &need[..], &self.rule_text(at))
                 });
             }
             if !harder {
-                self.debug(depth, 'i', || tr_bytes!("Not found '%s'.", &need[..]));
+                self.debug(depth, 'i', || tr!("Not found '%s'.", &need[..]));
                 return Ok(None);
             }
             self.debug(depth, 'i', || {
                 let explicit = known.is_some_and(|file| self.files[file].flags.explicit);
                 match explicit {
-                    true => tr_bytes!("Looking for a rule with explicit file '%s'.", &need),
-                    false => tr_bytes!("Looking for a rule with intermediate file '%s'.", &need),
+                    true => tr!("Looking for a rule with explicit file '%s'.", &need),
+                    false => tr!("Looking for a rule with intermediate file '%s'.", &need),
                 }
             });
             self.rules[at].busy = true;
@@ -465,14 +465,14 @@ impl Make {
             let through = through?;
             self.debug(depth, 'i', || match &through {
                 Some(found) => self.found_text(found, &need),
-                None => tr_bytes!("No implicit rule found for '%s'.", &need),
+                None => tr!("No implicit rule found for '%s'.", &need),
             });
             let Some(through) = through else {
                 if !mentioned {
                     self.impossible.insert(need.clone());
                 }
                 self.debug(depth, 'i', || {
-                    tr_bytes!("Rejecting rule '%s' due to impossible prerequisite '%s'.", &self.rule_text(at)[..], &need[..])
+                    tr!("Rejecting rule '%s' due to impossible prerequisite '%s'.", &self.rule_text(at)[..], &need[..])
                 });
                 return Ok(None);
             };

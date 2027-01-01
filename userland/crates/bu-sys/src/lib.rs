@@ -184,7 +184,7 @@ pub use scratch::{replace_file, ScratchFile};
 use std::io::{self, Write};
 use std::process::ExitCode;
 pub use stdio::{
-    carried, carry, default_sigpipe, end_by_sigpipe, messages, outlive_reader, preserve_sigpipe, quiet_sigpipe,
+    default_sigpipe, end_by_sigpipe, messages, outlive_reader, preserve_sigpipe, quiet_sigpipe,
     restore_sigpipe, say, stderr, stdin, stdin_file, stdout, stdout_ready, tell, unbroken, Shown,
 };
 

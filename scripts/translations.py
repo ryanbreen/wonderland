@@ -44,7 +44,7 @@ SYSTEM = re.compile(r"XENIX|STREAMS|streams|Level [23]|anode|CSI|Srmount|RFS|Mul
                     r"Bad message|Structure needs|Remote I/O|No message of")
 
 STRING = re.compile(r'b?"((?:[^"\\]|\\.)*)"|b?r(#*)"(.*?)"\2', re.S)
-MACRO = re.compile(r"\b(tr|tr_bytes|named|words|trn)!\s*[(\[]\s*")
+MACRO = re.compile(r"\b(tr|named|words|trn)!\s*[(\[]\s*")
 CALL = re.compile(r"\b(?:bu_messages::)?(library|known|system_or_known|system)\(\s*(?=b?\")")
 HELP = re.compile(r'(?:const\s+(\w+)\s*:\s*&(?:\'static )?str\s*=\s*)?(?:format!\(\s*)?(?="Usage: |r#+"\n?Usage: |"\\\nUsage: )')
 # A piece of such a text, for some of the commands that share it.

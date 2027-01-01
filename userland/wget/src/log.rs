@@ -8,7 +8,7 @@ use bu_sys::{
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
-    fmt::Display,
+
     io::IsTerminal,
     os::fd::AsFd,
 };
@@ -34,7 +34,7 @@ pub(super) struct Log {
     refuge: OnceCell<Option<(File, String)>>,
     /// The last lines, for the other place, if standard error began as a
     /// terminal, which can be gone by then.
-    recent: RefCell<String>,
+    recent: RefCell<Vec<u8>>,
     terminal: bool,
 }
 impl Log {
@@ -81,10 +81,10 @@ impl Log {
             return;
         }
         // Nobody may be there to read this.
-        let say = |text: String| io::stderr().lock().write_all(&bu_sys::carried(text.as_bytes()));
+        let say = |text: Message| io::stderr().lock().write_all(&text);
         if away {
-            let reason = signal.map_or(String::new(), |name| tr!("%s received.\n", name));
-            let _ = say(format!("\n{reason}"));
+            let reason = signal.map_or(Message::default(), |name| tr!("%s received.\n", name));
+            let _ = say(text!("\n%s", reason));
         }
         let refuge = self.refuge.get_or_init(|| {
             let refused = |e| say(tr!("%s, so the log stays here.\n", e));
@@ -94,15 +94,15 @@ impl Log {
             return;
         };
         if away {
-            let name = bu_quote::locale(OsStr::new(name));
+            let name = bu_quote::marked(OsStr::new(name));
             let _ = say(tr!("Redirecting output to %s.\n", name));
         }
         if self.terminal {
-            let _ = self.put(self.recent.borrow().as_bytes());
+            let _ = self.put(&self.recent.borrow());
         }
     }
     fn put(&self, text: &[u8]) -> io::Result<()> {
-        let text = &bu_sys::carried(text)[..];
+
         let refuge = || Some(&self.refuge.get()?.as_ref()?.0);
         let away = self.away.get().then(refuge).flatten();
         match self.file.as_ref().or(away) {
@@ -111,13 +111,13 @@ impl Log {
         }
     }
     /// Keep the last lines, but not the rows that a bar draws again and again.
-    fn remember(&self, text: &str) {
-        if !self.terminal || text.starts_with('\r') {
+    fn remember(&self, text: &[u8]) {
+        if !self.terminal || text.starts_with(b"\r") {
             return;
         }
         let mut recent = self.recent.borrow_mut();
-        recent.push_str(text);
-        let ends = recent.rmatch_indices('\n').map(|(at, _)| at + 1);
+        recent.extend_from_slice(text);
+        let ends = (1..=recent.len()).rev().filter(|&at| recent[at - 1] == b'\n');
         if let Some(start) = ends.skip(1).nth(RECENT - 1) {
             recent.drain(..start);
         }
@@ -142,8 +142,7 @@ fn numbered() -> io::Result<(File, String)> {
                 name = format!("wget-log.{index}");
             }
             Err(e) => {
-                let reason = bu_diag::file_error(&e);
-                return Err(io::Error::new(e.kind(), format!("{name}: {reason}")));
+                return Err(io::Error::new(e.kind(), text!("%s: %s", name, e)));
             }
         }
     }
@@ -174,17 +173,20 @@ pub(super) fn harmless(text: &str) -> String {
 impl Options {
     /// Every message ends up here, and what a server has in it cannot move the
     /// cursor or rewrite the screen.
-    pub fn always(&self, text: impl Display) {
-        self.draw(&harmless(&text.to_string()))
+    pub fn always(&self, text: impl Part) {
+        let plain = |text: &[u8], out: &mut Vec<u8>| {
+            out.extend_from_slice(harmless(&String::from_utf8_lossy(text)).as_bytes());
+        };
+        self.draw(&text.message().with_plain(plain))
     }
     /// The same for a bar, which rewrites its own row. A reader of the log that
     /// goes away ends the program, and a full disk under the log does not.
-    pub fn draw(&self, text: &str) {
+    pub fn draw(&self, text: &[u8]) {
         if self.log.muted.get() {
             return;
         }
         if let Some(mut copy) = self.log.copy.as_ref() {
-            let _ = copy.write_all(&bu_sys::carried(text.as_bytes()));
+            let _ = copy.write_all(text);
         }
         if !self.quiet {
             self.log.settle();
@@ -192,32 +194,32 @@ impl Options {
         }
         if self
             .log
-            .put(text.as_bytes())
+            .put(text)
             .is_err_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
         {
             std::process::exit(1)
         }
     }
     /// What only a run without -q and -nv says.
-    pub fn say(&self, text: impl Display) {
+    pub fn say(&self, text: impl Part) {
         if !self.quiet && !self.terse {
             self.always(text)
         }
     }
     /// What only -q hides.
-    pub fn note(&self, text: impl Display) {
+    pub fn note(&self, text: impl Part) {
         if !self.quiet {
             self.always(text)
         }
     }
     /// What -d adds, also to -q.
-    pub fn trace(&self, text: impl Display) {
+    pub fn trace(&self, text: impl Part) {
         if self.debug {
             self.always(text)
         }
     }
     /// What -nv says in place of the rest.
-    pub fn brief(&self, text: impl Display) {
+    pub fn brief(&self, text: impl Part) {
         if !self.quiet && self.terse {
             self.always(text)
         }
@@ -235,10 +237,10 @@ impl Options {
     /// The first line about a request.
     pub fn head(&self, url: &Url, tries: u64) {
         let turn = match tries {
-            0 | 1 => String::new(),
+            0 | 1 => Message::default(),
             _ => tr!("(try:%2d)", format_args!("{tries:2}")) + "  ",
         };
-        self.say(format_args!("--{}--  {turn}{}\n", clock(), show(url)));
+        self.say(text!("--%s--  %s%s\n", clock(), turn, show(url)));
     }
     /// The file that -b takes for the log on its own.
     pub fn chosen(&self) -> Option<&OsStr> {
@@ -263,10 +265,7 @@ impl Options {
                 .append(append)
                 .truncate(!append)
                 .open(&name)
-                .map_err(|e| {
-                    let reason = bu_diag::file_error(&e);
-                    io::Error::new(e.kind(), format!("{}: {reason}", name.to_string_lossy()))
-                })?
+                .map_err(|e| io::Error::new(e.kind(), text!("%s: %s", name.to_string_lossy(), e)))?
         });
         Ok(())
     }

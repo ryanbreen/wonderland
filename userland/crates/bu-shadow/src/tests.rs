@@ -233,7 +233,7 @@ fn a_home_in_use_stays() {
         "/root/a",
         "/bin/up/a/none",
     ] {
-        let why = String::from(other(dir).unwrap_err());
+        let why = other(dir).unwrap_err().to_string();
         let place = home.display();
         assert_eq!(why, format!("shared home: user 'b' has a home in {place} too"), "{dir}");
         assert!(home.exists(), "{dir}");
@@ -271,7 +271,7 @@ fn a_home_of_another_source_stays() {
         (vec![user("b", "/home/a/b")], Some("down".into()), Some(format!("user 'b' has a home in {place} too"))),
         (vec![], Some("down".into()), Some(format!("another user can have {place} too: down"))),
     ] {
-        assert_eq!(removal.shares_home(&db, &f.0, true, &(users, unasked)).unwrap(), wanted);
+        assert_eq!(removal.shares_home(&db, &f.0, true, &(users, unasked)).unwrap(), wanted.map(Into::into));
     }
 }
 
@@ -291,7 +291,7 @@ fn the_root_directory_stays() {
         } else {
             let why = done.unwrap_err();
             let status = why.kind.status("userdel");
-            let said = String::from(why).ends_with(" is the root directory, not removing");
+            let said = why.to_string().ends_with(" is the root directory, not removing");
             assert_eq!((said, status), (owned, 12), "{home}");
         }
         assert!(

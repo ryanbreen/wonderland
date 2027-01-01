@@ -552,7 +552,7 @@ impl Caller {
         };
         // Without a record there is no session.
         if let Err(missed) = log(self.name, caller, &account.name, tty, None, &command) {
-            let why = missed.why.as_bytes();
+            let why = &missed.why;
             if !missed.elsewhere {
                 return Err(self.fail(&[b"auth log: ", why]));
             }

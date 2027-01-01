@@ -10,7 +10,7 @@
 //! 3. `take_identity`: supplementary groups, then the group IDs, then the user
 //!    IDs, each read back; for a target other than root, regaining uid 0 must
 //!    then fail.
-use bu_accounts::{master, parse, today, Account, Database, Result};
+use bu_accounts::{master, parse, today, Account, Database};
 use bu_sys::accounts::{class, session as sys};
 pub use bu_sys::accounts::session::{become_root, caller_uid, groups, real_uid, Secret};
 use std::{
@@ -23,6 +23,9 @@ use std::{
     },
     path::Path,
 };
+
+/// The commands here do not speak the user's language yet.
+type Result<T> = std::result::Result<T, String>;
 
 /// The group that owns terminals, tty.
 pub const TTY_GROUP: u32 = if cfg!(target_os = "freebsd") { 4 } else { 5 };
@@ -199,7 +202,7 @@ pub struct Status {
 /// Look up `name` for a program whose policy differs from `validate`'s, such
 /// as runuser, which root uses to run service accounts.
 pub fn inspect(root: &Path, name: &str) -> Result<Status> {
-    inspect_in(&Database::read_for_login(root)?, root, name)
+    inspect_in(&Database::read_for_login(root).map_err(|why| why.lossy())?, root, name)
 }
 /// The account of a name, and whether its login shell is in `/etc/shells`, for a program
 /// whose modules say who gets in.

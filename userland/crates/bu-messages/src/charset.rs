@@ -54,8 +54,10 @@ impl Charset {
         table.as_chunks().0
     }
 
-    /// The code of a character past ASCII, without the zeros.
-    fn code(table: &[u8], c: char) -> Option<[u8; 3]> {
+    /// The code of a character, with zeros at its end. Nothing for one that is written as in UTF-8, or that
+    /// the set does not have.
+    pub(crate) fn code(&self, c: char) -> Option<[u8; 3]> {
+        let Self::Set(table) = self else { return None };
         let entries = Self::entries(table);
         let number = &u32::from(c).to_be_bytes()[1..];
         let at = entries.binary_search_by(|entry| entry[..3].cmp(number)).ok()?;
@@ -91,23 +93,17 @@ impl Charset {
         Some(out.into())
     }
 
-    /// A translation for a locale with this set. Its codes are carried in characters that
-    /// [`bu_sys::carried`] makes bytes of when the message is written, because a message is a `String`
-    /// until then. Nothing if the set lacks a letter.
-    pub fn encode<'a>(&self, text: &'a str, is_german: bool) -> Option<Cow<'a, str>> {
-        let table = match self {
-            Self::Set(table) if !text.is_ascii() => table,
-            _ => return Some(text.into()),
-        };
-        let mut out = String::with_capacity(text.len() * 2);
+    /// A translation with other marks for those that this set lacks. Nothing if it lacks a letter.
+    pub(crate) fn fitted<'a>(&self, text: &'a str, is_german: bool) -> Option<Cow<'a, str>> {
+        if matches!(self, Self::Utf8) || text.is_ascii() {
+            return Some(text.into());
+        }
+        let mut out = String::with_capacity(text.len());
         for c in text.chars() {
-            if c.is_ascii() {
-                out.push(c);
-                continue;
-            }
-            let other = || GERMAN.iter().find(|(mark, _)| is_german && *mark == c).map(|&(_, other)| other);
-            match Self::code(table, c).or_else(|| Self::code(table, other()?)) {
-                Some(code) => out.extend(code.into_iter().filter(|&b| b != 0).map(bu_sys::carry)),
+            let has = |c: &char| c.is_ascii() || self.code(*c).is_some();
+            let german = || GERMAN.iter().find(|(mark, _)| is_german && *mark == c).map(|&(_, other)| other);
+            match Some(c).filter(has).or_else(|| german().filter(has)) {
+                Some(c) => out.push(c),
                 None => out.push_str(MARKS.iter().find(|(mark, _)| *mark == c)?.1),
             }
         }
@@ -132,14 +128,17 @@ mod tests {
         for broken in [&b"\xc6"[..], b"\xe5", b"\xfc\xc6"] {
             assert_eq!(set.decode(broken), None);
         }
-        let written = |text| Some(bu_sys::carried(set.encode(text, false)?.as_bytes()).into_owned());
-        assert_eq!(written("grß „日“…").unwrap(), b"gr\xdf ,,\xc6\xfc\"...");
-        let german = set.encode("„ß“", true).unwrap();
-        assert_eq!(*bu_sys::carried(german.as_bytes()), *b",,\xdf\xab");
-        assert!(written("größer").is_none());
-        assert_eq!(Charset::ascii().encode("plain", false).as_deref(), Some("plain"));
-        assert!(Charset::ascii().encode("ß", false).is_none());
-        assert_eq!(Charset::Utf8.encode("ß", false).as_deref(), Some("ß"));
+        let written = |text, is_german| {
+            let mut out = crate::Message::default();
+            out.translated(&set.fitted(text, is_german)?, &set);
+            Some(out.into_bytes())
+        };
+        assert_eq!(written("grß „日“…", false).unwrap(), b"gr\xdf ,,\xc6\xfc\"...");
+        assert_eq!(written("„ß“", true).unwrap(), b",,\xdf\xab");
+        assert!(written("größer", false).is_none());
+        assert_eq!(Charset::ascii().fitted("plain", false).as_deref(), Some("plain"));
+        assert!(Charset::ascii().fitted("ß", false).is_none());
+        assert_eq!(Charset::Utf8.fitted("ß", false).as_deref(), Some("ß"));
         assert_eq!(Charset::Utf8.decode(b"\xff"), None);
     }
 }

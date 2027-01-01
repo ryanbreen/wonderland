@@ -29,6 +29,9 @@ In the locales C, POSIX, and C.UTF-8, without any locale, and in English, a comm
 said, and looks for no translation. So a script that reads what a command says should set `LC_ALL=C`, as it
 should for the original.
 
+The dates of `ls -l` are no messages. Their form and the names of the months come from the locale of `LC_TIME`, and only if
+that is not C or POSIX.
+
 What a command writes is in the character set of the locale. A mark that the set does not have is written in
 another way, such as `...` for `…`. A message with a letter that it does not have stays English.
 
@@ -119,12 +122,26 @@ The crate is `userland/crates/bu-messages`. A message is a template and its part
 filled in after that:
 
 ```rust
-use bu_messages::{tr, tr_bytes, trn};
+use bu_messages::{text, tr, trn};
 
-tr!("cannot open %s", name)                       // a String
-tr_bytes!("%s: No such file", path)               // bytes, for names that are no text
-trn!(count, "%d file", "%d files", count)         // the plural that the language has for this count
+tr!("cannot open %s: %s", bu_quote::marked(name), error)   // an io::Error says its reason
+trn!(count, "%d file", "%d files", count)                  // the plural that the language has for this count
+text!("%s: %s\n", "make", message)                         // the same without a translation, to join messages
 ```
+
+Each of them gives a `Message`: bytes, in the character set of the locale. Only the words of the template are
+converted. The parts go in as they are: text, bytes, numbers, errors, and other messages, and `format_args!("{}", x)` for
+anything else. So a name or the text of a server has to be escaped before it becomes a part, just as in
+English, and nothing looks at the finished message again.
+
+- Give a message to `Diagnostics::error` or its neighbors in `bu-diag`, write it with `tell` or `tell_line` to standard
+  error, or write its bytes with `write_all`.
+- `message + "\n"` and `message += part` add to one.
+- `io::Error::other(tr!(..))` carries a message, and `bu_diag::reason(&error)` gives it back.
+- A message is no `String` and has no `Display`, because it need not be UTF-8. So `format!` and `eprintln!` with one do not
+  compile, and the compiler finds each place to change. `lossy` makes a `String` of one, for the commands that are not
+  brought over and speak English.
+- `columns` says how wide a message is on a terminal.
 
 - The template is a literal. A program that gives it another number of parts does not compile.
 - Use the words of the original's template, with its `%s`, `%d`, or `%lu`, because its catalog is asked for
@@ -145,8 +162,9 @@ A command that does not call `bu_messages::begin` speaks English, whatever the s
 
 1. Call `bu_messages::begin(&["coreutils"])` first of all, with the name of the original's catalog. `ls /usr/share/locale/de/LC_MESSAGES`
    shows the names on a system that has them.
-2. Put each message into `tr!`, `tr_bytes!`, or `trn!`, and give the text of `--help` to `bu_messages::help`.
-   Do the same in the crates that only this command uses.
+2. Put each message into `tr!` or `trn!`, and give the text of `--help` to `bu_messages::help`. Do the same in the
+   crates that only this command uses, and let their functions give a `Message` where they gave a `String`.
+   Quote names with `bu_quote::marked`, and replace `bu_diag::file_error` by `bu_diag::reason`.
 3. Add the command to `COMMANDS` in `scripts/translations.py`, with the folders that have its messages. The script fails for a folder
    that calls `begin` and is not there.
 4. Ask which templates the original's catalogs know, and make ours the same where only a part's kind or a mark differs:

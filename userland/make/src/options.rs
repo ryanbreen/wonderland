@@ -1,5 +1,5 @@
 //! The options of the command line and of `MAKEFLAGS`.
-use bu_messages::{tr, tr_bytes};
+use bu_messages::tr;
 use crate::{
     text::{is_space, Str},
     vars::{doubled, parse_plain, Op, Origin},
@@ -241,7 +241,7 @@ impl Make {
             while let Some((&letter, tail)) = rest.split_first() {
                 rest = tail;
                 let Some(&(_, _, takes)) = TABLE.iter().find(|row| row.1 == letter && letter > 10) else {
-                    self.option_trouble(source, &[b"invalid option -- '", &[letter][..], b"'"].concat());
+                    self.option_trouble(source, &bu_messages::library("%s: invalid option -- '%c'", &[&[letter]]));
                     bad = true;
                     continue;
                 };
@@ -251,7 +251,8 @@ impl Make {
                     Value => match args.next() {
                         Some(value) => Some(value.clone()),
                         None => {
-                            self.option_trouble(source, &[b"option requires an argument -- '", &[letter][..], b"'"].concat());
+                            let text = bu_messages::library("%s: option requires an argument -- '%c'", &[&[letter]]);
+                            self.option_trouble(source, &text);
                             bad = true;
                             break;
                         }
@@ -295,14 +296,14 @@ impl Make {
         let row = match (exact, first) {
             (Some(row), _) => row,
             (None, None) => {
-                self.option_trouble(source, &bu_messages::library("%s: unrecognized option '%s%s'", &[b"--", long]));
+                self.option_trouble(source, &bu_messages::library("%s: unrecognized option '%s%s'", &[&"--", &long]));
                 return Ok(true);
             }
             (None, Some(row)) => {
                 if rows.clone().any(|other| other.1 != row.1) {
-                    let mut text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[b"--", long]);
+                    let mut text = bu_messages::library("%s: option '%s%s' is ambiguous; possibilities:", &[&"--", &long]);
                     for row in std::iter::once(row).chain(rows) {
-                        text.extend_from_slice(format!(" '--{}'", row.0).as_bytes());
+                        text = text + " '--" + row.0 + "'";
                     }
                     self.option_trouble(source, &text);
                     return Ok(true);
@@ -312,13 +313,13 @@ impl Make {
         };
         let value = match row.2 {
             Nothing if value.is_some() => {
-                self.option_trouble(source, &bu_messages::library("%s: option '%s%s' doesn't allow an argument", &[b"--", row.0.as_bytes()]));
+                self.option_trouble(source, &bu_messages::library("%s: option '%s%s' doesn't allow an argument", &[&"--", &row.0]));
                 return Ok(true);
             }
             Value if value.is_none() => match args.next() {
                 Some(value) => Some(value.clone()),
                 None => {
-                    self.option_trouble(source, &bu_messages::library("%s: option '%s%s' requires an argument", &[b"--", row.0.as_bytes()]));
+                    self.option_trouble(source, &bu_messages::library("%s: option '%s%s' requires an argument", &[&"--", &row.0]));
                     return Ok(true);
                 }
             },
@@ -352,7 +353,7 @@ impl Make {
                     Some(value) => std::str::from_utf8(value).ok().and_then(|text| text.parse::<u32>().ok()).filter(|&count| count > 0),
                 };
                 let Some(count) = count else {
-                    self.say(&tr_bytes!("the '-%c' option requires a positive integer argument", b"j"));
+                    self.say(&tr!("the '-%c' option requires a positive integer argument", b"j"));
                     return Ok(true);
                 };
                 options.jobs = Some(count);
@@ -371,7 +372,7 @@ impl Make {
                     Some(b"none") => Sync::None,
                     Some(b"line") => Sync::Line,
                     Some(b"recurse") => Sync::Recurse,
-                    Some(other) => return Err(self.fail_bytes(tr_bytes!("unknown output-sync type '%s'", other))),
+                    Some(other) => return Err(self.fail(tr!("unknown output-sync type '%s'", other))),
                 });
             }
             b'p' => options.database = true,
@@ -395,7 +396,7 @@ impl Make {
             4 => {
                 let style = value.unwrap_or_default();
                 if style != b"fifo" && style != b"pipe" {
-                    return Err(self.fail_bytes(tr_bytes!("unknown jobserver auth style '%s'", &style[..])));
+                    return Err(self.fail(tr!("unknown jobserver auth style '%s'", &style[..])));
                 }
                 options.jobserver_style = Some(style);
             }
@@ -408,7 +409,7 @@ impl Make {
                     Some(b"none") => None,
                     Some(other) => match std::str::from_utf8(other).ok().and_then(|text| text.parse().ok()) {
                         Some(seed) => Some(Shuffle::Seed(seed)),
-                        None => return Err(self.fail_bytes(tr_bytes!("invalid shuffle mode: %s: '%s'", tr!("Invalid value").as_bytes(), other))),
+                        None => return Err(self.fail(tr!("invalid shuffle mode: %s: '%s'", tr!("Invalid value"), other))),
                     },
                 };
             }
@@ -434,7 +435,7 @@ impl Make {
             Some(b'p') => debug.print = true,
             Some(b'v') => (debug.basic, debug.verbose) = (true, true),
             Some(b'w') => debug.why = true,
-            _ => return Err(self.fail_bytes(tr_bytes!("unknown debug level specification '%s'", name))),
+            _ => return Err(self.fail(tr!("unknown debug level specification '%s'", name))),
         }
         Ok(())
     }
@@ -587,7 +588,7 @@ impl Make {
             let name = self.expand(name)?;
             let name: Str = crate::text::trim(&name).into();
             if name.is_empty() {
-                return Err(self.fail(&tr!("empty variable name")));
+                return Err(self.fail(tr!("empty variable name")));
             }
             self.assign(&name, op, value, Origin::Command)?;
             let Some(var) = self.vars.get(&name) else { continue };

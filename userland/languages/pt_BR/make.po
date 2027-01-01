@@ -226,6 +226,12 @@ msgstr "%s: a opção “%s%s” não aceita argumento"
 msgid "%s: option '%s%s' requires an argument"
 msgstr "%s: a opção “%s%s” exige um argumento"
 
+msgid "%s: invalid option -- '%c'"
+msgstr "%s: opção “%c” desconhecida"
+
+msgid "%s: option requires an argument -- '%c'"
+msgstr "%s: a opção “%c” exige um argumento"
+
 msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
 msgstr "Atualizar os ALVOs pelas regras de um makefile: GNUmakefile, makefile ou Makefile. Sem ALVO, é o primeiro do makefile."
 

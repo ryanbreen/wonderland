@@ -37,9 +37,6 @@ msgstr "неверное наибольшее число"
 msgid "warning: --unix-byte-offsets (-u) is obsolete"
 msgstr "внимание: --unix-byte-offsets (-u) устарел"
 
-msgid "invalid color argument"
-msgstr "неверный аргумент цвета"
-
 msgid "unknown binary-files type"
 msgstr "неизвестный тип для двоичных файлов"
 

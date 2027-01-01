@@ -1,5 +1,5 @@
 //! Reads makefiles: conditionals, variables, directives, and rules.
-use bu_messages::{tr, tr_bytes};
+use bu_messages::{text, tr, Message};
 use crate::{
     files::{Added, Dep, FileId, Line, Recipe, Rule, RuleDep},
     text::{
@@ -20,7 +20,7 @@ pub struct Makefile {
     pub optional: bool,
     pub place: Option<Place>,
     /// Why it could not be read.
-    pub trouble: Option<String>,
+    pub trouble: Option<Message>,
 }
 
 /// An `ifeq` or its kind that has no `endif` yet.
@@ -212,14 +212,14 @@ impl Make {
             }
             self.close(&mut open)?;
             if tabbed {
-                return Err(self.fail(&tr!("recipe commences before first target")));
+                return Err(self.fail(tr!("recipe commences before first target")));
             }
             open = self.rule_line(body, if inner { first } else { number })?;
         }
         if !conditions.is_empty() {
             let line = if inner { first } else { lines.number };
             self.place = Some(Place { file: name, line });
-            return Err(self.fail(&tr!("missing 'endif'")));
+            return Err(self.fail(tr!("missing 'endif'")));
         }
         self.close(&mut open)
     }
@@ -233,19 +233,19 @@ impl Make {
         match word {
             b"endif" => {
                 if extra(rest) {
-                    self.say_here(&tr_bytes!("extraneous text after '%s' directive", b"endif"));
+                    self.say_here(&tr!("extraneous text after '%s' directive", b"endif"));
                 }
                 if conditions.pop().is_none() {
-                    return Err(self.fail(&tr!("extraneous '%s'", "endif")));
+                    return Err(self.fail(tr!("extraneous '%s'", "endif")));
                 }
             }
             b"else" => {
                 let ignored = conditions.len() > 1 && !conditions[conditions.len() - 2].active;
                 let Some(condition) = conditions.last_mut() else {
-                    return Err(self.fail(&tr!("extraneous '%s'", "else")));
+                    return Err(self.fail(tr!("extraneous '%s'", "else")));
                 };
                 if condition.seen_else {
-                    return Err(self.fail(&tr!("only one 'else' per conditional")));
+                    return Err(self.fail(tr!("only one 'else' per conditional")));
                 }
                 let end = rest.iter().position(|&byte| is_blank(byte)).unwrap_or(rest.len());
                 if matches!(&rest[..end], b"ifeq" | b"ifneq" | b"ifdef" | b"ifndef") {
@@ -263,7 +263,7 @@ impl Make {
                     condition.active = !condition.done;
                     condition.done = true;
                     if extra(rest) {
-                        self.say_here(&tr_bytes!("extraneous text after '%s' directive", b"else"));
+                        self.say_here(&tr!("extraneous text after '%s' directive", b"else"));
                     }
                 }
             }
@@ -288,7 +288,7 @@ impl Make {
             let name = self.expand(rest)?;
             let name = trim(&name);
             if name.iter().any(|&byte| is_space(byte)) {
-                return Err(self.fail(&invalid()));
+                return Err(self.fail(invalid()));
             }
             let has_value = self.find(name).is_some_and(|(value, _)| !value.is_empty());
             return Ok(has_value == (word == b"ifdef"));
@@ -310,23 +310,23 @@ impl Make {
                         _ => {}
                     }
                 }
-                let (Some(comma), Some(end)) = (comma, end) else { return Err(self.fail(&invalid())) };
+                let (Some(comma), Some(end)) = (comma, end) else { return Err(self.fail(invalid())) };
                 (trim_end(&rest[1..comma]), trim_start(&rest[comma + 1..end]), &rest[end + 1..])
             }
             Some(&quote @ (b'"' | b'\'')) => {
-                let Some(end) = bu_bytes::find_byte(&rest[1..], quote) else { return Err(self.fail(&invalid())) };
+                let Some(end) = bu_bytes::find_byte(&rest[1..], quote) else { return Err(self.fail(invalid())) };
                 let first = &rest[1..=end];
                 let more = trim_start(&rest[end + 2..]);
-                let Some(&quote @ (b'"' | b'\'')) = more.first() else { return Err(self.fail(&invalid())) };
-                let Some(end) = bu_bytes::find_byte(&more[1..], quote) else { return Err(self.fail(&invalid())) };
+                let Some(&quote @ (b'"' | b'\'')) = more.first() else { return Err(self.fail(invalid())) };
+                let Some(end) = bu_bytes::find_byte(&more[1..], quote) else { return Err(self.fail(invalid())) };
                 (first, &more[1..=end], &more[end + 2..])
             }
-            _ => return Err(self.fail(&invalid())),
+            _ => return Err(self.fail(invalid())),
         };
         let first = self.expand(first)?;
         let second = self.expand(second)?;
         if !trim(tail).is_empty() {
-            self.say_here(&tr_bytes!("extraneous text after '%s' directive", word));
+            self.say_here(&tr!("extraneous text after '%s' directive", word));
         }
         Ok((first == second) == (word == b"ifeq"))
     }
@@ -335,7 +335,7 @@ impl Make {
         let name = self.expand(assignment.name)?;
         let name = trim(&name);
         if name.is_empty() {
-            return Err(self.fail(&tr!("empty variable name")));
+            return Err(self.fail(tr!("empty variable name")));
         }
         let value = without_comment(assignment.value);
         self.assign_global(name, assignment.op, &value, assignment.modifiers)
@@ -377,7 +377,7 @@ impl Make {
                     let name = self.expand(&without_comment(tail))?;
                     let name = trim(&name);
                     if name.is_empty() {
-                        return Err(self.fail(&tr!("empty variable name")));
+                        return Err(self.fail(tr!("empty variable name")));
                     }
                     let origin = if modifiers.over { Origin::Override } else { Origin::File };
                     if self.vars.get(name).is_some_and(|var| var.origin <= origin) {
@@ -423,7 +423,7 @@ impl Make {
                 self.close(open)?;
                 let names = self.expand(&without_comment(tail))?;
                 if word == b"load" && !trim(&names).is_empty() {
-                    return Err(self.fail(&tr!("The 'load' operation is not supported on this platform")));
+                    return Err(self.fail(tr!("The 'load' operation is not supported on this platform")));
                 }
             }
             b"vpath" => {
@@ -442,10 +442,10 @@ impl Make {
         let name = self.expand(name)?;
         let name = trim(&name).to_vec();
         if name.is_empty() {
-            return Err(self.fail(&tr!("empty variable name")));
+            return Err(self.fail(tr!("empty variable name")));
         }
         if !trim(extra).is_empty() {
-            self.say_here(&tr_bytes!("extraneous text after '%s' directive", b"define"));
+            self.say_here(&tr!("extraneous text after '%s' directive", b"define"));
         }
         let started = self.place.clone();
         let mut value: Vec<u8> = Vec::new();
@@ -454,7 +454,7 @@ impl Make {
         let last = loop {
             let Some((raw, number)) = lines.logical() else {
                 self.place = started;
-                return Err(self.fail(&tr!("missing 'endef', unterminated 'define'")));
+                return Err(self.fail(tr!("missing 'endef', unterminated 'define'")));
             };
             let line: Cow<'_, [u8]> = if bu_bytes::find_byte(raw, b'\n').is_some() { collapse(raw, self.posix).into() } else { raw.into() };
             if raw.first() != Some(&self.prefix_byte) {
@@ -466,7 +466,7 @@ impl Make {
                     if depth == 0 {
                         if !trim(&without_comment(&inner[5..])).is_empty() {
                             self.place = started.as_ref().map(|place| Place { file: place.file.clone(), line: number });
-                            self.say_here(&tr_bytes!("extraneous text after '%s' directive", b"endef"));
+                            self.say_here(&tr!("extraneous text after '%s' directive", b"endef"));
                         }
                         break number;
                     }
@@ -518,20 +518,14 @@ impl Make {
     fn include_one(&mut self, name: &[u8], optional: bool) -> Res<()> {
         let name = without_dot(name);
         self.debug(0, 'v', || {
-            let mut line = tr_bytes!("Reading makefile '%s'", name);
-            line.extend_from_slice(tr!(" (search path)").as_bytes());
-            if optional {
-                line.extend_from_slice(tr!(" (don't care)").as_bytes());
-            }
-            line.extend_from_slice(tr!(" (no ~ expansion)").as_bytes());
-            line.extend_from_slice(b"...");
-            line
+            let optional = if optional { tr!(" (don't care)") } else { Message::default() };
+            tr!("Reading makefile '%s'", name) + tr!(" (search path)") + optional + tr!(" (no ~ expansion)") + "..."
         });
         // A makefile that includes itself ends here and not on the stack.
         let turn = self.makefiles.len();
         self.depth += 8;
         if self.depth > crate::expand::DEEPEST {
-            return Err(self.fail(&tr!("makefiles include one another too deeply")));
+            return Err(self.fail(tr!("makefiles include one another too deeply")));
         }
         let mut result = self.read_makefile(name);
         let mut read = name.to_vec();
@@ -556,7 +550,7 @@ impl Make {
             Err(error) => {
                 let reason = crate::functions::reason_of(&error);
                 (self.place, self.value_place) = (None, None);
-                return Err(self.fail_bytes([&read[..], b": ", reason.as_bytes()].concat()));
+                return Err(self.fail(text!("%s: %s", &read, reason)));
             }
         };
         let file = self.file(without_dot(&read));
@@ -600,7 +594,7 @@ impl Make {
         }
         if trim(&text).is_empty() {
             if !lines.is_empty() {
-                return Err(self.fail(&tr!("missing rule before recipe")));
+                return Err(self.fail(tr!("missing rule before recipe")));
             }
             return Ok(None);
         }
@@ -637,7 +631,7 @@ impl Make {
         if let Some(colon) = find_unquoted(right, b':') {
             let text = &right[..colon];
             let mut patterns = quoted_words(text);
-            let Some(mut pattern) = patterns.next() else { return Err(self.fail(&tr!("missing target pattern"))) };
+            let Some(mut pattern) = patterns.next() else { return Err(self.fail(tr!("missing target pattern"))) };
             let mut more = patterns.next().is_some();
             if bu_bytes::find_byte(text, b'\n').is_some() {
                 // The end of a line inside of a value does not part two patterns.
@@ -646,10 +640,10 @@ impl Make {
                 more = parts.next().is_some();
             }
             if more {
-                return Err(self.fail(&tr!("multiple target patterns")));
+                return Err(self.fail(tr!("multiple target patterns")));
             }
             if Pattern::new(&pattern).is_plain() {
-                return Err(self.fail(&tr!("target pattern contains no '%%'")));
+                return Err(self.fail(tr!("target pattern contains no '%%'")));
             }
             fixed = Some(without_dot(&pattern).to_vec());
             right = &right[colon + 1..];
@@ -680,7 +674,7 @@ impl Make {
         let name = self.expand(assignment.name)?;
         let name = trim(&name);
         if name.is_empty() {
-            return Err(self.fail(&tr!("empty variable name")));
+            return Err(self.fail(tr!("empty variable name")));
         }
         let value = without_comment(assignment.value).into_owned();
         let targets = self.expand(targets)?;
@@ -726,22 +720,22 @@ impl Make {
             Rc::new(Recipe { file, lines: open.lines.clone(), prefix: self.prefix_byte })
         });
         if open.grouped && recipe.is_none() {
-            return Err(self.fail(&tr!("grouped targets must provide a recipe")));
+            return Err(self.fail(tr!("grouped targets must provide a recipe")));
         }
         let later = self.second && bu_bytes::find_byte(&open.deps, b'$').is_some();
         let patterns = open.targets.iter().filter(|target| !Pattern::new(target).is_plain()).count();
         if patterns > 0 {
             if open.fixed.is_some() {
-                return Err(self.fail(&tr!("mixed implicit and static pattern rules")));
+                return Err(self.fail(tr!("mixed implicit and static pattern rules")));
             }
             if patterns < open.targets.len() && !Pattern::new(&open.targets[0]).is_plain() {
-                return Err(self.fail(&tr!("mixed implicit and normal rules")));
+                return Err(self.fail(tr!("mixed implicit and normal rules")));
             }
         }
         if patterns > 0 && patterns < open.targets.len() {
             // Behind a file, a pattern is left out with a word that it should not be there.
             for _ in 0..patterns {
-                self.say_here(&tr_bytes!("*** mixed implicit and normal rules: deprecated syntax"));
+                self.say_here(&tr!("*** mixed implicit and normal rules: deprecated syntax"));
             }
             open.targets.retain(|target| Pattern::new(target).is_plain());
         } else if patterns > 0 {
@@ -758,7 +752,7 @@ impl Make {
             return Ok(());
         }
         if self.running && !open.deps.is_empty() {
-            return Err(self.fail(&tr!("prerequisites cannot be defined in recipes")));
+            return Err(self.fail(tr!("prerequisites cannot be defined in recipes")));
         }
         let fixed = open.fixed.as_deref().map(Pattern::new);
         // Without a stem, all targets have the same prerequisites.
@@ -771,7 +765,7 @@ impl Make {
                 Some(stem) => stem.into(),
                 None => {
                     // It gets the recipe all the same, but no prerequisites.
-                    self.say_here(&tr_bytes!("target '%s' doesn't match the target pattern", &name[..]));
+                    self.say_here(&tr!("target '%s' doesn't match the target pattern", &name[..]));
                     fits = false;
                     name.as_slice().into()
                 }
@@ -794,7 +788,7 @@ impl Make {
             let target = &self.files[file];
             let double = open.kind == Kind::Double;
             if target.flags.target && (if double { target.double.is_empty() } else { !target.double.is_empty() }) {
-                return Err(self.fail_bytes(tr_bytes!("target file '%s' has both : and :: entries", &name[..])));
+                return Err(self.fail(tr!("target file '%s' has both : and :: entries", &name[..])));
             }
             self.files[file].flags.target = true;
             let file = if double { self.file_of_double(file) } else { file };
@@ -816,7 +810,7 @@ impl Make {
         if open.grouped {
             for &file in group.iter().rev() {
                 if std::mem::replace(&mut self.files[file].flags.grouped, true) {
-                    let text = tr_bytes!("warning: overriding group membership for target '%s'", &self.files[file].name[..]);
+                    let text = tr!("warning: overriding group membership for target '%s'", &self.files[file].name[..]);
                     let place = recipe.as_ref().map(|recipe| recipe.place(recipe.first_line()));
                     self.say_at(place.as_ref(), &text);
                     // The group that it leaves still needs what it needs, but does not make it.
@@ -830,14 +824,14 @@ impl Make {
 
     fn warn_twice(&mut self, name: &[u8], old: &Rc<Recipe>, new: &Rc<Recipe>) {
         if Rc::ptr_eq(old, new) {
-            self.say_here(&tr_bytes!("target '%s' given more than once in the same rule", name));
+            self.say_here(&tr!("target '%s' given more than once in the same rule", name));
             return;
         }
         let here = self.place.take();
         self.place = Some(new.place(new.first_line()));
-        self.say_here(&tr_bytes!("warning: overriding recipe for target '%s'", name));
+        self.say_here(&tr!("warning: overriding recipe for target '%s'", name));
         self.place = Some(old.place(old.first_line()));
-        self.say_here(&tr_bytes!("warning: ignoring old recipe for target '%s'", name));
+        self.say_here(&tr!("warning: ignoring old recipe for target '%s'", name));
         self.place = here;
     }
 
@@ -883,10 +877,10 @@ impl Make {
             b".ONESHELL" => self.one_shell = true,
             b".WAIT" => {
                 if !deps.is_empty() {
-                    self.say_here(&tr_bytes!(".WAIT should not have prerequisites"));
+                    self.say_here(&tr!(".WAIT should not have prerequisites"));
                 }
                 if recipe {
-                    self.say_here(&tr_bytes!(".WAIT should not have commands"));
+                    self.say_here(&tr!(".WAIT should not have commands"));
                 }
             }
             b".SUFFIXES" if deps.is_empty() => {

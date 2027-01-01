@@ -15,8 +15,9 @@ mod store;
 mod subids;
 use bu_accounts::{self as ac, parse};
 pub use commands::{first_password, renew, sha_rounds, store_hash, yescrypt_cost};
-use bu_messages::tr;
-use failure::{denied, named, Failure, Kind, Result};
+use bu_bytes::DisplayBytes;
+use bu_messages::{text, tr, Message};
+use failure::{denied, named, Failure, Kind, Result, Words};
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -26,8 +27,8 @@ use std::{
 };
 use store::*;
 
-fn ioerr(e: std::io::Error) -> String {
-    bu_diag::file_error(&e)
+fn ioerr(e: std::io::Error) -> Message {
+    bu_diag::reason(&e)
 }
 fn path(v: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(v))
@@ -80,25 +81,25 @@ fn new_group(v: &[u8]) -> Result<&[u8]> {
     }
 }
 /// The message for a value that cannot be what it is for.
-type Wrong = fn(String) -> String;
-fn bad_base(v: String) -> String {
+type Wrong = fn(DisplayBytes) -> Words;
+fn bad_base(v: DisplayBytes) -> Words {
     named!("%s: invalid base directory '%s'", v)
 }
-fn bad_home(v: String) -> String {
+fn bad_home(v: DisplayBytes) -> Words {
     named!("%s: invalid home directory '%s'", v)
 }
-fn bad_shell(v: String) -> String {
+fn bad_shell(v: DisplayBytes) -> Words {
     named!("%s: invalid shell '%s'", v)
 }
-fn bad_skeleton(v: String) -> String {
-    tr!("invalid skeleton directory '%s'", v)
+fn bad_skeleton(v: DisplayBytes) -> Words {
+    tr!("invalid skeleton directory '%s'", v).into()
 }
 /// A home directory or a shell for a new or changed account.
 fn absolute(wrong: Wrong, v: &[u8]) -> Result<&[u8]> {
     if parse::absolute(v) {
         Ok(v)
     } else {
-        Err(Kind::Value.with(wrong(shown(v).to_string())))
+        Err(Kind::Value.with(wrong(shown(v))))
     }
 }
 struct Args<'a>(bu_opt::Parsed<'a>);
@@ -138,9 +139,8 @@ fn root_path(args: &Args) -> Result<PathBuf> {
 /// Whether `root` is this system's own. One that cannot be reached is refused.
 fn is_live(root: &Path) -> Result<bool> {
     let found = fs::canonicalize(root).map_err(|e| {
-        let (root, why) = (root.as_os_str(), bu_diag::file_error(&e));
-        let root = bu_diag::option_value(root);
-        Kind::Status(3).with(named!("%s: cannot access chroot directory %s: %s", root, why))
+        let root = bu_diag::option_value(root.as_os_str());
+        Kind::Status(3).with(named!("%s: cannot access chroot directory %s: %s", root, e))
     })?;
     Ok(found == Path::new("/"))
 }
@@ -327,13 +327,13 @@ pub fn main_under(rules: Rules, tool: &str, version: &str, argv: impl Iterator<I
         None => execute(tool, &args),
     };
     if let Some(why) = others::warning() {
-        bu_sys::eprintln!("{}", tr!("%s: warning: %s", tool, why));
+        tr!("%s: warning: %s", tool, why).tell_line();
     }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             match why.kind {
-                Kind::Names => bu_sys::eprint!("{}", bu_messages::help(help)),
+                Kind::Names => bu_messages::help(help).tell(),
                 _ => why.report(tool),
             }
             ExitCode::from(why.kind.status(tool))

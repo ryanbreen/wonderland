@@ -1,7 +1,7 @@
 //! Display units for file utilities. Callers supply the environment and apply
 //! explicit options last.
 #![forbid(unsafe_code)]
-use bu_messages::tr;
+use bu_messages::{tr, Message};
 use bu_nls::{numbers, Numbers};
 use std::ffi::OsStr;
 
@@ -114,7 +114,7 @@ pub fn parse(spec: &str) -> Option<BlockSize> {
 
 /// Parse the size that `option` was given. The error is the whole message.
 /// GNU has no blocks of 512 bytes (b), R, or Q here, and no size of 2^64 or more.
-pub fn size(option: &str, value: &OsStr) -> Result<Units, String> {
+pub fn size(option: &str, value: &OsStr) -> Result<Units, Message> {
     let text = value.to_str().unwrap_or("?");
     let shown = value.to_string_lossy();
     let count = text.trim_start_matches(['\'', ' ', '+']);

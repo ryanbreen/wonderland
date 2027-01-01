@@ -4,14 +4,14 @@ use bu_copy::{
     trimmed, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Replacing, Sparse,
     Xattr,
 };
-use bu_diag::{file_error, Diagnostics};
-use bu_messages::{tr, words};
+use bu_diag::Diagnostics;
+use bu_messages::{text, tr, words, Message};
 use bu_opt::{Arg, Spec};
 use bu_sys::signal;
 use std::io::BufRead;
 use std::{
     fs,
-    io::{self, Write},
+    io,
     os::unix::{
         ffi::OsStrExt,
         fs::{DirBuilderExt, MetadataExt, PermissionsExt},
@@ -101,10 +101,9 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
         let line = match action {
             bu_copy::Action::Rename => tr!("renamed %s -> %s", quote(src), quote(dst)),
             bu_copy::Action::Exchange => {
-                let line = tr!("exchanged %s <-> %s", quote(src), quote(dst));
-                return reports.line(format_args!("{line}"));
+                return reports.line(tr!("exchanged %s <-> %s", quote(src), quote(dst)));
             }
-            bu_copy::Action::Copy => format!("{} -> {}", quote(src), quote(dst)),
+            bu_copy::Action::Copy => text!("%s -> %s", quote(src), quote(dst)),
             bu_copy::Action::Parent => {
                 return reports.bytes(&[
                     src.as_os_str().as_encoded_bytes(),
@@ -115,16 +114,16 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
             }
             bu_copy::Action::CrossDevice => tr!("copied %s -> %s", quote(src), quote(dst)),
             bu_copy::Action::CrossDirectory => {
-                return reports.line(format_args!("{}", tr!("created directory %s", quote(dst))));
+                return reports.line(tr!("created directory %s", quote(dst)));
             }
             bu_copy::Action::Removed => {
-                return reports.line(format_args!("{}", tr!("removed %s", quote(dst))));
+                return reports.line(tr!("removed %s", quote(dst)));
             }
             bu_copy::Action::RemovedDirectory => {
-                return reports.line(format_args!("{}", tr!("removed directory %s", quote(dst))));
+                return reports.line(tr!("removed directory %s", quote(dst)));
             }
             bu_copy::Action::Skipped => {
-                return reports.line(format_args!("{}", tr!("skipped %s", quote(dst))));
+                return reports.line(tr!("skipped %s", quote(dst)));
             }
             bu_copy::Action::Method { zeros } => {
                 let detection = if zeros { "zeros" } else { "no" };
@@ -134,7 +133,7 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
                 ));
             }
         };
-        reports.line(format_args!("{line}{suffix}"));
+        reports.line(line + suffix);
     })
 }
 fn preserve(
@@ -142,7 +141,7 @@ fn preserve(
     context: &mut bool,
     list: &str,
     enable: bool,
-) -> Result<(), String> {
+) -> Result<(), Message> {
     let p = &mut opts.preserve;
     let option = if enable {
         "--preserve"
@@ -205,7 +204,7 @@ impl Install {
             let text = mode.to_str();
             let Some((text, bits)) = text.and_then(|s| Some((s, chown::mode(s, 0, false, 0)?)))
             else {
-                return Err(d.error(tr!("invalid mode %s", bu_quote::locale(mode)), 1));
+                return Err(d.error(tr!("invalid mode %s", bu_quote::marked(mode)), 1));
             };
             (self.mode, self.made) = (Some(bits), chown::Made::new(text, 0, 0));
         }
@@ -229,12 +228,12 @@ impl Install {
         }
         if let Some(owner) = asked.owner {
             let message = || tr!("invalid user %s", bu_quote::diagnostic(owner));
-            let invalid = |why| d.error(format!("{}{why}", message()), 1);
+            let invalid = |why| d.error(message() + why, 1);
             self.owner = Some(chown::user(owner).map_err(invalid)?.0);
         }
         if let Some(group) = asked.group {
             let message = || tr!("invalid group %s", bu_quote::diagnostic(group));
-            let invalid = |why| d.error(format!("{}{why}", message()), 1);
+            let invalid = |why| d.error(message() + why, 1);
             self.group = Some(chown::group(group).map_err(invalid)?);
         }
         opts.operation = Operation::Install {
@@ -310,7 +309,7 @@ impl Install {
             }
             if verbose {
                 REPORTS.with_borrow_mut(|reports| {
-                    reports.line(format_args!("install: {}", tr!("creating directory %s", quote(p))))
+                    reports.line(text!("install: %s", tr!("creating directory %s", quote(p))))
                 })
             }
         }
@@ -541,8 +540,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                         return d.error(
                             tr!(
                                 "invalid argument %s for %s",
-                                bu_quote::locale(v),
-                                bu_quote::locale(format!("--{}", o.name))
+                                bu_quote::marked(v),
+                                bu_quote::marked(format!("--{}", o.name))
                             ),
                             1,
                         )
@@ -736,7 +735,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             end_without_reader();
             if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
                 let refused = step(&e);
-                let name = bu_quote::locale(f);
+                let name = bu_quote::marked(f);
                 let message = match refused {
                     Some(Step::Ownership(_)) if NAMES_OWNERSHIP => {
                         tr!("cannot change owner and permissions of %s", name)
@@ -744,8 +743,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     Some(Step::Mode(_)) => tr!("cannot change permissions of %s", name),
                     _ => tr!("cannot create directory %s", name),
                 };
-                let reason = file_error(refused.map_or(&e, Step::reason));
-                status = d.error(format!("{message}: {reason}"), 1)
+                status = d.error(text!("%s: %s", message, refused.map_or(&e, Step::reason)), 1)
             }
         }
         return status;
@@ -779,11 +777,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             // What is in the way is reported below, as it is without -D.
             Err((_, e)) if e.kind() == io::ErrorKind::NotADirectory => {}
             Err((at, e)) => {
-                let reason = file_error(&e);
-                return d.error(
-                    format!("{}: {reason}", tr!("cannot create directory %s", quote(at))),
-                    1,
-                );
+                return d.error(text!("%s: %s", tr!("cannot create directory %s", quote(at)), e), 1);
             }
             Ok(()) => {}
         }
@@ -800,12 +794,11 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             Some(_) => tr!("target directory %s", quote(dest)),
             None => tr!("target %s", quote(dest)),
         };
-        let reason = match fs::metadata(dest) {
+        let reason: io::Error = match fs::metadata(dest) {
             Ok(_) => io::ErrorKind::NotADirectory.into(),
             Err(e) => e,
         };
-        let reason = file_error(&reason);
-        return d.error(format!("{message}: {reason}"), 1);
+        return d.error(text!("%s: %s", message, reason), 1);
     }
     if moving && replacing.backs_up() {
         if opts.exchange || matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse) {
@@ -834,9 +827,9 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             !from.is_dir() && there.is_ok_and(|to| to.is_dir() && to.dev() == from.dev())
         });
         if slash && renames && !opts.exchange && bare.symlink_metadata().is_err() {
-            let reason = file_error(&io::ErrorKind::NotADirectory.into());
+            let reason = io::Error::from(io::ErrorKind::NotADirectory);
             let (from, to) = (quote(source), quote(bare));
-            return d.error(format!("{}: {reason}", tr!("cannot move %s to %s", from, to)), 1);
+            return d.error(text!("%s: %s", tr!("cannot move %s to %s", from, to), reason), 1);
         }
         dest = bare;
     }
@@ -890,10 +883,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             .filter(|p| !p.as_os_str().is_empty() && install.leading)
         {
             if let Err((parent, e)) = install.mkdir(parent, verbose) {
-                status = d.error(
-                    format!("{}: {}", tr!("cannot create directory %s", quote(parent)), file_error(&e)),
-                    1,
-                );
+                status = d.error(text!("%s: %s", tr!("cannot create directory %s", quote(parent)), e), 1);
                 continue;
             }
         }
@@ -907,8 +897,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 true => tr!("%s: unwritable %s (mode %04lo, %s); try anyway? ", name, to, octal, bits),
                 false => tr!("%s: overwrite %s? ", name, to),
             };
-            bu_sys::eprint!("{question}");
-            io::stderr().flush()?;
+            question.tell();
             let mut answer = Vec::new();
             io::stdin().lock().read_until(b'\n', &mut answer)?;
             let yes = bu_answer::is_yes(&answer);
@@ -926,10 +915,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
             Ok(_) => (),
             Err(e) => {
-                let reason = file_error(ownership(&e).unwrap_or(&e));
-                let msg = match reason.as_str() {
+                let reason = bu_diag::reason(ownership(&e).unwrap_or(&e));
+                let msg = match () {
                     _ if NAMES_OWNERSHIP && ownership(&e).is_some() => {
-                        format!("{}: {reason}", tr!("cannot change ownership of %s", engine.shown(&dst)))
+                        text!("%s: %s", tr!("cannot change ownership of %s", engine.shown(&dst)), reason)
                     }
                     _ if bu_copy::message(&e).is_some() => reason,
                     _ if e.kind() == io::ErrorKind::IsADirectory
@@ -951,7 +940,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                             true => tr!("cannot move %s to %s", from, to),
                             false => tr!("cannot copy %s to %s", from, to),
                         };
-                        format!("{message}: {reason}")
+                        text!("%s: %s", message, reason)
                     }
                     _ => reason,
                 };

@@ -346,7 +346,7 @@ pub fn renew(
     let result = update();
     bu_sys::replace_umask(mask);
     ac::audit(root, "passwd", login, result.is_ok());
-    result.map_err(String::from)
+    Ok(result?)
 }
 
 fn renew_row(
@@ -419,7 +419,7 @@ pub fn first_password(login: &str, new: &Secret) -> ac::Result<()> {
     let result = update();
     bu_sys::replace_umask(mask);
     ac::audit(root, "passwd", login, result.is_ok());
-    result.map_err(String::from)
+    Ok(result?)
 }
 
 /// Give an account a new password, whose hash the caller made. Who may do that, the
@@ -443,7 +443,7 @@ pub fn store_hash(login: &str, old: Option<&[u8]>, new: &str) -> ac::Result<()> 
     let result = update();
     bu_sys::replace_umask(mask);
     ac::audit(root, "passwd", login, result.is_ok());
-    result.map_err(String::from)
+    Ok(result?)
 }
 
 /// The cost of yescrypt for a new password of this system, which login.defs(5) can set.
@@ -501,7 +501,7 @@ pub(super) fn replace(
         // login(1) and su(1) change a password too.
         let tool = std::env::args_os().next().unwrap_or_default();
         let tool = Path::new(&tool).file_name().unwrap_or_default();
-        edit::warning(&tool.to_string_lossy(), &[b"warning: ", why.as_bytes()]);
+        edit::warning(&tool.to_string_lossy(), &[b"warning: ", &why]);
     }
     Ok(())
 }

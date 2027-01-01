@@ -177,7 +177,7 @@ impl Engine {
     fn resume(&mut self, frame: &mut Frame, out: &Path) -> io::Result<()> {
         if frame.lost {
             // That was said for the first name in it.
-            return Err(said(io::ErrorKind::NotFound, String::new()));
+            return Err(said(io::ErrorKind::NotFound, Message::default()));
         }
         if frame.dir.is_none() {
             // The way there is as long as the path, so look at what it is.
@@ -237,7 +237,7 @@ impl Engine {
             ..Traversal::default()
         };
         let mut failure = None;
-        let mut diagnostics = String::new();
+        let mut diagnostics = Message::default();
         let options = bu_walk::Options {
             follow: self.options.follow,
             one_file_system: self.options.one_file_system,
@@ -271,7 +271,7 @@ impl Engine {
                     if created.contains(&id(&m)) {
                         // Say it once, and leave the directory out.
                         let text = match std::mem::replace(&mut inside, true) {
-                            true => String::new(),
+                            true => Message::default(),
                             false => tr!(
                                 "cannot copy a directory, %s, into itself, %s",
                                 bu_quote::diagnostic(src),
@@ -444,12 +444,11 @@ impl Engine {
             }
             if let Err(e) = visit(path, event) {
                 traversal.failed.set(staging || entering);
-                let e = failed(e, || bu_quote::diagnostic(path));
-                let text = message(&e).unwrap_or_default();
-                if !diagnostics.is_empty() && !text.is_empty() {
-                    diagnostics.push('\n');
+                let e = failed(e, || bu_quote::diagnostic(path).into());
+                if let Some(text) = message(&e).filter(|text| !text.is_empty()) {
+                    diagnostics.next_line();
+                    diagnostics += text;
                 }
-                diagnostics.push_str(text);
                 failure.get_or_insert(e.kind());
             }
         });

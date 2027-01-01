@@ -36,10 +36,8 @@ impl Palette {
             if let Some(mt) = &old {
                 if colors.is_empty() {
                     let colors = &mt[3..];
-                    bu_sys::eprintln!(
-                        "grep: {}",
-                        tr!("warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'", colors, colors)
-                    );
+                    let old = tr!("warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'", colors, colors);
+                    bu_messages::text!("grep: %s", old).tell_line();
                 }
             }
             for item in "mt=01;31:fn=35:ln=32:bn=32:se=36"

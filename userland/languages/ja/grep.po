@@ -37,9 +37,6 @@ msgstr "最大数が正しくありません"
 msgid "warning: --unix-byte-offsets (-u) is obsolete"
 msgstr "警告: --unix-byte-offsets (-u) は廃止されました"
 
-msgid "invalid color argument"
-msgstr "色の引数が正しくありません"
-
 msgid "unknown binary-files type"
 msgstr "バイナリファイルの不明な扱いです"
 

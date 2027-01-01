@@ -1,11 +1,10 @@
 //! The functions that a reference can call.
-use bu_messages::{tr, tr_bytes};
+use bu_messages::{text, tr, Message};
 use crate::{
     text::{is_blank, is_space, push_word, replace_words, split_directory, trim, trim_end, trim_start, words, Pattern, Set, Str, Words as List},
     vars::Frame,
     Make, Res,
 };
-use std::borrow::Cow;
 use std::{
     cmp::Ordering,
     ffi::OsStr,
@@ -150,7 +149,7 @@ impl Make {
             }
         }
         let Some(end) = end else {
-            return Err(self.fail_bytes(tr_bytes!("unterminated call to function '%s': missing '%c'", name, [close])));
+            return Err(self.fail(tr!("unterminated call to function '%s': missing '%c'", name, [close])));
         };
         if function.is_lazy() {
             self.check_count(function, args.len(), fewest)?;
@@ -171,7 +170,7 @@ impl Make {
             return Ok(());
         }
         let name = String::from_utf8_lossy(function.row().0);
-        Err(self.fail(&tr!("insufficient number of arguments (%u) to function '%s'", count, name)))
+        Err(self.fail(tr!("insufficient number of arguments (%u) to function '%s'", count, name)))
     }
 
     fn call_lazy(&mut self, function: Function, args: &[&[u8]], out: &mut Vec<u8>) -> Res<()> {
@@ -258,7 +257,7 @@ impl Make {
                     true => tr!("non-numeric first argument to 'intcmp' function"),
                     false => tr!("non-numeric second argument to 'intcmp' function"),
                 };
-                return Err(self.fail_bytes(shown(&what, trim(text))));
+                return Err(self.fail(shown(&what, trim(text))));
             };
             numbers.push(number);
         }
@@ -301,7 +300,7 @@ impl Make {
             Word => {
                 let number = self.count(&args[0], || tr!("invalid first argument to 'word' function"))?;
                 if number <= 0 {
-                    return Err(self.fail(&tr!("first argument to 'word' function must be greater than 0")));
+                    return Err(self.fail(tr!("first argument to 'word' function must be greater than 0")));
                 }
                 let place = usize::try_from(number - 1).unwrap_or(usize::MAX);
                 out.extend_from_slice(words(&args[1]).nth(place).unwrap_or(b""));
@@ -311,11 +310,11 @@ impl Make {
                 let second = || tr!("invalid second argument to 'wordlist' function");
                 let from = self.count(&args[0], first)?;
                 if from < 1 {
-                    return Err(self.fail_bytes(shown(&first(), from.to_string().as_bytes())));
+                    return Err(self.fail(shown(&first(), from.to_string().as_bytes())));
                 }
                 let to = self.count(&args[1], second)?;
                 if to < 0 {
-                    return Err(self.fail_bytes(shown(&second(), to.to_string().as_bytes())));
+                    return Err(self.fail(shown(&second(), to.to_string().as_bytes())));
                 }
                 if to >= from {
                     let skipped = usize::try_from(from - 1).unwrap_or(usize::MAX);
@@ -475,15 +474,15 @@ impl Make {
     }
 
     /// A number that says how many words, or which. `what` says what is wrong with another text.
-    fn count(&mut self, text: &[u8], what: impl FnOnce() -> Cow<'static, str>) -> Res<i64> {
+    fn count(&mut self, text: &[u8], what: impl FnOnce() -> Message) -> Res<i64> {
         let text = trim(text);
         let digits = text.strip_prefix(b"-").or(text.strip_prefix(b"+")).unwrap_or(text);
         if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-            return Err(self.fail_bytes(shown(&what(), text)));
+            return Err(self.fail(shown(&what(), text)));
         }
         match std::str::from_utf8(text).ok().and_then(|text| text.parse().ok()) {
             Some(number) => Ok(number),
-            None => Err(self.fail_bytes(tr_bytes!("%s: '%s' out of range", what().as_bytes(), text))),
+            None => Err(self.fail(tr!("%s: '%s' out of range", what(), text))),
         }
     }
 
@@ -496,25 +495,25 @@ impl Make {
         } else if let Some(name) = request.strip_prefix(b"<") {
             (name, true, false)
         } else {
-            return Err(self.fail_bytes(tr_bytes!("file: invalid file operation: %s", request)));
+            return Err(self.fail(tr!("file: invalid file operation: %s", request)));
         };
         let name = trim_start(name);
         if name.is_empty() {
-            return Err(self.fail(&tr!("file: missing filename")));
+            return Err(self.fail(tr!("file: missing filename")));
         }
         if reads && args.len() > 1 {
-            return Err(self.fail(&tr!("file: too many arguments")));
+            return Err(self.fail(tr!("file: too many arguments")));
         }
         let path = Path::new(OsStr::from_bytes(name));
-        let unopened = |error: &std::io::Error| tr_bytes!("open: %s: %s", name, reason_of(error).as_bytes());
+        let unopened = |error: &std::io::Error| tr!("open: %s: %s", name, reason_of(error));
         if reads {
             let mut file = match File::open(path) {
                 Ok(file) => file,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(error) => return Err(self.fail_bytes(unopened(&error))),
+                Err(error) => return Err(self.fail(unopened(&error))),
             };
             if let Err(error) = file.read_to_end(out) {
-                return Err(self.fail_bytes(tr_bytes!("read: %s: %s", name, reason_of(&error).as_bytes())));
+                return Err(self.fail(tr!("read: %s: %s", name, reason_of(&error))));
             }
             if out.last() == Some(&b'\n') {
                 out.pop();
@@ -524,7 +523,7 @@ impl Make {
         let opened = OpenOptions::new().write(true).create(true).append(appends).truncate(!appends).open(path);
         let mut file = match opened {
             Ok(file) => file,
-            Err(error) => return Err(self.fail_bytes(unopened(&error))),
+            Err(error) => return Err(self.fail(unopened(&error))),
         };
         if let Some(text) = args.get(1) {
             let mut text = text.clone();
@@ -532,7 +531,7 @@ impl Make {
                 text.push(b'\n');
             }
             if let Err(error) = file.write_all(&text) {
-                return Err(self.fail_bytes(tr_bytes!("write: %s: %s", name, reason_of(&error).as_bytes())));
+                return Err(self.fail(tr!("write: %s: %s", name, reason_of(&error))));
             }
         }
         self.tree.forget();
@@ -565,21 +564,21 @@ impl Make {
 }
 
 /// A message that ends make.
-pub fn fatal(text: &[u8]) -> Vec<u8> {
-    [b"*** ", text, tr!(".  Stop.").as_bytes()].concat()
+pub fn fatal(text: &[u8]) -> Message {
+    text!("*** %s%s", text, tr!(".  Stop."))
 }
 
 /// A message about a value.
-fn shown(what: &str, value: &[u8]) -> Vec<u8> {
+fn shown(what: &Message, value: &[u8]) -> Message {
     match value.is_empty() {
-        true => tr_bytes!("%s: empty value", what.as_bytes()),
-        false => [what.as_bytes(), b": '", value, b"'"].concat(),
+        true => tr!("%s: empty value", what),
+        false => text!("%s: '%s'", what, value),
     }
 }
 
 /// The words of the system for an error.
-pub fn reason_of(error: &std::io::Error) -> String {
-    bu_messages::system(&bu_sys::errno::reason(error)).into_owned()
+pub fn reason_of(error: &std::io::Error) -> Message {
+    bu_messages::system(&bu_sys::errno::reason(error))
 }
 
 fn suffix_at(word: &[u8]) -> Option<usize> {

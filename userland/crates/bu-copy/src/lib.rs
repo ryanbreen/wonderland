@@ -16,7 +16,7 @@ mod source;
 mod target;
 mod tree;
 pub use backup::{rename_new, Backup};
-use bu_messages::tr;
+use bu_messages::{text, tr, Message};
 use bu_sys::{acl::Held, Entry as Place};
 pub use bu_walk::Follow;
 pub use failure::message;
@@ -144,7 +144,7 @@ pub struct Options {
     /// that has lost its reader ends only between two calls of `run`, when none is half done.
     pub stop: Option<fn() -> bool>,
     /// Told of a problem that is no failure.
-    pub warn: Option<fn(&str)>,
+    pub warn: Option<fn(&Message)>,
     /// Also report how data were copied.
     pub debug: bool,
     /// Only clone, which this engine does not do.
@@ -360,8 +360,8 @@ fn same_file(src: &Path, dst: &Path) -> io::Error {
         tr!("%s and %s are the same file", quote(src), quote(dst)),
     )
 }
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message.to_owned())
+fn invalid(message: impl Into<Message>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
 
 pub struct Engine {
@@ -1520,13 +1520,13 @@ impl Engine {
                     Ok(file) => {
                         let target = file.metadata()?;
                         if id(&target) == id(m) {
-                            return Err(invalid(&tr!("invalid destination")));
+                            return Err(invalid(tr!("invalid destination")));
                         }
                         if stream(&target) {
                             return transfer(&input, &file, false);
                         }
                         if !target.is_file() {
-                            return Err(invalid(&tr!("invalid destination")));
+                            return Err(invalid(tr!("invalid destination")));
                         }
                         let to = Target::new(dst, file.into());
                         if self.options.preserve.mode {
@@ -1585,11 +1585,10 @@ impl Engine {
         let failed = tr!("strip process terminated abnormally");
         let text = match Command::new(program).arg(name).status() {
             Ok(status) if status.success() => return Ok(()),
-            Ok(_) => failed.into(),
+            Ok(_) => failed,
             Err(e) => {
-                let program = bu_quote::diagnostic(program);
-                let reason = bu_diag::file_error(&e);
-                format!("{}: {reason}\n{failed}", tr!("cannot run %s", program))
+                let program = tr!("cannot run %s", bu_quote::diagnostic(program));
+                text!("%s: %s\n%s", program, e, failed)
             }
         };
         let _ = self.at(dst).remove(false);

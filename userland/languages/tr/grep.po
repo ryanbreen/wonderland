@@ -37,9 +37,6 @@ msgstr "geçersiz en büyük sayı"
 msgid "warning: --unix-byte-offsets (-u) is obsolete"
 msgstr "uyarı: --unix-byte-offsets (-u) eskidi"
 
-msgid "invalid color argument"
-msgstr "geçersiz renk argümanı"
-
 msgid "unknown binary-files type"
 msgstr "ikili dosyalar için bilinmeyen tür"
 

@@ -31,12 +31,12 @@ mod target;
 mod tests;
 mod warc;
 mod web;
-use bu_messages::{tr, trn};
+use bu_messages::{text, tr, trn, words, Message, Part};
 use bu_sys::Entry;
 use bu_time::{Timestamp, Zone};
 use options::Options;
 use std::{
-    borrow::Cow,
+
     collections::HashMap,
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
@@ -230,8 +230,7 @@ impl<'a> Job<'a> {
         let code = match verdict(error) {
             Some(told) => told.code,
             None => {
-                self.opt
-                    .note(format_args!("wget: {}\n", bu_diag::file_error(error)));
+                self.opt.note(text!("wget: %s\n", why(error)));
                 match error.kind() {
                     _ if auth::is_denied(error) => 6,
                     PermissionDenied | WriteZero | StorageFull | BrokenPipe => 3,
@@ -253,7 +252,7 @@ impl<'a> Job<'a> {
         let opt = self.opt;
         if !verdict(error).is_some_and(|told| told.again) {
             if verdict(error).is_none() {
-                opt.note(format_args!("wget: {}\n", bu_diag::file_error(error)));
+                opt.note(text!("wget: %s\n", why(error)));
             }
             return false;
         }
@@ -359,7 +358,7 @@ impl<'a> Job<'a> {
         let mut url = match web::address(raw, opt) {
             Ok(url) => url,
             Err(text) => {
-                opt.note(format_args!("{}: {}.\n", text.0, text.1));
+                opt.note(text!("%s: %s.\n", text.0, text.1));
                 self.note(1);
                 return Ok(());
             }
@@ -518,7 +517,7 @@ impl<'a> Job<'a> {
                     found = !got.html;
                 }
                 Err(error) if verdict(&error).is_none() => {
-                    opt.note(format_args!("wget: {}\n", bu_diag::file_error(&error)));
+                    opt.note(text!("wget: %s\n", why(&error)));
                 }
                 Err(_) => {}
             }
@@ -544,7 +543,7 @@ impl<'a> Job<'a> {
             opt.say(tr!("Removing %s since it should be rejected.\n", name));
         }
         if let Err(error) = target.remove() {
-            opt.note(format_args!("unlink: {}\n", bu_diag::file_error(&error)));
+            opt.note(text!("unlink: %s\n", bu_diag::reason(&error)));
         }
         if !rules && opt.walks() {
             opt.say(format_args!("\n"));
@@ -589,7 +588,7 @@ impl<'a> Job<'a> {
             std::fs::read(name)
         };
         let text = text.unwrap_or_else(|error| {
-            opt.note(format_args!("{place}: {}\n", bu_diag::file_error(&error)));
+            opt.note(text!("%s: %s\n", place, bu_diag::reason(&error)));
             Vec::new()
         });
         let mut found: Vec<Url> = Vec::new();
@@ -661,7 +660,7 @@ impl<'a> Job<'a> {
         let url = match web::address(name, self.opt) {
             Ok(url) => url,
             Err(text) => {
-                self.opt.note(format_args!("{}: {}.\n", text.0, text.1));
+                self.opt.note(text!("%s: %s.\n", text.0, text.1));
                 self.note(1);
                 return None;
             }
@@ -682,7 +681,7 @@ impl<'a> Job<'a> {
         let begun = Instant::now();
         if let Some(name) = opt.output.as_ref().filter(|name| *name != "-") {
             if opt.no_clobber && Path::new(name).exists() {
-                let name = bu_quote::locale(name);
+                let name = bu_quote::marked(name);
                 opt.say(tr!("File %s already there; not retrieving.\n", name));
                 self.status = 1;
                 return Ok(());
@@ -705,7 +704,7 @@ impl<'a> Job<'a> {
                 Err(e) => {
                     let name = name.to_string_lossy();
                     // The original says so with -q too.
-                    opt.always(format_args!("{name}: {}\n", bu_diag::file_error(&e)));
+                    opt.always(text!("%s: %s\n", name, bu_diag::reason(&e)));
                     self.status = 1;
                     return Ok(());
                 }
@@ -720,10 +719,7 @@ impl<'a> Job<'a> {
                 None => std::fs::metadata(name).map_or(true, |about| about.is_file()),
             };
             if !regular {
-                bu_sys::eprintln!(
-                    "{}",
-                    tr!("-k or -r can be used together with -O only if outputting to a regular file.")
-                );
+                tr!("-k or -r can be used together with -O only if outputting to a regular file.").tell_line();
                 self.status = 1;
                 return Ok(());
             }
@@ -731,7 +727,7 @@ impl<'a> Job<'a> {
         if let Some(name) = &opt.load_cookies {
             match std::fs::read(name) {
                 Ok(text) => opt.cookies.jar().load(&text, now()),
-                Err(e) => opt.note(tr!("Cannot open cookies file %s: %s\n", bu_quote::locale(name), bu_diag::file_error(&e))),
+                Err(e) => opt.note(tr!("Cannot open cookies file %s: %s\n", bu_quote::marked(name), bu_diag::reason(&e))),
             }
         }
         spider::begin_log(opt);
@@ -762,7 +758,7 @@ impl<'a> Job<'a> {
             text.extend(opt.cookies.jar().lines(opt.keep_session, now()));
             // The files that came count, so this is a message alone.
             let _ = std::fs::write(name, text).inspect_err(|e| {
-                let (name, why) = (bu_quote::locale(name), bu_diag::file_error(e));
+                let (name, why) = (bu_quote::marked(name), bu_diag::reason(e));
                 opt.note(match e.kind() {
                     io::ErrorKind::StorageFull => tr!("Error closing %s: %s\n", name, why),
                     _ => tr!("Cannot open cookies file %s: %s\n", name, why),
@@ -789,7 +785,7 @@ impl<'a> Job<'a> {
                 let list = self.broken.iter().map(|(url, ())| log::plain(url));
                 let list = list.collect::<Vec<_>>().join("\n");
                 let head = trn!(count, "Found %d broken link.\n\n", "Found %d broken links.\n\n", count);
-                opt.note(format_args!("{head}{list}\n\n"));
+                opt.note(head + list + "\n\n");
             }
         }
     }
@@ -894,10 +890,16 @@ fn leave(opt: &Options) -> Result<bool> {
     };
     let mut text = tr!("Continuing in background, pid %d.\n", pid);
     if let Some(name) = opt.chosen() {
-        text += &tr!("Output will be written to %s.\n", bu_quote::locale(name));
+        text += &tr!("Output will be written to %s.\n", bu_quote::marked(name));
     }
     io::stdout().lock().write_all(text.as_bytes())?;
     Ok(true)
+}
+
+/// Why a transfer failed. A refused login comes from a crate that says so in English.
+fn why(error: &io::Error) -> Message {
+    let refused = auth::is_denied(error).then(|| bu_messages::known(&error.to_string()));
+    refused.flatten().unwrap_or_else(|| bu_diag::reason(error))
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -908,16 +910,16 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(options::Stop(text, 0)) => {
             bu_sys::restore_sigpipe();
             let mut out = io::stdout().lock();
-            let done = out.write_all(&bu_sys::carried(text.as_bytes())).and_then(|()| out.flush());
+            let done = out.write_all(&text).and_then(|()| out.flush());
             return ExitCode::from(if done.is_ok() { 0 } else { 3 });
         }
         Err(options::Stop(text, code)) => {
-            bu_sys::eprint!("{text}");
+            text.tell();
             return ExitCode::from(code);
         }
     };
     if let Some(message) = opt.conflict() {
-        bu_sys::eprint!("{message}");
+        message.tell();
         return ExitCode::FAILURE;
     }
     if opt.ask_password {
@@ -930,7 +932,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     }
     if let Err(e) = opt.open_log() {
-        bu_sys::eprintln!("wget: {e}");
+        text!("wget: %s", e).tell_line();
         return ExitCode::FAILURE;
     }
     if opt.background {
@@ -938,13 +940,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Ok(false) => {}
             Ok(true) => return ExitCode::SUCCESS,
             Err(e) => {
-                bu_sys::eprintln!("wget: {}", bu_diag::file_error(&e));
+                text!("wget: %s", e).tell_line();
                 return ExitCode::FAILURE;
             }
         }
     }
     if let Err(e) = opt.log.outlive_the_terminal() {
-        bu_sys::eprintln!("wget: {}", bu_diag::file_error(&e));
+        text!("wget: %s", e).tell_line();
         return ExitCode::FAILURE;
     }
     opt.settle();

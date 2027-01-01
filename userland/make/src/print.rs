@@ -5,14 +5,14 @@ use crate::{
     vars::{Origin, Own, Var},
     Make,
 };
-use bu_messages::{tr, tr_bytes};
+use bu_messages::{tr, Message};
 use bu_time::{Timestamp, Zone};
-use std::borrow::Cow;
+
 
 /// The second and nanosecond that a dry run gives to files, as GNU make shows them.
 const NEWEST: (i64, u32) = ((1 << 34) - 1, 107_374_182);
 
-fn origin_text(var: &Var) -> Cow<'static, str> {
+fn origin_text(var: &Var) -> Message {
     match var.origin {
         Origin::Default => tr!("default"),
         Origin::Environment => tr!("environment"),
@@ -24,8 +24,8 @@ fn origin_text(var: &Var) -> Cow<'static, str> {
     }
 }
 
-fn place_text(file: &[u8], line: u32) -> Vec<u8> {
-    tr_bytes!(" (from '%s', line %lu)", file, line.to_string())
+fn place_text(file: &[u8], line: u32) -> Message {
+    tr!(" (from '%s', line %lu)", file, line.to_string())
 }
 
 fn add(out: &mut Vec<u8>, parts: &[&[u8]]) {
@@ -57,10 +57,10 @@ fn variable(out: &mut Vec<u8>, before: &[u8], name: &[u8], var: &Var) {
 
 fn recipe_text(out: &mut Vec<u8>, recipe: &Recipe) {
     let from = match &recipe.file {
-        Some(file) => tr_bytes!(" (from '%s', line %lu):", file, recipe.first_line().to_string()),
-        None => tr_bytes!(" (built-in):"),
+        Some(file) => tr!(" (from '%s', line %lu):", file, recipe.first_line().to_string()),
+        None => tr!(" (built-in):"),
     };
-    add(out, &[&tr_bytes!("#  recipe to execute"), &from]);
+    add(out, &[&tr!("#  recipe to execute"), &from]);
     for line in &recipe.lines {
         add(out, &[b"\t", &line.text]);
     }
@@ -75,27 +75,27 @@ impl Make {
         for line in self.version_text().split(|&byte| byte == b'\n').filter(|line| !line.is_empty()) {
             add(&mut out, &[b"# ", line]);
         }
-        add(&mut out, &[&tr_bytes!("\n# Make data base, printed on %s", date)]);
+        add(&mut out, &[&tr!("\n# Make data base, printed on %s", date)]);
         self.print_variables(&mut out);
         self.print_directories(&mut out);
         self.print_rules(&mut out);
         self.print_files(&mut out, &zone);
         self.print_paths(&mut out);
-        add(&mut out, &[&tr_bytes!("\n# Finished Make data base on %s", date)]);
+        add(&mut out, &[&tr!("\n# Finished Make data base on %s", date)]);
         out.push(b'\n');
         self.out.write(&out);
     }
 
     fn print_variables(&self, out: &mut Vec<u8>) {
-        add(out, &[&tr_bytes!("\n# Variables\n")]);
+        add(out, &[&tr!("\n# Variables\n")]);
         let mut vars: Vec<(&Str, &Var)> = self.vars.iter().collect();
         vars.sort_unstable_by_key(|(name, _)| *name);
         for (name, var) in vars {
             variable(out, b"", name, var);
         }
-        add(out, &[&tr_bytes!("\n# Pattern-specific Variable Values")]);
+        add(out, &[&tr!("\n# Pattern-specific Variable Values")]);
         if self.pattern_vars.is_empty() {
-            add(out, &[&tr_bytes!("\n# No pattern-specific variable values.")]);
+            add(out, &[&tr!("\n# No pattern-specific variable values.")]);
             return;
         }
         for (pattern, own) in &self.pattern_vars {
@@ -106,21 +106,21 @@ impl Make {
                 variable(out, b"# ", name, var);
             }
         }
-        add(out, &[&tr_bytes!("\n# %u pattern-specific variable values", self.pattern_vars.len().to_string())]);
+        add(out, &[&tr!("\n# %u pattern-specific variable values", self.pattern_vars.len().to_string())]);
     }
 
     fn print_directories(&self, out: &mut Vec<u8>) {
         let (files, directories) = self.tree.counts();
-        add(out, &[&tr_bytes!("\n# Directories\n"), b"\n"]);
+        add(out, &[&tr!("\n# Directories\n"), b"\n"]);
         let directories = directories.to_string();
         add(out, &[&match files {
-            0 => tr_bytes!("# No files, no impossibilities in %lu directories.", directories),
-            _ => tr_bytes!("# %u files, no impossibilities in %lu directories.", files.to_string(), directories),
+            0 => tr!("# No files, no impossibilities in %lu directories.", directories),
+            _ => tr!("# %u files, no impossibilities in %lu directories.", files.to_string(), directories),
         }]);
     }
 
     fn print_rules(&self, out: &mut Vec<u8>) {
-        add(out, &[&tr_bytes!("\n# Implicit Rules")]);
+        add(out, &[&tr!("\n# Implicit Rules")]);
         let mut terminal = 0;
         let mut count = 0;
         for (at, rule) in self.rules.iter().enumerate().filter(|(_, rule)| !rule.targets.is_empty()) {
@@ -132,18 +132,18 @@ impl Make {
             }
         }
         if count == 0 {
-            add(out, &[&tr_bytes!("\n# No implicit rules.")]);
+            add(out, &[&tr!("\n# No implicit rules.")]);
         } else {
             let share = terminal as f64 / f64::from(count) * 100.0;
             let (count, terminal, share) = (count.to_string(), terminal.to_string(), format!("{share:.1}"));
-            add(out, &[&tr_bytes!("\n# %u implicit rules, %u (%.1f%%) terminal.", count, terminal, share)]);
+            add(out, &[&tr!("\n# %u implicit rules, %u (%.1f%%) terminal.", count, terminal, share)]);
         }
     }
 
     fn print_files(&self, out: &mut Vec<u8>, zone: &Zone) {
         // A script that reads this by paragraphs finds the files only where GNU make has them.
-        let heading = tr_bytes!("\n# Files");
-        add(out, &[if self.rules.is_empty() { &heading[..] } else { heading.strip_prefix(b"\n").unwrap_or(&heading) }]);
+        let heading = tr!("\n# Files");
+        add(out, &[if self.rules.is_empty() { &heading[..] } else { heading[..].strip_prefix(b"\n").unwrap_or(&heading) }]);
         for (id, file) in self.files.iter().enumerate().filter(|(_, file)| !file.is_double) {
             if file.double.is_empty() {
                 self.print_file(out, id, id, zone);
@@ -158,11 +158,11 @@ impl Make {
                     continue;
                 }
                 add(out, &[b"\n", &name, b":"]);
-                add(out, &[&tr_bytes!("#  Builtin rule")]);
-                add(out, &[&tr_bytes!("#  Implicit rule search has not been done.")]);
-                add(out, &[&tr_bytes!("#  Modification time never checked.")]);
-                add(out, &[&tr_bytes!("#  File has not been updated.")]);
-                add(out, &[&tr_bytes!("#  recipe to execute"), &tr_bytes!(" (built-in):")]);
+                add(out, &[&tr!("#  Builtin rule")]);
+                add(out, &[&tr!("#  Implicit rule search has not been done.")]);
+                add(out, &[&tr!("#  Modification time never checked.")]);
+                add(out, &[&tr!("#  File has not been updated.")]);
+                add(out, &[&tr!("#  recipe to execute"), &tr!(" (built-in):")]);
                 add(out, &[b"\t", recipe.as_bytes()]);
             }
         }
@@ -177,7 +177,7 @@ impl Make {
             variable(out, &[&file.name[..], b": "].concat(), name, var);
         }
         if !flags.target {
-            add(out, &[&tr_bytes!("# Not a target:")]);
+            add(out, &[&tr!("# Not a target:")]);
         }
         out.extend_from_slice(&file.name);
         out.extend_from_slice(if file.is_double { b"::" } else { b":" });
@@ -213,23 +213,22 @@ impl Make {
             }
         };
         let done = file.state == State::Done;
-        says(flags.phony, &tr_bytes!("#  Phony target (prerequisite of .PHONY)."));
-        says(flags.precious, &tr_bytes!("#  Precious file (prerequisite of .PRECIOUS)."));
-        says(flags.goal, &tr_bytes!("#  Command line target."));
-        says(flags.searched, &tr_bytes!("#  Implicit rule search has been done."));
-        says(!flags.searched, &tr_bytes!("#  Implicit rule search has not been done."));
+        says(flags.phony, &tr!("#  Phony target (prerequisite of .PHONY)."));
+        says(flags.precious, &tr!("#  Precious file (prerequisite of .PRECIOUS)."));
+        says(flags.goal, &tr!("#  Command line target."));
+        says(flags.searched, &tr!("#  Implicit rule search has been done."));
+        says(!flags.searched, &tr!("#  Implicit rule search has not been done."));
         if let Some(stem) = file.stem.as_deref().or((flags.started && file.recipe.is_some()).then_some(b"")) {
-            says(true, &tr_bytes!("#  Implicit/static pattern stem: '%s'", stem));
+            says(true, &tr!("#  Implicit/static pattern stem: '%s'", stem));
         }
-        says(flags.intermediate, &tr_bytes!("#  File is an intermediate prerequisite."));
+        says(flags.intermediate, &tr!("#  File is an intermediate prerequisite."));
         // What was found without a rule cannot go away either.
         let there = done && file.status == Status::Good && !flags.phony && flags.mentioned && !flags.target && flags.searched;
-        says(flags.secondary || there, &tr_bytes!("#  File is secondary (prerequisite of .SECONDARY)."));
+        says(flags.secondary || there, &tr!("#  File is secondary (prerequisite of .SECONDARY)."));
         if !file.peers.is_empty() {
-            let mut text = tr_bytes!("#  Also makes:");
+            let mut text = tr!("#  Also makes:");
             for &peer in &file.peers {
-                text.push(b' ');
-                text.extend_from_slice(&self.files[peer].name);
+                text = text + " " + &self.files[peer].name;
             }
             says(true, &text);
         }
@@ -241,28 +240,28 @@ impl Make {
             }),
         };
         match file.stamp {
-            _ if flags.assumed_old => says(true, &tr_bytes!("#  File is very old.")),
-            Stamp::Unknown if !flags.phony => says(true, &tr_bytes!("#  Modification time never checked.")),
-            Stamp::Old => says(true, &tr_bytes!("#  File is very old.")),
+            _ if flags.assumed_old => says(true, &tr!("#  File is very old.")),
+            Stamp::Unknown if !flags.phony => says(true, &tr!("#  Modification time never checked.")),
+            Stamp::Old => says(true, &tr!("#  File is very old.")),
             _ => match changed.filter(|_| !flags.phony) {
                 Some((seconds, part)) => {
                     let stamp = Timestamp::new(seconds, part);
                     let form = if part == 0 { "%Y-%m-%d %H:%M:%S" } else { "%Y-%m-%d %H:%M:%S.%N" };
                     let text = stamp.ok().and_then(|time| zone.format(time, form).ok()).unwrap_or_default();
-                    says(true, &tr_bytes!("#  Last modified %s", text));
+                    says(true, &tr!("#  Last modified %s", text));
                 }
-                None => says(true, &tr_bytes!("#  File does not exist.")),
+                None => says(true, &tr!("#  File does not exist.")),
             },
         }
-        says(done, &tr_bytes!("#  File has been updated."));
-        says(!done, &tr_bytes!("#  File has not been updated."));
+        says(done, &tr!("#  File has been updated."));
+        says(!done, &tr!("#  File has not been updated."));
         if done {
             says(
                 true,
                 &match file.status {
-                    Status::Good => tr_bytes!("#  Successfully updated."),
-                    Status::Question => tr_bytes!("#  Needs to be updated (-q is set)."),
-                    Status::Failed => tr_bytes!("#  Failed to be updated."),
+                    Status::Good => tr!("#  Successfully updated."),
+                    Status::Question => tr!("#  Needs to be updated (-q is set)."),
+                    Status::Failed => tr!("#  Failed to be updated."),
                 },
             );
         }
@@ -279,19 +278,19 @@ impl Make {
     }
 
     fn print_paths(&self, out: &mut Vec<u8>) {
-        add(out, &[&tr_bytes!("\n# VPATH Search Paths\n")]);
+        add(out, &[&tr!("\n# VPATH Search Paths\n")]);
         for (pattern, _, directories) in &self.vpaths {
             add(out, &[b"vpath ", pattern, b" ", &directories.join(&b':')]);
         }
         if self.vpaths.is_empty() {
-            add(out, &[&tr_bytes!("# No 'vpath' search paths.")]);
+            add(out, &[&tr!("# No 'vpath' search paths.")]);
         } else {
-            add(out, &[&tr_bytes!("\n# %u 'vpath' search paths.", self.vpaths.len().to_string())]);
+            add(out, &[&tr!("\n# %u 'vpath' search paths.", self.vpaths.len().to_string())]);
         }
         if self.general_path.is_empty() {
-            add(out, &[&tr_bytes!("\n# No general ('VPATH' variable) search path.")]);
+            add(out, &[&tr!("\n# No general ('VPATH' variable) search path.")]);
         } else {
-            add(out, &[&tr_bytes!("\n# General ('VPATH' variable) search path:\n# "), &self.general_path.join(&b':')]);
+            add(out, &[&tr!("\n# General ('VPATH' variable) search path:\n# "), &self.general_path.join(&b':')]);
         }
     }
 }

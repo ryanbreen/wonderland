@@ -260,8 +260,8 @@ pub(super) fn begin_log(opt: &Options) {
 /// Say that the file of --rejected-log cannot be written. The files are worth more than it.
 fn unlogged(opt: &Options, error: &io::Error) {
     let name = opt.rejected_log.as_deref().unwrap_or_default();
-    let (name, why) = (Path::new(name).display(), bu_diag::file_error(error));
-    opt.note(format_args!("{name}: {why}\n"));
+    let (name, why) = (Path::new(name).display(), bu_diag::reason(error));
+    opt.note(text!("%s: %s\n", name, why));
 }
 /// Add a line for a link that is not followed.
 fn reject(opt: &Options, reason: &str, url: &Url, link: &[u8], page: &Url) -> Result<()> {

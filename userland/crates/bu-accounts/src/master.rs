@@ -15,6 +15,7 @@
 //! login, also one with a key, where `!` in shadow(5) stops only the password. An
 //! edit sees it as `!`, and a login as an account that has expired.
 use crate::{parse, Result};
+use bu_messages::{reason, text, Message};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::os::fd::AsFd;
@@ -158,9 +159,9 @@ pub(crate) fn login_view(master: &[u8], now: u64, warning: &dyn Fn(&[u8]) -> Opt
 fn number(field: &[u8]) -> Option<u32> {
     parse::id(field)
 }
-fn no_place(what: &str, name: &[u8]) -> String {
+fn no_place(what: &str, name: &[u8]) -> Message {
     let name = String::from_utf8_lossy(name);
-    format!("{NAME} has no place for {what}, and '{name}' stays as it was")
+    text!("%s has no place for %s, and '%s' stays as it was", NAME, what, name)
 }
 
 /// The old name of an account, and its new one.
@@ -379,7 +380,7 @@ pub(crate) fn install(root: &Path, staged: &Path) -> Result<()> {
 /// Remove that folder, if a writer that was lost left it.
 pub(crate) fn clear(build: &Path) -> Result<()> {
     match fs::remove_dir_all(build) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(bu_sys::errno::reason(&e)),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(reason(&e)),
         _ => Ok(()),
     }
 }
@@ -401,13 +402,13 @@ fn make(build: &Path, staged: &Path) -> Result<()> {
     // A key that ends this program must not end that one halfway.
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let done = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output();
-    let done = done.map_err(|e| format!("/usr/sbin/pwd_mkdb: {}", bu_sys::errno::reason(&e)))?;
+    let done = done.map_err(|e| text!("/usr/sbin/pwd_mkdb: %s", e))?;
     if done.status.success() {
         return Ok(());
     }
     // A message can name a line by its number, and has none of its text.
     let why = String::from_utf8_lossy(&done.stderr);
-    Err(format!("the accounts were not installed: {}", why.trim_end().replace('\n', "; ")))
+    Err(text!("the accounts were not installed: %s", why.trim_end().replace('\n', "; ")))
 }
 
 /// The locks of the system's own programs, flock(2) of master.passwd and group. They are
@@ -446,7 +447,7 @@ pub(crate) fn unlock() {
     }
 }
 fn lock_file(path: &Path) -> Result<File> {
-    let failed = |e: std::io::Error| format!("{}: {}", path.display(), bu_sys::errno::reason(&e));
+    let failed = |e: std::io::Error| text!("%s: %s", path.display(), e);
     let mut waited = Duration::ZERO;
     loop {
         let file = OpenOptions::new().read(true).open(path).map_err(failed)?;
@@ -458,7 +459,7 @@ fn lock_file(path: &Path) -> Result<File> {
             Err(e) => return Err(failed(e)),
         }
         if waited >= PATIENCE {
-            return Err(format!("another program is changing {}, try again later", path.display()));
+            return Err(text!("another program is changing %s, try again later", path.display()));
         }
         let pause = Duration::from_millis(100);
         std::thread::sleep(pause);
@@ -554,7 +555,8 @@ cid:$6$salt$cid:1003:1003:dialer:1728100000:1:Cid:/home/cid:/bin/sh\n";
             let fields = row.split(':').count();
             let row = if fields < 9 { row + ":" } else { row };
             let row: Vec<_> = row.split(':').take(9).collect();
-            assert!(with("ann", &row.join(":")).unwrap_err().contains("has no place for"), "{refused}");
+            let why = with("ann", &row.join(":")).unwrap_err();
+            assert!(why.text().unwrap().contains("has no place for"), "{refused}");
         }
     }
     #[test]

@@ -186,7 +186,7 @@ impl Options {
             // The original has no word for a directory that is missing either.
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
-                let (name, reason) = (bu_quote::locale(name), bu_diag::file_error(&e));
+                let (name, reason) = (bu_quote::marked(name), bu_diag::reason(&e));
                 self.note(tr!("Cannot write to %s (%s).\n", name, reason));
             }
             Ok(()) => {}

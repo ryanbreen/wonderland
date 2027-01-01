@@ -172,7 +172,7 @@ struct State {
 /// Read the index of an earlier archive.
 fn load(opt: &Options, name: &OsStr) -> Option<Known> {
     let Ok(text) = std::fs::read(name) else {
-        let name = bu_quote::locale(name);
+        let name = bu_quote::marked(name);
         opt.note(tr!("Could not read CDX file %s for deduplication.\n", name));
         return None;
     };
@@ -185,7 +185,7 @@ fn load(opt: &Options, name: &OsStr) -> Option<Known> {
         columns.iter().position(|own| *own == letter)
     };
     let mut missing = false;
-    let mut column = |letter: &str, lacks: Cow<'static, str>| {
+    let mut column = |letter: &str, lacks: Message| {
         let found = column(letter.as_bytes());
         if found.is_none() {
             missing = true;
@@ -226,7 +226,7 @@ pub(super) fn begin(opt: &mut Options) -> std::result::Result<(), ()> {
     }
     if !opt.warc.no_log {
         opt.log.copy = Some(scratch(opt).map_err(|error| {
-            let reason = bu_diag::file_error(&error);
+            let reason = bu_diag::reason(&error);
             opt.note(tr!("Could not open temporary WARC file: %s.\n", reason));
         })?);
     }
@@ -284,7 +284,7 @@ impl State {
             path.push(format!("-{:05}", self.ids.len()));
         }
         path.push(if opt.warc.plain { ".warc" } else { ".warc.gz" });
-        let shown = bu_quote::locale(&path);
+        let shown = bu_quote::marked(&path);
         opt.say(tr!("Opening WARC file %s.\n\n", shown));
         self.file = Some(File::create(&path).inspect_err(|_| {
             opt.note(tr!("Error opening WARC file %s.\n", shown));
@@ -592,8 +592,8 @@ impl Archive {
         self.keep(result);
         let state = self.0.borrow();
         if let Some(error) = &state.failed {
-            let name = bu_quote::locale(&state.path);
-            let reason = bu_diag::file_error(error);
+            let name = bu_quote::marked(&state.path);
+            let reason = bu_diag::reason(error);
             opt.note(tr!("Cannot write to %s (%s).\n", name, reason));
         }
         state.failed.is_none()
