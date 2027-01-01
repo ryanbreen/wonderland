@@ -3189,13 +3189,22 @@ LIMITS                                                             *vi-limits*
   above then. What can be a command of a shell keeps its tab: curl http://x,
   X=1, X+=1, several targets before a colon, and an else or endif without an
   ifeq above. Ctrl-D takes the tab away. = leaves each line of YAML and Python
-  in the block that it is in, and the texts after << in a shell script as they
-  are, where Vim can change what the file says. An entry at the top level of a
-  YAML file that would say something else with new indents, or that vi cannot
-  read for certain, keeps those that it has. In Java, a line that starts with
-  throws, extends, or implements can too. A type that is not named under
-  indentexpr, and is not like C, keeps the indent of the line above, also
-  where Vim has rules for it.
+  in the block that it is in, where Vim can change what the file says. An
+  entry at the top level of a YAML file that would say something else with new
+  indents, or that vi cannot read for certain, keeps those that it has. In
+  Java, a line that starts with throws, extends, or implements can too. A type
+  that is not named under indentexpr, and is not like C, keeps the indent of
+  the line above, also where Vim has rules for it.
+
+- In all languages with rules of indentexpr, and in C++, Java, C#, Lisp, and
+  TOML, a line that starts within a string, a text that ends with a word, as
+  after << or python3 <<, or a comment in brackets such as #[==[ keeps its
+  blanks, and so does the line that ends it where blanks in front count. Vim
+  moves most of them, which changes what the text says. The code of a function
+  between two $$ in SQL is such a text too, and a comment of /* */ goes along
+  with its first line. In C, a string that goes on after a \ at the end of its
+  line moves as in Vim. A text of which no end is found can be taken for code.
+  A line of more than 10,000 bytes keeps its indent too.
 
                                                                       *:sball*
 - Ctrl-W T, q:, and :sball run fewer or other events than in Vim.

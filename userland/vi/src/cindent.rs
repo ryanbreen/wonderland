@@ -5,7 +5,10 @@
 //! The lines above are read from the start of the outermost block that is open, or from the
 //! start of the text, and never changed. What they leave open says where the next line goes:
 //! a comment, parentheses, and in each block the statement that has not ended.
-use bu_lines::Columns;
+use crate::texts::PARTS;
+use bu_lines::{interrupted, Columns};
+use std::collections::HashSet;
+use std::ops::{Deref, DerefMut, Range};
 
 /// The most lines above that are read.
 const FARTHEST: usize = 10_000;
@@ -17,9 +20,9 @@ pub(crate) struct Rules {
     /// What cinoptions sets, by its letters.
     lengths: [Option<isize>; 128],
     /// The words after which one statement is indented.
-    pub(crate) words: Vec<Vec<u8>>,
+    pub(crate) words: HashSet<Vec<u8>>,
     /// The words that start a part of a class.
-    pub(crate) scopes: Vec<Vec<u8>>,
+    pub(crate) scopes: HashSet<Vec<u8>>,
 }
 
 impl Rules {
@@ -28,8 +31,8 @@ impl Rules {
             columns,
             shift: shift as isize,
             lengths: [None; 128],
-            words: Vec::new(),
-            scopes: Vec::new(),
+            words: HashSet::new(),
+            scopes: HashSet::new(),
         }
     }
 
@@ -69,7 +72,7 @@ impl Rules {
         let end = colon(text, name.len()).filter(|_| !name.is_empty())?;
         Some(match () {
             () if name == b"default" => Label::Case(end),
-            () if self.scopes.iter().any(|scope| scope == name) => Label::Scope(end),
+            () if self.scopes.contains(name) => Label::Scope(end),
             () => Label::Name(end),
         })
     }
@@ -196,6 +199,62 @@ enum Frame {
     Block(Block),
 }
 
+#[derive(Clone, Copy)]
+enum Kind {
+    Paren,
+    Bracket,
+    Braces,
+    /// A block that is not in braces.
+    Lines,
+}
+
+/// What is open, one in the other, and where those of each kind are, so that no look for the
+/// last one goes through the others.
+#[derive(Default)]
+struct Frames {
+    all: Vec<Frame>,
+    places: [Vec<usize>; 4],
+}
+
+impl Frames {
+    fn push(&mut self, frame: Frame) {
+        let kind = match &frame {
+            Frame::Paren(_) => Kind::Paren,
+            Frame::Bracket(..) => Kind::Bracket,
+            Frame::Block(block) if block.outside => Kind::Lines,
+            Frame::Block(_) => Kind::Braces,
+        };
+        self.places[kind as usize].push(self.all.len());
+        self.all.push(frame);
+    }
+    fn truncate(&mut self, len: usize) {
+        self.all.truncate(len);
+        for places in &mut self.places {
+            while places.last().is_some_and(|&at| at >= len) {
+                places.pop();
+            }
+        }
+    }
+    fn last_of(&self, kind: Kind) -> Option<usize> {
+        self.places[kind as usize].last().copied()
+    }
+    fn last_block(&self) -> Option<usize> {
+        self.last_of(Kind::Braces).max(self.last_of(Kind::Lines))
+    }
+}
+
+impl Deref for Frames {
+    type Target = [Frame];
+    fn deref(&self) -> &[Frame] {
+        &self.all
+    }
+}
+impl DerefMut for Frames {
+    fn deref_mut(&mut self) -> &mut [Frame] {
+        &mut self.all
+    }
+}
+
 /// What is known of the lines outside of all blocks.
 #[derive(Clone, Copy, Default)]
 struct Outside {
@@ -221,7 +280,7 @@ struct Comment {
 pub(crate) struct Reader {
     rules: Rules,
     row: usize,
-    frames: Vec<Frame>,
+    frames: Frames,
     outside: Outside,
     /// The last character that is not blank and not in a comment.
     before: u8,
@@ -229,7 +288,7 @@ pub(crate) struct Reader {
     /// The indent of a comment with // on the last line.
     remark: Option<isize>,
     /// The blocks that the definition of a macro has interrupted, and whether it has them.
-    aside: Option<(Vec<Frame>, Outside)>,
+    aside: Option<(Frames, Outside)>,
     /// The line has ended in a string that goes on in the next one.
     string: bool,
     /// What the next line lines up with: the text after the = of one with a backslash at
@@ -293,8 +352,12 @@ fn quoted(text: &[u8]) -> Option<usize> {
 
 /// Where a line's text ends: before its blanks and its last comments.
 fn code(text: &[u8]) -> &[u8] {
-    let (mut at, mut end) = (0, 0);
+    let (mut at, mut end, mut parts) = (0, 0, 0);
     while at < text.len() {
+        parts += 1;
+        if parts % PARTS == 0 && interrupted() {
+            break;
+        }
         if text[at..].starts_with(b"//") {
             break;
         }
@@ -330,8 +393,11 @@ fn colon(text: &[u8], from: usize) -> Option<usize> {
 
 /// Whether a line is the head of a function: a name with parentheses at the end. The lines
 /// after it can have the rest of them.
-fn is_function<'a>(text: &[u8], mut more: impl Iterator<Item = &'a [u8]>) -> bool {
-    let text = code(text);
+fn is_function<'a>(text: &[u8], more: impl Iterator<Item = &'a [u8]>) -> bool {
+    is_head(code(text), more)
+}
+/// The same for the code of a line.
+fn is_head<'a>(text: &[u8], mut more: impl Iterator<Item = &'a [u8]>) -> bool {
     let open = text.iter().position(|&b| b == b'(');
     let Some(open) = open.filter(|_| !text.starts_with(b"#")) else {
         return false;
@@ -448,13 +514,15 @@ fn is_annotation(line: &[u8]) -> bool {
 
 impl Reader {
     pub(crate) fn new(rules: Rules) -> Self {
+        let mut frames = Frames::default();
+        frames.push(Frame::Block(Block {
+            outside: true,
+            ..Block::default()
+        }));
         Self {
             rules,
             row: 0,
-            frames: vec![Frame::Block(Block {
-                outside: true,
-                ..Block::default()
-            })],
+            frames,
             outside: Outside::default(),
             before: 0,
             comment: None,
@@ -473,11 +541,11 @@ impl Reader {
     }
 
     fn block(&mut self) -> Option<&mut Block> {
-        let mut all = self.frames.iter_mut().rev();
-        all.find_map(|frame| match frame {
+        let at = self.frames.last_block()?;
+        match &mut self.frames[at] {
             Frame::Block(block) => Some(block),
             _ => None,
-        })
+        }
     }
 
     /// Read the next line, with the indent that it has.
@@ -551,7 +619,8 @@ impl Reader {
                     rest = &rest[end.map_or(0, |end| end + 1)..];
                 }
                 let rest = rest.trim_ascii_start().len();
-                self.read_code(line, line.len() - rest, 0, 0);
+                let from = line.len() - rest;
+                self.read_code(line, from..from + code(&line[from..]).len(), 0, 0);
             }
             return;
         }
@@ -563,13 +632,14 @@ impl Reader {
             (block.heads, block.simple) = (Vec::new(), None);
             block.closed = false;
         }
-        let function = outside && !self.outside.goes_on && is_function(text, more);
-        self.read_code(text, 0, indent, self.rules.width(&line[..at]));
-        if outside && !code(text).is_empty() {
-            self.leave_line(code(text), indent, function, ends(whole));
+        let code = code(text);
+        let function = outside && !self.outside.goes_on && is_head(code, more);
+        self.read_code(text, 0..code.len(), indent, self.rules.width(&line[..at]));
+        if outside && !code.is_empty() {
+            self.leave_line(code, indent, function, ends(whole));
         } else if is_outside(&self.frames) && !outside {
             // The line has ended a block.
-            let ends = code(text).ends_with(b"}") && !text.starts_with(b"}");
+            let ends = code.ends_with(b"}") && !text.starts_with(b"}");
             self.outside = Outside {
                 next: if ends { indent } else { 0 },
                 ..Outside::default()
@@ -606,7 +676,7 @@ impl Reader {
             () if ends => self.value.unwrap_or(indent + 2 * more),
             () if function => self.rules.get(b'p', self.rules.shift),
             () if text.ends_with(b",") && !was.goes_on && !starts_class => {
-                indent + self.rules.names(code(text))
+                indent + self.rules.names(text)
             }
             () if goes_on && !was.goes_on => indent + more,
             () if text.ends_with(b";") && was.goes_on => 0,
@@ -615,13 +685,14 @@ impl Reader {
         self.outside.goes_on = goes_on || ends;
     }
 
-    /// Read the code of a line whose text is at a column, from a place in it.
-    fn read_code(&mut self, text: &[u8], from: usize, indent: isize, first: isize) {
+    /// Read a line whose text is at a column, where the code is at a place in it.
+    fn read_code(&mut self, text: &[u8], place: Range<usize>, indent: isize, first: isize) {
+        let (from, end) = (place.start, place.end);
         let shift = self.rules.shift;
-        let inside = self.frames.iter().any(|f| matches!(f, Frame::Paren(_)));
+        let paren = self.frames.last_of(Kind::Paren);
+        let inside = paren.is_some();
         if !text.starts_with(b"//") && !text.starts_with(b"/*") {
-            let mut all = self.frames.iter_mut().rev();
-            if let Some(Frame::Paren(paren)) = all.find(|f| matches!(f, Frame::Paren(_))) {
+            if let Some(Frame::Paren(paren)) = paren.map(|at| &mut self.frames[at]) {
                 paren.last = Some(indent);
             }
         }
@@ -654,16 +725,23 @@ impl Reader {
             }
         }
         // Where the text of the line starts: after a label it is that after the label.
-        let class = matches!(word(text), b"class" | b"struct");
+        let head = word(text);
+        let class = matches!(head, b"class" | b"struct");
         let mut start = indent;
         let mut after_label = None;
         let mut at = from;
         let mut condition_first = false;
         let mut count = 0;
-        let end = from + code(&text[from..]).len();
         // How far the columns of the line are known.
         let (mut seen, mut width) = (0, 0);
+        // Where the next label of a case ends, if one does, as far as it was looked for.
+        let mut case = None;
+        let mut parts = 0;
         while at < text.len() {
+            parts += 1;
+            if parts % PARTS == 0 && interrupted() {
+                return;
+            }
             let rest = &text[at..];
             if blank(&rest[0]) {
                 at += 1;
@@ -714,10 +792,20 @@ impl Reader {
             let step = quoted(rest).unwrap_or(name.len()).max(1);
             if let Some(Frame::Block(block)) = self.frames.last_mut() {
                 block.settle(name);
-                let label = self
-                    .rules
-                    .label(rest)
-                    .filter(|label| block.takes(label, at == 0));
+                let label = match case {
+                    Some(None) if name == b"case" => None,
+                    Some(Some(end)) if name == b"case" && at + 4 < end => {
+                        Some(Label::Case(end - at))
+                    }
+                    _ => self.rules.label(rest),
+                };
+                if name == b"case" {
+                    case = Some(match label {
+                        Some(Label::Case(end)) => Some(at + end),
+                        _ => None,
+                    });
+                }
+                let label = label.filter(|label| block.takes(label, at == 0));
                 if let Some(label) = label {
                     if !block.is_new() {
                         // What comes next goes on with the statement.
@@ -739,13 +827,15 @@ impl Reader {
                     self.before = b';';
                     at += end;
                     at += text[at..].iter().take_while(|b| blank(b)).count();
-                    start = first + self.rules.width(&text[..at]);
+                    width = self.rules.columns.width_from(&text[seen..at], width);
+                    seen = at;
+                    start = first + width as isize;
                     after_label = Some(col).filter(|_| self.rules.get(b'l', 0) != 0);
                     continue;
                 }
             }
             let label = after_label.take();
-            let known = self.rules.words.iter().any(|known| known == name);
+            let known = self.rules.words.contains(name);
             match rest[0] {
                 b'(' => {
                     count += 1;
@@ -780,16 +870,11 @@ impl Reader {
                     self.frames.push(Frame::Bracket(indent, last));
                 }
                 b')' | b']' => {
-                    let is_open = |frame: &Frame| match frame {
-                        Frame::Paren(_) => rest[0] == b')',
-                        Frame::Bracket(..) => rest[0] == b']',
-                        Frame::Block(_) => false,
-                    };
-                    let found = self.frames.iter().rposition(is_open);
-                    let edge = self
-                        .frames
-                        .iter()
-                        .rposition(|f| matches!(f, Frame::Block(_)));
+                    let found = self.frames.last_of(match rest[0] {
+                        b')' => Kind::Paren,
+                        _ => Kind::Bracket,
+                    });
+                    let edge = self.frames.last_block();
                     if let Some(found) = found.filter(|&found| Some(found) > edge) {
                         let condition =
                             matches!(&self.frames[found], Frame::Paren(p) if p.condition);
@@ -819,7 +904,7 @@ impl Reader {
                 }
                 b'{' => self.open_block(at == 0, origin, indent, label),
                 b'}' => {
-                    let found = self.frames.iter().rposition(is_braces);
+                    let found = self.frames.last_of(Kind::Braces);
                     if let Some(at) = found.filter(|&at| at > 0) {
                         self.frames.truncate(at);
                     }
@@ -832,7 +917,7 @@ impl Reader {
                     count = 0;
                 }
                 b';' => {
-                    let breaks = at > 0 && word(text) == b"break" && self.rules.get(b'b', 0) != 0;
+                    let breaks = at > 0 && head == b"break" && self.rules.get(b'b', 0) != 0;
                     if let Some(Frame::Block(block)) = self.frames.last_mut() {
                         block.start.get_or_insert(origin);
                         if breaks {
@@ -940,9 +1025,10 @@ impl Reader {
 
     /// The block that a statement here belongs to.
     fn statements(&mut self) -> Option<&mut Block> {
-        let mut all = self.frames.iter_mut().rev();
-        match all.find(|frame| !matches!(frame, Frame::Bracket(..))) {
-            Some(Frame::Block(block)) => Some(block),
+        let paren = self.frames.last_of(Kind::Paren);
+        let at = self.frames.last_block().max(paren)?;
+        match &mut self.frames[at] {
+            Frame::Block(block) => Some(block),
             _ => None,
         }
     }
@@ -1005,7 +1091,7 @@ impl Reader {
             base = col;
         }
         let mut inner = base + rules.get(b'>', rules.shift);
-        if first && self.frames.iter().any(is_braces) {
+        if first && self.frames.last_of(Kind::Braces).is_some() {
             inner -= rules.get(b'{', 0);
         }
         if first && indent == 0 {
@@ -1040,7 +1126,7 @@ impl Reader {
                 self.remark.unwrap_or_default()
             }
             None => {
-                let amount = match self.frames.iter().any(is_braces) {
+                let amount = match self.frames.last_of(Kind::Braces).is_some() {
                     true => self.in_block(text),
                     false => match self.in_parens(text) {
                         Some(amount) => amount,
@@ -1119,14 +1205,12 @@ impl Reader {
                 return Some(*indent);
             }
         }
-        let is_paren = |frame: &Frame| matches!(frame, Frame::Paren(_));
-        let found = self.frames.iter().rposition(is_paren)?;
+        let found = self.frames.last_of(Kind::Paren)?;
         let Frame::Paren(paren) = &self.frames[found] else {
             return None;
         };
-        let within = &self.frames[found..];
         if (self.row + 1 - paren.row) as isize > rules.get(b')', 20)
-            || rules.get(b'j', 0) != 0 && within.iter().any(is_braces)
+            || rules.get(b'j', 0) != 0 && self.frames.last_of(Kind::Braces) > Some(found)
         {
             return None;
         }
@@ -1173,12 +1257,11 @@ impl Reader {
     fn in_block(&self, text: &[u8]) -> isize {
         let rules = &self.rules;
         let shift = rules.shift;
-        let mut all = self.frames.iter().rev();
-        let found = all.find_map(|frame| match frame {
-            Frame::Block(block) => Some(block),
-            _ => None,
-        });
-        let mut block = found.cloned().unwrap_or_default();
+        let found = self.frames.last_block().map(|at| &self.frames[at]);
+        let mut block = match found {
+            Some(Frame::Block(block)) => block.clone(),
+            _ => Block::default(),
+        };
         if self.aside.is_some() && matches!(self.frames.last(), Some(Frame::Block(_))) {
             block.simple = None;
             block.heads.clear();

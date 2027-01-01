@@ -580,6 +580,29 @@ fn a_line_of_any_shape_is_read_once() {
 }
 
 #[test]
+fn a_line_of_c_of_any_shape_is_read_once() {
+    let many = |text: &str| text.repeat(100_000);
+    let long = "a".repeat(100_000);
+    let lines = [
+        many("(") + &many("]"),
+        many("[") + &many(")") + &many("a,"),
+        many("a:"),
+        many("case 1 "),
+        many("if (a) ") + &many("else "),
+        many("case ") + ":",
+        long + &many(";"),
+    ];
+    for line in lines {
+        let start = std::time::Instant::now();
+        let text = format!("x;\n{line}\n");
+        let vi = edit(text.as_bytes(), b":set cin\rGoy\x1b");
+        assert!(vi.editor.buffer.bytes().starts_with(text.as_bytes()));
+        let took = start.elapsed();
+        assert!(took.as_secs() < 20, "{} {took:?}", &line[..6]);
+    }
+}
+
+#[test]
 fn a_long_list_of_stops_costs_a_line_of_tabs_no_more_than_a_short_one() {
     let line = [&b"\t".repeat(50_000)[..], b"x\n"].concat();
     let start = std::time::Instant::now();
