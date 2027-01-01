@@ -48,7 +48,8 @@ impl std::fmt::Display for Larger {
 impl std::error::Error for Larger {}
 /// A way of one's own to make a socket for packets to an address.
 pub type Opener<'a> = &'a dyn Fn(SocketAddr) -> io::Result<UdpSocket>;
-/// Sees each packet, whether it was sent, and the address on the other side.
+/// Sees each packet, whether it was sent, and the address on the other side. One that came and has
+/// no length that the protocol allows is an error, and is not seen.
 pub type Watch<'a> = &'a dyn Fn(bool, &[u8], SocketAddr);
 /// How long to wait for a server, and with what socket.
 #[derive(Clone, Copy)]
@@ -338,7 +339,6 @@ impl<'a> Transfer<'a> {
                 }
                 continue;
             }
-            self.see(false, &buf[..n], peer);
             let most = match buf[..2] {
                 [0, 3] => self.block,
                 _ => self.block.max(BLOCK),
@@ -346,6 +346,7 @@ impl<'a> Transfer<'a> {
             if !(4..=4 + most).contains(&n) {
                 return Err(invalid());
             }
+            self.see(false, &buf[..n], peer);
             if buf[..2] == [0, 5] {
                 let text = &buf[4..n];
                 let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
@@ -675,7 +676,8 @@ mod tests {
         server.join().unwrap();
     }
 
-    /// All that the server sends is there when the transfer starts.
+    /// All that the server sends is there when the transfer starts. Who looks on sees no packet of
+    /// another length than the protocol has.
     #[test]
     fn damaged_packets() {
         let joined = |packets: &[&[u8]]| -> Vec<u8> {
@@ -715,6 +717,7 @@ mod tests {
             let patience = Patience {
                 end: Some(Instant::now() + WAIT),
                 socket: Some(&open),
+                watch: Some(&|_, packet, _| assert!(packet.len() >= 4, "{packet:?}")),
                 ..Patience::default()
             };
             let result = get(&[to], b"f", false, io::sink(), Some(terms), patience);

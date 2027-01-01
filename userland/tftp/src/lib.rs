@@ -121,10 +121,11 @@ fn ask(prompt: &str) -> io::Result<Option<Vec<Vec<u8>>>> {
 fn tail(path: &[u8]) -> &[u8] {
     path.rsplit(|b| *b == b'/').next().unwrap_or_default()
 }
-/// Tell what a packet is.
-fn describe(sent: bool, packet: &[u8]) -> io::Result<()> {
+/// The line of `trace` for a packet, which can have any bytes.
+fn describe(sent: bool, packet: &[u8]) -> Vec<u8> {
     let number = |at: usize| packet.get(at..at + 2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]));
-    let words = || packet[2.min(packet.len())..].split(|b| *b == 0).filter(|word| !word.is_empty());
+    let after = |at: usize| packet.get(at..).unwrap_or_default();
+    let words = || after(2).split(|b| *b == 0).filter(|word| !word.is_empty());
     let what = match number(0) {
         kind @ (1 | 2) => {
             let mut words = words();
@@ -132,15 +133,15 @@ fn describe(sent: bool, packet: &[u8]) -> io::Result<()> {
             let kind: &[u8] = if kind == 1 { b"RRQ" } else { b"WRQ" };
             [kind, b" <file=", name, b", mode=", mode].concat()
         }
-        3 => format!("DATA <block={}, {} bytes", number(2), packet.len() - 4).into_bytes(),
+        3 => format!("DATA <block={}, {} bytes", number(2), after(4).len()).into_bytes(),
         4 => format!("ACK <block={}", number(2)).into_bytes(),
         5 => {
-            let text = packet[4..].split(|b| *b == 0).next().unwrap_or_default();
+            let text = after(4).split(|b| *b == 0).next().unwrap_or_default();
             [format!("ERROR <code={}, msg=", number(2)).as_bytes(), text].concat()
         }
         _ => [&b"OACK <"[..], &words().collect::<Vec<_>>().join(&b' ')].concat(),
     };
-    say(&[if sent { b"sent " } else { b"received " }, &what, b">\n"])
+    [if sent { &b"sent "[..] } else { b"received " }, &what, b">\n"].concat()
 }
 struct Client {
     host: Vec<u8>,
@@ -371,7 +372,7 @@ impl Client {
                 answered.set(Some(peer.ip()));
             }
             if trace {
-                let _ = describe(sent, packet);
+                let _ = say(&[&describe(sent, packet)]);
             }
         };
         let patience = Patience {
@@ -586,5 +587,17 @@ mod tests {
         let port = taken.local_addr().unwrap().port();
         let to = "127.0.0.1:69".parse().unwrap();
         assert_eq!(bind(to, (port, port)).unwrap_err().kind(), io::ErrorKind::AddrInUse);
+    }
+
+    #[test]
+    fn any_packet_has_a_line() {
+        let line = |packet: &[u8]| String::from_utf8(describe(false, packet)).unwrap();
+        assert_eq!(line(b"\0\x03"), "received DATA <block=0, 0 bytes>\n");
+        assert_eq!(line(b"\0\x05"), "received ERROR <code=0, msg=>\n");
+        assert_eq!(line(b""), "received OACK <>\n");
+        let good = [&b"\0\x01f\0octet\0"[..], b"\0\x03\0\x01text", b"\0\x04\0\x01", b"\0\x05\0\x01No file\0", b"\0\x06tsize\x001\0"];
+        bu_damage::run("TFTP trace", 20_000, 1 << 16, &good.map(<[u8]>::to_vec), |packet| {
+            assert!(describe(packet.len() % 2 == 0, packet).ends_with(b">\n"));
+        });
     }
 }
