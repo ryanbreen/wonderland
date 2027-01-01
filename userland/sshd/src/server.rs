@@ -910,7 +910,7 @@ mod breenix {
         let text = std::fs::read(crate::keys::DEFAULT_HOST_KEYS[2]).unwrap_or_default();
         let key = bu_ssh::Key::read(&text, None);
         let missing = |_| log(&[b"sshd: no hostkeys available -- exiting."], 1);
-        let key = Signer::Own(Arc::new(key.map_err(missing)?));
+        let key = Signer::Own(std::sync::Arc::new(key.map_err(missing)?));
         tell(&key, if generated { "generated" } else { "loaded" });
         match machine_state::keep_host_key(root) {
             Ok(true) => note!("sshd: host key kept in the machine state store"),
