@@ -11,3 +11,9 @@ neigh del 127.5.0.3 dev test0
 neigh add 127.7.0.4 dev test1 use managed lladdr 02:00:00:00:00:09 nud reachable
 neigh flush dev test0 nud permanent
 neigh show nud all
+neigh add proxy 127.5.0.40
+neigh add proxy 127.5.0.41 dev test0
+neigh show proxy
+neigh get proxy 127.5.0.40
+neigh del proxy 127.5.0.40
+neigh show proxy
