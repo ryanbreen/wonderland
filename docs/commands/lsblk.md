@@ -401,7 +401,7 @@ Some things differ from the reference on purpose. Here `-E` shows the first devi
 
 ## Where it works
 
-The sysfs of Breenix has no files for some columns, among them ROTA, SCHED, TRAN, SERIAL, and DISC-MAX, which are empty there.
+On Breenix, ROTA is there only for a disk that says whether it turns, and SERIAL, for root, only for one that has a number. DISC-MAX is empty there.
 
 lsblk reads proc(5) and sysfs(5), which macOS does not have. It is not supported there, except with `--sysroot`: it says so and exits with status 1.
 

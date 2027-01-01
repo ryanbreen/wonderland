@@ -12,3 +12,24 @@ fn an_unknown_option_prints_this_commands_usage() {
         "lsattr: invalid option -- 'q'\nUsage: lsattr [-RVadlpv] [FILE]...\n"
     );
 }
+
+/// The version of a file is a number of the file system's own in a column of ten, or an error
+/// where it has none. Both are as e2fsprogs 1.47.2 prints them, on ext4 and on tmpfs.
+#[test]
+fn a_version_comes_before_the_flags_or_is_an_error() {
+    let file = std::env::temp_dir().join(format!("lsattr-version-{}", std::process::id()));
+    std::fs::write(&file, "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_lsattr")).arg("-v").arg(&file).output().unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let (name, row) = (file.display().to_string(), String::from_utf8(out.stdout).unwrap());
+    if out.status.success() {
+        let (version, rest) = row.split_once(' ').unwrap();
+        assert!(version.parse::<u32>().is_ok(), "{row}");
+        assert_eq!(row.find(rest.trim_start()), Some(version.len().max(10) + 1), "{row}");
+        assert!(row.ends_with(&format!(" {name}\n")), "{row}");
+    } else {
+        let why = format!("lsattr: Inappropriate ioctl for device While reading version on {name}\n");
+        assert_eq!((out.status.code(), &row[..]), (Some(1), ""));
+        assert_eq!(String::from_utf8(out.stderr).unwrap(), why);
+    }
+}

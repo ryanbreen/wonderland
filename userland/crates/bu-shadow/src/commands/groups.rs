@@ -37,7 +37,7 @@ fn ask(root: &Path, a: &Args, group: &[u8]) -> Result<Vec<u8>> {
             "The password is empty; try again"
         } else {
             let defaults = edit::Defaults::load(root)?;
-            return passwords::Method::asked("gpasswd", a, &defaults)?.hash(&first.0);
+            return passwords::Method::asked("gpasswd", a, root, &defaults)?.hash(&first.0);
         };
         if left != 0 {
             passwords::aloud(why);
