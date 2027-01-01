@@ -317,7 +317,7 @@ fn finish(mux: &mut Requests, id: u64) -> io::Result<Vec<u8>> {
 #[test]
 fn the_last_answer_gets_lost() {
     let _turn = TURN.lock();
-    let server = Server::new("lost", 1, "; keepalive_timeout 0");
+    let server = Server::new("lost", 1, "; keepalive_timeout 0; lingering_timeout 1s");
     let ways = Rc::new(Ways::default());
     let mut mux = meet_by(server.address, &ways).unwrap();
     let id = mux.ask(PORT, false, |_| ()).unwrap();
@@ -339,23 +339,30 @@ fn the_last_answer_gets_lost() {
 #[test]
 fn requests_up_to_the_limits() {
     let _turn = TURN.lock();
-    let more = "; keepalive_requests 2; large_client_header_buffers 8 16k; \
+    let more = "; keepalive_requests 2; lingering_timeout 1s; large_client_header_buffers 8 16k; \
                 http3_stream_buffer_size 32m";
     let server = Server::new("limits", 1, more);
     let mut mux = meet(server.address).unwrap();
     // The fields are larger than those that a client has to take.
     let field = format!("X-Long: {}\r\n", "v".repeat(14 << 10)).repeat(5);
     let large = format!("GET /port HTTP/1.1\r\nHost: one.test\r\n{field}\r\n");
+    // Those on their way when the connection has had enough of them get their answers as well.
     let ids = [large.as_bytes(), PORT, PORT, PORT].map(|own| mux.ask(own, false, |_| ()).unwrap());
     mux.flush().unwrap();
-    // Those behind the last one that counts were not looked at, and can go elsewhere.
-    for (at, id) in ids.into_iter().enumerate() {
-        match finish(&mut mux, id) {
-            Ok(answer) => assert!(at < 2 && answer.starts_with(b"HTTP/3 200"), "{at}"),
-            Err(error) => {
-                let is_refused = matches!(Fault::of(&error), Some(Fault::Refused(_)));
-                assert!(at >= 2 && is_refused, "{at} {error}");
-            }
+    for id in ids {
+        assert!(finish(&mut mux, id).unwrap().starts_with(b"HTTP/3 200"));
+    }
+    // A client that sends one after the other hears of the end along with the last answer.
+    let mut other = meet(server.address).unwrap();
+    for _ in 0..2 {
+        let id = other.ask(PORT, false, |_| ()).unwrap();
+        other.flush().unwrap();
+        assert!(finish(&mut other, id).unwrap().starts_with(b"HTTP/3 200"));
+    }
+    let begun = Instant::now();
+    for mux in [&mut other, &mut mux] {
+        while mux.turn(Duration::from_secs(1)).is_ok() {
+            assert!(begun.elapsed() < Duration::from_secs(8), "no end");
         }
     }
 }

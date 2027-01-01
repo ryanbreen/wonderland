@@ -33,6 +33,8 @@ pub(super) struct Session {
     idle: Option<Instant>,
     /// When a client that has its answers has to have said so.
     unsettled: Option<Instant>,
+    /// How long a client may take to close a connection of QUIC on which nothing is left to do.
+    parting: Option<Instant>,
     /// Whether there is more to do at once, behind the turn of other connections.
     is_busy: bool,
     /// What responders are asked about the client, before its first request counts.
@@ -94,6 +96,7 @@ impl Session {
             head: None,
             idle: Some(idle),
             unsettled: None,
+            parting: None,
             is_busy: false,
             inquest: None,
         }
@@ -155,6 +158,7 @@ impl Session {
         let limit = self.stuck.into_iter().chain(self.head).min();
         times
             .chain(limit.or(self.idle).or(self.unsettled))
+            .chain(self.parting)
             .chain(self.carrier.wake())
             .chain(self.inquest.as_ref().and_then(Inquest::wake))
             .min()
@@ -544,6 +548,7 @@ impl Connection {
             let _ = session.flush(&mut self.stream);
             return Next::End;
         }
+        session.carrier.tend(Instant::now());
         let mut left = session.carrier.turn();
         loop {
             session.fetch(&shared.net, self.link.token.get());
@@ -916,6 +921,14 @@ impl Connection {
         }
         let is_settled = session.carrier.is_settled();
         if session.carrier.is_ending() && is_settled {
+            // A browser gives up what it got and did not look at yet once the connection is closed.
+            let lingers = !matches!(self.settings.lingering_close, Extent::Off);
+            if lingers && session.line().is_some() {
+                let limit = now + self.settings.lingering_timeout;
+                if *session.parting.get_or_insert(limit) > now {
+                    return Next::Wait(Interest::Read);
+                }
+            }
             return Next::End;
         }
         // An answer can still get lost on its way, and nobody could send it again after the end.
