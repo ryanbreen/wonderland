@@ -479,7 +479,7 @@ nginx	-	-? -c:file -e:file -g:- -h --help -p:dir -q -s:stop,quit,reopen,reload -
 nice	command	--adjustment=- --help -n:- --version
 nisdomainname		-F:file --file:file -h --help --nis -V -v --verbose --version -y
 nl		-b: --body-numbering= -d:- -f: --footer-numbering= -h: --header-numbering= --help -i:- --join-blank-lines=- -l:- --line-increment=- -n: --no-renumber --number-format= --number-separator=- --number-width=- -p -s:- --section-delimiter=- --starting-line-number=- -v:- --version -w:-
-nm		-A -a -B -C -D --debug-syms --defined-only --demangle? --dynamic -e: --extern-only -f:- --format=- -g -h --help --ifunc-chars=- -j -l --line-numbers -n --no-demangle --no-recurse-limit --no-recursion-limit --no-sort --no-weak --numeric-sort -o -P -p --portability --print-armap --print-file-name --print-size --quiet -r --radix=d,o,x --recurse-limit --recursion-limit --reverse-sort -S -s --size-sort --special-syms --synthetic -t:d,o,x --target= -U -u --undefined-only --unicode= -V -v --version -W --with-symbol-versions --without-symbol-versions -X:
+nm		-A -a -B -C -D --debug-syms --defined-only --demangle? --dynamic -e --extern-only -f:- --format=- -g -h --help --ifunc-chars=- -j -l --line-numbers -n --no-demangle --no-recurse-limit --no-recursion-limit --no-sort --no-weak --numeric-sort -o -P -p --portability --print-armap --print-file-name --print-size --quiet -r --radix=d,o,x --recurse-limit --recursion-limit --reverse-sort -S -s --size-sort --special-syms --synthetic -t:d,o,x --target= -U -u --undefined-only --unicode= -V -v --version -W --with-symbol-versions --without-symbol-versions -X:
 nohup	command	--help --version
 nologin		-c:command --command:command -h --help -i --init-file:file --interactive -l --login --noprofile --norc --posix -r --rcfile:file --restricted -V --version
 nproc	-	--all --help --ignore=- --version
@@ -539,7 +539,7 @@ pwconv	=grpconv
 pwd	-	--help -L --logical -P --physical --version
 pwdx	pid	-h --help -V --version
 pwunconv	=grpconv
-ranlib		-D -H -h --help -t -U -V -v --version
+ranlib		-D -H -h --help --plugin:file -t -U -V -v --version
 rbash	=bash
 rdate		-4 -6 -a -b:- -c --help -n -o:- -p -s -t: -u -v --version
 read	variable	-a:variable -d:- -E -e -i:- -N:- -n:- -p:- -r -s -t:- -u:-

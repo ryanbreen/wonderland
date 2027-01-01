@@ -33,6 +33,7 @@
     {"id": "date-device", "argv": ["-t", "/dev/null"], "source": "gnu"},
     {"id": "device", "argv": ["/dev/null"], "source": "gnu"},
     {"id": "argument-file", "argv": ["@args"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "argument-file", "tree": ["lib.a"]},
-    {"id": "option-unknown", "argv": ["-Dx", "lib.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "option-unknown"}
+    {"id": "option-unknown", "argv": ["-Dx", "lib.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "option-unknown"},
+    {"id": "optimized", "source": "gnu", "argv": ["names.a"], "fixture": "optimized", "tree": ["names.a"]}
   ]
 }

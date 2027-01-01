@@ -66,11 +66,17 @@ still read as what it is.
 .B \-\-quiet
 Do not report files without symbols.
 .TP
-.B \-e, \-X VALUE
+.B \-e
 Accepted for compatibility, without effect.
-.SH LIMITS
-This command has no plugins, so the symbols of objects for link-time optimization
-are those of their symbol table.
+.TP
+.B \-X VALUE
+Accepted for compatibility, without effect.
+.TP
+.B \-\-plugin FILE
+Accepted, without effect, as gcc\-nm gives it.
+.SH LINK-TIME OPTIMIZATION
+For an object that GCC made with \-flto, nm lists the names that the linker will see,
+and needs no plugin of the compiler for it. They have no value or size before the link.
 .SH EXAMPLE
 List the symbols that a program looks for elsewhere.
 .EX

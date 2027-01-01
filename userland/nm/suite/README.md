@@ -10,8 +10,11 @@ a single character in `--ifunc-chars` changes the class of global functions only
 No captured case holds these options:
 
 - `--help` and `--version` print our own text. `tests/messages.rs` runs them.
-- `--plugin` loads a shared object into the reference. nm has no plugins.
+- `--plugin` loads a shared object into the reference. nm takes the option without effect.
 - `--inlines` is not an option of the pinned reference's nm.
 
 The cases whose names start with `other` read files of other machines: x86 of 64 and 32
 bits, and big-endian A64. The README of objdump's suite tells how they were built.
+
+`optimized.o` and `common.o` are C compiled with `-flto -O1`, so the reference lists what the
+compiler keeps for the linker. It finds the compiler's plugin where Debian's GCC installs it.

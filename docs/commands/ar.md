@@ -150,7 +150,7 @@ The status is 0 when all went well, 1 for an error, and 9 when an archive, or a 
 
 ## Limits
 
-The reader accepts BSD extended names and GNU long names. Member data streams through the command. The member directory, name tables, symbol index, and current object's ELF tables must fit in memory. Indexed member offsets must fit in 32 bits. On macOS, a new file does not get the access control list of the old one. `--target` takes the name of a format, and `--plugin` that of a file, for scripts that give them. Neither changes anything: the format is read from each member, and there are no plugins.
+The reader accepts BSD extended names and GNU long names. Member data streams through the command. The member directory, name tables, symbol index, and current object's ELF tables must fit in memory. Indexed member offsets must fit in 32 bits. On macOS, a new file does not get the access control list of the old one. `--target` takes the name of a format, and `--plugin` that of a file, for scripts that give them. Neither changes anything: the format is read from each member, and the names in objects that GCC made for link-time optimization are found without its plugin.
 
 Some cases differ from GNU ar 2.44, which can lose members in them:
 

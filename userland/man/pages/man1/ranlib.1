@@ -21,12 +21,16 @@ Update just the date of an existing index. An archive without an index fails.
 .B @FILE
 Take the words in FILE as arguments here. Quotes and backslashes keep blanks in a
 word. A name that cannot be read is an archive.
+.TP
+.B \-\-plugin FILE
+Accepted, without effect: the names in objects for link\-time optimization
+are found without the compiler's plugin.
 .SH EXIT STATUS
 1 when an archive could not be updated or none was named, and else 0. An option that
 ranlib does not have is named in a message and left out, which does not change the
 status, as with the original.
 .SH LIMITS
-An index has the names of ELF objects only. There are no plugins,
-so \-\-plugin is refused.
+An index has the names of ELF objects only, those that GCC made for link\-time
+optimization included.
 .SH SEE ALSO
 ar(1), nm(1)

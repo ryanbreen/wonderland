@@ -10,6 +10,7 @@ use std::{
 const USAGE: &str = "Usage: ranlib [-D|-U] [-t] [@FILE] ARCHIVE ...
 Rebuild archive indexes with deterministic (-D) or current (-U) metadata.
 Use -t to update the index date. @FILE stands for the words in FILE.
+--plugin FILE is accepted, and has no effect.
 ";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -29,19 +30,22 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let mut touch = false;
     // The original names an option that it does not have, and goes on.
     let mut unknown = false;
+    let mut plugin = false;
     let mut wrong = |text: &[&[u8]]| {
         complain(&text.concat());
         unknown = true;
     };
     for arg in &args {
+        if std::mem::take(&mut plugin) {
+            continue;
+        }
         match &arg[..] {
             b"--" if options => options = false,
             b"--version" if options => return version(),
             b"--help" if options => return diag.help(USAGE, 0),
-            s if options && s.starts_with(b"--plugin") => {
-                complain(b"there are no plugins, so --plugin is refused");
-                return ExitCode::FAILURE;
-            }
+            // The names for link-time optimization are found without the compiler's plugin.
+            b"--plugin" if options => plugin = true,
+            s if options && s.starts_with(b"--plugin=") => {}
             s if options && s.starts_with(b"--") => {
                 wrong(&[b"unrecognized option '", s, b"'"]);
             }
@@ -59,6 +63,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
             _ => files.push(Path::new(OsStr::from_bytes(arg))),
         }
+    }
+    if plugin {
+        wrong(&[b"option '--plugin' requires an argument"]);
     }
     if files.is_empty() && !unknown {
         let _ = std::io::stderr().lock().write_all(USAGE.as_bytes());

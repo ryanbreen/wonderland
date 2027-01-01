@@ -4,10 +4,7 @@
 
 List symbols in ELF objects.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [37 test cases](../../userland/nm/suite).
-
-> [!NOTE]
-> **Limits:** This command has no plugins, so the symbols of objects for link-time optimization are those of their symbol table.
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in 37 of its [40 test cases](../../userland/nm/suite).
 
 ## Examples
 
@@ -78,8 +75,18 @@ Read the ordinary symbol table of each file in name order. Archive members have 
 - **`--quiet`**\
   Do not report files without symbols.
 
-- **`-e`**, **`-X VALUE`**\
+- **`-e`**\
   Accepted for compatibility, without effect.
+
+- **`-X VALUE`**\
+  Accepted for compatibility, without effect.
+
+- **`--plugin FILE`**\
+  Accepted, without effect, as gcc-nm gives it.
+
+## Link-time optimization
+
+For an object that GCC made with `-flto`, nm lists the names that the linker will see, and needs no plugin of the compiler for it. They have no value or size before the link.
 
 ## Related
 

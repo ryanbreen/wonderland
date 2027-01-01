@@ -7,6 +7,7 @@ mod edit;
 mod elf;
 mod file;
 mod format;
+pub mod lto;
 mod options;
 mod script;
 mod show;
