@@ -1554,6 +1554,29 @@ impl Visual {
         drawn
     }
 
+    fn binds(&self) -> bool {
+        let bound = self.editor.flag("scrollbind") || self.editor.flag("cursorbind");
+        bound && self.windows.are_many()
+    }
+
+    /// The bound windows follow what the keys do from here on.
+    pub(crate) fn start_bound(&mut self) {
+        if self.binds() {
+            self.windows.leader = self.windows.current;
+            self.windows.bound_at = Some(self.pos);
+        }
+    }
+
+    /// Bring the bound windows along after the keys of :normal. Measured: a script finds them
+    /// there, before there is a new screen.
+    pub(crate) fn move_bound(&mut self) {
+        if self.binds() && !self.inserting && self.op.is_none() {
+            self.compare_windows();
+            let places = self.places();
+            self.bind_windows(self.pos, &places);
+        }
+    }
+
     /// Bring the windows with scrollbind to where this one has scrolled, and the cursors of those
     /// with cursorbind to the place of this one's: Vim's reference manual, scroll-binding.
     fn bind_windows(&mut self, here: Pos, places: &[Place]) {
