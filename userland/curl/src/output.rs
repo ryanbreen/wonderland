@@ -1,6 +1,6 @@
 //! Where a transfer writes: a file, which opens with the first byte, or
 //! standard output.
-use super::{body, console, reason, Error, Options, Result};
+use super::{body, console, reason, trace, Error, Options, Result};
 use std::{
     ffi::{OsStr, OsString},
     fs::{File, Metadata},
@@ -26,40 +26,111 @@ pub(crate) enum How {
     },
 }
 
-/// What waits for standard output, or None where each write goes out at once.
-static HELD: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+/// What waits for standard output, and which transfer each part of it is for.
+struct Held {
+    text: Vec<u8>,
+    parts: Vec<(u64, usize)>,
+    /// The transfers with a part that did not go out, until they end with that error.
+    lost: Vec<(u64, io::ErrorKind)>,
+}
+static HELD: Mutex<Held> = Mutex::new(Held {
+    text: Vec::new(),
+    parts: Vec::new(),
+    lost: Vec::new(),
+});
 /// How much can wait.
 const PAGE: usize = 4096;
 
-/// Standard output. What goes to a pipe or to a file waits until there is a page of it or
-/// until its transfer ends, unless -N asks otherwise, so a short text does not land in the
-/// middle of the meter. All that shares standard output comes through here and stays in order.
-pub(crate) struct Page;
-impl Write for Page {
-    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(held) = &mut *held {
-            if held.len() + data.len() <= PAGE {
-                held.extend_from_slice(data);
-                return Ok(data.len());
+impl Held {
+    /// Write what waits. Whoever does it, an error is for the transfers whose parts are left.
+    fn send(&mut self) {
+        let mut sent = 0;
+        let error = loop {
+            let rest = &self.text[sent..];
+            if rest.is_empty() {
+                break None;
             }
-            bu_sys::DataOutput.write_all(&std::mem::take(held))?;
+            match bu_sys::DataOutput.write(rest) {
+                Ok(0) => break Some(io::ErrorKind::WriteZero),
+                Ok(n) => sent += n,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => break Some(error.kind()),
+            }
+        };
+        self.text.clear();
+        let mut end = 0;
+        for (id, length) in self.parts.drain(..) {
+            end += length;
+            if let Some(kind) = error.filter(|_| end > sent) {
+                self.lost.push((id, kind));
+            }
         }
-        bu_sys::DataOutput.write(data)
     }
-    fn flush(&mut self) -> io::Result<()> {
-        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-        match held.as_mut().map(std::mem::take) {
-            Some(text) if !text.is_empty() => bu_sys::DataOutput.write_all(&text),
-            _ => Ok(()),
+    /// Whether something of this transfer did not go out.
+    fn whole(&self, id: u64) -> io::Result<()> {
+        match self.lost.iter().find(|(lost, _)| *lost == id) {
+            Some((_, kind)) => Err((*kind).into()),
+            None => Ok(()),
         }
     }
 }
-/// Let text wait for the rest of its page from here on, if these options allow it.
-pub(crate) fn gather(opts: &Options) {
-    let waits = !opts.lacks("buffer") && !io::stdout().is_terminal();
-    let _ = Page.flush();
-    *HELD.lock().unwrap_or_else(PoisonError::into_inner) = waits.then(Vec::new);
+
+/// Standard output. What goes to a pipe or to a file waits until there is a page of it or
+/// until its transfer ends, unless -N asks otherwise, so a short text does not land in the
+/// middle of the meter. All that shares standard output comes through here and stays in
+/// order. What was taken for a transfer goes out, or that transfer ends with the error.
+pub(crate) struct Page {
+    waits: bool,
+}
+impl Page {
+    /// For a text that goes out at once, as a message does.
+    pub(crate) fn now() -> Self {
+        Self { waits: false }
+    }
+
+    fn new(opts: &Options) -> Self {
+        let waits = !opts.lacks("buffer") && !io::stdout().is_terminal();
+        Self { waits }
+    }
+}
+impl Write for Page {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let (id, _) = trace::here();
+        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.waits {
+            held.whole(id)?;
+            if held.text.len() + data.len() <= PAGE {
+                held.text.extend_from_slice(data);
+                held.parts.push((id, data.len()));
+                return Ok(data.len());
+            }
+        }
+        held.send();
+        if self.waits {
+            held.whole(id)?;
+        }
+        let written = bu_sys::DataOutput.write(data);
+        if let Err(error) = written.as_ref().map_err(io::Error::kind) {
+            if self.waits && error != io::ErrorKind::Interrupted {
+                held.lost.push((id, error));
+            }
+        }
+        written
+    }
+    /// The end of a transfer, which learns here what became of its text.
+    fn flush(&mut self) -> io::Result<()> {
+        if !self.waits {
+            return Ok(());
+        }
+        let (id, _) = trace::here();
+        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.parts.iter().any(|(part, _)| *part == id) {
+            held.send();
+        }
+        let whole = held.whole(id);
+        held.lost.retain(|(lost, _)| *lost != id);
+        whole
+    }
 }
 
 enum Out {
@@ -212,7 +283,7 @@ impl<'a> Sink<'a> {
     }
     fn start(&mut self) -> io::Result<Out> {
         let Some(name) = &self.name else {
-            return Ok(Out::Page(Page));
+            return Ok(Out::Page(Page::new(self.opts)));
         };
         directories(self.opts, name)?;
         let file = match self.how {
@@ -289,7 +360,13 @@ impl<'a> Sink<'a> {
     }
     /// Let go of what waits for standard output, once the meter has its last line.
     pub(crate) fn release(&mut self) -> Result<()> {
-        Page.flush().map_err(|error| match error.kind() {
+        // A file has nothing to do with a reader of standard output that is slow.
+        let headers = self.opts.get("dump-header") == Some(b"-");
+        if self.name.is_some() && !headers {
+            return Ok(());
+        }
+        let end = Page { waits: true }.flush();
+        end.map_err(|error| match error.kind() {
             // The original tells nobody that the reader of a short text left early.
             io::ErrorKind::BrokenPipe => (23, ""),
             _ => FULL,
@@ -386,7 +463,7 @@ pub(crate) fn side(opts: &Options, name: &[u8]) -> io::Result<Box<dyn Write + Se
     use std::os::unix::ffi::OsStrExt;
     Ok(if name == b"-" {
         bu_sys::stdout_ready()?;
-        Box::new(Page)
+        Box::new(Page::new(opts))
     } else {
         let name = OsStr::from_bytes(name);
         directories(opts, name)?;

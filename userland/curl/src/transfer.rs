@@ -290,7 +290,7 @@ impl Shared {
                 .to_vec();
             text.extend(jar.lines(true, now()));
             let done = if name == b"-" {
-                output::Page.write_all(&text)
+                output::Page::now().write_all(&text)
             } else {
                 store::replace(name, &text)
             };
@@ -442,7 +442,6 @@ pub(crate) fn fetch(job: &Job, shared: &Shared, pool: &mut Pool, board: Option<&
     if let Some(board) = board {
         meter::join(board);
     }
-    output::gather(opts);
     trace::shown(sink.shown());
     loop {
         let mut this = Try {

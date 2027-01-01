@@ -91,7 +91,7 @@ pub(crate) fn file(text: bool, name: &[u8]) {
         console::warn(&format!("{own} overrides an earlier trace/verbose option"));
     }
     let out: Option<Box<dyn Write + Send>> = match name {
-        b"-" => Some(Box::new(crate::output::Page)),
+        b"-" => Some(Box::new(crate::output::Page::now())),
         b"%" => None,
         _ => match File::create(std::ffi::OsStr::from_bytes(name)) {
             Ok(file) => Some(Box::new(file)),
