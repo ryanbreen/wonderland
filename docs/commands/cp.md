@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 102 of its [103 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 105 of its [106 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -43,7 +43,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Descend into directories. Archive mode also keeps links and file attributes.
 
 - **`-P`**, **`-H`**, **`-L`**\
-  Copy links as links, follow operand links only or follow all links. Use `-d` to retain link relationships without following links.
+  Copy links as links, follow operand links only, or follow all links. Use `-d` to retain link relationships without following links. Without any of them, a link is followed, but with `-r` it is copied as a link, unless `-l` is given too: `-rl` makes hard links to the files that symbolic links lead to, and `-al` to the links themselves.
 
 - **`-p`**, **`--preserve[=LIST]`**\
   Keep mode, ownership, and timestamps. LIST can also name links, xattr, or all. The mode includes the access control list, acl(5): a list that the source lacks is taken from the copy, so nobody whom it names keeps access. Extended attributes are copied with xattr, all, and `-a`: a file system that refuses one makes cp fail with xattr, only gives a message with all, and goes unmentioned with `-a`. Use `--no-preserve=LIST` to drop attributes. With `--no-preserve=mode`, new files and directories get the default permissions instead of those of the source.

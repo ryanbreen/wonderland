@@ -429,3 +429,4 @@ list-missing-without-operation	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a6452
 nothing-and-no-patterns	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
 directory-missing-for-names	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
 compare-long	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1
+dereference-same-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tar	tar 1.35+dfsg-3.1

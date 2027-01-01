@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 431 of its [447 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 432 of its [448 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -172,7 +172,7 @@ No archive is made or emptied when a list of names or of patterns, or the direct
 A file that is named twice is stored once, and the second time as a hard link to itself, except with `--hard-dereference`. If it has changed in between, it is stored again, where GNU tar still stores a link.
 
 - **`-h`**, **`--dereference`**\
-  Store the object reached through a symbolic link. Reject directory cycles. With `--remove-files`, remove a followed file link itself. Refuse to remove files through a link to a directory.
+  Store the object reached through a symbolic link, and a hard link where that file is in the archive already. Reject directory cycles. With `--remove-files`, remove a followed file link itself. Refuse to remove files through a link to a directory.
 
 - **`-l`**, **`--check-links`**\
   Warn when the archive contains fewer names for a file than its link count.

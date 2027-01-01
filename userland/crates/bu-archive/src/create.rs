@@ -628,8 +628,9 @@ impl<W: Fill> Writer<'_, W> {
             ..Entry::default()
         };
         let tar_members = self.o.tar || self.format.is_tar();
-        // A file that is named twice is a link to itself the second time.
-        let repeated = self.o.tar && (self.o.files.len() > 1 || self.o.op != b'c');
+        // A file that is named twice, or that a symbolic link leads to, is a link the second time.
+        let repeated =
+            self.o.tar && (self.o.files.len() > 1 || self.o.op != b'c' || self.o.dereference);
         let track_link = tar_members
             && !self.o.hard_dereference
             && (kind == FILE || kind == SYM && self.o.tar)

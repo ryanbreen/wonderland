@@ -168,8 +168,8 @@ A file that is named twice is stored once, and the second time as a hard link to
 \-\-hard\-dereference. If it has changed in between, it is stored again, where GNU tar still stores a link.
 .TP
 .B \-h, \-\-dereference
-Store the object reached through a symbolic link. Reject directory
-cycles. With
+Store the object reached through a symbolic link, and a hard link where that file
+is in the archive already. Reject directory cycles. With
 .BR \-\-remove\-files ,
 remove a followed file link itself. Refuse to remove files through
 a link to a directory.

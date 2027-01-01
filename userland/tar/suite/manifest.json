@@ -1265,6 +1265,7 @@
     {"id": "list-missing-without-operation", "argv": ["-T", "none"], "source": "gnu", "fixture": "mixed"},
     {"id": "nothing-and-no-patterns", "argv": ["-cf", "x", "-X", "none"], "source": "gnu", "fixture": "mixed"},
     {"id": "directory-missing-for-names", "argv": ["-tf", "t.tar", "-C", "none", "a"], "source": "gnu", "fixture": "mixed"},
-    {"id": "compare-long", "argv": ["-dvv", "-f", "t.tar", "--no-recursion", "d"], "source": "gnu", "fixture": "mixed", "env": {"TZ": "UTC"}}
+    {"id": "compare-long", "argv": ["-dvv", "-f", "t.tar", "--no-recursion", "d"], "source": "gnu", "fixture": "mixed", "env": {"TZ": "UTC"}},
+    {"id": "dereference-same-file", "argv": ["-c", "-f", "-", "-h", "--sort=name", "--mtime=1970-01-02", "--mode=644", "--owner=u:1", "--group=g:1", "d"], "source": "gnu", "fixture": "links-to-one-file", "env": {"TZ": "UTC"}}
   ]
 }

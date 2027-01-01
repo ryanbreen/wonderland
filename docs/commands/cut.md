@@ -4,7 +4,7 @@
 
 Select bytes, characters or fields from each record.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [24 test cases](../../userland/cut/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [25 test cases](../../userland/cut/suite).
 
 ## Examples
 

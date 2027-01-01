@@ -423,9 +423,14 @@ impl Options {
         let mut o = Self::new(name);
         match o.read(name, version, args) {
             Ok(ready) => Ok(ready.then_some(o)),
-            // -q leaves out the help text.
+            // -q leaves out the help text, and a second one the message too.
             Err(e) => Err(Refusal {
                 usage: e.usage && o.display >= 2,
+                message: if o.display >= 1 {
+                    e.message
+                } else {
+                    Vec::new()
+                },
                 ..e
             }),
         }
