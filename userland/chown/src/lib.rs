@@ -11,6 +11,7 @@ use bu_walk::{
     tree::{self, Event, Next},
     Follow,
 };
+pub use bu_walk::far::before_dots;
 pub use mode::{mode, unmade, Fresh, Made};
 use std::{
     ffi::{OsStr, OsString},

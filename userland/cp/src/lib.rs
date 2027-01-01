@@ -191,6 +191,7 @@ impl Install {
     }
     /// Or what kept it from being made, and why.
     fn mkdir<'p>(&self, path: &'p Path, verbose: bool) -> Result<(), (&'p Path, io::Error)> {
+        let path = chown::before_dots(path);
         let here = |e| (path, e);
         if path.as_os_str().is_empty() {
             return match self.directory {
