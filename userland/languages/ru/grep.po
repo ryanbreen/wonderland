@@ -1,0 +1,197 @@
+# Russian messages of Wonderland: grep.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "%s: warning: recursive directory loop"
+msgstr "%s: внимание: каталоги образуют петлю"
+
+msgid "%s: exceeded PCRE's backtracking limit"
+msgstr "%s: превышен предел возвратов PCRE"
+
+msgid "%s: input file is also the output"
+msgstr "%s: входной файл служит и выходным"
+
+msgid "%s: binary file matches"
+msgstr "%s: двоичный файл совпадает"
+
+msgid "(standard input)"
+msgstr "(стандартный ввод)"
+
+msgid "Usage: %s [OPTION]... PATTERNS [FILE]..."
+msgstr "Использование: %s [ПАРАМЕТР]... ШАБЛОНЫ [ФАЙЛ]..."
+
+msgid "invalid context length argument"
+msgstr "неверная длина контекста"
+
+msgid "conflicting matchers specified"
+msgstr "указаны несовместимые виды шаблонов"
+
+msgid "invalid max count"
+msgstr "неверное наибольшее число"
+
+msgid "warning: --unix-byte-offsets (-u) is obsolete"
+msgstr "внимание: --unix-byte-offsets (-u) устарел"
+
+msgid "invalid color argument"
+msgstr "неверный аргумент цвета"
+
+msgid "unknown binary-files type"
+msgstr "неизвестный тип для двоичных файлов"
+
+msgid "unknown devices method"
+msgstr "неизвестный способ для устройств"
+
+msgid "Search records from files or standard input (-). A match exits 0, no match exits 1, and trouble exits 2. With -q a match takes priority over trouble."
+msgstr "Ищет строки в файлах или на стандартном вводе (-). Состояние 0, если есть совпадение, 1, если нет, и 2 при ошибке. С -q совпадение важнее ошибки."
+
+msgid "Basic (default), extended, literal or Perl patterns"
+msgstr "Простые (по умолчанию), расширенные, буквальные шаблоны или шаблоны Perl"
+
+msgid "Add a pattern or newline-separated alternatives"
+msgstr "Добавить шаблон или несколько, каждый в своей строке"
+
+msgid "Add patterns from FILE, one per line"
+msgstr "Добавить шаблоны из ФАЙЛА, по одному в строке"
+
+msgid "Fold case (--no-ignore-case cancels)"
+msgstr "Не различать регистр (--no-ignore-case отменяет)"
+
+msgid "Select records that fail to match"
+msgstr "Выбирать строки, которые не совпали"
+
+msgid "Require word boundaries or a whole record"
+msgstr "Требовать границ слова или целой строки"
+
+msgid "Print the selected count for each file"
+msgstr "Показать число выбранных строк каждого файла"
+
+msgid "List files with or without selected records"
+msgstr "Показать файлы с выбранными строками или без них"
+
+msgid "Stop after NUM selections in each input"
+msgstr "Остановиться после N выбранных строк каждого ввода"
+
+msgid "Print each nonempty match separately"
+msgstr "Показать отдельно каждое непустое совпадение"
+
+msgid "Stop silently on success, or suppress file errors"
+msgstr "При успехе завершиться молча или не сообщать об ошибках файлов"
+
+msgid "Force or hide file names (--label=NAME names stdin)"
+msgstr "Показывать или скрывать имена файлов (--label=ИМЯ называет стандартный ввод)"
+
+msgid "Show record numbers, byte positions, align with a tab"
+msgstr "Показать номера строк или позиции байтов, выровнять табуляцией"
+
+msgid "End file names or input and output records with NUL"
+msgstr "Завершать NUL имена файлов или строки ввода и вывода"
+
+msgid "Include N following, preceding or surrounding records"
+msgstr "Показать N строк после, до или вокруг"
+
+msgid "Set or omit context divider"
+msgstr "Задать или убрать разделитель контекстов"
+
+msgid "Use GREP_COLORS (always, never or auto)"
+msgstr "Использовать GREP_COLORS (always, never или auto)"
+
+msgid "Flush each output record"
+msgstr "Выводить каждую строку сразу"
+
+msgid "Treat binary files as text or skip their matches"
+msgstr "Считать двоичные файлы текстом или пропускать их совпадения"
+
+msgid "binary, text or without-match"
+msgstr "binary, text или without-match"
+
+msgid "Use native byte input"
+msgstr "Читать байты так, как их даёт система"
+
+msgid "read or skip devices"
+msgstr "read или skip для устройств"
+
+msgid "read, skip or recurse into directories"
+msgstr "read, skip или recurse для каталогов"
+
+msgid "Descend, following operand links or all links"
+msgstr "Заходить вглубь, следуя ссылкам из аргументов или всем ссылкам"
+
+msgid "Filter names"
+msgstr "Отбирать по именам"
+
+msgid "Read exclusion patterns"
+msgstr "Читать шаблоны исключений"
+
+msgid "Show usage or release"
+msgstr "Показать использование или версию"
+
+msgid "warning: GREP_COLOR='%s' is deprecated; use GREP_COLORS='mt=%s'"
+msgstr "внимание: GREP_COLOR='%s' устарел; используйте GREP_COLORS='mt=%s'"
+
+msgid "* at start of expression"
+msgstr "* в начале выражения"
+
+msgid "+ at start of expression"
+msgstr "+ в начале выражения"
+
+msgid "? at start of expression"
+msgstr "? в начале выражения"
+
+msgid "{...} at start of expression"
+msgstr "{...} в начале выражения"
+
+msgid "warning: %s"
+msgstr "внимание: %s"
+
+msgid "the -P option only supports a single pattern"
+msgstr "параметр -P поддерживает только один шаблон"
+
+msgid "character class syntax is [[:space:]], not [:space:]"
+msgstr "класс символов пишется [[:space:]], а не [:space:]"
+
+msgid "regular expression too big"
+msgstr "слишком большое регулярное выражение"
+
+msgid "Unmatched ) or \\)"
+msgstr ") или \\) без пары"
+
+msgid "Unmatched ( or \\("
+msgstr "( или \\( без пары"
+
+msgid "Invalid regular expression"
+msgstr "Неверное регулярное выражение"
+
+msgid "Unmatched [, [^, [:, [., or [="
+msgstr "[, [^, [:, [. или [= без пары"
+
+msgid "Trailing backslash"
+msgstr "Обратная косая черта в конце"
+
+msgid "Invalid preceding regular expression"
+msgstr "Неверное предыдущее регулярное выражение"
+
+msgid "Unmatched \\{"
+msgstr "\\{ без пары"
+
+msgid "Invalid content of \\{\\}"
+msgstr "Неверное содержимое \\{\\}"
+
+msgid "Invalid character class name"
+msgstr "Неверное имя класса символов"
+
+msgid "Invalid range end"
+msgstr "Неверный конец диапазона"
+
+msgid "Invalid back reference"
+msgstr "Неверная обратная ссылка"
+
+msgid "Invalid collation character"
+msgstr "Неверный символ сортировки"
+
+msgid "Regular expression too big"
+msgstr "Слишком большое регулярное выражение"
