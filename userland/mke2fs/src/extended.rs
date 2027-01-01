@@ -39,6 +39,16 @@ pub fn is_plain(lists: &[&str]) -> bool {
     words.any(|word| word == "no_copy_xattrs")
 }
 
+/// Refuse a revision that no volume is made with.
+pub fn revision(text: &str) -> Result<()> {
+    Err(Error::other(match text.parse::<usize>() {
+        Ok(1) => return Ok(()),
+        Ok(0) => "revision 0 is not supported: it has no features at all".into(),
+        Ok(high) => format!("Filesystem revision too high while trying to create revision {high}"),
+        Err(_) => format!("bad revision level - {text}"),
+    }))
+}
+
 const QUOTAS: [&str; 3] = ["usrquota", "grpquota", "prjquota"];
 const KNOWN: &str = "
 Extended options are separated by commas, and may take an argument which
@@ -175,11 +185,7 @@ pub fn parse(lists: &[&str], blocks: usize, size: usize) -> Result<Extended> {
                 _ => fault(format!("Invalid encoding flag: {text}")),
             },
             // What this asks for is how it is without it.
-            "revision" if text == "1" => {}
-            "revision" => {
-                let text = format!("the extended option {word} is not supported");
-                return Err(Error::other(text));
-            }
+            "revision" if value.is_some() => revision(text)?,
             "quotatype" if value.is_some() => {
                 let mut quotas = [false; 3];
                 for kind in text.split(':').filter(|kind| !kind.is_empty()) {

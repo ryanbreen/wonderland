@@ -119,7 +119,10 @@ fn plain(text: impl Into<String>) -> io::Error {
 }
 
 pub fn main(program: Program, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
+    // At a limit of the caller's, a write has an error, and what there is of the job goes again.
+    let _ = bu_sys::signal::sigaction(bu_sys::signal::SIGXFSZ, Some(&bu_sys::signal::Sigaction::ignore()), None);
     let name = program.name();
     let diagnostics = bu_diag::Diagnostics(name);
     let args: Vec<_> = argv.skip(1).collect();

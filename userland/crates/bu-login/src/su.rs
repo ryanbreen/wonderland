@@ -111,6 +111,7 @@ pub fn runuser(version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode 
     main("runuser", version, argv)
 }
 fn main(name: &'static str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let (help, specs) = match name {

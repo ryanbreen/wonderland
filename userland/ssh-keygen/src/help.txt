@@ -62,6 +62,12 @@ Lists of keys and certificates that are not good any more:
   -Q -f LIST FILE...
                 tell whether each key is on the LIST; with -l, print the LIST
 
+Groups for a key exchange, which a server takes from its ModuliFile:
+  -M generate -b BITS FILE
+                find numbers that can be the prime of a group
+  -M screen -f NUMBERS FILE
+                test them, and write the good ones
+
 Signatures of files, for a use that -n names, such as file or git:
   -Y sign -f KEY -n USE [FILE...]
                 sign each FILE into FILE.sig, or standard input

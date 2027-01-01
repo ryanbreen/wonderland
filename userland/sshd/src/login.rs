@@ -64,7 +64,8 @@ pub fn inspect(name: &str) -> Result<Status, String> {
 /// Whether nologin(5) keeps a user out. A name without an account gets the same answer as one with it.
 pub(crate) fn closed(name: &str) -> bool {
     let account = || accounts().ok()?.account(name);
-    Path::new(NOLOGIN).exists() && !account().is_some_and(|account| session::passes_nologin(&account))
+    Path::new(NOLOGIN).exists()
+        && !account().is_some_and(|account| session::passes_nologin(&account))
 }
 
 /// The two ends of a connection.
@@ -211,7 +212,12 @@ pub fn leave(line: &mut Server<Line>, reason: u32, why: &str) {
 }
 
 impl<'a> Gate<'a> {
-    pub fn new(config: &'a Config, ends: Ends, end: Option<Instant>, kerberos: &'a Kerberos) -> Self {
+    pub fn new(
+        config: &'a Config,
+        ends: Ends,
+        end: Option<Instant>,
+        kerberos: &'a Kerberos,
+    ) -> Self {
         Self {
             config,
             ends,
@@ -253,7 +259,11 @@ impl<'a> Gate<'a> {
             return Err(why.into());
         }
         // With ChrootDirectory the shell is in there.
-        if self.config.given("chrootdirectory", Some(&asker.to)).is_none() {
+        if self
+            .config
+            .given("chrootdirectory", Some(&asker.to))
+            .is_none()
+        {
             let shell = &status.entry.account.shell;
             let wrong = match fs::metadata(shell) {
                 Err(_) => Some("does not exist"),
@@ -264,7 +274,9 @@ impl<'a> Gate<'a> {
             };
             if let Some(why) = wrong {
                 let user = &asker.user;
-                return Err(format!("User {user} not allowed because shell {shell} {why}"));
+                return Err(format!(
+                    "User {user} not allowed because shell {shell} {why}"
+                ));
             }
         }
         match access::refusal(self.config, &asker.to) {
@@ -391,7 +403,9 @@ impl<'a> Gate<'a> {
                     let host = (name == METHOD.as_bytes()).then(|| line.host());
                     self.key(line.session(), host, asker, &request, fields)
                 }
-                Some(method @ (Method::Exchanged | Method::Ticket)) => self.ticket(line, asker, &request, method),
+                Some(method @ (Method::Exchanged | Method::Ticket)) => {
+                    self.ticket(line, asker, &request, method)
+                }
                 Some(Method::Password) => self.password(asker, fields),
                 Some(Method::Interactive) => self.interactive(line, asker),
                 None => Ok(Answer::Bad(format!("refused method '{}'", shown(name)))),
@@ -458,7 +472,11 @@ impl<'a> Gate<'a> {
             };
             if let Some((text, why)) = shut {
                 if let Some(why) = why {
-                    note!("sshd: login of {:?} from {} refused: {why}", asker.user, self.ends.peer);
+                    note!(
+                        "sshd: login of {:?} from {} refused: {why}",
+                        asker.user,
+                        self.ends.peer
+                    );
                     self.user = Some(asker.user.clone());
                 }
                 line.say(&message(BANNER, &[&text, b""]))?;
@@ -552,7 +570,11 @@ impl<'a> Gate<'a> {
                     Some(pam)
                 }
                 Err(code) => {
-                    fault!("sshd: login of {:?} from {peer} refused: the rules of pam.d(5): {}", asker.user, code.text());
+                    fault!(
+                        "sshd: login of {:?} from {peer} refused: the rules of pam.d(5): {}",
+                        asker.user,
+                        code.text()
+                    );
                     leave(line, 14, "No login now");
                     return Err(Failed::Closed);
                 }
@@ -562,7 +584,9 @@ impl<'a> Gate<'a> {
         if let Some(why) = asker.known.as_ref().filter(|_| !asker.to.invalid) {
             note!("{why}");
         }
-        let kinds = self.config.word("pubkeyacceptedalgorithms", Some(&asker.to));
+        let kinds = self
+            .config
+            .word("pubkeyacceptedalgorithms", Some(&asker.to));
         line.takes(server::signatures(kinds).as_bytes())?;
         self.greet(line, &asker.to)?;
         Ok(asker)
@@ -624,10 +648,16 @@ impl<'a> Gate<'a> {
         let wait = Duration::from_secs(LoginDefs::read(Path::new("/")).fail_delay.into());
         let since = self.began.map_or(Duration::ZERO, |began| began.elapsed());
         // The modules can want a longer one.
-        let wait = self.pam.as_mut().map_or(wait, |pam| wait.max(std::mem::take(&mut pam.owed)));
+        let wait = self
+            .pam
+            .as_mut()
+            .map_or(wait, |pam| wait.max(std::mem::take(&mut pam.owed)));
         let wait = wait.max(LEAST);
         let waits = since.as_nanos() / wait.as_nanos() + 1;
-        std::thread::sleep(wait.saturating_mul(waits.try_into().unwrap_or(u32::MAX)).saturating_sub(since));
+        std::thread::sleep(
+            wait.saturating_mul(waits.try_into().unwrap_or(u32::MAX))
+                .saturating_sub(since),
+        );
     }
 
     /// The text of Banner, before anything else about the login.

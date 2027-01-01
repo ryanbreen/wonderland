@@ -1,5 +1,11 @@
 //! The listeners, and the limit on connections that have not logged in yet.
-use crate::{config::Startups, file::Config, journal::{fault, note}, patterns, penalty::Penalties};
+use crate::{
+    config::Startups,
+    file::Config,
+    journal::{fault, note},
+    patterns,
+    penalty::Penalties,
+};
 use bu_sys::{
     handlers::caught,
     shell::wait,

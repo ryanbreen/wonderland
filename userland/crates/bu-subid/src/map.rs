@@ -368,6 +368,7 @@ pub fn run(
 }
 
 pub fn main(kind: Kind, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
     let args: Vec<_> = argv.skip(1).collect();
     let mut err = io::LineWriter::new(bu_sys::messages().lock());
     let status = run(kind, version, &args, &mut Running, &mut io::stdout().lock(), &mut err);

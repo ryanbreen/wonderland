@@ -50,6 +50,7 @@ exposeauthinfo no
 refuseconnection no
 debianbanner no
 pidfile /var/run/sshd.pid
+modulifile /etc/ssh/moduli
 xauthlocation /usr/local/bin/xauth
 ciphers chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr
 macs umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1
@@ -86,7 +87,7 @@ maxstartups 5:30:5
 persourcemaxstartups 4
 persourcenetblocksize 24:0
 permittunnel no
-ipqos none none
+ipqos ef cs1
 rekeylimit 0 0
 permitopen any
 permitlisten any

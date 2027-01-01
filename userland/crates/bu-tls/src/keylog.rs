@@ -12,7 +12,7 @@ impl KeyLog {
     pub fn environment() -> Option<&'static Self> {
         static LOG: OnceLock<Option<KeyLog>> = OnceLock::new();
         let find = || {
-            let path = std::env::var_os("SSLKEYLOGFILE").filter(|path| !path.is_empty())?;
+            let path = bu_sys::rights::own_file("SSLKEYLOGFILE").filter(|path| !path.is_empty())?;
             Self::open(path.as_ref()).ok()
         };
         LOG.get_or_init(find).as_ref()

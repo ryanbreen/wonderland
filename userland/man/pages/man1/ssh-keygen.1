@@ -64,6 +64,12 @@ ssh-keygen \- make, show, change, convert, and certify keys for SSH, and sign fi
 .RB [ \-E " HASH" ]
 .RB [ \-f " FILE" ]
 .br
+.BR "ssh\-keygen \-M" " generate | screen"
+.RB [ \-b " BITS" ]
+.RB [ \-f " NUMBERS" ]
+.RB [ \-O " OPTION" ]
+.I FILE
+.br
 .BI "ssh\-keygen \-k \-f " LIST
 .RB [ \-u ]
 .RB [ \-s " KEY" ]
@@ -406,6 +412,45 @@ The same, but the list gets only the hash of the key, which is shorter.
 .TP
 .BI hash: " FINGERPRINT"
 The key with this fingerprint, as \-l and the logs of sshd(8) print it: SHA256: and the letters after it.
+.SH GROUPS
+With a key exchange whose name begins with diffie\-hellman\-group\-exchange, the server chooses the prime. sshd(8) takes one from its
+ModuliFile, which is /etc/ssh/moduli, and \-M makes such files. It takes two steps: one finds numbers that no small number divides, and the other tests them.
+Each adds lines to the end of FILE.
+.TP
+.BR "\-M generate" " [" \-b " \fIBITS\fP] \fIFILE\fP"
+Look through a range of numbers that starts at a random place, and write those that can be good. The prime has 2048 bits, or BITS, from 512 to 10240. These options change the range:
+.RS
+.TP
+.BI "\-O bits=" BITS
+The same as \-b.
+.TP
+.BI "\-O start=" NUMBER
+Start at this number, in hexadecimal digits.
+.TP
+.BI "\-O memory=" MIB
+Use so much memory for the range, from 8 to 127. More of it holds more numbers.
+.RE
+.TP
+.BR "\-M screen" " [" \-f " \fINUMBERS\fP] \fIFILE\fP"
+Test the numbers in the file NUMBERS, or from the standard input, and write those that are safe primes: primes p for which (p \- 1) / 2 is a prime too. \-v tells
+about each. These options change the work:
+.RS
+.TP
+.BI "\-O generator=" N
+Write only groups with this generator, which is 2, 3, or 5. Otherwise it is the smallest of these that fits.
+.TP
+.BI "\-O prime\-tests=" N
+Test each prime so many times with random numbers. It is 100 otherwise.
+.TP
+.BI "\-O start\-line=" N "\fR, \fP\-O lines=" N
+Begin at this line, and look at so many lines, as when several computers share the work.
+.TP
+.BI "\-O checkpoint=" FILE
+Write down in FILE how far the work has come, and go on from there the next time.
+.RE
+.PP
+A line of such a file has seven parts with blanks between them: the time; the type, 2 for a safe prime, and 4 for a number whose double and one may be one; the tests that it has had, as a
+sum of 2 for the search and 4 for the random numbers; how many of those; the bits, less one; the generator, or 0; and the number in hexadecimal digits. # starts a comment.
 .SH ALLOWED SIGNERS
 The file for \-Y has a line for each key. Empty lines, and lines that begin with #, do not count. A line has these parts, with blanks between them:
 .IP \(bu 2
@@ -511,12 +556,14 @@ Take back the certificates 7 to 9 and a lost key, for a server with "RevokedKeys
 echo 'serial: 7-9' | ssh\-keygen \-k \-f revoked \-s ca.pub \- lost.pub
 ssh\-keygen \-Q \-f revoked id_ed25519\-cert.pub
 .EE
+.PP
+Make groups of 3072 bits for the key exchange of a server of your own, which takes some minutes.
+.EX
+ssh\-keygen \-M generate \-b 3072 candidates
+ssh\-keygen \-M screen \-f candidates groups
+.EE
 .SH LIMITS
-This is missing. Each of these options ends ssh\-keygen with an error that says so.
-.IP \(bu 2
-Primes for a key exchange (\-M).
-.IP \(bu 2
-\-O without a task that it is about, and \-U without \-s or \-Y sign.
+\-O without a task that it is about, and \-U without \-s or \-Y sign, end ssh\-keygen with an error.
 .PP
 New keys in security keys, and signatures with them, do not work when the device knows only U2F, which came before FIDO2, or is reached over NFC or Bluetooth. \-w and \-D take no library, which would run in ssh\-keygen and
 see the keys. A smart card has to be one for PIV (NIST SP 800\-73). The signatures and certificates of such keys are checked and shown on all systems.

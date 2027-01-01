@@ -42,6 +42,8 @@ pub(super) const EFFORT: [Effort; 10] = [
 pub(super) const BLOCK: usize = 65535;
 /// Room for the window, a block, one byte more, and a whole word after each.
 const ROOM: usize = 1 << 17;
+/// There is no room for a whole block behind this place.
+pub(super) const FULL: usize = ROOM - BLOCK - 1;
 const HASH: u32 = 15;
 const SHORT: u32 = 13;
 /// Matches of three bytes cost more than the bytes do from farther away.

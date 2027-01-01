@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "list",
+      "kind": "file",
+      "text": " 900 x\n200\n201\nno\n100\n99999\n"
+    },
+    {
+      "path": "needed",
+      "kind": "file",
+      "text": "500\n3\n"
+    },
+    {
+      "path": "large",
+      "kind": "file",
+      "text": "4294967296\n"
+    }
+  ]
+}

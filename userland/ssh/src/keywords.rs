@@ -3,7 +3,7 @@
 use bu_ssh::{
     algorithms::Family,
     config::{port_number, seconds, timeout},
-    ticket,
+    ticket, traffic,
     tunnel::{unit, ANY},
 };
 
@@ -445,57 +445,17 @@ const FACILITIES: [&str; 12] = [
     "DAEMON", "USER", "AUTH", "LOCAL0", "LOCAL1", "LOCAL2", "LOCAL3", "LOCAL4", "LOCAL5", "LOCAL6",
     "LOCAL7", "AUTHPRIV",
 ];
-/// What the kinds of RFC 1349 were called, which the original takes as none.
-const TYPES: [&str; 3] = ["lowdelay", "throughput", "reliability"];
-/// The names of the kinds of traffic, with their bits in the header of IP (RFC 2474, RFC 2597,
-/// RFC 3246, and RFC 8622).
-pub const TRAFFIC: [(&str, u8); 23] = [
-    ("af11", 0x28),
-    ("af12", 0x30),
-    ("af13", 0x38),
-    ("af21", 0x48),
-    ("af22", 0x50),
-    ("af23", 0x58),
-    ("af31", 0x68),
-    ("af32", 0x70),
-    ("af33", 0x78),
-    ("af41", 0x88),
-    ("af42", 0x90),
-    ("af43", 0x98),
-    ("cs0", 0x00),
-    ("cs1", 0x20),
-    ("cs2", 0x40),
-    ("cs3", 0x60),
-    ("cs4", 0x80),
-    ("cs5", 0xa0),
-    ("cs6", 0xc0),
-    ("cs7", 0xe0),
-    ("ef", 0xb8),
-    ("le", 0x04),
-    ("none", 0xff),
-];
-fn traffic(word: &str) -> Option<String> {
-    let lower = word.to_ascii_lowercase();
-    if TYPES.contains(&&*lower) {
-        return Some("none".into());
-    }
-    if let Some((name, _)) = TRAFFIC.iter().find(|(name, _)| *name == lower) {
-        return Some((*name).into());
-    }
-    let number = lower.parse::<u8>().ok()?;
-    let named = TRAFFIC.iter().find(|(_, own)| *own == number);
-    Some(match named {
-        Some((name, _)) if number != 0xff => (*name).into(),
-        _ => format!("0x{number:02x}"),
-    })
-}
 /// The words of a keyword that has a form of its own.
 pub fn own_words(name: &str, words: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let shown: Vec<_> = words.iter().map(|word| text(word)).collect();
     match name {
         "ipqos" => {
-            let kinds: Option<Vec<_>> = shown.iter().take(2).map(|word| traffic(word)).collect();
-            let odd = || shown.iter().find(|word| traffic(word).is_none());
+            let kinds: Option<Vec<_>> = shown
+                .iter()
+                .take(2)
+                .map(|word| traffic::named(word))
+                .collect();
+            let odd = || shown.iter().find(|word| traffic::named(word).is_none());
             let kinds = kinds.ok_or_else(|| {
                 let odd = odd().map_or("", |odd| odd);
                 format!("Bad IPQoS value: {odd}")

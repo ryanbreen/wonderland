@@ -1864,6 +1864,10 @@ fn detach(args: &[OsString]) -> io::Result<()> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::rights::begin();
+    // Whoever makes a file here reads it again later, whatever umask(2) the caller has.
+    let mask = bu_sys::replace_umask(0o077);
+    bu_sys::replace_umask(mask & !0o700);
     // The mail goes its way, whether or not somebody reads what happens to it. A mailbox or
     // a queue file at the limit of the file size is an error of a write, and not the end.
     let ignored = bu_sys::signal::Sigaction::ignore();

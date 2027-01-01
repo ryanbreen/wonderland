@@ -11,6 +11,7 @@ use super::{
 use bu_sys::socket::{self, Setting};
 use std::{
     io::{self, Read, Write},
+    net::Shutdown,
     os::{fd::AsFd, unix::net::UnixStream},
     sync::Arc,
     thread,
@@ -457,6 +458,41 @@ fn nothing_ahead_of_the_exchange() {
     });
     let error = Unproven::open(line(own), Offer::default()).err().unwrap();
     assert!(matches!(error, Error::Wrong(_)), "{error}");
+}
+
+/// Without keys there is nobody yet whose pings would be answered, on either side.
+#[test]
+fn no_ping_before_the_first_keys() {
+    for serves in [false, true] {
+        let (own, mut theirs) = UnixStream::pair().unwrap();
+        let mut start = b"SSH-2.0-other\r\n".to_vec();
+        let mut plain = Cipher::plain();
+        plain.seal(&[192, 0, 0, 0, 0], &mut start).unwrap();
+        theirs.write_all(&start).unwrap();
+        theirs.shutdown(Shutdown::Write).unwrap();
+        let error = inner(line(own), serves, 0).err().unwrap();
+        assert!(error.to_string().contains("ping"), "{error}");
+    }
+}
+
+/// Small pings take more room than what is in them, and who sends no end of them while this side
+/// waits for new keys is cut off.
+#[test]
+fn pings_that_wait_for_new_keys_have_a_limit() {
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let other = thread::spawn(move || {
+        let mut line = inner(line(theirs), false, 0).unwrap();
+        for _ in 0..40_000 {
+            line.say(&[192, 0, 0, 0, 0]).unwrap();
+        }
+        // It fails when the other side hangs up before.
+        let _ = line.flush();
+    });
+    let mut line = inner(line(own), true, 0).unwrap();
+    let error = line.exchange(None).err().unwrap();
+    assert!(error.to_string().contains("more than"), "{error}");
+    drop(line);
+    other.join().unwrap();
 }
 
 #[test]

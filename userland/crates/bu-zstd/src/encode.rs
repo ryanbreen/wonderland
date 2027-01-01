@@ -722,7 +722,13 @@ pub fn encode_with(input: impl Read, mut out: impl Write, s: &Settings<'_>) -> R
         KEPT.set(Some(worker));
         data
     });
-    let mut text = Text::new(kept.unwrap_or_default(), content, true, limit);
+    let mut data = kept.unwrap_or_default();
+    if let Some(known) = s.size.filter(|_| !content.is_empty()) {
+        // A large dictionary is not copied again when there is no more room behind it.
+        let most = known.min(limit as u64) as usize;
+        extend(&mut data, content.len() + most + BLOCK + PAD);
+    }
+    let mut text = Text::new(data, content, true, limit);
     let window = 1usize << s.params.window;
     let size = if s.job == 0 { 4 * window } else { s.job };
     let size = size.clamp(512 << 10, 1 << 30).max(overlap(s));

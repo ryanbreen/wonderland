@@ -101,6 +101,9 @@ fn own_entry(root: Option<&Path>, login: Option<&[u8]>, missing: Kind) -> Result
         return Err("elevated invocation refused".into());
     }
     let place = root.unwrap_or(Path::new("/"));
+    if real != 0 {
+        bu_sys::rights::raise_limits();
+    }
     let read = |name| match ac::master::used(place) {
         true => read(place, name, 0).map(Option::unwrap_or_default).map_err(io::Error::other),
         false => fs::read(place.join("etc").join(name)),
@@ -109,8 +112,9 @@ fn own_entry(root: Option<&Path>, login: Option<&[u8]>, missing: Kind) -> Result
     // Another tree has no caller, and stands in for root's.
     let real = if root.is_some() { 0 } else { real };
     if root.is_none() {
-        bu_sys::process::setgid(bu_sys::real_gid()).map_err(ioerr)?;
-        bu_sys::process::setuid(real).map_err(ioerr)?;
+        let group = bu_sys::real_gid();
+        bu_sys::process::setresgid(group, group, group).map_err(ioerr)?;
+        bu_sys::process::setresuid(real, real, real).map_err(ioerr)?;
     }
     let users = users.map_err(|_| "cannot open /etc/passwd")?;
     let rows = |text: &[u8]| -> Table {

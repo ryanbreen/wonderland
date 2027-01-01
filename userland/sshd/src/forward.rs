@@ -196,16 +196,18 @@ pub fn tunnel(visit: &Visit, mut fields: Fields) -> bu_ssh::Result<Result<Tunnel
         note!("sshd: no tunnel for '{user}': the user has a root directory");
         return Ok(Err(failed()));
     }
-    Ok(match as_user(&visit.account, || Tunnel::open(layer, unit)) {
-        Ok(tunnel) => {
-            note!("sshd: tunnel for '{user}' at {}", tunnel.name);
-            Ok(tunnel)
-        }
-        Err(error) => {
-            note!("sshd: no tunnel for '{user}': {}", error_text(&error));
-            Err(failed())
-        }
-    })
+    Ok(
+        match as_user(&visit.account, || Tunnel::open(layer, unit)) {
+            Ok(tunnel) => {
+                note!("sshd: tunnel for '{user}' at {}", tunnel.name);
+                Ok(tunnel)
+            }
+            Err(error) => {
+                note!("sshd: no tunnel for '{user}': {}", error_text(&error));
+                Err(failed())
+            }
+        },
+    )
 }
 
 /// A connection that is under way, and the addresses to try after it.

@@ -35,7 +35,12 @@ const STEPS: &[u8] = b"SSH_AUTH_INFO_0";
 pub const CLASSES: bool = cfg!(target_os = "freebsd");
 
 /// The signals that end a connection.
-const ENDS: [i32; 4] = [signal::SIGTERM, signal::SIGHUP, signal::SIGINT, signal::SIGQUIT];
+const ENDS: [i32; 4] = [
+    signal::SIGTERM,
+    signal::SIGHUP,
+    signal::SIGINT,
+    signal::SIGQUIT,
+];
 
 /// The modules of one connection.
 pub struct Pam {
@@ -100,7 +105,11 @@ impl Talk for User<'_> {
             (None, Some(typed)) if hidden => Secret(typed.0.clone()),
             _ => return Err(Ended),
         };
-        Ok(if self.barred { Secret(NOBODYS.to_vec()) } else { answer })
+        Ok(if self.barred {
+            Secret(NOBODYS.to_vec())
+        } else {
+            answer
+        })
     }
     fn tell(&mut self, _: bool, text: &[u8]) {
         self.texts.extend(text);
@@ -114,10 +123,22 @@ impl Talk for User<'_> {
 /// The line sees to the time for a login, but not while a module waits for something else. So this
 /// process ends a second later at the latest.
 pub fn watch(end: Option<Instant>) {
-    let left = end.map_or(Duration::ZERO, |end| end.saturating_duration_since(Instant::now()) + Duration::from_secs(1));
-    let value = Timeval { tv_sec: left.as_secs() as i64, tv_usec: left.subsec_micros().into() };
+    let left = end.map_or(Duration::ZERO, |end| {
+        end.saturating_duration_since(Instant::now()) + Duration::from_secs(1)
+    });
+    let value = Timeval {
+        tv_sec: left.as_secs() as i64,
+        tv_usec: left.subsec_micros().into(),
+    };
     let _ = signal::sigaction(signal::SIGALRM, Some(&Sigaction::default_action()), None);
-    let _ = signal::setitimer(signal::ITIMER_REAL, &Itimerval { it_value: value, ..Itimerval::default() }, None);
+    let _ = signal::setitimer(
+        signal::ITIMER_REAL,
+        &Itimerval {
+            it_value: value,
+            ..Itimerval::default()
+        },
+        None,
+    );
 }
 
 impl Pam {
@@ -131,18 +152,30 @@ impl Pam {
             false => Handle::start("sshd", &service, user)?,
         };
         let peer = address(gate.ends.peer.ip());
-        handle.set(Item::RemoteHost, Some(asker.to.host().unwrap_or(peer.as_bytes())));
+        handle.set(
+            Item::RemoteHost,
+            Some(asker.to.host().unwrap_or(peer.as_bytes())),
+        );
         // There is no terminal yet, and may never be one.
         handle.set(Item::Terminal, Some(b"ssh"));
-        let [from, to] = [gate.ends.peer, gate.ends.local].map(|end| format!("{} {}", address(end.ip()), end.port()));
+        let [from, to] = [gate.ends.peer, gate.ends.local]
+            .map(|end| format!("{} {}", address(end.ip()), end.port()));
         handle.set_variable(CONNECTION, Some(format!("{from} {to}").as_bytes()));
         handle.set_variable(STEPS, Some(b""));
-        Ok(Self { handle, account: None, asked: false, spent: false, texts: Vec::new(), owed: Duration::ZERO })
+        Ok(Self {
+            handle,
+            account: None,
+            asked: false,
+            spent: false,
+            texts: Vec::new(),
+            owed: Duration::ZERO,
+        })
     }
 
     /// Tell the modules where the tickets of the user are.
     pub fn name_cache(&mut self, name: &str) {
-        self.handle.set_variable(b"KRB5CCNAME", Some(name.as_bytes()));
+        self.handle
+            .set_variable(b"KRB5CCNAME", Some(name.as_bytes()));
     }
 
     /// Tell the modules what the client has shown, a line for each step.
@@ -152,12 +185,18 @@ impl Pam {
 
     /// Have the modules say who it is, and for questions also whether the account may be used.
     fn check(&mut self, user: &mut User, no_empty: bool) -> Code {
-        let flags = Flags { no_empty, ..Flags::default() };
+        let flags = Flags {
+            no_empty,
+            ..Flags::default()
+        };
         let mut code = self.handle.authenticate(user, flags);
         if user.line.is_some() && code.is_success() && !user.barred {
             code = self.handle.account(user, Flags::default());
             if code == Code::NewAuthtokReqd {
-                let expired_only = Flags { expired_only: true, ..Flags::default() };
+                let expired_only = Flags {
+                    expired_only: true,
+                    ..Flags::default()
+                };
                 code = self.handle.password(user, expired_only);
                 if code.is_success() {
                     note!("sshd: password changed");
@@ -195,20 +234,26 @@ impl Pam {
         let opened = Opened {
             mask,
             largest,
-            variables: variables.map(|(name, value)| [&name[..], b"=", value].concat()).collect(),
+            variables: variables
+                .map(|(name, value)| [&name[..], b"=", value].concat())
+                .collect(),
             texts: user.texts,
             ends,
         };
         match refused {
             Some(why) => {
-                fault!("sshd: no session and no forwarding for '{}': {why}", account.name);
+                fault!(
+                    "sshd: no session and no forwarding for '{}': {why}",
+                    account.name
+                );
                 (None, opened)
             }
             None => (Some(Session(self.handle)), opened),
         }
     }
     fn begin(&mut self, user: &mut User, account: &mut Account) -> Result<(), String> {
-        let failed = |what: &str, error: std::io::Error| format!("{what}: {}", bu_diag::file_error(&error));
+        let failed =
+            |what: &str, error: std::io::Error| format!("{what}: {}", bu_diag::file_error(&error));
         bu_sys::process::setgroups(&account.groups).map_err(|error| failed("setgroups", error))?;
         let code = self.handle.credentials(user, true, Flags::default());
         if !code.is_success() {
@@ -222,7 +267,8 @@ impl Pam {
         }
         let code = self.handle.open(user, Flags::default());
         if !code.is_success() {
-            self.handle.credentials(&mut User::silent(), false, Flags::default());
+            self.handle
+                .credentials(&mut User::silent(), false, Flags::default());
             return Err(code.text().into());
         }
         // Without them the session is closed again.
@@ -236,7 +282,11 @@ impl Pam {
         Ok(())
     }
 }
-const SILENT: Flags = Flags { silent: true, no_empty: false, expired_only: false };
+const SILENT: Flags = Flags {
+    silent: true,
+    no_empty: false,
+    expired_only: false,
+};
 fn close(handle: &mut Handle) {
     let mut nobody = User::silent();
     handle.close(&mut nobody, SILENT);
@@ -265,7 +315,13 @@ impl Opened {
     /// What this process has already.
     pub fn as_is() -> Self {
         let mask = bu_sys::replace_umask(0o077);
-        Self { mask, largest: None, variables: Vec::new(), texts: Vec::new(), ends: ENDS.map(caught) }
+        Self {
+            mask,
+            largest: None,
+            variables: Vec::new(),
+            texts: Vec::new(),
+            ends: ENDS.map(caught),
+        }
     }
     /// Whether a signal wants this process to end.
     pub fn is_over(&self) -> bool {
@@ -282,12 +338,27 @@ impl Opened {
 
 impl Gate<'_> {
     /// Check a password that came without a question.
-    pub(crate) fn ask_modules(&mut self, asker: &Asker, found: Result<Status, String>, secret: &Secret) -> Answer {
-        let may_be_empty = self.config.says_yes("permitemptypasswords", Some(&asker.to));
-        let Some(pam) = self.pam.as_mut().filter(|_| may_be_empty || !secret.0.is_empty()) else {
+    pub(crate) fn ask_modules(
+        &mut self,
+        asker: &Asker,
+        found: Result<Status, String>,
+        secret: &Secret,
+    ) -> Answer {
+        let may_be_empty = self
+            .config
+            .says_yes("permitemptypasswords", Some(&asker.to));
+        let Some(pam) = self
+            .pam
+            .as_mut()
+            .filter(|_| may_be_empty || !secret.0.is_empty())
+        else {
             return Answer::Bad("password".into());
         };
-        let mut user = User { typed: Some(secret), barred: found.is_err(), ..User::silent() };
+        let mut user = User {
+            typed: Some(secret),
+            barred: found.is_err(),
+            ..User::silent()
+        };
         let code = pam.check(&mut user, !may_be_empty);
         self.judge(found, code, user.texts)
     }
@@ -299,11 +370,17 @@ impl Gate<'_> {
         asker: &Asker,
         found: Result<Status, String>,
     ) -> Result<Answer, Error> {
-        let may_be_empty = self.config.says_yes("permitemptypasswords", Some(&asker.to));
+        let may_be_empty = self
+            .config
+            .says_yes("permitemptypasswords", Some(&asker.to));
         let Some(pam) = &mut self.pam else {
             return Ok(Answer::Bad(String::new()));
         };
-        let mut user = User { line: Some(line), barred: found.is_err(), ..User::silent() };
+        let mut user = User {
+            line: Some(line),
+            barred: found.is_err(),
+            ..User::silent()
+        };
         let code = pam.check(&mut user, !may_be_empty);
         // The clock of this try begins with the last answer. How long the user typed says nothing.
         self.began = Some(user.answered);
@@ -355,7 +432,12 @@ impl Gate<'_> {
         let mut texts = std::mem::take(&mut pam.texts);
         // What the account step said before, the client gets once.
         let mut lines: Vec<_> = user.texts.split_inclusive(|&b| b == b'\n').collect();
-        lines.retain(|line| pam.account.is_none() || !texts.split_inclusive(|&b| b == b'\n').any(|old| old == *line));
+        lines.retain(|line| {
+            pam.account.is_none()
+                || !texts
+                    .split_inclusive(|&b| b == b'\n')
+                    .any(|old| old == *line)
+        });
         texts.extend(lines.concat());
         if !texts.is_empty() {
             show(line, &texts)?;
@@ -363,7 +445,12 @@ impl Gate<'_> {
         if code == Code::NewAuthtokReqd {
             status.age = PasswordAge::ChangeRequired;
         } else if !code.is_success() {
-            note!("sshd: login of {:?} from {} refused: {}", asker.user, self.ends.peer, code.text());
+            note!(
+                "sshd: login of {:?} from {} refused: {}",
+                asker.user,
+                self.ends.peer,
+                code.text()
+            );
             leave(line, 14, "No login to this account now");
             self.user = Some(asker.user.clone());
             return Err(Failed::Closed);

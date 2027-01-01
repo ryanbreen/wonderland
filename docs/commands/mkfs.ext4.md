@@ -51,7 +51,10 @@ What a file system has comes from `/etc/mke2fs.conf`, by the type and by the usa
   With the feature bigalloc, give files clusters of this size, a power of 2 from the size of a block to 256 MiB (default 16 blocks). It takes shorter maps and lists to say where a large file is, and even the smallest file has a whole cluster
 
 - **`-c`**\
-  Read every block first, and stop when one is bad, before anything is written or discarded
+  Read every block first, and set those aside that cannot be read, so that no file gets them. Given twice, or as `-cc`, write four patterns to each block as well, and read them again. Its old contents are gone then, so this is refused with an undo file. Blocks that the first superblock and the descriptors need have to be good
+
+- **`-D`**\
+  Accepted for the direct transfers of the reference. What is written here is on the device before mke2fs ends in any case
 
 - **`-d DIR`**\
   Copy the files in DIR to the new file system: folders, contents with their holes, links, devices, owners, permissions, times, and extended attributes. DIR is read before anything is written. The root directory keeps its own owner, permissions, and times. With `SOURCE_DATE_EPOCH` no time is later than that
@@ -86,6 +89,9 @@ What a file system has comes from `/etc/mke2fs.conf`, by the type and by the usa
 - **`-L LABEL`**\
   Store up to 16 bytes of the volume name
 
+- **`-l FILE`**\
+  Set the blocks aside whose numbers FILE has, one at the start of each line, as [badblocks(8)](badblocks.md) writes them. They are for the size of the blocks that the new file system gets. One that is out of its range is ignored with a message
+
 - **`-M DIR`**\
   Record DIR as the last mount point
 
@@ -109,6 +115,12 @@ What a file system has comes from `/etc/mke2fs.conf`, by the type and by the usa
 
 - **`-R LIST`**\
   The old name of `-E`
+
+- **`-r 1`**\
+  Make a file system of this revision, the only one there is here
+
+- **`-S`**\
+  Write the superblocks and the group descriptors alone, with the layout that the other options give, and discard nothing. This is the last resort for a volume that lost all of its superblocks. The options have to be those that it was made with, `-b` above all, and with `metadata_csum` also its UUID for `-U`. Run [e2fsck(8)](e2fsck.md) right after it. Keep a copy of the volume first, or use `-z`: with another layout than before, the files can be lost
 
 - **`-T LIST`**\
   Name usage types of mke2fs.conf, separated by commas. Debian has small, floppy, big, huge, news, largefile, largefile4, and hurd. Without this option the size decides
@@ -223,12 +235,11 @@ A file system has fewer than 2^32 blocks, which is 16 TiB with blocks of 4 KiB.
 
 These are refused:
 
-- the options `-D`, `-l`, `-r`, and `-S`, and a second `-c`, which writes to every block
-- an archive for `-d`, which takes a folder
-- the extended option `revision=0`
+- an archive for `-d`, which takes a folder; unpack it first, with [unshare(1)](unshare.md) where its owners count
+- revision 0, which systems before 1995 had, for `-r` and `-E` revision
 - `make_hugefiles` in mke2fs.conf
 
-`sync_kludge` in mke2fs.conf has no effect, because everything is written once at the end. A number or a word of mke2fs.conf that is wrong is refused, where the reference may use its default. `-c` refuses a device with bad blocks, where the reference sets them aside. It also discards the blocks first, and here that waits until all were read.
+`sync_kludge` in mke2fs.conf has no effect, because everything is written once at the end. A number or a word of mke2fs.conf that is wrong is refused, where the reference may use its default. `-c` reads the blocks before they are discarded, and with `-S` none are discarded, where the reference does that first in both cases.
 
 The reference forgets all but the last list of `-E`. After `-E` `offset=SIZE` `-E` nodiscard it writes from the start of the disk, over what is there. Here each list counts.
 

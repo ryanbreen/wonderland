@@ -1,9 +1,9 @@
 //! Keys that a smart card has: one for identities by NIST SP 800-73 (`bu_card::piv`). The programs
 //! speak to the card themselves, so the name of a provider is no library here, but a reader.
-use super::{Key, Kind, host::rsa_hash, wire::Put};
+use super::{host::rsa_hash, wire::Put, Key, Kind};
 use bu_card::{
-    Fault,
     piv::{Piv, Public, Slot, Which},
+    Fault,
 };
 use bu_cipher::{
     hash,
@@ -15,8 +15,8 @@ use std::{
     os::unix::fs::FileTypeExt,
     path::{Path, PathBuf},
     sync::{
-        OnceLock,
         atomic::{AtomicBool, Ordering},
+        OnceLock,
     },
     time::Duration,
 };
@@ -64,7 +64,10 @@ impl Place {
         let open = || {
             let mut why = Fault::NoReader;
             for reader in bu_card::named(name) {
-                match reader.open().and_then(|own| Piv::choose(own).map_err(|own| own.1)) {
+                match reader
+                    .open()
+                    .and_then(|own| Piv::choose(own).map_err(|own| own.1))
+                {
                     Ok(own) => return Ok(own),
                     Err(Fault::Busy) => why = Fault::Busy,
                     Err(own) if matches!(why, Fault::NoReader | Fault::Empty) => why = own,
@@ -300,11 +303,9 @@ mod tests {
         let _ = fs::remove_file(&path);
         let door = UnixListener::bind(&path).unwrap();
         let own = card.clone();
-        thread::spawn(move || {
-            loop {
-                let host = door.accept().unwrap().0;
-                let _ = Reader::new(Level::Long, 3072).serve(host, &own);
-            }
+        thread::spawn(move || loop {
+            let host = door.accept().unwrap().0;
+            let _ = Reader::new(Level::Long, 3072).serve(host, &own);
         });
         let place = Place::named(path.as_os_str().as_encoded_bytes()).unwrap();
         (path, place)
@@ -428,14 +429,22 @@ mod tests {
         }
         // Whoever has the card can use this one, and nobody is asked.
         let mut never = || panic!("asked");
-        signs(&door.0, "ecdsa-sha2-nistp256", Knows::Asked(&mut None, &mut never)).unwrap();
+        signs(
+            &door.0,
+            "ecdsa-sha2-nistp256",
+            Knows::Asked(&mut None, &mut never),
+        )
+        .unwrap();
 
         // The third wrong one would lock the card.
         let bad = Pin::new(b"654321".to_vec());
         for _ in 0..4 {
             assert!(signs(&auth.0, "ecdsa-sha2-nistp384", Knows::Kept(&bad)).is_err());
         }
-        assert!(matches!(checked(&place, &bad), Err(Problem::Pin)), "nothing is said");
+        assert!(
+            matches!(checked(&place, &bad), Err(Problem::Pin)),
+            "nothing is said"
+        );
         signs(&auth.0, "ecdsa-sha2-nistp384", Knows::Kept(&good)).unwrap();
 
         // Another card does not get the PIN of the first one.
