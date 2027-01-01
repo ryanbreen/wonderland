@@ -1394,6 +1394,8 @@ fn replay(
             ("detail", detail),
         ]));
     }
+    #[cfg(target_os = "linux")]
+    host::end_strays(root).op("end what the suite left running")?;
     // A host declaration alone cannot complete a suite. Inferred skips
     // and shared-account restrictions still leave it incomplete.
     let ok = passed + refused_names > 0

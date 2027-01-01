@@ -126,6 +126,29 @@ pub fn init() -> io::Result<Option<std::process::ExitCode>> {
     }
 }
 
+/// End the programs of this suite that still run, such as a daemon that left the group of its case
+/// and holds a port that a later suite asks for. They are those whose file is in the suite's own
+/// work folder.
+pub fn end_strays(root: &Path) -> io::Result<()> {
+    let root = root.canonicalize()?;
+    for entry in fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<i32>().ok()) else {
+            continue;
+        };
+        // The link of another account's process, and of one that just ended, has no answer.
+        if fs::read_link(entry.path().join("exe")).is_ok_and(|exe| exe.starts_with(&root)) {
+            use bu_sys::signal::{kill, SIGKILL};
+            const ESRCH: i32 = 3;
+            kill(pid, SIGKILL).or_else(|e| match e.raw_os_error() {
+                Some(ESRCH) => Ok(()),
+                _ => Err(e),
+            })?;
+        }
+    }
+    Ok(())
+}
+
 /// The child of `init` has a PID namespace of its own (pid_namespaces(7)),
 /// so the suite's processes are the whole account.
 pub fn private_account() -> io::Result<bool> {
