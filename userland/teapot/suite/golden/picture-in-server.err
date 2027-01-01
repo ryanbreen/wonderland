@@ -1,0 +1,2 @@
+{prog}: [emerg] "image_filter" directive is not allowed here in ./picture-in-server:6
+{prog}: configuration file ./picture-in-server test failed

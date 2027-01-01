@@ -1,0 +1,4 @@
+{prog}: [warn] duplicate MIME type "text/xml" in ./style-types-twice:9
+{prog}: [warn] duplicate MIME type "application/xml" in ./style-types-twice:9
+{prog}: the configuration file ./style-types-twice syntax is ok
+{prog}: configuration file ./style-types-twice test is successful

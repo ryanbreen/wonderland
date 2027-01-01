@@ -1,5 +1,5 @@
 //! Threads that read files, so that a slow disk does not hold up the other clients of a worker.
-use crate::{conf::Pool, reply::read};
+use crate::{conf::Pool, reply::read, room::Hall};
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -38,11 +38,23 @@ struct Done {
     tokens: Mutex<Vec<u64>>,
     bell: UnixStream,
 }
+impl Done {
+    fn add(&self, token: u64) {
+        let mut tokens = lock(&self.tokens);
+        // One sound of the bell is enough for all that come before the worker looks.
+        if tokens.is_empty() {
+            let _ = (&self.bell).write(&[0]);
+        }
+        tokens.push(token);
+    }
+}
 /// The threads of a worker. Each one begins when there is first something for it.
 pub struct Crews {
     crews: RefCell<Vec<Crew>>,
     done: Arc<Done>,
     pub bell: UnixStream,
+    /// The memory for pictures.
+    pub halls: [RefCell<Hall>; 2],
 }
 
 /// Nothing here breaks where a thread does.
@@ -60,7 +72,12 @@ impl Crews {
             crews: RefCell::default(),
             done: Arc::new(Done { tokens, bell: far }),
             bell,
+            halls: Default::default(),
         })
+    }
+    /// Have a connection go on in the next turn.
+    pub fn ring(&self, token: u64) {
+        self.done.add(token);
     }
     /// The connections that can go on, each once.
     pub fn done(&self) -> Vec<u64> {
@@ -120,12 +137,7 @@ fn serve(shared: &(Mutex<Queue>, Condvar), done: &Done) {
             }
         };
         *lock(&task.result) = Some(result);
-        let mut tokens = lock(&done.tokens);
-        // One sound of the bell is enough for all that come before the worker looks.
-        if tokens.is_empty() {
-            let _ = (&done.bell).write(&[0]);
-        }
-        tokens.push(task.token);
+        done.add(task.token);
     }
 }
 fn warm(task: &Task) -> io::Result<()> {

@@ -8,7 +8,7 @@ use crate::{
     proxy::{has_variables, ignored, next, Flags, Named, Pass, Swap, To, Url},
     resolver::Resolver,
     tls,
-    upstream::{Group, Keep, Peer, Way},
+    upstream::{self, Group, Keep, Peer, Way},
 };
 use std::net::SocketAddr;
 
@@ -700,19 +700,24 @@ pub fn local_address(word: &[u8]) -> Result<SocketAddr, String> {
     address.ok_or_else(|| format!("invalid address \"{shown}\""))
 }
 pub fn bind(reader: &mut Reader<'_>, _: &Source, words: Words<'_>, of: &Of<'_>) -> Outcome {
-    match words.get(1) {
-        Some(word) if word == b"transparent" => {
-            return Err("the \"transparent\" parameter is not supported".into())
-        }
-        Some(word) => return Err(format!("invalid parameter \"{}\"", text(word)).into()),
-        None => (),
-    }
-    let value = match &words[0][..] {
-        b"off" => Value::default(),
-        word => Value::parse(word, &mut reader.names)?,
+    let value = match words {
+        [word] if word == b"off" => Value::default(),
+        words => Value::parse(&words[0], &mut reader.names)?,
     };
     if let Some(word) = value.plain().filter(|word| !word.is_empty()) {
         local_address(word)?;
     }
-    put(&mut of.said(reader).bind, of.name, Some(value))
+    let is_transparent = match words.get(1) {
+        Some(word) if word == b"transparent" => {
+            if !upstream::has_transparent() {
+                return Err("this system has no \"transparent\" connections".into());
+            }
+            reader.main.is_transparent = true;
+            true
+        }
+        Some(word) => return Err(format!("invalid parameter \"{}\"", text(word)).into()),
+        None => false,
+    };
+    let own = Some((value, is_transparent));
+    put(&mut of.said(reader).bind, of.name, own)
 }

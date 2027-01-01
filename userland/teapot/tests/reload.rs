@@ -720,10 +720,16 @@ fn a_server_that_was_not_checked_is_checked_where_it_has_to_be() {
     };
     copy("one", "one");
     copy("two", "two");
-    for version in ["TLSv1.2", "TLSv1.3"] {
+    for version in ["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"] {
         let [port, behind] = ports();
+        let level = match version {
+            "TLSv1" | "TLSv1.1" => "ssl_ciphers DEFAULT:@SECLEVEL=0;",
+            _ => "",
+        };
+        let theirs = level.replace("ssl_", "proxy_ssl_");
         let text = format!(
             "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+            ssl_protocols {version} TLSv1.2 TLSv1.3; {level} {theirs}
             proxy_ssl_protocols {version}; proxy_http_version 1.1; proxy_set_header Connection '';
             upstream kept {{ server 127.0.0.1:{behind}; keepalive 4; }}
             upstream new {{ server 127.0.0.1:{behind}; }}

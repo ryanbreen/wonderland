@@ -54,7 +54,12 @@ const VERSIONS: [(&[u8], Option<u16>); 8] = [
     (b"DTLSv1", None),
     (b"DTLSv1.2", None),
 ];
-const HERE: [(u16, Version); 2] = [(0x303, Version::Tls12), (0x304, Version::Tls13)];
+const HERE: [(u16, Version); 4] = [
+    (0x301, Version::Tls10),
+    (0x302, Version::Tls11),
+    (0x303, Version::Tls12),
+    (0x304, Version::Tls13),
+];
 
 /// What each option may be without a change to what this side does: on, and off. Those that a
 /// server like this one acts on are not in it.
@@ -195,6 +200,8 @@ impl Tuned {
             None => return Err(Why::Bad),
         };
         for (own, version) in HERE {
+            // Those before 1.2 come only by their own names.
+            let all = all && (version >= Version::Tls12 || !is_on);
             if all || number == Some(own) {
                 self.versions.retain(|other| *other != version);
                 self.versions.extend(is_on.then_some(version));
@@ -216,9 +223,14 @@ impl Tuned {
         }
         Ok(())
     }
-    /// The versions that are left, which can be none.
-    pub fn versions(&self) -> Vec<Version> {
+    /// The versions that are left, which can be none. LEVEL is that of the list of suites, unless a
+    /// command has another one. Those before 1.2 need the lowest.
+    pub fn versions(&self, level: u8) -> Vec<Version> {
+        let level = self.older.as_ref().map_or(level, |(_, level)| *level);
         let fits = |version: &Version| {
+            if *version < Version::Tls12 && level > 0 {
+                return false;
+            }
             let number = HERE.iter().find(|(_, own)| own == version);
             number.is_some_and(|(number, _)| {
                 let [oldest, newest] = self.bounds;

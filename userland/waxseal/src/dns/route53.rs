@@ -1,6 +1,6 @@
 //! Records in Amazon Route 53, with requests that are signed as AWS wants it (Signature
 //! Version 4), and with the credentials that AWS's own tools find.
-use super::{change, clean, escape, Plugin, Provider};
+use super::{change, clean, escape, hex, Plugin, Provider};
 use crate::acme::text as field;
 use crate::web::{Answer, Call, Web};
 use crate::{clock, files, stop, talk::shown, Failure, Run};
@@ -286,9 +286,6 @@ impl Keys {
         ));
         fields
     }
-}
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 /// The settings of one section of a file. Those with others below them have no use here.
 fn section(text: &str, title: &str) -> BTreeMap<String, String> {
