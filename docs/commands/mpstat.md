@@ -79,7 +79,7 @@ With `-H` and `-I` CPU, a processor that was added after the start has a line fr
 
 ## Where it works
 
-A report of interrupts that the system does not count is an error, and `-A` leaves it out. macOS counts neither interrupts nor nodes, so there only `-u` works. FreeBSD has `-I` SUM too, and Breenix has no software interrupts and no nodes. Linux has nodes only where the kernel was built for them, with `/sys/devices/system/node`.
+A report of interrupts that the system does not count is an error, and `-A` leaves it out. macOS counts neither interrupts nor nodes, so there only `-u` works. FreeBSD has `-I` SUM too. Breenix has all of them, and one node with every processor. An older Breenix has no nodes, and one before that no software interrupts. Linux has nodes only where the kernel was built for them, with `/sys/devices/system/node`.
 
 ## Related
 

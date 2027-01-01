@@ -104,7 +104,7 @@ A port is a number, a service name, or a range such as 20-30. Each port of a lis
   Use the ports in a random order.
 
 - **`-S`**\
-  Sign each segment of TCP with MD5 (RFC 2385), and take only what the peer has signed with the same password. The terminal is asked for that password, of 1 to 80 bytes, before anything else. A listener takes it for every peer. The kernel has to know such signatures: that of Breenix has no such option, and `nc` then says so and ends.
+  Sign each segment of TCP with MD5 (RFC 2385), and take only what the peer has signed with the same password. The terminal is asked for that password, of 1 to 80 bytes, before anything else. A listener takes it for every peer. The kernel has to know such signatures, as those of Linux and Breenix do. Where it does not, as on an older Breenix, `nc` says so and ends.
 
 - **`-s address`**\
   Send from this address. With `-uU`, the path of the socket that receives the answers. Without it, that socket is in a private directory in `/tmp`, which goes away at the end.

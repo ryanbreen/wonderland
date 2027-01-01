@@ -290,7 +290,7 @@ The name of a process and its command line can hold anything. Control characters
 
 On macOS and FreeBSD htop reads the system without proc(5). A column or a meter that has no source there is not offered: shared memory, disks, control groups, pressure, and systemd, for instance. Unless htop runs as root, the sizes and times of other users' processes are N/A. a, i, Y, and the keys for autogroups ring the bell, and x says that it cannot tell. The kernel is process 0 there and takes no command, and one for a thread goes to its process.
 
-On Breenix, a meter without a file in `/proc` or `/sys` shows N/A or no figure. The columns for time spent waiting show N/A there, because its kernel does not tell it, as on macOS and FreeBSD.
+On Breenix, a meter without a file in `/proc` or `/sys` shows N/A or no figure, and the one for the pressure of interrupts 0.00%. The columns for time spent waiting show root what they show on Linux, and need no setting there. On an older Breenix, macOS, and FreeBSD they are N/A, because the kernel does not tell it.
 
 ## Related
 
