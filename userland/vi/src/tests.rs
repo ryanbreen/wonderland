@@ -1988,6 +1988,8 @@ fn a_function_reads_the_keys_after_it() {
     };
     let read = b":nnoremap Q :let g:c = nr2char(getchar()) . nr2char(getchar())<CR>xyi<C-R>=g:c<CR>\rQ\x1b";
     assert_eq!(after(read), b"xy\n");
+    let folder = b":e! /\r:call setline(1, v:errmsg)\r";
+    assert_eq!(after(folder), b"\"/\" is a directory\n");
     // Keys that are fed come first, or last, or run at once.
     let fed = b":call feedkeys('b', 'n')|call feedkeys('a', 'in')|let c = nr2char(getchar()) . nr2char(getchar())\r";
     let show = b":call setline(1, c)\r";
@@ -2030,6 +2032,49 @@ fn typed(text: &[u8], keys: &str) -> String {
     let vi = edit(text, keys.as_bytes());
     let text = vi.editor.buffer.bytes();
     String::from_utf8(text).unwrap().trim_end().replace('\n', "|")
+}
+
+/// Measured in Debian's Vim 9.1, but for curl, scp, and X = a:b, where it takes the tab away.
+#[test]
+fn a_recipe_gets_its_tab() {
+    for (keys, left) in [
+        ("all: x<CR>cmd<CR>cmd", "all: x|\tcmd|\tcmd"),
+        ("all: x<CR>echo a: b<CR>cmd", "all: x|\techo a: b|\tcmd"),
+        ("all: x<CR>cmd<CR>b: c<CR>cmd", "all: x|\tcmd|b: c|\tcmd"),
+        ("all: x<CR>cmd \\<CR>more<CR>cmd", "all: x|\tcmd \\|\t\tmore|\tcmd"),
+        ("X := 1<CR>Y = \\<CR>a \\<CR>b<CR>Z = 1", "X := 1|Y = \\|    a \\|    b|Z = 1"),
+        ("ifdef X<CR>Y = 1<CR>else<CR>Y = 2<CR>endif<CR>Z = 1", "ifdef X|\tY = 1|else|\tY = 2|endif|Z = 1"),
+        ("all: x<CR>cmd<CR>curl http://x", "all: x|\tcmd|\tcurl http://x"),
+        ("all: x<CR>cmd<CR>scp a:b c", "all: x|\tcmd|\tscp a:b c"),
+        ("X = a:b<CR>Y = 1", "X = a:b|Y = 1"),
+    ] {
+        let keys = format!(":set inde=make indk=!^F,o,O,<:>,=else,=endif<CR>i{keys}<Esc>");
+        assert_eq!(typed(b"", &keys), left, "{keys:?}");
+    }
+    // A target and what only make knows lose the tab, which Vim leaves: make would take them for
+    // a command of the rule above. What a shell knows too keeps it, such as else, where Vim does not.
+    for (keys, left) in [
+        (".PHONY: test<CR>test:<CR>cmd", ".PHONY: test|test:|\tcmd"),
+        ("a:<CR>b: c<CR>d :<CR>cmd", "a:|b: c|d :|\tcmd"),
+        ("a:<CR>X = 1<CR>Y = 2", "a:|X = 1|Y = 2"),
+        ("a:<CR>x<CR>SOME_LONG_NAME ?= 1<CR>b", "a:|\tx|SOME_LONG_NAME ?= 1|b"),
+        ("a:<CR>X=1 cmd<CR>echo ==<CR># x", "a:|\tX=1 cmd|\techo ==|\t# x"),
+        ("a:<CR>while :; do x; done", "a:|\twhile :; do x; done"),
+        ("a:<CR>x<CR>include y<CR>z", "a:|\tx|include y|z"),
+        ("a:<CR>included<CR>endif", "a:|\tincluded|\tendif"),
+        ("a:<CR>if x; then<CR>y<CR>else<CR>z<CR>fi", "a:|\tif x; then|\ty|\telse|\tz|\tfi"),
+        ("a:<CR>if x; then y; \\<CR>else z; fi<CR>b", "a:|\tif x; then y; \\|\t\telse z; fi|\tb"),
+        ("a:<CR>x<CR>ifeq (b,c)<CR>y<CR>else<CR>z<CR>endif", "a:|\tx|ifeq (b,c)|\ty|else|\tz|endif"),
+        (
+            "ifdef X<CR>a:<CR>if x; then<CR>y<CR>else<CR>z<CR>fi<CR>else<CR>a: b<CR>endif",
+            "ifdef X|\ta:|\tif x; then|\ty|\telse|\tz|\tfi|else|a: b|endif",
+        ),
+    ] {
+        let keys = format!(":set inde=make<CR>i{keys}<Esc>");
+        assert_eq!(typed(b"", &keys), left, "{keys:?}");
+    }
+    // A line that is there keeps what it has, as a tab says what it is.
+    assert_eq!(typed(b"all: x\n\tcmd\nX = 1\n", ":set inde=make<CR>gg=G"), "all: x|\tcmd|X = 1");
 }
 
 /// Measured in Debian's Vim 9.1, for the first ones: win_execute, setwinvar, and getwinvar leave

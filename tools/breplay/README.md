@@ -32,6 +32,8 @@ tools/breplay/target/release/breplay userland/target/release/clear userland/clea
 On Linux, build both as [static programs](../../README.md#one-command).
 
 Choose a fresh leaf in a trusted directory on an executable filesystem.
+Some cases fail if its path is long or has a space, or inside a Git repository, so use one
+below `/tmp`.
 The runner creates it with mode 0700, stages a read-only copy under the
 manifest's binary name, and hard-links optional aliases in the same private
 bin directory. This directory is the default PATH. Each case has its own
@@ -55,7 +57,7 @@ the guard above does not look at them. `--installed` says the same of one progra
 
 ```sh
 sh scripts/install.sh --privileged --object-tools --tests userland/target/programs
-tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
+tools/breplay/target/release/breplay --all userland/target/programs userland /tmp/work
 ```
 
 Then compare what each program says to `--version` with its `Cargo.toml`. A program that is not

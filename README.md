@@ -530,8 +530,8 @@ reference's output.
 > set-user-ID, and don't replace your system's own tools with them. The TLS and SSH code is
 > brand new too, so don't trust it with your secrets.
 
-Install [rustup](https://rustup.rs). It reads the compiler version from
-`rust-toolchain.toml`.
+Install [rustup](https://rustup.rs), even if your system has Rust. It reads the compiler
+version from `rust-toolchain.toml`. On Alpine, it also needs the package `libgcc`.
 
 ### One command
 
@@ -628,10 +628,10 @@ not root. To run one suite, such as `sort`'s:
 ```sh
 cargo build --manifest-path tools/breplay/Cargo.toml --release --locked
 cargo build --manifest-path userland/Cargo.toml --release --locked -p sort
-tools/breplay/target/release/breplay userland/target/release/sort userland/sort/suite userland/target/work
+tools/breplay/target/release/breplay userland/target/release/sort userland/sort/suite /tmp/work
 ```
 
-`userland/target/work` must not exist yet: breplay makes it and removes it. The result is JSON, with
+`/tmp/work` must not exist yet: breplay makes it and removes it. The result is JSON, with
 each case that passed, failed, or is unsupported, such as one that needs root. Some suites
 run a second command, which must be built too. The
 [breplay guide](tools/breplay/README.md) lists those.
@@ -641,7 +641,7 @@ programs from `scripts/install.sh`, and runs those very files:
 
 ```sh
 sh scripts/install.sh --privileged --object-tools --tests userland/target/programs
-tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
+tools/breplay/target/release/breplay --all userland/target/programs userland /tmp/work
 ```
 
 On Linux, run the suites in the container that recorded the goldens, because many of them
