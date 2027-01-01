@@ -2034,7 +2034,7 @@ fn typed(text: &[u8], keys: &str) -> String {
     String::from_utf8(text).unwrap().trim_end().replace('\n', "|")
 }
 
-/// Measured in Debian's Vim 9.1, but for the last three, where it takes the tab away.
+/// Measured in Debian's Vim 9.1, but for curl, scp, and X = a:b, where it takes the tab away.
 #[test]
 fn a_recipe_gets_its_tab() {
     for (keys, left) in [
@@ -2049,6 +2049,28 @@ fn a_recipe_gets_its_tab() {
         ("X = a:b<CR>Y = 1", "X = a:b|Y = 1"),
     ] {
         let keys = format!(":set inde=make indk=!^F,o,O,<:>,=else,=endif<CR>i{keys}<Esc>");
+        assert_eq!(typed(b"", &keys), left, "{keys:?}");
+    }
+    // A target and what only make knows lose the tab, which Vim leaves: make would take them for
+    // a command of the rule above. What a shell knows too keeps it, such as else, where Vim does not.
+    for (keys, left) in [
+        (".PHONY: test<CR>test:<CR>cmd", ".PHONY: test|test:|\tcmd"),
+        ("a:<CR>b: c<CR>d :<CR>cmd", "a:|b: c|d :|\tcmd"),
+        ("a:<CR>X = 1<CR>Y = 2", "a:|X = 1|Y = 2"),
+        ("a:<CR>x<CR>SOME_LONG_NAME ?= 1<CR>b", "a:|\tx|SOME_LONG_NAME ?= 1|b"),
+        ("a:<CR>X=1 cmd<CR>echo ==<CR># x", "a:|\tX=1 cmd|\techo ==|\t# x"),
+        ("a:<CR>while :; do x; done", "a:|\twhile :; do x; done"),
+        ("a:<CR>x<CR>include y<CR>z", "a:|\tx|include y|z"),
+        ("a:<CR>included<CR>endif", "a:|\tincluded|\tendif"),
+        ("a:<CR>if x; then<CR>y<CR>else<CR>z<CR>fi", "a:|\tif x; then|\ty|\telse|\tz|\tfi"),
+        ("a:<CR>if x; then y; \\<CR>else z; fi<CR>b", "a:|\tif x; then y; \\|\t\telse z; fi|\tb"),
+        ("a:<CR>x<CR>ifeq (b,c)<CR>y<CR>else<CR>z<CR>endif", "a:|\tx|ifeq (b,c)|\ty|else|\tz|endif"),
+        (
+            "ifdef X<CR>a:<CR>if x; then<CR>y<CR>else<CR>z<CR>fi<CR>else<CR>a: b<CR>endif",
+            "ifdef X|\ta:|\tif x; then|\ty|\telse|\tz|\tfi|else|a: b|endif",
+        ),
+    ] {
+        let keys = format!(":set inde=make<CR>i{keys}<Esc>");
         assert_eq!(typed(b"", &keys), left, "{keys:?}");
     }
     // A line that is there keeps what it has, as a tab says what it is.
