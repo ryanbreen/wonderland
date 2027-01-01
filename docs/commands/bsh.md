@@ -4,7 +4,7 @@
 
 A shell whose language is JavaScript.
 
-A command of our own, with no original. It has [92 test cases](../../userland/bsh/suite).
+A command of our own, with no original. It has [93 test cases](../../userland/bsh/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

@@ -504,7 +504,11 @@
       ],
       "source": "gnu",
       "fixture": "order"
-    }
+    },
+    {"id": "server-without-its-slash", "argv": ["-T", "fstab", "-fv", "host:/dir"], "fixture": "slashes", "source": "gnu"},
+    {"id": "server-with-two-more", "argv": ["-T", "fstab", "-fv", "--source", "//host/share//"], "fixture": "slashes", "source": "gnu"},
+    {"id": "name-without-its-slash", "argv": ["-T", "fstab", "-fv", "name"], "fixture": "slashes", "source": "gnu"},
+    {"id": "all-goes-by-the-table", "argv": ["-a", "-T", "fstab", "-fv", "one", "two", "three"], "fixture": "slashes", "source": "gnu"}
   ],
   "provenance": "Listing and single-target remount use a private proc_pid_mountinfo(5) fixture. The other cases use mount --fake. No mount calls are issued."
 }

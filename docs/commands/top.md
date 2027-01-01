@@ -116,7 +116,7 @@ The words in a row above the tasks are a question. Return answers it, Escape lea
   Show each processor, or all in one row.
 
 - **`2`**, **`3`**\
-  Show each memory node below the row for all processors, or not. Ask for the number of a node, and show that node and its processors, until 1, 2, or 4. Linux tells which processors are in which node. Where a system tells of no nodes, as Breenix, macOS, and FreeBSD do, both keys say so.
+  Show each memory node below the row for all processors, or not. Ask for the number of a node, and show that node and its processors, until 1, 2, or 4. Linux tells which processors are in which node, and so does Breenix, which has one node with all of them. Where a system tells of no nodes, as an older Breenix, macOS, and FreeBSD do, both keys say so.
 
 - **`4`**\
   Put two processors side by side, and up to eight as bars, as far as the screen is wide enough.

@@ -542,6 +542,18 @@ one with only a comment. If the aliases or a list cannot be read for another rea
 of the alias gets the message, and all of it waits in the queue. Whoever got the message at
 another address of it by then gets no second copy.
 .PP
+For a list with the name NAME, an alias owner\-NAME says who looks after it:
+.PP
+.nf
+    readers: ann, ben@example.org, :include:/etc/mail/readers
+    owner\-readers: ann
+.fi
+.PP
+A message to such a list goes out under the address that owner\-NAME stands for, or under
+owner\-NAME itself if that leads to several people or to a file. So the owner hears of a member who can't
+get the message, and not the sender. The message for the list has its own place in the queue. An
+owner counts for the list that a message was sent to, and not for a list within it.
+.PP
 A mail server on this host uses its own aliases. When it puts a recipient off and does not
 answer later, the aliases here also tell who has the message from the recipients that it
 took, as they were at that time, and those get no second copy. If one of these aliases
@@ -652,9 +664,6 @@ this counts as one that failed.
 Headers may occupy 64 KiB. Header lines hold up to 998 bytes. Body lines split at 998 bytes.
 A bare carriage return ends a line. The envelope accepts 1024 recipients of up to 254 bytes
 each.
-.PP
-An alias called owner-NAME does not get the reports about the list NAME: they go to the
-sender.
 .PP
 While it is sent, the message is in a file without a name in TMPDIR, or /tmp.
 .SH EXIT STATUS

@@ -35,3 +35,6 @@ edit-sun	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835
 edit-sgi	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fdisk	fdisk 2.41.5-0+deb13u1
 edit-nested	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fdisk	fdisk 2.41.5-0+deb13u1
 edit-adrift	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fdisk manual: fdisk nested; partition c says neither that the label counts from the disk nor from its partition, so ours makes and deletes none and gives a another type, as fdisk(1) says	fdisk 2.41.5-0+deb13u1
+expert-dos	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 fdisk	fdisk 2.41.5-0+deb13u1
+entries	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 fdisk	fdisk 2.41.5-0+deb13u1
+no-new-table	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 fdisk	fdisk 2.41.5-0+deb13u1

@@ -16,7 +16,7 @@ use bu_lines::{
 use bu_prompt::{
     history::Entry,
     screen::{HIDE, SHOW},
-    terminal::read_key,
+    terminal::{read_key, Key},
 };
 use bu_sys::{
     screen::{poll_input, DISABLED},
@@ -250,9 +250,12 @@ impl Shell {
                 return Ok(End::Moved);
             }
             let key = self.traps.wait_input(seen);
-            match key.and_then(|()| read_key(modes)) {
-                Ok(None) => return Ok(End::Input),
-                Ok(Some(byte)) => {
+            let mut ends = || self.traps.interrupting() == Some(SIGINT);
+            match key.and_then(|()| read_key(modes, &mut ends)) {
+                Ok(Key::End) => return Ok(End::Input),
+                // The next look at the signals finds it.
+                Ok(Key::Signal) => {}
+                Ok(Key::Byte(byte)) => {
                     // A window that changed with the key moved the rows.
                     if size() != display.size() && size() != (0, 0) {
                         self.redraw(display, prompt, out);

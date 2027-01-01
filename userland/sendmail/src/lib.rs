@@ -834,6 +834,56 @@ impl Service {
         })
     }
 
+    /// Give each list that has an owner a message of its own, which goes out under the owner's name, so
+    /// that a report about a member goes there. The queue has these, and the result is their IDs, and who
+    /// of them the sender wants to hear of: for the sender, the list has the message.
+    fn part(&self, envelope: &mut Envelope, message: &mut Saved) -> (Vec<String>, Vec<(Fate, Line)>) {
+        let (mut ids, mut owed) = (Vec::new(), Vec::new());
+        // A mail server of this host does it itself, and a report has no list to go to.
+        if envelope.sender.is_empty() || self.gives() || !self.aliases {
+            return (ids, owed);
+        }
+        let owner = |to: &Recipient| self.site.owner(to).filter(|owner| *owner != envelope.sender);
+        let all = envelope.recipients.iter().map(|to| (to.clone(), owner(to)));
+        let (lists, rest): (Vec<_>, Vec<_>) = all.partition(|(_, owner)| owner.is_some());
+        if lists.is_empty() {
+            return (ids, owed);
+        }
+        envelope.recipients = rest.into_iter().map(|(to, _)| to).collect();
+        // Whoever gets it as one of the others gets it once.
+        let mut had = envelope.had.clone();
+        had.ours.extend(self.expand(envelope).found.iter().filter_map(address::person));
+        for (to, sender) in lists {
+            let list = || -> io::Result<Envelope> {
+                let list = Envelope {
+                    id: queue::id(envelope.created)?,
+                    sender: sender.unwrap_or_default(),
+                    recipients: vec![Recipient { notify: None, original: None, ..to.clone() }],
+                    had: had.clone(),
+                    notify: None,
+                    headers: None,
+                    key: Vec::new(),
+                    errors: b'm',
+                    warned: false,
+                    owed: Vec::new(),
+                    ..envelope.clone()
+                };
+                self.queue.keep(&list, message)?;
+                Ok(list)
+            };
+            match list() {
+                Ok(list) => {
+                    had.ours.extend(self.expand(&list).found.iter().filter_map(address::person));
+                    ids.push(list.id);
+                    owed.extend(self.owed(envelope, &[(to, Some(Fate::Delivered))]));
+                }
+                // It goes out under the sender's name then.
+                Err(_) => envelope.recipients.push(to),
+            }
+        }
+        (ids, owed)
+    }
+
     /// Try to deliver, and keep the message for those who can still get it later. What is
     /// left are the recipients that do not get it, and whether some of them wait.
     fn attempt(&self, envelope: &Envelope, plan: Plan, message: &mut Saved) -> Settled {
@@ -1173,7 +1223,7 @@ impl Service {
             }
             Ok(())
         })?;
-        let envelope = Envelope {
+        let mut envelope = Envelope {
             id,
             created,
             sender,
@@ -1196,6 +1246,10 @@ impl Service {
                 Err(e) => Err(address::named(&self.queue.directory, &e)),
             };
         }
+        let (lists, told) = match lost {
+            true => Default::default(),
+            false => self.part(&mut envelope, &mut message),
+        };
         let mut settled = if lost {
             let reply = Reply::ours(554, "5.4.6 Too many hops");
             let all = envelope.recipients.iter();
@@ -1216,6 +1270,7 @@ impl Service {
             }
         }
         let mut owed = self.owed(&envelope, &settled.sent);
+        owed.extend(told);
         if self.pay(&envelope, &mut owed, &mut message).is_err() || !owed.is_empty() {
             // The queue tries it again, as a message that waits for nobody else.
             let rest = Envelope {
@@ -1237,6 +1292,9 @@ impl Service {
             && self
                 .tell(&envelope, &mut message, &settled)
                 .is_ok_and(|told| told == Told::Somebody);
+        for id in &lists {
+            self.one(id, false);
+        }
         self.close();
         let Some((_, last)) = settled.never.last() else {
             return Ok(0);
@@ -1344,7 +1402,28 @@ impl Service {
         }
     }
 
-    fn again(&self, envelope: Envelope, mut message: Saved) -> io::Result<()> {
+    fn again(&self, mut envelope: Envelope, mut message: Saved) -> io::Result<()> {
+        let (lists, owed) = self.part(&mut envelope, &mut message);
+        if !lists.is_empty() {
+            envelope.owed.extend(owed);
+            // The lists have their own place in the queue now.
+            if envelope.recipients.is_empty() && envelope.owed.is_empty() {
+                self.queue.remove(&envelope.id)?;
+            } else {
+                self.queue.write(&envelope)?;
+            }
+        }
+        let done = match envelope.recipients.is_empty() && envelope.owed.is_empty() {
+            true => Ok(()),
+            false => self.go(envelope, message),
+        };
+        for id in &lists {
+            self.one(id, false);
+        }
+        done
+    }
+
+    fn go(&self, envelope: Envelope, mut message: Saved) -> io::Result<()> {
         let mut settled = Settled::default();
         let mut waiting = envelope.clone();
         // Without a recipient only a report is left to do.

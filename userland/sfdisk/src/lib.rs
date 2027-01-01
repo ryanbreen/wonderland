@@ -45,6 +45,7 @@ Options:
                         nonblock, which ends if another program has it
   -N, --partno N        Change one partition
       --move-data[=LOG] Carry what this partition holds to its new start
+      --move-use-fsync  Have each part of it on the disk before the next one
   -n, --no-act          Do everything except write
       --no-reread       Do not check whether the disk is in use
       --no-tell-kernel  Do not have the kernel read the new table
@@ -86,6 +87,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("Linux", Some('L'), Arg::Flag),
     Spec::new("lock", None, Arg::Optional),
     Spec::new("move-data", None, Arg::Optional),
+    Spec::new("move-use-fsync", None, Arg::Flag),
     Spec::new("no-act", Some('n'), Arg::Flag),
     Spec::new("no-reread", None, Arg::Flag),
     Spec::new("no-tell-kernel", None, Arg::Flag),
@@ -1145,7 +1147,7 @@ pub fn all_columns(t: &Table) -> &'static [&'static str] {
         scheme => foreign_columns(scheme),
     }
 }
-fn columns(t: &Table, view: View<'_>) -> Result<Vec<&'static str>> {
+pub fn columns(t: &Table, view: View<'_>) -> Result<Vec<&'static str>> {
     let foreign: Vec<_> = foreign_columns(t.scheme)
         .iter()
         .filter(|column| match **column {
@@ -1405,6 +1407,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             "color" => {}
             "lock" => mode.lock = Some(o.value),
             "move-data" => mode.carry = Some(o.value),
+            "move-use-fsync" => mode.settle = true,
             "Linux" => report(name, &[b"--Linux option is unnecessary and deprecated"])?,
             "unit" if o.value.is_some_and(|v| v == "S") => {}
             "unit" => {

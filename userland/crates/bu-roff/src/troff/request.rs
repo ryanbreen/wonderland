@@ -488,10 +488,12 @@ impl Troff<'_> {
 
     /// `.nr`
     fn assign(&mut self) {
-        let name = self.word();
-        self.skip_spaces();
-        if name.is_empty() || self.ended() {
+        let Some(name) = self.identifier() else {
             return;
+        };
+        self.skip_spaces();
+        if self.ended() {
+            return self.warn("missing", "numeric expression missing");
         }
         let old = self.value(&name);
         if let Some(value) = self.number_from('u', Some(old)) {
@@ -512,6 +514,9 @@ impl Troff<'_> {
             "" | "br" | "sp" | "ti" | "in" | "ne" | "ft" | "ps" | "ds" | "if" | "ie" | "el"
         ) {
             self.ready.forget();
+            if self.lacks_argument(name) {
+                return;
+            }
         }
         match name {
             "" => (),
@@ -641,7 +646,9 @@ impl Troff<'_> {
                 let new = if self.ended() {
                     Some(self.env.previous_indent)
                 } else {
-                    self.distance('m', old, self.dev.hor)
+                    // Without a sensible distance it is like none.
+                    let new = self.distance('m', old, self.dev.hor);
+                    new.or(Some(self.env.previous_indent))
                 };
                 if let Some(new) = new {
                     self.env.previous_indent = old;
@@ -949,6 +956,9 @@ impl Troff<'_> {
             "af" => {
                 let name = self.word();
                 let format = self.word();
+                if format.is_empty() {
+                    return self.warn("missing", "missing register format");
+                }
                 self.set_format(&name, &format);
             }
             "rr" => {
@@ -956,20 +966,23 @@ impl Troff<'_> {
                 self.register_names.remove(&name);
             }
             "rnn" => {
-                let (old, new) = (self.word(), self.word());
+                let (old, Some(new)) = (self.word(), self.identifier()) else {
+                    return;
+                };
                 if let Some(index) = self.register_names.remove(&old) {
                     self.register_names.insert(new, index);
                 }
             }
             "aln" => {
-                let (new, old) = (self.word(), self.word());
+                let (new, Some(old)) = (self.word(), self.identifier()) else {
+                    return;
+                };
                 self.alias_register(&new, &old);
             }
             "ds" | "ds1" | "as" | "as1" => {
-                let key = self.word();
-                if key.is_empty() {
+                let Some(key) = self.identifier() else {
                     return;
-                }
+                };
                 let value = self.rest();
                 if name.starts_with('d') {
                     self.define(&key, value);
@@ -981,10 +994,7 @@ impl Troff<'_> {
                 let key = self.word();
                 let end = self.word();
                 self.skip_line();
-                let body = self.definition(&end, true);
-                if key.is_empty() {
-                    return;
-                }
+                let body = self.definition(&end, Some(&key));
                 if name.starts_with('d') {
                     self.define(&key, body);
                 } else {
@@ -995,7 +1005,7 @@ impl Troff<'_> {
             "ig" => {
                 let end = self.word();
                 self.skip_line();
-                self.definition(&end, false);
+                self.definition(&end, None);
                 self.call_end(&end);
             }
             "rm" => {
@@ -1008,13 +1018,17 @@ impl Troff<'_> {
                 }
             }
             "rn" => {
-                let (old, new) = (self.word(), self.word());
+                let (old, Some(new)) = (self.word(), self.identifier()) else {
+                    return;
+                };
                 if let Some(value) = self.names.remove(&old) {
                     self.names.insert(new, value);
                 }
             }
             "als" => {
-                let (new, old) = (self.word(), self.word());
+                let (new, Some(old)) = (self.word(), self.identifier()) else {
+                    return;
+                };
                 if let Some(&value) = self.names.get(&old) {
                     self.names.insert(new, value);
                 }
@@ -1063,8 +1077,10 @@ impl Troff<'_> {
             "di" | "da" | "box" | "boxa" => {
                 let key = self.word();
                 if key.is_empty() {
-                    self.end_diversion();
-                    return;
+                    if self.diversions.is_empty() {
+                        self.warn("di", "diversion stack underflow");
+                    }
+                    return self.end_diversion();
                 }
                 let items = if name.ends_with('a') {
                     self.object(&key).map_or(vec![], |v| v.to_vec())
@@ -1084,6 +1100,9 @@ impl Troff<'_> {
                     mark: 0,
                     no_space: std::mem::take(&mut self.top.no_space),
                 });
+            }
+            "dt" if self.diversions.is_empty() && self.ended() => {
+                self.say("error: can't clear diversion trap when no current diversion");
             }
             "dt" => {
                 let at = self.optional('v', 0);
@@ -1127,7 +1146,7 @@ impl Troff<'_> {
                 let next = if name.is_empty() {
                     match self.env_stack.pop() {
                         Some(name) => name,
-                        None => return,
+                        None => return self.say("error: environment stack underflow"),
                     }
                 } else {
                     self.env_stack.push(self.env_name.clone());
@@ -1142,6 +1161,9 @@ impl Troff<'_> {
             }
             "evc" => {
                 let name = self.word();
+                if name.is_empty() {
+                    self.say("error: no environment specified to copy from");
+                }
                 if let Some(env) = self.envs.get(&name) {
                     let partial = std::mem::take(&mut self.env.partial);
                     self.env = env.clone();
@@ -1158,6 +1180,9 @@ impl Troff<'_> {
             }
             "if" | "ie" => {
                 self.skip_spaces();
+                if self.ended() {
+                    self.warn("missing", "numeric expression missing");
+                }
                 let value = self.condition();
                 if name == "ie" {
                     self.conditions.push(value);
@@ -1184,6 +1209,7 @@ impl Troff<'_> {
                 self.skip_line();
                 self.leave_loop(name == "break");
             }
+            "return" if !self.frames.iter().any(|f| f.kind == Kind::Macro) => (),
             "return" => {
                 self.skip_line();
                 while self.frames.len() > self.floor {
@@ -1206,6 +1232,9 @@ impl Troff<'_> {
             }
             "so" | "mso" | "soquiet" | "msoquiet" => {
                 let file = self.rest_text();
+                if file.is_empty() {
+                    return self.warn("missing", "missing identifier");
+                }
                 self.include(&file, name);
             }
             "cf" | "trf" => {
@@ -1225,7 +1254,21 @@ impl Troff<'_> {
                     Err(e) => self.cannot_open(&file, &e),
                 }
             }
-            "nx" | "ex" => {
+            "nx" => {
+                let file = self.word();
+                if file.is_empty() {
+                    self.frames.clear();
+                    return;
+                }
+                match self.read_file(&file) {
+                    Ok(data) => {
+                        self.frames.clear();
+                        self.push_file(&String::from_utf8_lossy(&data), &file);
+                    }
+                    Err(e) => self.cannot_open(&file, &e),
+                }
+            }
+            "ex" => {
                 self.frames.clear();
                 self.fault = Some(Fault::Finished);
             }
@@ -1375,19 +1418,53 @@ impl Troff<'_> {
         }
     }
 
-    /// Read lines up to `..`, or to a call of `end`.
-    fn definition(&mut self, end: &str, copy: bool) -> Vec<Item> {
+    /// The name that a request needs next.
+    fn identifier(&mut self) -> Option<String> {
+        let name = self.optional_name();
+        if name.is_none() {
+            self.warn("missing", "missing identifier");
+        }
+        name
+    }
+
+    /// Whether a request stands without the argument that it can't do anything without.
+    fn lacks_argument(&mut self, name: &str) -> bool {
+        let what = match name {
+            "de" | "de1" | "am" | "am1" | "as" | "as1" | "ds1" | "rn" | "als" | "aln" | "af"
+            | "length" | "substring" | "chop" | "rnn" | "ch" | "stringup" | "stringdown"
+            | "asciify" | "unformat" | "close" | "write" | "writem" | "hla" | "defcolor" => {
+                "missing identifier"
+            }
+            "char" | "fchar" | "schar" => "missing ordinary or special character",
+            "wh" | "cflags" | "sty" | "fp" => "numeric expression missing",
+            _ => return false,
+        };
+        self.skip_spaces();
+        if self.ended() {
+            self.warn("missing", what);
+        }
+        self.ended()
+    }
+
+    /// Read lines up to `..`, or to a call of `end`: the body of the macro `of`, or
+    /// lines to leave out.
+    fn definition(&mut self, end: &str, of: Option<&str>) -> Vec<Item> {
+        let place = self.whereabouts();
         let mut body = Vec::new();
         let mut start = 0;
         let end = if end.is_empty() { "." } else { end };
         loop {
-            let item = if copy {
+            let item = if of.is_some() {
                 self.copy().map(|(item, _)| item)
             } else {
                 self.raw()
             };
             let Some(item) = item else {
                 body.truncate(start);
+                let what = of.map_or("ignoring input lines".into(), |name| {
+                    format!("defining macro '{name}'")
+                });
+                let _ = writeln!(self.err, "troff:{place}error: end of file while {what}");
                 break;
             };
             let newline = item == Item::Char('\n');

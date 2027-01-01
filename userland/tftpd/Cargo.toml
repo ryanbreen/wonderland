@@ -15,6 +15,9 @@ bu-tftp = { path = "../crates/bu-tftp" }
 bu-time = { path = "../crates/bu-time" }
 bu-opt = { path = "../crates/bu-opt" }
 
+[dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
+
 [[test]]
 name = "transfer"
 path = "src/tests.rs"

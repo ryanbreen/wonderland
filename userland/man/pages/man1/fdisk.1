@@ -62,6 +62,10 @@ wait. yes, the default, also written as 1, waits for whoever has it; nonblock en
 status 1; and no is also written as 0. Without \-\-lock, the variable LOCK_BLOCK_DEVICE can hold
 the mode. \-\-list and \-\-getsz take no lock
 .TP
+.B \-n, \-\-noauto\-pt
+Do not begin with a new DOS table on a disk that has no table. The editor then has none until g, G,
+o, s, or I makes one
+.TP
 .B \-o, \-\-output LIST
 Show these columns, separated by commas; +LIST adds to the usual ones
 .TP
@@ -164,8 +168,11 @@ Open the expert menu, which r leaves. In the BSD label of a DOS disk, x puts ano
 the disk into the label
 .PP
 The expert menu has i for the disk identifier, f to number the partitions in disk
-order, and p, which shows more columns. For a GPT it also has n for the name of a
-partition, u for its UUID, and A, B, R, and S for its attributes. For Sun and SGI tables it has c, h,
+order, and p, which shows more columns. d shows the bytes of the first sector, and D those of
+the table, as the disk has them now. For a DOS table it also has b, which moves the start of a
+partition and leaves its end and the data where they are, and F, which writes the cylinders, heads,
+and sectors of each partition again if they are not those of its place. For a GPT it has n for the name of a
+partition, u for its UUID, l for the number of entries in the table, and A, B, R, and S for its attributes. For Sun and SGI tables it has c, h,
 and s for the cylinders, heads, and sectors of a track, the last two of which can change only while
 there is no partition. For a Sun table it also has a, e, i, o, and y for the alternate cylinders, extra
 sectors, interleave, rotation speed, and physical cylinders.
@@ -183,10 +190,10 @@ w writes both. When its protective DOS table is damaged so that it looks like
 another one, the same commands are refused as for a damaged boot record,
 where the reference makes the changes. The same is so for a disk that ends before its GPT
 does, such as a copy that was cut short. When a partition reaches past the end of the disk, w is
-refused until it is deleted or made smaller; the reference writes such a table. Hybrid tables, the
-editing of positions in cylinders, and the discarding
-of sectors are not supported, and neither are
-\-\-noauto\-pt, \-\-cylinders, \-\-heads, and \-\-sectors.
+refused until it is deleted or made smaller; the reference writes such a table. l refuses a
+table that would lose a partition, where the reference drops it. Hybrid tables are not supported, and neither are the old ways of
+positions in cylinders (u, c, \-\-cylinders, \-\-heads, and \-\-sectors). T, which discards sectors, is
+missing: blkdiscard(8) does that for a partition, and sfdisk(8) for the free areas.
 .PP
 A Sun table has 8 partitions, an SGI one 16, and a BSD label up to 16, by letters. A partition of a
 Sun table starts on a cylinder, and another start is asked for again. No partition starts by default
