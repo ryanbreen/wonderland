@@ -1,5 +1,5 @@
 //! Summaries, progress, and --list, in the layouts captured from zstd 1.5.7.
-use bu_zstd::{Fault, Listing};
+use bu_zstd::{Fault, Listing, Part};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
@@ -236,13 +236,40 @@ pub fn list(files: &[&OsStr], details: bool) -> io::Result<u8> {
             status = 1;
             continue;
         }
-        let mut l = File::open(file).and_then(|f| bu_zstd::list(&mut BufReader::new(f)))?;
-        if l.frames + l.skipped == 0 {
-            l.fault = l.fault.or(Some(Fault::Unsupported));
+        let mut l = match File::open(file).and_then(|f| bu_zstd::list(&mut BufReader::new(f))) {
+            Ok(l) => l,
+            Err(e) => {
+                out.flush()?;
+                let why = format!(
+                    ": {} \nError: could not open source file ",
+                    bu_diag::file_error(&e)
+                );
+                let text = [b"zstd: ", name, why.as_bytes(), name, b" \n"].concat();
+                io::stderr().write_all(&text)?;
+                status = 1;
+                continue;
+            }
+        };
+        if l.frames + l.skipped == 0 && l.fault.is_none() {
+            // The file is empty.
+            (l.fault, l.part) = (Some(Fault::Truncated), Part::Head);
         }
         if let Some(fault) = l.fault {
             status = 1;
-            if fault != Fault::Unsupported {
+            let cut = match l.part {
+                _ if fault != Fault::Truncated => None,
+                Part::Head => Some("Error: reached end of file with incomplete frame \n"),
+                Part::Block => Some("Error while reading block header \n"),
+                Part::Checksum => Some("Error: could not read checksum \n"),
+            };
+            if let Some(cut) = cut {
+                out.flush()?;
+                io::stderr().write_all(cut.as_bytes())?;
+            }
+            if cut.is_some() && l.part != Part::Head {
+                // What was read counts all the same.
+                io::stderr().write_all(&[b"Error while parsing \"", name, b"\" \n"].concat())?;
+            } else if fault != Fault::Unsupported && cut.is_none() {
                 let line = [b"zstd: ", name, format!(": {fault}\n").as_bytes()].concat();
                 io::stderr().write_all(&line)?;
             } else {
@@ -251,7 +278,9 @@ pub fn list(files: &[&OsStr], details: bool) -> io::Result<u8> {
                     writeln!(out)?;
                 }
             }
-            continue;
+            if cut.is_none() || l.part == Part::Head {
+                continue;
+            }
         }
         good += 1;
         if details {

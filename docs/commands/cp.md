@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 98 of its [99 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 111 of its [112 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -43,7 +43,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Descend into directories. Archive mode also keeps links and file attributes.
 
 - **`-P`**, **`-H`**, **`-L`**\
-  Copy links as links, follow operand links only or follow all links. Use `-d` to retain link relationships without following links.
+  Copy links as links, follow operand links only, or follow all links. Use `-d` to retain link relationships without following links. Without any of them, a link is followed, but with `-r` it is copied as a link, unless `-l` is given too: `-rl` makes hard links to the files that symbolic links lead to, and `-al` to the links themselves.
 
 - **`-p`**, **`--preserve[=LIST]`**\
   Keep mode, ownership, and timestamps. LIST can also name links, xattr, or all. The mode includes the access control list, acl(5): a list that the source lacks is taken from the copy, so nobody whom it names keeps access. Extended attributes are copied with xattr, all, and `-a`: a file system that refuses one makes cp fail with xattr, only gives a message with all, and goes unmentioned with `-a`. Use `--no-preserve=LIST` to drop attributes. With `--no-preserve=mode`, new files and directories get the default permissions instead of those of the source.
@@ -70,7 +70,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Replace only older files by default. Choose all, none, or none-fail to replace unconditionally, skip, or fail on a skip. The last `--update` or `-u` counts, wherever it stands. With none or none-fail, `-i` does not ask, and with `-n` no `--update` makes cp replace a file.
 
 - **`--strip-trailing-slashes`**\
-  Trim slashes from the ends of source names. The original does so only where DEST is a directory.
+  Trim slashes from the ends of source names where DEST is a directory.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.
@@ -108,7 +108,7 @@ When another program puts a file at DEST while cp makes a backup, cp fails, and 
 
 With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber`, or with an `--update` of none or none-fail, fails.
 
-With `-rl`, a symbolic link gets another name itself. The original makes a link to the file that it leads to, and fails where there is none, unless `-P` or `-a` is given. With `-al`, a symbolic link does not take the place of an existing file, and in the original it does: add `-f`.
+With `-l`, `-s`, `-f`, or `--remove-destination`, what takes the place of a file is made beside it, under a name that begins with `.bu-copy-`, and then gets its name. So a file is still there when the link to replace it cannot be made, as one to another file system. The original removes the file first. With `-al`, a symbolic link does not take the place of an existing file, and in the original it does: add `-f`.
 
 `--parents` replaces an existing file at the top of DEST. The original refuses to after an earlier source for which it made a directory there. An empty DEST is an error, and the original copies the contents of a directory into the current one then.
 

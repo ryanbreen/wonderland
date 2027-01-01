@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 mod attributes;
 mod backup;
+mod beside;
 mod caught;
 mod failure;
 mod replacing;
@@ -21,14 +22,18 @@ pub use failure::message;
 use failure::{cannot, failed, just_created, said};
 pub use replacing::Replacing;
 
+use beside::Beside;
 use std::{
     borrow::Cow,
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     process::Command,
     rc::Rc,
@@ -277,6 +282,15 @@ pub fn respelled(from: &Path, to: &Path) -> bool {
 fn leads_through(path: &Path, name: &Entry, last: bool) -> bool {
     passes(path, last, |entry| entry == *name)
 }
+/// A name without the slashes at its end. What else is there, such as a dot, still counts.
+pub fn trimmed(name: &Path) -> &Path {
+    let bytes = name.as_os_str().as_bytes();
+    let kept = bytes
+        .iter()
+        .rposition(|&b| b != b'/')
+        .map_or(1, |at| at + 1);
+    Path::new(OsStr::from_bytes(&bytes[..kept.min(bytes.len())]))
+}
 /// Whether the way to the directory at `path` leads through one of the names.
 pub fn leads_through_any(path: &Path, names: &[&OsStr]) -> bool {
     let names: HashSet<_> = names
@@ -397,6 +411,8 @@ pub struct Engine {
     trees: HashMap<Id, (PathBuf, Entry)>,
     /// Where a tree is prepared, and the name that messages show for it.
     stage: Option<(PathBuf, PathBuf)>,
+    /// What is to replace a file, and the name that messages show for it.
+    beside: RefCell<Option<(PathBuf, PathBuf)>>,
     /// What ends the copy of a stage early.
     caught: Option<Rc<caught::Caught>>,
     /// Another way to the directory that sources go to, and the name that messages show for it.
@@ -420,6 +436,8 @@ type Report = fn(&Path, &Path, Option<&Path>, Action);
 pub struct Existing<'a> {
     pub name: &'a Path,
     pub status: &'a Metadata,
+    /// Whether its permissions keep this user from writing to it.
+    pub protected: bool,
 }
 type Prompt<'a> = dyn FnMut(&Existing<'_>) -> io::Result<bool> + 'a;
 
@@ -452,6 +470,7 @@ impl Engine {
             sources: HashSet::new(),
             trees: HashMap::new(),
             stage: None,
+            beside: RefCell::default(),
             caught: None,
             detour: None,
             umask,
@@ -539,7 +558,8 @@ impl Engine {
                 name.join(rest)
             })
         };
-        let name = self.stage.as_ref().and_then(stands_for);
+        let name = self.beside.borrow().as_ref().and_then(stands_for);
+        let name = name.or_else(|| self.stage.as_ref().and_then(stands_for));
         let name = name.or_else(|| self.detour.as_ref().and_then(stands_for));
         name.map_or(Cow::Borrowed(path), Cow::Owned)
     }
@@ -569,12 +589,6 @@ impl Engine {
             }
         };
         failed(e, || format!("cannot {what}"))
-    }
-
-    /// Unlink what is in the way of a new file.
-    fn unlink(&self, dst: &Path) -> io::Result<()> {
-        let gone = self.at(dst).remove(false);
-        gone.map_err(|e| failed(e, || format!("cannot remove {}", self.shown(dst))))
     }
 
     pub fn run(
@@ -687,6 +701,11 @@ impl Engine {
             }
             return Ok(Outcome::Done { backup: None });
         }
+        // A move that is to leave what is there alone has no other reason to fail.
+        let keeps = moving && self.options.overwrite == Overwrite::NoClobber;
+        if keeps && matches!(lookup(dst), Ok(Some(_))) {
+            return Ok(self.skipped(src, dst));
+        }
         if meta.is_dir() {
             if !self.options.recursive {
                 return Err(io::ErrorKind::IsADirectory.into());
@@ -703,7 +722,12 @@ impl Engine {
             return Ok(Outcome::Done { backup: None });
         }
         let kind = meta.is_file() || meta.is_symlink();
-        if copying && self.options.named && self.options.force && kind && src == dst {
+        if copying
+            && self.options.named
+            && self.options.force
+            && kind
+            && src.as_os_str() == dst.as_os_str()
+        {
             // cp -bf of a file to itself makes its backup. The backup's name is
             // an ordinary destination, so a link there is written through.
             if let Some(path) = self.backup_name(dst)? {
@@ -882,6 +906,9 @@ impl Engine {
                 && src.is_relative()
                 && id(&fs::metadata(tree::parent(dst))?) != id(&fs::metadata(".")?)
             {
+                if matches!(opts.backup, Backup::None) {
+                    self.begin(src, dst, None);
+                }
                 let text = "can make relative symbolic links only in current directory";
                 return Err(said(
                     io::ErrorKind::InvalidInput,
@@ -946,6 +973,19 @@ impl Engine {
                 }
                 _ => (),
             }
+            if let Operation::Install { mode, owner, group } = opts.operation {
+                if opts.compare
+                    && m.is_file()
+                    && target.is_file()
+                    && m.len() == target.len()
+                    && mode == target.mode() & 0o7777
+                    && target.uid() == owner.unwrap_or_else(|| bu_sys::user_ids().1)
+                    && target.gid() == group.unwrap_or_else(bu_sys::effective_gid)
+                    && identical(src, dst, m.len()).unwrap_or(false)
+                {
+                    return Ok(Outcome::Skipped);
+                }
+            }
             // Check the entry before following a possibly dangling link, and
             // before prompting, backing up or staging a hard-linked payload.
             if !matches!(opts.backup, Backup::Numbered)
@@ -961,19 +1001,6 @@ impl Engine {
             }
             let resolved = if through { Some(resolve()?) } else { None };
             let dest = resolved.as_ref().unwrap_or(target);
-            if let Operation::Install { mode, owner, group } = opts.operation {
-                if opts.compare
-                    && m.is_file()
-                    && dest.is_file()
-                    && m.len() == dest.len()
-                    && mode == dest.mode() & 0o7777
-                    && dest.uid() == owner.unwrap_or_else(|| bu_sys::user_ids().1)
-                    && dest.gid() == group.unwrap_or_else(bu_sys::effective_gid)
-                    && identical(src, dst, m.len()).unwrap_or(false)
-                {
-                    return Ok(Outcome::Skipped);
-                }
-            }
             // A move with a backup only renames the two.
             let aside = moving && !matches!(opts.backup, Backup::None);
             let old_enough = opts.update
@@ -995,6 +1022,9 @@ impl Engine {
                     };
                     return Err(self.cannot_create(src, dst, m, kind.into()));
                 }
+                if moving && fs::metadata(src).is_ok_and(|referent| id(&referent) == id(target)) {
+                    return Err(same_file(src, &self.name(dst)));
+                }
                 return Err(directory_conflict(src, &self.name(dst), m.is_dir()));
             }
             // Replacing the referent with its own link loses the payload.
@@ -1014,10 +1044,10 @@ impl Engine {
             if opts.operation == Operation::HardLink && id(target) == id(m) {
                 return Ok(Outcome::Skipped);
             }
-            // Unlinking a distinct hard link leaves the source name intact.
+            // Unlinking or renaming a distinct hard link leaves the source name intact.
             // Never apply this exception to a followed symlink or a path alias.
             let split_link = (opts.remove_destination
-                || aside
+                || !matches!(opts.backup, Backup::None)
                 || matches!(opts.operation, Operation::Install { .. }))
                 && source.is_file()
                 && source.nlink() > 1
@@ -1039,17 +1069,21 @@ impl Engine {
                 return Ok(self.skipped(src, dst));
             }
             validate_link()?;
-            let protected = moving
+            let interactive = opts.overwrite == Overwrite::Interactive;
+            let asks = moving
                 && opts.overwrite == Overwrite::Replace
                 && !opts.force
-                && !target.is_symlink()
-                && bu_sys::isatty_fd(0)
-                && bu_sys::check_access(dst.as_os_str().as_encoded_bytes(), bu_sys::Access::WRITE)
-                    .is_err();
-            if opts.overwrite == Overwrite::Interactive || protected {
+                && bu_sys::isatty_fd(0);
+            let path = dst.as_os_str().as_encoded_bytes();
+            let protected = (interactive || asks)
+                && !dest.is_symlink()
+                && bu_sys::user_ids().1 != 0
+                && bu_sys::check_access(path, bu_sys::Access::WRITE).is_err();
+            if interactive || protected {
                 let question = Existing {
                     name: &self.name(dst),
-                    status: target,
+                    status: dest,
+                    protected,
                 };
                 if !confirm(&question)? {
                     return Ok(self.skipped(src, dst));
@@ -1066,6 +1100,11 @@ impl Engine {
             }
             if first.is_none() {
                 self.refuse_clone(src, dst, m, Some(dest))?;
+            }
+            if moving && operand.is_none() {
+                // The system keeps the names `.` and `..`, and the root.
+                const EBUSY: i32 = 16;
+                return Err(io::Error::from_raw_os_error(EBUSY));
             }
             backup = loop {
                 let Some(path) = self.backup_name(dst)? else {
@@ -1268,13 +1307,11 @@ impl Engine {
             }
     }
 
-    /// Unlink the old destination, and say so with -v.
-    fn clear(&self, dst: &Path) -> io::Result<()> {
-        self.unlink(dst)?;
+    /// Say with -v that the old file at `dst` is gone.
+    fn removed(&self, dst: &Path) {
         if let Some(report) = self.options.report.filter(|_| self.stage.is_none()) {
             report(dst, dst, None, Action::Removed);
         }
-        Ok(())
     }
 
     /// Say with -v that a copy begins, which can take long or fail.
@@ -1313,34 +1350,69 @@ impl Engine {
         first: Option<&Path>,
         backup: Option<&Path>,
     ) -> io::Result<()> {
+        let mut new = OnceCell::new();
+        let made = self.make(src, dst, m, existing, first, backup, &new);
+        let Some(new) = new.take() else {
+            return made;
+        };
+        let refused = |e| self.cannot_create(src, dst, m, e);
         let begin = || self.begin(src, dst, backup);
+        self.publish(new, dst, made, refused, begin)
+    }
+
+    /// Make the copy. What replaces a file is made beside it, and `new` then says where.
+    #[allow(clippy::too_many_arguments)]
+    fn make(
+        &self,
+        src: &Path,
+        dst: &Path,
+        m: &Metadata,
+        existing: Option<&Metadata>,
+        first: Option<&Path>,
+        backup: Option<&Path>,
+        new: &OnceCell<Beside>,
+    ) -> io::Result<()> {
+        let begin = || {
+            if new.get().is_none() {
+                self.begin(src, dst, backup)
+            }
+        };
+        let hindered = |e| match new.get() {
+            Some(new) => self.hindered(new, dst, e),
+            None => e,
+        };
+        let complete = || {
+            if let Some(new) = new.get() {
+                new.complete.set(true)
+            }
+        };
         let exists = existing.is_some();
         let operation = self.options.operation;
-        let refused = |e| self.cannot_create(src, dst, m, e);
+        let refused = |e| self.cannot_create(src, dst, m, hindered(e));
         if matches!(operation, Operation::HardLink | Operation::SymbolicLink) {
             if exists {
                 if !self.options.force
                     && !self.options.remove_destination
                     && self.options.overwrite != Overwrite::Interactive
                 {
+                    begin();
                     return Err(refused(io::ErrorKind::AlreadyExists.into()));
                 }
-                if self.options.remove_destination {
-                    self.clear(dst)?
-                }
             }
+            let out = match exists {
+                true => self.place(new, dst, self.options.remove_destination, false, false)?,
+                false => dst,
+            };
             begin();
-            if exists && !self.options.remove_destination {
-                self.at(dst).remove(false).map_err(refused)?
-            }
             return if let Some(path) = first {
-                self.link(path, dst)
+                self.link(path, out)
             } else if operation == Operation::SymbolicLink {
-                self.at(dst).symlink(src.as_os_str()).map_err(refused)?;
-                self.has_made(dst);
+                self.at(out).symlink(src.as_os_str()).map_err(refused)?;
+                complete();
+                self.has_made(out);
                 // The new link takes the times of the source, and nothing else of it.
                 if self.options.preserve.timestamps {
-                    let to = Target::link(self.at(dst), dst);
+                    let to = Target::link(self.at(out), out);
                     to.set_times((m.atime(), m.atime_nsec()), (m.mtime(), m.mtime_nsec()))
                         .map_err(|e| {
                             failed(e, || format!("preserving times for {}", self.shown(dst)))
@@ -1348,23 +1420,27 @@ impl Engine {
                 }
                 return Ok(());
             } else if !m.is_symlink() && src.is_symlink() {
-                self.link(&fs::canonicalize(src)?, dst)
+                self.link(&fs::canonicalize(src)?, out)
             } else {
-                self.link(src, dst)
+                self.link(src, out)
             }
+            .map(|()| complete())
             .map_err(refused);
         }
         if operation == Operation::AttributesOnly && self.options.opens(m) && first.is_none() {
             // The reference needs a source that it can read here too.
             open(src)?;
-            if exists && self.options.remove_destination {
-                self.clear(dst)?
-            }
-            begin();
             if !exists || self.options.remove_destination {
-                let (to, made) = self.new_file(src, dst, m).map_err(refused)?;
+                let out = match exists {
+                    true => self.place(new, dst, true, false, false)?,
+                    false => dst,
+                };
+                begin();
+                let (to, made) = self.new_file(src, out, m).map_err(refused)?;
+                complete();
                 return self.finish(src, &to, m, made);
             }
+            begin();
             if self.finished(None) {
                 return Ok(());
             }
@@ -1387,38 +1463,46 @@ impl Engine {
             || m.is_symlink()
             || matches!(self.options.operation, Operation::Install { .. });
         if let Some(path) = first {
-            if exists {
-                self.clear(dst)?
-            }
+            let out = match exists {
+                true => self.place(new, dst, true, false, false)?,
+                false => dst,
+            };
             begin();
-            return self.link(path, dst).map_err(|e| {
+            self.link(path, out).map_err(|e| {
                 let (to, from) = (self.shown(dst), self.shown(path));
-                failed(e, || format!("cannot create hard link {to} to {from}"))
-            });
+                failed(hindered(e), || {
+                    format!("cannot create hard link {to} to {from}")
+                })
+            })?;
+            complete();
+            return Ok(());
         }
         let (to, made) = if m.is_symlink() {
             let link = fs::read_link(src).map_err(cannot("read symbolic link", src))?;
-            if exists {
-                self.clear(dst)?
-            }
+            let out = match exists {
+                true => self.place(new, dst, true, false, false)?,
+                false => dst,
+            };
             begin();
-            self.at(dst).symlink(link.as_os_str()).map_err(refused)?;
-            self.has_made(dst);
-            (Target::link(self.at(dst), dst), None)
+            self.at(out).symlink(link.as_os_str()).map_err(refused)?;
+            self.has_made(out);
+            (Target::link(self.at(out), out), None)
         } else if self.options.recursive && !self.options.copy_contents && !m.is_file() {
-            if exists {
-                self.clear(dst)?;
-            }
+            let out = match exists {
+                true => self.place(new, dst, true, false, false)?,
+                false => dst,
+            };
             begin();
-            let (permissions, made) = self.new_mode(src, dst, m);
+            let (permissions, made) = self.new_mode(src, out, m);
             let kind = m.mode() & bu_sys::S_IFMT;
-            let node = self.at(dst).make_node(kind | permissions, m.rdev());
+            let node = self.at(out).make_node(kind | permissions, m.rdev());
             node.map_err(refused)?;
-            self.has_made(dst);
+            self.has_made(out);
             if self.finished(made) {
+                complete();
                 return Ok(());
             }
-            let to = Target::node(self.at(dst), dst, m).map_err(|e| self.unreached(dst, e))?;
+            let to = Target::node(self.at(out), out, m).map_err(|e| self.unreached(dst, e))?;
             self.unlisted(&to);
             (to, made)
         } else {
@@ -1440,15 +1524,19 @@ impl Engine {
                     input
                 }
             };
+            let mut out = dst;
             if replace {
-                self.clear(dst)?;
-                begin()
+                out = self.place(new, dst, true, false, true)?;
             }
-            let create = || self.new_file(src, dst, m).map_err(refused);
             let transfer = |input: &File, output: &File, holes| {
                 let mut buffer = self.buffer.borrow_mut();
                 buffer.resize(BUFFER, 0);
-                let go_on = || self.caught.as_ref().map_or(Ok(()), |caught| caught.check());
+                let go_on = || {
+                    self.caught
+                        .as_ref()
+                        .map_or(Ok(()), |caught| caught.check())?;
+                    new.get().map_or(Ok(()), Beside::check)
+                };
                 let size = Some(m.len()).filter(|_| m.is_file());
                 // The report of --debug says that the kernel does not do it. A copy without
                 // holes needs each zero written, where the kernel can leave out what is a hole
@@ -1488,13 +1576,13 @@ impl Engine {
                         (to, None)
                     }
                     Err(_) if self.options.force => {
-                        self.clear(dst)?;
-                        create()?
+                        out = self.place(new, dst, true, true, true)?;
+                        self.new_file(src, out, m).map_err(refused)?
                     }
                     Err(e) => return Err(refused(e)),
                 }
             } else {
-                create()?
+                self.new_file(src, out, m).map_err(refused)?
             };
             transfer(&input, to.file()?, self.holes(m))?;
             match &self.options.strip {
@@ -1502,14 +1590,29 @@ impl Engine {
                 Some(program) => {
                     let old = to.metadata()?;
                     drop(to);
-                    self.strip(program, dst)?;
-                    self.has_made(dst);
-                    let to = Target::stripped(self.at(dst), dst, &old);
+                    self.strip(program, out)?;
+                    self.has_made(out);
+                    let to = Target::stripped(self.at(out), out, &old);
                     (to.map_err(|e| self.unreached(dst, e))?, made)
                 }
             }
         };
+        complete();
         self.finish(src, &to, m, made)
+    }
+
+    /// Where what replaces the file at `dst` is made. `removes` is whether -v says that the old
+    /// file goes, and `begun` whether it has named the copy by now.
+    fn place<'a>(
+        &self,
+        new: &'a OnceCell<Beside>,
+        dst: &Path,
+        removes: bool,
+        begun: bool,
+        contents: bool,
+    ) -> io::Result<&'a Path> {
+        let beside = self.beside(dst, removes, begun, contents)?;
+        Ok(&new.get_or_init(|| beside).path)
     }
 
     /// Run the program of install -s, and leave no file where it fails.

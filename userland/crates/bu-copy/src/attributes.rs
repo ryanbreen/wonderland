@@ -142,10 +142,10 @@ impl Engine {
     /// directory with `m`. Where a file has a list, the bits of its group are the
     /// list's mask, which is more than the group itself may have.
     pub(super) fn source_mode(&self, src: &Path, m: &Metadata) -> u32 {
-        let sticky = if m.is_dir() { m.mode() & 0o1000 } else { 0 };
         if self.options.default_mode {
-            return sticky | if m.is_dir() { 0o777 } else { 0o666 };
+            return if m.is_dir() { 0o777 } else { 0o666 };
         }
+        let sticky = if m.is_dir() { m.mode() & 0o1000 } else { 0 };
         let mode = sticky | m.mode() & 0o777;
         if self.options.preserve.mode || m.is_symlink() || mode & 0o070 == 0 {
             return mode;

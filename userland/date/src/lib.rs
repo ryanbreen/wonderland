@@ -55,18 +55,18 @@ fn preset(name: &str, unit: Option<&OsStr>) -> Result<&'static str, String> {
     let choices: bu_choice::Choices = match name {
         "iso-8601" => &[&["hours"], &["minutes"], &["date"], &["seconds"], &["ns"]],
         "rfc-3339" => &[&["date"], &["seconds"], &["ns"]],
-        _ => return Ok("%a, %d %b %Y %T %z"),
+        _ => return Ok("%a, %d %b %Y %H:%M:%S %z"),
     };
     let unit = unit.unwrap_or(OsStr::new("date"));
     Ok(
         match bu_choice::choose(&format!("--{name}"), unit, choices)? {
-            "date" => "%F",
-            "hours" => "%FT%H%:z",
-            "minutes" => "%FT%R%:z",
-            "seconds" if iso => "%FT%T%:z",
-            "seconds" => "%F %T%:z",
-            _ if iso => "%FT%T,%N%:z",
-            _ => "%F %T.%N%:z",
+            "date" => "%Y-%m-%d",
+            "hours" => "%Y-%m-%dT%H%:z",
+            "minutes" => "%Y-%m-%dT%H:%M%:z",
+            "seconds" if iso => "%Y-%m-%dT%H:%M:%S%:z",
+            "seconds" => "%Y-%m-%d %H:%M:%S%:z",
+            _ if iso => "%Y-%m-%dT%H:%M:%S,%N%:z",
+            _ => "%Y-%m-%d %H:%M:%S.%N%:z",
         },
     )
 }
@@ -250,44 +250,47 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return DIAG.error(e, 1);
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => return DIAG.usage(e, 1),
-    };
+    let (parsed, rest) = bu_opt::getopt_partial(OPTIONS, &args);
     let (mut utc, mut debug, mut english) = (false, false, false);
-    let (mut source, mut format) = (None, None);
+    let (mut source, mut format, mut conflict) = (None, None, None);
     for opt in parsed.options {
         let value = opt.value;
         match opt.name {
             "utc" | "uct" | "universal" => utc = true,
             "debug" => debug = true,
             "iso-8601" | "rfc-2822" | "rfc-822" | "rfc-email" | "rfc-3339" => {
-                if format.is_some() {
-                    return DIAG.error("multiple output formats specified", 1);
-                }
+                let several = format.is_some();
                 // Emails have English names in every locale.
                 english = opt.name.starts_with("rfc-") && opt.name != "rfc-3339";
                 format = match preset(opt.name, value) {
                     Ok(preset) => Some(preset.as_bytes()),
                     Err(e) => return DIAG.usage(e, 1),
                 };
+                if several {
+                    return DIAG.error("multiple output formats specified", 1);
+                }
             }
             "help" => return DIAG.help(HELP, 0),
             "version" => return DIAG.version(env!("CARGO_PKG_VERSION"), 0),
             name => {
                 if let Some((prior, _)) = source {
                     if prior != name {
-                        let error = if prior == "set" || name == "set" {
+                        conflict = Some(if prior == "set" || name == "set" {
                             "the options to print and set the time may not be used together"
                         } else {
                             "the options to specify dates for printing are mutually exclusive"
-                        };
-                        return DIAG.usage(error, 1);
+                        });
                     }
                 }
                 source = Some((name, value.unwrap_or_default()));
             }
         }
+    }
+    if let Err(e) = rest {
+        return DIAG.usage(e.to_string_lossy(), 1);
+    }
+    if let Some(error) = conflict {
+        return DIAG.usage(error, 1);
     }
     if let Some(extra) = parsed.operands.get(1) {
         return DIAG.usage(

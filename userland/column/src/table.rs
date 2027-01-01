@@ -192,7 +192,10 @@ impl Table<'_> {
         };
         let needs = self.shown.iter().map(|&i| {
             // A column with any text always has a character.
-            Need::new(heading(i).max(widths[i].min(1)), &cells(i).collect::<Vec<_>>())
+            Need::new(
+                heading(i).max(widths[i].min(1)),
+                &cells(i).collect::<Vec<_>>(),
+            )
         });
         let needs: Vec<_> = needs.collect();
         let mut fitted: Vec<_> = self.shown.iter().map(|&i| widths[i]).collect();
@@ -331,7 +334,11 @@ impl Table<'_> {
                 _ => "",
             };
             write!(out, "{below}")?;
-            bu_io::pad(out, b' ', widths[i].unwrap_or(0).saturating_sub(width(below)))?;
+            bu_io::pad(
+                out,
+                b' ',
+                widths[i].unwrap_or(0).saturating_sub(width(below)),
+            )?;
         }
         Ok(())
     }

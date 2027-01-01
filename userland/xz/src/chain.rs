@@ -327,14 +327,14 @@ impl Chain {
         Ok(())
     }
     /// Whether xz can work with these filters.
-    pub(super) fn check(&self, o: &Options, compress: bool) -> Usage<()> {
+    pub(super) fn check(&self, o: &Options, several: bool) -> Usage<()> {
         if self.count == 0 {
             return Ok(());
         }
         if o.format == Format::Lzma && (self.count != 1 || !o.lzma1) {
             return Err("The .lzma format supports only the LZMA1 filter".into());
         }
-        if !self.last && compress {
+        if !self.last && several {
             return Err("Unsupported options in filter chain 0".into());
         }
         if self.after || !self.last {

@@ -440,6 +440,15 @@
     {"id": "look-alikes-brief", "argv": ["-rq", "l", "r"], "source": "gnu", "fixture": "look-alikes"},
     {"id": "look-alikes-brief-same", "argv": ["-rqs", "l", "r"], "source": "gnu", "fixture": "look-alikes"},
     {"id": "look-alikes-labels", "argv": ["-rqL", "one", "l", "r"], "source": "gnu", "fixture": "look-alikes"},
-    {"id": "look-alikes-ed", "argv": ["-re", "l", "r"], "source": "gnu", "fixture": "look-alikes"}
+    {"id": "look-alikes-ed", "argv": ["-re", "l", "r"], "source": "gnu", "fixture": "look-alikes"},
+    {"id": "function-line-alone", "argv": ["-F", "x", "one", "two"], "source": "gnu", "fixture": "mixed"},
+    {"id": "function-line-brace", "argv": ["-u", "-F", "\\<\\|^\\{", "--label=a", "--label=b", "one", "two"], "source": "gnu", "fixture": "mixed"},
+    {"id": "expand-steps-back", "argv": ["-t", "steps", "empty"], "source": "gnu", "fixture": "mixed"},
+    {"id": "expand-steps-back-context", "argv": ["-tTc", "--label=a", "--label=b", "steps", "empty"], "source": "gnu", "fixture": "mixed"},
+    {"id": "ambiguous-in", "argv": ["--in", "one", "two"], "source": "gnu", "fixture": "mixed"},
+    {"id": "labels-before-color", "argv": ["--label=a", "--label=b", "--label=c", "--color=x", "one", "two"], "source": "gnu", "fixture": "mixed"},
+    {"id": "width-before-option", "argv": ["-W", "x", "--h=1", "one", "two"], "source": "gnu", "fixture": "mixed"},
+    {"id": "directory-ends-merge", "argv": ["-D", "X", "--from-file=dir", "dir", "one", "none"], "source": "gnu", "fixture": "mixed"},
+    {"id": "input-ends-directory", "argv": ["--from-file=dir", "-", "none"], "source": "gnu", "fixture": "mixed"}
   ]
 }

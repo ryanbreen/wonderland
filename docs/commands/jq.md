@@ -4,12 +4,12 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 94 of its [96 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 100 of its [102 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Language](#language) · [Functions](#functions) · [Modules](#modules) · [Colors](#colors) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Hosts](#hosts) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Functions](#functions) · [Modules](#modules) · [Colors](#colors) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Limits](#limits) · [Hosts](#hosts) · [Related](#related)
 
 ## Examples
 
@@ -153,12 +153,6 @@ Letters can be joined, as in `-rc`. A long option is written in full.
 - **`--`**\
   End the options.
 
-## Limits
-
-In a regular expression, (?\~|...) and the blocks of Unicode, as in \\p{InCyrillic}, are errors. With the flag i, ss in a pattern matches the German sharp s, but not where a parenthesis stands between the two, as in (?:s)s.
-
-JSON text can have 256 levels, as in the reference. A number whose exponent is below `-999999999` is read as 0. The last digit of the results of sin, exp, and their kind can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so the last digits can differ from the reference's.
-
 ## Language
 
 Each filter takes one value and gives any number of results: none, one, or many. A filter in the place of an operand is run for all of its results, so (1, 2) + (10, 20) gives four sums.
@@ -263,7 +257,7 @@ A name with several forms has their arguments behind it. f stands for a filter, 
   floor, ceil, round, trunc, rint, nearbyint, abs, fabs, sqrt, cbrt, pow(x; y), exp, exp2, exp10, pow10, expm1, log, log2, log10, log1p, logb, significand, frexp, modf, ldexp(x; e), scalb(x; e), scalbln(x; e), sin, cos, tan, asin, acos, atan, atan2(y; x), sinh, cosh, tanh, asinh, acosh, atanh, hypot(x; y), fmin(x; y), fmax(x; y), fma(x; y; z), fmod(x; y), fdim(x; y), drem(x; y), remainder(x; y), copysign(x; y), nextafter(x; y), nexttoward(x; y), erf, erfc, gamma, lgamma, `lgamma_r` (the logarithm and the sign), tgamma, j0, j1, jn(n; x), y0, y1, yn(n; x), infinite, nan, isinfinite, isnan, isfinite, and isnormal.
 
 - **`Input and output`**\
-  input, inputs, debug, debug(f), stderr, `input_filename`, `input_line_number`, env, builtins, modulemeta, `get_search_list`, `get_prog_origin`, and `get_jq_origin`. debug and stderr write their input to standard error and give it on.
+  input, inputs, debug, debug(f), stderr, `input_filename`, `input_line_number`, env, builtins, modulemeta, `get_search_list`, `get_prog_origin`, and `get_jq_origin`. debug and stderr write their input to standard error and give it on. What debug writes has the colors, the order of names, and the escapes of the results, but is always one line.
 
 A number keeps all its digits as long as the program only passes it on: 100000000000000000001 and 1.50 stay as they are. Arithmetic makes a double of it, with about 17 digits.
 
@@ -309,6 +303,12 @@ These differ from the reference on purpose:
 - sort, unique, `group_by`, and what else puts values in order have one order for all numbers. A calculated number has the place there of what jq prints for it, and is not the same as a written one that only rounds to it, as one of 17 digits or more can. So the results do not depend on where each one was. The operators, such as == and \<, take a calculated number for each written one that rounds to it, as in the reference: for 1234567890123456789, . == floor is true. The infinite number is greater than 1e1000.
 - A name of a group that is no plain word, as in (?\<a-b>x), can also be used in \\k\<a-b>.
 - A program may have carriage returns at the ends of its lines, and jq says so when all it was given is a directory.
+
+## Limits
+
+In a regular expression, (?\~|...) and the blocks of Unicode, as in \\p{InCyrillic}, are errors. With the flag i, ss in a pattern matches the German sharp s, but not where a parenthesis stands between the two, as in (?:s)s.
+
+JSON text can have 256 levels, as in the reference. A number whose exponent is below `-999999999` is read as 0. The last digit of the results of sin, exp, and their kind can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so the last digits can differ from the reference's. All values of the files behind one that cannot be opened or read are still taken, and the name of each such file is reported. With `--stream`, the last event of a file that does not end in a newline counts with `--slurp` too, and an error there names the file. Letters behind a cut character of UTF-8 at the end of a text stay. After a mistake in a filter, the original can report more mistakes that follow from it.
 
 ## Hosts
 

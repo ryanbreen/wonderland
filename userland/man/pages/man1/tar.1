@@ -168,8 +168,8 @@ A file that is named twice is stored once, and the second time as a hard link to
 \-\-hard\-dereference. If it has changed in between, it is stored again, where GNU tar still stores a link.
 .TP
 .B \-h, \-\-dereference
-Store the object reached through a symbolic link. Reject directory
-cycles. With
+Store the object reached through a symbolic link, and a hard link where that file
+is in the archive already. Reject directory cycles. With
 .BR \-\-remove\-files ,
 remove a followed file link itself. Refuse to remove files through
 a link to a directory.
@@ -748,6 +748,11 @@ Drop matching names after applying the include list, regardless of option
 order. Either filter enables extended attributes. Quote patterns to keep
 the shell from expanding them.
 .SH LIMITS
+No archive is made or emptied when a list of names or of patterns, or the directory of \-C, cannot be
+read. \-A takes only archives, \-\-delete makes none, and a member that is a hard link to itself stays
+as it is.
+\-A, \-r, and \-u that have nothing to add leave the archive as it is, and a file after \-A that is no archive
+is an error.
 A name has at most 65,536 bytes, and with \-\-listed\-incremental at most 4,096. A file to
 archive whose name is longer, as in folders that are very deep in each other, is reported as an error
 with status 2. The archive leaves it out, and has the others.

@@ -55,7 +55,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 mode = o.value.map_or("warn-nopipe", |v| v.to_str().unwrap_or(""));
                 if !matches!(mode, "warn" | "warn-nopipe" | "exit" | "exit-nopipe") {
                     return diag
-                        .usage(format!("invalid argument ‘{}’ for ‘--output-error’\nValid arguments are:\n  - ‘warn’\n  - ‘warn-nopipe’\n  - ‘exit’\n  - ‘exit-nopipe’",bu_diag::option_value(o.value.unwrap())), 1);
+                        .usage(format!("invalid argument {} for ‘--output-error’\nValid arguments are:\n  - ‘warn’\n  - ‘warn-nopipe’\n  - ‘exit’\n  - ‘exit-nopipe’",bu_quote::locale(o.value.unwrap())), 1);
                 }
                 if let Err(e) = sigaction(SIGPIPE, Some(&Sigaction::ignore()), None) {
                     return diag.error(e, 1);

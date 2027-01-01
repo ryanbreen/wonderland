@@ -1,0 +1,2 @@
+{prog}: -Z not supported in this version
+Try `gzip --help' for more information.

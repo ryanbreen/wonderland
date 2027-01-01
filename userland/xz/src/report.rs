@@ -43,6 +43,8 @@ fn row(out: &mut impl Write, info: &Listing, name: &[u8]) -> io::Result<()> {
 #[derive(Default)]
 pub(super) struct Totals {
     files: usize,
+    /// How many of them were opened.
+    tried: usize,
     info: Listing,
     memory: usize,
     missing: bool,
@@ -108,18 +110,25 @@ fn verbose_sizes_include_exact_bytes() {
 impl Totals {
     pub(super) fn add(&mut self, path: &OsStr, c: &Command) -> io::Result<()> {
         let mut file = File::open(path)?;
+        self.tried += 1;
+        if c.verbose > 0 && !c.robot {
+            // This comes before what is wrong with the file.
+            let mut head = Vec::new();
+            if self.tried > 1 {
+                head.push(b'\n');
+            }
+            head.extend(shown(path.as_bytes()));
+            writeln!(head, " ({}/{})", self.tried, c.files.len())?;
+            let print = bu_sys::Stdout.write_all(&head);
+            print.map_err(|e| io::Error::new(e.kind(), Unprinted::from(&e)))?;
+        }
         let s = bu_xz::inspect(&mut file, c.verbose.max(0) as u8)?;
         let mut out = vec![];
         if c.robot {
             out.write_all(b"name\t")?;
-            out.write_all(path.as_bytes())?;
+            out.write_all(&shown(path.as_bytes()))?;
             writeln!(out, "\nfile\t{}", fields(&s))?;
         } else if c.verbose > 0 {
-            if self.files != 0 {
-                writeln!(out)?
-            }
-            out.write_all(path.as_bytes())?;
-            writeln!(out, " ({}/{})", self.files + 1, c.files.len())?;
             human(&mut out, &s)?;
         } else {
             if self.files == 0 {
@@ -128,7 +137,7 @@ impl Totals {
                     "Strms  Blocks   Compressed Uncompressed  Ratio  Check   Filename"
                 )?
             }
-            row(&mut out, &s, path.as_bytes())?;
+            row(&mut out, &s, &shown(path.as_bytes()))?;
         }
         if c.verbose > 0 {
             self.details(&mut out, &s, c, &mut file)?

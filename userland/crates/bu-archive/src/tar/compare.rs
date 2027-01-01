@@ -41,8 +41,8 @@ impl Comparison {
             if o.display.transformed {
                 o.preview_name(&mut shown, 0)?;
             }
-            out.write_all(&o.quoted(&shown))?;
-            out.write_all(b"\n")?;
+            drop(out);
+            display::describe(o, e, e.header_block, &shown, false)?;
         }
         let local = |s: &[u8], kind| -> Result<_> {
             let name = o.rewrite(s.to_vec(), kind)?;

@@ -6,6 +6,9 @@ Copy standard input to files and standard output.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [8 test cases](../../userland/tee/suite).
 
+> [!NOTE]
+> **Limits:** Input is read in parts of up to 32 KiB, so with `-a` the parts of a file that is named twice are longer than those of the original, which takes 8 KiB at a time.
+
 ## Examples
 
 Add to a file, and show the text as well.

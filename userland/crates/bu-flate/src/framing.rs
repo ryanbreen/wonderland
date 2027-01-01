@@ -160,7 +160,7 @@ pub fn decode(
     format: Format,
     work: &mut Work,
 ) -> io::Result<Stats> {
-    decode_inner::<inflate::Inflater>(input, out, format, work, false)
+    decode_inner::<inflate::Inflater>(input, out, format, work, Rest::Dropped)
 }
 
 /// Decode as `decode` does, for data that come slowly. Before this asks for more of the input,
@@ -171,7 +171,7 @@ pub fn decode_live(
     format: Format,
     work: &mut Work,
 ) -> io::Result<Stats> {
-    decode_inner::<Unpacker>(input, out, format, work, false)
+    decode_inner::<Unpacker>(input, out, format, work, Rest::Dropped)
 }
 
 /// Decode one gzip member, and leave what follows it in the reader.
@@ -180,11 +180,29 @@ pub fn decode_member(
     out: &mut impl Write,
     work: &mut Work,
 ) -> io::Result<Stats> {
-    decode_inner::<inflate::Inflater>(input, out, Format::Gzip, work, true)
+    decode_inner::<inflate::Inflater>(input, out, Format::Gzip, work, Rest::Left)
+}
+
+/// Decode gzip members, and copy what follows the last one as it is.
+pub fn decode_and_copy(
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+    work: &mut Work,
+) -> io::Result<Stats> {
+    decode_inner::<inflate::Inflater>(input, out, Format::Gzip, work, Rest::Copied)
 }
 
 // Many small streams would spend their time on asking for this storage.
 thread_local!(static KEPT: Cell<Option<inflate::Inflater>> = const { Cell::new(None) });
+
+/// What becomes of the bytes after a gzip member that no other member starts with.
+#[derive(Clone, Copy, PartialEq)]
+enum Rest {
+    /// They stay in the input, as the next member does.
+    Left,
+    Dropped,
+    Copied,
+}
 
 /// A way to decode the DEFLATE data of one member.
 trait Inflate {
@@ -248,10 +266,10 @@ fn decode_inner<I: Inflate>(
     out: &mut impl Write,
     format: Format,
     work: &mut Work,
-    single: bool,
+    rest: Rest,
 ) -> io::Result<Stats> {
     let mut inflater = I::take();
-    let result = members(&mut inflater, input, out, format, work, single);
+    let result = members(&mut inflater, input, out, format, work, rest);
     inflater.give();
     result
 }
@@ -262,7 +280,7 @@ fn members<I: Inflate>(
     out: &mut impl Write,
     format: Format,
     work: &mut Work,
-    single: bool,
+    rest: Rest,
 ) -> io::Result<Stats> {
     let mut first = Stats::default();
     loop {
@@ -312,7 +330,7 @@ fn members<I: Inflate>(
                     u32::from_le_bytes(read(input)?),
                     u32::from_le_bytes(read(input)?),
                 )?;
-                if single {
+                if rest == Rest::Left {
                     return Ok(result);
                 }
                 // The two magic bytes may straddle a buffer boundary.
@@ -326,6 +344,13 @@ fn members<I: Inflate>(
                         Some(157) if byte == 31 => {
                             result.trailing = true;
                             result.lzw = true;
+                            return Ok(result);
+                        }
+                        _ if rest == Rest::Copied => {
+                            out.write_all(&[byte])?;
+                            io::copy(input, out)?;
+                            // The sizes no longer tell what the headers take.
+                            result.header = 0;
                             return Ok(result);
                         }
                         // Too short to say whether a member was to follow.

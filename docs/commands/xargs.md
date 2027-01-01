@@ -4,7 +4,7 @@
 
 Run a command with batches of input arguments.
 
-Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 49 of its [52 test cases](../../userland/xargs/suite).
+Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 52 of its [55 test cases](../../userland/xargs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

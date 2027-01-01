@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [143 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [159 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -45,7 +45,7 @@ Use s/old/new/g to replace every match, y/abc/ABC/ to map characters, p to print
   Append instructions in option order in place of the positional script.
 
 - **`-n`**, **`--silent`**, **`-E`**, **`-r`**\
-  Disable automatic printing with `-n`. Use `-E` or `-r` for extended expressions.
+  Disable automatic printing with `-n`. Use `-E` or `-r` for extended expressions. They count for the scripts after them, as `--posix` does, so give them before `-e` and `-f`.
 
 - **`-i[SUFFIX]`**, **`--follow-symlinks`**\
   Replace each file. Attach a suffix for a backup. A star in it expands to the file name. Request link following to edit the target.
@@ -57,7 +57,7 @@ Use s/old/new/g to replace every match, y/abc/ABC/ to map characters, p to print
   Set the wrap width of the l command, trace execution, or keep to what POSIX defines. The trace goes to standard output, also with `-i`, so the files get nothing of it. With `--posix` the commands e, F, Q, R, T, v, W, and z, the flags I, M, and e, the addresses FIRST\~STEP, 0, +N, and \~N, one-line text for a, c, and i, the case conversions, and the expression operators \\w, \\b, \\+, and their kind are not special, and N at the end of the input prints nothing. The commands =, a, i, l, q, and r take one address at most.
 
 - **`--sandbox`**\
-  Reject the commands e, r, and w, their variants R and W, and the flags e and w, before any input is read.
+  Reject the commands e, r, and w, their variants R and W, and the flags e and w, before any input is read and before any file is opened for writing. It counts for the whole command line, wherever it stands. In the original, it counts only for the scripts after it, and one before it can empty a file or run a command.
 
 ## Environment
 
@@ -86,6 +86,10 @@ In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a
 With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original one of them in an expression also stands for the letter of today, and that letter stands for it only in a line that has the letter of today too.
 
 `--debug` shows the commands as they are written. The original shows them as it reads them: with \\x41 as A, a new line in the new text as itself, and most backslashes of an expression twice. After g it shows the hold space, and here the pattern space.
+
+A script with an error writes nothing. The original has by then made or emptied the files of the w commands before the error. After \$, F names the file of the line here. The original names the next one where the line is the last of its file.
+
+With `-i`, a file with other text loses its set-user-ID and set-group-ID bits. The original keeps them.
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 

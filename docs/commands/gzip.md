@@ -4,7 +4,7 @@
 
 Compress files or expand compressed data.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 65 of its [75 test cases](../../userland/gzip/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 79 of its [89 test cases](../../userland/gzip/suite).
 
 ## Examples
 
@@ -65,13 +65,13 @@ For file output, refuse an existing destination unless forced. When standard inp
   Save the basename and time when compressing. A time that the format cannot hold, up to 1970 or after 2106, gives a warning. When expanding a file, use the first gzip member's basename and nonzero modification time if present. Discard directory components and keep output beside the input.
 
 - **`-S SUF`**, **`--suffix=SUF`**\
-  Append SUF when compressing. Recognize it in addition to the usual endings when expanding files. Use 1 to 30 bytes without a slash.
+  Append SUF when compressing. Recognize it in addition to the usual endings when expanding files. The longest one that fits goes: with `-S` z, data.gz becomes data, and `-f` replaces a file of that name. Use 1 to 30 bytes without a slash.
 
 - **`-q`**, **`--quiet`**, **`--silent`**\
   Suppress optional warnings, list headings, and totals. Exit status still reflects warnings, except the one for a file with no known suffix. An existing destination is still reported.
 
 - **`-v`**, **`--verbose`**\
-  Report file conversions or successful integrity checks on standard error. Zero bytes after the last member, such as those of a tape, then give a warning and exit status 2. Without `-v` they are passed over. Other bytes there always give the warning. With `-l`, include the method, checksum, and timestamp.
+  Report file conversions or successful integrity checks on standard error. Zero bytes after the last member, such as those of a tape, then give a warning and exit status 2. Without `-v` they are passed over. Other bytes there always give the warning. With `-dcf`, or zcat `-f`, all of these bytes are copied to the output after the data, zeros too, as zgrep and zdiff do. With `-l`, include the method, checksum, and timestamp.
 
 - **`-a`**, **`--ascii`**\
   Warn unless quiet. Leave line endings unchanged.

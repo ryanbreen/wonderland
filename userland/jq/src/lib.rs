@@ -24,6 +24,7 @@ use input::Inputs;
 use machine::{Env, Machine};
 use modules::Modules;
 use operate::Stop;
+use print::Style;
 use options::{Ending, Options};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
@@ -72,7 +73,10 @@ fn text(options: &Options) -> Result<(String, PathBuf), u8> {
             Ok((after_shell(&utf8::lossy(&text)).into(), directory))
         }
         Err(error) => {
-            let reason = bu_sys::errno::reason(&error);
+            let reason = match error.kind() {
+                std::io::ErrorKind::IsADirectory => "It's a directory".into(),
+                _ => bu_sys::errno::reason(&error),
+            };
             bu_sys::eprintln!("jq: Could not open {}: {reason}", program.display());
             Err(2)
         }
@@ -141,7 +145,8 @@ fn run(arguments: &[OsString], stack: usize) -> u8 {
         Inputs::new(files, options.form, options.slurp, options.records, options.stream_errors);
     let search = search.into_iter().map(Value::from).collect::<Vec<_>>().into();
     let origin = origin.as_os_str().as_encoded_bytes().into();
-    let machine = Machine::new(inputs, search, origin, stack);
+    let notes = Style { indent: None, ..options.style.clone() };
+    let machine = Machine::new(inputs, search, origin, notes, stack);
     let each = options.unbuffered || std::io::stdout().is_terminal();
     let mut output = Output { buffer: Vec::with_capacity(PIECE * 2), each };
     let mut last = None;
@@ -219,7 +224,8 @@ fn write(options: &Options, out: &mut Vec<u8>, value: &Value) -> operate::Result
             );
         }
         Some(text) if !options.style.ascii => out.extend_from_slice(text),
-        _ => options.style.write(out, value),
+        Some(_) => options.style.plain(out, value, 0),
+        None => options.style.write(out, value),
     }
     match options.ending {
         Ending::Newline => out.push(b'\n'),

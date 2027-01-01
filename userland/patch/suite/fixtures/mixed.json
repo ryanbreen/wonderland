@@ -1,0 +1,12 @@
+{"entries": [
+  {"kind": "file", "path": "f", "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n"},
+  {"kind": "file", "path": "s", "text": "1\n2\n"},
+  {"kind": "file", "path": "a b", "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n"},
+  {"kind": "file", "path": "u", "text": "--- f\t2026-01-02 03:04:05 +0000\n+++ f\t2026-01-02 03:04:06 +0000\n@@ -2,6 +2,7 @@\n 2\n 3\n 4\n+x\n 5\n 6\n 7\n"},
+  {"kind": "file", "path": "crlf", "text": "--- f\t2026-01-02 03:04:05 +0000\r\n+++ f\t2026-01-02 03:04:06 +0000\r\n@@ -2,6 +2,7 @@\r\n 2\r\n 3\r\n 4\r\n+x\r\n 5\r\n 6\r\n 7\r\n"},
+  {"kind": "file", "path": "u0", "text": "--- s\n+++ s\n@@ -8,0 +9 @@\n+x\n"},
+  {"kind": "file", "path": "n", "text": "4a5\n> x\n8a10,11\n> y\n> z\n"},
+  {"kind": "file", "path": "e", "text": "4a\nx\n.\n"},
+  {"kind": "file", "path": "é", "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n"},
+  {"kind": "directory", "path": "d"}
+]}

@@ -1,0 +1,4 @@
+{"entries": [
+  {"kind": "file", "path": "data", "text": "keep\n"},
+  {"kind": "file", "path": "data.gz", "hex": "1f8b08000000000000ffcb4b2de70200c8500a3404000000"}
+]}

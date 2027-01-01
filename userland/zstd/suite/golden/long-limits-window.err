@@ -1,0 +1,3 @@
+/*stdin*\ : Decoding error (36) : Frame requires too much memory for decoding 
+/*stdin*\ : Window size larger than maximum : 2097152 > 1024 
+/*stdin*\ : Use --long=21 or --memory=2MB 

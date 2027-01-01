@@ -4,7 +4,7 @@
 
 List files and directory contents.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 99 of its [101 test cases](../../userland/ls/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 101 of its [103 test cases](../../userland/ls/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -77,7 +77,7 @@ With no operand list the working directory. Use `-d` for the directory entry its
   Use `-f` for unsorted output including dot entries. `--hide` skips matches unless `-a` or `-A` is active.
 
 - **`--sort=KEY`**, **`--time=WORD`**\
-  Sort by name, size, time, version, extension, width or none. Choose access, change, birth or modification time with atime, ctime, birth or mtime.
+  Sort by name, size, time, version, extension, width or none. Choose access, change, birth, or modification time with atime, ctime, birth, or mtime. Without `-l` and without another order, `--time` sorts by that time too.
 
 - **`--format=STYLE`**, **`--author`**, **`-G`**\
   Choose vertical, horizontal, commas, long or single-column output. In long listings `--author` repeats the owner and `-G` hides the group.

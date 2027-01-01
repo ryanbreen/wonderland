@@ -1231,6 +1231,11 @@ fn replay(
     root: &Path,
     aliases: impl Iterator<Item = OsString>,
 ) -> Result<(Json, bool)> {
+    // man(1) takes what follows a folder named man for the language of a page.
+    if suite.program == "man" && root.iter().any(|part| part == "man") {
+        let root = root.display();
+        return Err(format!("{root}: no folder above the pages of man may be named man").into());
+    }
     let mut variants = variants::load(path, &suite)?;
     let answered = variants::answered(&suite, &variants);
     let mut siblings = std::collections::BTreeSet::new();

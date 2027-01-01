@@ -129,43 +129,44 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut serial = false;
     let mut term = b'\n';
     let mut separators: Vec<&[u8]> = vec![b"\t"];
+    let mut list = None;
     for opt in parsed.options {
         match opt.name {
             "serial" => serial = true,
             "zero-terminated" => term = 0,
-            "delimiters" => {
-                separators.clear();
-                let list = opt.value.unwrap();
-                let bytes = list.as_encoded_bytes();
-                let mut chars = bytes.unit_indices().map(|(i, u)| &bytes[i..i + u.width()]);
-                while let Some(ch) = chars.next() {
-                    separators.push(if ch != b"\\" {
-                        ch
-                    } else {
-                        match chars.next() {
-                            Some(b"0") => b"",
-                            Some(b"t") => b"\t",
-                            Some(b"n") => b"\n",
-                            Some(b"b") => b"\x08",
-                            Some(b"r") => b"\r",
-                            Some(b"f") => b"\x0c",
-                            Some(b"v") => b"\x0b",
-                            Some(c) => c,
-                            None => {
-                                let list = bu_diag::option_value(list);
-                                let text = format!(
-                                    "delimiter list ends with an unescaped backslash: {list}"
-                                );
-                                return diag.error(text, 1);
-                            }
-                        }
-                    })
-                }
-                if separators.is_empty() {
-                    separators.push(b"")
-                }
-            }
+            "delimiters" => list = opt.value,
             _ => {}
+        }
+    }
+    // Only the last list counts.
+    if let Some(list) = list {
+        separators.clear();
+        let bytes = list.as_encoded_bytes();
+        let mut chars = bytes.unit_indices().map(|(i, u)| &bytes[i..i + u.width()]);
+        while let Some(ch) = chars.next() {
+            separators.push(if ch != b"\\" {
+                ch
+            } else {
+                match chars.next() {
+                    Some(b"0") => b"",
+                    Some(b"t") => b"\t",
+                    Some(b"n") => b"\n",
+                    Some(b"b") => b"\x08",
+                    Some(b"r") => b"\r",
+                    Some(b"f") => b"\x0c",
+                    Some(b"v") => b"\x0b",
+                    Some(c) => c,
+                    None => {
+                        let list = bu_diag::option_value(list);
+                        let text =
+                            format!("delimiter list ends with an unescaped backslash: {list}");
+                        return diag.error(text, 1);
+                    }
+                }
+            })
+        }
+        if separators.is_empty() {
+            separators.push(b"")
         }
     }
     let mut failed = false;

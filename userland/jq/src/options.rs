@@ -176,6 +176,10 @@ pub fn read(arguments: Vec<OsString>) -> Result<Options, u8> {
         let text = word.to_string_lossy();
         let Some(long) = text.strip_prefix("--") else {
             for (at, letter) in text.char_indices().skip(1) {
+                // No letter counts twice in one word.
+                if text[1..at].contains(letter) {
+                    return Err(wrong(&format!("Unknown option {text}")));
+                }
                 match letter {
                     'n' => options.null = true,
                     'R' => lines = true,
@@ -191,7 +195,7 @@ pub fn read(arguments: Vec<OsString>) -> Result<Options, u8> {
                     'f' => options.from_file = true,
                     'h' => return help(),
                     'V' => return version(),
-                    'L' => {
+                    'L' if at == 1 => {
                         let rest = &bytes[at + 1..];
                         let path = match rest.is_empty() {
                             false => String::from_utf8_lossy(rest).into_owned(),

@@ -13,8 +13,10 @@ Descend into directories. Archive mode also keeps links and file
 attributes.
 .TP
 .B \-P, \-H, \-L
-Copy links as links, follow operand links only or follow all links. Use -d
-to retain link relationships without following links.
+Copy links as links, follow operand links only, or follow all links. Use -d
+to retain link relationships without following links. Without any of them, a link is
+followed, but with -r it is copied as a link, unless -l is given too: -rl makes
+hard links to the files that symbolic links lead to, and -al to the links themselves.
 .TP
 .B \-p, \-\-preserve[=LIST]
 Keep mode, ownership, and timestamps. LIST can also name links, xattr, or all.
@@ -66,8 +68,7 @@ it stands. With none or none-fail, -i does not ask, and with -n no --update make
 replace a file.
 .TP
 .B \-\-strip\-trailing\-slashes
-Trim slashes from the ends of source names. The original does so only where DEST is a
-directory.
+Trim slashes from the ends of source names where DEST is a directory.
 .TP
 .B \-t DIR, \-T
 Use DIR as the destination directory or treat DEST as the exact output
@@ -158,9 +159,10 @@ With several directories, a file of a later one is written through a link to a f
 earlier one brought, as in the original. --remove-destination puts the file in the link's place.
 Combining --backup with --no-clobber, or with an --update of none or none-fail, fails.
 .PP
-With -rl, a symbolic link gets another name itself. The original makes a link to the
-file that it leads to, and fails where there is none, unless -P or -a is given. With -al, a
-symbolic link does not take the place of an existing file, and in the original it does: add -f.
+With -l, -s, -f, or --remove-destination, what takes the place of a file is made beside it, under
+a name that begins with .bu-copy-, and then gets its name. So a file is still there when the link to
+replace it cannot be made, as one to another file system. The original removes the file first. With
+-al, a symbolic link does not take the place of an existing file, and in the original it does: add -f.
 .PP
 --parents replaces an existing file at the top of DEST. The original refuses to after an earlier
 source for which it made a directory there. An empty DEST is an error, and the original

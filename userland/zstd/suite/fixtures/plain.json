@@ -1,0 +1,5 @@
+{"entries": [
+  {"kind": "file", "path": "plain.zst", "text": "plain text\n"},
+  {"kind": "file", "path": "a.zst", "hex": "28b52ffd04584100006f6e650a74776f0ae6a60e40"},
+  {"kind": "file", "path": "b.zst", "hex": "28b52ffd04584100006f6e650a74776f0ae6a60e40"}
+]}

@@ -70,3 +70,17 @@ id-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835
 terminal-unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ps	procps 2:4.0.4-9
 quick-forest	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ps	procps 2:4.0.4-9
 quick-no-item	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ps	procps 2:4.0.4-9
+empty-heading-before-more	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+blank-before-field	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+blanks-between-fields	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+long-with-bsd-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+preload-then-more	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+preload-after-format	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+preload-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+sort-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+sort-letter-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+headings-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+quick-sorted	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+blank-after-a-comma	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+heading-of-two-words	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+headings-beyond-a-byte	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9

@@ -309,7 +309,8 @@ impl Config {
             {
                 break;
             }
-            if line.last() == Some(&b'\n') {
+            let whole = line.last() == Some(&b'\n');
+            if whole {
                 line.pop();
             } else if line.len() == bound {
                 reader.skip_until(b'\n')?;
@@ -328,10 +329,11 @@ impl Config {
                 continue;
             };
             let data = &line[end + 1..];
-            let bytes = decode(data, if self.bits { 2 } else { 16 }, self.cols);
-            if bytes.is_empty() {
+            // An address says where to go on, also without bytes, once anything follows.
+            if data.is_empty() && !whole {
                 continue;
             }
+            let bytes = decode(data, if self.bits { 2 } else { 16 }, self.cols);
             let address = address
                 .checked_add_signed(self.seek)
                 .ok_or_else(backwards)?;
