@@ -109,7 +109,7 @@ fn run(name: &str, args: &[OsString], out: &mut impl Write) -> io::Result<ExitCo
                 writeln!(
                     out,
                     "{}",
-                    bu_diag::version_line(name, env!("CARGO_PKG_VERSION"))
+                    bu_diag::version_text(name, env!("CARGO_PKG_VERSION"))
                 )?;
                 return Ok(ExitCode::SUCCESS);
             }

@@ -1099,7 +1099,7 @@ impl Options {
         for (_, setting, _) in &words {
             let text = match *setting {
                 "help" => HELP.to_owned(),
-                "version" => bu_diag::version_line("wget", env!("CARGO_PKG_VERSION")) + "\n",
+                "version" => bu_diag::version_text("wget", env!("CARGO_PKG_VERSION")) + "\n",
                 _ => continue,
             };
             return Err(Stop(text, 0));

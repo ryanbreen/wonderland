@@ -162,7 +162,8 @@ impl Options {
                         .map(|s| OsString::from_vec(s.to_vec()))
                         .or_else(|| args.next())
                         .ok_or_else(|| {
-                            let text = format!("option '--{}' requires an argument", name.escape_ascii());
+                            let text =
+                                format!("option '--{}' requires an argument", name.escape_ascii());
                             misused(&text)
                         })
                 };
@@ -216,9 +217,7 @@ impl Options {
                         b'l' => {
                             opt.deps = Some(if i + 1 == flags.len() {
                                 args.next()
-                                    .ok_or_else(|| {
-                                        misused("option requires an argument -- 'l'")
-                                    })?
+                                    .ok_or_else(|| misused("option requires an argument -- 'l'"))?
                                     .into_vec()
                             } else {
                                 flags[i + 1..].to_vec()
@@ -249,7 +248,7 @@ impl Options {
                 words.push(word);
             }
             if version {
-                super::line(bu_bytes::version_line("ar", release).as_bytes())?;
+                super::line(bu_bytes::version_text("ar", release).as_bytes())?;
                 return Ok(None);
             }
         }
