@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build every command as a program of its own, and copy them all into the new folder DIR:
 #
-#   sh scripts/install.sh [--target TARGET] [--privileged] [--object-tools] [--original-names] DIR
+#   sh scripts/install.sh [--target TARGET] [--privileged] [--object-tools] [--original-names] [--tests] DIR
 #
 # On Linux the programs are static. Elsewhere they are for the system that this runs on.
 # rustup target add TARGET brings what a static program needs. On a Linux without cc, the build
@@ -10,12 +10,13 @@
 # The names that systems install set-user-ID or set-group-ID are left out, unless --privileged
 # asks for them, and so are the object tools on macOS, unless --object-tools does.
 # --original-names adds nginx and certbot, as links to teapot and waxseal.
+# --tests adds the folder examples on Linux, with a program that only strace's tests run.
 # It fails if a program names a folder of this machine (build-paths.sh).
 # At the end it says where another program belongs, yescrypt-hash, which passwords of Debian need.
 set -eu
 fail() { echo "install.sh: $*" >&2; exit 1; }
 
-target= privileged= tools= originals= dir=
+target= privileged= tools= originals= tests= dir=
 [ "$(uname)" = Linux ] && target=$(uname -m)-unknown-linux-musl
 while [ $# -gt 0 ]; do
     case $1 in
@@ -23,6 +24,7 @@ while [ $# -gt 0 ]; do
         --privileged) privileged=yes ;;
         --object-tools) tools=yes ;;
         --original-names) originals=yes ;;
+        --tests) tests=yes ;;
         -*) fail "unknown option: $1" ;;
         *) [ -z "$dir" ] || fail "give one folder"; dir=$1 ;;
     esac
@@ -66,6 +68,11 @@ cargo build "$@" $(printf ' -p %s' $names)
 
 (cd "userland/target/${target:+$target/}release" && cp $names "$dir/")
 sh scripts/build-paths.sh "$dir"
+case $tests$target in yes*linux*)
+    cargo build "$@" -p bu-sys --example calls
+    mkdir "$dir/examples"
+    cp "userland/target/${target:+$target/}release/examples/calls" "$dir/examples/" ;;
+esac
 { listed link; [ -z "$originals" ] || listed original; } | while read -r link name; do
     ln -s "$name" "$dir/$link"
 done

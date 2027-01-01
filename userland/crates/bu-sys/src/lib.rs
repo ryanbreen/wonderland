@@ -69,10 +69,13 @@ pub mod netcfg;
 pub mod nis;
 pub mod acl;
 pub mod persona;
+pub mod poly1305;
 pub mod posix_ipc;
 pub mod privilege;
 pub mod rights;
 pub mod procctl;
+#[cfg(target_arch = "x86_64")]
+pub mod folded;
 pub mod four;
 pub mod products;
 pub mod procinfo;

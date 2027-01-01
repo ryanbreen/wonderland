@@ -8,8 +8,8 @@ source `whole` in the suite of `localedef`. The README there says where the form
 the compiled files comes from. LC_CTYPE and LC_COLLATE are left out.
 
 Only `installed` is manual. Debian's image has `fr_FR.utf8` for the suites of `gettext`,
-and the machine that replays the suite may not. The expected output is the list without
-it.
+and another system that replays the suite may not. The expected output is the list with it
+on Linux, where the suites run in that image, and the list without it elsewhere.
 
 The other output, for the locales C, POSIX, C.UTF-8, and `fr_FR` in two character sets,
 `ja_JP.UTF-8`, `fa_IR`, and `en_IN`, was compared with Debian's in a container where they

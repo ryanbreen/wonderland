@@ -1,6 +1,10 @@
 //! Fixed-width integers and Montgomery arithmetic whose timing does not depend
 //! on the values. Limbs are little-endian. Curves and RSA private keys share it.
-use bu_sys::{four, products::add_four_products, Settled};
+use bu_sys::{
+    four,
+    products::{self, add_rows, chain, Chain},
+    Settled,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Num<const N: usize>(pub [u64; N]);
@@ -82,12 +86,42 @@ impl<const N: usize> Num<N> {
     }
 
     // The full value (top * R + self) is below 2m, where R = 2^(64N).
+    #[inline(always)]
     pub fn reduce(self, top: u64, m: Self) -> Self {
+        if Self::HAS_CHAINS {
+            let mut out = Self::ZERO;
+            out.set_reduced(&self, top, &m);
+            return out;
+        }
         let (difference, borrow) = self.sub(m);
         difference.select(self, borrow & (top ^ 1))
     }
 
+    /// Whether the carries of this many limbs go along in the flags.
+    const HAS_CHAINS: bool = cfg!(target_arch = "x86_64") && N >= 8 && N % 4 == 0;
+
+    /// Become `a`, reduced in the same way. All the steps go from limb to limb: a vector of several
+    /// has to wait until single limbs that were just stored are in the cache.
+    #[inline(always)]
+    fn set_reduced(&mut self, a: &Self, top: u64, m: &Self) {
+        let is_below = chain(Chain::Compare, &mut [], &a.0, &m.0);
+        let m = m.masked(1 ^ (is_below & (top ^ 1)));
+        chain(Chain::Subtract, &mut self.0, &a.0, &m.0);
+    }
+    /// The number for a one, and zero for a zero.
+    #[inline(always)]
+    fn masked(&self, bit: u64) -> Self {
+        let mask = mask(bit);
+        Self(self.0.map(|limb| limb & mask))
+    }
+
     pub fn add_mod(self, b: Self, m: Self) -> Self {
+        if Self::HAS_CHAINS {
+            let (mut sum, mut out) = (Self::ZERO, Self::ZERO);
+            let top = chain(Chain::Add, &mut sum.0, &self.0, &b.0);
+            out.set_reduced(&sum, top, &m);
+            return out;
+        }
         let mut carry = 0;
         let words = std::array::from_fn(|i| {
             let sum = u128::from(self.0[i])
@@ -125,10 +159,6 @@ pub struct Field<const N: usize> {
 }
 
 impl<const N: usize> Field<N> {
-    /// Whether whole products come first and lose the multiple of R after that, four limbs at a
-    /// time. For x86-64, the columns below are quicker, and rows of single limbs for small numbers.
-    const HAS_FOURS: bool = cfg!(target_arch = "aarch64");
-
     pub const fn new(m: Num<N>) -> Self {
         // Newton iteration doubles the number of correct inverse bits.
         let mut inv = 1u64;
@@ -223,26 +253,85 @@ impl<const N: usize> Field<N> {
     }
 
     pub fn add(&self, a: Num<N>, b: Num<N>) -> Num<N> {
+        #[cfg(target_arch = "x86_64")]
+        if let Some((a, b)) = self.p256(&a, &b) {
+            return Num::of(four::plus_p256(a, b));
+        }
         a.add_mod(b, self.m)
     }
 
     pub fn sub(&self, a: Num<N>, b: Num<N>) -> Num<N> {
+        #[cfg(target_arch = "x86_64")]
+        if let Some((a, b)) = self.p256(&a, &b) {
+            return Num::of(four::minus_p256(a, b));
+        }
+        if Num::<N>::HAS_CHAINS {
+            let (mut less, mut out) = (a, a);
+            let borrow = chain(Chain::Subtract, &mut less.0, &a.0, &b.0);
+            chain(Chain::Add, &mut out.0, &less.0, &self.m.masked(borrow).0);
+            return out;
+        }
         let (d, borrow) = a.sub(b);
         // Subtract R-m on underflow, which adds m modulo R.
         d.select(d.sub(self.wrap).0, borrow)
+    }
+
+    /// Both numbers, where P-256 has sums of its own.
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    fn p256<'a>(&self, a: &'a Num<N>, b: &'a Num<N>) -> Option<(&'a [u64; 4], &'a [u64; 4])> {
+        if self.kind != Kind::P256 || !four::is_quick() {
+            return None;
+        }
+        Some((a.0[..].try_into().ok()?, b.0[..].try_into().ok()?))
+    }
+
+    /// Whether whole products come first and lose the multiple of R after that, four limbs at a
+    /// time. Without instructions that keep the carries, the columns below are quicker, and rows of
+    /// single limbs for small numbers.
+    #[inline(always)]
+    fn has_fours(&self) -> bool {
+        self.kind != Kind::Other || four::is_quick()
     }
 
     // Montgomery product a*b/R. Each round adds one column of a*b,
     // then a multiple of m that clears the low limb. Shift out that
     // limb unconditionally. The accumulator stays below 2m.
     pub fn mul(&self, a: Num<N>, b: Num<N>) -> Num<N> {
-        if Self::HAS_FOURS || self.kind != Kind::Other {
+        if Num::<N>::HAS_CHAINS && four::is_quick() {
+            let mut out = a;
+            self.become_product(&mut out, &b);
+            return out;
+        }
+        if let (Kind::P256, Ok(a), Ok(b)) = (self.kind, a.0[..].try_into(), b.0[..].try_into()) {
+            return Num::of(four::times_p256(a, b));
+        }
+        if self.has_fours() {
             return self.lowered(wide(&a.0, &b.0));
         }
         if N >= 8 {
             return self.columns(|sum, from, to| sum.add(&a.0[from..to], &b.0[from..to]));
         }
         self.rows(a, b)
+    }
+    /// The same in place.
+    #[inline(always)]
+    fn become_product(&self, a: &mut Num<N>, b: &Num<N>) {
+        if Num::<N>::HAS_CHAINS && four::is_quick() {
+            let mut wide = wide(&a.0, &b.0);
+            let top = self.lower_fours(&mut wide);
+            return a.set_reduced(&Num(wide[1]), top, &self.m);
+        }
+        *a = self.mul(*a, *b);
+    }
+    #[inline(always)]
+    fn become_square(&self, a: &mut Num<N>) {
+        if Num::<N>::HAS_CHAINS && four::is_quick() {
+            let mut wide = wide_square(&a.0);
+            let top = self.lower_fours(&mut wide);
+            return a.set_reduced(&Num(wide[1]), top, &self.m);
+        }
+        *a = self.square(*a);
     }
     fn rows(&self, a: Num<N>, b: Num<N>) -> Num<N> {
         let mut t = [0u64; N];
@@ -270,7 +359,15 @@ impl<const N: usize> Field<N> {
     }
 
     pub fn square(&self, a: Num<N>) -> Num<N> {
-        if Self::HAS_FOURS || self.kind != Kind::Other {
+        if Num::<N>::HAS_CHAINS && four::is_quick() {
+            let mut out = a;
+            self.become_square(&mut out);
+            return out;
+        }
+        if let (Kind::P256, Ok(a)) = (self.kind, a.0[..].try_into()) {
+            return Num::of(four::square_p256(a));
+        }
+        if self.has_fours() {
             return self.lowered(wide_square(&a.0));
         }
         self.squared_columns(a)
@@ -329,16 +426,23 @@ impl<const N: usize> Field<N> {
             },
         }
     }
-    /// Four limbs at a time, as `mul` does it with one at a time.
     fn lowered_fours(&self, mut wide: [[u64; N]; 2]) -> Num<N> {
+        let top = self.lower_fours(&mut wide);
+        Num(wide[1]).reduce(top, self.m)
+    }
+    /// Four limbs at a time, as `mul` does it with one at a time. The upper half and a carry above
+    /// it are left.
+    #[inline(always)]
+    fn lower_fours(&self, wide: &mut [[u64; N]; 2]) -> u64 {
         let all = wide.as_flattened_mut();
+        if let Some(top) = products::clear_eights(all, &self.m.0, self.factor[0]) {
+            return top;
+        }
         let mut top = 0;
         for i in (0..N / 4 * 4).step_by(4) {
-            let low = [all[i], all[i + 1], all[i + 2], all[i + 3]];
-            let quotient = four::low_product(&low, &self.factor);
-            let (row, above) = all[i..].split_at_mut(N);
-            let carry = add_four_products(row, &self.m.0, &quotient);
-            top = add_to(&mut above[..4], &carry, top);
+            let (low, _) = all[i..].split_first_chunk().expect("there are four");
+            let quotient = four::low_product(low, &self.factor);
+            top = add_rows(&mut all[i..i + N + 4], &self.m.0, &quotient, top);
         }
         for i in N / 4 * 4..N {
             let quotient = all[i].wrapping_mul(self.factor[0]);
@@ -346,7 +450,7 @@ impl<const N: usize> Field<N> {
             let carry = add_product(row, &self.m.0, quotient);
             top = add_to(&mut above[..1], &[carry], top);
         }
-        Num(wide[1]).reduce(top, self.m)
+        top
     }
     /// For the modulus 2^521 - 1, where 2^521 counts as one. R is 2^576 and so 2^55, and a
     /// division by that turns the 521 bits around.
@@ -412,11 +516,11 @@ impl<const N: usize> Field<N> {
         }
         r.unwrap_or(self.one())
     }
-    /// A number to the powers 0 to 15.
-    fn first_powers(&self, a: Num<N>) -> [Num<N>; 16] {
-        let mut powers = [self.one(); 16];
+    /// A number to the powers 0 to 31.
+    fn first_powers(&self, a: Num<N>) -> [Num<N>; 32] {
+        let mut powers = [self.one(); 32];
         powers[1] = a;
-        for i in 1..8 {
+        for i in 1..16 {
             powers[2 * i] = self.square(powers[i]);
             powers[2 * i + 1] = self.mul(powers[2 * i], a);
         }
@@ -438,9 +542,9 @@ impl<const N: usize> Field<N> {
         let powers = self.first_powers(a);
         let mut r = self.one();
         loop {
-            // Four bits at a time, or what is left. How many there are is public.
+            // Five bits at a time, or what is left. How many there are is public.
             let (mut digit, mut count) = (0, 0);
-            for bit in exponent.by_ref().take(4) {
+            for bit in exponent.by_ref().take(5) {
                 digit = digit << 1 | bit;
                 count += 1;
             }
@@ -448,7 +552,7 @@ impl<const N: usize> Field<N> {
                 return r;
             }
             for _ in 0..count {
-                r = self.square(r);
+                self.become_square(&mut r);
             }
             // Every entry is read, so that no address tells which one it is.
             let mut power = Num::<N>::ZERO;
@@ -456,7 +560,7 @@ impl<const N: usize> Field<N> {
                 let is_it = mask(same(digit, i));
                 power.0.iter_mut().zip(other.0).for_each(|(to, own)| *to |= own & is_it);
             }
-            r = self.mul(r, power);
+            self.become_product(&mut r, &power);
         }
     }
     /// The inverse of a public number that is not zero, for a prime modulus. Both are ordinary
@@ -482,24 +586,42 @@ impl<const N: usize> Field<N> {
     }
     /// The inverse, for a prime modulus.
     pub fn inverse(&self, a: Num<N>) -> Num<N> {
-        if self.kind == Kind::P256 {
-            // The power has mostly ones and zeros in a row: 32 ones, 31 zeros, a one, 96 zeros,
-            // 94 ones, a zero, and a one.
-            let raised = |own, count| (0..count).fold(own, |own, _| self.square(own));
-            let two = self.mul(raised(a, 1), a);
-            let three = self.mul(raised(two, 1), a);
-            let six = self.mul(raised(three, 3), three);
-            let twelve = self.mul(raised(six, 6), six);
-            let fifteen = self.mul(raised(twelve, 3), three);
-            let thirty = self.mul(raised(fifteen, 15), fifteen);
-            let most = self.mul(raised(thirty, 2), two);
-            let own = self.mul(raised(most, 32), a);
-            let own = self.mul(raised(own, 128), most);
-            let own = self.mul(raised(own, 32), most);
-            let own = self.mul(raised(own, 30), thirty);
-            return self.mul(raised(own, 2), a);
+        if (4..=9).contains(&N) {
+            // The second R takes the place of the one that `a` has, and the inverse has not.
+            return self.in_steps(a, self.encoder());
         }
         self.power(a, self.m.sub(Num::ONE).0.sub(Num::ONE).0)
+    }
+    /// `factor` times the inverse of the number `a`, without a branch or an address that depends on
+    /// them, in the steps of Bernstein and Yang ("Fast constant-time gcd computation and modular
+    /// inversion", 2019). A step divides g by two after it made that even with f, and 62 of them
+    /// look at the lowest bits alone. Numbers have a sign here, and limbs of 62 bits.
+    fn in_steps(&self, a: Num<N>, factor: Num<N>) -> Num<N> {
+        let m = Signed::from(self.m);
+        let (mut f, mut g) = (m, Signed::from(a));
+        // f is d times a divided by the factor, modulo the modulus, and so is g with e.
+        let (mut d, mut e) = (Signed([0; 10]), Signed::from(factor));
+        let mut delta = 1;
+        // As many steps as their theorem 11.2 has for numbers of this size.
+        let rounds = (49 * 64 * N + 57).div_ceil(17).div_ceil(62);
+        for _ in 0..rounds {
+            let turn = Turn::of(&mut delta, f.0[0] as u64, g.0[0] as u64);
+            (f, g) = turn.apply::<N>(&f, &g, |_| 0, &m);
+            // A multiple of the modulus clears the 62 bits that go away. It adds at most half of
+            // the modulus to either number.
+            let clear = |low: u64| (low.wrapping_mul(self.factor[0]) << 2) as i64 >> 2;
+            (d, e) = turn.apply::<N>(&d, &e, clear, &m);
+        }
+        // g is zero, and f is 1 or -1. d has its sign, and is at most 14 times the modulus.
+        let sign = opaque((f.0[Signed::limbs::<N>() - 1] >> 63) as u64) as i64;
+        d.0.iter_mut().for_each(|limb| *limb = (*limb ^ sign).wrapping_sub(sign));
+        let mut sum = d.plus::<N>(&m, 16);
+        for times in [16, 8, 4, 2, 1] {
+            let less = sum.plus::<N>(&m, -times);
+            let below = opaque((less.0[Signed::limbs::<N>() - 1] >> 63) as u64) as i64;
+            sum.0.iter_mut().zip(less.0).for_each(|(own, less)| *own ^= (*own ^ less) & !below);
+        }
+        sum.number()
     }
     /// A number of any size modulo this one, in constant time for its size.
     pub fn whole(&self, bytes: impl IntoIterator<Item = u8>) -> Num<N> {
@@ -523,6 +645,104 @@ impl<const N: usize> Field<N> {
             }
         }
         k
+    }
+}
+
+/// A number with a sign. All limbs but the highest have 62 bits and none. There is room for five
+/// bits more than `N` words have.
+#[derive(Clone, Copy)]
+struct Signed([i64; 10]);
+
+const LIMB: u64 = (1 << 62) - 1;
+
+impl Signed {
+    const fn limbs<const N: usize>() -> usize {
+        (64 * N + 6).div_ceil(62)
+    }
+    fn from<const N: usize>(x: Num<N>) -> Self {
+        Self(std::array::from_fn(|i| {
+            let (word, bit) = (62 * i / 64, 62 * i % 64);
+            let limb = |at: usize| u128::from(x.0.get(at).copied().unwrap_or(0));
+            ((limb(word) | limb(word + 1) << 64) >> bit) as i64 & LIMB as i64
+        }))
+    }
+    /// The words of one that is not below zero and fits them.
+    fn number<const N: usize>(self) -> Num<N> {
+        Num(std::array::from_fn(|i| {
+            let (at, bit) = (64 * i / 62, 64 * i % 62);
+            let limb = |at: usize| u128::from(self.0.get(at).copied().unwrap_or(0) as u64);
+            ((limb(at) | limb(at + 1) << 62 | limb(at + 2) << 124) >> bit) as u64
+        }))
+    }
+    /// The sum with a few times another one.
+    #[inline(always)]
+    fn plus<const N: usize>(&self, other: &Self, times: i64) -> Self {
+        let (mut out, mut carry) = (Self([0; 10]), 0i64);
+        for i in 0..Self::limbs::<N>() {
+            // The limbs have room for a small multiple if that goes along in 128 bits.
+            let sum = i128::from(other.0[i])
+                .wrapping_mul(times.into())
+                .wrapping_add(self.0[i].into())
+                .wrapping_add(carry.into());
+            out.0[i] = sum as i64 & LIMB as i64;
+            carry = (sum >> 62) as i64;
+        }
+        out.0[Self::limbs::<N>() - 1] |= carry << 62;
+        out
+    }
+}
+
+/// What 62 steps do to two numbers: these products, divided by 2^62.
+struct Turn([i64; 4]);
+
+impl Turn {
+    #[inline(always)]
+    fn of(delta: &mut i64, mut f: u64, mut g: u64) -> Self {
+        let (mut u, mut v, mut q, mut r) = (1u64, 0u64, 0u64, 1u64);
+        for _ in 0..62 {
+            // Both are all ones or zero: whether g is odd, and whether f takes its place as well.
+            let odd = opaque((g & 1).wrapping_neg());
+            let swap = odd & (delta.wrapping_neg() >> 63) as u64;
+            // g has f added to it, or taken from it if they change places. What was g is the sum
+            // of f and that.
+            let signed = |x: u64| (x ^ swap).wrapping_sub(swap) & odd;
+            g = g.wrapping_add(signed(f));
+            q = q.wrapping_add(signed(u));
+            r = r.wrapping_add(signed(v));
+            f = f.wrapping_add(g & swap);
+            u = u.wrapping_add(q & swap) << 1;
+            v = v.wrapping_add(r & swap) << 1;
+            g >>= 1;
+            *delta = (*delta ^ swap as i64).wrapping_sub(swap as i64).wrapping_add(1);
+        }
+        Self([u, v, q, r].map(|x| x as i64))
+    }
+    /// The two sums. `clear` has the multiple of the modulus for each, from its lowest bits.
+    #[inline(always)]
+    fn apply<const N: usize>(
+        &self,
+        a: &Signed,
+        b: &Signed,
+        clear: impl Fn(u64) -> i64,
+        m: &Signed,
+    ) -> (Signed, Signed) {
+        let product = |x: i64, y: i64| i128::from(x).wrapping_mul(i128::from(y));
+        let one = |u: i64, v: i64| {
+            let sum = |i: usize| product(u, a.0[i]).wrapping_add(product(v, b.0[i]));
+            let first = sum(0);
+            let times = clear(first as u64);
+            let (mut out, last) = (Signed([0; 10]), Signed::limbs::<N>() - 1);
+            let mut carry = first.wrapping_add(product(times, m.0[0])) >> 62;
+            for i in 1..=last {
+                carry = carry.wrapping_add(sum(i)).wrapping_add(product(times, m.0[i]));
+                out.0[i - 1] = carry as i64 & LIMB as i64;
+                carry >>= 62;
+            }
+            out.0[last] = carry as i64;
+            out
+        };
+        let Self([u, v, q, r]) = *self;
+        (one(u, v), one(q, r))
     }
 }
 
@@ -697,11 +917,12 @@ fn wide<const N: usize>(a: &[u64; N], b: &[u64; N]) -> [[u64; N]; 2] {
         all.copy_from_slice(&four::product(a, b));
         return out;
     }
+    if products::in_eights(all, a, b) {
+        return out;
+    }
     let (fours, rest) = b.as_chunks::<4>();
     for (i, m) in (0..).step_by(4).zip(fours) {
-        let (row, above) = all[i..].split_at_mut(N);
-        let carry = add_four_products(row, a, m);
-        above.iter_mut().zip(carry).for_each(|(to, own)| *to = own);
+        add_rows(&mut all[i..i + N + 4], a, m, 0);
     }
     for (i, m) in (N - rest.len()..).zip(rest) {
         let (row, above) = all[i..].split_at_mut(N);
@@ -718,23 +939,7 @@ fn wide_square<const N: usize>(a: &[u64; N]) -> [[u64; N]; 2] {
         all.copy_from_slice(&four::square(a));
         return out;
     }
-    // The products of limbs in two different fours, which count twice.
-    for (i, m) in (0..).step_by(4).zip(a.as_chunks::<4>().0) {
-        let b = &a[i + 4..];
-        let (row, above) = all[2 * i + 4..].split_at_mut(b.len());
-        if !b.is_empty() {
-            let carry = add_four_products(row, b, m);
-            above.iter_mut().zip(carry).for_each(|(to, own)| *to = own);
-        }
-    }
-    let (mut bit, mut carry) = (0, 0);
-    for (own, part) in all.chunks_mut(8).zip(a.chunks(4)) {
-        let m = std::array::from_fn(|i| part.get(i).map_or(0, |limb| *limb));
-        for word in &mut *own {
-            (*word, bit) = (*word << 1 | bit, *word >> 63);
-        }
-        carry = add_to(own, &four::square(&m), carry);
-    }
+    products::square(all, a);
     out
 }
 
@@ -802,7 +1007,17 @@ fn ways_to_multiply_agree() {
             assert!(f.lowered(wide_square(&a.0)) == square);
             assert!(f.lowered_fours(wide(&a.0, &b.0)) == product);
             assert!(f.decode(f.encode(a)) == a);
+            let sum = a.add_mod(b, f.m);
+            assert!(f.add(a, b) == sum && f.sub(sum, b) == a);
             assert!(f.mul(a, f.encoder()) == f.encode(a));
+            if modulus.is_some() {
+                // That is a prime, so a power is the inverse too.
+                let less = |x: Num<N>, by| x.sub(Num::<N>(std::array::from_fn(|i| by * u64::from(i == 0)))).0;
+                let exponent = less(f.m, 2);
+                for own in [a, Num::ONE, less(f.m, 1), Num::ZERO, f.one()] {
+                    assert!(f.inverse(own) == f.power(own, exponent));
+                }
+            }
         }
     }
     let ones = |bits: u32| u64::MAX >> (64 - bits);
@@ -814,6 +1029,13 @@ fn ways_to_multiply_agree() {
     agree::<7>(None);
     agree::<8>(None);
     agree::<9>(None);
+    // The orders of P-256 and of brainpoolP512r1, and the modulus of curve448.
+    agree::<4>(Some(Num::hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")));
+    agree::<8>(Some(Num::hex(concat!(
+        "aadd9db8dbe9c48b3fd4e6ae33c9fc07cb308db3b3c9d20ed6639cca70330870",
+        "553e5c414ca92619418661197fac10471db1d381085ddaddb58796829ca90069"
+    ))));
+    agree::<7>(Some(Num(std::array::from_fn(|i| u64::MAX - (u64::from(i == 3) << 32)))));
     agree::<9>(Some(Num(std::array::from_fn(|i| ones(if i < 8 { 64 } else { 9 })))));
     agree::<16>(None);
     agree::<24>(None);
