@@ -570,7 +570,7 @@ pub(super) fn run(
 ) -> Result<()> {
     let interactive = io::stdin().is_terminal() && io::stdout().is_terminal();
     let (terminal, screen) = if interactive {
-        let tty = Terminal::open_in(InputMode::Cbreak)?;
+        let tty = Terminal::open_in(InputMode::Cbreak)?.with_unsaved()?;
         let mut screen = Screen::new(io::stdout(), color)?;
         screen.bracketed_paste(true)?;
         (tty, Some(screen))

@@ -112,6 +112,7 @@ fn open_terminal(o: &Config) -> io::Result<Terminal> {
         true => e,
         false => io::Error::other("Standard input is not a terminal"),
     })?;
+    let terminal = terminal.with_unsaved()?;
     if let Some(before) = before {
         let mut raw = bu_sys::terminal_attributes(screen.as_fd())?;
         raw.c_oflag &= !bu_sys::screen::ONLCR;
@@ -247,14 +248,10 @@ fn recover(editor: &Editor, temporary: &Path) -> Vec<u8> {
 /// Show the editor and give it keys until it quits. The terminal stays open in `held` after a
 /// failure.
 fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
-    // Text that is not saved is kept when nobody reads the output any more.
-    bu_sys::ignore_sigpipe()?;
     editor.take_locks();
     let distinct = editor.o.modern || editor.o.keys.names(keymap::Code::Control(8));
     loop {
         let tty = held.insert(open_terminal(&editor.o)?);
-        // The terminal takes this signal too, and a speller that stops reading does not end nano.
-        bu_sys::ignore_sigpipe()?;
         let mut decoder = Decoder::whole();
         // Not the output that lets a reader go without a word: what is not saved is kept then.
         let mut screen = Screen::new(io::stdout(), false)?;

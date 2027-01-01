@@ -86,8 +86,8 @@ impl Terminal {
     }
 
     /// Acquire keys and signal handling for a caller that draws no screen. SIGPIPE ends the
-    /// program too, whoever ignored it before: a screen that nobody sees is of no use. One that
-    /// gives texts to commands, which can stop reading them, ignores it after this.
+    /// program too, whoever ignored it before: a screen that nobody sees is of no use. A program
+    /// that can hold something unsaved calls `with_unsaved` on this.
     pub fn open_input(mode: InputMode) -> io::Result<Self> {
         let stdin = io::stdin();
         let own = matches!(mode, InputMode::Line { .. } | InputMode::Stream);
@@ -153,6 +153,13 @@ impl Terminal {
             tty.raw()?;
         }
         Ok(tty)
+    }
+    /// For a program that can hold something unsaved: a command, a FIFO, or a screen whose reader
+    /// has gone gives it an error, and does not end it. It stays so after this guard too.
+    pub fn with_unsaved(mut self) -> io::Result<Self> {
+        bu_sys::ignore_sigpipe()?;
+        self.actions.retain(|(sig, _)| *sig != SIGPIPE);
+        Ok(self)
     }
     fn install(&mut self, sig: i32, action: Sigaction) -> io::Result<()> {
         let mut old = Sigaction::default();
