@@ -723,6 +723,7 @@ itself, this `ssh` needs one more program,
 the folders. The last line is for Rust, if nothing else of yours needs it:
 
 ```sh
+cd
 /bin/rm -rf ~/wonderland-bin ~/wonderland
 rustup self uninstall
 ```
