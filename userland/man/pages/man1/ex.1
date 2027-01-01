@@ -168,7 +168,11 @@ Type KEYS as commands of vi, once or on each line of the range. With ! they are 
 .B sor[t]
 Sort lines. ! reverses the order, i ignores case, u keeps one of equal lines, n sorts by the first decimal
 number, f, x, o, and b by a floating-point, hexadecimal, octal, or binary one, and /PATTERN/ skips what
-matches, or sorts by it with r.
+matches, or sorts by it with r. l sorts as the locale has it.
+.TP
+.B uni[q]
+Delete lines that are like the one before them. i, l, r, and /PATTERN/ are as for sort, u keeps only lines that are not repeated, and ! only
+those that are.
 .TP
 .B le[ft], ce[nter], ri[ght], ret[ab]
 Set the indent of lines, center them or align them on the right within textwidth or a width, and change
@@ -282,7 +286,7 @@ Many of Vim's commands beyond these are missing, among them those that the LIMIT
 .BR vi (1)
 name. The commands for
 windows and tab pages, history, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes
-backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input
+backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. Input
 that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain
 text. There is no line editing on a terminal, and
 the note of a write does not show when another command follows it on the line, as in w|1p. After redir, the note of u is worded in

@@ -247,7 +247,8 @@ Some of these commands are big programs in their own right:
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
   recovery of edits that were never saved. It has folds, windows, tab pages, and undo branches,
   colors the code of the common languages, takes the mouse, completes words, lines, and file
-  names, indents C code, jumps to files, declarations, and tags, and types digraphs. It keeps
+  names, indents C code and Lisp, jumps to files, declarations, and tags, and types digraphs.
+  Menus and a preview window show where your settings or a plug-in ask for them. It keeps
   the line ends of files from Windows, asks before it opens a file that another `vi` has open,
   or writes over one that another program has changed, and runs your vimrc in
   [Vim's script language](docs/commands/vimscript.5.md), with its functions, loops,
@@ -466,8 +467,6 @@ either, it isn't here.
 
 | Command | What it does not have |
 |---|---|
-| **Shells, editors, and documents** | |
-| [`vi`](docs/commands/vi.md) | Menus and the preview window. |
 | **Network** | |
 | [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only. |
