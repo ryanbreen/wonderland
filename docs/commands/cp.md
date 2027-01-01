@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 105 of its [106 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 109 of its [112 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -108,7 +108,7 @@ When another program puts a file at DEST while cp makes a backup, cp fails, and 
 
 With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber`, or with an `--update` of none or none-fail, fails.
 
-With `-rl`, a symbolic link gets another name itself. The original makes a link to the file that it leads to, and fails where there is none, unless `-P` or `-a` is given. With `-al`, a symbolic link does not take the place of an existing file, and in the original it does: add `-f`.
+With `-l`, `-s`, `-f`, or `--remove-destination`, what takes the place of a file is made beside it, under a name that begins with `.bu-copy-`, and then gets its name. So a file is still there when the link to replace it cannot be made, as one to another file system. The original removes the file first. With `-al`, a symbolic link does not take the place of an existing file, and in the original it does: add `-f`.
 
 `--parents` replaces an existing file at the top of DEST. The original refuses to after an earlier source for which it made a directory there. An empty DEST is an error, and the original copies the contents of a directory into the current one then.
 

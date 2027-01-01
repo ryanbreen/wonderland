@@ -144,6 +144,7 @@
     {"id": "long-limits-window", "argv": ["-dc", "--long=10"], "source": "gnu", "fixture": "mixed"},
     {"id": "list-empty", "argv": ["-l", "empty"], "source": "gnu", "fixture": "listed-names"},
     {"id": "filelist-after-operands", "argv": ["-d", "--filelist=names", "a"], "source": "gnu", "fixture": "listed-names"},
-    {"id": "silent-mistake", "argv": ["-q", "-q", "--format=x"], "source": "gnu"}
+    {"id": "silent-mistake", "argv": ["-q", "-q", "--format=x"], "source": "gnu"},
+    {"id": "total-without-what-passes", "argv": ["-d", "--pass-through", "plain.zst", "a.zst", "b.zst"], "source": "gnu", "fixture": "plain", "tree": ["a", "b", "plain"]}
   ]
 }

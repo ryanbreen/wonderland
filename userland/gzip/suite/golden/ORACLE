@@ -73,3 +73,7 @@ link-to-nothing	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902c
 totals-after-refusal	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
 lzw-refused	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
 ambiguous-t	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+suffix-within-known	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+zeros-copied	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+zeros-dropped	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1
+zeros-in-the-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 gzip	gzip 1.13-1+deb13u1

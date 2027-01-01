@@ -78,6 +78,10 @@
     {"id": "no-dereference-target", "argv": ["-n", "-t", "ld", "a.txt"], "source": "gnu", "fixture": "mixed", "tree": ["d"]},
     {"id": "target-before-names", "argv": ["-t", "nowhere"], "source": "gnu", "fixture": "mixed"},
     {"id": "asks-about-itself", "argv": ["-i", "a.txt", "a.txt"], "source": "gnu", "fixture": "mixed", "tree": ["a.txt"]},
-    {"id": "below-a-file", "argv": ["a.txt/x", "new"], "source": "gnu", "fixture": "mixed"}
+    {"id": "below-a-file", "argv": ["a.txt/x", "new"], "source": "gnu", "fixture": "mixed"},
+    {"id": "name-of-a-dot", "argv": ["-sv", "new/.", "e"], "source": "gnu", "fixture": "odd-names", "tree": ["e"], "env": {"LC_ALL": "C"}},
+    {"id": "slashes-at-the-folder", "argv": ["-sv", "new//", "e//"], "source": "gnu", "fixture": "odd-names", "tree": ["e/new"], "env": {"LC_ALL": "C"}},
+    {"id": "backup-of-the-way", "argv": ["-sbv", "way", "way/.."], "source": "gnu", "fixture": "odd-names", "tree": ["way", "way~"], "env": {"LC_ALL": "C"}},
+    {"id": "backup-of-a-file-linked-again", "argv": ["-bv", "f", "f", "f", "e"], "source": "gnu", "fixture": "odd-names", "tree": ["e/f", "e/f~", "f"], "env": {"LC_ALL": "C"}}
   ]
 }

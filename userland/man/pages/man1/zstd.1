@@ -71,7 +71,8 @@ An error does not undo the files before it: they stay converted, and their input
 Leave holes for long runs of zeros in restored files, or write them out.
 .TP
 .B \-\-pass\-through, \-\-no\-pass\-through
-With \-d, copy inputs that are not compressed, or refuse them.
+With \-d, copy inputs that are not compressed, or refuse them. With \-t, such an input passes the test
+although nothing of it was verified, so leave the option out to check files.
 .TP
 .B \-\-exclude\-compressed
 Skip files whose suffix belongs to a compressed format.

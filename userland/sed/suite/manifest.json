@@ -780,7 +780,7 @@
     {"id": "debug-in-place", "argv": ["--debug", "-i", "-n", "s/a/A/p;h;$!N;P;D", "a", "b"], "tree": ["a", "b"], "fixture": "data", "source": "gnu"},
     {"id": "class-places", "argv": ["s/[[=a=]]/<&>/g;s/[^[=d=]]/(&)/"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
     {"id": "extended-after-script", "argv": ["-e", "s/(a)/<&>/", "-E", "-e", "s/(l)/[\\1]/", "a"], "source": "gnu", "fixture": "data"},
-    {"id": "sandbox-after-script", "argv": ["-n", "-e", "$w out", "--sandbox", "a"], "source": "gnu", "fixture": "data", "tree": ["out"]},
+    {"id": "sandbox-after-script", "argv": ["-n", "-e", "$w b", "--sandbox", "a"], "source": "manual", "fixture": "data", "tree": ["b"]},
     {"id": "posix-after-script", "argv": ["-e", "s/a+/x/I", "--posix", "a"], "source": "gnu", "fixture": "data"},
     {"id": "class-without-brackets", "argv": ["s/[:space:]/_/", "a"], "source": "gnu", "fixture": "data"},
     {"id": "text-on-no-line", "argv": ["a\np", "b"], "source": "gnu", "fixture": "data"},

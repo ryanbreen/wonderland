@@ -4,7 +4,7 @@
 
 Divide a stream into named pieces.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 40 of its [41 test cases](../../userland/split/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 41 of its [42 test cases](../../userland/split/suite).
 
 > [!NOTE]
 > **Limits:** `-n` l/CHUNKS makes as many files as it names, also where there are more of them than bytes. The original can go on to the last name that there is, and then fails.
@@ -40,7 +40,7 @@ Read standard input by default. Write groups of 1000 lines under names starting 
   Set suffix length or select decimal or hexadecimal digits. `--numeric-suffixes=FROM` and `--hex-suffixes=FROM` choose the start. `--additional-suffix=TEXT` appends more text.
 
 - **`--filter=COMMAND`**, **`--verbose`**\
-  Pipe each part to COMMAND with FILE set to its name. Request name reports with `--verbose`.
+  Pipe each part to COMMAND with FILE set to its name. Request name reports with `--verbose`. On a terminal, the report of a command comes before what it writes. Elsewhere the reports come when there are 4096 bytes of them, and at the end.
 
 ## Notes
 

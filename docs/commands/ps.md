@@ -4,7 +4,7 @@
 
 Show a snapshot of processes and threads.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in all of its [83 test cases](../../userland/ps/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in all of its [86 test cases](../../userland/ps/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: with fewer fields · FreeBSD: with fewer fields · Breenix: yes
 
@@ -55,7 +55,7 @@ Letters after one dash are the options of System V, letters without a dash are t
   Select by effective user, real user, command name, terminal, or session. The name of a terminal can leave out pts/ or tty, so `-t` 0 is pts/0. The BSD option U is as `-u`.
 
 - **`-o FIELDS`**, **`-O FIELDS`**, **`--no-headers`**\
-  Set columns or add to the defaults. Fields include pid, ppid, user, %cpu, %mem, etime, and comm. Append =TEXT to rename a column, and `:WIDTH` to a field for another width. The BSD option O takes fields too, or else the letters below.
+  Set columns or add to the defaults. Fields include pid, ppid, user, %cpu, %mem, etime, and comm. Append =TEXT to rename a column, and `:WIDTH` to a field for another width. Between two fields stands one comma or one blank, so "pid, comm" is an error, and TEXT ends at either. The BSD option O takes fields too, or else the letters below.
 
 - **`O [+|-]LETTER...`**\
   Sort by c (command), C (share of the processor), f (flags), g (process group), G (group of the terminal), j and J (user and system time of children), k (user time), m and M (minor and major faults), n and N (those of children), o (session), p (process), P (parent), r or R (resident size), s (size), S (share), t (terminal), T (start), U or u (user), v (virtual size), or y (priority). A minus before a letter turns its order around.

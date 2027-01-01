@@ -60,6 +60,8 @@
     {"id": "color-word", "argv": ["-L=maybe", "a"], "fixture": "color-range", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "float-large", "argv": ["-e", "2/4 \"%.0f \" 1/8 \" %g\" \"\\n\"", "a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "float-large"},
     {"id": "canonical-beside-longer-format", "argv": ["-C", "-e", "\"[\" 20/1 \"%c\" \"]\\n\""], "source": "gnu"},
-    {"id": "empty-format-missing-file", "argv": ["-e", "\"\"", "nofile"], "source": "gnu"}
+    {"id": "empty-format-missing-file", "argv": ["-e", "\"\"", "nofile"], "source": "gnu"},
+    {"id": "skip-into-the-second", "argv": ["-C", "-s", "2", "a", "b"], "source": "gnu", "fixture": "two"},
+    {"id": "skip-past-both", "argv": ["-C", "-s", "9", "a", "b"], "source": "gnu", "fixture": "two"}
   ]
 }

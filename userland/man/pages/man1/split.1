@@ -27,7 +27,8 @@ Set suffix length or select decimal or hexadecimal digits.
 .TP
 .B \-\-filter=COMMAND, \-\-verbose
 Pipe each part to COMMAND with FILE set to its name. Request name reports
-with --verbose.
+with --verbose. On a terminal, the report of a command comes before what it writes. Elsewhere the
+reports come when there are 4096 bytes of them, and at the end.
 .SH NOTES
 A piece never replaces the input, even if the input is a file on standard
 input: split stops with an error before that file changes.

@@ -698,6 +698,10 @@
     {"id": "forward-and-force", "argv": ["-N", "-f", "a"], "source": "gnu", "fixture": "create-again", "tree": ["a"]},
     {"id": "posix-first-name", "argv": ["--posix"], "source": "gnu", "fixture": "two-names", "tree": ["xlong", "y"]},
     {"id": "posix-index", "argv": ["--posix", "-p0"], "source": "gnu", "fixture": "third-name", "tree": ["dir"]},
-    {"id": "posix-new-file", "argv": ["--posix", "-p0"], "source": "gnu"}
+    {"id": "posix-new-file", "argv": ["--posix", "-p0"], "source": "gnu"},
+    {"id": "insert-beyond-the-end-again", "argv": ["-N", "--verbose", "f"], "source": "gnu", "fixture": "inserted", "tree": ["f"]},
+    {"id": "empty-through-a-link", "argv": ["-o", "copy", "f"], "source": "gnu", "fixture": "links", "tree": ["outside"]},
+    {"id": "empty-follows-a-link", "argv": ["--follow-symlinks", "-o", "copy", "f"], "source": "gnu", "fixture": "links", "tree": ["copy", "outside"]},
+    {"id": "empty-of-a-folder", "argv": ["-o", "copy", "d"], "source": "gnu", "fixture": "links", "tree": ["outside"]}
   ]
 }

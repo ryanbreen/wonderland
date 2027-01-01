@@ -194,3 +194,7 @@ forward-and-force	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed0890
 posix-first-name	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
 posix-index	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
 posix-new-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+insert-beyond-the-end-again	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+empty-through-a-link	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+empty-follows-a-link	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1
+empty-of-a-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 patch	patch 2.8-2+deb13u1

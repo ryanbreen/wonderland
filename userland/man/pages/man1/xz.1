@@ -44,7 +44,8 @@ With
 copy unrecognized input unchanged.
 .TP
 .B \-S SUFFIX, \-\-suffix=SUFFIX
-Append this suffix for compression or recognize it on input.
+Append this suffix for compression or recognize it on input. The usual suffixes go first there: with
+-S .backup.xz, report.backup.xz becomes report.backup, and -f replaces a file of that name.
 Raw file output needs a suffix.
 .TP
 .B \-\-files[=FILE], \-\-files0[=FILE]

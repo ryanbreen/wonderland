@@ -158,3 +158,4 @@ unprintable-name	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902
 chain-with-blocks	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
 chain-with-timeout	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
 names-have-null	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2
+suffix-within-known	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 xz	xz-utils 5.8.1-1+deb13u2

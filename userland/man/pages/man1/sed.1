@@ -20,7 +20,7 @@ Append instructions in option order in place of the positional script.
 .TP
 .B \-n, \-\-silent, \-E, \-r
 Disable automatic printing with -n. Use -E or -r for extended expressions. They count for
-the scripts after them, as --posix and --sandbox do, so give them before -e and -f.
+the scripts after them, as --posix does, so give them before -e and -f.
 .TP
 .B \-i[SUFFIX], \-\-follow\-symlinks
 Replace each file. Attach a suffix for a backup. A star in it expands to
@@ -41,7 +41,9 @@ prints nothing. The commands =, a, i, l, q, and r take one address at most.
 .TP
 .B \-\-sandbox
 Reject the commands e, r, and w, their variants R and W, and the flags e and
-w, before any input is read.
+w, before any input is read and before any file is opened for writing. It counts for the whole
+command line, wherever it stands. In the original, it counts only for the scripts after it, and one
+before it can empty a file or run a command.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_CTYPE ", " LANG

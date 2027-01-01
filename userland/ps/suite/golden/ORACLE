@@ -81,3 +81,6 @@ sort-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa0
 sort-letter-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
 headings-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
 quick-sorted	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+blank-after-a-comma	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+heading-of-two-words	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9
+headings-beyond-a-byte	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ps	procps 2:4.0.4-9

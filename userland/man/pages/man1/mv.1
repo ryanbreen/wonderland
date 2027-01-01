@@ -30,7 +30,8 @@ it stands. With none or none-fail, neither -f nor -i makes mv replace a file, an
 .TP
 .B \-\-strip\-trailing\-slashes
 Trim slashes from the ends of source names, and from DEST unless it is a directory. So a link
-that DEST names with a slash gives way itself.
+that DEST names with a slash gives way itself. Only slashes go: a name that ends in /. still asks for
+a directory. What is no directory cannot get a new name when either name had a slash.
 .TP
 .B \-t DIR, \-T
 Use DIR as the destination directory or treat DEST as the exact output

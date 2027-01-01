@@ -444,6 +444,9 @@
     {"id": "sort-twice", "argv": ["k", "pid", "--sort=uid", "-p", "99999999"], "source": "gnu"},
     {"id": "sort-letter-twice", "argv": ["O", "pp", "-p", "99999999"], "source": "gnu"},
     {"id": "headings-twice", "argv": ["h", "--headers", "-p", "99999999"], "source": "gnu"},
-    {"id": "quick-sorted", "argv": ["-q", "99999999", "k", "pid"], "source": "gnu"}
+    {"id": "quick-sorted", "argv": ["-q", "99999999", "k", "pid"], "source": "gnu"},
+    {"id": "blank-after-a-comma", "argv": ["-p", "99999999", "-o", "pid, comm"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "heading-of-two-words", "argv": ["-p", "99999999", "-o", "pid=Process ID"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "headings-beyond-a-byte", "argv": ["hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"], "source": "gnu", "env": {"LC_ALL": "C"}}
   ]
 }

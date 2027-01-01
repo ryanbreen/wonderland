@@ -43,7 +43,8 @@ of a terminal can leave out pts/ or tty, so \-t 0 is pts/0. The BSD option U is 
 .B \-o FIELDS, \-O FIELDS, \-\-no\-headers
 Set columns or add to the defaults. Fields include pid, ppid, user, %cpu,
 %mem, etime, and comm. Append =TEXT to rename a column, and :WIDTH to a field for
-another width. The BSD option O takes fields too, or else the letters below.
+another width. Between two fields stands one comma or one blank, so "pid, comm" is an error, and TEXT
+ends at either. The BSD option O takes fields too, or else the letters below.
 .TP
 .B O [+|\-]LETTER...
 Sort by c (command), C (share of the processor), f (flags), g (process group),

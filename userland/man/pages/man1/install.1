@@ -25,7 +25,8 @@ and install warns of that.
 .TP
 .B \-s, \-\-strip, \-\-strip\-program=PROGRAM
 Run strip(1) on each new file, or PROGRAM instead, with the file's name as its one
-argument. Install fails, and removes the new file, when the program does.
+argument. Install fails, and removes the new file, when the program does. An existing file at
+DEST stays until then, and the name that the program gets is a temporary one beside it.
 .TP
 .B \-t DIR, \-T
 Use DIR as the destination directory or treat DEST as the exact output

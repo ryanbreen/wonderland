@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_choice::{choose, Choices};
 use bu_copy::{
-    Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Replacing, Sparse,
+    trimmed, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Replacing, Sparse,
     Xattr,
 };
 use bu_diag::{file_error, Diagnostics};
@@ -9,7 +9,6 @@ use bu_opt::{Arg, Spec};
 use bu_sys::signal;
 use std::io::BufRead;
 use std::{
-    ffi::OsStr,
     fs,
     io::{self, Write},
     os::unix::{
@@ -262,6 +261,11 @@ impl Install {
         }
         // With a slash at its end, the name of a link means where the link leads.
         let bare = |path: &'p Path| path.components().as_path();
+        // A dot is there as soon as the directory that it is in.
+        let path = match path.as_os_str().as_bytes().ends_with(b"/.") {
+            true => bare(path),
+            false => path,
+        };
         let before = path.is_dir();
         let mut old = before;
         let mut missing = Vec::new();
@@ -391,13 +395,6 @@ fn dots(name: &std::ffi::OsStr) -> Option<&'static str> {
         Some(b"..") => Some(".."),
         _ => None,
     }
-}
-
-/// A name without the slashes at its end. What else is there, such as a dot, still counts.
-fn trimmed(name: &Path) -> &Path {
-    let bytes = name.as_os_str().as_bytes();
-    let kept = bytes.iter().rposition(|&b| b != b'/').map_or(1, |at| at + 1);
-    Path::new(OsStr::from_bytes(&bytes[..kept.min(bytes.len())]))
 }
 
 fn slashed(name: &Path) -> bool {
@@ -863,6 +860,9 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             way = real;
             dest = &way
         }
+    }
+    if directory {
+        dest = trimmed(dest)
     }
     for f in files {
         end_without_reader();

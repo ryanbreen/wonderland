@@ -88,3 +88,4 @@ long-limits-window	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed089
 list-empty	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
 filelist-after-operands	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
 silent-mistake	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+total-without-what-passes	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1

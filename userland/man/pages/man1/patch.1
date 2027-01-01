@@ -33,7 +33,7 @@ the file changes then. Other lines are passed over as text around the script.
 .B \-\-follow\-symlinks
 Read the file that a symbolic link names. The patched file replaces the link.
 Without this option, patch refuses a link, also as the new name of a file that is
-renamed or copied.
+renamed or copied, and when the patch is empty and \-o asks for a copy.
 .TP
 .B \-\-read\-only=ACTION
 Handle a file that you may not write. ACTION is ignore, warn (the default),

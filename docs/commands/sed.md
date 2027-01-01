@@ -45,7 +45,7 @@ Use s/old/new/g to replace every match, y/abc/ABC/ to map characters, p to print
   Append instructions in option order in place of the positional script.
 
 - **`-n`**, **`--silent`**, **`-E`**, **`-r`**\
-  Disable automatic printing with `-n`. Use `-E` or `-r` for extended expressions. They count for the scripts after them, as `--posix` and `--sandbox` do, so give them before `-e` and `-f`.
+  Disable automatic printing with `-n`. Use `-E` or `-r` for extended expressions. They count for the scripts after them, as `--posix` does, so give them before `-e` and `-f`.
 
 - **`-i[SUFFIX]`**, **`--follow-symlinks`**\
   Replace each file. Attach a suffix for a backup. A star in it expands to the file name. Request link following to edit the target.
@@ -57,7 +57,7 @@ Use s/old/new/g to replace every match, y/abc/ABC/ to map characters, p to print
   Set the wrap width of the l command, trace execution, or keep to what POSIX defines. The trace goes to standard output, also with `-i`, so the files get nothing of it. With `--posix` the commands e, F, Q, R, T, v, W, and z, the flags I, M, and e, the addresses FIRST\~STEP, 0, +N, and \~N, one-line text for a, c, and i, the case conversions, and the expression operators \\w, \\b, \\+, and their kind are not special, and N at the end of the input prints nothing. The commands =, a, i, l, q, and r take one address at most.
 
 - **`--sandbox`**\
-  Reject the commands e, r, and w, their variants R and W, and the flags e and w, before any input is read.
+  Reject the commands e, r, and w, their variants R and W, and the flags e and w, before any input is read and before any file is opened for writing. It counts for the whole command line, wherever it stands. In the original, it counts only for the scripts after it, and one before it can empty a file or run a command.
 
 ## Environment
 

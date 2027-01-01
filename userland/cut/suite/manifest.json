@@ -57,6 +57,8 @@
     {"id": "zero-end", "argv": ["-c1-0"], "source": "gnu"},
     {"id": "bytes-first", "argv": ["-d:", "-bx"], "source": "gnu"},
     {"id": "typed", "argv": ["-c1-2"], "steps": [{"send": "abc\r"}, {"wait": "ab", "row": 2, "col": 1}, {"send": "xyz\r"}, {"wait": "xy", "row": 4, "col": 1}, {"signal": 15}, {"exit": true}], "source": "gnu"},
-    {"id": "newline-delimiter-one-line", "argv": ["-d", "\n", "-f2"], "source": "gnu"}
+    {"id": "newline-delimiter-one-line", "argv": ["-d", "\n", "-f2"], "source": "gnu"},
+    {"id": "no-field-is-left", "argv": ["-z", "-d", "", "-s", "--complement", "-f1-"], "source": "gnu"},
+    {"id": "no-field-is-left-of-two", "argv": ["-z", "-d", "", "--complement", "-f1-"], "source": "gnu"}
   ]
 }

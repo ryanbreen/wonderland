@@ -514,6 +514,10 @@
     {"id": "link-to-nothing", "argv": ["-t", "nowhere"], "source": "gnu", "fixture": "mixed"},
     {"id": "totals-after-refusal", "argv": ["-l", "ab.gz", "plain"], "source": "gnu", "fixture": "mixed"},
     {"id": "lzw-refused", "argv": ["--lzw", "plain"], "source": "gnu", "fixture": "mixed"},
-    {"id": "ambiguous-t", "argv": ["--t", "plain"], "source": "gnu", "fixture": "mixed"}
+    {"id": "ambiguous-t", "argv": ["--t", "plain"], "source": "gnu", "fixture": "mixed"},
+    {"id": "suffix-within-known", "argv": ["-dfv", "-S", "z", "data.gz"], "source": "gnu", "fixture": "two-suffixes", "tree": ["data"]},
+    {"id": "zeros-copied", "argv": ["-dcf", "p.gz"], "source": "gnu", "fixture": "zeros"},
+    {"id": "zeros-dropped", "argv": ["-dc", "p.gz"], "source": "gnu", "fixture": "zeros"},
+    {"id": "zeros-in-the-file", "argv": ["-df", "p.gz"], "source": "gnu", "fixture": "zeros", "tree": ["p"]}
   ]
 }

@@ -428,6 +428,8 @@
     {"id": "mode-before-others", "argv": ["--strip-program=x", "-Cp", "-o", "nobody-here", "-m", "9", "a", "b"], "source": "gnu", "fixture": "mixed"},
     {"id": "ambiguous-option", "argv": ["--c", "a", "b"], "source": "gnu", "fixture": "mixed"},
     {"id": "directory-given-already", "argv": ["-d", "-o", "0", "-g", "0", "/"], "source": "gnu"},
-    {"id": "compare-same-twice", "argv": ["-C", "-v", "-m", "644", "out/x", "out/x", "other"], "source": "gnu", "fixture": "own-name", "tree": ["other"]}
+    {"id": "compare-same-twice", "argv": ["-C", "-v", "-m", "644", "out/x", "out/x", "other"], "source": "gnu", "fixture": "own-name", "tree": ["other"]},
+    {"id": "slashes-at-the-folder", "argv": ["-v", "-m", "644", "f", "d//"], "source": "gnu", "fixture": "slashes", "tree": ["d/f"], "env": {"LC_ALL": "C"}},
+    {"id": "folder-of-a-dot", "argv": ["-d", "new/.", "new/a/./."], "source": "gnu", "tree": ["new"], "env": {"LC_ALL": "C"}}
   ]
 }

@@ -107,6 +107,7 @@
     {"id": "no-empty-files", "argv": ["-e", "-n", "5", "--verbose"], "source": "gnu"},
     {"id": "length-of-its-own", "argv": ["-n", "3", "-a", "1", "-a", "0", "-"], "source": "gnu"},
     {"id": "filter-failed", "argv": ["-l", "1", "--filter=exit 3", "-", "a b"], "source": "gnu"},
-    {"id": "filter-told", "argv": ["-l", "1", "--verbose", "--filter=read x; echo \"<$x>\"", "-", "a b"], "source": "gnu"}
+    {"id": "filter-told", "argv": ["-l", "1", "--verbose", "--filter=read x; echo \"<$x>\"", "-", "a b"], "source": "gnu"},
+    {"id": "filters-told-past-a-buffer", "argv": ["-l", "1", "-a", "4", "--verbose", "--filter=echo $FILE", "-", "x234567"], "source": "gnu"}
   ]
 }

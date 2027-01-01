@@ -30,7 +30,10 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     process::Command,
     rc::Rc,
@@ -252,6 +255,15 @@ fn entry(path: &Path) -> io::Result<Entry> {
 /// end is followed too.
 fn leads_through(path: &Path, name: &Entry, last: bool) -> bool {
     passes(path, last, |entry| entry == *name)
+}
+/// A name without the slashes at its end. What else is there, such as a dot, still counts.
+pub fn trimmed(name: &Path) -> &Path {
+    let bytes = name.as_os_str().as_bytes();
+    let kept = bytes
+        .iter()
+        .rposition(|&b| b != b'/')
+        .map_or(1, |at| at + 1);
+    Path::new(OsStr::from_bytes(&bytes[..kept.min(bytes.len())]))
 }
 /// Whether the way to the directory at `path` leads through one of the names.
 pub fn leads_through_any(path: &Path, names: &[&OsStr]) -> bool {
@@ -676,7 +688,12 @@ impl Engine {
             return Ok(Outcome::Done { backup: None });
         }
         let kind = meta.is_file() || meta.is_symlink();
-        if copying && self.options.named && self.options.force && kind && src == dst {
+        if copying
+            && self.options.named
+            && self.options.force
+            && kind
+            && src.as_os_str() == dst.as_os_str()
+        {
             // cp -bf of a file to itself makes its backup. The backup's name is
             // an ordinary destination, so a link there is written through.
             if let Some(path) = self.backup_name(dst)? {

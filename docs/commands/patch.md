@@ -4,7 +4,7 @@
 
 Apply text changes to files.
 
-Compared with **GNU patch 2.8**, the version in Debian 13, in 195 of its [223 test cases](../../userland/patch/suite).
+Compared with **GNU patch 2.8**, the version in Debian 13, in 199 of its [227 test cases](../../userland/patch/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -47,7 +47,7 @@ A patch can have text in front of it and after it. It can also stand further to 
   Accept only unified, context, normal, or ed input. An ed script can have the commands a, c, d, and i, and the s/.// and s/^\\.// with which diff and diff3 take a dot off again. Another command that would change the text is an error, and nothing in the file changes then. Other lines are passed over as text around the script.
 
 - **`--follow-symlinks`**\
-  Read the file that a symbolic link names. The patched file replaces the link. Without this option, patch refuses a link, also as the new name of a file that is renamed or copied.
+  Read the file that a symbolic link names. The patched file replaces the link. Without this option, patch refuses a link, also as the new name of a file that is renamed or copied, and when the patch is empty and `-o` asks for a copy.
 
 - **`--read-only=ACTION`**\
   Handle a file that you may not write. ACTION is ignore, warn (the default), or fail. With `-o` it does not matter, because the file is only read.

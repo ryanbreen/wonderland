@@ -44,3 +44,5 @@ mode-before-others	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed089
 ambiguous-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 install	coreutils 9.7-3
 directory-given-already	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 install	coreutils 9.7-3
 compare-same-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 install	coreutils 9.7-3
+slashes-at-the-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 install	coreutils 9.7-3
+folder-of-a-dot	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 install	coreutils 9.7-3

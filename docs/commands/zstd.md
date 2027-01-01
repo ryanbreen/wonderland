@@ -4,7 +4,7 @@
 
 Compress or restore Zstandard files.
 
-Compared with **Zstandard 1.5.7**, the version in Debian 13, in 90 of its [92 test cases](../../userland/zstd/suite).
+Compared with **Zstandard 1.5.7**, the version in Debian 13, in 91 of its [93 test cases](../../userland/zstd/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -88,7 +88,7 @@ Results differ in size from those of other encoders. Every Zstandard reader take
   Leave holes for long runs of zeros in restored files, or write them out.
 
 - **`--pass-through`**, **`--no-pass-through`**\
-  With `-d`, copy inputs that are not compressed, or refuse them.
+  With `-d`, copy inputs that are not compressed, or refuse them. With `-t`, such an input passes the test although nothing of it was verified, so leave the option out to check files.
 
 - **`--exclude-compressed`**\
   Skip files whose suffix belongs to a compressed format.

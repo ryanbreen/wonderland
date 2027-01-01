@@ -4,7 +4,7 @@
 
 Search records for matching patterns.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in 224 of its [229 test cases](../../userland/grep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in 225 of its [230 test cases](../../userland/grep/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -71,7 +71,7 @@ A repetition that starts an extended expression or one of its branches has nothi
   Recurse following only operand links or all links. Directories allow read, skip, or recurse. Devices allow read or skip. The files of a directory come in the order the file system gives them.
 
 - **`--include=GLOB`**, **`--exclude=GLOB`**, **`--exclude-dir=GLOB`**\
-  Limit names during traversal. `--exclude-from=FILE` reads exclusion patterns.
+  Limit names during traversal. `--exclude-from=FILE` reads exclusion patterns. An excluded file that is named as an operand is still opened first, so that a missing one is reported, and a FIFO without a writer makes grep wait, unless `-D` skip is given.
 
 - **`-a`**, **`-I`**, **`-U`**, **`--binary-files=TYPE`**\
   Read binary data as text, treat it as having no matches, or use native byte input. TYPE is binary, text, or without-match. A file is binary from its first block of 96 KiB with a NUL byte on. Lines that match before that block are printed, and a line that matches after it gives a message in place of the text.

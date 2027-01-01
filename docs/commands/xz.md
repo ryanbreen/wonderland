@@ -4,7 +4,7 @@
 
 Compress files or inspect XZ streams.
 
-Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 160 of its [162 test cases](../../userland/xz/suite).
+Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 161 of its [163 test cases](../../userland/xz/suite).
 
 ## Examples
 
@@ -41,7 +41,7 @@ A file made from another keeps its time, access permissions, and, for root, its 
   Allow linked inputs and replace an existing destination. The old file stays until the new one is complete, so it survives damaged data, a full disk, and a signal, where the reference has removed it. When two files would get the same name in one run, the first keeps it, and the second is an error and stays as it is, where the reference loses the first. With `-k`, the second replaces it. With `-dc` copy unrecognized input unchanged.
 
 - **`-S SUFFIX`**, **`--suffix=SUFFIX`**\
-  Append this suffix for compression or recognize it on input. Raw file output needs a suffix.
+  Append this suffix for compression or recognize it on input. The usual suffixes go first there: with `-S` `.backup.xz`, report.backup.xz becomes report.backup, and `-f` replaces a file of that name. Raw file output needs a suffix.
 
 - **`--files[=FILE]`**, **`--files0[=FILE]`**\
   After the operands, read names terminated by newline or NUL respectively. Omit FILE to read names from standard input. A listed dash names a file.
