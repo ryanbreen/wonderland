@@ -4,7 +4,7 @@
 
 Format documents for a terminal.
 
-Compared with **GNU groff 1.23.0**, the version in Debian 13, in 131 of its [135 test cases](../../userland/nroff/suite).
+Compared with **GNU groff 1.23.0**, the version in Debian 13, in all of its [135 test cases](../../userland/nroff/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
 

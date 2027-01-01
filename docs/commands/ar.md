@@ -4,7 +4,7 @@
 
 Build, inspect, and extract static libraries.
 
-Compared with **GNU Binutils 2.44**, the version in Debian 13, in 51 of its [65 test cases](../../userland/ar/suite).
+Compared with **GNU Binutils 2.44**, the version in Debian 13, in 55 of its [65 test cases](../../userland/ar/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
