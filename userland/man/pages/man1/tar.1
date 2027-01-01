@@ -236,6 +236,8 @@ the sources. Remove children before their directories. A file that cannot
 be removed, that changed after it was read, or a directory that still has
 contents is reported, and stays. The others go, and the exit status is 2.
 A new mode, owner, or hard link counts as a change, because the archive does not have it.
+Below a directory that is named as an operand, no symbolic link is followed: a file goes only out of the
+directory that it was read from, also when another one has taken its name meanwhile.
 GNU tar also removes a file that changed after it was read.
 .TP
 .B \-\-atime\-preserve[=METHOD]
@@ -743,9 +745,9 @@ Drop matching names after applying the include list, regardless of option
 order. Either filter enables extended attributes. Quote patterns to keep
 the shell from expanding them.
 .SH LIMITS
-A name has at most 65,536 bytes, and with \-\-listed\-incremental at most 4,096. On macOS and FreeBSD,
-a file to archive whose path is longer than the system takes in one call, which is 1,024 bytes, is
-reported as an error with status 2, and the archive leaves it out.
+A name has at most 65,536 bytes, and with \-\-listed\-incremental at most 4,096. A file to
+archive whose name is longer, as in folders that are very deep in each other, is reported as an error
+with status 2. The archive leaves it out, and has the others.
 .SH EXAMPLES
 Make an archive, compressed as its name says.
 .EX

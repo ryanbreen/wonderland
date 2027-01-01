@@ -4,7 +4,6 @@ use super::*;
 use extract::Accounts;
 use std::{
     fs::File,
-    os::unix::fs::MetadataExt,
 };
 
 #[derive(Default)]
@@ -89,7 +88,7 @@ impl Comparison {
         }
         if let Some(target) = target {
             let target = o.source_metadata(&target);
-            if !target.is_ok_and(|t| (t.dev(), t.ino()) == (m.dev(), m.ino())) {
+            if !target.is_ok_and(|t| (t.st_dev, t.st_ino) == (m.st_dev, m.st_ino)) {
                 self.differs = true;
                 let mut out = Stdout::text(true);
                 let line = [name, b": Not linked to ", &e.link].concat();
@@ -98,7 +97,7 @@ impl Comparison {
             }
             return Ok(());
         }
-        if m.mode() & TYPE != e.kind() {
+        if m.st_mode & TYPE != e.kind() {
             return self.difference(name, "File type differs");
         }
         if e.kind() == SYM {
@@ -107,13 +106,13 @@ impl Comparison {
             }
             return Ok(());
         }
-        if m.mode() & 0o7777 != e.mode & 0o7777 {
+        if m.st_mode & 0o7777 != e.mode & 0o7777 {
             self.difference(name, "Mode differs")?;
         }
         if e.kind() == DIR {
             return Ok(());
         }
-        if matches!(e.kind(), CHAR | BLOCK) && m.rdev() != e.rdev {
+        if matches!(e.kind(), CHAR | BLOCK) && m.st_rdev != e.rdev {
             self.difference(name, "Device number differs")?;
         }
         if e.kind() != FILE {
@@ -127,17 +126,17 @@ impl Comparison {
                 self.groups.resolve(Table::Groups, e.owners()[1], e.gid),
             )
         };
-        for (now, then, text) in [(m.uid(), uid, "Uid differs"), (m.gid(), gid, "Gid differs")] {
+        for (now, then, text) in [(m.st_uid, uid, "Uid differs"), (m.st_gid, gid, "Gid differs")] {
             match then {
                 Ok(then) if then == now || then == extract::NOBODY => {}
                 Ok(_) => self.difference(name, text)?,
                 Err(why) => self.difference(name, &why.to_string())?,
             }
         }
-        if m.mtime() != e.mtime.0 || (e.precise_time && m.mtime_nsec() != e.mtime.1) {
+        if m.st_mtime != e.mtime.0 || (e.precise_time && m.st_mtime_nsec != e.mtime.1) {
             self.difference(name, "Mod time differs")?;
         }
-        if m.len() != e.size {
+        if m.st_size as u64 != e.size {
             self.difference(name, "Size differs")?;
             return Ok(());
         }

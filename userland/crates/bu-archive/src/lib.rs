@@ -15,6 +15,7 @@ mod selection;
 mod standard;
 mod tar;
 mod unpack;
+mod way;
 pub mod zip;
 
 use args::Options;

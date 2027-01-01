@@ -4,7 +4,10 @@
 //! it is still the one that was looked at. So a link that somebody puts in the place of a
 //! folder does not lead a change to files outside of the tree. Only the few deepest
 //! directories are open.
-use crate::{Follow, Options};
+use crate::{
+    far::{self, Far},
+    Follow, Options,
+};
 use bu_sys::{Child, Entry, Found};
 use std::{
     collections::HashSet,
@@ -112,8 +115,9 @@ fn open(at: Entry, follow: bool, id: Option<Id>, me: u32) -> io::Result<Dir> {
 /// The directory above another one, by dot-dot, or by its name where that leads elsewhere,
 /// as below a link, or may not be searched any more.
 fn above(dir: Option<&File>, path: &[u8], id: Id, me: u32) -> io::Result<Dir> {
-    let up = |parent, name, follow| open(Entry { parent, name }, follow, Some(id), me);
-    up(dir, Path::new(".."), false).or_else(|_| up(None, name(path), true))
+    let parent = Entry { parent: dir, name: Path::new("..") };
+    open(parent, false, Some(id), me)
+        .or_else(|_| far::at(name(path), |entry| open(entry, true, Some(id), me)))
 }
 
 fn name(path: &[u8]) -> &Path {
@@ -147,7 +151,8 @@ pub fn walk(
     let mut levels: Vec<Level> = Vec::new();
     let mut path = OsString::from(start).into_vec();
     // The name of the file in its parent, and its kind if the parent says it.
-    let (mut child, mut kind) = (OsString::from(start), 0);
+    let far = Far::of(start);
+    let (mut child, mut kind) = (far.as_ref().map_or(start, |far| far.rest).into(), 0);
     loop {
         let follow = match options.follow {
             Follow::Logical => true,
@@ -155,8 +160,9 @@ pub fn walk(
             Follow::Physical => false,
         };
         let above_it = levels.last().map(|level| &level.dir);
+        let first = far.as_ref().map(|far| &far.folder);
         let entry = Entry {
-            parent: above_it.and_then(|dir| dir.file.as_ref()),
+            parent: above_it.map_or(first, |dir| dir.file.as_ref()),
             name: Path::new(&child),
         };
         let at = match above_it {

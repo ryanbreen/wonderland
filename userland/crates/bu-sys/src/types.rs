@@ -183,6 +183,29 @@ pub struct Usage<T = [i64; 2]> {
     pub nivcsw: i64,
 }
 
+impl From<&std::fs::Metadata> for Status {
+    fn from(m: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            st_dev: m.dev(),
+            st_ino: m.ino(),
+            st_mode: m.mode(),
+            st_nlink: m.nlink(),
+            st_uid: m.uid(),
+            st_gid: m.gid(),
+            st_rdev: m.rdev(),
+            st_size: m.size() as i64,
+            st_blksize: m.blksize() as i64,
+            st_blocks: m.blocks() as i64,
+            st_atime: m.atime(),
+            st_atime_nsec: m.atime_nsec(),
+            st_mtime: m.mtime(),
+            st_mtime_nsec: m.mtime_nsec(),
+            st_ctime: m.ctime(),
+            st_ctime_nsec: m.ctime_nsec(),
+        }
+    }
+}
 impl Status {
     pub fn is_file(&self) -> bool {
         self.st_mode & os::fs::S_IFMT == os::fs::S_IFREG

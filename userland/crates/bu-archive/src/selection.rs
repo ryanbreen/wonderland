@@ -70,11 +70,11 @@ impl Operand {
             .any(|p| p.matches(name, true))
     }
 
-    pub(super) fn marker<'a>(&self, s: &'a Selection, dir: &Path) -> Option<&'a Tag> {
-        s.tags[..self.tags]
-            .iter()
-            .rev()
-            .find(|tag| tag.present(dir))
+    /// The tag that a folder has. OPEN is asked for the folder only if there are tags.
+    pub(super) fn marker<'a>(&self, s: &'a Selection, open: impl FnOnce() -> Result<fs::File>) -> Option<&'a Tag> {
+        let tags = &s.tags[..self.tags];
+        let dir = (!tags.is_empty()).then(open)?.ok()?;
+        tags.iter().rev().find(|tag| tag.present(&dir))
     }
 }
 
@@ -241,9 +241,9 @@ impl Tag {
         )
     }
 
-    fn present(&self, dir: &Path) -> bool {
-        let file = dir.join(path(self.name()));
-        let Ok(meta) = fs::symlink_metadata(&file) else {
+    fn present(&self, dir: &fs::File) -> bool {
+        let file = bu_sys::Entry { parent: Some(dir), name: path(self.name()) };
+        let Ok(meta) = file.status() else {
             return false;
         };
         if self.name.is_some() {
@@ -253,7 +253,8 @@ impl Tag {
         const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
         let mut prefix = [0; SIGNATURE.len()];
         meta.is_file()
-            && fs::File::open(file)
+            && file
+                .open_read_nofollow()
                 .and_then(|mut f| f.read_exact(&mut prefix))
                 .is_ok()
             && prefix == SIGNATURE
@@ -439,10 +440,10 @@ impl Selection {
         Ok(())
     }
 
-    pub fn changed(&self, m: &fs::Metadata) -> bool {
+    pub fn changed(&self, m: &bu_sys::Status) -> bool {
         self.since.is_none_or(|limit| {
-            (m.mtime(), m.mtime_nsec()) >= limit
-                || (!self.mtime_only && (m.ctime(), m.ctime_nsec()) >= limit)
+            (m.st_mtime, m.st_mtime_nsec) >= limit
+                || (!self.mtime_only && (m.st_ctime, m.st_ctime_nsec) >= limit)
         })
     }
 

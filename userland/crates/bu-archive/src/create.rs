@@ -1,35 +1,29 @@
 use super::*;
 use std::{
     collections::BTreeMap,
-    ffi::OsStr,
     fs::{self, File},
     io::{Seek, SeekFrom},
-    os::unix::fs::MetadataExt,
-    path::PathBuf,
 };
+use bu_sys::Status;
 use tar::metadata::State;
-
-impl Options {
-    pub(super) fn source_metadata(&self, p: &Path) -> Result<fs::Metadata> {
-        if !self.dereference {
-            return far::symlink_metadata(p);
-        }
-        let m = far::metadata(p)?;
-        // Do not schedule removals below a link to another directory.
-        if self.metadata.remove && m.is_dir() && far::symlink_metadata(p)?.is_symlink() {
-            return Err(bad("cannot remove files through a directory symlink"));
-        }
-        Ok(m)
-    }
-}
+use way::{Spot, Way};
 
 /// A name of a file with several, which waits until all of them are there.
 struct Waiting {
     id: Identity,
     /// The place of the name among those that waited.
     turn: usize,
-    path: PathBuf,
+    spot: Spot,
     entry: Entry,
+}
+
+struct Dir {
+    /// How many names wait behind its own.
+    waiting: usize,
+    /// How much of the name of a file in it is its own.
+    end: usize,
+    /// What it was before it was read, if that is compared.
+    was: Option<Status>,
 }
 
 struct Link {
@@ -48,8 +42,14 @@ pub(super) struct Writer<'a, W> {
     failure: Option<io::Error>,
     /// Whether a file could not be read and --ignore-failed-read made that a warning.
     unread: bool,
-    /// The directories that are being read, each with how many names wait behind its own.
-    dirs: Vec<(usize, PathBuf, Vec<u8>, fs::Metadata)>,
+    /// The last name that was archived.
+    name: Vec<u8>,
+    /// The names that wait, each in its directory, and the device of that.
+    stack: Vec<(Vec<u8>, Option<u64>)>,
+    /// The directories that are being read.
+    dirs: Vec<Dir>,
+    /// The same directories, or those on the way to what --incremental read.
+    way: Way,
     /// Whether the name of the member comes from a directory that --incremental read.
     listed: bool,
     dest: Option<Identity>,
@@ -62,6 +62,31 @@ pub(super) struct Writer<'a, W> {
     waited: usize,
     /// Room for the headers of a member.
     head: Vec<u8>,
+}
+impl<'a, W> Writer<'a, W> {
+    fn new(o: &'a Options, previous: &'a tar::edit::Times, format: Format, out: Output<W>, dest: Option<Identity>) -> Self {
+        Self {
+            o,
+            previous,
+            format,
+            out,
+            failure: None,
+            unread: false,
+            name: Vec::new(),
+            stack: Vec::new(),
+            dirs: Vec::new(),
+            way: o.way(),
+            listed: false,
+            dest,
+            inodes: BTreeMap::new(),
+            numbered: 0,
+            links: BTreeMap::new(),
+            walk: ignore::Walk::default(),
+            pending: BTreeMap::new(),
+            waited: 0,
+            head: Vec::new(),
+        }
+    }
 }
 impl<W: Fill> Writer<'_, W> {
     pub(super) fn reject(&mut self, err: io::Error) -> Result<()> {
@@ -109,6 +134,45 @@ impl<W: Fill> Writer<'_, W> {
         )?)
     }
 
+    /// Begin with an operand.
+    fn begin(&mut self, root: &selection::Operand) {
+        self.walk = ignore::Walk::default();
+        let mut name = root.name();
+        if self.o.tar {
+            name = selection::trim_dir(name);
+            self.way.start(root.base.join(path(name)), name);
+        }
+        self.stack.push((name.to_vec(), None));
+    }
+    /// Archive the next name of an operand, if there is one.
+    fn next(&mut self, root: &selection::Operand) -> Result<bool> {
+        let Some((leaf, parent_dev)) = self.stack.pop() else {
+            return Ok(false);
+        };
+        let mut name = std::mem::take(&mut self.name);
+        name.truncate(self.dirs.last().map_or(0, |dir| dir.end));
+        if !name.is_empty() && !name.ends_with(b"/") {
+            name.push(b'/');
+        }
+        name.extend_from_slice(&leaf);
+        let spot = if self.dirs.is_empty() {
+            Spot::Whole(root.base.join(path(&name)))
+        } else {
+            Spot::Below(leaf)
+        };
+        let done = self.member(root, &name, spot, parent_dev, None);
+        let failed = done.err().map(|err| self.named(&name, err));
+        self.name = name;
+        if let Some(err) = failed {
+            if err.kind() == io::ErrorKind::BrokenPipe {
+                return Err(err);
+            }
+            self.reject(err)?;
+        }
+        self.leave(self.stack.len())?;
+        Ok(true)
+    }
+
     pub(super) fn incremental_member(
         &mut self,
         root: &selection::Operand,
@@ -117,7 +181,13 @@ impl<W: Fill> Writer<'_, W> {
         listed: bool,
     ) -> Result<()> {
         self.listed = listed;
-        match self.member(root, name, None, &mut Vec::new(), dump) {
+        let member = match self.way.reach(root, name) {
+            Err(e) if listed && e.kind() == io::ErrorKind::NotFound => {
+                self.moved(name, "file-removed", ": File removed before we read it")
+            }
+            spot => spot.and_then(|spot| self.member(root, name, spot, None, dump)),
+        };
+        match member {
             Err(e) if e.raw_os_error().is_some() => self.reject_source(name, "open", e),
             Err(e) => self.reject(e),
             Ok(()) => Ok(()),
@@ -152,13 +222,16 @@ impl<W: Fill> Writer<'_, W> {
 
     /// Look again at the directories whose members are all in the archive.
     fn leave(&mut self, waiting: usize) -> Result<()> {
-        while let Some((_, path, name, was)) = self.dirs.pop_if(|dir| waiting <= dir.0) {
+        while let Some(dir) = self.dirs.pop_if(|dir| waiting <= dir.waiting) {
             // Setting the access time back changes the status too.
             let ours = self.o.metadata.sets_atime();
-            let now = self.o.source_metadata(&path);
-            if now.is_ok_and(|now| changed(&was, &now, !ours)) {
-                self.moved(&name, "file-changed", CHANGED)?;
+            if let Some((was, folder)) = dir.was.zip(self.way.folder()) {
+                let now = folder.metadata();
+                if now.is_ok_and(|now| changed(&was, &Status::from(&now), !ours)) {
+                    self.moved(&self.name[..dir.end], "file-changed", CHANGED)?;
+                }
             }
+            self.way.up_to(self.dirs.len());
         }
         Ok(())
     }
@@ -171,7 +244,7 @@ impl<W: Fill> Writer<'_, W> {
         extract::refused(self.o.tar, name, &bu_diag::file_error(&err))
     }
 
-    fn write(&mut self, p: &Path, mut e: Entry, original: &[u8]) -> Result<bool> {
+    fn write(&mut self, spot: &Spot, mut e: Entry, original: &[u8]) -> Result<bool> {
         // Keep padded short reads out of the link table and removal queue.
         let mut complete = true;
         let mut data = None;
@@ -180,7 +253,8 @@ impl<W: Fill> Writer<'_, W> {
         let collect =
             (self.o.xattrs.enabled || labels) && matches!(e.kind(), FILE | DIR) && !e.hard;
         if e.stored > 0 || collect || e.kind() == FILE && !e.hard {
-            let mut file = match self.o.metadata.open(p) {
+            let open = |at: bu_sys::Entry| self.o.metadata.open(at, self.o.dereference, false);
+            let mut file = match self.way.at(spot, open) {
                 Err(err) => {
                     let name = if original.is_empty() {
                         &e.name
@@ -194,15 +268,15 @@ impl<W: Fill> Writer<'_, W> {
             };
             // cpio compares nothing, and only needs the times to set one of them back.
             let source = looks.then(|| file.metadata()).transpose()?;
-            let other = |m: &fs::Metadata| (m.dev(), m.ino()) != e.id;
-            if self.o.tar && source.as_ref().is_some_and(other) {
+            let found = source.as_ref().map(Status::from);
+            if self.o.tar && found.is_some_and(|m| (m.st_dev, m.st_ino) != e.id) {
                 return Err(bad("source changed before reading"));
             }
-            if let Some(source) = source.as_ref().filter(|_| collect) {
+            if let Some(source) = found.filter(|_| collect) {
                 if self.o.xattrs.enabled {
                     e.xattrs = self.o.xattrs.collect(&file)?;
                 }
-                e.labels = tar::acls::Labels::collect(self.o, &file, source.mode())?;
+                e.labels = tar::acls::Labels::collect(self.o, &file, source.st_mode)?;
             }
             let has_data = e.stored > 0;
             if has_data && self.o.sparse && matches!(self.format, Format::Gnu | Format::Pax) {
@@ -275,7 +349,7 @@ impl<W: Fill> Writer<'_, W> {
             let again = self.o.metadata.remove || self.o.files.len() > 1 || self.o.op != b'c';
             if again && self.o.metadata.sets_atime() {
                 if let (Some(Ok(before)), Ok(after)) = (&now, file.metadata()) {
-                    self.o.metadata.touched(before, &after);
+                    self.o.metadata.touched(&before.into(), &Status::from(&after));
                 }
             }
             let short = |err: &io::Error| err.kind() == io::ErrorKind::UnexpectedEof;
@@ -317,7 +391,7 @@ impl<W: Fill> Writer<'_, W> {
             if self.o.tar
                 && complete
                 && source.zip(now).is_some_and(|(source, now)| {
-                    now.is_ok_and(|now| changed(&source, &now, true) || now.len() != e.size)
+                    now.is_ok_and(|now| changed(&Status::from(&source), &Status::from(&now), true) || now.len() != e.size)
                 })
             {
                 self.moved(original, "file-changed", CHANGED)?;
@@ -356,8 +430,8 @@ impl<W: Fill> Writer<'_, W> {
         &mut self,
         root: &selection::Operand,
         name: &[u8],
+        spot: Spot,
         parent_dev: Option<u64>,
-        stack: &mut Vec<(Vec<u8>, Option<u64>)>,
         dumpdir: Option<Vec<u8>>,
     ) -> Result<()> {
         let selection = &self.o.selection;
@@ -371,13 +445,12 @@ impl<W: Fill> Writer<'_, W> {
         if self.o.tar && name.is_empty() {
             return self.nameless();
         }
-        let p = root.base.join(path(name));
         let cut = if self.o.tar {
             self.o.unrooted(name, false)?
         } else {
             0
         };
-        let m = match self.o.source_metadata(&p) {
+        let m = match self.way.at(&spot, |at| self.o.look(at)) {
             // The directory named it a moment ago.
             Err(e)
                 if self.o.tar
@@ -385,13 +458,13 @@ impl<W: Fill> Writer<'_, W> {
                     && e.kind() == io::ErrorKind::NotFound =>
             {
                 // A link that leads nowhere is still there, and a snapshot has it.
-                self.unread |= far::symlink_metadata(&p).is_ok();
+                self.unread |= self.way.at(&spot, |at| at.status()).is_ok();
                 return self.moved(name, "file-removed", ": File removed before we read it");
             }
             Err(e) => return self.refuse(name, "stat", e),
             Ok(m) => m,
         };
-        let id = (m.dev(), m.ino());
+        let id = (m.st_dev, m.st_ino);
         if Some(id) == self.dest || self.o.volume.is_output(id) {
             if self.o.tar && self.o.warn("ignore-archive", true) {
                 io::stderr().write_all(
@@ -405,16 +478,16 @@ impl<W: Fill> Writer<'_, W> {
             }
             return Ok(());
         }
-        let kind = m.mode() & TYPE;
+        let kind = m.st_mode & TYPE;
         if kind == DIR && self.o.dereference {
             self.walk.check_cycle(id)?;
         }
-        let boundary = selection.one_fs && parent_dev.is_some_and(|dev| dev != m.dev());
+        let boundary = selection.one_fs && parent_dev.is_some_and(|dev| dev != m.st_dev);
         if boundary && kind != DIR {
             return self.different_device(name);
         }
         let tag = if self.o.tar && kind == DIR && !boundary {
-            root.marker(selection, &p)
+            root.marker(selection, || self.way.pin(&spot, None))
         } else {
             None
         };
@@ -467,32 +540,32 @@ impl<W: Fill> Writer<'_, W> {
                 archive_name = &rest[slashes..];
             }
         }
-        let size = if kind == FILE { m.len() } else { 0 };
+        let size = if kind == FILE { m.st_size as u64 } else { 0 };
         let mut e = Entry {
             name: self.o.rewrite(archive_name.to_vec(), 0)?,
             dumpdir,
             times: (self.o.incremental || self.format == Format::Pax)
-                .then(|| [(m.atime(), m.atime_nsec()), (m.ctime(), m.ctime_nsec())]),
-            mode: m.mode(),
-            uid: self.o.uid.unwrap_or(m.uid()),
-            gid: self.o.gid.unwrap_or(m.gid()),
+                .then(|| [(m.st_atime, m.st_atime_nsec), (m.st_ctime, m.st_ctime_nsec)]),
+            mode: m.st_mode,
+            uid: self.o.uid.unwrap_or(m.st_uid),
+            gid: self.o.gid.unwrap_or(m.st_gid),
             nlink: if kind == DIR && self.o.ignore_dirnlink {
                 2
             } else {
-                m.nlink()
+                m.st_nlink
             },
             id,
-            mtime: (m.mtime(), m.mtime_nsec()),
+            mtime: (m.st_mtime, m.st_mtime_nsec),
             // FreeBSD stat(2) returns NODEV for ordinary files. Only
             // character and block devices have an archive device number.
             #[cfg(target_os = "freebsd")]
             rdev: if matches!(kind, CHAR | BLOCK) {
-                m.rdev()
+                m.st_rdev
             } else {
                 0
             },
             #[cfg(not(target_os = "freebsd"))]
-            rdev: m.rdev(),
+            rdev: m.st_rdev,
             size,
             stored: size,
             ..Entry::default()
@@ -503,11 +576,11 @@ impl<W: Fill> Writer<'_, W> {
         let track_link = tar_members
             && !self.o.hard_dereference
             && (kind == FILE || kind == SYM && self.o.tar)
-            && (repeated || m.nlink() > 1);
+            && (repeated || m.st_nlink > 1);
         // The only name of a file has what is in the archive if the file is as it was.
         // Else it has something new, or is another file with the same number.
         let state = self.o.metadata.found(&m);
-        if m.nlink() == 1 && self.links.get(&id).is_some_and(|old| old.found != state) {
+        if m.st_nlink == 1 && self.links.get(&id).is_some_and(|old| old.found != state) {
             self.links.remove(&id);
         }
         if self.o.tar {
@@ -561,7 +634,7 @@ impl<W: Fill> Writer<'_, W> {
             if self.o.renumber {
                 // Only the number of a linked file means anything, so it alone
                 // must differ from the numbers already in an archive that grows.
-                let linked = m.nlink() > 1 && kind != DIR;
+                let linked = m.st_nlink > 1 && kind != DIR;
                 e.id.1 = match self.inodes.get(&id) {
                     Some(&n) if linked => n,
                     _ => {
@@ -582,8 +655,9 @@ impl<W: Fill> Writer<'_, W> {
                 };
             }
             // cpio(5) new ASCII: hard-linked files carry data only on the last record.
-            if kind == FILE && m.nlink() > 1 && matches!(self.format, Format::Newc | Format::Crc) {
-                if let Err(err) = self.o.metadata.open(&p) {
+            if kind == FILE && m.st_nlink > 1 && matches!(self.format, Format::Newc | Format::Crc) {
+                let open = |at: bu_sys::Entry| self.o.metadata.open(at, self.o.dereference, false);
+                if let Err(err) = self.way.at(&spot, open) {
                     return self.refuse(name, "open", err);
                 }
                 cpio::pass::done(self.o, &e, name)?;
@@ -593,10 +667,10 @@ impl<W: Fill> Writer<'_, W> {
                 let last = Waiting {
                     id,
                     turn,
-                    path: p,
+                    spot,
                     entry: e,
                 };
-                if (group.len() as u64 + 1) < m.nlink() {
+                if (group.len() as u64 + 1) < m.st_nlink {
                     group.push(last);
                     return Ok(());
                 }
@@ -609,9 +683,10 @@ impl<W: Fill> Writer<'_, W> {
         }
         if kind == SYM && !e.hard {
             e.link = self.o.rewrite(
-                match far::read_link(&p) {
+                // No link is longer than what the system takes.
+                match self.way.at(&spot, |at| at.read_link(1 << 16)) {
                     Err(e) => return self.refuse(name, "readlink", e),
-                    Ok(target) => target.as_os_str().as_bytes().to_vec(),
+                    Ok(target) => target,
                 },
                 1,
             )?
@@ -622,18 +697,21 @@ impl<W: Fill> Writer<'_, W> {
         let edit_dir = self.o.incremental && self.o.op != b'c' && kind == DIR;
         let recurse =
             self.o.tar && (!self.o.incremental || edit_dir) && m.is_dir() && root.recursive();
-        // Open the directory before emitting its header or queuing removal.
-        // Keep the iterator so traversal uses the same successful open.
-        let mut entries = None;
-        let mut names = None;
-        if recurse && !boundary && tag.is_none() {
-            let metadata = &self.o.metadata;
-            match metadata.directory(&p, |err| self.reject_source(name, "utime", err)) {
-                Ok(Some(list)) => names = Some(list),
-                Ok(None) => match folder(&p) {
-                    Ok(dir) => entries = Some(dir),
-                    Err(e) => return self.reject_source(name, "open", e),
-                },
+        // Open the directory before emitting its header or queuing removal. A tag's directory
+        // need not be readable.
+        let mut folder = None;
+        if recurse && !boundary {
+            // A folder that is removed has to be the one that was looked at.
+            let held = self.o.metadata.remove.then_some(id);
+            let open = |at: bu_sys::Entry| self.o.metadata.open(at, self.way.follow, true);
+            let opened = match tag {
+                Some(_) => self.way.pin(&spot, held),
+                None => self.way.at(&spot, open).and_then(|dir| {
+                    held.map_or(Ok(()), |id| bu_walk::verify_directory(&dir, id)).map(|()| dir)
+                }),
+            };
+            match opened {
+                Ok(dir) => folder = Some(dir),
                 Err(e) => return self.reject_source(name, "open", e),
             }
         }
@@ -642,11 +720,11 @@ impl<W: Fill> Writer<'_, W> {
         if !edit_dir && !archived && self.previous.older(&e.name, &m) {
             // Read the target, but remove only the directory entry originally named.
             let link = if self.o.dereference && self.o.metadata.remove {
-                Some(far::symlink_metadata(&p)?).filter(fs::Metadata::is_symlink)
+                Some(self.way.at(&spot, |at| at.status())?).filter(Status::is_symlink)
             } else {
                 None
             };
-            if !self.write(&p, e, name)? {
+            if !self.write(&spot, e, name)? {
                 return Ok(());
             }
             let mut state = state;
@@ -654,7 +732,7 @@ impl<W: Fill> Writer<'_, W> {
                 let link = self.links.entry(id).or_insert_with(|| Link {
                     first: name.to_vec(),
                     found: state,
-                    expected: m.nlink(),
+                    expected: m.st_nlink,
                     stored: 0,
                 });
                 link.stored += 1;
@@ -662,8 +740,8 @@ impl<W: Fill> Writer<'_, W> {
                 state = link.found;
             }
             match &link {
-                Some(link) => self.o.metadata.remember(&p, name, link, State::of(link)),
-                None => self.o.metadata.remember(&p, name, &m, state),
+                Some(link) => self.o.metadata.remember(&mut self.way, &spot, link, State::of(link)),
+                None => self.o.metadata.remember(&mut self.way, &spot, &m, state),
             }
         }
         if recurse {
@@ -679,52 +757,39 @@ impl<W: Fill> Writer<'_, W> {
                 if self.o.warn("cachedir", self.o.verbose) {
                     tag.report(&prefix)?;
                 }
-                if tag.keep == selection::Keep::Marker {
-                    prefix.extend_from_slice(tag.name());
-                    stack.push((prefix, Some(m.dev())));
+                if let (selection::Keep::Marker, Some(folder)) = (&tag.keep, folder) {
+                    self.way.push(spot, id, folder, None);
+                    self.dirs.push(Dir { waiting: self.stack.len(), end: name.len(), was: None });
+                    self.stack.push((tag.name().to_vec(), Some(m.st_dev)));
                 }
                 return Ok(());
             }
-            self.walk.enter(self.o, root, &p, name, id)?;
+            let Some(folder) = folder else { return Ok(()) };
+            self.walk.enter(self.o, root, &folder, name, id)?;
+            let seen = self.o.metadata.sets_atime().then(|| folder.metadata()).transpose()?;
             let mut children = vec![];
-            let mut add = |leaf: &OsStr, ino| {
-                let next = [&prefix[..], leaf.as_bytes()].concat();
-                children.push((next, ino));
-            };
-            if let Some(names) = names {
-                for leaf in names {
-                    let ino = if self.o.metadata.sort == tar::metadata::Sort::Inode {
-                        far::symlink_metadata(&p.join(&leaf))?.ino()
-                    } else {
-                        0
-                    };
-                    add(&leaf, ino);
+            let read = bu_sys::visit_names(&folder, |leaf, _, ino| {
+                if leaf != "." && leaf != ".." {
+                    children.push((leaf.as_bytes().to_vec(), ino));
                 }
-            } else if let Some(mut entries) = entries {
-                let read = entries.visit(|leaf, _, ino| {
-                    if leaf != "." && leaf != ".." {
-                        add(leaf, ino);
-                    }
-                    Ok(true)
-                });
-                if let Err(err) = read {
-                    self.reject_source(name, "read", err)?;
-                }
+                Ok(true)
+            });
+            if let Some(Err(err)) = seen.map(|m| self.o.metadata.restore(&folder, &m)) {
+                self.reject_source(name, "utime", err)?;
+            }
+            if let Err(err) = read {
+                self.reject_source(name, "read", err)?;
             }
             match self.o.metadata.sort {
                 tar::metadata::Sort::Name => children.sort_unstable(),
                 tar::metadata::Sort::Inode => children.sort_by_key(|item| item.1),
                 tar::metadata::Sort::None => (),
             }
-            if !self.o.incremental {
-                self.dirs.push((stack.len(), p, name.to_vec(), m.clone()));
-            }
-            stack.extend(
-                children
-                    .into_iter()
-                    .rev()
-                    .map(|(name, _)| (name, Some(m.dev()))),
-            )
+            self.way.push(spot, id, folder, None);
+            let was = (!self.o.incremental).then_some(m);
+            self.dirs.push(Dir { waiting: self.stack.len(), end: name.len(), was });
+            let names = children.into_iter().rev().map(|(leaf, _)| (leaf, Some(m.st_dev)));
+            self.stack.extend(names)
         }
         Ok(())
     }
@@ -732,12 +797,12 @@ impl<W: Fill> Writer<'_, W> {
     fn group(&mut self, items: Vec<Waiting>) -> Result<()> {
         let last: BTreeMap<_, _> = items.iter().map(|item| (item.id, item.turn)).collect();
         for item in items {
-            let (path, mut entry) = (item.path, item.entry);
+            let (spot, mut entry) = (item.spot, item.entry);
             if last.get(&item.id) != Some(&item.turn) {
                 (entry.size, entry.stored) = (0, 0);
             }
             let name = entry.name.clone();
-            if let Err(err) = self.write(&path, entry, &[]) {
+            if let Err(err) = self.write(&spot, entry, &[]) {
                 let err = self.named(&name, err);
                 self.reject(err)?;
             }
@@ -745,18 +810,14 @@ impl<W: Fill> Writer<'_, W> {
         Ok(())
     }
 }
-/// Open a directory to read its names.
-fn folder(p: &Path) -> Result<bu_sys::Directory> {
-    bu_sys::Directory::new(far::at(p, |dir| dir.open_read(true, true))?)
-}
 const CHANGED: &str = ": file changed as we read it";
 /// Whether a file is not as it was. A new or a lost link alone does not count.
-fn changed(was: &fs::Metadata, now: &fs::Metadata, status: bool) -> bool {
-    let times = |m: &fs::Metadata| (m.mtime(), m.mtime_nsec());
-    let changes = |m: &fs::Metadata| (m.ctime(), m.ctime_nsec());
+fn changed(was: &Status, now: &Status, status: bool) -> bool {
+    let times = |m: &Status| (m.st_mtime, m.st_mtime_nsec);
+    let changes = |m: &Status| (m.st_ctime, m.st_ctime_nsec);
     times(was) != times(now)
-        || was.is_file() && was.len() != now.len()
-        || status && was.nlink() == now.nlink() && changes(was) != changes(now)
+        || was.is_file() && was.st_size != now.st_size
+        || status && was.st_nlink == now.st_nlink && changes(was) != changes(now)
 }
 pub(super) fn run(
     o: &Options,
@@ -786,8 +847,11 @@ pub(super) fn run(
             }
         })
         .transpose()?;
-    let id = |m: &fs::Metadata| (m.dev(), m.ino());
-    let plain = |m: &fs::Metadata| !matches!(m.mode() & TYPE, CHAR | BLOCK);
+    let id = |m: &fs::Metadata| {
+        let m = Status::from(m);
+        (m.st_dev, m.st_ino)
+    };
+    let plain = |m: &fs::Metadata| !matches!(Status::from(m).st_mode & TYPE, CHAR | BLOCK);
     let dest = if let Some(file) = &file {
         let m = file.metadata()?;
         o.progress.whole.set(!o.tar && plain(&m));
@@ -857,36 +921,9 @@ pub(super) fn archive(
     } else {
         o.blocking.buffer()
     };
-    let mut writer = Writer {
-        o,
-        previous,
-        format,
-        out: Output {
-            inner: Pieces::new(
-                progress::Records {
-                    inner: sink,
-                    options: o,
-                    bulk,
-                },
-                piece,
-                pos,
-            ),
-            pos,
-            failed: false,
-        },
-        failure: None,
-        unread: false,
-        dirs: Vec::new(),
-        listed: false,
-        dest,
-        inodes: BTreeMap::new(),
-        numbered: 0,
-        links: BTreeMap::new(),
-        walk: ignore::Walk::default(),
-        pending: BTreeMap::new(),
-        waited: 0,
-        head: Vec::new(),
-    };
+    let inner = progress::Records { inner: sink, options: o, bulk };
+    let out = Output { inner: Pieces::new(inner, piece, pos), pos, failed: false };
+    let mut writer = Writer::new(o, previous, format, out, dest);
     if o.tar && pos == 0 && (o.volume.label.is_some() || format == Format::Pax) {
         tar::volume::header(&mut writer.out, o, 1, None)?;
     }
@@ -895,23 +932,8 @@ pub(super) fn archive(
         backup.unread = writer.unread;
     } else {
         for root in &o.files {
-            writer.walk = ignore::Walk::default();
-            let name = if o.tar {
-                selection::trim_dir(root.name())
-            } else {
-                root.name()
-            };
-            let mut stack = vec![(name.to_vec(), None)];
-            while let Some((item, parent_dev)) = stack.pop() {
-                if let Err(err) = writer.member(root, &item, parent_dev, &mut stack, None) {
-                    let err = writer.named(&item, err);
-                    if err.kind() == io::ErrorKind::BrokenPipe {
-                        return Err(err);
-                    }
-                    writer.reject(err)?;
-                }
-                writer.leave(stack.len())?;
-            }
+            writer.begin(root);
+            while writer.next(root)? {}
         }
     }
     let pending = std::mem::take(&mut writer.pending);
@@ -949,6 +971,102 @@ pub(super) fn archive(
     }
 }
 
+/// A writer of a test, whose archive stays in memory.
+#[cfg(test)]
+fn written<'a>(o: &'a Options, previous: &'a tar::edit::Times) -> Writer<'a, Vec<u8>> {
+    let out = Output { inner: Vec::new(), pos: 0, failed: false };
+    Writer::new(o, previous, Format::Gnu, out, None)
+}
+
+/// With --remove-files, a folder makes room for a link to one outside, which has the same names,
+/// or for that folder itself, whose file is even the same one. MOMENT is how many names were
+/// archived before that, or all of them.
+#[test]
+fn a_folder_that_was_exchanged_keeps_what_is_outside() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let base = std::env::temp_dir().join(format!("tar-remove-{}", std::process::id()));
+    fs::create_dir(&base)?;
+    let result = (|| {
+        let moments = [1, 2, usize::MAX].into_iter().flat_map(|n| [(n, true), (n, false)]);
+        for (i, (moment, link)) in moments.enumerate() {
+            let dir = base.join(i.to_string());
+            fs::create_dir_all(dir.join("top/sub"))?;
+            fs::create_dir(dir.join("out"))?;
+            fs::write(dir.join("top/sub/file"), "inside")?;
+            if link {
+                fs::write(dir.join("out/file"), "OUTSIDE")?;
+            } else {
+                fs::hard_link(dir.join("top/sub/file"), dir.join("out/file"))?;
+            }
+            let mut o = Options { tar: true, numeric: true, op: b'c', ..Options::default() };
+            o.metadata.remove_files();
+            let root = o.selection.operand(dir.clone().into(), b"top".to_vec());
+            let previous = Default::default();
+            let mut writer = written(&o, &previous);
+            writer.begin(&root);
+            let mut done = 0;
+            while done != moment && writer.next(&root)? {
+                done += 1;
+            }
+            fs::rename(dir.join("top/sub"), dir.join("moved"))?;
+            if link {
+                symlink("../out", dir.join("top/sub"))?;
+            } else {
+                fs::rename(dir.join("out"), dir.join("top/sub"))?;
+            }
+            while writer.next(&root)? {}
+            let archive = writer.out.inner;
+            assert!(!archive.windows(7).any(|part| part == b"OUTSIDE"), "{moment} {link}");
+            let kept = o.metadata.remove_sources();
+            if moment == 1 {
+                // The link, or the other folder, is what was archived.
+                kept?;
+                assert!(!dir.join("top").exists() && dir.join("moved/file").exists());
+                assert_eq!(dir.join("out/file").exists(), link);
+            } else {
+                assert!(kept.is_err(), "{moment} {link}");
+                assert!(dir.join("top/sub/file").exists() && dir.join("moved/file").exists());
+            }
+        }
+        Ok(())
+    })();
+    fs::remove_dir_all(&base)?;
+    result
+}
+
+/// More folders than are open at once, and a path that no system takes in one call.
+#[test]
+fn files_are_removed_at_any_depth() -> Result<()> {
+    let base = std::env::temp_dir().join(format!("tar-deep-{}", std::process::id()));
+    fs::create_dir(&base)?;
+    let result = (|| {
+        let (leaf, mut p) = ("d".repeat(200), base.join("top"));
+        for _ in 0..40 {
+            far::at(&p, |at| at.create_directory(0o755))?;
+            far::at(&p.join("a"), |at| at.create_new(0o600))?;
+            far::at(&p.join("z"), |at| at.create_new(0o600))?;
+            p.push(&leaf);
+        }
+        let mut o = Options { tar: true, numeric: true, op: b'c', ..Options::default() };
+        o.metadata.remove_files();
+        let root = o.selection.operand(base.clone().into(), b"top".to_vec());
+        let previous = Default::default();
+        let mut writer = written(&o, &previous);
+        writer.begin(&root);
+        let mut names = 0;
+        while writer.next(&root)? {
+            names += 1;
+        }
+        assert!(writer.failure.is_none() && !o.unsteady.get());
+        assert_eq!(names, 120);
+        o.metadata.remove_sources()?;
+        assert!(!base.join("top").exists());
+        Ok(())
+    })();
+    fs::remove_dir_all(&base)?;
+    result
+}
+
 #[test]
 fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
     let mut o = Options {
@@ -957,37 +1075,17 @@ fn one_file_system_keeps_mount_point_without_children() -> Result<()> {
         ..Options::default()
     };
     o.selection.one_fs = true;
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dev = fs::symlink_metadata(base.join("fixtures"))?.dev();
+    let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let dev = Status::from(&fs::symlink_metadata(base.join("fixtures"))?).st_dev;
     let root = o.selection.operand(base.into(), b"fixtures".to_vec());
-    let mut writer = Writer {
-        o: &o,
-        previous: &tar::edit::Times::default(),
-        format: Format::Gnu,
-        out: Output {
-            inner: Vec::new(),
-            pos: 0,
-            failed: false,
-        },
-        failure: None,
-        unread: false,
-        dirs: Vec::new(),
-        listed: false,
-        dest: None,
-        inodes: BTreeMap::new(),
-        numbered: 0,
-        links: BTreeMap::new(),
-        walk: ignore::Walk::default(),
-        pending: BTreeMap::new(),
-        waited: 0,
-        head: Vec::new(),
-    };
-    let mut stack = Vec::new();
-    writer.member(&root, root.name(), Some(dev ^ 1), &mut stack, None)?;
-    let header = writer.out.inner;
+    let previous = Default::default();
+    let mut writer = written(&o, &previous);
+    let spot = Spot::Whole(root.base.join(path(root.name())));
+    writer.member(&root, root.name(), spot, Some(dev ^ 1), None)?;
+    let header = &writer.out.inner;
     assert_eq!(header.len(), 512);
     assert!(header.starts_with(b"fixtures/\0"));
     assert_eq!(header[156], b'5');
-    assert!(stack.is_empty());
+    assert!(writer.stack.is_empty());
     Ok(())
 }

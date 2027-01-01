@@ -6,9 +6,6 @@ Measure space under files and directories.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 44 of its [45 test cases](../../userland/du/suite).
 
-> [!NOTE]
-> **Limits:** On macOS and FreeBSD, a file whose path is longer than the system takes in one call, which is 1,024 bytes, is reported as an error with status 1, and the totals leave it out. Elsewhere a path can have any length.
-
 ## Examples
 
 Show the size of each directory here, and of all together.
@@ -23,7 +20,7 @@ du -h -d 1 .
 du [OPTION]... [FILE]...
 ```
 
-Walk the named trees or the current directory. Charge allocated space once per hard-linked file unless `-l` requests a count for every name. The names of a directory come in the order the file system gives them.
+Walk the named trees or the current directory. Charge allocated space once per hard-linked file unless `-l` requests a count for every name. The names of a directory come in the order the file system gives them. A path can have any length, and folders can be inside each other at any depth.
 
 ## Options
 

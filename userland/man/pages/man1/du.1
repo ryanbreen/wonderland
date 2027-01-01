@@ -7,6 +7,7 @@ du \- measure space under files and directories
 Walk the named trees or the current directory. Charge allocated space once
 per hard-linked file unless -l requests a count for every name.
 The names of a directory come in the order the file system gives them.
+A path can have any length, and folders can be inside each other at any depth.
 .SH OPTIONS
 .TP
 .B \-a, \-s, \-d N, \-\-max\-depth=N, \-c
@@ -54,10 +55,6 @@ digits.
 .BR locale (1)
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
-.SH LIMITS
-On macOS and FreeBSD, a file whose path is longer than the system takes in one call, which is 1,024
-bytes, is reported as an error with status 1, and the totals leave it out. Elsewhere a path can have
-any length.
 .SH EXAMPLE
 Show the size of each directory here, and of all together.
 .EX

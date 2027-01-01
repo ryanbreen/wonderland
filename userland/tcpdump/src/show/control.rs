@@ -351,8 +351,9 @@ impl Show {
             4 => size == 20,
             6 => size == 32,
             7 => size == if version == 0 { 12 } else { 24 },
-            9 => version == 0 || size >= 32,
-            _ => size >= if kind == 10 { 16 } else { 8 },
+            9 if version == 1 => size >= 32,
+            10 => size >= 16,
+            _ => size >= 8,
         };
         if !right || size > p.len {
             self.invalid()?;

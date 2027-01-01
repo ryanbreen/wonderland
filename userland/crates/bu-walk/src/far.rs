@@ -15,11 +15,15 @@ use std::{
 const PART: usize = 1023;
 
 /// The rest of a path, and the folder from which it leads to the file.
-struct Far<'a> {
-    folder: File,
-    rest: &'a Path,
+pub(crate) struct Far<'a> {
+    pub folder: File,
+    pub rest: &'a Path,
 }
 impl<'a> Far<'a> {
+    /// None if one call takes the path, or if it leads nowhere.
+    pub fn of(path: &'a Path) -> Option<Self> {
+        (path.as_os_str().len() > PART).then(|| Self::new(path))?.ok()
+    }
     fn new(path: &'a Path) -> io::Result<Self> {
         let too_long = || io::Error::from(io::ErrorKind::InvalidFilename);
         let mut rest = path.as_os_str().as_bytes();
@@ -70,9 +74,6 @@ fn status(entry: Entry<'_>, follow: bool) -> io::Result<Metadata> {
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 fn status(_: Entry<'_>, _: bool) -> io::Result<Metadata> {
     Err(io::ErrorKind::InvalidFilename.into())
-}
-pub fn remove(path: &Path, directory: bool) -> io::Result<()> {
-    at(path, |entry| entry.remove(directory))
 }
 pub fn read_link(path: &Path) -> io::Result<PathBuf> {
     // No link is longer than what the system takes.

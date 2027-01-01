@@ -9,7 +9,7 @@ Compared with **GNU tar 1.35**, the version in Debian 13, in 415 of its [432 tes
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Limits:** A name has at most 65,536 bytes, and with `--listed-incremental` at most 4,096. On macOS and FreeBSD, a file to archive whose path is longer than the system takes in one call, which is 1,024 bytes, is reported as an error with status 2, and the archive leaves it out.
+> **Limits:** A name has at most 65,536 bytes, and with `--listed-incremental` at most 4,096. A file to archive whose name is longer, as in folders that are very deep in each other, is reported as an error with status 2. The archive leaves it out, and has the others.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Operations](#operations) · [Creation metadata](#creation-metadata) · [Blocking](#blocking) · [Volumes](#volumes) · [Progress and output](#progress-and-output) · [Selection](#selection) · [Incremental backups](#incremental-backups) · [Compression](#compression) · [Reading members](#reading-members) · [Backups](#backups) · [Extraction](#extraction) · [Extended attributes](#extended-attributes) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -198,7 +198,7 @@ A file that is named twice is stored once, and the second time as a hard link to
   Separate settings with commas. Use `delete=PATTERN` to omit matching keys, `KEY=VALUE` for global records, and KEY:=VALUE for per-file overrides. Use exthdr.name and exthdr.mtime to control the extended header name and timestamp. Use globexthdr.name and globexthdr.mtime for global headers. Global records go at the start of an archive, so `-A`, `-r`, and `-u` refuse them, as in GNU tar. Name templates accept %d for the directory, %f for the leaf, %p for the process ID, %n for the global header number, and %% for a percent sign. Enclose a date or reference path in braces to use its timestamp as a value.
 
 - **`--remove-files`**\
-  Remove archived sources after output succeeds, even when another file was missing or could not be read. A failed filter or snapshot commit keeps the sources. Remove children before their directories. A file that cannot be removed, that changed after it was read, or a directory that still has contents is reported, and stays. The others go, and the exit status is 2. A new mode, owner, or hard link counts as a change, because the archive does not have it. GNU tar also removes a file that changed after it was read.
+  Remove archived sources after output succeeds, even when another file was missing or could not be read. A failed filter or snapshot commit keeps the sources. Remove children before their directories. A file that cannot be removed, that changed after it was read, or a directory that still has contents is reported, and stays. The others go, and the exit status is 2. A new mode, owner, or hard link counts as a change, because the archive does not have it. Below a directory that is named as an operand, no symbolic link is followed: a file goes only out of the directory that it was read from, also when another one has taken its name meanwhile. GNU tar also removes a file that changed after it was read.
 
 - **`--atime-preserve[=METHOD]`**\
   Use replace (the default when supplied without a method) to restore access times after reading. Use system to request reads without access time updates. This can require ownership or extra privileges.
