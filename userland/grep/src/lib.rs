@@ -465,6 +465,15 @@ fn scan_nearby(
     Ok(count)
 }
 
+/// Copy a block of a binary file. A NUL ends a line there, so it becomes an LF.
+fn ends_for_nulls(block: &[u8], copy: &mut Vec<u8>) {
+    copy.clear();
+    copy.extend_from_slice(block);
+    for byte in copy {
+        *byte = if *byte == 0 { b'\n' } else { *byte };
+    }
+}
+
 impl<W: Write> Run<'_, W> {
     fn error(&mut self, path: &OsStr, e: io::Error) {
         self.failed = true;
@@ -680,7 +689,7 @@ impl<W: Write> Run<'_, W> {
             .filter(|_| lines.is_none() && o.delim == b'\n' && !o.invert);
         let mut near = 0;
         // In a binary file, where the first match is all that counts, a copy of the block shows
-        // which lines cannot have it. A NUL ends a line there.
+        // which lines cannot have it.
         let ends_at_first = o.quiet || o.list.is_some() || !o.count;
         let skip_binary =
             (self.search.lines()).filter(|_| ends_at_first && o.delim == b'\n' && !o.invert);
@@ -722,12 +731,16 @@ impl<W: Write> Run<'_, W> {
                     }
                 }
                 // Leave a partial record for the original assembler.
-                if fresh && len == 0 && !binary {
+                if fresh && len == 0 && (!binary || o.count) {
                     fresh = false;
                     if let Some(re) = lines {
-                        let block = &buf[..buf.len() - partial];
+                        let mut block = &buf[..buf.len() - partial];
+                        if binary {
+                            ends_for_nulls(block, &mut copy);
+                            block = &copy;
+                        }
                         if !block.is_empty() {
-                            let check = detect && !ascii && o.charset == Charset::Utf8;
+                            let check = detect && !binary && !ascii && o.charset == Charset::Utf8;
                             let (number, printer) = (&mut number, &mut printer);
                             let hits = if !ordinary || printer.first {
                                 scan_lines(re, block, check, number, printer)?
@@ -770,12 +783,8 @@ impl<W: Write> Run<'_, W> {
                     }
                 }
                 if let Some(re) = skip_binary.filter(|_| binary && len == 0 && near == 0) {
-                    copy.clear();
-                    copy.extend_from_slice(&buf[..buf.len().saturating_sub(partial)]);
+                    ends_for_nulls(&buf[..buf.len().saturating_sub(partial)], &mut copy);
                     if !copy.is_empty() {
-                        for byte in &mut copy {
-                            *byte = if *byte == 0 { b'\n' } else { *byte };
-                        }
                         let line = re.line(&copy, 0)?;
                         let (start, end) =
                             line.map_or((copy.len(), copy.len()), |r| (r.start, r.end + 1));
