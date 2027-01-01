@@ -300,7 +300,7 @@ Rules of the iptables command belong to it. An extension in them, such as `"-m r
 
 "monitor" writes changes as text or, with "json" or `-j`, as JSON. It refuses "xml".
 
-Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type route, objects with a name, sets that rules fill, sets with counters, maps to anything but a verdict, intervals in joined fields, shifts, queue, notrack, fib, and changes to a packet or its marks.
+Which matches and statements work depends on the kernel, and what it refuses is told with its reason. Breenix filters and translates addresses in the families ip, ip6, and inet, in every hook but ingress and egress. It refuses the other families, chains of type route, objects with a name, sets that rules fill, sets with counters, maps to anything but a verdict, intervals in joined fields, and translations of whole networks. Of matches, it refuses shifts, fib, socket, osf, numgen, jhash, quota, rt, all of ct but the state, the status, and the direction, IPv6 extension headers, IPv4 and TCP options, Ethernet headers, and of meta the mark, the owner, the cgroup, the priority, the time, and random. Of statements, it refuses queue, notrack, last, log group, dup, tproxy, synproxy, and changes to a packet or its marks.
 
 A field that is set from a field of another kind gets its number: "ip id set meta mark" is no mistake, though the two are different things. A number that is longer than the field is a mistake. The kernel refuses a shift of a field of three bytes, such as "ip6 flowlabel \<\< 4".
 

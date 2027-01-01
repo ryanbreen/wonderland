@@ -48,7 +48,7 @@ Discard the sectors of DEVICE, every one of them unless `-o` or `-l` narrows the
 
 ## Where it works
 
-Linux serves the three requests. Breenix serves BLKDISCARD, which needs the device open for writing and a sector-aligned range; it does not yet serve `-s` or `-z`, so those report what the kernel answers. macOS and FreeBSD have none of them.
+Linux serves the three requests. Breenix has BLKDISCARD, but none of its drivers can discard yet, so blkdiscard ends with status 2 there; it does not yet serve `-s` or `-z`, so those report what the kernel answers. macOS and FreeBSD have none of them.
 
 ## Related
 

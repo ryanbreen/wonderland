@@ -318,7 +318,7 @@ A device that is built on several others has a place below each, with another PK
   Removable device
 
 - **`RO`**\
-  Read-only device. When sysfs does not say, as on Breenix, the device itself is asked, which takes the right to read it, and without that right it counts as writable.
+  Read-only device. When sysfs does not say, the device itself is asked, which takes the right to read it, and without that right it counts as writable.
 
 - **`ROTA`**\
   Rotational device
@@ -401,7 +401,7 @@ Some things differ from the reference on purpose. Here `-E` shows the first devi
 
 ## Where it works
 
-Breenix has no `/sys/block`, so there a partition is not shown below its disk, and the columns that come from sysfs are empty.
+The sysfs of Breenix has no files for some columns, among them ROTA, SCHED, TRAN, SERIAL, and DISC-MAX, which are empty there.
 
 lsblk reads proc(5) and sysfs(5), which macOS does not have. It is not supported there, except with `--sysroot`: it says so and exits with status 1.
 

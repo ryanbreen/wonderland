@@ -32,6 +32,6 @@ Tell the kernel to refresh partition tables. Image files are read only. It reads
 
 ## Where it works
 
-Linux and Breenix refresh a table. Breenix does not say which entries are partitions, so name the disk there. The kernel of Breenix reads only DOS tables and GPTs itself. On macOS and FreeBSD only the table of an image file is read and summarized. A disk device, and a run without operands, are refused.
+Linux and Breenix refresh a table. The kernel of Breenix reads only DOS tables and GPTs itself. On macOS and FreeBSD only the table of an image file is read and summarized. A disk device, and a run without operands, are refused.
 
 [Manual page](../../userland/man/pages/man1/partprobe.1) · [All commands](README.md)

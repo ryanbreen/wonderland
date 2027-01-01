@@ -3,7 +3,7 @@
 use super::*;
 use std::{
     collections::BTreeMap,
-    fs::{self, File, Metadata, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{BufReader, Seek, SeekFrom},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
 };
@@ -15,10 +15,10 @@ impl Times {
         self.0.contains_key(name)
     }
 
-    pub(crate) fn older(&self, name: &[u8], file: &Metadata) -> bool {
+    pub(crate) fn older(&self, name: &[u8], file: &bu_sys::Status) -> bool {
         self.0
             .get(name)
-            .is_none_or(|&t| t < (file.mtime(), file.mtime_nsec()))
+            .is_none_or(|&t| t < (file.st_mtime, file.st_mtime_nsec))
     }
 
     fn record(&mut self, e: Entry, budget: &mut usize) -> Result<()> {

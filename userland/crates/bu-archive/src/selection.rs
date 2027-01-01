@@ -70,11 +70,11 @@ impl Operand {
             .any(|p| p.matches(name, true))
     }
 
-    pub(super) fn marker<'a>(&self, s: &'a Selection, dir: &Path) -> Option<&'a Tag> {
-        s.tags[..self.tags]
-            .iter()
-            .rev()
-            .find(|tag| tag.present(dir))
+    /// The tag that a folder has. OPEN is asked for the folder only if there are tags.
+    pub(super) fn marker<'a>(&self, s: &'a Selection, open: impl FnOnce() -> Result<fs::File>) -> Option<&'a Tag> {
+        let tags = &s.tags[..self.tags];
+        let dir = (!tags.is_empty()).then(open)?.ok()?;
+        tags.iter().rev().find(|tag| tag.present(&dir))
     }
 }
 
@@ -100,10 +100,10 @@ impl Pattern {
             // Stars span slashes. Match the optional leading directories and
             // descendants directly to avoid nested scans of path components.
             let matches = |p: &[u8]| {
-                bu_walk::matches_bytes(p, name, flags.fold)
+                bu_walk::matches_in_locale(p, name, flags.fold, bu_nls::own_places)
                     || (!anchored
                         && !p.starts_with(b"*")
-                        && bu_walk::matches_bytes(&[b"*/", p].concat(), name, flags.fold))
+                        && bu_walk::matches_in_locale(&[b"*/", p].concat(), name, flags.fold, bu_nls::own_places))
             };
             if matches(text) {
                 return true;
@@ -160,7 +160,7 @@ pub(super) fn match_components(text: &[u8], name: &[u8], fold: bool, exact: bool
     for p in text.split(|&b| b == b'/') {
         if !components
             .next()
-            .is_some_and(|c| bu_walk::matches_bytes(p, c, fold))
+            .is_some_and(|c| bu_walk::matches_in_locale(p, c, fold, bu_nls::own_places))
         {
             return false;
         }
@@ -241,9 +241,9 @@ impl Tag {
         )
     }
 
-    fn present(&self, dir: &Path) -> bool {
-        let file = dir.join(path(self.name()));
-        let Ok(meta) = fs::symlink_metadata(&file) else {
+    fn present(&self, dir: &fs::File) -> bool {
+        let file = bu_sys::Entry { parent: Some(dir), name: path(self.name()) };
+        let Ok(meta) = file.status() else {
             return false;
         };
         if self.name.is_some() {
@@ -253,7 +253,8 @@ impl Tag {
         const SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55";
         let mut prefix = [0; SIGNATURE.len()];
         meta.is_file()
-            && fs::File::open(file)
+            && file
+                .open_read_nofollow()
                 .and_then(|mut f| f.read_exact(&mut prefix))
                 .is_ok()
             && prefix == SIGNATURE
@@ -439,17 +440,17 @@ impl Selection {
         Ok(())
     }
 
-    pub fn changed(&self, m: &fs::Metadata) -> bool {
+    pub fn changed(&self, m: &bu_sys::Status) -> bool {
         self.since.is_none_or(|limit| {
-            (m.mtime(), m.mtime_nsec()) >= limit
-                || (!self.mtime_only && (m.ctime(), m.ctime_nsec()) >= limit)
+            (m.st_mtime, m.st_mtime_nsec) >= limit
+                || (!self.mtime_only && (m.st_ctime, m.st_ctime_nsec) >= limit)
         })
     }
 
     pub fn excluded_for_compare_or_delete(&self, name: &[u8]) -> bool {
         self.exclude
             .iter()
-            .any(|p| bu_walk::matches_path_suffix(&p.text, name, || None))
+            .any(|p| bu_walk::matches_path_suffix(&p.text, name, bu_nls::own_places))
     }
 }
 

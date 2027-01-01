@@ -7,6 +7,7 @@
 //! The layout is described in `localedef/src/collate.rs`, which writes it, and
 //! that of our own order for systems without such files in `own.rs`.
 use crate::own::Own;
+use bu_nls::elements::{self, RULES, TABLE};
 use bu_nls::format::File;
 use bu_nls::{Order, Reader, Variables};
 use std::cmp::Ordering;
@@ -71,28 +72,6 @@ pub struct Weights {
 
 /// The levels of our own order that weights decide.
 const OWN_LEVELS: usize = 4;
-
-/// The parts of the file.
-const RULES: usize = 1;
-const TABLE: usize = 2;
-const WEIGHTS: usize = 3;
-const LISTS: usize = 4;
-const INDIRECT: usize = 5;
-
-/// The weight at a level where those of each one follow their length.
-#[inline]
-pub(crate) fn counted(mut rest: &[u8], level: usize) -> &[u8] {
-    for _ in 0..level {
-        let Some((&len, after)) = rest.split_first() else {
-            return &[];
-        };
-        rest = after.get(usize::from(len)..).unwrap_or(&[]);
-    }
-    let Some((&len, after)) = rest.split_first() else {
-        return &[];
-    };
-    after.get(..usize::from(len)).unwrap_or(&[])
-}
 
 impl Weights {
     fn new(source: Source) -> Option<Self> {
@@ -188,10 +167,7 @@ impl Weights {
     #[inline]
     fn weight(&self, element: u32, level: usize) -> &[u8] {
         match &self.source {
-            Source::Compiled(file) => {
-                let rest = file.from(WEIGHTS).get((element & 0xff_ffff) as usize..);
-                counted(rest.unwrap_or(&[]), level)
-            }
+            Source::Compiled(file) => elements::weight(file, element, level),
             Source::Own(own) => own.weight(element, level),
         }
     }
@@ -218,57 +194,9 @@ impl Weights {
         }
         match &self.source {
             Source::Compiled(file) => {
-                Self::listed(file, slot.wrapping_neg() as usize, rest).unwrap_or(0)
+                elements::listed(file, slot.wrapping_neg() as usize, rest).unwrap_or(0)
             }
             Source::Own(own) => own.element(first, rest),
-        }
-    }
-
-    /// Look through a list of sequences, the longest first.
-    fn listed(
-        file: &File,
-        at: usize,
-        rest: &mut (impl Iterator<Item = u8> + Clone),
-    ) -> Option<u32> {
-        let mut entry = file.from(LISTS).get(at..)?;
-        // No longer sequence is in any locale.
-        let mut ahead = [0; 32];
-        let mut length = 0;
-        let mut text = rest.clone();
-        loop {
-            let index = file.order(*entry.first_chunk()?);
-            let len = usize::from(*entry.get(4)?);
-            let keys = entry.get(5..)?;
-            while length < len.min(ahead.len()) {
-                let Some(b) = text.next() else { break };
-                ahead[length] = b;
-                length += 1;
-            }
-            let own = ahead[..length].get(..len);
-            let (found, size) = if index >> 31 == 0 {
-                ((own == Some(keys.get(..len)?)).then_some(0), len)
-            } else {
-                // The keys from this one to that one, which only their last
-                // bytes tell apart.
-                let (from, to) = (keys.get(..len)?, keys.get(len..2 * len)?);
-                let place = own.and_then(|own| {
-                    let ((last, start), (low, same)) = (own.split_last()?, from.split_last()?);
-                    let is_in = start == same && (low..=to.last()?).contains(&last);
-                    is_in.then(|| usize::from(last - low))
-                });
-                (place, 2 * len)
-            };
-            if let Some(place) = found {
-                if len != 0 {
-                    rest.nth(len - 1);
-                }
-                if index >> 31 == 0 {
-                    return Some(index);
-                }
-                let place = index.wrapping_neg() as usize + place;
-                return file.word_at(INDIRECT, place);
-            }
-            entry = entry.get((5 + size).next_multiple_of(4)..)?;
         }
     }
 
@@ -918,7 +846,7 @@ mod tests {
         let part = |n: usize| word(8 + 4 * n) as usize;
         for len in [1, 2, 3, 32, 255] {
             let mut data = whole.clone();
-            let list = part(6) - part(super::LISTS) + data.len() - part(18);
+            let list = part(6) - part(bu_nls::elements::LISTS) + data.len() - part(18);
             let list = list as u32;
             data.extend([0, 0, 0, 0, len]);
             for b in 1..256 {

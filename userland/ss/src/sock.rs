@@ -308,6 +308,12 @@ fn others(net: &mut Net, wanted: &Wanted, kind: Kind) -> Result<Vec<Socket>> {
     Ok(list)
 }
 
+/// Whether an error says that the kernel has no sockets of a kind: ENOENT, or for
+/// MPTCP, whose number is an attribute of the request, EOPNOTSUPP from a kernel that
+/// takes no attributes.
+fn without(kind: Kind, errno: i32) -> bool {
+    errno == 2 || errno == 95 && kind == Kind::Mptcp
+}
 /// The sockets of one protocol and IP version, or None when this kernel has no
 /// sock_diag(7) for it: inet_diag_req_v2.
 fn inet(net: &mut Net, wanted: &Wanted, kind: Kind, family: u8) -> Result<Option<Vec<Socket>>> {
@@ -330,7 +336,7 @@ fn inet(net: &mut Net, wanted: &Wanted, kind: Kind, family: u8) -> Result<Option
         request
     };
     let answer = net.ask(Netlink::SockDiag, request(false))?;
-    if answer.error.as_ref().is_some_and(|e| e.errno == 2) {
+    if answer.error.as_ref().is_some_and(|e| without(kind, e.errno)) {
         return Ok(None);
     }
     let mut list = vec![];
@@ -882,6 +888,12 @@ mod tests {
         };
         assert_eq!(ip, std::net::Ipv6Addr::LOCALHOST);
         assert!(end(b"0100007F").is_err() && end(b"01:1").is_err());
+    }
+
+    #[test]
+    fn only_a_request_for_mptcp_is_one_that_a_kernel_may_not_take() {
+        assert!(without(Kind::Mptcp, 2) && without(Kind::Tcp, 2));
+        assert!(without(Kind::Mptcp, 95) && !without(Kind::Tcp, 95));
     }
 
     #[test]

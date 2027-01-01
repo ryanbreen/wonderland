@@ -257,22 +257,31 @@ impl Table {
         self.entries.clear();
     }
     /// Make VALUES all that there is, numbered from 1 on.
-    pub(super) fn fill(&mut self, mut values: impl ExactSizeIterator<Item = Value>) {
+    pub(super) fn fill(&mut self, values: impl Iterator<Item = Value>) {
+        self.start_fill();
+        let mut n = 0;
+        for value in values {
+            *self.place_to_fill(n) = value;
+            n += 1;
+        }
+        self.end_fill(n);
+    }
+    /// The same in steps: this first, then each place from 0 on, and then their number.
+    pub(super) fn start_fill(&mut self) {
         self.clear_apart();
         self.first = 1;
-        self.filled = values.len();
-        // A split of each record puts short texts in the place of others.
-        self.row.truncate(values.len());
-        for slot in &mut self.row {
-            let old = std::mem::replace(slot, values.next());
-            if !matches!(old, None | Some(Value::Short { .. })) {
-                drop(old);
-            } else {
-                // It has nothing to free, which the compiler does not see.
-                std::mem::forget(old);
-            }
+    }
+    /// It can still hold what was there.
+    #[inline(always)]
+    pub(super) fn place_to_fill(&mut self, n: usize) -> &mut Value {
+        if n >= self.row.len() {
+            self.row.push_back(None);
         }
-        self.row.extend(values.map(Some));
+        self.row[n].get_or_insert(Value::Unset)
+    }
+    pub(super) fn end_fill(&mut self, n: usize) {
+        self.row.truncate(n);
+        self.filled = n;
     }
     /// The slot of KEY, or the free slot where it belongs.
     #[inline]

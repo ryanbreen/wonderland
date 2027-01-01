@@ -15,6 +15,7 @@ mod selection;
 mod standard;
 mod tar;
 mod unpack;
+mod way;
 pub mod zip;
 
 use args::Options;
@@ -26,6 +27,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use bu_sys::accounts::Table;
+use bu_walk::far;
 // cpio(5) kinds and the native stat(2) bits agree on the supported targets.
 use bu_sys::{
     S_IFBLK as BLOCK, S_IFCHR as CHAR, S_IFDIR as DIR, S_IFIFO as FIFO, S_IFLNK as SYM,
@@ -33,6 +35,8 @@ use bu_sys::{
 };
 // Local limits, independent of untrusted sizes. Payloads stream separately.
 const PATH_LIMIT: usize = 4096;
+/// A name in a tar archive, which can be longer than what one call takes (`far`).
+const NAME_LIMIT: usize = 1 << 16;
 const EXT_LIMIT: usize = 1024 * 1024;
 const MAX_SPANS: usize = 65536;
 
@@ -121,8 +125,8 @@ impl Entry {
     }
     fn validate(&self) -> Result<()> {
         if self.name.is_empty()
-            || self.name.len() > PATH_LIMIT
-            || self.link.len() > PATH_LIMIT
+            || self.name.len() > NAME_LIMIT
+            || self.link.len() > NAME_LIMIT
             || self.name.contains(&0)
             || self.link.contains(&0)
             || self.size > i64::MAX as u64

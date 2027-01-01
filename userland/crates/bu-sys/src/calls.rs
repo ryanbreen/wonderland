@@ -54,6 +54,8 @@ pub(crate) mod number {
     pub const PROCESS_VM_WRITEV: usize = 311;
     pub const KCMP: usize = 312;
     pub const SECCOMP: usize = 317;
+    #[cfg(target_os = "breenix")]
+    pub const SYNCFS: usize = 306;
     pub const GETRANDOM: usize = 318;
     pub const EXECVEAT: usize = 322;
     pub const EPOLL_PWAIT: usize = 281;
@@ -125,6 +127,8 @@ pub(crate) mod number {
     pub const PROCESS_VM_WRITEV: usize = 271;
     pub const KCMP: usize = 272;
     pub const SECCOMP: usize = 277;
+    #[cfg(target_os = "breenix")]
+    pub const SYNCFS: usize = 267;
     pub const GETRANDOM: usize = 278;
     pub const EXECVEAT: usize = 281;
     pub const COPY_FILE_RANGE: usize = 285;

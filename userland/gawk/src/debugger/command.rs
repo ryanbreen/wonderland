@@ -273,11 +273,9 @@ enum Token {
 /// Where the number at the start of S ends, and its value.
 fn number(s: &str) -> (usize, f64) {
     let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
-    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        let end = hex.bytes().take_while(u8::is_ascii_hexdigit).count();
-        if end > 0 {
-            let value = |n: f64, c: char| n * 16. + f64::from(c.to_digit(16).unwrap_or(0));
-            return (end + 2, hex[..end].chars().fold(0., value));
+    if s.starts_with("0x") || s.starts_with("0X") {
+        if let Some((value, end)) = crate::value::strtod_only(s.as_bytes(), b'.') {
+            return (end, value);
         }
     }
     let mut end = digits(s);

@@ -204,15 +204,26 @@ wrong ones in packets that this host sends.
 .TP
 .BI \-T " type"
 Take the data of the packets for
+.BR aodv ,
+.B carp
+(where the packets have the number of VRRP),
+.B cnfp
+(NetFlow),
 .BR domain ,
+.BR pgm ,
+.BR ptp ,
 .BR radius ,
 .B resp
 (Redis),
+.BR rtcp ,
+.BR rtp ,
 .BR snmp ,
+.BR someip ,
 .BR tftp ,
 or
 .BR vxlan ,
-whatever their ports.
+whatever their ports. Nothing in a packet says that it is one of CARP, NetFlow,
+RTCP, or RTP, so these show only with this option.
 .TP
 .BI \-E " keys"
 Decrypt packets of IPsec's ESP, and show what is in them.
@@ -322,15 +333,22 @@ The calls of AFS's services, and the names of services of DECnet and AppleTalk,
 are those that a comparison with the original found, because no document that we
 know lists them all. A number without a name shows as a number.
 .IP \(bu 2
-\-T has none of the other types, such as rtp.
+\-T has none of the types lmp, pgm_zmtp1, quic, rpc, vat, wb, and zmtp1. NetFlow
+is decoded in its versions 1, 5, and 6, and RTP without what its packets carry.
+.IP \(bu 2
+Of protocols that few networks have, AHCP, AoE, Auto\-RP, BEEP, CFM, EGP, HNCP,
+IGRP, LMP, LSP ping, LWAPP, MPCP, OLSR, TIPC, VQP, ZEP, and Zephyr show as the
+TCP, the UDP, or the bytes that they are.
 .IP \(bu 2
 \-E has neither Blowfish, CAST\-128, nor RC3.
 .IP \(bu 2
 \-H (draft headers of wireless meshes) and \-u (NFS handles) are refused.
 .IP \(bu 2
 Packets show for the link types EN10MB, NULL, LOOP, RAW, IPV4, IPV6, PPP,
-PPP_ETHER, LINUX_SLL, LINUX_SLL2, LTALK, IEEE802_11, and IEEE802_11_RADIO. For the
-others there is \-w, and \-r with \-w.
+PPP_ETHER, PPP_SERIAL, C_HDLC, LINUX_SLL, LINUX_SLL2, LTALK, IEEE802_11,
+IEEE802_11_RADIO, PRISM_HEADER, PPI, PFLOG, NFLOG, USB_LINUX, and
+USB_LINUX_MMAPPED. For the others, such as those of Bluetooth, there is \-w, and
+\-r with \-w.
 .IP \(bu 2
 \-I is refused, because no interface is put into monitor mode. An interface
 that is in it already works on Linux.

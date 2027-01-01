@@ -1,11 +1,11 @@
 //! GNU tar 1.35, Performing Backups and Restoring Files, and appendix E,
 //! Format of the Incremental Snapshot Files. Read formats 0–2, write 2.
 use super::*;
+use bu_sys::Status;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
-    fs::{self, File, Metadata, OpenOptions},
-    os::unix::fs::MetadataExt,
+    fs::{self, File, OpenOptions},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -151,9 +151,9 @@ impl Snapshot {
         Ok(old)
     }
 
-    fn changed(&self, m: &Metadata) -> bool {
+    fn changed(&self, m: &Status) -> bool {
         self.cutoff
-            .is_none_or(|t| (m.mtime(), m.mtime_nsec()) >= t || (m.ctime(), m.ctime_nsec()) >= t)
+            .is_none_or(|t| (m.st_mtime, m.st_mtime_nsec) >= t || (m.st_ctime, m.st_ctime_nsec) >= t)
     }
 }
 
@@ -165,8 +165,8 @@ pub(crate) struct Backup {
     pub(crate) unread: bool,
 }
 
-fn identity(m: &Metadata) -> Identity {
-    (m.dev(), m.ino())
+fn identity(m: &Status) -> Identity {
+    (m.st_dev, m.st_ino)
 }
 
 fn unopened(snapshot: &Path, err: &io::Error) -> Result<io::Error> {
@@ -196,9 +196,9 @@ impl Backup {
                     if !m.is_file() {
                         return Err(bad("expected a regular snapshot file"));
                     }
-                    file = Some(identity(&m));
+                    file = Some(identity(&Status::from(&m)));
                     if o.archive != b"-"
-                        && fs::metadata(archive).is_ok_and(|m| Some(identity(&m)) == file)
+                        && fs::metadata(archive).is_ok_and(|m| Some(identity(&Status::from(&m))) == file)
                     {
                         return Err(bad("archive is the snapshot"));
                     }
@@ -289,6 +289,7 @@ impl Backup {
             .map(|(name, dir)| (key(dir.id), name))
             .collect();
         let mut inventories = vec![];
+        let mut way = o.way();
         let mut budget = unpack::METADATA_LIMIT;
         for root in &o.files {
             let name = root.name();
@@ -301,7 +302,8 @@ impl Backup {
                 }
                 continue;
             }
-            let m = match o.source_metadata(&root.base.join(path(name))) {
+            // As in the original, a link with a slash behind it is the link.
+            let m = match o.source_metadata(&root.base.join(path(selection::trim_dir(name)))) {
                 Ok(m) => m,
                 Err(e) => {
                     writer.reject_source(name, "stat", e)?;
@@ -319,24 +321,35 @@ impl Backup {
             }
             let name = selection::trim_dir(name).to_vec();
             let mut walk = ignore::Walk::default();
-            let mut dirs = vec![(name.clone(), name, m, false)];
-            while let Some((name, prior, m, boundary)) = dirs.pop() {
-                let p = root.base.join(path(&name));
+            let mut dirs = vec![(name.clone(), name, None, false)];
+            while let Some((name, prior, above, boundary)) = dirs.pop() {
                 if boundary || !root.recursive() {
                     headers.push((root, name, None));
                     continue;
                 }
-                let id = identity(&m);
                 walk.parent(&name);
-                walk.enter(o, root, &p, &name, id)?;
-                let tag = root.marker(&o.selection, &p);
-                let entries = match fs::read_dir(&p) {
-                    Ok(entries) => entries,
+                #[cfg(test)]
+                way::looked(&name);
+                let spot = way.reach(root, &name);
+                let open = |at: bu_sys::Entry| at.open_read(way.follow, true);
+                let folder = spot.and_then(|spot| {
+                    let folder = way.at(&spot, open)?;
+                    Ok((Status::from(&folder.metadata()?), folder))
+                });
+                let (m, folder) = match folder {
+                    Ok(folder) => folder,
                     Err(e) => {
                         writer.reject_source(&name, "open", e)?;
                         continue;
                     }
                 };
+                if o.selection.one_fs && above.is_some_and(|dev| dev != m.st_dev) {
+                    headers.push((root, name, None));
+                    continue;
+                }
+                let id = identity(&m);
+                walk.enter(o, root, &folder, &name, id)?;
+                let tag = root.marker(&o.selection, || folder.try_clone());
                 let old = self
                     .previous
                     .dirs
@@ -370,21 +383,25 @@ impl Backup {
                 let mut children = BTreeSet::new();
                 let mut scratch = unpack::METADATA_LIMIT;
                 let mut complete = true;
-                for item in entries {
-                    let item = match item {
-                        Ok(item) => item,
-                        Err(e) => {
-                            writer.reject_source(&name, "read", e)?;
-                            complete = false;
-                            continue;
-                        }
-                    };
-                    let leaf = item.file_name().as_bytes().to_vec();
+                let mut full = false;
+                let read = bu_sys::visit_names(&folder, |leaf, _, _| {
+                    if leaf == "." || leaf == ".." {
+                        return Ok(true);
+                    }
                     // Only the sorted names live for this directory's scan.
-                    scratch = scratch
-                        .checked_sub(96 + leaf.len())
-                        .ok_or_else(|| bad("incremental metadata limit exceeded"))?;
-                    children.insert(leaf);
+                    match scratch.checked_sub(96 + leaf.len()) {
+                        Some(left) => scratch = left,
+                        None => full = true,
+                    }
+                    children.insert(leaf.as_bytes().to_vec());
+                    Ok(!full)
+                });
+                if full {
+                    return Err(bad("incremental metadata limit exceeded"));
+                }
+                if let Err(e) = read {
+                    writer.reject_source(&name, "read", e)?;
+                    complete = false;
                 }
                 let mut data = vec![];
                 let mut renames = vec![];
@@ -403,14 +420,15 @@ impl Backup {
                         record(&mut data, b'N', leaf);
                         continue;
                     }
-                    let child = match o.source_metadata(&p.join(path(leaf))) {
+                    let at = bu_sys::Entry { parent: Some(&folder), name: path(leaf) };
+                    let child = match o.look(at) {
                         Ok(child) => child,
                         Err(e) if e.kind() == io::ErrorKind::NotFound => {
                             let text = ": File removed before we read it";
                             writer.moved(&next, "file-removed", text)?;
                             // A link that leads nowhere is still there. What was saved for it
                             // stays, and the snapshot does not count it as saved.
-                            if fs::symlink_metadata(p.join(path(leaf))).is_ok() {
+                            if at.status().is_ok() {
                                 let start = data.len();
                                 record(&mut data, b'N', leaf);
                                 away.push(start..data.len());
@@ -426,8 +444,8 @@ impl Backup {
                     let skipped = tag
                         .is_some_and(|t| t.keep != selection::Keep::Marker || t.name() != leaf)
                         || [self.file, dest].contains(&Some(identity(&child)))
-                        || child.mode() & TYPE == SOCKET;
-                    let cross = o.selection.one_fs && child.dev() != m.dev();
+                        || child.st_mode & TYPE == SOCKET;
+                    let cross = o.selection.one_fs && child.st_dev != m.st_dev;
                     let code = if skipped {
                         b'N'
                     } else if child.is_dir() {
@@ -452,7 +470,7 @@ impl Backup {
                         budget = budget
                             .checked_sub(256 + next.len() + source.len())
                             .ok_or_else(|| bad("incremental metadata limit exceeded"))?;
-                        subdirs.push((next, source, child, cross));
+                        subdirs.push((next, source, Some(m.st_dev), cross));
                         b'D'
                     } else if !cross
                         && o.selection.changed(&child)
@@ -477,8 +495,8 @@ impl Backup {
                 write!(
                     self.output,
                     "0\0{}\0{}\0{}\0{}\0",
-                    m.mtime(),
-                    m.mtime_nsec(),
+                    m.st_mtime,
+                    m.st_mtime_nsec,
                     id.0,
                     id.1
                 )?;

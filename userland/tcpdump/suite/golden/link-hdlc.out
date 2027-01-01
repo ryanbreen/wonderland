@@ -1,0 +1,9 @@
+22:13:20.000000 unicast, ethertype IPv4 (0x0800), length 37: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:21.000001 bcast, ethertype IPv4 (0x0800), length 37: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:22.000002 unicast, ethertype IPv6 (0x86dd), length 52: ::1 > ::2: no next header
+22:13:23.000003 bcast, ethertype Reverse ARP (0x8035), length 22: SLARP (length: 18), keepalive: mineseen=0x00000005, yourseen=0x00000006, reliability=0xffff, link uptime=0d0h0m0s
+22:13:24.000004 unicast, ethertype Unknown (0x1234), length 12: 
+22:13:25.000005 unicast, ethertype MPLS unicast (0x8847), length 41: MPLS (label 16, tc 0, [S], ttl 64) 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:26.000006  [|chdlc]
+22:13:27.000007 0x01, ethertype IPv4 (0x0800), length 37: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:28.000008 unicast, ethertype Unknown (0x0021), length 37: 

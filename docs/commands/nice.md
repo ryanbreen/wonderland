@@ -6,9 +6,6 @@ Read niceness or adjust it for a new command.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 7 of its [10 test cases](../../userland/nice/suite).
 
-> [!NOTE]
-> **Limits:** Breenix records niceness but does not yet use it to divide CPU time.
-
 ## Examples
 
 Run a command with less claim to the processor. Here nice itself prints the value.
