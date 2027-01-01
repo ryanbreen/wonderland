@@ -6,8 +6,9 @@ use bu_sys::{
 };
 use std::io;
 
-/// Breenix has no sysfs topology, so read it on each CPU in turn. No thread can run on one
-/// that is off line, and sched_setaffinity(2) answers EINVAL for it, so it stays unplaced.
+/// What sysfs of an older Breenix does not say of the topology and the caches. Read it on
+/// each CPU in turn. No thread can run on one that is off line, and sched_setaffinity(2)
+/// answers EINVAL for it, so it stays unplaced.
 pub(super) fn probe(machine: &mut Machine) -> io::Result<()> {
     let mut original = [0; 8];
     cpu_affinity(&mut original)?;

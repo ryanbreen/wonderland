@@ -12,7 +12,7 @@ Only a process without elevated IDs may select an offline tree.
 Take stored password fields, and write them as they are. Any hash can be written, also one that login cannot check. See passwd(5). An empty field, which would let anyone in, is refused. passwd \-d makes one.
 .TP
 .B \-c, \-\-crypt\-method METHOD
-Use METHOD, which is YESCRYPT, SHA512, SHA256, MD5, or DES. The default is YESCRYPT on Linux, as on Debian, and SHA512 elsewhere. Only with \-P does ENCRYPT_METHOD in the /etc/login.defs of DIR choose the method, as in the original. If it names a method that chpasswd does not know, chpasswd says so and uses the default. YESCRYPT needs another program, /usr/libexec/yescrypt\-hash, as passwd(5) says. Without that, \-c YESCRYPT is an error, and the default is SHA512, with a warning. MD5 and DES are weak, and DES uses only the first eight bytes of a password. NONE of the original, and every name that it does not know, are an error, and the exit status is 2. NONE would store the password itself.
+Use METHOD, which is YESCRYPT, SHA512, SHA256, MD5, or DES. The default is YESCRYPT on Linux and Breenix, as on Debian, and SHA512 elsewhere. Only with \-P does ENCRYPT_METHOD in the /etc/login.defs of DIR choose the method, as in the original. If it names a method that chpasswd does not know, chpasswd says so and uses the default. YESCRYPT needs another program, /usr/libexec/yescrypt\-hash, as passwd(5) says. Without that, \-c YESCRYPT is an error, and the default is SHA512, with a warning. MD5 and DES are weak, and DES uses only the first eight bytes of a password. NONE of the original, and every name that it does not know, are an error, and the exit status is 2. NONE would store the password itself.
 .TP
 .B \-m, \-\-md5
 The same as \-c MD5.

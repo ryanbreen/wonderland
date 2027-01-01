@@ -123,7 +123,7 @@ impl Method {
     fn sha(id: u8, rounds: u32) -> Self {
         Self::Own(format!("${id}$rounds={rounds}$"), 16)
     }
-    /// The method of a new password when nobody asks for one: that of Debian on Linux.
+    /// The method of a new password when nobody asks for one: that of Debian on Linux and Breenix.
     pub(super) fn usual(tool: &str) -> Self {
         // FreeBSD has it in login.conf(5), as `passwd_format` of a login class. The one of
         // `default` counts for every account here. MD5 and DES are too weak for a new
@@ -140,7 +140,7 @@ impl Method {
     }
     /// yescrypt, or SHA512 with these rounds where the program for it is not there.
     fn yescrypt(tool: &str, cost: u32, rounds: u32) -> Self {
-        if cfg!(target_os = "linux") {
+        if cfg!(any(target_os = "linux", target_os = "breenix")) {
             if bu_crypt::has_yescrypt() {
                 return Self::Yescrypt(cost);
             }
@@ -200,7 +200,7 @@ impl Method {
             _ => b"SHA512",
         };
         let name = c.value("ENCRYPT_METHOD", old);
-        if name == b"YESCRYPT" && cfg!(target_os = "linux") {
+        if name == b"YESCRYPT" && cfg!(any(target_os = "linux", target_os = "breenix")) {
             return Ok(Self::yescrypt(tool, cost, rounds));
         }
         Ok(known(name).unwrap_or_else(|| {

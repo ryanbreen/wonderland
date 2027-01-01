@@ -43,7 +43,7 @@ edit the accounts that have other names, except a name that starts with a
 hyphen or a plus sign.
 .SH PASSWORDS
 The second field of /etc/shadow holds a password hash, and that of /etc/gshadow
-the hash of a group's password. On Linux, passwd, chpasswd, newusers, adduser, and su and login for
+the hash of a group's password. On Linux and Breenix, passwd, chpasswd, newusers, adduser, and su and login for
 an expired password write the method yescrypt ($y$), as on Debian. Where the program below is not
 there, they say so and write SHA512 ($6$), and on other systems they always do. gpasswd and
 chgpasswd use the method that ENCRYPT_METHOD in /etc/login.defs names, and so do

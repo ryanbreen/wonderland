@@ -57,7 +57,7 @@ The letters: a (append only), A (no access time updates), c (compressed), C (no 
 
 On macOS and FreeBSD only d, i, and a map to `st_flags` (chflags(2)); other letters are refused as unsupported, whether added, removed, or set with =, and there is no version or project number.
 
-Breenix keeps i, a, and d; chattr refuses the other letters there as unsupported before changing anything, whether added, removed, or set with =, and i and a need root. It does not yet serve version or project numbers, so `-v` and `-p` report what the kernel answers.
+Breenix keeps i, a, d, A, S, and, for a directory, D, and its kernel refuses the other letters as unsupported. i and a need root. Nobody can set a version number there, as on Linux with an ext4 that has checksums, and the only project number is 0.
 
 ## Related
 

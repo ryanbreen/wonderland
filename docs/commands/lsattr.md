@@ -55,7 +55,7 @@ Print each FILE's inode flags, one line per file: a column of letters, a dash fo
 
 On macOS and FreeBSD the flags come from the file's `st_flags`, which keep three of them: no dump (d), immutable (i), and append only (a). There is no project number, so `-p` fails.
 
-Breenix serves the flags and keeps i, a, and d. It does not yet serve version or project numbers, so `-v` and `-p` report what the kernel answers.
+Breenix keeps i, a, d, A, S, and, for a directory, D. Its project number is always 0.
 
 ## Related
 

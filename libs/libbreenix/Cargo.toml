@@ -18,6 +18,10 @@ description = "Placeholder. A build for Breenix takes the real library from a Br
 #   htop, hugetop, lscpu, mpstat, nc, ps, sar, ss, and top
 #               figures of waiting and of TCP, signed TCP, and a memory node
 #                                   0ad269e041a19c3fca335dfadf73317a16acca40
+#   blockdev, chattr, filefrag, fincore, hostnamectl, hwclock, lsblk, lsclocks, lscpu,
+#   lslocks, lsusb, mapscrn, rsync, and sar
+#               disks, processors, locks, attributes, and small requests
+#                                   bd7f5801c20dd2aa899a034dd192d72b050e23fa
 [package.metadata]
 breenix = "31a9b1c0614a4510192fed783d33b5e9aaf090fa"
 

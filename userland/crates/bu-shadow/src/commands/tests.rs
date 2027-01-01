@@ -81,7 +81,7 @@ fn login_defs_names_the_method_and_its_rounds() {
 }
 
 fn yescrypt() -> bool {
-    cfg!(target_os = "linux") && bu_crypt::has_yescrypt()
+    cfg!(any(target_os = "linux", target_os = "breenix")) && bu_crypt::has_yescrypt()
 }
 /// Whether a hash is of the method for new passwords here.
 fn usual(hash: &[u8]) -> bool {

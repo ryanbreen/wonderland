@@ -9,7 +9,7 @@ Compared with **systemd 257.13**, the version in Debian 13, in all of its [8 tes
 **[Where it works](#where-it-works):** Linux: with systemd · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **Limits:** Breenix has no ID of the machine and no names of its hardware, so status leaves them out.
+> **Limits:** On Breenix the hardware is what the firmware says of it in `/sys/class/dmi/id`. Without such a table, as in a virtual machine that starts the kernel itself, those lines are left out.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Who may set them](#who-may-set-them) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Files](#files) · [Related](#related)
 
@@ -31,7 +31,7 @@ Show the name of the machine, the system, and its kernel, or set the name. On Li
 There are up to three names. The static one is in `/etc/hostname` and lasts. The comments of that file stay when the name changes. The transient one is what the kernel has until the next start. The pretty one is for people, as "Ada's Laptop", and can have any letters.
 
 - **`status`**\
-  The names, the ID of this start of the system, which journalctl `--list-boots` shows too, the system, the kernel, and the architecture. Also the kind of the machine, and what else is set. systemd: the ID of the machine and its hardware too. This is the command if there is none.
+  The names, the ID of the machine from machine-id(5), the ID of this start of the system, which journalctl `--list-boots` shows too, the system, the kernel, and the architecture. Also the kind of the machine, and what else is set. At the end is what the firmware says of the hardware: its vendor and its model, and the version, the date, and the age of the firmware. The serial number of the hardware is there for root only. This is the command if there is none.
 
 - **`hostname [NAME]`**\
   Print the name, or set all of them. A static or transient name has letters, digits, hyphens, and periods, and at most 64 bytes. From another NAME, the pretty name gets all of it, and the others what they can have. Without `--pretty`, `--static` and `--transient` take NAME as it is.
@@ -91,7 +91,7 @@ On a system with neither systemd nor the init of Breenix the command says so and
 
 ## Files
 
-`/etc/hostname`, `/etc/machine-info`, `/etc/os-release`
+`/etc/hostname`, `/etc/machine-id`, `/etc/machine-info`, `/etc/os-release`, `/sys/class/dmi/id`
 
 ## Related
 

@@ -111,7 +111,7 @@ A number is decimal, from `-2147483648` to 2147483647. The kernel refuses or rou
 
 ## Where it works
 
-Linux answers every request. Breenix answers all but `--getsize`, `--getfra`, `--setra`, `--setfra`, `--setbsz`, `--getdiscardzeroes`, `--getdiskseq`, and `--getzonesz`, which fail there. On macOS and FreeBSD only `--getsz` of a plain file works. A request that the system does not know fails with "Inappropriate ioctl for device".
+Linux and Breenix answer every request. On macOS and FreeBSD only `--getsz` of a plain file works. A request that the system does not know fails with "Inappropriate ioctl for device".
 
 ## Related
 
