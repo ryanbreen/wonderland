@@ -261,6 +261,22 @@ fn a_group_is_found_without_any_descriptor() {
 }
 
 #[test]
+fn a_bitmap_is_found_when_its_group_names_another_block() {
+    for (g, field) in [(0, 0), (0, 4), (1, 0), (2, 4)] {
+        let mut f = made("bitmap");
+        let at = 2 * BLOCK + g * 32 + field;
+        let good = long(&read(&mut f, at, 4).unwrap(), 0);
+        for other in [good + 512, good ^ 128] {
+            write(&mut f, at, &(other as u32).to_le_bytes()).unwrap();
+            assert!(repair(&mut f).unwrap().modified);
+            assert!(!repair(&mut f).unwrap().repaired);
+            assert_eq!(long(&read(&mut f, at, 4).unwrap(), 0), good);
+            assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+        }
+    }
+}
+
+#[test]
 fn new_superblocks_alone_bring_the_files_back() {
     let mut f = made("only");
     for at in [1, 1025, 3073] {

@@ -910,45 +910,12 @@ impl<'a> Volume<'a> {
         if self.looks() {
             return Ok(Word::Right);
         }
-        let each = self.disk.size / self.disk.desc;
-        let (i, leader) = (g / each, g - g % each);
-        let single = self.disk.copies(leader).single;
-        let groups = if single {
-            leader + 1..(leader + each).min(self.count())
-        } else {
-            1..self.count()
-        };
         let group = self.group(g);
-        let mut other = false;
-        for at in groups {
-            let backups = self.disk.copies(at);
-            let first = backups.descriptors.filter(|_| backups.single == single);
-            let Some((first, _)) = first else {
-                continue;
-            };
-            if !copies::is_alike(self.f, &self.disk, at) {
-                continue;
-            }
-            let Ok(block) = self.block(if single { first } else { first + i }) else {
-                continue;
-            };
-            let bytes = &block[g % each * self.disk.desc..][..self.disk.desc];
-            let copy = self.disk.described(g, bytes);
-            // A copy can be damaged as well, or never have been written.
-            let sound = match copy.expected {
-                Some(sum) => sum == copy.sum,
-                None => {
-                    let ones = [copy.block_map, copy.inode_map];
-                    ones.iter().all(|&at| self.disk.places(g, at, 1))
-                        && self.disk.places(g, copy.table, self.disk.table)
-                }
-            };
-            if sound && places(&copy) == places(&group) {
-                return Ok(Word::Right);
-            }
-            other |= sound;
+        let copies = self.copies_of(g);
+        if copies.contains(&places(&group)) {
+            return Ok(Word::Right);
         }
-        if other {
+        if !copies.is_empty() {
             return Ok(Word::Wrong("names other bitmaps or inodes than its copy"));
         }
         if !self.disk.places(g, group.table, self.disk.table) {
@@ -979,6 +946,47 @@ impl<'a> Volume<'a> {
         } else {
             Word::Nothing
         })
+    }
+    /// Where the copies of the descriptor of a group that are whole say that its bitmaps and
+    /// its inodes are.
+    fn copies_of(&mut self, g: usize) -> Vec<lost::Places> {
+        let each = self.disk.size / self.disk.desc;
+        let (i, leader) = (g / each, g - g % each);
+        let single = self.disk.copies(leader).single;
+        let groups = if single {
+            leader + 1..(leader + each).min(self.count())
+        } else {
+            1..self.count()
+        };
+        let mut found = Vec::new();
+        for at in groups {
+            let backups = self.disk.copies(at);
+            let first = backups.descriptors.filter(|_| backups.single == single);
+            let Some((first, _)) = first else {
+                continue;
+            };
+            if !copies::is_alike(self.f, &self.disk, at) {
+                continue;
+            }
+            let Ok(block) = self.block(if single { first } else { first + i }) else {
+                continue;
+            };
+            let bytes = &block[g % each * self.disk.desc..][..self.disk.desc];
+            let copy = self.disk.described(g, bytes);
+            // A copy can be damaged as well, or never have been written.
+            let sound = match copy.expected {
+                Some(sum) => sum == copy.sum,
+                None => {
+                    let ones = [copy.block_map, copy.inode_map];
+                    ones.iter().all(|&at| self.disk.places(g, at, 1))
+                        && self.disk.places(g, copy.table, self.disk.table)
+                }
+            };
+            if sound {
+                found.push(places(&copy));
+            }
+        }
+        found
     }
     /// How many directories in the table of a group say that they have the number of their
     /// place there, and how many that they have another one. A few are enough to tell.
