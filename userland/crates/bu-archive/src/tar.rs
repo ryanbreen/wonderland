@@ -26,19 +26,35 @@ pub(crate) type Block = [u8; 512];
 pub(crate) fn field(b: &[u8]) -> &[u8] {
     &b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())]
 }
+/// The number of eight octal digits, which are joined two, four, and eight at a time.
+fn eight(digits: u64) -> Option<i64> {
+    let n = digits ^ 0x3030_3030_3030_3030;
+    if n & !0x0707_0707_0707_0707 != 0 {
+        return None;
+    }
+    let n = (n | n >> 5) & 0x003f_003f_003f_003f;
+    let n = (n | n >> 10) & 0x0000_0fff_0000_0fff;
+    Some(((n | n >> 20) & 0xff_ffff) as i64)
+}
+/// The number in a field of eight or twelve bytes, which nearly always has zeros in front and
+/// one zero byte or blank behind.
+fn usual(b: &[u8]) -> Option<i64> {
+    let (number, [0 | b' ']) = b.split_at_checked(b.len().checked_sub(1)?)? else {
+        return None;
+    };
+    match *number {
+        [a, b, c, d, e, f, g] => eight(u64::from_be_bytes([b'0', a, b, c, d, e, f, g])),
+        [ref high @ .., a, b, c] => {
+            let high = eight(u64::from_be_bytes(high.try_into().ok()?))?;
+            let zero = b'0';
+            Some(high << 9 | eight(u64::from_be_bytes([zero, zero, zero, zero, zero, a, b, c]))?)
+        }
+        _ => None,
+    }
+}
 fn value(b: &[u8]) -> Result<i64> {
-    // Nearly every number has zeros in front and one zero byte or blank behind.
-    if let [digits @ .., 0 | b' '] = b {
-        let mut odd = u8::from(digits.len() > 20);
-        let mut n = 0;
-        for &c in digits {
-            let digit = c ^ b'0';
-            odd |= digit & !7;
-            n = n << 3 | i64::from(digit);
-        }
-        if odd == 0 {
-            return Ok(n);
-        }
+    if let Some(n) = usual(b) {
+        return Ok(n);
     }
     if b[0] & 128 != 0 {
         let mut n = if b[0] == 255 {
@@ -900,3 +916,33 @@ pub(super) fn test_label(o: &Options, r: &mut impl Read) -> Result<ExitCode> {
 }
 
 use selection::Requests as Selection;
+
+/// The quick way to read a number gives what the general one gives, or leaves it to that one.
+#[test]
+fn usual_numbers_are_read_alike() {
+    let plain = |b: &[u8]| {
+        let digits = &b[..b.len() - 1];
+        let all = digits.iter().all(|c| (b'0'..=b'7').contains(c));
+        let ends = matches!(b[b.len() - 1], 0 | b' ');
+        let n = digits.iter().fold(0, |n, &c| n << 3 | i64::from(c & 7));
+        (all && ends).then_some(n)
+    };
+    let mut seed = 1u64;
+    for len in [8, 12] {
+        for round in 0..2000 {
+            let mut field: Vec<u8> = (0..len)
+                .map(|_| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    b'0' + (seed >> 61) as u8
+                })
+                .collect();
+            field[len - 1] = [0, b' ', b'0'][round % 3];
+            if round % 5 == 0 {
+                field[round % len] = (seed >> 40) as u8;
+            }
+            assert_eq!(usual(&field), plain(&field), "{field:?}");
+        }
+    }
+    assert_eq!(usual(b""), None);
+    assert_eq!(usual(b"644 "), None);
+}
