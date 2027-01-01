@@ -118,7 +118,11 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             _ => match a.to_str().and_then(|v| v.parse::<u32>().ok()) {
                 Some(id) => ids.push(id),
                 None => {
-                    bu_sys::eprintln!("prtstat: expected a process ID");
+                    let what = match a.as_encoded_bytes() {
+                        [b'-', _, ..] => "unknown option",
+                        _ => "invalid process ID",
+                    };
+                    bu_sys::eprintln!("prtstat: {what}: {}", a.display());
                     return ExitCode::FAILURE;
                 }
             },

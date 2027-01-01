@@ -122,7 +122,7 @@ The columns of a GPT are Device, Start, End, Sectors, Size, Type, Type-UUID, Att
   Load the table from a script of [sfdisk(8)](sfdisk.md), or save it as one
 
 - **`l`**\
-  List the partition types and their aliases
+  List the partition types and their aliases, on a terminal with the pager of PAGER, or with less. An L at the question of t does the same
 
 - **`m`**\
   Show the menu

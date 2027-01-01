@@ -64,6 +64,7 @@
       "fixture": "leap",
       "tree": ["out"],
       "source": "gnu"
-    }
+    },
+    {"id": "missing", "argv": ["-d", "o", "missing"], "source": "gnu"}
   ]
 }

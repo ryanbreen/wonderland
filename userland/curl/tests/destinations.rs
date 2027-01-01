@@ -11,6 +11,7 @@ use std::{
 const REDIRECT: &[u8] = b"HTTP/1.1 302 Found\r\nLocation: /first\r\nContent-Length: 0\r\n\r\n";
 const FIRST: &[u8] = b"HTTP/1.1 200 OK\r\nX-Path: first\r\nContent-Length: 1\r\n\r\n";
 const SECOND: &[u8] = b"HTTP/1.1 200 OK\r\nX-Path: second\r\nContent-Length: 1\r\n\r\n";
+const TAGGED: &[u8] = b"HTTP/1.1 200 OK\r\nETag: \"tag\"\r\nContent-Length: 1\r\n\r\nT";
 const KEEP: &[u8] = b"K\0\xffP";
 
 fn serve(listener: TcpListener) {
@@ -36,6 +37,7 @@ fn serve(listener: TcpListener) {
             "/loop" => b"HTTP/1.1 302 Found\r\nLocation: /loop\r\nContent-Length: 0\r\n\r\n".to_vec(),
             "/first" => [FIRST, b"A"].concat(),
             "/second" => [SECOND, b"B"].concat(),
+            "/tagged" => TAGGED.to_vec(),
             "/bad" => b"HTTP/1.1 302 Found\r\nLocation: /missing\r\nContent-Length: 0\r\n\r\n".to_vec(),
             "/missing" => b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\ngone".to_vec(),
             "/complete" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */4\r\nContent-Length: 4\r\n\r\ndone".to_vec(),
@@ -229,6 +231,32 @@ fn header_dump_spans_redirects_and_urls() {
         fs::read(dir.0.join("headers")).unwrap(),
         [REDIRECT, FIRST, SECOND].concat()
     );
+}
+
+#[test]
+fn a_tag_or_a_header_that_is_lost_is_an_error() {
+    // Measured with curl 8.14.1: the length is that of the line of the header.
+    let lost = |args: &[&str], out: std::process::Stdio, length: usize| {
+        let (dir, done) = fixture(|_, base, cmd| {
+            cmd.arg("-S").args(args).args(["-o", "body"]);
+            cmd.arg(format!("{base}/tagged")).stdout(out).output().unwrap()
+        });
+        let said = format!("curl: (23) client returned ERROR on write of {length} bytes\n");
+        assert_eq!(String::from_utf8_lossy(&done.stderr), said, "{args:?}");
+        assert_eq!(done.status.code(), Some(23), "{args:?}");
+        dir.0.join("body").exists()
+    };
+    let gone = || std::io::pipe().unwrap().1.into();
+    assert!(!lost(&["--etag-save", "-"], gone(), 13));
+    assert!(!lost(&["-N", "--etag-save", "-"], gone(), 13));
+    assert!(!lost(&["-D", "-"], gone(), 17));
+    if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+        let full = || fs::File::create("/dev/full").unwrap().into();
+        assert!(!lost(&["--etag-save", "-"], full(), 13));
+        assert!(!lost(&["-D", "/dev/full"], gone(), 17));
+        // A tag goes to a file once the body is there.
+        assert!(lost(&["--etag-save", "/dev/full"], gone(), 13));
+    }
 }
 
 #[test]
