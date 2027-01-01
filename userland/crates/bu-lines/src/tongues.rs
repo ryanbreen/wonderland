@@ -111,11 +111,16 @@ impl Editor {
             let name = [b"\"", name, b"\""].concat();
             return Err(self.blame(&name, CANNOT_SET));
         }
+        // The other kinds stay what they are without LC_ALL.
+        for at in 0..KINDS.len() {
+            self.tongues[at] = Some(self.tongue(at));
+        }
         // Measured: what programs get that run from here.
+        std::env::set_var("LC_ALL", "");
         if matches!(kind, None | Some(0)) {
             let value = OsStr::from_bytes(name);
             if kind.is_none() {
-                std::env::set_var("LC_ALL", "");
+                std::env::set_var("LANGUAGE", "");
                 std::env::set_var("LANG", value);
             }
             std::env::set_var(KINDS[0].1, value);
