@@ -275,6 +275,12 @@ fn checked(data: &[u8], name: &OsStr) -> io::Result<()> {
         None => e,
     })
 }
+/// Whether a table does nothing, as it has only comments and blank lines. An editor can give
+/// each line an end of its own.
+fn idle(data: &[u8]) -> bool {
+    let mut lines = data.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
+    lines.all(|line| line.is_empty() || line.starts_with(b"#"))
+}
 /// Ask until the answer starts with y or n. The end of the input is no answer.
 fn ask(question: &str, again: &str) -> io::Result<Option<bool>> {
     let mut input = io::stdin().lock();
@@ -295,10 +301,10 @@ fn ask(question: &str, again: &str) -> io::Result<Option<bool>> {
 enum Edited {
     Same,
     Table(Vec<u8>),
-    /// The table still has errors, and its author does not want to go on.
+    /// The table still has errors, and its author does not want to go on, or it does nothing.
     Left,
 }
-fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Edited> {
+fn edit(uid: u32, old: &[u8], fresh: bool, saved: &mut Option<PathBuf>) -> io::Result<Edited> {
     // As the reference does, the editor gets its file under TMPDIR. This runs
     // with the caller's own identity, after any spool privilege is set aside.
     let tmp = std::env::var_os("TMPDIR").filter(|t| !t.is_empty());
@@ -340,8 +346,14 @@ fn edit(uid: u32, old: &[u8], saved: &mut Option<PathBuf>) -> io::Result<Edited>
                 return Err(bad(&format!("\"{}\" {how}", editor.display())));
             }
             let data = spool::read(&path, uid)?;
-            if data == old {
+            let unended: Vec<u8> = data.iter().copied().filter(|b| *b != b'\r').collect();
+            if data == old || fresh && unended == old {
                 return Ok(Edited::Same);
+            }
+            if fresh && idle(&data) {
+                let text = "crontab: no crontab installed, as this one has only comments";
+                writeln!(bu_sys::messages(), "{text}")?;
+                return Ok(Edited::Left);
             }
             writeln!(bu_sys::messages(), "crontab: installing new crontab")?;
             let Err(e) = checked(&data, path.as_os_str()) else {
@@ -495,17 +507,18 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
         }
         _ => (),
     }
-    let old = if mode == "edit" {
-        match read() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                writeln!(bu_sys::messages(), "{} - using an empty one", none())?;
-                FRESH.to_vec()
-            }
-            r => body(&r?).to_vec(),
-        }
-    } else {
-        Vec::new()
+    let current = || match read() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        table => table.map(Some),
     };
+    let mut known = None;
+    if mode == "edit" {
+        known = current()?;
+        if known.is_none() {
+            writeln!(bu_sys::messages(), "{} - using an empty one", none())?;
+        }
+    }
+    let old = known.as_deref().map_or(FRESH, body).to_vec();
     // Only the installed spool needs privilege. The editor's exec inherits the
     // caller's effective IDs, which replace the saved IDs.
     let elevate = scratch.is_none() && mode != "dry-run";
@@ -515,7 +528,7 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
         rights.give_up()?;
     }
     let data = if mode == "edit" {
-        match edit(uid, &old, saved)? {
+        match edit(uid, &old, known.is_none(), saved)? {
             Edited::Same => {
                 writeln!(bu_sys::messages(), "No modification made")?;
                 return Ok(Done::Yes);
@@ -543,6 +556,20 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
     }
     if elevate {
         rights.raise()?
+    }
+    while mode == "edit" {
+        let now = current()?;
+        if now.is_none() || now == known {
+            break;
+        }
+        known = now;
+        let text = format!(
+            "crontab: another crontab for {} was installed meanwhile. Replace it? (y/n) ",
+            name.display()
+        );
+        if ask(&text, "Please enter Y or N: ")? != Some(true) {
+            return Ok(Done::Left);
+        }
     }
     rights.settle()?;
     publish(&path, &data, owner)?;

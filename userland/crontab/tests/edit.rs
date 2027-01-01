@@ -35,6 +35,55 @@ fn edit_publish_and_preserve_on_error() {
 }
 
 #[test]
+fn an_edit_installs_neither_comments_nor_over_another_table() {
+    use std::{io::Write, process::Stdio};
+    let dir = std::env::temp_dir().join(format!("cron-meanwhile-{}", std::process::id()));
+    let (spool, tmp) = (dir.join("spool"), dir.join("tmp"));
+    for dir in [&dir, &spool, &tmp] {
+        fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
+    }
+    let edit = |script: &str, answer: &[u8]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_crontab"))
+            .args(["-e", "-c"])
+            .arg(&spool)
+            .env("TMPDIR", &tmp)
+            .env("SPOOL", &spool)
+            .env("VISUAL", format!("sh -c '{script}' sh"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(answer).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8([out.stdout, out.stderr].concat()).unwrap()
+    };
+    let table = || fs::read_to_string(spool.join("crontab")).ok();
+
+    let ends = "awk \"{ printf \\\"%s\\r\\n\\\", \\$0 }\" \"$1\" > \"$1.new\"; cat \"$1.new\" > \"$1\"; rm \"$1.new\"";
+    assert!(edit(ends, b"").ends_with("No modification made\n"));
+    assert_eq!(table(), None);
+    let said = edit("printf \"# mine\\r\\n\\r\\n\" > \"$1\"", b"");
+    assert!(said.contains("has only comments"), "{said}");
+    assert_eq!(table(), None);
+
+    let both = "umask 077; echo \"@daily other\" > \"$SPOOL/crontab\"; echo \"@daily mine\" > \"$1\"";
+    for (answer, installed) in [
+        (&b""[..], "@daily other\n"),
+        (b"n\n", "@daily other\n"),
+        (b"y\n", "@daily mine\n"),
+    ] {
+        let _ = fs::remove_file(spool.join("crontab"));
+        let said = edit(both, answer);
+        assert!(said.contains("installed meanwhile. Replace it?"), "{said}");
+        assert_eq!(said.contains("edits left in"), installed.contains("other"));
+        assert_eq!(table().unwrap(), installed);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn install_from_implicit_stdin() {
     use std::{io::Write, process::Stdio};
     let dir = std::env::temp_dir().join(format!("cron-stdin-{}", std::process::id()));
