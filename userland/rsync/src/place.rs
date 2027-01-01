@@ -629,7 +629,7 @@ impl<'a> Place<'a> {
         }
         let device = if file.is_device() { attrs::device_number(extra.device) } else { 0 };
         let mode = file.kind() | self.mode(name, file, None) & 0o777;
-        if file.kind() == list::SOCKET && cfg!(not(target_os = "linux")) {
+        if file.kind() == list::SOCKET && cfg!(not(any(target_os = "linux", target_os = "breenix"))) {
             return Err(ErrorKind::Unsupported.into());
         }
         self.tree_at(name, |entry| entry.make_node(mode, device as _))

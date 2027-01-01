@@ -270,7 +270,6 @@ def system_cases(directory, kept):
 LACKS = {
     "deadline-scheduling": "Deadline scheduling (SCHED_DEADLINE)",
     "ip-tunnels": "IP tunnels, and so the device `tunl0`",
-    "noatime-attribute": "The file attribute `A`",
     "sysctl-keys": "Some keys of `/proc/sys`",
 }
 

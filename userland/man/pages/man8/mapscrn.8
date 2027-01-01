@@ -69,12 +69,8 @@ loads them.
 macOS has no text console, and FreeBSD's takes other requests, so mapscrn does
 nothing there.
 .IP \(bu 2
-Breenix serves the direct map (GIO_SCRNMAP and PIO_SCRNMAP) but not yet the
-Unicode map. It stores the direct map and returns it to GIO_SCRNMAP, but its
-console is UTF-8 only and does not use the map, so loading one there does not
-change what the screen shows. There, a Unicode map file reports "Breenix does not provide
-PIO_UNISCRNMAP yet" and exits 1, and \-o reports that GIO_UNISCRNMAP is not
-provided and saves the direct map.
+Breenix keeps both maps and gives them back, but its console is UTF\-8 only and does not use
+them, so loading one there does not change what the screen shows.
 .SH EXAMPLE
 Load the map for ISO 8859-15, keeping the one in use, and go back.
 .PP

@@ -124,41 +124,11 @@ pub const PALETTE: usize = 48;
 /// Requests whose records hold Breenix's own encodings.
 const BREENIX_TABLES: [u64; 3] = [GIO_FONTX, PIO_FONTX, VT_FONTRESET];
 
-/// Requests Breenix's kernel does not serve yet. A VT refuses a request it
-/// does not know with ENOTTY, as any other descriptor does, so a refusal on
-/// a descriptor that answers KDGETLED is reported as the missing request.
-/// A descriptor that is not a console keeps its ENOTTY. Once the kernel
-/// serves one, its answer passes through unchanged.
-const BREENIX_PENDING: [(u64, &str); 5] = [
-    (KDGKBMETA, "KDGKBMETA"),
-    (KDGKBLED, "KDGKBLED"),
-    (KDSKBLED, "KDSKBLED"),
-    (GIO_UNISCRNMAP, "GIO_UNISCRNMAP"),
-    (PIO_UNISCRNMAP, "PIO_UNISCRNMAP"),
-];
-
 fn request(fd: &File, op: u64, arg: Arg<'_>) -> Result<i32> {
     if !cfg!(target_os = "breenix") && BREENIX_TABLES.contains(&op) {
         return Err(ErrorKind::Unsupported.into());
     }
-    let result = backend::ioctl(fd, op, arg);
-    match result {
-        Err(e) if cfg!(target_os = "breenix") && e.raw_os_error() == Some(crate::errno::ENOTTY) => {
-            Err(pending(fd, op).unwrap_or(e))
-        }
-        result => result,
-    }
-}
-
-/// The error for a request Breenix does not serve yet, when `fd` is a VT.
-fn pending(fd: &File, op: u64) -> Option<io::Error> {
-    let (_, name) = BREENIX_PENDING.iter().find(|(n, _)| *n == op)?;
-    let mut probe = [0u8; 4];
-    backend::ioctl(fd, KDGETLED, Arg::Record(&mut probe)).ok()?;
-    Some(io::Error::new(
-        ErrorKind::Unsupported,
-        format!("Breenix does not provide {name} yet"),
-    ))
+    backend::ioctl(fd, op, arg)
 }
 
 fn value(fd: &File, op: u64, n: u64) -> Result<()> {
