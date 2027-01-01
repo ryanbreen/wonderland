@@ -5,15 +5,18 @@ use bu_nls::Numbers;
 use bu_opt::{Arg, Spec};
 use bu_quote::Style;
 use bu_time::{Times, Timestamp, Zone};
-use bu_walk::{Disk, Event, FileSystem, Follow, Node, Options};
+use bu_sys::Status;
+use bu_walk::{
+    tree::{At, Event, Next},
+    Follow, Options,
+};
 use std::{
-    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     env,
     ffi::{OsStr, OsString},
-    fs::{self, Metadata},
+    fs,
     io::{self, BufRead, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -114,23 +117,23 @@ impl Usage {
 }
 
 impl Settings {
-    fn usage(&self, m: &Metadata) -> Usage {
+    fn usage(&self, m: &Status) -> Usage {
         let count = if self.inodes {
             1
         } else if self.apparent {
             if m.is_file() || m.is_symlink() {
-                u128::from(m.len())
+                m.st_size as u128
             } else {
                 0
             }
         } else {
-            u128::from(m.blocks()) * 512
+            m.st_blocks as u128 * 512
         };
         let latest = self.time.and_then(|field| {
             let (sec, ns) = match field {
-                "atime" => (m.atime(), m.atime_nsec()),
-                "ctime" => (m.ctime(), m.ctime_nsec()),
-                _ => (m.mtime(), m.mtime_nsec()),
+                "atime" => (m.st_atime, m.st_atime_nsec),
+                "ctime" => (m.st_ctime, m.st_ctime_nsec),
+                _ => (m.st_mtime, m.st_mtime_nsec),
             };
             Timestamp::new(sec, ns as u32).ok()
         });
@@ -156,40 +159,54 @@ impl Settings {
         let path = path.as_os_str().as_bytes();
         self.patterns
             .iter()
-            .any(|pattern| bu_walk::matches_path_suffix(pattern.as_bytes(), path, || None))
+            .any(|pattern| bu_walk::matches_path_suffix(pattern.as_bytes(), path, bu_nls::own_places))
     }
 }
 
-// Keep the metadata used to decide descent, so accounting sees that same inode.
-struct Scan<'a> {
-    settings: &'a Settings,
-    current: RefCell<Option<Metadata>>,
-    duplicate: Cell<bool>,
+/// A directory whose files are being counted.
+struct Level {
+    /// Where its name ends in the path.
+    end: usize,
+    usage: Usage,
 }
-impl FileSystem for Scan<'_> {
-    fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
-        let m = if follow {
-            fs::metadata(path)?
-        } else {
-            fs::symlink_metadata(path)?
-        };
-        let node = Node {
-            dev: m.dev(),
-            ino: m.ino(),
-            directory: m.is_dir(),
-            symlink: m.is_symlink(),
-        };
-        self.current.replace(Some(m));
-        Ok(node)
-    }
-    fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        // No descendants means the next event is this directory's Leave.
-        if self.duplicate.get() {
-            return Ok(Vec::new());
+
+struct Count<'a, W> {
+    settings: &'a Settings,
+    out: &'a mut W,
+    seen: HashSet<(u64, u64)>,
+    total: Usage,
+    /// The last directory that was entered, and the total without it.
+    looked: (u64, u64),
+    before: Usage,
+    levels: Vec<Level>,
+}
+impl<W: Write> Count<'_, W> {
+    /// Add what has been counted for a path to the directory above it, and print it.
+    fn done(&mut self, path: &Path, usage: Usage, is_dir: bool) -> io::Result<()> {
+        let settings = self.settings;
+        if !is_dir || !settings.separate {
+            if let Some(above) = self.levels.last_mut() {
+                above.usage.add(usage);
+            }
         }
-        let mut children = Disk.children(path)?;
-        children.retain(|p| !self.settings.excluded(p));
-        Ok(children)
+        if (is_dir || settings.all || self.levels.is_empty())
+            && settings.depth.is_none_or(|d| self.levels.len() <= d)
+            && settings.threshold.is_none_or(|(negative, n)| {
+                if negative {
+                    usage.count <= n
+                } else {
+                    usage.count >= n
+                }
+            })
+        {
+            settings.report(self.out, path, usage)?;
+        }
+        Ok(())
+    }
+    /// The last directory has nothing more.
+    fn leave(&mut self, path: &Path) -> io::Result<()> {
+        let level = self.levels.pop();
+        level.map_or(Ok(()), |level| self.done(path, level.usage, true))
     }
 }
 
@@ -199,87 +216,105 @@ fn walk(
     out: &mut impl Write,
     status: &mut u8,
 ) -> io::Result<()> {
-    let mut seen = HashSet::new();
-    let mut total = Usage::default();
-    let scan = Scan {
-        settings,
-        current: RefCell::new(None),
-        duplicate: Cell::new(false),
+    let (seen, total, looked, before, levels) = Default::default();
+    let mut count = Count { settings, out, seen, total, looked, before, levels };
+    let mut failed = |path: &Path, action, err| {
+        let name = bu_quote::diagnostic(path);
+        DIAG.error(format!("cannot {action} {name}: {}", bu_diag::file_error(&err)), 1);
+        *status = 1;
     };
     for root in paths {
         if settings.excluded(root) {
             continue;
         }
-        let mut stack: Vec<Usage> = Vec::new();
+        let options = Options { direct: true, reads: true, ..settings.walk };
+        let mut device = None;
         let mut result = Ok(());
-        let options = Options {
-            unsorted: true,
-            ..settings.walk
-        };
-        bu_walk::walk(&scan, root, options, |path, event| {
-            if result.is_err() {
-                return;
-            }
-            let (usage, is_dir) = match event {
-                Err(err) => {
-                    let name = bu_quote::diagnostic(path);
-                    let action = if path.is_dir() {
-                        "read directory"
-                    } else {
-                        "access"
-                    };
-                    DIAG.error(
-                        format!("cannot {action} {name}: {}", bu_diag::file_error(&err)),
-                        1,
-                    );
-                    *status = 1;
-                    return;
+        let mut last = OsString::new();
+        bu_walk::tree::walk(root, options, false, |path, at, event| {
+            let follow = match settings.walk.follow {
+                Follow::Logical => true,
+                Follow::Arguments => device.is_none(),
+                Follow::Physical => false,
+            };
+            if let Event::Opened(dev, ino) = event {
+                if count.looked == (dev, ino) {
+                    return Next::On;
                 }
-                Ok(Event::Enter | Event::Leaf(_)) => {
-                    let m = scan.current.take().expect("fresh metadata");
+                // An automount point is another directory once it is open, and that one counts.
+                count.levels.pop();
+                count.total = count.before;
+                if count.levels.is_empty() {
+                    device = None;
+                }
+            }
+            let entered = matches!(event, Event::Enter | Event::Opened(..));
+            let is_last = |levels: &[Level]| levels.last().is_some_and(|level| level.end == path.as_os_str().len());
+            match event {
+                Event::Enter | Event::Opened(..) | Event::Leaf(_) => {
+                    if device.is_some() && settings.excluded(path) {
+                        return Next::Skip;
+                    }
+                    let status = match at {
+                        At::Open(dir) => dir.metadata().map(|m| Status::from(&m)),
+                        At::Name(entry) | At::Own(entry) if follow => entry.status_through(),
+                        At::Name(entry) | At::Own(entry) => entry.status(),
+                    };
+                    #[cfg(test)]
+                    tests::looked(path);
+                    let m = match status {
+                        Ok(m) => m,
+                        Err(err) => {
+                            failed(path, "access", err);
+                            return Next::Skip;
+                        }
+                    };
+                    let id = (m.st_dev, m.st_ino);
+                    let first = *device.get_or_insert(m.st_dev);
+                    if settings.walk.one_file_system && first != m.st_dev {
+                        return Next::Skip;
+                    }
                     if !settings.links
-                        && (m.nlink() > 1
-                            || settings.walk.follow == Follow::Logical
-                            || paths.len() > 1)
-                        && !seen.insert((m.dev(), m.ino()))
+                        && (m.st_nlink > 1 || settings.walk.follow == Follow::Logical || paths.len() > 1)
+                        && !count.seen.insert(id)
                     {
-                        scan.duplicate.set(m.is_dir());
-                        return;
+                        return Next::Skip;
                     }
                     let usage = settings.usage(&m);
-                    total.add(usage);
-                    if m.is_dir() {
-                        stack.push(usage);
-                        return;
+                    (count.looked, count.before) = (id, count.total);
+                    count.total.add(usage);
+                    if entered && m.is_dir() {
+                        let end = path.as_os_str().len();
+                        count.levels.push(Level { end, usage });
+                        return Next::On;
                     }
-                    (usage, false)
+                    result = count.done(path, usage, m.is_dir());
                 }
-                Ok(Event::Leave) if scan.duplicate.replace(false) => return,
-                Ok(Event::Leave) => (stack.pop().expect("entered directory"), true),
-                Ok(Event::Cycle | Event::Boundary | Event::Protected) => return,
-            };
-            if !is_dir || !settings.separate {
-                if let Some(parent) = stack.last_mut() {
-                    parent.add(usage);
-                }
-            }
-            if (is_dir || settings.all || stack.is_empty())
-                && settings.depth.is_none_or(|d| stack.len() <= d)
-                && settings.threshold.is_none_or(|(negative, n)| {
-                    if negative {
-                        usage.count <= n
-                    } else {
-                        usage.count >= n
+                Event::Unread(err) => {
+                    failed(path, "read directory", err);
+                    last = path.as_os_str().into();
+                    if is_last(&count.levels) {
+                        result = count.leave(path);
                     }
-                })
-            {
-                result = settings.report(out, path, usage);
+                }
+                Event::Leave => result = count.leave(path),
+                Event::Cycle if is_last(&count.levels) => {
+                    count.levels.pop();
+                    count.total = count.before;
+                }
+                Event::Cycle | Event::Protected => {}
             }
+            if result.is_err() { Next::Stop } else { Next::Skip }
         });
+        // The walk ends where a directory is not below the one above it any more.
+        while let (Ok(()), Some(level)) = (&result, count.levels.last()) {
+            let path = Path::new(OsStr::from_bytes(&last.as_bytes()[..level.end]));
+            result = count.leave(path);
+        }
         result?;
     }
     if settings.total {
-        settings.report(out, Path::new("total"), total)?;
+        settings.report(count.out, Path::new("total"), count.total)?;
     }
     Ok(())
 }
@@ -580,4 +615,59 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let result = bu_diag::stdout(|out| walk(&settings, &paths, out, &mut status));
     DIAG.finish(result, status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// A directory, and another one that takes its place once it has been looked at.
+        static EXCHANGE: RefCell<Option<[PathBuf; 2]>> = const { RefCell::new(None) };
+    }
+    pub(super) fn looked(path: &Path) {
+        if let Some([_, other]) = EXCHANGE.with_borrow_mut(|pair| pair.take_if(|pair| pair[0] == path)) {
+            fs::rename(path, other.with_extension("before")).unwrap();
+            fs::rename(other, path).unwrap();
+        }
+    }
+
+    /// As an automount point, which is an operand or below one, and is given once or twice.
+    #[test]
+    fn what_was_opened_counts() -> io::Result<()> {
+        let root = env::temp_dir().join(format!("du-opened-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let result = (|| {
+            for (i, (place, twice)) in [("", false), ("", true), ("point", false)].into_iter().enumerate() {
+                let (top, other) = (root.join(format!("top{i}")), root.join(format!("other{i}")));
+                let point = top.join(place);
+                fs::create_dir_all(&point)?;
+                fs::create_dir_all(other.join("sub"))?;
+                fs::write(other.join("sub/file"), "")?;
+                let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000);
+                for name in ["sub/file", "sub", ""] {
+                    fs::File::open(other.join(name))?.set_modified(old)?;
+                }
+                EXCHANGE.set(Some([point.clone(), other]));
+                let mut settings = Settings { inodes: true, total: true, depth: Some(0), ..Settings::default() };
+                if place.is_empty() {
+                    settings.time = Some("mtime");
+                    settings.format = b"%s".into();
+                    (settings.zone, settings.times) = (Some(Zone::utc()), Some(Times::current()));
+                }
+                // The folder that was opened is on the same device, so this changes nothing.
+                settings.walk.one_file_system = true;
+                let (mut out, mut status) = (Vec::new(), 0);
+                let paths = vec![top.clone(); 1 + usize::from(twice)];
+                walk(&settings, &paths, &mut out, &mut status)?;
+                let usage = if place.is_empty() { "3\t1000" } else { "4" };
+                let expected = format!("{usage}\t{}\n{usage}\ttotal\n", top.display());
+                assert_eq!((String::from_utf8_lossy(&out), status), (expected.into(), 0), "{place} {twice}");
+            }
+            Ok(())
+        })();
+        fs::remove_dir_all(&root)?;
+        result
+    }
 }

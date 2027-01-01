@@ -4,7 +4,7 @@
 
 Show the packets of a network interface or of a file.
 
-Compared with **tcpdump 4.99.5**, the version in Debian 13, in 65 of its [68 test cases](../../userland/tcpdump/suite).
+Compared with **tcpdump 4.99.5**, the version in Debian 13, in 65 of its [84 test cases](../../userland/tcpdump/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -181,7 +181,7 @@ Taking packets needs the rights of root, or `CAP_NET_RAW` on Linux. Reading a fi
   Do not check the checksums. An interface that computes them itself leaves wrong ones in packets that this host sends.
 
 - **`-T type`**\
-  Take the data of the packets for `domain`, `radius`, `resp` (Redis), `snmp`, `tftp`, or `vxlan`, whatever their ports.
+  Take the data of the packets for `aodv`, `carp` (where the packets have the number of VRRP), `cnfp` (NetFlow), `domain`, `pgm`, `ptp`, `radius`, `resp` (Redis), `rtcp`, `rtp`, `snmp`, `someip`, `tftp`, or `vxlan`, whatever their ports. Nothing in a packet says that it is one of CARP, NetFlow, RTCP, or RTP, so these show only with this option.
 
 - **`-E keys`**\
   Decrypt packets of IPsec's ESP, and show what is in them. *keys* is a list with commas, or `file` *name* for a file with one on each line. Each is `spi@address` `algorithm:secret`, where the number is that of the security association and the address the one that the packets go to, as in `"0x1234@192.0.2.1 aes256:0x..."`. The algorithms are des-cbc, 3des-cbc, aes128, aes192, aes256, and none, with `-hmac96` at the end when 12 bytes of a check follow the data. The check is not verified. A secret is text, or hex after 0x. A key without `spi@address` goes for all others. Other users of the host can read the arguments of a command, so a file is the better place for keys that matter. It is read before root becomes another user, so only root needs to be able to read it.
@@ -225,10 +225,11 @@ A word such as `host`, `net`, `port`, or `portrange` says what a name or a numbe
 - Version 1 of PIM shows as an unknown protocol, with its length. Ethernet OAM and ForCES show their bytes, version 4 of Kerberos its number, and NFS its calls and replies without their arguments. Of what has a number of ISO's, IS-IS and IP are decoded, and CLNP, ES-IS, Q.933, and PPP show their name and their bytes.
 - OpenFlow is decoded as versions 1.0 and 1.3 describe it. Of 1.3, the messages about packets that come in, flows, groups, meters, and statistics show their kind and their bytes, as messages of a manufacturer do.
 - The calls of AFS's services, and the names of services of DECnet and AppleTalk, are those that a comparison with the original found, because no document that we know lists them all. A number without a name shows as a number.
-- `-T` has none of the other types, such as rtp.
+- `-T` has none of the types lmp, `pgm_zmtp1`, quic, rpc, vat, wb, and zmtp1. NetFlow is decoded in its versions 1, 5, and 6, and RTP without what its packets carry.
+- Of protocols that few networks have, AHCP, AoE, Auto-RP, BEEP, CFM, EGP, HNCP, IGRP, LMP, LSP ping, LWAPP, MPCP, OLSR, TIPC, VQP, ZEP, and Zephyr show as the TCP, the UDP, or the bytes that they are.
 - `-E` has neither Blowfish, CAST-128, nor RC3.
 - `-H` (draft headers of wireless meshes) and `-u` (NFS handles) are refused.
-- Packets show for the link types EN10MB, NULL, LOOP, RAW, IPV4, IPV6, PPP, `PPP_ETHER`, `LINUX_SLL`, `LINUX_SLL2`, LTALK, `IEEE802_11`, and `IEEE802_11_RADIO`. For the others there is `-w`, and `-r` with `-w`.
+- Packets show for the link types EN10MB, NULL, LOOP, RAW, IPV4, IPV6, PPP, `PPP_ETHER`, `PPP_SERIAL`, `C_HDLC`, `LINUX_SLL`, `LINUX_SLL2`, LTALK, `IEEE802_11`, `IEEE802_11_RADIO`, `PRISM_HEADER`, PPI, PFLOG, NFLOG, `USB_LINUX`, and `USB_LINUX_MMAPPED`. For the others, such as those of Bluetooth, there is `-w`, and `-r` with `-w`.
 - `-I` is refused, because no interface is put into monitor mode. An interface that is in it already works on Linux.
 - Only network interfaces are on the list of `-D`. The original also has devices of Linux for Bluetooth, netfilter, D-Bus, and USB.
 - The length of a next hop of BGP says whether it is one of IPv4 or of IPv6, whatever the routes are, and an update that takes routes back is no End-of-Rib marker.

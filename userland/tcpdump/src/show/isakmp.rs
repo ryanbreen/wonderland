@@ -388,7 +388,7 @@ impl Show {
         }
         Ok(())
     }
-    fn letters(&mut self, flags: u8, names: &[(u8, u8)]) {
+    pub(super) fn letters(&mut self, flags: u8, names: &[(u8, u8)]) {
         for (bit, letter) in names {
             if flags & bit != 0 {
                 self.o.c(*letter);

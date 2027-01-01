@@ -65,8 +65,8 @@ Showing:
   -S, --absolute-tcp-sequence-numbers  print the numbers of TCP as they are
   -t                          no time; -tt seconds since 1970, -ttt since the line
                               before, -tttt with the date, -ttttt since the first
-  -T TYPE                     what the data are: domain, radius, resp, snmp, tftp,
-                              or vxlan
+  -T TYPE                     what the data are: aodv, carp, cnfp, domain, pgm, ptp,
+                              radius, resp, rtcp, rtp, snmp, someip, tftp, or vxlan
   -v                          print more; -vv and -vvv print still more
   -#, --number                number the packets
       --count                 print only how many packets of a file there are

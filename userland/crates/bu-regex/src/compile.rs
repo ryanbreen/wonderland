@@ -823,11 +823,15 @@ impl Parser<'_> {
         let plain_digits = self.plain_digits && !negate;
         let is_plain = |item: &Item| match item {
             Item::Range(lo, hi) => plain_digits && lo.is_ascii_digit() && hi.is_ascii_digit(),
+            Item::Equivalent(_) => false,
             _ => true,
         };
         let is_plain = self.prog.charset == Charset::Bytes || items.iter().all(is_plain);
         let places = if is_plain { None } else { (self.places)() };
         for item in items {
+            if let (Item::Equivalent(c), Some(places)) = (&item, &places) {
+                *item = Item::Runs(places.same(*c));
+            }
             let Item::Range(lo, hi) = *item else { continue };
             let Some(places) = &places else {
                 if lo > hi {

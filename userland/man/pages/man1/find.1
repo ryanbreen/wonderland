@@ -145,8 +145,10 @@ The original looks at a starting point before the batch of \-execdir for the one
 before it runs. So a test can speak of a file as it was before the command changed it, and
 \-empty \-delete can remove what the command wrote there.
 .PP
-An equivalence class such as [[=a=]] has its one character alone. In the locale of a
-language, the original also takes that letter in the other case and with accents.
+An equivalence class such as [[=a=]] has that letter in both cases and with its
+accents where the locale of a language is installed as a compiled file, as on Linux. On
+other systems it has its one character alone. An element of several characters, such as
+[[.ch.]] in Czech, is refused everywhere.
 .SH EXAMPLES
 List the Rust files below this directory.
 .EX

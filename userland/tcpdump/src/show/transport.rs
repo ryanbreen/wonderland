@@ -1,6 +1,7 @@
 //! TCP (RFC 9293) and UDP (RFC 768).
 use super::{
     appletalk::port_of_socket,
+    bfd::BFD,
     ip::{corrected, Address, Hosts},
     *,
 };
@@ -213,6 +214,15 @@ impl Show {
         }
         if has(6653) || has(6633) {
             return self.openflow(p);
+        }
+        if has(1723) {
+            return self.pptp(p);
+        }
+        if has(639) {
+            return self.msdp(p);
+        }
+        if has(323) {
+            return self.rpki(p);
         }
         if has(2049) {
             return self.nfs_over_tcp(p, if to == 2049 { from } else { to });
@@ -601,6 +611,11 @@ impl Show {
         }
         p.need(8)?;
         let data = p.skip(8);
+        if let Some(kind) = self.opt.kind {
+            if self.udp_kind(kind, data.limit(stated - 8), h)? {
+                return Ok(());
+            }
+        }
         if self.opt.quiet {
             self.o.s("UDP");
             return self.udp_unknown(data, stated - 8);
@@ -646,19 +661,28 @@ impl Show {
         Ok(())
     }
 
-    /// What the ports, or the user, say that a datagram holds. `false`: nothing that is decoded.
-    fn udp_data(&mut self, from: u16, to: u16, p: Part<'_>, h: &Hosts) -> Done<bool> {
-        if let Some(kind) = self.opt.kind {
-            match kind {
-                Kind::Domain => self.dns(p, false)?,
-                Kind::Radius => self.radius(p)?,
-                Kind::Resp => return Ok(false),
-                Kind::Snmp => self.snmp(p)?,
-                Kind::Tftp => self.tftp(p)?,
-                Kind::Vxlan => self.vxlan(p, "VXLAN")?,
-            }
-            return Ok(true);
+    /// What the user says that datagrams hold. `false`: what this option names is in no datagram.
+    fn udp_kind(&mut self, kind: Kind, p: Part<'_>, h: &Hosts) -> Done<bool> {
+        match kind {
+            Kind::Aodv => self.aodv(p)?,
+            Kind::Carp | Kind::Resp => return Ok(false),
+            Kind::Domain => self.dns(p, false)?,
+            Kind::Netflow => self.netflow(p)?,
+            Kind::Pgm => self.pgm(p, h)?,
+            Kind::Ptp => self.ptp(p)?,
+            Kind::Radius => self.radius(p)?,
+            Kind::Rtcp => self.rtcp(p)?,
+            Kind::Rtp => self.rtp(p)?,
+            Kind::Snmp => self.snmp(p)?,
+            Kind::Someip => self.someip(p)?,
+            Kind::Tftp => self.tftp(p)?,
+            Kind::Vxlan => self.vxlan(p, "VXLAN")?,
         }
+        Ok(true)
+    }
+
+    /// What the ports say that a datagram holds. `false`: nothing that is decoded.
+    fn udp_data(&mut self, from: u16, to: u16, p: Part<'_>, h: &Hosts) -> Done<bool> {
         let has = |port| from == port || to == port;
 
         if has(53) {
@@ -712,6 +736,18 @@ impl Show {
             self.esp_in_udp(p, h)?;
         } else if has(88) || has(750) {
             self.kerberos(p)?;
+        } else if has(654) {
+            self.aodv(p)?;
+        } else if let Some((_, kind)) = BFD.iter().find(|(port, _)| to == *port) {
+            self.bfd(p, kind)?;
+        } else if to == 3785 {
+            self.bfd_echo(p)?;
+        } else if has(4790) {
+            self.vxlan_gpe(p)?;
+        } else if has(6635) {
+            self.mpls(p)?;
+        } else if has(30490) {
+            self.someip(p)?;
         } else if has(5060) {
             self.lines(&app::Text::SIP, p)?;
         } else {

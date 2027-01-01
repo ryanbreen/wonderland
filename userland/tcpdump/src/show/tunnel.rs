@@ -361,7 +361,10 @@ impl Show {
             self.named(PPP, protocol, "unknown");
             say!(self, " (0x{protocol:04x}), length {}: ", whole.len);
         }
-        let p = whole.skip(at);
+        self.ppp_body(protocol, whole.skip(at))?;
+        Ok(0)
+    }
+    pub(super) fn ppp_body(&mut self, protocol: u16, p: Part<'_>) -> Done {
         match protocol {
             0x0021 | 0x002f => self.ipv4(p)?,
             0x0057 => self.ipv6(p)?,
@@ -382,7 +385,7 @@ impl Show {
                 self.dump_under("\n\t", p, usize::MAX);
             }
         }
-        Ok(0)
+        Ok(())
     }
     fn ppp_password(&mut self, p: Part<'_>) -> Done {
         self.o.s("PAP, ");

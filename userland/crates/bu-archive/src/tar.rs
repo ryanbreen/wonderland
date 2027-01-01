@@ -12,6 +12,7 @@ mod idmap;
 pub(super) mod incremental;
 mod keywords;
 pub(crate) mod metadata;
+mod remove;
 pub(crate) mod sparse;
 pub(super) mod volume;
 pub(crate) mod write;

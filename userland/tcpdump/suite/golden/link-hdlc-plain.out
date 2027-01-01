@@ -1,0 +1,9 @@
+22:13:20.000000 IP 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:21.000001 IP 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:22.000002 IP6 ::1 > ::2: no next header
+22:13:23.000003 SLARP (length: 18), keepalive: mineseen=0x00000005, yourseen=0x00000006, reliability=0xffff, link uptime=0d0h0m0s
+22:13:24.000004 unknown CHDLC protocol (0x1234)
+22:13:25.000005 MPLS (label 16, tc 0, [S], ttl 64) IP 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:26.000006  [|chdlc]
+22:13:27.000007 IP 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:28.000008 unknown CHDLC protocol (0x0021)

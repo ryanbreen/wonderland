@@ -7,7 +7,7 @@ use super::{
     value::Value,
     Res,
 };
-use bu_sys::places::{each, in_block, BLOCK};
+use bu_sys::places::{in_block, BLOCK};
 use std::{ops::Range, rc::Rc};
 
 pub(super) type Span = Range<usize>;
@@ -33,35 +33,91 @@ fn blank(b: u8) -> bool {
 /// How long a text is that it pays to look through in blocks.
 const WIDE: usize = 32;
 
-/// Add all words of S from AT on to OUT, 64 bytes at a time.
-fn words(s: &[u8], at: usize, out: &mut Vec<Span>) {
+/// What divides a text.
+#[derive(Clone, Copy, PartialEq)]
+enum Divider {
+    /// Each run, except at the ends of the text.
+    Blanks,
+    Runs,
+    Each,
+}
+
+/// Call ADD with each field of S from AT on, in order, and look at 64 bytes at a time. SEPS are
+/// the bytes that divide S.
+#[inline(always)]
+fn divide(s: &[u8], at: usize, seps: &[u8], how: Divider, mut add: impl FnMut(Span)) {
     let (blocks, rest) = s[at..].as_chunks::<BLOCK>();
-    let mut last = [b' '; BLOCK];
-    last[..rest.len()].copy_from_slice(rest);
-    // Where a word begins if one has, and whether the byte before a block is a blank.
-    let (mut start, mut before) = (None, 1);
+    let places = |block: &[u8; BLOCK]| seps.iter().fold(0, |all, &sep| all | in_block(block, sep));
+    let last = match s.last_chunk() {
+        _ if rest.is_empty() => 0,
+        // Only the end of these 64 bytes is new.
+        Some(block) => places(block) >> (BLOCK - rest.len()),
+        None => {
+            let mut block = [0; BLOCK];
+            block[..rest.len()].copy_from_slice(rest);
+            places(&block)
+        }
+    };
+    // The bytes behind the end, which count as blanks, and never as another separator.
+    let past = !0 << rest.len();
+    let end = if how == Divider::Blanks { past } else { 0 };
+    let all = blocks.iter().map(places).chain([last & !past | end]);
+    if how == Divider::Each {
+        let (mut start, mut from) = (at, at);
+        for mut places in all {
+            while places != 0 {
+                let place = from + places.trailing_zeros() as usize;
+                places &= places - 1;
+                add(start..place);
+                start = place + 1;
+            }
+            from += BLOCK;
+        }
+        return add(start..s.len());
+    }
+    // Where a field begins if one has, and whether the byte before a block is a separator.
+    let blanks = how == Divider::Blanks;
+    let (mut start, mut before) = ((!blanks).then_some(at), u64::from(blanks));
     let mut from = at;
-    for block in blocks.iter().chain([&last]) {
-        let blanks = in_block(block, b' ') | in_block(block, b'\t') | in_block(block, b'\n');
-        // The first byte of each word, and of the blanks behind it, in turns.
-        let mut edges = blanks ^ (blanks << 1 | before);
-        before = blanks >> (BLOCK - 1);
+    for places in all {
+        // The first byte of each field, and of the separators behind it, in turns.
+        let mut edges = places ^ (places << 1 | before);
+        before = places >> (BLOCK - 1);
         while edges != 0 {
             let edge = from + edges.trailing_zeros() as usize;
             edges &= edges - 1;
             match start.take() {
-                Some(start) => out.push(start..edge),
+                Some(start) => add(start..edge),
                 None => start = Some(edge),
             }
         }
         from += BLOCK;
     }
     if let Some(start) = start {
-        out.push(start..s.len());
+        add(start..s.len());
     }
 }
 
 impl Splitter {
+    /// Call ADD with each field of S from AT on, in order, if S is long enough and a few bytes
+    /// divide it. Otherwise the answer is false, and nothing has happened.
+    #[inline]
+    pub(super) fn divides(&self, s: &[u8], at: usize, add: impl FnMut(Span)) -> bool {
+        if s.len() - at < WIDE {
+            return false;
+        }
+        match self {
+            Self::Space => divide(s, at, b" \t\n", Divider::Blanks, add),
+            Self::Byte(sep, false) => divide(s, at, &[*sep], Divider::Each, add),
+            Self::Regex(re) => match re.few() {
+                Some(few) if few.runs => divide(s, at, &few.bytes, Divider::Runs, add),
+                Some(few) => divide(s, at, &few.bytes, Divider::Each, add),
+                None => return false,
+            },
+            _ => return false,
+        }
+        true
+    }
     /// Add the fields of S that start at AT or later to OUT until it holds
     /// WANT of them. Whether S has no more.
     pub(super) fn split(
@@ -75,20 +131,10 @@ impl Splitter {
         if s.is_empty() {
             return Ok(true);
         }
+        if want == usize::MAX && self.divides(s, *at, |span| out.push(span)) {
+            return Ok(true);
+        }
         match self {
-            Self::Space if want == usize::MAX && s.len() - *at >= WIDE => {
-                words(s, *at, out);
-                return Ok(true);
-            }
-            Self::Byte(sep, false) if want == usize::MAX && s.len() - *at >= WIDE => {
-                let (mut start, from) = (*at, *at);
-                each(&s[from..], *sep, |end| {
-                    out.push(start..from + end);
-                    start = from + end + 1;
-                });
-                out.push(start..s.len());
-                return Ok(true);
-            }
             Self::Space => {
                 let mut i = *at;
                 while out.len() < want {
@@ -511,7 +557,18 @@ fn words_are_the_same_in_blocks() {
                 b" \t\n"[(x >> 50) as usize % 3]
             });
         }
-        for how in [Splitter::Space, Splitter::Byte(b' ', false)] {
+        let regex = |s: &str| {
+            let pattern = Pattern::new(s.as_bytes(), Default::default()).unwrap();
+            assert!(pattern.few().is_some());
+            Splitter::Regex(Rc::new(pattern))
+        };
+        for how in [
+            Splitter::Space,
+            Splitter::Byte(b' ', false),
+            regex("[ \t]"),
+            regex("[ \t[.\n.]]+"),
+            regex(" +"),
+        ] {
             let (mut one, mut all) = (Vec::new(), Vec::new());
             how.split(&text, &mut 0, usize::MAX - 1, false, &mut one)
                 .unwrap();

@@ -9,6 +9,13 @@ use std::sync::Arc;
 /// offsets in bytes, where zero stands for a part without values.
 pub struct Places {
     words: Vec<u32>,
+    weights: Option<Box<dyn Main>>,
+}
+
+/// What orders characters first in a text: a letter, whatever its case and its accents.
+pub trait Main: Send + Sync {
+    /// Nothing for a character that the locale does not have, or ignores at first.
+    fn weight(&self, c: char) -> Option<&[u8]>;
 }
 
 /// Where a program gets the places of its locale when a pattern has a range.
@@ -31,7 +38,37 @@ impl Places {
         let is_known = second < first && first < 21;
         let is_known =
             is_known && low == (1 << second) - 1 && middle == (1 << (first - second)) - 1;
-        is_known.then_some(Self { words })
+        is_known.then_some(Self { words, weights: None })
+    }
+
+    /// The same, with what equivalence classes such as `[[=a=]]` go by.
+    pub fn with_weights(self, weights: Box<dyn Main>) -> Self {
+        Self { weights: Some(weights), ..self }
+    }
+
+    /// Whether two characters are of one equivalence class.
+    pub fn is_same(&self, a: char, b: char) -> bool {
+        let weights = self.weights.as_deref();
+        let weight = |c| weights.and_then(|weights| weights.weight(c));
+        a == b || weight(a).is_some_and(|a| weight(b) == Some(a))
+    }
+
+    /// The characters of an equivalence class, as runs of their numbers in order.
+    pub fn same(&self, c: char) -> Vec<(char, char)> {
+        let weights = self.weights.as_deref();
+        let Some((weights, own)) = weights.and_then(|all| Some((all, all.weight(c)?))) else {
+            return vec![(c, c)];
+        };
+        let mut runs: Vec<(char, char)> = Vec::new();
+        for (first, last) in self.between(0, NONE) {
+            for c in (first..=last).filter(|c| weights.weight(*c) == Some(own)) {
+                match runs.last_mut() {
+                    Some((_, end)) if u32::from(*end) + 1 == u32::from(c) => *end = c,
+                    _ => runs.push((c, c)),
+                }
+            }
+        }
+        runs
     }
 
     fn word(&self, offset: u32, index: u32) -> Option<u32> {

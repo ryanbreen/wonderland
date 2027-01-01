@@ -152,7 +152,7 @@ pub fn rooted(name: &[u8], strip: usize) -> Result<Vec<u8>> {
     }
     let name = parts.join(&b'/');
     let name = [if root { b"/" } else { b"".as_slice() }, &name].concat();
-    if name.len() > PATH_LIMIT || name.contains(&0) {
+    if name.len() > NAME_LIMIT || name.contains(&0) {
         return Err(bad("invalid extraction path"));
     }
     Ok(name)
@@ -184,7 +184,7 @@ pub fn clean(name: &[u8], strip: usize, absolute: bool) -> Result<Vec<u8>> {
         .filter(|s| *s != b".")
         .collect();
     let name = parts.join(&b'/');
-    if name.len() > PATH_LIMIT || name.contains(&0) {
+    if name.len() > NAME_LIMIT || name.contains(&0) {
         return Err(bad("invalid extraction path"));
     }
     Ok(name)

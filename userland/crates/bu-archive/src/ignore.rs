@@ -1,7 +1,7 @@
 //! GNU tar 1.35 §6.4. Rules live for one depth-first walk and are
 //! discarded as soon as the next path leaves their directory.
 use super::*;
-use std::fs;
+use std::fs::File;
 
 pub(super) enum Source {
     File(Vec<u8>),
@@ -14,24 +14,29 @@ enum Rule {
 }
 
 struct Directory {
-    prefix: Vec<u8>,
+    /// How much of a name below it is its own.
+    end: usize,
     id: Identity,
     rules: Vec<Rule>,
     charge: usize,
 }
 
 #[derive(Default)]
-pub(super) struct Walk(Vec<Directory>);
+pub(super) struct Walk {
+    dirs: Vec<Directory>,
+    /// The name of the last directory, with a slash. It begins with the names of the others.
+    name: Vec<u8>,
+}
 
 impl Walk {
     pub fn parent(&mut self, name: &[u8]) {
-        while self.0.last().is_some_and(|d| !name.starts_with(&d.prefix)) {
-            self.0.pop();
-        }
+        let alike = self.name.iter().zip(name).take_while(|(a, b)| a == b).count();
+        while self.dirs.pop_if(|d| d.end > alike).is_some() {}
+        self.name.truncate(self.dirs.last().map_or(0, |d| d.end));
     }
 
     pub fn check_cycle(&self, id: Identity) -> Result<()> {
-        if self.0.iter().any(|d| d.id == id) {
+        if self.dirs.iter().any(|d| d.id == id) {
             return Err(bad("directory cycle while following symbolic link"));
         }
         Ok(())
@@ -41,7 +46,7 @@ impl Walk {
         &mut self,
         o: &Options,
         root: &selection::Operand,
-        p: &Path,
+        open: &File,
         name: &[u8],
         id: Identity,
     ) -> Result<()> {
@@ -49,19 +54,22 @@ impl Walk {
         if sources.is_empty() && !o.dereference {
             return Ok(());
         }
-        let mut prefix = name.to_vec();
+        let mut prefix = std::mem::take(&mut self.name);
+        prefix.clear();
+        prefix.extend_from_slice(name);
         if !prefix.ends_with(b"/") {
             prefix.push(b'/');
         }
         let mut dir = Directory {
-            prefix,
+            end: prefix.len(),
             id,
             rules: vec![],
-            charge: self.0.last().map_or(0, |d| d.charge),
+            charge: self.dirs.last().map_or(0, |d| d.charge),
         };
+        self.name = prefix;
         for source in sources {
             match source {
-                Source::File(file) => dir.load(p, file, false)?,
+                Source::File(file) => dir.load(open, file, false)?,
                 Source::Vcs => {
                     for file in [
                         b".cvsignore".as_slice(),
@@ -69,20 +77,19 @@ impl Walk {
                         b".hgignore",
                         b".bzrignore",
                     ] {
-                        dir.load(p, file, true)?;
+                        dir.load(open, file, true)?;
                     }
                 }
             }
         }
-        self.0.push(dir);
+        self.dirs.push(dir);
         Ok(())
     }
 
     pub fn ignored(&self, name: &[u8]) -> Result<bool> {
-        for dir in &self.0 {
-            let Some(relative) = name.strip_prefix(dir.prefix.as_slice()) else {
-                continue;
-            };
+        for dir in &self.dirs {
+            // `parent` has left the directories that the name is not in.
+            let relative = name.get(dir.end..).unwrap_or_default();
             for rule in &dir.rules {
                 if rule.matches(name, relative)? {
                     return Ok(true);
@@ -103,7 +110,7 @@ impl Rule {
             }
             Self::Glob(p) => {
                 let leaf = name.rsplit(|&b| b == b'/').next().unwrap_or_default();
-                Ok(bu_walk::matches_bytes(p, leaf, false))
+                Ok(bu_walk::matches_in_locale(p, leaf, false, bu_nls::own_places))
             }
             Self::Regex(re) => re
                 .is_match_bytes(relative)
@@ -113,17 +120,17 @@ impl Rule {
 }
 
 impl Directory {
-    fn load(&mut self, dir: &Path, file: &[u8], vcs: bool) -> Result<()> {
-        let p = dir.join(path(file));
+    fn load(&mut self, dir: &File, file: &[u8], vcs: bool) -> Result<()> {
+        let at = bu_sys::Entry { parent: Some(dir), name: path(file) };
         // Check for a regular file before reading rules so a FIFO cannot stall the walk.
-        match fs::symlink_metadata(&p) {
+        match at.status() {
             Ok(m) if !m.is_file() => return Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e),
             _ => (),
         }
         let mut data = Vec::new();
-        fs::File::open(p)?
+        at.open_read_nofollow()?
             .take(EXT_LIMIT as u64 + 1)
             .read_to_end(&mut data)?;
         self.charge += data.len();

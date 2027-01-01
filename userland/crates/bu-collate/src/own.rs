@@ -400,7 +400,7 @@ impl Own {
         }
         if element & HAS_ALL != 0 {
             let at = (element ^ HAS_ALL) as usize + 1;
-            return crate::weights::counted(self.data.get(at..).unwrap_or(&[]), level);
+            return bu_nls::elements::counted(self.data.get(at..).unwrap_or(&[]), level);
         }
         let at = element as usize;
         let Some(slot) = self.data.get(at..at + 3) else {

@@ -30,7 +30,7 @@ With no files request a system-wide flush. With paths, open each named object an
   Flush file data and the metadata needed to retrieve it. Supply at least one path.
 
 - **`-f`**, **`--file-system`**\
-  Request a filesystem flush. On Linux this flushes the filesystem that holds each path. Other systems have no such call, so there it flushes all mounts. This mode conflicts with `-d`.
+  Request a filesystem flush. On Linux and Breenix this flushes the filesystem that holds each path. Other systems have no such call, so there it flushes all mounts. This mode conflicts with `-d`.
 
 ## Where it works
 

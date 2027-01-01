@@ -8,7 +8,7 @@
 mod cronie;
 mod startup;
 
-use bu_login::pam;
+use bu_login::{limits::Rules, pam};
 use bu_opt::{Arg, Parsed, Spec};
 use startup::{Fault, Item, Notes};
 use std::{
@@ -569,6 +569,9 @@ fn dispatch(order: &Dispatch<'_>, set: &Setting) -> io::Result<u8> {
     };
     // A session leaves traces of its own.
     if set.test || !pam::governs() {
+        if !set.test {
+            Rules::take_for_job(&set.tag, name.as_bytes(), uid, user.gid).map_err(io::Error::other)?;
+        }
         become_user(false)?;
         return match jobs()? {
             Some(jobs) => Ok(perform(jobs, set, true, startup)),
@@ -877,10 +880,12 @@ impl Tables<'_> {
             let (changed, _) = self.changed(&Path::new(spool::ROOT).join(&name));
             if spool::account(Some(&name), 0).is_none() {
                 if changed {
-                    log(
-                        self.program,
-                        format!("({}) ORPHAN (no passwd entry)", name.display()).as_bytes(),
-                    );
+                    // A directory that is down may have the account. It is asked again each minute.
+                    let why = match bu_sys::accounts::database::find_user(name.as_bytes()) {
+                        Err(e) => format!("ERROR (cannot look up the account: {})", bu_diag::file_error(&e)),
+                        Ok(_) => "ORPHAN (no passwd entry)".into(),
+                    };
+                    log(self.program, format!("({}) {why}", name.display()).as_bytes());
                 }
                 continue;
             }
