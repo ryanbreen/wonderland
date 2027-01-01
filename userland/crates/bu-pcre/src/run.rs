@@ -2,6 +2,7 @@ use super::straight::{Step, Straight};
 use super::Captures;
 use super::{class, Atom, Behind, Branches, Condition, Empty, Error, Look, Piece, Regex, Result, Verb};
 use bu_bytes::{Charset, Unit};
+use std::cell::Cell;
 use std::ops::Range;
 
 mod longest;
@@ -157,6 +158,8 @@ struct State<'t> {
     longest: longest::Longest,
     /// Where the last way back of a lookbehind without a limit came to nothing.
     lost: Vec<nearest::Lost>,
+    /// The run of regional indicators that \y looked at last, whose number says where flags end.
+    regions: &'t Cell<(usize, usize)>,
 }
 
 /// How far to go back for each branch of an assertion, if it looks behind.
@@ -195,9 +198,10 @@ pub fn search<'t>(
     offset: usize,
     steps: usize,
     edges: (bool, bool),
+    regions: &'t Cell<(usize, usize)>,
 ) -> Result<Option<Captures>> {
     let charset = re.charset;
-    let mut state = State::new(re, text, offset, steps, edges);
+    let mut state = State::new(re, text, offset, steps, edges, regions);
     let mut stack = Stack::default();
     let mut earliest = offset;
     let texted = re.straight.as_ref().and_then(|quick| quick.text.as_ref());
@@ -417,6 +421,7 @@ impl<'a> State<'a> {
         offset: usize,
         steps: usize,
         edges: (bool, bool),
+        regions: &'a Cell<(usize, usize)>,
     ) -> Self {
         let mut groups = Vec::new();
         if re.special {
@@ -440,6 +445,7 @@ impl<'a> State<'a> {
             undo: Vec::new(),
             longest: Default::default(),
             lost: Vec::new(),
+            regions,
         }
     }
     fn finish(&mut self, start: usize, end: usize) -> Captures {
@@ -1256,6 +1262,11 @@ impl<'a> State<'a> {
                     c.is_some_and(|c| word.matches(c))
                 };
                 (is_word(prev()) != is_word(next)) == *edge
+            }
+            Atom::Seam(seam, clusters) => {
+                let (parts, looked) = clusters.part(self.text, pos, self.charset, self.regions);
+                self.spend(looked)?;
+                parts == *seam
             }
             Atom::Reset => {
                 self.set(0, Some(pos..pos));

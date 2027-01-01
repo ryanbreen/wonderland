@@ -46,18 +46,18 @@ style 7 1 blank Color { r: 30, g: 30, b: 40 }
 8|The setup screen has other meters, and other looks for these.
 style 8 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
 style 9 1 blank Color { r: 30, g: 30, b: 40 }
-10|State of a process: R runs, S sleeps, t stopped or traced, Z zombie, D waits for
+10|State: R runs, S sleeps, t stopped or traced, Z zombie, D waits for a disk
 style 10 1 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-style 10 21 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-style 10 23 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-style 10 29 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
-style 10 31 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-style 10 39 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-style 10 41 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-style 10 60 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
-style 10 62 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-style 10 70 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
-style 10 72 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 8 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 10 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 16 (Color { r: 0, g: 0, b: 0 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 10 18 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 26 (Color { r: 70, g: 220, b: 70 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 28 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 47 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 10 49 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
+style 10 57 (Color { r: 224, g: 91, b: 91 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
+style 10 59 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
 style 11 1 blank Color { r: 30, g: 30, b: 40 }
 12|  Arrows: move in the list                Tab S-Tab: next or previous screen
 style 12 1 blank Color { r: 30, g: 30, b: 40 }
@@ -71,7 +71,7 @@ style 13 3 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true
 style 13 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
 style 13 46 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
 style 13 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-14|    F3 /: search for a name                      c: tag a process and all below
+14|    F3 /: search for a name                      c: tag it and all below it
 style 14 1 blank Color { r: 30, g: 30, b: 40 }
 style 14 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
 style 14 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
@@ -89,7 +89,7 @@ style 16 5 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true
 style 16 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
 style 16 47 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
 style 16 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-17|   + - *: fold a branch, or all               F7 ]: raise the priority (root onl
+17|   + - *: fold a branch, or all               F7 ]: raise the priority (root)
 style 17 1 blank Color { r: 30, g: 30, b: 40 }
 style 17 4 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
 style 17 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
@@ -113,7 +113,7 @@ style 20 8 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true
 style 20 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
 style 20 45 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
 style 20 53 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-21|       F: keep the bar on this process           a: choose the processors it use
+21|       F: keep the bar on this process           a: choose its processors
 style 21 1 blank Color { r: 30, g: 30, b: 40 }
 style 21 8 (Color { r: 70, g: 220, b: 220 }, Color { r: 30, g: 30, b: 40 }, true, false, false)
 style 21 11 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)

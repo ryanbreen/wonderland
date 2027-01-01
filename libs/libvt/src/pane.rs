@@ -68,6 +68,9 @@ pub struct Rare {
     pub continues: bool,
     /// The number of a link, for `TermEmu::link`, or 0.
     pub link: u32,
+    /// The number of a picture that lies here, or 0, and which of its rows.
+    pub picture: u32,
+    pub piece: u16,
 }
 
 /// What a program asked for that is its multiplexer's to do.
@@ -99,6 +102,16 @@ pub enum Notice {
     Resize(usize, usize),
 }
 
+/// A row of a picture that is on the screen: where it begins, and how many columns it has.
+pub struct Strip<'a> {
+    pub number: u32,
+    pub picture: &'a Arc<Picture>,
+    pub piece: usize,
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+}
+
 /// The main screen, which is also there behind the alternate one.
 pub struct Main<'a> {
     pub cells: &'a [Cell],
@@ -114,6 +127,9 @@ pub(super) struct Pane {
     /// The first one is the rare thing that most cells have: nothing.
     rares: Vec<Rare>,
     places: BTreeMap<Rare, u16>,
+    /// How often the list began anew, and how many looks go without a place before it does that again.
+    rares_anew: usize,
+    rares_wait: usize,
     /// The names and the addresses of links, of which the oldest go, and how many went already.
     links: VecDeque<(Vec<u8>, Vec<u8>)>,
     links_gone: u32,
@@ -130,7 +146,26 @@ pub(super) struct Pane {
     pub is_screen: bool,
     /// Erased places have the usual background, and not that of the pen.
     pub erases_plain: bool,
+    /// The pictures on both screens, the oldest first, and how many there were.
+    pictures: Vec<(u32, Arc<Picture>)>,
+    picture_count: u32,
+    picture_bytes: usize,
+    /// With so many of them, those that are on no screen any more are looked for.
+    pictures_due: usize,
+    /// The size of a cell in pixels.
+    pub cell: (usize, usize),
 }
+
+/// A VT340 with 80 columns has cells of 10 by 20, but most fonts have more pixels now.
+const CELL: (usize, usize) = (16, 32);
+/// So many bytes of pictures a pane has at once, which are more than the biggest one takes. With more, the oldest go until a quarter
+/// of that is free.
+const PICTURES: usize = 1 << 26;
+/// Fewer pictures are not worth a look at the screens.
+const FEW_PICTURES: usize = 64;
+/// If fewer places than this come free when the list of rare looks begins anew, so many looks go without one: else a screen that
+/// is full of them would have the list made anew for each character.
+const FEW_PLACES: usize = 1 << 12;
 
 /// Rows of a screen, each as far as something is in it.
 #[derive(Default)]
@@ -162,9 +197,10 @@ const LINK_BYTES: usize = 1 << 24;
 impl Pane {
     pub fn new() -> Self {
         Self {
-            left: Rows::default(), notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), links: VecDeque::new(), links_gone: 0,
+            left: Rows::default(), notices: Vec::new(), rares: vec![Rare::default()], places: BTreeMap::new(), rares_anew: 0, rares_wait: 0, links: VecDeque::new(), links_gone: 0,
             link_bytes: 0, link_places: BTreeMap::new(),
-            colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0, is_screen: false, erases_plain: false,
+            colors: [None; 2], outside: [None; 2], alternate_allowed: true, keeps_cleared: true, key_mode: 0, is_screen: false, erases_plain: false, pictures: Vec::new(), picture_count: 0,
+            picture_bytes: 0, pictures_due: FEW_PICTURES, cell: CELL,
         }
     }
 
@@ -295,12 +331,15 @@ impl TermEmu {
     }
 
     pub fn has_changed_colors(&self) -> bool { self.palette.is_some() }
-    /// How many rare looks there were. While that grows, equal cells look the same as before.
-    pub fn rare_count(&self) -> usize { self.pane.as_ref().map_or(0, |pane| pane.rares.len()) }
+    /// How often the list of rare looks began anew, and how many it has.
+    pub fn rare_count(&self) -> (usize, usize) { self.pane.as_ref().map_or((0, 0), |pane| (pane.rares_anew, pane.rares.len())) }
+    /// Whether equal cells look the same as when the count was this one: the list only grew.
+    pub fn looks_as_with(&self, (anew, count): (usize, usize)) -> bool { let now = self.rare_count(); anew == now.0 && count <= now.1 }
 
     /// A row of the screen.
     pub fn row(&self, y: usize) -> &[Cell] { &self.cells[y * self.cols..(y + 1) * self.cols] }
 
+    pub fn cell_size(&self) -> (usize, usize) { self.pane.as_ref().map_or(CELL, |pane| pane.cell) }
     pub fn insert_mode(&self) -> bool { self.insert }
     pub fn origin_mode(&self) -> bool { self.origin }
     pub fn autowrap(&self) -> bool { self.autowrap }
@@ -353,43 +392,63 @@ impl TermEmu {
         self.pending_wrap = is_full;
     }
 
-    /// The cell for a character that the owner kept.
-    pub fn cell_of(&mut self, drawn: &Drawn) -> Cell {
+    /// Add the cell for a character that the owner kept to those of a new screen.
+    pub fn add_cell(&mut self, drawn: &Drawn, made: &mut Vec<Cell>) {
         let Drawn { ch, fg, bg, rare, .. } = *drawn;
         let bit = |on: bool, bit: u8| if on { bit } else { 0 };
         let flags = bit(drawn.italic, ITALIC) | bit(drawn.struck, STRUCK) | bit(drawn.blinks, BLINK) | bit(drawn.faint, FAINT)
             | bit(rare.marks[0] != '\0', MARKED) | fixed(fg, FG_FIXED) | fixed(bg, BG_FIXED);
-        let more = self.rare_place(rare);
-        Cell { ch, more, fg: kept(fg), bg: kept(bg), bold: drawn.bold, underline: drawn.underline, inverse: drawn.inverse, flags }
+        let more = self.rare_place(rare, made);
+        made.push(Cell { ch, more, fg: kept(fg), bg: kept(bg), bold: drawn.bold, underline: drawn.underline, inverse: drawn.inverse, flags });
     }
 
-    /// Say with the last cell of a row that its text goes on in the next one.
-    pub fn continue_cell(&mut self, cell: &mut Cell) {
-        let rare = self.rare(cell);
-        cell.more = self.rare_place(Rare { continues: true, ..rare });
+    /// Say with the last cell of those of a new screen, which ends a row, that its text goes on in the next one.
+    pub fn continue_last(&mut self, made: &mut [Cell]) {
+        let Some(last) = made.last() else { return };
+        let more = self.rare_place(Rare { continues: true, ..self.rare(last) }, made);
+        if let Some(last) = made.last_mut() { last.more = more; }
     }
 
-    /// The place of something rare. When the list is full, only what is still on a screen stays in it.
-    pub(super) fn rare_place(&mut self, rare: Rare) -> u16 {
+    /// The place of something rare. `made` are cells that have places and are on no screen yet.
+    pub(super) fn rare_place(&mut self, rare: Rare, made: &mut [Cell]) -> u16 {
         let Some(pane) = &mut self.pane else { return 0 };
-        if pane.rares.len() > usize::from(u16::MAX) {
-            let all = core::mem::replace(&mut pane.rares, vec![Rare::default()]);
-            pane.places.clear();
-            let screens = self.main_screen.iter_mut().map(|main| &mut main.cells).chain([&mut self.cells]);
-            let mut left = core::mem::take(&mut pane.left);
-            for cell in screens.flat_map(|cells| cells.iter_mut()).chain(&mut left.cells).filter(|cell| cell.more != 0) {
-                cell.more = pane.place(all[usize::from(cell.more)]);
+        if pane.rares.len() > usize::from(u16::MAX) && rare != Rare::default() && !pane.places.contains_key(&rare) {
+            if pane.rares_wait > 0 {
+                pane.rares_wait -= 1;
+                return 0;
             }
-            pane.left = left;
+            self.renew_rares(made);
         }
-        pane.place(rare)
+        self.pane.as_mut().map_or(0, |pane| pane.place(rare))
+    }
+
+    /// Begin the list of rare looks anew, with those that something still has. All that has a place in it gets its new one here:
+    /// the cells of both screens, those that left and those that are `made`, the pen, and the pens that were saved.
+    fn renew_rares(&mut self, made: &mut [Cell]) {
+        let Some(pane) = &mut self.pane else { return };
+        let all = core::mem::replace(&mut pane.rares, vec![Rare::default()]);
+        pane.places.clear();
+        pane.rares_anew += 1;
+        let mut left = core::mem::take(&mut pane.left);
+        let mut pens = vec![&mut self.pen, &mut self.saved_cursor.pen];
+        let mut cells: Vec<&mut [Cell]> = vec![&mut self.cells, &mut left.cells, made];
+        if let Some(main) = &mut self.main_screen {
+            pens.extend([&mut main.cursor.pen, &mut main.saved_cursor.pen]);
+            cells.push(&mut main.cells);
+        }
+        let places = pens.into_iter().map(|pen| &mut pen.place).chain(cells.into_iter().flatten().map(|cell| &mut cell.more));
+        for place in places.filter(|place| **place != 0) {
+            *place = pane.place(all.get(usize::from(*place)).copied().unwrap_or_default());
+        }
+        pane.left = left;
+        pane.rares_wait = if pane.rares.len() + FEW_PLACES > usize::from(u16::MAX) { FEW_PLACES } else { 0 };
     }
 
     /// The pen has another look that is rare.
     pub(super) fn settle_pen(&mut self) {
         if self.pane.is_none() { return; }
         let Pen { rare, hidden, overline, line, .. } = self.pen;
-        self.pen.place = self.rare_place(Rare { hidden, overline, line: if line > 1 { line } else { 0 }, ..rare });
+        self.pen.place = self.rare_place(Rare { hidden, overline, line: if line > 1 { line } else { 0 }, ..rare }, &mut []);
     }
 
     /// The rows that left the screen since the last time, in exchange for memory for the next ones.
@@ -403,7 +462,74 @@ impl TermEmu {
         let Some(pane) = &self.pane else { return };
         let end = (self.cursor_y + 1) * self.cols - 1;
         let rare = Rare { continues: true, ..pane.rare(&self.cells[end]) };
-        self.cells[end].more = self.rare_place(rare);
+        self.cells[end].more = self.rare_place(rare, &mut []);
+    }
+
+    /// DA: that of the usual terminal, and for a pane the number for sixels too.
+    pub(super) fn attributes(&self) -> &'static str { if self.pane.is_some() && !self.is_screen() { "\x1b[?1;2;4c" } else { ATTRIBUTES } }
+
+    /// The size of a cell in pixels, for programs that ask, and for the next pictures.
+    pub fn set_cell_size(&mut self, cell: (usize, usize)) { if let Some(pane) = &mut self.pane { pane.cell = (cell.0.max(1), cell.1.max(1)); } }
+
+    /// Whether a picture may be on the screen.
+    pub fn has_pictures(&self) -> bool { self.pane.as_ref().is_some_and(|pane| !pane.pictures.is_empty()) }
+
+    /// Let the pictures go that are on no screen any more.
+    pub fn forget_pictures(&mut self) {
+        let Some(pane) = self.pane.as_mut().filter(|pane| !pane.pictures.is_empty()) else { return };
+        let cells = self.main_screen.iter().flat_map(|main| main.cells.iter()).chain(self.cells.iter());
+        let seen: alloc::collections::BTreeSet<u32> = cells.filter(|cell| cell.more != 0).map(|cell| pane.rare(cell).picture).collect();
+        pane.pictures.retain(|(number, _)| seen.contains(number));
+        pane.picture_bytes = pane.pictures.iter().map(|(_, picture)| picture.bytes()).sum();
+        pane.pictures_due = (2 * pane.pictures.len()).max(FEW_PICTURES);
+    }
+
+    /// The rows of pictures that are whole. One that something was written over, or that was cut, is not among them.
+    pub fn strips(&self) -> Vec<Strip<'_>> {
+        let Some(pane) = self.pane.as_ref().filter(|pane| !pane.pictures.is_empty()) else { return Vec::new() };
+        let mut all = Vec::new();
+        for (y, row) in self.cells.chunks_exact(self.cols).enumerate() {
+            let mut x = 0;
+            for run in row.chunk_by(|a, b| a.more == b.more) {
+                let rare = pane.rare(&run[0]);
+                // The numbers only grow.
+                let picture = pane.pictures.binary_search_by_key(&rare.picture, |(number, _)| *number).ok().map(|at| &pane.pictures[at].1);
+                if let Some(picture) = picture.filter(|picture| picture.cells.0 == run.len()) {
+                    all.push(Strip { number: rare.picture, picture, piece: rare.piece.into(), x, y, w: run.len() });
+                }
+                x += run.len();
+            }
+        }
+        all
+    }
+
+    /// Put a picture where the cursor is, row by row, as text would come. The cursor goes to the row after it.
+    fn put_picture(&mut self, string: &[u8]) {
+        let Some(cell) = self.pane.as_ref().map(|pane| pane.cell) else { return };
+        let Some(picture) = Picture::new(string, (self.cols.saturating_sub(self.cursor_x), self.rows.saturating_sub(1)), cell) else { return };
+        let bytes = picture.bytes();
+        if self.pane.as_ref().is_some_and(|pane| pane.pictures.len() >= pane.pictures_due || pane.picture_bytes + bytes > PICTURES) { self.forget_pictures(); }
+        let Some(pane) = &mut self.pane else { return };
+        pane.picture_count = pane.picture_count.wrapping_add(1).max(1);
+        let (number, (w, rows)) = (pane.picture_count, picture.cells);
+        pane.picture_bytes += bytes;
+        if pane.picture_bytes > PICTURES {
+            let mut left = pane.picture_bytes;
+            let old = pane.pictures.iter().take_while(|(_, picture)| { let goes = left > PICTURES / 4 * 3; if goes { left -= picture.bytes(); } goes }).count();
+            pane.pictures.drain(..old);
+            pane.picture_bytes = left;
+        }
+        pane.pictures.push((number, Arc::new(picture)));
+        let x = self.cursor_x;
+        for piece in 0..rows {
+            let more = self.rare_place(Rare { picture: number, piece: piece as u16, ..Rare::default() }, &mut []);
+            let row = self.cursor_y * self.cols;
+            self.cut_wide(row + x);
+            self.cut_wide(row + x + w);
+            self.cells[row + x..row + x + w].fill(Cell { more, ..erased(Ink::Default) });
+            self.index(false);
+        }
+        self.cursor_x = self.first_column();
     }
 
     /// Take the links from all text on the screens, and forget where they lead.
@@ -449,12 +575,19 @@ impl TermEmu {
             }
             // DECRQM.
             (_, b'$', b'p') => {}
+            // XTSMGRAPHICS: how many registers of color there are, and how big a picture can be.
+            (b'?', 0, b'S') => match parameters {
+                [1, 1 | 4, ..] => self.reply("\x1b[?1;0;1024S"),
+                [2, 1 | 4, ..] => self.reply(&format!("\x1b[?2;0;{};{}S", self.cols * self.cell_size().0, self.rows * self.cell_size().1)),
+                [item @ (1 | 2), ..] => self.reply(&format!("\x1b[?{item};3;0S")),
+                _ => {}
+            },
             (0, 0, b't') => {
-                // A cell counts as 16 by 32 pixels, for programs that ask.
                 let (rows, cols) = (self.rows, self.cols);
+                let (w, h) = self.cell_size();
                 match parameters {
-                    [size @ (14 | 15)] => self.reply(&format!("\x1b[{};{};{}t", size - 10, rows * 32, cols * 16)),
-                    [16] => self.reply("\x1b[6;32;16t"),
+                    [size @ (14 | 15)] => self.reply(&format!("\x1b[{};{};{}t", size - 10, rows * h, cols * w)),
+                    [16] => self.reply(&format!("\x1b[6;{h};{w}t")),
                     [19] => self.reply(&format!("\x1b[9;{rows};{cols}t")),
                     [23, ..] => {
                         if let Some(title) = self.titles.pop() {
@@ -475,7 +608,7 @@ impl TermEmu {
         match (first, string) {
             (b'k', name) => self.notify(Notice::Name(name.to_vec())),
             (b'P', outside) => {
-                if let Some(outside) = outside.strip_prefix(b"tmux;") { self.notify(Notice::Outside(outside.to_vec())); }
+                if let Some(outside) = outside.strip_prefix(b"tmux;") { self.notify(Notice::Outside(outside.to_vec())); } else { self.put_picture(outside); }
             }
             (b']', [b'0' | b'2', b';', title @ ..]) => {
                 self.title = String::from_utf8_lossy(title).into_owned();
@@ -550,7 +683,7 @@ impl TermEmu {
         let bytes: usize = cell.ch.len_utf8() + rare.marks[..count].iter().map(|mark| mark.len_utf8()).sum::<usize>();
         if count == MARKS || bytes + ch.len_utf8() > MOST_BYTES { return false; }
         rare.marks[count] = ch;
-        self.cells[row + at].more = self.rare_place(rare);
+        self.cells[row + at].more = self.rare_place(rare, &mut []);
         self.cells[row + at].flags |= MARKED;
         // The other half comes to it, if the row has a place for that.
         if !is_half && self.wide_cells && widens(&rare.marks) && !self.pending_wrap {

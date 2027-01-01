@@ -37,6 +37,7 @@ Other:
                             and with 4 if there is none
   -h, --help                show this help and end
   -V, --version             show the version and end
+      --build-configuration show what this jq was built for, and end
   --                        all that follows are no options
 
 jq (Wonderland) {version:jq}

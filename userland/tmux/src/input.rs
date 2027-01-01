@@ -163,6 +163,7 @@ impl Server {
                 if !out.is_empty() { client.send_raw(&out); }
                 if gained != 0 { (client.screen, client.dirty) = (None, true); }
             }
+            (b'c', attributes) => if client.terminal.learn_attributes(attributes) { client.dirty = true; },
             (b']', [b'1', which @ (b'0' | b'1'), b';', color @ ..]) => {
                 let Some(color) = std::str::from_utf8(color).ok().and_then(rgb) else { return };
                 client.terminal.outside[usize::from(which - b'0')] = Some(color);

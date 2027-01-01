@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "conf",
+      "kind": "file",
+      "text": "set -g status-right \"\"\nset -g assume-paste-time 0\nset -wg automatic-rename off\n"
+    },
+    {
+      "path": "pictures",
+      "kind": "file",
+      "text": "picture() {\n  printf '\\033P0;0;0q\"1;1;%d;%d#1;2;50;50;50' $1 $2\n  i=0\n  while [ $i -lt $(($2 / 6)) ]; do printf '#1!%d~-' $1; i=$((i + 1)); done\n  printf '\\033\\\\'\n}\nprintf 'above\\n'; picture 400 96; echo below; read a\nseq 1 20; read a\nprintf '\\033[H\\033[2J'; picture 336 96; picture 400 48; echo two; read a\nprintf '\\033[H\\033[2J'; printf '\\033[?1049h'; picture 320 60; read a\nprintf '\\033[?1049l'; printf '\\033[c'; read a\n"
+    }
+  ]
+}
