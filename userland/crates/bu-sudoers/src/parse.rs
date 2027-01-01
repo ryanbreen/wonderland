@@ -433,6 +433,10 @@ impl<'a> Parser<'a> {
                 self.at += 1;
                 Ok(())
             }
+            // That is a user ID and no comment, and it has no place here.
+            Some(b'#') if self.bytes.get(self.at + 1).is_some_and(u8::is_ascii_digit) => {
+                Err("syntax error: a user ID was not expected".into())
+            }
             Some(b'#') => {
                 let rest = &self.bytes[self.at..];
                 let end = rest.iter().position(|&b| b == b'\n');
@@ -713,6 +717,7 @@ impl<'a> Parser<'a> {
                 b' ' | b'\t' | b'\n' | b',' | b'#' => break,
                 b'\\' => value.push(self.escaped()?),
                 b'"' => return Err("syntax error: a quote within a value".into()),
+                b'=' => return Err("syntax error: '=' was not expected".into()),
                 _ => {
                     value.push(byte);
                     self.at += 1;
@@ -1181,9 +1186,21 @@ impl<'a> Parser<'a> {
             self.at = start;
             WANTED
         })?;
-        if path == b"/" {
+        if path == b"/" || self.bytes[start..].starts_with(b"/=") {
             self.at = start;
             return Err(WANTED.into());
+        }
+        // The first `=` is within a name, or a backslash stands in front of it.
+        let first = (start..self.at).find(|&at| {
+            self.bytes[at] == b'=' && self.bytes[at - 1] != b'\\'
+        });
+        if let Some(at) = first {
+            let next = self.bytes.get(at + 1);
+            let within = next.is_some_and(|b| !b" \t\n,:#\\".contains(b));
+            if !arguments || !within || self.bytes[at - 1] == b'/' {
+                self.at = at;
+                return Err("syntax error: '=' was not expected".into());
+            }
         }
         if path.len() >= LONGEST {
             return Err("command too long".into());
@@ -1284,6 +1301,10 @@ impl<'a> Parser<'a> {
             }
             let start = self.at;
             let word = self.pattern(b",:=# \t\\*?[]!^")?;
+            if word == b"=" && self.bytes[start] == b'=' {
+                self.at = start;
+                return Err("syntax error: '=' was not expected".into());
+            }
             quotes = args.is_none() && self.bytes[start..self.at] == *b"\"\"";
             args.get_or_insert_with(Vec::new).push(word);
         }

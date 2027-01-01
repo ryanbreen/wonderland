@@ -697,7 +697,7 @@ fn a_header_that_is_wrong_is_told() {
     assert_eq!(check(&whole), None);
     assert!(check(&whole[..whole.len() - 8]).is_some());
     // An unknown flag, what is reserved, the first and the last message, and the time of that.
-    for at in [11, 17, 160, 168, 184, 192, 200] {
+    for at in [11, 16, 17, 160, 168, 184, 192, 200, 256, 264] {
         let mut bytes = whole.clone();
         bytes[at] ^= 0x40;
         assert!(check(&bytes).is_some(), "{at}");
@@ -709,5 +709,39 @@ fn a_header_that_is_wrong_is_told() {
         let mut bytes = whole.clone();
         bytes[at] ^= 8;
         assert!(check(&bytes).is_some(), "{at}");
+        bytes[at - 8..at].copy_from_slice(&(u64::MAX - 1).to_le_bytes());
+        assert!(check(&bytes).is_some(), "{at}");
+    }
+}
+
+/// A value says which messages have it, and the time of these only goes up.
+#[test]
+fn a_list_of_the_wrong_messages_is_told() {
+    let folder = Folder::new("lists");
+    let whole = write(&some(10), 0);
+    let check = |bytes: &[u8]| {
+        let path = folder.file("one.journal", bytes);
+        verify(&mut File::open(&path).unwrap()).unwrap()
+    };
+    let get = |at: usize| u64::from_le_bytes(whole[at..at + 8].try_into().unwrap()) as usize;
+    let mut at = HEADER;
+    let mut wrong = Vec::new();
+    while at < whole.len() {
+        match whole[at] {
+            // The first message that has it, and the list of the others.
+            1 if get(at + 56) == 1 => wrong.extend([(at + 40, get(at + 40) ^ 8), (at + 48, 128)]),
+            // The first value that has this name.
+            2 => wrong.extend([(at + 32, get(at + 32) + 1), (at + 32, at)]),
+            1 => wrong.push((at + 40, get(at + 40) + 8)),
+            3 if get(at + 16) == 1 => wrong.push((at + 32, 1 << 40)),
+            6 => wrong.push((at + 24, get(at + 24) ^ 16)),
+            _ => (),
+        }
+        at = (at + get(at + 8)).next_multiple_of(8);
+    }
+    for (place, number) in wrong {
+        let mut bytes = whole.clone();
+        bytes[place..place + 8].copy_from_slice(&(number as u64).to_le_bytes());
+        assert!(check(&bytes).is_some(), "{place}");
     }
 }

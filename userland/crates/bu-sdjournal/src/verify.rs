@@ -7,8 +7,17 @@ use std::{collections::HashMap, io};
 
 struct Data {
     hash: u64,
-    /// How many messages say that they have it.
-    users: u64,
+    users: Users,
+}
+
+/// The messages that have a value: how many, and what stands for their places in this order.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Users(u64, u64);
+impl Users {
+    fn add(self, at: u64) -> Self {
+        let mixed = (self.1 ^ at).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        Self(self.0 + 1, mixed.rotate_left(29))
+    }
 }
 
 /// Whether a message can have this hash. A field that a program sent more than once is in the message once, and in the hash
@@ -57,10 +66,11 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         tail = at;
         counts[usize::from(kind).min(7)] += 1;
         let found = match kind {
+            DATA | FIELD if !file.leads_on(at) => Ok(Some("no value is where it says".into())),
             DATA | FIELD => match file.whole(at, kind) {
                 Ok(true) if kind == DATA => file.data(at).map(|bytes| {
                     let hash = lookup3(&bytes);
-                    data.insert(at, Data { hash, users: 0 });
+                    data.insert(at, Data { hash, users: Users::default() });
                     None
                 }),
                 Ok(true) => Ok(None),
@@ -71,7 +81,10 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
                 entries.push(at);
                 let end = (entry.number, entry.real, entry.mono, entry.boot);
                 ends[0].get_or_insert(end);
-                ends[1] = Some(end);
+                let before = ends[1].replace(end);
+                if before.is_some_and(|(.., mono, boot)| boot == entry.boot && mono > entry.mono) {
+                    return Some("the times of the messages do not go up".into());
+                }
                 let mut hashes = Vec::with_capacity(entry.items.len());
                 for item in &entry.items {
                     let Some(data) = data.get_mut(item) else {
@@ -79,7 +92,7 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
                             "a message has a field at {item}, where there is none"
                         ));
                     };
-                    data.users += 1;
+                    data.users = data.users.add(at);
                     hashes.push(data.hash);
                 }
                 let hash = hashes.iter().fold(0, |all, hash| all ^ hash);
@@ -142,6 +155,8 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
     if (header.head_number, header.head_real) != (first.0, first.1)
         || (header.tail_number, header.tail_real) != (last.0, last.1)
         || same && header.tail_mono != last.2
+        || (header.tail_entry)
+            .is_some_and(|at| at != 0 && entries.last().is_none_or(|&last| at != last))
     {
         let text = "the first or the last message is not the one that the file says";
         return Ok(Some((start, text.into())));
@@ -171,8 +186,9 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         )));
     }
     for at in found {
-        let users = data.get(&at).map_or(0, |data| data.users);
-        if file.count(at) != users || file.with(at).len() as u64 != users {
+        let users = data.get(&at).map(|data| data.users).unwrap_or_default();
+        let listed = file.with(at).into_iter().fold(Users::default(), Users::add);
+        if file.count(at) != Some(users.0) || listed != users {
             return Ok(Some((at, "a value's list of messages is not whole".into())));
         }
     }
