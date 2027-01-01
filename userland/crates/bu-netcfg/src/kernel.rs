@@ -563,7 +563,14 @@ impl Net {
     pub fn netlink(&self) -> bool {
         self.answers(Netlink::Route)
     }
-    /// The same for any protocol of netlink(7).
+    /// The error of a host that has none of these requests, where no fixture stands in for it.
+    pub fn live(&self) -> Result<()> {
+        match self.fixture() {
+            true => Ok(()),
+            false => control::live(),
+        }
+    }
+    /// The same as netlink() for any protocol of netlink(7).
     pub fn answers(&self, protocol: Netlink) -> bool {
         match &self.replay {
             Some(r) => r.kernel.is_some(),
