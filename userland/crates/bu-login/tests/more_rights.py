@@ -1,8 +1,8 @@
 """What a caller can give to the programs that run with more rights than the
 caller: variables, limits, and a umask.
 
-Run as root in a throwaway container of Debian with cron, at, and sendmail's
-folders, with the directory of the standalone binaries as the first argument.
+Run as root in a throwaway container of Debian, with the directory of the
+standalone binaries as the first argument.
 """
 import os
 from pathlib import Path
@@ -19,6 +19,15 @@ kept = {path: path.read_bytes() for path in etc}
 jobs, tables, queue = Path("/var/spool/cron/atjobs"), Path("/var/spool/cron/crontabs"), Path("/var/spool/mqueue-client")
 installed = {"su": ("root", 0o4755), "passwd": ("root", 0o4755), "chsh": ("root", 0o4755), "crontab": ("root", 0o4755),
              "mount": ("root", 0o4755), "at": ("daemon", 0o2755), "sendmail": ("mail", 0o2755)}
+for folder, group, mode in ((jobs, "daemon", 0o1770), (tables, "root", 0o700), (queue, "mail", 0o2770)):
+    if not folder.exists():
+        folder.mkdir(parents=True)
+        shutil.chown(folder, group=group)
+        folder.chmod(mode)
+# An image can have the queue already, with a group of its own.
+installed["sendmail"] = (queue.stat().st_gid, 0o2755)
+# Without this file only root has at.
+Path("/etc/at.deny").touch()
 # What steers a loader or a library, and one that stays.
 steer = dict.fromkeys(("LD_PRELOAD", "LD_X", "GCONV_PATH", "GLIBC_TUNABLES", "LOCPATH", "NLSPATH", "TMPDIR", "TZDIR"), "/x")
 
