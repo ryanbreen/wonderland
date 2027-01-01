@@ -14,7 +14,7 @@ in sector order. The default path is /dev/sda.
 Changes can be saved to an image file, and to a block device that is not in use:
 one that is opens for reading alone.
 .PP
-On a disk without a table, choose gpt, dos, sgi, or sun for a new one, or L to load a script of
+On a disk without a table, choose gpt, dos, sgi, or sun for a new one, or load for a script of
 sfdisk(8). A new sgi or sun one has the partitions that such a
 disk has by custom, as the one for all of the disk. The signature of a file system, swap area, or RAID
 member that is already on the disk is named there. Saving a new label can destroy what was on
@@ -53,7 +53,10 @@ Show command syntax and exit.
 Print the compatible util-linux release banner and exit.
 .SH KEYS
 Use the up and down arrows to select a row. The left and right arrows
-select a menu entry. Enter runs it. Escape cancels a prompt.
+select a menu entry, and the menu has the ones that fit the row. Enter runs it. Escape cancels a prompt.
+.PP
+The kind of a new table and the type of a partition come from a list: go through it with the arrows,
+Page Up, and Page Down, or type the first letter of a line, and take one with Enter.
 .PP
 Use n on a free row to add a partition, r to resize one, or d to delete
 one. Enter a size in bytes or append a binary suffix such as K, MiB, or G.
@@ -61,11 +64,11 @@ Sizes round up to a sector. An empty response accepts the displayed size.
 Use t to set the partition type, b to toggle the DOS boot flag, or to choose the partition that an
 SGI computer starts from, and s to number entries in start order.
 .PP
-Use x for details, h for help, u to export the staged layout to a new
+Use x for details, h for a page with all keys, u to export the staged layout to a new
 sfdisk script, W to save, and q to exit.
 .PP
 When standard input is not a terminal, the same keys are read from it, each answer ends with a new line,
-nothing is drawn, and the first error ends the program.
+a label and a type are typed as such, nothing is drawn, and the first error ends the program.
 .SH LIMITS
 Supported labels are GPT, of which a new one has 128 entries, DOS, SGI, and Sun. A disk with a BSD
 label can be edited, and fdisk(1) makes one.

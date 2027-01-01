@@ -125,3 +125,104 @@ fn each_name_of_a_pattern_is_asked_for() {
         assert_eq!(out.stdout, "7\n".repeat(transfers).into_bytes());
     }
 }
+
+/// As the original does it, a short text for a pipe comes after the last row of the meter,
+/// and not in the middle of one.
+#[test]
+fn text_after_meter() {
+    let folder = std::env::temp_dir().join(format!("curl-meter-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("short"), "one\ntwo\n").unwrap();
+    let both = std::fs::File::create(folder.join("both")).unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_curl"))
+        .arg(format!("file://{}/short", folder.display()))
+        .stdout(both.try_clone().unwrap())
+        .stderr(both)
+        .status()
+        .unwrap();
+    let text = std::fs::read_to_string(folder.join("both")).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(status.success());
+    let (rows, last) = text.split_once("one\n").unwrap();
+    assert_eq!(last, "two\n");
+    assert!(rows.ends_with('\n') && rows.contains("\r100 "), "{rows}");
+}
+
+fn shared(name: &str) -> (std::path::PathBuf, Command) {
+    let folder = std::env::temp_dir().join(format!("curl-{name}-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let mut curl = Command::new(env!("CARGO_BIN_EXE_curl"));
+    curl.arg("-q").stdout(std::process::Stdio::piped());
+    (folder, curl)
+}
+
+#[test]
+fn many_transfers_to_one_slow_reader_lose_nothing() {
+    let (folder, mut curl) = shared("slow");
+    let text = |n: usize| format!("{n} ").repeat(n * 40);
+    curl.arg("-sZ");
+    for n in 1..=40 {
+        std::fs::write(folder.join(n.to_string()), text(n)).unwrap();
+        curl.arg(format!("file://{}/{n}", folder.display()));
+    }
+    for _ in 0..25 {
+        let mut child = curl.spawn().unwrap();
+        let mut slow = child.stdout.take().unwrap();
+        let (mut all, mut room) = (0, [0; 3000]);
+        while let Ok(n @ 1..) = slow.read(&mut room) {
+            all += n;
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        assert!(child.wait().unwrap().success());
+        assert_eq!(all, (1..=40).map(|n| text(n).len()).sum::<usize>());
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_file_stays_when_standard_output_fails() {
+    let (folder, mut curl) = shared("stays");
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let saved = folder.join("saved");
+    let mut child = curl
+        .args(["-sZ", "--remove-on-error", "--parallel-immediate"])
+        .args(["-o", "-", &format!("{url}/a"), "-o"])
+        .arg(&saved)
+        .arg(format!("{url}/b"))
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let mut sockets = [0, 1].map(|_| {
+        let mut socket = listener.accept().unwrap().0;
+        let mut request = [0; 6];
+        socket.read_exact(&mut request).unwrap();
+        (request[5], socket)
+    });
+    sockets.sort_by_key(|(name, _)| *name);
+    let [(_, shown), (_, file)] = &mut sockets;
+    let head = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\none";
+    // The text waits for its rest while the file arrives, and nobody reads it.
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(300));
+    shown.write_all(head).unwrap();
+    wait();
+    file.write_all(head).unwrap();
+    file.write_all(b"two").unwrap();
+    wait();
+    let _ = shown.write_all(b"two");
+    assert_eq!(child.wait().unwrap().code(), Some(23));
+    assert_eq!(std::fs::read(&saved).unwrap(), b"onetwo");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_meter_keeps_no_error_to_itself() {
+    let (folder, mut curl) = shared("meter-there");
+    std::fs::write(folder.join("small"), "small").unwrap();
+    curl.args(["--stderr", "-"]);
+    curl.arg(format!("file://{}/small", folder.display()));
+    let mut child = curl.spawn().unwrap();
+    drop(child.stdout.take());
+    assert_eq!(child.wait().unwrap().code(), Some(23));
+    std::fs::remove_dir_all(&folder).unwrap();
+}

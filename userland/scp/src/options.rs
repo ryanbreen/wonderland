@@ -71,7 +71,7 @@ fn place(word: &[u8]) -> Result<Place, u8> {
 /// Take the words of the command line. An error is a status, and has been told.
 pub fn read(words: &[Vec<u8>]) -> Result<Work, u8> {
     let (given, rest) =
-        letters::read(words, b"346ABCOpqRrsTvtfd", b"cDFiJloPSX").ok_or_else(usage)?;
+        letters::read_as("scp: ", words, b"346ABCOpqRrsTvtfd", b"cDFiJloPSX").ok_or_else(usage)?;
     let mut reach = Reach::default();
     let mut how = How {
         follows: true,

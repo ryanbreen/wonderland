@@ -154,19 +154,10 @@ impl Charset {
         } else if let Some(definition) = var("LESSCHARDEF") {
             set.classes = Some(classes(definition.as_bytes()).ok_or("invalid chardef")?);
         } else {
-            let names: Vec<_> = ["LC_ALL", "LC_CTYPE", "LANG"]
-                .into_iter()
-                .filter_map(var)
-                .collect();
-            let unicode = names.iter().any(|name| {
-                let name = name.to_ascii_lowercase();
-                let name = name.as_bytes();
-                [b"utf-8".as_slice(), b"utf8"]
-                    .iter()
-                    .any(|set| name.windows(set.len()).any(|part| part == *set))
-            });
-            // A system that names no locale at all has UTF-8.
-            if !unicode && !names.is_empty() {
+            // The first of these that is set names the locale, and without one it is C.
+            let locale = ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().find_map(var);
+            let name = locale.unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+            if !name.contains("utf-8") && !name.contains("utf8") {
                 set.classes = classes(SETS[0].1);
             }
         }

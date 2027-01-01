@@ -443,7 +443,7 @@ A key file can set these as well. Those of the user's file come before the envir
   The size of a terminal that does not tell its own. `LESS_LINES` and `LESS_COLUMNS` go before the size that it tells, and take that much off it if they are negative.
 
 - **`LESSCHARSET`**, **`LESSCHARDEF`**\
-  The character set of the text, such as utf-8, latin1, or ascii, or what each of the 256 bytes is. Without them, the text is UTF-8.
+  The character set of the text, such as utf-8, latin1, or ascii, or what each of the 256 bytes is. Without them, the locale says it: the text is UTF-8 if the first of `LC_ALL`, `LC_CTYPE`, and `LANG` that is set names UTF-8. In any other locale, and without one, a byte above 127 shows as \<E9>.
 
 - **`LESSBINFMT`**, **`LESSUTFBINFMT`**\
   How a byte or a character that cannot be shown looks, as in \*s\<%02X>.

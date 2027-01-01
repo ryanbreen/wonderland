@@ -143,7 +143,7 @@ fn title(command: &OsStr, interval: Duration, cols: usize) -> Vec<u8> {
 
 fn run(opts: Options, words: &[&OsStr]) -> io::Result<u8> {
     let shell = words.join(OsStr::new(" "));
-    let mut terminal = Terminal::open_in(InputMode::Cbreak)?;
+    let mut terminal = Terminal::open_or_say(InputMode::Cbreak)?;
     // The first command can write to the terminal itself, and a key can end it. The screen is not
     // ours before there is something to draw.
     let mut screen = None;

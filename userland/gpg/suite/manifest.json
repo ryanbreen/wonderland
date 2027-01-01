@@ -272,6 +272,7 @@
 {"id": "verify-primary-only", "argv": ["--verify-options", "show-primary-uid-only", "--verify", "two.sig", "m.txt"], "source": "gnu", "fixture": "verify", "env": {"GNUPGHOME": "h"}},
 {"id": "verify-opaque-beside", "argv": ["--status-fd", "1", "--verify", "rosa.gpg", "m.txt"], "source": "gnu", "fixture": "verify", "env": {"GNUPGHOME": "h"}},
 {"id": "verify-beside-found", "argv": ["--batch", "--verify", "m3.txt.sig"], "source": "gnu", "fixture": "verify", "env": {"GNUPGHOME": "h"}},
+{"id": "verify-clear-beside", "argv": ["--verify", "letter.asc"], "source": "gnu", "fixture": "beside", "env": {"GNUPGHOME": "h"}},
 {"id": "verify-expired", "argv": ["--status-fd", "1", "--verify", "expired.sig", "m.txt"], "source": "gnu", "fixture": "verify", "env": {"GNUPGHOME": "h"}},
 {"id": "verify-revoked", "argv": ["--status-fd", "1", "--verify", "revoked.sig", "m.txt"], "source": "manual", "fixture": "verify", "env": {"GNUPGHOME": "h"}},
 {"id": "verify-subexp", "argv": ["--status-fd", "1", "--verify", "subexp.sig", "m.txt"], "source": "gnu", "fixture": "verify", "env": {"GNUPGHOME": "h"}},

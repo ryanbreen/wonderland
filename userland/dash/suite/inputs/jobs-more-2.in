@@ -20,7 +20,7 @@ false & p=$!; wait; echo $?; wait $p; echo $?
 %%
 false & true & wait %1; echo $?; wait %2 %1; echo $?; wait %+ ; echo $?
 %%
-echo a & echo b; wait
+{ until [ -e f ]; do sleep 0.01; done; echo a; } & echo b; >f; wait
 %%
 echo a &
 wait; echo b; echo a & wait; { echo c & } ; wait; (echo d &) ; sleep 0.1

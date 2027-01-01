@@ -46,6 +46,8 @@ impl Frame {
 
     fn tasks(&self, o: &mut Options, height: usize, width: usize) -> View {
         let mut lines = self.summary(o, width);
+        // The message line and the heading of the tasks stay in view, whatever the summary takes.
+        lines.truncate(height.saturating_sub(2));
         let message = lines.len();
         lines.push(Vec::new());
         let current = Tasks::new(self, o, o, width);
