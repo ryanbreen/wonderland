@@ -707,7 +707,9 @@ ln -s ~/wonderland-bin/grep ~/wonderland-bin/jq ~/some
 ```
 
 **ssh.** `UseKeychain` in `~/.ssh/config` is no error, but only `/usr/bin/ssh` asks the key
-chain. Keys that the agent of macOS holds work with both.
+chain. Keys that the agent of macOS holds work with both. To open a key file with a passphrase
+itself, this `ssh` needs one more program,
+[bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), in your PATH.
 
 **Taking it away.** Nothing is outside these folders. Delete the lines from `~/.zshrc`, and then
 the folders. The last line is for Rust, if nothing else of yours needs it:

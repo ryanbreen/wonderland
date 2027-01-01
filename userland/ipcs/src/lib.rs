@@ -111,6 +111,10 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     let (users, groups) = (proc.names(false), proc.names(true));
     let user = |id: u32| users.get(id).unwrap_or_else(|| id.to_string().into_bytes());
     let group = |id: u32| groups.get(id).unwrap_or_else(|| id.to_string().into_bytes());
+    if cfg!(target_os = "macos") {
+        // Nothing is listed there, so no heading comes before the refusal.
+        ipc_entries(Ipc::Memory).map_err(refusal)?;
+    }
     for tag in ["msg", "shm", "sem"] {
         if !tags.is_empty() && !tags.contains(&tag) {
             continue;

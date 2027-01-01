@@ -40,7 +40,7 @@ With no options show the current I/O priority. Select existing tasks to query or
 
 ## Where it works
 
-Linux and Breenix have I/O priorities. macOS and FreeBSD have none, so there ionice says that the operation is not supported.
+Linux and Breenix have I/O priorities. macOS and FreeBSD have none, so there ionice says that it is not supported.
 
 ## Related
 

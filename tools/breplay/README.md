@@ -403,7 +403,8 @@ fixture. Exit 2 means a setup error.
 Missing goldens, timeouts, and comparison differences fail. The diagnostic
 excerpt is limited to 4,096 characters after comparison.
 
-The supervisor uses the suite's case deadlines, a 1 MiB limit per captured stream, and
+The supervisor uses the suite's case deadlines (times the load of the last minute for each processor,
+up to 12, so a busy machine is no failure), a 1 MiB limit per captured stream, and
 btest's 64 MiB scratch accounting.
 Each case starts with default signal actions and an empty signal mask. A
 runner launched by nohup or from a background shell ignores HUP, INT, or
@@ -412,7 +413,7 @@ It starts a session per case and cleans up the process group. On macOS,
 kill(2) returns EPERM for a group with only exiting members, and for an
 emptied group that the kernel has not released. Cleanup then accepts the
 group if sysctl(3) lists no member that can still run. Child limits
-cover CPU time, file size, process count, and address space where supported.
+cover CPU time (a minute), file size, process count, and address space where supported.
 On FreeBSD and Linux the address-space limit is the case's memory plus the pages
 that the program's own segments map, which its input cannot change. The combined
 binary maps more than the 32 MiB of a fuzz case, and a limit that counted them
