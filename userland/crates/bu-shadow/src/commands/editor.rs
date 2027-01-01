@@ -49,7 +49,7 @@ pub(super) fn edit(root: &Path, tool: &str, a: &Args, old: &Db, dir: &Path) -> R
     loop {
         let Some(result) = edit.attempt(&mut second)? else {
             if !edit.quiet {
-                bu_sys::eprintln!("{tool}: /etc/{} is unchanged", files[0])
+                let _ = writeln!(std::io::stdout(), "{tool}: /etc/{} is unchanged", files[0]);
             }
             return Ok(ac::journal::accepted(dir, &files)?);
         };
@@ -82,7 +82,7 @@ pub(super) fn edit_master(root: &Path, tool: &str, a: &Args, dir: &Path) -> Resu
         let after = edit.open(NAME, &before)?;
         if after == before {
             if !edit.quiet {
-                bu_sys::eprintln!("{tool}: /etc/{NAME} is unchanged");
+                let _ = writeln!(std::io::stdout(), "{tool}: /etc/{NAME} is unchanged");
             }
             return Ok(ac::journal::accepted(dir, &[NAME])?);
         }

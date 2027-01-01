@@ -1,0 +1,4 @@
+22:13:20.000000 DA:02:00:00:00:00:02 SA:02:00:00:00:00:01 BSSID:02:00:00:00:00:03 LLC, dsap SNAP (0xaa) Individual, ssap SNAP (0xaa) Command, ctrl 0x03: oui Ethernet (0x000000), ethertype IPv4 (0x0800), length 33: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:21.000001 DA:02:00:00:00:00:02 SA:02:00:00:00:00:01 BSSID:02:00:00:00:00:03 LLC, dsap SNAP (0xaa) Individual, ssap SNAP (0xaa) Command, ctrl 0x03: oui Ethernet (0x000000), ethertype IPv4 (0x0800), length 33: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5
+22:13:22.000002  [|prism]
+22:13:23.000003 DA:02:00:00:00:00:02 SA:02:00:00:00:00:01 BSSID:02:00:00:00:00:03 LLC, dsap SNAP (0xaa) Individual, ssap SNAP (0xaa) Command, ctrl 0x03: oui Ethernet (0x000000), ethertype IPv4 (0x0800), length 33: 192.0.2.1.1000 > 192.0.2.2.2000: UDP, length 5

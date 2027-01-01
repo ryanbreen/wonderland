@@ -19,6 +19,14 @@ pub fn known(link: u16) -> bool {
             | WIFI
             | RADIOTAP
             | LOCALTALK
+            | PPP_SERIAL
+            | C_HDLC
+            | PFLOG
+            | NFLOG
+            | PRISM
+            | PPI
+            | USB
+            | USB_MAPPED
     )
 }
 
@@ -42,6 +50,14 @@ impl Show {
             WIFI => self.wifi(p, false).map(|n| n.min(p.d.len())),
             RADIOTAP => self.radiotap(p),
             LOCALTALK => self.localtalk(p),
+            PPP_SERIAL => self.ppp_serial(p),
+            C_HDLC => self.cisco(p),
+            PFLOG => self.pflog(p),
+            NFLOG => self.nflog(p),
+            PRISM => self.prism(p),
+            PPI => self.ppi(p),
+            USB => self.usb(p, 48),
+            USB_MAPPED => self.usb(p, 64),
             _ => Err(Cut),
         }
     }

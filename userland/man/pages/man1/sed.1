@@ -71,8 +71,10 @@ original.
 A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by
 the numbers of the characters in C.UTF-8. The original refuses it there.
 .PP
-An equivalence class such as [[=a=]] has its one character alone. In the locale of a
-language, the original also takes that letter in the other case and with accents.
+An equivalence class such as [[=a=]] has that letter in both cases and with its
+accents where the locale of a language is installed as a compiled file, as on Linux. On
+other systems it has its one character alone. An element of several characters, such as
+[[.ch.]] in Czech, is refused everywhere.
 .PP
 A back-reference to a group that a repetition with a bound took from an empty text, as in
 ($)+\e1 or (b*){2}\e1, matches an empty text, as POSIX says. The original finds nothing
