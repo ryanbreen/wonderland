@@ -7,7 +7,7 @@ Change niceness for existing processes.
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 10 of its [12 test cases](../../userland/renice/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **Limits:** An empty ID, or one above 2147483647, is refused. The original takes an empty one for 0, which is renice itself, or with `-g` the process group of the caller, and it cuts off large ones, also for N, so that 4294967300 is 4 there and 19 here.
 
 ## Examples
 
@@ -32,12 +32,6 @@ Report the old and new nice values for selected targets. Give process IDs by def
 
 - **`-p`**, **`-g`**, **`-u`**\
   Choose processes, process groups, or users. A user is a name, or a number that no user has for a name. Without an ID behind it, the option does nothing.
-
-## Limits
-
-An empty ID, or one above 2147483647, is refused. The original takes an empty one for 0, which is renice itself, or with `-g` the process group of the caller, and it cuts off large ones, also for N, so that 4294967300 is 4 there and 19 here.
-
-Breenix records niceness but does not yet use it to divide CPU time.
 
 ## Related
 
