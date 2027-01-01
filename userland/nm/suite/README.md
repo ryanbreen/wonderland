@@ -18,3 +18,7 @@ bits, and big-endian A64. The README of objdump's suite tells how they were buil
 
 `optimized.o` and `common.o` are C compiled with `-flto -O1`, so the reference lists what the
 compiler keeps for the linker. It finds the compiler's plugin where Debian's GCC installs it.
+
+`fat.o` is C with an asm statement, compiled with `-O1 -flto -ffat-lto-objects`. The reference
+leaves out the three names of the asm statement, here and in the index of an archive, so a program
+that needs one of them does not link. We show them, and that golden is written by hand.

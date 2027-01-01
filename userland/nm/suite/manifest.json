@@ -273,6 +273,7 @@
     {"id": "other-inline", "source": "gnu", "argv": ["-C", "-l", "inline.so"], "fixture": "other-debug"},
     {"id": "optimized", "source": "gnu", "argv": ["-S", "optimized.o", "common.o"], "fixture": "optimized"},
     {"id": "optimized-order", "source": "gnu", "argv": ["-p", "-P", "-W", "optimized.o"], "fixture": "optimized"},
-    {"id": "optimized-columns", "source": "gnu", "argv": ["-f", "sysv", "-n", "optimized.o"], "fixture": "optimized"}
+    {"id": "optimized-columns", "source": "gnu", "argv": ["-f", "sysv", "-n", "optimized.o"], "fixture": "optimized"},
+    {"id": "optimized-fat", "source": "manual", "argv": ["fat.o"], "fixture": "optimized-fat"}
   ]
 }

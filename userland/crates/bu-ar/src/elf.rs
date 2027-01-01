@@ -3,6 +3,7 @@
 //! Both ELF classes and both byte orders feed the ar(5) big-endian index.
 use super::format::{read_table, Member, Source};
 use super::{lto, Error, Result};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 
@@ -48,14 +49,15 @@ impl Object<'_> {
         let off = if self.wide { &h[24..32] } else { &h[16..20] };
         self.range(self.num(off), self.section_size(h))
     }
-    /// The names that an object for link-time optimization defines, if it is one.
+    /// The names that an object for link-time optimization defines, if it is one, and its sections
+    /// that are only for the compiler.
     fn optimized(
         &mut self,
         sections: &[u8],
         size: usize,
         link: usize,
         texts: u64,
-    ) -> Result<Option<Vec<Vec<u8>>>> {
+    ) -> Result<Option<(Vec<Vec<u8>>, Vec<bool>)>> {
         // SHN_XINDEX: the index is in section[0].sh_link.
         let texts = match sections.get(link..link + 4) {
             Some(more) if texts == 0xffff => self.num(more),
@@ -66,11 +68,11 @@ impl Object<'_> {
         };
         let texts = self.section(texts)?;
         let mut lists = Vec::new();
+        let mut inner = Vec::new();
         for h in sections.chunks_exact(size) {
-            let Some(rest) = texts.get(self.num(&h[..4]) as usize..) else {
-                continue;
-            };
+            let rest = texts.get(self.num(&h[..4]) as usize..).unwrap_or_default();
             let name = rest.split(|b| *b == 0).next().unwrap_or_default();
+            inner.push(lto::inner(name));
             if lto::holds(name) {
                 lists.push((name, self.section(h)?));
             }
@@ -81,7 +83,7 @@ impl Object<'_> {
             .collect();
         Ok(lto::names(&lists).map(|names| {
             let defined = names.iter().filter(|n| n.defined());
-            defined.map(|n| n.name.to_vec()).collect()
+            (defined.map(|n| n.name.to_vec()).collect(), inner)
         }))
     }
 }
@@ -155,9 +157,11 @@ impl Index {
             .checked_mul(shsize)
             .ok_or("ELF section count overflow")?;
         let sections = obj.range(off, size)?;
-        if let Some(names) = obj.optimized(&sections, shsize as usize, link, texts)? {
-            return self.names(&names, i);
-        }
+        let list = obj.optimized(&sections, shsize as usize, link, texts)?;
+        let optimized = list.is_some();
+        let (listed, inner) = list.unwrap_or_default();
+        listed.iter().try_for_each(|name| self.name(name, i))?;
+        let listed: HashSet<&[u8]> = listed.iter().map(|name| &name[..]).collect();
         let Some(sym) = sections
             .chunks_exact(shsize as usize)
             .find(|h| obj.num(&h[4..8]) == 2)
@@ -174,6 +178,7 @@ impl Index {
         if symbols.len() % symsize != 0 {
             return Err("invalid ELF symbol table".into());
         }
+        let mut more = Vec::new();
         for s in symbols.chunks_exact(symsize).skip(1) {
             let (info, section) = if obj.wide {
                 (s[4], &s[6..8])
@@ -190,14 +195,19 @@ impl Index {
                 .iter()
                 .position(|&b| b == 0)
                 .ok_or("unterminated ELF name")?;
-            self.name(&rest[..len], i)?;
+            let name = &rest[..len];
+            if optimized {
+                if lto::slim(name) {
+                    return Ok(());
+                }
+                let inner = inner.get(obj.num(section) as usize);
+                if listed.contains(name) || inner == Some(&true) {
+                    continue;
+                }
+            }
+            more.push(name);
         }
-        Ok(())
-    }
-
-    /// The names that link-time optimization defines.
-    fn names(&mut self, names: &[Vec<u8>], i: usize) -> Result<()> {
-        names.iter().try_for_each(|name| self.name(name, i))
+        more.iter().try_for_each(|name| self.name(name, i))
     }
 
     fn name(&mut self, name: &[u8], i: usize) -> Result<()> {

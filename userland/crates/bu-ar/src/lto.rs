@@ -3,6 +3,9 @@
 //! what each name stands for in `.gnu.lto_.ext_symtab.HASH`. Both layouts were worked out
 //! from objects that the compiler made.
 //!
+//! With `-ffat-lto-objects` an object has its machine code too, and an ordinary table. That one also
+//! has the names that the list lacks, such as those of an asm statement.
+//!
 //! A name in the first is the name and the group it belongs to, each ended by NUL, a byte
 //! for how it is defined, one for its visibility, its size in eight bytes, and its number in
 //! four. The second has a version, and for each name two bytes: 1 for a function or 2 for
@@ -44,6 +47,16 @@ impl Name<'_> {
 /// Whether a section of this name belongs to the lists.
 pub fn holds(section: &[u8]) -> bool {
     section.starts_with(TABLE) || section.starts_with(MORE)
+}
+
+/// Whether an ordinary symbol of this name says that the object has no machine code.
+pub fn slim(name: &[u8]) -> bool {
+    name == b"__gnu_lto_slim"
+}
+
+/// Whether a section of this name is only for the compiler, and the names in it too.
+pub fn inner(section: &[u8]) -> bool {
+    section.starts_with(b".gnu.debuglto_")
 }
 
 /// The names in the sections of an object, each given by its name and contents. None where

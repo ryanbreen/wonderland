@@ -1,13 +1,13 @@
 #![forbid(unsafe_code)]
 use bu_elf::{
     cli::*,
-    lto::Name,
+    lto::{self, Name},
     names::{self, Names},
     targets,
     versions::Versions,
     Elf, Section, Symbol, ABSOLUTE, COMMON, RESERVED,
 };
-use std::{borrow::Cow, ffi::OsString, io::Write, process::ExitCode};
+use std::{borrow::Cow, collections::HashSet, ffi::OsString, io::Write, process::ExitCode};
 
 const OPTIONS: &[Spec] = &[
     Spec::new("print-file-name", Some('A'), Arg::Flag),
@@ -202,6 +202,27 @@ impl Listing<'_> {
             index: None,
         };
         self.chosen(names.into_iter().map(row).collect())
+    }
+
+    /// What the machine code of such an object defines beyond that list, if the object has any.
+    fn beyond<'a>(
+        &self,
+        elf: &Elf<'a>,
+        table: &Section<'a>,
+        listed: &HashSet<&[u8]>,
+    ) -> Result<Vec<Row<'a>>> {
+        let symbols = elf.symbols(table).map_err(bad)?;
+        if symbols.iter().any(|s| lto::slim(s.name)) {
+            return Ok(Vec::new());
+        }
+        let mut rows = self.rows(elf, table)?;
+        rows.retain(|Row { symbol: s, .. }| {
+            s.bind() != 0
+                && s.shndx != 0
+                && !listed.contains(s.name)
+                && !lto::inner(elf.section_name(s.shndx))
+        });
+        Ok(rows)
     }
 
     fn rows<'a>(&self, elf: &Elf<'a>, table: &Section<'a>) -> Result<Vec<Row<'a>>> {
@@ -445,7 +466,17 @@ impl Listing<'_> {
             debug: bu_dwarf::Debug::parse(!elf.layout.little, |name| d.get(name)),
         });
         let rows = match optimized {
-            Some(names) => self.optimized(names),
+            Some(names) => {
+                let listed = names
+                    .iter()
+                    .filter(|n| n.defined())
+                    .map(|n| n.name)
+                    .collect();
+                let more = self.beyond(elf, table, &listed)?;
+                let mut rows = self.optimized(names);
+                rows.extend(more);
+                self.chosen(rows)
+            }
             None => self.rows(elf, table)?,
         };
         for row in rows {
