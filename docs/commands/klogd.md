@@ -27,7 +27,7 @@ klogd [-n] [-c LEVEL] [-f FILE] [--state CURSOR]
 
 Send the kernel's messages to the local log socket, each line with its priority, after the word kernel, and with the kernel's time stamp. `-n` leaves the reader attached. `-c` LEVEL sets the console threshold from 1 to 8.
 
-On Linux, klogd reads `/proc/kmsg`, which gives each line to one reader and once only. So a new start goes on where the last one ended, and [dmesg(1)](dmesg.md) still shows all. Do not run [syslogd(8)](syslogd.md) at the same time without its `--no-klog`, because each would get a part of the lines. A second klogd does not start while one runs. `/run/klogd.pid` has the process ID, where that file can be written. On other systems klogd reads `/dev/kmsg`.
+On Linux, klogd reads `/proc/kmsg`, which gives each line to one reader and once only. So a new start goes on where the last one ended, and [dmesg(1)](dmesg.md) still shows all. Do not run [syslogd(8)](syslogd.md) at the same time without its `--no-klog`, because each would get a part of the lines. A second klogd does not start while one runs. `/run/klogd.pid` has the process ID, where that file can be written. On other systems klogd reads `/dev/kmsg`, writes no such file, and can run more than once.
 
 While the socket is not there, or FILE has no room, klogd on Linux says so once, keeps the lines that it has, takes no more from the kernel, and tries again each second.
 
