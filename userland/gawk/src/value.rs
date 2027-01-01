@@ -262,8 +262,30 @@ impl Value {
                 len: range.len() as u8,
                 data: *chunk,
             },
+            // What kept() would copy.
+            _ if range.len() <= 4096 => Self::string(&text[range], true),
             _ => self.part(text, range, true).kept(),
         }
+    }
+    /// Put a piece in the place of OLD.
+    #[inline(always)]
+    pub(super) fn put_piece(&self, text: &[u8], range: Range<usize>, old: &mut Self) {
+        let size = range.len();
+        if let (Short { input, len, data }, true) = (&mut *old, size <= SHORT) {
+            // One short text after another needs no value of its own on the way.
+            let whole = text.get(..range.end).and_then(<[u8]>::last_chunk);
+            if let Some(chunk) = text.get(range.start..).and_then(<[u8]>::first_chunk) {
+                *data = *chunk;
+            } else if let (Some(whole), Some(to), 1..=16) = (whole, data.first_chunk_mut(), size) {
+                // Near the end of the text, the bytes before the string go out of a number.
+                *to = (u128::from_le_bytes(*whole) >> (8 * (16 - size))).to_le_bytes();
+            } else {
+                data[..size].copy_from_slice(&text[range]);
+            }
+            (*input, *len) = (true, size as u8);
+            return;
+        }
+        *old = self.piece(text, range);
     }
     /// The value to keep in a variable or an array. A copy leaves the buffer
     /// to the next record, and a short piece must not hold on to a much
