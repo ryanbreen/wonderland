@@ -78,7 +78,7 @@ echo <(echo a)
 %%
 echo a |& cat
 %%
-echo a &> f; cat f
+echo a &> f; wait; cat f
 %%
 echo a >
 %%

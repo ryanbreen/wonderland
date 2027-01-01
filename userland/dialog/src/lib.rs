@@ -180,6 +180,8 @@ fn open(out: &File, whole: &Whole) -> io::Result<Stage> {
             .boxes
             .first()
             .is_some_and(|b| !b.common.is(Flag::NoMouse)),
+        // Measured: without --keep-tite it draws on the screen of the caller, where the box of
+        // --infobox stays and --clear alone has something to clear.
         alternate: whole
             .boxes
             .first()

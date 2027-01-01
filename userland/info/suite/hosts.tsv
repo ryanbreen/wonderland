@@ -42,6 +42,8 @@ move	stdout	freebsd
 move	stdout	macos
 pages	stdout	freebsd
 pages	stdout	macos
+percent	stdout	freebsd
+percent	stdout	macos
 program-key	stdout	freebsd
 program-key	stdout	macos
 prompts	stdout	freebsd

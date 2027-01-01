@@ -500,6 +500,8 @@ COMMANDS                                                        *ex-cmd-index*
 |:find| |:fin| |:sf| |:sfind| |:tabf| |:tabfind|
         Open a file from the folders of the option path here, in a new window,
         or on a new page.
+|:Ex| |:Sex| |:Vex| |:Tex|
+        Show what is in a folder, as vi FOLDER does:
 |:tag| |:ta| |:stag| |:sta| |:pop| |:po| |:tags| |:tn| |:tnext| |:tp|
 |:tprevious| |:tfirst| |:tf| |:tlast| |:tl|
         Go to the definition of a tag, or of the first one that a pattern

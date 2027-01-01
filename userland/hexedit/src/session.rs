@@ -858,14 +858,12 @@ impl Session {
 /// The terminal, for as long as the command has it.
 pub(super) struct Display {
     tty: Terminal,
-    screen: Screen<bu_sys::Shown>,
+    screen: Screen<io::Stdout>,
     keys: Decoder,
 }
 impl Display {
     pub(super) fn new() -> io::Result<Self> {
-        // The terminal is set back when nobody reads the output any more.
-        bu_sys::ignore_sigpipe()?;
-        let tty = Terminal::open_in(InputMode::Editor)?;
+        let tty = Terminal::open_or_say(InputMode::Editor)?.with_unsaved()?;
         // A file that may not grow is an error, which puts back what was written.
         let ignore = bu_sys::signal::Sigaction::ignore();
         bu_sys::signal::sigaction(bu_sys::signal::SIGXFSZ, Some(&ignore), None)?;
@@ -876,7 +874,8 @@ impl Display {
         bu_sys::set_terminal_attributes(input.as_fd(), bu_sys::terminal::TCSANOW, &attrs)?;
         Ok(Self {
             tty,
-            screen: Screen::new(bu_sys::stdout(), false)?,
+            // Not the output that lets a reader go without a word, as nobody sees the bytes then.
+            screen: Screen::new(io::stdout(), false)?,
             keys: Decoder::whole(),
         })
     }

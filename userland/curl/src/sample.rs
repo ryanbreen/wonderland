@@ -106,7 +106,7 @@ impl Sample {
         held(&self.0).values().for_each(|case| code.transfer(case));
         let text = code.whole();
         let done = if name == b"-" {
-            bu_sys::DataOutput.write_all(&text)
+            crate::output::Page::now().write_all(&text)
         } else {
             std::fs::write(OsStr::from_bytes(name), text)
         };
