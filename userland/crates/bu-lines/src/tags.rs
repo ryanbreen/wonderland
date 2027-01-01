@@ -122,6 +122,14 @@ impl Definition {
         }
     }
 
+    /// The whole line that its pattern is for. Measured: backslashes in it stay.
+    fn line(&self) -> Option<Vec<u8>> {
+        let line = self.address.strip_prefix(b"/^")?;
+        let line = line.strip_suffix(b"/").unwrap_or(line);
+        let line = line.strip_suffix(b"$").unwrap_or(line);
+        (!line.is_empty()).then(|| line.to_vec())
+    }
+
     /// Its line, or a pattern for that, as a list of places has them.
     pub(crate) fn place(&self) -> (Option<usize>, Vec<u8>) {
         let address = &self.address[..];
@@ -610,6 +618,33 @@ impl Editor {
         let all = self.definitions(&[b"/", &pattern[..]].concat());
         let names: BTreeSet<_> = all.into_iter().map(|one| one.name).collect();
         names.into_iter().collect()
+    }
+
+    /// The names of tags that start with a text, for completion, each with whether it does.
+    /// With showfulltag the lines of their files come too: Vim's reference manual, compl-tag.
+    pub fn tags_like(&self, start: &[u8]) -> Vec<(Vec<u8>, bool)> {
+        let special = |&b: &u8| match b"\\.*[~^$".contains(&b) {
+            true => vec![b'\\', b],
+            false => vec![b],
+        };
+        let start: Vec<_> = start.iter().flat_map(special).collect();
+        let mut all = self.definitions(&[b"/^", &start[..]].concat());
+        let any = self.flag("ignorecase");
+        all.retain(|one| one.exact || any);
+        let full = self.flag("showfulltag");
+        let mut names: Vec<(Vec<u8>, bool)> = Vec::new();
+        let mut known = HashSet::new();
+        for one in &all {
+            if !known.insert(&one.name) {
+                continue;
+            }
+            names.push((one.name.clone(), true));
+            if full {
+                let same = all.iter().filter(|other| other.name == one.name);
+                names.extend(same.filter_map(Definition::line).map(|line| (line, false)));
+            }
+        }
+        names
     }
 
     fn list_tags(&mut self, out: &mut dyn Write) -> Result<()> {

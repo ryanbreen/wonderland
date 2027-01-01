@@ -1238,6 +1238,59 @@ impl Editor {
         }
         Ok(lines)
     }
+    /// The right words that start with some text, for completion: Vim's reference manual,
+    /// complete. `any` is set if they count although nothing checks the text.
+    pub fn right_words(&self, start: &[u8], any: bool) -> Vec<Vec<u8>> {
+        let checker = if any {
+            self.any_checker()
+        } else {
+            self.checker()
+        };
+        let (Some(checker), Ok(start)) = (checker, std::str::from_utf8(start)) else {
+            return Vec::new();
+        };
+        let mut letters = start.chars();
+        let first = letters.next().is_some_and(char::is_uppercase);
+        let all = first && start.chars().count() > 1 && !letters.any(char::is_lowercase);
+        let small = list::folded(start);
+        let mut words = Vec::new();
+        for (list, regions) in &checker.lists {
+            for part in &list.parts {
+                for at in 0..part.len() {
+                    if words.len() > 100_000 || crate::interrupt::interrupted() {
+                        break;
+                    }
+                    part.forms(at, &mut |found| {
+                        let away = found.regions != 0 && found.regions & regions == 0;
+                        let wrong = list::ONLY_IN_COMPOUND | list::BANNED;
+                        if away || found.marks & wrong != 0 {
+                            return;
+                        }
+                        let text = &found.text;
+                        if !list::folded(text).starts_with(&small) {
+                            return;
+                        }
+                        let word = match found.marks & list::KEEP != 0 {
+                            true => text.to_string(),
+                            _ if all => text.to_uppercase(),
+                            _ if first => {
+                                let mut letters = text.chars();
+                                let first = letters.next().map(char::to_uppercase);
+                                first.into_iter().flatten().chain(letters).collect()
+                            }
+                            _ => text.to_string(),
+                        };
+                        if word.starts_with(start) {
+                            words.push(word);
+                        }
+                    });
+                }
+            }
+        }
+        words.sort_by_cached_key(|word| (list::folded(word), word.clone()));
+        words.dedup();
+        words.into_iter().map(String::into_bytes).collect()
+    }
     /// `:spellrepall`: what the last suggestion took the place of goes everywhere. Returns how
     /// often it was there.
     pub fn replace_everywhere(&mut self) -> Result<usize> {

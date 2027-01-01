@@ -26,6 +26,12 @@ pub(crate) enum What {
     Commands,
     /// What can take the place of a wrong word.
     Spelling,
+    Dictionary,
+    Thesaurus,
+    Tags,
+    /// Words, or the names that lines define, here and in the files that are included.
+    Patterns,
+    Defined,
     /// What a function finds: Vim's reference manual, complete-functions.
     Function(Asked),
 }
@@ -35,6 +41,7 @@ pub(crate) enum What {
 pub(crate) enum Asked {
     Own,
     Omni,
+    Thesaurus,
     Given,
 }
 
@@ -42,6 +49,7 @@ impl Asked {
     fn option(self) -> &'static str {
         match self {
             Asked::Omni => "omnifunc",
+            Asked::Thesaurus => "thesaurusfunc",
             _ => "completefunc",
         }
     }
@@ -56,6 +64,11 @@ impl What {
             What::Files => "files",
             What::Commands => "cmdline",
             What::Spelling => "spell",
+            What::Dictionary => "dictionary",
+            What::Thesaurus | What::Function(Asked::Thesaurus) => "thesaurus",
+            What::Tags => "tags",
+            What::Patterns => "path_patterns",
+            What::Defined => "path_defines",
             What::Function(Asked::Own) => "function",
             What::Function(Asked::Omni) => "omni",
             What::Function(Asked::Given) => "eval",
@@ -83,6 +96,8 @@ pub(crate) struct Match {
     file: Option<Vec<u8>>,
     /// It ends with a word from the next line.
     below: bool,
+    /// It does not start with what was typed, and is gone when other text is typed.
+    other: bool,
     /// Where it ends in this text.
     end: Option<Pos>,
 }
@@ -98,6 +113,14 @@ impl From<Offer> for Match {
 }
 
 impl Match {
+    /// A word of another file.
+    fn of(text: &[u8], file: &[u8]) -> Self {
+        Self {
+            text: text.to_vec(),
+            file: Some(file.to_vec()),
+            ..Self::default()
+        }
+    }
     fn offered(&self) -> Offer {
         let offer = self.offer.clone();
         offer.unwrap_or_else(|| Offer::named(&self.text))
@@ -182,6 +205,9 @@ impl Completion {
     /// The matches that start with what is typed.
     fn visible(&self, same: impl Fn(&[u8], &[u8]) -> bool) -> Vec<usize> {
         let starts = |found: &Match| {
+            if found.other {
+                return self.typed == self.asked;
+            }
             let Some(head) = found.text.get(..self.typed.len()) else {
                 return found.offer.as_ref().is_some_and(|offer| offer.equal);
             };
@@ -226,7 +252,7 @@ impl Visual {
         match (self.insertion.prefix, &self.insertion.completion) {
             (Some(_), _) if !mode => None,
             (Some(Prefix::Any | Prefix::Still), _) => {
-                Some("-- ^X mode (^E^F^L^N^O^P^U^V^Y)".into())
+                Some("-- ^X mode (^]^D^E^F^I^K^L^N^O^Ps^U^V^Y)".into())
             }
             (Some(Prefix::Scroll), _) => Some("-- (insert) Scroll (^E/^Y)".into()),
             (None, Some(c)) if !mode => Some(c.status.clone()),
@@ -237,6 +263,13 @@ impl Visual {
                     What::Lines => "Whole line completion (^L^N^P)",
                     What::Files => "File name completion (^F^N^P)",
                     What::Spelling => "Spelling suggestion (^S^N^P)",
+                    What::Dictionary => "Dictionary completion (^K^N^P)",
+                    What::Thesaurus | What::Function(Asked::Thesaurus) => {
+                        "Thesaurus completion (^T^N^P)"
+                    }
+                    What::Tags => "Tag completion (^]^N^P)",
+                    What::Patterns => "Path pattern completion (^N^P)",
+                    What::Defined => "Definition completion (^D^N^P)",
                     What::Commands => "Command-line completion (^V^N^P)",
                     What::Function(Asked::Own) => "User defined completion (^U^N^P)",
                     What::Function(Asked::Omni) => "Omni completion (^O^N^P)",
@@ -265,7 +298,7 @@ impl Visual {
         }
         if self.insertion.prefix.is_some() {
             let own = [
-                4, 5, 6, 9, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 29, b's',
+                4, 5, 6, 9, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25, 26, 29, b's',
             ];
             return own.contains(&b);
         }
@@ -278,6 +311,10 @@ impl Visual {
             (14 | 16, _)
             | (6, What::Files)
             | (12, What::Lines)
+            | (4, What::Defined)
+            | (11, What::Dictionary)
+            | (20, What::Thesaurus | What::Function(Asked::Thesaurus))
+            | (29, What::Tags)
             | (17 | 22, What::Commands)
             | (19, What::Spelling)
             | (21, What::Function(Asked::Own))
@@ -315,6 +352,10 @@ impl Visual {
             (Key::Byte(14), _)
             | (Key::Byte(6), What::Files)
             | (Key::Byte(19), What::Spelling)
+            | (Key::Byte(4), What::Defined)
+            | (Key::Byte(11), What::Dictionary)
+            | (Key::Byte(20), What::Thesaurus | What::Function(Asked::Thesaurus))
+            | (Key::Byte(29), What::Tags)
             | (Key::Byte(21), What::Function(Asked::Own))
             | (Key::Byte(15), What::Function(Asked::Omni))
             | (Key::Byte(22 | 17), What::Commands) => Some((Move::Next, true)),
@@ -488,6 +529,10 @@ impl Visual {
     /// The matches of a function. The text that they take the place of is not there while it
     /// looks for them.
     fn found_by(&mut self, asked: Asked, typed: &[u8]) -> Vec<Match> {
+        self.found_for(asked, typed, typed)
+    }
+    /// The same where the function gets another text.
+    fn found_for(&mut self, asked: Asked, typed: &[u8], given: &[u8]) -> Vec<Match> {
         let Some(held) = self.insertion.completion.take() else {
             return Vec::new();
         };
@@ -497,7 +542,7 @@ impl Visual {
         let mut said = Vec::new();
         let result = self.replace_before(typed, b"").and_then(|()| {
             self.run_unseen(|editor| {
-                offers = editor.completion_offers(asked.option(), typed, &mut said)?;
+                offers = editor.completion_offers(asked.option(), given, &mut said)?;
                 Ok(())
             })
         });
@@ -595,6 +640,8 @@ impl Visual {
         }
         let what = match b {
             24 => {
+                // The next one does not go on after this one.
+                self.insertion.completion = None;
                 self.keys.pop();
                 self.insertion.prefix = Some(prefix);
                 return Ok(true);
@@ -617,20 +664,30 @@ impl Visual {
             6 => What::Files,
             12 => What::Lines,
             14 | 16 => What::Local,
-            4 => return self.lacks("Completion of definitions is not available"),
-            9 => return self.lacks("Completion from included files is not available"),
-            11 | 20 => return self.lacks("Completion from a dictionary is not available"),
+            4 => What::Defined,
+            9 => What::Patterns,
+            // Measured: the spelling can take the place of a dictionary that is not there.
+            11 if self.editor.value("dictionary").is_empty() && !self.editor.flag("spell") => {
+                return self.lacks("'dictionary' option is empty");
+            }
+            11 => What::Dictionary,
+            20 if !self.editor.value("thesaurusfunc").is_empty() => {
+                What::Function(Asked::Thesaurus)
+            }
+            20 if self.editor.value("thesaurus").is_empty() => {
+                return self.lacks("'thesaurus' option is empty");
+            }
+            20 => What::Thesaurus,
             15 => What::Function(Asked::Omni),
             21 => What::Function(Asked::Own),
             19 | b's' => What::Spelling,
             17 | 22 => What::Commands,
-            18 => return self.lacks("Completion from registers is not available"),
             // It ends a completion.
             26 => {
                 self.keys.pop();
                 return Ok(true);
             }
-            29 => return self.lacks("Completion from tags is not available"),
+            29 => What::Tags,
             _ => return Ok(false),
         };
         self.keys.pop();
@@ -650,10 +707,20 @@ impl Visual {
         parts.any(|part| part == name)
     }
 
+    /// The text whose case the matches take: Vim's reference manual, infercase.
+    fn inferred<'a>(&self, typed: &'a [u8]) -> Option<&'a str> {
+        let infers = self.editor.flag("infercase") && self.editor.flag("ignorecase");
+        from_utf8(typed).ok().filter(|_| infers)
+    }
+
     /// How a match is compared with what is typed.
     fn same_case(&self, typed: &[u8]) -> impl Fn(&[u8], &[u8]) -> bool + use<> {
         let upper = from_utf8(typed).is_ok_and(|text| text.chars().any(char::is_uppercase));
-        let any = self.editor.flag("ignorecase") && !(self.editor.flag("smartcase") && upper);
+        // Measured: with infercase it is as if smartcase were off.
+        let smart = self.editor.flag("smartcase") && !self.editor.flag("infercase");
+        self.any_case(self.editor.flag("ignorecase") && !(smart && upper))
+    }
+    fn any_case(&self, any: bool) -> impl Fn(&[u8], &[u8]) -> bool + use<> {
         move |a: &[u8], b: &[u8]| {
             a == b
                 || any
@@ -673,7 +740,14 @@ impl Visual {
             What::Function(_) | What::Spelling if c.typed == c.asked => {
                 (0..c.matches.len()).collect()
             }
-            What::Words | What::Local => c.visible(self.same_case(&c.typed)),
+            What::Words
+            | What::Local
+            | What::Dictionary
+            | What::Thesaurus
+            | What::Tags
+            | What::Patterns
+            | What::Defined => c.visible(self.same_case(&c.typed)),
+            What::Lines => c.visible(self.any_case(self.editor.flag("ignorecase"))),
             _ => c.visible(|a, b| a == b),
         }
     }
@@ -694,9 +768,16 @@ impl Visual {
             let alike = c.what == what || words(c.what) && words(what);
             let single = matches!(
                 what,
-                What::Files | What::Commands | What::Spelling | What::Function(_)
+                What::Files
+                    | What::Commands
+                    | What::Spelling
+                    | What::Dictionary
+                    | What::Thesaurus
+                    | What::Tags
+                    | What::Patterns
+                    | What::Function(_)
             );
-            alike && c.shown.is_some() && !single
+            alike && !single
         });
         let mut asked = None;
         if let What::Function(function) = what {
@@ -720,7 +801,13 @@ impl Visual {
         let before = &line[..self.pos.col];
         let mut start = match what {
             What::Spelling => from,
-            What::Words | What::Local => word_start(before),
+            What::Words
+            | What::Local
+            | What::Dictionary
+            | What::Thesaurus
+            | What::Tags
+            | What::Patterns
+            | What::Defined => word_start(before),
             What::Lines => before
                 .iter()
                 .take_while(|&&b| b == b' ' || b == b'\t')
@@ -753,7 +840,10 @@ impl Visual {
                 (start, keys) = (earlier.start.col, earlier.keys);
                 unedited.clone_from(&earlier.before);
                 let base = self.line(self.pos.row)[start..self.pos.col].to_vec();
-                found = Some(self.words_after(&base, end, start));
+                found = Some(match what {
+                    What::Defined => self.definitions_after(&base, end),
+                    _ => self.words_after(&base, end, start),
+                });
             }
         }
         let typed = self.text_since(Pos::new(self.pos.row, start));
@@ -829,6 +919,22 @@ impl Visual {
         let (what, start, typed) = (c.what, c.start, c.typed.clone());
         let found = match what {
             What::Words | What::Local => self.known_words(&typed, start, what, backward),
+            What::Dictionary => {
+                let words = self.words_of_files("dictionary", b"", &typed);
+                self.these(words, &typed)
+            }
+            What::Thesaurus => {
+                let words = self.words_of_files("thesaurus", b"", &typed);
+                self.these(words, &typed)
+            }
+            What::Tags => {
+                let words = self.names_of_tags(&typed);
+                self.these(words, &typed)
+            }
+            What::Patterns | What::Defined => {
+                let words = self.included_words(&typed, start, what == What::Defined);
+                self.these(words, &typed)
+            }
             What::Lines => self.lines_like(&typed, backward),
             What::Files => files(&self.editor, &typed),
             What::Spelling => self.words_for(start),
@@ -882,29 +988,227 @@ impl Visual {
         }
     }
 
-    /// The numbers of the files that the other windows show, and whether complete names the
-    /// text that is edited.
-    fn readers(&self, what: What) -> (bool, Vec<(Vec<u8>, Reader<'_>, bool)>) {
+    /// The texts of the other files that complete names, each with the number of its part, and
+    /// the number of the part for the text that is edited.
+    fn readers(&self, what: What) -> (Option<usize>, Vec<(usize, Vec<u8>, Reader<'_>)>) {
         if what == What::Local {
-            return (true, Vec::new());
+            return (Some(0), Vec::new());
         }
-        let own = self
-            .editor
-            .value("complete")
-            .split(|&b| b == b',')
-            .any(|part| part == b".");
-        let included = what == What::Words;
-        (own, self.editor.readers(&self.files_shown(), included))
+        let mut parts = bu_lines::parts_of_complete(self.editor.value("complete")).into_iter();
+        let own = parts.position(|part| part == b".");
+        (own, self.editor.readers(&self.files_shown()))
+    }
+
+    /// Some matches, each once.
+    fn these(&self, words: Vec<(Match, bool)>, typed: &[u8]) -> Vec<Match> {
+        let mut all = Found::new(false);
+        all.infer = self.inferred(typed).map(str::to_owned);
+        for (found, _) in words {
+            all.far(found);
+        }
+        all.list.into()
+    }
+
+    /// What the other parts of complete give, with their numbers. The last part says whether
+    /// a word is the first one of its file.
+    fn words_of_parts(&mut self, typed: &[u8], start: Pos) -> Vec<(usize, Vec<(Match, bool)>)> {
+        let parts = bu_lines::parts_of_complete(self.editor.value("complete"));
+        let found = parts.iter().enumerate().filter_map(|(at, part)| {
+            let words = match &part[..] {
+                b"kspell" => spelled(self.editor.right_words(typed, false)),
+                [b'k', file @ ..] => self.words_of_files("dictionary", file, typed),
+                [b's'] if !self.editor.value("thesaurusfunc").is_empty() => {
+                    // Measured: the function gets a pattern.
+                    let asked = [&b"\\<"[..], typed].concat();
+                    let mut words = self.found_for(Asked::Thesaurus, typed, &asked);
+                    let same = self.same_case(typed);
+                    for word in &mut words {
+                        let head = word.text.get(..typed.len());
+                        word.other = !head.is_some_and(|head| same(head, typed));
+                    }
+                    first_marked(words)
+                }
+                [b's', file @ ..] => self.words_of_files("thesaurus", file, typed),
+                b"t" | b"]" => self.names_of_tags(typed),
+                b"i" => self.included_words(typed, start, false),
+                _ => return None,
+            };
+            Some((at, words))
+        });
+        found.collect()
+    }
+
+    /// The words of the files of an option, or of those that a part of complete names, that
+    /// start with some text. In a thesaurus, all others in the line of one come after it.
+    fn words_of_files(&self, option: &str, part: &[u8], typed: &[u8]) -> Vec<(Match, bool)> {
+        let of_spelling = self.editor.value(option);
+        let (empty, spell) = (of_spelling.is_empty(), of_spelling == b"spell");
+        if option == "dictionary" && part.is_empty() && (empty || spell) {
+            return spelled(self.editor.right_words(typed, spell));
+        }
+        let same = self.same_case(typed);
+        let exact = !same(b"a", b"A");
+        let mut found = Vec::new();
+        let mut words = Vec::new();
+        for (name, text) in self.editor.word_files(option, part) {
+            let mut fresh = true;
+            let mut take = |text: &[u8], other| {
+                let one = Match {
+                    text: text.to_vec(),
+                    file: Some(name.clone()),
+                    other,
+                    ..Match::default()
+                };
+                found.push((one, std::mem::take(&mut fresh)));
+            };
+            for line in text.split(|&b| b == b'\n') {
+                words.clear();
+                find_words(line, typed, exact, &same, &mut words);
+                for &(from, to) in &words {
+                    take(&line[from..to], false);
+                    let mut at = if option == "thesaurus" { 0 } else { line.len() };
+                    while let Some((start, end)) = first_word(line, at) {
+                        let word = &line[start..end];
+                        let like = word
+                            .get(..typed.len())
+                            .is_some_and(|head| same(head, typed));
+                        take(word, !like);
+                        at = end;
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    fn names_of_tags(&self, typed: &[u8]) -> Vec<(Match, bool)> {
+        let names = self.editor.tags_like(typed).into_iter();
+        let one = |(text, like): (Vec<u8>, bool)| Match {
+            text,
+            other: !like,
+            ..Match::default()
+        };
+        first_marked(names.map(one).collect())
+    }
+
+    /// The lines of the text and of the files that it includes.
+    fn lines_included(&mut self, defined: bool) -> Vec<bu_lines::Line> {
+        self.editor.lines_included(defined).unwrap_or_else(|error| {
+            self.complain(error);
+            Vec::new()
+        })
+    }
+
+    /// The words that start with some text in those lines, or the names that they define.
+    fn included_words(&mut self, typed: &[u8], start: Pos, defined: bool) -> Vec<(Match, bool)> {
+        let lines = self.lines_included(defined);
+        let same = self.same_case(typed);
+        let exact = !same(b"a", b"A");
+        let like = |word: &[u8]| {
+            word.get(..typed.len())
+                .is_some_and(|head| same(head, typed))
+        };
+        let mut found = Vec::new();
+        let mut words = Vec::new();
+        for line in &lines {
+            let name = line
+                .name
+                .clone()
+                .filter(|name| like(&line.text[name.clone()]));
+            if defined && name.is_none() {
+                continue;
+            }
+            let here = line.file.is_none() && line.row == start.row;
+            words.clear();
+            if here || !defined {
+                find_words(&line.text, typed, exact, &same, &mut words);
+            }
+            if here {
+                // Measured: the search ends at the line with the cursor if another word in it
+                // is like the one that is typed.
+                if words.iter().any(|word| word.0 != start.col) {
+                    break;
+                }
+                continue;
+            }
+            words.extend(name.map(|name| (name.start, name.end)));
+            for &(from, to) in &words {
+                let one = Match {
+                    text: line.text[from..to].to_vec(),
+                    file: line.file.as_ref().map(|name| name.to_vec()),
+                    ..Match::default()
+                };
+                found.push(one);
+            }
+        }
+        first_marked(found)
+    }
+
+    /// What comes after the name of a definition, and after what was taken there before.
+    fn definitions_after(&mut self, base: &[u8], end: Option<Pos>) -> Vec<Match> {
+        let lines = self.lines_included(true);
+        let here = self.pos.row;
+        let mut places = Vec::new();
+        for (at, line) in lines.iter().enumerate() {
+            let Some(name) = line.name.clone() else {
+                continue;
+            };
+            let past = name.start + base.len();
+            let own = line.file.is_none() && line.row == here;
+            if !own
+                && line.text[name.start..].starts_with(base)
+                && !continues_word(&line.text, past)
+            {
+                places.push(Pos::new(at, past));
+            }
+        }
+        if places.is_empty() {
+            places.extend(end.filter(|end| lines.get(end.row).is_some()));
+        }
+        let text = |at: usize| lines.get(at).map_or(&b""[..], |line| &line.text[..]);
+        // The last line of a file has none below.
+        let same = |at: usize| match (lines.get(at), lines.get(at + 1)) {
+            (Some(line), Some(below)) => line.file == below.file,
+            _ => false,
+        };
+        follow(base, places, text, same)
     }
 
     /// The words that start with some text.
-    fn known_words(&self, typed: &[u8], start: Pos, what: What, backward: bool) -> Vec<Match> {
+    fn known_words(&mut self, typed: &[u8], start: Pos, what: What, backward: bool) -> Vec<Match> {
+        let parts = match what {
+            What::Words => self.words_of_parts(typed, start),
+            _ => Vec::new(),
+        };
+        let mut parts = parts.into_iter().peekable();
         let same = self.same_case(typed);
         let exact = !same(b"a", b"A");
         let mut all = Found::new(backward);
+        all.infer = self.inferred(typed).map(str::to_owned);
         let (own, others) = self.readers(what);
         let mut words = Vec::new();
-        if own {
+        let far = |all: &mut Found, name: &[u8], reader: &Reader<'_>| {
+            all.fresh = true;
+            reader.each(&mut |line| {
+                let mut words = Vec::new();
+                find_words(line, typed, exact, &same, &mut words);
+                for &(from, to) in &words {
+                    all.far(Match::of(&line[from..to], name));
+                }
+            });
+        };
+        let mut others = others.iter().peekable();
+        let before = own.unwrap_or(0);
+        while let Some((at, name, reader)) = others.next_if(|other| other.0 < before) {
+            while let Some((_, words)) = parts.next_if(|part| part.0 < *at) {
+                all.take(words);
+            }
+            far(&mut all, name, reader);
+        }
+        while let Some((_, words)) = parts.next_if(|part| part.0 < before) {
+            all.take(words);
+        }
+        if own.is_some() {
             let last = self.editor.buffer.len();
             let around = self.without(typed, start);
             let mut look = |row: usize, side: Option<bool>| {
@@ -938,16 +1242,13 @@ impl Visual {
             }
             look(row, Some(backward));
         }
-        for (name, reader, follows) in &others {
-            all.turn(!follows);
-            reader.each(&mut |line| {
-                words.clear();
-                find_words(line, typed, exact, &same, &mut words);
-                for &(from, to) in &words {
-                    all.far(&line[from..to], name);
-                }
-            });
+        for (at, name, reader) in others {
+            while let Some((_, words)) = parts.next_if(|part| part.0 < *at) {
+                all.take(words);
+            }
+            far(&mut all, name, reader);
         }
+        parts.for_each(|(_, words)| all.take(words));
         all.list.into()
     }
 
@@ -961,27 +1262,10 @@ impl Visual {
 
     /// What comes after some words elsewhere, with those words before it.
     fn words_after(&self, base: &[u8], end: Option<Pos>, own: usize) -> Vec<Match> {
-        let mut all = Found::new(false);
         let last = self.editor.buffer.len();
         let row = self.pos.row;
         let line = |row| self.editor.buffer.line(row).unwrap_or_default();
-        let mut take = |at: Pos| {
-            let mut onward = goes_on(line(at.row), at.col, false);
-            let below = onward.is_none();
-            if below {
-                onward = goes_on(line(at.row + 1), 0, true);
-            }
-            if let Some((more, to)) = onward {
-                let place = Pos::new(at.row + usize::from(below), to);
-                let spaced = base.last().is_some_and(|&b| b == b' ' || b == b'\t');
-                let gap: &[u8] = if below && !spaced { b" " } else { b"" };
-                all.near(&[base, gap, more].concat(), None, Some(place));
-                if let Some(found) = all.list.back_mut().filter(|m| m.end == Some(place)) {
-                    found.below = below;
-                }
-            }
-        };
-        let mut known = false;
+        let mut places = Vec::new();
         for at in (row..=last).chain(1..row) {
             let text = line(at);
             let mut from = 0;
@@ -989,27 +1273,45 @@ impl Visual {
                 let past = col + base.len();
                 let whole = starts_word(text, col) && !continues_word(text, past);
                 if whole && (at, col) != (row, own) {
-                    known = true;
-                    take(Pos::new(at, past));
+                    places.push(Pos::new(at, past));
                 }
                 from = col + 1;
             }
         }
         // Words from two lines are nowhere, but the last of them have a place.
-        if let Some(end) = end.filter(|end| !known && end.col <= line(end.row).len()) {
-            take(end);
+        if places.is_empty() {
+            places.extend(end.filter(|end| end.col <= line(end.row).len()));
         }
-        all.list.into()
+        follow(base, places, line, |_| true)
     }
 
     /// The lines that start with some text after their indent.
     fn lines_like(&self, typed: &[u8], backward: bool) -> Vec<Match> {
         let mut all = Found::new(backward);
+        all.infer = self.inferred(typed).map(str::to_owned);
+        let same = self.any_case(self.editor.flag("ignorecase"));
+        let like = |line: &[u8]| {
+            let head = line.get(..typed.len());
+            !line.is_empty() && head.is_some_and(|head| same(head, typed))
+        };
         let (own, others) = self.readers(What::Lines);
-        if own {
+        let far = |all: &mut Found, name: &[u8], reader: &Reader<'_>| {
+            all.fresh = true;
+            reader.each(&mut |line| {
+                let line = line.trim_blanks();
+                if like(line) {
+                    all.far(Match::of(line, name));
+                }
+            });
+        };
+        let mut others = others.iter().peekable();
+        while let Some((_, name, reader)) = others.next_if(|other| Some(other.0) < own) {
+            far(&mut all, name, reader);
+        }
+        if own.is_some() {
             let mut take = |line: &[u8]| {
                 let line = line.trim_blanks();
-                if !line.is_empty() && line.starts_with(typed) {
+                if like(line) {
                     all.near(line, None, None);
                 }
             };
@@ -1024,14 +1326,8 @@ impl Visual {
                 take(&around);
             }
         }
-        for (name, reader, follows) in &others {
-            all.turn(!follows);
-            reader.each(&mut |line| {
-                let line = line.trim_blanks();
-                if !line.is_empty() && line.starts_with(typed) {
-                    all.far(line, name);
-                }
-            });
+        for (_, name, reader) in others {
+            far(&mut all, name, reader);
         }
         all.list.into()
     }
@@ -1368,6 +1664,79 @@ struct Found {
     /// Where the last one is, and whether the next one is the first of its file.
     last: usize,
     fresh: bool,
+    /// What is typed, if the matches take its case.
+    infer: Option<String>,
+}
+
+/// A text with the case of what is typed: Vim's reference manual, infercase.
+fn with_case(text: &[u8], typed: &str) -> Option<Vec<u8>> {
+    let letters: Vec<char> = from_utf8(text).ok()?.chars().collect();
+    let like: Vec<char> = typed.chars().collect();
+    let pairs = || like.iter().zip(&letters);
+    // Measured: one that is shorter does not need a letter before the one that differs.
+    let short = letters.len() < like.len();
+    let small = pairs().any(|(a, b)| a.is_lowercase() && b.is_uppercase());
+    let mut before = false;
+    let large = !like.iter().any(|c| c.is_lowercase())
+        && pairs().any(|(a, b)| {
+            (std::mem::replace(&mut before, a.is_alphabetic()) || short)
+                && a.is_uppercase()
+                && b.is_lowercase()
+        });
+    // Another word of a thesaurus does not start with what is typed.
+    let same = letters.len() >= like.len()
+        && pairs().all(|(a, b)| a == b || a.to_lowercase().eq(b.to_lowercase()));
+    let from = if same { like.len() } else { 0 };
+    let rest: String = letters[from..].iter().collect();
+    let rest = match (small, large) {
+        (true, _) => rest.to_lowercase(),
+        (_, true) => rest.to_uppercase(),
+        _ => rest,
+    };
+    let head = if same { typed } else { "" };
+    Some([head, &rest].concat().into_bytes())
+}
+
+/// Some matches, of which the first is the first one of its file.
+fn first_marked(words: Vec<Match>) -> Vec<(Match, bool)> {
+    let words = words.into_iter().enumerate();
+    words.map(|(at, word)| (word, at == 0)).collect()
+}
+
+fn spelled(words: Vec<Vec<u8>>) -> Vec<(Match, bool)> {
+    let word = |text| Match {
+        text,
+        ..Match::default()
+    };
+    first_marked(words.into_iter().map(word).collect())
+}
+
+/// What comes after some places, with a text before it that is there already.
+/// A line says whether the one below it is of the same text.
+fn follow<'a>(
+    base: &[u8],
+    places: Vec<Pos>,
+    line: impl Fn(usize) -> &'a [u8],
+    joins: impl Fn(usize) -> bool,
+) -> Vec<Match> {
+    let mut all = Found::new(false);
+    for at in places {
+        let mut onward = goes_on(line(at.row), at.col, false);
+        let below = onward.is_none();
+        if below && joins(at.row) {
+            onward = goes_on(line(at.row + 1), 0, true);
+        }
+        if let Some((more, to)) = onward {
+            let place = Pos::new(at.row + usize::from(below), to);
+            let spaced = base.last().is_some_and(|&b| b == b' ' || b == b'\t');
+            let gap: &[u8] = if below && !spaced { b" " } else { b"" };
+            all.near(&[base, gap, more].concat(), None, Some(place));
+            if let Some(found) = all.list.back_mut().filter(|m| m.end == Some(place)) {
+                found.below = below;
+            }
+        }
+    }
+    all.list.into()
 }
 
 impl Found {
@@ -1378,17 +1747,29 @@ impl Found {
             backward,
             last: 0,
             fresh: false,
+            infer: None,
         }
+    }
+    /// The text of a match, if it is a new one.
+    fn taken(&mut self, text: &[u8]) -> Option<Vec<u8>> {
+        // Without a copy for one that is known, as most are.
+        if self.infer.is_none() && self.known.contains(text) {
+            return None;
+        }
+        let typed = self.infer.as_ref();
+        let text = typed
+            .and_then(|typed| with_case(text, typed))
+            .unwrap_or(text.to_vec());
+        self.known.insert(text.clone()).then_some(text)
     }
 
     /// Add one of the text that is edited, in the order that it is read.
     fn near(&mut self, text: &[u8], file: Option<Vec<u8>>, end: Option<Pos>) {
-        if self.known.contains(text) {
+        let Some(text) = self.taken(text) else {
             return;
-        }
-        self.known.insert(text.to_vec());
+        };
         let found = Match {
-            text: text.to_vec(),
+            text,
             file,
             end,
             ..Match::default()
@@ -1402,27 +1783,24 @@ impl Found {
         }
     }
 
-    /// Another file comes, or more of the same ones.
-    fn turn(&mut self, fresh: bool) {
-        self.fresh |= fresh;
+    /// Add those of other places.
+    fn take(&mut self, words: Vec<(Match, bool)>) {
+        for (found, fresh) in words {
+            self.fresh |= fresh;
+            self.far(found);
+        }
     }
 
     /// Add one of another file, which is always read from its start.
-    fn far(&mut self, text: &[u8], file: &[u8]) {
-        if self.known.contains(text) {
+    fn far(&mut self, found: Match) {
+        let Some(text) = self.taken(&found.text) else {
             return;
-        }
-        self.known.insert(text.to_vec());
+        };
         // Measured: backward, the first one of a file goes before the last one that was
         // found, and the others after it.
         let before = std::mem::take(&mut self.fresh) && self.backward || self.list.is_empty();
         let at = self.last + usize::from(!before);
-        let found = Match {
-            text: text.to_vec(),
-            file: Some(file.to_vec()),
-            ..Match::default()
-        };
-        self.list.insert(at, found);
+        self.list.insert(at, Match { text, ..found });
         self.last = at;
     }
 }
@@ -1445,10 +1823,7 @@ impl Blanks for [u8] {
 fn class_at(line: &[u8], at: usize) -> (u16, usize) {
     match line.get(at) {
         None => (0, 0),
-        Some(&b) if b.is_ascii() => {
-            let word = b.is_ascii_alphanumeric() || b == b'_';
-            (if word { 2 } else { u16::from(b > b' ') }, 1)
-        }
+        Some(&b) if b.is_ascii() => (class(b.into()), 1),
         Some(_) => match line[at..].units().next() {
             Some(unit) => (unit.scalar().map_or(1, class), unit.width()),
             None => (0, 0),
@@ -1572,7 +1947,13 @@ fn find_words(
 fn continues(what: What, character: &[u8]) -> bool {
     let class = class_at(character, 0).0;
     match what {
-        What::Words | What::Local => class > 1,
+        What::Words
+        | What::Local
+        | What::Dictionary
+        | What::Thesaurus
+        | What::Tags
+        | What::Patterns
+        | What::Defined => class > 1,
         What::Lines => character.first().is_some_and(|b| !b.is_ascii_control()),
         What::Files | What::Commands => character.first().is_some_and(in_name),
         What::Spelling => false,

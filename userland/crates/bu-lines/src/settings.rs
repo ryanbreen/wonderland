@@ -74,7 +74,7 @@ const OPTIONS: &[Entry] = &[
         Text(b"s1:/*,mb:*,ex:*/,://,b:#,:%,:XCOMM,n:>,fb:-"),
     ),
     ("commentstring", "cms", Text(b"/* %s */")),
-    ("complete", "cpt", Text(b".,w,b,u,i")),
+    ("complete", "cpt", Text(b".,w,b,u,t,i")),
     ("completefunc", "cfu", Text(b"")),
     ("completefuzzycollect", "cfc", Text(b"")),
     ("completeitemalign", "cia", Text(b"abbr,kind,menu")),
@@ -485,7 +485,6 @@ const KEPT: &[&str] = &[
     "cryptmethod",
     "debug",
     "delcombine",
-    "dictionary",
     "eadirection",
     "endoffile",
     "errorfile",
@@ -507,24 +506,14 @@ const KEPT: &[&str] = &[
     "iconstring",
     "imcmdline",
     "imdisable",
-    "iminsert",
-    "imsearch",
     "indentkeys",
-    "infercase",
     "insertmode",
     "isfname",
     "isident",
     "isprint",
     "jumpoptions",
-    "keymap",
     "keymodel",
-    "langmap",
     "langmenu",
-    "langnoremap",
-    "langremap",
-    "lisp",
-    "lispoptions",
-    "lispwords",
     "makeef",
     "makeencoding",
     "makeprg",
@@ -558,7 +547,6 @@ const KEPT: &[&str] = &[
     "shellxquote",
     "shortname",
     "showcmdloc",
-    "showfulltag",
     "smoothscroll",
     "tabclose",
     "tagfunc",
@@ -566,8 +554,6 @@ const KEPT: &[&str] = &[
     "termwinkey",
     "termwinscroll",
     "termwinsize",
-    "thesaurus",
-    "thesaurusfunc",
     "titlelen",
     "titleold",
     "varsofttabstop",
@@ -996,6 +982,8 @@ pub(crate) fn passes_by(setting: &[u8]) -> bool {
 /// Options that have names of files. Here ~ stays in them until they are used, where Vim takes
 /// it for the home folder when they are set, so that a script gets the whole names of both.
 const OF_FILES: &[&str] = &[
+    "dictionary",
+    "thesaurus",
     "backupdir",
     "directory",
     "equalprg",
@@ -2233,6 +2221,27 @@ impl Editor {
         if let Some(name) = missing {
             return Err(self.blame(name, NO_ENCODING));
         }
+        if key == "complete" {
+            for part in super::sources::parts(&value) {
+                let illegal = match &part[..] {
+                    [b'k' | b's', ..] => None,
+                    [b'.' | b'w' | b'b' | b'u' | b'U' | b'i' | b'd' | b']' | b't'] | [] => None,
+                    [known, _, ..] if b".wbuUid]t".contains(known) => {
+                        let known = char::from(*known);
+                        Some(format!("E535: Illegal character after <{known}>"))
+                    }
+                    _ => {
+                        let first = String::from_utf8_lossy(&part).chars().next();
+                        let first = first.unwrap_or_default();
+                        Some(format!("E539: Illegal character <{first}>"))
+                    }
+                };
+                if let Some(what) = illegal {
+                    self.detail = [what.as_bytes(), b": cpt=", &value].concat();
+                    return Err(crate::functions::WHOLE);
+                }
+            }
+        }
         if key == "langmap" {
             if let Err(what) = super::keymap::letters(&value) {
                 self.detail = [&what[..], b": langmap=", &value].concat();
@@ -2808,8 +2817,6 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
     let lacking = |part: &[u8]| match key {
         // Columns without text.
         "virtualedit" => among(part, &["block", "insert", "all"]),
-        // Tags, spelling, dictionaries, and definitions.
-        "complete" => starts(part, &["k", "s"]) || among(part, &["d", "]", "t"]),
         "completeopt" => among(part, &["fuzzy", "nosort", "preinsert"]),
         "display" => part == b"uhex",
         "breakindentopt" => part.starts_with(b"list:"),
@@ -2969,9 +2976,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "backupext" => !value.is_empty() && !value.contains(&b'/'),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
-        "complete" => value
-            .split(|&b| b == b',')
-            .all(|part| [&b"."[..], b"w", b"b", b"u", b"U", b"i"].contains(&part)),
+        "dictionary" | "thesaurus" => !value.iter().any(|b| b"*?[|;&<>\r\n".contains(b)),
         "completepopup" | "previewpopup" => super::infos::Frame::parse(value).is_some(),
         "completeopt" => value.split(|&b| b == b',').all(|part| {
             let known: [&[u8]; 9] = [

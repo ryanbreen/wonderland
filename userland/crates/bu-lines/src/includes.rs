@@ -8,7 +8,14 @@ use super::{
     pattern::{self, Pattern},
     seen, Editor, Input, Result, WRITE,
 };
-use std::{ffi::OsStr, fs, io::Write, os::unix::ffi::OsStrExt, os::unix::fs::MetadataExt};
+use std::{
+    ffi::OsStr,
+    fs,
+    io::Write,
+    ops::Range,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    rc::Rc,
+};
 
 const NO_MACRO: &str = "E388: Couldn't find definition";
 const NO_WORD: &str = "E389: Couldn't find pattern";
@@ -49,6 +56,16 @@ pub struct Match {
     pub file: Option<Vec<u8>>,
     pub place: (usize, usize),
     text: Vec<u8>,
+}
+
+/// A line of the text here, or of a file that it includes, for completion.
+pub struct Line {
+    /// The file, if it is not the text here, and the line's number.
+    pub file: Option<Rc<[u8]>>,
+    pub row: usize,
+    pub text: Vec<u8>,
+    /// Where the name is that it defines, if it does.
+    pub name: Option<Range<usize>>,
 }
 
 /// A file that was read. One that several names lead to is the same.
@@ -406,6 +423,50 @@ impl Editor {
             }
         }
         walk.wrong.map_or(Ok(None), Err)
+    }
+    /// The lines of the text here and of the files that it includes, in the order that they
+    /// are read: Vim's reference manual, compl-keyword. With `defined` only those that define
+    /// a name, and the ones after them.
+    pub fn lines_included(&mut self, defined: bool) -> Result<Vec<Line>> {
+        let define = self.value("define").to_vec();
+        if defined && define.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pattern = match defined {
+            true => Some(self.compile_with(&define, None, true)?),
+            false => None,
+        };
+        let mut walk = self.walk((1, self.buffer.len()))?;
+        let mut lines = Vec::new();
+        let mut names: Vec<Rc<[u8]>> = Vec::new();
+        while let Some(step) = self.walk_on(&mut walk)? {
+            let Step::Line(text) = step else {
+                continue;
+            };
+            let file = walk.file().map(|at| {
+                let more = walk.known[names.len()..].iter();
+                names.extend(more.map(|known| Rc::from(&known.name[..])));
+                names[at].clone()
+            });
+            let row = walk.open.last().map_or(0, |open| open.row);
+            let mut name = None;
+            if let Some(pattern) = &pattern {
+                if let Some(found) = pattern.find_in(&text, row)? {
+                    let rest = &text[found.end..];
+                    let from = found.end + rest.iter().take_while(|b| !is_part(b)).count();
+                    let rest = &text[from..];
+                    let to = from + rest.iter().take_while(|b| is_part(b)).count();
+                    name = (from < to).then_some(from..to);
+                }
+            }
+            lines.push(Line {
+                file,
+                row,
+                text,
+                name,
+            });
+        }
+        Ok(lines)
     }
     /// A line as a list shows it: a tab goes to every eighth column.
     fn with_stops(&self, line: &[u8]) -> Vec<u8> {

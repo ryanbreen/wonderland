@@ -133,7 +133,7 @@ pub use endings::Ending;
 pub use folders::Folder;
 pub use further::width_of;
 pub use histories::{history_of, History};
-pub use includes::{Matches, Wanted};
+pub use includes::{Line, Matches, Wanted};
 pub use infos::Aside;
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
@@ -155,7 +155,7 @@ pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
 use sources::names_in;
-pub use sources::{in_name, Reader};
+pub use sources::{in_name, parts as parts_of_complete, Reader};
 use std::{
     borrow::Cow,
     cell::RefCell,
