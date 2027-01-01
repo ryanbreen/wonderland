@@ -64,7 +64,7 @@ Without `-o`, hugetop redraws the display on the terminal every few seconds unti
 
 ## Notes
 
-A system that lists no NUMA nodes, or a node without the *hugepages* directory, has no per-node huge page attributes, and hugetop writes “Per NUMA node huge page attributes not supported” and exits 1. Breenix lists no nodes, so it answers so.
+A system that lists no NUMA nodes, or a node without the *hugepages* directory, has no per-node huge page attributes, and hugetop writes “Per NUMA node huge page attributes not supported” and exits 1. Breenix lists one node, whose pool of huge pages is empty. An older Breenix lists none, so hugetop answers so there.
 
 Another user's processes are shown only to root, as the kernel keeps their totals to their owner.
 

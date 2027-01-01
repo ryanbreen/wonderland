@@ -15,6 +15,9 @@ description = "Placeholder. A build for Breenix takes the real library from a Br
 # And with a newer kernel:
 #   gpg-agent, lsusb, ssh, ssh-add, ssh-agent, and ssh-keygen
 #               USB devices         9c535f5182e28d68639318ef78201df656236014
+#   htop, hugetop, lscpu, mpstat, nc, ps, sar, ss, and top
+#               figures of waiting and of TCP, signed TCP, and a memory node
+#                                   0ad269e041a19c3fca335dfadf73317a16acca40
 [package.metadata]
 breenix = "31a9b1c0614a4510192fed783d33b5e9aaf090fa"
 
