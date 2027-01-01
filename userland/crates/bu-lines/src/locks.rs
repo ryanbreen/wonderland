@@ -269,11 +269,10 @@ impl Editor {
         }
     }
     /// Fail where no menu can come: while a line of the screen is drawn or a mapping says what it
-    /// types, in the window of command lines, and without a screen.
+    /// types, and in the window of command lines. Without a screen, :popup does nothing.
     pub(crate) fn can_show_menus(&self) -> Result<()> {
         match self.lock {
             Lock::Drawing | Lock::Keys => Err(HERE),
-            _ if self.terminal.is_some() => Err(HERE),
             _ => self.not_aside(),
         }
     }
