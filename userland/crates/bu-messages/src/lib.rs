@@ -323,15 +323,18 @@ pub fn system_or_known(words: &str) -> Message {
     found.or_else(|| known(words)).unwrap_or_else(|| words.into())
 }
 
+/// The message that an error was made of, as by `io::Error::other(tr!(..))`.
+pub fn carried(error: &io::Error) -> Option<&Message> {
+    Some(&error.get_ref()?.downcast_ref::<message::Said>()?.0)
+}
+
 /// Why an operation failed, as [`bu_sys::errno::reason`] says it. An error that has a message of its own
 /// says that.
 pub fn reason(error: &io::Error) -> Message {
-    match error.get_ref() {
+    match carried(error) {
+        Some(message) => message.clone(),
+        None if error.get_ref().is_some() => bu_sys::errno::reason(error).into(),
         None => system(&bu_sys::errno::reason(error)),
-        Some(own) => match own.downcast_ref::<message::Said>() {
-            Some(said) => said.0.clone(),
-            None => bu_sys::errno::reason(error).into(),
-        },
     }
 }
 

@@ -1,32 +1,17 @@
 //! Errors that say what failed, such as "cannot open 'a' for reading: ...".
 use super::*;
 
-/// The text is the whole message.
-#[derive(Debug)]
-struct Said(Message);
-impl std::fmt::Display for Said {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&String::from_utf8_lossy(&self.0))
-    }
-}
-impl std::error::Error for Said {}
+pub use bu_messages::carried as message;
 
-/// The whole message of an error that has one.
-pub fn message(error: &io::Error) -> Option<&Message> {
-    Some(&error.get_ref()?.downcast_ref::<Said>()?.0)
-}
-
+/// `text` is the whole message.
 pub(crate) fn said(kind: io::ErrorKind, text: Message) -> io::Error {
-    io::Error::new(kind, Said(text))
+    io::Error::new(kind, text)
 }
 
 /// Add what failed, unless the error says it already.
 pub(crate) fn failed(error: io::Error, what: impl FnOnce() -> Message) -> io::Error {
-    let known = |e: &io::Error| {
-        let inner = e.get_ref();
-        inner.is_some_and(|inner| inner.is::<Said>() || inner.is::<OwnershipError>())
-    };
-    if known(&error) {
+    let refused = error.get_ref().is_some_and(|inner| inner.is::<OwnershipError>());
+    if refused || message(&error).is_some() {
         return error;
     }
     said(error.kind(), text!("%s: %s", what(), error))
