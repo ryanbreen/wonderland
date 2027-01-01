@@ -112,6 +112,8 @@ struct Hardware {
     firmware_vendor: String,
     /// The day the firmware was made, in microseconds since 1970
     made: Option<u64>,
+    /// One of `CHASSIS`
+    chassis: &'static str,
 }
 
 impl Hardware {
@@ -127,7 +129,24 @@ impl Hardware {
             firmware: text("bios_version"),
             firmware_vendor: text("bios_vendor"),
             made: day(&text("bios_date")),
+            chassis: kind(&text("chassis_type")),
         }
+    }
+}
+
+/// The kind of machine for the firmware's number of a chassis, which Debian's hostnamectl named
+/// for each number. For 23, a chassis in a rack, it asks for the use of the power as well, and
+/// a server there says so.
+fn kind(number: &str) -> &'static str {
+    match number.parse() {
+        Ok(3 | 4 | 6 | 7 | 13 | 35 | 36) => "desktop",
+        Ok(8 | 9 | 10 | 14) => "laptop",
+        Ok(11) => "handset",
+        Ok(17 | 23 | 28 | 29) => "server",
+        Ok(30) => "tablet",
+        Ok(31 | 32) => "convertible",
+        Ok(33 | 34) => "embedded",
+        _ => "",
     }
 }
 
@@ -200,12 +219,20 @@ impl Machine {
         })
     }
 
+    /// The setting `key`, or what the firmware says of the chassis if nobody set that.
+    fn setting(&self, key: &str) -> &str {
+        match self.info.get(key) {
+            "" if key == "CHASSIS" => self.hardware.chassis,
+            value => value,
+        }
+    }
+
     fn status(&self) -> String {
         let [system, version, _] = &self.kernel;
         let today = bu_service::now() * 1000;
         let made = self.hardware.made;
         let [people, icon, chassis, deployment, location] =
-            KEYS.map(|key| self.info.get(key).to_owned());
+            KEYS.map(|key| self.setting(key).to_owned());
         let rows = [
             (
                 "Static hostname",
@@ -282,7 +309,7 @@ impl Machine {
             )
         };
         let [people, icon, chassis, deployment, location] =
-            KEYS.map(|key| text(self.info.get(key)));
+            KEYS.map(|key| text(self.setting(key)));
         let keys = [
             ("Hostname", text(&self.now)),
             ("StaticHostname", text(&self.fixed)),
@@ -607,7 +634,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             (None, _) if what == "status" => machine.status(),
             (Some(0), _) => safe(&machine.fixed) + "\n",
             (None | Some(1), _) => safe(&machine.now) + "\n",
-            (Some(which), _) => safe(machine.info.get(KEYS[which - 2])) + "\n",
+            (Some(which), _) => safe(machine.setting(KEYS[which - 2])) + "\n",
         };
         let mut out = bu_sys::stdout();
         out.write_all(text.as_bytes())?;
@@ -630,7 +657,7 @@ mod tests {
 
     #[test]
     fn json_has_the_form_of_systemd() {
-        let machine = Machine {
+        let mut machine = Machine {
             fixed: "web".into(),
             now: "web".into(),
             info: Release::parse("CHASSIS=vm\n"),
@@ -639,6 +666,7 @@ mod tests {
             hardware: Hardware {
                 model: "Box".into(),
                 made: Some(0),
+                chassis: kind("23"),
                 ..Hardware::default()
             },
             kernel: ["Breenix".into(), "6.12.0".into(), "#1".into()],
@@ -666,6 +694,10 @@ mod tests {
                 && pretty.ends_with(",\n\t\"BootID\" : null\n}\n"),
             "{pretty}"
         );
+        // Without a setting the firmware's own kind counts.
+        machine.info = Release::parse("");
+        let status = machine.status();
+        assert!(status.contains("Chassis: server \u{1f5b3}\n"), "{status}");
     }
 
     #[test]
