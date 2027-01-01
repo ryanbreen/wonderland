@@ -1,4 +1,5 @@
-//! POSIX.1-2024 vi and ex. view starts vi with the readonly option set.
+//! POSIX.1-2024 vi and ex. view starts vi with the readonly option set, and vimdiff with its files
+//! beside each other and compared.
 //! Vim reference manual visual.txt and undo.txt define the extensions.
 #![forbid(unsafe_code)]
 mod again;
@@ -49,6 +50,7 @@ mod random_calls;
 mod reindent;
 mod rows;
 mod scripted;
+mod scripts;
 mod select;
 mod spelling;
 mod status;
@@ -91,7 +93,7 @@ const MANUAL: &[(&str, &str)] = &[
 ];
 const HELP: &str = "Use i to type, Escape to finish, :w to save and :q to quit.
 In ex, enter line commands or type visual to start screen editing.
-view starts read-only. Use :w! for an explicit write.
+view starts read-only. Use :w! for an explicit write. vimdiff is vi -d.
   -o[N]        open N windows, or one for each file, one above the other
                (vi, view)
   -O[N]        the same, side by side (vi, view)
@@ -303,7 +305,7 @@ pub fn run_with_args(
     let mut initial = Vec::new();
     let mut settings = Vec::new();
     let mut windows = None;
-    let mut compares = false;
+    let mut compares = name == "vimdiff";
     let mut kept = None;
     let mut errors = None;
     for opt in options {

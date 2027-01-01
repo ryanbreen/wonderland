@@ -1,10 +1,12 @@
 //! The indents of languages that are not like C, for the option indentexpr: those with brackets,
-//! with words such as "then" and "end", Python, YAML, and markup. The rules are from what these
+//! with words such as "then" and "end", Python, YAML, markup, makefiles, and Vim script. The rules are from what these
 //! languages say about blocks, strings, and comments, and from what Debian's Vim was measured to
 //! do with samples of our own.
 //!
 //! The lines above are read in order, and what they leave open says where the next line goes.
+use crate::scripts::{Make, Script};
 use bu_lines::{interrupted, Columns};
+use std::borrow::Cow;
 
 /// The most lines above that are read.
 pub(crate) const FARTHEST: usize = 10_000;
@@ -35,10 +37,18 @@ const WHOLE: u16 = 1 << 8;
 /// Tags can be among the statements, and keep their indents.
 const TAGS: u16 = 1 << 9;
 const PYTHON: u16 = 1 << 10;
+/// A statement ends with its line, unless that ends with a comma, an operator for two conditions,
+/// or a backslash. Its next line goes below its second word, or below the first argument.
+const LINES: u16 = 1 << 11;
+/// A statement goes on until a semicolon, one line deeper.
+const DEEPER: u16 = 1 << 12;
+/// Words count only in front of a parenthesis, and in small and big letters.
+const COMMANDS: u16 = 1 << 13;
+const SQL: u16 = 1 << 14;
 
 struct Style {
     kinds: &'static str,
-    /// What starts a comment up to the end of the line.
+    /// What starts a comment up to the end of the line, one mark after the other.
     remark: &'static str,
     /// Comments and strings that can have more than one line, with their ends.
     long: &'static [(&'static str, &'static str)],
@@ -148,6 +158,56 @@ const STYLES: &[Style] = &[
         has: PYTHON,
         words: NO_WORDS,
     },
+    Style {
+        kinds: "awk",
+        remark: "#",
+        long: &[],
+        quotes: "\"",
+        has: HEADS | CASES | SLASHES | LINES | WHOLE,
+        words: NO_WORDS,
+    },
+    Style {
+        kinds: "nginx",
+        remark: "#",
+        long: &[],
+        quotes: "\"'",
+        has: DEEPER,
+        words: NO_WORDS,
+    },
+    Style {
+        kinds: "terraform",
+        remark: "# //",
+        long: &[C_COMMENT],
+        quotes: "\"",
+        has: HERE,
+        words: NO_WORDS,
+    },
+    Style {
+        kinds: "cmake",
+        remark: "#",
+        long: &[("\"", "\""), ("#[[", "]]"), ("[[", "]]"), ("[=[", "]=]")],
+        quotes: "",
+        has: COMMANDS,
+        words: Words(
+            "if elseif else foreach while function macro block",
+            "",
+            "elseif else",
+            "endif endforeach endwhile endfunction endmacro endblock",
+        ),
+    },
+    Style {
+        kinds: "sql",
+        remark: "--",
+        long: &[C_COMMENT],
+        quotes: "\"'",
+        has: KEEPS | SQL,
+        words: Words(
+            "begin then else loop repeat exception",
+            "",
+            "elsif elseif else exception until",
+            "end",
+        ),
+    },
 ];
 
 fn has_word(words: &str, wanted: &[u8]) -> bool {
@@ -188,6 +248,8 @@ pub(crate) enum Reader {
     Blocks(Blocks),
     Yaml(Yaml),
     Markup(Markup),
+    Make(Make),
+    Script(Script),
 }
 
 impl Reader {
@@ -221,6 +283,8 @@ impl Reader {
                 within: None,
                 code: None,
             }),
+            b"make" => Self::Make(Make::new(columns, shift)),
+            b"vim" => Self::Script(Script::new(columns, shift)),
             _ => Self::Blocks(Blocks::new(kind, columns, shift)?),
         })
     }
@@ -232,6 +296,8 @@ impl Reader {
             Self::Blocks(blocks) => blocks.read(line, was, below),
             Self::Yaml(yaml) => yaml.read(line, was),
             Self::Markup(markup) => markup.read(line),
+            Self::Make(make) => make.read(line),
+            Self::Script(script) => script.read(line),
         }
     }
     /// How many blanks a line has in front that can change. In YAML a tab is text.
@@ -249,6 +315,8 @@ impl Reader {
                 Some(code) => code.in_text(),
                 None => markup.within.is_some(),
             },
+            Self::Make(make) => make.in_text(),
+            Self::Script(script) => script.in_text(),
         }
     }
     /// The indent for a line that comes next, or None if it keeps the one that it has.
@@ -261,6 +329,8 @@ impl Reader {
             Self::Yaml(yaml) if typed => yaml.indent(text, now),
             Self::Yaml(yaml) => yaml.move_to(text, now),
             Self::Markup(markup) => markup.indent(text),
+            Self::Make(make) => make.indent(text, now, typed),
+            Self::Script(script) => script.indent(text),
         };
         Some(indent?.max(0) as usize)
     }
@@ -343,6 +413,10 @@ pub(crate) struct Blocks {
     before: Vec<(isize, isize, Vec<u8>)>,
     /// The last line was one of tags.
     tags: bool,
+    /// Where the second word of this statement is.
+    second: isize,
+    /// The last word was an end, which a word such as "loop" can follow.
+    ended: bool,
 }
 
 /// How much of "if (...)" was there.
@@ -357,7 +431,7 @@ impl Blocks {
     fn new(kind: &[u8], columns: Columns, shift: isize) -> Option<Self> {
         let mut blocks = Self {
             style: STYLES.iter().find(|style| has_word(style.kinds, kind))?,
-            aligns: kind.starts_with(b"typescript"),
+            aligns: kind.starts_with(b"typescript") || kind == b"awk",
             columns,
             shift,
             row: 0,
@@ -371,6 +445,8 @@ impl Blocks {
             tail: b';',
             before: Vec::new(),
             tags: false,
+            second: 0,
+            ended: false,
         };
         blocks.open(b' ', false, 0);
         blocks.top().base = 0;
@@ -420,13 +496,25 @@ impl Blocks {
         condition
     }
 
+    /// A word as the lists of words have it.
+    fn named<'a>(&self, name: &'a [u8]) -> Cow<'a, [u8]> {
+        match self.has(COMMANDS | SQL) {
+            true => name.to_ascii_lowercase().into(),
+            false => name.into(),
+        }
+    }
     /// Which block a line ends, or a part of it, by its first bracket or word.
     fn closes(&self, text: &[u8]) -> Option<&Frame> {
         let close = match text.first()? {
             b @ (b')' | b']' | b'}') => *b,
             _ => {
-                let name = word(text);
+                let name = &self.named(word(text))[..];
                 let Words(_, _, parts, ends) = &self.style.words;
+                let top = self.last();
+                if self.has(SQL) && top.cases && matches!(name, b"when" | b"else") {
+                    // Measured: a case is no deeper than its line.
+                    return Some(top);
+                }
                 if text[name.len()..].starts_with(b"=") {
                     return None;
                 }
@@ -460,7 +548,17 @@ impl Blocks {
     /// The statement has no semicolon yet, in a language that needs one.
     fn unfinished(&self) -> bool {
         let top = self.last();
-        self.has(KEEPS) && top.used && b" }".contains(&top.close) && !b";{}:,".contains(&self.tail)
+        let ends: &[u8] = if self.has(SQL) { b";" } else { b";{}:," };
+        let blocks: &[u8] = if self.has(SQL) { b" w" } else { b" }" };
+        self.has(KEEPS | DEEPER)
+            && top.used
+            && !(self.has(SQL) && top.cases)
+            && blocks.contains(&top.close)
+            && !ends.contains(&self.tail)
+    }
+    /// Whether the first word closes a block, and does not only start another part of one.
+    fn ends(&self, text: &[u8]) -> bool {
+        has_word(self.style.words.3, &self.named(word(text)))
     }
 
     fn indent(&self, text: &[u8]) -> Option<isize> {
@@ -473,9 +571,13 @@ impl Blocks {
             return None;
         }
         if let Some(frame) = self.closes(text) {
-            return Some(frame.base);
+            let inner = self.has(SQL) && frame.cases && !self.ends(text);
+            return Some(if inner { frame.text } else { frame.base });
         }
         let top = self.last();
+        if self.has(LINES) && top.goes_on && top.close != b')' {
+            return Some(self.second);
+        }
         if self.is_case(text) {
             return Some(top.text);
         }
@@ -487,6 +589,9 @@ impl Blocks {
             return Some(top.next + self.shift);
         }
         if self.unfinished() && !text.starts_with(b"{") {
+            if self.has(DEEPER) {
+                return Some(top.next + self.shift);
+            }
             return None;
         }
         if self.has(TAGS) && (self.tags || text.starts_with(b"<")) {
@@ -622,25 +727,38 @@ impl Blocks {
 
     /// Whether a comment is here that takes the rest of the line.
     fn remark(&self, text: &[u8], apart: bool) -> bool {
-        let mark = self.style.remark.as_bytes();
+        let mut marks = self
+            .style
+            .remark
+            .split_ascii_whitespace()
+            .map(str::as_bytes);
         let long = self.style.long.iter();
         let mut long = long.filter(|(start, _)| text.starts_with(start.as_bytes()));
         // In a shell and the like # is one only after a blank.
-        !mark.is_empty()
-            && text.starts_with(mark)
-            && (apart || mark != b"#")
-            && long.next().is_none()
+        marks.any(|mark| text.starts_with(mark) && (apart || mark != b"#")) && long.next().is_none()
     }
 
     /// What the start of a line says.
     fn start(&mut self, text: &[u8], indent: isize, was: isize) {
         self.line = indent;
         self.tags = text.starts_with(b"<");
-        if let Some(base) = self.closes(text).map(|frame| frame.base) {
-            self.line = base;
+        if let Some(frame) = self.closes(text) {
+            let inner = self.has(SQL) && frame.cases && !self.ends(text);
+            self.line = if inner { frame.text } else { frame.base };
             return;
         }
         let goes_on = self.last().goes_on || self.last().header;
+        if self.has(LINES) && !goes_on {
+            let first = text.iter().take_while(|b| !b" \t".contains(b)).count();
+            let blanks = text[first..]
+                .iter()
+                .take_while(|b| b" \t".contains(b))
+                .count();
+            self.second = match first + blanks < text.len() {
+                true => indent + self.width(&text[..first + blanks]),
+                false => indent + self.shift,
+            };
+        }
         if goes_on || self.joins(text) || self.unfinished() && text[0] != b'{' {
             if self.has(PYTHON) {
                 self.top().back = Some(indent);
@@ -701,7 +819,7 @@ impl Blocks {
             let long = self.style.long.iter();
             let long = long.filter(|(start, _)| rest.starts_with(start.as_bytes()));
             if let Some((start, end)) = long.max_by_key(|(start, _)| start.len()) {
-                let comment = start.starts_with('/') || start.starts_with("--");
+                let comment = start.starts_with(['/', '#']) || start.starts_with("--");
                 let shell = self.has(SHELL);
                 self.raw = shell && rest[0] == b'\'' && (at == 0 || line[at - 1] != b'$');
                 let found = match self.raw {
@@ -742,7 +860,11 @@ impl Blocks {
                 continue;
             }
             if self.has(SLASHES) && rest[0] == b'/' {
-                let starts = b"=(,;:!&|?{}~[\n".contains(&self.tail) || first;
+                let before = line[..at].trim_ascii_end();
+                let words = [&b"case"[..], b"return", b"print"];
+                let starts = b"=(,;:!&|?{}~[\n".contains(&self.tail)
+                    || first
+                    || self.tail == b'a' && words.iter().any(|word| before.ends_with(word));
                 if let Some(end) = starts.then(|| pattern_end(&rest[1..])).flatten() {
                     at += end + 1;
                     (self.tail, first) = (b'"', false);
@@ -761,6 +883,7 @@ impl Blocks {
                         let sum = number || self.last().index || leads == b"let";
                         !sum || here.is_below(below)
                     }),
+                    "terraform" => here_of_terraform(&rest[2..]),
                     _ => here_of_perl(&rest[2..]).filter(|_| apart),
                 };
                 let mark = if long { 3 } else { 2 };
@@ -875,6 +998,15 @@ impl Blocks {
 
     /// What a word does. Says whether a command can come after it.
     fn name(&mut self, name: &[u8], rest: &[u8], first: bool) -> bool {
+        if self.has(SQL) {
+            self.name_of_sql(&name.to_ascii_lowercase(), &rest[name.len()..]);
+            return false;
+        }
+        let called = rest[name.len()..].trim_ascii_start().starts_with(b"(");
+        if self.has(COMMANDS) && (!called || self.last().close == b')') {
+            return false;
+        }
+        let name = &self.named(name)[..];
         let Words(opens, heads, parts, _) = &self.style.words;
         if opens.is_empty() || self.has(SHELL) && !first {
             return false;
@@ -905,12 +1037,57 @@ impl Blocks {
         false
     }
 
+    /// The same in SQL, and in the languages for the functions of a database.
+    fn name_of_sql(&mut self, name: &[u8], rest: &[u8]) {
+        let Words(opens, _, parts, ends) = &self.style.words;
+        let rest = rest.trim_ascii_start();
+        if std::mem::take(&mut self.ended) && matches!(name, b"if" | b"loop" | b"case" | b"repeat")
+        {
+            return;
+        }
+        let last = rest.is_empty() || self.remark(rest, true);
+        if self.last().cases && matches!(name, b"when" | b"then" | b"else") {
+            // What a case has for it goes deeper, if that is not in the same line.
+            let deeper = if name != b"when" && last {
+                self.shift
+            } else {
+                0
+            };
+            let top = self.top();
+            top.next = top.text + deeper;
+            return;
+        }
+        if name == b"case" {
+            self.open(b'w', true, self.line);
+            let top = self.top();
+            (top.cases, top.next) = (true, top.base);
+            return;
+        }
+        // A transaction has no end of its own, and these are functions too.
+        let begins =
+            |word: &[u8]| rest.len() >= word.len() && rest[..word.len()].eq_ignore_ascii_case(word);
+        let whole =
+            name == b"begin" && (rest.starts_with(b";") || begins(b"tran") || begins(b"work"));
+        if whole || name == b"repeat" && rest.starts_with(b"(") {
+            return;
+        }
+        if has_word(parts, name) || has_word(ends, name) {
+            self.close(b'w');
+            self.ended = name == b"end";
+        }
+        if has_word(opens, name) {
+            self.open(b'w', true, self.line + self.shift);
+            self.top().cases = name == b"exception";
+        }
+    }
+
     /// What the line leaves for the next one.
     fn end(&mut self, head: bool, leads: &[u8]) {
         let (shift, tail) = (self.shift, self.tail);
         let goes_on = match () {
             () if self.has(SHELL) => b"|~".contains(&tail) || tail == b'&' && leads != b"wait",
             () if self.has(PYTHON) => tail == b'~',
+            () if self.has(LINES) => b",&|~".contains(&tail) && self.last().close != b')',
             () if !self.has(GOES_ON) => false,
             () if tail == b',' => matches!(leads, b"var" | b"let" | b"const"),
             () => b"=+-*%&|^?".contains(&tail),
@@ -985,6 +1162,17 @@ fn here_of_perl(rest: &[u8]) -> Option<(Here, usize)> {
         goes_on: false,
     };
     Some((here, at + length))
+}
+/// Terraform's language, Strings and Templates: <<EOF and <<-EOF.
+fn here_of_terraform(rest: &[u8]) -> Option<(Here, usize)> {
+    let from = usize::from(rest.starts_with(b"-"));
+    let end = word(&rest[from..]);
+    let here = Here {
+        end: end.to_vec(),
+        blanks: b" \t",
+        goes_on: false,
+    };
+    (!end.is_empty()).then_some((here, from + end.len()))
 }
 /// PHP's manual, Heredoc.
 fn here_of_php(rest: &[u8]) -> Option<(Here, usize)> {

@@ -259,7 +259,7 @@ const KINDS: &[Kind] = &[
         "",
         "",
         "formatoptions-=t comments=s1:/*,mb:*,ex:*/,:--,://",
-        PLAIN,
+        own!("sql"),
     ),
     Kind(
         "make",
@@ -267,7 +267,7 @@ const KINDS: &[Kind] = &[
         "makefile Makefile GNUmakefile Makefile.am Makefile.in",
         "make gmake",
         "noexpandtab shiftwidth=0 softtabstop=0 formatoptions-=t formatoptions+=croql comments=b:#",
-        PLAIN,
+        own!("make"),
     ),
     Kind(
         "cmake",
@@ -275,7 +275,7 @@ const KINDS: &[Kind] = &[
         "CMakeLists.txt",
         "",
         "comments=b:#",
-        PLAIN,
+        own!("cmake"),
     ),
     Kind(
         "dockerfile",
@@ -317,7 +317,7 @@ const KINDS: &[Kind] = &[
         "nginx.conf",
         "",
         "comments=:#",
-        BRACES,
+        own!("nginx"),
     ),
     Kind(
         "sshconfig",
@@ -385,7 +385,7 @@ const KINDS: &[Kind] = &[
         ".vimrc .exrc vimrc _vimrc .gvimrc",
         "",
         "textwidth=78 formatoptions-=t formatoptions+=croql iskeyword+=# comments=:\\\"",
-        PLAIN,
+        own!("vim"),
     ),
     Kind(
         "ruby",
@@ -419,7 +419,7 @@ const KINDS: &[Kind] = &[
         "formatoptions-=t formatoptions+=croql comments=:---,:--",
         own!("lua"),
     ),
-    Kind("awk", "awk gawk", "", "awk gawk mawk nawk", hash!(), PLAIN),
+    Kind("awk", "awk gawk", "", "awk gawk mawk nawk", hash!(), own!("awk")),
     Kind("sed", "sed", "", "sed", hash!(), PLAIN),
     Kind(
         "tcl",
@@ -435,7 +435,7 @@ const KINDS: &[Kind] = &[
         "",
         "",
         "expandtab shiftwidth=2 softtabstop=2 tabstop=2 comments=://,:#",
-        PLAIN,
+        own!("terraform"),
     ),
     Kind(
         "mail",
@@ -523,6 +523,12 @@ const MORE: &[(&str, &str, &str)] = &[
         "rst=rst",
     ),
     (
+        "expandtab shiftwidth=2 softtabstop=2 formatoptions-=t comments=:#",
+        own!("terraform"),
+        "hcl=hcl",
+    ),
+    (hash!(), own!("make"), "automake=am"),
+    (
         "formatoptions-=t formatoptions+=cq comments=:#',:###,:##,:#",
         PLAIN,
         "r=r,rprofile,/.Rprofile rmd=rmd",
@@ -530,7 +536,7 @@ const MORE: &[(&str, &str, &str)] = &[
     (
         "expandtab shiftwidth=2 softtabstop=2 formatoptions-=t comments=:#",
         PLAIN,
-        "elixir=ex,exs graphql=graphql,gql,graphqls hcl=hcl meson=/meson.build,/meson_options.txt",
+        "elixir=ex,exs graphql=graphql,gql,graphqls meson=/meson.build,/meson_options.txt",
     ),
     (
         "expandtab shiftwidth=2 softtabstop=2 formatoptions-=t comments=n:;",
@@ -545,7 +551,7 @@ const MORE: &[(&str, &str, &str)] = &[
     (
         hash!(),
         PLAIN,
-        "automake=am julia=jl config=/configure.ac,/configure.in bzl=bzl,bazel,/BUILD,/WORKSPACE \
+        "julia=jl config=/configure.ac,/configure.in bzl=bzl,bazel,/BUILD,/WORKSPACE \
          readline=/.inputrc,/inputrc eruby=erb kconfig=/Kconfig,/Kconfig.debug tcsh=tcsh,/.tcshrc \
          fish=fish just=just,/justfile,/Justfile",
     ),

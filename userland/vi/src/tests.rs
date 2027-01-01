@@ -1330,6 +1330,46 @@ fn a_new_indent_leaves_each_line_in_its_block() {
     assert_eq!(reindented("python", text), want);
 }
 
+/// Each of these has the indents that it should have, and gets them back.
+#[test]
+fn a_text_without_indents_gets_those_of_its_blocks() {
+    let texts = [
+        (
+            "sql",
+            "begin\n    if a then b; end if;\n    while c loop\n        case d\n        when 1 then\n            e;\n        \
+             else\n            f;\n        end case;\n    end loop;\nexception\n    when g then\n        h;\nend;\n\
+             begin;\nselect case when i then j else k end;\ncommit;\n",
+        ),
+        (
+            "awk",
+            "function f(a,\n           b) {\n    if (a) {\n        c\n    } else if (b)\n        d\n    else {\n        \
+             return a &&\n               b\n    }\n    switch (c) {\n        case /x{/:\n            d / 2\n    }\n}\n\
+             /a/ { e }\n",
+        ),
+        (
+            "terraform",
+            "a \"b\" {\n    c = { for k, v in d :\n        k => v # {\n    }\n    e = f(\n        g,\n        {\n            \
+             h = 1\n        }\n    )\n}\n",
+        ),
+        (
+            "cmake",
+            "IF(a)\n    Set(b [[ ( ]] \"(\"\n        if)\nELSE()\n    c() # (\nENDIF()\nset(else d)\n",
+        ),
+    ];
+    for (kind, text) in texts {
+        let flat: Vec<&str> = text.lines().map(str::trim_start).collect();
+        assert_eq!(reindented(kind, &flat.join("\n")), text, "{kind}");
+    }
+    // Here the blanks say what a line is, and the lines of a text that ends with a word are not
+    // the language's own.
+    let text = "a: b\n\tif c; then \\\n\t    d; \\\n\tfi\nifdef E\n\tf\nG = 1\nendif\ndefine h\n  i\nendef\n";
+    let want = "a: b\n\tif c; then \\\n\t    d; \\\n\t    fi\nifdef E\n\tf\nG = 1\nendif\ndefine h\n  i\nendef\n";
+    assert_eq!(reindented("make", text).replace("        ", "\t"), want);
+    let text = "a {\nb = <<-C\n  d {\n  C\ne = 1\n}\n";
+    let want = "a {\n    b = <<-C\n  d {\n  C\n    e = 1\n}\n";
+    assert_eq!(reindented("terraform", text), want);
+}
+
 #[test]
 fn paste_turns_the_indents_of_a_type_off() {
     let keys = b":set sw=4 et inde=python paste\riif a:\r    b\rc\x1bod\x1b";

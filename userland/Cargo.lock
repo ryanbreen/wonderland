@@ -7511,6 +7511,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vimdiff"
+version = "0.1.5"
+dependencies = [
+ "vi",
+]
+
+[[package]]
 name = "vipw"
 version = "0.1.1"
 dependencies = [

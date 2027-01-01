@@ -87,7 +87,7 @@ the project's test tools and shared libraries.
 | **dash**<br>the small shell for scripts, `/bin/sh` on Debian | 1 | [`dash`](docs/commands/dash.md) |
 | **tmux**<br>sessions and split windows that outlast a connection | 1 | [`tmux`](docs/commands/tmux.md) |
 | **GNU screen**<br>windows that outlast a connection | 1 | [`screen`](docs/commands/screen.md) |
-| **Vim** | 4 | [`ex`](docs/commands/ex.md) [`vi`](docs/commands/vi.md) [`view`](docs/commands/view.md) [`xxd`](docs/commands/xxd.md) |
+| **Vim** | 5 | [`ex`](docs/commands/ex.md) [`vi`](docs/commands/vi.md) [`view`](docs/commands/view.md) [`vimdiff`](docs/commands/vimdiff.md) [`xxd`](docs/commands/xxd.md) |
 | **GNU nano** | 2 | [`nano`](docs/commands/nano.md) [`rnano`](docs/commands/rnano.md) |
 | **GNU ed** | 2 | [`ed`](docs/commands/ed.md) [`red`](docs/commands/red.md) |
 | **hexedit** | 1 | [`hexedit`](docs/commands/hexedit.md) |
@@ -253,7 +253,7 @@ Some of these commands are big programs in their own right:
   or writes over one that another program has changed, and runs your vimrc in
   [Vim's script language](docs/commands/vimscript.5.md), with its functions, loops,
   dictionaries, and key mappings. It loads the plug-ins and packages in `~/.vim`, and
-  `:help` opens a manual of its own.
+  `:help` opens a manual of its own. `vimdiff` shows files side by side with what differs.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the

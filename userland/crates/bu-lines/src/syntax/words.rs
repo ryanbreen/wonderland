@@ -1,6 +1,6 @@
 //! The words of each language, by their kinds. The names of a list that only a scanner asks for
 //! are "-".
-use super::{code, markup, perl, shell, typed, vim, Language};
+use super::{code, configured, markup, perl, scripts, shell, typed, vim, Language};
 
 pub(super) const SH: usize = 0;
 pub(super) const PYTHON: usize = 1;
@@ -31,8 +31,14 @@ pub(super) const VIM_OPTIONS: usize = 31;
 pub(super) const PERL: usize = 32;
 pub(super) const RUBY: usize = 33;
 pub(super) const PHP: usize = 34;
+pub(super) const LUA: usize = 35;
+pub(super) const AWK: usize = 36;
+pub(super) const NGINX: usize = 37;
+pub(super) const CMAKE: usize = 38;
+pub(super) const CMAKE_NAMES: usize = 39;
+pub(super) const TERRAFORM: usize = 40;
 
-pub(super) const LANGUAGES: [Language; 35] = [
+pub(super) const LANGUAGES: [Language; 41] = [
     Language {
         names: "sh bash zsh ksh",
         folds: false,
@@ -704,7 +710,7 @@ pub(super) const LANGUAGES: [Language; 35] = [
         words: &[],
     },
     Language {
-        names: "dosini ini gitconfig editorconfig",
+        names: "dosini ini gitconfig editorconfig systemd",
         folds: false,
         scan: markup::ini,
         start: 0,
@@ -990,6 +996,452 @@ pub(super) const LANGUAGES: [Language; 35] = [
                  trait",
             ),
             (b'x', "catch finally throw try"),
+        ],
+    },
+    Language {
+        names: "lua",
+        folds: false,
+        scan: scripts::lua,
+        start: 0,
+        words: &[
+            (
+                b'I',
+                "_ENV _G _VERSION assert collectgarbage coroutine.close coroutine.create \
+                 coroutine.isyieldable coroutine.resume coroutine.running coroutine.status \
+                 coroutine.wrap coroutine.yield debug.debug debug.gethook debug.getinfo \
+                 debug.getlocal debug.getmetatable debug.getregistry debug.getupvalue \
+                 debug.getuservalue debug.sethook debug.setlocal debug.setmetatable \
+                 debug.setupvalue debug.setuservalue debug.traceback debug.upvalueid \
+                 debug.upvaluejoin dofile error getmetatable io.close io.flush io.input io.lines \
+                 io.open io.output io.popen io.read io.stderr io.stdin io.stdout io.tmpfile \
+                 io.type io.write ipairs load loadfile math.abs math.acos math.asin math.atan \
+                 math.ceil math.cos math.deg math.exp math.floor math.fmod math.huge math.log \
+                 math.max math.maxinteger math.min math.mininteger math.modf math.pi math.rad \
+                 math.random math.randomseed math.sin math.sqrt math.tan math.tointeger math.type \
+                 math.ult next os.clock os.date os.difftime os.execute os.exit os.getenv os.remove \
+                 os.rename os.setlocale os.time os.tmpname package.config package.cpath \
+                 package.loaded package.loadlib package.path package.preload package.searchers \
+                 package.searchpath pairs pcall print rawequal rawget rawlen rawset require select \
+                 self setmetatable string.byte string.char string.dump string.find string.format \
+                 string.gmatch string.gsub string.len string.lower string.match string.pack \
+                 string.packsize string.rep string.reverse string.sub string.unpack string.upper \
+                 table.concat table.insert table.move table.pack table.remove table.sort \
+                 table.unpack tonumber tostring type utf8.char utf8.charpattern utf8.codepoint \
+                 utf8.codes utf8.len utf8.offset warn xpcall",
+            ),
+            (
+                b'K',
+                "false nil true",
+            ),
+            (
+                b'T',
+                "break do goto local return",
+            ),
+            (
+                b'r',
+                "for in repeat until while",
+            ),
+            (
+                b'c',
+                "else elseif if then",
+            ),
+            (
+                b'o',
+                "and not or",
+            ),
+            (
+                b'U',
+                "end function",
+            ),
+        ],
+    },
+    Language {
+        names: "awk",
+        folds: false,
+        scan: scripts::awk,
+        start: 0,
+        words: &[
+            (
+                b'U',
+                "and asort asorti atan2 bindtextdomain close compl cos dcgettext dcngettext exp \
+                 fflush gensub gsub index int isarray length log lshift match mkbool mktime or \
+                 patsplit rand rshift sin split sprintf sqrt srand strftime strtonum sub substr \
+                 system systime tolower toupper typeof xor",
+            ),
+            (
+                b'X',
+                "ARGC ARGIND ARGV BEGIN BEGINFILE BINMODE CONVFMT END ENDFILE ENVIRON ERRNO \
+                 FIELDWIDTHS FILENAME FNR FPAT FS FUNCTAB IGNORECASE LINT NF NR OFMT OFS ORS PREC \
+                 PROCINFO RLENGTH ROUNDMODE RS RSTART RT SUBSEP SYMTAB TEXTDOMAIN in",
+            ),
+            (
+                b'T',
+                "break case continue default delete exit func function getline next nextfile print \
+                 printf return switch",
+            ),
+            (
+                b'c',
+                "else if",
+            ),
+            (
+                b'r',
+                "do for while",
+            ),
+        ],
+    },
+    Language {
+        names: "nginx",
+        folds: false,
+        scan: configured::nginx,
+        start: 0,
+        words: &[
+            (
+                b'Y',
+                "error_page fastcgi_pass grpc_pass include internal listen memcached_pass \
+                 proxy_pass root scgi_pass server server_name try_files uwsgi_pass",
+            ),
+            (
+                b'k',
+                "break if return rewrite set",
+            ),
+            (
+                b'U',
+                "absolute_redirect accept_mutex accept_mutex_delay accept_terms_of_service \
+                 access_log account_key acme_certificate acme_issuer acme_shared_zone \
+                 add_after_body add_before_body add_header add_header_inherit add_trailer \
+                 add_trailer_inherit addition_types aio aio_write alias allow ancient_browser \
+                 ancient_browser_value api auth_basic auth_basic_user_file auth_delay auth_http \
+                 auth_http_header auth_http_pass_client_cert auth_http_timeout auth_jwt \
+                 auth_jwt_claim_set auth_jwt_header_set auth_jwt_key_cache auth_jwt_key_file \
+                 auth_jwt_key_request auth_jwt_leeway auth_jwt_require auth_jwt_type auth_oidc \
+                 auth_request auth_request_set auth_require autoindex autoindex_exact_size \
+                 autoindex_format autoindex_localtime challenge charset charset_map charset_types \
+                 chunked_transfer_encoding client_body_buffer_size client_body_early_read \
+                 client_body_in_file_only client_body_in_single_buffer client_body_temp_path \
+                 client_body_timeout client_header_buffer_size client_header_timeout client_id \
+                 client_max_body_size client_secret common_name_in_csr config_url \
+                 connection_pool_size contact cookie_name create_full_put_path daemon dav_access \
+                 dav_methods db_auth db_bind db_buffer_size db_cache db_connect_timeout db_get \
+                 db_name db_next_upstream db_next_upstream_timeout db_next_upstream_tries db_pass \
+                 db_read_timeout db_send_timeout db_socket_keepalive db_ssl db_ssl_certificate \
+                 db_ssl_certificate_cache db_ssl_certificate_key db_ssl_ciphers \
+                 db_ssl_conf_command db_ssl_crl db_ssl_key_log db_ssl_name db_ssl_password_file \
+                 db_ssl_protocols db_ssl_server_name db_ssl_session_reuse \
+                 db_ssl_trusted_certificate db_ssl_verify db_ssl_verify_depth db_type db_var \
+                 debug_connection debug_points default_type deny directio directio_alignment \
+                 disable_symlinks early_hints empty_gif enforce_initial_report env error_log \
+                 error_log_tag etag events expires external_account_key extra_auth_args f4f \
+                 f4f_buffer_size fastcgi_allow_upstream fastcgi_bind fastcgi_bind_dynamic \
+                 fastcgi_buffer_size fastcgi_buffering fastcgi_buffers fastcgi_busy_buffers_size \
+                 fastcgi_cache fastcgi_cache_background_update fastcgi_cache_bypass \
+                 fastcgi_cache_key fastcgi_cache_lock fastcgi_cache_lock_age \
+                 fastcgi_cache_lock_timeout fastcgi_cache_max_range_offset fastcgi_cache_methods \
+                 fastcgi_cache_min_uses fastcgi_cache_path fastcgi_cache_purge \
+                 fastcgi_cache_revalidate fastcgi_cache_use_stale fastcgi_cache_valid \
+                 fastcgi_catch_stderr fastcgi_connect_timeout fastcgi_force_ranges \
+                 fastcgi_hide_header fastcgi_ignore_client_abort fastcgi_ignore_headers \
+                 fastcgi_index fastcgi_intercept_errors fastcgi_keep_conn fastcgi_limit_rate \
+                 fastcgi_max_temp_file_size fastcgi_next_upstream fastcgi_next_upstream_timeout \
+                 fastcgi_next_upstream_tries fastcgi_no_cache fastcgi_param fastcgi_pass_header \
+                 fastcgi_pass_request_body fastcgi_pass_request_headers fastcgi_read_timeout \
+                 fastcgi_request_buffering fastcgi_request_dynamic fastcgi_send_lowat \
+                 fastcgi_send_timeout fastcgi_socket_keepalive fastcgi_socket_rcvbuf \
+                 fastcgi_socket_sndbuf fastcgi_split_path_info fastcgi_store fastcgi_store_access \
+                 fastcgi_temp_file_write_size fastcgi_temp_path flv frontchannel_logout_uri geo \
+                 geoip_city geoip_country geoip_org geoip_proxy geoip_proxy_recursive \
+                 google_perftools_profiles grpc_allow_upstream grpc_bind grpc_bind_dynamic \
+                 grpc_buffer_size grpc_connect_timeout grpc_hide_header grpc_ignore_headers \
+                 grpc_intercept_errors grpc_next_upstream grpc_next_upstream_timeout \
+                 grpc_next_upstream_tries grpc_pass_header grpc_read_timeout grpc_request_dynamic \
+                 grpc_send_timeout grpc_set_header grpc_socket_keepalive grpc_socket_rcvbuf \
+                 grpc_socket_sndbuf grpc_ssl_certificate grpc_ssl_certificate_cache \
+                 grpc_ssl_certificate_key grpc_ssl_ciphers grpc_ssl_conf_command grpc_ssl_crl \
+                 grpc_ssl_key_log grpc_ssl_name grpc_ssl_password_file grpc_ssl_protocols \
+                 grpc_ssl_server_name grpc_ssl_session_reuse grpc_ssl_trusted_certificate \
+                 grpc_ssl_verify grpc_ssl_verify_depth gunzip gunzip_buffers gzip gzip_buffers \
+                 gzip_comp_level gzip_disable gzip_http_version gzip_min_length gzip_proxied \
+                 gzip_static gzip_types gzip_vary hash health_check health_check_timeout hls \
+                 hls_buffers hls_forward_args hls_fragment hls_mp4_buffer_size \
+                 hls_mp4_max_buffer_size http http2 http2_body_preread_size http2_chunk_size \
+                 http2_idle_timeout http2_max_concurrent_pushes http2_max_concurrent_streams \
+                 http2_max_field_size http2_max_header_size http2_max_requests http2_push \
+                 http2_push_preload http2_recv_buffer_size http2_recv_timeout http3 http3_hq \
+                 http3_max_concurrent_streams http3_stream_buffer_size if_modified_since \
+                 ignore_invalid_headers image_filter image_filter_buffer image_filter_interlace \
+                 image_filter_jpeg_quality image_filter_max_pixels image_filter_sharpen \
+                 image_filter_transparency image_filter_webp_quality imap_auth imap_capabilities \
+                 imap_client_buffer index internal_redirect ip_hash issuer js_access \
+                 js_body_filter js_content js_context_reuse js_engine js_fetch_buffer_size \
+                 js_fetch_ciphers js_fetch_conf_command js_fetch_keepalive \
+                 js_fetch_keepalive_requests js_fetch_keepalive_time js_fetch_keepalive_timeout \
+                 js_fetch_max_response_buffer_size js_fetch_protocols js_fetch_proxy \
+                 js_fetch_timeout js_fetch_trusted_certificate js_fetch_verify \
+                 js_fetch_verify_depth js_filter js_header_filter js_import js_include \
+                 js_load_http_native_module js_load_stream_native_module js_path js_periodic \
+                 js_preload_object js_preread js_set js_shared_dict_zone js_var json_max_depth \
+                 json_set keepalive keepalive_disable keepalive_min_timeout keepalive_requests \
+                 keepalive_time keepalive_timeout keyval keyval_zone large_client_header_buffers \
+                 least_conn least_time license_pending_token license_token limit_conn \
+                 limit_conn_dry_run limit_conn_log_level limit_conn_status limit_conn_zone \
+                 limit_except limit_rate limit_rate_after limit_req limit_req_dry_run \
+                 limit_req_log_level limit_req_status limit_req_zone limit_zone lingering_close \
+                 lingering_time lingering_timeout load_module location lock_file log_format \
+                 log_not_found log_subrequest logout_token_hint logout_uri mail map \
+                 map_hash_bucket_size map_hash_max_size master_process match max_errors \
+                 max_headers max_ranges memcached_allow_upstream memcached_bind \
+                 memcached_bind_dynamic memcached_buffer_size memcached_connect_timeout \
+                 memcached_gzip_flag memcached_next_upstream memcached_next_upstream_timeout \
+                 memcached_next_upstream_tries memcached_read_timeout memcached_send_timeout \
+                 memcached_socket_keepalive merge_slashes mgmt min_delete_depth mirror \
+                 mirror_request_body modern_browser modern_browser_value mp4 mp4_buffer_size \
+                 mp4_limit_rate mp4_limit_rate_after mp4_max_buffer_size mp4_start_key_frame mqtt \
+                 mqtt_buffers mqtt_preread mqtt_rewrite_buffer_size mqtt_set_connect msie_padding \
+                 msie_refresh multi_accept njs ntlm num_map oidc_provider open_file_cache \
+                 open_file_cache_errors open_file_cache_min_uses open_file_cache_valid \
+                 open_log_file_cache otel_exporter otel_resource_attr otel_service_name \
+                 otel_span_attr otel_span_name otel_trace otel_trace_context output_buffers \
+                 override_charset pass pcre_jit perl perl_modules perl_require perl_set pid pkce \
+                 pop3_auth pop3_capabilities port_in_redirect post_logout_uri postpone_output \
+                 preferred_chain preread_buffer_size preread_timeout profile protocol proxy \
+                 proxy_allow_upstream proxy_bind proxy_bind_dynamic proxy_buffer proxy_buffer_size \
+                 proxy_buffering proxy_buffers proxy_busy_buffers_size proxy_cache \
+                 proxy_cache_background_update proxy_cache_bypass proxy_cache_convert_head \
+                 proxy_cache_key proxy_cache_lock proxy_cache_lock_age proxy_cache_lock_timeout \
+                 proxy_cache_max_range_offset proxy_cache_methods proxy_cache_min_uses \
+                 proxy_cache_path proxy_cache_purge proxy_cache_revalidate proxy_cache_use_stale \
+                 proxy_cache_valid proxy_connect_timeout proxy_cookie_domain proxy_cookie_flags \
+                 proxy_cookie_path proxy_download_rate proxy_force_ranges proxy_half_close \
+                 proxy_headers_hash_bucket_size proxy_headers_hash_max_size proxy_hide_header \
+                 proxy_http_version proxy_ignore_client_abort proxy_ignore_headers \
+                 proxy_intercept_errors proxy_limit_rate proxy_max_temp_file_size proxy_method \
+                 proxy_next_upstream proxy_next_upstream_timeout proxy_next_upstream_tries \
+                 proxy_no_cache proxy_pass_error_message proxy_pass_header proxy_pass_request_body \
+                 proxy_pass_request_headers proxy_pass_trailers proxy_password proxy_protocol \
+                 proxy_protocol_timeout proxy_read_timeout proxy_redirect proxy_request_buffering \
+                 proxy_request_dynamic proxy_requests proxy_responses proxy_send_lowat \
+                 proxy_send_timeout proxy_session_drop proxy_set_body proxy_set_header \
+                 proxy_smtp_auth proxy_socket_keepalive proxy_socket_rcvbuf proxy_socket_sndbuf \
+                 proxy_ssl proxy_ssl_alpn proxy_ssl_certificate proxy_ssl_certificate_cache \
+                 proxy_ssl_certificate_key proxy_ssl_ciphers proxy_ssl_conf_command proxy_ssl_crl \
+                 proxy_ssl_key_log proxy_ssl_name proxy_ssl_password_file proxy_ssl_protocols \
+                 proxy_ssl_server_name proxy_ssl_session_reuse proxy_ssl_trusted_certificate \
+                 proxy_ssl_verify proxy_ssl_verify_depth proxy_store proxy_store_access \
+                 proxy_temp_file_write_size proxy_temp_path proxy_timeout proxy_upload_rate \
+                 proxy_username queue quic_active_connection_id_limit quic_bpf quic_gso \
+                 quic_host_key quic_retry random random_index read_ahead real_ip_header \
+                 real_ip_recursive recursive_error_pages redirect_uri referer_hash_bucket_size \
+                 referer_hash_max_size request_pool_size reset_timedout_connection resolver \
+                 resolver_timeout rewrite_log satisfy scgi_allow_upstream scgi_bind \
+                 scgi_bind_dynamic scgi_buffer_size scgi_buffering scgi_buffers \
+                 scgi_busy_buffers_size scgi_cache scgi_cache_background_update scgi_cache_bypass \
+                 scgi_cache_key scgi_cache_lock scgi_cache_lock_age scgi_cache_lock_timeout \
+                 scgi_cache_max_range_offset scgi_cache_methods scgi_cache_min_uses \
+                 scgi_cache_path scgi_cache_purge scgi_cache_revalidate scgi_cache_use_stale \
+                 scgi_cache_valid scgi_connect_timeout scgi_force_ranges scgi_hide_header \
+                 scgi_ignore_client_abort scgi_ignore_headers scgi_intercept_errors \
+                 scgi_limit_rate scgi_max_temp_file_size scgi_next_upstream \
+                 scgi_next_upstream_timeout scgi_next_upstream_tries scgi_no_cache scgi_param \
+                 scgi_pass_header scgi_pass_request_body scgi_pass_request_headers \
+                 scgi_read_timeout scgi_request_buffering scgi_request_dynamic scgi_send_timeout \
+                 scgi_socket_keepalive scgi_socket_rcvbuf scgi_socket_sndbuf scgi_store \
+                 scgi_store_access scgi_temp_file_write_size scgi_temp_path scope secure_link \
+                 secure_link_md5 secure_link_secret send_lowat send_timeout sendfile \
+                 sendfile_max_chunk server_name_in_redirect server_names_hash_bucket_size \
+                 server_names_hash_max_size server_tokens session_log session_log_format \
+                 session_log_zone session_store session_sync_leeway session_timeout \
+                 set_real_ip_from slice smtp_auth smtp_capabilities smtp_client_buffer \
+                 smtp_greeting_delay source_charset split_clients ssi ssi_last_modified \
+                 ssi_min_file_chunk ssi_silent_errors ssi_types ssi_value_length ssl ssl_alpn \
+                 ssl_buffer_size ssl_certificate ssl_certificate_cache ssl_certificate_compression \
+                 ssl_certificate_key ssl_ciphers ssl_client_certificate ssl_conf_command ssl_crl \
+                 ssl_dhparam ssl_early_data ssl_ecdh_curve ssl_ech_file ssl_engine \
+                 ssl_handshake_timeout ssl_key_log ssl_object_cache_inheritable ssl_ocsp \
+                 ssl_ocsp_cache ssl_ocsp_responder ssl_password_file ssl_prefer_server_ciphers \
+                 ssl_preread ssl_protocols ssl_reject_handshake ssl_session_cache \
+                 ssl_session_ticket_key ssl_session_tickets ssl_session_timeout ssl_stapling \
+                 ssl_stapling_file ssl_stapling_responder ssl_stapling_verify \
+                 ssl_trusted_certificate ssl_verify ssl_verify_client ssl_verify_depth \
+                 stall_threshold starttls state state_path status status_format status_zone sticky \
+                 stream stub_status sub_filter sub_filter_last_modified sub_filter_once \
+                 sub_filter_types subrequest_output_buffer_size tcp_nodelay tcp_nopush thread_pool \
+                 timeout timer_resolution tunnel_allow_upstream tunnel_bind tunnel_bind_dynamic \
+                 tunnel_buffer_size tunnel_connect_timeout tunnel_next_upstream \
+                 tunnel_next_upstream_timeout tunnel_next_upstream_tries tunnel_pass \
+                 tunnel_read_timeout tunnel_send_lowat tunnel_send_timeout tunnel_socket_keepalive \
+                 tunnel_socket_rcvbuf tunnel_socket_sndbuf types types_hash_bucket_size \
+                 types_hash_max_size underscores_in_headers uninitialized_variable_warn upstream \
+                 upstream_conf uri usage_report use user userid userid_domain userid_expires \
+                 userid_flags userid_mark userid_name userid_p3p userid_path userid_service \
+                 userinfo uwsgi_allow_upstream uwsgi_bind uwsgi_bind_dynamic uwsgi_buffer_size \
+                 uwsgi_buffering uwsgi_buffers uwsgi_busy_buffers_size uwsgi_cache \
+                 uwsgi_cache_background_update uwsgi_cache_bypass uwsgi_cache_key uwsgi_cache_lock \
+                 uwsgi_cache_lock_age uwsgi_cache_lock_timeout uwsgi_cache_max_range_offset \
+                 uwsgi_cache_methods uwsgi_cache_min_uses uwsgi_cache_path uwsgi_cache_purge \
+                 uwsgi_cache_revalidate uwsgi_cache_use_stale uwsgi_cache_valid \
+                 uwsgi_connect_timeout uwsgi_force_ranges uwsgi_hide_header \
+                 uwsgi_ignore_client_abort uwsgi_ignore_headers uwsgi_intercept_errors \
+                 uwsgi_limit_rate uwsgi_max_temp_file_size uwsgi_modifier1 uwsgi_modifier2 \
+                 uwsgi_next_upstream uwsgi_next_upstream_timeout uwsgi_next_upstream_tries \
+                 uwsgi_no_cache uwsgi_param uwsgi_pass_header uwsgi_pass_request_body \
+                 uwsgi_pass_request_headers uwsgi_read_timeout uwsgi_request_buffering \
+                 uwsgi_request_dynamic uwsgi_send_timeout uwsgi_socket_keepalive \
+                 uwsgi_socket_rcvbuf uwsgi_socket_sndbuf uwsgi_ssl_certificate \
+                 uwsgi_ssl_certificate_cache uwsgi_ssl_certificate_key uwsgi_ssl_ciphers \
+                 uwsgi_ssl_conf_command uwsgi_ssl_crl uwsgi_ssl_key_log uwsgi_ssl_name \
+                 uwsgi_ssl_password_file uwsgi_ssl_protocols uwsgi_ssl_server_name \
+                 uwsgi_ssl_session_reuse uwsgi_ssl_trusted_certificate uwsgi_ssl_verify \
+                 uwsgi_ssl_verify_depth uwsgi_store uwsgi_store_access uwsgi_temp_file_write_size \
+                 uwsgi_temp_path valid_referers variables_hash_bucket_size variables_hash_max_size \
+                 worker_aio_requests worker_connections worker_cpu_affinity worker_priority \
+                 worker_processes worker_rlimit_core worker_rlimit_nofile worker_shutdown_timeout \
+                 working_directory xclient xml_entities xml_external_entities xslt_last_modified \
+                 xslt_param xslt_string_param xslt_stylesheet xslt_types zone zone_sync \
+                 zone_sync_buffers zone_sync_connect_retry_interval zone_sync_connect_timeout \
+                 zone_sync_interval zone_sync_recv_buffer_size zone_sync_server zone_sync_ssl \
+                 zone_sync_ssl_certificate zone_sync_ssl_certificate_key zone_sync_ssl_ciphers \
+                 zone_sync_ssl_conf_command zone_sync_ssl_crl zone_sync_ssl_name \
+                 zone_sync_ssl_password_file zone_sync_ssl_protocols zone_sync_ssl_server_name \
+                 zone_sync_ssl_trusted_certificate zone_sync_ssl_verify zone_sync_ssl_verify_depth \
+                 zone_sync_timeout",
+            ),
+        ],
+    },
+    Language {
+        names: "cmake",
+        folds: true,
+        scan: configured::cmake,
+        start: 0,
+        words: &[
+            (
+                b'c',
+                "else elseif endif if",
+            ),
+            (
+                b'r',
+                "endforeach endwhile foreach while",
+            ),
+            (
+                b'U',
+                "add_compile_definitions add_compile_options add_custom_command add_custom_rule \
+                 add_custom_target add_definitions add_dependencies add_executable add_library \
+                 add_link_options add_subdirectory add_test aux_source_directory block break \
+                 build_command build_name cmake_diagnostic cmake_file_api \
+                 cmake_host_system_information cmake_instrumentation cmake_language \
+                 cmake_minimum_required cmake_parse_arguments cmake_path cmake_pkg_config \
+                 cmake_policy configure_file continue create_test_sourcelist ctest_build \
+                 ctest_configure ctest_coverage ctest_empty_binary_directory ctest_memcheck \
+                 ctest_read_custom_files ctest_run_script ctest_sleep ctest_start ctest_submit \
+                 ctest_test ctest_update ctest_upload define_property discover_tests \
+                 enable_language enable_testing endblock endfunction endmacro exec_program \
+                 execute_process export export_library_dependencies file find_file find_library \
+                 find_package find_path find_program fltk_wrap_ui function get_cmake_property \
+                 get_directory_property get_filename_component get_property \
+                 get_source_file_property get_target_property get_test_property include \
+                 include_directories include_external_msproject include_guard \
+                 include_regular_expression install install_files install_programs install_targets \
+                 link_directories link_libraries list load_cache load_command macro make_directory \
+                 mark_as_advanced math message option output_required_files project qt_wrap_cpp \
+                 qt_wrap_ui remove remove_definitions return separate_arguments set \
+                 set_directory_properties set_property set_source_files_properties \
+                 set_target_properties set_tests_properties site_name source_group string \
+                 subdir_depends subdirs target_compile_definitions target_compile_features \
+                 target_compile_options target_include_directories target_link_directories \
+                 target_link_libraries target_link_options target_precompile_headers \
+                 target_sources try_compile try_run unset use_mangled_mesa utility_source \
+                 variable_requires variable_watch write_file",
+            ),
+        ],
+    },
+    Language {
+        names: "-",
+        folds: false,
+        scan: configured::cmake,
+        start: 0,
+        words: &[
+            (
+                b'I',
+                "AIX ANDROID APPLE BORLAND BSD BUILD_SHARED_LIBS BUILD_TESTING CACHE CYGWIN ENV \
+                 EXECUTABLE_OUTPUT_PATH GHSMULTI IOS LIBRARY_OUTPUT_PATH LINUX MINGW MSVC MSVC10 \
+                 MSVC11 MSVC12 MSVC14 MSVC60 MSVC70 MSVC71 MSVC80 MSVC90 MSVC_IDE \
+                 MSVC_TOOLSET_VERSION MSVC_VERSION MSYS PROJECT_BINARY_DIR PROJECT_COMPAT_VERSION \
+                 PROJECT_DESCRIPTION PROJECT_HOMEPAGE_URL PROJECT_IS_TOP_LEVEL PROJECT_NAME \
+                 PROJECT_SOURCE_DIR PROJECT_SPDX_LICENSE PROJECT_VERSION PROJECT_VERSION_MAJOR \
+                 PROJECT_VERSION_MINOR PROJECT_VERSION_PATCH PROJECT_VERSION_TWEAK UNIX WASI WIN32 \
+                 WINCE WINDOWS_PHONE WINDOWS_STORE XCODE XCODE_VERSION",
+            ),
+            (
+                b'K',
+                "AND ANGLE ARGS BOOL BUILD_INTERFACE BUILD_LOCAL_INTERFACE COMMA COMMAND_CONFIG \
+                 COMPILE_FEATURES COMPILE_LANGUAGE COMPILE_LANG_AND_ID COMPILE_ONLY CONFIG \
+                 CONFIGURATION CUDA_COMPILER_FRONTEND_VARIANT CUDA_COMPILER_ID \
+                 CUDA_COMPILER_LINKER_FRONTEND_VARIANT CUDA_COMPILER_LINKER_ID \
+                 CUDA_COMPILER_VERSION CXX_COMPILER_FRONTEND_VARIANT CXX_COMPILER_ID \
+                 CXX_COMPILER_LINKER_FRONTEND_VARIANT CXX_COMPILER_LINKER_ID CXX_COMPILER_VERSION \
+                 C_COMPILER_FRONTEND_VARIANT C_COMPILER_ID C_COMPILER_LINKER_FRONTEND_VARIANT \
+                 C_COMPILER_LINKER_ID C_COMPILER_VERSION DEVICE_LINK DIRECTORY_PROPERTY EQUAL \
+                 FILE_SET_EXISTS FILE_SET_PROPERTY FILTER GENEX_EVAL GLOBAL_PROPERTY \
+                 HIP_COMPILER_FRONTEND_VARIANT HIP_COMPILER_ID \
+                 HIP_COMPILER_LINKER_FRONTEND_VARIANT HIP_COMPILER_LINKER_ID HIP_COMPILER_VERSION \
+                 HOST_LINK IF INSTALL_INTERFACE INSTALL_PREFIX IN_LIST \
+                 ISPC_COMPILER_FRONTEND_VARIANT ISPC_COMPILER_ID ISPC_COMPILER_VERSION JOIN \
+                 LINK_GROUP LINK_LANGUAGE LINK_LANG_AND_ID LINK_LIBRARY LINK_ONLY LIST LOWER_CASE \
+                 MAKE_C_IDENTIFIER NOT OBJCXX_COMPILER_FRONTEND_VARIANT OBJCXX_COMPILER_ID \
+                 OBJCXX_COMPILER_LINKER_FRONTEND_VARIANT OBJCXX_COMPILER_LINKER_ID \
+                 OBJCXX_COMPILER_VERSION OBJC_COMPILER_FRONTEND_VARIANT OBJC_COMPILER_ID \
+                 OBJC_COMPILER_LINKER_FRONTEND_VARIANT OBJC_COMPILER_LINKER_ID \
+                 OBJC_COMPILER_VERSION OR OUTPUT_CONFIG PATH PATH_EQUAL PLATFORM_ID QUOTE \
+                 REMOVE_DUPLICATES RULE_PROPERTY SEMICOLON SHELL_PATH SOURCE_EXISTS \
+                 SOURCE_PROPERTY STREQUAL STRGREATER STRGREATER_EQUAL STRING STRLESS STRLESS_EQUAL \
+                 SYCL_COMPILER_LINKER_FRONTEND_VARIANT SYCL_COMPILER_LINKER_ID \
+                 TARGET_BUNDLE_CONTENT_DIR TARGET_BUNDLE_DIR TARGET_BUNDLE_DIR_NAME TARGET_EXISTS \
+                 TARGET_FILE TARGET_FILE_BASE_NAME TARGET_FILE_DIR TARGET_FILE_NAME \
+                 TARGET_FILE_PREFIX TARGET_FILE_SUFFIX TARGET_GENEX_EVAL TARGET_IMPORT_FILE \
+                 TARGET_IMPORT_FILE_BASE_NAME TARGET_IMPORT_FILE_DIR TARGET_IMPORT_FILE_NAME \
+                 TARGET_IMPORT_FILE_PREFIX TARGET_IMPORT_FILE_SUFFIX TARGET_INTERMEDIATE_DIR \
+                 TARGET_LINKER_FILE TARGET_LINKER_FILE_BASE_NAME TARGET_LINKER_FILE_DIR \
+                 TARGET_LINKER_FILE_NAME TARGET_LINKER_FILE_PREFIX TARGET_LINKER_FILE_SUFFIX \
+                 TARGET_LINKER_IMPORT_FILE TARGET_LINKER_IMPORT_FILE_BASE_NAME \
+                 TARGET_LINKER_IMPORT_FILE_DIR TARGET_LINKER_IMPORT_FILE_NAME \
+                 TARGET_LINKER_IMPORT_FILE_PREFIX TARGET_LINKER_IMPORT_FILE_SUFFIX \
+                 TARGET_LINKER_LIBRARY_FILE TARGET_LINKER_LIBRARY_FILE_BASE_NAME \
+                 TARGET_LINKER_LIBRARY_FILE_DIR TARGET_LINKER_LIBRARY_FILE_NAME \
+                 TARGET_LINKER_LIBRARY_FILE_PREFIX TARGET_LINKER_LIBRARY_FILE_SUFFIX TARGET_NAME \
+                 TARGET_NAME_IF_EXISTS TARGET_OBJECTS TARGET_PDB_FILE TARGET_PDB_FILE_BASE_NAME \
+                 TARGET_PDB_FILE_DIR TARGET_PDB_FILE_NAME TARGET_POLICY TARGET_PROPERTY \
+                 TARGET_RUNTIME_DLLS TARGET_RUNTIME_DLL_DIRS TARGET_SONAME_FILE \
+                 TARGET_SONAME_FILE_DIR TARGET_SONAME_FILE_NAME TARGET_SONAME_IMPORT_FILE \
+                 TARGET_SONAME_IMPORT_FILE_DIR TARGET_SONAME_IMPORT_FILE_NAME UPPER_CASE \
+                 VERSION_EQUAL VERSION_GREATER VERSION_GREATER_EQUAL VERSION_LESS \
+                 VERSION_LESS_EQUAL",
+            ),
+        ],
+    },
+    Language {
+        names: "terraform hcl",
+        folds: false,
+        scan: configured::terraform,
+        start: 0,
+        words: &[
+            (
+                b'Y',
+                "any bool list map number object set string tuple",
+            ),
+            (
+                b'B',
+                "false true",
+            ),
+            (
+                b'K',
+                "null",
+            ),
+            (
+                b'r',
+                "for in",
+            ),
+            (
+                b'c',
+                "if",
+            ),
         ],
     },
 ];

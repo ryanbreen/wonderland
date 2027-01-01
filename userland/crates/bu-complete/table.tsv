@@ -906,6 +906,7 @@ vdir	=dir
 vi		-? -b -c:command --clean --cmd:command -d -E -e -f -h --help -i: -L --literal -M -m -N -n --nofork --noplugin --not-a-term -O?- -o?- -p?- -q?file -R -r -S:file -s:file -t: --tag: --ttyfail -U:file -u:file --version -W:file -w:- -X -Z
 view		-c: --help -R -r -t: --tag= -u: --version -w:
 vigr		-g --group -h --help -p --passwd -q --quiet -R:dir --root:dir -s --shadow --version
+vimdiff	=view
 vipw	=vigr
 visudo	-	-c --check -f:file --file=file -h --help -I --no-includes -O --owner -P --perms -q --quiet -s --strict -V --version
 vlock		-a --all -c --current --disable-sysrq -h --help -n --new -s -t:- --timeout=- -v --version

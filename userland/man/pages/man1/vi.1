@@ -383,8 +383,8 @@ The pairs hold where text is typed: in insert mode, for the character after \fBr
 .PP
 \fBlangmap\fR (lmap) is for the other way around: a keyboard that types other letters gives commands. It has pairs, as in \fBaA,bB\fR, or two lists with a semicolon between them, as in \fBab;AB\fR. With \fBlangremap\fR (lrm) it also changes what mappings type.
 .SS Indenting by the type of a file
-The option \fBindentexpr\fR (inde) names a type of files whose rules the lines get: css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin, less, lua, perl,
-php, python, rust, scala, scss, sh, svg, swift, typescript, typescriptreact, xml, yaml, zig, or zsh. A new line then gets its indent from what the lines above leave open,
+The option \fBindentexpr\fR (inde) names a type of files whose rules the lines get: awk, cmake, css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin, less, lua, make, nginx, perl,
+php, python, rust, scala, scss, sh, sql, svg, swift, terraform, typescript, typescriptreact, vim, xml, yaml, zig, or zsh. A new line then gets its indent from what the lines above leave open,
 and a line gets another one when its first word or bracket ends a block. Ctrl-F in insert mode and \fB=\fR do the same for lines that are there. :filet indent on sets it for these
 types, and cindent for others that are like C. Any other value is an expression of the script language, as in Vim, whose value is the indent of the line \fBv:lnum\fR, and \fB\-1\fR keeps the one that it has.
 \fBindentkeys\fR (indk) names the keys after which the expression is asked again, in the way of \fBcinkeys\fR.
@@ -622,7 +622,7 @@ do. \fBalgorithm:NAME\fR is \fBmyers\fR, \fBminimal\fR, \fBpatience\fR, or \fBhi
 \fBlinematch:N\fR puts lines beside those that are most like them in changes of up to N lines.
 \fBdiffexpr\fR (dex) is an expression that finds the changes: it compares the files v:fname_in and v:fname_new, and writes a listing of diff to v:fname_out.
 .PP
-In a script, \fB&diff\fR says whether the text is compared, also in a vimrc for \fBvi \-d\fR. The event DiffUpdated comes when the changes are known. An alias, \fBalias vimdiff=\(aqvi \-d\(aq\fR, gives the command its usual name.
+In a script, \fB&diff\fR says whether the text is compared, also in a vimrc for \fBvi \-d\fR. The event DiffUpdated comes when the changes are known. \fBvimdiff\fR is the same as \fBvi \-d\fR.
 .SH SPELLING
 \fB:set spell\fR marks the words that no list has, those that need a capital at the start of a sentence, rare words, and words of another region, each with a color of its own.
 In a text with colors of its type, only comments and strings are looked at, and in prose all of it. The word that is being typed gets no mark.
@@ -1081,9 +1081,9 @@ endfunction
 nnoremap <silent> gs :set operatorfunc=SortText<CR>g@
 .EE
 .SS Colors
-Code of about 30 kinds is colored by what its words are, and so are messages, matches, and the other parts of the screen. The type of the file decides
+Code of about 35 kinds is colored by what its words are, and so are messages, matches, and the other parts of the screen. The type of the file decides
 how, and without a startup file, or after :syntax on in one, the colors are on. The languages are those of shells, Python, C, C++, JSON, YAML, JavaScript, TypeScript, HTML, CSS, Markdown,
-make, Rust, Go, Java, SQL, diffs, commit messages of Git, INI and other files of settings, TOML, Dockerfiles, Vim scripts, Perl, Ruby, and PHP. HTML has CSS and JavaScript in it, and PHP has HTML.
+make, CMake, Rust, Go, Java, SQL, Lua, awk, diffs, commit messages of Git, INI and other files of settings, those of systemd and nginx, Terraform, TOML, Dockerfiles, Vim scripts, Perl, Ruby, and PHP. HTML has CSS and JavaScript in it, and PHP has HTML.
 .TP
 .B :sy on, :sy enable, :sy off
 Color the text by its type, or no longer. on gives the groups below the looks of the color scheme again, and enable leaves those that you gave them. :set syntax=TYPE colors one text as if it had another type, and
@@ -1657,12 +1657,12 @@ In an error that nobody catches, the number in <SNR>12_Name can be another one t
 About 200 types of files are known, and Vim knows more. A type sets only the options that are named above, and has no keys or commands of its own but those of your ftplugin files.
 .IP \(bu 2
 Vim colors some hundred more kinds of files, among them
-configurations of nginx, systemd, and Git, XML, Lua, and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them
+XML and assembler. The schemes of Vim that are not named above are missing. Of its groups, those of single languages, such as cComment and pythonString, are not here, so that a look for one of them
 shows nowhere, and :syntax lists only your own rules. A rule that names such a group in \fBcontainedin\fR is taken into what vi has for it: a comment, a string, or the like. :ownsyntax is missing. :hi takes ctermul and ctermfont without an effect. Markdown shows the code in a block without the colors of its language, also with g:markdown_fenced_languages. An empty :set syntax= gives the colors of the type and not none.
 .IP \(bu 2
 On code as it is written, of 100 letters 98 to 100 have the color that they have in Vim. These differ. In shell scripts: options such as \-n and variables in some commands that are in others, signs in (( )), the word after = in test,
 patterns after == in [[ ]], and the names after alias. In CSS: all after transition, functions of grid, and commas and points in the numbers of a color. In SQL: the names of rights after GRANT. In TypeScript: names after a
-colon that stand for values of an object. In a makefile: variables in the later lines of a recipe. In Perl: code in the text after <<. In PHP: names of classes with \e in front. In Markdown: links to a name, and signs such as * between blanks. In Rust,
+colon that stand for values of an object. In a makefile: variables in the later lines of a recipe. In Lua: an end or a bracket too many, which Vim marks as an error. In awk: a / after a name that divides it. In the configuration of nginx: words in a value that are names of directives too. In Perl: code in the text after <<. In PHP: names of classes with \e in front. In Markdown: links to a name, and signs such as * between blanks. In Rust,
 C++, YAML, TOML, Ruby, and a Dockerfile it is single words. A word that is not complete yet, or a text whose end is missing, can look different while it is typed.
 .IP \(bu 2
 No line has colors after its first 10,000 bytes, also with a synmaxcol of 0, and nothing after them starts or ends a comment or a text for the lines below. A word that ends a text in a later line, as after << in a shell script, counts only if it has no more than 255 bytes. Code that is more than 100 deep in other code has no colors, and neither has the rest of its line. A modeline can make synmaxcol smaller,
@@ -1670,7 +1670,7 @@ and not larger, which vi leaves out without a word, because a file could make th
 .IP \(bu 2
 Of other lists than :hi, only titles and texts of the file have colors, and the names of keys such as ^[ in them do not.
 .IP \(bu 2
-The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables.
+The rules of indentexpr are vi's own. For what is common they give the indents of Vim, and they can give others for chains of calls, lists in YAML, pipes in a shell script, and cells of tables. In SQL, CMake, awk, Terraform, and a makefile, what is in a block goes deeper than its first line however deep that is, and an ifeq or an endif of a makefile never gets a tab.
 \fB=\fR leaves each line of YAML and Python in the block that it is in, and the texts after << in a shell script as they are, where Vim can change what the file says. An entry at the top level of a YAML file
 that would say something else with new indents, or that vi cannot read for certain, keeps those that it has. In Java,
 a line that starts with throws, extends, or implements can too. A type that is not named under indentexpr, and is not like C, keeps the indent of the line above, also where Vim has rules for it.
