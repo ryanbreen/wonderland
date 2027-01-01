@@ -5,8 +5,8 @@
 //!
 //! The messages and exit statuses follow util-linux 2.41.5's fstrim as
 //! observed in the pinned capture image. With -a, -A, and -I the manual has
-//! the reference skip devices that cannot discard; this reads no sysfs (which
-//! Breenix lacks), so it skips what the tables show (no device, a pseudo
+//! the reference skip devices that cannot discard; this reads no sysfs, so
+//! it skips what the tables show (no device, a pseudo
 //! filesystem, read-only, X-fstrim.notrim) and reports a filesystem that
 //! refuses FITRIM as the reference does when it tries one, without counting
 //! it as a failure; --quiet-unsupported silences that.

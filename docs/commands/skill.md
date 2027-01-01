@@ -64,7 +64,7 @@ Each EXPRESSION is one of these. An option may come more than once, and then any
   Processes of this user, by name or number. The effective user counts.
 
 - **`--ns=PID`**\
-  Processes in the same namespaces as this one. Linux alone has namespaces.
+  Processes in the same namespaces as this one. Only Linux and Breenix have namespaces.
 
 - **`--nslist=NAME,...`**\
   With `--ns`, compare only these: ipc, mnt, net, pid, user, and uts. Without `--ns`, nothing matches.

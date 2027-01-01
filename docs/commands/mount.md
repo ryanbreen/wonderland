@@ -72,7 +72,7 @@ With one operand, look for the rest in `/etc/fstab`, first for a line with that 
 
 A bind mount keeps the nosuid, nodev, noexec, and ro of the mount that it shows, unless an option such as suid or rw says otherwise.
 
-On Breenix, an smb mount and the default automatic pass over `/etc/shares` run `/sbin/smbfsd`, which exits with mount's status. A listing prefers `/proc/self/mountinfo` and falls back to `/proc/mounts`. `LIBMOUNT_MTAB` selects a mountinfo fixture for listings. A table of more than 256 MiB is refused. The daemon handshake is limited to 4096 bytes. The kernel of Breenix binds and moves directories, but not files, and it refuses rbind, the shared and unbindable types, sync, dirsync, every access-time option but relatime, recursive, X-mount.idmap, and X-mount.subdir.
+On Breenix, an smb mount and the default automatic pass over `/etc/shares` run `/sbin/smbfsd`, which exits with mount's status. A listing prefers `/proc/self/mountinfo` and falls back to `/proc/mounts`. `LIBMOUNT_MTAB` selects a mountinfo fixture for listings. A table of more than 256 MiB is refused. The daemon handshake is limited to 4096 bytes. The kernel of Breenix binds and moves directories, but not files, and it refuses strictatime, recursive, X-mount.idmap, and X-mount.subdir. It takes sync and dirsync only for a filesystem on a disk, and noatime, nodiratime, and lazytime only for ext2, ext3, ext4, and FAT. What is mounted below a shared mount does not spread to its peers there.
 
 ## Options
 
