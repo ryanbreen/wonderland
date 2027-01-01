@@ -358,7 +358,11 @@ mod tests {
                     }
                 }
             }
-            assert!(own.window >= least && own.window <= most, "{} {every}", own.window);
+            assert!(
+                own.window >= least && own.window <= most,
+                "{} {every}",
+                own.window
+            );
         }
     }
 

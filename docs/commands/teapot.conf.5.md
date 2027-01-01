@@ -1039,7 +1039,7 @@ Directives:
   How many bytes of an answer go out in a second (default 0 for as many as there can be), and how many go out ahead of that. The variable `$limit_rate` counts for more.
 
 - **`lingering_close on|off|always`**, **`lingering_time TIME`**, **`lingering_timeout TIME`**\
-  Whether what a client still sends is read after the last answer, in all (default 30s) and at a time (default 5s).
+  Whether what a client still sends is read after the last answer, in all (default 30s) and at a time (default 5s). Over [Http/3](#http3), the rest of a body that is refused, such as one larger than `client_max_body_size`, is read after each answer for `lingering_time`. Some browsers show that answer only once they have sent everything.
 
 - **`reset_timedout_connection on|off`**\
   Reset connections that take too long, and those that end with 444 (default off).
