@@ -85,7 +85,9 @@ impl Terminal {
         })
     }
 
-    /// Acquire keys and signal handling for a caller that draws no screen.
+    /// Acquire keys and signal handling for a caller that draws no screen. SIGPIPE ends the
+    /// program too, whoever ignored it before: a screen that nobody sees is of no use. One that
+    /// gives texts to commands, which can stop reading them, ignores it after this.
     pub fn open_input(mode: InputMode) -> io::Result<Self> {
         let stdin = io::stdin();
         let own = matches!(mode, InputMode::Line { .. } | InputMode::Stream);
@@ -154,14 +156,6 @@ impl Terminal {
     }
     fn install(&mut self, sig: i32, action: Sigaction) -> io::Result<()> {
         let mut old = Sigaction::default();
-        if sig == SIGPIPE {
-            // A program that outlives the readers of its pipes goes on to do so: a command that
-            // gets a text and does not read it to its end must not end an editor.
-            sigaction(sig, None, Some(&mut old))?;
-            if old.handler == SIG_IGN {
-                return Ok(());
-            }
-        }
         sigaction(sig, Some(&action), Some(&mut old))?;
         self.actions.push((sig, old));
         Ok(())

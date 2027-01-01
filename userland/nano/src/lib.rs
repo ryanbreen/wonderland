@@ -253,8 +253,11 @@ fn edit(editor: &mut Editor, held: &mut Option<Terminal>) -> io::Result<()> {
     let distinct = editor.o.modern || editor.o.keys.names(keymap::Code::Control(8));
     loop {
         let tty = held.insert(open_terminal(&editor.o)?);
+        // The terminal takes this signal too, and a speller that stops reading does not end nano.
+        bu_sys::ignore_sigpipe()?;
         let mut decoder = Decoder::whole();
-        let mut screen = Screen::new(bu_sys::stdout(), false)?;
+        // Not the output that lets a reader go without a word: what is not saved is kept then.
+        let mut screen = Screen::new(io::stdout(), false)?;
         screen.bracketed_paste(true)?;
         let mut modes = Modes::default();
         // A program to run, or a stop.
