@@ -52,6 +52,9 @@ OPTIONS = re.compile(r'"(?=  -[^"]*  [^"]*\\n")')
 TEXT_FILE = re.compile(r'include_str!\("([^"]+\.txt)"\)')
 PLACE = re.compile(r"%(?:(\d+)\$)?([-+ #0']*\d*(?:\.\d+)?)(hh|h|ll|l|z|j|t|L)?([a-zA-Z%])")
 KINDS = {"i": "d"}
+# What an option takes, as the texts of --help name it, and the names that are the same everywhere.
+WORD = re.compile(r"(?<![\w-])[A-Z]{2,}(?![\w-])")
+SAME = {"GLOB", "ID", "REGEX", "URL"}
 
 
 def unescape(text):
@@ -90,6 +93,9 @@ def parts_of_help(text):
         at = gap + indent(line[gap:])
         return at if at < len(line) else None
 
+    def words(text):
+        found.extend(word for word in WORD.findall(text) if word not in SAME)
+
     lines = text.split("\n")
     found, usage, i = [], False, 0
     while i < len(lines):
@@ -97,15 +103,19 @@ def parts_of_help(text):
         i += 1
         if line.startswith("Usage:"):
             found.append("Usage:")
+            words(line)
             usage = True
             continue
         start = indent(line)
         if usage and start > len("Usage:"):
+            words(line)
             continue
         usage = False
         column = explanation(line)
         if start == len(line) or column is None and line[start:].startswith("-"):
+            words(line)
             continue
+        words(line[:column or 0])
         whole = line[column if column is not None else start:].rstrip()
         while i < len(lines):
             at = indent(lines[i])

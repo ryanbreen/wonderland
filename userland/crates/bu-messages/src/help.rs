@@ -1,7 +1,8 @@
 //! The text of --help in another language. Each part of it is a message of its own: what an option
 //! does, without the option, and each paragraph. So a program that gets a new option loses one line
-//! of a translation and not all of it, and options are never translated. scripts/translations.py
-//! takes the text apart in the same way.
+//! of a translation and not all of it, and options are never translated. A word in capitals that stands
+//! for what an option takes, such as FILE, is a message too, so it is the same in the explanation.
+//! scripts/translations.py takes the text apart in the same way.
 use bu_locale::wcwidth;
 
 /// The columns of a line.
@@ -32,9 +33,35 @@ fn pad(out: &mut String, count: usize) {
     out.extend(std::iter::repeat_n(' ', count));
 }
 
-/// Put `text` into lines after `head`, which ends at `column`, and begin each other line there.
+/// `text` with each word in capitals, such as FILE, in the other language.
+fn with_words(text: &str, translate: &mut impl FnMut(&str) -> Option<String>) -> String {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let end = rest.find(|c| !is_part(c)).unwrap_or(rest.len());
+        let (word, after) = rest.split_at(end);
+        let is_name = word.len() > 1 && word.bytes().all(|b| b.is_ascii_uppercase());
+        out.push_str(&is_name.then(|| translate(word)).flatten().unwrap_or_else(|| word.into()));
+        let next = after.find(is_part).unwrap_or(after.len());
+        out.push_str(&after[..next]);
+        rest = &after[next..];
+    }
+    out
+}
+
+/// Put `text` into lines after `head`, and begin each of them at `column`. A head that has no two
+/// columns left before that stands on a line of its own.
 fn wrap(head: &str, column: usize, text: &str, out: &mut String) {
+    let head = head.trim_end();
     out.push_str(head);
+    let end = width(head);
+    if end == 0 || end + 2 <= column {
+        pad(out, column - end);
+    } else {
+        out.push('\n');
+        pad(out, column);
+    }
     let mut at = column;
     let mut is_first = true;
     for (piece, is_apart) in pieces(text) {
@@ -92,20 +119,20 @@ pub fn translated(help: &str, mut translate: impl FnMut(&str) -> Option<String>)
         if let Some(rest) = line.strip_prefix(USAGE) {
             let word = translate(USAGE).unwrap_or_else(|| USAGE.into());
             usage = Some(width(&word));
-            out.extend([&word, rest, "\n"]);
+            out.extend([&word, &*with_words(rest, &mut translate), "\n"]);
             continue;
         }
         let start = indent(line);
         if let Some(width) = usage.filter(|_| start > USAGE.len()) {
             // Another form of the command, under the first one.
             pad(&mut out, start - USAGE.len() + width);
-            out.extend([&line[start..], "\n"]);
+            out.extend([&*with_words(&line[start..], &mut translate), "\n"]);
             continue;
         }
         usage = None;
         let column = explanation(line);
         if start == line.len() || column.is_none() && line[start..].starts_with('-') {
-            out.push_str(whole);
+            out.push_str(&with_words(whole, &mut translate));
             continue;
         }
         let text_at = column.unwrap_or(start);
@@ -126,7 +153,7 @@ pub fn translated(help: &str, mut translate: impl FnMut(&str) -> Option<String>)
             all.push_str(next);
         }
         match translate(&text) {
-            Some(text) => wrap(&line[..text_at], text_at, &text, &mut out),
+            Some(text) => wrap(&with_words(&line[..text_at], &mut translate), text_at, &text, &mut out),
             None => out.push_str(&all),
         }
     }
@@ -165,12 +192,33 @@ With -a, more is shown.
             found,
             [
                 "Usage:",
+                "OPTION",
+                "FILE",
                 "Show files. The default is the folder that you are in.",
                 "Show all of them, also those with a name that begins with a period",
                 "Show details",
                 "Do nothing at all, and say so",
                 "With -a, more is shown.",
             ]
+        );
+    }
+
+    #[test]
+    fn what_an_option_takes_has_one_name() {
+        let help = "Usage: list [OPTION]... [FILE]...\n  -f FILE  Read FILE\n  --to=FILE  Write FILE\n  -n, --FILE  Ask\n";
+        let german = translated(help, |text| {
+            Some(match text {
+                "FILE" => "DATEI".into(),
+                "Read FILE" => "DATEI lesen".into(),
+                "Write FILE" => "DATEI schreiben".into(),
+                "Ask" => "Fragen".into(),
+                _ => return None,
+            })
+        });
+        assert_eq!(
+            german,
+            "Usage: list [OPTION]... [DATEI]...\n  -f DATEI\n           DATEI lesen\n  --to=DATEI\n             \
+             DATEI schreiben\n  -n, --FILE  Fragen\n"
         );
     }
 

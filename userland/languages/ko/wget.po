@@ -372,7 +372,7 @@ msgid "The certificate has expired\n"
 msgstr "인증서가 만료됨\n"
 
 msgid "The certificate's owner does not match hostname %s\n"
-msgstr "인증서 소유자가 호스트 이름 %s 및 일치하지 않음\n"
+msgstr "인증서 소유자가 호스트 이름 %s의 소유자가 아님\n"
 
 msgid "Close notify"
 msgstr "닫기 알림"
