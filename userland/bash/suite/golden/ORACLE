@@ -312,7 +312,7 @@ loadable-seq	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e7
 loadable-stat	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
 loadable-people	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
 loadable-time	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
-loadable-descriptors	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
+loadable-descriptors	sha256:60cd1ed752b269124c10c194069c9efb0c9fd619ff21f051231d8b1fc53bcee4 bash	bash 5.2.37-2+b10
 loadable-getconf	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
 loadable-ours	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash manual: bash < loadable-ours.in; the reference loads the file that is named and nothing else, and has no -n and -h for ln	bash 5.2.37-2+b10
 loadable-lines	sha256:18064f0e694be860834ea6272bf7736bc91ba3fe557f1290ee3bf5b1f3e72725 bash	bash 5.2.37-2+b10
