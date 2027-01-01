@@ -17,6 +17,8 @@ those of the service chfn say who the caller is, and whether the account may be 
 Without an option that sets a field, chfn asks for each one, and shows its value.
 An empty line keeps the value, and a line of blanks clears it.
 Blanks around a new value are left out.
+Text outside ASCII, the control characters of C1 included, is stored as it is, with a warning.
+Colons and the control characters of ASCII are refused.
 Root is asked for the other information too, and for everyone else it stays as it is.
 Fields that CHFN_RESTRICT does not allow are shown and not asked for.
 A line may have up to 1024 bytes.

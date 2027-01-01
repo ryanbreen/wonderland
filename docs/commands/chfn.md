@@ -21,7 +21,7 @@ Authenticate to update your own entry. `CHFN_RESTRICT` in login.defs controls al
 
 On a Linux or Breenix system with rules in [pam.d(5)](pam.d.5.md), those of the service chfn say who the caller is, and whether the account may be used, in place of the question for the password. They are asked for root too, and Debian's own let root in without a password. With `-R` they are not asked.
 
-Without an option that sets a field, chfn asks for each one, and shows its value. An empty line keeps the value, and a line of blanks clears it. Blanks around a new value are left out. Root is asked for the other information too, and for everyone else it stays as it is. Fields that `CHFN_RESTRICT` does not allow are shown and not asked for. A line may have up to 1024 bytes. Only a process without elevated IDs may select an offline tree.
+Without an option that sets a field, chfn asks for each one, and shows its value. An empty line keeps the value, and a line of blanks clears it. Blanks around a new value are left out. Text outside ASCII, the control characters of C1 included, is stored as it is, with a warning. Colons and the control characters of ASCII are refused. Root is asked for the other information too, and for everyone else it stays as it is. Fields that `CHFN_RESTRICT` does not allow are shown and not asked for. A line may have up to 1024 bytes. Only a process without elevated IDs may select an offline tree.
 
 ## Options
 

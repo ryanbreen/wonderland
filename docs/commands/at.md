@@ -52,7 +52,7 @@ at -b
 
 Read commands from standard input until its end, and keep them as a job. At TIME, [atd(8)](atd.md) runs the job with `/bin/sh`. On a terminal, each line follows the prompt at>, and `Ctrl-D` on an empty line ends the job. The number of the job and its time are printed on standard error.
 
-The job runs with the environment, the folder, and the umask that at was started with. TERM, DISPLAY, UID, EUID, GROUPS, SHELLOPTS, `BASH_VERSINFO`, `_`, and the variables that begin with `LD_` are left out, and so is a name that the shell cannot have. When the folder is gone, the job does not run its commands.
+The job runs with the environment, the folder, and the umask that at was started with. TERM, DISPLAY, UID, EUID, GROUPS, SHELLOPTS, `BASH_VERSINFO`, `_`, and the variables that begin with `LD_` are left out, and so is a name that the shell cannot have. When the folder is gone, the job does not run its commands. Where at is installed with rights of its own, TMPDIR, TZDIR, LOCPATH, NLSPATH, and the other variables that steer a loader or a library are left out too.
 
 What the job prints is mailed to its owner, and [mail(1)](mail.md) reads it. Without output there is no mail.
 

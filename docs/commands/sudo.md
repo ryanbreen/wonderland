@@ -177,7 +177,7 @@ While sudo waits for a command, on either kind of terminal, or without one, only
 
 ## Environment
 
-The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER describe the target. PATH is the policy's `secure_path`. The variables that `env_keep` and `env_check` in [sudoers(5)](sudoers.5.md) name come from the caller, and the settings `env_file` and `restricted_env_file` can add those of a file. `VAR=VALUE` words add variables, with the permission that `--preserve-env=LIST` needs.
+The command gets a fresh environment. HOME, LOGNAME, MAIL, SHELL, and USER describe the target. PATH is the policy's `secure_path`. The variables that `env_keep` and `env_check` in [sudoers(5)](sudoers.5.md) name come from the caller, but for those that steer a loader or a library, such as `LD_LIBRARY_PATH`, LOCPATH, and TMPDIR. The settings `env_file` and `restricted_env_file` can add those of a file. `VAR=VALUE` words add variables, with the permission that `--preserve-env=LIST` needs.
 
 sudo adds `SUDO_COMMAND`, `SUDO_GID`, `SUDO_HOME`, `SUDO_TTY`, `SUDO_UID`, and `SUDO_USER`.
 

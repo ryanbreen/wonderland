@@ -108,16 +108,7 @@ impl Drop for Held {
     }
 }
 
-/// The signals that can be blocked.
-pub fn all_signals() -> bu_sys::SignalSet {
-    let mut set = bu_sys::SignalSet::default();
-    for signal in (1..=signal::LAST_NAMED).filter_map(bu_sys::Signal::from_number) {
-        if !matches!(signal, bu_sys::Signal::KILL | bu_sys::Signal::STOP) {
-            set.insert(signal);
-        }
-    }
-    set
-}
+pub use bu_sys::rights::all_signals;
 
 impl<'a> Input<'a> {
     pub fn new(fd: BorrowedFd<'a>, deadline: Option<Instant>, signals: &'a [i32]) -> Self {

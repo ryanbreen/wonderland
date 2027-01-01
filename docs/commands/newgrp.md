@@ -17,7 +17,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [2 
 newgrp [-] [GROUP]
 ```
 
-With no group, return to the primary group. Nonmembers must supply a valid group password. [passwd(5)](passwd.5.md) says which hashes can be checked, and which program a yescrypt one needs. Login mode resets the environment and enters the home directory. Only a process without elevated IDs may select an offline tree.
+With no group, return to the primary group. Nonmembers must supply a valid group password. [passwd(5)](passwd.5.md) says which hashes can be checked, and which program a yescrypt one needs. Login mode resets the environment and enters the home directory. Without it the caller's environment stays. Where newgrp is installed with rights of its own, the variables that steer a loader or a library, such as `LD_LIBRARY_PATH`, LOCPATH, and TMPDIR, are left out. Only a process without elevated IDs may select an offline tree.
 
 ## Options
 

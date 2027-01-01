@@ -48,6 +48,11 @@ const HELP: &str = "Usage: umount [OPTIONS] TARGET... | -a [-t TYPES] [-O OPTION
 ";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("umount");
+    // What /etc/fstab lets an ordinary user do is not known here, so the system decides with the
+    // rights of the caller alone.
+    if let Err(e) = bu_sys::rights::refuse() {
+        return diag.error(e, 1);
+    }
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
