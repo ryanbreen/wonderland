@@ -469,9 +469,9 @@ either, it isn't here.
 | **Shells, editors, and documents** | |
 | [`vi`](docs/commands/vi.md) | The lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
 | **Network** | |
-| [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only, and readers for smart cards not on Breenix. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only, and readers for smart cards not on Breenix. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only, and readers for smart cards not on Breenix. |
+| [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only. |
+| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only. |
+| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only. |
 | [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 | **Programs and the system** | |
 | [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
