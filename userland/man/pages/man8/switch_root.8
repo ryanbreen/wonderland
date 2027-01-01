@@ -13,6 +13,8 @@ A handoff can leave mounts moved even if INIT fails.
 The old root is emptied only if it is certain that its files are nobody else's: switch_root is process 1 of the first
 PID namespace, as at boot, and the old root is a tmpfs or a ramfs that is mounted whole, and nowhere else. No file system
 that can take its files from folders of another one, such as an overlay, may be mounted either. In every other case the old root stays as it is, without a message.
+Only what process 1 sees at that moment counts: a program that was started in the initramfs with a mount namespace of its
+own, and that still needs files there, has to end before switch_root runs.
 .PP
 NEWROOT can be a mount of its own only: the old root stays as it is too if NEWROOT is one of its folders, mounted on itself with
 mount \-\-bind.

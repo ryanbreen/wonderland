@@ -4,7 +4,7 @@
 
 Apply text changes to files.
 
-Compared with **GNU patch 2.8**, the version in Debian 13, in 179 of its [207 test cases](../../userland/patch/suite).
+Compared with **GNU patch 2.8**, the version in Debian 13, in 179 of its [209 test cases](../../userland/patch/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -31,7 +31,7 @@ patch [OPTION]... [ORIGINAL [PATCH]]
 
 Read edits from standard input or a patch file. Give ORIGINAL to specify the file directly. Otherwise the headers supply path names. Inspect a dry run before applying unfamiliar changes.
 
-A patch can have text in front of it and after it. It can also stand further to the right than diff wrote it, as in a mail or in a report: with blanks, tabs, or the letter X in front of each line. patch says by how many columns, and moves it back. It takes off the "`-` " that RFC 934 puts in front of a dash. An ed script has to start in the first column, and the lines that it adds stay as they are, also when they show such a patch. Without `-e`, GNU patch applies what they show, and not the script.
+A patch can have text in front of it and after it. It can also stand further to the right than diff wrote it, as in a mail or in a report: with blanks, tabs, or the letter X in front of each line. patch says by how many columns, and moves it back. It takes off the "`-` " that RFC 934 puts in front of a dash. An ed script can stand further to the right if all of its lines do, and if no text follows it, or with `-e` if text is above it. The lines that it adds stay as they are, also when they show such a patch. Without `-e`, GNU patch applies what they show, and not the script.
 
 ## Options
 

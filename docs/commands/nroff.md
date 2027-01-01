@@ -4,7 +4,7 @@
 
 Format documents for a terminal.
 
-Compared with **GNU groff 1.23.0**, the version in Debian 13, in all of its [131 test cases](../../userland/nroff/suite).
+Compared with **GNU groff 1.23.0**, the version in Debian 13, in 131 of its [135 test cases](../../userland/nroff/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
 
@@ -94,7 +94,7 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
   Print the groff command that would do the same, and exit.
 
 - **`-w KIND`**, **`-W KIND`**\
-  Give warnings of a kind, or none of it. The kinds that are given without `-w` are break, for a line that cannot be broken or adjusted, char, file, font, number, and space, for a request without a space before its argument. The others are mac and reg, for macros, strings, and registers without a definition, each of which is named once, el, for `.el` without `.ie`, and syntax, for a missing parenthesis. The kind all is every one but mac and reg, and w is every one. The kinds color, delim, di, escape, ig, input, missing, range, right-brace, scale, and tab are accepted, but nothing is found of them, though the original does find some.
+  Give warnings of a kind, or none of it. The kinds that are given without `-w` are break, for a line that cannot be broken or adjusted, char, file, font, number, and space, for a request without a space before its argument. The others are mac and reg, for macros, strings, and registers without a definition, each of which is named once, el, for `.el` without `.ie`, and syntax, for a missing parenthesis. The kind all is every one but mac and reg, and w is every one. The kind missing is for a request without a name or a number that it needs, and di for the end of a diversion without its beginning. The kinds color, delim, escape, ig, input, range, right-brace, scale, and tab are accepted, but nothing is found of them, though the original does find some.
 
 - **`-z`**\
   Print only the diagnostics.
@@ -119,6 +119,8 @@ Format each FILE, or standard input, which is written in the roff(7) language, a
 The requests and escapes of roff that matter on a terminal work: filling, adjustment, hyphenation in English, French, and German, indentation, tabs, fields, fonts, macros, strings, registers, conditions, loops, diversions, environments, traps, and titles. Typesetter requests, such as those for kerning and point sizes, are accepted and have no effect on a terminal; [groff(1)](groff.md) and [troff(1)](troff.md) have them for paper. The requests that run programs or write files (`.pso`, `.sy`, `.open`, `.opena`, and `.pi`) are refused without `-U`.
 
 Lines drawn straight across or down, as [tbl(1)](tbl.md) draws the boxes around its tables, come out in characters, with joints where two of them meet. Other shapes leave their room blank.
+
+A line that ends within the name after an escape, a macro without its end, and lines to leave out that go on to the end of the file are errors, which are named with their line. In a page for [man(1)](man.md), the text after a .UR or .MT without its end is shown like any other.
 
 Control characters in the input are left out on every device, those that are valid input with a warning. A backspace moves back one column. A message shows a control character from the input as its code, such as \\\[u009B].
 

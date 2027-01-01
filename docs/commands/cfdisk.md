@@ -4,7 +4,7 @@
 
 Inspect disk layouts and edit partition tables in images.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 5 of its [12 test cases](../../userland/cfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 8 of its [12 test cases](../../userland/cfdisk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

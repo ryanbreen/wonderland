@@ -4,7 +4,7 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 121 of its [122 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [122 test cases](../../userland/sfdisk/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

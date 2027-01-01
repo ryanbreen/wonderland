@@ -4,7 +4,7 @@
 
 List or attach filesystems.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 50 of its [57 test cases](../../userland/mount/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 54 of its [57 test cases](../../userland/mount/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
