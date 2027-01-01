@@ -134,6 +134,8 @@ pub struct Handle {
     /// Whether the rules of auth, and of session, have run, so that the other call of the
     /// pair takes the same way.
     ran: [bool; 4],
+    /// Whether the rules are those of FreeBSD, where no call takes the way of another one.
+    pub(crate) is_freebsd: bool,
     delay: Duration,
     /// The real user ID, unless the program has changed it.
     caller: Option<u32>,
@@ -162,7 +164,8 @@ impl Handle {
     /// The same with the rules and the modules of FreeBSD.
     pub fn start_on_freebsd(root: &Path, program: &str, service: &str, user: Option<&[u8]>) -> Result<Self, Code> {
         let read = |service: &str| (openpam::read(root, crate::modules::freebsd::find, service), Vec::new());
-        Self::begin(read, program, service, user)
+        let handle = Self::begin(read, program, service, user)?;
+        Ok(Self { is_freebsd: true, ..handle })
     }
     /// The same below another root directory, and with other modules.
     pub fn start_with(
@@ -200,6 +203,7 @@ impl Handle {
             data: BTreeMap::new(),
             stacks: Default::default(),
             ran: [false; 4],
+            is_freebsd: false,
             delay: Duration::ZERO,
             caller: None,
         };
@@ -345,14 +349,16 @@ impl Handle {
             return Code::PermDenied;
         };
         // The second call of a pair takes the way of the first one.
-        let again = matches!(phase, Phase::Establish | Phase::Delete | Phase::Close) && self.ran[kind];
+        let second = matches!(phase, Phase::Establish | Phase::Delete | Phase::Close);
+        let again = second && self.ran[kind] && !self.is_freebsd;
         self.ran[kind] |= matches!(phase, Phase::Authenticate | Phase::Open);
         let mut steps = std::mem::take(&mut self.stacks[owner].0[kind]);
         if !again {
             forget_way(&mut steps);
         }
         let mut state = State { good: None, code: Code::PermDenied };
-        let mut run = Run { pam: self, talk, phase, flags, again };
+        let all_count = self.is_freebsd && matches!(phase, Phase::Establish | Phase::Delete | Phase::Check);
+        let mut run = Run { pam: self, talk, phase, flags, again, all_count };
         run.steps(&mut steps, &mut state);
         self.stacks[owner].0[kind] = steps;
         match state.good {
@@ -387,6 +393,9 @@ struct Run<'a> {
     phase: Phase,
     flags: Flags,
     again: bool,
+    /// Whether no rule but `requisite` ends the stack: "sufficient and binding modules are treated as
+    /// optional by pam_setcred(3), and in the PAM_PRELIM_CHECK phase" (pam.conf(5) of FreeBSD).
+    all_count: bool,
 }
 impl Run<'_> {
     /// Go through the rules of a file.
@@ -408,7 +417,13 @@ impl Run<'_> {
             };
             let code = self.call(rule);
             let way = rule.chosen.filter(|_| self.again);
-            let (action, first) = way.unwrap_or_else(|| (rule.control.of(code), code));
+            let control = rule.control.of(code);
+            let control = match self.all_count && rule.control.of(Code::Success) == Action::Done {
+                true if control == Action::Done => Action::Ok,
+                true => Action::Ignore,
+                false => control,
+            };
+            let (action, first) = way.unwrap_or((control, code));
             rule.chosen = Some((action, first));
             match action {
                 Action::Ignore => {}

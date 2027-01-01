@@ -17,6 +17,7 @@ pub mod openpam;
 mod rules;
 #[cfg(test)]
 mod tests;
+pub mod turn;
 
 pub use bu_sys::accounts::session::Secret;
 pub use code::Code;

@@ -47,6 +47,10 @@ pub trait Host {
     fn enters(&mut self, _directory: &File) -> io::Result<bool> {
         Ok(true)
     }
+    /// The names in a directory.
+    fn lists(&mut self, directory: &File) -> io::Result<Vec<Child>> {
+        bu_sys::children(directory)
+    }
     fn confirms(&mut self, _question: String) -> bool {
         true
     }
@@ -127,11 +131,11 @@ fn special(mode: u32) -> Option<&'static str> {
 /// Remove a name in an open directory, and the tree below it, without a word. Nothing that is
 /// mounted there loses a file, also not when it is mounted from the same device: a directory is
 /// left alone unless it is reached by the mount of `parent`. A program that goes on making files
-/// does not hold this up for longer than `time`. The answer is whether nothing is left.
+/// does not hold this up for longer than `time`, and neither does a directory with many. The answer is whether nothing is left.
 pub fn within(time: Duration, parent: &File, name: &OsStr) -> bool {
     struct Quietly {
         end: Instant,
-        mount: Option<u64>,
+        mount: u64,
     }
     impl Host for Quietly {
         type End = ();
@@ -140,14 +144,16 @@ pub fn within(time: Duration, parent: &File, name: &OsStr) -> bool {
         }
         fn failed(&mut self, _: &Path, _: &Problem) {}
         fn enters(&mut self, directory: &File) -> io::Result<bool> {
-            Ok(bu_sys::mount_of(directory)? == self.mount)
+            Ok(bu_sys::mount_of(directory)? == Some(self.mount))
+        }
+        fn lists(&mut self, directory: &File) -> io::Result<Vec<Child>> {
+            bu_sys::children_while(directory, || Instant::now() < self.end)
         }
     }
-    // These systems tell the mount. Without an answer nothing goes.
-    let mount = bu_sys::mount_of(parent).unwrap_or(None);
-    if mount.is_none() && cfg!(any(target_os = "linux", target_os = "breenix")) {
+    // Without an answer nothing goes.
+    let Ok(Some(mount)) = bu_sys::mount_of(parent) else {
         return false;
-    }
+    };
     let mut remover = Remover {
         host: Quietly { end: Instant::now() + time, mount },
         ask: "force",
@@ -396,7 +402,7 @@ impl<H: Host> Remover<H> {
                 if !self.host.enters(&dir)? {
                     return Err(Problem::Device);
                 }
-                let children = bu_sys::children(&dir)?;
+                let children = self.host.lists(&dir)?;
                 if !self.recursive && !children.is_empty() {
                     return Err(io::Error::from(io::ErrorKind::DirectoryNotEmpty).into());
                 }

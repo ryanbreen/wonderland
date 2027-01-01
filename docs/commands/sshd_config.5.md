@@ -221,7 +221,7 @@ Those with an asterisk may be in a Match block.
   How root logs in, which here is every account with the user ID 0: with everything that others can, with a key only (prohibit-password, the default, and its old name without-password), with a key only that has a command in `authorized_keys` or its certificate, or not at all. A refusal looks like that of a wrong password or key.
 
 - **`PermitTunnel yes|point-to-point|ethernet|no *`**\
-  Which tunnels a client can have (ssh `-w`, default no): of packets, by a tun device, with point-to-point, of Ethernet frames, by a tap device, with ethernet, or both. sshd makes the device as the user, on Linux and Breenix only. See Forwarding in [sshd(8)](sshd.md).
+  Which tunnels a client can have (ssh `-w`, default no): of packets, by a tun device, with point-to-point, of Ethernet frames, by a tap device, with ethernet, or both. sshd makes the device as the user. See Forwarding in [sshd(8)](sshd.md).
 
 - **`PermitTTY yes|no *`**\
   With no, a session gets no terminal.

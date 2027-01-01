@@ -85,6 +85,7 @@ The paths of security keys that
 can give, and those of readers for
 .BR "ssh\-add \-s" , with commas between them. * and ? stand for any text and any one character. Without this, they are those in /usr/lib and /usr/local/lib,
 and so none, because devices are in /dev. The security key that is plugged in, and a reader with a name, need no path.
+On macOS a security key has a number in place of a path, which ssh\-keygen(1) tells about under \-w. Without this option each number is allowed. A LIST of your own has to name them too: 0x100000b01 is that one, in small letters and without zeros in front, and 0x* is any.
 .TP
 .B \-\-help
 Show a summary of the options.
@@ -126,8 +127,6 @@ Have an agent for one script alone.
 ssh\-agent sh \-c 'ssh\-add ~/.ssh/backup && ./backup\-all'
 .EE
 .SH LIMITS
-A security key signs on Linux and Breenix only.
-.PP
 These differ from the original on purpose:
 .IP \(bu 2
 The agent refuses a key that comes with a limit that it does not know, or with an empty list of hosts, so that no limit is lost.
