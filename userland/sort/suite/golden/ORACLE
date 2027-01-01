@@ -119,3 +119,6 @@ two-compressors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93573
 random-source-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 sort	coreutils 9.7-3
 debug-folded	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sort	coreutils 9.7-3
 debug-dictionary-stable	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sort	coreutils 9.7-3
+disorder-in-a-quoted-name	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sort	coreutils 9.7-3
+random-source-not-needed	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sort	coreutils 9.7-3
+two-random-sources	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 sort	coreutils 9.7-3

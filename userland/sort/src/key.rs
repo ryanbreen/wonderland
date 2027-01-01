@@ -597,12 +597,10 @@ impl Order {
         }
         Ok(())
     }
+    /// Whether any key is in random order. One with options of its own takes none of the others.
     pub fn random(&self) -> bool {
-        self.flags.mode == Some('R')
-            || self
-                .keys
-                .iter()
-                .any(|k| k.flags.is_some_and(|f| f.mode == Some('R')))
+        let of_key = |key: &Key| key.flags.unwrap_or(self.flags).mode == Some('R');
+        self.keys.iter().any(of_key) || self.keys.is_empty() && self.flags.mode == Some('R')
     }
     /// The start of the MD5 digest of the seed and the key, by which the
     /// original orders keys, so that a file of random bytes gives its order.
