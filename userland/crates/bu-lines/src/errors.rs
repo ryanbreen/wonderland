@@ -1084,6 +1084,9 @@ impl Editor {
         self.run_program(&[script, pipe].concat(), &names, out)?;
         let mut title = vec![b':'];
         title.extend(&shown);
+        if !placed && args.is_empty() {
+            title.push(b' ');
+        }
         let format = match makes {
             true => self.value("errorformat"),
             false => self.value("grepformat"),

@@ -47,7 +47,8 @@ impl Visual {
         };
         // Part of a line is no part of a paragraph.
         let fresh = k == b'p' && anchor.row == self.pos.row && shape != Shape::Lines;
-        if self.pos < anchor && !fresh {
+        let here = k == b'p' && anchor.row == self.pos.row;
+        if self.pos < anchor && !here {
             return self.object_before(around, k, n);
         }
         let (from, end) = self.taken(anchor, shape);

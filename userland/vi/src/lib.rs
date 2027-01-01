@@ -733,9 +733,11 @@ pub fn run_with_args(
             Err(e) => return diag.error(e, 1),
         }
     }
-    vi.editor.typist = Some(Box::new(Visual::typist()));
     vi.locate();
-    vi.editor.leave(&mut io::stdout());
+    let _ = vi.run_command(|editor| {
+        editor.leave(&mut io::stdout());
+        Ok(())
+    });
     vi.remember();
     vi.editor.exit.unwrap_or(0).into()
 }

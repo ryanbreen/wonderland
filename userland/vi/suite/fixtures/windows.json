@@ -1,0 +1,42 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "sizes"
+    },
+    {
+      "kind": "file",
+      "path": "sizes/after.vim",
+      "text": "set laststatus=2\nfunc! W(what)\n  call Note(a:what, map(range(1, winnr('$')), 'winheight(v:val) . \"x\" . winwidth(v:val)'))\nendfunc\nsplit | resize 5 | setl wfh | call W('five') | split | call W('split') | close | call W('close') | wincmd = | call W('equal')\nwincmd j | split | call W('split j') | wincmd = | call W('equal') | 2resize 3 | call W('resize 3') | only | call W('only') | call Note(&wfh)\nnew | resize 4 | setl wfh | vsplit | call W('vs') | wincmd j | new | call W('new') | wincmd _ | call W('max') | wincmd =  | call W('eq')\nonly! | vnew | vertical resize 20 | setl wfw | vnew | call W('wfw') | wincmd = | call W('equal') | 3wincmd w | vsplit | call W('3') | 2close | call W('closed')\nonly! | setl nowfw nowfh | copen 4 | call Note(&wfh, &wfw) | wincmd p | split | call W('quickfix') | wincmd = | call W('eq') | cclose | call W('cclose')\nonly! | set noequalalways | split | split | call W('noea') | setl wfh | close | call W('closed') | set ea | split | call W('ea')\nonly! | split | setl wfh | resize 6 | tabnew | tabclose | call W('tab') | botright copen 5 | call W('copen') | belowright split | call W('sp')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "cursors"
+    },
+    {
+      "kind": "file",
+      "path": "cursors/a",
+      "text": "one\ntwo\nthree\nsame\nsame2\n"
+    },
+    {
+      "kind": "file",
+      "path": "cursors/b",
+      "text": "zero\none\nTWO\nthree\nsame\nsame2\n"
+    },
+    {
+      "kind": "file",
+      "path": "cursors/after.vim",
+      "text": "func! At(what)\n  call Note(a:what, map(range(1, 2), 'line(\".\", win_getid(v:val))'), &crb, &scb)\nendfunc\n1wincmd w\nnorm! 3G\ncall At('script')\nexe \"norm! j\"\ncall At('down')\n2wincmd w | norm! gg\ncall At('other') | norm! ]c\ncall At('change')\nset nocrb | norm! G\ncall At('apart')\nfunc! Later(t)\n  call feedkeys(\"\\<C-W>p3Gix\\<Esc>:call Done()\\r\", 't')\nendfunc\nfunc! Left()\n  call At('typed') | call Note(getline(1, '$'))\nendfunc\nau VimLeavePre * call Left() | call writefile(g:log, 'out')\ncall timer_start(1, 'Later')\n"
+    },
+    {
+      "kind": "file",
+      "path": "cursors/keys",
+      "text": "\u001b:call Done()\r"
+    }
+  ]
+}

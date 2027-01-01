@@ -1,0 +1,42 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "objects"
+    },
+    {
+      "kind": "file",
+      "path": "objects/a",
+      "text": "One two.  Three (four five) six.  Seven \"eight nine\" ten.\n\n\ta b  c <i>d <b>e</b></i>\n\nlast one\n"
+    },
+    {
+      "kind": "file",
+      "path": "objects/after.vim",
+      "text": "func! T(keys, line, col)\n  for sel in ['inclusive', 'exclusive', 'old']\n    let &sel = sel\n    call cursor(a:line, a:col)\n    exe 'norm! ' . a:keys . \"\\<Esc>\"\n    call Note(a:keys, a:line, a:col, sel, getpos(\"'<\")[1:2], getpos(\"'>\")[1:2], getcurpos()[1:2], visualmode())\n  endfor\nendfunc\nfor c in [20, 36, 47]\n  for keys in ['viw', 'vaw', 'vawaw', 'vhaw', 'vhiwiw', 'vhaW', 'vas', 'vhas', 'vib', 'vhib', 'vi\"', 'va\"', 'v2e', 'vee', 'vge', 'v3h3l', 'vt ', 'v$h']\n    call T(keys, 1, c)\n  endfor\nendfor\nfor keys in ['vit', 'vat', 'vip', 'vipip', 'vap', 'vhap', 'Vkap'] | call T(keys, 3, 15) | endfor\n"
+    },
+    {
+      "kind": "file",
+      "path": "objects/keys",
+      "text": "\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "kinds"
+    },
+    {
+      "kind": "file",
+      "path": "kinds/a",
+      "text": "one two three\nfour five six\nseven eight\n"
+    },
+    {
+      "kind": "file",
+      "path": "kinds/after.vim",
+      "text": "let g:all = [\"gh\\<Del>\", \"gHx\", \"g\\<C-H>\\<Down>x\", \"vgHx\", \"Vghx\", \"gh\\<S-Right>\\<S-Right>x\", \"ghe\\<Esc>\", \"gH\\<BS>\", \"gh\\<C-O>ex\", \"vj\\<C-G>x\", \"gh\\<C-G>jd\"]\nfor sel in ['inclusive', 'exclusive', 'old']\n  let &sel = sel\n  for km in ['', 'startsel,stopsel']\n    let &km = km\n    for k in g:all\n      %d | call setline(1, ['one two three', 'four five six', 'seven eight']) | call cursor(1, 5)\n      call feedkeys(k . \"\\<Esc>\", 'xt')\n      call Note(sel, km, index(g:all, k), getline(1, '$'), getcurpos()[1:2], mode())\n    endfor\n  endfor\nendfor\n\ncall Done()\n"
+    }
+  ]
+}

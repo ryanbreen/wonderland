@@ -583,7 +583,11 @@ impl Visual {
         let line = self.line(p.row);
         let mut shape = Exclusive;
         // Those that whichwrap lets go on in the next line, as Backspace and Space do.
-        let arrow = matches!(self.keys.last(), Some(Key::Left | Key::Right));
+        let typed = match self.keys.last() {
+            Some(Key::Modified(base, _)) => Some(&**base),
+            key => key,
+        };
+        let arrow = matches!(typed, Some(Key::Left | Key::Right));
         let keys = match keys {
             (0, b'h') if self.wraps(if arrow { b'<' } else { b'h' }) => (0, 8),
             (0, b'l') if self.wraps(if arrow { b'>' } else { b'l' }) => (0, b' '),

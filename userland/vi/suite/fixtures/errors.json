@@ -1,0 +1,83 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "messages"
+    },
+    {
+      "kind": "file",
+      "path": "messages/msgs",
+      "text": "make[1]: Entering directory '/SUB'\nx.c:4:2: error: no\nmake[2]: Entering directory '/SUB/deep'\ny.c:5:3: warning: what\nmake[2]: Leaving directory '/SUB/deep'\nx.c:9:1: error: more\nmake[1]: Leaving directory '/SUB'\nz.c: In function 'main':\nz.c:1:25: error: 'x' undeclared (first use in this function)\n    1 | int main(void) { return x; }\n      |                         ^\nIn file included from /usr/include/stdio.h:27,\n                 from sub/b.c:1:\nsub/b.h:3: warning: \"FOO\" redefined\nz.c:2:1: fatal error: none.h: No such file\nmake: *** [Makefile:3: a.o] Error 1\n"
+    },
+    {
+      "kind": "directory",
+      "path": "messages/sub"
+    },
+    {
+      "kind": "file",
+      "path": "messages/sub/x.c",
+      "text": "a\n"
+    },
+    {
+      "kind": "directory",
+      "path": "messages/sub/deep"
+    },
+    {
+      "kind": "file",
+      "path": "messages/sub/deep/y.c",
+      "text": "b\n"
+    },
+    {
+      "kind": "file",
+      "path": "messages/z.c",
+      "text": "c\n"
+    },
+    {
+      "kind": "file",
+      "path": "messages/after.vim",
+      "text": "call writefile(map(readfile('msgs'), 'substitute(v:val, \"/SUB\", getcwd() . \"/sub\", \"\")'), 'msgs')\ncgetfile msgs\nfor x in filter(getqflist(), 'v:val.valid') | call Note(bufname(x.bufnr), x.lnum, x.col, x.type, trim(x.text)) | endfor\ncall Note(getqflist({'title': 1}).title)\ncfirst | call Note(bufname(), line('.'))\ncnext | call Note(bufname(), line('.'))\nfor c in ['cnfile', 'cnfile', 'cpfile'] | call Try(c) | call Note(bufname(), line('.')) | endfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "formats"
+    },
+    {
+      "kind": "file",
+      "path": "formats/after.vim",
+      "text": "func! L(efm, lines)\n  let r = getqflist({'lines': a:lines, 'efm': a:efm})\n  call Note(a:efm)\n  for x in get(r, 'items', []) | call Note('  ', bufname(x.bufnr), x.lnum, x.col, x.vcol, x.end_lnum, x.end_col, x.type, x.nr, x.valid, x.pattern, x.module, x.text) | endfor\nendfunc\ncall L('%f:%l:%c:%t%*[^:]:%m', ['a:1:2:error:no', 'a:3:4:warning:yes'])\ncall L('%f>%l-%e:%c-%k:%m', ['a>1-3:4-9:range'])\ncall L('%f:%s:%m', ['a:foo(x):no'])\ncall L('%EError %n,%Cline %l,%Ccolumn %c,%Z%m', ['Error 275', 'line 42', 'column 3', ' '' '' expected after ''--'''])\ncall L('%+A %#%f %#(%l\\,%c): %m', ['  x.cs (3,4): oh'])\ncall L('%A%f:%l: %m,%-Z%p^,%-C%.%#', ['a.py:3: bad', '  foo', '    ^'])\ncall L('%D%*\\a[%*\\d]: Entering directory %*[`'']%f'',%X%*\\a[%*\\d]: Leaving directory %*[`'']%f'',%f:%l: %m', ['make[1]: Entering directory `/''', 'q:1: in', 'make[1]: Leaving directory `/''', 'q:2: out'])\ncall L('%*[^\"]\"%f\"%*\\D%l: %m', ['in \"x.f\" line 12: text'])\ncall L('%o:%l:%m', ['mod.name:3:text'])\ncall L('%f:%v: %m', ['a:7: vcol'])\ncall L('%I%f|%l,%+C%m,%-G%.%#', ['a|1', 'more', 'x'])\ncall L('%>%f:%l,%Cz%m', ['a:1', 'zfoo'])\ncall L('%P%f,%Q%*[^a],%l:%m', ['file', '3:x', 'end'])\ncall L('%O%f|,%l', ['x'])\ncall L('%f:%l:%m,%f:%l', ['a:1', 'b:2:x', 'nothing'])\ncall L('%t%n: %m', ['E12: what', 'i3: x', 'x4: y'])\ncall L('%f:%l:%c:%*\\d:%*\\d:%t%*[a-z]: %m', ['a:1:2:3:4:warning: this'])\ncall Try('call L(\"%f%f\", [\"x\"])')\ncall Try('call L(\"%\", [\"x\"])')\ncall Try('call L(\"%y\", [\"x\"])')\ncall Try('call L(\"%*\", [\"x\"])')\ncall Try('call L(\"\", [\"x\"])')\ncall Try('call L(\"%m%m\", [\"x\"])')\ncall Try('call L(\"%-\", [\"x\"])')\ncall Try('call L(\"%*[a\", [\"x\"])')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "compilers"
+    },
+    {
+      "kind": "file",
+      "path": "compilers/a",
+      "text": "x\n"
+    },
+    {
+      "kind": "file",
+      "path": "compilers/after.vim",
+      "text": "func! Of(name, lines)\n  exe 'compiler!' a:name\n  cgetexpr a:lines\n  call Note(a:name)\n  for x in filter(getqflist(), 'v:val.valid') | call Note('  ', bufname(x.bufnr), x.lnum, x.col) | endfor\nendfunc\ncall Of('rustc', ['error[E0425]: cannot find value', ' --> src/main.rs:2:20', '  |'])\ncall Of('javac', ['Main.java:3: error: cannot find symbol', '    foo();', '    ^', 'B.java:4: warning: [x] old', '1 error'])\ncall Of('tsc', [\"src/a.ts(3,5): error TS2322: Type 'x' is not\"])\ncall Of('shellcheck', ['a.sh:3:5: warning: Quote this [SC2034]', 'a.sh:4:1: note: x [SC1]', 'a.sh:4:1: error: y [SC2]'])\ncall Try('compiler nothing')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "blanks"
+    },
+    {
+      "kind": "file",
+      "path": "blanks/a",
+      "text": "x\n"
+    },
+    {
+      "kind": "file",
+      "path": "blanks/after.vim",
+      "text": "func! Show()\n  copen\n  call Note(getline(1, '$'))\n  cclose\nendfunc\ncgetexpr ['a:1:  two   blanks', '   lead', 'a:2:x  ', '', 'a:3:', '   ']\ncall Show()\ncall setqflist([{'filename': 'a', 'lnum': 3, 'text': \"  lead\\nmore\"}, {'text': '  none'}, {'filename': 'a', 'lnum': 1, 'pattern': '^\\Vfoo$', 'text': ' p', 'type': 'e', 'nr': 4}])\ncall Show()\n\ncall Done()\n"
+    }
+  ]
+}
