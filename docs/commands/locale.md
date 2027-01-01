@@ -7,9 +7,9 @@ Show the settings of the locale and the values of its categories.
 Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [17 test cases](../../userland/locale/suite).
 
 > [!NOTE]
-> **Limits:** A write that fails is an error with status 1, and the original says nothing and ends with 0. Without character maps in `/usr/share/i18n/charmaps`, `-m` in the original is an error. Without `/usr/lib/locale`, C.UTF-8 in the original gives a warning and stands for C.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Other commands](#other-commands) · [Files](#files) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Environment](#environment) · [Other commands](#other-commands) · [Files](#files) · [Related](#related)
 
 ## Examples
 
@@ -37,7 +37,7 @@ Without operands, print the language variables and the locale of each category. 
 
 A NAME such as `LC_TIME` stands for all keywords of a category, and one such as day for a single keyword. The values appear in the order of the operands. The command stops at the first name that it does not know.
 
-The values come from the compiled files of the locale, which [localedef(1)](localedef.md) writes and Debian installs. If a locale is missing, a warning names the variable that asks for it, and the values are those of the C locale. The locales C, POSIX, and C.UTF-8 are built in. On Breenix, a locale with UTF-8 needs no file for `LC_CTYPE` or `LC_COLLATE`, because the commands know the classes and the order of characters themselves.
+The values come from the compiled files of the locale, which [localedef(1)](localedef.md) writes and Debian installs. If a locale is missing, a warning names the variable that asks for it, and the values are those of the C locale. The locales C, POSIX, and C.UTF-8 are built in. On Breenix, a locale with UTF-8 needs no file for `LC_CTYPE` or `LC_COLLATE`, because the commands know the classes and the order of characters themselves. On macOS and FreeBSD, the values are those of the system's own text files, and `-a` lists their locales too.
 
 ## Options
 
@@ -58,6 +58,10 @@ The values come from the compiled files of the locale, which [localedef(1)](loca
 
 - **`-?`**, **`--help`**, **`--usage`**, **`-V`**, **`--version`**\
   Show the options, the synopsis, or the release.
+
+## Limits
+
+A write that fails is an error with status 1, and the original says nothing and ends with 0. Without character maps in `/usr/share/i18n/charmaps`, `-m` in the original is an error. Without `/usr/lib/locale`, C.UTF-8 in the original gives a warning and stands for C. `LC_CTYPE` prints all keywords of the category, as in GNU, where the locale of macOS prints only the character set, which its start file for zsh reads. So `scripts/install.sh` leaves this command out there.
 
 ## Environment
 

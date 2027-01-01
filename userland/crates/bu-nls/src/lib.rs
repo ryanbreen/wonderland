@@ -20,6 +20,7 @@ use std::borrow::Cow;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::ops::Range;
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 pub use times::{Era, Times};
@@ -88,16 +89,22 @@ struct System<'a> {
     locales: Locales,
 }
 
-impl System<'_> {
-    /// The file of a category in the way of macOS and FreeBSD.
-    fn path(&self, name: &OsStr, category: &str) -> PathBuf {
-        let mut path = match (self.get)("PATH_LOCALE").filter(|path| !path.is_empty()) {
-            Some(path) => PathBuf::from(path),
-            None => "/usr/share/locale".into(),
-        };
-        path.extend([name, OsStr::new(category)]);
-        path
+/// The directory of the locales in the way of macOS and FreeBSD.
+pub fn text_directory(get: &Variables) -> PathBuf {
+    match get("PATH_LOCALE").filter(|path| !path.is_empty()) {
+        Some(path) => PathBuf::from(path),
+        None => "/usr/share/locale".into(),
     }
+}
+
+/// The file of a category there.
+fn text_path(get: &Variables, name: &OsStr, category: &str) -> PathBuf {
+    let mut path = text_directory(get);
+    path.extend([name, OsStr::new(category)]);
+    path
+}
+
+impl System<'_> {
 
     fn load(&self, name: &OsStr, category: Category) -> Option<Values> {
         match self.locales.load(name, category) {
@@ -112,7 +119,7 @@ impl System<'_> {
             }
             Err(find::Missing::NotFound) if category.name == "LC_CTYPE" => None,
             Err(find::Missing::NotFound) => {
-                let data = find::read_all(&self.path(name, category.name), MAX_TEXT)?;
+                let data = find::read_all(&text_path(self.get, name, category.name), MAX_TEXT)?;
                 Some(Values::Lines(data))
             }
         }
@@ -133,7 +140,7 @@ impl System<'_> {
     }
 
     fn is_there(&self, name: &OsStr, category: Category) -> bool {
-        let path = self.path(name, category.name);
+        let path = text_path(self.get, name, category.name);
         // macOS has the file LC_MESSAGES in a directory of the same name.
         let nested = path.join(category.name);
         let is_nested = || category.name == "LC_MESSAGES" && nested.is_file();
@@ -142,6 +149,38 @@ impl System<'_> {
             || is_nested()
             || NO_FILES && find::is_language(name)
     }
+}
+
+/// Whether the system has this category of a locale in the way of macOS and FreeBSD. They have
+/// six categories, and the others of a locale count as there with its LC_TIME.
+pub fn has_lines(name: &OsStr, category: Category) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.contains(&b'/') || name == ".." {
+        return false;
+    }
+    let is_common = CATEGORIES[..6].contains(&category);
+    let path = text_path(
+        &|key| env::var_os(key),
+        name,
+        if is_common { category.name } else { "LC_TIME" },
+    );
+    path.is_file() || category.name == "LC_MESSAGES" && path.join(category.name).is_file()
+}
+
+/// The lines of text that macOS and FreeBSD have for a category, without those of LC_CTYPE and
+/// LC_COLLATE, which are not text.
+pub fn lines(name: &OsStr, category: Category) -> Option<Vec<Vec<u8>>> {
+    let is_text = CATEGORIES[..6].contains(&category)
+        && !matches!(category.name, "LC_CTYPE" | "LC_COLLATE");
+    if !is_text || !has_lines(name, category) {
+        return None;
+    }
+    let mut path = text_path(&|key| env::var_os(key), name, category.name);
+    if path.is_dir() {
+        path.push(category.name);
+    }
+    let data = find::read_all(&path, MAX_TEXT)?;
+    Some(data.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect())
 }
 
 /// Who asks, which decides what a category that is not installed does.

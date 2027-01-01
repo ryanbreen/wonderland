@@ -135,7 +135,10 @@ impl Setting {
             let mut problem = None;
             for (n, category) in wanted {
                 let (name, _) = current(category.name);
-                if builtin(&name).is_none() && !bu_nls::is_built_in(&name, *category) {
+                if builtin(&name).is_none()
+                    && !bu_nls::is_built_in(&name, *category)
+                    && !bu_nls::has_lines(&name, *category)
+                {
                     if let Err(e) = setting.locales.load(&name, *category) {
                         problem = Some(e);
                         break;
@@ -176,10 +179,22 @@ impl Setting {
         let name = at.map_or(OsStr::new("C"), |at| &self.names[at]);
         match self.locales.load(name, category) {
             Ok(file) if !find::is_builtin(name) => Values::File(file),
-            _ if bu_nls::is_built_in(name, category) => Values::Default("UTF-8"),
-            _ => Values::Default(builtin(name).unwrap_or("ANSI_X3.4-1968")),
+            _ if bu_nls::is_built_in(name, category) => Values::Default("UTF-8".into()),
+            _ if bu_nls::has_lines(name, category) => Values::Lines {
+                codeset: codeset_of_lines(name),
+                category: category.name,
+                lines: bu_nls::lines(name, category).unwrap_or_default(),
+            },
+            _ => Values::Default(builtin(name).unwrap_or("ANSI_X3.4-1968").into()),
         }
     }
+}
+
+/// The character set of a locale of macOS or FreeBSD, which is the end of its name. Without that,
+/// it is UTF-8.
+fn codeset_of_lines(name: &OsStr) -> String {
+    let codeset = find::codeset_of_name(name).unwrap_or(b"UTF-8");
+    String::from_utf8_lossy(codeset).into_owned()
 }
 
 /// The name of the character set of the locale that the environment selects,
@@ -195,6 +210,7 @@ pub fn current_codeset() -> String {
                 String::from_utf8_lossy(find::codeset(&file, category)).into_owned()
             }
             (None, Err(_)) if bu_nls::is_built_in(&name, category) => "UTF-8".into(),
+            (None, Err(_)) if bu_nls::has_lines(&name, category) => codeset_of_lines(&name),
             (None, Err(_)) => return "ANSI_X3.4-1968".into(),
         };
         if category.name == "LC_CTYPE" {
@@ -245,7 +261,38 @@ pub fn replacements() -> Translit {
 /// locale with this character set.
 enum Values {
     File(File),
-    Default(&'static str),
+    Default(String),
+    /// The lines of text of macOS and FreeBSD. What they lack has the value of the C locale.
+    Lines {
+        codeset: String,
+        category: &'static str,
+        lines: Vec<Vec<u8>>,
+    },
+}
+
+/// The lines that have the value of an element: the first of them, and how many.
+fn lines_of(category: &str, item: &Item) -> Option<(usize, usize)> {
+    Some(match (category, item.element) {
+        ("LC_NUMERIC", at @ 0..=2) | ("LC_MONETARY", at @ 0..=14) => (at, 1),
+        // The values for the international currency are those of the local one.
+        ("LC_MONETARY", at @ 16..=21) => (at - 7, 1),
+        ("LC_MESSAGES", at @ 0..=3) => (at, 1),
+        ("LC_TIME", at) => match at {
+            0 => (24, 7),
+            7 => (31, 7),
+            14 | 135 => (0, 12),
+            26 => (12, 12),
+            38 => (41, 2),
+            40 => (40, 1),
+            41 => (39, 1),
+            42 => (38, 1),
+            43 => (57, 1),
+            108 => (43, 1),
+            111 => (44, 12),
+            _ => return None,
+        },
+        _ => return None,
+    })
 }
 
 fn signed(byte: u8) -> String {
@@ -266,12 +313,28 @@ impl Values {
         };
         let file = match self {
             Self::File(file) => file,
+            Self::Lines {
+                codeset,
+                category,
+                lines,
+            } => {
+                let found = lines_of(category, item).and_then(|(at, n)| lines.get(at..at + n));
+                let Some(found) = found else {
+                    return Self::Default(codeset.clone()).write(out, item, named);
+                };
+                let bytes = match item.kind {
+                    Kind::Text | Kind::Texts(_) => [quote, &found.join(&b';'), quote].concat(),
+                    _ if found[0].is_empty() => item.default.into(),
+                    _ => found[0].clone(),
+                };
+                return out.write_all(&bytes);
+            }
             Self::Default(codeset) => {
-                let text = match (item.name, *codeset) {
+                let text = match (item.name, codeset.as_str()) {
                     ("ctype-mb-cur-max", "UTF-8") => "6".into(),
                     // What the reference finds there in a locale without eras.
                     ("time-era-entries", "UTF-8") => "S".into(),
-                    _ if item.default == "@" => (*codeset).to_owned(),
+                    _ if item.default == "@" => codeset.to_owned(),
                     _ if item.name == "category" => item.default.replace('@', codeset),
                     _ => item.default.to_owned(),
                 };
@@ -408,6 +471,13 @@ fn installed(out: &mut impl Write, verbose: bool) -> io::Result<()> {
         if let Some(file) = find::read(&path.join(identification.file()), identification) {
             let place = [b"directory: ", path.as_os_str().as_bytes()].concat();
             found.push((dir.file_name(), place, Some(file)));
+        }
+    }
+    // macOS and FreeBSD have them as text, and say nothing of them for -v.
+    let text = bu_nls::text_directory(&|key| env::var_os(key));
+    for dir in fs::read_dir(text).into_iter().flatten().flatten() {
+        if !verbose && bu_nls::has_lines(&dir.file_name(), CATEGORIES[0]) {
+            found.push((dir.file_name(), Vec::new(), None));
         }
     }
     if verbose {
