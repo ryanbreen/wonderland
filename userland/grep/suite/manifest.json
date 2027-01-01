@@ -977,6 +977,8 @@
     {"id": "star-after-interval", "argv": ["-E", "({1}*)a"], "source": "gnu"},
     {"id": "tab-number-input", "argv": ["-nT", "a"], "source": "gnu"},
     {"id": "include-unreadable", "argv": ["--include=*.c", "a", "missing", "data"], "source": "gnu", "fixture": "files"},
-    {"id": "include-link-loop", "argv": ["-R", "--include=*.c", "int"], "source": "gnu", "fixture": "links"}
+    {"id": "include-link-loop", "argv": ["-R", "--include=*.c", "int"], "source": "gnu", "fixture": "links"},
+    {"id": "perl-same-pattern-twice", "argv": ["-P", "-e", "a", "-e", "a"], "source": "gnu"},
+    {"id": "links-and-recursive", "argv": ["-R", "-r", "x", "d"], "source": "gnu", "fixture": "link-in-folder"}
   ]
 }

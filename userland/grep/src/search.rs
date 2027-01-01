@@ -350,7 +350,7 @@ pub(super) fn advance(charset: Charset, s: &[u8], pos: usize) -> Option<usize> {
 
 impl Search {
     pub fn new(o: &Options) -> Result<Self, String> {
-        if o.mode == 'P' && o.patterns.len() > 1 {
+        if o.mode == 'P' && o.patterns.windows(2).any(|pair| pair[0] != pair[1]) {
             return Err("the -P option only supports a single pattern".into());
         }
         let mut literals = bu_regex::literals::Set::new(o.fold, o.charset, word);

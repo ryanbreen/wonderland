@@ -220,3 +220,5 @@ star-after-interval	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08
 tab-number-input	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
 include-unreadable	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
 include-link-loop	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+perl-same-pattern-twice	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+links-and-recursive	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1

@@ -349,7 +349,7 @@ impl Options {
                 }
                 "recursive" | "dereference-recursive" => {
                     o.dirs = Dirs::Recurse;
-                    o.logical = opt.name == "dereference-recursive"
+                    o.logical |= opt.name == "dereference-recursive"
                 }
                 "include" | "exclude" => o.filters.push((opt.name == "include", raw.to_owned())),
                 "exclude-from" => o.filters.extend(
