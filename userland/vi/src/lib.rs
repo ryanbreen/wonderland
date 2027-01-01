@@ -842,6 +842,11 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         if !unseen.is_empty() {
             vi.print(&since_redraw(unseen), parts.tty.size().0);
         }
+        // Which byte the key Delete sends, if it is one that Backspace can send too.
+        parts.decoder.delete = match vi.editor.value("t_kD") {
+            &[key @ (8 | 127)] => Some(key),
+            _ => None,
+        };
         // With more keys to come, a few screens a second are enough.
         let recent = drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR);
         let mut early = None;
