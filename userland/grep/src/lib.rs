@@ -110,13 +110,33 @@ impl Blocks {
 
 /// Whether BLOCK has a NUL, and whether it has a byte outside ASCII.
 fn survey(block: &[u8]) -> (bool, bool) {
-    let (mut null, mut high) = (0, 0);
-    // Go over a part twice while it is at hand.
-    for part in block.chunks(4096) {
-        null = part.iter().fold(null, |any, &b| any | u8::from(b == 0));
-        high = part.iter().fold(high, |any, &b| any | b);
+    // So many bytes side by side, so that none waits for the one before it.
+    let (parts, rest) = block.as_chunks::<128>();
+    let (mut low, mut high) = ([u8::MAX; 128], [0; 128]);
+    for part in parts {
+        for ((low, high), &b) in low.iter_mut().zip(&mut high).zip(part) {
+            *low = b.min(*low);
+            *high |= b;
+        }
     }
-    (null != 0, high >= 0x80)
+    let low = low.iter().chain(rest).fold(u8::MAX, |low, &b| b.min(low));
+    let high = high.iter().chain(rest).fold(0, |high, &b| high | b);
+    (low == 0, high >= 0x80)
+}
+
+#[test]
+fn a_survey_finds_one_byte_anywhere() {
+    for len in [0, 1, 127, 128, 129, 300] {
+        let mut text = vec![b'a'; len];
+        assert_eq!(survey(&text), (false, false));
+        for at in 0..len {
+            for (byte, found) in [(0, (true, false)), (0x80, (false, true))] {
+                text[at] = byte;
+                assert_eq!(survey(&text), found, "{len} {at}");
+            }
+            text[at] = b'a';
+        }
+    }
 }
 
 /// Whether TEXT is UTF-8. Most of it is likely to be ASCII.

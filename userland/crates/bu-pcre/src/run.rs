@@ -517,6 +517,15 @@ impl<'a> State<'a> {
     ) -> Result<Option<usize>> {
         for (i, step) in steps.iter().enumerate() {
             match step {
+                Step::Char(set, 1, 1) => {
+                    self.tick()?;
+                    let next = self.step(set, pos);
+                    run.get_or_insert(next.unwrap_or(pos));
+                    match next {
+                        Some(next) => pos = next,
+                        None => return Ok(None),
+                    }
+                }
                 Step::Char(set, min, max) => {
                     let (from, mut count) = (pos, 0);
                     if *max == usize::MAX {
@@ -1323,6 +1332,15 @@ impl<'a> State<'a> {
             }
         }
         let rest = &self.text[pos..];
+        if let Atom::Ref(ids, class::Fold::None) = atom {
+            // The same characters are the same bytes, unless those end inside of one.
+            let span = ids.iter().find_map(|&id| self.slots[id].as_ref());
+            let known = span.map(|span| &self.text[span.clone()]);
+            let found = known.filter(|known| rest.first() == known.first() || known.is_empty());
+            let found = found.filter(|known| rest.starts_with(known));
+            let end = found.map(|known| pos + known.len());
+            return Ok(end.filter(|&end| self.charset.is_boundary(self.text, end)));
+        }
         let next = self.after(pos);
         let prev = || self.before(pos);
         let mut end = pos;
@@ -1393,13 +1411,6 @@ impl<'a> State<'a> {
                 let Some(span) = ids.iter().find_map(|&id| self.slots[id].clone()) else {
                     return Ok(None);
                 };
-                let known = &self.text[span.clone()];
-                if *fold == class::Fold::None && rest.starts_with(known) {
-                    let end = pos + known.len();
-                    if self.charset.is_boundary(self.text, end) {
-                        return Ok(Some(end));
-                    }
-                }
                 let mut input = self.charset.units(rest);
                 for c in self.charset.units(&self.text[span]) {
                     self.tick()?;

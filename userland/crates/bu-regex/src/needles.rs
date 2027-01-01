@@ -4,7 +4,7 @@
 use super::prefix::{chunk, find_last_byte, splat, zeros, Prefix};
 use super::windows::Window;
 use super::{Assert, Charset, Context, Inst, Item, Prog, Unit};
-use bu_sys::places::in_block;
+use bu_sys::places::{in_block, BLOCK};
 
 /// Starts looked at together.
 const WIDE: usize = 64;
@@ -282,7 +282,7 @@ impl Needles {
         let bytes = || self.list.iter().flat_map(|n| &n.bytes);
         self.whole
             && self.edges == [None; 2]
-            && self.list.iter().all(|n| n.sure)
+            && self.list.iter().all(|n| n.sure && n.masks.iter().all(|mask| mask.count_ones() < 2))
             && bytes().count() <= 12
             && !bytes().any(|&b| b == b'\n')
     }
@@ -290,35 +290,24 @@ impl Needles {
     /// How many lines at the front of TEXT have a needle, and where the first one starts
     /// that was not looked at. It takes the same time however many there are.
     pub(super) fn count(&self, text: &[u8]) -> (usize, usize) {
-        const BLOCK: usize = 256;
-        const TOP: u64 = 0x80 << 56 | 0x80 << 48 | 0x80 << 40 | 0x80 << 32 | 0x8080_8080;
         let (mut count, mut at) = (0, 0);
         let mut carry = false;
         while let Some(block) = text[at..].get(..BLOCK + self.reach) {
-            let mut hits = [0; BLOCK];
-            for n in &self.list {
-                let mut same = [u8::MAX; BLOCK];
-                for (i, (&byte, &mask)) in n.bytes.iter().zip(&n.masks).enumerate() {
-                    for (same, &b) in same.iter_mut().zip(&block[i..i + BLOCK]) {
-                        *same &= if b | mask == byte { u8::MAX } else { 0 };
-                    }
-                }
-                hits.iter_mut()
-                    .zip(&same)
-                    .for_each(|(hit, same)| *hit |= same);
-            }
+            let places = |i: usize, byte| block[i..].first_chunk().map_or(0, |b| in_block(b, byte));
+            let hits = self.list.iter().fold(0, |hits, n| {
+                let probes = n.bytes.iter().zip(&n.masks).enumerate();
+                hits | probes.fold(!0, |same, (i, (&byte, &mask))| match mask {
+                    0 => same & places(i, byte),
+                    _ => same & (places(i, byte) | places(i, byte & !mask)),
+                })
+            });
             // A sum carries from a hit through the ones of the bytes after it to the first
-            // LF, whose top bit is clear. So that bit says that its line has a hit.
-            let mut lines = 0;
-            for at in (0..BLOCK).step_by(8) {
-                let ends = zeros(chunk(block, at) ^ splat(b'\n'));
-                let (sum, over) = (chunk(&hits, at) & TOP).overflowing_add(!ends);
-                let (sum, more) = sum.overflowing_add(u64::from(carry));
-                carry = over | more;
-                lines += (sum & ends) >> 7;
-            }
-            // A line with a hit takes two bytes, so this is 128 at most.
-            count += (lines.wrapping_mul(splat(1)) >> 56) as usize;
+            // LF, which is a zero. So that bit says that its line has a hit.
+            let ends = places(0, b'\n');
+            let (sum, over) = hits.overflowing_add(!ends);
+            let (sum, more) = sum.overflowing_add(u64::from(carry));
+            carry = over | more;
+            count += (sum & ends).count_ones() as usize;
             at += BLOCK;
         }
         (
