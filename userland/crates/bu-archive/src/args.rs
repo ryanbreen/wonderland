@@ -732,7 +732,10 @@ impl Options {
                     b"show-transformed-names" | b"show-stored-names" if tar => {
                         o.display.transformed = true
                     }
-                    b"utc" if tar => o.display.utc = true,
+                    b"utc" if tar => {
+                        o.display.utc = true;
+                        (o.verbose, o.display.detailed) = (true, true);
+                    }
                     b"full-time" if tar => o.display.full_time = true,
                     b"interactive" | b"confirmation" if tar => o.display.interactive = true,
                     b"numeric-owner" if tar => o.numeric = true,

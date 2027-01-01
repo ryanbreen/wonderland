@@ -11,6 +11,9 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-tftp = { path = "../crates/bu-tftp" }
 
+[dev-dependencies]
+bu-damage = { path = "../crates/bu-damage" }
+
 [target.'cfg(target_os = "breenix")'.dependencies]
 libbreenix.workspace = true
 

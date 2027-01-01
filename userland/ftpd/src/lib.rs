@@ -106,8 +106,11 @@ impl Default for Options {
     }
 }
 
-/// The log of the system, reached before the session leaves for another root.
-struct Log(#[cfg(not(target_os = "macos"))] Option<std::os::unix::net::UnixDatagram>);
+/// The log of the system and the time zone for its lines, both reached before the session leaves for another root.
+#[cfg(not(target_os = "macos"))]
+struct Log(Option<std::os::unix::net::UnixDatagram>, bu_time::Zone);
+#[cfg(target_os = "macos")]
+struct Log();
 impl Log {
     #[cfg(target_os = "macos")]
     fn open() -> Self {
@@ -120,7 +123,15 @@ impl Log {
             socket
                 .ok()
                 .filter(|socket| socket.connect(bu_syslog::SOCKET).is_ok()),
+            bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
+                .unwrap_or_else(|_| bu_time::Zone::utc()),
         )
+    }
+    #[cfg(not(target_os = "macos"))]
+    fn stamp(&self) -> Option<String> {
+        let now = std::time::UNIX_EPOCH.elapsed().ok()?;
+        let now = bu_time::Timestamp::new(now.as_secs() as i64, 0).ok()?;
+        self.1.format(now, "%b %e %T").ok()
     }
     /// Log a message of the facility LOG_FTP. A log that is not there stops no session.
     fn send(&self, level: u8, body: &[u8]) {
@@ -129,7 +140,7 @@ impl Log {
         #[cfg(target_os = "macos")]
         let _ = bu_syslog::local(LOG_FTP | level, tag.as_bytes(), body);
         #[cfg(not(target_os = "macos"))]
-        if let (Some(socket), Ok(stamp)) = (&self.0, bu_syslog::stamp(false)) {
+        if let (Some(socket), Some(stamp)) = (&self.0, self.stamp()) {
             let message = bu_syslog::Message {
                 pri: LOG_FTP | level,
                 host: b"",

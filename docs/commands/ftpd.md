@@ -178,6 +178,7 @@ Where ftpd differs from GNU Inetutils:
 - `-6` is IPv6 only. The original takes IPv4 connections with it too.
 - `-t` and `-T` refuse a value that is not a number. The original takes 0 for it.
 - `-u` refuses a mode above 777. The original takes its last three digits.
+- LIST with the options f and l shows the mode, the links, the blocks, and the date of each file. The original has no values for them there.
 - An account whose password has expired is refused.
 - REST to an offset after the end of the file is refused, by STOR because the original leaves a hole there, and by RETR because the original sends nothing and reports success. APPE always adds at the end.
 - An upload that gets no data connection, or that is stopped before any data has come, leaves the file as it was. The original empties it.

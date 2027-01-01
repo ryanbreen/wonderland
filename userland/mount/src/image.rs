@@ -178,6 +178,17 @@ pub fn follows_links(kind: &OsStr) -> bool {
     !kind.as_bytes().starts_with(b"nfs") && !LITERAL_SOURCE.split(' ').any(|name| kind == name)
 }
 
+/// Those of the types above whose source is a folder of a server.
+const SERVERS: &str = "9p afs cifs fuse.curlftpfs fuse.sshfs glusterfs ncpfs smb3 smbfs";
+
+/// Whether the source of a type is a path, where a slash too many changes nothing, as Debian's
+/// mount showed for each.
+pub fn is_named_by_path(kind: &OsStr) -> bool {
+    follows_links(kind)
+        || kind.as_bytes().starts_with(b"nfs")
+        || SERVERS.split(' ').any(|name| kind == name)
+}
+
 impl<'a> Image<'a> {
     /// The image that these options ask for, or None for any other source. An
     /// option that is no number is the error.

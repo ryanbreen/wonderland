@@ -16,7 +16,7 @@ use bu_prompt::{
     init::{self, Surroundings, Target},
     screen::Screen,
     settings::Switch,
-    terminal::{after_signal, read_key, ready, told_window, window, Drawing, Output, Raw},
+    terminal::{after_signal, read_key, ready, told_window, window, Drawing, Key, Output, Raw},
 };
 use bu_sys::{
     screen::DISABLED,
@@ -707,7 +707,7 @@ impl Shell {
         };
         let seen = self.traps.arrivals();
         if self.traps.key_signaled() {
-            self.follow_signal(drawing.editor, modes, None)?;
+            self.follow_signal(drawing.editor, modes)?;
         }
         let news = self.collect(notify);
         if !news.is_empty() {
@@ -752,17 +752,14 @@ impl Shell {
             }
         }
         let key = self.traps.wait_input(seen);
-        match key.and_then(|()| read_key(modes)) {
-            Ok(None) => Ok(Waited::End),
-            Ok(Some(byte)) if self.traps.key_signaled() => {
-                self.follow_signal(drawing.editor, modes, Some(byte))?;
-                Ok(if interrupted(self) {
-                    Waited::Signal
-                } else {
-                    Waited::Again
-                })
-            }
-            Ok(Some(byte)) => {
+        // Ctrl-Z does not end the line. A key before it stays, and can be the Enter for the job
+        // that it is to stop.
+        let mut ends = || self.traps.key_signals() && interrupted(self);
+        match key.and_then(|()| read_key(modes, &mut ends)) {
+            Ok(Key::End) => Ok(Waited::End),
+            // The next look at the signals finds it.
+            Ok(Key::Signal) => Ok(Waited::Again),
+            Ok(Key::Byte(byte)) => {
                 // In psh a carriage return still becomes a newline, because a line
                 // that is typed ahead can be for a command. Both are Enter.
                 let enter = byte == b'\n' && !self.bash && !pastes;
@@ -786,15 +783,8 @@ impl Shell {
 
     /// Go on after a key sent a signal. What was typed after it waits in the
     /// editor, and what was pasted with it is gone.
-    fn follow_signal(
-        &mut self,
-        editor: &mut Editor,
-        modes: &Termios,
-        first: Option<u8>,
-    ) -> io::Result<()> {
-        let rest = after_signal(modes, first, editor.is_pasting(), || {
-            self.traps.key_signaled()
-        })?;
+    fn follow_signal(&mut self, editor: &mut Editor, modes: &Termios) -> io::Result<()> {
+        let rest = after_signal(modes, editor.is_pasting(), || self.traps.key_signaled())?;
         editor.drop_paste();
         editor.queue_all(&rest);
         Ok(())

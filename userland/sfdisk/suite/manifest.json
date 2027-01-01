@@ -1236,6 +1236,7 @@
     {"id": "dump-sgi", "argv": ["-J", "sgi"], "source": "gnu", "fixture": "sgi"},
     {"id": "delete-sun", "argv": ["--delete", "sun", "1"], "source": "gnu", "fixture": "sun", "tree": ["sun"]},
     {"id": "script-sgi", "argv": ["-q", "sgi"], "source": "manual", "fixture": "sgi", "tree": ["sgi"]},
-    {"id": "type-sgi", "argv": ["--part-type", "sgi", "1", "83"], "source": "gnu", "fixture": "sgi", "tree": ["sgi"]}
+    {"id": "type-sgi", "argv": ["--part-type", "sgi", "1", "83"], "source": "gnu", "fixture": "sgi", "tree": ["sgi"]},
+    {"id": "move-data-settled", "argv": ["--move-data", "--move-use-fsync", "-N", "1", "disk"], "source": "gnu", "fixture": "data", "tree": ["disk"]}
   ]
 }

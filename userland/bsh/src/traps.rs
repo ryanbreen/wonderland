@@ -7,7 +7,7 @@ use bu_js::{Handle, JsStr, Res, Value, Vm};
 use bu_sys::{
     handlers::caught,
     signal::{
-        self, sigaction, signame, Sigaction, SignalSet, SIGBUS, SIGCHLD, SIGFPE, SIGHUP, SIGILL,
+        self, sigaction, signame, Sigaction, Signal, SignalSet, SIGBUS, SIGCHLD, SIGFPE, SIGHUP, SIGILL,
         SIGINT, SIGKILL, SIGPIPE, SIGQUIT, SIGSEGV, SIGSTOP, SIGTERM, SIGTSTP, SIGTTIN, SIGTTOU,
         SIGWINCH, SIG_IGN,
     },
@@ -171,6 +171,21 @@ impl Shell {
             self.follow(number);
         }
         Ok(())
+    }
+    /// How many signals came to a handler, to compare with a later number.
+    pub fn arrivals(&self) -> u32 {
+        (1..=64).map(caught).fold(0, u32::wrapping_add)
+    }
+    /// The signals that a wait of the shell is to see.
+    pub fn awaited(&self) -> SignalSet {
+        let usual = [SIGINT, SIGTERM, SIGTSTP, SIGCHLD, SIGHUP, SIGWINCH];
+        let mut set = SignalSet::default();
+        usual
+            .into_iter()
+            .chain(self.trapped())
+            .filter_map(Signal::from_number)
+            .for_each(|signal| set.insert(signal));
+        set
     }
     pub fn trapped(&self) -> Vec<i32> {
         self.traps.list.borrow().keys().copied().collect()

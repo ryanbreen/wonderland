@@ -32,6 +32,8 @@ pub struct Mode<'a> {
     pub lock: Option<Option<&'a OsStr>>,
     /// Carry the data of a partition that moves, and where to log that.
     pub carry: Option<Option<&'a OsStr>>,
+    /// Have each part of that data on the disk before the next one is read.
+    pub settle: bool,
     /// Put the second GPT behind the last partition, and not at the end of the disk.
     pub mini: bool,
     /// The open disk is also a claim on it, as `open_disk` told.
@@ -251,6 +253,7 @@ pub fn from_script(
         terminal,
         editor: false,
         protect_boot: false,
+        no_new_table: false,
         quiet: mode.quiet,
     };
     let mut found = Found::new(f, old.as_ref(), manner)?;
@@ -330,7 +333,7 @@ pub fn from_script(
                 true => Vec::new(),
                 false => carry.drop_old(&mut claims, f)?,
             };
-            let moved = carry.carry(f, log).and_then(|missing| {
+            let moved = carry.carry(f, log, mode.settle).and_then(|missing| {
                 // What the data went over is gone already.
                 let mut besides = found.besides(&table);
                 let [from, to] = carry.new_place();

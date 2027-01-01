@@ -415,3 +415,25 @@ fn a_run_that_ends_loses_no_report() {
         }
     }
 }
+
+/// A list goes out under the name of its owner, who hears of a member that is refused. Whoever is on
+/// the list and gets the message directly gets it once.
+#[test]
+fn a_list_goes_out_under_its_owner() {
+    let folder = Folder::new("owner");
+    let aliases = "all: one@example.invalid, two@example.invalid, bad@example.invalid\nowner-all: keep@example.invalid\n";
+    std::fs::write(folder.0.join("aliases"), aliases).unwrap();
+    let relay = Stand::new(|line| line.starts_with("RCPT TO:<bad@").then_some("550 5.1.1 no"));
+    let service = folder.service(relay.port);
+    let first = Envelope {
+        recipients: ["one@example.invalid", "all"].map(|to| Recipient::new(to.as_bytes().to_vec(), false)).to_vec(),
+        ..envelope(&[], None, 0)
+    };
+    service.queue.keep(&first, &mut Saved::from(b"Subject: s\n\nbody\n").unwrap()).unwrap();
+    run_again(&service);
+    assert!(service.queue.list().unwrap().is_empty());
+    let count = |text| relay.count(text);
+    assert_eq!([count("MAIL FROM:<me@"), count("MAIL FROM:<keep@"), count("MAIL FROM:<>")], [1, 1, 1]);
+    assert_eq!([count("RCPT TO:<one@"), count("RCPT TO:<two@"), count("RCPT TO:<bad@")], [1, 1, 1]);
+    assert_eq!([count("RCPT TO:<keep@"), count("RCPT TO:<me@")], [1, 0]);
+}

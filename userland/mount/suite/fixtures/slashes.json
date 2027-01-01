@@ -1,0 +1,17 @@
+{
+  "entries": [
+    {
+      "path": "fstab",
+      "kind": "file",
+      "text": "host:/dir/ to nfs noauto 0 0\n//host/share other cifs noauto 0 0\nname/ to tmpfs noauto 0 0\n"
+    },
+    {
+      "path": "to",
+      "kind": "directory"
+    },
+    {
+      "path": "other",
+      "kind": "directory"
+    }
+  ]
+}

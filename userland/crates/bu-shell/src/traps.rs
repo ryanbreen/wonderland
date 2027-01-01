@@ -7,6 +7,7 @@ use crate::{
     shell::{Flow, Opt, Shell, Unwind},
 };
 use bu_diag::TROUBLE;
+use bu_prompt::terminal::wait_key;
 use bu_sys::{
     handlers::caught,
     real_time,
@@ -21,7 +22,7 @@ use std::{
     collections::BTreeMap,
     io,
     ops::RangeInclusive,
-    os::fd::{AsFd, BorrowedFd},
+    os::fd::BorrowedFd,
 };
 
 /// The condition `EXIT` in the place of a signal number.
@@ -533,14 +534,7 @@ impl Traps {
     /// and that nobody would look at before the next key. Other errors are for the read.
     /// Ctrl-Z that came before the key is for no job.
     pub fn wait_input(&mut self, seen: u32) -> io::Result<()> {
-        let old = self.set.block()?;
-        let result = if self.arrivals() == seen {
-            old.wait_input(io::stdin().as_fd())
-        } else {
-            Err(io::ErrorKind::Interrupted.into())
-        };
-        old.restore()?;
-        match result {
+        match wait_key(self.set, || self.arrivals() != seen) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Err(error),
             _ => {
                 self.take_stop();
@@ -591,7 +585,12 @@ impl Traps {
         self.keys.is_some()
     }
 
-    /// Whether a key has sent a signal since the last call.
+    /// Whether a key has sent a signal that nobody has asked about.
+    pub fn key_signals(&self) -> bool {
+        self.keys.is_some_and(|old| old != KEYS.map(caught))
+    }
+
+    /// The same, and the next call does not count it again.
     pub fn key_signaled(&mut self) -> bool {
         let now = KEYS.map(caught);
         let old = self.keys.as_mut();
@@ -625,7 +624,8 @@ impl Traps {
         if self.actions.contains_key(&EXIT) {
             self.apply_to(FATAL);
         }
-        ends.into_iter().find(|&number| leaving && self.has_come(number))
+        ends.into_iter()
+            .find(|&number| leaving && self.has_come(number))
     }
 
     /// Become a subshell's traps. With `muted`, the keyboard does not reach

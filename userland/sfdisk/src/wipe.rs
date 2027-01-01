@@ -40,6 +40,8 @@ pub struct Manner {
     pub editor: bool,
     /// The editor keeps the boot code, also with a new table.
     pub protect_boot: bool,
+    /// The editor makes no table by itself on a disk that has none.
+    pub no_new_table: bool,
     pub quiet: bool,
 }
 impl Manner {

@@ -309,7 +309,7 @@ pub fn listing(file: &[u8]) -> Result<Vec<u8>> {
             let mut bytes = Vec::new();
             std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes).map(|_| bytes)
         }
-        file => trust::read(file),
+        file => trust::read(file, trust::Want::File).map(|(bytes, _)| bytes),
     };
     bytes.map_err(|e| no_names(file, &e))
 }

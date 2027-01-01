@@ -224,6 +224,10 @@ changes. One that fails later ends there, which sfdisk reports once the data and
 in place, with status 1. When the disk fails, sfdisk puts back what has moved, waits until the disk has it,
 says so, and leaves the table as it was
 .TP
+.B \-\-move\-use\-fsync
+With \-\-move\-data, wait after each step until the disk has what it wrote, which takes longer.
+Without it, that is so before a step goes over what an earlier one has read
+.TP
 .B \-N, \-\-partno N
 Change this partition alone, keeping the fields that the script omits. A size of
 + extends it to the next partition or to the end of the disk. A start or a size with
@@ -348,7 +352,7 @@ where the reference makes a partition of one sector, or of type 0. The GPT comma
 The reference also takes a partition number after DISK, and changes the partition
 one above it. That is refused here: use \-\-partno.
 .PP
-These options are not supported: \-Y or \-\-label\-nested, and \-\-move\-use\-fsync.
+\-Y or \-\-label\-nested is not supported. fdisk(1) edits the BSD label in a partition of a DOS disk.
 Without a DISK, \-\-list, \-\-list\-free, \-\-verify, \-\-show\-geometry, and \-\-show\-size leave out RAM
 disks. When one of several disks can't be opened, the others still follow; the reference stops there
 with \-\-verify and \-\-show\-geometry. Every disk has 255 heads and 63 sectors here, where the reference

@@ -37,7 +37,11 @@ impl Comparison {
             if o.verify {
                 out.write_all(b"Verify ")?;
             }
-            out.write_all(&o.quoted(name))?;
+            let mut shown = name.to_vec();
+            if o.display.transformed {
+                o.preview_name(&mut shown, 0)?;
+            }
+            out.write_all(&o.quoted(&shown))?;
             out.write_all(b"\n")?;
         }
         let local = |s: &[u8], kind| -> Result<_> {

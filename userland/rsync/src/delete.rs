@@ -10,6 +10,7 @@ use crate::{
     rules::{Ask, Scope, Side},
     say::{Quit, Shown, IO_ANY, IO_DELETIONS},
     tree::{below, Tree},
+    trust,
 };
 use bu_rsync::{frame::kind, list};
 use std::{
@@ -313,6 +314,10 @@ impl Generator<'_> {
                 self.is_full(name);
             }
             return Ok(self.is_full(name));
+        }
+        // What an option keeps in the folder of --confine-root goes there from the one that is open.
+        if trust::is_confined() && self.place.tree.status(name).is_ok_and(|status| trust::is_root(&status.into())) {
+            return Ok(false);
         }
         if way {
             self.place.tree.forget(name);

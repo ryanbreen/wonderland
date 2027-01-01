@@ -594,6 +594,22 @@ impl Table {
         };
         self.slots.iter().take(4).flatten().find_map(told)
     }
+    /// Give each entry the cylinders, heads, and sectors that its first and its last sector
+    /// have, and say whether one had others.
+    pub fn correct_positions(&mut self) -> bool {
+        let geometry = self.geometry;
+        let mut any = false;
+        for p in self.slots.iter_mut().flatten() {
+            let had = positions(p, geometry);
+            let entry = p.entry.take();
+            if positions(p, geometry) == had {
+                p.entry = entry;
+            } else {
+                any = true;
+            }
+        }
+        any
+    }
     /// Refuse one more logical partition than there can be.
     pub fn room_for_another(&self) -> Result<()> {
         if self.slots.len() < MOST {

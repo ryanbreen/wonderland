@@ -3,3 +3,6 @@ zero	sha256:a7bdf7de7a370cc242ac81f3fe8903d736fbd518d1678eebe969d092fb98a555 cfd
 sector	sha256:a7bdf7de7a370cc242ac81f3fe8903d736fbd518d1678eebe969d092fb98a555 cfdisk	fdisk 2.41.5-0+deb13u1
 color-equals	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cfdisk	fdisk 2.41.5-0+deb13u1
 color-unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cfdisk	fdisk 2.41.5-0+deb13u1
+lock-unknown	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 cfdisk	fdisk 2.41.5-0+deb13u1
+sector-unknown	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 cfdisk	fdisk 2.41.5-0+deb13u1
+sector-large	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 cfdisk	fdisk 2.41.5-0+deb13u1

@@ -48,6 +48,9 @@ impl std::fmt::Display for Larger {
 impl std::error::Error for Larger {}
 /// A way of one's own to make a socket for packets to an address.
 pub type Opener<'a> = &'a dyn Fn(SocketAddr) -> io::Result<UdpSocket>;
+/// Sees each packet, whether it was sent, and the address on the other side. One that came and has
+/// no length that the protocol allows is an error, and is not seen.
+pub type Watch<'a> = &'a dyn Fn(bool, &[u8], SocketAddr);
 /// How long to wait for a server, and with what socket.
 #[derive(Clone, Copy)]
 pub struct Patience<'a> {
@@ -62,6 +65,7 @@ pub struct Patience<'a> {
     /// end.
     pub end: Option<Instant>,
     pub socket: Option<Opener<'a>>,
+    pub watch: Option<Watch<'a>>,
 }
 impl Default for Patience<'_> {
     fn default() -> Self {
@@ -72,6 +76,7 @@ impl Default for Patience<'_> {
             answer: None,
             end: None,
             socket: None,
+            watch: None,
         }
     }
 }
@@ -173,7 +178,8 @@ pub fn decode(bytes: &[u8], cr: &mut bool) -> Vec<u8> {
     }
     v
 }
-struct Transfer {
+struct Transfer<'a> {
+    watch: Option<Watch<'a>>,
     socket: UdpSocket,
     addr: SocketAddr,
     locked: bool,
@@ -188,8 +194,8 @@ struct Transfer {
     /// When the answer, and then the whole transfer, has to be there.
     deadline: Option<Instant>,
 }
-impl Transfer {
-    fn start(addr: SocketAddr, asks: bool, patience: Patience) -> io::Result<Self> {
+impl<'a> Transfer<'a> {
+    fn start(addr: SocketAddr, asks: bool, patience: Patience<'a>) -> io::Result<Self> {
         let timeout = Some(WAIT);
         let socket = if let Some(open) = patience.socket {
             let s = open(addr)?;
@@ -207,6 +213,7 @@ impl Transfer {
             bu_inet::udp(addr, timeout)?
         };
         Ok(Self {
+            watch: patience.watch,
             socket,
             addr,
             locked: false,
@@ -223,7 +230,7 @@ impl Transfer {
         packet: &[u8],
         (opcode, block): (u8, u16),
         terms: Option<Terms>,
-        patience: Patience,
+        patience: Patience<'a>,
     ) -> io::Result<(Self, Vec<u8>)> {
         let mut last = io::Error::other("no address");
         // Only the original request may move between addresses.
@@ -270,6 +277,11 @@ impl Transfer {
         }
         Err(last)
     }
+    fn see(&self, sent: bool, packet: &[u8], peer: SocketAddr) {
+        if let Some(watch) = self.watch {
+            watch(sent, packet, peer);
+        }
+    }
     /// Send a packet, and give the data of the one that follows it. A shorter wait
     /// means more attempts, so that a server has as long as ever.
     fn next(&mut self, packet: &[u8], opcode: u8, block: u16) -> io::Result<Vec<u8>> {
@@ -300,6 +312,7 @@ impl Transfer {
                     return Err(io::ErrorKind::TimedOut.into());
                 }
                 self.socket.send_to(packet, self.addr)?;
+                self.see(true, packet, self.addr);
                 sent += 1;
                 until = Instant::now() + left;
                 continue;
@@ -333,6 +346,7 @@ impl Transfer {
             if !(4..=4 + most).contains(&n) {
                 return Err(invalid());
             }
+            self.see(false, &buf[..n], peer);
             if buf[..2] == [0, 5] {
                 let text = &buf[4..n];
                 let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
@@ -662,7 +676,8 @@ mod tests {
         server.join().unwrap();
     }
 
-    /// All that the server sends is there when the transfer starts.
+    /// All that the server sends is there when the transfer starts. Who looks on sees no packet of
+    /// another length than the protocol has.
     #[test]
     fn damaged_packets() {
         let joined = |packets: &[&[u8]]| -> Vec<u8> {
@@ -702,6 +717,7 @@ mod tests {
             let patience = Patience {
                 end: Some(Instant::now() + WAIT),
                 socket: Some(&open),
+                watch: Some(&|_, packet, _| assert!(packet.len() >= 4, "{packet:?}")),
                 ..Patience::default()
             };
             let result = get(&[to], b"f", false, io::sink(), Some(terms), patience);

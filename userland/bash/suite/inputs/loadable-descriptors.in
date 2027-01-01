@@ -16,7 +16,7 @@ t 'setpgid 1'
 t 'setpgid 1 2 3'
 t 'setpgid -1 2'
 t 'setpgid 1 x'
-t 'command sleep 5 & setpgid $! $!; echo $?; kill -TERM -$!; wait $! 2>/dev/null; echo $?'
+t '{ while :; do :; done; } & setpgid $! $!; echo $?; kill -TERM -$!; wait $! 2>/dev/null; echo $?'
 t 'push -x'
 export V=1
 t 'bash -c "enable -f push push; V=2; q=\$SHLVL; push <<<\"echo in \\\$((SHLVL-q)) \\\$V; exit 7\"; echo back \$? \$V" </dev/null'

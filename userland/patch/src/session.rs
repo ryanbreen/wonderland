@@ -439,6 +439,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
     let sent = data;
     // An ed script can add text that has such a patch in it.
     let plain = if has("ed") { None } else { indent::plain(&sent) };
+    let other = ["unified", "context", "normal"].iter().any(|name| has(name));
+    let plain = plain.or_else(|| if other { None } else { indent::script(&sent, !has("ed")) });
     let (data, indents) = match &plain {
         Some(plain) => (&plain.data[..], &plain.moved[..]),
         None => (&sent[..], &[][..]),

@@ -7,9 +7,7 @@ Transfer files over TFTP.
 Compared with **tftp-hpa 5.2+20240610**, the version in Debian 13, in all of its [5 test cases](../../userland/tftp/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
-
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Commands](#commands) · [Exit status](#exit-status) · [Related](#related)
+> **Limits:** Without a host, tftp-hpa asks for one before its first prompt, and this one shows the prompt. When no answer comes, tftp-hpa ends with 0 after `-c`, and this one with 1.
 
 ## Examples
 
@@ -17,6 +15,12 @@ Read a file without changes to its bytes.
 
 ```sh
 tftp -m binary boot.example.org -c get images/kernel kernel
+```
+
+Read two files from a server that is named with the first one.
+
+```sh
+printf 'binary\nget boot.example.org:kernel kernel\nget initrd\n' | tftp
 ```
 
 Write a file, and show how much was sent.
@@ -28,7 +32,7 @@ tftp -v -m binary 192.0.2.7 -c put config.bin
 ## Usage
 
 ```
-tftp [-4] [-6] [-v] [-m MODE] [HOST [PORT]] [-c COMMAND ...]
+tftp [-4] [-6] [-l] [-v] [-m MODE] [-R LOW:HIGH] [HOST [PORT]] [-c COMMAND ...]
 ```
 
 Read files from a TFTP server, or write files to it. PORT is a number or the name of a service, and 69 if it is absent. Without `-c`, tftp reads commands from standard input, one on each line of up to 4096 bytes, until quit or the end of the input.
@@ -39,6 +43,12 @@ TFTP has no passwords and no encryption. The blocks have 512 bytes.
 
 - **`-4`**, **`-6`**\
   Use IPv4 addresses only, or IPv6 addresses only. This also holds for the command connect.
+
+- **`-l`**\
+  Take a colon in the name of a file as it is, as after the command literal.
+
+- **`-R LOW:HIGH`**\
+  Send from the first free port of this range, for a firewall that lets only these pass.
 
 - **`-v`**\
   Say more, as after the command verbose.
@@ -55,29 +65,23 @@ TFTP has no passwords and no encryption. The blocks have 512 bytes.
 - **`--help`**\
   Show the options and the commands.
 
-## Limits
-
-These parts of tftp-hpa are missing:
-
-- the commands trace and literal, and the option `-l`;
-- the form HOST:FILE for a file. Such a name goes to the server as it is, as after literal there;
-- several files for one get or put;
-- the option `-R`, which sets the range of local ports;
-- short forms of the commands, and ? with the name of a command;
-- questions for words that a command lacks. Here that is an error.
-
-The prompt shows only when the input is a terminal, and status leaves out tracing and literal. When no answer comes, tftp-hpa ends with 0 after `-c`, and this one with 1.
-
 ## Commands
 
+The first letters of a command are enough when no other one begins so. A command that lacks a host, a file, or a time asks for it.
+
 - **`connect HOST [PORT]`**\
-  Use this server from now on. A host can have several addresses. When no answer comes from the first one, get and put go on to the next, but the line of the command verbose names only the first.
+  Use this server from now on. A host can have several addresses. When no answer comes from the first one, get and put go on to the next, and the next file begins with the one that answered.
 
-- **`get REMOTE [LOCAL]`**\
-  Read a file from the server. Without LOCAL, it gets the last part of the remote name, in the current directory. The local file is made, or emptied, before the server answers.
+- **`get REMOTE [LOCAL]`**, **`get REMOTE REMOTE REMOTE ...`**\
+  Read a file from the server. Without LOCAL, it gets the last part of the remote name, in the current directory. The local file is made, or emptied, before the server answers. With three names or more, each is a file on the server.
 
-- **`put LOCAL [REMOTE]`**\
-  Write a file to the server. Without REMOTE, it gets the last part of the local name.
+  REMOTE can name its server, as in boot.example.org:images/kernel, or \[2001:db8::1]:kernel for an IPv6 address. That server is then in use for the next commands too, at the port of the last connect.
+
+- **`put LOCAL [REMOTE]`**, **`put LOCAL LOCAL ... FOLDER`**\
+  Write a file to the server. Without REMOTE, it gets the last part of the local name. With three names or more, the last one is a folder on the server for all the others. REMOTE and FOLDER can name their server, as with get.
+
+- **`literal`**\
+  Take a colon in the name of a file as a part of it, and not as the end of a server's name, or do so no longer.
 
 - **`binary`**\
   Transfer bytes unchanged, which the protocol calls octet.
@@ -91,6 +95,9 @@ The prompt shows only when the input is a terminal, and status leaves out tracin
 - **`verbose`**\
   Turn on, or off again, lines that say which address is in use, when the mode changes, which file goes where, and how many bytes went over the network and how fast.
 
+- **`trace`**\
+  Show each packet that is sent or received, or stop that.
+
 - **`rexmt SECONDS`**\
   Send a packet again when no answer came for this long. The default is 5.
 
@@ -98,10 +105,10 @@ The prompt shows only when the input is a terminal, and status leaves out tracin
   Give up when no answer to a packet came for this long. The default is 25. The time counts in whole steps of rexmt.
 
 - **`status`**\
-  Show the server, the mode, whether verbose is on, and the two times.
+  Show the server, the mode, whether verbose, trace, and literal are on, and the two times.
 
-- **`?`**, **`help`**\
-  Show the commands in short.
+- **`? [COMMAND]`**, **`help [COMMAND]`**\
+  Explain the commands in short, or one of them.
 
 - **`quit`**, **`q`**\
   End.
