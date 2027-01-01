@@ -288,7 +288,7 @@ impl Worker {
 
     /// Serve until something ends it.
     pub fn run(&mut self, signals: &mut Signals) -> io::Result<End> {
-        let mut events = Vec::new();
+        let (mut events, mut touched) = (Vec::new(), Vec::new());
         loop {
             let limit = self.limit();
             let mut poller = self.shared.net.poller.borrow_mut();
@@ -302,8 +302,16 @@ impl Worker {
                 self.flush();
                 return Ok(end);
             }
-            for event in &events {
-                self.serve(event);
+            // Servers often answer several requests of one client at the same time. Those answers go
+            // to it together, but none waits for more than a few others: a wave of answers brings a
+            // wave of requests, and that needs more connections than a steady stream.
+            for some in events.chunks(32) {
+                touched.extend(some.iter().filter_map(|event| self.serve(event)));
+                touched.sort_unstable();
+                touched.dedup();
+                for token in touched.drain(..) {
+                    self.go_on(token);
+                }
             }
             self.renew_staples();
             self.take_alone();
@@ -568,7 +576,8 @@ impl Worker {
             self.log(Level::Error, &text);
         }
     }
-    fn serve(&mut self, event: &Event) {
+    /// Do what an event asks for. The answer is a client whose server has news.
+    fn serve(&mut self, event: &Event) -> Option<u64> {
         self.shared.net.begin_turn();
         if event.token & LOOKUP == LOOKUP {
             let clients = self.shared.net.hear(event);
@@ -576,7 +585,7 @@ impl Worker {
             for token in clients {
                 self.go_on(token);
             }
-            return;
+            return None;
         }
         if event.token == READS {
             for text in self.config.memory.names.said() {
@@ -585,39 +594,37 @@ impl Worker {
             for token in self.crews.done() {
                 self.go_on(token);
             }
-            return;
+            return None;
         }
         if event.token == BOX {
-            return self.empty_box();
+            self.empty_box();
+            return None;
         }
         if event.token & PORT == PORT {
-            return self.hear_port(event.token as u32);
+            self.hear_port(event.token as u32);
+            return None;
         }
         if event.token & LISTENER != 0 {
             if self.is_accepting {
                 self.accept((event.token & !LISTENER) as usize);
             }
-            return;
+            return None;
         }
         if event.token & UPSTREAM != 0 {
             match self.shared.net.notice(event) {
                 Whose::Nobody => (),
                 Whose::Kept => self.groups().for_each(|group| group.sweep()),
-                Whose::Client(token) => self.go_on(token),
+                Whose::Client(token) => return Some(token),
             }
-            return;
+            return None;
         }
-        let Some(index) = self.index(event.token) else {
-            return;
-        };
+        let index = self.index(event.token)?;
         let slot = &mut self.slots[index];
-        let Some(client) = &mut slot.client else {
-            return;
-        };
+        let client = slot.client.as_mut()?;
         let next = match slot.interest {
             // Another event of this turn came first, and this one is for what was watched until
             // then. An end is news again in the next turn.
-            Interest::Nothing if slot.changed == self.waits => return,
+            Interest::Nothing if slot.changed == self.waits => return None,
             // All that can come then is the end of the connection.
             Interest::Nothing => {
                 client.close_exchange();
@@ -626,6 +633,7 @@ impl Worker {
             _ => client.go(event.readable, &mut self.shared),
         };
         self.settle(index, next);
+        None
     }
     /// There is news of the server that has a request of this connection.
     fn go_on(&mut self, token: u64) {
