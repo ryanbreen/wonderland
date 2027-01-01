@@ -3,6 +3,7 @@
 //! path for the requests of both. Here QUIC has the streams and their limits, and the bytes of
 //! a body stay with it until somebody wants them.
 use crate::{code, control::Control, frame, frames::Frames, frames::Piece, Fault, DATA, HEADERS};
+use bu_http::h2::parting::Parting;
 pub use bu_http::h2::server::{Event, Failure, Limits};
 use bu_http::priority::Priority;
 use bu_quic::{Connection, Read as Part};
@@ -56,6 +57,10 @@ pub struct Server {
     /// The first stream that the client did not use yet, and the first one that gets no answer.
     next: u64,
     end: Option<u64>,
+    /// How many requests may still come that the client sent before it knew that the connection
+    /// ends, once this side said so.
+    late: Option<usize>,
+    parting: Parting,
     idle: u32,
     is_over: bool,
     part: Vec<u8>,
@@ -77,6 +82,8 @@ impl Server {
             unsent: 0,
             next: 0,
             end: None,
+            late: None,
+            parting: Parting::default(),
             idle: 0,
             is_over: false,
             part: Vec::new(),
@@ -109,21 +116,33 @@ impl Server {
     pub fn grant(&mut self, id: u32, room: u32) {
         if let Some(stream) = self.streams.get_mut(&id) {
             stream.credit = stream.credit.max(room.into());
+            self.connection.widen(id.into(), room.into());
             if stream.credit > 0 && std::mem::take(&mut stream.is_held) {
                 self.hungry.insert(id);
             }
         }
     }
-    /// Whether no further request gets an answer.
+    /// Whether the client takes its next requests elsewhere.
     pub fn is_ending(&self) -> bool {
-        self.end.is_some()
+        self.late.is_some() || self.end.is_some()
+    }
+    /// Say that the connection ends, if it is time for that.
+    pub fn tend(&mut self, now: Instant) {
+        if self.wake().is_some_and(|time| time <= now) {
+            self.warn();
+        }
+    }
+    /// When that is, as far as it is known.
+    pub fn wake(&self) -> Option<Instant> {
+        self.parting.wake().filter(|_| !self.is_ending())
     }
 
     /// Whether the client has all answers, and knows whether another request could follow.
     pub fn is_settled(&self) -> bool {
         let own = self.control.as_ref();
         let knows = own.is_none_or(|control| self.connection.flushed(control.own));
-        knows && self.unread.is_empty() && self.connection.is_settled()
+        let is_last = self.late.is_none() || self.end.is_some();
+        knows && is_last && self.unread.is_empty() && self.connection.is_settled()
     }
 
     /// Take what the connection has. After a failure the client knows why, and nothing else
@@ -133,6 +152,11 @@ impl Server {
             return Ok(());
         }
         let result = self.look(events);
+        // Once the client knows that the connection ends, it opens no more streams.
+        let own = self.control.as_ref().filter(|_| self.late.is_some());
+        if own.is_some_and(|control| self.connection.flushed(control.own)) {
+            self.leave(code::NO_ERROR);
+        }
         // The client need not send the rest of a body that nobody wants (section 4.1). A client
         // that hears this before it has the answer can take it for a failure, and a browser can wait
         // for ever to send the rest, and show no answer. So the rest may come for a while.
@@ -223,12 +247,15 @@ impl Server {
                 .filter(|own| !own.frames.headed)
                 .count(),
         };
-        if begun >= self.left {
-            self.leave(code::NO_ERROR);
-        }
         self.next = self.next.max(id + 4);
-        if self.next >= LAST || begun + 1 >= self.left {
+        self.parting.come(self.streams.len() + 1);
+        if let Some(late) = &mut self.late {
+            *late = late.saturating_sub(1);
+        }
+        if self.next >= LAST || self.late == Some(0) {
             self.leave(code::NO_ERROR);
+        } else if begun + 1 >= self.left && self.parting.is_last(Instant::now()) {
+            self.warn();
         }
         let is_full = self.streams.len() + self.unsent >= self.limits.streams as usize;
         if self.end.is_some_and(|end| id >= end) || is_full {
@@ -372,8 +399,8 @@ impl Server {
                 has_ended: true,
             });
         }
-        if self.left == 0 {
-            self.leave(code::NO_ERROR);
+        if self.left == 0 && self.parting.is_last(Instant::now()) {
+            self.warn();
         }
         Ok(())
     }
@@ -412,6 +439,19 @@ impl Server {
         Ok(())
     }
 
+    /// Say that the connection ends, but not yet which request is the last one, as others can be
+    /// on their way (section 5.2). HTTP/0.9 has no words for either.
+    fn warn(&mut self) {
+        /// The largest number of a stream for a request.
+        const ANY: u64 = (1 << 62) - 4;
+        let Some(control) = &mut self.control else {
+            return self.leave(code::NO_ERROR);
+        };
+        if self.late.is_none() && self.end.is_none() {
+            self.late = Some(self.limits.streams as usize);
+            control.leave(&mut self.connection, ANY);
+        }
+    }
     /// Say that no request behind those that are here gets an answer. With another code than
     /// NO_ERROR, the connection ends at once.
     pub fn leave(&mut self, code: u64) {
@@ -432,6 +472,7 @@ impl Server {
     /// End a stream before its answer does.
     pub fn reset(&mut self, id: u32, code: u64) {
         let stream = self.streams.remove(&id);
+        self.parting.go(self.streams.len(), Instant::now());
         self.ahead.remove(&id);
         if let Some(control) = &mut self.control {
             if stream.is_some_and(|stream| stream.frames.waits()) {
@@ -447,6 +488,7 @@ impl Server {
         if self.streams.remove(&id).is_some_and(|own| !own.has_ended) {
             self.unread.push((id.into(), None));
         }
+        self.parting.go(self.streams.len(), Instant::now());
     }
     /// Send the fields of an answer, or those behind its body. The result is how many bytes
     /// they take.
