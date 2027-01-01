@@ -2,6 +2,7 @@
 use crate::{grow, Error, Pixel, Result, ENDS};
 
 const BROKEN: Error = Error("the picture is damaged");
+const MANY: Error = Error("the codes of the picture take too much memory");
 const NOTHING: Pixel = [0; 4];
 /// How many symbols each of the five codes of a group has, without the color cache.
 const SYMBOLS: [usize; 5] = [256 + 24, 256, 256, 256, 40];
@@ -209,12 +210,15 @@ impl Bits<'_> {
 }
 
 const QUICK: u32 = 8;
+/// A file can have very many codes, and each of them can name long ones in a few bytes. All that
+/// belong to one picture may take two bytes for a pixel, and as many more as this.
+const CODES: usize = 4 << 20;
+type Entry = (u16, u8);
 /// A prefix code. The bits of a code come from its first one on.
 struct Code {
     /// Symbol and length for the next bits, or where the rest of longer codes is looked up.
-    table: Vec<(u16, u8)>,
-    /// How many bits find the first entry: eight, or as many as the longest code has. A file can
-    /// have very many codes, and small ones take little room.
+    table: Vec<Entry>,
+    /// How many bits find the first entry: eight, or as many as the longest code has.
     quick: u32,
 }
 impl Code {
@@ -246,32 +250,44 @@ impl Code {
             .find(|length| counts[*length] > 0)
             .unwrap_or(1) as u32;
         let quick = longest.min(QUICK);
-        let mut table = vec![(0, 0); 1 << quick];
+        let codes = lengths
+            .iter()
+            .enumerate()
+            .filter(|(_, length)| **length > 0);
+        let codes = codes.map(|(symbol, length)| {
+            let code = next[usize::from(*length)];
+            next[usize::from(*length)] += 1;
+            let code = (code.reverse_bits() >> (32 - u32::from(*length))) as usize;
+            (code, symbol as u16, *length)
+        });
+        let codes: Vec<(usize, u16, u8)> = codes.collect();
         // Each start of longer codes has a table of its own, which is as large as the longest one
-        // needs it.
-        let more = longest.saturating_sub(QUICK);
-        for (symbol, length) in lengths.iter().enumerate() {
-            let length = u32::from(*length);
-            if length == 0 {
-                continue;
-            }
-            let code = next[length as usize];
-            next[length as usize] += 1;
-            let code = (code.reverse_bits() >> (32 - length)) as usize;
-            let entry = (symbol as u16, length as u8);
+        // of these needs it.
+        let mut longer = [0u8; 1 << QUICK];
+        for (code, _, length) in &codes {
+            let own = &mut longer[code & ((1 << QUICK) - 1)];
+            *own = length.saturating_sub(QUICK as u8).max(*own);
+        }
+        let longer_ones = longer.iter().filter(|more| **more > 0);
+        let size = longer_ones.map(|more| 1usize << more).sum::<usize>();
+        let mut table = Vec::with_capacity((1 << quick) + size);
+        table.resize(1 << quick, (0, 0));
+        for (code, symbol, length) in codes {
+            let entry = (symbol, length);
+            let length = u32::from(length);
             if length <= QUICK {
                 let places = (code..1 << quick).step_by(1 << length);
                 places.for_each(|at| table[at] = entry);
                 continue;
             }
             let first = code & ((1 << QUICK) - 1);
+            let more = longer[first];
             if table[first].1 == 0 {
-                table[first] = ((table.len() >> QUICK) as u16, (QUICK + more) as u8 | 0x80);
-                // The tables begin at whole multiples, which a number of 16 bits can say.
-                let end = table.len() + (1usize << more).next_multiple_of(1 << QUICK);
-                table.resize(end, (0, 0));
+                // All of them together have fewer entries than a number of 16 bits can say.
+                table[first] = (table.len() as u16, QUICK as u8 + more | 0x80);
+                table.resize(table.len() + (1 << more), (0, 0));
             }
-            let start = usize::from(table[first].0) << QUICK;
+            let start = usize::from(table[first].0);
             let places = (code >> QUICK..1 << more).step_by(1 << (length - QUICK));
             places.for_each(|at| table[start + at] = entry);
         }
@@ -284,7 +300,7 @@ impl Code {
         if length & 0x80 != 0 {
             let more = u32::from(length & 0x7f) - QUICK;
             let rest = (bits.hold >> QUICK & ((1 << more) - 1)) as usize;
-            (symbol, length) = self.table[(usize::from(symbol) << QUICK) + rest];
+            (symbol, length) = self.table[usize::from(symbol) + rest];
         }
         bits.pull(u32::from(length));
         symbol.into()
@@ -381,17 +397,25 @@ fn image(bits: &mut Bits, width: usize, height: usize, is_main: bool) -> Result<
     // Those that no place has are read and forgotten.
     let mut is_used = vec![places.is_empty(); count];
     places.iter().for_each(|place| is_used[*place] = true);
+    let total = width * height;
+    let mut left = (CODES + 2 * total)
+        .checked_sub(count * size_of::<Option<Group>>())
+        .ok_or(MANY)?;
     let mut groups: Vec<Option<Group>> = Vec::with_capacity(count);
     for is_used in is_used {
         let mut codes = Vec::with_capacity(5);
         for (at, count) in SYMBOLS.iter().enumerate() {
             let more = if at == 0 { cache.len() } else { 0 };
-            codes.push(read_code(bits, count + more)?);
+            let code = read_code(bits, count + more)?;
+            if is_used {
+                let size = code.table.len() * size_of::<Entry>();
+                left = left.checked_sub(size).ok_or(MANY)?;
+            }
+            codes.push(code);
         }
         let group = <[Code; 5]>::try_from(codes).map_err(|_| BROKEN)?;
         groups.push(is_used.then_some(Group(group)));
     }
-    let total = width * height;
     // A picture of one color takes no bits at all, so that the size of the data says nothing.
     let mut out: Vec<Pixel> = Vec::new();
     let mut cached = 0;
@@ -667,4 +691,43 @@ fn half(mean: Pixel, corner: Pixel) -> Pixel {
         let more = mean.wrapping_sub(corner[at].into()) / 2;
         mean.wrapping_add(more).clamp(0, 255) as u8
     })
+}
+
+#[test]
+fn each_code_finds_its_symbol() {
+    let mut random = bu_damage::Random(3);
+    for _ in 0..300 {
+        // A tree whose leaves split at random, the first one most often.
+        let mut lengths = vec![1u8, 1];
+        let count = 2 + random.below(600);
+        while lengths.len() < count {
+            let at = random.below(lengths.len()) * random.below(3).min(1);
+            if lengths[at] < 15 {
+                lengths[at] += 1;
+                lengths.push(lengths[at]);
+            }
+        }
+        let code = Code::new(&lengths).unwrap();
+        assert_eq!(code.table.len(), code.table.capacity());
+        // The codes of one length follow each other, and the shorter ones come first.
+        let mut next = 0u32;
+        for length in 1..16 {
+            next <<= 1;
+            let own = lengths.iter().enumerate();
+            for (symbol, _) in own.filter(|(_, own)| **own == length) {
+                let length = u32::from(length);
+                let junk = random.next() << length;
+                let mut bits = Bits {
+                    bytes: &[],
+                    at: 0,
+                    hold: u64::from(next.reverse_bits() >> (32 - length)) | junk,
+                    count: 64,
+                    missing: 0,
+                };
+                assert_eq!(code.next(&mut bits), symbol);
+                assert_eq!(bits.count, 64 - length);
+                next += 1;
+            }
+        }
+    }
 }

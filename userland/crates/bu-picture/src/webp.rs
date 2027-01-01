@@ -2,7 +2,7 @@
 //! picture, the first one is read.
 mod lossless;
 mod lossy;
-mod pack;
+pub mod pack;
 pub mod press;
 mod smooth;
 mod tables;
@@ -44,7 +44,7 @@ pub fn size(bytes: &[u8]) -> Option<(usize, usize)> {
     }
 }
 
-/// How much memory it takes to read a picture.
+/// How much memory it takes to read a picture. `read` takes none that has another size.
 pub fn need(bytes: &[u8]) -> u64 {
     let count = size(bytes).map_or(0, |(width, height)| width as u64 * height as u64);
     // The planes of a lossy picture without transparency, or the pixels of a lossless one before
@@ -77,10 +77,7 @@ impl Placed<'_> {
 impl Rows for Placed<'_> {
     fn start(&mut self, shape: Shape, most: usize) -> Result<usize> {
         let (width, height) = self.whole;
-        let [_, top, wide, high] = self.place;
-        if (shape.width, shape.height) != (wide, high) {
-            return Err(BROKEN);
-        }
+        let top = self.place[1];
         if self.covers() {
             return self.rows.start(shape, most);
         }
@@ -107,8 +104,11 @@ const BROKEN: Error = Error("the picture is damaged");
 pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
     let whole = size(bytes).ok_or(ENDS)?;
     let mut all = chunks(bytes);
-    let Some((_, body, is_whole)) = all.find(|(name, ..)| *name == b"ANMF") else {
-        return still(chunks(bytes), most, rows);
+    // Only behind this head can there be several pictures: section 2.7.
+    let can_move = all.next().is_some_and(|(name, ..)| name == b"VP8X");
+    let first = all.find(|(name, ..)| can_move && *name == b"ANMF");
+    let Some((_, body, is_whole)) = first else {
+        return still(chunks(bytes), whole, most, rows);
     };
     if !is_whole || body.len() < 16 {
         return Err(ENDS);
@@ -127,14 +127,15 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
         line: Vec::new(),
     };
     let own = Chunks { bytes: &body[16..] };
-    still(own, most, &mut placed)?;
+    still(own, (wide, high), most, &mut placed)?;
     if !placed.covers() {
         placed.clear(whole.1 - top - high);
     }
     Ok(())
 }
 
-fn still(chunks: Chunks<'_>, most: u64, rows: &mut dyn Rows) -> Result<()> {
+/// Read a picture of this size. One of another size is not what the file said before it.
+fn still(chunks: Chunks<'_>, size: (usize, usize), most: u64, rows: &mut dyn Rows) -> Result<()> {
     let mut alpha = None;
     for (name, body, is_whole) in chunks {
         if !is_whole {
@@ -143,6 +144,9 @@ fn still(chunks: Chunks<'_>, most: u64, rows: &mut dyn Rows) -> Result<()> {
         match name {
             b"VP8L" => {
                 let (width, height) = lossless::size(body).ok_or(ENDS)?;
+                if (width, height) != size {
+                    return Err(BROKEN);
+                }
                 let shape = Shape {
                     width,
                     height,
@@ -155,6 +159,9 @@ fn still(chunks: Chunks<'_>, most: u64, rows: &mut dyn Rows) -> Result<()> {
             }
             b"VP8 " => {
                 let (width, height) = lossy::size(body).ok_or(ENDS)?;
+                if (width, height) != size {
+                    return Err(BROKEN);
+                }
                 let colors = match alpha {
                     Some(_) => Colors::Alpha,
                     None => Colors::Full,

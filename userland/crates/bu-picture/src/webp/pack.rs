@@ -234,3 +234,41 @@ pub fn pack(values: &[u8], width: usize) -> Vec<u8> {
     bits.put(0, 7);
     bits.bytes
 }
+
+/// A picture of 256 by 256 points can have 4096 groups of codes, and each of them long ones.
+#[test]
+fn many_codes_have_a_limit() {
+    for (count, is_right) in [(64, true), (4096, false)] {
+        let mut bits = Bits::default();
+        // No changes of the colors, no cache, and groups for squares of four points.
+        bits.put(0b100, 3);
+        bits.put(0, 3);
+        // The group of each square, half in the green and half in the red of an image.
+        bits.put(0, 1);
+        let codes = [bits.code(&[1; 256]), bits.code(&[1; 256])];
+        for _ in 0..3 {
+            bits.code(&[]);
+        }
+        for place in 0..4096 {
+            let place = place % count;
+            for (codes, value) in codes.iter().zip([place & 255, place >> 8]) {
+                let (code, length) = codes[value];
+                bits.put(code, length);
+            }
+        }
+        let mut counts = [1; 256];
+        counts[0] = 1 << 20;
+        for _ in 0..count {
+            for _ in 0..4 {
+                assert_eq!(bits.code(&counts)[0], (0, 1));
+            }
+            bits.code(&[]);
+        }
+        bits.bytes.resize(bits.bytes.len() + (4 << 16) / 8 + 1, 0);
+        bu_sys::measure::reset();
+        let own = super::lossless::read(&bits.bytes, 256, 256);
+        let most = bu_sys::measure::most();
+        assert!(most < 5 << 20, "{count}: {most}");
+        assert_eq!(own.is_ok_and(|own| own == [[0; 4]; 1 << 16]), is_right);
+    }
+}

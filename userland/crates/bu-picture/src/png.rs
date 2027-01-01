@@ -349,7 +349,7 @@ impl Write for Painter<'_> {
 pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
     let mut at = 8;
     let mut head: Option<Head> = None;
-    let mut data = Vec::new();
+    let mut data: Vec<u8> = Vec::new();
     while let Some(start) = bytes.get(at..at + 8) {
         let length = start[..4]
             .iter()
@@ -392,7 +392,12 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
                     head.hole = Some(hole);
                 }
             }
-            (b"IDAT", _) => data.push(body),
+            (b"IDAT", _) => {
+                if data.is_empty() {
+                    data.reserve_exact(bytes.len());
+                }
+                data.extend_from_slice(body);
+            }
             (b"IEND", _) => break,
             // Nobody can show a picture without a chunk that is needed and that nobody knows.
             _ if name[0] & 0x20 == 0 => return Err(BROKEN),
@@ -409,8 +414,7 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
     // One byte of packed data gives 1032 at most: section 3.2.5 of RFC 1951.
     let (size, count) = head.bytes();
     let size = size.saturating_add(count);
-    let held: usize = data.iter().map(|own: &&[u8]| own.len()).sum();
-    if size / 1032 > held as u64 {
+    if size / 1032 > data.len() as u64 {
         return Err(ENDS);
     }
     rows.start(shape, 1)?;
@@ -432,10 +436,6 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
         error: None,
     };
     painter.begin();
-    let data = match &data[..] {
-        [one] => std::borrow::Cow::Borrowed(*one),
-        many => many.concat().into(),
-    };
     // Each step of the work gives a byte, and blocks that give none are what the limit is for.
     let steps = size
         .saturating_add(8 * head.height as u64)
@@ -463,8 +463,9 @@ pub fn need(bytes: &[u8]) -> u64 {
             true => head.bytes().0,
             false => 2 * head.row(head.width) as u64,
         };
-        // Two rows of pixels at most.
+        // Two rows of pixels at most, and the packed data.
         rows.saturating_add(8 * head.width as u64)
+            .saturating_add(bytes.len() as u64)
     })
 }
 

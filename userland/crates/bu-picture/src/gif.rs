@@ -37,7 +37,8 @@ struct Frame {
 /// How much memory it takes to read a picture.
 pub fn need(bytes: &[u8]) -> u64 {
     let wide = size(bytes).map_or(0, |(width, _)| width);
-    let frame = frame(bytes).map_or(0, |own| own.place[2] * own.place[3]);
+    // The indexes, and where each of their rows is. They can be more than the picture shows.
+    let frame = frame(bytes).map_or(0, |own| (own.place[2] + 8) * own.place[3]);
     (frame + 4 * wide + bytes.len()) as u64
 }
 fn frame(bytes: &[u8]) -> Result<Frame> {

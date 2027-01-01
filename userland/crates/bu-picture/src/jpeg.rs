@@ -214,7 +214,9 @@ pub fn need(bytes: &[u8]) -> u64 {
             let frame = Frame::read(body, marker == 0xc2);
             return frame.map_or(0, |frame| {
                 let blocks = |part: &Part| part.room.0 as u64 * part.room.1 as u64;
-                let each = if frame.is_progressive { 64 + 128 } else { 64 };
+                // The samples, the coefficients, and where the parts between restarts end.
+                let waves = if frame.is_progressive { 128 } else { 0 };
+                let each = 64 + waves + 16;
                 let all = frame.parts.iter().map(blocks).sum::<u64>() * each;
                 all + 8 * frame.width as u64 + bytes.len() as u64
             });
@@ -224,14 +226,15 @@ pub fn need(bytes: &[u8]) -> u64 {
 }
 
 /// How the picture has to be turned to stand upright, from 1 to 8, as the first directory of Exif
-/// says (CIPA DC-008, sections 4.5.2, 4.6.2, and 4.6.4). 1 is a picture that stands upright.
+/// says (CIPA DC-008, sections 4.5.2, 4.6.2, and 4.6.4). 1 is a picture that stands upright. A
+/// file has one segment of Exif, so that no other one counts.
 pub fn orientation(bytes: &[u8]) -> u8 {
     let mut segments = Segments::new(bytes);
     while let Some((marker, body)) = segments.next() {
         match marker {
             0xe1 => {
-                if let Some(own) = body.strip_prefix(b"Exif\0\0").and_then(exif) {
-                    return own;
+                if let Some(own) = body.strip_prefix(b"Exif\0\0") {
+                    return exif(own).unwrap_or(1);
                 }
             }
             0xda => break,
@@ -254,7 +257,8 @@ fn exif(body: &[u8]) -> Option<u8> {
         true => two(4)? | two(6)? << 16,
         false => two(4)? << 16 | two(6)?,
     };
-    let count = two(start)?;
+    // No more entries than there are bytes for.
+    let count = two(start)?.min((body.len() - start - 2) / 12);
     let entry = (0..count)
         .map(|at| start + 2 + 12 * at)
         .find(|at| two(*at) == Some(0x112))?;
@@ -337,7 +341,11 @@ pub fn read(bytes: &[u8], most: u64, rows: &mut dyn Rows) -> Result<()> {
                 return Err(Error("the picture is coded in a way that is not read"));
             }
             0xda => {
-                let (data, ends, after) = scan::split(&bytes[segments.at..]);
+                // No part between two restarts is without a block.
+                let blocks = |part: &Part| part.room.0 * part.room.1;
+                let most = reader.frame.as_ref();
+                let most = most.map_or(0, |frame| frame.parts.iter().map(blocks).sum());
+                let (data, ends, after) = scan::split(&bytes[segments.at..], most);
                 segments.at += after;
                 match reader.scan(body, &data, &ends) {
                     Ok(()) => has_scan = true,

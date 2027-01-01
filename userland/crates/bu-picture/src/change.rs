@@ -102,7 +102,10 @@ impl Plan {
     }
 }
 
-/// About how many bytes of memory a change takes at the most, with the picture that comes of it.
+/// What the tables of the readers and the writers take at the most, whatever the picture is.
+const TABLES: u64 = 6 << 20;
+/// How many bytes of memory a change takes at the most beside the file, with the picture that
+/// comes of it.
 pub fn need(bytes: &[u8], how: &Change) -> u64 {
     let Ok(Some(plan)) = Plan::new(bytes, how) else {
         return 0;
@@ -128,7 +131,7 @@ pub fn need(bytes: &[u8], how: &Change) -> u64 {
         // The pixels, their places, and the search for the colors, all of it before the writing.
         working = working.max(count.saturating_mul(4 + 1) + Table::need(count));
     }
-    reading.max(working).saturating_add(lines)
+    reading.max(working).saturating_add(lines + TABLES)
 }
 
 /// Change a picture. Nothing means that it is fine as it is.

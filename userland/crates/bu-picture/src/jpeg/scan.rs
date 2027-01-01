@@ -2,8 +2,9 @@
 use super::{Block, ZIGZAG};
 
 /// Take the data of a scan up to the next marker that is no restart: the bytes without those that
-/// are stuffed behind 0xff, where each part between two restarts ends, and how long it all was.
-pub fn split(bytes: &[u8]) -> (Vec<u8>, Vec<usize>, usize) {
+/// are stuffed behind 0xff, where each part between two restarts ends, up to MOST of them, and how
+/// long it all was.
+pub fn split(bytes: &[u8], most: usize) -> (Vec<u8>, Vec<usize>, usize) {
     let mut data = Vec::with_capacity(bytes.len());
     let mut ends = Vec::new();
     let mut at = 0;
@@ -22,7 +23,9 @@ pub fn split(bytes: &[u8]) -> (Vec<u8>, Vec<usize>, usize) {
                 at += 2;
             }
             Some(0xd0..=0xd7) => {
-                ends.push(data.len());
+                if ends.len() < most {
+                    ends.push(data.len());
+                }
                 at += 2;
             }
             // Any number of these can stand ahead of a marker.

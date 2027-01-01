@@ -274,8 +274,94 @@ fn damaged_webp() {
         &[
             webp::write(&own, 80).unwrap(),
             webp::write(&picture(61, 45, Colors::Full), 30).unwrap(),
+            lossless(61, 45, &greens(&own)),
         ],
     );
+}
+
+/// A WebP of these chunks.
+fn chunks(all: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut out = b"RIFF\0\0\0\0WEBP".to_vec();
+    for (name, body) in all {
+        out.extend(*name);
+        out.extend((body.len() as u32).to_le_bytes());
+        out.extend(*body);
+        out.resize(out.len().next_multiple_of(2), 0);
+    }
+    out
+}
+/// The body of a lossless WebP that has only greens, each as its value is packed.
+fn lossless_body(width: usize, height: usize, packed: &[u8]) -> Vec<u8> {
+    let size = (width - 1 | (height - 1) << 14) as u32;
+    [&[0x2f], &size.to_le_bytes()[..], packed].concat()
+}
+fn lossless(width: usize, height: usize, greens: &[u8]) -> Vec<u8> {
+    let packed = webp::pack::pack(greens, width);
+    chunks(&[(b"VP8L", &lossless_body(width, height, &packed))])
+}
+fn greens(own: &Picture) -> Vec<u8> {
+    own.pixels.iter().map(|pixel| pixel[1]).collect()
+}
+/// What counts is the size that the file says first, and a picture of another one is damaged.
+#[test]
+fn a_webp_has_the_size_of_its_canvas() {
+    let canvas = |width: usize, height: usize| {
+        let three = |value: usize| value.to_le_bytes()[..3].to_vec();
+        [vec![0x10, 0, 0, 0], three(width - 1), three(height - 1)].concat()
+    };
+    // One color takes no bits, whatever the size is.
+    let large = lossless_body(8191, 8191, &webp::pack::pack(&[0], 1));
+    let small = lossless_body(200, 200, &webp::pack::pack(&[0], 1));
+    let lossy = webp::write(&picture(64, 64, Colors::Full), 80).unwrap();
+    let lossy = &lossy[20..];
+    for (name, body, size, is_right) in [
+        (b"VP8L", &large[..], 200, false),
+        (b"VP8L", &small, 200, true),
+        (b"VP8 ", lossy, 32, false),
+        (b"VP8 ", lossy, 64, true),
+    ] {
+        let bytes = chunks(&[(b"VP8X", &canvas(size, size)), (name, body)]);
+        let how = Change {
+            most: 1 << 26,
+            ..how(Fit::Any, 90)
+        };
+        bu_sys::measure::reset();
+        let made = change(&bytes, &how);
+        let most = bu_sys::measure::most();
+        assert_eq!(made.is_ok(), is_right, "{size}");
+        assert!(most < 4 << 20, "{size}: {most}");
+    }
+    // Without that head there is one picture, whatever comes behind it.
+    let frame = [&[0; 16][..], &chunks(&[(b"VP8L", &small)])[12..]].concat();
+    let own = picture(200, 200, Colors::Full);
+    let first = webp::write(&own, 80).unwrap();
+    let both = chunks(&[(b"VP8 ", &first[20..]), (b"ANMF", &frame)]);
+    assert!(back(&both).pixels == back(&first).pixels);
+}
+/// What a file holds beside the picture counts too.
+#[test]
+fn files_with_much_beside_the_picture() {
+    let own = picture(16, 16, Colors::Full);
+    // Places to start again, far more of them than there are blocks.
+    let mut jpeg = jpeg::write(&own, 80, false).unwrap();
+    let end = jpeg.split_off(jpeg.len() - 2);
+    jpeg.extend([0xff, 0xd0].repeat(2 << 20));
+    jpeg.extend(end);
+    // Data behind that of the picture.
+    let mut png = png::write(&own, None, false).unwrap();
+    let end = png.split_off(png.len() - 12);
+    png.extend((8u32 << 20).to_be_bytes());
+    png.extend(b"IDAT");
+    png.resize(png.len() + (8 << 20) + 4, 0);
+    png.extend(end);
+    for bytes in [jpeg, sealed(&png)] {
+        let how = how(Fit::Any, 90);
+        let need = need(&bytes, &how);
+        bu_sys::measure::reset();
+        assert!(change(&bytes, &how).unwrap().is_some());
+        let took = bu_sys::measure::most() as u64;
+        assert!(took <= need, "{took} of {need}");
+    }
 }
 
 /// The same soft edge near the top and near the bottom is further away than a distance can say.
@@ -524,6 +610,13 @@ fn pictures_stand_upright() {
     // A mark that makes no sense says nothing.
     let bytes = jpeg::write(&own, 80, false).unwrap();
     assert_eq!(jpeg::orientation(&held(&bytes, 9, true)), 1);
+    // Only the first one counts, and only an entry that is there as a whole.
+    let twice = held(&held(&bytes, 6, true), 9, true);
+    assert_eq!(jpeg::orientation(&twice), 1);
+    let entry =
+        b"\xff\xd8\xff\xe1\0\x22Exif\0\0II*\0\x08\0\0\0\xff\xff\x12\x01\x03\0\x01\0\0\0\x06\0\0\0";
+    assert_eq!(jpeg::orientation(entry), 6);
+    assert_eq!(jpeg::orientation(&entry[..entry.len() - 1]), 1);
 }
 
 /// The head of a file alone gets no memory for the pixels that it names.
@@ -672,10 +765,15 @@ fn each_reader_knows_what_each_writer_says() {
         );
         match kind {
             Kind::Jpeg => bytes = held(&bytes, 1 + random.below(8) as u8, is_interlaced),
-            Kind::Webp if random.below(2) == 1 => {
-                let place = (2 * random.below(40), 2 * random.below(40));
-                let more = (own.width + place.0, own.height + place.1);
-                bytes = moving(&bytes, more, place);
+            Kind::Webp => {
+                if random.below(3) == 0 {
+                    bytes = lossless(own.width, own.height, &greens(&own));
+                }
+                if random.below(2) == 1 {
+                    let place = (2 * random.below(40), 2 * random.below(40));
+                    let more = (own.width + place.0, own.height + place.1);
+                    bytes = moving(&bytes, more, place);
+                }
             }
             _ => (),
         }
@@ -701,9 +799,8 @@ fn each_reader_knows_what_each_writer_says() {
         bu_sys::measure::reset();
         let made = change(&bytes, &how).unwrap();
         let took = bu_sys::measure::most() as u64;
-        // The tables of the packers do not go with the picture.
         assert!(
-            took <= need + (6 << 20),
+            took <= need,
             "{told}: {kind:?} {}x{} {how:?}: {took} of {need}",
             own.width,
             own.height
