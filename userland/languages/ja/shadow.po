@@ -1,0 +1,395 @@
+# Japanese messages of Wonderland: useradd.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: ja\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "missing account cleanup status"
+msgstr "アカウントの後始末の状態がありません"
+
+msgid "account cleanup failed"
+msgstr "アカウントの後始末に失敗しました"
+
+msgid "%s: options %s and %s conflict"
+msgstr "%s: オプション %s と %s は同時に使えません"
+
+msgid "options -D and a login conflict"
+msgstr "オプション -D とユーザー名は同時に使えません"
+
+msgid "%s: invalid field '%s'"
+msgstr "%s: フィールド「%s」が正しくありません"
+
+msgid "unsafe %s"
+msgstr "%s は安全ではありません"
+
+msgid "%s: -K requires KEY=VALUE"
+msgstr "%s: -K には 名前=値 が必要です"
+
+msgid "-K %s is not supported"
+msgstr "-K %s には対応していません"
+
+msgid "configuration error - unknown item '%s' (notify administrator)"
+msgstr "設定エラー - 不明な項目「%s」(管理者に知らせてください)"
+
+msgid "invalid %s '%s'"
+msgstr "%s が正しくありません: 「%s」"
+
+msgid "configuration error - cannot parse %s value: '%s'"
+msgstr "設定エラー - %s の値を解釈できません: 「%s」"
+
+msgid "ID reserved or already in use"
+msgstr "ID は予約されているか、すでに使われています"
+
+msgid "%s: Can't get unique UID (no more available UIDs)"
+msgstr "%s: 一意の UID が見つかりません (空いている UID がありません)"
+
+msgid "%s: Can't get unique GID (no more available GIDs)"
+msgstr "%s: 一意の GID が見つかりません (空いている GID がありません)"
+
+msgid "%s: invalid user ID '%s'"
+msgstr "%s: ユーザー ID「%s」が正しくありません"
+
+msgid "%s: invalid group ID '%s'"
+msgstr "%s: グループ ID「%s」が正しくありません"
+
+msgid "%s: invalid numeric argument '%s'"
+msgstr "%s: 数値「%s」が正しくありません"
+
+msgid "%s: invalid comment '%s'"
+msgstr "%s: コメント「%s」が正しくありません"
+
+msgid "%s: invalid date '%s'"
+msgstr "%s: 日付「%s」が正しくありません"
+
+msgid "%s: Warning: missing or non-executable shell '%s'"
+msgstr "%s: 警告: シェル「%s」がないか、実行できません"
+
+msgid "WARNING: --badname is deprecated and will be removed"
+msgstr "警告: --badname は廃止予定で、なくなります"
+
+msgid "%s: invalid user name '%s': use --badname to ignore"
+msgstr "%s: ユーザー名「%s」が正しくありません: --badname を使えば許されます"
+
+msgid "%s: invalid user name '%s'"
+msgstr "%s: ユーザー名「%s」が正しくありません"
+
+msgid "%s: Can't get unique subordinate UID range"
+msgstr "%s: 一意の従属 UID の範囲が見つかりません"
+
+msgid "%s: Can't get unique subordinate GID range"
+msgstr "%s: 一意の従属 GID の範囲が見つかりません"
+
+msgid "%s: %s flag is only allowed with the %s flag"
+msgstr "%s: %s は %s とだけ使えます"
+
+msgid "cannot create directory %s: %s"
+msgstr "ディレクトリ %s を作れません: %s"
+
+msgid "warning: the home directory %s already exists."
+msgstr "警告: ホームディレクトリ %s はすでにあります。"
+
+msgid "Not copying any file from skel directory into it."
+msgstr "ひな形ディレクトリからファイルをコピーしません。"
+
+msgid "the failed logins of the ID were not cleared: %s"
+msgstr "ID のログイン失敗回数を戻せませんでした: %s"
+
+msgid "%s: warning: %s"
+msgstr "%s: 警告: %s"
+
+msgid "%s: shadow passwords required for -e"
+msgstr "%s: -e にはシャドウパスワードが必要です"
+
+msgid "%s: shadow passwords required for -f"
+msgstr "%s: -f にはシャドウパスワードが必要です"
+
+msgid "%s: UID %lu is not unique"
+msgstr "%s: UID %lu は一意ではありません"
+
+msgid "%s: can't create user"
+msgstr "%s: ユーザーを作れません"
+
+msgid "%s warning: %s's uid %d is greater than SYS_UID_MAX %d"
+msgstr "%1$s 警告: %2$s の UID %3$d は SYS_UID_MAX %4$d より大きいです"
+
+msgid "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range."
+msgstr "%1$s 警告: %2$s の UID %3$d は UID_MIN %4$d から UID_MAX %5$d の範囲の外です。"
+
+msgid "%s: group %s exists - if you want to add this user to that group, use -g."
+msgstr "%s: グループ %s があります - ユーザーをそのグループに入れるには -g を使ってください。"
+
+msgid "%s: can't create group"
+msgstr "%s: グループを作れません"
+
+msgid "%s: can't create subordinate user IDs"
+msgstr "%s: 従属ユーザー ID を作れません"
+
+msgid "%s: can't create subordinate group IDs"
+msgstr "%s: 従属グループ ID を作れません"
+
+msgid "%s: Permission denied."
+msgstr "%s: アクセスが拒否されました。"
+
+msgid "%s: cannot lock %s; try again later."
+msgstr "%s: %s をロックできません。後でもう一度試してください。"
+
+msgid "invalid number"
+msgstr "数値が正しくありません"
+
+msgid "invalid name"
+msgstr "名前が正しくありません"
+
+msgid "%s: invalid group name '%s'"
+msgstr "%s: グループ名「%s」が正しくありません"
+
+msgid "%s: invalid base directory '%s'"
+msgstr "%s: 基準ディレクトリ「%s」が正しくありません"
+
+msgid "%s: invalid home directory '%s'"
+msgstr "%s: ホームディレクトリ「%s」が正しくありません"
+
+msgid "%s: invalid shell '%s'"
+msgstr "%s: シェル「%s」が正しくありません"
+
+msgid "invalid skeleton directory '%s'"
+msgstr "ひな形ディレクトリ「%s」が正しくありません"
+
+msgid "choose one root"
+msgstr "ルートディレクトリは一つだけ指定してください"
+
+msgid "%s: cannot access chroot directory %s: %s"
+msgstr "%s: chroot ディレクトリ %s にアクセスできません: %s"
+
+msgid "%s: -Z cannot be used with --prefix"
+msgstr "%s: -Z は --prefix と同時に使えません"
+
+msgid "%s: -Z requires SELinux enabled kernel"
+msgstr "%s: -Z には SELinux のあるカーネルが必要です"
+
+msgid "Create an account, locked unless -p gives a password."
+msgstr "アカウントを作ります。-p でパスワードを渡さなければロックされます。"
+
+msgid "Create the home from the skeleton."
+msgstr "ひな形からホームディレクトリを作る。"
+
+msgid "Set the login shell."
+msgstr "ログインシェルを設定。"
+
+msgid "Set comma-separated supplementary groups."
+msgstr "補助グループをコンマ区切りで設定。"
+
+msgid "Select the user ID."
+msgstr "ユーザー ID を選ぶ。"
+
+msgid "Set the home path."
+msgstr "ホームディレクトリのパスを設定。"
+
+msgid "Allocate in the system ID range."
+msgstr "ID をシステム用の範囲から取る。"
+
+msgid "Set the account comment."
+msgstr "アカウントのコメントを設定。"
+
+msgid "Select a primary group."
+msgstr "主グループを選ぶ。"
+
+msgid "Set the expiry day or clear with -1."
+msgstr "期限の日を設定、-1 でなくす。"
+
+msgid "Leave the filesystem unchanged."
+msgstr "ファイルシステムを変更しない。"
+
+msgid "Edit a caller-owned offline database."
+msgstr "呼び出し側の、使われていないデータベースを編集。"
+
+msgid "Create a same-named private group."
+msgstr "同じ名前の専用グループを作る。"
+
+msgid "Resolve account paths under DIR."
+msgstr "アカウントのパスを「DIR」の下で探す。"
+
+msgid "Use the default group and create none."
+msgstr "既定のグループを使い、作らない。"
+
+msgid "Accept a user ID that is in use, with -u."
+msgstr "-u で、使われているユーザー ID も受け入れる。"
+
+msgid "Set the password field."
+msgstr "パスワードの欄を設定。"
+
+msgid "Set the days from password expiry to a locked account."
+msgstr "パスワードの期限からアカウントのロックまでの日数を設定。"
+
+msgid "Put the home in DIR."
+msgstr "ホームディレクトリを「DIR」の中に置く。"
+
+msgid "Take the files of a new home from DIR, with -m."
+msgstr "-m で、新しいホームディレクトリのファイルを「DIR」から取る。"
+
+msgid "Replace a setting of login.defs."
+msgstr "login.defs の設定を一つ置き換える。"
+
+msgid "Keep the count of failed logins of the user ID."
+msgstr "ユーザー ID のログイン失敗回数を残す。"
+
+msgid "Give a system account subordinate IDs too."
+msgstr "システムアカウントにも従属 ID を与える。"
+
+msgid "Print the defaults, or change them with -b, -e, -f, -g, and -s."
+msgstr "既定値を表示、または -b、-e、-f、-g、-s で変更。"
+
+msgid "Refused: there is no SELinux."
+msgstr "拒否されます: SELinux がありません。"
+
+msgid "Accept a name that new accounts do not get."
+msgstr "新しいアカウントには使わない名前も受け入れる。"
+
+msgid "Print the program version."
+msgstr "プログラムのバージョンを表示。"
+
+msgid "Show usage."
+msgstr "使い方を表示。"
+
+msgid "%s, so the name or the ID can be another account's too"
+msgstr "%s。その名前か ID はほかのアカウントのものでもあるかもしれません"
+
+msgid "invalid root"
+msgstr "ルートディレクトリが正しくありません"
+
+msgid "unsafe root directory"
+msgstr "ルートディレクトリが安全ではありません"
+
+msgid "%s has more than one entry of '%s', which %s can repair"
+msgstr "%s に「%s」の項目が複数あります。%s で直せます"
+
+msgid "invalid field in the %s entry of '%s'"
+msgstr "%s の項目「%s」のフィールドが正しくありません"
+
+msgid "%s: group '%s' does not exist"
+msgstr "%s: グループ「%s」はありません"
+
+msgid "%s: user '%s' does not exist"
+msgstr "%s: ユーザー「%s」はありません"
+
+msgid "%s: group '%s' already exists"
+msgstr "%s: グループ「%s」はすでにあります"
+
+msgid "%s: user '%s' already exists"
+msgstr "%s: ユーザー「%s」はすでにあります"
+
+msgid "%s takes the name out"
+msgstr "%s がその名前を取り除きます"
+
+msgid "only gshadow has that group, and grpconv takes it out"
+msgstr "そのグループは gshadow にだけあり、grpconv が取り除きます"
+
+msgid "group '%s' still names '%s', and the account would get its rights; %s"
+msgstr "グループ「%s」にまだ「%s」の名前があり、アカウントがその権限を得てしまいます。%s"
+
+msgid "missing original database"
+msgstr "元のデータベースがありません"
+
+msgid "account database changed"
+msgstr "アカウントのデータベースが変わりました"
+
+msgid "invalid home"
+msgstr "ホームディレクトリが正しくありません"
+
+msgid "unsafe mail directory"
+msgstr "メールディレクトリが安全ではありません"
+
+msgid "the saved files are not those that the account journal lists"
+msgstr "保存したファイルがアカウントの記録の一覧と違います"
+
+msgid "cannot acquire %s: %s"
+msgstr "%s を取得できません: %s"
+
+msgid "cannot replace lock %s: %s"
+msgstr "ロック %s を置き換えられません: %s"
+
+msgid "lock %s is not a file"
+msgstr "ロック %s はファイルではありません"
+
+msgid "existing lock file %s without a PID"
+msgstr "既存のロックファイル %s に PID がありません"
+
+msgid "existing lock file %s with an invalid PID '%s'"
+msgstr "既存のロックファイル %s の PID「%s」が正しくありません"
+
+msgid "lock %s already used by PID %lu"
+msgstr "ロック %s はすでに PID %lu が使っています"
+
+msgid "%s changed in the meantime"
+msgstr "%s はその間に変わりました"
+
+msgid "%s is not as it was written"
+msgstr "%s は書き込んだときと違います"
+
+msgid "the old %s is not kept as %s: %s"
+msgstr "以前の %s は %s として保存されませんでした: %s"
+
+msgid "a lock file of a lost edit is missing"
+msgstr "失われた編集のロックファイルがありません"
+
+msgid "%s changed after a lost edit"
+msgstr "%s は失われた編集の後で変わりました"
+
+msgid "%s is not as it was restored"
+msgstr "%s は元に戻したときと違います"
+
+msgid "the saved copy of %s is missing"
+msgstr "%s の保存したコピーがありません"
+
+msgid "%s is not the same as its saved copy"
+msgstr "%s は保存したコピーと違います"
+
+msgid "the account journal does not have one state file"
+msgstr "アカウントの記録に状態のファイルがちょうど一つありません"
+
+msgid "the account journal is not a directory"
+msgstr "アカウントの記録はディレクトリではありません"
+
+msgid "%s; the account journal is in %s"
+msgstr "%s。アカウントの記録は %s にあります"
+
+msgid "unsafe %s ownership, type, link count, or mode"
+msgstr "%s の所有者、種類、リンク数、またはモードが安全ではありません"
+
+msgid "root required"
+msgstr "root 権限が必要です"
+
+msgid "password lock changed during open"
+msgstr "開く間にパスワードのロックが変わりました"
+
+msgid "account database changed during open"
+msgstr "開く間にアカウントのデータベースが変わりました"
+
+msgid "failed to restore %s: %s"
+msgstr "%s を元に戻せませんでした: %s"
+
+msgid "invalid account file"
+msgstr "アカウントのファイルが正しくありません"
+
+msgid "cannot check processes: %s"
+msgstr "プロセスを調べられません: %s"
+
+msgid "skeleton nesting exceeds 64 directories"
+msgstr "ひな形が 64 段より深いです"
+
+msgid "unsafe skeleton directory"
+msgstr "ひな形ディレクトリが安全ではありません"
+
+msgid "unsafe skeleton entry"
+msgstr "ひな形に安全ではない項目があります"
+
+msgid "special files in a skeleton are refused"
+msgstr "ひな形の特殊ファイルは拒否します"
+
+msgid "no record of this in the auth log: %s"
+msgstr "認証ログにこの記録がありません: %s"
+
+msgid "unsafe home parent"
+msgstr "ホームの親ディレクトリが安全ではありません"
