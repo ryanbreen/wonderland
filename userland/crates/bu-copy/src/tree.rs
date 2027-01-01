@@ -120,7 +120,6 @@ struct Frame {
     id: Id,
     dir: Option<Rc<Held>>,
     new: Option<Rc<New>>,
-    filled: Rc<RefCell<Filled>>,
     /// Something else has its name, so nothing more goes into it.
     lost: bool,
 }
@@ -204,7 +203,7 @@ impl Engine {
         }
         self.dir = frame.dir.clone();
         self.new = frame.new.clone();
-        self.filled = Some(frame.filled.clone());
+        self.inside = Some(frame.id);
         Ok(())
     }
 
@@ -286,8 +285,8 @@ impl Engine {
                         return Err(said(io::ErrorKind::InvalidInput, text));
                     }
                     let mut existing = lookup(&out).map_err(cannot("stat", &out))?;
-                    if let Some(there) = &existing {
-                        self.check_filled(path, &out, path == src, id(there))?;
+                    if existing.is_some() {
+                        self.check_made(path, &out, false)?;
                     }
                     let mut backup = None;
                     let follow = self.options.keep_directory_symlink
@@ -314,11 +313,12 @@ impl Engine {
                         if let Some(saved) = self.backup_name(&out)? {
                             if path == src
                                 && !matches!(self.options.backup, Backup::Numbered)
-                                && self.destinations.has(self.folder(&out), &entry(&out)?, id(old))
+                                && matches!(self.found(&out)?, Some((Kind::Operand, _)))
                             {
                                 return Err(just_created(path, &out));
                             }
-                            self.check_backup(path, &out, &m, old, &saved, true)?;
+                            let mut taken =
+                                self.check_backup(path, &out, &m, old, &saved, true)?;
                             // The backup of last time does not come back, so
                             // find an unreadable source now.
                             fs::read_dir(path).map_err(cannot("access", path))?;
@@ -336,10 +336,10 @@ impl Engine {
                             }
                             let mut saved = saved;
                             loop {
-                                let backups = &self.options.backup;
-                                match backups.set_aside_in(self.directory(), &out, &saved) {
+                                match self.set_aside(&out, &saved, taken) {
                                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                                        saved = self.backup_name(&out)?.unwrap_or(saved)
+                                        saved = self.backup_name(&out)?.unwrap_or(saved);
+                                        taken = false;
                                     }
                                     moved => break moved.map_err(cannot("backup", &out))?,
                                 }
@@ -349,6 +349,7 @@ impl Engine {
                             backup = Some(saved);
                         }
                     }
+                    let before = existing.is_some();
                     let (restore, id, dir, new) = match existing {
                         Some(existing) if id(&existing) == id(&m) && !self.onto_itself(&m) => {
                             return Err(same_file(path, &out))
@@ -376,15 +377,14 @@ impl Engine {
                                 }
                             };
                             if let Some(saved) = backup {
-                                let file = id_of(&self.at(&saved).status()?);
-                                self.backups.insert(self.entry(&saved)?, file);
+                                self.note(&saved, Kind::Backup, true)?;
                             }
                             created.insert(made.id);
                             (Some(made.mode), made.id, Some(made.dir), Some(made.new))
                         }
                     };
-                    if let (Some(filled), Some(name)) = (&self.filled, out.file_name()) {
-                        filled.borrow_mut().used(name, id)
+                    if out.file_name().is_some() {
+                        self.note(&out, Kind::Copy, before)?;
                     }
                     if let Some(far) = stack.len().checked_sub(open) {
                         stack[far].dir = None;
@@ -395,7 +395,6 @@ impl Engine {
                         id,
                         dir,
                         new,
-                        filled: Rc::default(),
                         lost: false,
                     });
                     if let Some(report) = self.options.report.filter(|_| restore.is_some()) {
@@ -408,6 +407,9 @@ impl Engine {
                 }
                 Event::Leave => {
                     let left = stack.pop().expect("unpaired walk event");
+                    if !self.options.meets {
+                        self.names.borrow_mut().leave(left.id);
+                    }
                     if left.lost {
                         return Ok(());
                     }
@@ -428,6 +430,7 @@ impl Engine {
                         let m = traversal.seen();
                         let made = self.create_directory(path, &out, &m);
                         let made = made.map_err(|e| self.cannot_create(path, &out, &m, e))?;
+                        self.note(&out, Kind::Copy, false)?;
                         self.leave(path, &out, &m, Some(made.mode), made.id, Some(made.dir))?;
                     }
                 }
@@ -468,7 +471,7 @@ impl Engine {
         });
         self.dir = above;
         self.new = None;
-        self.filled = None;
+        self.inside = None;
         match failure {
             Some(kind) => Err(said(kind, diagnostics)),
             None => Ok(()),

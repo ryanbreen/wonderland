@@ -161,10 +161,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut reports = bu_diag::Reports::default();
     // With -f, a hard link of this command does not give way to the next one, which would lose
     // it without a word. Symbolic links, a question, and numbered backups are not held to that.
-    let keeps = replace
-        && !symbolic
-        && replacing.overwrite() == Overwrite::Replace
-        && !matches!(backups, Backup::Numbered);
+    // What the disk takes for another name of the link or of a backup never does.
+    let numbers = matches!(backups, Backup::Numbered);
+    let keeps = replace && !symbolic && replacing.overwrite() == Overwrite::Replace;
     let mut made = Entries::default();
     let mut status = ExitCode::SUCCESS;
     for arg in files {
@@ -183,7 +182,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let mut same = false;
         let mut in_the_way = false;
         let mut just_made = false;
-        let mut linked = None;
+        let mut before = false;
         let result = (|| -> io::Result<bool> {
             if relative {
                 source = realpath::relative(&realpath::missing(parent)?, &realpath::missing(src)?)
@@ -191,11 +190,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 source = fs::canonicalize(src)?
             }
             if !symbolic && !directory {
-                let file = source.symlink_metadata()?;
-                if file.is_dir() {
+                if source.symlink_metadata()?.is_dir() {
                     return Err(io::Error::from_raw_os_error(1));
                 }
-                linked = Some(file);
             }
             let create = |to: &Path| {
                 if symbolic {
@@ -211,7 +208,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 other => return other.map(|_| true),
             }
             let old = dst.symlink_metadata()?;
-            if keeps && made.holds(&dst, &old) {
+            before = true;
+            if !numbers && made.holds(&dst)?.is_some_and(|exact| keeps || !exact) {
                 just_made = true;
                 return Ok(false);
             }
@@ -261,7 +259,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     return fs::rename(temp, at);
                 };
                 let there = path.symlink_metadata();
-                if there.is_ok() && same_entry(&path, &aim) || same_entry(&path, at) {
+                // The new link needs each file on its way.
+                let lost = match there {
+                    Ok(_) => is_on_the_way(&aim, &path) || made.holds(&path)? == Some(false),
+                    Err(_) => false,
+                };
+                if lost || same_entry(&path, at)? {
                     return Err(io::Error::from_raw_os_error(17));
                 }
                 if there.is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino())) {
@@ -291,6 +294,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         }
                     }
                     Ok(()) => {
+                        made.add(&path, true);
                         saved = kept.then(|| shown(&path));
                         return Ok(());
                     }
@@ -310,8 +314,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let name = bu_diag::input_name(dst.as_os_str());
             status = diag.error(format!("{name}: cannot overwrite directory"), 1)
         }
-        if let (true, Ok(true), Some(file)) = (keeps, &result, &linked) {
-            made.add(&dst, file)
+        // Without these options, nothing gives way.
+        if result.as_ref().is_ok_and(|done| *done) && (replace || !matches!(backups, Backup::None)) {
+            made.add(&dst, before)
         }
         match result {
             Ok(true) if verbose => {
@@ -363,7 +368,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
-use bu_copy::{same_entry, Backup, Entries, Overwrite, Replacing};
+use bu_copy::{is_on_the_way, same_entry, Backup, Entries, Overwrite, Replacing};
 use replace::parent_dir;
 use std::{
     ffi::{OsStr, OsString},

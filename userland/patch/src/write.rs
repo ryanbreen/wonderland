@@ -29,6 +29,11 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     let id = |path| fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
     id(a).is_some_and(|a| Some(a) == id(b))
 }
+/// Whether a FIFO has nobody who reads it.
+pub(crate) fn is_unread(error: &io::Error) -> bool {
+    const ENXIO: i32 = 6;
+    error.raw_os_error() == Some(ENXIO)
+}
 // Explicit output streams must keep their directory entries.
 /// A result that takes a new file, `private`, is for its owner alone.
 pub(crate) fn write_output(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
@@ -37,13 +42,9 @@ pub(crate) fn write_output(path: &Path, bytes: &[u8], private: bool) -> io::Resu
         options.write(true).truncate(true);
         if bytes.is_empty() {
             // Nothing is to come, so nobody waits for the reader of a FIFO. One that is there gets
-            // the end.
-            const ENXIO: i32 = 6;
+            // the end, and without one this fails.
             options.custom_flags(bu_sys::OpenFlags::NONBLOCK as i32);
-            return match options.open(path) {
-                Err(e) if e.raw_os_error() == Some(ENXIO) => Ok(()),
-                opened => opened.map(drop),
-            };
+            return options.open(path).map(drop);
         }
         return options.open(path)?.write_all(bytes);
     }

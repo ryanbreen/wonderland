@@ -1,4 +1,4 @@
-use crate::names::Folder;
+use crate::names::key;
 use bu_sys::{Entry as Place, Status};
 use std::{
     env,
@@ -106,30 +106,24 @@ impl Backup {
             Self::Existing(_) | Self::Numbered => {
                 let mut highest = String::new();
                 let names = names(dir, path)?;
-                // The folder can have the file, and so its backups, in another spelling.
-                let folder = Folder { open: dir, path };
-                let stored = match names.iter().any(|entry| entry == name) {
-                    true => None,
-                    false => folder.stored(name),
-                };
-                let stored = stored.as_deref().unwrap_or(name).as_bytes();
-                for entry in names {
-                    let entry = entry.as_bytes();
-                    let after = entry.strip_prefix(name.as_bytes());
-                    if let Some(number) = after
-                        .or_else(|| entry.strip_prefix(stored))
-                        .and_then(|s| s.strip_prefix(b".~"))
-                        .and_then(|s| std::str::from_utf8(s).ok())
-                        .and_then(|s| s.strip_suffix('~'))
-                    {
-                        if !number.starts_with('0')
-                            && !number.is_empty()
-                            && number.bytes().all(|b| b.is_ascii_digit())
-                            && (number.len(), number) > (highest.len(), highest.as_str())
-                        {
-                            highest = number.to_owned();
+                let own = key(name);
+                for entry in &names {
+                    let Some((stem, number)) = numbered(entry) else {
+                        continue;
+                    };
+                    if (number.len(), number) <= (highest.len(), highest.as_str()) {
+                        continue;
+                    }
+                    if stem != name {
+                        // The disk can take it for a backup of this file all the same. Then ours
+                        // leads there too, and the folder does not list it so.
+                        let ours = with(path, name, format!(".~{number}~").as_ref());
+                        let listed = || names.iter().any(|name| Some(&**name) == ours.file_name());
+                        if key(stem) != own || listed() || status(&place(dir, &ours))?.is_none() {
+                            continue;
                         }
                     }
+                    highest = number.to_owned();
                 }
                 match self {
                     Self::Existing(s) if highest.is_empty() => s.clone(),
@@ -139,7 +133,7 @@ impl Backup {
                         // On a file system that takes no account of case, the backup of
                         // another spelling can have the name.
                         let next = with(path, name, &suffix);
-                        if place(dir, &next).status().is_err() {
+                        if status(&place(dir, &next))?.is_none() {
                             break suffix;
                         }
                     },
@@ -184,6 +178,15 @@ impl Backup {
                 .is_some_and(|name| with(path, name, suffix) == saved),
         }
     }
+}
+/// The name of a file and the number of its backup, if this is the name of one.
+fn numbered(backup: &OsStr) -> Option<(&OsStr, &str)> {
+    let name = backup.as_bytes().strip_suffix(b"~")?;
+    let digits = name.iter().rev().take_while(|b| b.is_ascii_digit()).count();
+    let (stem, number) = name.split_at(name.len() - digits);
+    let number = std::str::from_utf8(number).ok()?;
+    let stem = stem.strip_suffix(b".~")?;
+    (!number.is_empty() && !number.starts_with('0')).then(|| (OsStr::from_bytes(stem), number))
 }
 /// The names beside `path`. A folder that is not there yet has none.
 fn names(dir: Option<&File>, path: &Path) -> io::Result<Vec<OsString>> {

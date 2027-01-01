@@ -1111,4 +1111,9 @@ fn a_refused_file_waits_for_no_reader() {
     for text in ["", hunk] {
         assert_eq!(tree.patch(text, &["-r", "-", "-o", "out", "link"]).0, Some(1));
     }
+    // An empty result is one that nobody gets, which is an error.
+    std::fs::write(tree.0.join("empty"), "").unwrap();
+    assert_eq!(tree.patch("", &["-o", "out", "empty"]).0, Some(2));
+    let hunk = "--- text\n+++ text\n@@ -1 +0,0 @@\n-old\n";
+    assert_eq!(tree.patch(hunk, &["-o", "out", "text"]).0, Some(2));
 }

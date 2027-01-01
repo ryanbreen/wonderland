@@ -849,6 +849,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     }
     opts.parents = parents;
     opts.named = !directory;
+    opts.meets = files.len() > 1
+        && (parents || opts.keep_directory_symlink || bu_copy::can_meet(&files));
     opts.warn = Some(if moving {
         |text| _ = Diagnostics("mv").error(text, 0)
     } else if installing {

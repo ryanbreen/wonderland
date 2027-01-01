@@ -23,7 +23,8 @@ pub fn loses(from: &Path, to: &Path, old: &Metadata, leads: bool) -> bool {
         && from
             .metadata()
             .is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino()));
-    last_name || same_entry(from, to)
+    // If nothing can tell, it would.
+    last_name || same_entry(from, to).unwrap_or(true)
 }
 
 /// Make a link under a name of its own in the directory of `to`, and let `change` put it there.

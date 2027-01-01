@@ -473,7 +473,7 @@ impl Gone {
     fn has(&self, path: &Path) -> bool {
         let names = id(path).and_then(|id| self.0.get(&id));
         let mut names = names.into_iter().flatten();
-        names.any(|old| old == path || same_entry(old, path))
+        names.any(|old| old == path || same_entry(old, path).unwrap_or(true))
     }
 }
 /// A name whose file is gone.

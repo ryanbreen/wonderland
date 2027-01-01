@@ -1,7 +1,12 @@
-//! Whether two names are one entry of a folder. A disk can take `Case` and `case`, or the two ways
-//! to write an accent, for one name, and only the disk knows which ones. So it is asked, and no
-//! letters are compared here. Two hard links are two entries, however alike their names are.
+//! Whether a name leads to what the command itself has made in a folder. A disk can take `Case`
+//! and `case`, or the two ways to write an accent, for one name, and only the disk knows which.
+//!
+//! Names with different keys are never one entry, and that costs no call. Two spellings with one
+//! key are two entries if the folder lists both, and one if it has one name with that key. Where
+//! the list cannot tell, or there is none, the file behind each name does. What fails then is an
+//! error, and never an answer.
 use super::*;
+use std::sync::OnceLock;
 
 pub(crate) type Entry = (Id, OsString);
 
@@ -11,22 +16,124 @@ pub(crate) fn entry(path: &Path) -> io::Result<Entry> {
     Ok((id(&fs::metadata(tree::parent(path))?), name.to_owned()))
 }
 
-/// Whether two paths are one entry of a folder. If nothing can tell, they are.
-pub fn same_entry(a: &Path, b: &Path) -> bool {
-    let (Ok(x), Ok(y)) = (entry(a), entry(b)) else {
-        return false;
+/// What all spellings have in common that some disk takes for one name: letters without case,
+/// each character in its parts, and no characters that do not show. Accents and other letters
+/// are sorted behind those of ASCII, so that the order of two accents does not count. FAT drops
+/// dots and spaces at the end. Names that no disk takes for one can share a key too.
+pub(crate) fn key(name: &OsStr) -> Vec<u8> {
+    let name = name.as_bytes();
+    let end = name.iter().rposition(|b| !b". ".contains(b));
+    let name = &name[..end.map_or(0, |end| end + 1)];
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+    let (mut key, mut others) = (String::new(), Vec::new());
+    for part in String::from_utf8_lossy(name).chars().filter(|c| shows(*c)) {
+        parts(part, &mut |part| {
+            // Each way counts: a disk can go by the capitals, and no single step joins ß and ẞ.
+            let small = part.to_lowercase().flat_map(char::to_uppercase);
+            for c in small.flat_map(char::to_lowercase) {
+                match c {
+                    // That of \u{130}, whose small letter is i, with the dot or without.
+                    '\u{307}' => {}
+                    c if c.is_ascii() => key.push(c),
+                    c => others.push(c),
+                }
+            }
+        })
+    }
+    others.sort_unstable();
+    key.extend(others);
+    key.into_bytes()
+}
+/// Give `each` the characters that one stands for (UAX 15).
+fn parts(char: char, each: &mut impl FnMut(char)) {
+    static FORMS: OnceLock<HashMap<char, &str>> = OnceLock::new();
+    // Section 3.12 of the Unicode Standard has a formula for Hangul.
+    const SYLLABLES: u32 = 0xac00;
+    let place = u32::from(char).wrapping_sub(SYLLABLES);
+    if place < 19 * 21 * 28 {
+        let letters = [0x1100 + place / 588, 0x1161 + place % 588 / 28, 0x11a7 + place % 28];
+        let count = if place % 28 == 0 { 2 } else { 3 };
+        return letters[..count].iter().filter_map(|c| char::from_u32(*c)).for_each(each);
+    }
+    let forms = FORMS.get_or_init(|| {
+        let rows = forms::FORMS.split(' ').filter_map(|row| {
+            let mut row = row.chars();
+            Some((row.next()?, row.as_str()))
+        });
+        rows.collect()
+    });
+    match forms.get(&char) {
+        Some(parts) => parts.chars().for_each(each),
+        None => each(char),
+    }
+}
+/// The property Default_Ignorable_Code_Point of DerivedCoreProperties.txt.
+fn shows(char: char) -> bool {
+    !matches!(char,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}' | '\u{17b4}'..='\u{17b5}'
+        | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}'
+        | '\u{fff0}'..='\u{fff8}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+        | '\u{e0000}'..='\u{e0fff}')
+}
+/// Whether FAT can have made the name for a long one, such as LONGNA~1.TXT.
+fn is_short(name: &OsStr) -> bool {
+    let name = name.as_bytes();
+    let (base, end) = name.split_at(name.iter().position(|b| *b == b'.').unwrap_or(name.len()));
+    let digits = base.iter().rev().take_while(|b| b.is_ascii_digit()).count();
+    let mark = (base.len() - digits).checked_sub(1);
+    digits > 0 && mark.is_some_and(|at| base[at] == b'~') && base.len() <= 8 && end.len() <= 4
+}
+
+/// Whether two paths are one entry of a folder, in any spelling.
+pub fn same_entry(a: &Path, b: &Path) -> io::Result<bool> {
+    let (Some(x), Some(y)) = (a.file_name(), b.file_name()) else {
+        return Ok(false);
     };
-    x.0 == y.0 && Folder::of(a).same(&x.1, &y.1)
+    if x != y && key(x) != key(y) {
+        return Ok(false);
+    }
+    is_entry(b, &match entry(a) {
+        Err(e) if missing(&e) => return Ok(false),
+        entry => entry?,
+    })
+}
+/// The same for a path and an entry.
+pub(crate) fn is_entry(path: &Path, other: &Entry) -> io::Result<bool> {
+    let Some(name) = path.file_name() else {
+        return Ok(false);
+    };
+    if name != other.1 && key(name) != key(&other.1) {
+        return Ok(false);
+    }
+    let at = match entry(path) {
+        Err(e) if missing(&e) => return Ok(false),
+        entry => entry?,
+    };
+    if at.0 != other.0 || name == other.1 {
+        return Ok(at.0 == other.0);
+    }
+    let folder = Folder::of(path);
+    if folder.status(name)?.is_none() || folder.status(&other.1)?.is_none() {
+        return Ok(false);
+    }
+    let mut names = Names::default();
+    names.made(&other.1, Kind::Operand, true);
+    Ok(names.find(folder, name)?.is_some())
+}
+fn missing(e: &io::Error) -> bool {
+    matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
 }
 
 /// Whether `to` is the entry `from`, and only written in another way than the folder has it.
 pub fn respelled(from: &Path, to: &Path) -> bool {
-    let name = to.file_name();
-    from.file_name() != name
-        && same_entry(from, to)
-        && Folder::of(to)
-            .listed()
-            .is_ok_and(|listed| name.is_some_and(|name| !listed.contains_key(name)))
+    let Some(name) = to.file_name().filter(|name| from.file_name() != Some(name)) else {
+        return false;
+    };
+    let unlisted = |listed: Listed| !has(listed.get(&key(name)), name);
+    same_entry(from, to).unwrap_or(false) && Folder::of(to).listed().is_ok_and(unlisted)
 }
 
 /// The open folder, or else that of a path.
@@ -36,16 +143,19 @@ pub(crate) struct Folder<'a> {
     /// A path in it.
     pub path: &'a Path,
 }
+/// The names in a folder, by their keys.
+type Listed = HashMap<Vec<u8>, Vec<OsString>>;
+fn has(listed: Option<&Vec<OsString>>, name: &OsStr) -> bool {
+    listed.is_some_and(|names| names.iter().any(|other| other == name))
+}
 impl<'a> Folder<'a> {
     pub fn of(path: &'a Path) -> Self {
         Self { open: None, path }
     }
-    fn status(&self, name: &OsStr) -> Option<Status> {
-        let path = self.path.with_file_name(name);
-        backup::place(self.open, &path).status().ok()
+    fn status(&self, name: &OsStr) -> io::Result<Option<Status>> {
+        backup::status(&backup::place(self.open, &self.path.with_file_name(name)))
     }
-    /// The names in it, each with the number of its file.
-    fn listed(&self) -> io::Result<HashMap<OsString, u64>> {
+    fn listed(&self) -> io::Result<Listed> {
         let dir = match self.open {
             // It may be a handle that cannot be read.
             Some(_) => Place {
@@ -54,239 +164,179 @@ impl<'a> Folder<'a> {
             },
             None => whole(tree::parent(self.path)),
         };
-        let mut names = HashMap::new();
-        bu_sys::visit_names(&dir.open_component(true)?, |name, _, number| {
-            names.insert(name.to_owned(), number);
-            Ok(true)
-        })?;
+        let mut names = Listed::new();
+        for name in bu_sys::directory_names(&dir.open_component(true)?)? {
+            names.entry(key(&name)).or_default().push(name);
+        }
         Ok(names)
     }
-
-    pub fn same(&self, a: &OsStr, b: &OsStr) -> bool {
-        if a == b {
-            return true;
-        }
-        let (Some(x), Some(y)) = (self.status(a), self.status(b)) else {
-            return false;
+    /// Whether two names with something behind them are one entry, by the files that they have.
+    fn is_one(&self, a: &OsStr, b: &OsStr) -> io::Result<bool> {
+        let (Some(x), Some(y)) = (self.status(a)?, self.status(b)?) else {
+            return Ok(false);
         };
         if id_of(&x) != id_of(&y) {
-            return false;
+            return Ok(false);
         }
-        if x.is_dir() || x.st_nlink == 1 {
-            return true;
-        }
-        // These are two links of one file, or two ways to write one of them.
-        let listed = self.listed().unwrap_or_default();
-        if listed.contains_key(a) && listed.contains_key(b) {
-            return false;
-        }
-        match (self.find(a, &x, &listed), self.find(b, &y, &listed)) {
-            (Some(a), Some(b)) => a == b,
-            _ => true,
-        }
+        // Each of several links has its own name, and the kernel knows it.
+        Ok(x.is_dir() || x.st_nlink == 1 || self.stored(a, b)?)
     }
-
-    /// The name that the folder itself has for an entry.
-    pub fn stored(&self, name: &OsStr) -> Option<OsString> {
-        self.find(name, &self.status(name)?, &self.listed().ok()?)
-    }
-    fn find(
-        &self,
-        name: &OsStr,
-        status: &Status,
-        listed: &HashMap<OsString, u64>,
-    ) -> Option<OsString> {
-        if listed.contains_key(name) {
-            return Some(name.to_owned());
-        }
-        #[cfg(target_os = "macos")]
-        if let Ok(stored) = backup::place(self.open, &self.path.with_file_name(name)).stored_name()
-        {
-            return Some(stored);
-        }
-        let is = |other: &&OsString| {
-            let there = self.status(other);
-            there.is_some_and(|there| id_of(&there) == id_of(status))
-        };
-        let numbered = listed.iter().filter(|(_, number)| **number == status.st_ino);
-        let mut links: Vec<_> = numbered.map(|(other, _)| other).filter(is).collect();
-        if links.is_empty() {
-            // Not every file system has the same numbers in its folders.
-            links = listed.keys().filter(is).collect();
-        }
-        match links[..] {
-            [only] => Some(only.clone()),
-            _ => links.into_iter().find(|link| self.is_one(link, name)).cloned(),
-        }
-    }
-
-    /// Whether the kernel has one entry for both. While it is open, its name does not change with
-    /// the way that leads to it.
+    /// While both are open, the name of an entry does not change with the way that leads to it.
     #[cfg(target_os = "linux")]
-    fn is_one(&self, a: &OsStr, b: &OsStr) -> bool {
+    fn stored(&self, a: &OsStr, b: &OsStr) -> io::Result<bool> {
         use std::os::fd::AsRawFd;
         let hold = |name: &OsStr| {
             let path = self.path.with_file_name(name);
             backup::place(self.open, &path).pin(false, false)
         };
-        let (Ok(a), Ok(b)) = (hold(a), hold(b)) else {
-            return false;
-        };
+        let (a, b) = (hold(a)?, hold(b)?);
         let name = |file: &File| fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()));
-        matches!((name(&a), name(&b)), (Ok(a), Ok(b)) if a == b)
+        Ok(name(&a)? == name(&b)?)
     }
-    #[cfg(not(target_os = "linux"))]
-    fn is_one(&self, _: &OsStr, _: &OsStr) -> bool {
-        false
+    #[cfg(target_os = "macos")]
+    fn stored(&self, a: &OsStr, b: &OsStr) -> io::Result<bool> {
+        let name =
+            |name| backup::place(self.open, &self.path.with_file_name(name)).stored_name();
+        Ok(name(a)? == name(b)?)
+    }
+    /// Nothing else tells, so they count as one, and the file stays.
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn stored(&self, _: &OsStr, _: &OsStr) -> io::Result<bool> {
+        Ok(true)
     }
 }
 
-/// Entries that a command has made, in any folder.
-#[derive(Default)]
-pub struct Entries {
-    names: HashSet<Entry>,
-    files: HashMap<Id, Vec<Entry>>,
+/// How a name came to be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A part of a tree.
+    Copy,
+    Operand,
+    Backup,
 }
+/// What the command has made or keeps in one folder.
+#[derive(Default)]
+pub(crate) struct Names {
+    ours: HashMap<Vec<u8>, Vec<(OsString, Kind)>>,
+    /// What else is there, once that is asked. It changes with what the command does.
+    listed: Option<io::Result<Listed>>,
+}
+impl Names {
+    /// `name` is there now. `before` is whether it led to something already.
+    pub fn made(&mut self, name: &OsStr, kind: Kind, before: bool) {
+        let key = key(name);
+        if !before {
+            self.list(&key, name);
+        }
+        let ours = self.ours.entry(key).or_default();
+        match ours.iter_mut().find(|(own, _)| own == name) {
+            Some((_, old)) if *old == Kind::Copy => *old = kind,
+            Some(_) => {}
+            None => ours.push((name.to_owned(), kind)),
+        }
+    }
+    fn list(&mut self, key: &[u8], name: &OsStr) {
+        if let Some(Ok(listed)) = &mut self.listed {
+            if !has(listed.get(key), name) {
+                listed.entry(key.to_owned()).or_default().push(name.to_owned());
+            }
+        }
+    }
+    /// What `from` led to has the name `to`, which is new unless it led to something `before`.
+    pub fn moved(&mut self, from: &OsStr, to: &OsStr, before: bool) {
+        if let Some(Ok(listed)) = &mut self.listed {
+            let names = listed.entry(key(from)).or_default();
+            match names.iter().position(|name| name == from) {
+                Some(at) => _ = names.remove(at),
+                None if names.len() < 2 => names.clear(),
+                // One of these has gone.
+                None => self.listed = None,
+            }
+        }
+        if !before {
+            self.list(&key(to), to);
+        }
+    }
+    /// What the command has put where `name` leads, and whether it wrote the name so. There is
+    /// something at `name`.
+    pub fn find(&mut self, folder: Folder, name: &OsStr) -> io::Result<Option<(Kind, bool)>> {
+        let key = key(name);
+        let ours = self.ours.get(&key);
+        let exact = ours.and_then(|ours| ours.iter().find(|(own, _)| own == name));
+        if let Some((_, kind)) = exact {
+            return Ok(Some((*kind, true)));
+        }
+        let short = is_short(name);
+        if self.ours.is_empty() || ours.is_none() && !short {
+            return Ok(None);
+        }
+        let listed = self.listed.get_or_insert_with(|| folder.listed());
+        if let Ok(listed) = listed {
+            let names = listed.get(&key);
+            let all = |ours: &Vec<(OsString, Kind)>| ours.iter().all(|(own, _)| has(names, own));
+            if has(names, name) && ours.is_none_or(all) {
+                return Ok(None);
+            }
+            if let (Some([(_, kind), ..]), Some([_])) = (ours.map(|v| &v[..]), names.map(|v| &v[..])) {
+                return Ok(Some((*kind, false)));
+            }
+        }
+        // FAT finds a long name by its short one too, which it does not list.
+        let others = self.ours.values().filter(|_| short);
+        for (own, kind) in ours.into_iter().chain(others).flatten() {
+            if folder.is_one(own, name)? {
+                return Ok(Some((*kind, false)));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// What a command has made or keeps, in any folder.
+#[derive(Default)]
+pub struct Entries(HashMap<Id, Names>);
 impl Entries {
-    pub(crate) fn insert(&mut self, entry: Entry, file: Id) {
-        if self.names.insert(entry.clone()) || !self.files.contains_key(&file) {
-            self.files.entry(file).or_default().push(entry);
+    pub(crate) fn folder(&mut self, id: Id) -> &mut Names {
+        self.0.entry(id).or_default()
+    }
+    /// Nothing else comes to the copy of a directory, whose names take memory.
+    pub(crate) fn leave(&mut self, id: Id) {
+        if let Some(names) = self.0.get_mut(&id) {
+            names.listed = None;
+            names.ours.retain(|_, ours| {
+                ours.retain(|(_, kind)| *kind != Kind::Copy);
+                !ours.is_empty()
+            });
+            if names.ours.is_empty() {
+                self.0.remove(&id);
+            }
         }
     }
-    /// Whether `entry` of `folder`, which leads to `file`, is one of them in any spelling.
-    pub(crate) fn has(&self, folder: Folder, entry: &Entry, file: Id) -> bool {
-        let alike = |(dir, name): &Entry| *dir == entry.0 && folder.same(name, &entry.1);
-        self.names.contains(entry) || self.files.get(&file).is_some_and(|all| all.iter().any(alike))
-    }
-    /// Add what is at `path`, a name of `file`.
-    pub fn add(&mut self, path: &Path, file: &Metadata) {
-        if let Ok(entry) = entry(path) {
-            self.insert(entry, id(file))
+    /// The command has made `path`. `before` is whether the name led to something already.
+    pub fn add(&mut self, path: &Path, before: bool) {
+        if let Ok((dir, name)) = entry(path) {
+            self.folder(dir).made(&name, Kind::Operand, before)
         }
     }
-    /// Whether `path`, a name of `file`, is one of them.
-    pub fn holds(&self, path: &Path, file: &Metadata) -> bool {
-        entry(path).is_ok_and(|entry| self.has(Folder::of(path), &entry, id(file)))
+    /// Whether `path`, which leads to something, is one of them, and if so, whether the command
+    /// wrote the name so.
+    pub fn holds(&mut self, path: &Path) -> io::Result<Option<bool>> {
+        let (dir, name) = entry(path)?;
+        let found = self.folder(dir).find(Folder::of(path), &name)?;
+        Ok(found.map(|(_, exact)| exact))
     }
 }
 
-/// What the copy of a tree has put into one folder. Two names of the source can be one there. On a
-/// disk that tells them apart, that costs no call for a folder that is new or whose files are all
-/// replaced, and for another one it costs a listing.
-#[derive(Default)]
-pub(crate) struct Filled {
-    /// The new files, until something asks for their numbers.
-    fresh: Vec<OsString>,
-    /// How many of them were looked at one by one.
-    looked: usize,
-    files: HashMap<Id, Vec<OsString>>,
-    /// The numbers of the files that were there when the folder was listed.
-    listed: Option<HashSet<u64>>,
-}
-impl Filled {
-    /// `name` is a new file. It can have taken the place of `old`.
-    pub fn made(&mut self, name: &OsStr, old: Option<Id>) {
-        if let (Some(listed), Some((_, number))) = (&mut self.listed, old) {
-            // Another file can get that number.
-            listed.remove(&number);
-        }
-        self.fresh.push(name.to_owned())
-    }
-    /// The copy went into the file or the folder that had the name.
-    pub fn used(&mut self, name: &OsStr, file: Id) {
-        self.files.entry(file).or_default().push(name.to_owned())
-    }
-    /// Whether `name`, which leads to `file`, is what the copy of another name has made or used.
-    pub fn has(&mut self, folder: Folder, name: &OsStr, file: Id) -> bool {
-        const FEW: usize = 4;
-        if self.listed.is_none() && self.looked + self.fresh.len() > FEW {
-            let mut numbers = HashSet::new();
-            let listed = folder.listed().unwrap_or_default();
-            if listed.values().any(|number| *number == file.1) {
-                let files = &mut self.files;
-                self.fresh.retain(|name| match listed.get(name) {
-                    Some(number) => {
-                        files.entry((file.0, *number)).or_default().push(name.clone());
-                        false
-                    }
-                    None => true,
-                });
-                self.look(folder);
-                numbers.extend(listed.into_values());
-            }
-            self.listed = Some(numbers);
-        }
-        if !self.listed.as_ref().is_some_and(|listed| listed.contains(&file.1)) {
-            self.look(folder);
-        }
-        let other = |made: &OsString| made != name && folder.same(made, name);
-        self.files.get(&file).is_some_and(|made| made.iter().any(other))
-    }
-    fn look(&mut self, folder: Folder) {
-        self.looked += self.fresh.len();
-        for name in self.fresh.drain(..) {
-            if let Some(status) = folder.status(&name) {
-                self.files.entry(id_of(&status)).or_default().push(name)
-            }
-        }
-    }
+/// Whether two of the names can be one, or one of them stands for a folder itself. Their trees can
+/// then meet in one folder.
+pub fn can_meet(names: &[&OsStr]) -> bool {
+    let mut keys = HashSet::new();
+    names.iter().any(|name| {
+        let last = trimmed(Path::new(name)).as_os_str().as_bytes();
+        let last = last.rsplit(|b| *b == b'/').next().unwrap_or(last);
+        matches!(last, b"." | b"..") || !keys.insert(key(OsStr::from_bytes(last)))
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A folder with the files NAMES, and whether its disk takes two spellings for one name.
-    fn folder(label: &str, names: &[&str]) -> (PathBuf, bool) {
-        let dir = std::env::temp_dir().join(format!("bu-copy-{label}-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        for name in names {
-            fs::write(dir.join(name), name).unwrap();
-        }
-        let blind = dir.with_file_name(dir.file_name().unwrap().to_ascii_uppercase()).exists();
-        (dir, blind)
-    }
-
-    /// Two hard links can have names that are alike in every way but the disk's.
-    #[test]
-    fn a_link_is_no_spelling_of_another() {
-        let (dir, blind) = folder("links", &["Café", "one"]);
-        let at = |name: &str| dir.join(name);
-        fs::hard_link(at("Café"), at("Noël")).unwrap();
-        assert!(!same_entry(&at("Café"), &at("Noël")));
-        assert!(!same_entry(&at("Café"), &at("noël")));
-        assert_eq!(same_entry(&at("Noël"), &at("noël")), blind);
-        assert_eq!(respelled(&at("Noël"), &at("noël")), blind);
-        assert_eq!(respelled(&at("one"), &at("ONE")), blind);
-        assert!(!respelled(&at("ONE"), &at("one")));
-        assert!(!respelled(&at("one"), &at("two")));
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    /// The names come from a folder that has both, and here they can be one file.
-    #[test]
-    fn a_name_of_the_same_tree_is_found_again() {
-        let number = |path: &Path| id(&fs::symlink_metadata(path).unwrap());
-        let many = ["a", "b", "c", "d", "e", "File", "Other"];
-        for made in [&many[5..], &many] {
-            let (dir, blind) = folder("filled", &["old"]);
-            let here = dir.join("old");
-            let mut filled = Filled::default();
-            for name in made {
-                assert!(!filled.has(Folder::of(&here), "old".as_ref(), number(&here)));
-                fs::write(dir.join(name), "").unwrap();
-                filled.made(name.as_ref(), None);
-            }
-            filled.used("old".as_ref(), number(&here));
-            for name in ["file", "OTHER", "OLD"] {
-                if blind {
-                    let file = number(&dir.join(name));
-                    assert!(filled.has(Folder::of(&here), name.as_ref(), file), "{name}");
-                }
-            }
-            let file = number(&dir.join("File"));
-            assert!(!filled.has(Folder::of(&here), "File".as_ref(), file));
-            fs::remove_dir_all(dir).unwrap();
-        }
-    }
-}
+mod tests;

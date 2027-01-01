@@ -1,7 +1,7 @@
 //! One run of patch(1): settle the options, then change one file at a time.
 use crate::headers::{Git, Kind, Move, Unusable, epoch, git, header, hunks, named, sections};
 use crate::later::{Change, Keeper, Later, What};
-use crate::write::{Look, contents, same_file, text_of, writable, write_output};
+use crate::write::{Look, contents, is_unread, same_file, text_of, writable, write_output};
 use crate::{GARBAGE, NO_PATCH, indent, invalid};
 use bu_diff::{Outcome, PatchError, PatchOptions, Style, apply_defined};
 use bu_opt::Parsed;
@@ -495,7 +495,10 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             status = 1;
             // An older output stays, as after a patch that is refused.
             if out != "-" && !s.dry && !Path::new(out).is_file() {
-                write_output(out.as_ref(), b"", true).map_err(created(out))?;
+                match write_output(out.as_ref(), b"", true) {
+                    Err(e) if is_unread(&e) => {}
+                    written => written.map_err(created(out))?,
+                }
             }
         }
         s.detail(&[NO_PATCH])?;
@@ -1455,7 +1458,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let was = exists.then_some(kind);
         let keeper = later.keeper.as_mut().expect("made above");
         if let Some(old) = &from {
-            let apart = !bu_copy::same_entry(old, &target);
+            let apart = !bu_copy::same_entry(old, &target)?;
             let there = if target.is_symlink() && !follow {
                 Some(Kind::Link)
             } else {
@@ -1641,8 +1644,11 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     let place = path.canonicalize().unwrap_or(path.to_owned());
                     let keeper = later.keeper.as_mut().expect("made above");
                     keeper.files.clear(&place)?;
-                    write_output(path, &combined.unwrap_or_default(), true)
-                        .map_err(created(name))?;
+                    match write_output(path, &combined.unwrap_or_default(), true) {
+                        // The run has failed already, and the reason has been given.
+                        Err(e) if status != 0 && is_unread(&e) => {}
+                        written => written.map_err(created(name))?,
+                    }
                 } else if status == 0 {
                     // Every other reason has been given.
                     let why = b", as no file was read for it";

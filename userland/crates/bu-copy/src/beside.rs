@@ -95,7 +95,6 @@ impl Engine {
         };
         self.beside.take();
         let placed = whole && result.is_ok();
-        self.replaced.set(placed);
         let exists = |e: &io::Error| e.kind() == io::ErrorKind::AlreadyExists;
         let taken = !new.complete.get() && made.as_ref().is_err_and(exists);
         // rename(2) leaves two names of one file as they are, which a link can have.
