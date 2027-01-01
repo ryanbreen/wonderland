@@ -368,7 +368,8 @@ fn renew_row(
         say("The account has no password, and only root can give it one.");
         Err(Failure::from(""))
     } else {
-        passwords::own(&db.passwords[row], quiet, &mut say, ask)
+        let hash: passwords::Hash = &|new| passwords::Method::usual("passwd", root, &c).hash(new);
+        passwords::own(&db.passwords[row], quiet, hash, &mut say, ask)
     };
     db.passwords[row][1] = new.map_err(|_| Failure::from(last))?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
@@ -445,13 +446,22 @@ pub fn store_hash(login: &str, old: Option<&[u8]>, new: &str) -> ac::Result<()> 
     result.map_err(String::from)
 }
 
+/// The cost of yescrypt for a new password of this system, which login.defs(5) can set.
+pub fn yescrypt_cost() -> u32 {
+    passwords::Costs(None, &edit::Defaults::load(Path::new("/")).unwrap_or_default()).yescrypt()
+}
+/// The same for the rounds of the SHA methods.
+pub fn sha_rounds() -> u32 {
+    passwords::Costs(None, &edit::Defaults::load(Path::new("/")).unwrap_or_default()).sha()
+}
+
 fn first_row(root: &Path, db: &mut Db, login: &str, new: &Secret) -> Result<()> {
     let c = edit::Defaults::load(root)?;
     let row = db.password(name(login.as_bytes())?, |user| aging(&c, user, b""))?;
     if !matches!(db.passwords[row][1].as_slice(), b"" | b"!") {
         return Err("the account already has a password or is locked".into());
     }
-    db.passwords[row][1] = passwords::chosen(new)?;
+    db.passwords[row][1] = passwords::chosen(new, &|new| passwords::Method::usual("passwd", root, &c).hash(new))?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }

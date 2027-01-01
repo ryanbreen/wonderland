@@ -69,8 +69,6 @@ Where a device's own strings are shown, a question mark stands for each control 
 
 ## Limits
 
-On Breenix the tree starts with a line for each bus, since Breenix reports no root hub.
-
 The words for items of a human interface report are those that Debian's lsusb prints, which leaves most of them as (null).
 
 Some descriptors come out right here where usbutils 018 misreads them: mixers with more than eight controls, audio 1.0 units with several inputs, units that convert sample rates, AC-3 formats, the country codes of modems, the controls of video encoders, and the delay of a USB 3 hub. A descriptor that is too short ends with a warning, and shows no bytes from beyond its end.

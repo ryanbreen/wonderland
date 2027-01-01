@@ -30,7 +30,7 @@ An account without a password gets in only with nullok, or with nullresetok whil
 nodelay, and as long for a name that does not exist. try_first_pass and use_first_pass take the password of the module before, and the second never asks.
 broken_shadow and no_pass_expiry forgive an account file that cannot be read, and an old password when the user came in another way.
 For a new password there are use_authtok, authtok_type=WORD, minlen=NUMBER (6), remember=NUMBER, rounds=NUMBER, and the methods sha256, sha512,
-blowfish, and yescrypt. With another method, or none, the hash is one of yescrypt if /usr/libexec/yescrypt\-hash is there, and otherwise one of SHA512. passwd(5) says which hashes can be checked.
+blowfish, and yescrypt. With another method, or none, the hash is one of yescrypt if /usr/libexec/yescrypt\-hash is there, and otherwise one of SHA512. Without rounds the cost is that of /etc/login.defs, as for passwd(1). passwd(5) says which hashes can be checked.
 quiet leaves out the lines about sessions.
 .TP
 .BR pam_pwhistory.so " (password)"

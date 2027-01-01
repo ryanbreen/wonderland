@@ -12,10 +12,11 @@ use std::{
 /// How often to look for more with -f.
 const PAUSE: Duration = Duration::from_millis(250);
 
-/// Which of the starts the word means: 0 is the last one, -1 the one before it, and 1 the first.
-fn boot(journal: &Journal, word: &str) -> Option<usize> {
-    let boots = &journal.boots;
-    let id = |id: &str| boots.iter().position(|boot| &*boot.id == id);
+/// Which of the starts the word means: 0 is the last one, -1 the one before it, and 1 the first. An
+/// identifier can have its hyphens or not: hostnamectl shows none.
+pub(crate) fn boot(boots: &[&str], word: &str) -> Option<usize> {
+    let plain = |id: &str| id.replace('-', "");
+    let id = |id: &str| boots.iter().position(|boot| plain(boot) == plain(id));
     let place = |from: usize, offset: i64| {
         let index = i64::try_from(from).ok()? + offset;
         usize::try_from(index)
@@ -42,7 +43,8 @@ fn start(o: &Options, journal: &Journal) -> Result<Option<Rc<str>>, String> {
     let Some(word) = word.filter(|word| *word != "all") else {
         return Ok(None);
     };
-    if let Some(index) = boot(journal, word) {
+    let boots: Vec<&str> = journal.boots.iter().map(|boot| &*boot.id).collect();
+    if let Some(index) = boot(&boots, word) {
         return Ok(Some(journal.boots[index].id.clone()));
     }
     let shown = word

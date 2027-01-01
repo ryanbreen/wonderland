@@ -44,7 +44,7 @@ A console keeps two sets of lock flags: the current flags, which decide how keys
 
 setleds uses the KDGKBLED, KDSKBLED, KDGETLED, and KDSETLED requests of ioctl\_kd(2). When standard input is not a console, setleds prints "Unable to read keyboard flags" with the reason and exits 71.
 
-Breenix serves the lights (KDGETLED and KDSETLED) but not yet the lock flags (KDGKBLED and KDSKBLED). There, setleds `-L` with or without settings works; the other forms report "Breenix does not provide KDGKBLED yet" and exit 71.
+Breenix has the lights and the flags, as Linux does.
 
 ## Related
 
