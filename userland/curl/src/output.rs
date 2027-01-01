@@ -384,9 +384,18 @@ pub(crate) fn refused(bytes: usize) -> Error {
             "Failure writing output to destination, passed {} returned 0",
             bytes.min(16384)
         ),
-        false => format!("client returned ERROR on write of {bytes} bytes"),
+        false => return unsent(bytes),
     };
     super::message(23, text)
+}
+/// The error for a line of a header that -D or --etag-save could not write, by its length.
+pub(crate) fn unsent(bytes: usize) -> Error {
+    super::message(23, format!("client returned ERROR on write of {bytes} bytes"))
+}
+/// The same for the first of some lines, which a full device or a closed pipe refuses.
+pub(crate) fn undumped(headers: &[u8]) -> Error {
+    let end = headers.iter().position(|b| *b == b'\n');
+    unsent(end.map_or(headers.len(), |end| end + 1))
 }
 impl Write for Sink<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
