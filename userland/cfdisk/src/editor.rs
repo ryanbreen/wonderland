@@ -1,10 +1,11 @@
 //! Stage all edits in bu-part. A separate confirmation is required for each save.
 use bu_part::{Partition, Scheme, Table};
 use bu_screen::{Decoder, Input, InputMode, Key, Prompt, Screen, Terminal};
+use sfdisk::{change, wipe::Found, View};
 use std::{
     ffi::OsStr,
     fs::File,
-    io::{self, Error, IsTerminal, Result},
+    io::{self, Error, IsTerminal, Result, Write},
     os::unix::ffi::OsStrExt,
     time::Duration,
 };
@@ -18,6 +19,14 @@ struct Row {
 
 // Include gaps in disk order, independently of partition numbering.
 fn rows(t: &Table) -> Vec<Row> {
+    let mut rows = areas(t);
+    if rows.is_empty() {
+        rows.push(Row { slot: None, start: t.first, size: t.last + 1 - t.first });
+    }
+    rows
+}
+
+fn areas(t: &Table) -> Vec<Row> {
     let mut parts: Vec<_> = t.parts().collect();
     parts.sort_by_key(|(_, p)| p.start);
     let mut rows = Vec::new();
@@ -26,15 +35,12 @@ fn rows(t: &Table) -> Vec<Row> {
         rows.extend(parts.iter().map(|(i, p)| Row { slot: Some(i - 1), start: p.start, size: p.size }));
         rows.extend(t.areas().into_iter().map(|(start, size)| Row { slot: None, start, size }));
         rows.sort_by_key(|row| row.start);
-        if rows.is_empty() {
-            rows.push(Row { slot: None, start: t.first, size: t.last + 1 - t.first });
-        }
         return rows;
     }
     let mut next = t.first;
+    // What is too small for a partition that begins in line with the others is not shown.
     let gap = |rows: &mut Vec<Row>, start: usize, end: usize| {
-        let aligned = start.next_multiple_of(t.grain());
-        let start = if aligned < end { aligned } else { start };
+        let start = start.next_multiple_of(t.grain());
         if start < end {
             rows.push(Row {
                 slot: None,
@@ -142,6 +148,7 @@ struct Ui {
     lines: Vec<Vec<u8>>,
     color: bool,
     read_only: bool,
+    path: Vec<u8>,
 }
 
 impl Ui {
@@ -182,7 +189,7 @@ impl Ui {
             let mut status = label.as_bytes().to_vec();
             status.extend_from_slice(input.line());
             let Some(key) = self.key(&status)? else {
-                return Err(Error::other("input interrupted"));
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "input interrupted"));
             };
             if key == Key::Escape {
                 return Ok(None);
@@ -193,64 +200,65 @@ impl Ui {
         }
     }
 
-    fn display(&mut self, table: &Table, layout: &[Row], cursor: usize, extra: bool, menu: usize) {
+    fn display(&mut self, table: &Table, layout: &[Row], cursor: usize, extra: bool, menu: usize) -> Result<()> {
         let mode = if self.read_only { "  [read-only]" } else { "" };
-        self.lines = vec![
-            format!(
-                "cfdisk   {}   {} sectors of {} bytes{mode}",
-                table.label(),
-                table.sectors,
-                table.sector
-            )
-            .into_bytes(),
-            b"   #       Start         End     Sectors  Type".to_vec(),
-        ];
-        let visible = self.terminal.size().0.saturating_sub(6).max(1);
-        for (i, row) in layout
-            .iter()
-            .enumerate()
-            .skip(cursor.saturating_sub(visible - 1))
-            .take(visible)
-        {
-            let (slot, boot, kind) = match row.slot {
-                None => (String::new(), ' ', "Free space"),
-                Some(s) => {
-                    let p = table.slots[s].as_ref().unwrap();
-                    (
-                        (s + 1).to_string(),
-                        if p.boot || table.flags(s) == "boot" { '*' } else { ' ' },
-                        p.kind.as_str(),
-                    )
-                }
+        let bytes = table.sectors * table.sector;
+        let mut head = [b"Disk: ", self.path.as_slice(), mode.as_bytes()].concat();
+        head.extend(format!("\nSize: {}, {bytes} bytes, {} sectors", sfdisk::human(bytes, true), table.sectors).bytes());
+        head.extend(format!("\nLabel: {}", table.label()).bytes());
+        if !table.id.is_empty() {
+            head.extend(format!(", identifier: {}", table.id).bytes());
+        }
+        self.lines = head.split(|b| *b == b'\n').map(<[u8]>::to_vec).collect();
+        self.lines.push(Vec::new());
+        let visible = self.terminal.size().0.saturating_sub(self.lines.len() + 5).max(1);
+        // The columns of the list that fdisk shows, with the free areas among the partitions.
+        let columns = sfdisk::columns(table, View::default())?;
+        let mut cells = vec![columns.iter().map(|c| c.as_bytes().to_vec()).collect::<Vec<_>>()];
+        for row in layout.iter().skip(cursor.saturating_sub(visible - 1)).take(visible) {
+            let (slot, part) = match row.slot.and_then(|s| Some((s + 1, table.slots[s].clone()?))) {
+                Some(found) => found,
+                None => (0, part(row.start, row.size, String::new())?),
             };
-            let marker = if i == cursor { '>' } else { ' ' };
-            self.lines.push(
-                format!(
-                    "{marker}{slot:>3}{boot}{:>11}{:>12}{:>12}  {kind}",
-                    row.start,
-                    row.start + row.size - 1,
-                    row.size
-                )
-                .into_bytes(),
-            );
+            let cell = |c: &&str| match *c {
+                "Device" if slot == 0 => b"Free space".to_vec(),
+                "Device" | "Start" | "End" | "Sectors" | "Size" => sfdisk::cell(table, &self.path, slot, &part, c, View::default()),
+                _ if slot == 0 => Vec::new(),
+                _ => sfdisk::cell(table, &self.path, slot, &part, c, View::default()),
+            };
+            cells.push(columns.iter().map(cell).collect());
+        }
+        let first = cursor.saturating_sub(visible - 1);
+        for (i, row) in cells.iter().enumerate() {
+            let mut line = if i > 0 && first + i - 1 == cursor { b">> ".to_vec() } else { b"   ".to_vec() };
+            for (at, (cell, name)) in row.iter().zip(&columns).enumerate() {
+                let width = cells.iter().map(|row| row[at].len()).max().unwrap_or(0);
+                let blank = vec![b' '; width - cell.len()];
+                line.push(b' ');
+                match matches!(*name, "Device" | "Type" | "Name" | "Attrs" | "Flags") {
+                    true => line.extend([cell.as_slice(), &blank].concat()),
+                    false => line.extend([&blank, cell.as_slice()].concat()),
+                }
+            }
+            self.lines.push(line.trim_ascii_end().to_vec());
         }
         if extra {
             let mut detail = match table.id.is_empty() {
                 true => format!("Heads {}  Sectors of a track {}", table.own.shape[1], table.own.shape[2]),
-                false => format!("Disk ID {}", table.id),
+                false => String::new(),
             };
-            if let Some(s) = layout[cursor].slot {
-                let p = table.slots[s].as_ref().unwrap();
+            if let Some(p) = layout[cursor].slot.and_then(|s| table.slots[s].as_ref()) {
                 if table.is_gpt() {
-                    detail = format!("{}  Name {:?}  Flags {:#x}", p.uuid, p.name, p.attributes);
-                } else if !table.is_dos() {
-                    detail = format!("{}  Flags {:?}", sfdisk::description(table.scheme, &p.kind), table.flags(s));
+                    detail = format!("Type {}  UUID {}  Name {:?}  Flags {:#x}", p.kind, p.uuid, p.name, p.attributes);
+                } else if table.is_dos() {
+                    detail = format!("Cylinder, head, and sector {} to {}", p.positions()[0], p.positions()[1]);
                 }
             }
             self.lines.push(detail.into_bytes());
         }
+        self.lines.push(Vec::new());
         let mut bar = String::new();
-        for (i, (_, title)) in MENU.iter().enumerate() {
+        for (i, (_, title, _)) in MENU.iter().enumerate() {
             if i == menu {
                 bar.push_str(&format!("[{title}]"));
             } else {
@@ -258,6 +266,40 @@ impl Ui {
             }
         }
         self.lines.push(bar.into_bytes());
+        Ok(())
+    }
+
+    /// The label for a disk that has none, or the table that a script makes. `None` quits.
+    fn begin(&mut self, [sectors, sector]: [usize; 2]) -> Result<Option<Table>> {
+        let Some(label) = self.prompt("Label (gpt, dos, sgi, or sun, L loads a script, q quits): ")? else {
+            return Ok(None);
+        };
+        let kind = match label.to_ascii_lowercase().as_slice() {
+            b"g" | b"gpt" | b"" => Scheme::Gpt,
+            b"d" | b"dos" | b"mbr" => Scheme::Dos,
+            b"sgi" => Scheme::Sgi,
+            b"sun" => Scheme::Sun,
+            b"q" => return Ok(None),
+            b"l" => {
+                let name = self.prompt("Script file: ")?.unwrap_or_default();
+                let file = File::open(OsStr::from_bytes(&name))?;
+                let talk = change::Talk {
+                    out: &mut io::sink(),
+                    quiet: true,
+                    terminal: false,
+                    found: &mut Found::default(),
+                };
+                let mut script = io::BufReader::new(file);
+                let plan = change::Plan::Replace(None);
+                let done = change::script([sectors, sector], None, plan, &self.path, &mut script, talk)?;
+                let table = done.and_then(|done| done.table);
+                return table.map(Some).ok_or_else(|| Error::other("the script makes no partition table"));
+            }
+            _ => return Err(Error::other("unknown label")),
+        };
+        let mut table = Table::new(sectors, kind, sector)?;
+        begin(&mut table)?;
+        Ok(Some(table))
     }
 
     fn edit(
@@ -323,7 +365,9 @@ impl Ui {
             }
             b's' => { table.reorder(); }
             b'u' => if let Some(name) = self.prompt("New script file: ")? {
-                super::dump(table, OsStr::from_bytes(&name))?;
+                let mut script = Vec::new();
+                sfdisk::dump(&mut script, table, &self.path, false)?;
+                File::create_new(OsStr::from_bytes(&name))?.write_all(&script)?;
                 return Ok("Script saved");
             },
             b'W' => {
@@ -346,22 +390,23 @@ impl Ui {
     }
 }
 
-const MENU: &[(u8, &str)] = &[
-    (b'n', "New"),
-    (b'd', "Delete"),
-    (b'r', "Resize"),
-    (b't', "Type"),
-    (b'b', "Boot"),
-    (b's', "Sort"),
-    (b'u', "Dump"),
-    (b'x', "Extra"),
-    (b'W', "Write"),
-    (b'h', "Help"),
-    (b'q', "Quit"),
+const MENU: &[(u8, &str, &str)] = &[
+    (b'n', "New", "Make a partition in this free space"),
+    (b'd', "Delete", "Delete this partition"),
+    (b'r', "Resize", "Give this partition another size"),
+    (b't', "Type", "Change the type of this partition"),
+    (b'b', "Boot", "Set or clear the boot flag of this partition"),
+    (b's', "Sort", "Number the partitions in the order of their places"),
+    (b'u', "Dump", "Save the table as a script for sfdisk"),
+    (b'x', "Extra", "Show or hide more about this partition"),
+    (b'W', "Write", "Write the table to the disk"),
+    (b'h', "Help", "Name the keys"),
+    (b'q', "Quit", "Leave without another write"),
 ];
 
 pub(super) fn run(
     file: &mut File,
+    path: &OsStr,
     table: Option<Table>,
     [sectors, sector]: [usize; 2],
     read_only: bool,
@@ -386,6 +431,7 @@ pub(super) fn run(
         read_only,
         keys: Decoder::whole(),
         lines: Vec::new(),
+        path: path.as_bytes().to_vec(),
     };
     let mut table = match table {
         Some(t) => t,
@@ -396,20 +442,18 @@ pub(super) fn run(
             }
             ui.lines
                 .push(b"Choose a label for the new partition table.".to_vec());
-            let Some(label) = ui.prompt("Label (gpt, dos, sgi, or sun, q quits): ")? else {
-                return Ok(());
-            };
-            let kind = match label.to_ascii_lowercase().as_slice() {
-                b"g" | b"gpt" | b"" => Scheme::Gpt,
-                b"d" | b"dos" | b"mbr" => Scheme::Dos,
-                b"sgi" => Scheme::Sgi,
-                b"sun" => Scheme::Sun,
-                b"q" => return Ok(()),
-                _ => return Err(Error::other("unknown label")),
-            };
-            let mut table = Table::new(sectors, kind, sector)?;
-            begin(&mut table)?;
-            table
+            let notes = ui.lines.len();
+            loop {
+                match ui.begin([sectors, sector]) {
+                    Ok(Some(table)) => break table,
+                    Ok(None) => return Ok(()),
+                    Err(e) if interactive && e.kind() != io::ErrorKind::Interrupted => {
+                        ui.lines.truncate(notes);
+                        ui.lines.push(bu_diag::file_error(&e).into_bytes());
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
         }
     };
     let mut cursor = 0;
@@ -420,11 +464,13 @@ pub(super) fn run(
         let layout = rows(&table);
         cursor = cursor.min(layout.len() - 1);
         if interactive {
-            ui.display(&table, &layout, cursor, extra, menu);
+            ui.display(&table, &layout, cursor, extra, menu)?;
         }
-        let Some(input) = ui.key(status.as_bytes())? else {
+        let hint = if status.is_empty() { MENU[menu].2 } else { &status };
+        let Some(input) = ui.key(hint.as_bytes())? else {
             return Ok(());
         };
+        status.clear();
         let action = match input {
             Key::Byte(b'W') => b'W',
             Key::Byte(c) => c.to_ascii_lowercase(),

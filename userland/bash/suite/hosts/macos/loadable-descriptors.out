@@ -50,7 +50,7 @@ main: line 1: setpgid: -1: negative pid  values not allowed
 --- setpgid 1 x
 main: line 1: setpgid: x: pgrp argument must be numeric
 [1]
---- command sleep 5 & setpgid $! $!; echo $?; kill -TERM -$!; wait $! 2>/dev/null; echo $?
+--- { while :; do :; done; } & setpgid $! $!; echo $?; kill -TERM -$!; wait $! 2>/dev/null; echo $?
 0
 143
 [0]

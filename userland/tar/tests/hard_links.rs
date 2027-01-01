@@ -61,6 +61,7 @@ fn a_backup_of_a_linked_file_under_another_spelling() {
     let dir = std::env::temp_dir().join(format!("tar-spelling-{}", std::process::id()));
     fs::create_dir_all(dir.join("out")).unwrap();
     fs::write(dir.join("\u{c9}"), "text\n").unwrap();
+    let one_name = dir.join("\u{e9}").exists();
     fs::hard_link(dir.join("\u{c9}"), dir.join("b")).unwrap();
     let rename = "--transform=s/^b$/\u{e9}/";
     let create = ["-cf", "all", rename, "\u{c9}", "b"];
@@ -88,7 +89,7 @@ fn a_backup_of_a_linked_file_under_another_spelling() {
     let create = ["-cf", "all", rename, "\u{c9}", "b"];
     assert_eq!(run(&dir, &create).0, Some(0));
     assert_eq!(run(&dir, &["--delete", "-f", "all", "\u{e9}"]).0, Some(0));
-    if dir.join("out/\u{e9}").exists() {
+    if one_name {
         assert_eq!(run(&dir, &extract), (Some(0), String::new()));
         for name in ["\u{c9}", "other", "other~"] {
             assert_eq!(fs::read(dir.join("out").join(name)).unwrap(), b"kept\n");

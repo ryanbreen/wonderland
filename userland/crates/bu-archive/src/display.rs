@@ -199,7 +199,7 @@ impl Options {
     // A preview is only a listing. Drop the prefix through the last parent
     // component before stripping, even if that leaves a blank listing line.
     // Extraction separately validates each destination with extract::clean.
-    fn preview_name(&self, name: &mut Vec<u8>, kind: usize) -> Result<()> {
+    pub fn preview_name(&self, name: &mut Vec<u8>, kind: usize) -> Result<()> {
         *name = self.rewrite(std::mem::take(name), kind)?;
         let mut cut = self.unrooted(name, kind != 0)?;
         for _ in 0..self.strip {

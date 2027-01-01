@@ -207,6 +207,20 @@ fn a_cut_connection_runs_an_action_before_that_for_exit() {
     fs::remove_file(&name).unwrap();
 }
 
+/// The states of the children of a process, as ps shows them.
+fn children_of(pid: &str) -> Vec<String> {
+    let list = Command::new("ps")
+        .args(["-A", "-o", "ppid=", "-o", "stat="])
+        .output()
+        .unwrap();
+    let list = String::from_utf8(list.stdout).unwrap();
+    let own = list.lines().filter_map(|line| {
+        let (parent, state) = line.trim().split_once(char::is_whitespace)?;
+        (parent == pid).then(|| state.trim().to_owned())
+    });
+    own.collect()
+}
+
 /// Ctrl-Z that comes while the shell still sets a job up stops each process of the job, and
 /// the shell can read the terminal afterwards. Debian's loses the key.
 #[test]
@@ -219,18 +233,17 @@ fn a_stop_typed_at_once_reaches_the_job() {
         typed.keys("\x1a");
         typed.until("Stopped");
         typed.until("ready> ");
-        let list = Command::new("ps")
-            .args(["-A", "-o", "ppid=", "-o", "stat="])
-            .output()
-            .unwrap();
-        let list = String::from_utf8(list.stdout).unwrap();
-        let own = list.lines().filter_map(|line| {
-            let (parent, state) = line.trim().split_once(char::is_whitespace)?;
-            (parent == shell).then(|| state.trim())
-        });
-        let job: Vec<_> = own.collect();
-        let stopped = job.iter().all(|state| state.starts_with('T'));
-        assert!(job.len() == 2 && stopped, "{job:?}");
+        // The first process that stops suspends the job. The other one has the signal too, and
+        // stops when it runs next.
+        let limit = Instant::now() + Duration::from_secs(10);
+        loop {
+            let job = children_of(&shell);
+            assert!(job.len() == 2 && Instant::now() < limit, "{job:?}");
+            if job.iter().all(|state| state.starts_with('T')) {
+                break;
+            }
+            sleep(Duration::from_millis(5));
+        }
         typed.keys("kill -9 %1; wait; jobs; echo $((6 * 7))\r");
         typed.until("42\r\n");
         typed.until("ready> ");

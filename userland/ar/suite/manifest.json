@@ -27,8 +27,8 @@
     {"id":"bad-size","source":"manual","argv":["p","bad.a"],"fixture":"bad"},
     {"id":"escape","source":"manual","argv":["xP","--output=out","bad.a"],"fixture":"escape","tree":["away"]},
     {"id":"links","source":"manual","argv":["xP","--output=out","bad.a"],"fixture":"links","tree":["away"]},
-    {"id":"plugin","source":"manual","argv":["r","--plugin","foo","lib.a"]},
-    {"id":"target","source":"manual","argv":["r","--target=foo","lib.a"]},
+    {"id":"plugin","source":"gnu","argv":["r","--plugin","foo","lib.a"]},
+    {"id":"target","source":"gnu","argv":["r","--target=foo","lib.a"]},
     {"id":"symbols","source":"gnu","fixture":"object","argv":["rcsD","lib.a","symbol.o"],"tree":["lib.a"]},
     {"id":"no-index","source":"gnu","fixture":"object","argv":["rcS","lib.a","symbol.o"],"tree":["lib.a"]},
     {
@@ -130,6 +130,8 @@
     {"id": "extract-no-folder", "argv": ["x", "--output=none", "l.a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "extract-no-folder", "tree": ["none"]},
     {"id": "libdeps-existing", "argv": ["rcv", "--record-libdeps=-lz", "l.a", "e.o", "f.o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "libdeps-existing", "tree": ["l.a"]},
     {"id": "libdeps-append", "argv": ["q", "--record-libdeps=-lz", "l.a", "e.o"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "libdeps-append", "tree": ["l.a"]},
-    {"id": "thin-to-normal", "source": "gnu", "argv": ["r", "thin.a", "sub/a"], "fixture": "refs", "tree": ["thin.a"]}
+    {"id": "thin-to-normal", "source": "gnu", "argv": ["r", "thin.a", "sub/a"], "fixture": "refs", "tree": ["thin.a"]},
+    {"id": "format", "argv": ["t", "--target", "elf64-little", "--plugin", "none", "lib.a"], "fixture": "lib", "source": "gnu"},
+    {"id": "wrong-format", "argv": ["--target=zzz", "t", "lib.a"], "fixture": "lib", "source": "gnu"}
   ]
 }

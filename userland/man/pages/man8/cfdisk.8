@@ -14,7 +14,8 @@ in sector order. The default path is /dev/sda.
 Changes can be saved to an image file, and to a block device that is not in use:
 one that is opens for reading alone.
 .PP
-Choose gpt, dos, sgi, or sun for a new table. A new sgi or sun one has the partitions that such a
+On a disk without a table, choose gpt, dos, sgi, or sun for a new one, or L to load a script of
+sfdisk(8). A new sgi or sun one has the partitions that such a
 disk has by custom, as the one for all of the disk. The signature of a file system, swap area, or RAID
 member that is already on the disk is named there. Saving a new label can destroy what was on
 the disk. Use wipefs(8) to remove a signature.
@@ -62,9 +63,12 @@ SGI computer starts from, and s to number entries in start order.
 .PP
 Use x for details, h for help, u to export the staged layout to a new
 sfdisk script, W to save, and q to exit.
+.PP
+When standard input is not a terminal, the same keys are read from it, each answer ends with a new line,
+nothing is drawn, and the first error ends the program.
 .SH LIMITS
 Supported labels are GPT, of which a new one has 128 entries, DOS, SGI, and Sun. A disk with a BSD
-label can be edited, and fdisk(1) makes one. Script import is unavailable.
+label can be edited, and fdisk(1) makes one.
 A new partition starts behind the label and the code to start from that belongs to it. What u writes has
 the lines that sfdisk(8) needs to make a Sun, SGI, or BSD label the same again.
 A partition on a free row inside an extended one is a logical one, and one on

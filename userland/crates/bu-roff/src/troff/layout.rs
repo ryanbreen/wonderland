@@ -559,6 +559,18 @@ impl Troff<'_> {
                 *fixed = short && !*fixed;
             }
         }
+        // A few lines at a time, since each line that leaves moves all that wait.
+        let waiting = std::mem::take(nodes);
+        self.env.partial.width -= width(&waiting);
+        for node in waiting {
+            let ends = matches!(node, Node::Space { breaks: true, .. });
+            self.env.partial.width += node.width();
+            self.env.partial.fresh = false;
+            self.env.partial.nodes.push(node);
+            if ends && self.env.partial.nodes.len() > 1000 {
+                self.fill();
+            }
+        }
         self.fill();
         for node in self.env.partial.nodes.iter_mut().rev() {
             match node {

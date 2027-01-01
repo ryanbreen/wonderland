@@ -1,0 +1,2 @@
+{prog}: new-member: Warning: Cannot stat: No such file or directory
+{prog}: A lone zero block at 3

@@ -24,6 +24,8 @@ pub struct Tree {
     follow: Follow,
     /// There is no folder yet, and this run only says what it would do.
     pub empty: bool,
+    /// Its names come from a list, and --confine-root holds for them.
+    pub confined: bool,
     steps: Vec<Step>,
     others: Vec<Named>,
 }
@@ -41,8 +43,8 @@ struct Named {
     /// The folder that is there, and the way from there on. Or what is wrong with it.
     from: Result<Box<Tree>, i32>,
     way: Vec<u8>,
-    /// It is in this tree.
-    inside: bool,
+    /// If it is in this tree, the way to the folder that is open, and the whole way.
+    inside: Option<(Vec<u8>, Vec<u8>)>,
 }
 /// NAME below the folder TOP.
 pub fn below<'a>(name: &'a [u8], top: &[u8]) -> Option<&'a [u8]> {
@@ -63,7 +65,7 @@ impl Tree {
     }
     fn at_top(name: Vec<u8>, (top, real): (File, Vec<u8>), follow: Follow) -> Self {
         let (steps, others) = (Vec::new(), Vec::new());
-        Self { path: name, top: Arc::new(top), real, follow, empty: false, steps, others }
+        Self { path: name, top: Arc::new(top), real, follow, empty: false, confined: false, steps, others }
     }
     /// The PATH of a source is followed as it is.
     pub fn new(name: Vec<u8>, follow: bool) -> io::Result<Self> {
@@ -84,13 +86,18 @@ impl Tree {
         // If there is no folder yet, the way begins at the root. No `..` leads out of what is not there. In a module
         // it always begins at its folder.
         let full = if self.empty || wall::stands() { crate::source::absolute(&self.full(name)) } else { name.to_vec() };
-        let named = trust::far(&self.top, &full).map(|way| {
-            let tree = Self::at_top(self.full(name), (way.from, way.real), if follow { self.follow } else { Follow::None });
-            (Box::new(tree), way.parts.join(&b'/'), way.inside && !self.empty)
+        // A source can be anywhere, and only the names of a list have to stay in the folder of --confine-root.
+        let root = trust::root().filter(|_| self.confined || !follow);
+        let named = trust::far(&self.top, &full, root).map(|way| {
+            let mut tree = Self::at_top(self.full(name), (way.from, way.real), if follow { self.follow } else { Follow::None });
+            tree.confined = self.confined;
+            let rest = way.parts.join(&b'/');
+            let inside = way.inside.filter(|_| !self.empty).map(|open| open.join(&b'/'));
+            (Box::new(tree), rest.clone(), inside.map(|open| (open.clone(), Self::join(&open, &rest))))
         });
         let (from, way, inside) = match named {
             Ok((tree, way, inside)) => (Ok(tree), way, inside),
-            Err(e) => (Err(e.raw_os_error().unwrap_or(bu_sys::errno::ELOOP)), Vec::new(), false),
+            Err(e) => (Err(e.raw_os_error().unwrap_or(bu_sys::errno::ELOOP)), Vec::new(), None),
         };
         self.others.push(Named { name: name.to_vec(), from, way, inside });
     }
@@ -99,11 +106,11 @@ impl Tree {
     }
     /// The way in this tree to the folder NAME that the user named, if it is in it.
     pub fn way_to(&self, name: &[u8]) -> Option<&[u8]> {
-        self.others.iter().find(|other| other.name == name && other.inside).map(|other| &other.way[..])
+        self.others.iter().find(|other| other.name == name)?.inside.as_ref().map(|(_, whole)| &whole[..])
     }
     /// Whether NAME is a folder that the user named, or on the way to one.
     pub fn leads_to_named(&self, name: &[u8]) -> bool {
-        self.others.iter().any(|other| other.inside && below(&other.way, name).is_some())
+        self.others.iter().filter_map(|other| other.inside.as_ref()).any(|(_, whole)| below(whole, name).is_some())
     }
     /// The number of the folder that the user named and that has NAME in it, and the way from the one that is there.
     fn other(&self, name: &[u8]) -> Option<(usize, Vec<u8>)> {
@@ -144,6 +151,7 @@ impl Tree {
             real: self.real.clone(),
             follow: self.follow,
             empty: self.empty,
+            confined: self.confined,
             steps: Vec::new(),
             others: self
                 .others
@@ -153,7 +161,7 @@ impl Tree {
                         Ok(tree) => Ok(Box::new(tree.again()?)),
                         Err(e) => Err(*e),
                     };
-                    Ok(Named { name: other.name.clone(), from, way: other.way.clone(), inside: other.inside })
+                    Ok(Named { name: other.name.clone(), from, way: other.way.clone(), inside: other.inside.clone() })
                 })
                 .collect::<io::Result<_>>()?,
         })
@@ -179,8 +187,10 @@ impl Tree {
     pub fn forget(&mut self, name: &[u8]) {
         for other in &mut self.others {
             let Ok(tree) = &mut other.from else { continue };
-            if other.inside {
-                tree.forget(name);
+            if let Some((open, _)) = &other.inside {
+                // All that is open there is below what changes, or that is below the folder itself.
+                let changed = if open.is_empty() { Some(name) } else { below(name, open).or(below(open, name).map(|_| &b""[..])) };
+                changed.into_iter().for_each(|changed| tree.forget(changed));
             }
             if let Some(rest) = below(name, &other.name) {
                 tree.forget(&Self::join(&other.way, rest));
@@ -249,6 +259,9 @@ impl Tree {
                 }
                 result => result.map(same)?,
             };
+            if self.confined {
+                trust::within(&file)?;
+            }
             self.steps.push(Step { name: part.to_vec(), file: Some(Arc::new(file)), real });
             if let Some(old) = self.steps.len().checked_sub(KEPT + 1) {
                 self.steps[old].file = None;

@@ -608,7 +608,8 @@ impl Options {
             "insecure-links" => crate::trust::INSECURE.store(true, std::sync::atomic::Ordering::Relaxed),
             "no-motd" => self.no_motd = true,
             "blocking-io" | "qsort" => {}
-            "confine-root" => return Err(not_here("--confine-root")),
+            "confine-root" if !value.starts_with(b"/") => return Err(usage("rsync: --confine-root must be an absolute path")),
+            "confine-root" => drop(crate::trust::ROOT.set(value)),
             "checksum" => self.checksum = true,
             "archive" => {
                 self.archive = true;
@@ -924,6 +925,9 @@ impl Options {
                 return Err(usage(format!("rsync: the batch-file name must be {LONGEST} characters or less.")));
             }
             _ => {}
+        }
+        if crate::trust::ROOT.get().is_some() && crate::trust::INSECURE.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(usage("rsync: --insecure-links cannot be combined with --confine-root"));
         }
         if self.dry {
             (self.write_batch, self.only_batch) = (None, false);

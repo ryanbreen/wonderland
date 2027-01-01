@@ -127,3 +127,29 @@ fn logical_partitions_are_deleted_and_made() {
         assert_eq!(numbers(new), numbers(old), "{done:?}");
     }
 }
+
+/// The script that u saves makes the same table on another disk.
+#[test]
+fn a_saved_script_is_loaded() {
+    let root = std::env::temp_dir().join(format!("cfdisk-script-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let run = |disk: &str, keys: String| {
+        File::create(root.join(disk)).unwrap().set_len(1 << 22).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_cfdisk"))
+            .arg(root.join(disk))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(keys.as_bytes()).unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let script = root.join("script").display().to_string();
+    assert!(run("a", format!("g\nn1M\ntswap\nu{script}\nWyes\nq")).status.success());
+    assert!(run("b", format!("L\n{script}\nWyes\nq")).status.success());
+    let [a, b] = ["a", "b"].map(|disk| fs::read(root.join(disk)).unwrap());
+    assert!(a[512..520] == *b"EFI PART" && a == b);
+    assert!(!run("c", "L\nmissing\n".into()).status.success());
+    fs::remove_dir_all(root).unwrap();
+}

@@ -1523,6 +1523,7 @@ pub(crate) fn tftp(this: &mut Try, url: &Url) -> Result<()> {
     let times = (seconds / 5).clamp(3, 50);
     let wait = (seconds / times).max(1);
     let patience = bu_tftp::Patience {
+        watch: None,
         times: times as u32,
         // The last request waits until the end.
         wait: (left / times as u32 + Duration::from_millis(1)).max(Duration::from_secs(1)),

@@ -1,0 +1,10 @@
+troff:<standard input>:2: warning: missing identifier
+troff:<standard input>:4: warning: missing identifier
+troff:<standard input>:5: warning: numeric expression missing
+troff:<standard input>:6: warning: missing identifier
+troff:<standard input>:7: warning: missing identifier
+troff:<standard input>:8: warning: missing ordinary or special character
+troff:<standard input>:9: warning: missing register format
+troff:<standard input>:10: warning: diversion stack underflow
+troff:<standard input>:11: warning: numeric expression missing
+troff:<standard input>:12: error: environment stack underflow

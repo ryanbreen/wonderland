@@ -322,6 +322,22 @@ impl Table {
         Ok(old)
     }
 
+    /// Give the table this many entries. Its partitions stay as they are.
+    pub fn resize(&mut self, entries: usize) -> Result<()> {
+        if let Some((i, _)) = self.parts().last().filter(|(i, _)| *i > entries) {
+            return Err(Error::other(format!("Partition {i} is there. Delete it first.")));
+        }
+        let ends = 2 + width(entries, self.sector);
+        let high = self.sectors.saturating_sub(ends);
+        let outside = |p: &Partition| p.start < ends || p.last() > high;
+        if entries > MOST || high < ends || self.parts().any(|(_, p)| outside(p)) {
+            return Err(Error::other(CROWDED));
+        }
+        self.slots.resize(entries, None);
+        (self.first, self.last) = (ends, high);
+        Ok(())
+    }
+
     /// Give a table without partitions room for this many.
     pub fn reserve(&mut self, entries: usize) -> Result<()> {
         if entries > MOST || self.sectors < 2 * width(entries, self.sector) + 4 {
@@ -376,6 +392,15 @@ mod tests {
         t.grow(65536);
         assert_eq!((t.last, t.displaced), (65502, false));
         assert!(t.reserve(200_000).is_err());
+        // A partition is never lost, and never in the way.
+        let uuid = Uuid::parse(b"11111111-2222-3333-4444-555555555556").unwrap();
+        t.slots[4] = Some(Partition { uuid, ..part(20480) });
+        assert!(t.resize(4).is_err() && t.resize(20480 * 4).is_err());
+        t.resize(5).unwrap();
+        assert_eq!((t.slots.len(), t.first, t.last), (5, 4, 65532));
+        t.save(&mut f).unwrap();
+        let t = Table::load(&mut f).unwrap().unwrap();
+        assert_eq!((t.slots.len(), t.parts().count()), (5, 2));
         let mut large = Table::new(1 << 22, Scheme::Gpt, 512).unwrap();
         assert!(large.reserve(MOST).is_ok() && large.reserve(MOST + 1).is_err());
     }
