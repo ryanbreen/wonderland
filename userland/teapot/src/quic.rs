@@ -425,8 +425,12 @@ impl Line {
         &self.tls.agreed
     }
     pub fn receive(&mut self, way: Way, datagram: &mut [u8]) {
-        let connection = &mut self.server.connection;
-        connection.receive_by(Instant::now(), datagram, Some(way));
+        let (connection, now) = (&mut self.server.connection, Instant::now());
+        connection.receive_by(now, datagram, Some(way));
+        // Many can come at once, and the answers to them go out together.
+        if self.has_begun && connection.owes() && self.ready.len() < BATCH {
+            self.write(now);
+        }
     }
     /// All connection IDs by which the worker finds it.
     pub fn names(&self) -> &[Vec<u8>] {
@@ -514,21 +518,7 @@ impl Line {
         self.later = None;
         loop {
             let now = Instant::now();
-            while self.ready.len() < BATCH {
-                let connection = &mut self.server.connection;
-                let mut datagram = self.port.spare.borrow_mut().pop().unwrap_or_default();
-                if !connection.send(now, &mut datagram) {
-                    self.port.spare.borrow_mut().push(datagram);
-                    break;
-                }
-                let way = connection.to().unwrap_or(self.way);
-                if way != self.way && !self.post() {
-                    // One that may get lost at any time does so now.
-                    self.ready.clear();
-                }
-                self.way = way;
-                self.ready.push(datagram);
-            }
+            while self.ready.len() < BATCH && self.write(now) {}
             let is_full = self.ready.len() >= BATCH;
             if !self.post() {
                 return false;
@@ -537,6 +527,23 @@ impl Line {
                 return self.server.connection.waiting(u8::MAX) == 0;
             }
         }
+    }
+    /// Make the next datagram, if one may go now.
+    fn write(&mut self, now: Instant) -> bool {
+        let connection = &mut self.server.connection;
+        let mut datagram = self.port.spare.borrow_mut().pop().unwrap_or_default();
+        if !connection.send(now, &mut datagram) {
+            self.port.spare.borrow_mut().push(datagram);
+            return false;
+        }
+        let way = connection.to().unwrap_or(self.way);
+        if way != self.way && !self.post() {
+            // One that may get lost at any time does so now.
+            self.ready.clear();
+        }
+        self.way = way;
+        self.ready.push(datagram);
+        true
     }
     /// Give the system what is ready. False means that it has no room for all of it.
     fn post(&mut self) -> bool {

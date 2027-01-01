@@ -62,6 +62,8 @@ struct Net<'a> {
     /// The time it takes to get to the other side, and what a datagram adds.
     way: Duration,
     slow: Duration,
+    /// How late both sides look at the time now and then.
+    lag: Duration,
     /// When the line of each direction is free again.
     free: [Instant; 2],
     /// What is on its way to the server and to the client.
@@ -109,6 +111,7 @@ impl<'a> Net<'a> {
             seed,
             way: 20 * MS,
             slow: Duration::from_micros(10),
+            lag: Duration::ZERO,
             free: [now; 2],
             flying: Vec::new(),
             count: 0,
@@ -147,6 +150,7 @@ impl<'a> Net<'a> {
     fn step(&mut self) {
         let mut out = Vec::new();
         for to_server in [true, false] {
+            let mut is_first = true;
             loop {
                 let side = if to_server {
                     Some(&mut self.client)
@@ -156,8 +160,13 @@ impl<'a> Net<'a> {
                 let Some(side) = side else {
                     break;
                 };
-                side.connection.tick(self.now);
+                if std::mem::take(&mut is_first) {
+                    side.connection.tick(self.now);
+                }
                 if !side.connection.send(self.now, &mut out) {
+                    // Nobody is to ask again at once.
+                    let wake = side.connection.wake();
+                    assert!(wake.is_none_or(|wake| wake > self.now), "due for ever");
                     break;
                 }
                 // What goes to an address that the client has left is gone.
@@ -176,6 +185,9 @@ impl<'a> Net<'a> {
             .filter_map(|s| s.connection.wake());
         let time = wakes.chain(next).min().unwrap_or(self.now + 100 * MS);
         self.now = time.max(self.now + Duration::from_micros(1));
+        if !self.lag.is_zero() && self.chance(200) {
+            self.now += self.lag;
+        }
         let now = self.now;
         let (mut here, rest): (Vec<_>, _) = std::mem::take(&mut self.flying)
             .into_iter()
@@ -328,6 +340,22 @@ fn over_a_good_network() {
     }
 }
 
+/// A network that only changes the order of datagrams is hardly slower than a good one.
+#[test]
+fn datagrams_out_of_order() {
+    let roots = roots();
+    let time = |late| {
+        let weather = Weather {
+            late,
+            ..Weather::default()
+        };
+        let mut net = Net::new(&roots, "localhost", host(false), weather, 1);
+        net.meet();
+        talk(&mut net, 1000, 4_000_000)
+    };
+    let (good, late) = (time(0), time(200));
+    assert!(late < 2 * good, "{late:?} instead of {good:?}");
+}
 /// Everything arrives over a network that loses, repeats, delays, and damages
 /// datagrams.
 #[test]
@@ -342,6 +370,7 @@ fn over_a_bad_network() {
             most: 1452,
         };
         let mut net = Net::new(&roots, "localhost", host(seed % 2 > 0), weather, seed);
+        net.lag = seed as u32 / 4 * 60 * MS;
         net.meet();
         net.client.connection.change_keys();
         talk(&mut net, 100_000, 200_000);
@@ -574,6 +603,36 @@ fn early_packet(server: &Connection, number: u64, frames: &[u8]) -> Vec<u8> {
     draft.pad(&mut out, 0);
     draft.seal(&mut out, &Keys::initial(b"early").0);
     out
+}
+/// A client sends as much as its window lets it along with the end of the handshake, and the server
+/// can get all of that before it looks at any. Nothing of it is lost.
+#[test]
+fn a_burst_behind_the_handshake() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    assert!(net.until(Duration::from_secs(9), |net| net.client.connection.complete));
+    let body = text(40_000);
+    let client = &mut net.client.connection;
+    client.congestion.window = 60_000.0;
+    let id = client.open_stream(true).unwrap();
+    client.write(id, &body);
+    let way = Some(Way {
+        peer: net.place,
+        local: None,
+    });
+    let server = net.server.as_mut().unwrap();
+    let mut out = Vec::new();
+    for ms in 0..60 {
+        while client.send(net.now + ms * MS, &mut out) {
+            server.connection.receive_by(net.now, &mut out, way);
+        }
+    }
+    assert!(!server.connection.complete);
+    server.shake(net.now);
+    while server.connection.accept().is_some() {}
+    let mut here = Vec::new();
+    while server.connection.read(id, &mut here) == Read::Data {}
+    assert!(here == body, "{} bytes", here.len());
 }
 /// Early data counts from its keys on until a while after the handshake, wherever the client is.
 /// It is only early for one that has shown its address.
@@ -919,6 +978,44 @@ fn a_client_that_acknowledges_nothing() {
         server.fault() == Some(Fault::Idle) && count < 100,
         "{count}"
     );
+}
+
+/// A server that looks so late that two of its times have passed does what both want. Else the
+/// second one stays due where the window has no room for what got lost.
+#[test]
+fn a_server_that_looks_late() {
+    let roots = roots();
+    let mut net = Net::new(&roots, "localhost", host(false), Weather::default(), 1);
+    net.meet();
+    let id = net.client.connection.open_stream(true).unwrap();
+    net.client.connection.write(id, b"question");
+    net.until(Duration::from_secs(9), |net| {
+        net.server().accept() == Some(id)
+    });
+    let now = net.now;
+    let server = net.server();
+    server.congestion.window = 50_000.0;
+    server.write(id, &text(500_000));
+    let mut time = now;
+    while !server.full || server.resume.is_some() {
+        while server.send(time, &mut Vec::new()) {}
+        time = server.resume.unwrap_or(time);
+    }
+    let first = server.spaces[Level::Application as usize].open[0].number;
+    // Only the fifth of these packets arrived.
+    let (now, mut frame) = (time + 40 * MS, vec![2]);
+    for number in [first + 4, 0, 0, 0] {
+        put(&mut frame, number);
+    }
+    server
+        .frames(now, (Level::Application, false), 1000, &frame)
+        .unwrap();
+    while server.send(now, &mut Vec::new()) {}
+    let late = server.spaces[Level::Application as usize].late.unwrap();
+    let time = late.max(server.patience().unwrap().0) + MS;
+    server.tick(time);
+    while server.send(time, &mut Vec::new()) {}
+    assert!(server.wake().unwrap() > time, "due for ever");
 }
 
 /// The gaps of all streams together have a limit, and those of a stream that its
