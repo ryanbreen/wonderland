@@ -1,6 +1,7 @@
 //! Highlight groups, color schemes, and what `:match` marks. Vim's reference manual, syntax.txt.
 //! The colors in schemes.tsv are those that `:highlight` shows in the reference.
-use super::{more::OWN_SYNTAX, pattern::Pattern, value::Value, Editor, Result, WRITE};
+use super::{pattern::Pattern, value::Value, Editor, Result, WRITE};
+use bu_mux::cell::{self, Colour};
 use std::{collections::BTreeMap, io, io::Write, rc::Rc};
 
 const SCHEMES: &str = include_str!("colors/schemes.tsv");
@@ -51,8 +52,21 @@ pub struct Look {
     bg: u32,
 }
 const RGB: u32 = 1 << 24;
+/// The attributes that programs in a terminal have too.
+const SHARED: [(u16, u16); 9] = [
+    (cell::BOLD, BOLD),
+    (cell::UNDERSCORE, UNDERLINE),
+    (cell::CURLY, 1 << 3),
+    (cell::DOUBLE, 1 << 4),
+    (cell::DOTTED, 1 << 5),
+    (cell::DASHED, 1 << 6),
+    (cell::ITALICS, ITALIC),
+    (cell::REVERSE, 1 << 8),
+    (cell::STRIKE, 1 << 10),
+];
 
 mod asked;
+mod rules;
 
 impl Look {
     pub const NONE: Self = Self {
@@ -154,8 +168,19 @@ pub enum Part {
     Folded,
     FoldColumn,
     CursorLineFold,
+    CursorLineSign,
+    QuickFixLine,
+    Conceal,
+    DiffAdd,
+    DiffChange,
+    DiffDelete,
+    DiffText,
+    SpellBad,
+    SpellCap,
+    SpellRare,
+    SpellLocal,
 }
-const PARTS: [&str; 38] = [
+const PARTS: [&str; 49] = [
     "Normal",
     "NonText",
     "EndOfBuffer",
@@ -194,6 +219,17 @@ const PARTS: [&str; 38] = [
     "Folded",
     "FoldColumn",
     "CursorLineFold",
+    "CursorLineSign",
+    "QuickFixLine",
+    "Conceal",
+    "DiffAdd",
+    "DiffChange",
+    "DiffDelete",
+    "DiffText",
+    "SpellBad",
+    "SpellCap",
+    "SpellRare",
+    "SpellLocal",
 ];
 
 /// The kinds of words in code, each with the letter that stands for it in the tables of
@@ -309,6 +345,8 @@ pub struct Match {
     /// from 1 and a number of bytes.
     pub re: Option<Rc<Pattern>>,
     pub places: Vec<Vec<usize>>,
+    /// The character that is shown for the text, if its group is Conceal.
+    pub conceal: Option<char>,
 }
 
 #[derive(Default)]
@@ -317,12 +355,18 @@ pub struct Colors {
     names: BTreeMap<String, usize>,
     /// Whether code is colored.
     pub on: bool,
+    /// Only texts whose option syntax somebody sets are colored.
+    pub(crate) manual: bool,
+    /// The files for a language are read now.
+    loading: bool,
     /// Whether the bracket that belongs to the one at the cursor stands out.
     pub brackets: bool,
     /// What a new screen has to be asked for again.
     stale: bool,
     looks: Vec<Look>,
     parts: Vec<Look>,
+    /// How each of the groups looks, and the kind of words in code that it is.
+    own: Vec<(Look, u8)>,
     /// How many colors of its own the terminal has.
     count: i64,
     /// The option termguicolors: all of RGB.
@@ -358,7 +402,7 @@ fn named(on: u16) -> String {
 }
 
 /// A color of RGB by its name or as #rrggbb.
-fn rgb(name: &str) -> Option<u32> {
+pub(crate) fn rgb(name: &str) -> Option<u32> {
     let hex = |digits: &str| u32::from_str_radix(digits, 16).ok();
     if let Some(digits) = name.strip_prefix('#') {
         return hex(digits).filter(|_| digits.len() == 6);
@@ -447,7 +491,7 @@ fn word(text: &[u8]) -> (&[u8], &[u8]) {
 }
 
 impl Colors {
-    fn group(&mut self, name: &str) -> usize {
+    pub(crate) fn group(&mut self, name: &str) -> usize {
         let key = name.to_ascii_lowercase();
         if let Some(&at) = self.names.get(&key) {
             return at;
@@ -589,11 +633,81 @@ impl Colors {
             .copied()
             .unwrap_or_default()
     }
+    /// How a part of a line looks, with what the groups of the user's own are, which say as what
+    /// kind of a word it counts.
+    pub fn span(&self, span: &mut super::Span) -> Look {
+        let own = (span.group as usize).checked_sub(1);
+        match own.and_then(|at| self.own.get(at)) {
+            Some((look, kind)) => {
+                span.kind = *kind;
+                *look
+            }
+            None if span.group > 0 => Look::NONE,
+            None => self.kind(span.kind),
+        }
+    }
+    /// The kind of words in code that a group is, by its name or that of what it leads to.
+    fn letter(&self, mut at: usize) -> u8 {
+        for _ in 0..100 {
+            let name = &self.groups[at].name[..];
+            if let Some(own) = KINDS.iter().find(|own| own.1.eq_ignore_ascii_case(name)) {
+                return own.0;
+            }
+            match self.groups[at].link {
+                Some(link) => at = link,
+                None => break,
+            }
+        }
+        0
+    }
     pub fn part(&self, part: Part) -> Look {
         self.parts.get(part as usize).copied().unwrap_or_default()
     }
+    /// Whether there is a group with a name.
+    pub(crate) fn has(&self, name: &[u8]) -> bool {
+        self.find(name).is_some()
+    }
+    /// The name of a group as it was written first.
+    pub(crate) fn written(&self, name: &[u8]) -> Vec<u8> {
+        let own = self.find(name).map(|at| self.groups[at].name.clone());
+        own.map_or_else(|| name.to_vec(), String::into_bytes)
+    }
     pub fn named(&self, group: &[u8]) -> Look {
         self.find(group).map_or(Look::NONE, |at| self.look_of(at))
+    }
+
+    /// The colors of a group as a program in a terminal has them: that of the text, and the one
+    /// behind it.
+    pub(crate) fn for_program(&self, group: &[u8]) -> [Colour; 2] {
+        let look = self.named(group);
+        [look.fg, look.bg].map(|color| match color {
+            0 => Colour::Default,
+            1..=16 => Colour::Basic(color as u8 - 1),
+            _ if color & RGB != 0 => {
+                let [_, r, g, b] = color.to_be_bytes();
+                Colour::Rgb(r, g, b)
+            }
+            _ => Colour::Indexed((color - 1) as u8),
+        })
+    }
+    /// How what a program in a terminal wrote looks here, with the first 16 colors that this has.
+    pub(crate) fn of_program(&self, look: &cell::Look, palette: &[u32; 16]) -> Look {
+        let paint = |color: Colour| {
+            if self.all {
+                return super::terminal::value_of(color, palette).map_or(0, |value| value | RGB);
+            }
+            match color.within(self.count.max(0) as u32) {
+                _ if self.count <= 0 => 0,
+                Colour::Basic(n) | Colour::Indexed(n) => u32::from(n) + 1,
+                _ => 0,
+            }
+        };
+        let bits = SHARED.iter().filter(|(own, _)| look.attrs & own != 0);
+        Look {
+            on: bits.map(|(_, bit)| bit).sum(),
+            fg: paint(look.fg),
+            bg: paint(look.bg),
+        }
     }
 
     /// The look of User1 to User9 in a line that has another look than the one of the window
@@ -690,6 +804,10 @@ impl Editor {
         for (kind, name, ..) in FINE {
             looks[usize::from(*kind)] = colors.named(name.as_bytes());
         }
+        let own = 0..colors.groups.len();
+        let own = own.map(|at| (colors.look_of(at), colors.letter(at)));
+        self.colors.own = own.collect();
+        let colors = &self.colors;
         let parts = PARTS.iter().map(|name| colors.named(name.as_bytes()));
         self.colors.parts = parts.collect();
         self.colors.looks = looks;
@@ -1014,15 +1132,9 @@ impl Editor {
     /// `:syntax`.
     pub(crate) fn syntax(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         self.ensure_colors();
-        let (part, rest) = word(args);
+        let (part, rest) = word(args.trim_ascii_end());
         match part {
-            b"" | b"list" => match self.language() {
-                Some(name) => {
-                    let text = format!("The colors for {name} are a part of vi; see vi(1)\n");
-                    out.write_all(text.as_bytes()).map_err(|_| WRITE)
-                }
-                None => out.write_all(NO_ITEMS).map_err(|_| WRITE),
-            },
+            b"" | b"list" => self.list_rules(rest, out),
             b"on" | b"enable" | b"reset" => {
                 if part != b"enable" {
                     match self.scheme() {
@@ -1033,59 +1145,41 @@ impl Editor {
                         None => self.colors.reset(self.is_dark(), false),
                     }
                 }
-                if part != b"reset" && !self.colors.on {
-                    self.colors.on = true;
+                if part == b"reset" {
+                    self.recolor();
+                    return Ok(());
+                }
+                self.colors.manual = false;
+                self.events.bare.clear();
+                self.recolor();
+                if !std::mem::replace(&mut self.colors.on, true) {
                     self.filetype(b"on", out)?;
                     self.find_type(false, out)?;
                 }
-                if part != b"reset" {
-                    self.set_variable(b"g:syntax_on", Value::Number(1))?;
+                self.set_variable(b"g:syntax_on", Value::Number(1))?;
+                let kind = self.value("filetype").to_vec();
+                if !kind.is_empty() {
+                    self.set_text("syntax", kind);
                 }
-                self.events.bare.clear();
-                self.recolor();
-                Ok(())
+                self.load_syntax(out)
+            }
+            b"manual" => {
+                self.colors.manual = true;
+                if !std::mem::replace(&mut self.colors.on, true) {
+                    self.filetype(b"on", out)?;
+                }
+                self.set_variable(b"g:syntax_on", Value::Number(1))
             }
             b"off" => {
                 self.forget_variable(b"g:syntax_on");
                 self.colors.on = false;
+                self.drop_all_rules();
                 self.recolor();
                 Ok(())
             }
-            b"clear" if rest.is_empty() => self.set(b"syntax=OFF", out),
-            b"clear" => Err(self.blame(rest, NO_NAME)),
-            b"sync" => match rest {
-                b"" => {
-                    let text =
-                        b"syncing from the start of the text, or from far above the window\n";
-                    out.write_all(text).map_err(|_| WRITE)
-                }
-                b"clear" => {
-                    self.buffer.painted.borrow_mut().from_start(0);
-                    Ok(())
-                }
-                _ if [&b"match"[..], b"region", b"linecont"].contains(&word(rest).0) => {
-                    Err(OWN_SYNTAX)
-                }
-                b"fromstart" => {
-                    self.buffer.painted.borrow_mut().from_start(usize::MAX);
-                    Ok(())
-                }
-                _ => {
-                    for (name, value) in rest.split(u8::is_ascii_whitespace).filter_map(|word| {
-                        let at = word.iter().position(|b| *b == b'=')?;
-                        Some((&word[..at], &word[at + 1..]))
-                    }) {
-                        let lines = std::str::from_utf8(value).ok().and_then(|n| n.parse().ok());
-                        if let (b"minlines" | b"lines", Some(lines)) = (name, lines) {
-                            self.buffer.painted.borrow_mut().from_start(lines);
-                        }
-                    }
-                    Ok(())
-                }
-            },
-            b"case" | b"cluster" | b"conceal" | b"foldlevel" | b"include" | b"iskeyword"
-            | b"keyword" | b"manual" | b"match" | b"region" | b"spell" => Err(OWN_SYNTAX),
-            _ => Err(self.blame(part, NO_PART)),
+            b"clear" => self.clear_rules(rest),
+            b"sync" => self.sync_rule(rest, out),
+            _ => self.syntax_rule(part, rest, out),
         }
     }
     fn recolor(&mut self) {
@@ -1098,7 +1192,9 @@ impl Editor {
         if !self.colors.on {
             return None;
         }
-        if self.events.bare.contains(&self.number) {
+        if self.events.bare.contains(&self.number)
+            || self.buffer.rules.as_ref().is_some_and(|rules| rules.alone)
+        {
             return None;
         }
         let name = match self.value("syntax") {
@@ -1153,6 +1249,7 @@ impl Editor {
             pattern: pattern.to_vec(),
             re: Some(re),
             places: Vec::new(),
+            conceal: None,
         });
         Ok(id)
     }

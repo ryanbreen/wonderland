@@ -45,14 +45,21 @@ impl Editor {
         run: impl FnOnce(&mut Self, &mut dyn Write) -> Result<T>,
     ) -> Result<T> {
         let shapes = self.windows_now(out)?;
-        let Some(home) = shapes.iter().find(|shape| shape.current).cloned() else {
+        let home = shapes
+            .iter()
+            .find(|shape| shape.current)
+            .map(|shape| shape.id);
+        let home = home.or(self.in_popup().then_some(self.window_id));
+        let Some(home) = home else {
             return run(self, out);
         };
-        if home.id == shape.id {
+        if home == shape.id {
             return run(self, out);
         }
         let silent = std::mem::replace(&mut self.events.none, true);
+        let within = std::mem::replace(&mut self.visiting, true);
         let went = self.window_command(WindowCommand::Visit(shape.id), out);
+        self.visiting = within;
         self.events.none = silent;
         if !went? {
             return Err(NO_WINDOW);
@@ -62,7 +69,9 @@ impl Editor {
         let detail = std::mem::take(&mut self.detail);
         let thrown = self.thrown.take();
         self.events.none = true;
+        self.visiting = true;
         let back = self.window_command(WindowCommand::Return, out);
+        self.visiting = within;
         self.events.none = silent;
         (self.detail, self.thrown) = (detail, thrown);
         let value = result?;
@@ -108,6 +117,12 @@ impl Editor {
         self.in_window_do(shape, out, |editor, _| editor.set_value(&name, value))
     }
 
+    /// Whether a file shows a list of errors, and whether that is a location list.
+    pub(crate) fn shows_list(&self, file: usize) -> Option<bool> {
+        let list = self.lists.shown_in(file);
+        let shown = list.is_some() || self.kind_of(file, "buftype") == b"quickfix";
+        shown.then(|| list.is_some_and(|key| key != super::lists::QUICKFIX))
+    }
     /// What getwininfo() says of a window.
     fn window_known(&self, shape: &Shape) -> Value {
         dictionary([
@@ -124,9 +139,12 @@ impl Editor {
             ("leftcol", number(shape.left)),
             ("textoff", number(shape.margin)),
             ("winbar", Number(0)),
-            ("terminal", Number(0)),
-            ("quickfix", Number(0)),
-            ("loclist", Number(0)),
+            ("terminal", self.phase_of(shape.file).is_some().into()),
+            ("quickfix", self.shows_list(shape.file).is_some().into()),
+            (
+                "loclist",
+                (self.shows_list(shape.file) == Some(true)).into(),
+            ),
             ("variables", Value::Dict(self.scope_of(b'w', shape.id))),
         ])
     }
@@ -224,9 +242,13 @@ impl Editor {
                 let shape = self.window_named(&one(given, 0), out)?;
                 let kind = match shape {
                     None => "unknown",
+                    Some(shape) if self.popup(shape.id).is_some() => "popup",
                     Some(shape) if shape.current && self.aside.is_some() => "command",
-                    Some(shape) if self.kind_of(shape.file, "buftype") == b"quickfix" => "quickfix",
-                    Some(_) => "",
+                    Some(shape) => match self.shows_list(shape.file) {
+                        Some(true) => "loclist",
+                        Some(false) => "quickfix",
+                        None => "",
+                    },
                 };
                 Text(kind.into())
             }
@@ -245,7 +267,8 @@ impl Editor {
                 let id = given.first().map(Value::number).transpose()?;
                 let all = self.windows_now(out)?;
                 let wanted = |shape: &&Shape| id.is_none_or(|id| shape.id as i64 == id);
-                let known = all.iter().filter(wanted);
+                let popups = self.popup_shapes.iter().filter(|_| id.is_some());
+                let known = all.iter().chain(popups).filter(wanted);
                 let known: Vec<Value> = known.map(|shape| self.window_known(shape)).collect();
                 known.into()
             }
@@ -376,6 +399,25 @@ impl Editor {
                             None => Number(-1),
                         }),
                 }
+            }
+            b"screenattr" => {
+                let cell = |at: usize| {
+                    given[at]
+                        .number()
+                        .map(|n| usize::try_from(n.saturating_sub(1)).ok())
+                };
+                let place = cell(0)?.zip(cell(1)?);
+                let within = |(row, col): &(usize, usize)| {
+                    *row < self.rows.unwrap_or(24) && *col < self.cols.unwrap_or(80)
+                };
+                let Some((row, col)) = place.filter(within) else {
+                    return Ok(Some(Number(-1)));
+                };
+                self.cells.clear();
+                if self.ask && self.typist.is_some() {
+                    self.window_command(WindowCommand::ScreenLook { row, col }, out)?;
+                }
+                number(self.cells.first().copied().unwrap_or(0))
             }
             b"getmousepos" => {
                 self.cells.clear();

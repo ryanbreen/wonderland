@@ -1,0 +1,45 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "types"
+    },
+    {
+      "kind": "file",
+      "path": "types/after.vim",
+      "text": "call E('prop_type_list()', 'prop_type_add(\"a\", {})', 'prop_type_add(\"a\", {})', 'prop_type_get(\"a\")', 'prop_type_add(\"b\", {\"highlight\": \"Search\", \"priority\": 5, \"combine\": 0, \"override\": 1, \"start_incl\": 1, \"end_incl\": 1})')\ncall E('prop_type_get(\"b\")', 'prop_type_list()', 'prop_type_change(\"b\", {\"highlight\": \"\", \"priority\": -3})', 'prop_type_get(\"b\")', 'prop_type_change(\"zz\", {})', 'prop_type_get(\"zz\")', 'prop_type_delete(\"zz\")', 'prop_type_delete(\"a\")', 'prop_type_list()')\ncall E('prop_type_add(\"c\", {\"highlight\": \"Nope\"})', 'prop_type_get(\"c\")', 'prop_type_add(\"\", {})', 'prop_type_add(\"d\", {\"bufnr\": 77})', 'prop_type_add(\"d\", {\"bufnr\": bufnr()})', 'prop_type_list()', 'prop_type_list({\"bufnr\": bufnr()})', 'prop_type_get(\"d\")', 'prop_type_get(\"d\", {\"bufnr\": bufnr()})', 'prop_type_add(\"d\", 1)', 'prop_type_add(\"e\", {\"priority\": \"x\"})', 'prop_type_add([], {})')\ncall E('prop_type_add(\"b\", {\"bufnr\": bufnr()})', 'prop_type_delete(\"b\", {\"bufnr\": bufnr()})', 'prop_type_list({\"bufnr\": bufnr()})', 'prop_type_list({\"bufnr\": 99})', 'prop_type_change(\"d\", {\"bufnr\": bufnr(), \"combine\": 0})', 'prop_type_get(\"d\", {\"bufnr\": bufnr()})', 'prop_type_get(\"b\", 3)', 'prop_type_list(3)')\ncall E('prop_type_add(\"f\", {\"combine\": \"x\"})', 'prop_type_list()', 'prop_type_add(\"g\", {\"nope\": 1})', 'prop_type_add(\"h\", {\"highlight\": 1})', 'prop_type_get(\"h\")', 'prop_type_add(\"Hé llo\", {})', 'prop_type_list()')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "zero"
+    },
+    {
+      "kind": "file",
+      "path": "zero/after.vim",
+      "text": "call setline(1, ['one two three', 'four five six', '', 'ab'])\ncall prop_type_add('a', {'highlight': 'Search'})\ncall prop_type_add('i', {'start_incl': 1, 'end_incl': 1})\ncall E('prop_add(1, 5, {\"type\": \"a\", \"length\": 0})', 'prop_add(1, 5, {\"type\": \"a\", \"end_col\": 5, \"id\": 1})', 'prop_add(1, 5, {\"type\": \"a\", \"end_lnum\": 1, \"id\": 2})', 'prop_add(1, 5, {\"type\": \"a\", \"end_lnum\": 1, \"end_col\": 5, \"id\": 3})', 'prop_add(3, 1, {\"type\": \"a\"})', 'prop_add(3, 1, {\"type\": \"a\", \"length\": 3})', 'prop_add(3, 2, {\"type\": \"a\"})', 'prop_add(4, 3, {\"type\": \"a\"})', 'prop_add(2, 14, {\"type\": \"a\", \"length\": 1})')\ncall Note(prop_list(1, {'end_lnum': -1}))\ncall Try('normal! 1G05lix')\ncall Note(prop_list(1))\ncall Try('normal! 1G04lix')\ncall Note(prop_list(1))\ncall Try('normal! 1G02x')\ncall Note(prop_list(1))\ncall Try('normal! 1Gdw')\ncall Note(prop_list(1), getline(1))\ncall Try('normal! 1Gdw')\ncall Note(prop_list(1), getline(1))\ncall Try('normal! 4GAc')\ncall Note(prop_list(4), getline(4))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "find"
+    },
+    {
+      "kind": "file",
+      "path": "find/after.vim",
+      "text": "call setline(1, ['one two three', 'four five six', '', 'ab cd', 'last one'])\ncall prop_type_add('a', {'highlight': 'Search'})\ncall prop_type_add('b', {'highlight': 'Error', 'priority': 3})\ncall prop_add(1, 5, {'type': 'a', 'length': 3, 'id': 1})\ncall prop_add(2, 1, {'type': 'b', 'length': 4, 'id': 2})\ncall prop_add(2, 6, {'type': 'a', 'end_lnum': 4, 'end_col': 3, 'id': 3})\ncall prop_add(5, 6, {'type': 'b', 'length': 3, 'id': 1})\ncall cursor(1, 1)\ncall E('prop_find({\"type\": \"a\"})', 'prop_find({\"id\": 1})', 'prop_find({\"id\": 1, \"type\": \"b\"})', 'prop_find({\"id\": 1, \"type\": \"b\", \"both\": 1})', 'prop_find({\"type\": \"a\"}, \"b\")', 'prop_find({\"type\": \"a\"}, \"x\")', 'prop_find({\"type\": \"zz\"})', 'prop_find({})', 'prop_find({\"type\": \"a\", \"lnum\": 1, \"col\": 6})', 'prop_find({\"type\": \"a\", \"lnum\": 1, \"col\": 6, \"skipstart\": 1})', 'prop_find({\"type\": \"a\", \"lnum\": 2})', 'prop_find({\"type\": \"a\", \"lnum\": 3})', 'prop_find({\"type\": \"a\", \"lnum\": 3, \"skipstart\": 1})', 'prop_find({\"type\": \"a\", \"lnum\": 4, \"col\": 2})')\ncall cursor(5, 7)\ncall E('prop_find({\"type\": \"a\"}, \"b\")', 'prop_find({\"type\": \"b\"}, \"b\")', 'prop_find({\"type\": \"b\", \"skipstart\": 1}, \"b\")', 'prop_find({\"type\": \"a\", \"lnum\": 3}, \"b\")', 'prop_find({\"type\": \"a\", \"lnum\": 3, \"skipstart\": 1}, \"b\")', 'prop_find({\"type\": \"a\", \"lnum\": 1, \"col\": 9}, \"b\")', 'prop_find({\"type\": \"a\", \"lnum\": 1, \"col\": 3}, \"b\")', 'prop_find({\"type\": \"a\", \"lnum\": 9})', 'prop_find({\"type\": \"a\", \"bufnr\": 1})', 'prop_find({\"type\": \"a\", \"bufnr\": 1, \"lnum\": 1, \"col\": 1})', 'prop_find({\"type\": \"a\", \"bufnr\": 9, \"lnum\": 1, \"col\": 1})', 'prop_find({\"lnum\": 1})', 'prop_find(1)')\ncall E('prop_remove({\"type\": \"a\"}, 1)', 'prop_remove({\"type\": \"a\"}, 1)', 'prop_remove({\"id\": 1})', 'prop_list(1, {\"end_lnum\": -1})', 'prop_remove({\"type\": \"a\"}, 1, 5)', 'prop_list(1, {\"end_lnum\": -1})', 'prop_remove({\"type\": \"a\", \"all\": 1}, 1, 5)', 'prop_list(1, {\"end_lnum\": -1})', 'prop_remove({\"types\": [\"a\", \"b\"], \"type\": \"a\"})', 'prop_remove({\"types\": [\"a\", \"b\"]})', 'prop_remove({\"types\": \"a\"})', 'prop_remove({})', 'prop_remove({\"type\": \"zz\"})', 'prop_remove({\"types\": [\"zz\"]})', 'prop_remove({\"id\": 2, \"type\": \"a\", \"both\": 1})', 'prop_remove({\"id\": 2, \"bufnr\": 9})', 'prop_remove({\"id\": 2}, 9)', 'prop_remove({\"id\": 2}, 2, 1)', 'prop_remove({\"type\": \"a\", \"both\": 1})', 'prop_remove({\"id\": 2, \"all\": 1})', 'prop_remove({\"id\": 2}, 1)', 'prop_list(1, {\"end_lnum\": -1})')\ncall prop_add(1, 5, {'type': 'a', 'length': 3, 'id': 1})\ncall Note(prop_type_delete('a'))\ncall Note(prop_list(1), prop_find({'id': 1, 'lnum': 1}), prop_remove({'id': 1}))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "remove"
+    },
+    {
+      "kind": "file",
+      "path": "remove/after.vim",
+      "text": "call setline(1, ['one two three', 'four five six', '', 'ab cd', 'last one'])\ncall prop_type_add('a', {'highlight': 'Search'})\ncall prop_type_add('b', {'highlight': 'Error', 'priority': 3})\nfunc! Put()\n  call prop_clear(1, 5)\n  call prop_add(1, 5, {'type': 'a', 'length': 3, 'id': 1})\n  call prop_add(2, 1, {'type': 'b', 'length': 4, 'id': 2})\n  call prop_add(2, 6, {'type': 'a', 'end_lnum': 4, 'end_col': 3, 'id': 3})\n  call prop_add(5, 6, {'type': 'b', 'length': 3, 'id': 1})\nendfunc\nfunc! Has()\n  return join(map(prop_list(1, {'end_lnum': -1}), 'v:val.lnum . \",\" . v:val.col . \"+\" . v:val.length . \"#\" . v:val.id . (v:val.start ? \"\" : \"<\") . (v:val.end ? \"\" : \">\")'))\nendfunc\nfor x in ['{\"type\": \"a\"}, 1', '{\"id\": 1}', '{\"type\": \"a\"}, 1, 5', '{\"type\": \"a\", \"all\": 1}, 1, 5', '{\"type\": \"a\", \"all\": 1}', '{\"types\": [\"a\", \"b\"], \"type\": \"a\"}', '{\"types\": [\"a\", \"b\"]}', '{\"types\": [\"a\", \"b\"], \"all\": 1}', '{\"types\": \"a\"}', '{}', '{\"type\": \"zz\"}', '{\"types\": [\"zz\"]}', '{\"id\": 2, \"type\": \"a\", \"both\": 1}', '{\"id\": 2, \"bufnr\": 9}', '{\"id\": 2}, 9', '{\"id\": 2}, 2, 1', '{\"type\": \"a\", \"both\": 1}', '{\"id\": 1, \"all\": 1}', '{\"id\": 2}, 1', '{\"id\": 1, \"type\": \"b\", \"all\": 1}', '{\"id\": 3}', '{\"id\": 3}, 3', '{\"types\": []}', '{\"id\": 1, \"types\": [\"b\"], \"both\": 1}', '1', '{\"id\": 1}, 1, 99']\n  call Put()\n  call E('prop_remove(' . x . ')')\n  call Note(Has())\nendfor\ncall Put()\ncall Note(prop_type_delete('a'))\ncall Note(prop_list(1), prop_find({'id': 1, 'lnum': 1}), prop_remove({'id': 1}))\n\ncall Done()\n"
+    }
+  ]
+}

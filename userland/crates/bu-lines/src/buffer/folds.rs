@@ -51,7 +51,7 @@ pub(crate) enum Said {
     /// The markers in it: read again for each level that comes before.
     Marked,
     /// The blocks in it, the same, where something of the language is open.
-    Blocks(u8),
+    Blocks(u64),
 }
 
 /// How many folds a line is in, how many of those the line above is in too, and how many go on

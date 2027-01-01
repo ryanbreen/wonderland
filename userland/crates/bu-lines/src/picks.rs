@@ -26,6 +26,11 @@ pub(crate) enum Picking {
         window: bool,
         force: bool,
     },
+    /// A word at a place, and what can take its place.
+    Word {
+        place: (usize, usize),
+        hints: Vec<super::spell::Hint>,
+    },
     /// Files by their numbers in :oldfiles.
     File { most: usize, force: bool },
 }
@@ -84,6 +89,7 @@ impl Editor {
         let most = match &picking {
             Picking::Tag { all, .. } => all.len(),
             Picking::File { most, .. } => *most,
+            Picking::Word { hints, .. } => hints.len(),
         };
         if !(1..=most).contains(&number) {
             return Ok(());
@@ -93,6 +99,7 @@ impl Editor {
                 let name = format!("#<{number}");
                 return self.file_command(b'e', None, name.as_bytes(), force, out);
             }
+            Picking::Word { place, hints } => return self.put_hint(place, &hints[number - 1]),
             Picking::Tag {
                 name,
                 all,

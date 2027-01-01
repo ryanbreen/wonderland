@@ -2,7 +2,7 @@
 //! input, including malformed bytes.
 use super::{
     address::{field, number, take},
-    buffer::Text,
+    buffer::{properties::Step, Text},
     commands::ed_suffix,
     read_line,
     replace::{self, Asking},
@@ -352,7 +352,7 @@ impl Editor {
             self.checkpoint()?;
             let data = self.buffer.line(row).unwrap_or_default();
             if let Some(text) = sub.apply_ed(&re, data)? {
-                changes.push((row, row, text));
+                changes.push((row, row, text, Vec::new()));
                 // Measured: a line that g changed gets no turn of its own any more.
                 self.pass(row, row);
             }
@@ -369,17 +369,17 @@ impl Editor {
     }
 
     /// Put new text, with newlines between its lines, in the place of some lines.
-    fn replace_lines(&mut self, changes: Vec<(usize, usize, Vec<u8>)>) {
+    fn replace_lines(&mut self, changes: Vec<(usize, usize, Vec<u8>, Vec<Step>)>) {
         let mut moved = 0isize;
         let first = changes.first().map(|change| change.0);
         let mut last = 0;
-        for (from, to, text) in changes {
+        for (from, to, text, steps) in changes {
             let lines: Vec<_> = text.split(|&b| b == b'\n').map(Text::from).collect();
             let at = (from - 1).saturating_add_signed(moved);
             let count = to + 1 - from;
             moved += lines.len() as isize - count as isize;
             last = at + lines.len();
-            self.buffer.replace(at, count, lines);
+            self.buffer.replace_at(at, count, lines, Some(&steps));
         }
         if let Some(first) = first {
             self.buffer.span((first, 0), (last, 0));
@@ -517,7 +517,8 @@ impl Editor {
             }
             self.substituted.0 += count;
             self.substituted.1 += changes.len();
-            self.replace_lines(changes);
+            let known = |(from, to, text)| (from, to, text, Vec::new());
+            self.replace_lines(changes.into_iter().map(known).collect());
             if !self.in_global {
                 self.tell_substitutions();
             }
@@ -548,8 +549,8 @@ impl Editor {
             let to = (hi + 1).min(self.buffer.rows());
             let (text, at) = self.joined(lo, to, true);
             if to > lo {
-                self.buffer
-                    .replace(lo - 1, to + 1 - lo, vec![Text::from(text)]);
+                let text = vec![Text::from(text)];
+                self.buffer.replace_at(lo - 1, to + 1 - lo, text, Some(&[]));
             }
             self.went = Some((lo, Some(at)));
             return Ok(sub.print);
@@ -576,7 +577,7 @@ impl Editor {
             if let Some(changed) = changed {
                 count += changed.count;
                 to = changed.to;
-                changes.push((row, to, changed.text));
+                changes.push((row, to, changed.text, changed.steps));
             }
             if prompt.error.is_some() || prompt.rest == Some(false) {
                 break;

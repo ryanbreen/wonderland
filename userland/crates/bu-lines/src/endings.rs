@@ -35,6 +35,8 @@ enum Kind {
     Looks,
     /// The groups alone.
     Groups,
+    /// The arguments of `:sign`.
+    Signs,
     /// Another command.
     Command,
 }
@@ -63,15 +65,19 @@ impl Kind {
             "edit" | "ex" | "visual" | "view" | "next" | "read" | "write" | "update" | "wq"
             | "xit" | "exit" | "saveas" | "split" | "vsplit" | "sview" | "new" | "vnew"
             | "tabnew" | "tabedit" | "source" | "recover" | "args" | "argadd" | "argedit"
-            | "badd" | "file" | "wnext" => Self::Files,
+            | "badd" | "balt" | "arglocal" | "argglobal" | "mksession" | "mkview" | "mkexrc"
+            | "mkvimrc" | "file" | "wnext" | "diffsplit" | "diffpatch" => Self::Files,
             "argdelete" => Self::Arguments,
             "cd" | "chdir" => Self::Folders,
-            "buffer" | "sbuffer" | "bdelete" | "bwipeout" | "bunload" => Self::Buffers,
+            "buffer" | "sbuffer" | "bdelete" | "bwipeout" | "bunload" | "diffget" | "diffput" => {
+                Self::Buffers
+            }
             "set" | "setlocal" | "setglobal" => Self::Options,
             "setfiletype" => Self::Types,
             "colorscheme" => Self::Schemes,
             "highlight" => Self::Looks,
             "match" | "2match" | "3match" => Self::Groups,
+            "sign" => Self::Signs,
             "tag" | "stag" | "tselect" | "stselect" | "tjump" | "stjump" => Self::Tags,
             "vertical" | "aboveleft" | "leftabove" | "belowright" | "rightbelow" | "topleft"
             | "botright" | "tab" | "windo" | "tabdo" | "bufdo" | "argdo" => Self::Command,
@@ -110,7 +116,7 @@ pub(crate) fn command_names() -> BTreeSet<&'static str> {
 }
 
 /// The command that a name or a short form of it stands for.
-fn command_named(name: &[u8]) -> Option<&'static str> {
+pub(crate) fn command_named(name: &[u8]) -> Option<&'static str> {
     commands::name_of(name).or_else(|| more::name_of(name))
 }
 
@@ -182,6 +188,22 @@ impl Editor {
             if matches!(name, "read" | "write") && words.starts_with(b"!") {
                 return self.shell_endings(line, line.len() - words.len() + 1);
             }
+            if name == "terminal" {
+                // Options come first, and after them a command of the shell.
+                let mut words = words;
+                while let Some(option) = words.strip_prefix(b"++") {
+                    let Some(end) = option.iter().position(u8::is_ascii_whitespace) else {
+                        let all = super::terminal::OPTIONS.iter();
+                        let found = all.filter(|name| name.as_bytes().starts_with(option));
+                        return Some((
+                            line.len() - option.len(),
+                            found.map(|name| plain(*name)).collect(),
+                        ));
+                    };
+                    words = option[end..].trim_ascii_start();
+                }
+                return self.shell_endings(line, line.len() - words.len());
+            }
             if let Some(Kind::Command) = kind {
                 rest = words;
                 continue;
@@ -194,6 +216,11 @@ impl Editor {
             // Measured: a quotation mark starts a comment.
             if first(args, b'"').is_some() {
                 return None;
+            }
+            if let Kind::Signs = kind {
+                let (at, all) = self.sign_words(words);
+                let from = line.len() - words.len() + at;
+                return Some((from, all.into_iter().map(plain).collect()));
             }
             let words = words.strip_prefix(b">>").unwrap_or(words);
             let word =
@@ -257,7 +284,7 @@ impl Editor {
                     all.into_iter().filter(same).map(plain).collect()
                 }
                 Kind::Options => return Some(self.option_endings(line, word)),
-                Kind::Command => return None,
+                Kind::Command | Kind::Signs => return None,
             };
             return Some((line.len() - word.len(), found));
         }

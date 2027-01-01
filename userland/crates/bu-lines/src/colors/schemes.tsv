@@ -32,6 +32,10 @@ DiffDelete	bold	- 12 159	bold 4 6	bold Blue LightCyan -
 DiffText	reverse	bold - 9	bold - 1	bold - Red -
 SignColumn	standout	- 4 248	- 4 7	- DarkBlue Grey -
 Conceal	-	- 7 242	- 7 0	- LightGrey DarkGrey -
+DiffAdd	bold	- - 81	- - 4	- - LightBlue -
+DiffChange	bold	- - 225	- - 5	- - LightMagenta -
+DiffDelete	bold	- 12 159	bold 4 6	bold Blue LightCyan -
+DiffText	reverse	bold - 9	bold - 1	bold - Red -
 SpellBad	reverse	- - 224	- - 1	undercurl - - Red
 SpellCap	reverse	- - 81	- - 4	undercurl - - Blue
 SpellRare	reverse	- - 225	- - 5	undercurl - - Magenta
@@ -119,6 +123,9 @@ DiffAdd	bold	- - 4	- - 4	- - DarkBlue -
 DiffChange	bold	- - 5	- - 5	- - DarkMagenta -
 DiffDelete	bold	- 12 6	bold 4 6	bold Blue DarkCyan -
 SignColumn	standout	- 14 242	bold 6 0	- Cyan Grey -
+DiffAdd	bold	- - 4	- - 4	- - DarkBlue -
+DiffChange	bold	- - 5	- - 5	- - DarkMagenta -
+DiffDelete	bold	- 12 6	bold 4 6	bold Blue DarkCyan -
 SpellBad	reverse	- - 9	- - 1	undercurl - - Red
 SpellCap	reverse	- - 12	- - 4	undercurl - - Blue
 SpellRare	reverse	- - 13	- - 5	undercurl - - Magenta

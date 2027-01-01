@@ -139,7 +139,7 @@ From the weakest to the strongest:
   Read a file of commands, read the first one of that name below the folders of runtimepath, or each one with !, read no more of this one, and list those that were read. WHERE is `start`, `opt`, `pack`, or `all`, for the folders of packages.
 
 - **`:sil[ent][!] COMMAND`**, **`:san[dbox] COMMAND`**, **`:norm[al][!] KEYS`**\
-  Run a command that shows nothing, one that cannot write a file or run a program, and type keys. What `:sandbox` makes or sets stays under its rules when it runs later: functions, lambdas, calls that `:defer` keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring. A function from outside that is only named there stays what it was, and one that gets arguments, a dictionary, or its object there is one of the sandbox. A file of Vim9 script is refused there, and is read when something outside needs it. Mappings, abbreviations, `:autocmd`, and `:command` are the error E48 there.
+  Run a command that shows nothing, one that has the rules of the sandbox, and type keys. In the sandbox nothing can write a file, change a text, a window, or a mapping, or run a program. Channels, jobs, terminals, timers, pop-up windows, properties, signs, and registers are the error E48 there too, as is each function that acts on something other than the values it gets. `:let` of a register can still be used. What `:sandbox` makes or sets stays under its rules when it runs later: functions, lambdas, calls that `:defer` keeps, and the expressions of foldexpr, foldtext, statusline, rulerformat, tabline, and titlestring. A function from outside that is only named there stays what it was, and one that gets arguments, a dictionary, or its object there is one of the sandbox. A file of Vim9 script is refused there, and is read when something outside needs it. Mappings, abbreviations, `:autocmd`, and `:command` are the error E48 there.
 
 `<sfile>`, `<script>`, `<stack>`, `<slnum>`, and `<sflnum>` in `expand()` and in a command stand for the place that runs now, and `<SID>` in a mapping for the `s:` of its file.
 
@@ -229,47 +229,136 @@ abs, acos, and, asin, atan, atan2, ceil, cos, cosh, exp, float2nr, floor, fmod, 
 
 ### Files, programs, and time
 
-chdir, delete, environ, executable, exepath, expand, expandcmd, filecopy, filereadable, filewritable, finddir, findfile, fnameescape, fnamemodify, getcwd, getenv, getfperm, getfsize, getftime, getftype, getpid, glob, glob2regpat, globpath, haslocaldir, hostname, isabsolutepath, isdirectory, localtime, mkdir, pathshorten, readblob, readdir, readdirex, readfile, reltime, reltimefloat, reltimestr, rename, resolve, setenv, setfperm, simplify, strftime, strptime, swapname, system, systemlist, tagfiles, taglist, tempname, `timer_info`, `timer_pause`, `timer_start`, `timer_stop`, `timer_stopall`, undofile, and writefile.
+chdir, delete, environ, executable, exepath, expand, expandcmd, filecopy, filereadable, filewritable, finddir, findfile, fnameescape, fnamemodify, getcwd, getenv, getfperm, getfsize, getftime, getftype, getpid, glob, glob2regpat, globpath, haslocaldir, hostname, isabsolutepath, isdirectory, localtime, mkdir, pathshorten, readblob, readdir, readdirex, readfile, reltime, reltimefloat, reltimestr, rename, resolve, setenv, setfperm, simplify, strftime, strptime, swapfilelist, swapinfo, swapname, system, systemlist, tagfiles, taglist, tempname, `timer_info`, `timer_pause`, `timer_start`, `timer_stop`, `timer_stopall`, undofile, and writefile.
 
 `readfile()` reads no more of a file than the lines that it is asked for. A named pipe that no program has open at its other end keeps a script waiting until one opens it, or until `Ctrl-C`.
 
+`swapfilelist()` names the copies for `-r` in the folders of `directory`, and `swapinfo()` tells of one of them.
+
 `timer_start()` runs a function after some thousandths of a second, once or again and again, while vi waits for a key. `taglist()` and `tagfiles()` read the files of the option tags.
+
+### Programs that run beside vi, and channels
+
+`ch_canread`, `ch_close`, `ch_close_in`, `ch_evalexpr`, `ch_evalraw`, `ch_getbufnr`, `ch_getjob`, `ch_info`, `ch_log`, `ch_logfile`, `ch_open`, `ch_read`, `ch_readblob`, `ch_readraw`, `ch_sendexpr`, `ch_sendraw`, `ch_setoptions`, `ch_status`, `job_getchannel`, `job_info`, `job_setoptions`, `job_start`, `job_status`, `job_stop`, `prompt_getprompt`, `prompt_setcallback`, `prompt_setinterrupt`, and `prompt_setprompt`.
+
+`job_start(COMMAND`, OPTIONS) starts a program and goes on at once. COMMAND is a list of words, or a text whose words have blanks between them, and no shell looks at it. The answer is a job, whose channel leads to the input and the output of the program. `ch_open("HOST:PORT")` and `ch_open("unix:PATH")` are channels to a socket instead. While vi waits for a key, sleeps, or reads from a channel, it takes what came and calls the functions that the options name:
+
+- **`callback`**, **`out_cb`**, **`err_cb`**\
+  Get the channel and each message: of all, of the output, or of the errors.
+
+- **`exit_cb`**, **`close_cb`**\
+  Get the job and its exit status once the program ends, or the channel once nothing comes any more and the program has ended or its input is closed.
+
+- **`mode`**, **`in_mode`**, **`out_mode`**, **`err_mode`**\
+  What a message is: a line (nl), whatever comes (raw), a value (json or js), or a message of the Language Server Protocol (lsp). `ch_evalexpr()` sends a value and waits for the answer to it. With json or js, the other side can also send the commands `ex`, `normal`, `expr`, `call`, and `redraw`: a program that was started here, a socket in a folder, or an address of this computer such as 127.0.0.1. From any other address they are refused, with an error that names the command and a line in the log.
+
+- **`in_io`**, **`out_io`**, **`err_io`**\
+  Where the input comes from and the output goes to: `pipe`, `null`, `file` with `in_name`, `out_name`, and `err_name`, `buffer` with those names or `in_buf`, `out_buf`, and `err_buf`, and for `err_io` also `out`. `in_top` and `in_bot` are the first line and the last one. A program gets its whole input, also when nothing of what it writes comes back.
+
+- **`timeout`**, **`waittime`**, **`drop`**, **`stoponexit`**, **`cwd`**, **`env`**, **`pty`**\
+  How long to wait for an answer or for a socket, whether a message without a function stays (never), the signal at the end of vi (term), the folder, more of the environment, and a terminal in place of the pipes for input and output. What `in_io`, `out_io`, and `err_io` send elsewhere goes there with pty too.
+
+Where `buftype` is `prompt`, the last line of a buffer is typed for a function: Enter gives its text to the one of `prompt_setcallback()`, and `Ctrl-C` calls that of `prompt_setinterrupt()`. The text before what is typed is that of `prompt_setprompt()`, or "% ". Only that line can be changed by typing.
+
+### Terminals
+
+`term_dumpdiff`, `term_dumpload`, `term_dumpwrite`, `term_getaltscreen`, `term_getansicolors`, `term_getattr`, `term_getcursor`, `term_getjob`, `term_getline`, `term_getscrolled`, `term_getsize`, `term_getstatus`, `term_gettitle`, `term_gettty`, `term_list`, `term_scrape`, `term_sendkeys`, `term_setansicolors`, `term_setapi`, `term_setkill`, `term_setrestore`, `term_setsize`, `term_start`, and `term_wait`.
+
+`term_start(COMMAND`, OPTIONS) does what `:terminal` in [vi(1)](vi.md) does, and gives the number of the buffer. It takes the options of `job_start()` too, and `term_name`, `term_rows`, `term_cols`, vertical, curwin, hidden, norestore, bufnr, `term_finish`, `term_opencmd`, `term_kill`, `term_api`, `term_highlight`, `eof_chars`, and `ansi_colors`. `term_dumpwrite()` writes a picture of the screen as text, `term_dumpload()` shows one, and `term_dumpdiff()` shows two with what differs between them.
+
+### Pop-up windows
+
+`popup_atcursor`, `popup_beval`, `popup_clear`, `popup_close`, `popup_create`, `popup_dialog`, `popup_filter_menu`, `popup_filter_yesno`, `popup_findecho`, `popup_findinfo`, `popup_findpreview`, `popup_getoptions`, `popup_getpos`, `popup_hide`, `popup_list`, `popup_locate`, `popup_menu`, `popup_move`, `popup_notification`, `popup_setbuf`, `popup_setoptions`, `popup_settext`, and `popup_show`.
+
+`popup_create(TEXT`, OPTIONS) shows a text, a list of them, or a buffer on top of the windows, and gives the number of its window, which `win_execute()` and `setwinvar()` take. The options:
+
+- **`line`**, **`col`**, **`pos`**, **`posinvert`**, **`fixed`**, **`textprop`**, **`textpropid`**, **`textpropwin`**, **`tabpage`**\
+  Where it is: a line and a column of the screen, or `cursor+1` and the like, the corner that is there, or the middle, beside a property of the text, and on which page.
+
+- **`minwidth`**, **`maxwidth`**, **`minheight`**, **`maxheight`**, **`firstline`**, **`wrap`**, **`mask`**, **`zindex`**, **`hidden`**\
+  How large it is, from which line on it shows its text, where one looks through it, and which one is on top.
+
+- **`title`**, **`border`**, **`borderchars`**, **`borderhighlight`**, **`padding`**, **`highlight`**, **`scrollbar`**, **`scrollbarhighlight`**, **`thumbhighlight`**, **`cursorline`**\
+  How it looks.
+
+- **`close`**, **`drag`**, **`dragall`**, **`resize`**, **`time`**, **`moved`**, **`mousemoved`**\
+  How the mouse closes, moves, and resizes it, after how many thousandths of a second it closes, and which move of the cursor or the mouse closes it.
+
+- **`filter`**, **`filtermode`**, **`mapping`**, **`callback`**\
+  A function that gets the keys, and says with a true value that a key was for it, the modes in which it does, whether mappings apply, and a function that hears of the end.
+
+### Properties of text and texts beside it
+
+`prop_add`, `prop_add_list`, `prop_clear`, `prop_find`, `prop_list`, `prop_remove`, `prop_type_add`, `prop_type_change`, `prop_type_delete`, `prop_type_get`, and `prop_type_list`.
+
+A property marks a part of a text, and goes with it when the text around it changes. Its type, from `prop_type_add()`, has a group of colors with `highlight`, and `priority`, `combine`, `start_incl`, and `end_incl`. With `text`, `prop_add()` shows a text that is not in the file: at a column, or with column 0 after, right of, above, or below the line, as `text_align` says. `text_wrap` and `text_padding_left` say how it goes on and where it starts.
 
 ### Functions and variables
 
-call, `did_filetype`, `err_teapot`, eval, eventhandler, execute, exists, fullcommand, funcref, function, garbagecollect, getscriptinfo, has, id, instanceof, islocked, type, and typename. `exists_compiled` is there in functions of `:def`.
+call, `did_filetype`, `err_teapot`, eval, eventhandler, execute, exists, fullcommand, funcref, function, garbagecollect, getscriptinfo, getstacktrace, has, id, instanceof, interrupt, islocked, type, and typename. `exists_compiled` is there in functions of `:def`.
 
 ### Tests of scripts
 
-`assert_equal`, `assert_equalfile`, `assert_exception`, `assert_fails`, `assert_false`, `assert_inrange`, `assert_match`, `assert_notequal`, `assert_notmatch`, `assert_report`, and `assert_true`. What does not hold goes into v:errors.
+`assert_beeps`, `assert_equal`, `assert_equalfile`, `assert_exception`, `assert_fails`, `assert_false`, `assert_inrange`, `assert_match`, `assert_nobeep`, `assert_notequal`, `assert_notmatch`, `assert_report`, and `assert_true`. What does not hold goes into v:errors.
+
+### Events and changes
+
+`autocmd_add`, `autocmd_delete`, `autocmd_get`, `listener_add`, `listener_flush`, and `listener_remove`.
+
+`autocmd_add()` takes a list of dictionaries with `event`, `pattern` or `bufnr`, `cmd`, `group`, `once`, `nested`, and `replace`. `listener_add()` has a function called with the lines that changed, before the screen shows them and at `listener_flush()`. It cannot change the text.
 
 ### The text and the cursor
 
-append, appendbufline, byte2line, changenr, charcol, cindent, col, cursor, deletebufline, getbufline, getbufoneline, getchangelist, getcharpos, getcurpos, getcursorcharpos, getjumplist, getline, getmarklist, getpos, getreg, getreginfo, getregion, getregionpos, getregtype, indent, line, line2byte, matchbufline, nextnonblank, prevnonblank, search, searchcount, searchdecl, searchpair, searchpairpos, searchpos, setbufline, setcharpos, setcursorcharpos, setline, setpos, setreg, shiftwidth, undotree, virtcol, virtcol2col, visualmode, and wordcount.
+append, appendbufline, byte2line, changenr, charcol, cindent, col, cursor, deletebufline, getbufline, getbufoneline, getchangelist, getcharpos, getcharsearch, getcurpos, getcursorcharpos, getjumplist, getline, getmarklist, getpos, getreg, getreginfo, getregion, getregionpos, getregtype, indent, line, line2byte, matchbufline, nextnonblank, prevnonblank, search, searchcount, searchdecl, searchpair, searchpairpos, searchpos, setbufline, setcharpos, setcharsearch, setcursorcharpos, setline, setpos, setreg, shiftwidth, undotree, virtcol, virtcol2col, visualmode, and wordcount.
 
 ### Buffers, windows, and pages
 
-argc, argidx, argv, bufadd, bufexists, buflisted, bufload, bufloaded, bufname, bufnr, bufwinid, bufwinnr, getbufinfo, getbufvar, gettabinfo, gettabvar, gettabwinvar, getwininfo, getwinpos, getwinposx, getwinposy, getwinvar, setbufvar, settabvar, settabwinvar, setwinvar, tabpagebuflist, tabpagenr, tabpagewinnr, `win_execute`, `win_findbuf`, `win_getid`, `win_gettype`, `win_gotoid`, `win_id2tabwin`, `win_id2win`, `win_move_separator`, `win_move_statusline`, `win_screenpos`, `win_splitmove`, winbufnr, wincol, winheight, winlayout, winline, winnr, winrestcmd, winrestview, winsaveview, and winwidth.
+argc, argidx, arglistid, argv, bufadd, bufexists, buflisted, bufload, bufloaded, bufname, bufnr, bufwinid, bufwinnr, getbufinfo, getbufvar, gettabinfo, gettabvar, gettabwinvar, getwininfo, getwinpos, getwinposx, getwinposy, getwinvar, setbufvar, settabvar, settabwinvar, setwinvar, tabpagebuflist, tabpagenr, tabpagewinnr, `win_execute`, `win_findbuf`, `win_getid`, `win_gettype`, `win_gotoid`, `win_id2tabwin`, `win_id2win`, `win_move_separator`, `win_move_statusline`, `win_screenpos`, `win_splitmove`, winbufnr, wincol, winheight, winlayout, winline, winnr, winrestcmd, winrestview, winsaveview, and winwidth.
+
+### Lists of errors
+
+getloclist, getqflist, setloclist, and setqflist.
+
+### The stack of tags
+
+gettagstack and settagstack.
+
+### Comparing texts
+
+diff, `diff_filler`, and `diff_hlID`.
 
 ### Keys and mappings
 
-confirm, `digraph_get`, `digraph_getlist`, `digraph_set`, `digraph_setlist`, feedkeys, getchar, getcharstr, getcmdline, getcmdpos, getcmdscreenpos, getcmdtype, getcmdwintype, getcompletion, hasmapto, histadd, histdel, histget, histnr, input, inputdialog, inputlist, inputrestore, inputsave, inputsecret, maparg, mapcheck, maplist, mapset, mode, `reg_executing`, `reg_recording`, setcmdline, setcmdpos, state, and wildmenumode.
+confirm, `digraph_get`, `digraph_getlist`, `digraph_set`, `digraph_setlist`, feedkeys, getchar, getcharmod, getcharstr, getcmdcomplpat, getcmdcompltype, getcmdline, getcmdpos, getcmdprompt, getcmdscreenpos, getcmdtype, getcmdwintype, getcompletion, hasmapto, histadd, histdel, histget, histnr, input, inputdialog, inputlist, inputrestore, inputsave, inputsecret, maparg, mapcheck, maplist, mapset, mode, `reg_executing`, `reg_recording`, setcmdline, setcmdpos, state, and wildmenumode.
 
 ### Completion and fuzzy matches
 
 complete, `complete_add`, `complete_check`, `complete_info`, matchfuzzy, matchfuzzypos, `pum_getpos`, and pumvisible.
 
+### Spelling
+
+soundfold, spellbadword, and spellsuggest.
+
 ### Colors, matches, folds, and the screen
 
-clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, getmatches, getmousepos, hlexists, hlget, hlID, hlset, matchadd, matchaddpos, matcharg, matchdelete, screenchar, screenchars, screencol, screenpos, screenrow, screenstring, setmatches, synconcealed, synID, synIDattr, synIDtrans, and synstack.
+clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, getcellwidths, getmatches, getmousepos, hlexists, hlget, hlID, hlset, matchadd, matchaddpos, matcharg, matchdelete, screenattr, screenchar, screenchars, screencol, screenpos, screenrow, screenstring, setcellwidths, setmatches, `sign_define`, `sign_getdefined`, `sign_getplaced`, `sign_jump`, `sign_place`, `sign_placelist`, `sign_undefine`, `sign_unplace`, `sign_unplacelist`, synconcealed, synID, synIDattr, synIDtrans, and synstack.
+
+### The terminal of vi, and what only a desktop has
+
+browse, browsedir, `cscope_connection`, echoraw, foreground, getcellpixels, getfontname, getimstatus, getmouseshape, serverlist, terminalprops, and windowsversion.
+
+`echoraw()` writes to the terminal as it is. `getcellpixels()` is the size of a character. The others answer as Vim does without a window system: with an empty text, or 0, and `terminalprops()` with `u`, for unknown.
 
 ## Limits
 
-- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for jobs, channels, terminals, and servers, whose names start with `job_`, `ch_`, `term_`, and `remote_`; pop-up windows, properties of text, signs, prompts, and balloons: `popup_`, `prop_`, `sign_`, `prompt_`, and `balloon_`; lists of errors, spelling, comparing texts, and sounds: getqflist, setqflist, getloclist, setloclist, spellbadword, spellsuggest, soundfold, diff, `diff_filler`, `diff_hlID`, and `sound_`; other languages, libraries, and tests of Vim itself: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, libcallnr, `cscope_connection`, and `test_`; and arglistid, `assert_beeps`, `assert_nobeep`, `autocmd_add`, `autocmd_delete`, `autocmd_get`, bindtextdomain, browse, browsedir, debugbreak, echoraw, foreground, getcellpixels, getcellwidths, getcharmod, getcharsearch, getcmdcomplpat, getcmdcompltype, getcmdprompt, getfontname, getimstatus, getmouseshape, getstacktrace, gettagstack, interrupt, lispindent, `listener_add`, `listener_flush`, `listener_remove`, `menu_info`, screenattr, setcellwidths, setcharsearch, settagstack, swapfilelist, swapinfo, terminalprops, and windowsversion.
+- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for other programs that command vi: `remote_` and server2client; balloons, sounds, and tests of Vim itself: `balloon_`, `sound_`, and `test_`; other languages and libraries: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, and libcallnr; and bindtextdomain, debugbreak, lispindent, and `menu_info`.
+- `popup_findinfo()`, `popup_findpreview()`, and `popup_findecho()` always give 0, because no message and no preview is shown in a pop-up window.
+- The changes that a listener hears of are the steps that vi took, which can be fewer or more than Vim's. After more than 200 of them it hears of one that has all. A lambda has no entry of its own in `getstacktrace()`. `swapinfo()` reads the copies of vi, and gives `vi` as their version.
+- A channel keeps at most 64 MiB and 65,536 values that nobody read, also while `ch_evalexpr()` waits for its answer. What comes then is dropped until something is read, and the last line that is kept can have only its start. So the program goes on to its end, `close_cb` is called, and the answers to questions that have a callback still come. Nothing of the output is dropped while a script reads it without a pause: whoever writes more has to wait. A value of more than 64 MiB can be dropped, and so is one that is not whole when nothing more of it comes for a second. At most 1000 programs run at once. A file of `out_name` is readable for its owner alone. The terminal of the option pty has 24 lines of 80 columns. The lines of `ch_logfile()` have words of their own.
 - `:profile`, `:debug`, `:breakadd`, and the languages behind `:python3`, `:lua`, `:perl`, `:ruby`, and `:tcl` are missing.
-- The groups that `synID()`, `synstack()`, and `hlget()` tell of are the general ones, such as Statement and String, and not those of one language, such as pythonString. There are no rules of a script's own for them: see [vi(1)](vi.md). `hlID()` and `synID()` give other numbers than Vim's.
+- The groups that `synID()`, `synstack()`, and `hlget()` tell of are the general ones, such as Statement and String, and not those of one language, such as pythonString, and besides them those of rules of your own. `synconcealed()` has the number 0 where nothing is concealed. `hlID()` and `synID()` give other numbers than Vim's.
 - The scores of `matchfuzzypos()` are vi's own, and the order of `matchfuzzy()` can be another one where two texts fit equally well. `undofile()` names the file that vi has for undo.
-- `getcompletion()` offers what vi has, which is less than Vim has among types of files, color schemes, and commands. `getwininfo()` always has 0 for quickfix, loclist, and terminal, and `getmousepos()` knows of no pop-up windows.
+- `getcompletion()` offers what vi has, which is less than Vim has among types of files, color schemes, and commands. `getcmdcompltype()` is empty in the middle of a pattern and after options of `:command`. `getcmdprompt()` is always empty, because no script runs while `input()` waits.
 - The marks \`\[ and \`] can be elsewhere than in Vim after `append()` and after lines were copied. The functions about the screen say what was drawn last, and nothing before the first time.
 - A list has at most 50 million items, and a text at most 1 GiB. Functions call each other 100 deep, which the option maxfuncdepth changes, and those of `:def` as deep as 5 MB of memory for calls allow. An expression with more than 200 parts inside each other, and more than 10 loops inside each other in a `:def`, are errors. A pattern that would need too long is an error, whatever the option maxmempattern says.
 - The commands of one line, with the scripts that it runs, can take half of the machine's memory, but no more than 4 GiB, or half of what `ulimit -v` allows. The next command is then the error E342, which no `:catch` takes, and the text stays.
@@ -280,6 +369,7 @@ clearmatches, foldclosed, foldclosedend, foldlevel, foldtext, foldtextresult, ge
 - b:changedtick grows with each change, also with one that u takes back. The steps are not those of Vim.
 - Where an expression has two mistakes, the error can name the other one. The text that an error quotes can end elsewhere, and after a mistake in a class or a function vi says the first one and no more. `typename()` of a function of the older language says only that it is one.
 - An expression in the status line can only read.
+- The sandbox refuses more functions than in Vim, among them `setreg()`, `matchadd()`, and `win_gotoid()`. The channel of a job stays open as long as the program runs and its input is open, also when nothing comes from it any more, and in Vim it is closed at once.
 - When a timer adds lines above a selection, the selection stays on its lines, where in Vim its first end stays on the number of its line. When a timer moves the cursor after an operator such as d, the operator starts from there, and in Vim from where it was typed.
 
 ## Related

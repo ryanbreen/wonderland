@@ -29,7 +29,8 @@ pub(crate) const NO_FOLDER: &str = "E739: Cannot create directory:";
 const BAD_ARGUMENT: &str = "E475: Invalid argument:";
 const NO_READING: &str = "E484: Can't open file %s";
 const UNREADABLE: &str = "E485: Can't read file %s";
-const NO_CURRENT: &str = "E499: Empty file name for '%' or '#', only works with \":p:h\"";
+pub(crate) const NO_CURRENT: &str =
+    "E499: Empty file name for '%' or '#', only works with \":p:h\"";
 const NO_WRITING: &str = "E482: Can't create file %s";
 const INVALID: &str = "E474: Invalid argument";
 const NOT_FOUND: &str = "E344: Can't find directory \"%s\" in cdpath";
@@ -818,6 +819,10 @@ impl Editor {
             None => (common, None),
         })
     }
+    /// The name of a file for what a program says.
+    pub(crate) fn scratch_name(&mut self) -> Result<Vec<u8>> {
+        self.scratch.next().map_err(|_| NO_WRITING)
+    }
     /// A text with the names of files that %, #, and the like stand for.
     pub(crate) fn with_names(&mut self, text: &[u8]) -> Result<Vec<u8>> {
         let mut made = Vec::new();
@@ -846,7 +851,7 @@ impl Editor {
     }
     /// expandcmd(): what stands for names, variables, and what a program says. What cannot be
     /// worked out stays as it is, unless somebody wants to hear of it.
-    fn command_expanded(&mut self, text: &[u8], tells: bool) -> Result<Vec<u8>> {
+    pub(crate) fn command_expanded(&mut self, text: &[u8], tells: bool) -> Result<Vec<u8>> {
         let mut made = Vec::new();
         let mut rest = text;
         while let Some((&b, tail)) = rest.split_first() {

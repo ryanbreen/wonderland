@@ -246,6 +246,7 @@ impl Editor {
                 }
             }
             Modifier::Silent => {
+                let whole = self.lists.line.clone();
                 self.say_pending(out)?;
                 let earlier = std::mem::take(&mut self.note);
                 let muted = self.muted;
@@ -281,6 +282,9 @@ impl Editor {
                         if bang && !self.waits() && (error != THROWN || self.trying == 0) =>
                     {
                         self.after_error(rest, next);
+                        if self.detail.is_empty() && super::commands::names_command(error) {
+                            self.detail = whole;
+                        }
                         self.pass_over(error, out)
                     }
                     result => result,

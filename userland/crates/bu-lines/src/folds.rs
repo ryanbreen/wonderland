@@ -3,7 +3,7 @@
 //! those of a window, buffer/folds.rs, and all that draws, moves, or counts asks here.
 use super::{
     buffer::{
-        folds::{at, Closed, Folds, Level, Said, Turn, DEEPEST},
+        folds::{at, Closed, Fold, Folds, Level, Said, State, Turn, DEEPEST},
         Text,
     },
     columns::Columns,
@@ -54,8 +54,16 @@ enum How {
         end: Vec<u8>,
     },
     Value(Vec<u8>),
+    /// The lines that are the same in all of the texts that are compared: the number of the
+    /// comparison, and how many lines around a change stay out.
+    Common {
+        version: usize,
+        context: usize,
+    },
     Syntax {
         name: String,
+        /// Which rules of the user's own there are.
+        rules: u64,
         most: usize,
         columns: usize,
     },
@@ -66,6 +74,47 @@ pub(crate) fn markers(value: &[u8]) -> Option<(&[u8], &[u8])> {
     let at = value.iter().position(|&b| b == b',')?;
     let (start, end) = (&value[..at], &value[at + 1..]);
     (!start.is_empty() && !end.is_empty()).then_some((start, end))
+}
+
+/// The commands that make some folds, those inside of others first.
+fn made(list: &[Fold], above: usize, script: &mut Vec<u8>) {
+    for fold in list {
+        let top = above + fold.top;
+        made(&fold.inner, top, script);
+        let rows = (top + 1, top + fold.len);
+        script.extend(format!("silent! {},{}fold\n", rows.0, rows.1).bytes());
+    }
+}
+/// Whether the user opened or closed a fold, or one in it.
+fn is_turned(fold: &Fold) -> bool {
+    fold.state != State::ByLevel || fold.inner.iter().any(is_turned)
+}
+/// The commands that open and close some folds. With `all` those that have no state of their
+/// own are closed too, because the commands that made them left them so.
+fn turned(list: &[Fold], above: usize, all: bool, script: &mut Vec<u8>) {
+    for fold in list.iter().filter(|fold| all || is_turned(fold)) {
+        let top = above + fold.top;
+        // What is inside can only be reached while this one is open.
+        let inner = all || fold.inner.iter().any(is_turned);
+        if fold.state == State::Open || inner && !fold.inner.is_empty() {
+            script.extend(format!("silent! {}foldopen\n", top + 1).bytes());
+            turned(&fold.inner, top, all, script);
+            if fold.state != State::Open {
+                // A line that is in no other fold, so that this one closes.
+                let mut free = 0;
+                for inner in &fold.inner {
+                    if inner.top > free {
+                        break;
+                    }
+                    free = inner.end();
+                }
+                let row = top + free.min(fold.len.saturating_sub(1)) + 1;
+                script.extend(format!("silent! {row}foldclose\n").bytes());
+            }
+        } else if fold.state == State::Closed && !all {
+            script.extend(format!("silent! {}foldclose\n", top + 1).bytes());
+        }
+    }
 }
 
 /// What the value of foldexpr says about a line.
@@ -256,9 +305,14 @@ impl Editor {
                     end: end.to_vec(),
                 }
             }
+            b"diff" => How::Common {
+                version: self.compared_version(),
+                context: self.comparing().context,
+            },
             b"expr" => How::Value(self.value("foldexpr").to_vec()),
             b"syntax" => How::Syntax {
                 name: self.language().unwrap_or_default().to_owned(),
+                rules: self.buffer.rules.as_ref().map_or(0, |rules| rules.version),
                 most: self.num("foldnestmax").min(DEEPEST),
                 columns: self.num("synmaxcol"),
             },
@@ -330,7 +384,14 @@ impl Editor {
         }
         let version = self.options_version();
         match self.folds() {
-            Some(folds) if folds.stale.is_none() && folds.made.version == version => return,
+            Some(folds)
+                if folds.stale.is_none()
+                    && folds.made.version == version
+                    && !matches!(&folds.made.how, How::Common { version, .. }
+                        if *version != self.compared_version()) =>
+            {
+                return
+            }
             None if self.buffer.lines.folds.is_empty() => {
                 if self.folds_by_hand == Some(version) {
                     return;
@@ -368,7 +429,11 @@ impl Editor {
             return;
         };
         again |= std::mem::take(&mut folds.moved);
-        let rows = rows.start.min(count)..rows.end.min(count);
+        // With `:syntax foldlevel minimum`, a line goes by the next one too.
+        let rules = self.buffer.rules.as_ref();
+        let more = rules.is_some_and(|rules| rules.minimum && matches!(how, How::Syntax { .. }));
+        let start = rows.start.min(count).saturating_sub(more.into());
+        let rows = start..rows.end.min(count);
         let changed = self.read_folds(&how, rows) || again;
         let folds = self.folds_here();
         if changed {
@@ -405,6 +470,15 @@ impl Editor {
             self.own_variables.remove(&b"lnum"[..]);
             self.folding = None;
             return changed | self.folds_here().settle(&rows, false, &|_, _| Level::default());
+        }
+        if let How::Common { context, .. } = how {
+            for row in rows.clone() {
+                let level = u8::from(self.is_common(row + 1, *context));
+                self.folds_here().levels[row].said = Said::Level(level);
+            }
+            return self
+                .folds_here()
+                .settle(&rows, false, &|_, _| Level::default());
         }
         let window = self.window_id;
         let mut folds = std::mem::replace(
@@ -443,7 +517,7 @@ impl Editor {
                         _ => Said::Either,
                     }
                 }
-                How::Syntax { .. } => Said::Blocks(u8::MAX),
+                How::Syntax { .. } => Said::Blocks(u64::MAX),
                 _ => Said::Marked,
             };
         }
@@ -457,6 +531,7 @@ impl Editor {
                 name,
                 most,
                 columns,
+                ..
             } = how
             else {
                 return marked(&lines[row].text, words, before);
@@ -745,6 +820,20 @@ impl Editor {
         }
         self.enable_folds();
         Ok(())
+    }
+    /// The commands that make the folds of this window again where the user made them, and open
+    /// and close them all as they are.
+    pub(crate) fn fold_commands(&self) -> Vec<u8> {
+        let mut script = Vec::new();
+        let Some(folds) = self.folds() else {
+            return script;
+        };
+        let manual = self.how() == How::Manual;
+        if manual {
+            made(&folds.all, 0, &mut script);
+        }
+        turned(&folds.all, 0, manual, &mut script);
+        script
     }
     fn enable_folds(&mut self) {
         if !self.flag("foldenable") {
@@ -1046,6 +1135,9 @@ impl Editor {
                 if open { -1 } else { level.level.into() }
             });
             return Ok(Value::Number(level.unwrap_or(0)));
+        }
+        if self.value("foldmethod") == b"diff" {
+            self.compare_now();
         }
         self.update_folds();
         if name == b"foldtext" {

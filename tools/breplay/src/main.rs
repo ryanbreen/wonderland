@@ -109,6 +109,11 @@ fn recorder_shell(program: &str, case: &Case) -> bool {
             }))
 }
 
+/// The cases of vi whose windows run a program in a terminal that vi opens.
+fn window_terminal(program: &str, case: &Case) -> bool {
+    program == "vi" && case.id.starts_with("terminals-")
+}
+
 fn identity(program: &str) -> bool {
     matches!(program, "whoami" | "groups" | "id" | "logname")
 }
@@ -271,6 +276,8 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("flock", "wait") => names.extend(["echo", "sleep"]),
         ("wget", "site-askpass") => names.push("echo"),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),
+        ("vi", "jobs-split") => names.push("printf"),
+        ("vi", id) if id.starts_with("jobs-") || id.starts_with("terminals-") => names.extend(["cat", "sleep"]),
         // What stands for sendmail prints the message.
         ("mail", "send-letter") => names.extend(["cat", "tr"]),
         ("mail", id) if id.starts_with("shell") || id.starts_with("send") || id.starts_with("reply") => names.push("cat"),
@@ -336,6 +343,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
     matches!(program, "timeout" | "nohup") && case.argv.iter().any(|a| a == "sh")
         // The cases run sh for what it says, and the sessions start in it.
         || program == "bsh"
+        || window_terminal(program, case)
         // The scripts that stand for ssh and for a daemon, and start the other end from PATH.
         || matches!(program, "rsync" | "rsync-ssl")
             && (case.argv.iter().any(|a| a.as_bytes().starts_with(b"sh ")) || case.env.contains_key("RSYNC_CONNECT_PROG"))

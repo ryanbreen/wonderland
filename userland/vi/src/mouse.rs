@@ -305,6 +305,31 @@ impl Visual {
         key
     }
 
+    /// What a program in the current window is told of the mouse, if it happened there: xterm's
+    /// number for it, whether a button was released, and the row and the column.
+    pub(crate) fn told_of_mouse(&mut self, key: &Key) -> Option<(u8, bool, (usize, usize))> {
+        let event = Event::of(key)?;
+        let Spot::Text(place, down, across) = self.spot() else {
+            return None;
+        };
+        if place.id != self.windows.current {
+            return None;
+        }
+        let number = |button| match button {
+            Button::Left => 0,
+            Button::Middle => 1,
+            Button::Right => 2,
+            Button::Other => 128,
+        };
+        let (number, released) = match event.act {
+            Act::Press(button) => (number(button), false),
+            Act::Drag(button) => (number(button) + 32, false),
+            Act::Release(button) => (number(button), true),
+            Act::Wheel { across, on } => (64 + 2 * u8::from(across) + u8::from(on), false),
+        };
+        Some((number + event.held * 4, released, (down, across)))
+    }
+
     fn spot(&mut self) -> Spot {
         self.spot_at(self.mouse.cell)
     }
@@ -338,19 +363,14 @@ impl Visual {
     /// What a script can ask of the last place of the pointer: WindowCommand::Pointer.
     pub(crate) fn pointed(&mut self) -> Vec<usize> {
         let (row, col) = self.mouse.cell;
+        if let Some(all) = self.popup_pointed() {
+            return all;
+        }
         let mut all = vec![row + 1, col + 1, 0, 0, 0, 0, 0, 0];
         let (id, down, across, there) = match self.spot() {
             Spot::Nothing | Spot::Tabs => return all,
             Spot::Text(place, down, across) => {
-                let there = self.in_window_of(&place, |vi| {
-                    let (at, goal) = vi.text_at(down, across);
-                    let line = vi.line(at.row);
-                    let cell = vi.rows().place(line, at.col);
-                    Some(match goal >= cell.end {
-                        true => [at.row, line.len() + 1, 0],
-                        false => [at.row, at.col + 1, goal.saturating_sub(cell.start)],
-                    })
-                });
+                let there = self.in_window_of(&place, |vi| Some(vi.column_at(down, across)));
                 (place.id, down, across, there)
             }
             Spot::Edge { id, .. } => {
@@ -369,6 +389,21 @@ impl Visual {
         all
     }
 
+    /// The cell of the screen where the mouse was last.
+    pub(crate) fn pointer(&self) -> (usize, usize) {
+        self.mouse.cell
+    }
+    /// The line and the column at a row and a column of the window, and the cells after that.
+    pub(crate) fn column_at(&self, down: usize, across: usize) -> [usize; 3] {
+        let (at, goal) = self.text_at(down, across);
+        let line = self.line(at.row);
+        let cell = self.rows_of(at.row).place(line, at.col);
+        match goal >= cell.end {
+            true => [at.row, line.len() + 1, 0],
+            false => [at.row, at.col + 1, goal.saturating_sub(cell.start)],
+        }
+    }
+
     /// The character at a row and a column of the window, and the column of the text that is
     /// there. Below the text is its last line.
     fn text_at(&self, down: usize, across: usize) -> (Pos, usize) {
@@ -377,6 +412,10 @@ impl Visual {
         while self.line_below(row) <= self.end() && rest >= self.tall(row) {
             rest -= self.tall(row);
             row = self.line_below(row);
+        }
+        rest = rest.saturating_sub(self.missing_above(row));
+        if rest < self.tall(row) {
+            rest = rest.saturating_sub(self.texts_above(row));
         }
         if rest >= self.tall(row) {
             // Measured: below the text it is the first row of that line.
@@ -387,7 +426,7 @@ impl Visual {
             true => rest * rows.width + across,
             false => self.left + across,
         };
-        let line = self.line(row);
+        let (line, rows) = (self.line(row), self.rows_of(row));
         let past = rows.place(line, line.len()).start <= goal;
         let once = self.insertion.once.is_some();
         let ends = past && (self.inserting || self.anchor.is_some() || once);
@@ -416,7 +455,10 @@ impl Visual {
     /// How a click counts for what goes after the character there: one that is past the end
     /// of the line, or one that is not on the first cell.
     fn is_beyond(&self, at: Pos, goal: usize) -> (bool, bool) {
-        let (line, place) = (self.line(at.row), self.rows().place(self.line(at.row), at.col));
+        let (line, place) = (
+            self.line(at.row),
+            self.rows_of(at.row).place(self.line(at.row), at.col),
+        );
         (line.is_empty() || goal >= place.end, goal > place.start)
     }
 
@@ -648,7 +690,7 @@ impl Visual {
             self.enter_from(place.id, out)?;
         }
         if key != 0 {
-            self.editor.fold_key(key, (row, row), 1)?;
+            self.turn_folds(key, (row, row), 1)?;
         }
         Ok(true)
     }
@@ -764,7 +806,7 @@ impl Visual {
                     held if held & CONTROL != 0 => 29,
                     held if held & SHIFT != 0 => b'*',
                     held => {
-                        self.click(event.clicks)?;
+                        self.click(event.clicks, out)?;
                         if held == ALT {
                             // Measured: a drag selects nothing then.
                             self.mouse.grip = Grip::Nothing;
@@ -859,7 +901,7 @@ impl Visual {
         if let Some(op) = op.filter(|_| button == Button::Left && event.clicks > 1 && self.selects()) {
             // Measured: what these clicks select is what the operator is for.
             (self.pos, self.force) = (to, None);
-            self.click(event.clicks)?;
+            self.click(event.clicks, out)?;
             return self.operate_selection(op, out);
         }
         if button == Button::Right {
@@ -867,7 +909,7 @@ impl Visual {
         }
         // Measured: the character there counts where the pointer is not on its first cell, so
         // also past the end of the line.
-        let beyond = goal > self.rows().place(self.line(to.row), to.col).start;
+        let beyond = goal > self.rows_of(to.row).place(self.line(to.row), to.col).start;
         if beyond && self.line(to.row).is_empty() {
             self.goal = Some(usize::MAX);
         }
@@ -906,8 +948,11 @@ impl Visual {
     }
 
     /// The left button was pressed in the text, where the cursor is now.
-    fn click(&mut self, clicks: u8) -> Result<()> {
+    fn click(&mut self, clicks: u8, out: &mut dyn Write) -> Result<()> {
         let from = self.pos;
+        if clicks == 2 && !self.inserting && self.editor.is_list() {
+            return self.enter_entry(false, out);
+        }
         let mut word = None;
         let selected = clicks > 1 && self.selects();
         if selected {

@@ -233,10 +233,13 @@ fn a_command_takes_a_closed_fold_once() {
 fn no_address_ends_the_editor() {
     let named = super::more::COMMANDS.iter().map(|(name, ..)| *name);
     let letters = "a c d g i j k l m n p r s t u v w x y z ! # & * < = > @ ~".split(' ');
-    // These end it, wait for keys, or write files that have a name.
+    // These end it, wait for keys, or write files that have a name. The program of :grep reads the
+    // input of the test when it gets no pattern.
     let apart = |name: &&str| {
-        !["q", "w", "x", "sav", "up", "mk", "sus", "st", "sh", "cq", "pres", "rec", "red", "cd", "ch",
-            "lcd", "lch", "helpt", "tc", "e", "so", "ru", "sil", "sleep", "sl"]
+        ![
+            "q", "w", "x", "sav", "up", "mk", "sus", "st", "sh", "cq", "pres", "rec", "red", "cd",
+            "ch", "lcd", "lch", "helpt", "tc", "e", "so", "ru", "sil", "sleep", "sl", "gr", "lgr",
+        ]
         .iter()
         .any(|start| name.starts_with(start))
     };
@@ -254,6 +257,8 @@ fn no_address_ends_the_editor() {
             for range in ranges {
                 for args in ["", " 0", " 18446744073709551615", " s/$/x/"] {
                     let mut e = editor(text);
+                    // Words that :spellgood takes go to no file of the user.
+                    let _ = run(&mut e, "set runtimepath=");
                     let _ = run(&mut e, "1,2fold");
                     let line = format!("{range}{name}{args}");
                     let tried = std::panic::AssertUnwindSafe(|| run(&mut e, &line));

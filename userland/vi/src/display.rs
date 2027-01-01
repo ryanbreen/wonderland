@@ -1,10 +1,11 @@
 //! Horizontal scrolling keeps a long line and its cursor together.
 //! Number field and ruler placement follow the vi and view captures.
+use crate::beyond::{layers, Inside, Piece};
 use crate::complete::covered as with;
 use crate::edit::{Visual, ESCAPE, TEXT};
 use crate::motion::{next, Pos, Shape};
 use crate::pager::{folded, Pager};
-use crate::paint::{dressed, Behind, Layers, Places};
+use crate::paint::{dressed, Behind, Concealed, Layers, Places};
 use crate::rows::Rows;
 use crate::status;
 use bu_bytes::{ByteSlice, Unit};
@@ -54,10 +55,18 @@ struct Painter<'a> {
     /// The column that comes next, and the one after the end of the row.
     col: usize,
     edge: usize,
+    /// The columns of a row where lines do not fold.
+    wide: usize,
+    /// The column that the window starts with.
+    first: usize,
     shown: Look,
     behind: &'a Behind,
     /// The columns where text that is above the screen shows as <.
     hidden: usize,
+    /// How many cells the row has fewer than its columns, as text in it is concealed.
+    gone: usize,
+    /// What stands in the last cell of a line that goes on, where lines do not fold.
+    extends: Option<char>,
 }
 
 /// A row of the screen, and how many of its cells have something.
@@ -65,6 +74,13 @@ struct Painter<'a> {
 pub(crate) struct Painted {
     pub text: Vec<u8>,
     pub cells: usize,
+}
+impl Painted {
+    /// Put something that has its own room before the row.
+    fn put_before(&mut self, text: Vec<u8>, cells: usize) {
+        self.text.splice(0..0, text);
+        self.cells += cells;
+    }
 }
 
 impl Painter<'_> {
@@ -81,16 +97,123 @@ impl Painter<'_> {
         true
     }
 
+    /// Start one more row below the text of a line.
+    fn go_below(&mut self, marks: bool) -> bool {
+        if self.behind.goes_on(self.col) {
+            while self.col < self.edge && self.put(b" ", 1, Layers::default()) {}
+        }
+        self.turn(Look::NONE);
+        if self.out.len() == self.most {
+            return false;
+        }
+        self.col = self.edge;
+        match marks {
+            true => self.begin(),
+            false => {
+                self.edge += self.wide;
+                self.out.push(Painted::default());
+            }
+        }
+        true
+    }
+    /// Put a text that is not a part of the line, from one of its cells on. For one inside the
+    /// line, `inside` says whether the line has more after it. Returns whether there was room.
+    fn put_text(&mut self, text: &[u8], look: Look, mut skip: usize, inside: Option<bool>) -> bool {
+        for (at, unit) in text.unit_indices() {
+            let cells = self.rows.columns.cells(unit, 0);
+            let own = &text[at..at + unit.width()];
+            if skip > 0 {
+                skip = skip.saturating_sub(cells);
+                continue;
+            }
+            if self.col + cells > self.edge && self.col < self.edge {
+                // Half of a wide character.
+                if !self.put(b">", 1, layers(self.behind.nothing)) || !self.rows.wrap {
+                    return false;
+                }
+            }
+            let goes_on = inside.is_some_and(|more| more || at + own.len() < text.len());
+            if let Some(c) = self.extends.filter(|_| goes_on && cells == 1) {
+                // Measured: a character of two cells that ends at the edge stays there.
+                if self.col + 1 == self.edge {
+                    let look = layers(self.behind.nothing);
+                    return self.put(c.encode_utf8(&mut [0; 4]).as_bytes(), 1, look);
+                }
+            }
+            if !self.put(own, cells, layers(look)) {
+                return false;
+            }
+        }
+        true
+    }
+    /// Put the texts that are inside the line before some bytes, which start after a column.
+    /// The first ones can be before what the window shows. `more` says whether the line goes on
+    /// after them.
+    fn put_inside(&mut self, from: usize, to: usize, start: usize, more: bool) -> bool {
+        let rows = self.rows;
+        let mut skip = self.first.saturating_sub(start);
+        if rows.wrap {
+            // The marks at the start of the rows between are no part of the texts.
+            let wide = self.wide.max(1);
+            let marks = (self.first / wide).saturating_sub(start.div_ceil(wide).max(1));
+            skip = skip.saturating_sub(marks * self.lead.1);
+        }
+        let own = |own: &&Inside| (from..to).contains(&own.at);
+        let mut texts = rows.inside.iter().filter(own).peekable();
+        while let Some(own) = texts.next() {
+            let more = more || texts.peek().is_some();
+            if skip < own.cells && !self.put_text(&own.text, own.look, skip, Some(more)) {
+                return false;
+            }
+            skip = skip.saturating_sub(own.cells);
+        }
+        true
+    }
+    /// Put what stands after a line. Lines that do not fold have only the texts below them in
+    /// rows of their own.
+    fn put_tail(&mut self, tail: &[Piece]) {
+        let mut out = false;
+        for piece in tail {
+            match piece.fresh {
+                Some(marks) if self.go_below(marks) => out = false,
+                Some(_) => return,
+                None => {}
+            }
+            let mut blank = piece.blank;
+            while !out && blank > 0 {
+                out = self.col >= self.edge && !self.rows.wrap
+                    || !self.put(b" ", 1, Layers::default());
+                blank -= 1;
+            }
+            out = out || !self.put_text(&piece.text, piece.look, 0, None);
+        }
+    }
+
     /// Start a row, with what showbreak puts there.
     fn begin(&mut self) {
-        let mut row = Painted::default();
-        if self.edge > 0 && self.lead.1 > 0 {
-            row.text = dressed(self.behind.nothing, &self.lead.0);
-            row.cells = self.lead.1;
-        }
-        self.col = self.edge + row.cells;
+        self.gone = 0;
+        self.col = self.edge;
         self.edge += self.rows.width;
-        self.out.push(row);
+        self.out.push(Painted::default());
+        if self.col > 0 && self.lead.1 > 0 {
+            let lead = dressed(self.behind.nothing, &self.lead.0);
+            self.col += self.fill(&lead, self.lead.1);
+        }
+    }
+    /// Add a text to the row that has some cells, or as much of one as the row has room for.
+    /// Nothing else adds to a row. Returns how many cells it took.
+    fn fill(&mut self, text: &[u8], cells: usize) -> usize {
+        let Some(row) = self.out.last_mut() else {
+            return 0;
+        };
+        let room = self.rows.width.saturating_sub(row.cells);
+        match cells <= room {
+            true => row.text.extend_from_slice(text),
+            // Half of a wide character.
+            false => row.text.extend(std::iter::repeat_n(b'>', room)),
+        }
+        row.cells += cells.min(room);
+        cells.min(room)
     }
 
     fn turn(&mut self, look: Look) {
@@ -107,6 +230,43 @@ impl Painter<'_> {
         }
     }
 
+    /// Put a character in one more cell of the row, which has no column for it. Returns whether
+    /// there was room.
+    fn add(&mut self, text: &[u8]) -> bool {
+        let done = self.col < self.edge && self.fill(text, 1) > 0;
+        if done && !self.rows.wrap {
+            self.edge -= 1;
+        }
+        done
+    }
+    /// Put the sign for concealed text, which can be wider than the columns that it stands for.
+    fn put_sign(&mut self, text: &[u8], cells: usize, columns: usize, look: Layers) -> bool {
+        if !self.put(text, cells, look) {
+            return false;
+        }
+        self.col -= cells - columns;
+        if !self.rows.wrap {
+            self.edge -= cells - columns;
+        }
+        true
+    }
+    /// Go over some cells that show nothing.
+    fn skip(&mut self, mut cells: usize) -> bool {
+        while cells > 0 {
+            if !self.next() {
+                return false;
+            }
+            let some = cells.min(self.edge - self.col);
+            self.col += some;
+            self.gone += some;
+            if !self.rows.wrap {
+                // What comes after it moves to the left, and more of the line is seen.
+                self.edge += some;
+            }
+            cells -= some;
+        }
+        true
+    }
     /// Put a character in some cells of one row.
     fn put(&mut self, text: &[u8], cells: usize, look: Layers) -> bool {
         if !self.next() {
@@ -117,13 +277,10 @@ impl Painter<'_> {
             true => self.behind.nothing,
             false => self.behind.at(self.col, look),
         });
-        if let Some(row) = self.out.last_mut() {
-            match hidden {
-                true => row.text.extend(std::iter::repeat_n(b'<', cells)),
-                false => row.text.extend_from_slice(text),
-            }
-            row.cells += cells;
-        }
+        match hidden {
+            true => self.fill(&vec![b'<'; cells], cells),
+            false => self.fill(text, cells),
+        };
         self.col += cells;
         true
     }
@@ -138,6 +295,8 @@ fn render(
     most: usize,
     hidden: usize,
     behind: &Behind,
+    concealed: &[Concealed],
+    tail: impl Fn(usize) -> Vec<Piece>,
     look: impl Fn(usize, usize, usize) -> Layers,
 ) -> Vec<Painted> {
     let mut paint = Painter {
@@ -150,10 +309,17 @@ fn render(
         most,
         col: from,
         edge: from,
+        wide: rows.width,
+        first: from,
         shown: Look::NONE,
         behind,
         hidden: from + hidden,
+        gone: 0,
+        extends: list.filter(|_| !rows.wrap).and_then(|chars| chars.extends),
     };
+    let mut concealed = concealed.iter().copied().peekable();
+    // The last concealed part that something was put for.
+    let mut stood = None;
     paint.begin();
     let nothing = |own: Layers| Layers {
         text: behind.nothing,
@@ -169,10 +335,13 @@ fn render(
         }
     });
     let mut utf8 = [0; 4];
+    // The column after the last character.
+    let mut ended = 0;
     // Whether a mark stands for the last character.
     let mut replaced = false;
     for (place, unit) in rows.from(line, from) {
         if place.end <= from && (place.end < from || place.cells > 0) {
+            ended = place.end;
             continue;
         }
         let text = &line[place.at..place.at + unit.width()];
@@ -189,6 +358,10 @@ fn render(
             return paint.out;
         }
         replaced = false;
+        if !rows.inside.is_empty() && !paint.put_inside(place.at, place.at + 1, ended, true) {
+            return paint.out;
+        }
+        ended = place.end;
         while paint.col < place.start {
             if paint.col == paint.edge {
                 // The mark at the start of a row comes first.
@@ -204,6 +377,33 @@ fn render(
                 return paint.out;
             }
         }
+        // The texts before it can have filled the row.
+        if !rows.wrap && !paint.next() {
+            return paint.out;
+        }
+        while concealed.next_if(|own| own.to <= place.at).is_some() {}
+        if let Some(own) = concealed.peek().filter(|own| own.from <= place.at) {
+            let mut left = place.end - paint.col.max(place.start);
+            if let Some(sign) = own.sign.filter(|_| stood != Some(own.number)) {
+                let cells = bu_lines::width_of(sign).clamp(1, 2) as usize;
+                let text = sign.encode_utf8(&mut utf8).as_bytes();
+                let look = Layers {
+                    text: behind.concealed,
+                    ..Layers::default()
+                };
+                if !paint.put_sign(text, cells, cells.min(left), look) {
+                    return paint.out;
+                }
+                left -= cells.min(left);
+            }
+            stood = Some(own.number);
+            replaced = true;
+            if !paint.skip(left) {
+                return paint.out;
+            }
+            continue;
+        }
+        stood = None;
         let before = paint.col.saturating_sub(place.start);
         let mut wanted = look(place.at, place.start, place.cells);
         let stands = list.as_ref().and_then(|list| list.blank(place.at, unit));
@@ -211,7 +411,6 @@ fn render(
         let more = place.end > paint.edge || place.at + unit.width() < line.len();
         let sides = list.as_ref().filter(|_| !rows.wrap).map(|list| list.chars);
         let first = sides.and_then(|chars| chars.precedes);
-        let last = sides.and_then(|chars| chars.extends);
         let cells: Vec<char> = if let Some(c) = first.filter(|_| from > 0 && paint.col == from) {
             // The line goes on at the left.
             let mut cells = vec![' '; place.cells];
@@ -219,7 +418,7 @@ fn render(
             replaced = true;
             wanted.text = behind.nothing;
             cells
-        } else if let Some(c) = last.filter(|_| more && place.end >= paint.edge) {
+        } else if let Some(c) = paint.extends.filter(|_| more && place.end >= paint.edge) {
             let mut cells = vec![' '; place.cells];
             cells[paint.edge - 1 - place.start] = c;
             replaced = true;
@@ -274,6 +473,24 @@ fn render(
             if !paint.put(c.encode_utf8(&mut utf8).as_bytes(), 1, wanted) {
                 return paint.out;
             }
+            // Measured: a tab has the cells too that concealed text left.
+            let more = if tab && !rows.columns.list {
+                std::mem::take(&mut paint.gone)
+            } else {
+                0
+            };
+            for _ in 0..more {
+                let fill = match cell + 1 < place.cells {
+                    true => list
+                        .as_ref()
+                        .and_then(|list| list.chars.tab)
+                        .map_or(' ', |tab| tab.1),
+                    false => ' ',
+                };
+                if !paint.add(fill.encode_utf8(&mut utf8).as_bytes()) {
+                    break;
+                }
+            }
         }
         while paint.col < place.end && paint.col + 1 < paint.edge {
             // The rest of a row before a word that did not fit.
@@ -283,6 +500,9 @@ fn render(
     let chars = list.as_ref().map(|list| list.chars);
     let before = chars.and_then(|chars| chars.precedes);
     let end = chars.and_then(|chars| chars.eol);
+    if !rows.inside.is_empty() {
+        paint.put_inside(line.len(), usize::MAX, ended, end.is_some());
+    }
     if let Some(c) = end
         .and(before)
         .filter(|_| from > 0 && !rows.wrap && paint.col == from)
@@ -302,6 +522,7 @@ fn render(
             paint.put(b" ", 1, own);
         }
     }
+    paint.put_tail(&tail(paint.col));
     if behind.goes_on(paint.col) {
         while paint.col < paint.edge {
             paint.put(b" ", 1, Layers::default());
@@ -315,9 +536,18 @@ fn render(
 pub(crate) fn one_row(text: &[u8], from: usize, width: usize) -> Vec<u8> {
     let rows = Rows::plain(width);
     let plain = Behind::default();
-    let mut painted = render(&rows, None, text, from, 1, 0, &plain, |_, _, _| {
-        Layers::default()
-    });
+    let mut painted = render(
+        &rows,
+        None,
+        text,
+        from,
+        1,
+        0,
+        &plain,
+        &[],
+        |_| Vec::new(),
+        |_, _, _| Layers::default(),
+    );
     painted.pop().unwrap_or_default().text
 }
 
@@ -387,6 +617,55 @@ pub(crate) fn bare(row: &[u8]) -> Vec<u8> {
         text.extend_from_slice(&part[end.map_or(part.len(), |at| at + 1)..]);
     }
     text
+}
+
+/// A number for how a cell of a drawn row looks: the signs of ECMA-48's SGR, then the two colors.
+pub(crate) fn look_at(row: &[u8], col: usize) -> usize {
+    let (mut signs, mut colors) = (0, [0, 0]);
+    let (mut rest, mut used) = (row, 0);
+    while let Some(unit) = rest.units().next() {
+        if let Some(sign) = rest.strip_prefix(b"\x1b[") {
+            let end = sign.iter().position(|&b| b == b'm').unwrap_or(sign.len());
+            let number = |part: &[u8]| {
+                let text = std::str::from_utf8(part).unwrap_or_default();
+                text.parse::<u8>().map_or(0, usize::from)
+            };
+            let mut codes = sign[..end].split(|b| matches!(b, b';' | b':')).map(number);
+            while let Some(code) = codes.next() {
+                let mut color = || match codes.next() {
+                    Some(5) => 1 + codes.next().unwrap_or(0),
+                    Some(2) => {
+                        let mut next = || codes.next().unwrap_or(0);
+                        1 << 24 | next() << 16 | next() << 8 | next()
+                    }
+                    _ => 0,
+                };
+                match code {
+                    0 => (signs, colors) = (0, [0, 0]),
+                    1..=9 => signs |= 1 << code,
+                    22 => signs &= !0b110,
+                    23..=29 => signs &= !(1 << (code - 20)),
+                    30..=37 => colors[0] = code - 29,
+                    40..=47 => colors[1] = code - 39,
+                    90..=97 => colors[0] = code - 81,
+                    100..=107 => colors[1] = code - 91,
+                    38 => colors[0] = color(),
+                    48 => colors[1] = color(),
+                    39 => colors[0] = 0,
+                    49 => colors[1] = 0,
+                    _ => {}
+                }
+            }
+            rest = sign.get(end + 1..).unwrap_or_default();
+            continue;
+        }
+        used += PLAIN.cells(unit, used);
+        if used > col {
+            return colors[1] << 35 | colors[0] << 10 | signs;
+        }
+        rest = &rest[unit.width()..];
+    }
+    0
 }
 
 /// How a message looks: an error, a warning, or neither.
@@ -608,6 +887,9 @@ impl Visual {
         found
     }
 
+    pub(crate) fn typing_search(&self) -> bool {
+        matches!(self.asking, Some(b'/' | b'?'))
+    }
     /// The pattern of a search that is being typed, with incsearch.
     fn typed_search(&self) -> Option<&[u8]> {
         let line = self.prompt.line();
@@ -722,11 +1004,13 @@ impl Visual {
         let lines = self.editor.value("cursorlineopt");
         let lined_as = |name: &[u8]| lines.split(|&b| b == b',').any(|part| part == name || part == b"both");
         let (whole, number_too) = (lined_as(b"line"), lined_as(b"number"));
+        let entry = self.editor.current_entry();
         let block = self.block();
         let marked = self.marked_on_screen(&shown, selecting);
         let columns = self.columns_behind(here);
         let (nothing, special) = (self.look_of(Part::NonText), self.look_of(Part::SpecialKey));
         let visual = self.look_of(Part::Visual);
+        let conceal = self.look_of(Part::Conceal);
         let looks = [Part::Search, Part::CurSearch, Part::IncSearch];
         let [search, current, sought] = looks.map(|part| self.look_of(part));
         // Measured: the cell of the cursor does not look selected.
@@ -740,8 +1024,14 @@ impl Visual {
         let mut cursor = (1, 1);
         let folds = self.fold_width();
         let mut nth = 0;
+        let mut below = self.missing_above(self.end() + 1);
         while out.len() < height {
             let Some(&row) = shown.get(nth) else {
+                if below > 0 {
+                    out.extend(self.missing_rows(below.min(height - out.len())));
+                    below = 0;
+                    continue;
+                }
                 let look = self.look_of(Part::EndOfBuffer);
                 let sign = fill.eob.encode_utf8(&mut end);
                 // What is behind it goes on to the edge.
@@ -752,11 +1042,21 @@ impl Visual {
                 out.push(Painted { text, cells });
                 continue;
             };
+            let missing = self.missing_above(row).min(height - out.len());
+            if missing > 0 {
+                out.extend(self.missing_rows(missing));
+                if out.len() == height {
+                    break;
+                }
+            }
             let hidden = self.editor.closed_fold(row);
             let text = self.line(row);
+            let rows = &self.with_inside(&rows, row);
             let skip = if row == self.top { self.skip } else { 0 };
             let mut room = height - out.len();
-            let tall = self.tall(row).saturating_sub(skip);
+            let tall = self
+                .tall(row)
+                .saturating_sub(skip + self.missing_above(row));
             let cut = tall > room && row > self.top && here.row != row;
             if cut && !(truncated || last_line) {
                 let last = fill.lastline.encode_utf8(&mut end);
@@ -764,6 +1064,15 @@ impl Visual {
                 break;
             }
             room -= usize::from(cut && truncated);
+            // The texts above the line are the first ones of its rows.
+            let above = self.texts_above(row);
+            if above > skip {
+                let mut rows = self.text_rows_above(row, skip);
+                rows.truncate(room);
+                room -= rows.len();
+                out.extend(rows);
+            }
+            let skip = skip.saturating_sub(above);
             let selected = |i: usize, col: usize, cells: usize| {
                 selecting
                     && self.anchor.is_some_and(|(a, shape)| {
@@ -798,6 +1107,17 @@ impl Visual {
                 _ => 0,
             };
             let kinds = RefCell::new(self.kinds(row));
+            let written = self.editor.terminal_looks(row);
+            let differs = self.marked_line(row).filter(|_| hidden.is_none());
+            let mistakes = match hidden {
+                None => self.mistakes_shown(row),
+                Some(_) => Vec::new(),
+            };
+            let part = differs.and_then(|own| own.part);
+            let properties = match hidden {
+                None => self.editor.marked_looks(row),
+                Some(_) => Vec::new(),
+            };
             let marks: Vec<_> = marked
                 .iter()
                 .filter_map(|(look, rows)| Some((*look, rows.get(nth)?)))
@@ -808,7 +1128,27 @@ impl Visual {
                 places.any(|&(from, to)| (from..to).contains(&i))
             };
             let look = |i: usize, col: usize, cells: usize| {
-                let text = self.editor.colors.kind(kinds.borrow_mut().at(i));
+                let mut text = self.editor.colors.span(&mut kinds.borrow_mut().span(i));
+                if let Some((_, own)) = written.iter().find(|(end, _)| i < *end) {
+                    text = text.under(*own);
+                }
+                let mut top = Look::NONE;
+                for own in &properties {
+                    if own.over && (own.from..own.to).contains(&i) {
+                        top = top.under(own.look);
+                    } else if (own.from..own.to).contains(&i) {
+                        text = match own.combine {
+                            true => text.under(own.look),
+                            false => own.look,
+                        };
+                    }
+                }
+                let wrong = mistakes
+                    .iter()
+                    .find(|wrong| (wrong.from..wrong.to).contains(&i));
+                if let Some(wrong) = wrong {
+                    text = self.look_of(wrong.kind.part()).under(text);
+                }
                 let asked = asked.is_some_and(|((asked, from), (_, to), _)| {
                     asked == row && (from..to).contains(&i)
                 });
@@ -838,14 +1178,38 @@ impl Visual {
                     text,
                     over,
                     selected,
+                    line: part
+                        .filter(|(from, to, _)| (*from..*to).contains(&i))
+                        .map(|own| own.2),
+                    top,
                 }
             };
             // Measured: a closed fold does not show cursorline.
             let holds =
                 |pos: Pos| hidden.map_or(row, |(_, last)| last) >= pos.row && row <= pos.row;
             let current = lined && row == here.row && hidden.is_none();
+            let beside = self.editor.beside(row).filter(|_| hidden.is_none());
+            let of = |group: &[u8]| match group {
+                b"" => None,
+                group => Some(self.editor.colors.named(group)),
+            };
+            let line_look = beside.as_ref().and_then(|beside| of(&beside.line));
             let behind = Behind {
-                line: (current && whole && self.anchor.is_none()).then(|| self.look_of(Part::CursorLine)),
+                line: match entry == Some(row) {
+                    true => Some(self.look_of(Part::QuickFixLine)),
+                    false => {
+                        let own = current && whole && self.anchor.is_none();
+                        let own = own.then(|| self.look_of(Part::CursorLine));
+                        // Vim's reference manual, sign-priority.
+                        let strong = beside.as_ref().is_some_and(|beside| beside.strong);
+                        match (line_look, own) {
+                            (Some(line), Some(own)) if strong => Some(own.under(line)),
+                            (Some(line), Some(own)) => Some(line.under(own)),
+                            (line, own) => line.or(own),
+                        }
+                        .or(differs.map(|own| own.line))
+                    }
+                },
                 columns: match current {
                     // Measured: the column of the cursor shows in the other lines.
                     true => columns
@@ -859,19 +1223,32 @@ impl Visual {
                 block: block.is_some(),
                 special,
                 nothing,
+                concealed: conceal,
+            };
+            let concealed = match hidden {
+                None => self.concealed(row, here, selecting),
+                Some(_) => Vec::new(),
             };
             let mut painted = match hidden {
-                None => render(&rows, list, text, from, room, above - aside, &behind, look),
+                None => {
+                    let above = above - aside;
+                    let tail = |end: usize| self.tail(rows, row, end).0;
+                    render(
+                        rows, list, text, from, room, above, &behind, &concealed, tail, look,
+                    )
+                }
                 Some(lines) => {
                     let whole = selecting && self.selects_fold(lines);
                     let columns = match block.filter(|_| whole) {
                         Some(block) => block.left..block.right.saturating_add(1),
                         None => 0..if whole { usize::MAX } else { 0 },
                     };
-                    vec![self.fold_row(&rows, row, &behind, |col| match columns.contains(&col) {
-                        true => visual,
-                        false => Look::NONE,
-                    })]
+                    vec![
+                        self.fold_row(rows, row, &behind, |col| match columns.contains(&col) {
+                            true => visual,
+                            false => Look::NONE,
+                        }),
+                    ]
                 }
             };
             // What is in front of the text: columns for signs and numbers.
@@ -895,6 +1272,22 @@ impl Visual {
                     }
                 }
             }
+            let in_number = self.signs_for_numbers() && beside.is_some();
+            if let (Some(beside), Some(head)) = (&beside, heads.first_mut().filter(|_| skip == 0)) {
+                // Measured: the first row has it, and the number goes also where there is no text.
+                let text = match beside.text.is_empty() {
+                    true => b"  ",
+                    false => &beside.text[..],
+                };
+                if signs == 2 {
+                    head.splice(..signs, text.iter().copied());
+                } else if in_number && number > 2 {
+                    let mut own = vec![b' '; number - 3];
+                    own.extend_from_slice(text);
+                    own.push(b' ');
+                    *head = own;
+                }
+            }
             if signs + number > 0 {
                 let own = self.look_of(match row.cmp(&self.pos.row) {
                     _ if hidden.is_some() => Part::Folded,
@@ -907,11 +1300,34 @@ impl Visual {
                     true => self.look_of(Part::LineNr),
                     false => own,
                 };
-                for (line, head) in painted.iter_mut().zip(&heads) {
-                    let mut text = dressed(self.look_of(Part::SignColumn), &head[..signs]);
-                    text.extend(dressed(numbers, &head[signs..]));
-                    line.text.splice(0..0, text);
-                    line.cells += head.len();
+                let numbers = beside
+                    .as_ref()
+                    .and_then(|beside| of(&beside.number))
+                    .unwrap_or(numbers);
+                let column = self.look_of(match current {
+                    true => Part::CursorLineSign,
+                    false => Part::SignColumn,
+                });
+                let sign = beside.as_ref().filter(|beside| !beside.text.is_empty());
+                let sign = sign.map(|beside| {
+                    let own = of(&beside.current).filter(|_| current);
+                    own.or_else(|| of(&beside.look)).unwrap_or(column)
+                });
+                for (i, (line, head)) in painted.iter_mut().zip(&heads).enumerate() {
+                    let first = i + skip == 0;
+                    // The text of the sign can have more bytes than cells.
+                    let (width, look) = match sign.filter(|_| first) {
+                        Some(look) => (head.len() - number * usize::from(signs > 0), look),
+                        None => (signs, column),
+                    };
+                    let numbers = match in_number && first {
+                        true => look,
+                        false => numbers,
+                    };
+                    let width = if signs > 0 { width } else { 0 };
+                    let mut text = dressed(look, &head[..width]);
+                    text.extend(dressed(numbers, &head[width..]));
+                    line.put_before(text, signs + number);
                 }
                 if aside > 0 {
                     // Measured: they are over the number.
@@ -929,14 +1345,12 @@ impl Visual {
                 });
                 for line in &mut painted {
                     let text = self.fold_column(row, folds, &fill);
-                    line.text.splice(0..0, dressed(look, text.as_bytes()));
-                    line.cells += folds;
+                    line.put_before(dressed(look, text.as_bytes()), folds);
                 }
             }
             if let Some(sign) = self.line_sign() {
                 for line in &mut painted {
-                    line.text.splice(0..0, dressed(nothing, &[sign]));
-                    line.cells += 1;
+                    line.put_before(dressed(nothing, &[sign]), 1);
                 }
             }
             if holds(here) {
@@ -1018,9 +1432,21 @@ impl Visual {
             text: folded,
             over: Look::NONE,
             selected: selected(col),
+            ..Layers::default()
         };
         let plain = Rows::plain(rows.width);
-        let mut painted = render(&plain, None, &text, 0, 1, 0, behind, looks);
+        let mut painted = render(
+            &plain,
+            None,
+            &text,
+            0,
+            1,
+            0,
+            behind,
+            &[],
+            |_| Vec::new(),
+            looks,
+        );
         painted.pop().unwrap_or_default()
     }
 
@@ -1048,16 +1474,70 @@ impl Visual {
 
     /// Where the cursor is on the screen, from the row where its line starts.
     pub(crate) fn cell(&self, rows: &Rows, here: Pos) -> (usize, usize) {
+        let own = self.with_inside(&self.rows(), here.row);
+        let rows = if own.inside.is_empty() { rows } else { &own };
         let col = self.cursor_column(rows, here);
         let number = self.margin();
+        let from = match rows.wrap {
+            true => col - col % rows.width,
+            false => self.left,
+        };
+        let gone = self.gone_before(rows, here, from, col);
         let skip = if here.row == self.top { self.skip } else { 0 };
+        let above = self.texts_above(here.row);
+        let skip = skip.saturating_sub(above);
         match rows.wrap {
             true => (
                 (col / rows.width).saturating_sub(skip),
-                number + col % rows.width,
+                number + col % rows.width - gone,
             ),
-            false => (0, number + col.saturating_sub(self.left)),
+            false => (0, number + col.saturating_sub(self.left + gone)),
         }
+    }
+
+    /// How many cells of its row are missing before the cursor, as text there is concealed.
+    fn gone_before(&self, rows: &Rows, here: Pos, from: usize, col: usize) -> usize {
+        if self.editor.closed_fold(here.row).is_some() {
+            return 0;
+        }
+        let concealed = self.concealed(here.row, here, true);
+        let (mut gone, mut stood) = (0, None);
+        if concealed.is_empty() {
+            return 0;
+        }
+        for (place, unit) in rows.from(self.line(here.row), from) {
+            if place.end <= from {
+                let own = concealed
+                    .iter()
+                    .find(|own| (own.from..own.to).contains(&place.at));
+                stood = own.map(|own| own.number).filter(|_| rows.wrap);
+                continue;
+            }
+            let tab = unit == Unit::Scalar('\t') && !rows.columns.list;
+            if place.start > col || place.start == col && !tab {
+                break;
+            }
+            let own = concealed
+                .iter()
+                .find(|own| (own.from..own.to).contains(&place.at));
+            let Some(own) = own else {
+                if tab && col > place.start {
+                    gone = 0;
+                }
+                stood = None;
+                continue;
+            };
+            let mut cells = place.end.min(col) - place.start.max(from);
+            if stood != Some(own.number) {
+                let sign = own
+                    .sign
+                    .map_or(0, |sign| bu_lines::width_of(sign).clamp(1, 2));
+                cells -= cells.min(sign as usize);
+            }
+            stood = Some(own.number);
+            gone += cells;
+        }
+        gone
     }
 
     /// Where the cursor is in its line: at the end of a tab, and at the start of any other
@@ -1067,6 +1547,8 @@ impl Visual {
             return 0;
         }
         let line = self.line(here.row);
+        let own = self.rows_of(here.row);
+        let rows = if own.inside.is_empty() { rows } else { &own };
         match self.inserting || self.ahead || self.editor.flag("list") {
             true => rows.place(line, here.col).start,
             false => rows.column(line, here.col),
@@ -1080,6 +1562,8 @@ impl Visual {
             return 0;
         }
         let line = self.line(self.pos.row);
+        let own = self.rows_of(self.pos.row);
+        let rows = if own.inside.is_empty() { rows } else { &own };
         match self.ahead {
             true => rows.place(line, self.pos.col).start,
             false => rows.column(line, self.pos.col),
@@ -1203,6 +1687,7 @@ impl Visual {
         self.editor.set_message_rows(below);
         self.editor.set_screen(rows);
         self.editor.cols = Some(cols);
+        self.editor.settle_entries();
         self.arrange();
         if self.settled_at.is_none() {
             self.settle_folds();
@@ -1214,6 +1699,7 @@ impl Visual {
         }
         let here = shown.unwrap_or(self.pos);
         let mut drawn = self.draw(here);
+        self.draw_popups(&mut drawn.lines, 0..rows - below, true);
         self.draw_matches(&mut drawn);
         if self.inserting && self.completing().is_some() {
             drawn.ruler = None;
@@ -1312,6 +1798,11 @@ impl Visual {
             _ => self.message_area(&mut lines[rows - below..], &ruler, (rows, cols)),
         } {
             cursor = at;
+        }
+        self.draw_popups(&mut lines, rows - below..rows, true);
+        self.draw_popups(&mut lines, 0..rows, false);
+        if !self.editor.popups().is_empty() {
+            self.drawn = lines[..rows - below].to_vec();
         }
         self.drawn_below = lines[rows - below..].to_vec();
         (lines, cursor.0, cursor.1)
@@ -1631,7 +2122,16 @@ impl Visual {
             true => format!("{row},{byte}"),
             false => format!("{row},{byte}-{column}"),
         };
-        let (above, below) = (self.top - 1, self.end() - self.last_shown());
+        let hidden = self
+            .editor
+            .fillers(self.top)
+            .saturating_sub(self.missing_above(self.top));
+        // Measured: one of them alone, above the first line, does not count.
+        let above = match (self.top, hidden) {
+            (1, 1) => 0,
+            (top, hidden) => top - 1 + hidden,
+        };
+        let below = self.end() - self.last_shown();
         let progress = match (above, below) {
             (0, 0) => "All".into(),
             (0, _) => "Top".into(),
@@ -1701,6 +2201,37 @@ pub(crate) struct Drawn {
 
 /// The part of a drawn row that fits in some columns, with a blank for a character that is cut.
 /// Its marks take none.
+/// Some cells of a row with their looks.
+pub(crate) fn cells_from(row: &[u8], from: usize, cells: usize) -> Vec<u8> {
+    let (mut out, mut rest, mut used) = (Vec::new(), row, 0);
+    let end = from + cells;
+    while let Some(unit) = rest.units().next() {
+        let sign = match rest.starts_with(b"\x1b[") {
+            true => rest.iter().position(|&b| b == b'm').map(|at| at + 1),
+            false => None,
+        };
+        if let Some(length) = sign {
+            if used < end {
+                out.extend_from_slice(&rest[..length]);
+            }
+            rest = &rest[length..];
+            continue;
+        }
+        let own = PLAIN.cells(unit, used);
+        if used >= from && used + own <= end {
+            out.extend_from_slice(&rest[..unit.width()]);
+        } else if used < end {
+            // A half of a wide character is blank.
+            let shown = (used + own).min(end).saturating_sub(used.max(from));
+            out.resize(out.len() + shown, b' ');
+        }
+        (rest, used) = (&rest[unit.width()..], used + own);
+    }
+    let missing = end.saturating_sub(used.max(from));
+    out.extend(b"\x1b[m");
+    out.resize(out.len() + missing, b' ');
+    out
+}
 pub(crate) fn clip(row: &[u8], cols: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(row.len());
     let (mut rest, mut used) = (row, 0);

@@ -4,6 +4,7 @@
 use super::{named, Color, Group, Match, ATTRIBUTES, FINE, KINDS};
 use crate::{
     editing::{dictionary, item},
+    settings::ListChars,
     texts::DICT,
     value::{Special, Value},
     Editor, Result,
@@ -45,27 +46,36 @@ fn place_of(value: &Value) -> Result<Option<Vec<usize>>> {
 }
 
 impl Editor {
-    /// The number of the group that a word of the text is in, from 1, or 0.
-    fn group_at(&mut self, row: i64, col: i64, follow: bool) -> usize {
+    /// The numbers of the groups that are open at a place of the text, from 1, the one that it is
+    /// in, or 0, and the part of the line.
+    fn groups_at(&mut self, row: i64, col: i64) -> Option<(Vec<usize>, usize, crate::Span)> {
         self.ensure_colors();
         let place = usize::try_from(row).ok().zip(usize::try_from(col - 1).ok());
         let Some((row, col)) = place.filter(|(row, _)| *row <= self.buffer.len()) else {
-            return 0;
+            return None;
         };
-        let Some(name) = self.language() else {
-            return 0;
-        };
-        let spans = self.buffer.kinds(name, row, usize::MAX);
+        let name = self.colored()?;
+        let (probe, spans) = self.buffer.open_at(name, row.checked_sub(1)?, col);
         let span = spans
             .iter()
             .find(|span| (span.from..span.to).contains(&(col as u32)));
-        let Some(kind) = span.map(|span| span.kind) else {
-            return 0;
+        let mut stack: Vec<_> = probe.stack.into_iter().map(|at| at + 1).collect();
+        let span = span.copied().unwrap_or_default();
+        if stack.is_empty() && span.kind != 0 {
+            stack.extend(self.group_of_kind(span.kind));
+        }
+        let last = match span.kind != 0 {
+            true => stack.last().copied(),
+            false => probe.group.map(|at| at + 1),
         };
+        let last = last.unwrap_or(0);
+        Some((stack, last, span))
+    }
+    fn group_of_kind(&self, kind: u8) -> Option<usize> {
         let known = KINDS.iter().find(|own| own.0 == kind).map(|own| own.1);
         let known = known.or_else(|| FINE.iter().find(|own| own.0 == kind).map(|own| own.1));
         let at = known.and_then(|name| self.colors.find(name.as_bytes()));
-        at.map_or(0, |at| 1 + if follow { self.followed(at) } else { at })
+        at.map(|at| at + 1)
     }
     /// The group that others lead to with their links.
     fn followed(&self, mut at: usize) -> usize {
@@ -238,6 +248,7 @@ impl Editor {
             pattern: Vec::new(),
             re: None,
             places,
+            conceal: None,
         });
         Ok(id)
     }
@@ -273,7 +284,20 @@ impl Editor {
                 items.extend(places);
             }
         }
+        if let Some(sign) = own.conceal {
+            items.push(("conceal".to_owned(), Text(sign.to_string().into_bytes())));
+        }
         dictionary(items.iter().map(|(name, value)| (&name[..], value.clone())))
+    }
+    /// Let a new mark have the character that is shown for its text, if one was given.
+    fn conceal_match(&mut self, id: i64, how: Option<&Value>) -> Result<()> {
+        if let Some(sign) = how.and_then(|how| item(how, "conceal")) {
+            let sign = sign.text()?;
+            let sign = String::from_utf8_lossy(&sign).chars().next();
+            let own = self.matches.iter_mut().find(|own| own.id == id);
+            own.into_iter().for_each(|own| own.conceal = sign);
+        }
+        Ok(())
     }
     /// Put the marks of getmatches() back.
     fn set_matches(&mut self, list: &Value) -> Result<i64> {
@@ -298,6 +322,7 @@ impl Editor {
             let priority = part("priority").number()?;
             if let Some(pattern) = item(own, "pattern") {
                 self.add_match(&group, &pattern.text()?, priority, Some(id))?;
+                self.conceal_match(id, Some(own))?;
                 continue;
             }
             let mut places = Vec::new();
@@ -308,6 +333,7 @@ impl Editor {
                 }
             }
             self.add_places(&group, places, priority, Some(id))?;
+            self.conceal_match(id, Some(own))?;
         }
         Ok(0)
     }
@@ -337,7 +363,11 @@ impl Editor {
                 _ => 0,
             };
             let run = |editor: &mut Self, out: &mut dyn Write| {
-                editor.on_looks(name, &given[..count], out)
+                let made = editor.on_looks(name, &given[..count], out)?;
+                if let (4, Some(Number(id))) = (count, &made) {
+                    editor.conceal_match(*id, given.get(4))?;
+                }
+                Ok(made)
             };
             return self.in_window_do(&shape, out, run);
         }
@@ -363,18 +393,43 @@ impl Editor {
             }
             b"synID" => {
                 let (row, col) = (given[0].number()?, given[1].number()?);
-                let follow = given[2].is_true()?;
-                Number(self.group_at(row, col, follow) as i64)
+                let shown = given[2].is_true()?;
+                let found = self.groups_at(row, col);
+                let group = found.map(|(_, last, span)| match shown && span.kind == 0 {
+                    true => span.group as usize,
+                    false => last,
+                });
+                Number(group.unwrap_or(0) as i64)
             }
             b"synstack" => {
                 let (row, col) = (given[0].number()?, given[1].number()?);
-                match self.group_at(row, col, false) {
-                    0 => Vec::new().into(),
-                    group => vec![Number(group as i64)].into(),
-                }
+                let found = self.groups_at(row, col);
+                let stack = found.map(|(stack, ..)| stack).unwrap_or_default();
+                let stack = stack.into_iter().map(|group| Number(group as i64));
+                stack.collect::<Vec<_>>().into()
             }
-            // Nothing is concealed here.
-            b"synconcealed" => vec![Number(0), Text(Vec::new()), Number(0)].into(),
+            b"synconcealed" => {
+                let (row, col) = (given[0].number()?, given[1].number()?);
+                let level = self.num("conceallevel");
+                let found = self.groups_at(row, col).map(|found| found.2);
+                let found = found.filter(|span| span.hide > 0 && level > 0);
+                let sign = found.as_ref().and_then(|found| char::from_u32(found.sign));
+                let sign = sign.filter(|sign| *sign != '\0');
+                let sign = sign.or_else(|| {
+                    let chars = ListChars::parse(self.value("listchars"));
+                    let own = chars.and_then(|chars| chars.conceal).unwrap_or(' ');
+                    (level == 1 && found.is_some()).then_some(own)
+                });
+                let sign = sign.filter(|_| level < 3);
+                let text = sign.map(|sign| sign.to_string()).unwrap_or_default();
+                let number = found.as_ref().map_or(0, |found| found.hide);
+                vec![
+                    Number(found.is_some().into()),
+                    Text(text.into_bytes()),
+                    Number(number.into()),
+                ]
+                .into()
+            }
             b"hlget" => {
                 self.ensure_colors();
                 let follow = given.get(1).map_or(Ok(false), Value::is_true)?;
@@ -436,7 +491,9 @@ impl Editor {
             b"matchadd" => {
                 let id = Some(at(3, -1)?).filter(|&id| id != -1);
                 let (group, pattern) = (given[0].text()?, given[1].text()?);
-                Number(self.add_match(&group, &pattern, at(2, 10)?, id)?)
+                let id = self.add_match(&group, &pattern, at(2, 10)?, id)?;
+                self.conceal_match(id, given.get(4))?;
+                Number(id)
             }
             b"matchaddpos" => {
                 let Value::List(list) = &given[1] else {
@@ -451,7 +508,9 @@ impl Editor {
                     places.extend(place_of(place)?);
                 }
                 let id = Some(at(3, -1)?).filter(|&id| id != -1);
-                Number(self.add_places(&given[0].text()?, places, at(2, 10)?, id)?)
+                let id = self.add_places(&given[0].text()?, places, at(2, 10)?, id)?;
+                self.conceal_match(id, given.get(4))?;
+                Number(id)
             }
             _ => return Ok(None),
         }))
