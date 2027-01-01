@@ -284,9 +284,22 @@ def entry(key):
     return f"msgid {quoted(message)}\nmsgid_plural {quoted(many)}\nmsgstr[0] \"\"\nmsgstr[1] \"\"\n"
 
 
+def unnamed():
+    """The folders that ask for translations and are not in COMMANDS."""
+    named = {folder for folders, _ in COMMANDS.values() for folder in folders}
+    for path in sorted((ROOT / "userland").glob("*/src/**/*.rs")) + sorted(
+            (ROOT / "userland/crates").glob("*/src/**/*.rs")):
+        folder = path.relative_to(ROOT / "userland").as_posix().split("/src/")[0]
+        if folder not in named and "bu_messages::begin(" in path.read_text(encoding="utf-8"):
+            yield folder
+
+
 def report(chosen=None, verbose=False):
     """Print what is missing. The answer is whether an entry is wrong."""
     known, failed = messages(), False
+    for folder in dict.fromkeys(unnamed()):
+        print(f"userland/{folder} begins to speak other languages: add it to COMMANDS in scripts/translations.py")
+        failed = True
     for folder in sorted(path for path in LANGUAGES.iterdir() if path.is_dir()):
         if chosen and folder.name not in chosen:
             continue

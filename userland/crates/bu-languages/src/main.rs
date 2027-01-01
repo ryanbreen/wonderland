@@ -112,13 +112,13 @@ fn make(source: &Path, dest: &Path) -> Result<(), String> {
 fn main() -> ExitCode {
     let paths: Vec<_> = env::args_os().skip(1).map(PathBuf::from).collect();
     let [source, dest] = &paths[..] else {
-        eprintln!("Usage: bu-languages SOURCE DEST");
+        bu_sys::eprintln!("Usage: bu-languages SOURCE DEST");
         return ExitCode::from(2);
     };
     match make(source, dest) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("bu-languages: {error}");
+            bu_sys::eprintln!("bu-languages: {error}");
             ExitCode::FAILURE
         }
     }
