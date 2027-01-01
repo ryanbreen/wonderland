@@ -200,6 +200,44 @@ pub type Types = HashMap<Vec<u8>, Vec<u8>>;
 /// Files that a directive names, which can come more than once.
 pub type Paths = Rc<Vec<Vec<u8>>>;
 
+/// What image_filter does with a picture.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum PictureWork {
+    #[default]
+    Off,
+    Test,
+    Size,
+    Rotate,
+    Resize,
+    Crop,
+}
+#[derive(Clone, Default)]
+pub struct Pictures {
+    pub does: PictureWork,
+    pub width: Value,
+    pub height: Value,
+    pub angle: Option<Value>,
+}
+
+/// The style sheets that a document goes through, one after the other.
+#[derive(Default)]
+pub struct Styles(pub Vec<Style>);
+#[derive(Clone)]
+pub struct Style {
+    pub sheet: Rc<bu_xslt::Sheet>,
+    /// Its path, for messages.
+    pub shown: String,
+    /// Words with parameters in them.
+    pub params: Vec<Value>,
+}
+/// A parameter for all style sheets: an expression, or a text as it is.
+#[derive(Clone)]
+pub struct StyleParam {
+    pub name: String,
+    pub value: Value,
+    pub is_text: bool,
+}
+
 macro_rules! settings {
     (
         $said:ident, $settings:ident;
@@ -261,7 +299,7 @@ settings! {
     intercept_errors: bool = false;
     ignore_client_abort: bool = false;
     limit_rate: u64 = 0;
-    bind: Option<Value> = None;
+    bind: Option<(Value, bool)> = None;
     socket_keepalive: bool = false;
     force_ranges: bool = false;
     next_upstream: u16 = next::ERROR | next::TIMEOUT;
@@ -534,6 +572,24 @@ settings! {
     override_charset: bool = false;
     charset_types: Rc<Kinds> = kinds(&["text/html", "text/xml", "text/plain",
         "text/vnd.wap.wml", "application/javascript", "application/rss+xml"]);
+    image_filter: Option<Rc<Pictures>> = None;
+    image_filter_buffer: usize = 1 << 20;
+    image_filter_interlace: bool = false;
+    image_filter_jpeg_quality: Value = Value::text(b"75");
+    image_filter_max_memory: usize = 1 << 29;
+    image_filter_max_pixels: usize = 1 << 26;
+    image_filter_sharpen: Value = Value::text(b"0");
+    image_filter_transparency: bool = true;
+    image_filter_webp_quality: Value = Value::text(b"80");
+    xml_entities: Option<Rc<bu_xslt::Entities>> = None;
+    xslt_documents: Option<Rc<std::path::PathBuf>> = None;
+    xslt_last_modified: bool = false;
+    xslt_max_memory: usize = 1 << 28;
+    xslt_max_size: usize = 10 << 20;
+    xslt_max_time: Duration = Duration::from_secs(10);
+    xslt_params: Rc<Vec<StyleParam>> = Rc::default();
+    xslt_stylesheet: Rc<Styles> = Rc::default();
+    xslt_types: Rc<Kinds> = kinds(&["text/xml"]);
     gzip: bool = false;
     gzip_static: Extent = Extent::Off;
     gzip_buffers: (usize, usize) = (32, 4096);
@@ -1023,6 +1079,8 @@ pub struct Main {
     pub pools: Vec<Rc<Pool>>,
     /// The clients of debug_connection.
     pub debugged: Vec<Rule>,
+    /// Whether a connection to a server can come from an address that this machine does not have.
+    pub is_transparent: bool,
 }
 /// Threads that read files.
 #[derive(Clone, Debug, PartialEq)]

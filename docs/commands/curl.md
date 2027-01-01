@@ -7,7 +7,7 @@ Transfer data to or from a URL.
 Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,076 test cases](../../userland/curl/suite).
 
 > [!NOTE]
-> **What's missing:** A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). [Limits](#limits-1) has more.
+> See [Limits](#limits-1) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Configuration](#configuration) · [Requests](#requests) · [Authentication](#authentication) · [Kerberos](#kerberos) · [TLS](#tls) · [FTP](#ftp) · [SFTP and SCP](#sftp-and-scp) · [Mail](#mail) · [Mailboxes](#mailboxes) · [WebSocket](#websocket) · [Dictionaries, gopher, and telnet](#dictionaries-gopher-and-telnet) · [Directories](#directories) · [MQTT](#mqtt) · [RTSP](#rtsp) · [RTMP](#rtmp) · [SMB](#smb) · [Hosts](#hosts) · [Files of this computer](#files-of-this-computer) · [Output](#output) · [Connections](#connections) · [Exit status](#exit-status) · [Limits](#limits-1) · [References](#references) · [Related](#related)
 

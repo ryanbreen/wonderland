@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid parameter "45" in ./picture-angle:9
+{prog}: configuration file ./picture-angle test failed

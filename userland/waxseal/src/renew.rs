@@ -4,7 +4,7 @@ use crate::cert::Certificate;
 use crate::conf::OPTIONS;
 use crate::lineage::{self, Lineage};
 use crate::options::{Options, Take, Value};
-use crate::{clock, obtain, site, stop, talk::shown, Failure, Run};
+use crate::{clock, obtain, site, steps, stop, talk::shown, Failure, Run};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -182,6 +182,8 @@ struct Tally {
     failed: Vec<String>,
     skipped: Vec<String>,
     broken: Vec<String>,
+    /// How many could not take the next step of --auto-hsts.
+    stuck: usize,
 }
 
 /// waxseal renew
@@ -250,6 +252,14 @@ pub fn renew(run: &Run) -> Result<(), Failure> {
         let mut turn = turn(run, options, lineage, server);
         match one(&mut turn, &certificate, &mut servers, &mut waits) {
             Ok(renewed) => {
+                let names = renewed.as_ref().unwrap_or(&certificate.names);
+                // Browsers shall not count on HTTPS for longer than the certificate does.
+                let lineage = &turn.lineage;
+                let holds = renewed.is_some() || !lineage.due(&certificate);
+                let went = match holds && lineage.renews_itself() {
+                    true => steps::go_on(&turn.run, names, renewed.is_some()),
+                    false => Ok(()),
+                };
                 let whole = shown(&turn.lineage.link("fullchain"));
                 if let Some(names) = renewed {
                     run.hooks.count(true, &names);
@@ -257,6 +267,15 @@ pub fn renew(run: &Run) -> Result<(), Failure> {
                 } else {
                     let end = clock::format(certificate.ends, "%Y-%m-%d");
                     tally.skipped.push(format!("{whole} expires on {end}"));
+                }
+                if let Err(failure) = went {
+                    stop::check()?;
+                    run.talk.error(&format!(
+                        "The next step of --auto-hsts failed for {}: {}",
+                        turn.lineage.name,
+                        failure.text()
+                    ));
+                    tally.stuck += 1;
                 }
             }
             Err(Failure::Stopped) => return Err(Failure::Stopped),
@@ -371,6 +390,12 @@ fn tell(run: &Run, tally: &Tally) -> Result<(), Failure> {
     if failed + broken > 0 {
         return Err(Failure::Plain(format!(
             "{failed} renew failure(s), {broken} parse failure(s)"
+        )));
+    }
+    if tally.stuck > 0 {
+        return Err(Failure::Plain(format!(
+            "{} failure(s) with --auto-hsts",
+            tally.stuck
         )));
     }
     Ok(())

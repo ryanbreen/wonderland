@@ -4,10 +4,10 @@
 
 Get, renew, and revoke certificates for web sites, compatible with Certbot.
 
-Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [92 test cases](../../userland/waxseal/suite).
+Compared with **Certbot 4.0.0**, the version in Debian 13, in all of its [91 test cases](../../userland/waxseal/suite).
 
 > [!NOTE]
-> **What's missing:** Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). [Limits](#limits) and [Differences](#differences) have more.
+> See [Limits](#limits) and [Differences](#differences) for what is missing or different.
 
 > [!WARNING]
 > This program has had no outside audit. It writes no key to a log. The names of the files that it puts below the webroot come from the server, and it takes only letters, digits, hyphens, and underscores in them. The owner of the webroot can change it while root runs waxseal, so nothing that is there gets another owner or another mode. A certificate whose names are not those that were asked for is refused.
@@ -158,7 +158,7 @@ Where scripts call it certbot, make a link of that name: ln `-s` waxseal certbot
   Leave this certificate out when renew runs.
 
 - **`--disable-renew-updates`**\
-  Do not improve the settings of a web server at a renewal. waxseal never does that. A renewal has the server that the certificate was installed in read it again.
+  Leave out the next step of `--auto-hsts` at a renewal. The server that the certificate was installed in reads it again all the same.
 
 ### How to answer the challenges
 
@@ -219,6 +219,33 @@ Each of these puts the TXT records there, waits, and takes them away again. It t
 - **`--dns-infomaniak`**, **`--dns-infomaniak-credentials FILE`**\
   Infomaniak. FILE has `dns_infomaniak_token`.
 
+- **`--dns-digitalocean`**, **`--dns-digitalocean-credentials FILE`**\
+  DigitalOcean. FILE has `dns_digitalocean_token`, a token that can read domains, and create and delete their records.
+
+- **`--dns-dnsimple`**, **`--dns-dnsimple-credentials FILE`**\
+  DNSimple. FILE has `dns_dnsimple_token`, the token of an account or of a user.
+
+- **`--dns-dnsmadeeasy`**, **`--dns-dnsmadeeasy-credentials FILE`**\
+  DNS Made Easy. FILE has `dns_dnsmadeeasy_api_key` and `dns_dnsmadeeasy_secret_key`. The clock of this machine has to be right to within 30 seconds, as each request has the time in it.
+
+- **`--dns-gehirn`**, **`--dns-gehirn-credentials FILE`**\
+  Gehirn Infrastructure Services. FILE has `dns_gehirn_api_token` and `dns_gehirn_api_secret`. The records go into the version of the zone that is in use.
+
+- **`--dns-linode`**, **`--dns-linode-credentials FILE`**\
+  Linode. FILE has `dns_linode_key`, a token that can read and write domains.
+
+- **`--dns-luadns`**, **`--dns-luadns-credentials FILE`**\
+  LuaDNS. FILE has `dns_luadns_email` and `dns_luadns_token`.
+
+- **`--dns-nsone`**, **`--dns-nsone-credentials FILE`**\
+  NS1. FILE has `dns_nsone_api_key`, a key that can manage zones.
+
+- **`--dns-ovh`**, **`--dns-ovh-credentials FILE`**\
+  OVH. FILE has `dns_ovh_endpoint`, `dns_ovh_application_key`, `dns_ovh_application_secret`, and `dns_ovh_consumer_key`. The endpoint is ovh-eu, ovh-ca, ovh-us, soyoustart-eu, soyoustart-ca, kimsufi-eu, or kimsufi-ca. The consumer key has to allow GET, POST, and DELETE below /domain/zone/.
+
+- **`--dns-sakuracloud`**, **`--dns-sakuracloud-credentials FILE`**\
+  Sakura Cloud. FILE has `dns_sakuracloud_api_token` and `dns_sakuracloud_api_secret`.
+
 - **`--dns-standalone`**\
   A small name server of waxseal's own, on port 53, that runs until the authority has asked. An NS record has to lead there: with `"_acme-challenge.example.com. NS this-machine.example.com."` the rest of the zone can stay where it is.
 
@@ -226,7 +253,7 @@ Each of these puts the TXT records there, waits, and takes them away again. It t
   Where that server listens (default 0.0.0.0, ::, and 53).
 
 - **`--dns-PROVIDER-propagation-seconds SECONDS`**\
-  Wait this long before the authority looks, so that all name servers of the provider have the record. The default is 10 for cloudflare, 60 for google and rfc2136, 80 for desec, 120 for infomaniak, and 0 for standalone. Route 53 says when it is done, and then waxseal goes on.
+  Wait this long before the authority looks, so that all name servers of the provider have the record. The default is 10 for cloudflare and digitalocean, 30 for dnsimple, gehirn, luadns, nsone, and ovh, 60 for dnsmadeeasy, google, and rfc2136, 80 for desec, 90 for sakuracloud, 120 for infomaniak and linode, and 0 for standalone. Route 53 says when it is done, and then waxseal goes on.
 
 FILE has lines such as `"dns_cloudflare_api_token = TEXT"`. Whoever reads it can change your zones, so give it mode 600. waxseal warns if others can read it, and never shows what is in it. Its path goes into the settings of the certificate, and what is in it does not.
 
@@ -246,6 +273,9 @@ FILE has lines such as `"dns_cloudflare_api_token = TEXT"`. Whoever reads it can
 
 - **`--hsts`**\
   Add the header Strict-Transport-Security with a time of one year. Browsers then use only HTTPS for the site, so be sure that it stays there.
+
+- **`--auto-hsts`**\
+  The same header, for Apache only, with a time that begins with one minute, so that a mistake is over soon. Each renew that comes two days or more after the last step makes it longer, without a new certificate too: 5 minutes, 15 minutes, 1 hour, 6 hours, 12 hours, and 1 day. The first new certificate behind the last of them makes it a year. The time grows only while the certificate renews itself: not with `--no-autorenew`, not after a renewal that failed, and not where one was due and did not happen. Where a virtual host was changed by hand and no longer has the header, the others go on, and renew ends with a failure that names it. A comment in the virtual host and the file `.pluginstorage.json` of the configuration folder hold the state, as those of the original do. Where the header is there already, or together with `--hsts`, this is an error.
 
 - **`--uir`**\
   Add the header "Content-Security-Policy: upgrade-insecure-requests", for Apache only.
@@ -373,7 +403,7 @@ The hooks go into the settings of the certificate. A hook that fails is reported
   Install the certificate of `--cert-name`. With `--key-path` and `--fullchain-path`, install these files for the names of `-d` instead.
 
 - **`enhance`**\
-  Add what `--redirect`, `--hsts`, `--uir`, and `--staple-ocsp` ask for to the sites that have the certificate of `--cert-name`.
+  Add what `--redirect`, `--hsts`, `--auto-hsts`, `--uir`, and `--staple-ocsp` ask for to the sites that have the certificate of `--cert-name`.
 
 - **`rollback`**\
   Take the last change of the settings of a web server back, or the last ones with `--checkpoints`.
@@ -468,13 +498,13 @@ A new certificate is complete on the disk before the links change, and they chan
 
 ## Limits
 
-Of the plug-ins for the DNS, those of Debian are here, and those for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud are not. For these, `--manual-auth-hook` can run a command of yours. `--dns-route53` cannot take on a role, sign in with SSO, or run a `credential_process` by itself: put the credentials into the environment with "aws configure export-credentials". Where the TXT records of a name have a routing policy, or are an alias of another name, it changes none of them and stops. `--dns-google` takes those of a service account, of a user, and of a machine of Google's, and none of another cloud.
+The plug-ins for DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura Cloud follow what each of these providers says about its interface. They have been tested with a stand-in for each, and not yet with the providers themselves. For any other provider, `--manual-auth-hook` can run a command of yours. `--dns-route53` cannot take on a role, sign in with SSO, or run a `credential_process` by itself: put the credentials into the environment with "aws configure export-credentials". Where the TXT records of a name have a routing policy, or are an alias of another name, it changes none of them and stops. `--dns-google` takes those of a service account, of a user, and of a machine of Google's, and none of another cloud.
 
 In Apache, a virtual host whose own rewrites are off can take those from outside of it with InheritBefore or InheritDownBefore. These would begin to run with a rule of waxseal's, ahead of everything that could stop them, so there it stops too, and says what to change.
 
-Route 53 and Google refuse a change if the records of the name are no longer those that waxseal read, and it reads them again. deSEC has no such condition: waxseal looks whether its own record is there after each change, but if somebody else changes the TXT records of the same name in the very moment between its question and its change, that other change can be lost.
+Route 53, Google, and Sakura Cloud refuse a change if the records of the name are no longer those that waxseal read, and it reads them again. deSEC, Gehirn, and NS1 have no such condition: waxseal looks whether its own record is there after each change, but if somebody else changes the TXT records of the same name in the very moment between its question and its change, that other change can be lost. With Gehirn and NS1, it reads the records again right before a change, and looks behind it whether all that was there before still is, and puts back once what is missing. Even so, a change by somebody else in the same second can be lost.
 
-Refused are `--auto-hsts`, which raises the time of Strict-Transport-Security step by step, `--apache-enmod`, `--apache-dismod`, `--apache-bin`, `--apache-logs-root`, `--debug`, `--init`, `--prepare`, and `--eff-email`.
+Refused are `--apache-enmod`, `--apache-dismod`, `--apache-bin`, `--apache-logs-root`, `--debug`, `--init`, `--prepare`, and `--eff-email`.
 
 Where no virtual host of Apache has a name, waxseal does not ask which one to take. Give one of them a ServerName or a ServerAlias. The settings of virtual hosts that a macro makes are not looked at.
 

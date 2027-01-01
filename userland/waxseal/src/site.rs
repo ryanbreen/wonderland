@@ -5,7 +5,7 @@ use crate::answer::Wanted;
 use crate::conf::{Conf, OPTIONS};
 use crate::options::Value;
 use crate::saved::{self, Changes, New, Open};
-use crate::{files, stop, talk::shown, Failure, Run};
+use crate::{files, steps, stop, talk::shown, Failure, Run};
 use bu_bytes::Charset;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -33,12 +33,14 @@ pub enum Extra {
     Hsts,
     Upgrade,
     Staple,
+    /// The time of the second one, longer step by step.
+    Steps,
 }
 impl Extra {
     fn name(self) -> &'static str {
         match self {
             Self::Redirect => "redirect",
-            Self::Hsts => "Strict-Transport-Security",
+            Self::Hsts | Self::Steps => "Strict-Transport-Security",
             Self::Upgrade => "Upgrade-Insecure-Requests",
             Self::Staple => "OCSP Stapling",
         }
@@ -52,6 +54,7 @@ impl Extra {
             (Self::Hsts, options.on("hsts")),
             (Self::Upgrade, options.on("uir")),
             (Self::Staple, options.on("staple")),
+            (Self::Steps, options.on("auto_hsts")),
         ];
         all.into_iter()
             .filter(|(_, on)| *on)
@@ -87,6 +90,18 @@ pub trait Site {
     fn deploy(&mut self, name: &str, files: &Files) -> Result<Vec<PathBuf>, String>;
     fn enhance(&mut self, names: &[String], extra: Extra, files: &Files) -> Result<(), String>;
     fn texts(&self) -> &Texts;
+    /// Give the sites of these names Strict-Transport-Security with this time, and a mark each.
+    fn begin_steps(&mut self, _names: &[String], _time: u32) -> Result<Vec<String>, String> {
+        Err(steps::unknown())
+    }
+    /// The marks of the sites of these names.
+    fn marks(&self, _names: &[String]) -> Vec<String> {
+        Vec::new()
+    }
+    /// Change the time in the site with this mark.
+    fn set_step(&mut self, _mark: &str, _time: u32) -> Result<(), String> {
+        Err(steps::unknown())
+    }
 }
 
 /// One change of a text: the bytes from here to there give way to others.
@@ -445,7 +460,7 @@ impl Kind {
         })
     }
     /// Write changes, and have the server take them. If it does not, they are gone again.
-    fn change<'r>(self, run: &'r Run<'r>, changes: &Changes) -> Result<Open<'r>, Failure> {
+    pub fn change<'r>(self, run: &'r Run<'r>, changes: &Changes) -> Result<Open<'r>, Failure> {
         let open = saved::change(run, self, changes)?;
         self.test(run).map_err(Failure::Plain)?;
         stop::check()?;
@@ -482,10 +497,18 @@ pub fn put<'r>(run: &'r Run<'r>, kind: Kind, wanted: &[Wanted]) -> Result<Held<'
 
 /// Which web server a run is for, by its options or by what is there.
 pub fn installer(run: &Run) -> Result<Kind, Failure> {
+    let kind = pick(run)?;
+    if run.options.on("auto_hsts") && kind != Kind::Apache {
+        return Err(Failure::Plain(steps::unknown()));
+    }
+    Ok(kind)
+}
+fn pick(run: &Run) -> Result<Kind, Failure> {
     if let Some(kind) = run.options.text("installer").and_then(Kind::named) {
         return Ok(kind);
     }
     if let Some(plugin) = run.options.text("authenticator") {
+        crate::obtain::known(plugin)?;
         return Err(Failure::Plain(format!(
             "The plugin {plugin} gets certificates, and installs them in no web server. To get one \
              without that, run \"{0} certonly\", as in\n\n    {0} certonly -a {plugin}\n\nTo install \
@@ -613,6 +636,9 @@ fn enhance(
     names: &[String],
 ) -> Result<(), Failure> {
     stop::check()?;
+    if extra == Extra::Steps {
+        return steps::begin(run, kind, names);
+    }
     let mut site = kind.open(run)?;
     site.enhance(names, extra, files).map_err(Failure::Plain)?;
     if site.texts().changes().is_empty() {
@@ -702,7 +728,7 @@ pub fn enhance_only(run: &Run) -> Result<(), Failure> {
     }
     let kind = installer(run)?;
     let question = "Which certificate would you like to use to enhance your configuration?";
-    let lineage = chosen(run, question)?;
+    let mut lineage = chosen(run, question)?;
     let mut names = lineage.certificate().map_err(Failure::Plain)?.names;
     if !run.options.domains.is_empty() {
         names.clone_from(&run.options.domains);
@@ -721,6 +747,13 @@ pub fn enhance_only(run: &Run) -> Result<(), Failure> {
                 names.join(", ")
             ));
         })?;
+    }
+    if run.options.on("auto_hsts") && lineage.option("installer").is_none_or(|own| own == "None") {
+        // The renewals of this certificate take the next steps.
+        run.installer.set(Some(kind));
+        remember(&mut lineage.conf, run);
+        let saved = lineage.save_conf();
+        saved.map_err(|error| Failure::io(&shown(&lineage.conf_path), &error))?;
     }
     Ok(())
 }

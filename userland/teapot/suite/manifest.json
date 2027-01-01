@@ -1704,6 +1704,300 @@
       ],
       "source": "manual",
       "fixture": "config"
+    },
+    {
+      "id": "pictures",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "pictures"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "pictures-as-they-are",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "pictures-as-they-are"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-size",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-size"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-test",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-test"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-unknown-change",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-unknown-change"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-one-side",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-one-side"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-side-is-text",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-side-is-text"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-side-is-none",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-side-is-none"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-angle",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-angle"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-quality-is-high",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-quality-is-high"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-quality-is-none",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-quality-is-none"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-sharpen",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-sharpen"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "picture-in-server",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "picture-in-server"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "styles",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "styles"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "style-without-value",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "style-without-value"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "style-without-name",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "style-without-name"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "style-in-http",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "style-in-http"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "style-parameter-alone",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "style-parameter-alone"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "style-types-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "style-types-twice"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "style-entities-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "style-entities-twice"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
+    },
+    {
+      "id": "style-last-modified",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "style-last-modified"
+      ],
+      "source": "gnu",
+      "fixture": "changes"
     }
   ]
 }

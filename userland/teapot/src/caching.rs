@@ -470,13 +470,12 @@ impl Caching {
 pub fn is_ours(lower: &[u8]) -> bool {
     matches!(
         lower,
-        b"if-match"
-            | b"if-none-match"
-            | b"if-modified-since"
-            | b"if-unmodified-since"
-            | b"range"
-            | b"if-range"
-    )
+        b"if-match" | b"if-none-match" | b"if-modified-since" | b"if-unmodified-since"
+    ) || is_of_part(lower)
+}
+/// Whether a field asks for a part of an answer.
+pub fn is_of_part(lower: &[u8]) -> bool {
+    matches!(lower, b"range" | b"if-range")
 }
 
 #[test]

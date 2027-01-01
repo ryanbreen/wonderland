@@ -2,10 +2,11 @@
 //! many clients at once. Nothing here waits: `Server` takes the bytes that came, and has those
 //! that are to go out.
 //!
-//! Nothing older is accepted, no session is renegotiated, and data counts before the handshake is
-//! over only where a site lets it (section 2.3). Over QUIC the messages are the same, and packets are in the place of records (RFC 9001).
+//! A site that names them takes TLS 1.1 and 1.0 too, and no other site goes below 1.2. No session is
+//! renegotiated, and data counts before the handshake is over only where a site lets it (section 2.3). Over QUIC the messages are the same, and packets are in the place of records (RFC 9001).
 mod asked;
 mod caller;
+mod old;
 #[cfg(test)]
 mod tests;
 
@@ -276,9 +277,18 @@ impl Site {
     fn has(&self, version: Version) -> bool {
         self.versions.contains(&version)
     }
-    /// The suites that both sides have, the one to try first ahead.
-    fn suites<'a>(&self, all: &'a [Suite], asked: Codes) -> Vec<&'a Suite> {
-        let suite = |id: u16| all.iter().find(|suite| suite.id == id);
+    /// Whether one of its suites goes with a version before TLS 1.3.
+    pub fn suits(&self, version: Version) -> bool {
+        let mut own = OLDER.iter().filter(|suite| self.suites.contains(&suite.id));
+        own.any(|suite| suite.under(version).is_some())
+    }
+    /// The suites of a version that both sides have, the one to try first ahead.
+    fn suites(&self, version: Version, asked: Codes) -> Vec<Suite> {
+        let all: &[Suite] = match version {
+            Version::Tls13 => &MODERN,
+            _ => &OLDER,
+        };
+        let suite = |id: u16| all.iter().find(|suite| suite.id == id)?.under(version);
         if self.prefers_own {
             let own = self.suites.iter().filter(|id| asked.has(**id));
             let mut own: Vec<_> = own.filter_map(|id| suite(*id)).collect();
@@ -413,7 +423,7 @@ impl Drop for Past {
 impl Past {
     fn state(&self) -> Vec<u8> {
         let mut out = vec![
-            u8::from(self.version == Version::Tls13) | u8::from(self.ahead.is_some()) << 1,
+            old::mark(self.version) | u8::from(self.ahead.is_some()) << 1,
             u8::from(self.extended),
         ];
         out.extend(self.suite.id.to_be_bytes());
@@ -467,12 +477,10 @@ impl Past {
         });
         let id = u16::from_be_bytes([head[2], head[3]]);
         let suite = MODERN.iter().chain(&OLDER).find(|own| own.id == id)?;
+        let version = old::marked(head[0]);
         Some(Self {
-            version: match head[0] & 1 {
-                1 => Version::Tls13,
-                _ => Version::Tls12,
-            },
-            suite: *suite,
+            version,
+            suite: suite.under(version)?,
             group: u16::from_be_bytes([head[4], head[5]]),
             extended: head[1] == 1,
             since: u64::from_be_bytes(*since),
@@ -830,7 +838,7 @@ impl Server {
         match &mut self.tx {
             Some(tx) => tx.put(&mut self.out, 21, &[level, code]),
             None => {
-                self.out.extend([21, 3, 3, 0, 2, level, code]);
+                self.out.extend([21, 3, self.minor(), 0, 2, level, code]);
                 Ok(())
             }
         }
@@ -1074,6 +1082,10 @@ impl Server {
     /// The proof that the certificate of the client is its own, which signs this text.
     fn proven(&mut self, site: &Site, body: &[u8], text: &[u8]) -> Result<(), Failure> {
         let modern = self.agreed.version == Some(Version::Tls13);
+        if self.agreed.version < Some(Version::Tls12) {
+            old::proven(&self.chain, body, text)?;
+            return self.judge(site);
+        }
         let may = |scheme: &[u8; 2]| {
             let schemes = &site.client_schemes;
             schemes.is_empty() || schemes.contains(&u16::from_be_bytes(*scheme))
@@ -1082,6 +1094,10 @@ impl Server {
             return Err(Failure(47, "wrong signature type"));
         }
         caller::proven(&self.chain, body, modern, text)?;
+        self.judge(site)
+    }
+    /// Say what the certificates are worth that are the client's own.
+    fn judge(&mut self, site: &Site) -> Result<(), Failure> {
         if let Some(callers) = &site.callers {
             self.agreed.caller = Some(Rc::new(callers.judge(&self.chain)?));
         }
@@ -1119,26 +1135,12 @@ impl Server {
         self.agreed.groups = groups.take(KEPT).collect();
         let site = sites.site(asked.name.as_deref());
         let site = site.ok_or(Failure(112, "unrecognized name"))?;
-        let older = match self.link {
-            Some(_) => u16::from_be_bytes(DATAGRAMS),
-            None => 0x0303,
-        };
-        let modern = match asked.versions {
-            Some(versions)
-                if self.link.is_none() && site.has(Version::Tls13) && versions.has(0x0304) =>
-            {
-                true
-            }
-            Some(versions) => match site.has(Version::Tls12) && versions.has(older) {
-                true => false,
-                false => return Err(Failure(70, "unsupported protocol")),
-            },
-            None if site.has(Version::Tls12) && asked.version >= 0x0303 => false,
-            None => return Err(Failure(70, "unsupported protocol")),
-        };
+        let version = old::version(&site, &asked, self.link.is_some());
+        let version = version.ok_or(Failure(70, "unsupported protocol"))?;
+        let modern = version == Version::Tls13;
         // RFC 7507: the client offers less than it could, since something kept the better one
         // from getting through.
-        if !modern && site.has(Version::Tls13) && asked.suites.has(0x5600) {
+        if site.versions.iter().any(|own| *own > version) && asked.suites.has(0x5600) {
             return Err(Failure(86, "inappropriate fallback"));
         }
         if retried.is_some() && !modern {
@@ -1171,7 +1173,7 @@ impl Server {
         };
         match modern {
             true => self.modern(site, &asked, (&whole, retried), sites),
-            false => self.older(site, &asked, &whole, sites),
+            false => self.older((site, version), &asked, &whole, sites),
         }
     }
     /// The extension with the protocol that goes on (RFC 7301).
@@ -1185,9 +1187,13 @@ impl Server {
             return carrier.events.push(event);
         }
         for part in message.chunks(16384) {
-            self.out.extend([22, 3, 3]);
+            self.out.extend([22, 3, self.minor()]);
             self.out.extend(sized(2, part));
         }
+    }
+    /// The last byte of the version that a record in the clear has.
+    fn minor(&self) -> u8 {
+        self.agreed.version.unwrap_or_default().minor()
     }
 
     /// Answer with TLS 1.3 (section 4.1.1).
@@ -1203,10 +1209,10 @@ impl Server {
         if !asked.is_plain {
             return Err(Failure(47, "invalid compression algorithm"));
         }
-        let mut suites = site.suites(&MODERN, asked.suites);
+        let mut suites = site.suites(Version::Tls13, asked.suites);
         // TLS_AES_128_CCM_8_SHA256 is not for QUIC (RFC 9001 section 5.3).
         suites.retain(|suite| self.carrier.is_none() || suite.id != 0x1305);
-        let suite = **suites.first().ok_or(Failure(40, "no shared cipher"))?;
+        let suite = *suites.first().ok_or(Failure(40, "no shared cipher"))?;
         if retried.is_some() && self.agreed.suite != suite.id {
             return Err(Failure(47, "wrong cipher returned"));
         }
@@ -1289,7 +1295,10 @@ impl Server {
         }
         self.log.extend(message(8, &sized(2, &ext)));
         let callers = site.callers.as_ref().filter(|_| signer.is_some());
-        let asks = callers.map(|own| self.log.extend(own.request(true, &site.client_schemes)));
+        let asks = callers.map(|own| {
+            let asks = own.request(Version::Tls13, &site.client_schemes);
+            self.log.extend(asks);
+        });
         if let Some(Signer { place, scheme }) = signer {
             let (own, staple) = &site.identities[place];
             // The status is that of the first one.
@@ -1550,23 +1559,25 @@ impl Server {
         Ok(())
     }
 
-    /// Answer with TLS 1.2 (RFC 5246 section 7.3).
+    /// Answer with TLS 1.2 (RFC 5246 section 7.3), or with an older one.
     fn older(
         &mut self,
-        mut site: Rc<Site>,
+        (mut site, version): (Rc<Site>, Version),
         asked: &Asked,
         whole: &[u8],
         sites: &dyn Sites,
     ) -> Result<(), Failure> {
-        self.agreed.version = Some(Version::Tls12);
+        self.agreed.version = Some(version);
+        let is_old = version < Version::Tls12;
         self.log.extend(whole);
         let mut own = random::<32>()?;
-        if site.has(Version::Tls13) {
+        if site.has(Version::Tls13) || is_old && site.has(Version::Tls12) {
             // Section 4.1.3 of RFC 8446: so a client can tell that it was made to take less.
             own[24..].copy_from_slice(b"DOWNGRD\x01");
+            own[31] = u8::from(!is_old);
         }
         let randoms = [asked.random, own];
-        let suites = site.suites(&OLDER, asked.suites);
+        let suites = site.suites(version, asked.suites);
         let has_ticket = site.tickets.is_some() && asked.ticket.is_some() && self.link.is_none();
         let state = match asked
             .ticket
@@ -1580,8 +1591,8 @@ impl Server {
                 sessions.and_then(|own| own.get(asked.session))
             }
         };
-        let past = site.past(Version::Tls12, state);
-        let past = past.filter(|past| suites.contains(&&past.suite));
+        let past = site.past(version, state);
+        let past = past.filter(|past| suites.contains(&past.suite));
         if let Some(past) = &past {
             // RFC 7627 section 5.3.
             if past.extended && !asked.extended {
@@ -1610,23 +1621,28 @@ impl Server {
         };
         let schemes = asked.schemes.unwrap_or(none);
         // The client has to know the curve of the key too, which another key may have.
-        let curved = site.signer(schemes, false, |scheme, own| {
-            cert::curved(scheme) && own.group.is_none_or(has)
-        });
-        let rsa = site.signer(schemes, false, |scheme, _| !cert::curved(scheme));
+        let (curved, rsa) = match is_old {
+            true => (site.old_signer(true, has), site.old_signer(false, has)),
+            false => (
+                site.signer(schemes, false, |scheme, own| {
+                    cert::curved(scheme) && own.group.is_none_or(has)
+                }),
+                site.signer(schemes, false, |scheme, _| !cert::curved(scheme)),
+            ),
+        };
         let decrypts = |(own, _): &(Rc<Identity>, _)| cert::rsa_key(&own.chain).is_some();
         let decrypts = site.identities.iter().position(decrypts);
         // A list of schemes is about the certificate, even where nothing is signed with its key.
         let decrypts = decrypts.filter(|_| site.schemes.is_empty() || rsa.is_some());
-        let choose = |suite: &&Suite| {
+        let choose = |suite: &Suite| {
             let signer = match suite.by {
                 By::Ecdsa => curved.as_ref().filter(|_| group.is_some()),
                 By::Curve => rsa.as_ref().filter(|_| group.is_some()),
                 By::Field => rsa.as_ref().filter(|_| site.field.is_some()),
-                By::Rsa => return decrypts.map(|place| (**suite, Signer { place, scheme: 0 })),
+                By::Rsa => return decrypts.map(|place| (*suite, Signer { place, scheme: 0 })),
                 _ => None,
             };
-            signer.map(|own| (**suite, Signer { ..*own }))
+            signer.map(|own| (*suite, Signer { ..*own }))
         };
         let (suite, signer) = match &past {
             Some(past) => (
@@ -1637,9 +1653,8 @@ impl Server {
                 },
             ),
             None => {
-                let mut own = suites.iter().copied();
-                own.find_map(|suite| choose(&suite))
-                    .ok_or(Failure(40, "no shared cipher"))?
+                let found = suites.iter().find_map(choose);
+                found.ok_or(Failure(40, "no shared cipher"))?
             }
         };
         self.agreed.suite = suite.id;
@@ -1729,14 +1744,20 @@ impl Server {
         if !exchange.is_empty() {
             let text = [&randoms[0][..], &randoms[1], &exchange].concat();
             let bad = |_| Failure(80, "no signature");
-            let signature = own_identity.sign(signer.scheme, &text).map_err(bad)?;
-            let body = [exchange, extension(signer.scheme, &signature)].concat();
+            let signature = match is_old {
+                true => sized(2, &own_identity.sign_of_old(&text).map_err(bad)?),
+                false => {
+                    let own = own_identity.sign(signer.scheme, &text).map_err(bad)?;
+                    extension(signer.scheme, &own)
+                }
+            };
+            let body = [exchange, signature].concat();
             self.log.extend(message(12, &body));
         }
         let asks = site
             .callers
             .as_ref()
-            .map(|own| own.request(false, &site.client_schemes));
+            .map(|own| own.request(version, &site.client_schemes));
         self.log.extend(asks.iter().flatten());
         self.log.extend(message(14, &[]));
         let flight = self.log[start..].to_vec();
@@ -1784,7 +1805,7 @@ impl Server {
         let log = own.extended.then(|| self.past());
         let [client, server] = &own.randoms;
         let past = Past {
-            version: Version::Tls12,
+            version: own.suite.version,
             suite: own.suite,
             group: self.agreed.group,
             extended: own.extended,
@@ -1833,7 +1854,9 @@ impl Server {
             self.say(&ticket);
             self.log.extend(ticket);
         }
-        self.out.extend(CHANGE);
+        let mut change = CHANGE;
+        change[2] = self.minor();
+        self.out.extend(change);
         let end = finished(tx.suite.bits, &own.past.secret, "server", &self.past());
         let end = message(20, &end);
         tx.put(&mut self.out, 22, &end)?;
@@ -1875,7 +1898,7 @@ fn blank(suite: Suite) -> Traffic {
 }
 /// ServerHello, or the one that asks again.
 fn reply(random: &[u8; 32], session: &[u8], suite: Suite, extensions: &[u8]) -> Vec<u8> {
-    let mut hello = vec![3, 3];
+    let mut hello = vec![3, suite.version.minor()];
     hello.extend(random);
     hello.extend(sized(1, session));
     hello.extend(suite.id.to_be_bytes());
