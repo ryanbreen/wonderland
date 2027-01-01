@@ -12,7 +12,7 @@ const HELP: &str = "Usage: mkpasswd [OPTIONS]... [PASSWORD [SALT]]
 Print the hash of a password for use in a password file.
 
   -m, --method=TYPE      use this method; TYPE 'help' lists them. The method is
-                         yescrypt on Linux if none is named, and
+                         yescrypt on Linux and Breenix if none is named, and
                          sha512crypt elsewhere
   -5                     the same as --method=md5crypt
   -S, --salt=SALT        use this salt, or this whole setting, such as
@@ -49,8 +49,9 @@ const METHODS: [Method; 10] = [
 const YESCRYPT: &str = "$y$";
 /// The method when none is named.
 fn usual() -> &'static Method {
-    let has = cfg!(target_os = "linux") && bu_crypt::has_yescrypt();
-    if cfg!(target_os = "linux") && !has {
+    let debian = cfg!(any(target_os = "linux", target_os = "breenix"));
+    let has = debian && bu_crypt::has_yescrypt();
+    if debian && !has {
         bu_sys::eprintln!("mkpasswd: {}, using SHA512", bu_crypt::NO_PROGRAM);
     }
     let prefix = if has { YESCRYPT } else { "$6$" };

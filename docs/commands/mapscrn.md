@@ -9,9 +9,10 @@ Compared with **kbd 2.7.1**, the version in Debian 13, in all of its [6 test cas
 **Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: keeps the map, but does not use it
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
-
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
+> **Limits:**
+>
+> - macOS has no text console, and FreeBSD's takes other requests, so mapscrn does nothing there.
+> - Breenix keeps both maps and gives them back, but its console is UTF-8 only and does not use them, so loading one there does not change what the screen shows.
 
 ## Examples
 
@@ -51,11 +52,6 @@ mapscrn looks up the console before it reads the file.
   Show the release.
 
 kbd's mapscrn lists `-v` in its usage but refuses it; mapscrn here refuses it too.
-
-## Limits
-
-- macOS has no text console, and FreeBSD's takes other requests, so mapscrn does nothing there.
-- Breenix serves the direct map (`GIO_SCRNMAP` and `PIO_SCRNMAP`) but not yet the Unicode map. It stores the direct map and returns it to `GIO_SCRNMAP`, but its console is UTF-8 only and does not use the map, so loading one there does not change what the screen shows. There, a Unicode map file reports `"Breenix does not provide PIO_UNISCRNMAP yet"` and exits 1, and `-o` reports that `GIO_UNISCRNMAP` is not provided and saves the direct map.
 
 ## Exit status
 

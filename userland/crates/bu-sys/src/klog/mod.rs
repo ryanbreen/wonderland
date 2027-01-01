@@ -449,7 +449,7 @@ fn clock_fields_follow_the_calendar() {
 
 /// Tell the kernel its time zone, in minutes west of UTC, with settimeofday(2)
 /// and no time. The first such call after a boot also moves the system clock by
-/// that much, unless it is 0. Only Linux keeps a zone.
+/// that much, unless it is 0. Only Linux and Breenix keep a zone.
 pub fn set_kernel_zone(minutes_west: i32) -> io::Result<()> {
     backend::set_zone(minutes_west)
 }

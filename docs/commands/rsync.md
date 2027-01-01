@@ -736,7 +736,7 @@ If ssh fails, its status is that of rsync: 255 when there is no connection, and 
 - A name that `--iconv` cannot change is left out, with the status 23.
 - `-A` is for Linux and Breenix. macOS and FreeBSD have lists of another kind, and it is refused there.
 - Symbolic links have modes and flags of their own on macOS and FreeBSD. They are not copied.
-- Sockets are made on Linux only.
+- Sockets are made on Linux and Breenix only.
 
 ## Related
 

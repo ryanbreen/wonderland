@@ -205,8 +205,13 @@ impl Device {
         let Ok(start) = self.disk.canonicalize() else {
             return Vec::new();
         };
+        // Breenix keeps the disks in one place, and what each is attached to only in `device`.
+        // On Linux that is one of the directories above already.
+        // A disk without it has no more, and an empty path would be the working directory.
+        let attached = start.join("device").canonicalize().ok();
+        let attached = attached.iter().flat_map(|dir| dir.ancestors());
         let mut found: Vec<String> = Vec::new();
-        for dir in start.ancestors() {
+        for dir in start.ancestors().chain(attached) {
             let Ok(link) = fs::read_link(dir.join("subsystem")) else {
                 continue;
             };
@@ -224,7 +229,9 @@ impl Device {
     /// Whether the disk or what it is attached to can be taken away: the
     /// nearest of them that says so decides.
     pub fn hot_plugged(&self) -> bool {
-        let place = self.disk.canonicalize().unwrap_or_default();
+        let Ok(place) = self.disk.canonicalize() else {
+            return false;
+        };
         let said = |dir: &Path| {
             let text = devices::read(&dir.join("removable"), 64).ok()?;
             match text.trim_ascii() {
@@ -273,7 +280,7 @@ impl Device {
             "fc"
         } else if part("end_device-") {
             "sas"
-        } else if part("ata") {
+        } else if part("ata") || on("ata") {
             let driver = attached("scsi_host", "proc_name");
             let driver = driver.and_then(|dir| devices::read(&dir.join("proc_name"), 64).ok());
             let driver = driver.unwrap_or_default();
@@ -612,5 +619,48 @@ impl System {
             let name = bu_mount::unescape(name);
             name == path.as_os_str() || name == kernel.as_os_str()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+    /// Breenix keeps a disk in a place of its own, and only `device` leads to its bus.
+    #[test]
+    fn a_disk_has_the_bus_of_what_its_device_link_leads_to() {
+        let root = std::env::temp_dir().join(format!("lsblk-bus-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for (disk, number, bus, place, transport) in [
+            (
+                "vda",
+                "253:0",
+                "virtio",
+                "pci0000:00/0000:00:03.0/virtio1",
+                "virtio",
+            ),
+            ("sda", "8:0", "ata", "pci0000:00/0000:00:17.0/ata1", "sata"),
+        ] {
+            let sys = root.join("sys");
+            let (block, device) = (
+                sys.join("block").join(disk),
+                sys.join("devices").join(place),
+            );
+            let kind = sys.join("bus").join(bus);
+            let numbers = sys.join("dev/block");
+            for dir in [&block, &device, &kind, &numbers] {
+                fs::create_dir_all(dir).unwrap();
+            }
+            fs::write(block.join("dev"), number).unwrap();
+            symlink(&block, numbers.join(number)).unwrap();
+            fs::write(block.join("size"), "2048\n").unwrap();
+            symlink(&device, block.join("device")).unwrap();
+            symlink(&kind, device.join("subsystem")).unwrap();
+            let system = System::read(&root, true, Vec::new()).unwrap();
+            let found = system.devices.iter().find(|d| d.name == *disk).unwrap();
+            assert_eq!(found.subsystems(), [bus]);
+            assert_eq!(found.transport(), transport);
+        }
+        fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -51,8 +51,6 @@ ioctl_kd(2).
 When standard input is not a console, setleds prints
 "Unable to read keyboard flags" with the reason and exits 71.
 .PP
-Breenix serves the lights (KDGETLED and KDSETLED) but not yet the lock flags
-(KDGKBLED and KDSKBLED). There, setleds \-L with or without settings works;
-the other forms report "Breenix does not provide KDGKBLED yet" and exit 71.
+Breenix has the lights and the flags, as Linux does.
 .SH SEE ALSO
 .BR kbd_mode (1), " " setterm (1)

@@ -36,9 +36,8 @@ mapscrn.c:134 readnewmapfromfile:"; mapscrn's leave it out. The stand-in
 console cannot run under btest or breplay, so those cases are host tests
 only.
 
-Breenix serves GIO_SCRNMAP and PIO_SCRNMAP but not the Unicode map
-requests, which bu-sys reports as not provided yet until the kernel answers
-them.
+Breenix serves the requests of both maps and gives back what was loaded. Its
+console shows UTF-8 alone and uses neither.
 
 Usage text, which bcapture does not record, and the version line, which is
 Wonderland's own, are host tests in `tests/cli.rs`, with the command lines

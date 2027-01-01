@@ -5,7 +5,8 @@
 use crate::{digits, ALPHABET, PHRASE};
 use bu_sys::{accounts::session::Secret, helper};
 
-pub(crate) const PROGRAM: &str = "/usr/libexec/yescrypt-hash";
+/// The program that computes yescrypt.
+pub const PROGRAM: &str = "/usr/libexec/yescrypt-hash";
 /// crypt(3) takes no longer password, and none with a zero byte.
 pub const LONGEST_YESCRYPT: usize = 511;
 /// The most characters of a hash that the program can make: those of a setting, and more.

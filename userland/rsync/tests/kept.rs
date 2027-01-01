@@ -280,6 +280,19 @@ fn a_device_is_copied_and_written_when_that_is_asked() {
     assert_eq!(status, 0, "{said}");
 }
 
+/// Only these systems make one for a user who is not root.
+#[test]
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn a_socket_is_copied_as_one() {
+    use std::os::unix::fs::FileTypeExt;
+    let lab = Lab::new("socket");
+    lab.write("src/f", b"data", 0);
+    let _socket = std::os::unix::net::UnixListener::bind(lab.0.join("src/s")).unwrap();
+    let (status, said) = lab.rsync(&["-a", "src/", "dst/"]);
+    assert_eq!(status, 0, "{said}");
+    assert!(fs::symlink_metadata(lab.0.join("dst/s")).unwrap().file_type().is_socket());
+}
+
 #[test]
 fn a_table_of_sums_has_a_limit() {
     let lab = Lab::new("alloc");

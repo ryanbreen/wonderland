@@ -67,7 +67,7 @@ A message cannot act on the terminal. One that is not plain text appears as its 
   Of the kernel, since the system started.
 
 - **`-b`**, **`--boot[=WHICH]`**\
-  Since the system started. `-1` is the start before, 1 the first one that the logs know, and an ID is one of `--list-boots`. all takes the option back.
+  Since the system started. `-1` is the start before, 1 the first one that the logs know, and an ID is one of `--list-boots`, with its hyphens or without them, as [hostnamectl(1)](hostnamectl.md) shows it. all takes the option back.
 
 - **`-S`**, **`--since=TIME`**, **`-U`**, **`--until=TIME`**\
   Not older, and older than a time.

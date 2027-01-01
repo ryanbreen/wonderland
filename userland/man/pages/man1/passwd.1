@@ -14,7 +14,7 @@ those of the service passwd choose the new password, in place of what is said ab
 .BR pwquality.conf (5)
 holds it against a dictionary, if a rule has pam_pwquality. If the rules refuse, the password stays, and passwd ends with status 10. That goes for a new password for this system. The other options, \-R, and \-P ask no rules, and neither do chpasswd(8) and newusers(8).
 .PP
-On Linux, the new password is stored with the method yescrypt ($y$), as Debian's passwd does it. That needs another program, /usr/libexec/yescrypt\-hash. Without it, passwd says so and uses SHA512 ($6$), as it always does on other systems. The current password can have a hash of another method. passwd(5) says which hashes can be checked, and which program a yescrypt one needs.
+On Linux and Breenix, the new password is stored with the method yescrypt ($y$), as Debian's passwd does it. That needs another program, /usr/libexec/yescrypt\-hash. Without it, passwd says so and uses SHA512 ($6$), as it always does on other systems. An installation of Breenix in the DIR of \-R or \-P needs that program too, or its passwords get SHA512. YESCRYPT_COST_FACTOR in /etc/login.defs is the cost of yescrypt, 1 to 11, and 5 without it. SHA_CRYPT_MIN_ROUNDS and SHA_CRYPT_MAX_ROUNDS there are the iterations of SHA512, as chpasswd(8) says. The current password can have a hash of another method. passwd(5) says which hashes can be checked, and which program a yescrypt one needs.
 .PP
 Only a process without elevated IDs may select an offline tree.
 .PP

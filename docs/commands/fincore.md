@@ -87,7 +87,7 @@ A folder, a device, and anything else but a regular file has no such pages, and 
 
 ## Limits
 
-The counts come from cachestat(2), which Linux has since 6.5. It answers only a user who owns the file or may write to it. For any other user, a message says so, and mincore(2) gives RES and PAGES alone. The rest are then empty, or null in JSON. The original shows WRITEBACK as zero then. macOS, FreeBSD, and Breenix have only mincore(2).
+The counts come from cachestat(2), which Breenix has, and Linux since 6.5. It answers only a user who owns the file or may write to it. For any other user, a message says so, and mincore(2) gives RES and PAGES alone. The rest are then empty, or null in JSON. The original shows WRITEBACK as zero then. macOS and FreeBSD have only mincore(2). Breenix does not count what was evicted, so EVICTED and `RECENTLY_EVICTED` are 0 there.
 
 cachestat(2) counts no pages for a file on an overlay file system, such as the one of a container, so the counts are zero there, as with the original.
 
