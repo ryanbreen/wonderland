@@ -363,11 +363,14 @@ impl Entry<'_> {
         // getattrlist(2). A probe printed these numbers, the size of the list, and the places of
         // the offset and the length. stored_names exercises the call.
         #[repr(C)]
-        struct List {
+        struct AttributeList {
             count: u16,
             reserved: u16,
             common: u32,
-            others: [u32; 4],
+            volume: u32,
+            directory: u32,
+            file: u32,
+            fork: u32,
         }
         const NAME: u32 = 1;
         const NO_FOLLOW: u32 = 1;
@@ -375,17 +378,20 @@ impl Entry<'_> {
             fn getattrlistat(
                 dir: i32,
                 path: *const c_char,
-                list: *const List,
+                list: *mut AttributeList,
                 out: *mut u8,
                 size: usize,
                 options: std::ffi::c_ulong,
             ) -> i32;
         }
-        let list = List {
+        let mut list = AttributeList {
             count: 5,
             reserved: 0,
             common: NAME,
-            others: [0; 4],
+            volume: 0,
+            directory: 0,
+            file: 0,
+            fork: 0,
         };
         let (dir, name) = self.parts()?;
         // The size of all, the offset of the name from here, its length, and the name.
@@ -394,7 +400,7 @@ impl Entry<'_> {
         // out.len() bytes to that private buffer.
         checked(unsafe {
             let size = out.len();
-            getattrlistat(dir, name.as_ptr(), &list, out.as_mut_ptr(), size, NO_FOLLOW.into())
+            getattrlistat(dir, name.as_ptr(), &mut list, out.as_mut_ptr(), size, NO_FOLLOW.into())
         })?;
         let word = |at: usize| u32::from_ne_bytes([out[at], out[at + 1], out[at + 2], out[at + 3]]);
         let (start, len) = (4 + word(4) as usize, word(8) as usize);
