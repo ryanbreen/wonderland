@@ -171,7 +171,7 @@ programs in one folder and the suites in another, as for `--all`, and then
 
 ```sh
 root_guest=root@freebsd.example
-ssh "$root_guest" 'pw groupadd adm; pw groupadd users; echo "127.0.0.1 $(hostname)" >> /etc/hosts'
+ssh "$root_guest" 'pw groupadd users; pw groupadd adm; echo "127.0.0.1 $(hostname)" >> /etc/hosts'
 ssh "$root_guest" ./breplay --root --all bin userland work-root
 ```
 
@@ -186,9 +186,10 @@ ssh "$root_guest" python3 freebsd.py bin --throwaway
 * `userland/crates/bu-login/tests/freebsd.py` tries su, sudo, login, and the commands for accounts, as
   root and as ordinary users, and reads what they wrote with the system's own programs.
 * `userland/sshd/suite/freebsd.py` logs in to our sshd with the system's own ssh and sftp, by
-  key and by password, with terminals, several sessions, and forwarding, and starts it with rc(8).
-  Our sshd starts on FreeBSD only with `UsePAM no`, because it does not apply the rules in
-  `/etc/pam.d/sshd`. [sshd(8)](../commands/sshd.md#where-it-works) says how to install it.
+  key and by password, with terminals, several sessions, forwarding, and tunnels, and starts it with
+  rc(8). It also gives our sshd and the system's the same rules of PAM, and compares whom each lets in.
+  It needs ssh too, and names of its scenes after `--throwaway` run those alone.
+  [sshd(8)](../commands/sshd.md#where-it-works) says how to install it.
 
 ### Chroot in a temporary jail
 
@@ -405,6 +406,13 @@ fuser, ss, and the others read sysctl(3) through `bu-sys`, and `bu-proc`
 presents the answers in the formats of Linux's proc(5). A root other than `/`
 still reads its proc directory.
 
+* The system puts the groups of a process in the order of their numbers. The `supp-group` case of
+  su expects `users` before `adm`, so make `users` first.
+* A tun(4) or tap(4) interface stays after its device is closed, and while it has no address, a read
+  of the device fails with EHOSTDOWN.
+* A virtual security key on USB had `/dev/u2f/0` with u2f(4), and `/dev/uhid0` with uhid(4) alone, and
+  worked with both. With hidraw(4) alone, one report arrived after each open and no other, for a small
+  probe too, so a key at hidraw(4) is not shown to work.
 * The type-specific part of a descriptor's record, and the socket tables
   under net.inet and net.local, were laid out by observation. A probe opened
   files, pipes, and sockets, and looked for the addresses, inodes, queues, and

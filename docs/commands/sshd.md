@@ -9,7 +9,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 44 of its [45 tes
 **[Where it works](#where-it-works):** Linux: yes · macOS: only checks its settings · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -60,7 +60,7 @@ Nobody logs in to an expired account, or to one whose password has been too old 
 
 The shell of the account must be a program, or nobody logs in to it. `/etc/shells` does not matter. While `/etc/nologin` exists, only root logs in, and the clients of others show its text. sshd asks nobody about their passwords then, so a right one and a wrong one get the same answer after the same time, and the connection ends.
 
-`To take no passwords,` as before a machine is open to the Internet, write PasswordAuthentication no in the configuration, and KbdInteractiveAuthentication no if it has UsePAM yes. Without a configuration, passwords count.
+`To take no passwords,` as before a machine is open to the Internet, or when sshd takes the place of a server that took keys only, write PasswordAuthentication no in the configuration, and KbdInteractiveAuthentication no if it has UsePAM yes. Without a configuration, passwords count.
 
 ### With the rules of PAM
 
@@ -130,7 +130,7 @@ The SFTP server is part of sshd, and serves version 3 of the protocol. The words
 
 sshd connects to hosts, ports, and Unix sockets for the client (ssh `-L`, `-D`, and `-W`), listens on ports and Unix sockets for it (ssh `-R`), and leads programs to its agent (ssh `-A`) and to its display (ssh `-X`). It does all of that as the account. [sshd\_config(5)](sshd_config.5.md) and the options of a key say what is allowed. The file of a Unix socket stays when its forwarding ends, as with OpenSSH.
 
-On Linux and Breenix, and only when PermitTunnel in [sshd\_config(5)](sshd_config.5.md) says so, sshd also makes a network device for a tunnel of the client (ssh `-w`), and carries packets between it and that of the client. It makes the device as the account. So that takes root, or a device that root has made for that account before. Programs find the name of the device in `SSH_TUNNEL`.
+When PermitTunnel in [sshd\_config(5)](sshd_config.5.md) says so, and only then, sshd also makes a network device for a tunnel of the client (ssh `-w`), and carries packets between it and that of the client. It makes the device as the account. So that takes root, or a device that root has made for that account before. Programs find the name of the device in `SSH_TUNNEL`. [ssh(1)](ssh.md) says under Tunnels how to make one for an account.
 
 For a client's display, sshd listens at port 6010, or at the next one that is free, and gives the programs DISPLAY and a cookie in `~/.Xauthority` that is good for this one session. Other users of the machine reach the port too, but have no cookie, and the client turns them away. root can read the cookie. The display is there until the session ends or the client closes it. As with OpenSSH, connections that programs have to it by then stay. With AddressFamily inet or inet6, sshd also takes the port at the addresses of the other family, and does not listen there. A program of another user cannot have it then, and so gets no cookie from a program that tries that address first. With OpenSSH's sshd it can.
 
@@ -275,9 +275,7 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 On FreeBSD sshd takes keys and passwords, and it checks accounts and passwords in `/etc/master.passwd`, as [login(1)](login.md) says under [Where it works](#where-it-works). An account that pw(8) has locked, or whose time is over, is refused, with a key too. The class of the user in login.conf(5) sets the limits, the priority, the umask, and the environment, and says when and from where a user can log in. Sessions are recorded in utmpx(5).
 
-`PAM decides there` with UsePAM yes, and without a UsePAM line, as at the system's own sshd. The rules are those of FreeBSD's pam.conf(5): the first of `/etc/pam.d/sshd`, `/etc/pam.conf`, `/usr/local/etc/pam.d/sshd`, and `/usr/local/etc/pam.conf` that has some, or else those of other. These modules are here, in sshd itself: `pam_deny`, `pam_google_authenticator`, `pam_group`, `pam_lastlog`, `pam_login_access`, `pam_nologin`, `pam_oath`, `pam_permit`, `pam_rootok`, `pam_self`, and `pam_unix` without NIS. A rule that requires another one, such as `pam_radius` or `pam_krb5`, lets nobody in, and neither do rules with a mistake. The log says which rule it was. The modules only say who gets in. The limits, the umask, and the variables of a session come from the login class.
-
-`This part has not run on FreeBSD yet.` It was built for it, and tests of the rules pass elsewhere. So try it beside the system's sshd first, and keep a session open.
+`PAM decides there` with UsePAM yes, and without a UsePAM line, as at the system's own sshd. The rules are those of FreeBSD's pam.conf(5): the first of `/etc/pam.d/sshd`, `/etc/pam.conf`, `/usr/local/etc/pam.d/sshd`, and `/usr/local/etc/pam.conf` that has some, or else those of other. These modules are here, in sshd itself: `pam_deny`, `pam_google_authenticator`, `pam_group`, `pam_lastlog`, `pam_login_access`, `pam_nologin`, `pam_oath`, `pam_permit`, `pam_rootok`, `pam_self`, `pam_unix` without NIS, and `pam_xdg`. A rule that requires another one, such as `pam_radius` or `pam_krb5`, lets nobody in, and neither do rules with a mistake. The log says which rule it was. A dash before a rule is for a module that may be missing: it does not count when it is neither here nor in `/usr/lib` or `/usr/local/lib`. The modules only say who gets in, and `pam_xdg` makes a folder for `XDG_RUNTIME_DIR`, which goes with the last session of the user, except for what is mounted on it or in it. The limits, the umask, and the variables of a session come from the login class. Try your rules beside the system's sshd first, and keep a session open.
 
 With UsePAM no, no rule of `/etc/pam.d` and `/etc/login.access` holds, and only PasswordAuthentication yes lets users in with a password. The system's sshd reads the same `/etc/ssh/sshd_config` and would stop asking PAM too, so while it runs, leave that file alone and give this server `-o UsePAM=no`.
 
@@ -297,7 +295,7 @@ With UsePAM yes, a client has as many tries with keyboard-interactive as MaxAuth
 
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks for it, and neither this server nor OpenSSH's does.
 
-There is no login by host, and the key of the server cannot be in a security key. Tunnels are for Linux and Breenix alone. Of Kerberos, only the kinds of encryption with AES work, and the tickets of a session go into files.
+There is no login by host, and the key of the server cannot be in a security key. Of Kerberos, only the kinds of encryption with AES work, and the tickets of a session go into files.
 
 A user with a root directory, by ChrootDirectory or [limits.conf(5)](limits.conf.5.md), gets no tunnel, and neither does one for whom DisableForwarding is yes. PermitTunnel in a Match block and `tunnel="N"` are about the others.
 

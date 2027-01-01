@@ -82,17 +82,27 @@ impl Place {
         let own = std::env::var_os(VARIABLE).filter(|own| !own.is_empty());
         own.map_or(Ok(Self::Any), |own| Self::named(own.as_encoded_bytes()))
     }
-    /// The place that a provider names. It can be the file of a device, or the socket of a program
-    /// that acts as one. The original takes a library, which would run in this program.
+    /// The place that a provider names. It can be the file of a device, its number on macOS, or the
+    /// socket of a program that acts as one. The original takes a library, which would run in this program.
     pub fn named(provider: &[u8]) -> std::result::Result<Self, Problem> {
         if provider == INTERNAL {
             return Ok(Self::Any);
         }
         let path = Path::new(bu_sys::os_str(provider));
+        if let Some(number) = device::number(path) {
+            return Ok(Self::At(format!("{number:#x}").into()));
+        }
         match std::fs::metadata(path) {
             Err(error) => Err(Problem::Closed(path.into(), error)),
             Ok(there) if there.is_file() || there.is_dir() => Err(Problem::Library(path.into())),
             Ok(_) => Ok(Self::At(path.into())),
+        }
+    }
+    /// The one name that a device has, whatever links lead to it. A number is one already.
+    pub fn sole_name(path: &Path) -> io::Result<PathBuf> {
+        match device::number(path) {
+            Some(_) => Ok(path.into()),
+            None => path.canonicalize(),
         }
     }
 }
@@ -102,8 +112,8 @@ impl Place {
 pub enum Problem {
     /// None is plugged in.
     Missing,
-    /// This system has no way to one.
-    Nowhere,
+    /// This system does not tell which ones there are.
+    Nowhere(io::Error),
     /// There are several, and it is not clear which one is meant.
     Many,
     Closed(PathBuf, io::Error),
@@ -131,8 +141,9 @@ impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Missing => "device not found",
-            Self::Nowhere => {
-                "device not found: this system gives programs no way to a security key"
+            Self::Nowhere(error) => {
+                let why = bu_diag::file_error(error);
+                return write!(f, "device not found: {why}");
             }
             Self::Many => "there are several security keys, and nothing says which one to use",
             Self::Closed(path, error) => {
@@ -244,8 +255,7 @@ fn open(path: &Path) -> Done<Token<Device>> {
 fn paths(place: &Place) -> Done<Vec<PathBuf>> {
     let all = match place {
         Place::At(path) => vec![path.clone()],
-        Place::Any if !device::HERE => return Err(Problem::Nowhere),
-        Place::Any => device::all(),
+        Place::Any => device::all().map_err(Problem::Nowhere)?,
     };
     match all.is_empty() {
         true => Err(Problem::Missing),
