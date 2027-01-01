@@ -1,0 +1,746 @@
+# Dutch messages of Wonderland: make.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: nl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "touch: Archive '%s' does not exist"
+msgstr "touch: Archief ‘%s’ bestaat niet"
+
+msgid "touch: '%s' is not a valid archive"
+msgstr "touch: ‘%s’ is geen geldig archief"
+
+msgid "touch: Member '%s' does not exist in '%s'"
+msgstr "touch: Lid ‘%s’ bestaat niet in ‘%s’"
+
+msgid "references are nested too deeply"
+msgstr "verwijzingen zijn te diep genest"
+
+msgid "unterminated variable reference"
+msgstr "variabeleverwijzing zonder eind"
+
+msgid "Recursive variable '%s' references itself (eventually)"
+msgstr "Recursieve variabele ‘%s’ verwijst (uiteindelijk) naar zichzelf"
+
+msgid "warning: undefined variable '%s'"
+msgstr "waarschuwing: variabele ‘%s’ niet gedefinieerd"
+
+msgid "unterminated call to function '%s': missing '%c'"
+msgstr "aanroep van functie ‘%s’ zonder eind: ‘%c’ ontbreekt"
+
+msgid "insufficient number of arguments (%u) to function '%s'"
+msgstr "te weinig argumenten (%u) voor functie ‘%s’"
+
+msgid "non-numeric first argument to 'intcmp' function"
+msgstr "eerste argument van functie ‘intcmp’ is geen getal"
+
+msgid "non-numeric second argument to 'intcmp' function"
+msgstr "tweede argument van functie ‘intcmp’ is geen getal"
+
+msgid "invalid first argument to 'word' function"
+msgstr "ongeldig eerste argument van functie ‘word’"
+
+msgid "first argument to 'word' function must be greater than 0"
+msgstr "eerste argument van functie ‘word’ moet groter zijn dan 0"
+
+msgid "invalid first argument to 'wordlist' function"
+msgstr "ongeldig eerste argument van functie ‘wordlist’"
+
+msgid "invalid second argument to 'wordlist' function"
+msgstr "ongeldig tweede argument van functie ‘wordlist’"
+
+msgid "%s: '%s' out of range"
+msgstr "%s: ‘%s’ buiten bereik"
+
+msgid "file: invalid file operation: %s"
+msgstr "file: ongeldige bestandsbewerking: %s"
+
+msgid "file: missing filename"
+msgstr "file: bestandsnaam ontbreekt"
+
+msgid "file: too many arguments"
+msgstr "file: te veel argumenten"
+
+msgid "open: %s: %s"
+msgstr "openen: %s: %s"
+
+msgid "read: %s: %s"
+msgstr "lezen: %s: %s"
+
+msgid "write: %s: %s"
+msgstr "schrijven: %s: %s"
+
+msgid ".  Stop."
+msgstr ".  Gestopt."
+
+msgid "%s: empty value"
+msgstr "%s: lege waarde"
+
+msgid "target is .PHONY"
+msgstr "doel is .PHONY"
+
+msgid "target does not exist"
+msgstr "doel bestaat niet"
+
+msgid "unknown reasons"
+msgstr "onbekende redenen"
+
+msgid "%s: update target '%s' due to: %s"
+msgstr "%s: doel ‘%s’ wordt bijgewerkt vanwege: %s"
+
+msgid "Putting child %p (%s) PID %s%s on the chain."
+msgstr "Kind %p (%s) PID %s%s komt in de keten."
+
+msgid "Live child %p (%s) PID %s %s"
+msgstr "Lopend kind %p (%s) PID %s %s"
+
+msgid "read jobs pipe"
+msgstr "lezen van de takenpijp"
+
+msgid " (ignored)"
+msgstr " (genegeerd)"
+
+msgid " (core dumped)"
+msgstr " (geheugendump gemaakt)"
+
+msgid "%s[%s: %s] Error %d%s%s"
+msgstr "%s[%s: %s] Fout %d%s%s"
+
+msgid "*** Deleting file '%s'"
+msgstr "*** Bestand ‘%s’ wordt verwijderd"
+
+msgid "*** [%s] Deleting file '%s'"
+msgstr "*** [%s] Bestand ‘%s’ wordt verwijderd"
+
+msgid "Removing child %p PID %s%s from chain."
+msgstr "Kind %p PID %s%s gaat uit de keten."
+
+msgid "*** Waiting for unfinished jobs...."
+msgstr "*** Wachten op onvoltooide taken...."
+
+msgid "Reaping winning child %p PID %s %s"
+msgstr "Geslaagd kind %p PID %s %s wordt opgehaald"
+
+msgid "Reaping losing child %p PID %s %s"
+msgstr "Mislukt kind %p PID %s %s wordt opgehaald"
+
+msgid "cannot keep the makefile from standard input: %s"
+msgstr "kan de makefile van de standaardinvoer niet bewaren: %s"
+
+msgid "%s: Entering directory '%s'"
+msgstr "%s: Map ‘%s’ wordt binnengegaan"
+
+msgid "%s: Leaving directory '%s'"
+msgstr "%s: Map ‘%s’ wordt verlaten"
+
+msgid "%s[%u]: Entering directory '%s'"
+msgstr "%s[%u]: Map ‘%s’ wordt binnengegaan"
+
+msgid "%s[%u]: Leaving directory '%s'"
+msgstr "%s[%u]: Map ‘%s’ wordt verlaten"
+
+msgid "cannot catch signals"
+msgstr "kan geen signalen opvangen"
+
+msgid "warning:  Clock skew detected.  Your build may be incomplete."
+msgstr "waarschuwing:  Klokken lopen uiteen.  Het resultaat kan onvolledig zijn."
+
+msgid "write error: stdout"
+msgstr "schrijffout: standaarduitvoer"
+
+msgid "Makefile from standard input specified twice"
+msgstr "Makefile van de standaardinvoer tweemaal opgegeven"
+
+msgid "Reading makefile '%s'"
+msgstr "Makefile ‘%s’ wordt gelezen"
+
+msgid ".NOTINTERMEDIATE and .SECONDARY are mutually exclusive"
+msgstr ".NOTINTERMEDIATE en .SECONDARY sluiten elkaar uit"
+
+msgid "%s cannot be both .NOTINTERMEDIATE and %s"
+msgstr "%s kan niet zowel .NOTINTERMEDIATE als %s zijn"
+
+msgid "warning: -j%d forced in submake: resetting jobserver mode."
+msgstr "waarschuwing: -j%d afgedwongen in onderliggende make: taakserver wordt teruggezet."
+
+msgid "warning: jobserver unavailable: using -j1.  Add '+' to parent make rule."
+msgstr "waarschuwing: taakserver niet beschikbaar: -j1 wordt gebruikt.  Zet ‘+’ voor de regel van de bovenliggende make."
+
+msgid "creating jobs pipe"
+msgstr "maken van de takenpijp"
+
+msgid "Using jobserver controller %s"
+msgstr "Taakserver %s wordt gebruikt"
+
+msgid "cannot open output sync mutex %s: %s"
+msgstr "kan mutex %s voor de uitvoer niet openen: %s"
+
+msgid "invalid --sync-mutex string '%s'"
+msgstr "ongeldige tekst ‘%s’ voor --sync-mutex"
+
+msgid "Re-executing[%u]:"
+msgstr "Opnieuw gestart[%u]:"
+
+msgid ".DEFAULT_GOAL contains more than one target"
+msgstr ".DEFAULT_GOAL bevat meer dan één doel"
+
+msgid "No targets"
+msgstr "Geen doelen"
+
+msgid "No targets specified and no makefile found"
+msgstr "Geen doelen opgegeven en geen makefile gevonden"
+
+msgid "the '-%c' option requires a positive integer argument"
+msgstr "de optie ‘-%c’ vereist een positief geheel getal"
+
+msgid "unknown output-sync type '%s'"
+msgstr "onbekend soort ‘%s’ voor output-sync"
+
+msgid "unknown jobserver auth style '%s'"
+msgstr "onbekende stijl ‘%s’ voor de taakserver"
+
+msgid "invalid shuffle mode: %s: '%s'"
+msgstr "ongeldige manier van schudden: %s: ‘%s’"
+
+msgid "Invalid value"
+msgstr "Ongeldige waarde"
+
+msgid "unknown debug level specification '%s'"
+msgstr "onbekend debugniveau ‘%s’"
+
+msgid "empty variable name"
+msgstr "lege variabelenaam"
+
+msgid "%s: unrecognized option '%s%s'"
+msgstr "%s: onbekende optie ‘%s%s’"
+
+msgid "%s: option '%s%s' is ambiguous; possibilities:"
+msgstr "%s: optie ‘%s%s’ is dubbelzinnig; mogelijkheden:"
+
+msgid "%s: option '%s%s' doesn't allow an argument"
+msgstr "%s: optie ‘%s%s’ staat geen argument toe"
+
+msgid "%s: option '%s%s' requires an argument"
+msgstr "%s: optie ‘%s%s’ vereist een argument"
+
+msgid "Bring the TARGETs up to date by the rules of a makefile: GNUmakefile, makefile, or Makefile. Without a TARGET, that is the first one of the makefile."
+msgstr "De DOELen bijwerken volgens de regels van een makefile: GNUmakefile, makefile of Makefile. Zonder DOEL is dat het eerste van de makefile."
+
+msgid "What to do:"
+msgstr "Wat te doen:"
+
+msgid "make every target, whether it is old or not"
+msgstr "elk doel maken, of het oud is of niet"
+
+msgid "print the recipes, and do not run them"
+msgstr "de recepten tonen, en ze niet uitvoeren"
+
+msgid "run nothing: the exit status is 1 if a target is old"
+msgstr "niets uitvoeren: de status is 1 als een doel oud is"
+
+msgid "set the time of the targets instead of making them"
+msgstr "de tijd van de doelen wijzigen in plaats van ze te maken"
+
+msgid "after an error, go on with what does not need it"
+msgstr "na een fout doorgaan met wat er niet van afhangt"
+
+msgid "stop at the first error (undoes -k)"
+msgstr "stoppen bij de eerste fout (heft -k op)"
+
+msgid "pass over every error of a recipe"
+msgstr "elke fout van een recept voorbijgaan"
+
+msgid "take FILE as very old, and do not make it"
+msgstr "BESTAND als heel oud beschouwen, en het niet maken"
+
+msgid "take FILE as changed just now"
+msgstr "BESTAND als zojuist gewijzigd beschouwen"
+
+msgid "a symbolic link counts with its own time too"
+msgstr "ook de tijd van een symbolische koppeling zelf telt"
+
+msgid "What to read:"
+msgstr "Wat te lezen:"
+
+msgid "read FILE as the makefile (- is standard input)"
+msgstr "BESTAND als makefile lezen (- is de standaardinvoer)"
+
+msgid "go to DIRECTORY first"
+msgstr "eerst naar MAP gaan"
+
+msgid "look there for included makefiles"
+msgstr "daar naar ingevoegde makefiles zoeken"
+
+msgid "read TEXT as part of the makefile"
+msgstr "TEKST als deel van de makefile lezen"
+
+msgid "the environment wins over the makefile"
+msgstr "de omgeving gaat voor de makefile"
+
+msgid "do without the built-in rules"
+msgstr "het zonder de ingebouwde regels doen"
+
+msgid "do without the built-in variables, and rules"
+msgstr "het zonder de ingebouwde variabelen en regels doen"
+
+msgid "Several jobs:"
+msgstr "Meerdere taken:"
+
+msgid "run N jobs at once, or as many as there are"
+msgstr "N taken tegelijk uitvoeren, of zoveel als er zijn"
+
+msgid "start no further job while the load is N or more"
+msgstr "geen nieuwe taak starten zolang de belasting N of meer is"
+
+msgid "keep the output of each job together: TYPE is none, line, target (as without one), or recurse"
+msgstr "de uitvoer van elke taak bijeenhouden: SOORT is none, line, target (zoals zonder SOORT) of recurse"
+
+msgid "share the jobs through a fifo or a pipe"
+msgstr "de taken delen via een fifo of een pijp"
+
+msgid "go through goals and prerequisites in another order: random, reverse, none, or the number of a random one"
+msgstr "doelen en vereisten in een andere volgorde doorlopen: random, reverse, none of het nummer van een willekeurige"
+
+msgid "What to say:"
+msgstr "Wat te melden:"
+
+msgid "do not print the recipes"
+msgstr "de recepten niet tonen"
+
+msgid "print them (undoes -s)"
+msgstr "ze tonen (heft -s op)"
+
+msgid "print the directory at the start and at the end"
+msgstr "de map tonen aan het begin en aan het eind"
+
+msgid "do not, also where that is the custom"
+msgstr "die niet tonen, ook waar dat gebruikelijk is"
+
+msgid "print all rules and variables"
+msgstr "alle regels en variabelen tonen"
+
+msgid "print why each file is made or not: --debug=a"
+msgstr "tonen waarom elk bestand wel of niet wordt gemaakt: --debug=a"
+
+msgid "print a part of that: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy), or n(one)"
+msgstr "een deel daarvan tonen: a(ll), b(asic), v(erbose), i(mplicit rules), j(obs), m(akefiles), p(rint), w(hy) of n(one)"
+
+msgid "print why each recipe runs, and every recipe"
+msgstr "tonen waarom elk recept wordt uitgevoerd, en elk recept"
+
+msgid "say when a variable has no value"
+msgstr "melden wanneer een variabele geen waarde heeft"
+
+msgid "print this help"
+msgstr "deze hulp tonen"
+
+msgid "print the version"
+msgstr "de versie tonen"
+
+msgid "these have no effect"
+msgstr "deze hebben geen effect"
+
+msgid "not a directory"
+msgstr "geen map"
+
+msgid "%s value %s: %s"
+msgstr "waarde van %s, %s: %s"
+
+msgid "using default temporary directory '%s'"
+msgstr "standaardmap ‘%s’ voor tijdelijke bestanden wordt gebruikt"
+
+msgid "default"
+msgstr "standaard"
+
+msgid "environment"
+msgstr "omgeving"
+
+msgid "makefile"
+msgstr "makefile"
+
+msgid "environment under -e"
+msgstr "omgeving met -e"
+
+msgid "command line"
+msgstr "opdrachtregel"
+
+msgid "'override' directive"
+msgstr "‘override’-opdracht"
+
+msgid "automatic"
+msgstr "automatisch"
+
+msgid " (from '%s', line %lu)"
+msgstr " (uit ‘%s’, regel %lu)"
+
+msgid " (from '%s', line %lu):"
+msgstr " (uit ‘%s’, regel %lu):"
+
+msgid " (built-in):"
+msgstr " (ingebouwd):"
+
+msgid "#  recipe to execute"
+msgstr "#  uit te voeren recept"
+
+msgid "\n# Make data base, printed on %s"
+msgstr "\n# Make-database, getoond op %s"
+
+msgid "\n# Finished Make data base on %s"
+msgstr "\n# Einde van de Make-database op %s"
+
+msgid "\n# Variables\n"
+msgstr "\n# Variabelen\n"
+
+msgid "\n# Pattern-specific Variable Values"
+msgstr "\n# Waarden van patroongebonden variabelen"
+
+msgid "\n# No pattern-specific variable values."
+msgstr "\n# Geen waarden van patroongebonden variabelen."
+
+msgid "\n# %u pattern-specific variable values"
+msgstr "\n# %u waarden van patroongebonden variabelen"
+
+msgid "\n# Directories\n"
+msgstr "\n# Mappen\n"
+
+msgid "# No files, no impossibilities in %lu directories."
+msgstr "# Geen bestanden, geen onmogelijkheden in %lu mappen."
+
+msgid "# %u files, no impossibilities in %lu directories."
+msgstr "# %u bestanden, geen onmogelijkheden in %lu mappen."
+
+msgid "\n# Implicit Rules"
+msgstr "\n# Impliciete regels"
+
+msgid "\n# No implicit rules."
+msgstr "\n# Geen impliciete regels."
+
+msgid "\n# %u implicit rules, %u (%.1f%%) terminal."
+msgstr "\n# %u impliciete regels, %u (%.1f%%) eindregels."
+
+msgid "\n# Files"
+msgstr "\n# Bestanden"
+
+msgid "#  Builtin rule"
+msgstr "#  Ingebouwde regel"
+
+msgid "#  Implicit rule search has not been done."
+msgstr "#  Niet naar een impliciete regel gezocht."
+
+msgid "#  Modification time never checked."
+msgstr "#  Wijzigingstijd nooit gecontroleerd."
+
+msgid "#  File has not been updated."
+msgstr "#  Bestand is niet bijgewerkt."
+
+msgid "# Not a target:"
+msgstr "# Geen doel:"
+
+msgid "#  Phony target (prerequisite of .PHONY)."
+msgstr "#  Schijndoel (vereiste van .PHONY)."
+
+msgid "#  Precious file (prerequisite of .PRECIOUS)."
+msgstr "#  Kostbaar bestand (vereiste van .PRECIOUS)."
+
+msgid "#  Command line target."
+msgstr "#  Doel van de opdrachtregel."
+
+msgid "#  Implicit rule search has been done."
+msgstr "#  Naar een impliciete regel gezocht."
+
+msgid "#  Implicit/static pattern stem: '%s'"
+msgstr "#  Stam van impliciet of statisch patroon: ‘%s’"
+
+msgid "#  File is an intermediate prerequisite."
+msgstr "#  Bestand is een tussenliggende vereiste."
+
+msgid "#  File is secondary (prerequisite of .SECONDARY)."
+msgstr "#  Bestand is secundair (vereiste van .SECONDARY)."
+
+msgid "#  Also makes:"
+msgstr "#  Maakt ook:"
+
+msgid "#  File is very old."
+msgstr "#  Bestand is heel oud."
+
+msgid "#  Last modified %s"
+msgstr "#  Laatst gewijzigd %s"
+
+msgid "#  File does not exist."
+msgstr "#  Bestand bestaat niet."
+
+msgid "#  File has been updated."
+msgstr "#  Bestand is bijgewerkt."
+
+msgid "#  Successfully updated."
+msgstr "#  Met succes bijgewerkt."
+
+msgid "#  Needs to be updated (-q is set)."
+msgstr "#  Moet worden bijgewerkt (-q staat aan)."
+
+msgid "#  Failed to be updated."
+msgstr "#  Bijwerken mislukt."
+
+msgid "\n# VPATH Search Paths\n"
+msgstr "\n# VPATH-zoekpaden\n"
+
+msgid "# No 'vpath' search paths."
+msgstr "# Geen ‘vpath’-zoekpaden."
+
+msgid "\n# %u 'vpath' search paths."
+msgstr "\n# %u ‘vpath’-zoekpaden."
+
+msgid "\n# No general ('VPATH' variable) search path."
+msgstr "\n# Geen algemeen zoekpad (variabele ‘VPATH’)."
+
+msgid "\n# General ('VPATH' variable) search path:\n# "
+msgstr "\n# Algemeen zoekpad (variabele ‘VPATH’):\n# "
+
+msgid "recipe commences before first target"
+msgstr "recept begint vóór het eerste doel"
+
+msgid "missing 'endif'"
+msgstr "‘endif’ ontbreekt"
+
+msgid "extraneous text after '%s' directive"
+msgstr "overbodige tekst na de opdracht ‘%s’"
+
+msgid "extraneous '%s'"
+msgstr "overbodige ‘%s’"
+
+msgid "only one 'else' per conditional"
+msgstr "slechts één ‘else’ per voorwaarde"
+
+msgid "invalid syntax in conditional"
+msgstr "ongeldige syntaxis in voorwaarde"
+
+msgid "The 'load' operation is not supported on this platform"
+msgstr "‘load’ wordt op dit systeem niet ondersteund"
+
+msgid "missing 'endef', unterminated 'define'"
+msgstr "‘endef’ ontbreekt, ‘define’ zonder eind"
+
+msgid " (search path)"
+msgstr " (zoekpad)"
+
+msgid " (don't care)"
+msgstr " (maakt niet uit)"
+
+msgid " (no ~ expansion)"
+msgstr " (~ niet vervangen)"
+
+msgid "makefiles include one another too deeply"
+msgstr "makefiles voegen elkaar te diep in"
+
+msgid "missing rule before recipe"
+msgstr "regel ontbreekt vóór het recept"
+
+msgid "missing separator (did you mean TAB instead of 8 spaces?)"
+msgstr "scheidingsteken ontbreekt (had er een TAB moeten staan in plaats van 8 spaties?)"
+
+msgid "missing separator"
+msgstr "scheidingsteken ontbreekt"
+
+msgid "missing target pattern"
+msgstr "doelpatroon ontbreekt"
+
+msgid "multiple target patterns"
+msgstr "meerdere doelpatronen"
+
+msgid "target pattern contains no '%%'"
+msgstr "doelpatroon bevat geen ‘%%’"
+
+msgid "grouped targets must provide a recipe"
+msgstr "gegroepeerde doelen vereisen een recept"
+
+msgid "mixed implicit and static pattern rules"
+msgstr "impliciete regels en statische patroonregels gemengd"
+
+msgid "mixed implicit and normal rules"
+msgstr "impliciete en gewone regels gemengd"
+
+msgid "*** mixed implicit and normal rules: deprecated syntax"
+msgstr "*** impliciete en gewone regels gemengd: verouderde syntaxis"
+
+msgid "prerequisites cannot be defined in recipes"
+msgstr "vereisten kunnen niet in recepten staan"
+
+msgid "target '%s' doesn't match the target pattern"
+msgstr "doel ‘%s’ past niet bij het doelpatroon"
+
+msgid "target file '%s' has both : and :: entries"
+msgstr "doelbestand ‘%s’ heeft items met : en met ::"
+
+msgid "warning: overriding group membership for target '%s'"
+msgstr "waarschuwing: groep van doel ‘%s’ wordt vervangen"
+
+msgid "target '%s' given more than once in the same rule"
+msgstr "doel ‘%s’ meermaals in dezelfde regel"
+
+msgid "warning: overriding recipe for target '%s'"
+msgstr "waarschuwing: recept voor doel ‘%s’ wordt vervangen"
+
+msgid "warning: ignoring old recipe for target '%s'"
+msgstr "waarschuwing: oud recept voor doel ‘%s’ wordt genegeerd"
+
+msgid ".WAIT should not have prerequisites"
+msgstr ".WAIT hoort geen vereisten te hebben"
+
+msgid ".WAIT should not have commands"
+msgstr ".WAIT hoort geen opdrachten te hebben"
+
+msgid "warning: ignoring prerequisites on suffix rule definition"
+msgstr "waarschuwing: vereisten bij een achtervoegselregel genegeerd"
+
+msgid "Looking for an implicit rule for '%s'."
+msgstr "Er wordt een impliciete regel voor ‘%s’ gezocht."
+
+msgid "No implicit rule found for '%s'."
+msgstr "Geen impliciete regel voor ‘%s’ gevonden."
+
+msgid "Found implicit rule '%s' for '%s'."
+msgstr "Impliciete regel ‘%s’ voor ‘%s’ gevonden."
+
+msgid "Searching for a compatibility rule for '%s'."
+msgstr "Er wordt een compatibiliteitsregel voor ‘%s’ gezocht."
+
+msgid "Avoiding implicit rule recursion for rule '%s'."
+msgstr "Recursie van impliciete regel ‘%s’ wordt vermeden."
+
+msgid "Trying harder."
+msgstr "Nog eens, maar grondiger."
+
+msgid "Trying pattern rule '%s' with stem '%s'."
+msgstr "Patroonregel ‘%s’ wordt geprobeerd met stam ‘%s’."
+
+msgid "Rejecting rule '%s' due to impossible implicit prerequisite '%s'."
+msgstr "Regel ‘%s’ verworpen vanwege onmogelijke impliciete vereiste ‘%s’."
+
+msgid "Trying implicit prerequisite '%s'."
+msgstr "Impliciete vereiste ‘%s’ wordt geprobeerd."
+
+msgid "'%s' ought to exist."
+msgstr "‘%s’ zou moeten bestaan."
+
+msgid "Found '%s'."
+msgstr "‘%s’ gevonden."
+
+msgid "Using compatibility rule '%s' due to '%s'."
+msgstr "Compatibiliteitsregel ‘%s’ wordt gebruikt vanwege ‘%s’."
+
+msgid "Prerequisite '%s' of rule '%s' does not qualify as ought to exist."
+msgstr "Vereiste ‘%s’ van regel ‘%s’ geldt niet als een die zou moeten bestaan."
+
+msgid "Not found '%s'."
+msgstr "‘%s’ niet gevonden."
+
+msgid "Looking for a rule with explicit file '%s'."
+msgstr "Er wordt een regel met expliciet bestand ‘%s’ gezocht."
+
+msgid "Looking for a rule with intermediate file '%s'."
+msgstr "Er wordt een regel met tussenbestand ‘%s’ gezocht."
+
+msgid "Rejecting rule '%s' due to impossible prerequisite '%s'."
+msgstr "Regel ‘%s’ verworpen vanwege onmogelijke vereiste ‘%s’."
+
+msgid "cannot open jobserver %s: %s"
+msgstr "kan taakserver %s niet openen: %s"
+
+msgid "invalid --jobserver-auth string '%s'"
+msgstr "ongeldige tekst ‘%s’ voor --jobserver-auth"
+
+msgid "Updating goal targets...."
+msgstr "Einddoelen worden bijgewerkt...."
+
+msgid "*** Target '%s' is not finished, and nothing is left to wait for.  Stop."
+msgstr "*** Doel ‘%s’ is niet klaar, en er is niets meer om op te wachten.  Gestopt."
+
+msgid "Nothing to be done for '%s'."
+msgstr "Niets te doen voor ‘%s’."
+
+msgid "'%s' is up to date."
+msgstr "‘%s’ is al bijgewerkt."
+
+msgid "Target '%s' not remade because of errors."
+msgstr "Doel ‘%s’ niet opnieuw gemaakt vanwege fouten."
+
+msgid "Updating makefiles...."
+msgstr "Makefiles worden bijgewerkt...."
+
+msgid "Failed to remake makefile '%s'."
+msgstr "Kan makefile ‘%s’ niet opnieuw maken."
+
+msgid "Considering target file '%s'."
+msgstr "Doelbestand ‘%s’ wordt bekeken."
+
+msgid "File '%s' does not exist."
+msgstr "Bestand ‘%s’ bestaat niet."
+
+msgid "Pruning file '%s'."
+msgstr "Bestand ‘%s’ wordt overgeslagen."
+
+msgid "Using default recipe for '%s'."
+msgstr "Standaardrecept voor ‘%s’ wordt gebruikt."
+
+msgid "Circular %s <- %s dependency dropped."
+msgstr "Kringafhankelijkheid %s <- %s vervalt."
+
+msgid "The prerequisites of '%s' are being made."
+msgstr "De vereisten van ‘%s’ worden gemaakt."
+
+msgid "*** Warning: .LOW_RESOLUTION_TIME file '%s' has a high resolution time stamp"
+msgstr "*** Waarschuwing: .LOW_RESOLUTION_TIME-bestand ‘%s’ heeft een nauwkeurige tijd"
+
+msgid "Finished prerequisites of target file '%s'."
+msgstr "Vereisten van doelbestand ‘%s’ zijn klaar."
+
+msgid "No recipe for '%s' and no prerequisites actually changed."
+msgstr "Geen recept voor ‘%s’ en geen vereiste is echt gewijzigd."
+
+msgid "No need to remake target '%s'"
+msgstr "Doel ‘%s’ hoeft niet opnieuw te worden gemaakt"
+
+msgid "Prerequisite '%s' is order-only for target '%s'."
+msgstr "Vereiste ‘%s’ geldt alleen voor de volgorde van doel ‘%s’."
+
+msgid "Prerequisite '%s' is newer than target '%s'."
+msgstr "Vereiste ‘%s’ is nieuwer dan doel ‘%s’."
+
+msgid "Prerequisite '%s' of target '%s' does not exist."
+msgstr "Vereiste ‘%s’ van doel ‘%s’ bestaat niet."
+
+msgid "Prerequisite '%s' is older than target '%s'."
+msgstr "Vereiste ‘%s’ is ouder dan doel ‘%s’."
+
+msgid "Giving up on target file '%s'."
+msgstr "Doelbestand ‘%s’ wordt opgegeven."
+
+msgid "Target '%s' is double-colon and has no prerequisites."
+msgstr "Doel ‘%s’ heeft een dubbele dubbelepunt en geen vereisten."
+
+msgid "Must remake target '%s'."
+msgstr "Doel ‘%s’ moet opnieuw worden gemaakt."
+
+msgid "%sNo rule to make target '%s', needed by '%s'%s"
+msgstr "%sGeen regel om doel ‘%s’ te maken, nodig voor ‘%s’%s"
+
+msgid "%sNo rule to make target '%s'%s"
+msgstr "%sGeen regel om doel ‘%s’ te maken%s"
+
+msgid "Successfully remade target file '%s'."
+msgstr "Doelbestand ‘%s’ met succes opnieuw gemaakt."
+
+msgid "Failed to remake target file '%s'."
+msgstr "Kan doelbestand ‘%s’ niet opnieuw maken."
+
+msgid "warning: pattern recipe did not update peer target '%s'."
+msgstr "waarschuwing: patroonrecept heeft het meegemaakte doel ‘%s’ niet bijgewerkt."
+
+msgid "Warning: File '%s' has modification time %s s in the future"
+msgstr "Waarschuwing: wijzigingstijd van bestand ‘%s’ ligt %s s in de toekomst"
+
+msgid "Removing intermediate files..."
+msgstr "Tussenbestanden worden verwijderd..."

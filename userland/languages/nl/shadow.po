@@ -1,0 +1,395 @@
+# Dutch messages of Wonderland: useradd.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: nl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "missing account cleanup status"
+msgstr "status van het opruimen van de account ontbreekt"
+
+msgid "account cleanup failed"
+msgstr "opruimen van de account mislukt"
+
+msgid "%s: options %s and %s conflict"
+msgstr "%s: de opties %s en %s sluiten elkaar uit"
+
+msgid "options -D and a login conflict"
+msgstr "optie -D en een gebruikersnaam sluiten elkaar uit"
+
+msgid "%s: invalid field '%s'"
+msgstr "%s: ongeldig veld ‘%s’"
+
+msgid "unsafe %s"
+msgstr "%s is onveilig"
+
+msgid "%s: -K requires KEY=VALUE"
+msgstr "%s: -K vereist NAAM=WAARDE"
+
+msgid "-K %s is not supported"
+msgstr "-K %s wordt niet ondersteund"
+
+msgid "configuration error - unknown item '%s' (notify administrator)"
+msgstr "configuratiefout - onbekend item ‘%s’ (waarschuw de beheerder)"
+
+msgid "invalid %s '%s'"
+msgstr "ongeldige %s: ‘%s’"
+
+msgid "configuration error - cannot parse %s value: '%s'"
+msgstr "configuratiefout - waarde van %s niet te begrijpen: ‘%s’"
+
+msgid "ID reserved or already in use"
+msgstr "ID is gereserveerd of al in gebruik"
+
+msgid "%s: Can't get unique UID (no more available UIDs)"
+msgstr "%s: Kan geen unieke UID krijgen (geen vrije UID's meer)"
+
+msgid "%s: Can't get unique GID (no more available GIDs)"
+msgstr "%s: Kan geen unieke GID krijgen (geen vrije GID's meer)"
+
+msgid "%s: invalid user ID '%s'"
+msgstr "%s: ongeldige gebruikers-ID ‘%s’"
+
+msgid "%s: invalid group ID '%s'"
+msgstr "%s: ongeldige groeps-ID ‘%s’"
+
+msgid "%s: invalid numeric argument '%s'"
+msgstr "%s: ongeldig getal ‘%s’"
+
+msgid "%s: invalid comment '%s'"
+msgstr "%s: ongeldige opmerking ‘%s’"
+
+msgid "%s: invalid date '%s'"
+msgstr "%s: ongeldige datum ‘%s’"
+
+msgid "%s: Warning: missing or non-executable shell '%s'"
+msgstr "%s: Waarschuwing: shell ‘%s’ ontbreekt of is niet uitvoerbaar"
+
+msgid "WARNING: --badname is deprecated and will be removed"
+msgstr "WAARSCHUWING: --badname is verouderd en wordt verwijderd"
+
+msgid "%s: invalid user name '%s': use --badname to ignore"
+msgstr "%s: ongeldige gebruikersnaam ‘%s’: --badname staat die toe"
+
+msgid "%s: invalid user name '%s'"
+msgstr "%s: ongeldige gebruikersnaam ‘%s’"
+
+msgid "%s: Can't get unique subordinate UID range"
+msgstr "%s: Kan geen uniek bereik van ondergeschikte UID's krijgen"
+
+msgid "%s: Can't get unique subordinate GID range"
+msgstr "%s: Kan geen uniek bereik van ondergeschikte GID's krijgen"
+
+msgid "%s: %s flag is only allowed with the %s flag"
+msgstr "%s: %s is alleen toegestaan met %s"
+
+msgid "cannot create directory %s: %s"
+msgstr "kan map %s niet maken: %s"
+
+msgid "warning: the home directory %s already exists."
+msgstr "waarschuwing: de persoonlijke map %s bestaat al."
+
+msgid "Not copying any file from skel directory into it."
+msgstr "Er wordt niets uit de voorbeeldmap in gekopieerd."
+
+msgid "the failed logins of the ID were not cleared: %s"
+msgstr "de mislukte aanmeldingen van de ID zijn niet gewist: %s"
+
+msgid "%s: warning: %s"
+msgstr "%s: waarschuwing: %s"
+
+msgid "%s: shadow passwords required for -e"
+msgstr "%s: -e vereist shadow-wachtwoorden"
+
+msgid "%s: shadow passwords required for -f"
+msgstr "%s: -f vereist shadow-wachtwoorden"
+
+msgid "%s: UID %lu is not unique"
+msgstr "%s: UID %lu is niet uniek"
+
+msgid "%s: can't create user"
+msgstr "%s: kan gebruiker niet maken"
+
+msgid "%s warning: %s's uid %d is greater than SYS_UID_MAX %d"
+msgstr "%1$s waarschuwing: UID %3$d van %2$s is groter dan SYS_UID_MAX %4$d"
+
+msgid "%s warning: %s's uid %d outside of the UID_MIN %d and UID_MAX %d range."
+msgstr "%1$s waarschuwing: UID %3$d van %2$s ligt buiten het bereik van UID_MIN %4$d tot UID_MAX %5$d."
+
+msgid "%s: group %s exists - if you want to add this user to that group, use -g."
+msgstr "%s: groep %s bestaat - gebruik -g om deze gebruiker aan die groep toe te voegen."
+
+msgid "%s: can't create group"
+msgstr "%s: kan groep niet maken"
+
+msgid "%s: can't create subordinate user IDs"
+msgstr "%s: kan geen ondergeschikte gebruikers-ID's maken"
+
+msgid "%s: can't create subordinate group IDs"
+msgstr "%s: kan geen ondergeschikte groeps-ID's maken"
+
+msgid "%s: Permission denied."
+msgstr "%s: Toegang geweigerd."
+
+msgid "%s: cannot lock %s; try again later."
+msgstr "%s: kan %s niet vergrendelen; probeer het later opnieuw."
+
+msgid "invalid number"
+msgstr "ongeldig getal"
+
+msgid "invalid name"
+msgstr "ongeldige naam"
+
+msgid "%s: invalid group name '%s'"
+msgstr "%s: ongeldige groepsnaam ‘%s’"
+
+msgid "%s: invalid base directory '%s'"
+msgstr "%s: ongeldige basismap ‘%s’"
+
+msgid "%s: invalid home directory '%s'"
+msgstr "%s: ongeldige persoonlijke map ‘%s’"
+
+msgid "%s: invalid shell '%s'"
+msgstr "%s: ongeldige shell ‘%s’"
+
+msgid "invalid skeleton directory '%s'"
+msgstr "ongeldige voorbeeldmap ‘%s’"
+
+msgid "choose one root"
+msgstr "geef één hoofdmap op"
+
+msgid "%s: cannot access chroot directory %s: %s"
+msgstr "%s: geen toegang tot chroot-map %s: %s"
+
+msgid "%s: -Z cannot be used with --prefix"
+msgstr "%s: -Z gaat niet samen met --prefix"
+
+msgid "%s: -Z requires SELinux enabled kernel"
+msgstr "%s: -Z vereist een kernel met SELinux"
+
+msgid "Create an account, locked unless -p gives a password."
+msgstr "Een account maken, vergrendeld tenzij -p een wachtwoord geeft."
+
+msgid "Create the home from the skeleton."
+msgstr "De persoonlijke map naar het voorbeeld maken."
+
+msgid "Set the login shell."
+msgstr "De aanmeldshell instellen."
+
+msgid "Set comma-separated supplementary groups."
+msgstr "Extra groepen instellen, gescheiden door komma's."
+
+msgid "Select the user ID."
+msgstr "De gebruikers-ID kiezen."
+
+msgid "Set the home path."
+msgstr "Het pad van de persoonlijke map instellen."
+
+msgid "Allocate in the system ID range."
+msgstr "Een ID uit het systeembereik nemen."
+
+msgid "Set the account comment."
+msgstr "De opmerking van de account instellen."
+
+msgid "Select a primary group."
+msgstr "Een hoofdgroep kiezen."
+
+msgid "Set the expiry day or clear with -1."
+msgstr "De vervaldag instellen, of wissen met -1."
+
+msgid "Leave the filesystem unchanged."
+msgstr "Het bestandssysteem ongewijzigd laten."
+
+msgid "Edit a caller-owned offline database."
+msgstr "Een eigen database buiten het systeem bewerken."
+
+msgid "Create a same-named private group."
+msgstr "Een eigen groep met dezelfde naam maken."
+
+msgid "Resolve account paths under DIR."
+msgstr "Paden van accounts onder MAP zoeken."
+
+msgid "Use the default group and create none."
+msgstr "De standaardgroep gebruiken en er geen maken."
+
+msgid "Accept a user ID that is in use, with -u."
+msgstr "Met -u een gebruikers-ID aanvaarden die al in gebruik is."
+
+msgid "Set the password field."
+msgstr "Het wachtwoordveld instellen."
+
+msgid "Set the days from password expiry to a locked account."
+msgstr "De dagen van het verlopen van het wachtwoord tot een vergrendelde account instellen."
+
+msgid "Put the home in DIR."
+msgstr "De persoonlijke map in MAP plaatsen."
+
+msgid "Take the files of a new home from DIR, with -m."
+msgstr "Met -m de bestanden van een nieuwe persoonlijke map uit MAP nemen."
+
+msgid "Replace a setting of login.defs."
+msgstr "Een instelling van login.defs vervangen."
+
+msgid "Keep the count of failed logins of the user ID."
+msgstr "Het aantal mislukte aanmeldingen van de gebruikers-ID behouden."
+
+msgid "Give a system account subordinate IDs too."
+msgstr "Ook een systeemaccount ondergeschikte ID's geven."
+
+msgid "Print the defaults, or change them with -b, -e, -f, -g, and -s."
+msgstr "De standaardwaarden tonen, of ze wijzigen met -b, -e, -f, -g en -s."
+
+msgid "Refused: there is no SELinux."
+msgstr "Geweigerd: er is geen SELinux."
+
+msgid "Accept a name that new accounts do not get."
+msgstr "Een naam aanvaarden die nieuwe accounts anders niet krijgen."
+
+msgid "Print the program version."
+msgstr "De programmaversie tonen."
+
+msgid "Show usage."
+msgstr "Gebruik tonen."
+
+msgid "%s, so the name or the ID can be another account's too"
+msgstr "%s, dus de naam of de ID kan ook van een andere account zijn"
+
+msgid "invalid root"
+msgstr "ongeldige hoofdmap"
+
+msgid "unsafe root directory"
+msgstr "onveilige hoofdmap"
+
+msgid "%s has more than one entry of '%s', which %s can repair"
+msgstr "%s heeft meer dan één item voor ‘%s’; %s kan dat herstellen"
+
+msgid "invalid field in the %s entry of '%s'"
+msgstr "ongeldig veld in het %s-item van ‘%s’"
+
+msgid "%s: group '%s' does not exist"
+msgstr "%s: groep ‘%s’ bestaat niet"
+
+msgid "%s: user '%s' does not exist"
+msgstr "%s: gebruiker ‘%s’ bestaat niet"
+
+msgid "%s: group '%s' already exists"
+msgstr "%s: groep ‘%s’ bestaat al"
+
+msgid "%s: user '%s' already exists"
+msgstr "%s: gebruiker ‘%s’ bestaat al"
+
+msgid "%s takes the name out"
+msgstr "%s haalt de naam eruit"
+
+msgid "only gshadow has that group, and grpconv takes it out"
+msgstr "alleen gshadow heeft die groep, en grpconv haalt die eruit"
+
+msgid "group '%s' still names '%s', and the account would get its rights; %s"
+msgstr "groep ‘%s’ noemt ‘%s’ nog, en de account zou haar rechten krijgen; %s"
+
+msgid "missing original database"
+msgstr "oorspronkelijke database ontbreekt"
+
+msgid "account database changed"
+msgstr "accountdatabase is gewijzigd"
+
+msgid "invalid home"
+msgstr "ongeldige persoonlijke map"
+
+msgid "unsafe mail directory"
+msgstr "onveilige postmap"
+
+msgid "the saved files are not those that the account journal lists"
+msgstr "de bewaarde bestanden zijn niet die in het accountjournaal"
+
+msgid "cannot acquire %s: %s"
+msgstr "kan %s niet krijgen: %s"
+
+msgid "cannot replace lock %s: %s"
+msgstr "kan vergrendeling %s niet vervangen: %s"
+
+msgid "lock %s is not a file"
+msgstr "vergrendeling %s is geen bestand"
+
+msgid "existing lock file %s without a PID"
+msgstr "bestaand vergrendelingsbestand %s zonder PID"
+
+msgid "existing lock file %s with an invalid PID '%s'"
+msgstr "bestaand vergrendelingsbestand %s met ongeldige PID ‘%s’"
+
+msgid "lock %s already used by PID %lu"
+msgstr "vergrendeling %s is al in gebruik door PID %lu"
+
+msgid "%s changed in the meantime"
+msgstr "%s is intussen gewijzigd"
+
+msgid "%s is not as it was written"
+msgstr "%s is niet zoals het is geschreven"
+
+msgid "the old %s is not kept as %s: %s"
+msgstr "de oude %s is niet bewaard als %s: %s"
+
+msgid "a lock file of a lost edit is missing"
+msgstr "een vergrendelingsbestand van een verloren bewerking ontbreekt"
+
+msgid "%s changed after a lost edit"
+msgstr "%s is na een verloren bewerking gewijzigd"
+
+msgid "%s is not as it was restored"
+msgstr "%s is niet zoals het is hersteld"
+
+msgid "the saved copy of %s is missing"
+msgstr "de bewaarde kopie van %s ontbreekt"
+
+msgid "%s is not the same as its saved copy"
+msgstr "%s is niet gelijk aan zijn bewaarde kopie"
+
+msgid "the account journal does not have one state file"
+msgstr "het accountjournaal heeft niet precies één statusbestand"
+
+msgid "the account journal is not a directory"
+msgstr "het accountjournaal is geen map"
+
+msgid "%s; the account journal is in %s"
+msgstr "%s; het accountjournaal staat in %s"
+
+msgid "unsafe %s ownership, type, link count, or mode"
+msgstr "eigenaar, type, aantal koppelingen of modus van %s onveilig"
+
+msgid "root required"
+msgstr "root vereist"
+
+msgid "password lock changed during open"
+msgstr "wachtwoordvergrendeling is tijdens het openen gewijzigd"
+
+msgid "account database changed during open"
+msgstr "accountdatabase is tijdens het openen gewijzigd"
+
+msgid "failed to restore %s: %s"
+msgstr "kan %s niet herstellen: %s"
+
+msgid "invalid account file"
+msgstr "ongeldig accountbestand"
+
+msgid "cannot check processes: %s"
+msgstr "kan processen niet controleren: %s"
+
+msgid "skeleton nesting exceeds 64 directories"
+msgstr "voorbeeldmap is dieper dan 64 mappen genest"
+
+msgid "unsafe skeleton directory"
+msgstr "onveilige voorbeeldmap"
+
+msgid "unsafe skeleton entry"
+msgstr "onveilig item in de voorbeeldmap"
+
+msgid "special files in a skeleton are refused"
+msgstr "speciale bestanden in een voorbeeldmap worden geweigerd"
+
+msgid "no record of this in the auth log: %s"
+msgstr "geen vermelding hiervan in het aanmeldlogboek: %s"
+
+msgid "unsafe home parent"
+msgstr "onveilige map boven de persoonlijke map"

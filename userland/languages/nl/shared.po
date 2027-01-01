@@ -1,0 +1,320 @@
+# Dutch messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: nl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "write error"
+msgstr "schrijffout"
+
+msgid "Try '%s --help' for more information."
+msgstr "‘%s --help’ geeft meer informatie."
+
+msgid "invalid argument %s for %s"
+msgstr "ongeldig argument %s voor %s"
+
+msgid "ambiguous argument %s for %s"
+msgstr "dubbelzinnig argument %s voor %s"
+
+msgid "Valid arguments are:"
+msgstr "Geldige argumenten zijn:"
+
+msgid "`"
+msgstr "‘"
+
+msgid "'"
+msgstr "’"
+
+msgid "Operation not permitted"
+msgstr "Bewerking niet toegestaan"
+
+msgid "No such file or directory"
+msgstr "Bestand of map bestaat niet"
+
+msgid "No such process"
+msgstr "Proces bestaat niet"
+
+msgid "Interrupted system call"
+msgstr "Systeemaanroep onderbroken"
+
+msgid "Input/output error"
+msgstr "In-/uitvoerfout"
+
+msgid "No such device or address"
+msgstr "Apparaat of adres bestaat niet"
+
+msgid "Argument list too long"
+msgstr "Argumentenlijst te lang"
+
+msgid "Exec format error"
+msgstr "Verkeerd formaat van uitvoerbaar bestand"
+
+msgid "Bad file descriptor"
+msgstr "Ongeldige bestandsdescriptor"
+
+msgid "No child processes"
+msgstr "Geen kindprocessen"
+
+msgid "Resource temporarily unavailable"
+msgstr "Hulpbron tijdelijk niet beschikbaar"
+
+msgid "Cannot allocate memory"
+msgstr "Kan geen geheugen reserveren"
+
+msgid "Permission denied"
+msgstr "Toegang geweigerd"
+
+msgid "Bad address"
+msgstr "Ongeldig adres"
+
+msgid "Block device required"
+msgstr "Blokapparaat vereist"
+
+msgid "Device or resource busy"
+msgstr "Apparaat of hulpbron bezet"
+
+msgid "File exists"
+msgstr "Bestand bestaat al"
+
+msgid "Invalid cross-device link"
+msgstr "Ongeldige koppeling tussen apparaten"
+
+msgid "No such device"
+msgstr "Apparaat bestaat niet"
+
+msgid "Not a directory"
+msgstr "Is geen map"
+
+msgid "Is a directory"
+msgstr "Is een map"
+
+msgid "Invalid argument"
+msgstr "Ongeldig argument"
+
+msgid "Too many open files in system"
+msgstr "Te veel open bestanden in het systeem"
+
+msgid "Too many open files"
+msgstr "Te veel open bestanden"
+
+msgid "Inappropriate ioctl for device"
+msgstr "ioctl past niet bij het apparaat"
+
+msgid "Text file busy"
+msgstr "Programmabestand is in gebruik"
+
+msgid "File too large"
+msgstr "Bestand te groot"
+
+msgid "No space left on device"
+msgstr "Geen ruimte meer op het apparaat"
+
+msgid "Illegal seek"
+msgstr "Verplaatsen in het bestand niet mogelijk"
+
+msgid "Read-only file system"
+msgstr "Bestandssysteem is alleen-lezen"
+
+msgid "Too many links"
+msgstr "Te veel koppelingen"
+
+msgid "Broken pipe"
+msgstr "Pijp zonder lezer"
+
+msgid "Numerical argument out of domain"
+msgstr "Getalargument buiten het domein"
+
+msgid "Numerical result out of range"
+msgstr "Getalresultaat buiten bereik"
+
+msgid "Resource deadlock avoided"
+msgstr "Vastlopen op hulpbronnen voorkomen"
+
+msgid "File name too long"
+msgstr "Bestandsnaam te lang"
+
+msgid "No locks available"
+msgstr "Geen vergrendelingen beschikbaar"
+
+msgid "Function not implemented"
+msgstr "Functie niet aanwezig"
+
+msgid "Directory not empty"
+msgstr "Map niet leeg"
+
+msgid "Too many levels of symbolic links"
+msgstr "Te veel niveaus van symbolische koppelingen"
+
+msgid "Device not a stream"
+msgstr "Apparaat is geen stream"
+
+msgid "Protocol error"
+msgstr "Protocolfout"
+
+msgid "Value too large for defined data type"
+msgstr "Waarde te groot voor het gegevenstype"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "Ongeldig of onvolledig multibyteteken"
+
+msgid "Too many users"
+msgstr "Te veel gebruikers"
+
+msgid "Socket operation on non-socket"
+msgstr "Socketbewerking op iets dat geen socket is"
+
+msgid "Message too long"
+msgstr "Bericht te lang"
+
+msgid "Protocol not available"
+msgstr "Protocol niet beschikbaar"
+
+msgid "Protocol not supported"
+msgstr "Protocol niet ondersteund"
+
+msgid "Socket type not supported"
+msgstr "Sockettype niet ondersteund"
+
+msgid "Operation not supported"
+msgstr "Bewerking niet ondersteund"
+
+msgid "Protocol family not supported"
+msgstr "Protocolfamilie niet ondersteund"
+
+msgid "Address family not supported by protocol"
+msgstr "Adresfamilie niet ondersteund door het protocol"
+
+msgid "Address already in use"
+msgstr "Adres is al in gebruik"
+
+msgid "Cannot assign requested address"
+msgstr "Kan het gevraagde adres niet toewijzen"
+
+msgid "Network is down"
+msgstr "Netwerk is uitgeschakeld"
+
+msgid "Network is unreachable"
+msgstr "Netwerk is onbereikbaar"
+
+msgid "Network dropped connection on reset"
+msgstr "Netwerk verbrak de verbinding bij een herstart"
+
+msgid "Connection reset by peer"
+msgstr "Verbinding verbroken door de andere kant"
+
+msgid "No buffer space available"
+msgstr "Geen bufferruimte beschikbaar"
+
+msgid "Transport endpoint is already connected"
+msgstr "Socket is al verbonden"
+
+msgid "Transport endpoint is not connected"
+msgstr "Socket is niet verbonden"
+
+msgid "Connection timed out"
+msgstr "Tijd voor de verbinding verstreken"
+
+msgid "Connection refused"
+msgstr "Verbinding geweigerd"
+
+msgid "Host is down"
+msgstr "Host is uitgeschakeld"
+
+msgid "No route to host"
+msgstr "Geen route naar host"
+
+msgid "Operation already in progress"
+msgstr "Bewerking is al bezig"
+
+msgid "Operation now in progress"
+msgstr "Bewerking is nu bezig"
+
+msgid "Stale file handle"
+msgstr "Verouderde bestandsverwijzing"
+
+msgid "Disk quota exceeded"
+msgstr "Schijfquotum overschreden"
+
+msgid "No medium found"
+msgstr "Geen medium gevonden"
+
+msgid "Wrong medium type"
+msgstr "Verkeerd soort medium"
+
+msgid "Operation canceled"
+msgstr "Bewerking geannuleerd"
+
+msgid "Hangup"
+msgstr "Verbinding beëindigd"
+
+msgid "Interrupt"
+msgstr "Onderbroken"
+
+msgid "Quit"
+msgstr "Verlaten"
+
+msgid "Illegal instruction"
+msgstr "Ongeldige instructie"
+
+msgid "Trace/breakpoint trap"
+msgstr "Breekpunt bereikt"
+
+msgid "Aborted"
+msgstr "Afgebroken"
+
+msgid "Bus error"
+msgstr "Busfout"
+
+msgid "Floating point exception"
+msgstr "Drijvendekommafout"
+
+msgid "Killed"
+msgstr "Gedood"
+
+msgid "Segmentation fault"
+msgstr "Segmentatiefout"
+
+msgid "Alarm clock"
+msgstr "Wekker"
+
+msgid "Terminated"
+msgstr "Beëindigd"
+
+msgid "User defined signal 1"
+msgstr "Gebruikerssignaal 1"
+
+msgid "User defined signal 2"
+msgstr "Gebruikerssignaal 2"
+
+msgid "Stack fault"
+msgstr "Stackfout"
+
+msgid "CPU time limit exceeded"
+msgstr "CPU-tijd overschreden"
+
+msgid "File size limit exceeded"
+msgstr "Bestandsgrootte overschreden"
+
+msgid "Virtual timer expired"
+msgstr "Virtuele timer verlopen"
+
+msgid "Profiling timer expired"
+msgstr "Profieltimer verlopen"
+
+msgid "I/O possible"
+msgstr "In-/uitvoer mogelijk"
+
+msgid "Power failure"
+msgstr "Stroomuitval"
+
+msgid "Bad system call"
+msgstr "Ongeldige systeemaanroep"
+
+msgid "Unknown signal"
+msgstr "Onbekend signaal"
+
+msgid "POLL"
+msgstr "POLL"
