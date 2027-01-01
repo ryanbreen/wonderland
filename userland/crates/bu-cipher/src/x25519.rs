@@ -4,6 +4,11 @@
 //! that comes from it. What a loop counts, and which bit it takes, is public.
 //! The build's overflow checks are branches as well, but by the bounds below no
 //! input can make one of them fire.
+//!
+//! The numbers of the ladder have limbs of 51 bits, or of 64 where the processor keeps the carries
+//! of two sums at once (`four`).
+#[cfg(target_arch = "x86_64")]
+use bu_sys::folded::Number;
 #[cfg(test)]
 mod tests;
 
@@ -196,6 +201,20 @@ impl Field {
         out[0] += 19 * carry;
         Self(out)
     }
+}
+
+/// What the ladder and the powers of a number take.
+pub(super) trait Element: Copy {
+    /// A small number. It is of the same kind as the one that is there.
+    fn small(&self, limb: u64) -> Self;
+    fn encode(self) -> [u8; 32];
+    fn plus(&self, other: &Self) -> Self;
+    fn minus(&self, other: &Self) -> Self;
+    fn times(&self, other: &Self) -> Self;
+    fn squared(&self) -> Self;
+    /// A small multiple, and another number.
+    fn scaled(&self, factor: u64, more: &Self) -> Self;
+    fn limbs(&mut self) -> &mut [u64];
 
     /// The square of the square, and so on, `times` times.
     fn squarings(&self, times: usize) -> Self {
@@ -208,12 +227,12 @@ impl Field {
     /// The exponent is 2^255 - 21 = 2^5 (2^250 - 1) + 11. If x is n^(2^i - 1)
     /// and y is n^(2^j - 1), then n^(2^(i + j) - 1) is y times x after j more
     /// squarings, which is how the run of 250 ones grows.
-    pub(super) fn inverse(&self) -> Self {
+    fn inverse(&self) -> Self {
         let (ones250, eleven) = self.ones();
         ones250.squarings(5).times(&eleven)
     }
     /// n^((p - 5) / 8), which is n^(2^252 - 3), for a square root.
-    pub(super) fn root_power(&self) -> Self {
+    fn root_power(&self) -> Self {
         self.ones().0.squarings(2).times(self)
     }
     /// n^(2^250 - 1) and n^11.
@@ -234,10 +253,102 @@ impl Field {
     }
 }
 
+impl Element for Field {
+    fn small(&self, limb: u64) -> Self {
+        Self([limb, 0, 0, 0, 0])
+    }
+    fn encode(self) -> [u8; 32] {
+        self.encode()
+    }
+    #[inline(always)]
+    fn plus(&self, other: &Self) -> Self {
+        self.plus(other)
+    }
+    #[inline(always)]
+    fn minus(&self, other: &Self) -> Self {
+        self.minus(other)
+    }
+    #[inline(always)]
+    fn times(&self, other: &Self) -> Self {
+        self.times(other)
+    }
+    #[inline(always)]
+    fn squared(&self) -> Self {
+        self.squared()
+    }
+    #[inline(always)]
+    fn scaled(&self, factor: u64, more: &Self) -> Self {
+        self.scaled(factor, more)
+    }
+    #[inline(always)]
+    fn limbs(&mut self) -> &mut [u64] {
+        &mut self.0
+    }
+}
+
+/// The decoding of section 5 with limbs of 64 bits, where the processor is one for them.
+#[cfg(target_arch = "x86_64")]
+fn whole(bytes: &[u8; 32]) -> Option<Number> {
+    let words = bytes.as_chunks().0;
+    let mut own = std::array::from_fn(|i| u64::from_le_bytes(words[i]));
+    own[3] &= u64::MAX >> 1;
+    Number::new(own)
+}
+#[cfg(target_arch = "x86_64")]
+impl Element for Number {
+    fn small(&self, limb: u64) -> Self {
+        self.small(limb)
+    }
+    fn encode(self) -> [u8; 32] {
+        // 2^255 is 19. Once, that leaves a number below 2^255 + 19, and so below 2p.
+        let lower = |mut own: Self| {
+            let top = &mut own.limbs()[3];
+            let above = *top >> 63;
+            *top &= u64::MAX >> 1;
+            (own, above)
+        };
+        let add = |own: &Self, times| own.small(times).scaled(19, own);
+        let (own, above) = lower(self);
+        let own = add(&own, above);
+        // p goes away if the number is not below it, which 19 more bring to 2^255.
+        let (_, above) = lower(add(&own, 1));
+        let (mut own, _) = lower(add(&own, above));
+        let mut out = [0; 32];
+        for (to, limb) in out.as_chunks_mut().0.iter_mut().zip(own.limbs()) {
+            *to = limb.to_le_bytes();
+        }
+        out
+    }
+    #[inline(always)]
+    fn plus(&self, other: &Self) -> Self {
+        self.plus(other)
+    }
+    #[inline(always)]
+    fn minus(&self, other: &Self) -> Self {
+        self.minus(other)
+    }
+    #[inline(always)]
+    fn times(&self, other: &Self) -> Self {
+        self.times(other)
+    }
+    #[inline(always)]
+    fn squared(&self) -> Self {
+        self.squared()
+    }
+    #[inline(always)]
+    fn scaled(&self, factor: u64, more: &Self) -> Self {
+        self.scaled(factor, more)
+    }
+    #[inline(always)]
+    fn limbs(&mut self) -> &mut [u64] {
+        self.limbs()
+    }
+}
+
 /// Exchange two numbers if the mask is all ones, and not if it is 0.
 #[inline(always)]
-fn swap(mask: u64, a: &mut Field, b: &mut Field) {
-    for (a, b) in a.0.iter_mut().zip(&mut b.0) {
+fn swap<E: Element>(mask: u64, a: &mut E, b: &mut E) {
+    for (a, b) in a.limbs().iter_mut().zip(b.limbs()) {
         let change = mask & (*a ^ *b);
         *a ^= change;
         *b ^= change;
@@ -248,12 +359,12 @@ fn swap(mask: u64, a: &mut Field, b: &mut Field) {
 /// close number of the point, and `by_u` multiplies a close number by it and
 /// gives a close one.
 #[inline(always)]
-fn ladder(scalar: &[u8; 32], u: Field, by_u: impl Fn(&Field) -> Field) -> [u8; 32] {
+fn ladder<E: Element>(scalar: &[u8; 32], u: E, by_u: impl Fn(&E) -> E) -> [u8; 32] {
     let mut k = *scalar;
     k[0] &= 248;
     k[31] = k[31] & 127 | 64;
     // These four are close before and after every step.
-    let [mut x2, mut z2, mut x3, mut z3] = [ONE, ZERO, u, ONE];
+    let [mut x2, mut z2, mut x3, mut z3] = [u.small(1), u.small(0), u, u.small(1)];
     let mut swapped = 0;
     for t in (0..255).rev() {
         let bit = u64::from(k[t / 8] >> (t % 8) & 1);
@@ -279,7 +390,7 @@ fn ladder(scalar: &[u8; 32], u: Field, by_u: impl Fn(&Field) -> Field) -> [u8; 3
     let out = x2.times(&inverse).encode();
     bu_sys::wipe(&mut k);
     for own in [&mut x2, &mut z2, &mut x3, &mut z3, &mut inverse] {
-        bu_sys::wipe(&mut own.0);
+        bu_sys::wipe(own.limbs());
     }
     out
 }
@@ -288,13 +399,27 @@ fn ladder(scalar: &[u8; 32], u: Field, by_u: impl Fn(&Field) -> Field) -> [u8; 3
 /// good for either. The result is 0 for a point of small order (section 6.1),
 /// which the caller has to refuse.
 pub fn x25519(scalar: &[u8; 32], point: &[u8; 32]) -> [u8; 32] {
-    let u = Field::decode(point);
+    #[cfg(target_arch = "x86_64")]
+    if let Some(u) = whole(point) {
+        return shared(scalar, u);
+    }
+    shared(scalar, Field::decode(point))
+}
+fn shared<E: Element>(scalar: &[u8; 32], u: E) -> [u8; 32] {
     ladder(scalar, u, |n| n.times(&u))
 }
 
 /// The public key of a private key: X25519 with the base point, whose u is 9
 /// (section 4.1).
 pub fn x25519_basepoint(scalar: &[u8; 32]) -> [u8; 32] {
-    let u = Field([9, 0, 0, 0, 0]);
-    ladder(scalar, u, |n| n.scaled(9, &ZERO))
+    let mut u = [0; 32];
+    u[0] = 9;
+    #[cfg(target_arch = "x86_64")]
+    if let Some(u) = whole(&u) {
+        return public(scalar, u);
+    }
+    public(scalar, Field::decode(&u))
+}
+fn public<E: Element>(scalar: &[u8; 32], u: E) -> [u8; 32] {
+    ladder(scalar, u, |n| n.scaled(9, &u.small(0)))
 }

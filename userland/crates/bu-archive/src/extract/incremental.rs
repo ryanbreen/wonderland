@@ -239,10 +239,15 @@ impl Root {
     /// Remove what no inventory of the whole archive lists, where names were changed.
     pub(crate) fn finish_inventories(&mut self, o: &Options) -> Result<()> {
         let all = std::mem::take(&mut self.inventories);
+        // Most archives have none, and then the names of the files need no order.
+        if all.dirs.is_empty() {
+            return Ok(());
+        }
         // With a directory that moved went the files of all others with its name.
         let mixed = all.moved.iter().filter(|(from, _)| all.dirs.contains(from));
         let mixed: BTreeSet<_> = mixed.map(|(_, to)| to).collect();
-        let files = self.files.iter().map(|name| &name[..]).collect();
+        let files = std::mem::take(self.files.settled());
+        let files = files.iter().map(|name| &name[..]).collect();
         for name in all.dirs.iter().filter(|name| !mixed.contains(name)) {
             let dir = self.listed_directory(name)?;
             self.prune(o, name, &dir, |full, _| {

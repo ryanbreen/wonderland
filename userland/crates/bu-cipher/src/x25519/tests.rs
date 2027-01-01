@@ -119,11 +119,30 @@ fn slow_x25519(scalar: &[u8; 32], point: &[u8; 32]) -> [u8; 32] {
     slow_encode(slow_times(near.0, inverse))
 }
 
-/// Both functions, compared with the slow one.
+/// The quick functions, with each kind of limbs, compared with the slow one.
 fn both(scalar: &[u8; 32], point: &[u8; 32]) -> [u8; 32] {
-    let out = x25519(scalar, point);
-    assert_eq!(out, slow_x25519(scalar, point), "{scalar:x?} {point:x?}");
+    let out = slow_x25519(scalar, point);
+    assert_eq!(x25519(scalar, point), out, "{scalar:x?} {point:x?}");
+    assert_eq!(shared(scalar, Field::decode(point)), out, "{scalar:x?} {point:x?}");
+    assert_eq!(public(scalar, Field::decode(&slow_encode(slow_small(9)))), x25519_basepoint(scalar), "{scalar:x?}");
     out
+}
+
+/// Every number of four limbs has the same least form in both kinds of limbs.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn numbers_of_four_limbs_at_the_edges() {
+    for (first, others) in [(0, 0), (u64::MAX - 1100, u64::MAX)] {
+        for low in first..=first + 1100 {
+            for top in [0, 1 << 63, u64::MAX >> 1, u64::MAX] {
+                let own = [low, others, others, top];
+                let mut digits: Slow = std::array::from_fn(|i| own[i / 4] >> (16 * (i % 4)) & 0xffff);
+                digits = slow_least(digits);
+                let Some(number) = Number::new(own) else { return };
+                assert_eq!(number.encode(), slow_encode(digits), "{own:x?}");
+            }
+        }
+    }
 }
 
 #[test]

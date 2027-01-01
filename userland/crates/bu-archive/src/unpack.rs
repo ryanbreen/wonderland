@@ -368,8 +368,15 @@ fn members<R: Read>(
                     let Some(name) = o.renamed(o.rewrite(name, 0)?)? else {
                         return Ok(None);
                     };
-                    let mut climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
                     let mut name = name;
+                    // Nearly every name of tar stays as it is, apart from the slash at the end.
+                    let whole = o.tar && o.strip == 0 && !o.absolute;
+                    let fits = !name.is_empty() && name.len() <= NAME_LIMIT && !name.contains(&0);
+                    if whole && fits && extract::is_straight(&name) {
+                        name.truncate(selection::trim_dir(&name).len());
+                        return Ok(Some(name));
+                    }
+                    let mut climbs = name.split(|&c| c == b'/').any(|p| p == b"..");
                     if climbs && !o.tar && o.cpio.relative {
                         name.drain(..o.unrooted(&name, false)?);
                         climbs = false;

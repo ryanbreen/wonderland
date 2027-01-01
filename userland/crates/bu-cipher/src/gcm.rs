@@ -337,9 +337,9 @@ mod tests {
             bu_sys::random_bytes(&mut out).unwrap();
             out
         };
-        for round in 0..400usize {
+        for round in 0..1200usize {
             let size = match round {
-                0..=300 => round,
+                0..=1100 => round,
                 _ => usize::from(u16::from_le_bytes(random(2).try_into().unwrap())) % 20000,
             };
             let key = random([16, 24, 32][round % 3]);

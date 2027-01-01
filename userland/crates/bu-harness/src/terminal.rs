@@ -225,8 +225,18 @@ pub fn run(
     // query can run, then record the actual launch state via TIOCGWINSZ.
     let mut vt = TermEmu::new_wide(80, 24);
     let mut index = 0;
-    while let Step::Resize { rows, cols } = script.steps[index] {
-        resize(&master, &mut vt, rows, cols)?;
+    // Keys that wait for nothing are there before the program starts. Otherwise they come before
+    // or after it turns off the echo, as the machine has time.
+    loop {
+        match &script.steps[index] {
+            Step::Resize { rows, cols } => resize(&master, &mut vt, *rows, *cols)?,
+            Step::Send(keys) => {
+                master.write_all(keys)?;
+                // Linux hands them on a moment later. The echo says that they are there.
+                poll_any(&[master.as_fd()], &[], 1000)?;
+            }
+            _ => break,
+        }
         index += 1;
     }
     let launch = index;

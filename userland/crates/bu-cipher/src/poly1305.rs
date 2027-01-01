@@ -5,12 +5,16 @@
 //! contents, and the final reduction selects between h and h - p with a
 //! mask rather than a branch, so timing depends only on the message length.
 
+use bu_sys::poly1305 as wide;
+
 const CLAMP: u128 = 0x0fff_fffc_0fff_fffc_0fff_fffc_0fff_ffff;
 
 pub struct Poly1305 {
     r: [u64; 2],
     s: u128,
     h: [u64; 3],
+    /// Powers of r, for four blocks at a time, once there was a part long enough for that.
+    powers: Option<wide::Powers>,
 }
 
 impl Poly1305 {
@@ -22,13 +26,35 @@ impl Poly1305 {
             r: [r as u64, (r >> 64) as u64],
             s: half(16),
             h: [0; 3],
+            powers: None,
         }
     }
 
     /// Add whole blocks of the message.
     #[inline]
     pub fn whole(&mut self, blocks: &[[u8; 16]]) {
-        self.blocks(blocks, 1);
+        let mut rest = blocks;
+        if blocks.len() >= 16 && wide::is_wide() {
+            let powers = self.powers.get_or_insert_with(|| {
+                let first = [self.r[0], self.r[1], 0];
+                let mut next = Self {
+                    h: first,
+                    powers: None,
+                    ..*self
+                };
+                wide::powers(std::array::from_fn(|i| {
+                    if i > 0 {
+                        // Zero plus the power before, times r.
+                        next.blocks(&[[0; 16]], 0);
+                    }
+                    next.h
+                }))
+            });
+            let fours;
+            (fours, rest) = blocks.as_chunks();
+            wide::add(&mut self.h, powers, fours);
+        }
+        self.blocks(rest, 1);
     }
 
     /// Add blocks, each with the bit `top` above its last byte.
@@ -67,7 +93,7 @@ impl Poly1305 {
     /// is filled up with zeros, as RFC 8439 section 2.8 has it.
     pub fn padded(&mut self, part: &[u8]) {
         let (blocks, rest) = part.as_chunks::<16>();
-        self.blocks(blocks, 1);
+        self.whole(blocks);
         if !rest.is_empty() {
             let mut last = [0; 16];
             last[..rest.len()].copy_from_slice(rest);
@@ -78,7 +104,7 @@ impl Poly1305 {
     /// Add the last part of the message, which can end anywhere.
     pub fn last(&mut self, part: &[u8]) {
         let (blocks, rest) = part.as_chunks::<16>();
-        self.blocks(blocks, 1);
+        self.whole(blocks);
         if !rest.is_empty() {
             let mut last = [0; 16];
             last[..rest.len()].copy_from_slice(rest);
@@ -172,6 +198,45 @@ mod tests {
         ] {
             let key = [bytes(r), bytes(s)].concat();
             assert_eq!(tag(&key, &bytes(message))[..], bytes(want), "{message}");
+        }
+    }
+
+    /// Four blocks side by side give the same tag as one after the other, from any sum before, with
+    /// every number of blocks up to 69 and a second part after that.
+    #[test]
+    fn both_ways_agree() {
+        for round in 0..210usize {
+            let mut random = vec![0; 32 + 24 + 16 * (round % 70)];
+            bu_sys::random_bytes(&mut random).unwrap();
+            match round / 70 {
+                0 => random.fill(255),
+                // Runs of ones carry the farthest.
+                1 => random
+                    .iter_mut()
+                    .filter(|b| **b % 3 > 0)
+                    .for_each(|b| *b = 255),
+                _ => {}
+            }
+            let (key, rest) = random.split_at(32);
+            let (first, blocks) = rest.split_at(24);
+            let blocks = blocks.as_chunks::<16>().0;
+            let mut h: [u64; 3] =
+                std::array::from_fn(|i| u64::from_le_bytes(*first[8 * i..].first_chunk().unwrap()));
+            // The modulus and its neighbors, which a sum can be before it ends.
+            match round % 7 {
+                0..5 => h = [u64::MAX - 7 + round as u64 % 7, u64::MAX, 3],
+                _ => h[2] &= 7,
+            }
+            let [mut one, mut two] = [(); 2].map(|()| {
+                let mut own = Poly1305::new(key.try_into().unwrap());
+                own.h = h;
+                own
+            });
+            for _ in 0..2 {
+                one.whole(blocks);
+                two.blocks(blocks, 1);
+            }
+            assert_eq!(one.finish(), two.finish(), "{round}");
         }
     }
 

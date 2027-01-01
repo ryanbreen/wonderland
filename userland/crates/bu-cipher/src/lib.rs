@@ -123,8 +123,8 @@ fn joined(parts: &[&[u8]]) -> Vec<u8> {
 /// key. Whoever made them calls this from the function that made the calls.
 #[inline(never)]
 pub fn clear_stack() {
-    // More than the tables of the largest RSA key take.
-    let mut below = [0u64; 4096];
+    // More than the 32 powers of a number of 16384 bits take.
+    let mut below = [0u64; 12288];
     bu_sys::wipe(&mut below);
 }
 

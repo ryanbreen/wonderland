@@ -832,9 +832,15 @@ fn text_that_another_file_hides_is_not_lost() {
         run(e, format!("e {other}")).unwrap();
         assert_eq!(e.buffer.bytes(), b"four\n");
         run(e, "setlocal readonly").unwrap();
+        // Spaces fill the column of the names, so how many there are depends on the folder.
+        let list = printed(e, "ls");
+        let lines = list.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "));
         assert_eq!(
-            printed(e, "ls"),
-            format!("  1 #h + \"{doc}\" line 2\n  2 %a=  \"{other}\" line 1\n")
+            lines.collect::<Vec<_>>(),
+            [
+                format!("1 #h + \"{doc}\" line 2"),
+                format!("2 %a= \"{other}\" line 1"),
+            ]
         );
         // The editor does not end with it, and shows it.
         assert!(run(e, "q").is_err());

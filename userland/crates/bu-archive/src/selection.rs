@@ -440,6 +440,11 @@ impl Selection {
         Ok(())
     }
 
+    /// Whether no time of a file keeps it out of the archive.
+    pub fn takes_any_time(&self) -> bool {
+        self.since.is_none()
+    }
+
     pub fn changed(&self, m: &bu_sys::Status) -> bool {
         self.since.is_none_or(|limit| {
             (m.st_mtime, m.st_mtime_nsec) >= limit

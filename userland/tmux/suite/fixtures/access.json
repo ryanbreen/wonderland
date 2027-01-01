@@ -8,7 +8,7 @@
     {
       "path": "run",
       "kind": "file",
-      "text": "# Who else may come in.\nunset TMUX TMUX_PANE\nt() { echo \"\\$ $*\"; tmux -S s \"$@\" 2>&1; echo \"status $?\"; }\nt server-access\nt server-access -a nobody\nt server-access -a nobody\nt server-access -r nobody\ntmux -S s server-access -l | grep nobody\nt server-access -w nobody\ntmux -S s server-access -l | grep nobody\nt server-access -d nobody\ntmux -S s server-access -l | grep nobody\nt server-access -d nobody\nt server-access -r nobody\nt server-access -a root\nt server-access -d root\nt server-access -a no-such-user\nt server-access -ad nobody\nt server-access -rw nobody\n"
+      "text": "# Who else may come in.\nunset TMUX TMUX_PANE\nt() { echo \"\\$ $*\"; tmux -S s \"$@\" 2>&1; echo \"status $?\"; }\n# Somebody other than the account that runs this, which the output calls nobody.\nother=nobody\ncase $(tmux -S s server-access -a nobody 2>&1) in\n*owns*) other=daemon ;;\n*) tmux -S s server-access -d nobody ;;\nesac\n{\nt server-access\nt server-access -a $other\nt server-access -a $other\nt server-access -r $other\ntmux -S s server-access -l | grep $other\nt server-access -w $other\ntmux -S s server-access -l | grep $other\nt server-access -d $other\ntmux -S s server-access -l | grep $other\nt server-access -d $other\nt server-access -r $other\nt server-access -a root\nt server-access -d root\nt server-access -a no-such-user\nt server-access -ad $other\nt server-access -rw $other\n} | sed \"s/$other/nobody/g\"\n"
     }
   ]
 }

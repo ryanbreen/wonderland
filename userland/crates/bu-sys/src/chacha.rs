@@ -1,11 +1,11 @@
 //! ChaCha20 (RFC 8439 section 2.4), four blocks at a time, with the vector
-//! instructions that every processor of a target has.
+//! instructions that every processor of a target has, or eight with AVX2.
 //!
 //! The function is inline, so the caller compiles it at its own optimization
 //! level.
 
-// Each target has the functions called below. A `V` holds the same word of four
-// blocks.
+// Each target has the functions called below. A `V` holds the same word of as many
+// blocks as `BLOCKS` says.
 #[cfg(any(
     all(target_arch = "aarch64", target_feature = "neon"),
     all(target_arch = "x86_64", target_feature = "sse2")
@@ -44,25 +44,24 @@ macro_rules! shared {
             mixed::<7, 25, L>(state, c, d, b);
         }
 
-        /// Add the stream to L groups of four blocks. `each` gets the parts of `before`
-        /// or, without that, of the groups as they were, a few blocks at a time between
-        /// the rounds.
+        /// Add the stream to L times as many blocks as a vector has words. `each` gets the
+        /// parts of `before` or, without that, of the groups as they were, a few blocks at a
+        /// time between the rounds.
         #[inline]
         #[target_feature(enable = $features)]
-        fn some<const L: usize>(
+        pub(super) fn some<const L: usize>(
             input: &[u32; 16],
             first: u32,
             before: Option<&[[u8; 256]]>,
             groups: &mut [[u8; 256]],
             each: &mut impl FnMut(&[[u8; 16]]),
         ) {
-            let mut start = [[words([0; 4]); L]; 16];
+            let mut start = [[every(0); L]; 16];
             for (slot, word) in start.iter_mut().zip(input) {
-                *slot = [words([*word; 4]); L];
+                *slot = [every(*word); L];
             }
             for (i, slot) in start[12].iter_mut().enumerate() {
-                let base = first.wrapping_add(4 * i as u32);
-                *slot = words([0, 1, 2, 3].map(|i| base.wrapping_add(i)));
+                *slot = counted(first.wrapping_add((BLOCKS * i) as u32));
             }
             let mut state = start;
             let text = before.unwrap_or(groups).as_flattened().as_chunks::<16>().0;
@@ -81,20 +80,19 @@ macro_rules! shared {
                 quarter(&mut state, 2, 7, 8, 13);
                 quarter(&mut state, 3, 4, 9, 14);
             }
-            for (i, group) in groups.iter_mut().enumerate() {
-                for row in 0..4 {
-                    let word = |at: usize| add(state[at][i], start[at][i]);
-                    // No map: it stands outside of this function, and so calls the vectors.
-                    let at = 4 * row;
-                    let own = across([word(at), word(at + 1), word(at + 2), word(at + 3)]);
-                    for (block, own) in own.into_iter().enumerate() {
-                        let part = &mut group[64 * block + 16 * row..];
-                        let part: &mut [u8; 16] = part.first_chunk_mut().unwrap();
-                        *part = to(xor(from(u128::from_le_bytes(*part)), own)).to_le_bytes();
-                    }
-                }
-            }
+            give(&state, &start, groups);
         }
+    };
+}
+
+/// What those with vectors of four words have alike.
+#[cfg(any(
+    all(target_arch = "aarch64", target_feature = "neon"),
+    all(target_arch = "x86_64", target_feature = "sse2")
+))]
+macro_rules! of_four {
+    ($features:literal) => {
+        const BLOCKS: usize = 4;
 
         #[inline]
         #[target_feature(enable = $features)]
@@ -126,6 +124,39 @@ macro_rules! shared {
                 each(data[at - late..].as_flattened().as_chunks().0);
             }
         }
+
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn every(word: u32) -> V {
+            words([word; 4])
+        }
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn counted(first: u32) -> V {
+            words([0, 1, 2, 3].map(|i| first.wrapping_add(i)))
+        }
+        /// Add the sums of both states to the groups of blocks.
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn give<const L: usize>(
+            state: &[[V; L]; 16],
+            start: &[[V; L]; 16],
+            groups: &mut [[u8; 256]],
+        ) {
+            for (i, group) in groups.iter_mut().enumerate() {
+                for row in 0..4 {
+                    let word = |at: usize| add(state[at][i], start[at][i]);
+                    // No map: it stands outside of this function, and so calls the vectors.
+                    let at = 4 * row;
+                    let own = across([word(at), word(at + 1), word(at + 2), word(at + 3)]);
+                    for (block, own) in own.into_iter().enumerate() {
+                        let part = &mut group[64 * block + 16 * row..];
+                        let part: &mut [u8; 16] = part.first_chunk_mut().unwrap();
+                        *part = to(xor(from(u128::from_le_bytes(*part)), own)).to_le_bytes();
+                    }
+                }
+            }
+        }
     };
 }
 
@@ -135,9 +166,10 @@ mod own {
     use core::arch::aarch64::*;
 
     type V = uint32x4_t;
-    /// This target has 32 registers for them.
+    /// This target has 32 registers for them, and so for two groups at once.
     const WIDE: usize = 2;
     shared!("neon");
+    of_four!("neon");
 
     #[inline]
     #[target_feature(enable = "neon")]
@@ -206,6 +238,7 @@ mod own {
     /// This target has 16 registers for them.
     const WIDE: usize = 1;
     shared!("sse2");
+    of_four!("sse2");
 
     #[inline]
     #[target_feature(enable = "sse2")]
@@ -256,6 +289,145 @@ mod own {
     }
 }
 
+/// Eight blocks at a time, with AVX2. Ordinary products get mulx along with it, which leaves the
+/// flags to the sums.
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+mod eight {
+    use super::{own::some as single, Order};
+    use core::arch::x86_64::*;
+
+    type V = __m256i;
+    const BLOCKS: usize = 8;
+    shared!("avx2");
+
+    /// The hash has vectors of its own here, and so needs the registers. It goes over 4 KiB at a
+    /// time, before the stream is added or after that.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    pub(super) fn groups(
+        input: &[u32; 16],
+        data: &mut [[u8; 256]],
+        order: Order,
+        each: &mut impl FnMut(&[[u8; 16]]),
+    ) {
+        let mut first = input[12];
+        for part in data.chunks_mut(16) {
+            if order == Order::Before {
+                each(part.as_flattened().as_chunks().0);
+            }
+            for own in part.chunks_mut(2) {
+                if own.len() == 2 {
+                    some::<1>(input, first, None, own, &mut |_| ());
+                } else {
+                    single::<1>(input, first, None, own, &mut |_| ());
+                }
+                first = first.wrapping_add(4 * own.len() as u32);
+            }
+            if order == Order::After {
+                each(part.as_flattened().as_chunks().0);
+            }
+        }
+    }
+
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn every(word: u32) -> V {
+        _mm256_set1_epi32(word as i32)
+    }
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn counted(first: u32) -> V {
+        _mm256_add_epi32(every(first), _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7))
+    }
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn add(a: V, b: V) -> V {
+        _mm256_add_epi32(a, b)
+    }
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn xor(a: V, b: V) -> V {
+        _mm256_xor_si256(a, b)
+    }
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn turned<const LEFT: i32, const RIGHT: i32>(x: V) -> V {
+        if LEFT != 16 && LEFT != 8 {
+            return _mm256_or_si256(_mm256_slli_epi32::<LEFT>(x), _mm256_srli_epi32::<RIGHT>(x));
+        }
+        // The bytes of each word in another order. Two turns by 16 and 8 are one by 24, and one by
+        // 16 is a shuffle of half words, and the compiler would take twice as many steps for that.
+        #[repr(align(32))]
+        struct Places([u8; 32]);
+        static SIXTEEN: Places = places(2);
+        static EIGHT: Places = places(3);
+        const fn places(first: usize) -> Places {
+            let (mut out, mut i) = ([0; 32], 0);
+            while i < 32 {
+                out[i] = (i % 16 / 4 * 4 + (i + first) % 4) as u8;
+                i += 1;
+            }
+            Places(out)
+        }
+        let places = if LEFT == 16 { &SIXTEEN } else { &EIGHT };
+        let out: V;
+        // SAFETY: the instruction is one of AVX2, which the function requires, and reads the 32
+        // bytes of the places, whose address it needs to be a multiple of 32.
+        unsafe {
+            core::arch::asm!(
+                "vpshufb {out}, {x}, [{places}]",
+                out = lateout(ymm_reg) out,
+                x = in(ymm_reg) x,
+                places = in(reg) places.0.as_ptr(),
+                options(pure, readonly, nostack, preserves_flags)
+            );
+        }
+        out
+    }
+    /// Rows from columns, in each half.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn across([a, b, c, d]: [V; 4]) -> [V; 4] {
+        let (low, other) = (_mm256_unpacklo_epi32(a, b), _mm256_unpacklo_epi32(c, d));
+        let (high, more) = (_mm256_unpackhi_epi32(a, b), _mm256_unpackhi_epi32(c, d));
+        [
+            _mm256_unpacklo_epi64(low, other),
+            _mm256_unpackhi_epi64(low, other),
+            _mm256_unpacklo_epi64(high, more),
+            _mm256_unpackhi_epi64(high, more),
+        ]
+    }
+    /// Add the sums of both states to the groups, two for each vector of a word.
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    fn give<const L: usize>(state: &[[V; L]; 16], start: &[[V; L]; 16], groups: &mut [[u8; 256]]) {
+        for (i, groups) in groups.chunks_exact_mut(2).enumerate() {
+            let parts = groups.as_flattened_mut().as_chunks_mut::<32>().0;
+            let word = |at: usize| add(state[at][i], start[at][i]);
+            for half in 0..2 {
+                let at = 8 * half;
+                let one = across([word(at), word(at + 1), word(at + 2), word(at + 3)]);
+                let two = across([word(at + 4), word(at + 5), word(at + 6), word(at + 7)]);
+                for block in 0..4 {
+                    // The lower halves are of the first four blocks, and the upper ones of the
+                    // others.
+                    let near = _mm256_permute2x128_si256::<0x20>(one[block], two[block]);
+                    let far = _mm256_permute2x128_si256::<0x31>(one[block], two[block]);
+                    for (at, own) in [(2 * block + half, near), (8 + 2 * block + half, far)] {
+                        let part = &mut parts[at];
+                        // SAFETY: a part has the 32 bytes that are read and written, at any
+                        // address.
+                        unsafe {
+                            let old = _mm256_loadu_si256(part.as_ptr().cast());
+                            _mm256_storeu_si256(part.as_mut_ptr().cast(), xor(old, own));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// When a hash over what is encrypted gets it: from the data as it comes, or from
 /// what goes out.
 #[derive(Clone, Copy, PartialEq)]
@@ -280,6 +452,13 @@ pub fn groups(
         all(target_arch = "x86_64", target_feature = "sse2")
     ))]
     {
+        #[cfg(target_arch = "x86_64")]
+        if crate::newer::is_newer() {
+            // SAFETY: eight::groups is safe code whose one requirement is the features that
+            // is_newer found.
+            unsafe { eight::groups(input, data, order, &mut each) };
+            return true;
+        }
         // SAFETY: own::groups is safe code whose one requirement is a feature that the whole
         // program is compiled for, as the conditions here say.
         unsafe { own::groups(input, data, order, &mut each) };
@@ -292,5 +471,36 @@ pub fn groups(
     {
         let _ = (input, data, order, &mut each);
         false
+    }
+}
+
+/// Both widths add the same, and give the same to the hash in the same order, over every number of
+/// groups and the counter's way round.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn eight_blocks_are_twice_four() {
+    if !crate::newer::is_newer() {
+        return;
+    }
+    for count in 0..7 {
+        for (order, first) in [(Order::Before, 5), (Order::After, u32::MAX - 9)] {
+            let mut input = std::array::from_fn(|i| (i as u32 + 1).wrapping_mul(0x9e37_79b9));
+            input[12] = first;
+            let text: Vec<u8> = (0..256 * count).map(|i| (i * 7 + 1) as u8).collect();
+            let text = text.as_chunks::<256>().0;
+            let [mut one, mut two] = [(); 2].map(|()| (text.to_vec(), Vec::new()));
+            // SAFETY: the processor has the features, by the test above and the target.
+            unsafe {
+                own::groups(&input, &mut one.0, order, &mut |part| {
+                    one.1.extend_from_slice(part)
+                });
+                eight::groups(&input, &mut two.0, order, &mut |part| {
+                    two.1.extend_from_slice(part)
+                });
+            }
+            assert!(one == two, "{count}");
+            let given = if order == Order::Before { text } else { &one.0 };
+            assert!(one.1.as_flattened() == given.as_flattened(), "{count}");
+        }
     }
 }
