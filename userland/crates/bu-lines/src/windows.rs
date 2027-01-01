@@ -62,7 +62,7 @@ impl Editor {
         }
         let from = self.number;
         self.make_window(false, None, b"", out)?;
-        let made = self.window_id;
+        let made = self.split;
         let result = self.open_one(what, force, count, args, out);
         self.settle_window(from, made, result, first, input, out)
     }
@@ -254,7 +254,7 @@ impl Editor {
                 size: None,
             };
             self.window_command(split, out)?;
-            let made = self.window_id;
+            let made = self.split;
             let result = self.go_to_buffer(file, Leaving::default(), out);
             let mut nothing = std::io::empty();
             self.settle_window(from, made, result, None, &mut Input::typed(&mut nothing), out)?;

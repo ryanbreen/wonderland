@@ -322,9 +322,17 @@ impl Visual {
                     // The last word goes up to the end of its line.
                     return Ok((edge, Inclusive));
                 }
-                if self.anchor.is_some() && (k == b'w' || !back && edge == p) {
+                if self.anchor.is_some() && (k == b'w' || !back && edge <= p) {
                     // A selection takes the end of the last line too.
-                    p = Pos::new(edge.row, self.line(edge.row).len());
+                    let length = self.line(edge.row).len();
+                    let end = if self.takes_end() { length } else { edge.col };
+                    let stuck = k != b'w' || p == Pos::new(edge.row, end);
+                    p = Pos::new(edge.row, length);
+                    if stuck {
+                        // Measured: the cursor goes there all the same.
+                        self.pos = p;
+                        return Err("No more words");
+                    }
                     break;
                 }
                 let empty = self.line(1).is_empty() || self.editor.closed_fold(1).is_some();
@@ -652,7 +660,7 @@ impl Visual {
             }
             (0, b'l') => {
                 // An operator, or a selection, can take the last character.
-                let end = if op.is_some() || self.anchor.is_some() || self.goes_past() {
+                let end = if op.is_some() || self.takes_end() || self.goes_past() {
                     line.len()
                 } else {
                     prev(line, line.len())
@@ -691,7 +699,7 @@ impl Visual {
                 for i in 0..n {
                     let line = self.line(p.row);
                     let after = next(line, p.col);
-                    let ends = op.is_some() || self.anchor.is_some();
+                    let ends = op.is_some() || self.takes_end();
                     if after < line.len() || ends && p.col < line.len() {
                         p.col = after;
                     } else if p.row < self.end() {
@@ -928,10 +936,16 @@ impl Visual {
         let (_, end, _) = self
             .match_in(&re, start.row, start.col, true)?
             .ok_or("Pattern not found")?;
-        if operating {
+        if operating || !back && self.anchor.is_none() {
             self.pos = start;
+        }
+        if operating {
         } else if self.anchor.is_none() {
-            self.anchor = Some((if back { end } else { start }, Inclusive));
+            let mut anchor = if back { end } else { start };
+            if back && self.leaves_end() {
+                anchor.col = next(self.line(anchor.row), anchor.col);
+            }
+            self.anchor = Some((anchor, Inclusive));
         }
         Ok((if back && !operating { start } else { end }, Inclusive))
     }

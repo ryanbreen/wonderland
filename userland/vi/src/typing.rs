@@ -16,11 +16,14 @@ impl Visual {
     pub fn key(&mut self, key: Key, out: &mut dyn io::Write) {
         if self.expansion == 0 {
             self.editor.aborted = false;
+        }
+        if self.expansion == self.typed_at {
             if let Some((_, keys)) = &mut self.recording {
                 encode(&key, keys);
             }
         }
         if self.expansion > 0 {
+            self.show_next_menu();
             self.feed(key, out);
             self.fire_mode(out);
             self.watch_key(out);
@@ -161,10 +164,14 @@ impl Visual {
         if !always && (self.literal || self.expansion > 0 && !self.editor.flag("remap")) {
             return None;
         }
-        let asks = self.editor.question().is_some() || self.editor.picks();
+        let asks =
+            self.editor.question().is_some() || self.editor.picks() || self.editor.pulled.is_some();
         let filtered = self.editor.has_filters() == Some(false);
-        if asks || filtered || self.is_taking_a_character() {
+        if asks || filtered {
             return None;
+        }
+        if self.is_taking_a_character() {
+            return (self.takes_text() && self.speaks()).then_some(b'l');
         }
         Some(match () {
             () if self.inserting && self.editor.flag("paste") => return None,
@@ -178,7 +185,61 @@ impl Visual {
         })
     }
 
+    /// Whether the next key is the character for f, F, t, T, r, or gr. Vim's reference manual,
+    /// language-mapping: that is text.
+    fn takes_text(&self) -> bool {
+        let takes = self.prefix.is_some_and(|prefix| TEXTS.contains(&prefix));
+        takes && self.awaited.is_none() && self.partial.is_empty() && !self.prompt.quoting()
+    }
+    /// Whether the mappings of a language are for the next key. Measured: only for what the user
+    /// types, or feedkeys() with t.
+    fn speaks(&self) -> bool {
+        if self.expansion != self.typed_at || self.literal {
+            return false;
+        }
+        match self.asking {
+            Some(b'/' | b'?') => self.editor.types_language(true),
+            Some(_) => self.prompt.language,
+            None if self.inserting && self.editor.flag("paste") => false,
+            None => (self.inserting || self.takes_text()) && self.editor.types_language(false),
+        }
+    }
+    /// Whether langmap is for the next key: a command, or the name of a register or a mark.
+    fn is_spelled(&self) -> bool {
+        if !self.editor.has_letters(self.expansion != self.typed_at) {
+            return false;
+        }
+        let asks = self.editor.question().is_some() || self.editor.picks();
+        if asks || self.asking.is_some() || self.commanding.is_some() || self.has_program() {
+            return false;
+        }
+        match self.inserting {
+            true => self.insertion.names_register(),
+            false => self.awaited.is_none() && !self.takes_text(),
+        }
+    }
+
     pub(crate) fn feed(&mut self, key: Key, out: &mut dyn io::Write) {
+        if self.asking.is_none() {
+            self.prompt.language = false;
+        }
+        let Key::Byte(b) = key else {
+            return self.feed_key(key, out);
+        };
+        if self.spelled.is_empty() && !self.is_spelled() {
+            return self.feed_key(key, out);
+        }
+        self.spelled.push(b);
+        if self.spelled.len() < crate::edit::length(self.spelled[0]) {
+            return;
+        }
+        let spelled = std::mem::take(&mut self.spelled);
+        let keys = self.editor.letter(&spelled).map(<[u8]>::to_vec);
+        for b in keys.unwrap_or(spelled) {
+            self.feed_key(Key::Byte(b), out);
+        }
+    }
+    fn feed_key(&mut self, key: Key, out: &mut dyn io::Write) {
         self.editor.buffer.work_near(self.pos.row, self.pos.col);
         let mut bytes = Vec::new();
         encode(&key, &mut bytes);
@@ -302,7 +363,7 @@ impl Visual {
         // mapped.
         let own = self.inserting && self.is_for_completion(&self.waiting[0]);
         let (longer, found) = match self.map_mode().filter(|_| !own) {
-            Some(mode) => self.editor.mapping(mode, &bytes),
+            Some(mode) => self.editor.mapping(mode, self.speaks(), &bytes),
             None => (false, None),
         };
         if longer && !now {
@@ -391,6 +452,29 @@ impl Visual {
         self.failed = false;
     }
 
+    /// The keys that come next count as typed by the user, or not. Returns what was so.
+    fn type_as_typed(&mut self, typed: bool) -> usize {
+        let at = if typed {
+            self.expansion + 1
+        } else {
+            usize::MAX
+        };
+        std::mem::replace(&mut self.typed_at, at)
+    }
+    /// Type the keys of feedkeys() or of a menu.
+    pub(crate) fn type_fed(&mut self, feed: bu_lines::Feed, out: &mut dyn io::Write) {
+        if !feed.before.is_empty() {
+            self.expand(&feed.before, 1, false, false, out);
+        }
+        let silent = self.silent;
+        self.silent |= feed.silent;
+        self.local = feed.local;
+        let typed_at = self.type_as_typed(feed.typed);
+        self.expand(&feed.keys, 1, feed.mapped, false, out);
+        self.typed_at = typed_at;
+        self.silent = silent;
+    }
+
     /// Type the keys of a mapping or a register, until one of them fails. The first is
     /// itself with `skip`.
     pub(crate) fn expand(
@@ -431,10 +515,20 @@ impl Visual {
                 let other = local && self.waiting.is_empty() && key != SCRIPT;
                 self.literal = !mapped || std::mem::take(&mut first) && skip || other;
                 self.key(key, out);
-                while self.editor.keys_to_type.first().is_some_and(|keys| keys.2) && !self.failed {
+                while self
+                    .editor
+                    .keys_to_type
+                    .first()
+                    .is_some_and(|keys| keys.first)
+                    && !self.failed
+                {
                     // Vim's reference manual, feedkeys(): these come before the rest.
-                    let (keys, mapped, _) = self.editor.keys_to_type.remove(0);
-                    self.expand(&keys, 1, mapped, false, out);
+                    let feed = self.editor.keys_to_type.remove(0);
+                    self.type_fed(feed, out);
+                }
+                if self.failed && self.expansion == self.typed_at && self.editor.asked == asked {
+                    // Measured: what the user typed goes on after a command that fails.
+                    self.failed = false;
                 }
                 // Measured: here a selection takes closed folds at each key, not under :normal.
                 if !self.normal {
@@ -459,6 +553,14 @@ impl Visual {
     }
 }
 
+/// Whether a mode is the one of commands, with a selection or without.
+fn rests(mode: &str) -> bool {
+    mode == "n" || matches!(mode.as_bytes(), [b'v' | b'V' | 22 | b's' | b'S' | 19])
+}
+
+/// The commands that take a character of the text: f, F, t, T, r, and gr.
+const TEXTS: &[u8] = b"rfFtT\xf2";
+
 impl Typist for Visual {
     fn type_keys(
         &mut self,
@@ -469,6 +571,8 @@ impl Typist for Visual {
         out: &mut dyn io::Write,
     ) {
         self.editor.swap(editor);
+        // A menu that is open has no use for these keys.
+        let menu = self.editor.hold_menu();
         let row = self.editor.buffer.current().max(1);
         let col = if start { 0 } else { self.editor.cursor };
         if (row, col) != (self.pos.row, self.pos.col) {
@@ -477,7 +581,10 @@ impl Typist for Visual {
         // A command since the last keys can have left a shorter line.
         let kept = self.keep_places();
         self.find_places(&kept);
-        self.pos = self.clamp(Pos::new(row, col), false);
+        if std::mem::take(&mut self.editor.unselected) {
+            self.unselect();
+        }
+        self.pos = self.clamp(Pos::new(row, col), self.anchor.is_some());
         // Measured: a timer or a mapping with <Cmd> types these for a command of their own, and what
         // the user was typing goes on after them.
         let held = self.is_within().then(|| self.hold_mode(false));
@@ -489,13 +596,18 @@ impl Typist for Visual {
         let again = std::mem::take(&mut self.repeating);
         let said = std::mem::take(&mut self.said);
         self.failed = false;
+        self.local = std::mem::take(&mut self.editor.own_keys);
         let end = self.coming.open(Vec::new(), End::Escape);
+        let as_typed = std::mem::take(&mut self.editor.fed_as_typed);
+        let typed_at = self.type_as_typed(as_typed);
         self.expand(keys, 1, mapped, false, out);
         self.coming.close(end);
         let silent = !self.said || self.failed;
         self.end_keys(out);
+        self.typed_at = typed_at;
         self.fire_mode(out);
-        if !silent && !matches!(self.message.first(), None | Some(b'/' | b'?' | b':' | b'"')) {
+        let echoed = matches!(self.message.first(), None | Some(b'/' | b'?' | b':' | b'"'));
+        if !silent && (!echoed || self.found) {
             let note = String::from_utf8_lossy(&self.message).into_owned();
             self.editor.note_keys(note);
         }
@@ -510,11 +622,15 @@ impl Typist for Visual {
         }
         self.keys = typed;
         self.waiting = waiting;
-        self.editor.buffer.focus(self.pos.row);
-        self.editor.cursor = self.pos.col;
+        self.locate();
         let mode = self.editor.mode;
         self.inform();
-        self.editor.mode = mode;
+        if !(rests(mode) && rests(self.editor.mode)) {
+            self.editor.mode = mode;
+        }
+        if let Some(menu) = menu {
+            self.editor.return_menu(menu);
+        }
         self.editor.swap(editor);
     }
 
@@ -551,6 +667,8 @@ impl Visual {
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         stay(&mut editor);
+        // Only the line that opened a menu waits for it.
+        editor.popping = false;
         editor.coming = Some(own.coming.clone());
         editor.typist = Some(Box::new(own));
         let result = run(&mut editor);
@@ -559,6 +677,9 @@ impl Visual {
             *self = *own;
         }
         self.editor = editor;
+        if std::mem::take(&mut self.editor.unselected) {
+            self.unselect();
+        }
         // The commands of an event are no command line, which would do this itself.
         self.editor.settle_text();
         let answers = std::mem::take(&mut self.editor.answers);
@@ -732,6 +853,10 @@ pub(crate) fn encode(key: &Key, bytes: &mut Vec<u8>) {
 pub(crate) fn decode_all(mut bytes: &[u8]) -> Vec<Key> {
     let mut keys = Vec::new();
     while let Some(unit) = bytes.units().next() {
+        if let Some(rest) = bytes.strip_prefix(bu_lines::IGNORED_KEY) {
+            bytes = rest;
+            continue;
+        }
         // The bytes of a character are its own, also where they look like a key.
         match unit.width() {
             1 => keys.extend(decode(&mut bytes)),

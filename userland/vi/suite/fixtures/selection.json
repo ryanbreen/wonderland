@@ -1,0 +1,54 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "ends"
+    },
+    {
+      "kind": "file",
+      "path": "ends/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nfunc! N()\n  sil! %d _\n  call setline(1, ['one two', 'three', 'four', 'five', 'six six'])\nendfunc\nfor s in ['old', 'inclusive', 'exclusive']\nlet &sel = s\nfor k in ['v$d', 'v$y', 'v$x', 'vj$d', 'V$d', 'v$hd', 'v$ohd', \"v$\\<Esc>x\", 'v$rx', 'v$~', 'v$cX', 'v$ly', \"\\<C-v>j$d\", \"\\<C-v>j$Ax\", 'vlllllllly', \"v$\\<Left>y\", 'v$ooy', 'vEEEy', 'v2$y', 'viwy','v$jy', \"v\\<End>y\", 'vg_y', 'vGy']\ncall N()\nlet @\" = ''\nexe 'norm! 2G' . k\ncall Note(s, k, getpos('.')[1:2], getline(1, '$'), @\")\nendfor\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "area"
+    },
+    {
+      "kind": "file",
+      "path": "area/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall setline(1, ['one (two) three', 'four five six', 'seven'])\nexe \"norm! 1G3|vjll\\<Esc>\"\ns/\\%V./X/g\ncall Note(getline(1, '$'))\n'<,'>s/\\%V[a-z]/Y/g\ncall Note(getline(1, '$'))\ncall Note(search('\\%Vo', 'nw'), searchcount(#{pattern: '\\%V.', recompute: 1}))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "words"
+    },
+    {
+      "kind": "file",
+      "path": "words/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall setline(1, ['one two', 'eight nine'])\nfor s in ['inclusive', 'exclusive', 'old']\nlet &sel = s\nfor k in ['vww', 'vwwww', 'vwwwwy', 'vwwwwwy', 'vEEEEEy', 'vEEEEy', 'v$wwwy', \"v$\\<Space>\\<Space>y\", 'v$ly', 'v9w', 'vWWWWW', 'vEEEEEE', 'vbb', 'ww', 'wwwwww', '9w', 'd9w']\nlet @\" = ''\nsil! %d _\ncall setline(1, ['one two', 'eight nine'])\ncall cursor(1, 1)\nexe 'norm! ' . k\ncall Note(s, k, mode(), getpos('.')[1:2], @\")\nexe \"norm! \\<Esc>\"\nendfor\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "blocks"
+    },
+    {
+      "kind": "file",
+      "path": "blocks/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nset sel=exclusive\ncall setline(1, ['one two three four', 'five six seven', \"a\\tb\\tc\", 'x'])\nfor [a, k] in [['1G5|', 'jO'], ['1G5|', 'jllO'], ['1G5|', 'jllOO'], ['1G5|', 'jlloO'], ['1G5|', 'hhO'], ['1G5|', 'jhhO'], ['1G5|', 'jhh'], ['1G5|', 'jh'], ['1G5|', 'khh'], ['2G5|', 'khh'], ['2G5|', 'kll'], ['2G5|', 'kllO'], ['3G1|', 'll'], ['3G1|', 'l'], ['3G2|', ''], ['3G2|', 'h'], ['3G3|', 'h'], ['1G5|', 'jj'], ['1G5|', 'jjh'], ['1G5|', 'jjj'], ['1G5|', 'llo'], ['1G5|', 'llojj']]\nexe 'norm! ' . a . \"\\<C-v>\" . k . \"\\<Esc>\"\nlet p = getpos(\"'<\")[1:2] + getpos(\"'>\")[1:2]\nnorm! gvy\ncall Note(a, k, p, @\", getregtype('\"'))\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "behave"
+    },
+    {
+      "kind": "file",
+      "path": "behave/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nfor c in ['behave mswin', 'behave xterm', 'behave', 'behave foo', 'behave msw', 'beh xterm', 'be mswin', 'behave mswin x', 'behave! mswin', 'behave mswin | call Note(\"b\")']\ncall R(c)\ncall Note([&selectmode, &mousemodel, &keymodel, &selection])\nendfor\ncall Note(getcompletion('behave ', 'cmdline'), getcompletion('', 'behave'), getcompletion('behave m', 'cmdline'))\n\ncall Done()\n"
+    }
+  ]
+}

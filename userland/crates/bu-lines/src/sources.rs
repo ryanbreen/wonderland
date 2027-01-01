@@ -1,13 +1,9 @@
 //! Where completion looks: the open files that the option complete names, and folders.
 use super::{buffers::Other, files::expanded, names, Buffer, Editor};
 use std::{
-    collections::HashSet,
     ffi::OsStr,
     fs,
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::MetadataExt,
-    },
+    os::unix::ffi::{OsStrExt, OsStringExt},
 };
 
 /// The text of an open file.
@@ -29,28 +25,35 @@ impl Reader<'_> {
     }
 }
 
+/// The parts of a value of complete. A comma or a blank ends one, unless a backslash is before
+/// it, which stays there.
+pub fn parts(value: &[u8]) -> Vec<Vec<u8>> {
+    let mut all = vec![Vec::new()];
+    let mut escaped = false;
+    for &b in value {
+        match all.last_mut() {
+            _ if matches!(b, b',' | b' ') && !escaped => all.push(Vec::new()),
+            Some(part) => part.push(b),
+            None => {}
+        }
+        escaped = b == b'\\' && !escaped;
+    }
+    all
+}
+
 impl Editor {
-    /// The names and texts of the other files that the option complete names, in that order.
-    /// Some of them are in other windows. The last part says whether a text belongs with the
-    /// one before it. Files that the text includes count if wanted.
-    pub fn readers(&self, shown: &[usize], included: bool) -> Vec<(Vec<u8>, Reader<'_>, bool)> {
+    /// The names and texts of the open files that the option complete names, each with the
+    /// number of the part that names it. Some of them are in other windows.
+    pub fn readers(&self, shown: &[usize]) -> Vec<(usize, Vec<u8>, Reader<'_>)> {
         // The files after this one come first.
         let mut files: Vec<&Other> = self.others.iter().collect();
         files.sort_by_key(|other| (other.number < self.number, other.number));
         let mut found = Vec::new();
-        for part in self.value("complete").split(|&b| b == b',') {
-            if part == b"i" && included {
-                let mut files = Included::default();
-                let lines = (1..=self.buffer.len()).filter_map(|row| self.buffer.line(row));
-                lines.for_each(|line| files.follow(self, &self.name, line));
-                let texts = files.texts.into_iter().enumerate();
-                found.extend(texts.map(|(at, (name, text))| (name, Reader::Stored(text), at > 0)));
-                continue;
-            }
+        for (at, part) in parts(self.value("complete")).iter().enumerate() {
             let mut kept = Vec::new();
             for other in files {
                 let loaded = other.text.as_ref();
-                let wanted = match part {
+                let wanted = match &part[..] {
                     b"w" => shown.contains(&other.number),
                     b"b" => other.listed && loaded.is_some(),
                     b"u" => other.listed && loaded.is_none(),
@@ -65,9 +68,30 @@ impl Editor {
                     Some(text) => Some(Reader::Loaded(text)),
                     None => stored(&other.name).map(Reader::Stored),
                 };
-                found.extend(reader.map(|reader| (other.name.clone(), reader, false)));
+                found.extend(reader.map(|reader| (at, other.name.clone(), reader)));
             }
             files = kept;
+        }
+        found
+    }
+    /// The names and texts of the files of dictionary or thesaurus, or of those that a part of
+    /// complete names. That can have signs for many.
+    pub fn word_files(&self, option: &str, part: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let names = match part {
+            b"" => crate::recovery::folders(self.value(option)),
+            _ => crate::recovery::folders(part),
+        };
+        let mut found = Vec::new();
+        for name in names {
+            let wild = !part.is_empty();
+            let files = match self.pattern_of(&name) {
+                Ok(pattern) if wild => pattern.files(&self.file_rules()),
+                _ => vec![expanded(&name)],
+            };
+            found.extend(files.into_iter().filter_map(|name| {
+                let text = stored(&name)?;
+                Some((name, text))
+            }));
         }
         found
     }
@@ -78,63 +102,6 @@ fn stored(name: &[u8]) -> Option<Vec<u8>> {
     let path = OsStr::from_bytes(name);
     fs::metadata(path).ok().filter(fs::Metadata::is_file)?;
     fs::read(path).ok()
-}
-
-/// The files that lines such as #include "stdio.h" name, and those that they include. Each
-/// is read once, and where it includes another, the text of that comes in the line's place.
-#[derive(Default)]
-struct Included {
-    seen: HashSet<(u64, u64)>,
-    texts: Vec<(Vec<u8>, Vec<u8>)>,
-}
-
-impl Included {
-    /// Read the file that a line of a file includes, if it does.
-    fn follow(&mut self, editor: &Editor, file: &[u8], line: &[u8]) {
-        let Some(name) = included(line) else {
-            return;
-        };
-        for folder in editor.path_folders(file) {
-            let path = match name[0] {
-                b'/' => name.to_vec(),
-                _ => [&folder[..], name].concat(),
-            };
-            let Ok(about) = fs::metadata(OsStr::from_bytes(&path)) else {
-                continue;
-            };
-            if about.is_file() {
-                if self.seen.insert((about.dev(), about.ino())) {
-                    self.read(editor, &path);
-                }
-                return;
-            }
-        }
-    }
-
-    fn read(&mut self, editor: &Editor, path: &[u8]) {
-        let Some(text) = stored(path) else {
-            return;
-        };
-        let (mut start, mut at) = (0, 0);
-        for line in text.split_inclusive(|&b| b == b'\n') {
-            if included(line).is_some() {
-                self.texts.push((path.to_vec(), text[start..at].to_vec()));
-                self.follow(editor, path, line);
-                start = at + line.len();
-            }
-            at += line.len();
-        }
-        self.texts.push((path.to_vec(), text[start..].to_vec()));
-    }
-}
-
-/// The name in a line that includes a file.
-fn included(line: &[u8]) -> Option<&[u8]> {
-    let rest = line.trim_ascii_start().strip_prefix(b"#")?;
-    let rest = rest.trim_ascii_start().strip_prefix(b"include")?;
-    let start = rest.iter().position(in_name)?;
-    let rest = &rest[start..];
-    Some(&rest[..rest.iter().take_while(|b| in_name(b)).count()])
 }
 
 /// Whether a character can be in the name of a file in a text: Vim's reference manual,

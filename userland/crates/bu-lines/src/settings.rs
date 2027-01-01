@@ -74,7 +74,7 @@ const OPTIONS: &[Entry] = &[
         Text(b"s1:/*,mb:*,ex:*/,://,b:#,:%,:XCOMM,n:>,fb:-"),
     ),
     ("commentstring", "cms", Text(b"/* %s */")),
-    ("complete", "cpt", Text(b".,w,b,u,i")),
+    ("complete", "cpt", Text(b".,w,b,u,t,i")),
     ("completefunc", "cfu", Text(b"")),
     ("completefuzzycollect", "cfc", Text(b"")),
     ("completeitemalign", "cia", Text(b"abbr,kind,menu")),
@@ -197,7 +197,7 @@ const OPTIONS: &[Entry] = &[
     ("linebreak", "lbr", Flag(false)),
     ("lisp", "", Flag(false)),
     ("lispoptions", "lop", Text(b"")),
-    ("lispwords", "lw", Text(b"")),
+    ("lispwords", "lw", Text(super::lisp::WORDS)),
     ("list", "", Flag(false)),
     ("listchars", "lcs", Text(b"eol:$")),
     ("loadplugins", "lpl", Flag(true)),
@@ -272,6 +272,7 @@ const OPTIONS: &[Entry] = &[
     ("scrollopt", "sbo", Text(b"ver,jump")),
     ("sections", "sect", Text(b"SHNHH HUnhsh")),
     ("secure", "", Flag(false)),
+    ("selection", "sel", Text(b"inclusive")),
     ("selectmode", "slm", Text(b"")),
     (
         "sessionoptions",
@@ -335,6 +336,8 @@ const OPTIONS: &[Entry] = &[
     ("t_EI", "", Text(b"")),
     ("t_SI", "", Text(b"")),
     ("t_SR", "", Text(b"")),
+    ("t_kD", "", Text(b"\x1b[3~")),
+    ("t_kb", "", Text(b"\x7f")),
     ("t_ut", "", Text(b"y")),
     ("t_vb", "", Text(b"\x1b[?5h\x1b[?5l")),
     ("tabclose", "tcl", Text(b"")),
@@ -419,7 +422,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("esckeys", "ek", &[""]),
     ("fileignorecase", "fic", &["no"]),
     ("regexpengine", "re", &["=0", "=1", "=2"]),
-    ("selection", "sel", &["=inclusive"]),
     ("splitkeep", "spk", &["=cursor"]),
     ("tagbsearch", "tbs", &[""]),
     ("tagrelative", "tr", &[""]),
@@ -480,12 +482,9 @@ const KEPT: &[&str] = &[
     "completefunc",
     "completefuzzycollect",
     "completeitemalign",
-    "completepopup",
     "cryptmethod",
     "debug",
-    "define",
     "delcombine",
-    "dictionary",
     "eadirection",
     "endoffile",
     "errorfile",
@@ -507,26 +506,14 @@ const KEPT: &[&str] = &[
     "iconstring",
     "imcmdline",
     "imdisable",
-    "iminsert",
-    "imsearch",
-    "include",
-    "includeexpr",
     "indentkeys",
-    "infercase",
     "insertmode",
     "isfname",
     "isident",
     "isprint",
     "jumpoptions",
-    "keymap",
     "keymodel",
-    "langmap",
     "langmenu",
-    "langnoremap",
-    "langremap",
-    "lisp",
-    "lispoptions",
-    "lispwords",
     "makeef",
     "makeencoding",
     "makeprg",
@@ -539,9 +526,6 @@ const KEPT: &[&str] = &[
     "operatorfunc",
     "patchexpr",
     "patchmode",
-    "previewheight",
-    "previewpopup",
-    "previewwindow",
     "printdevice",
     "printencoding",
     "printfont",
@@ -563,7 +547,6 @@ const KEPT: &[&str] = &[
     "shellxquote",
     "shortname",
     "showcmdloc",
-    "showfulltag",
     "smoothscroll",
     "tabclose",
     "tagfunc",
@@ -571,8 +554,6 @@ const KEPT: &[&str] = &[
     "termwinkey",
     "termwinscroll",
     "termwinsize",
-    "thesaurus",
-    "thesaurusfunc",
     "titlelen",
     "titleold",
     "varsofttabstop",
@@ -759,6 +740,11 @@ pub(crate) fn is_flag(name: &str) -> bool {
 /// The whole name of an option.
 pub(crate) fn full_name_of(key: &[u8]) -> Option<&'static str> {
     lookup(key).map(|(name, ..)| name)
+}
+/// Its short name, if it has one.
+pub(crate) fn short_name_of(key: &str) -> Option<&'static str> {
+    let (_, short, _) = lookup(key.as_bytes())?;
+    (!short.is_empty()).then_some(short)
 }
 fn lookup(key: &[u8]) -> Option<Entry> {
     let slots = SLOTS[slot(key)..].iter().chain(&SLOTS);
@@ -996,6 +982,8 @@ pub(crate) fn passes_by(setting: &[u8]) -> bool {
 /// Options that have names of files. Here ~ stays in them until they are used, where Vim takes
 /// it for the home folder when they are set, so that a script gets the whole names of both.
 const OF_FILES: &[&str] = &[
+    "dictionary",
+    "thesaurus",
     "backupdir",
     "directory",
     "equalprg",
@@ -1452,6 +1440,7 @@ impl Editor {
         }
         let kind = std::mem::take(&mut self.kind_set);
         let syntax = std::mem::take(&mut self.syntax_set);
+        let keymap = std::mem::take(&mut self.keymap_set);
         if scope == Scope::Global {
             self.set_local(before.0);
             self.buffer.form = before.1;
@@ -1464,6 +1453,9 @@ impl Editor {
         }
         if syntax {
             self.load_syntax(out)?;
+        }
+        if keymap {
+            return result.and(self.load_keymap(out));
         }
         if kind {
             return result.and(self.type_changed(out));
@@ -1586,6 +1578,22 @@ impl Editor {
         }
         self.put_number(key, n);
     }
+    /// The same, and files that are new have it too.
+    pub(crate) fn set_for_new(&mut self, key: &'static str, n: usize) {
+        self.store_number(key, n);
+        self.settings.fresh.numbers.insert(key, n);
+    }
+    /// The option keymap has a new value: whether its mappings are used.
+    fn follow_keymap(&mut self) {
+        let on = !self.value("keymap").is_empty();
+        self.store_number("iminsert", usize::from(on));
+        if !on {
+            self.store_number("imsearch", usize::MAX);
+        } else if self.stored_number("imsearch") != usize::MAX {
+            self.store_number("imsearch", 1);
+        }
+        self.settings.touched.extend(["iminsert", "imsearch"]);
+    }
     fn put_number(&mut self, key: &'static str, n: usize) {
         let all = self.is_for_all(key);
         let own = &mut self.settings.own.numbers;
@@ -1662,6 +1670,10 @@ impl Editor {
                 self.buffer.passing = super::buffers::is_passing(&held.text);
                 self.settings.strings_mut().insert(key, held);
             }
+            "langmap" => {
+                self.letters = super::keymap::letters(&held.text).unwrap_or_default();
+                self.settings.strings_mut().insert(key, held);
+            }
             "background" => {
                 self.settings.strings_mut().insert(key, held);
                 self.background_changed();
@@ -1713,6 +1725,7 @@ impl Editor {
         match lookup(name) {
             Some(("fileformat", ..)) => vec![b"unix".to_vec(), b"dos".to_vec()],
             Some((name, _, Number(_))) => vec![self.num(name).to_string().into_bytes()],
+            Some(("keymap", ..)) => self.names_of_kind(b"keymap", b"").unwrap_or_default(),
             Some((name, _, Text(_))) => vec![self.value(name).to_vec()],
             _ => Vec::new(),
         }
@@ -1790,6 +1803,7 @@ impl Editor {
         match key {
             "number" => self.numbered = on,
             "ignorecase" => self.ignore_case = on,
+            "lisp" => super::classes::set_dash(on),
             "readonly" => self.options.readonly = on,
             "endofline" => return self.buffer.form.open = !on,
             "bomb" => return self.buffer.form.mark = on,
@@ -2017,6 +2031,10 @@ impl Editor {
             self.tell_option(key, self.settings.scope, before);
         }
         self.kind_set |= key == "filetype";
+        if key == "keymap" {
+            self.keymap_set = true;
+            self.follow_keymap();
+        }
         self.settings.touched.push(key);
         let origin = match self.sources.last() {
             Some(source) if matches!(&source.name[..], b"VIMINIT" | b"EXINIT") => {
@@ -2065,6 +2083,12 @@ impl Editor {
             if s.first().is_some_and(|b| !blank(b)) {
                 return Err(INVALID);
             }
+            if key == "previewwindow" && on {
+                let window = self.preview_window(&mut std::io::sink())?;
+                if window.is_some_and(|shape| shape.id != self.window_id) {
+                    return Err(super::preview::TWICE);
+                }
+            }
             match key {
                 "binary" => self.set_binary(on),
                 "modifiable" if on && self.runs_in(self.number) => {
@@ -2095,6 +2119,10 @@ impl Editor {
             if below {
                 *s = &s[1..];
             }
+            if key == "iminsert" && s.starts_with(b"-") {
+                self.set_for_new(key, 0);
+                return Err(INVALID);
+            }
             if !below && matches!(**s, [b'-', b'0'..=b'9', ..]) {
                 return Err("Expected positive number");
             }
@@ -2121,6 +2149,10 @@ impl Editor {
                 }
                 if key == "softtabstop" && n > u16::MAX as isize {
                     return Err("Column size too large");
+                }
+                if key == "imsearch" && !(-1..=2).contains(&n) {
+                    self.set_for_new(key, 0);
+                    return Err(INVALID);
                 }
                 if key == "scrolljump" && n < -100 {
                     return Err("E49: Invalid scroll size");
@@ -2189,6 +2221,33 @@ impl Editor {
         if let Some(name) = missing {
             return Err(self.blame(name, NO_ENCODING));
         }
+        if key == "complete" {
+            for part in super::sources::parts(&value) {
+                let illegal = match &part[..] {
+                    [b'k' | b's', ..] => None,
+                    [b'.' | b'w' | b'b' | b'u' | b'U' | b'i' | b'd' | b']' | b't'] | [] => None,
+                    [known, _, ..] if b".wbuUid]t".contains(known) => {
+                        let known = char::from(*known);
+                        Some(format!("E535: Illegal character after <{known}>"))
+                    }
+                    _ => {
+                        let first = String::from_utf8_lossy(&part).chars().next();
+                        let first = first.unwrap_or_default();
+                        Some(format!("E539: Illegal character <{first}>"))
+                    }
+                };
+                if let Some(what) = illegal {
+                    self.detail = [what.as_bytes(), b": cpt=", &value].concat();
+                    return Err(crate::functions::WHOLE);
+                }
+            }
+        }
+        if key == "langmap" {
+            if let Err(what) = super::keymap::letters(&value) {
+                self.detail = [&what[..], b": langmap=", &value].concat();
+                return Err(crate::functions::WHOLE);
+            }
+        }
         if matches!(key, "statusline" | "rulerformat" | "tabline") {
             Self::check_format(&value)?;
         }
@@ -2253,6 +2312,9 @@ impl Editor {
         if matches!(key, "paragraphs" | "sections") && !value.units().count().is_multiple_of(2) {
             return Err("Expected character pairs");
         }
+        if key == "keymap" && !value.is_empty() && self.settings.scope != Scope::Global {
+            self.keymap_file(&value)?;
+        }
         let boxed = self.boxes(key, &value, had)?;
         self.set_held(key, Held { text: value, boxed });
         Ok(())
@@ -2283,6 +2345,28 @@ impl Editor {
 
     /// The value of an option in a script, with the letter of a scope before its name: for
     /// `g:` that of all windows and of files that are new.
+    /// An option as :set takes it, such as `tabstop=8` and `nonumber`.
+    pub(crate) fn shown_setting(&self, name: &str) -> Option<Vec<u8>> {
+        let (key, _, kind) = lookup(name.as_bytes())?;
+        Some(match kind {
+            Flag(_) if self.flag(key) => key.into(),
+            Flag(_) => [b"no", key.as_bytes()].concat(),
+            Number(_) => match self.option_for(key.as_bytes())? {
+                Value::Number(n) => format!("{key}={n}").into(),
+                _ => return None,
+            },
+            Text(_) => {
+                let mut line = [key.as_bytes(), b"="].concat();
+                for b in self.value(key) {
+                    if b" \t\\|\"\n".contains(b) {
+                        line.push(b'\\');
+                    }
+                    line.push(*b);
+                }
+                line
+            }
+        })
+    }
     /// The options whose value for all is not the one from the start. Vim's reference manual,
     /// save-settings: some belong to the terminal or to a file.
     pub(crate) fn changed_options(&self) -> Vec<(&'static str, Value)> {
@@ -2503,6 +2587,11 @@ impl Editor {
             || key == "numberwidth" && n > 20
             || key == "history" && n > 10_000
         {
+            return Err(INVALID);
+        }
+        if matches!(key, "iminsert" | "imsearch") && n > 2 {
+            // Measured: it is 0 then.
+            self.set_for_new(key, 0);
             return Err(INVALID);
         }
         if key == "window" {
@@ -2728,11 +2817,7 @@ fn without_lacking(key: &str, value: &[u8]) -> Option<Vec<u8>> {
     let lacking = |part: &[u8]| match key {
         // Columns without text.
         "virtualedit" => among(part, &["block", "insert", "all"]),
-        // Tags, spelling, dictionaries, and definitions.
-        "complete" => starts(part, &["k", "s"]) || among(part, &["d", "]", "t"]),
-        "completeopt" => {
-            among(part, &["fuzzy", "nosort", "popup", "popuphidden", "preinsert"])
-        }
+        "completeopt" => among(part, &["fuzzy", "nosort", "preinsert"]),
         "display" => part == b"uhex",
         "breakindentopt" => part.starts_with(b"list:"),
         // One row of a line that has many.
@@ -2784,6 +2869,8 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
         "termwinsize" => is_size(value),
+        "lispoptions" => [&b""[..], b"expr:0", b"expr:1"].contains(&value),
+        "keymap" => super::keymap::is_name(value),
         "wincolor" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(b)),
@@ -2795,6 +2882,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "spelloptions" => matches!(value, b"" | b"camel"),
         "spellcapcheck" => value.is_empty() || super::spell::is_end(value),
         "spellsuggest" => super::spell::is_method(value),
+        "selection" => [&b"inclusive"[..], b"exclusive", b"old"].contains(&value),
         "mousemodel" => [&b"extend"[..], b"popup", b"popup_setpos"].contains(&value),
         // The others are of terminals that are long gone.
         "ttymouse" => [&b""[..], b"xterm", b"xterm2", b"sgr", b"urxvt"].contains(&value),
@@ -2888,18 +2976,18 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
         "backupext" => !value.is_empty() && !value.contains(&b'/'),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
-        "complete" => value
-            .split(|&b| b == b',')
-            .all(|part| [&b"."[..], b"w", b"b", b"u", b"U", b"i"].contains(&part)),
-        // No match has more to show than its text, which is what preview is for.
+        "dictionary" | "thesaurus" => !value.iter().any(|b| b"*?[|;&<>\r\n".contains(b)),
+        "completepopup" | "previewpopup" => super::infos::Frame::parse(value).is_some(),
         "completeopt" => value.split(|&b| b == b',').all(|part| {
-            let known: [&[u8]; 7] = [
+            let known: [&[u8]; 9] = [
                 b"",
                 b"menu",
                 b"menuone",
                 b"longest",
                 b"noinsert",
                 b"noselect",
+                b"popup",
+                b"popuphidden",
                 b"preview",
             ];
             known.contains(&part)

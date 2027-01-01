@@ -436,7 +436,7 @@ impl Editor {
             b"localtime" => number(super::buffer::history::now() as usize),
             b"strftime" => {
                 let time = given.get(1).map(Value::number).transpose()?;
-                Text(super::messages::clock(&first, time))
+                Text(super::messages::clock(&first, time, &self.times()))
             }
             b"reltime" => {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);

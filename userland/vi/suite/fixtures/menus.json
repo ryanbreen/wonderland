@@ -1,0 +1,172 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "def"
+    },
+    {
+      "kind": "file",
+      "path": "def/after.vim",
+      "text": "set nomore\nfunc! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', s) | endif\nendfunc\nset nomore\ncall R('menu')\nmenu File.Save :w<CR>\ncall R('menu')\ncall R('menu File')\ncall R('menu File.Save')\ninoremenu File.Save <C-O>:w<CR>\ncall R('imenu')\ncall R('menu')\ncall R('nmenu')\nmenu Edit.Big\\ Changes.Delete\\ All\\ Spaces  :%s/[ ^I]//g<CR>\ncall R('menu')\ncall R('menu Edit')\ncall R('amenu')\namenu &File.&Open<Tab>:e  :browse e<CR>\ncall R('amenu')\ncall R('nmenu')\ncall R('vmenu')\ncall R('xmenu')\ncall R('smenu')\ncall R('omenu')\ncall R('imenu')\ncall R('cmenu')\ncall R('tlmenu')\ncall R('menu!')\ncall R('tmenu')\ntmenu File.Save This saves\ncall R('tmenu')\ncall R('menu File')\ncall R('menu Foo')\ncall R('menu File.Foo')\ncall R('menu File.Save.Foo')\ncall R('menu File.Save.Foo :x<CR>')\ncall R('menu File :x<CR>')\ncall R('menu Foo :x<CR>')\ncall R('menu Foo. :x<CR>')\ncall R('menu .Foo :x<CR>')\ncall R('menu Foo..Bar :x<CR>')\ncall R('menu -Sep- :x<CR>')\ncall R('menu File.-Sep- :')\ncall R('menu File.-Sep2-.Foo :')\ncall R('menu PopUp.Foo :foo')\ncall R('menu PopUp')\ncall R('nmenu PopUp')\ncall R('menu ToolBar.Foo :foo')\ncall R('menu ToolBar.Foo.Bar :foo')\ncall R('menu WinBar.Foo :foo')\ncall R('menu ]Foo.Foo :foo')\ncall R('menu')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "order"
+    },
+    {
+      "kind": "file",
+      "path": "order/after.vim",
+      "text": "set nomore\nfunc! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', s) | endif\nendfunc\nset nomore\n80menu B.next :bn<CR>\nmenu 80.100 B.first :b\nmenu 80.900 B.last :b\nmenu .900 M.test :b\nmenu .30 M.te :b\nmenu .30.20 M.sub.a :b\nmenu ..20 M.sub.b :b\nmenu ..10 M.sub.c :b\n10menu C.a :b\n10menu D.a :b\n9menu D.b :b\n10menu .40.50 E.x.y :b\nmenu 0 F.x :b\nmenu 0.0 G.x :b\nmenu 32000 H.x :b\nmenu 40000 I.x :b\nmenu -3 J.x :b\nmenu 1.2.3.4.5.6.7.8.9 K.x :b\nmenu 1x K1.x :b\nmenu icon=foo L.x :b\nmenu icon=foo 5.42 N.x :b\nmenu 5.42 icon=foo O.x :b\nmenu icon=f\\ oo\\.x 5.42 N.y :b\nmenu icon=foo\nmenu ToolBar.BuiltIn22 :c\nmenu ToolBar.Open :c\nmenu ToolBar.BuiltIn99 :c\nmenu icon=foo ToolBar.New :c\ncall R('menu')\nfor x in ['L.x','N.x','N.y','ToolBar', 'ToolBar.BuiltIn22','ToolBar.Open','ToolBar.BuiltIn99','ToolBar.New','M.sub','M.sub.a', 'H.x', 'I','H']\ncall Note(x, menu_info(x))\nendfor\n80menu\nmenu 80\ncall R('80menu')\ncall R('menu 5')\ncall R('menu 10')\ncall R('nmenu 10 B')\ncall R('.menu')\ncall R('%menu')\ncall R('1,2menu')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "errors"
+    },
+    {
+      "kind": "file",
+      "path": "errors/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall R('menu <silent>')\ncall R('menu <silent> A.One')\ncall R('menu <buffer> A.Six :foo')\ncall R('menu <unique> A.Seven :foo')\ncall R('menu -3 J.x :b')\ncall R('menu 1x K1.x :b')\ncall R('menu 1. K2.x :b')\ncall R('menu 5.42 icon=foo O.x :b')\ncall R('menu icon=foo')\ncall R('menu icon=foo A')\ncall R('menu icon=')\ncall R('menu A.B')\ncall R('menu A.B <Nop>')\ncall R('menu A.')\ncall R('menu .')\ncall R('menu A.B. :x')\ncall R('menu A.B.C. :x')\ncall R('menu A.<Tab>x :x')\ncall R('menu A.& :x')\ncall R('menu A.&& :x')\ncall R('menu A.\\ x :x')\ncall R('menu A.B\\')\ncall R('menu <Tab>A.X :x')\ncall R('menu A<Tab>k.X :x')\ncall R('menu &A.Y :x')\ncall R('menu A.- :x')\ncall R('menu A.-- :x')\ncall R('menu A.-a :x')\ncall R('menu')\ncall R('menu | call Note(3)')\ncall R(\"menu A.V \\<C-V>|x\")\ncall R('menu A.W x \" foo')\ncall R('menu A')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "winbar"
+    },
+    {
+      "kind": "file",
+      "path": "winbar/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nmenu WinBar.Foo :foo\nmenu WinBar.Bar :bar\nmenu ]Foo.Foo :foo\nmenu PopUp.Foo :foo\nmenu PopUpx.Foo :foo\nmenu ToolBarx.Foo :foo\nmenu WinBarx.Foo :foo\ncall R('menu')\ncall R('menu WinBar')\ncall R('menu ]Foo')\ncall R('menu ]')\ncall R('nmenu')\ncall I('', 'WinBar', ']Foo', 'PopUp', 'PopUpn', 'PopUpn.Foo', 'WinBar.Foo', ['', 'n'], ['PopUp', 'n'])\ncall Note(getwininfo()[0].winbar, winheight(0), &lines)\nnew\ncall R('menu')\ncall R('menu WinBar')\ncall I('', 'WinBar')\ncall Note(getwininfo()[0].winbar,getwininfo()[1].winbar, winheight(1), winheight(2), &lines)\nwincmd w\ncall R('menu')\ncall R('unmenu WinBar')\ncall Note(getwininfo()[0].winbar,getwininfo()[1].winbar, winheight(1), winheight(2), &lines)\ncall R('menu')\nmenu WinBar.A.B :foo\ncall R('menu WinBar')\ncall Note(getwininfo()[1].winbar, getwininfo()[1])\nimenu PopUp.I ii\nvmenu PopUp.V vv\nxmenu PopUp.X vv\nsmenu PopUp.S vv\nomenu PopUp.O vv\ncmenu PopUp.C cc\ntlmenu PopUp.T cc\ncall R('menu PopUp')\ncall R('amenu PopUp')\ncall R('imenu PopUp')\ncall R('tlmenu PopUp')\ncall I('PopUp', 'PopUpn', 'PopUpv', 'PopUps', 'PopUpi', 'PopUpo', 'PopUpc', 'PopUptl', 'PopUpt')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "modes"
+    },
+    {
+      "kind": "file",
+      "path": "modes/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nnmenu A.n n\nvmenu A.v v\nxmenu A.x x\nsmenu A.s s\nomenu A.o o\nimenu A.i i\ncmenu A.c c\ntlmenu A.tl tl\ntmenu A.n tn\ntmenu A.new new\nmenu A.m m\nmenu! A.mm mm\namenu A.a a\nnmenu A.am n\nimenu A.am i\nvmenu B.m v\nnmenu B.m n\nxmenu C.m x\nomenu C.m o\nvnoremenu A.vn v\ncall R('menu')\ncall R('amenu')\ncall R('tlmenu')\ncall R('tmenu')\ncall R('vmenu')\ncall R('xmenu')\ncall R('menu! A')\nfor m in split('A.n A.v A.x A.s A.o A.i A.c A.tl A.n A.new A.m A.mm A.a A.am B.m C.m A.vn A')\nfor k in ['n', 'v', 'o', 'i', 'c', 's', 'x', 't', '', '!', 'tl', 'a', 'z']\ncall I([m, k])\nendfor\nendfor\ncall E('menu_info()', 'menu_info(3)', 'menu_info(\"A\", 3)', 'menu_info([])', '\"A\"->menu_info(\"n\").name', 'menu_info(\"A.n\", [])')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "places"
+    },
+    {
+      "kind": "file",
+      "path": "places/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nnmenu A.n n\nomenu A.n o\nsmenu A.a n\nomenu A.a o\nnmenu A.b n\ncmenu A.b n\nimenu A.c n\ncmenu A.c n\nomenu A.c n\nnmenu A.d n\ntlmenu A.d n\nimenu A.e n\ntlmenu A.e n\nsmenu A.f n\nnmenu A.f n\nxmenu A.f1 n\nnmenu A.f1 n\nmenu A.g n\ntlmenu A.g n\nmenu A.h n\nimenu A.h n\nmenu! A.i n\nnmenu A.i n\nvmenu A.j n\nomenu A.j n\nvmenu A.k n\nimenu A.k n\ntlmenu A.l n\ncmenu A.l n\namenu A.m n\ntlmenu A.m n\nvmenu A.o n\ncmenu A.o n\ntlmenu A.p n\nomenu A.p n\nfor x in split('n a b c d e f f1 g h i j k l m o p')\ncall Note(x, menu_info('A.' . x, 'n').modes)\nendfor\ncall Note(map(split('n a b c d e f f1 g h i j k l m o p'), 'get(menu_info(\"A.\" . v:val, \"tl\"), \"modes\", 9)'))\ncall Note(map(split('n a b c d e f f1 g h i j k l m o p'), 'get(menu_info(\"A.\" . v:val, \"o\"), \"modes\", 9)'))\ncall Note(map(split('n a b c d e f f1 g h i j k l m o p'), 'get(menu_info(\"A.\" . v:val, \"!\"), \"modes\", 9)'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "names"
+    },
+    {
+      "kind": "file",
+      "path": "names/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nnmenu &File.&Open<Tab>:e x\nnmenu File.Close\\ It x\nimenu File.Ins x\nnmenu File.Dis x\nnmenu disable File.Dis\nnmenu File.a\\.b.x\\|y x\nnmenu File.a\\.b.x\\\\y x\nnmenu File.-Sep- :\nnmenu File.s<lt>x :\nnmenu Fold.&All zM\ntlmenu Term.X x\nimenu Ins.X x\nnmenu PopUp.One x\nnmenu ToolBar.One x\nnmenu ]Hid.One x\nnmenu WinBar.W x\nmenutrans Big Gross\nnmenu Big.One x\nnmenu M&a&&x.O x\ntmenu Tip.X tip\nlet cs = ['', 'F', 'f', 'Fi', 'File', 'File.', 'File.C', 'File.c', 'File.a', 'File.a\\.', 'File.a\\.b', 'File.a\\.b.', 'Fo', 'B', 'G', 'Gross.', 'Big.', 'M', 'T', 'T*', '*l', 'File.*n', 'P', 'PopUp.', 'PopUpn.', 'W', ']', ']H', 'Ma&x.', '&F', 'File.&O']\nfor c in cs\ncall Note(c, getcompletion(c, 'menu'))\nendfor\nfor c in cs\ncall Note(c, getcompletion('emenu ' . c, 'cmdline'), getcompletion('menu ' . c, 'cmdline'))\nendfor\nfor p in ['nmenu ', 'imenu ', 'amenu ', 'tlmenu ', 'tmenu ', 'nunmenu ', 'iunmenu ', 'tunmenu ', 'popup ', 'popup! ', 'menu disable ', 'nmenu 10.20 ', 'nmenu 10 ', 'nmenu <silent> ', 'menu! ', '10menu ', '10nmenu ', 'emenu n ', 'emenu i ', 'emenu t ', '%emenu ', 'nmenu icon=x ', 'nmenu File.Open ', 'emenu File.Open ']\ncall Note(p, getcompletion(p, 'cmdline'), getcompletion(p . 'File.', 'cmdline'))\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "more"
+    },
+    {
+      "kind": "file",
+      "path": "more/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\namenu A.C <Cmd>foo<CR>\namenu A.Nop <Nop>\namenu A.E x<Esc>\namenu <silent> A.S x\nnmenu A.N x\nomenu A.O x\ncall R('amenu')\ncall R('imenu A.N')\ncall R('iunmenu A')\ncall R('imenu A')\ncall R('imenu A.N')\ncall I(['A', 'i'], ['A.O', 'i'], ['A.N', 'i'])\nnmenu B.X x\ncall R('imenu B')\ncall R('iunmenu B')\ncall R('imenu B.X')\ncall I(['B', 'i'], ['B.X', 'i'])\nfor m in ['n', 'v', 's', 'o', 'i', 'c', 't']\nnmenu C.X x\nomenu D.X x\ncall R('emenu ' . m . ' C.X')\ncall R('emenu ' . m . ' D.X')\nendfor\nmenu PopUp.X x\nmenu ]H.X x\nmenu WinBar.X x\ncall R('unmenu PopUp.X')\ncall I('PopUpn', 'PopUp', 'PopUpv')\ncall R('unmenu ]H')\ncall R('menu ]H')\nmenu ]H.X x\nmenu WinBar.X x\ncall R('aunmenu *')\ncall I('WinBar', ']H', '')\nmenu PopUp.X x\nmenu ToolBar.X x\ncall R('aunmenu ToolBar')\ncall R('aunmenu *')\ncall I('PopUp', 'PopUpn', '')\ntmenu T.X <lt>b> <Tab>c\ncall R('tmenu')\nmenu T.X x\nmenu T.X\ncall R('unmenu T.X')\ncall R('tmenu')\ntmenu T.Y tip\nnmenu T.Y x\ncall R('nunmenu T.Y')\ncall R('tmenu')\ncall R('tmenu T')\ncall R('tunmenu T.Y')\ncall R('tunmenu T.X')\ncall R('menu')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "moved"
+    },
+    {
+      "kind": "file",
+      "path": "moved/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\n50menu ]H.x x\n10menu PopUp.x x\n20menu File.x x\n5menu ToolBar.x x\nmenu Edit.x x\n1menu Old.x x\n70menu PopUpp.x x\n70menu ]I.x x\n30menu WinBar.x x\n45menu WinBar2.x x\nmenu Last.x x\n3menu ]J.x x\ncall I('')\ncall R('nmenu')\ncall I('WinBar', 'WinBar2')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "amp"
+    },
+    {
+      "kind": "file",
+      "path": "amp/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nmenu A.One x\nmenu A.&One y\nmenu A.& z\nmenu A.&& w\nmenu &A.Y v\nmenu A.T&wo x\nmenu A.Two y\nmenu A.&Two z\ncall R('nmenu')\ncall I('', 'A.One', 'A.&One', 'A.&&', 'A.&')\nmenu A.B x\ncall R('nmenu A.B\\')\ncall R('nmenu A.\\B')\ncall R('nmenu A.*')\ncall R('nunmenu A.*')\ncall R('nunmenu *')\ncall R('nmenu')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "all"
+    },
+    {
+      "kind": "file",
+      "path": "all/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nmenu A.B x\ntry\ncall Note(menu_info(\"A\"))\ncatch\ncall Note(v:exception)\nendtry\necho menu_info('A.B')\necho menu_info('A.B', 'n')\ncall Note(1)\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "tips"
+    },
+    {
+      "kind": "file",
+      "path": "tips/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nfor c in ['tunmenu X', 'tunmenu X.Y', 'unmenu X']\ncall R(c)\nendfor\nmenu T.Y x\nfor c in ['tunmenu T', 'tunmenu T.Y', 'tunmenu T.Z', 'tunmenu T.Y.Z', 'tunmenu *','tmenu T','tmenu T.Y', 'tmenu', 'iunmenu T.Y','iunmenu T','iunmenu *', 'nmenu T.Y']\ncall R(c)\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "popup"
+    },
+    {
+      "kind": "file",
+      "path": "popup/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nnmenu PopUp.X x\nmenu PopUp.Y y\nimenu PopUp.Z z\ncall R('menu PopUpn')\ncall R('imenu PopUpn')\ncall R('menu PopUpv')\ncall R('menu PopUpi')\ncall R('imenu PopUpi')\ncall I('PopUp', 'PopUpn', 'PopUpi', ['PopUpi', 'i'], 'PopUp.X', 'PopUp.Z', ['PopUp.Z', 'i'])\nnunmenu PopUp.Y\ncall R('menu PopUp')\ncall R('menu PopUpn')\ncall R('menu PopUpv')\nvmenu Q.A.B x\nnmenu Q.A.C x\ncall I('Q', 'Q.A', ['Q', 'v'], ['Q', 'x'])\nvunmenu Q.A.B\ncall I('Q', 'Q.A', ['Q', 'v'], ['Q', 'x'])\ncall R('vmenu')\nnunmenu Q.A\ncall I('Q', '')\nmenu disable PopUp.Y\ncall R('menu PopUpn')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "words"
+    },
+    {
+      "kind": "file",
+      "path": "words/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nmenutrans Open<Tab>:e Oeffnen<Tab>:e\nmenutrans Close Zu.machen\nnmenu File.Open x\nnmenu FILE.&Open x\nnmenu &File.Open<Tab>:e x\nnmenu file.o&pen<Tab>:e x\ncall R('nmenu File')\ncall Note(menu_info('File').submenus)\ncall R('nmenu file')\ncall R('nunmenu File.Open')\ncall R('nmenu File')\ncall R('nunmenu File.Open')\ncall R('nmenu File')\ncall R('nunmenu File.Open')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "later"
+    },
+    {
+      "kind": "file",
+      "path": "later/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nmenutrans Open<Tab>:e Oeffnen<Tab>:e\nnmenu &File.Open<Tab>:e x\ncall R('nmenu File')\nnmenu File.Open x\ncall R('nmenu File')\ncall R('nunmenu File.Open<Tab>:e')\ncall R('nmenu File')\ncall R('nunmenu File.Oeffnen<Tab>:e')\ncall R('nmenu File')\nnmenu G.A<Tab>x x\nnmenu G.A<Tab>y y\nnmenu G.A<tab>z y\nnmenu G.<lt>A<tab>z y\nnmenu G.A<C-I>z y\nnmenu G.A\\\tz y\nnmenu G.B^Iz y\nnmenu G.Cä^A y\ncall R('nmenu G')\ncall I('G.A', 'G.B', 'G.<lt>A', 'G.<A')\nmenutrans G.A H.B\nnmenu G.A y\ncall R('nmenu')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "wild"
+    },
+    {
+      "kind": "file",
+      "path": "wild/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nnmenu &File.&Open<Tab>:e :call Note('open')<CR>\nnmenu File.Close\\ It :call Note('close')<CR>\nnmenu File.Sub.One :call Note('one')<CR>\nnmenu File.Sub.Two :call Note('two')<CR>\nnmenu File.Sub.Deep.Three :call Note('three')<CR>\nnmenu Edit.Cut :call Note('cut')<CR>\nnmenu Edit.Paste :call Note('paste')<CR>\nset wildmenu wildmode=full\ncnoremap <F6> <C-\\>eSw()<CR>\nfunc! Sw()\n  call Note(getcmdline(), getcmdpos(), wildmenumode())\n  return getcmdline()\nendfunc\n"
+    },
+    {
+      "kind": "file",
+      "path": "wild/keys",
+      "text": ":emenu \t\u001b[17~\t\u001b[17~\r\n:emenu \t\u001b[B\u001b[17~\u001b[C\u001b[17~\u001b[C\u001b[17~\u001b[B\u001b[17~\u001b[C\u001b[17~\r\n:emenu File.\t\u001b[17~\u001b[A\u001b[17~\u001b[B\u001b[17~\u001b\n:emenu File.S\t\u001b[17~\u001b[B\u001b[17~\u001b[A\u001b[17~\u001b[A\u001b[17~\u001b\n:emenu \t\r\u001b[17~\r\u001b[17~\r\r\n:emenu File.C\t\r\n:emenu File.Close\\ I\t\r\n:emenu \t\t\r\u001b[17~\u001b[C\r\n:emenu File.Sub.\u0001\u001b[17~\r\n:emenu File.\u0004\u001b[17~\u001b\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "line"
+    },
+    {
+      "kind": "file",
+      "path": "line/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nfunc! A()\n  call Note('A', getcmdline(), getcmdpos(), getcmdtype())\n  return 'call Note(\"new\", \"' . getcmdpos() . '\")'\nendfunc\nfunc! P()\n  call setcmdpos(3)\n  return 'abcdef'\nendfunc\nfunc! L()\n  return ['a']\nendfunc\nfunc! X()\n  return \"ab\\ncd\\tef\"\nendfunc\ncnoremap <F2> <C-\\>eA()<CR>\ncnoremap <F3> <C-\\>eP()<CR>\ncnoremap <F4> <Cmd>call Note(getcmdline(), getcmdpos(), getcmdtype(), mode(1))<CR>\ncnoremap <F5> <C-\\>eX()<CR>\ncnoremap <F6> <C-\\>eL()<CR>\n"
+    },
+    {
+      "kind": "file",
+      "path": "line/keys",
+      "text": ":xyz\u001bOQ\r\n:xyz\u001b[D\u001bOQ\r\n:xyz\u001bORq\u001bOS\u001b\n/xyz\u001bORq\u001bOS\u001b\n:xyz\u001b[15~\u001bOS\u001b\n:xyz\u001b[17~\u001bOS\u001b\n:xyz\u001ce\u001b\u001bOS\u001b\n:xyz\u001cenofunc()\r\u001bOS\u001b\n:xyz\u001ce1+\u001bOS1\r\u001bOS\u001b\n:xyz\u001ce\r\u001bOS\u001b\n:xyz\u001cd\u001bOS\u001b\n:xyz\u001cq\u001bOS\u001b\n:xyz\u0012=\u001ce\u001bOS\u001b\u001bOS\u001b\n:xyz\u001ce\u001bOS\u001b\u001b:call Done()\r"
+    }
+  ]
+}

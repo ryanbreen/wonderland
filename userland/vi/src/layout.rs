@@ -34,6 +34,8 @@ pub struct Place {
     pub width: usize,
     /// Whether it has a status line below it.
     pub status: bool,
+    /// Whether the row above it has its menus.
+    pub bar: bool,
     /// Whether that goes on to the one of the next window at the right.
     pub joined: bool,
 }
@@ -49,6 +51,8 @@ pub struct Split {
     pub size: Option<usize>,
     /// The option equalalways.
     pub equal: bool,
+    /// How many rows of the old window are for its menus.
+    pub bar: usize,
     /// The least rows and columns of the current window, as winheight and winwidth say.
     pub least: [usize; 2],
 }
@@ -481,6 +485,7 @@ impl Frame {
                 height: self.height,
                 width: self.width,
                 status: true,
+                bar: false,
                 joined,
             });
         }
@@ -580,7 +585,7 @@ impl Layout {
         }
         let share = match wanted {
             Some(wanted) => wanted.min(old - LEAST),
-            None => old - (old - 2) / 2 - 1,
+            None => old - (old - 2 - how.bar) / 2 - 1 - how.bar,
         };
         if self.root.keeps(id)[usize::from(across)] {
             // The others give the room for the new one, as far as they have it.
@@ -599,7 +604,7 @@ impl Layout {
             Kind::Window(own) => own != new && own != id && part.size(across) > least,
             _ => false,
         };
-        let uneven = siblings.len() == 2 || siblings.iter().any(larger);
+        let uneven = siblings.len() == 2 && how.bar == 0 || siblings.iter().any(larger);
         if how.equal && (forced || wanted.is_none() && uneven) {
             self.equalize(new, Some(across), how.least);
             if let Some(wanted) = wanted.filter(|&wanted| wanted > self.size(new, across)) {
@@ -880,6 +885,7 @@ mod tests {
                 size,
                 equal,
                 least,
+                bar: 0,
             };
             layout.split(id, id + 1, how).unwrap();
         }
@@ -896,6 +902,7 @@ mod tests {
             after: true,
             size: None,
             equal: true,
+            bar: 0,
             least: [1, 1],
         };
         layout.split(0, 1, below()).unwrap();
@@ -992,6 +999,7 @@ mod tests {
                     after: self.after[usize::from(across)],
                     size: digits.parse().ok(),
                     equal: self.equal,
+                    bar: 0,
                     least: [1, 20],
                 };
                 if self

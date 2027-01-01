@@ -42,6 +42,12 @@ pub enum WindowCommand {
         force: bool,
         hide: bool,
     },
+    /// Close another window by its identity, without going there.
+    Shut {
+        id: usize,
+        force: bool,
+        hide: bool,
+    },
     /// Close all other windows.
     Only {
         force: bool,
@@ -134,6 +140,8 @@ pub enum WindowCommand {
     },
     /// Draw the screen while the command goes on.
     Redraw,
+    /// Bring all windows with scrollbind to where this one is.
+    Bind,
     /// Give the histories to Editor::histories, or take them back from there.
     Histories,
     /// Print the list of jumps, or that of changes.
@@ -249,6 +257,7 @@ impl Editor {
                 WindowCommand::Go(number) if !many => return Ok(number == 1),
                 WindowCommand::Enter(id) if !many => return Ok(id == self.window_id),
                 WindowCommand::Close { .. }
+                | WindowCommand::Shut { .. }
                 | WindowCommand::Forget(_)
                 | WindowCommand::Go(_)
                 | WindowCommand::Enter(_)
@@ -280,6 +289,8 @@ mod listed;
 #[derive(Clone, Debug)]
 pub struct Mapping {
     pub keys: Vec<u8>,
+    /// The same as the command that made this has them.
+    pub text: Vec<u8>,
     /// Whether they can be mapped again.
     pub again: bool,
     /// Whether only mappings of a script's own can come in them.
@@ -301,19 +312,33 @@ pub struct Mapping {
 impl Mapping {
     /// The keys as a listing shows them, where a space has a name only at an end.
     pub(crate) fn shown(&self) -> Vec<u8> {
-        let (start, end) = match &self.keys[..] {
-            [] | [b' '] => return shown(&self.keys),
-            keys => (keys.starts_with(b" "), keys.ends_with(b" ")),
-        };
-        let name = |is: bool| if is { &b"<Space>"[..] } else { b"" };
-        let inner = &self.keys[usize::from(start)..self.keys.len() - usize::from(end)];
-        let parts = inner.split(|&b| b == b' ').map(|part| match part {
-            [] => Vec::new(),
-            _ => shown(part),
-        });
-        let inner = parts.collect::<Vec<_>>().join(&b' ');
-        [name(start), &inner, name(end)].concat()
+        shown_keys(&self.keys)
     }
+}
+/// The keys as functions of a script show them, where no space has a name.
+pub(crate) fn plain_keys(keys: &[u8]) -> Vec<u8> {
+    let parts = keys.split(|&b| b == b' ').map(|part| match part {
+        [] => Vec::new(),
+        _ => shown(part),
+    });
+    match keys {
+        [] => shown(keys),
+        _ => parts.collect::<Vec<_>>().join(&b' '),
+    }
+}
+pub(crate) fn shown_keys(keys: &[u8]) -> Vec<u8> {
+    let (start, end) = match keys {
+        [] | [b' '] => return shown(keys),
+        keys => (keys.starts_with(b" "), keys.ends_with(b" ")),
+    };
+    let name = |is: bool| if is { &b"<Space>"[..] } else { b"" };
+    let inner = &keys[usize::from(start)..keys.len() - usize::from(end)];
+    let parts = inner.split(|&b| b == b' ').map(|part| match part {
+        [] => Vec::new(),
+        _ => shown(part),
+    });
+    let inner = parts.collect::<Vec<_>>().join(&b' ');
+    [name(start), &inner, name(end)].concat()
 }
 
 type Table = BTreeMap<Vec<u8>, Mapping>;
@@ -377,7 +402,37 @@ impl Editor {
     }
 }
 
+/// :lnoremap.
+pub(crate) const LANGUAGE: MapCommand = MapCommand {
+    short: false,
+    modes: b"l",
+    remove: false,
+    clear: false,
+    again: false,
+};
+/// Where the mappings of languages are.
+const LETTERS: usize = 6;
+
 impl Maps {
+    /// Take away a mapping of a language that a file has of its own.
+    pub(crate) fn forget_letter(&mut self, number: usize, keys: &[u8]) {
+        if let Some(own) = self.own.get_mut(&number) {
+            own.maps[LETTERS].remove(keys);
+        }
+    }
+    /// Whether there are mappings of a language for a file.
+    pub(crate) fn has_letters(&self, number: usize) -> bool {
+        let own = self.own.get(&number).into_iter();
+        let mut tables = own.chain([&self.all]);
+        tables.any(|tables| !tables.maps[LETTERS].is_empty())
+    }
+    /// The keys that a mapping types. Vim's reference manual, <Nop>: that alone is none.
+    fn typed_keys(&self, text: &[u8], script: usize) -> Vec<u8> {
+        match text.eq_ignore_ascii_case(b"<nop>") {
+            true => Vec::new(),
+            false => self.keys(text, script),
+        }
+    }
     /// What <Leader> or <LocalLeader> stands for.
     pub(crate) fn set_leader(&mut self, which: usize, keys: Option<Vec<u8>>) {
         self.leaders[which] = keys;
@@ -465,6 +520,8 @@ fn special(name: &str) -> Option<[u8; 2]> {
 
 /// What <Plug>, <SNR>, and <Cmd> are among the keys. No key of a terminal sends one of them.
 pub const PLUG: &[u8; 3] = b"\x80\xfdS";
+/// A key that does nothing: Vim's reference manual, <Ignore>.
+pub const IGNORED_KEY: &[u8; 3] = b"\x80\xfd5";
 pub const SCRIPT_KEY: &[u8; 3] = b"\x80\xfdR";
 pub const COMMAND_KEY: &[u8; 3] = b"\x80\xfdC";
 
@@ -517,7 +574,7 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
         "bar" => b'|',
         "bslash" => b'\\',
         "lt" => b'<',
-        "nop" => return Some(Vec::new()),
+        "ignore" => return Some(IGNORED_KEY.to_vec()),
         "plug" => return Some(PLUG.to_vec()),
         "snr" => return Some(SCRIPT_KEY.to_vec()),
         "cmd" => return Some(COMMAND_KEY.to_vec()),
@@ -535,6 +592,16 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
         },
     };
     Some(vec![byte])
+}
+
+/// The character that a name such as Char-97 or char-0x61 stands for.
+fn numbered(name: &str) -> Option<Vec<u8>> {
+    let (start, number) = name.split_at_checked(5)?;
+    if !start.eq_ignore_ascii_case("char-") || !number.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let code = u32::try_from(super::value::number_of(number.as_bytes())).ok()?;
+    Some(char::from_u32(code)?.to_string().into_bytes())
 }
 
 impl Maps {
@@ -565,7 +632,7 @@ impl Maps {
                         let script = format!("{script}_").into_bytes();
                         Some([&COMMAND_KEY[..], SCRIPT_KEY, &script].concat())
                     }
-                    None => named(name),
+                    None => named(name).or_else(|| numbered(name)),
                 };
                 if let Some(keys) = keys {
                     out.extend(keys);
@@ -610,6 +677,7 @@ pub fn shown(keys: &[u8]) -> Vec<u8> {
         }
         let names = [
             (PLUG, "<Plug>"),
+            (IGNORED_KEY, "<Ignore>"),
             (SCRIPT_KEY, "<SNR>"),
             (COMMAND_KEY, "<Cmd>"),
         ];
@@ -918,17 +986,22 @@ pub(crate) fn command(name: &[u8], bang: bool) -> Option<MapCommand> {
 
 impl Editor {
     /// Whether longer keys than these have a mapping in a mode, and the mapping of the most
-    /// of the first of them, with how many it takes.
-    pub fn mapping(&self, mode: u8, keys: &[u8]) -> (bool, Option<(usize, Mapping)>) {
-        let Some(table) = MODES.iter().position(|&m| m == mode) else {
-            return (false, None);
-        };
+    /// of the first of them, with how many it takes. With `language` those of :lmap count too.
+    pub fn mapping(
+        &self,
+        mode: u8,
+        language: bool,
+        keys: &[u8],
+    ) -> (bool, Option<(usize, Mapping)>) {
+        let place = MODES.iter().position(|&m| m == mode);
+        let places = [place, language.then_some(LETTERS)];
+        let places = || places.into_iter().flatten();
         // One for the file that is edited comes before one for all.
         let own = self.maps.own.get(&self.number);
         let tables = || own.into_iter().chain([&self.maps.all]);
-        let tables = || tables().map(|tables| &tables.maps[table]);
+        let tables = || tables().flat_map(|tables| places().map(|at| &tables.maps[at]));
         // Vim's reference manual, :map-<nowait>: only one for the file that is edited does this.
-        let now = own.and_then(|tables| tables.maps[table].get(keys));
+        let now = own.and_then(|tables| places().find_map(|at| tables.maps[at].get(keys)));
         let longer = !now.is_some_and(|mapping| mapping.now);
         let longer = longer
             && tables().any(|table| {
@@ -965,6 +1038,10 @@ impl Editor {
     /// The keys that a text stands for.
     pub(crate) fn mapped_keys(&self, text: &[u8]) -> Vec<u8> {
         self.maps.keys(text, self.script)
+    }
+    /// The keys that a mapping or a menu types.
+    pub(crate) fn typed_keys(&self, text: &[u8]) -> Vec<u8> {
+        self.maps.typed_keys(text, self.script)
     }
     /// The keys and the mapping of a mode that starts with some keys, or that is for them alone.
     pub(crate) fn map_of(&self, mode: u8, keys: &[u8], exact: bool) -> Option<(Vec<u8>, &Mapping)> {
@@ -1080,7 +1157,8 @@ impl Editor {
         let script = self.script;
         let (from, to) = (self.maps.keys(from, script), to.trim_ascii_start());
         let keys = Mapping {
-            keys: self.maps.keys(to, script),
+            keys: self.maps.typed_keys(to, script),
+            text: to.to_vec(),
             again: how.again,
             local,
             silent,
