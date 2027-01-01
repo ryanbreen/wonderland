@@ -100,6 +100,9 @@ struct Parser<'a> {
     sources: &'a [Source],
     /// How the source that is read now is taken.
     mode: Mode,
+    /// The number of that source, and where it starts.
+    source: usize,
+    source_start: usize,
     program: Program,
     blocks: Vec<usize>,
     labels: HashMap<ByteString, usize>,
@@ -452,7 +455,7 @@ impl Parser<'_> {
         Ok(Some(Address::Pattern(self.pattern(source, i, m)?)))
     }
     fn external(&self) -> Result<()> {
-        if self.mode.sandbox {
+        if self.config.sandbox {
             Err("e/r/w commands disabled in sandbox mode".into())
         } else {
             Ok(())
@@ -738,7 +741,14 @@ impl Parser<'_> {
                 }
                 b' ' | b'\t' | b'\n' | b';' => self.pos += 1,
                 _ => {
-                    self.mode = self.sources[source_at(self.sources, self.pos).0].mode;
+                    // The sources come one after another, and so does the script's text.
+                    while self.source + 1 < self.sources.len()
+                        && self.pos > self.source_start + self.sources[self.source].len
+                    {
+                        self.source_start += self.sources[self.source].len + 1;
+                        self.source += 1;
+                    }
+                    self.mode = self.sources[self.source].mode;
                     self.instruction()?
                 }
             }
@@ -782,6 +792,8 @@ pub fn compile(
         config,
         sources,
         mode: Mode::default(),
+        source: 0,
+        source_start: 0,
         program: Program::default(),
         blocks: vec![],
         labels: HashMap::new(),

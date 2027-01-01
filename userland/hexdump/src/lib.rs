@@ -190,10 +190,11 @@ fn dump(
             prev.extend_from_slice(data);
             repeated = false
         }
-        *offset += data.len() as u64;
+        *offset = offset.wrapping_add(data.len() as u64);
         Ok(())
     };
-    for path in paths {
+    let mut paths = paths.into_iter().peekable();
+    while let Some(path) = paths.next() {
         let report = |e: io::Error| -> io::Result<()> {
             status.set(1);
             let mut err = bu_sys::messages().lock();
@@ -227,9 +228,9 @@ fn dump(
                 continue;
             }
         };
-        // What is no pipe on standard input can be skipped past its end.
+        // What is no pipe on standard input can be skipped past its end, if nothing follows it.
         let place = || bu_sys::stdin_file().and_then(|mut f| f.stream_position());
-        if path == "-" && skipped < skip && place().is_ok() {
+        if path == "-" && paths.peek().is_none() && skipped < skip && place().is_ok() {
             skipped = skip;
         }
         offset += skipped;

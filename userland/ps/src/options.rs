@@ -141,7 +141,7 @@ struct Asked<'a> {
     /// A second w takes away the limit of the first.
     wide: bool,
     unlimited: bool,
-    headings: u8,
+    headings: usize,
     /// --context names a format of its own.
     context: bool,
     full: bool,

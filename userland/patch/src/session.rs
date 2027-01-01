@@ -471,9 +471,14 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         quoting,
     };
     if data.is_empty() {
-        s.detail(&[NO_PATCH])?;
+        let found = file.as_ref().and_then(|file| match has("follow-symlinks") {
+            true => fs::metadata(file).ok(),
+            false => fs::symlink_metadata(file).ok(),
+        });
+        let regular = found.as_ref().is_some_and(fs::Metadata::is_file);
+        let mut status = 0;
         // Nothing to change in FILE, and -o still gets its text.
-        if let (Some(out), Some(file)) = (output, file.as_ref().filter(|file| file.is_file())) {
+        if let (Some(out), Some(file), true) = (output, &file, regular) {
             let text = fs::read(file).map_err(|e| os_reason("open file", file.as_ref(), &e))?;
             let verb: &[u8] = if s.dry { b"checking" } else { b"patching" };
             let name = s.quoted(file);
@@ -485,8 +490,16 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             } else if !s.dry && !same_file(file, out.as_ref()) {
                 write_output(out.as_ref(), &text, true).map_err(created(out))?;
             }
+        } else if let (Some(out), Some(file), Some(_)) = (output, &file, found) {
+            s.unlike(file, Kind::File)?;
+            status = 1;
+            // An older output stays, as after a patch that is refused.
+            if out != "-" && !s.dry && !Path::new(out).is_file() {
+                write_output(out.as_ref(), b"", true).map_err(created(out))?;
+            }
         }
-        return Ok(0);
+        s.detail(&[NO_PATCH])?;
+        return Ok(status);
     }
     let dry = s.dry;
     // POSIX patch deletes no file, and with -o the input stays.
@@ -1288,7 +1301,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
                     continue;
                 }
                 let placement = placements.next().ok_or_else(|| invalid(GARBAGE))?;
-                let mut info = format!("Hunk #{n} succeeded at {}", line(placement.start));
+                // Where the hunk says that it goes, also if the file ends before that.
+                let start = range.start.saturating_add_signed(placement.offset);
+                let mut info = format!("Hunk #{n} succeeded at {}", line(start));
                 if placement.fuzz > 0 {
                     info.push_str(&format!(" with fuzz {}", placement.fuzz))
                 }

@@ -298,10 +298,10 @@ impl Format {
                         }
                         out.write_all(text)?;
                     } else if pos >= data.len() && data.len() < block {
-                        f.blank(out, offset + pos as u64)?;
+                        f.blank(out, offset.wrapping_add(pos as u64))?;
                     } else {
                         let there = &data[pos..(pos + f.bytes).min(data.len())];
-                        f.print(out, offset + pos as u64, there)?;
+                        f.print(out, offset.wrapping_add(pos as u64), there)?;
                     }
                     pos += f.bytes;
                 }

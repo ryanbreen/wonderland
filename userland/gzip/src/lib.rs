@@ -413,7 +413,8 @@ impl Run {
                     bu_flate::decode(&mut reader, &mut *out, Format::Gzip, &mut self.work)
                 };
                 let mut info = info.map_err(|e| self.damaged(e))?;
-                info.header = if info.members == 1 && info.header > 0 {
+                let alone = info.members == 1 && !info.trailing && !info.padded;
+                info.header = if alone && info.header > 0 {
                     info.header + 8
                 } else {
                     0

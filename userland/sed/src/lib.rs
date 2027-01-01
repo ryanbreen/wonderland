@@ -60,7 +60,6 @@ const OPTIONS: &[Spec] = &[
 struct Mode {
     extended: bool,
     posix: bool,
-    sandbox: bool,
 }
 /// A part of the script: how long it is, and the file it comes from.
 struct Source {
@@ -71,6 +70,7 @@ struct Source {
 #[derive(Default)]
 struct Config {
     quiet: bool,
+    sandbox: bool,
     edit: Option<ByteString>,
     follow: bool,
     separate: bool,
@@ -228,7 +228,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 config.posix = true;
                 mode.posix = true
             }
-            "sandbox" => mode.sandbox = true,
+            // It holds for every script, wherever it stands.
+            "sandbox" => config.sandbox = true,
             "debug" => config.debug = true,
             "binary" => {}
             _ => unreachable!(),

@@ -257,7 +257,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if mode == "fields" {
                     // A newline that separates fields does so also after the only line.
                     if !(row.contains(&delim[0])
-                        || combined && ended && (!only || ranges[0].0 == 1))
+                        || combined && ended && (!only || ranges.first().is_some_and(|r| r.0 == 1)))
                     {
                         if only {
                             continue;

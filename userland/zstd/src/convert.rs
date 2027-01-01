@@ -882,7 +882,8 @@ impl<'a> Run<'a> {
                 Some(e) => unwritten(e),
                 None => self.explain(name, &e),
             }),
-            Ok(Done::Copy) => Ok(sizes),
+            // What passes through was not decompressed, so the total leaves it out.
+            Ok(Done::Copy) => Ok((sizes.0, 0)),
             Ok(_) => {
                 if self.o.display >= 3 || place.1 == 1 && !self.quiet() {
                     let summary = match self.restores() {

@@ -33,7 +33,8 @@ On Linux, build both as [static programs](../../README.md#one-command).
 
 Choose a fresh leaf in a trusted directory on an executable filesystem.
 Some cases fail if its path is long or has a space, or inside a Git repository, so use one
-below `/tmp`.
+below `/tmp`. The suite of man refuses one with a folder named `man` in its path, because man
+takes the name after it for the language of a page.
 The runner creates it with mode 0700, stages a read-only copy under the
 manifest's binary name, and hard-links optional aliases in the same private
 bin directory. This directory is the default PATH. Each case has its own

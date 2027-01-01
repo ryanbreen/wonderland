@@ -239,11 +239,22 @@ impl Drop for Piece {
         }
     }
 }
-/// The lines of -v about the commands. Only on a terminal do they come before what each
-/// command writes, and else after all of it, as in the original.
+/// The lines of -v about the commands. On a terminal they come before what each command
+/// writes. Elsewhere they wait until there are 4096 bytes of them, or until the end, as in the
+/// original. The original can break a line there, and this keeps it whole.
 #[derive(Default)]
 struct Later(Vec<u8>);
 impl Later {
+    const MOST: usize = 4096;
+    fn add(&mut self, line: &str) -> io::Result<()> {
+        let full = self.0.len() + line.len() > Self::MOST;
+        let sent = if full { self.send() } else { Ok(()) };
+        self.0.extend(line.bytes());
+        match bu_sys::isatty_fd(1) {
+            true => sent.and(self.send()),
+            false => sent,
+        }
+    }
     fn send(&mut self) -> io::Result<()> {
         let lines = std::mem::take(&mut self.0);
         bu_diag::stdout(|out| out.write_all(&lines))
@@ -306,11 +317,7 @@ impl Names {
         if self.verbose {
             let report = if self.filter.is_some() {
                 let line = format!("executing with FILE={}\n", bu_diag::input_name(&name));
-                self.later.0.extend(line.bytes());
-                match bu_sys::isatty_fd(1) {
-                    true => self.later.send(),
-                    false => Ok(()),
-                }
+                self.later.add(&line)
             } else {
                 bu_diag::stdout(|w| writeln!(w, "creating file {}", bu_quote::diagnostic(&name)))
             };

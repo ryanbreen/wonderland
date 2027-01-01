@@ -9,9 +9,13 @@ use bu_opt::{Arg, Spec};
 use bu_sys::signal;
 use std::io::BufRead;
 use std::{
+    ffi::OsStr,
     fs,
     io::{self, Write},
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, MetadataExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -387,6 +391,17 @@ fn dots(name: &std::ffi::OsStr) -> Option<&'static str> {
         Some(b"..") => Some(".."),
         _ => None,
     }
+}
+
+/// A name without the slashes at its end. What else is there, such as a dot, still counts.
+fn trimmed(name: &Path) -> &Path {
+    let bytes = name.as_os_str().as_bytes();
+    let kept = bytes.iter().rposition(|&b| b != b'/').map_or(1, |at| at + 1);
+    Path::new(OsStr::from_bytes(&bytes[..kept.min(bytes.len())]))
+}
+
+fn slashed(name: &Path) -> bool {
+    name.as_os_str().as_bytes().ends_with(b"/")
 }
 
 fn help(name: &str) -> String {
@@ -808,20 +823,23 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             return status;
         }
     }
-    let bare: PathBuf;
     if moving && strip && target.is_none() && !directory {
-        bare = dest.iter().collect();
-        let source = Path::new(files[0]);
-        // Without -T, the slash still says that a new name is one of a directory.
-        let slash = !literal && dest.as_os_str().as_encoded_bytes().ends_with(b"/");
-        let source: PathBuf = source.iter().collect();
-        let is_folder = source.symlink_metadata().is_ok_and(|m| m.is_dir());
-        if slash && !is_folder && bare.symlink_metadata().is_err() {
+        let bare = trimmed(dest);
+        let source = trimmed(Path::new(files[0]));
+        // Without -T, a slash at either name still says that a new name is one of a directory.
+        let slash = !literal && [Path::new(files[0]), dest].iter().any(|n| slashed(n));
+        // Only a rename refuses it: a copy to another file system goes ahead.
+        let folder = bare.parent().filter(|p| !p.as_os_str().is_empty());
+        let there = folder.unwrap_or(Path::new(".")).metadata();
+        let renames = source.symlink_metadata().is_ok_and(|from| {
+            !from.is_dir() && there.is_ok_and(|to| to.is_dir() && to.dev() == from.dev())
+        });
+        if slash && renames && !opts.exchange && bare.symlink_metadata().is_err() {
             let reason = file_error(&io::ErrorKind::NotADirectory.into());
-            let (from, to) = (quote(&source), quote(&bare));
+            let (from, to) = (quote(source), quote(bare));
             return d.error(format!("cannot move {from} to {to}: {reason}"), 1);
         }
-        dest = &bare;
+        dest = bare;
     }
     if !directory && parents {
         return d.usage("with --parents, the destination must be a directory", 1);
@@ -848,11 +866,9 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     }
     for f in files {
         end_without_reader();
-        let stripped: PathBuf;
         // cp does it only for what it puts into a directory.
         let src = if strip && (moving || directory) {
-            stripped = Path::new(f).iter().collect();
-            stripped.as_path()
+            trimmed(Path::new(f))
         } else {
             Path::new(f)
         };
