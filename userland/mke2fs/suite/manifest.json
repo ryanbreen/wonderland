@@ -118,8 +118,7 @@
         "512",
         "disk"
       ],
-      "source": "gnu",
-      "fixture": "image"
+      "source": "gnu"
     },
     {
       "id": "bad-inode-count",
@@ -128,8 +127,7 @@
         "x",
         "disk"
       ],
-      "source": "gnu",
-      "fixture": "image"
+      "source": "gnu"
     },
     {
       "id": "bad-size",
@@ -137,8 +135,7 @@
         "disk",
         "zz"
       ],
-      "source": "gnu",
-      "fixture": "image"
+      "source": "gnu"
     },
     {
       "id": "no-size",
@@ -213,12 +210,12 @@
     {"id": "inline-data", "argv": ["-t", "ext4", "-g", "1024", "-O", "inline_data,^has_journal", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "1M"], "source": "gnu", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "journal-device", "argv": ["-b", "1024", "-O", "journal_dev", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001", "disk", "1M"], "source": "gnu", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "clusters-without-feature", "argv": ["-t", "ext4", "-C", "8192", "disk", "4M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
-    {"id": "bad-blocks", "argv": ["-b", "1024", "-l", "list", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "4M"], "source": "gnu", "fixture": "bad-blocks", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
-    {"id": "bad-blocks-extents", "argv": ["-t", "ext4", "-b", "4096", "-l", "list", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "6M"], "source": "gnu", "fixture": "bad-blocks", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "bad-blocks", "argv": ["-b", "1024", "-l", "list", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "1M"], "source": "gnu", "fixture": "bad-blocks", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
+    {"id": "bad-blocks-extents", "argv": ["-t", "ext4", "-b", "4096", "-l", "list", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "3M"], "source": "gnu", "fixture": "bad-blocks", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "bad-blocks-needed", "argv": ["-q", "-b", "1024", "-l", "needed", "disk", "4M"], "source": "gnu", "fixture": "bad-blocks", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "type-twice", "argv": ["-t", "ext2", "-t", "ext3", "disk", "4M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "revision-too-high", "argv": ["-r", "2", "disk", "4M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
     {"id": "revision-word", "argv": ["-E", "revision=x", "disk", "4M"], "source": "gnu", "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}},
-    {"id": "write-test", "argv": ["-q", "-cc", "-b", "1024", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1", "disk", "1M"], "source": "gnu", "fixture": "image", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
+    {"id": "write-test", "argv": ["-q", "-cc", "-b", "1024", "-U", "12345678-1234-1234-1234-123456789001", "-E", "hash_seed=22345678-1234-1234-1234-123456789001,lazy_itable_init=1,nodiscard", "disk", "1M"], "source": "gnu", "fixture": "image", "tree": ["disk"], "env": {"E2FSPROGS_FAKE_TIME": "1700000000", "TZ": "UTC"}}
   ]
 }
