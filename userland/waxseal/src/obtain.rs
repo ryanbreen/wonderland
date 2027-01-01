@@ -48,15 +48,20 @@ pub fn plugins() -> impl Iterator<Item = (&'static str, &'static str)> {
     PLUGINS.into_iter().chain(dns)
 }
 
+/// The one with this name.
+pub fn known(name: &str) -> Result<&'static str, Failure> {
+    let own = plugins().map(|(own, _)| own).find(|own| *own == name);
+    own.ok_or_else(|| {
+        Failure::Plain(format!(
+            "The requested {name} plugin does not appear to be installed"
+        ))
+    })
+}
+
 /// Which plug-in answers. The user is asked if no option says it.
 pub fn plugin(run: &Run) -> Result<&'static str, Failure> {
-    let known = |name: &str| plugins().map(|(own, _)| own).find(|own| *own == name);
     if let Some(name) = run.options.text("authenticator") {
-        let name = known(name).ok_or_else(|| {
-            Failure::Plain(format!(
-                "The requested {name} plugin does not appear to be installed"
-            ))
-        })?;
+        let name = known(name)?;
         let options = run.options;
         let folders = options.webroots.iter();
         let mut folders = folders.chain(options.folders.iter().map(|(_, folder)| folder));

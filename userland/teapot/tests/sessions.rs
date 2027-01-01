@@ -654,3 +654,73 @@ fn a_client_that_is_passed_on_at_the_end_leaves_too() {
     assert!(answer.contains("Connection: close\r\n") && answer.ends_with("\r\n\r\nin"));
     server.quit();
 }
+
+/// A name behind the address of a server with an old version of TLS gets that only if its own server
+/// has it too, and a suite for it, whether the handshake or a request names it.
+#[test]
+fn an_old_version_needs_the_server_itself() {
+    let [own, through] = [port(), port()];
+    let server = |name: &str, versions: &str, suites: &str| {
+        format!(
+            "server {{ listen 127.0.0.1:{own} ssl; server_name {name}; ssl_protocols {versions};
+            ssl_ciphers {suites}:@SECLEVEL=0; return 200 $ssl_protocol; }}\n"
+        )
+    };
+    let servers = [
+        server("old.test", "TLSv1 TLSv1.2", "DEFAULT"),
+        server("new.test", "TLSv1.2 TLSv1.3", "DEFAULT"),
+        server("also.test", "TLSv1 TLSv1.2", "DEFAULT"),
+        server("suites.test", "TLSv1 TLSv1.2", "AESGCM"),
+    ];
+    let blocks = format!(
+        "http {{ access_log off; ssl_certificate {PEM}; ssl_certificate_key {PEM};
+        client_body_temp_path a; proxy_temp_path b; fastcgi_temp_path c; uwsgi_temp_path d;
+        scgi_temp_path e; proxy_ssl_ciphers DEFAULT:@SECLEVEL=0; proxy_set_header Host $arg_to;
+        {} server {{ listen 127.0.0.1:{through};
+        location /old {{ proxy_ssl_protocols TLSv1; proxy_pass https://127.0.0.1:{own}; }}
+        location /now {{ proxy_ssl_protocols TLSv1.2; proxy_pass https://127.0.0.1:{own}; }} }} }}",
+        servers.concat()
+    );
+    let _server = Server::new("old-versions", &blocks, own);
+    for (path, to, code) in [
+        ("old", "old.test", 200),
+        ("old", "other.test", 200),
+        ("old", "new.test", 421),
+        ("old", "also.test", 200),
+        ("old", "suites.test", 421),
+        ("now", "new.test", 200),
+        ("now", "suites.test", 200),
+    ] {
+        let mut stream = connect(through);
+        write!(stream, "GET /{path}?to={to} HTTP/1.0\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        assert!(
+            answer[9..].starts_with(&code.to_string()),
+            "{path} {to}: {answer}"
+        );
+    }
+    for (name, is_right) in [
+        ("old.test", true),
+        ("other.test", true),
+        ("new.test", false),
+        ("also.test", true),
+        ("suites.test", false),
+    ] {
+        // As a client of TLS 1.0 has it, with three suites of that time.
+        let mut hello = hello(name, 0);
+        hello[9..11].copy_from_slice(&[3, 1]);
+        hello.splice(44..48, [0, 6, 0xc0, 0x14, 0xc0, 0x0a, 0, 0x35]);
+        hello[4] += 4;
+        hello[8] += 4;
+        let mut stream = connect(own);
+        stream.write_all(&hello).unwrap();
+        let mut start = [0; 7];
+        stream.read_exact(&mut start).unwrap();
+        match is_right {
+            true => assert_eq!(start[..3], [22, 3, 1], "{name}"),
+            // protocol_version, which ends it.
+            false => assert_eq!((start[0], &start[5..]), (21, &[2, 70][..]), "{name}"),
+        }
+    }
+}

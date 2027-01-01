@@ -1,6 +1,6 @@
 //! Records in Google Cloud DNS, with the credentials of a service account, of the user, or
 //! of the machine.
-use super::{above, change, clean, escape, listed, Api, Plugin, Provider};
+use super::{above, change, clean, domain, escape, listed, Api, Plugin, Provider};
 use crate::acme::{at, text as field};
 use crate::web::Call;
 use crate::{clock, files, stop, talk::shown, Failure, Run};
@@ -228,22 +228,22 @@ impl Google<'_> {
         Ok(Err((answer.status, failure)))
     }
     fn zone(&mut self, name: &str) -> Result<String, Failure> {
-        let domain = name.split_once('.').map_or(name, |(_, rest)| rest);
-        if let Some(zone) = self.zones.get(domain) {
+        if let Some(zone) = self.zones.get(name) {
             return Ok(zone.clone());
         }
-        for zone in above(domain) {
+        for zone in above(name) {
             let found = self.ask(&format!("?dnsName={}.", escape(zone)))?;
             let public = |own: &&Json| field(own, "visibility").as_deref() != Some("private");
             let own = list(&found, "managedZones").iter().find(public);
             if let Some(id) = own.and_then(|own| field(own, "name")) {
-                self.zones.insert(domain.into(), id.clone());
+                self.zones.insert(name.into(), id.clone());
                 return Ok(id);
             }
         }
         Err(Failure::Plain(format!(
-            "Unable to determine managed zone for {domain} using zone names: {}.",
-            listed(domain)
+            "Unable to determine managed zone for {} using zone names: {}.",
+            domain(name),
+            listed(name)
         )))
     }
     /// Give a name the texts that it has with one more or one less, as one change, which names

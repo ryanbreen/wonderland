@@ -21,7 +21,7 @@ use crate::{
     serve::{Exchange, Outcome, Piece, Reply},
     spool::Spool,
     units,
-    upstream::{Choice, Group, Net, Peer, Socket, Start, Use},
+    upstream::{Choice, Group, Net, Peer, Rootless, Socket, Start, Use},
 };
 use bu_sys::events::Interest;
 use std::{
@@ -299,8 +299,17 @@ pub fn resolve(
     let host = shown(&host.to_ascii_lowercase());
     Err(format!("{host} could not be resolved ({why})"))
 }
+/// The same where this side did not get the address that it was to come from.
+fn rootless(error: &io::Error) -> Option<(Level, String)> {
+    let own = error.get_ref()?.downcast_ref::<Rootless>()?;
+    let text = format!("{own} while connecting to upstream");
+    Some((own.0, text))
+}
 /// What the log says of a server that takes no connection.
 pub fn not_connected(address: &Address, error: &io::Error) -> (Level, String) {
+    if let Some(own) = rootless(error) {
+        return own;
+    }
     let to = match address {
         Address::Local(_) => format!(" to {address}"),
         Address::Net(_) => String::new(),
@@ -403,6 +412,9 @@ impl Exchange {
     /// Go on with the request at the other server until its answer begins. Nothing means that
     /// something has to happen first.
     pub fn fetch(&mut self, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
+        if let Some(whole) = self.whole.take() {
+            return self.go_on_whole(whole);
+        }
         if let Some(outcome) = self.go_first(net, owner) {
             return outcome;
         }
@@ -439,7 +451,8 @@ impl Exchange {
     /// When to go on even if nothing happens.
     pub fn wake(&self) -> Option<Instant> {
         let own = self.upstream.iter().flat_map(|own| [own.until, own.stuck]);
-        own.flatten().chain(self.wake_beside()).min()
+        let whole = self.whole.as_ref().and_then(|own| own.until);
+        own.flatten().chain(whole).chain(self.wake_beside()).min()
     }
     pub fn is_late(&self) -> bool {
         self.wake().is_some_and(|until| until <= Instant::now())
@@ -447,6 +460,10 @@ impl Exchange {
     /// Whether more of the answer may come.
     pub fn is_relaying(&self) -> bool {
         self.has_part() || self.has_server()
+    }
+    /// Whether the answer to HEAD is from another server, which leaves its body out.
+    pub fn has_only_head(&self) -> bool {
+        self.is_head() && self.upstream.as_deref().is_some_and(|own| own.is_head)
     }
     fn has_server(&self) -> bool {
         let is_open = |own: &Relay| !matches!(own.stage, Stage::Over | Stage::Broken);
@@ -1063,6 +1080,13 @@ impl Relay {
         self.inside = Some(Inside::Frames(link));
     }
     fn not_connected(&self, error: &io::Error) -> Failure {
+        if let Some(own) = rootless(error) {
+            // Another server would not get it from there either.
+            return Failure {
+                status: 500,
+                ..Failure::new(0, own.0, own.1)
+            };
+        }
         let number = self.number.unwrap_or(0);
         let address = &self.target.group.peers[number].address;
         let (level, text) = not_connected(address, error);
@@ -1710,11 +1734,14 @@ impl Relay {
         if let Some(charset) = accel("x-accel-charset", ignored::CHARSET) {
             x.charset = Some(charset.into());
         }
-        // The server did not hear of the range where a cache gets all of the answer.
-        let is_ours = (self.cache.is_some() || self.stage == Stage::Over)
-            && head
-                .field("accept-ranges")
-                .is_some_and(|unit| unit.eq_ignore_ascii_case(b"bytes"));
+        // The server did not hear of the range where a cache gets all of the answer, or where
+        // something else here needed it. It may not say then that it has ranges.
+        let unit = head.field("accept-ranges");
+        let has_bytes = unit.map(|unit| unit.eq_ignore_ascii_case(b"bytes"));
+        let is_ours = match self.cache.is_some() || self.stage == Stage::Over {
+            true => has_bytes == Some(true),
+            false => has_bytes != Some(false) && x.kept_range(&self.onward),
+        };
         if let Some(theirs) = reply.theirs.as_mut().filter(|_| is_ours) {
             // This server says so itself.
             theirs.remove("accept-ranges");

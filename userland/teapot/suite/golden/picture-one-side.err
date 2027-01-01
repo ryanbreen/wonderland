@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid parameter "resize" in ./picture-one-side:9
+{prog}: configuration file ./picture-one-side test failed
