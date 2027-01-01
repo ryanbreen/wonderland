@@ -88,6 +88,19 @@ its own (`"timing": "fail"` in `--json`), whether or not the outputs match.
 The time is the sum of the steps' wall times, so the runner's own recording
 is not counted.
 
+## Whole projects
+
+`projects.py` builds zlib, Expat, popt, and Lua twice on Linux, once with the system's commands and once
+with ours, and compares the exit statuses, the results of each project's own tests, and every installed
+file by its mode, its links, and its bytes. It also prints the time of each step. A change to a shell, to
+make, to an object tool, or to what `--version` says can alter a build without an error, and this shows it:
+
+    sh scripts/install.sh --privileged --object-tools --original-names /tmp/commands
+    python3 userland/batteries/projects.py /tmp/commands
+
+It takes about two minutes, and needs a C compiler and Python. It runs the scripts of other projects, so
+start it in a container, as an ordinary user. The script has the address and the checksum of each archive.
+
 ## Goldens
 
 Goldens come only from the reference, through bcapture:
