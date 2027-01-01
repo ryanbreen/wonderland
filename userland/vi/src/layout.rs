@@ -885,6 +885,7 @@ mod tests {
                 size,
                 equal,
                 least,
+                bar: 0,
             };
             layout.split(id, id + 1, how).unwrap();
         }

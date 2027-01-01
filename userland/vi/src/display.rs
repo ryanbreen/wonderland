@@ -1799,12 +1799,13 @@ impl Visual {
             Some(Key::Byte(b @ b' '..=b'~')) if self.inserting && self.asking.is_none() => Some(*b),
             _ => None,
         };
-        if let Some((line, b)) = lines.get_mut(cursor.0 - 1).zip(waits) {
+        // A screen that is too small for its windows can have no row for the cursor.
+        let at = cursor.0.wrapping_sub(1);
+        if let Some((line, b)) = lines.get_mut(at).zip(waits) {
             *line = with(line, cursor.1 - 1, 1, &[b]);
         }
         if let Some(sign) = self.insertion.sign().filter(|_| self.inserting) {
-            // A screen of one row with tab pages has no row for the text.
-            if let Some(line) = lines.get_mut(cursor.0 - 1) {
+            if let Some(line) = lines.get_mut(at) {
                 let sign = with_carets(sign);
                 let piece = dressed(self.look_of(Part::SpecialKey), &sign);
                 *line = with(line, cursor.1 - 1, PLAIN.width(&sign), &piece);

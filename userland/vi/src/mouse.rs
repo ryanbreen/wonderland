@@ -291,6 +291,10 @@ impl Visual {
 
     /// The key for a report.
     pub(crate) fn mouse_key(&mut self, bytes: &[u8]) -> Option<Key> {
+        // Nothing is on the screen yet to point at.
+        if self.screen.0 == 0 {
+            return None;
+        }
         let within = Duration::from_millis(self.editor.num("mousetime") as u64);
         let mut mouse = std::mem::take(&mut self.mouse);
         let key = mouse.key(bytes, self.screen, within, |cell, event| {
