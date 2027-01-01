@@ -9,9 +9,10 @@
 use std::{
     collections::HashSet,
     fs, io,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
+pub mod far;
 mod pattern;
 pub mod tree;
 pub use pattern::{
@@ -85,9 +86,9 @@ pub struct Disk;
 impl FileSystem for Disk {
     fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
         let meta = if follow {
-            fs::metadata(path)?
+            far::metadata(path)?
         } else {
-            fs::symlink_metadata(path)?
+            far::symlink_metadata(path)?
         };
         Ok(Node {
             dev: meta.dev(),
@@ -97,10 +98,7 @@ impl FileSystem for Disk {
         })
     }
     fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        let dir = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(bu_sys::OpenFlags::DIRECTORY as i32)
-            .open(path)?;
+        let dir = far::at(path, |entry| entry.open_read(true, true))?;
         let children = bu_sys::children(&dir)?.into_iter();
         Ok(children.map(|child| path.join(child.name)).collect())
     }

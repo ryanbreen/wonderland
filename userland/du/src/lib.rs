@@ -169,9 +169,9 @@ struct Scan<'a> {
 impl FileSystem for Scan<'_> {
     fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
         let m = if follow {
-            fs::metadata(path)?
+            bu_walk::far::metadata(path)?
         } else {
-            fs::symlink_metadata(path)?
+            bu_walk::far::symlink_metadata(path)?
         };
         let node = Node {
             dev: m.dev(),
@@ -223,7 +223,7 @@ fn walk(
             let (usage, is_dir) = match event {
                 Err(err) => {
                     let name = bu_quote::diagnostic(path);
-                    let action = if path.is_dir() {
+                    let action = if bu_walk::far::is_dir(path) {
                         "read directory"
                     } else {
                         "access"

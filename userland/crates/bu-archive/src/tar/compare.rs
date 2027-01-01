@@ -3,7 +3,7 @@
 use super::*;
 use extract::Accounts;
 use std::{
-    fs::{self, File},
+    fs::File,
     os::unix::fs::MetadataExt,
 };
 
@@ -102,7 +102,7 @@ impl Comparison {
             return self.difference(name, "File type differs");
         }
         if e.kind() == SYM {
-            if fs::read_link(p)?.as_os_str().as_bytes() != o.rewrite(e.link.clone(), 1)? {
+            if far::read_link(&p)?.as_os_str().as_bytes() != o.rewrite(e.link.clone(), 1)? {
                 self.difference(name, "Symlink differs")?;
             }
             return Ok(());
@@ -141,7 +141,7 @@ impl Comparison {
             self.difference(name, "Size differs")?;
             return Ok(());
         }
-        match File::open(p) {
+        match far::at(&p, |entry| entry.open_read(true, false)) {
             Err(err) => self.unread(name, "open", err)?,
             Ok(mut file) => {
                 if !equal(&mut file, body, e)? {

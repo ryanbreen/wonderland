@@ -67,8 +67,11 @@
     {
       "id": "invalid",
       "argv": [
-        "--max-depth=-2"
+        "-b",
+        "--max-depth=-2",
+        "root/small"
       ],
+      "fixture": "sizes",
       "source": "gnu"
     },
     {"id": "raw-bytes", "argv": [{"hex": "642f61ff62e9"}], "source": "gnu"},

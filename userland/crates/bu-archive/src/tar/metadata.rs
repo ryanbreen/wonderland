@@ -253,11 +253,7 @@ impl Settings {
             #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
             return Err(bad("system atime preservation is unavailable"));
         }
-        bu_sys::Entry {
-            parent: None,
-            name: p,
-        }
-        .open_read(true, false)
+        far::at(p, |entry| entry.open_read(true, false))
     }
 
     pub(crate) fn sets_atime(&self) -> bool {
@@ -352,7 +348,7 @@ impl Settings {
                 failure = Some(edit::operand_error(&source.name, reason)?);
                 Ok(())
             };
-            let m = match fs::symlink_metadata(&source.path) {
+            let m = match far::symlink_metadata(&source.path) {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => {
                     kept(format!("Cannot stat: {}", bu_diag::file_error(&e)))?;
@@ -365,9 +361,9 @@ impl Settings {
                 continue;
             }
             let (action, result) = if m.is_dir() {
-                ("rmdir", fs::remove_dir(&source.path))
+                ("rmdir", far::remove(&source.path, true))
             } else {
-                ("unlink", fs::remove_file(&source.path))
+                ("unlink", far::remove(&source.path, false))
             };
             if let Err(err) = result {
                 let reason = if err.kind() == io::ErrorKind::DirectoryNotEmpty {
@@ -380,7 +376,7 @@ impl Settings {
                 // The names that are left see that this one is gone.
                 let mut later = next[at];
                 while let Some(other) = sources.get(later) {
-                    if let Ok(now) = fs::symlink_metadata(&other.path) {
+                    if let Ok(now) = far::symlink_metadata(&other.path) {
                         self.touched(&m, &now);
                         break;
                     }

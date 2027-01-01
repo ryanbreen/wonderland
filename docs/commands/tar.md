@@ -9,7 +9,7 @@ Compared with **GNU tar 1.35**, the version in Debian 13, in 415 of its [431 tes
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Limits:** A file whose path is longer than the system takes in one call, which is 4,096 bytes on Linux, is reported as an error with status 2, and the archive leaves it out.
+> **Limits:** A name has at most 65,536 bytes, and with `--listed-incremental` at most 4,096. On macOS and FreeBSD, a file to archive whose path is longer than the system takes in one call, which is 1,024 bytes, is reported as an error with status 2, and the archive leaves it out.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Operations](#operations) · [Creation metadata](#creation-metadata) · [Blocking](#blocking) · [Volumes](#volumes) · [Progress and output](#progress-and-output) · [Selection](#selection) · [Incremental backups](#incremental-backups) · [Compression](#compression) · [Reading members](#reading-members) · [Backups](#backups) · [Extraction](#extraction) · [Extended attributes](#extended-attributes) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
 

@@ -118,7 +118,7 @@ While the load of the system cannot be read, jobs of [batch(1)](batch.md) wait, 
 
 What a program in the background of a job prints after the job's shell has ended is not mailed, as with the original.
 
-A job has the limits of resources that atd has, or those that the modules of [pam.d(5)](pam.d.5.md) set. As with the original, the variables of the modules do not reach it. The groups that they give do, and with the original they do not. The modules run as root, so in their lines in the log the session is opened by the user ID 0.
+A job has the limits of resources that atd has, or those that the modules of [pam.d(5)](pam.d.5.md) set. Without such rules, those of `/etc/security/limits.conf` count too. As with the original, the variables of the modules do not reach it. The groups that they give do, and with the original they do not. The modules run as root, so in their lines in the log the session is opened by the user ID 0.
 
 ## Where it works
 

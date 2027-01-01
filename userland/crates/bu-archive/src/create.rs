@@ -12,11 +12,11 @@ use tar::metadata::State;
 impl Options {
     pub(super) fn source_metadata(&self, p: &Path) -> Result<fs::Metadata> {
         if !self.dereference {
-            return fs::symlink_metadata(p);
+            return far::symlink_metadata(p);
         }
-        let m = fs::metadata(p)?;
+        let m = far::metadata(p)?;
         // Do not schedule removals below a link to another directory.
-        if self.metadata.remove && m.is_dir() && fs::symlink_metadata(p)?.is_symlink() {
+        if self.metadata.remove && m.is_dir() && far::symlink_metadata(p)?.is_symlink() {
             return Err(bad("cannot remove files through a directory symlink"));
         }
         Ok(m)
@@ -365,7 +365,7 @@ impl<W: Fill> Writer<'_, W> {
         if root.excluded(selection, name) || self.walk.ignored(name)? {
             return Ok(());
         }
-        if name.len() > PATH_LIMIT {
+        if name.len() > if self.o.tar { NAME_LIMIT } else { PATH_LIMIT } {
             return Err(bad("archive name too long"));
         }
         if self.o.tar && name.is_empty() {
@@ -385,7 +385,7 @@ impl<W: Fill> Writer<'_, W> {
                     && e.kind() == io::ErrorKind::NotFound =>
             {
                 // A link that leads nowhere is still there, and a snapshot has it.
-                self.unread |= fs::symlink_metadata(&p).is_ok();
+                self.unread |= far::symlink_metadata(&p).is_ok();
                 return self.moved(name, "file-removed", ": File removed before we read it");
             }
             Err(e) => return self.refuse(name, "stat", e),
@@ -609,7 +609,7 @@ impl<W: Fill> Writer<'_, W> {
         }
         if kind == SYM && !e.hard {
             e.link = self.o.rewrite(
-                match fs::read_link(&p) {
+                match far::read_link(&p) {
                     Err(e) => return self.refuse(name, "readlink", e),
                     Ok(target) => target.as_os_str().as_bytes().to_vec(),
                 },
@@ -642,7 +642,7 @@ impl<W: Fill> Writer<'_, W> {
         if !edit_dir && !archived && self.previous.older(&e.name, &m) {
             // Read the target, but remove only the directory entry originally named.
             let link = if self.o.dereference && self.o.metadata.remove {
-                Some(fs::symlink_metadata(&p)?).filter(fs::Metadata::is_symlink)
+                Some(far::symlink_metadata(&p)?).filter(fs::Metadata::is_symlink)
             } else {
                 None
             };
@@ -694,7 +694,7 @@ impl<W: Fill> Writer<'_, W> {
             if let Some(names) = names {
                 for leaf in names {
                     let ino = if self.o.metadata.sort == tar::metadata::Sort::Inode {
-                        fs::symlink_metadata(p.join(&leaf))?.ino()
+                        far::symlink_metadata(&p.join(&leaf))?.ino()
                     } else {
                         0
                     };
@@ -747,11 +747,7 @@ impl<W: Fill> Writer<'_, W> {
 }
 /// Open a directory to read its names.
 fn folder(p: &Path) -> Result<bu_sys::Directory> {
-    let dir = bu_sys::Entry {
-        parent: None,
-        name: p,
-    };
-    bu_sys::Directory::new(dir.open_read(true, true)?)
+    bu_sys::Directory::new(far::at(p, |dir| dir.open_read(true, true))?)
 }
 const CHANGED: &str = ": file changed as we read it";
 /// Whether a file is not as it was. A new or a lost link alone does not count.

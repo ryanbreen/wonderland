@@ -52,8 +52,9 @@ digits.
 says where the files of a locale are. If they are not installed, numbers are
 those of the C locale.
 .SH LIMITS
-A file whose path is longer than the system takes in one call, which is 4,096 bytes on
-Linux, is reported as an error with status 1, and the totals leave it out.
+On macOS and FreeBSD, a file whose path is longer than the system takes in one call, which is 1,024
+bytes, is reported as an error with status 1, and the totals leave it out. Elsewhere a path can have
+any length.
 .SH EXAMPLE
 Show the size of each directory here, and of all together.
 .EX
