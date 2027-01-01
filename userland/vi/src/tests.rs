@@ -1988,6 +1988,8 @@ fn a_function_reads_the_keys_after_it() {
     };
     let read = b":nnoremap Q :let g:c = nr2char(getchar()) . nr2char(getchar())<CR>xyi<C-R>=g:c<CR>\rQ\x1b";
     assert_eq!(after(read), b"xy\n");
+    let folder = b":e /\r:call setline(1, v:errmsg)\r";
+    assert_eq!(after(folder), b"\"/\" is a directory\n");
     // Keys that are fed come first, or last, or run at once.
     let fed = b":call feedkeys('b', 'n')|call feedkeys('a', 'in')|let c = nr2char(getchar()) . nr2char(getchar())\r";
     let show = b":call setline(1, c)\r";

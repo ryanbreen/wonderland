@@ -582,6 +582,9 @@ impl Editor {
         if error == super::files::IS_FOLDER {
             return [b"E17: \"", &detail[..], b"\" is a directory"].concat();
         }
+        if error == super::FOLDER && !detail.is_empty() {
+            return [b"\"", &detail[..], b"\" is a directory"].concat();
+        }
         if error == UNWRITABLE {
             return [b"\"", &detail[..], b"\"", CANNOT_OPEN].concat();
         }
