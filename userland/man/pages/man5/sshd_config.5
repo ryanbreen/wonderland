@@ -224,12 +224,18 @@ A host key file, as for \-h of sshd. With no HostKey line and no \-h, sshd
 uses ssh_host_rsa_key, ssh_host_ecdsa_key, and ssh_host_ed25519_key in /etc/ssh,
 those that are there. On Breenix it generates the Ed25519 key from the kernel's
 random pool on the first start that finds none.
+Once a client is logged in, sshd tells it all of its keys, so that it can learn a new one before you take an old one away
+(UpdateHostKeys of ssh_config(5)).
 .TP
 .B Include FILE ...
 Read these files here. A path that is not absolute starts at /etc/ssh, and
 wildcards name several files, in the order of their names. A file that is not
 there is left out. A Match line in FILE ends with it, and in a Match block it
 adds to the conditions of the block.
+.TP
+.B IPQoS KIND [KIND] *
+The mark for packets while the client has a session with a terminal, and the one for all others (default ef cs1). One KIND is for both. It is a name such as af21, cs1,
+or le, a number, or none. The older names lowdelay, throughput, and reliability count as none.
 .TP
 .B KbdInteractiveAuthentication yes|no *
 Whether clients can use the method keyboard\-interactive (default yes). As in OpenSSH, it asks
@@ -284,6 +290,11 @@ How many connections may be waiting to log in (default 10:30:100).
 Once START are, sshd turns away RATE percent of the new ones, more as their
 number grows, and all of them from FULL on. START alone turns away every
 one from there on.
+.TP
+.B ModuliFile FILE
+The groups for a key exchange in which the server chooses one, diffie\-hellman\-group\-exchange\-sha256 (default /etc/ssh/moduli).
+ssh\-keygen(1) makes such a file with \-M, and says what is in it. sshd picks one at random that has the size that the client asks for, or the next larger one. Without the file, or a line that
+fits, it takes a group of RFC 7919.
 .TP
 .B PAMServiceName NAME *
 The service whose rules count with UsePAM yes (default sshd).
@@ -516,7 +527,7 @@ The log has SHA\-256 fingerprints.
 .TP
 .BR HostbasedAuthentication " yes, " HostbasedUsesNameFromPacketOnly ", " IgnoreRhosts ", " IgnoreUserKnownHosts
 .TP
-.BR IPQoS ", " ModuliFile ", " SecurityKeyProvider ", " SshdSessionPath ", " SshdAuthPath
+.BR SecurityKeyProvider ", " SshdSessionPath ", " SshdAuthPath
 .TP
 .BR UseBlocklist " yes"
 Only FreeBSD's sshd has this keyword, and only there is it known. sshd tells blocklistd(8) nothing.

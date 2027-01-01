@@ -6,8 +6,8 @@
 use crate::{config::Startups, patterns};
 use bu_ssh::{
     algorithms::Family,
-    ticket,
     config::{port_number, seconds, shown, timeout},
+    ticket, traffic,
 };
 use std::{
     ffi::OsString,
@@ -142,7 +142,6 @@ const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
 const HOSTBASED: &str = "this server has no host-based logins";
 
-
 /// The key exchanges with a ticket that the server has without a line.
 const TICKETED: &str = "gss-group14-sha256-,gss-group16-sha512-,gss-nistp256-sha256-,\
     gss-curve25519-sha256-,gss-group14-sha1-,gss-gex-sha1-";
@@ -207,12 +206,7 @@ pub const TABLE: &[Keyword] = &[
         Every,
     ),
     global("listenaddress", Own(listen_address), "", Every),
-    global(
-        "usepam",
-        FLAG,
-        there("yes", "no"),
-        Judge(pam),
-    ),
+    global("usepam", FLAG, there("yes", "no"), Judge(pam)),
     matched(
         "pamservicename",
         Word("missing argument."),
@@ -345,16 +339,24 @@ pub const TABLE: &[Keyword] = &[
         "useblocklist",
         FLAG,
         "",
-        Only(&["no"], "this server says nothing to blocklistd, and has PerSourcePenalties"),
+        Only(
+            &["no"],
+            "this server says nothing to blocklistd, and has PerSourcePenalties",
+        ),
     ),
-    global("pidfile", File, there("/var/run/sshd.pid", "/run/sshd.pid"), Every),
     global(
-        "modulifile",
+        "pidfile",
         File,
-        "",
-        Only(&[], "this server has the groups of RFC 7919 for that"),
+        there("/var/run/sshd.pid", "/run/sshd.pid"),
+        Every,
     ),
-    global("xauthlocation", File, there("/usr/local/bin/xauth", "/usr/bin/xauth"), Every),
+    global("modulifile", File, "/etc/ssh/moduli", Every),
+    global(
+        "xauthlocation",
+        File,
+        there("/usr/local/bin/xauth", "/usr/bin/xauth"),
+        Every,
+    ),
     global(
         "ciphers",
         Algorithms(&Family::CIPHER, CIPHER_SPEC),
@@ -399,12 +401,7 @@ pub const TABLE: &[Keyword] = &[
         "none",
         Every,
     ),
-    global(
-        "hostkeyagent",
-        Word("missing socket name."),
-        "none",
-        Every,
-    ),
+    global("hostkeyagent", Word("missing socket name."), "none", Every),
     global(
         "kexalgorithms",
         Algorithms(&Family::EXCHANGE, KEX_SPEC),
@@ -467,12 +464,7 @@ pub const TABLE: &[Keyword] = &[
     matched("authenticationmethods", Own(methods), "any", Every),
     matched("logverbose", Own(any_words), "", Every),
     matched("channeltimeout", Own(channel_timeout), "none", Every),
-    matched(
-        "subsystem",
-        Own(subsystem),
-        "sftp sftp-server",
-        Judge(sftp),
-    ),
+    matched("subsystem", Own(subsystem), "sftp sftp-server", Judge(sftp)),
     global("maxstartups", Own(startups), "10:30:100", Every),
     global("persourcemaxstartups", Own(source_startups), "none", Every),
     global("persourcenetblocksize", Own(block_size), "32:128", Every),
@@ -490,12 +482,7 @@ pub const TABLE: &[Keyword] = &[
         "no",
         Every,
     ),
-    matched(
-        "ipqos",
-        Own(quality),
-        "none none",
-        Only(&["none"], "the system's class of service is used"),
-    ),
+    matched("ipqos", Own(quality), "ef cs1", Every),
     matched("rekeylimit", Own(rekey), "0 0", Every),
     matched("permitopen", Own(destinations), "any", Every),
     matched("permitlisten", Own(listeners), "any", Every),
@@ -730,7 +717,9 @@ fn pam(values: &[Vec<u8>]) -> Verdict {
                 .into(),
         )
     } else {
-        Verdict::Lacking("the system has no rules of pam.d(5), and sshd makes its own account checks")
+        Verdict::Lacking(
+            "the system has no rules of pam.d(5), and sshd makes its own account checks",
+        )
     }
 }
 fn service(_: &[Vec<u8>]) -> Verdict {
@@ -1137,22 +1126,8 @@ fn block_size(words: &Words) -> Result<Values, Fault> {
 }
 
 fn quality(words: &Words) -> Result<Values, Fault> {
-    let known = |word: &[u8]| {
-        let name = String::from_utf8_lossy(word).to_ascii_lowercase();
-        let class = match name.as_bytes() {
-            [b'a', b'f', b'1'..=b'4', b'1'..=b'3'] | [b'c', b's', b'0'..=b'7'] => true,
-            b"ef" | b"le" => true,
-            _ => name.parse::<u8>().is_ok(),
-        };
-        let none = ["none", "lowdelay", "throughput", "reliability"].contains(&name.as_str());
-        (class || none).then(|| {
-            if none {
-                b"none".to_vec()
-            } else {
-                name.into_bytes()
-            }
-        })
-    };
+    let known =
+        |word: &[u8]| traffic::named(&String::from_utf8_lossy(word)).map(String::into_bytes);
     if words.first().is_empty() {
         return fatal(format!("{} missing argument.", words.typed));
     }

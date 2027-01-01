@@ -61,7 +61,12 @@ fn read(file: &Path) -> io::Result<Vec<u8>> {
 /// The keys of the smart card that -D names.
 pub fn carded(name: &[u8]) -> Result<Vec<(Key, String)>> {
     let all = Place::named(name).and_then(|place| card::keys(&place));
-    all.map_err(|why| fatal(&format!("cannot read public key from {}: {why}", shown(name))))
+    all.map_err(|why| {
+        fatal(&format!(
+            "cannot read public key from {}: {why}",
+            shown(name)
+        ))
+    })
 }
 /// Print the keys of a smart card as a file of public keys has them.
 pub fn cards(options: &Options) -> Result<()> {

@@ -252,7 +252,7 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 ## Configuration
 
-[sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as IPQoS, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as HostKeyAlgorithms without any algorithm that it has. The page lists the lines of both kinds.
+[sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as FingerprintHash md5, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as HostKeyAlgorithms without any algorithm that it has. The page lists the lines of both kinds.
 
 ## Exit status
 
@@ -295,17 +295,13 @@ With UsePAM yes, a client has as many tries with keyboard-interactive as MaxAuth
 
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks for it, and neither this server nor OpenSSH's does.
 
-There is no login by host, and the key of the server cannot be in a security key. Of Kerberos, only the kinds of encryption with AES work, and the tickets of a session go into files.
+There is no login by host. It would need a program beside [ssh(1)](ssh.md) that runs as root on each client and signs with the key of that computer, and OpenSSH has it turned off. Also, the key of the server cannot be in a security key. Of Kerberos, only the kinds of encryption with AES work, and the tickets of a session go into files.
 
 A user with a root directory, by ChrootDirectory or [limits.conf(5)](limits.conf.5.md), gets no tunnel, and neither does one for whom DisableForwarding is yes. PermitTunnel in a Match block and `tunnel="N"` are about the others.
 
 OpenSSH's sshd runs `/etc/ssh/sshrc` for its internal SFTP server too. This one does not: what the file prints would break the transfer.
 
 What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end.
-
-The ssh of OpenSSH hides the rhythm of your typing with a server that offers a message for it, and this one offers none. Wonderland's ssh hides it with every server.
-
-sshd does not tell clients which other host keys it has. So UpdateHostKeys of [ssh\_config(5)](ssh_config.5.md) learns none from it, and before you take an old host key away, users need the new one in their `known_hosts` by another way, such as [ssh-keyscan(1)](ssh-keyscan.md).
 
 ## Related
 

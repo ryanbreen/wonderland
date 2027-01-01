@@ -1625,7 +1625,10 @@ impl<'a> Client<'a> {
         let past = |since: Instant, limit: Option<Duration>| {
             limit.is_some_and(|limit| now.duration_since(since) >= limit)
         };
-        let fresh = self.tickets.as_mut().is_some_and(|tickets| tickets.renewed(now));
+        let fresh = self
+            .tickets
+            .as_mut()
+            .is_some_and(|tickets| tickets.renewed(now));
         if fresh || self.line.due() || past(self.keyed, self.renew) {
             self.renew()?;
         }
@@ -1870,14 +1873,17 @@ impl<'a> Client<'a> {
         Ok(())
     }
 
-    /// Send a message that looks like a key, and whose answer looks like one that is shown: a
-    /// server says no to a request that it does not know (RFC 4254 section 5.4). The packets of
-    /// both have the same length.
+    /// Send a message that looks like a key, and whose answer looks like one that is shown. A
+    /// server without a ping says no to a request that it does not know (RFC 4254 section 5.4), and
+    /// the packets of both have the same length.
     fn pretend(&mut self) -> Result<()> {
         let Some(channel) = self.typing().filter(|channel| channel.source.is_some()) else {
             return Ok(());
         };
         let mut message = channel.message(ASK);
+        if self.line.ping()? {
+            return Ok(());
+        }
         message.string(VEIL.as_bytes());
         message.push(1);
         self.line.say(&message)?;

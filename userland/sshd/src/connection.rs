@@ -12,7 +12,7 @@ use bu_ssh::{
         ASK, CLOSE, DATA, EOF, GLOBAL, GLOBAL_NO, GLOBAL_YES, MORE_DATA, NO, OPEN, OPENED, OPEN_NO,
         WINDOW, YES,
     },
-    serve::Server,
+    serve::{Server, PROVE},
     tunnel::{self, Tunnel},
     wire::{Fields, Put},
     Beat, Error, Line, Pulse, Result,
@@ -350,8 +350,14 @@ impl<'a> Connection<'a> {
     pub fn run(&mut self) -> Result<()> {
         let ended = signal::Sigaction::counted();
         signal::sigaction(signal::SIGCHLD, Some(&ended), None)?;
+        self.line.tell_keys()?;
         loop {
-            if self.visit.opened.as_ref().is_some_and(|opened| opened.is_over()) {
+            if self
+                .visit
+                .opened
+                .as_ref()
+                .is_some_and(|opened| opened.is_over())
+            {
                 return self.leave("a signal ends it");
             }
             // What has come counts before the time that a channel had for it.
@@ -501,6 +507,7 @@ impl<'a> Connection<'a> {
                 self.enough = true;
                 Some(Vec::new())
             }
+            PROVE => self.line.prove(fields)?,
             _ => None,
         };
         if self.ears.len() > before && self.room().is_err() {
@@ -531,7 +538,10 @@ impl<'a> Connection<'a> {
             return self.refuse(theirs, (SHORT, error_text(&error)));
         }
         if self.full() {
-            return self.refuse(theirs, (SHORT, "too many channels are not closed yet".into()));
+            return self.refuse(
+                theirs,
+                (SHORT, "too many channels are not closed yet".into()),
+            );
         }
         let reached = match &*name {
             "session" => {
@@ -611,14 +621,28 @@ impl<'a> Connection<'a> {
     /// A request about a channel. The answer is whether it is done.
     fn ask(&mut self, own: u32, kind: &[u8], mut fields: Fields) -> Result<bool> {
         let visit = self.visit;
-        const OPENS: [&[u8]; 6] =
-            [b"pty-req", b"shell", b"exec", b"subsystem", b"auth-agent-req@openssh.com", b"x11-req"];
-        if let Err(e) = if OPENS.contains(&kind) { self.room() } else { Ok(()) } {
+        const OPENS: [&[u8]; 6] = [
+            b"pty-req",
+            b"shell",
+            b"exec",
+            b"subsystem",
+            b"auth-agent-req@openssh.com",
+            b"x11-req",
+        ];
+        if let Err(e) = if OPENS.contains(&kind) {
+            self.room()
+        } else {
+            Ok(())
+        } {
             let user = &visit.account.name;
             fault!("sshd: no session for '{user}': {}", error_text(&e));
             return Ok(false);
         }
-        let others = self.channels.values().filter_map(|c| c.session.as_ref()?.pid).collect();
+        let others = self
+            .channels
+            .values()
+            .filter_map(|c| c.session.as_ref()?.pid)
+            .collect();
         let mut tunnels = self.channels.values().filter_map(|c| c.tunnel.as_ref());
         let tunnel = tunnels.next().map(|tunnel| tunnel.name.clone());
         let channel = self.channels.get_mut(&own).ok_or(WRONG)?;
@@ -738,6 +762,7 @@ impl<'a> Connection<'a> {
                 if let Some(channel) = self.channels.get_mut(&own) {
                     channel.limit = limit;
                 }
+                self.mark();
                 Ok(true)
             }
             Err(why) => {
@@ -745,6 +770,26 @@ impl<'a> Connection<'a> {
                 fault!("sshd: session for '{user}' refused: {why}");
                 Ok(false)
             }
+        }
+    }
+
+    /// Mark what goes to the client with the first kind of IPQoS while a session has a terminal, as
+    /// whoever types wants short ways, and else with the second.
+    fn mark(&self) {
+        let Some(to) = self.visit.ends.address() else {
+            return;
+        };
+        let terminal = |channel: &Channel| {
+            channel
+                .session
+                .as_ref()
+                .is_some_and(|s| s.terminal.is_some())
+        };
+        let typed = self.channels.values().any(terminal);
+        let kinds = self.visit.config.values("ipqos", Some(&self.visit.to));
+        if let Some(kind) = kinds.and_then(|kinds| kinds.get(usize::from(!typed))) {
+            let kind = String::from_utf8_lossy(kind);
+            bu_ssh::traffic::mark(self.line.stream().as_fd(), to, &kind);
         }
     }
 
@@ -979,7 +1024,11 @@ impl<'a> Connection<'a> {
             {
                 add(Ready::new(input.as_fd(), false, true), Token::Input(*own));
             }
-            if let Some(tunnel) = channel.tunnel.as_ref().filter(|_| room && channel.carries()) {
+            if let Some(tunnel) = channel
+                .tunnel
+                .as_ref()
+                .filter(|_| room && channel.carries())
+            {
                 add(Ready::new(tunnel.as_fd(), true, false), Token::Tunnel(*own));
             }
             for (at, output) in channel.outputs.iter().enumerate() {

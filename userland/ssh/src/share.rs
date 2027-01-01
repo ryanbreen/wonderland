@@ -267,6 +267,13 @@ impl Road {
             Self::Shared(pipe) => pipe.waiting(),
         }
     }
+    /// Send what looks like a key, if the server has a message for that.
+    pub fn ping(&mut self) -> Result<bool> {
+        match self {
+            Self::Own(link) => link.ping(),
+            Self::Shared(_) => Ok(false),
+        }
+    }
     pub fn unknown(&mut self) -> Result<()> {
         match self {
             Self::Own(link) => link.unknown(),

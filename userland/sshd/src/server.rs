@@ -46,14 +46,13 @@ use bu_ssh::{
     certificate,
     log::debug,
     serve::{self, Server, Signer, Terms},
-    ticket,
-    Error, Line,
+    ticket, Error, Line,
 };
 use bu_sys::{
     handlers::caught,
-    socket::{self, Setting},
     shell::{self, fork, Fork},
     signal::{self, Sigaction},
+    socket::{self, Setting},
     Signal, SignalSet,
 };
 use bu_utmp::session::Store;
@@ -175,6 +174,7 @@ fn terms(config: &Config, keys: &[(Signer, Option<Vec<u8>>)]) -> Terms {
             .flat_map(named)
             .filter(|(.., names)| !names.is_empty())
             .collect(),
+        all: keys.iter().map(|(key, _)| key.clone()).collect(),
         exchanges: of("kexalgorithms", Family::EXCHANGE.ours),
         ticketed: ticket::exchanges(config.word("gssapikexalgorithms", None)).unwrap_or_default(),
         judge: None,
@@ -183,6 +183,9 @@ fn terms(config: &Config, keys: &[(Signer, Option<Vec<u8>>)]) -> Terms {
         packed: config.says_yes("compression", None),
         limit: (limit > 0).then_some(limit),
         signatures: signatures(config.word("pubkeyacceptedalgorithms", None)),
+        moduli: config
+            .given("modulifile", None)
+            .map(|own| Path::new(bu_sys::os_str(own)).into()),
         addendum: match config.word("versionaddendum", None) {
             text if text.eq_ignore_ascii_case(b"none") => Vec::new(),
             text => text.to_vec(),
@@ -318,15 +321,22 @@ fn serve_input(settings: &Settings, loaded: Loaded) -> Result<(), Exit> {
     let own = std::env::current_exe();
     let input = shell::duplicate_owned(io::stdin().as_fd()).map_err(said)?;
     let socket = TcpStream::from(input);
-    let ends = socket
-        .peer_addr()
-        .and_then(|peer| Ok(Ends { peer, local: socket.local_addr()? }));
+    let ends = socket.peer_addr().and_then(|peer| {
+        Ok(Ends {
+            peer,
+            local: socket.local_addr()?,
+        })
+    });
     let (socket, ends) = match ends {
         Ok(ends) => (socket.into(), ends),
         Err(_) => (carry(socket.into()).map_err(said)?.into(), Ends::UNKNOWN),
     };
     // Nothing may get between what the client reads.
-    let null = File::options().read(true).write(true).open("/dev/null").map_err(said)?;
+    let null = File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/null")
+        .map_err(said)?;
     for stdio in 0..if settings.shown { 2 } else { 3 } {
         bu_sys::launch::redirect(&null.as_fd(), stdio).map_err(said)?;
     }
@@ -483,9 +493,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
                 drop(pid_file.take());
                 let why = origin.start(&door.hand_over());
                 door.stay(hangups);
-                fault!(
-                    "sshd: cannot start again, and goes on with the old settings: {why}"
-                );
+                fault!("sshd: cannot start again, and goes on with the old settings: {why}");
                 pid_file = write_pid();
                 continue;
             }
@@ -529,11 +537,19 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
             None => client,
         };
         note!("sshd: connection from {from}");
-        let ends = |client: &TcpStream| Ok(Ends { peer: from, local: client.local_addr()? });
+        let ends = |client: &TcpStream| {
+            Ok(Ends {
+                peer: from,
+                local: client.local_addr()?,
+            })
+        };
         let ends = match ends(&client) {
             Ok(ends) => ends,
             Err(error) => {
-                fault!("sshd: connection setup failed: {}", bu_diag::file_error(&error));
+                fault!(
+                    "sshd: connection setup failed: {}",
+                    bu_diag::file_error(&error)
+                );
                 continue;
             }
         };
@@ -601,7 +617,9 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     let kerberos = Kerberos::new(config);
     let mut terms = terms(config, house.keys);
     if config.says_yes("gssapikeyexchange", None) {
-        terms.judge = kerberos.realm().map(|realm| (realm.host.clone(), ends.address()));
+        terms.judge = kerberos
+            .realm()
+            .map(|realm| (realm.host.clone(), ends.address()));
     }
     let mut line = match Server::open(line, terms) {
         Ok(line) => line,
@@ -629,7 +647,10 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         Err(failed) => {
             if let Failed::Line(error) = &failed {
                 let who = gate.name.as_ref().map(|name| format!(" of {name:?}"));
-                over(error, &format!("sshd: no login{} from {peer}", who.unwrap_or_default()));
+                over(
+                    error,
+                    &format!("sshd: no login{} from {peer}", who.unwrap_or_default()),
+                );
             }
             if let Some(user) = &gate.user {
                 record_refusal(peer, user, None);
@@ -660,7 +681,11 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
     }
     // A module can give this process mounts of its own, and all sessions of the user share the folder.
     let folder = Runtime::begin(&account).unwrap_or_else(|error| {
-        fault!("sshd: no XDG_RUNTIME_DIR for '{}': {}", account.name, bu_diag::file_error(&error));
+        fault!(
+            "sshd: no XDG_RUNTIME_DIR for '{}': {}",
+            account.name,
+            bu_diag::file_error(&error)
+        );
         None
     });
     if pam.is_some() {
@@ -675,14 +700,22 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
         (None, _) => session::rules(&account),
         (_, Some(Some(_))) if CLASSES => session::rules(&account),
         (_, Some(Some(_))) => (None, None),
-        (Some(opened), _) => (None, Some(String::from_utf8_lossy(opened.texts.trim_ascii_end()).into_owned())),
+        (Some(opened), _) => (
+            None,
+            Some(String::from_utf8_lossy(opened.texts.trim_ascii_end()).into_owned()),
+        ),
     };
     let named = |entry: &Vec<u8>| entry.starts_with(b"XDG_RUNTIME_DIR=");
     // A module can name another folder, and who gets no session needs none.
-    let is_named = opened.as_ref().is_some_and(|opened| opened.variables.iter().any(named));
+    let is_named = opened
+        .as_ref()
+        .is_some_and(|opened| opened.variables.iter().any(named));
     let folder = folder.filter(|_| barred.is_none());
     let visit = Visit {
-        folder: folder.as_ref().filter(|_| !is_named).map(|folder| folder.path().to_owned()),
+        folder: folder
+            .as_ref()
+            .filter(|_| !is_named)
+            .map(|folder| folder.path().to_owned()),
         config,
         to,
         ends,
@@ -725,7 +758,13 @@ fn serve_client(client: OwnedFd, ends: Ends, house: &House, login: Option<PipeWr
 fn over(error: &Error, what: &str) {
     use ErrorKind::{BrokenPipe, ConnectionReset, HostUnreachable, TimedOut, UnexpectedEof};
     let why = reason(error);
-    let away = [BrokenPipe, ConnectionReset, HostUnreachable, TimedOut, UnexpectedEof];
+    let away = [
+        BrokenPipe,
+        ConnectionReset,
+        HostUnreachable,
+        TimedOut,
+        UnexpectedEof,
+    ];
     match error {
         Error::Io(error) if !away.contains(&error.kind()) => fault!("{what}: {why}"),
         _ => note!("{what}: {why}"),

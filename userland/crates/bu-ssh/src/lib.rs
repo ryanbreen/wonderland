@@ -52,6 +52,7 @@ mod tests;
 pub mod ticket;
 #[cfg(test)]
 mod ticketed;
+pub mod traffic;
 mod transport;
 pub mod tunnel;
 mod windows;

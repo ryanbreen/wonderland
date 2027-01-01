@@ -2,7 +2,10 @@
 //! at either end of a connection.
 use super::{
     login::Bond,
-    transport::{number::UNIMPLEMENTED, Transport},
+    transport::{
+        number::{PING, UNIMPLEMENTED},
+        Transport,
+    },
     wire::Put,
     Error, Result,
 };
@@ -71,6 +74,16 @@ impl<S: Stream> Link<S> {
     /// Put a message behind those that are to go out.
     pub fn say(&mut self, message: &[u8]) -> Result<()> {
         self.0.say(message)
+    }
+    /// Send a message that looks like one with a key that was typed, if the other side knows such a
+    /// message. Its answer looks like one with the letter that comes back.
+    pub fn ping(&mut self) -> Result<bool> {
+        // As long as the one byte of a key in a message with the number of its channel.
+        let message = [&[PING, 0, 0, 0, 5], &b"PING!"[..]].concat();
+        if self.0.pings {
+            self.0.say(&message)?;
+        }
+        Ok(self.0.pings)
     }
     /// Tell the client that its last message means nothing here.
     pub fn unknown(&mut self) -> Result<()> {

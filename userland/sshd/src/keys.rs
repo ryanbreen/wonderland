@@ -6,9 +6,14 @@ use crate::{
     file::Config,
     log, Exit,
 };
-pub use bu_ssh::key::{fingerprint, title as kind};
-#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "breenix",
+    test
+))]
 pub use bu_ssh::key::encode;
+pub use bu_ssh::key::{fingerprint, title as kind};
 pub use bu_ssh::rsa_bits;
 use bu_ssh::{
     certificate::Certificate, config::shown, key::lines, log::debug, sealed, serve::Signer, Shut,
@@ -75,7 +80,10 @@ fn read(path: PathBuf, mut text: Vec<u8>, least: usize) -> Result<Key, Miss> {
 
 fn short(path: &Path) -> Miss {
     let name = path.as_os_str().as_bytes();
-    log(&[&[b"main: Host key ", name, b": Invalid key length"].concat()], 0);
+    log(
+        &[&[b"main: Host key ", name, b": Invalid key length"].concat()],
+        0,
+    );
     Miss::Short
 }
 
@@ -238,7 +246,10 @@ fn agent(config: &Config) -> Option<Arc<PathBuf>> {
         socket => bu_sys::os_str(socket).to_owned(),
     };
     let away = |name: &[u8], why: &str| {
-        log(&[format!("Could not connect to agent \"{}\": {why}", shown(name)).as_bytes()], 0);
+        log(
+            &[format!("Could not connect to agent \"{}\": {why}", shown(name)).as_bytes()],
+            0,
+        );
         None
     };
     if socket.is_empty() {
@@ -305,7 +316,10 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
         let own = match is_public(path) {
             // The original says of one that others can read that this private key is unprotected.
             true if agent.is_some() => Err(Miss::Unread),
-            true => Err(unable(&absolute(path), b"a public key needs a HostKeyAgent that answers")),
+            true => Err(unable(
+                &absolute(path),
+                b"a public key needs a HostKeyAgent that answers",
+            )),
             false => load(path, serving, least),
         };
         let found = match own {
@@ -314,7 +328,10 @@ pub fn load_all(settings: &Settings) -> Result<Loaded, Exit> {
         };
         if let Err(Miss::Unread) = found {
             let name = absolute(path);
-            log(&[&[b"Unable to load host key: ", name.as_os_str().as_bytes()].concat()], 0);
+            log(
+                &[&[b"Unable to load host key: ", name.as_os_str().as_bytes()].concat()],
+                0,
+            );
         }
         found.ok()
     };
@@ -408,13 +425,21 @@ pub(crate) mod tests {
     #[test]
     fn a_public_half_is_in_the_file_or_beside_it() {
         let file = std::env::temp_dir().join(format!("sshd-public-{}", std::process::id()));
-        let own = read("k".into(), key(true), 0).ok().unwrap().key.public().to_vec();
+        let own = read("k".into(), key(true), 0)
+            .ok()
+            .unwrap()
+            .key
+            .public()
+            .to_vec();
         let line = [b"ssh-ed25519 ", &encode(&own)[..], b" test\n"].concat();
         for (text, there) in [
             (Some(key(true)), None),
             (Some(line.clone()), None),
             // One with a passphrase in PEM says nothing about its public half.
-            (Some(b"-----BEGIN RSA PRIVATE KEY-----\n".to_vec()), Some(&line)),
+            (
+                Some(b"-----BEGIN RSA PRIVATE KEY-----\n".to_vec()),
+                Some(&line),
+            ),
             (None, Some(&line)),
         ] {
             let _ = (fs::remove_file(&file), fs::remove_file(beside(&file)));
@@ -447,7 +472,8 @@ pub(crate) mod tests {
         assert_eq!(at(&folder.join("none")), None);
         // The way up from the folder of the test and down again is a relative one.
         let depth = std::env::current_dir().unwrap().components().count();
-        let relative = PathBuf::from("../".repeat(depth - 1)).join(socket.strip_prefix("/").unwrap());
+        let relative =
+            PathBuf::from("../".repeat(depth - 1)).join(socket.strip_prefix("/").unwrap());
         let whole = absolute(&relative);
         let fits = std::os::unix::net::SocketAddr::from_pathname(&whole).is_ok();
         assert_eq!(at(&relative), fits.then(|| whole.into()));

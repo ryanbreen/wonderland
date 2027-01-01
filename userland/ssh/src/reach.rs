@@ -1,15 +1,15 @@
 //! The way to the host: a connection over TCP, or a program that carries the data.
 use crate::{
     config::{shell, tokens, Settings},
-    keywords::TRAFFIC,
     log,
     options::{Exit, Plan},
     place::Target,
 };
 use bu_inet::{Family, HEAD_START};
-use bu_ssh::{config::shown, Line};
+use bu_ssh::{config::shown, traffic, Line};
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
+    passing::receive_file,
     signal::{self, SIGHUP},
     socket::{self, Kind, Setting},
 };
@@ -123,6 +123,22 @@ pub fn connect(plan: &Plan) -> Result<Reached, Exit> {
             )));
         }
         command.env(DEEP, (deep + 1).to_string());
+        if jumps.is_none() && settings.yes("proxyusefdpass") {
+            let socket = handed(command, limit);
+            let socket = socket.map_err(|error| {
+                let why = error_text(&error);
+                fail(&format!(
+                    "ssh: the ProxyCommand handed over no connection: {why}"
+                ))
+            })?;
+            return Ok(Reached {
+                line: line(socket)?,
+                from: Peer {
+                    address: None,
+                    carrier: None,
+                },
+            });
+        }
         let (socket, child) =
             carried(command).map_err(|error| fail(&format!("ssh: {}", error_text(&error))))?;
         return Ok(Reached {
@@ -172,6 +188,32 @@ fn carried(mut command: Command) -> io::Result<(OwnedFd, Child)> {
     command.stdin(other.try_clone()?).stdout(other);
     let child = command.stderr(Stdio::inherit()).spawn()?;
     Ok((own.into(), child))
+}
+/// Start a program that makes the connection to the host, hands it over by its output, and ends.
+fn handed(mut command: Command, limit: Option<Duration>) -> io::Result<OwnedFd> {
+    let (own, other) = UnixStream::pair()?;
+    own.set_read_timeout(limit)?;
+    command
+        .stdin(Stdio::null())
+        .stdout(OwnedFd::from(other))
+        .stderr(Stdio::inherit());
+    let mut child = command.spawn()?;
+    // The other end is the program's alone, so that its end is the end of the wait.
+    drop(command);
+    let came = loop {
+        match receive_file(&own, &mut [0]) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            done => break done,
+        }
+    };
+    if let Ok((_, Some(socket))) = came {
+        // It has nothing more to do, and nobody waits for its end.
+        return Ok(socket.into());
+    }
+    // It can be at work still.
+    let _ = child.kill();
+    child.wait()?;
+    came.and_then(|_| Err(io::ErrorKind::UnexpectedEof.into()))
 }
 /// This program again, for the last of the hosts in between. It reaches that one through those
 /// before it.
@@ -379,21 +421,5 @@ pub fn mark(plan: &Plan, line: &Line, address: Option<SocketAddr>) {
         true => kinds.next(),
         false => kinds.nth(1),
     };
-    let kind = kind.unwrap_or("none");
-    if kind == "none" {
-        return;
-    }
-    let number = TRAFFIC.iter().find(|(name, _)| *name == kind);
-    let number = number.map(|(_, number)| *number);
-    let hex = || u8::from_str_radix(kind.strip_prefix("0x")?, 16).ok();
-    let Some(number) = number.or_else(hex) else {
-        return;
-    };
-    let setting = match address.ip().to_canonical() {
-        IpAddr::V4(_) => Setting::TypeOfService,
-        IpAddr::V6(_) => Setting::TrafficClass,
-    };
-    if let Err(error) = socket::set(line.as_fd(), setting, number.into()) {
-        log::debug(&format!("IPQoS {kind}: {}", error_text(&error)));
-    }
+    traffic::mark(line.as_fd(), address.ip(), kind.unwrap_or("none"));
 }

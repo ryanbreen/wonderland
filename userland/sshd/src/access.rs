@@ -60,7 +60,10 @@ pub fn refusal(config: &Config, to: &Connection) -> Option<String> {
     } else {
         return None;
     };
-    let from = to.host().map(shown).or_else(|| to.address.map(|a| a.to_string()));
+    let from = to
+        .host()
+        .map(shown)
+        .or_else(|| to.address.map(|a| a.to_string()));
     let (user, from) = (shown(user), from.unwrap_or_default());
     Some(format!("User {user} from {from} not allowed because {why}"))
 }

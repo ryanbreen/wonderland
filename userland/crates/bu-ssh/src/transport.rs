@@ -7,9 +7,9 @@ use super::{
     certificate::{plain, Certificate},
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
-    log::{self, Level},
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES},
     link::later,
+    log::{self, Level},
     serve::Signer,
     ticket::{self, Begin, Context, Guest, Judge, NO_KEY},
     windows::{Held, Windows, ALL, TOO_MUCH},
@@ -35,6 +35,10 @@ pub mod number {
     pub const GROUP_INIT: u8 = 32;
 
     pub const GROUP_REQUEST: u8 = 34;
+    /// A message with a string, and the answer with the same string. A capture of OpenSSH 10.0
+    /// shows both.
+    pub const PING: u8 = 192;
+    pub const PONG: u8 = 193;
 }
 use number::*;
 
@@ -44,6 +48,8 @@ const VERSION: &[u8] = b"SSH-2.0-Wonderland";
 const RETOLD: &[u8] = b"ext-info-in-auth@openssh.com";
 /// The extension that names those signatures (RFC 8308 section 3.1).
 pub(crate) const SIGNATURES: &[u8] = b"server-sig-algs";
+/// The extension of a server that answers a ping, with its value 0. OpenSSH 10.0 shows it with -vvv.
+pub(crate) const PINGS: &[u8] = b"ping@openssh.com";
 /// The signs of strict key exchange, from a client and from a server. The names
 /// with an address are what servers had before the draft.
 const STRICT: [[&str; 2]; 2] = [
@@ -65,6 +71,9 @@ const BESIDE: usize = 16 << 20;
 /// What a byte of a channel can take when it is held: a message with only that byte has 10 bytes, and
 /// its length is ahead of it.
 const EACH: usize = 16;
+/// What can wait to go out when one more answer to a ping comes to it. Who asks that much and reads
+/// no answer wants the memory.
+const ANSWERS: usize = 8 << 20;
 /// The room for what comes from the stream: a packet, and a part of what follows it.
 const ROOM: usize = MOST + (64 << 10);
 
@@ -161,8 +170,16 @@ pub(crate) struct Transport<S> {
     pub(crate) guest: Option<Box<Guest>>,
     /// Whether the server takes a login that names its key.
     pub(crate) bound: bool,
+    /// Whether it answers a ping.
+    pub(crate) pings: bool,
+    /// The answers to pings that came while this side waits for new keys, when nothing but the
+    /// exchange may go out.
+    pongs: Vec<Vec<u8>>,
+    exchanging: bool,
     /// The keys of the host on the side of a server.
     pub(crate) own: Vec<Own>,
+    pub(crate) all: Vec<Signer>,
+    pub(crate) moduli: Option<std::path::PathBuf>,
     /// Whether this is that side.
     pub(crate) serves: bool,
     /// Whether the other side takes messages about extensions (RFC 8308 section 2.1).
@@ -268,7 +285,12 @@ impl<S: Stream> Transport<S> {
             first: None,
             guest: None,
             bound: false,
+            pings: false,
+            pongs: Vec::new(),
+            exchanging: false,
             own: Vec::new(),
+            all: Vec::new(),
+            moduli: None,
             serves: false,
             informed: false,
             retold: false,
@@ -477,7 +499,10 @@ impl<S: Stream> Transport<S> {
                 return Err(Error::SHORT);
             }
             if log::shows(Level::Debug3) {
-                log::at(Level::Debug3, &format!("receive packet: type {}", payload[0]));
+                log::at(
+                    Level::Debug3,
+                    &format!("receive packet: type {}", payload[0]),
+                );
             }
             return Ok(Some(payload));
         }
@@ -543,6 +568,21 @@ impl<S: Stream> Transport<S> {
                 Err(Error::Wrong("a message that has no place in the exchange"))
             }
             IGNORE | UNIMPLEMENTED | DEBUG => Ok(None),
+            PONG if !bare => Ok(None),
+            PING if !bare => {
+                Fields(&packet[1..]).string()?;
+                let waits: usize = self.pongs.iter().map(Vec::len).sum();
+                if waits + self.out.len() - self.gone > ANSWERS {
+                    return Err(TOO_MUCH);
+                }
+                let mut answer = packet;
+                answer[0] = PONG;
+                match self.exchanging {
+                    true => self.pongs.push(answer),
+                    false => self.say(&answer)?,
+                }
+                Ok(None)
+            }
             EXT_INFO => {
                 log::debug("SSH2_MSG_EXT_INFO received");
                 let mut fields = Fields(&packet[1..]);
@@ -555,6 +595,7 @@ impl<S: Stream> Transport<S> {
                     }
                     self.retold |= name == RETOLD;
                     self.bound |= name == OFFER && value == b"0";
+                    self.pings |= name == PINGS && value == b"0";
                 }
                 Ok(None)
             }
@@ -718,11 +759,17 @@ impl<S: Stream> Transport<S> {
         if self.serves {
             let own = self.own.iter().flat_map(|own| own.names.clone());
             let own: Vec<_> = own.collect();
-            return if own.is_empty() { none.into_iter().collect() } else { own };
+            return if own.is_empty() {
+                none.into_iter().collect()
+            } else {
+                own
+            };
         }
         let hosts = self.offer.hosts.iter();
         let mut all: Vec<_> = match self.offer.signatures.is_empty() {
-            true => hosts.flat_map(|kind| kind.algorithms().split(',')).collect(),
+            true => hosts
+                .flat_map(|kind| kind.algorithms().split(','))
+                .collect(),
             false => self.offer.signatures.clone(),
         };
         all.extend(none);
@@ -740,6 +787,7 @@ impl<S: Stream> Transport<S> {
         offered.extend(&self.offer.exchanges);
         let ours = self.lists(&offered)?;
         self.agreeing = theirs.is_some();
+        self.exchanging = true;
         self.say(&ours)?;
         log::debug("SSH2_MSG_KEXINIT sent");
         // The other side finds out from them when there is nothing in common, even if its own
@@ -891,7 +939,11 @@ impl<S: Stream> Transport<S> {
     }
     /// Get a group from the server (RFC 4419 section 3). The second result is what both sides
     /// said about it.
-    pub(crate) fn group(&mut self, agreed: &Agreed, [asks, answers]: [u8; 2]) -> Result<(Secret, Vec<u8>)> {
+    pub(crate) fn group(
+        &mut self,
+        agreed: &Agreed,
+        [asks, answers]: [u8; 2],
+    ) -> Result<(Secret, Vec<u8>)> {
         let mut said = Vec::new();
         SIZES.into_iter().for_each(|size| said.number(size));
         self.say(&[&[asks], &said[..]].concat())?;
@@ -958,6 +1010,10 @@ impl<S: Stream> Transport<S> {
         self.pack();
         self.rounds += 1;
         self.agreeing = false;
+        self.exchanging = false;
+        for answer in std::mem::take(&mut self.pongs) {
+            self.say(&answer)?;
+        }
         Ok(())
     }
 }
@@ -1033,7 +1089,10 @@ impl Agreed {
         log::debug(&format!("kex: algorithm: {}", self.exchange));
         log::debug(&format!("kex: host key algorithm: {}", self.host));
         let ways = ["server->client", "client->server"];
-        for (way, at) in [(ways[usize::from(serves)], 1), (ways[usize::from(!serves)], 0)] {
+        for (way, at) in [
+            (ways[usize::from(serves)], 1),
+            (ways[usize::from(!serves)], 0),
+        ] {
             // One of these has no MAC of its own.
             let mac = Some(self.macs[at]).filter(|name| !name.is_empty());
             log::debug(&format!(

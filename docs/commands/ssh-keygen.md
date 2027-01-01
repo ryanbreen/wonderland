@@ -4,7 +4,7 @@
 
 Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 49 of its [50 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 49 of its [53 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -12,7 +12,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 49 of its [50 tes
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Lines of revoked keys](#lines-of-revoked-keys) · [Allowed signers](#allowed-signers) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Lines of revoked keys](#lines-of-revoked-keys) · [Groups](#groups) · [Allowed signers](#allowed-signers) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -83,6 +83,13 @@ echo 'serial: 7-9' | ssh-keygen -k -f revoked -s ca.pub - lost.pub
 ssh-keygen -Q -f revoked id_ed25519-cert.pub
 ```
 
+Make groups of 3072 bits for the key exchange of a server of your own, which takes some minutes.
+
+```sh
+ssh-keygen -M generate -b 3072 candidates
+ssh-keygen -M screen -f candidates groups
+```
+
 ## Usage
 
 ```
@@ -98,6 +105,7 @@ ssh-keygen -D READER [-lBv] [-E HASH]
 ssh-keygen -s KEY -I ID [-D READER] [-hqU] [-n NAMES] [-V TIMES] [-z NUMBER]
            [-O LIMIT] [-t ALGORITHM] [-P PASSPHRASE] FILE...
 ssh-keygen -L [-E HASH] [-f FILE]
+ssh-keygen -M generate | screen [-b BITS] [-f NUMBERS] [-O OPTION] FILE
 ssh-keygen -k -f LIST [-u] [-s KEY] [-z NUMBER] [-C COMMENT] FILE...
 ssh-keygen -Q -f LIST [-l] [FILE...]
 ssh-keygen -F HOST [-l] [-f FILE]
@@ -392,6 +400,39 @@ A FILE of `-k` can have these lines beside plain keys. What follows a # does not
 - **`hash: FINGERPRINT`**\
   The key with this fingerprint, as `-l` and the logs of [sshd(8)](sshd.md) print it: SHA256: and the letters after it.
 
+## Groups
+
+With a key exchange whose name begins with diffie-hellman-group-exchange, the server chooses the prime. [sshd(8)](sshd.md) takes one from its ModuliFile, which is `/etc/ssh/moduli`, and `-M` makes such files. It takes two steps: one finds numbers that no small number divides, and the other tests them. Each adds lines to the end of FILE.
+
+- **`-M generate [-b BITS] FILE`**\
+  Look through a range of numbers that starts at a random place, and write those that can be good. The prime has 2048 bits, or BITS, from 512 to 10240. These options change the range:
+
+  - **`-O bits=BITS`**\
+    The same as `-b`.
+
+  - **`-O start=NUMBER`**\
+    Start at this number, in hexadecimal digits.
+
+  - **`-O memory=MIB`**\
+    Use so much memory for the range, from 8 to 127. More of it holds more numbers.
+
+- **`-M screen [-f NUMBERS] FILE`**\
+  Test the numbers in the file NUMBERS, or from the standard input, and write those that are safe primes: primes p for which (p `-` 1) / 2 is a prime too. `-v` tells about each. These options change the work:
+
+  - **`-O generator=N`**\
+    Write only groups with this generator, which is 2, 3, or 5. Otherwise it is the smallest of these that fits.
+
+  - **`-O prime-tests=N`**\
+    Test each prime so many times with random numbers. It is 100 otherwise.
+
+  - **`-O start-line=N`**, **`-O lines=N`**\
+    Begin at this line, and look at so many lines, as when several computers share the work.
+
+  - **`-O checkpoint=FILE`**\
+    Write down in FILE how far the work has come, and go on from there the next time.
+
+A line of such a file has seven parts with blanks between them: the time; the type, 2 for a safe prime, and 4 for a number whose double and one may be one; the tests that it has had, as a sum of 2 for the search and 4 for the random numbers; how many of those; the bits, less one; the generator, or 0; and the number in hexadecimal digits. # starts a comment.
+
 ## Allowed signers
 
 The file for `-Y` has a line for each key. Empty lines, and lines that begin with #, do not count. A line has these parts, with blanks between them:
@@ -439,10 +480,7 @@ The options are these:
 
 ## Limits
 
-This is missing. Each of these options ends ssh-keygen with an error that says so.
-
-- Primes for a key exchange (`-M`).
-- `-O` without a task that it is about, and `-U` without `-s` or `-Y` sign.
+`-O` without a task that it is about, and `-U` without `-s` or `-Y` sign, end ssh-keygen with an error.
 
 New keys in security keys, and signatures with them, do not work when the device knows only U2F, which came before FIDO2, or is reached over NFC or Bluetooth. `-w` and `-D` take no library, which would run in ssh-keygen and see the keys. A smart card has to be one for PIV (NIST SP 800-73). The signatures and certificates of such keys are checked and shown on all systems.
 

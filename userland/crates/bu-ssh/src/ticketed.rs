@@ -29,7 +29,10 @@ fn terms(exchange: &'static str, keys: bool) -> Terms {
     let key = known_key(Kind::Ed25519).unwrap();
     let shown = key.public().to_vec();
     Terms {
-        keys: keys.then(|| (Signer::Own(Arc::new(key)), shown, vec!["ssh-ed25519"])).into_iter().collect(),
+        keys: keys
+            .then(|| (Signer::Own(Arc::new(key)), shown, vec!["ssh-ed25519"]))
+            .into_iter()
+            .collect(),
         exchanges: vec!["curve25519-sha256"],
         ticketed: vec![exchange],
         judge: Some((Arc::new(host()), None)),
@@ -39,6 +42,8 @@ fn terms(exchange: &'static str, keys: bool) -> Terms {
         limit: None,
         signatures: "ssh-ed25519".into(),
         addendum: Vec::new(),
+        all: Vec::new(),
+        moduli: None,
     }
 }
 fn host() -> ticket::Host {
@@ -76,7 +81,11 @@ fn judge<S: Stream>(line: &mut Server<S>, said: &Mutex<Vec<String>>) -> Result<(
         };
         let text = match shown {
             Shown::Guest(guest) => {
-                said.lock().unwrap().push(format!("{} gives {}", guest.client, guest.gift.is_some()));
+                said.lock().unwrap().push(format!(
+                    "{} gives {}",
+                    guest.client,
+                    guest.gift.is_some()
+                ));
                 line.say(&[SUCCESS])?;
                 line.enter();
                 return line.flush();
@@ -132,7 +141,10 @@ fn each_exchange_with_a_ticket() {
             link.flush().unwrap();
             let last = server.join().unwrap().unwrap();
             assert_eq!(last.as_deref(), Some("una@KRB.TEST"));
-            assert_eq!(*said.lock().unwrap(), ["nothing", "una@KRB.TEST gives true"]);
+            assert_eq!(
+                *said.lock().unwrap(),
+                ["nothing", "una@KRB.TEST gives true"]
+            );
         }
     }
 }
@@ -162,7 +174,9 @@ fn a_ticket_for_another_server() {
     login.ticket(&mut || begun("host/there.krb.test")).unwrap();
     assert!(!login.inside());
     // The proof of the server is for another context.
-    login.ticket(&mut || Some((begun(HERE)?.0, begun(HERE)?.1))).unwrap();
+    login
+        .ticket(&mut || Some((begun(HERE)?.0, begun(HERE)?.1)))
+        .unwrap();
     assert!(!login.inside());
     login.ticket(&mut || begun(HERE)).unwrap();
     assert!(login.inside());
@@ -171,7 +185,14 @@ fn a_ticket_for_another_server() {
     link.flush().unwrap();
     assert_eq!(server.join().unwrap().unwrap(), None);
     let said = said.lock().unwrap();
-    assert_eq!(*said, ["nothing", "The ticket isn't for us", "una@KRB.TEST gives true"]);
+    assert_eq!(
+        *said,
+        [
+            "nothing",
+            "The ticket isn't for us",
+            "una@KRB.TEST gives true"
+        ]
+    );
 }
 
 #[test]
@@ -182,7 +203,10 @@ fn damaged_tickets() {
     let mut asked = Vec::new();
     let client = thread::spawn(move || {
         let mut heard = Vec::new();
-        let mut login = Login::new(Transport::new(Kept(line(own), &mut heard), Offer::default()));
+        let mut login = Login::new(Transport::new(
+            Kept(line(own), &mut heard),
+            Offer::default(),
+        ));
         login.begin(b"una").unwrap();
         login.ticket(&mut || begun("host/there.krb.test")).unwrap();
         login.ticket(&mut || begun(HERE)).unwrap();
@@ -190,18 +214,45 @@ fn damaged_tickets() {
         drop(login);
         heard
     });
-    judge(&mut Link(Transport::new(Kept(line(theirs), &mut asked), Offer::default())), &Mutex::default()).unwrap();
+    judge(
+        &mut Link(Transport::new(
+            Kept(line(theirs), &mut asked),
+            Offer::default(),
+        )),
+        &Mutex::default(),
+    )
+    .unwrap();
     let heard = client.join().unwrap();
-    bu_damage::run("logins with tickets, at the server", 2000, 2 << 20, &[parts(&asked)], |bytes| {
-        let _ = judge(&mut Link(Transport::new(Script(&packets(bytes)), Offer::default())), &Mutex::default());
-    });
-    bu_damage::run("logins with tickets, at the client", 2000, 2 << 20, &[parts(&heard)], |bytes| {
-        let heard = packets(bytes);
-        let mut login = Login::new(Transport::new(Script(&heard), Offer::default()));
-        let _ = login.begin(b"una").and_then(|()| login.ticket(&mut || begun(HERE)));
-    });
+    bu_damage::run(
+        "logins with tickets, at the server",
+        2000,
+        2 << 20,
+        &[parts(&asked)],
+        |bytes| {
+            let _ = judge(
+                &mut Link(Transport::new(Script(&packets(bytes)), Offer::default())),
+                &Mutex::default(),
+            );
+        },
+    );
+    bu_damage::run(
+        "logins with tickets, at the client",
+        2000,
+        2 << 20,
+        &[parts(&heard)],
+        |bytes| {
+            let heard = packets(bytes);
+            let mut login = Login::new(Transport::new(Script(&heard), Offer::default()));
+            let _ = login
+                .begin(b"una")
+                .and_then(|()| login.ticket(&mut || begun(HERE)));
+        },
+    );
     // Exchanges.
-    for name in ["gss-curve25519-sha256-toWM5Slw5Ew8Mqkay+al2g==", "gss-gex-sha1-toWM5Slw5Ew8Mqkay+al2g=="] {
+    for name in [
+        "gss-curve25519-sha256-toWM5Slw5Ew8Mqkay+al2g==",
+        "gss-gex-sha1-toWM5Slw5Ew8Mqkay+al2g==",
+    ] {
         let (own, theirs) = UnixStream::pair().unwrap();
         let client = thread::spawn(move || {
             let mut heard = Vec::new();
@@ -212,11 +263,23 @@ fn damaged_tickets() {
         // The client goes away once it knows the server.
         let _ = Server::open(Kept(line(theirs), &mut asked), terms(name, true));
         let heard = client.join().unwrap();
-        bu_damage::run("exchanges with tickets, at the server", 400, 2 << 20, &[asked], |bytes| {
-            let _ = Server::open(Script(bytes), terms(name, true));
-        });
-        bu_damage::run("exchanges with tickets, at the client", 400, 2 << 20, &[heard], |bytes| {
-            let _ = Unproven::open(Script(bytes), offer(name, HERE));
-        });
+        bu_damage::run(
+            "exchanges with tickets, at the server",
+            400,
+            2 << 20,
+            &[asked],
+            |bytes| {
+                let _ = Server::open(Script(bytes), terms(name, true));
+            },
+        );
+        bu_damage::run(
+            "exchanges with tickets, at the client",
+            400,
+            2 << 20,
+            &[heard],
+            |bytes| {
+                let _ = Unproven::open(Script(bytes), offer(name, HERE));
+            },
+        );
     }
 }

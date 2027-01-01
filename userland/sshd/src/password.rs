@@ -74,7 +74,10 @@ impl Gate<'_> {
     }
     /// Whether an account is open to everyone.
     fn open(&self, asker: &Asker, status: &Status) -> bool {
-        status.entry.empty() && self.config.says_yes("permitemptypasswords", Some(&asker.to))
+        status.entry.empty()
+            && self
+                .config
+                .says_yes("permitemptypasswords", Some(&asker.to))
     }
     pub(crate) fn good(status: Status) -> Answer {
         Answer::Good {
@@ -127,10 +130,16 @@ impl Gate<'_> {
         let secret = Secret(fields.string()?.to_vec());
         // No client was asked for a new one. A session changes it.
         let mut found = match change {
-            true => self.may(asker, Method::Password).and(Err("a new password came with the old one".into())),
+            true => self
+                .may(asker, Method::Password)
+                .and(Err("a new password came with the old one".into())),
             false => self.may(asker, Method::Password),
         };
-        if !change && self.config.says_yes("kerberosauthentication", Some(&asker.to)) {
+        if !change
+            && self
+                .config
+                .says_yes("kerberosauthentication", Some(&asker.to))
+        {
             let held = self.sign_in(asker, found.as_ref().ok(), &secret);
             let is_last = !self.config.says_yes("kerberosorlocalpasswd", None);
             match (held, found) {
