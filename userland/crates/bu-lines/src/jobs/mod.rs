@@ -146,13 +146,13 @@ impl Editor {
         if self.jobs.more {
             return Some(Duration::ZERO);
         }
-        // One whose channel is closed ends any moment.
+        // One that says nothing any more ends any moment.
         let ends = |job: &Rc<Job>| {
             let channel = job.channel.borrow();
             job.ended.get().is_none()
-                && channel
-                    .as_ref()
-                    .is_none_or(|channel| channel.status() != "open")
+                && channel.as_ref().is_none_or(|channel| {
+                    channel.status() != "open" || channel.state.borrow().is_silent()
+                })
         };
         Some(match self.jobs.list.iter().any(ends) {
             true => LOOK,
@@ -218,6 +218,8 @@ impl Editor {
         if !self.has_jobs() || self.jobs.runs {
             return false;
         }
+        // Before all is read, so that a channel is over before its program is.
+        self.jobs.list.iter().for_each(|job| job.look());
         self.feed_jobs();
         self.pump_jobs();
         self.jobs.runs = true;
@@ -233,7 +235,6 @@ impl Editor {
             ran |= self.finish(&channel, out);
         }
         for job in self.jobs.list.clone() {
-            job.look();
             let Some((status, _)) = job.ended.get().filter(|_| !job.told.replace(true)) else {
                 // It is not over yet, or was told already.
                 job.told.set(job.ended.get().is_some());
@@ -328,8 +329,9 @@ impl Editor {
             let known = Value::Channel(Some(channel.clone()));
             if !part.mode.has_values() {
                 if callback.is_none() && buffer.is_none() {
-                    if !keeps {
-                        part.drop_all();
+                    match keeps {
+                        true => part.spills = !part.has_room(),
+                        false => part.drop_all(),
                     }
                     return ran;
                 }
@@ -366,11 +368,9 @@ impl Editor {
                 ran = true;
                 continue;
             }
-            // Values that stay for a script to read have been looked at already.
             let next = match callback.is_some() {
                 true => part.value(),
-                false if keeps && !part.has_room() => return ran,
-                false => part.new_value(),
+                false => part.unseen(),
             };
             let (value, size) = match next {
                 Ok(Some(next)) => next,
@@ -415,7 +415,7 @@ impl Editor {
             }
             if callback.is_none() && buffer.is_none() {
                 if keeps {
-                    part.hold(value, size);
+                    part.hold(value, size, true);
                 }
                 continue;
             }

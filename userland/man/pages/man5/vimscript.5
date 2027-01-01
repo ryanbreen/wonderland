@@ -246,7 +246,7 @@ ch_open("HOST:PORT") and ch_open("unix:PATH") are channels to a socket instead. 
 Get the channel and each message: of all, of the output, or of the errors.
 .TP
 .B exit_cb, close_cb
-Get the job and its exit status once the program ends, or the channel once nothing comes any more.
+Get the job and its exit status once the program ends, or the channel once nothing comes any more and the program has ended or its input is closed.
 .TP
 .B mode, in_mode, out_mode, err_mode
 What a message is: a line (nl), whatever comes (raw), a value (json or js), or a message of the Language Server Protocol (lsp). ch_evalexpr() sends a value and waits for the answer to it.
@@ -339,7 +339,9 @@ popup_findinfo(), popup_findpreview(), and popup_findecho() always give 0, becau
 The changes that a listener hears of are the steps that vi took, which can be fewer or more than Vim's. After more than 200 of them it hears of one that has all.
 A lambda has no entry of its own in getstacktrace(). swapinfo() reads the copies of vi, and gives \fBvi\fR as their version.
 .IP \(bu 2
-A channel keeps at most 64 MiB and 65,536 values that nobody read, also while ch_evalexpr() waits for its answer, and whoever writes more has to wait. A value that is not whole is dropped when nothing more of it comes for a second. At most 1000 programs run at once.
+A channel keeps at most 64 MiB and 65,536 values that nobody read, also while ch_evalexpr() waits for its answer. What comes then is dropped until something is read, and the last line that is kept can have only its start.
+So the program goes on to its end, close_cb is called, and the answers to questions that have a callback still come. Nothing of the output is dropped while a script reads it without a pause: whoever writes more has to wait.
+A value of more than 64 MiB can be dropped, and so is one that is not whole when nothing more of it comes for a second. At most 1000 programs run at once.
 A file of out_name is readable for its owner alone. The terminal of the option pty has 24 lines of 80 columns. The lines of ch_logfile() have words of their own.
 .IP \(bu 2
 \fB:profile\fR, \fB:debug\fR, \fB:breakadd\fR, and the languages behind :python3, :lua, :perl, :ruby, and :tcl are missing.
@@ -370,7 +372,7 @@ Where an expression has two mistakes, the error can name the other one. The text
 .IP \(bu 2
 An expression in the status line can only read.
 .IP \(bu 2
-The sandbox refuses more functions than in Vim, among them setreg(), matchadd(), and win_gotoid(). Without a part to read from, the channel of a job stays open as long as the program runs, and in Vim it is closed at once.
+The sandbox refuses more functions than in Vim, among them setreg(), matchadd(), and win_gotoid(). The channel of a job stays open as long as the program runs and its input is open, also when nothing comes from it any more, and in Vim it is closed at once.
 .IP \(bu 2
 When a timer adds lines above a selection, the selection stays on its lines, where in Vim its first end stays on the number of its line. When a timer moves the
 cursor after an operator such as d, the operator starts from there, and in Vim from where it was typed.

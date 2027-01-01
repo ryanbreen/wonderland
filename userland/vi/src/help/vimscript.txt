@@ -509,7 +509,7 @@ callback, out_cb, err_cb
 
 exit_cb, close_cb
     Get the job and its exit status once the program ends, or the channel once
-    nothing comes any more.
+    nothing comes any more and the program has ended or its input is closed.
 
 mode, in_mode, out_mode, err_mode
                              *What()* *a()* *message()* *is()* *line()* *nl()*
@@ -837,11 +837,16 @@ LIMITS                                                      *vimscript-limits*
   swapinfo() reads the copies of vi, and gives vi as their version.
 
 - A channel keeps at most 64 MiB and 65,536 values that nobody read, also
-  while ch_evalexpr() waits for its answer, and whoever writes more has to
-  wait. A value that is not whole is dropped when nothing more of it comes for
-  a second. At most 1000 programs run at once. A file of out_name is readable
-  for its owner alone. The terminal of the option pty has 24 lines of 80
-  columns. The lines of ch_logfile() have words of their own.
+  while ch_evalexpr() waits for its answer. What comes then is dropped until
+  something is read, and the last line that is kept can have only its start.
+  So the program goes on to its end, close_cb is called, and the answers to
+  questions that have a callback still come. Nothing of the output is dropped
+  while a script reads it without a pause: whoever writes more has to wait. A
+  value of more than 64 MiB can be dropped, and so is one that is not whole
+  when nothing more of it comes for a second. At most 1000 programs run at
+  once. A file of out_name is readable for its owner alone. The terminal of
+  the option pty has 24 lines of 80 columns. The lines of ch_logfile() have
+  words of their own.
 
 - :profile, :debug, :breakadd, and the languages behind :python3, :lua, :perl,
   :ruby, and :tcl are missing.
@@ -902,8 +907,9 @@ LIMITS                                                      *vimscript-limits*
 - An expression in the status line can only read.
 
 - The sandbox refuses more functions than in Vim, among them setreg(),
-  matchadd(), and win_gotoid(). Without a part to read from, the channel of a
-  job stays open as long as the program runs, and in Vim it is closed at once.
+  matchadd(), and win_gotoid(). The channel of a job stays open as long as the
+  program runs and its input is open, also when nothing comes from it any
+  more, and in Vim it is closed at once.
 
 - When a timer adds lines above a selection, the selection stays on its lines,
   where in Vim its first end stays on the number of its line. When a timer

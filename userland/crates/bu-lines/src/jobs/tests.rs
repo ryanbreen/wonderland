@@ -1,7 +1,7 @@
 //! Messages in pieces, damaged ones, the bounds of what is kept, and what programs do to the
 //! text.
 use super::{
-    channel::{Channel, Mode, State, Which},
+    channel::{Channel, Mode, Part, State, Which},
     run::words_of,
 };
 use crate::{tests::with_file, Editor, Options};
@@ -365,18 +365,203 @@ fn what_waits_for_someone_has_a_bound() {
     let mut state = channel.state.borrow_mut();
     open(&mut state, Mode::Json);
     let part = state.part(Which::Out);
-    let few = b"[0,1]\n".repeat(100_000);
-    part.take(&few);
-    assert!(part.next_kept(|_| false).is_ok_and(|found| found.is_none()));
-    assert!(!part.has_room());
-    // One that is taken makes room for one.
-    assert!(part.kept(|_| true).is_some() && part.has_room());
-    part.drop_all();
-    assert!(part.has_room() && !part.has_more());
-    let long = [b"[0,\"", &vec![b'a'; 9 << 20][..], b"\"]\n"].concat();
-    for _ in 0..8 {
-        part.take(&long);
+    let kept = |part: &mut Part| {
         assert!(part.next_kept(|_| false).is_ok_and(|found| found.is_none()));
+        assert!(part.has_room());
+        let mut count = 0;
+        while part.kept(|_| true).is_some() {
+            count += 1;
+        }
+        count
+    };
+    part.most = (100, 5);
+    part.take(&b"[0,1]\n".repeat(50));
+    assert_eq!(kept(part), 5);
+    for _ in 0..8 {
+        part.take(&[b"[0,\"", &[b'a'; 30][..], b"\"]\n"].concat());
     }
-    assert!(!part.has_room());
+    assert_eq!(kept(part), 3);
+}
+
+#[test]
+fn a_value_that_is_too_large_is_dropped_up_to_its_end() {
+    let long = "x] {\\\" ".repeat(40);
+    let packet = |text: &str| format!("Content-Length: {}\r\n\r\n{text}", text.len());
+    for (mode, data) in [
+        (Mode::Json, format!("[0,1] [0,[\"{long}\", 2]]\n[0,3]")),
+        (Mode::Js, format!("[0,1] {{a:'{long}'}}\n[0,3]")),
+        (
+            Mode::Lsp,
+            [
+                packet("[0,1]"),
+                packet(&format!("[\"{long}\"]")),
+                packet("[0,3]"),
+            ]
+            .concat(),
+        ),
+    ] {
+        for size in [1, 7, 60, 99] {
+            let channel = Channel::new(1);
+            let mut state = channel.state.borrow_mut();
+            open(&mut state, mode);
+            let part = state.part(Which::Out);
+            part.most.0 = 100;
+            let mut all = Vec::new();
+            for piece in data.as_bytes().chunks(size) {
+                part.take(piece);
+                while let Some((value, _)) = part.value().unwrap() {
+                    all.push(
+                        String::from_utf8(crate::json::encoded(&value, false).unwrap()).unwrap(),
+                    );
+                }
+                assert!(part.has_room());
+            }
+            assert_eq!(all, ["[0,1]", "[0,3]"], "{mode:?} in {size}");
+            // One that is there as a whole is taken, whatever the bound is.
+            part.take(data.as_bytes());
+            let count = (0..9).take_while(|_| part.value().unwrap().is_some());
+            assert_eq!(count.count(), 3);
+        }
+    }
+}
+
+/// Set bounds for the channel that was made last.
+fn bound(e: &mut Editor, most: (usize, usize)) {
+    let channel = e.jobs.channels.last().unwrap();
+    for part in &mut channel.state.borrow_mut().parts {
+        part.most = most;
+    }
+}
+
+#[test]
+fn a_channel_that_nobody_reads_comes_to_its_end() {
+    for (mode, says, first) in [
+        ("nl", "seq -f %.0f 1000000 1200000", "1000000"),
+        ("raw", "seq -f %.0f 1000000 1200000", "1000000"),
+        ("json", "seq -f [0,%.0f] 1000000 1200000", "1000000"),
+        (
+            "json",
+            "echo '[0,7]'; printf '[0,\"'; seq 200000; echo '\"]'",
+            "7",
+        ),
+    ] {
+        let mut e = editor();
+        run(
+            &mut e,
+            &[
+                "let g:said = []",
+                "let g:Read = {c -> add(g:said, ch_status(c) .. matchstr(string(ch_read(c)), '[1-9]\\d*'))}",
+                &format!("let g:how = {{'out_mode': '{mode}', 'close_cb': g:Read}}"),
+                &format!("let g:j = job_start(['sh', '-c', {says:?}], g:how)"),
+            ],
+        );
+        bound(&mut e, (1000, 20));
+        wait(&mut e);
+        let is = format!("if g:said != ['buffered{first}'] | throw string(g:said) | endif");
+        run(&mut e, &[&is]);
+    }
+}
+
+#[test]
+fn lines_without_room_are_dropped_as_a_whole() {
+    let channel = Channel::new(1);
+    let mut state = channel.state.borrow_mut();
+    open(&mut state, Mode::Lines);
+    let part = state.part(Which::Out);
+    part.most.0 = 10;
+    let mut all = Vec::new();
+    for piece in ["one\ntwo\nthree", " four\nfi", "ve\nsix\nse"] {
+        part.take(piece.as_bytes());
+        part.spills = !part.has_room();
+    }
+    while let Some(line) = part.message() {
+        all.push(line);
+    }
+    part.take(b"ven\neight\nnine\n");
+    while let Some(line) = part.message() {
+        all.push(line);
+    }
+    let all: Vec<_> = all
+        .iter()
+        .map(|line| String::from_utf8_lossy(line))
+        .collect();
+    assert_eq!(all, ["one", "two", "three", "eight", "nine"]);
+}
+
+#[test]
+fn an_answer_finds_its_question_when_there_is_no_room() {
+    with_file("full", b"", |e, dir| {
+        // The answer to the second question comes first, behind more than fits.
+        const SAYS: &[u8] = b"[0,1]\n[0,2]\n[0,3]\n[\"ex\",\"let g:x = 1\"]\n[0,4]\n[1,\"one\"]\n[1,\"again\"]\n[2,\"two\"]\n[0,5]\n";
+        let server = peer(dir, SAYS, 16);
+        run(
+            e,
+            &[
+                "let [g:x, g:said] = [0, []]",
+                &format!(
+                    "let g:c = ch_open('unix:{}/s', {{'drop': 'never'}})",
+                    dir.display()
+                ),
+                "let g:Said = {c, m -> add(g:said, m)}",
+            ],
+        );
+        bound(e, (1000, 4));
+        run(
+            e,
+            &[
+                "call ch_sendexpr(g:c, 'a', {'callback': g:Said})",
+                "call add(g:said, ch_evalexpr(g:c, 'b'))",
+            ],
+        );
+        for _ in 0..20 {
+            e.wait_for_jobs(super::LOOK, None);
+            e.run_jobs(&mut Vec::new());
+        }
+        run(
+            e,
+            &[
+                "if [g:x, g:said] != [1, ['two', 'one']] | throw string([g:x, g:said]) | endif",
+                "if map(range(4), 'ch_read(g:c, {\"timeout\": 0})') != [[0, 1], [0, 2], [0, 3], [0, 5]] | throw 'kept' | endif",
+            ],
+        );
+        server.join().unwrap();
+    });
+}
+
+#[test]
+fn a_program_that_is_silent_still_takes_what_is_sent() {
+    with_file("silent", b"", |e, dir| {
+        run_in(
+            e,
+            dir,
+            &[
+                "let g:said = []",
+                "let g:how = {'close_cb': {-> add(g:said, 'close')}, 'exit_cb': {-> add(g:said, 'exit')}}",
+                "let g:j = job_start(['sh', '-c', 'exec >/dev/null 2>&1; cat >@/x; sleep 0.2; echo >>@/x'], g:how)",
+                "sleep 300m",
+                "call ch_sendraw(g:j, \"one\\n\")",
+                "sleep 300m",
+                "call ch_sendraw(g:j, \"two\\n\")",
+                "if g:said != [] || ch_status(g:j) != 'open' | throw string(g:said) | endif",
+                "call ch_close_in(g:j)",
+                "sleep 50m",
+                "if g:said != ['close'] | throw string(g:said) | endif",
+            ],
+        );
+        wait(e);
+        // The other one ends with its program, whose input is still open.
+        run_in(
+            e,
+            dir,
+            &[
+                "if readfile('@/x') != ['one', 'two', ''] | throw 'x' | endif",
+                "let g:k = job_start(['sh', '-c', 'exec >/dev/null 2>&1; sleep 0.1'], g:how)",
+            ],
+        );
+        wait(e);
+        run(
+            e,
+            &["if g:said != ['close', 'exit', 'close', 'exit'] | throw string(g:said) | endif"],
+        );
+    });
 }
