@@ -1117,7 +1117,10 @@ impl Vm {
         }
     }
     pub(super) fn pop_array(&mut self) -> Array {
-        self.pop().array().unwrap_or_default()
+        match self.pop() {
+            Arr(array) => array,
+            v => v.array().unwrap_or_default(),
+        }
     }
 
     /// The array in the element KEY of ARRAY, which is to lose an element, or nothing.

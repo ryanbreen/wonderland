@@ -156,8 +156,8 @@ impl Vm {
                 Some(Splitter::Every)
             }
             Separator::Dynamic => {
-                let spec = self.pop();
-                let spec = self.text(&spec)?;
+                let value = self.pop();
+                let spec = self.text(&value)?;
                 match (spec.is_empty(), content) {
                     (true, true) => {
                         return Err("patsplit: third argument must be non-null".into());
@@ -216,6 +216,19 @@ impl Vm {
             dest.fill(fields.iter().map(|s| Value::input(s)));
             return Ok(fields.len());
         };
+        if separators_in.is_none() {
+            dest.start_fill();
+            let mut n = 0;
+            let add = |span| {
+                v.put_piece(&text, span, dest.place_to_fill(n));
+                n += 1;
+            };
+            if by.divides(&text, 0, add) {
+                dest.end_fill(n);
+                v.discard();
+                return Ok(n);
+            }
+        }
         let mut spans = std::mem::take(&mut self.spans);
         spans.clear();
         by.split(&text, &mut 0, usize::MAX, self.cfg.bytes, &mut spans)?;

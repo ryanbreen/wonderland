@@ -1,0 +1,3 @@
+{prog}: invalid option -- 'y'
+Try 'rm ./-x' to remove the file '-x'.
+Try '{prog} --help' for more information.

@@ -86,7 +86,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let mode = bits.first() | read;
             let made = match asked {
                 true => Fresh::make(p, mode).map(Some),
-                false => fs::DirBuilder::new().mode(mode).create(p).map(|()| None),
+                false => far::at(p, |new| new.create_directory(mode)).map(|()| None),
             };
             match made {
                 Ok(made) => {
@@ -110,7 +110,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     }
                 }
                 Err(e)
-                    if parents && e.kind() == std::io::ErrorKind::AlreadyExists && p.is_dir() => {}
+                    if parents && e.kind() == std::io::ErrorKind::AlreadyExists && far::is_dir(p) => {}
                 Err(e) => {
                     let (p, e) = match parents {
                         true => unmade(p, p == path, e),
@@ -131,6 +131,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
+use bu_walk::far;
 use chown::{unmade, Fresh, Made};
 use std::{fs, io, os::unix::fs::*, path::Path};
 
@@ -138,7 +139,7 @@ use std::{fs, io, os::unix::fs::*, path::Path};
 /// built-in makes them with this too.
 pub fn chain(path: &Path) -> Vec<&Path> {
     let before = path.ancestors().skip(1);
-    let before = before.take_while(|p| !p.as_os_str().is_empty() && !p.is_dir());
+    let before = before.take_while(|p| !p.as_os_str().is_empty() && !far::is_dir(p));
     let mut chain: Vec<_> = before.collect();
     chain.reverse();
     chain.push(path);

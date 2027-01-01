@@ -5,7 +5,43 @@ use bu_regex::{Captures, Options, Regex, Union};
 use std::ops::Range;
 
 /// A regular expression, whose failures are messages.
-pub(super) struct Pattern(Regex);
+pub(super) struct Pattern {
+    regex: Regex,
+    few: Option<Few>,
+}
+
+/// The ASCII characters, at most four, one of which is all that a pattern matches, or a run of
+/// them if `runs`.
+pub(super) struct Few {
+    pub(super) bytes: Vec<u8>,
+    pub(super) runs: bool,
+}
+impl Few {
+    fn of(pattern: &[u8], icase: bool) -> Option<Self> {
+        let (one, runs) = match pattern {
+            [one @ .., b'+'] if !one.is_empty() => (one, true),
+            one => (one, false),
+        };
+        let bytes = match one {
+            [b'[', rest @ .., b']'] => {
+                let (mut rest, mut bytes) = (rest, Vec::new());
+                while let [first, more @ ..] = rest {
+                    (rest, bytes) = match rest {
+                        [b'[', b'.', member, b'.', b']', more @ ..] => (more, [bytes, vec![*member]].concat()),
+                        [b'[' | b']' | b'^' | b'-' | b'\\', ..] => return None,
+                        _ => (more, [bytes, vec![*first]].concat()),
+                    };
+                }
+                bytes
+            }
+            [one] if !br"\^$.[]|()*+?{}".contains(one) => vec![*one],
+            _ => return None,
+        };
+        let plain = |b: &u8| b.is_ascii() && !(icase && b.is_ascii_alphabetic());
+        ((1..=4).contains(&bytes.len()) && bytes.iter().all(plain)).then_some(Self { bytes, runs })
+    }
+}
+
 impl Pattern {
     /// Build S, which a program or its data holds. The error shows it.
     pub(super) fn build(
@@ -21,19 +57,25 @@ impl Pattern {
         })
     }
     pub(super) fn new(pattern: &[u8], options: Options) -> Result<Self, bu_regex::Error> {
-        Regex::new_bytes(pattern, options).map(Self)
+        Ok(Self {
+            regex: Regex::new_bytes(pattern, options)?,
+            few: Few::of(pattern, options.icase),
+        })
+    }
+    pub(super) fn few(&self) -> Option<&Few> {
+        self.few.as_ref()
     }
     #[inline]
     pub(super) fn is_match(&self, text: &[u8]) -> Res<bool> {
-        Ok(self.0.is_match_bytes(text).map_err(|e| e.to_string())?)
+        Ok(self.regex.is_match_bytes(text).map_err(|e| e.to_string())?)
     }
     #[inline]
     fn find_at(&self, text: &[u8], from: usize) -> Res<Option<Range<usize>>> {
-        let found = self.0.find_at_bytes(text, from);
+        let found = self.regex.find_at_bytes(text, from);
         Ok(found.map_err(|e| e.to_string())?)
     }
     fn captures(&self, text: &[u8], span: Range<usize>) -> Res<Captures> {
-        let caps = self.0.captures_at_bytes(text, span.start);
+        let caps = self.regex.captures_at_bytes(text, span.start);
         Ok(caps.map_err(|e| e.to_string())?.unwrap_or_default())
     }
     /// The next separator and the earliest place where one could still begin.
@@ -42,7 +84,7 @@ impl Pattern {
         text: &[u8],
         from: usize,
     ) -> Res<(Option<Range<usize>>, usize)> {
-        let found = self.0.separator_at_bytes(text, from);
+        let found = self.regex.separator_at_bytes(text, from);
         Ok(found.map_err(|e| e.to_string())?)
     }
 }

@@ -423,6 +423,11 @@ impl<'a> Parser<'a> {
     fn end(&mut self) -> Parsed<()> {
         self.blank();
         match self.peek() {
+            // The line that this one goes on in is not there, as in a file that lost its end.
+            None if self.bytes.ends_with(b"\\\n") => {
+                self.at -= 2;
+                Err("syntax error: nothing follows the backslash".into())
+            }
             None => Ok(()),
             Some(b'\n') => {
                 self.at += 1;
@@ -441,7 +446,8 @@ impl<'a> Parser<'a> {
     fn entry(&mut self, draft: &mut Draft) -> Parsed<Entry> {
         self.blank();
         match self.peek() {
-            None | Some(b'\n') => return self.end().map(|()| Entry::Nothing),
+            None => return Ok(Entry::Nothing),
+            Some(b'\n') => return self.end().map(|()| Entry::Nothing),
             Some(mark @ (b'#' | b'@')) => {
                 self.at += 1;
                 let directory = self.keyword("includedir");

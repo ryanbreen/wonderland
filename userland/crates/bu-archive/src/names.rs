@@ -281,7 +281,7 @@ impl Transform {
                         }
                         Piece::Case(case) => cases.set(*case),
                     }
-                    if out.len() > PATH_LIMIT {
+                    if out.len() > NAME_LIMIT {
                         return Err(bad("transformed name too long"));
                     }
                 }

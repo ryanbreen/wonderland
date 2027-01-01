@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [142 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in 142 of its [143 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -75,7 +75,7 @@ Where each byte is a character, \\U, \\L, \\u, and \\l leave a byte outside ASCI
 
 A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by the numbers of the characters in C.UTF-8. The original refuses it there.
 
-An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+An equivalence class such as \[\[=a=]] has that letter in both cases and with its accents where the locale of a language is installed as a compiled file, as on Linux. On other systems it has its one character alone. An element of several characters, such as \[\[.ch.]] in Czech, is refused everywhere.
 
 A back-reference to a group that a repetition with a bound took from an empty text, as in (\$)+\\1 or (b\*){2}\\1, matches an empty text, as POSIX says. The original finds nothing for these, and does match (b\*)+\\1. A round without text right after one with text does not count, so \\2 is the last field in ((\[^,]\*)\*,){2}\\2. The original lets it be empty too. In the new text of an s command such a group is always empty there: s/((\[^,]\*)\*,){2}/\[\\2]/ makes \[]two of one,two,two, and \[two]two here.
 

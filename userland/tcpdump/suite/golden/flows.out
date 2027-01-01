@@ -1,0 +1,47 @@
+22:13:20.000000 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 100)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v5, 90061.001 uptime, 1700000000.005000000, #77, 1 recs
+  started 1.000, last 2.000
+    10.0.0.1/24:65001:1234 > 10.0.0.2/16:65002:80 >> 10.0.0.254
+    6 FSPA tos 0, 10 (1500 octets) 
+22:13:21.000001 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 244)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v5, 90061.001 uptime, 1700000000.005000000, #77, 4 recs
+  started 1.000, last 2.000
+    10.0.0.1/24:65001:1234 > 10.0.0.2/16:65002:80 >> 10.0.0.254
+    6 FSPA tos 0, 10 (1500 octets) 
+  started 1.000, last 2.000
+    10.0.0.1/24:65001:53 > 10.0.0.2/16:65002:53 >> 10.0.0.254
+    17 tos 0, 10 (1500 octets) 
+  started 1.000, last 2.000
+    10.0.0.1/24:65001:0 > 10.0.0.2/16:65002:2048 >> 10.0.0.254
+    1 tos 0, 10 (1500 octets) 
+  started 1.000, last 2.000
+    10.0.0.1/24:65001:0 > 10.0.0.2/16:65002:0 >> 10.0.0.254
+    47 tos 0, 10 (1500 octets) 
+22:13:22.000002 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 100)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v5, 90061.001 uptime, 1700000000.005000000, #77, 3 recs
+  started 1.000, last 2.000
+    10.0.0.1/24:65001:1234 > 10.0.0.2/16:65002:80 >> 10.0.0.254
+    6 FSPA tos 0, 10 (1500 octets)  [|cnfp]
+22:13:23.000003 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v5, 90061.001 uptime, 1700000000.005000000, #77, 0 recs
+22:13:24.000004 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 92)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v1, 90061.001 uptime, 1700000000.005000000, 1 recs
+  started 1.000, last 2.000
+    10.0.0.1:1234 > 10.0.0.2:53 >> 10.0.0.254
+    17 tos 16, 10 (1500 octets) 
+22:13:25.000005 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 104)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v6, 90061.001 uptime, 1700000000.005000000, #77, 1 recs
+  started 1.000, last 2.000
+    10.0.0.1/24:65001:1234 > 10.0.0.2/16:65002:80 >> 10.0.0.254
+    6 FSPA tos 0, 10 (1500 octets) (0<>0 encaps)
+22:13:26.000006 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 100)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v7
+22:13:27.000007 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 100)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v9
+22:13:28.000008 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 30)
+    192.0.2.1.40000 > 192.0.2.2.2055:  [|cnfp]
+22:13:29.000009 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 100)
+    192.0.2.1.40000 > 192.0.2.2.2055: NetFlow v5, 90061.001 uptime, 1700000000.005000000, #77, 1 recs
+  started 1.000, last 2.000
+    10.0.0.1/24:65001:1234 > 10.0.0.2/16:65002:80 >> 10.0.0.254
+    6 FSRPAU tos 0, 10 (1500 octets) 

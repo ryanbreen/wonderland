@@ -38,6 +38,10 @@ Print the current local date and time for each zone. A name can identify a TZif 
 
 `TZDIR` specifies the directory for relative zone names. The default is `/usr/share/zoneinfo`.
 
+## Notes
+
+A zone may say only that it has daylight saving time, and not when, as `TZ=EST5EDT` does. Its changes are then those of the file posixrules, at the same local time. Without that file they are those of New York since 2007.
+
 ## Related
 
 [tzselect(1)](tzselect.md), [zic(8)](zic.md)

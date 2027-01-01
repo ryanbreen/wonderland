@@ -618,7 +618,17 @@ impl Proc {
                 return fields.nth(1).map(number).transpose();
             }
         }
+        #[cfg(target_os = "linux")]
+        if self.is_live() {
+            return Ok(bu_sys::accounts::user(name).map(|user| user.uid));
+        }
         Ok(None)
+    }
+    /// Whether the files are this system's, which can have accounts from other sources too, such
+    /// as a directory.
+    #[cfg(target_os = "linux")]
+    fn is_live(&self) -> bool {
+        self.root == Path::new("/")
     }
     pub fn group_id(&self, name: &[u8]) -> Result<Option<u32>> {
         if name.iter().all(u8::is_ascii_digit) {
@@ -633,6 +643,10 @@ impl Proc {
             if fields.next() == Some(name) {
                 return fields.nth(1).map(number).transpose();
             }
+        }
+        #[cfg(target_os = "linux")]
+        if self.is_live() {
+            return Ok(bu_sys::accounts::group(name).map(|group| group.gid));
         }
         Ok(None)
     }
@@ -680,6 +694,13 @@ impl Proc {
         }
         Names {
             table: table.into(),
+            #[cfg(target_os = "linux")]
+            lookup: self.is_live().then_some(if group {
+                |id| bu_sys::accounts::group_by_id(id).map(|group| group.name)
+            } else {
+                |id| bu_sys::accounts::user_by_id(id).map(|user| user.name)
+            }),
+            #[cfg(not(target_os = "linux"))]
             lookup: None,
         }
     }
@@ -690,6 +711,12 @@ impl Proc {
             if f.nth(1).and_then(|v| number(v).ok()) == Some(id) {
                 return Ok(name.to_vec());
             }
+        }
+        #[cfg(target_os = "linux")]
+        if self.is_live() {
+            use bu_sys::accounts::Table;
+            let table = if file == "etc/group" { Table::Groups } else { Table::Users };
+            return Ok(table.name_of(id).unwrap_or_else(|| id.to_string().into_bytes()));
         }
         Ok(id.to_string().into_bytes())
     }

@@ -2,7 +2,7 @@
 //! place of a path component, cannot redirect an operation on such an entry.
 //! Std resolves whole paths, so it has no safe equivalent of these calls.
 use libbreenix::fs::{
-    Stat, AT_SYMLINK_NOFOLLOW, O_CREAT, O_DIRECTORY, O_EXCL, O_NOFOLLOW, O_NONBLOCK, O_PATH,
+    Stat, AT_SYMLINK_NOFOLLOW, O_CREAT, O_DIRECTORY, O_EXCL, O_NOATIME, O_NOFOLLOW, O_NONBLOCK, O_PATH,
     O_WRONLY, W_OK,
 };
 use crate::children::visit_names;
@@ -146,6 +146,13 @@ impl Entry<'_> {
         let link = if follow { 0 } else { O_NOFOLLOW };
         let kind = if directory { O_DIRECTORY } else { 0 };
         self.open(O_NONBLOCK | O_CLOEXEC | link | kind, 0)
+    }
+
+    /// `open_read` that leaves the time of the last access alone, for the owner and the superuser.
+    pub fn open_read_unseen(&self, follow: bool, directory: bool) -> io::Result<File> {
+        let link = if follow { 0 } else { O_NOFOLLOW };
+        let kind = if directory { O_DIRECTORY } else { 0 };
+        self.open(O_NOATIME | O_NONBLOCK | O_CLOEXEC | link | kind, 0)
     }
 
     /// Inspect the opened file before truncating. A substituted FIFO must not block.

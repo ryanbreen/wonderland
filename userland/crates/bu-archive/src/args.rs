@@ -406,7 +406,7 @@ impl Options {
                 }
                 continue;
             }
-            if line.len() > PATH_LIMIT {
+            if line.len() > NAME_LIMIT {
                 return Err(bad("file name too long"));
             }
             if exclude {

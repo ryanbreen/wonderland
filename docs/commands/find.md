@@ -4,7 +4,7 @@
 
 Walk directory trees and act on matching entries.
 
-Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 127 of its [128 test cases](../../userland/find/suite).
+Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 127 of its [129 test cases](../../userland/find/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -116,7 +116,7 @@ On Linux, an owner can also have its name from another source of `/etc/nsswitch.
 
 The original looks at a starting point before the batch of `-execdir` for the one before it runs. So a test can speak of a file as it was before the command changed it, and `-empty` `-delete` can remove what the command wrote there.
 
-An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+An equivalence class such as \[\[=a=]] has that letter in both cases and with its accents where the locale of a language is installed as a compiled file, as on Linux. On other systems it has its one character alone. An element of several characters, such as \[\[.ch.]] in Czech, is refused everywhere.
 
 ## Related
 

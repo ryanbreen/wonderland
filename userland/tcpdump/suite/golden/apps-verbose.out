@@ -1,0 +1,832 @@
+22:13:20.000000 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State AdminDown, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:21.000001 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Down, Flags: [none], Diagnostic: Control Detection Time Expired (0x01)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:22.000002 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Init, Flags: [none], Diagnostic: Echo Function Failed (0x02)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:23.000003 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: Neighbor Signaled Session Down (0x03)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:24.000004 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State AdminDown, Flags: [none], Diagnostic: Forwarding Plane Reset (0x04)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:25.000005 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Down, Flags: [none], Diagnostic: Path Down (0x05)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:26.000006 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Init, Flags: [none], Diagnostic: Concatenated Path Down (0x06)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:27.000007 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: Administratively Down (0x07)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:28.000008 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State AdminDown, Flags: [none], Diagnostic: Reverse Concatenated Path Down (0x08)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:29.000009 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Down, Flags: [none], Diagnostic: unknown (0x09)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:30.000010 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [Multipoint], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:31.000011 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [Demand], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:32.000012 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms [|bfd]
+22:13:33.000013 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [Control Plane Independent], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:34.000014 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [Final], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:35.000015 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [Poll], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:36.000016 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 61)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 33
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 33
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Simple Password (1), length: 9
+	  Auth Key ID: 1, Password: secret
+22:13:37.000017 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 48
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 48
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Keyed MD5 (2), length: 24
+	  Auth Key ID: 5, Sequence Number: 0x0000004d
+	  Digest: 000102030405060708090a0b0c0d0e0f
+22:13:38.000018 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 48
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 48
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Meticulous Keyed MD5 (3), length: 24
+	  Auth Key ID: 5, Sequence Number: 0x0000004d
+	  Digest: 000102030405060708090a0b0c0d0e0f
+22:13:39.000019 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 80)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 52
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 52
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Keyed SHA1 (4), length: 28
+	  Auth Key ID: 5, Sequence Number: 0x0000004d
+	  Hash: 000102030405060708090a0b0c0d0e0f10111213
+22:13:40.000020 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 80)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 52
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 52
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Meticulous Keyed SHA1 (5), length: 28
+	  Auth Key ID: 5, Sequence Number: 0x0000004d
+	  Hash: 000102030405060708090a0b0c0d0e0f10111213
+22:13:41.000021 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 60)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 32
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 32
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Unknown (6), length: 8
+	  Auth Key ID: 5
+22:13:42.000022 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 56)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 28
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 28
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Unknown (0), length: 4
+	  Auth Key ID: 5
+22:13:43.000023 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 57)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 29
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 29
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Simple Password (1), length: 4
+	  Auth Key ID: 1, Password: ^I
+22:13:44.000024 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 57)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 29
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 29
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Simple Password (1), length: 2
+	  Auth Key ID: 1[invalid length 2]
+22:13:45.000025 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 48
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 48
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Keyed MD5 (2), length: 20
+	  Auth Key ID: 5[invalid length 20]
+22:13:46.000026 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 48
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 48
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+	Authentication: Keyed SHA1 (4), length: 20
+	  Auth Key ID: 5[invalid length 20]
+22:13:47.000027 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.4784: [no cksum] BFDv1, length: 24
+	Multihop, State Up, Flags: [Authentication Present], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms [|bfd]
+22:13:48.000028 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv0, length: 24
+	Control, Flags: [I Hear You, Poll], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:49.000029 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv2, Control, length: 24
+	0x0000:  40c0 0318 0000 0001 0000 0002 0004 93e0
+	0x0010:  0004 93e0 0000 c350
+22:13:50.000030 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 20
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:51.000031 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 50
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:52.000032 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 0 (0 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000000, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:53.000033 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 40)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum]  [|bfd]
+22:13:54.000034 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.6784: [no cksum] BFDv1, length: 24
+	Lag, State Up, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:55.000035 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.3785: [no cksum] BFD, Echo, length: 20
+	0x0000:  0000 0000 0000 0000 0000 0000 0000 0000
+	0x0010:  0000 0000
+22:13:56.000036 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 28)
+    192.0.2.1.40000 > 192.0.2.2.3785: [no cksum] BFD, Echo, length: 0
+22:13:57.000037 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 24
+	Control, State Up, Flags: [none], Diagnostic: unknown (0x14)
+	Detection Timer Multiplier: 3 (3000 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:    1000 ms
+	  Required min Rx Interval:      1 ms
+	  Required min Echo Interval:    0 ms
+22:13:58.000038 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 57)
+    192.0.2.1.40000 > 192.0.2.2.3784: [no cksum] BFDv1, length: 29
+	Control, State Up, Flags: [none], Diagnostic: No Diagnostic (0x00)
+	Detection Timer Multiplier: 3 (900 ms Detection time), BFD Length: 24
+	My Discriminator: 0x00000001, Your Discriminator: 0x00000002
+	  Desired min Tx Interval:     300 ms
+	  Required min Rx Interval:    300 ms
+	  Required min Echo Interval:   50 ms
+22:13:59.000039 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 52)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv rreq 24  hops 4 id 0x00000063
+	dst 10.0.0.9 seq 5 src 10.0.0.1 seq 6
+22:14:00.000040 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 57)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv rreq 29  hops 4 id 0x00000063
+	dst 10.0.0.9 seq 5 src 10.0.0.1 seq 6
+	ext 2 3
+22:14:01.000041 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv rrep 20  prefix 24 hops 3
+	dst 10.0.0.9 dseq 5 src 10.0.0.1 3000 ms
+22:14:02.000042 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 54)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv rrep 26  prefix 24 hops 3
+	dst 10.0.0.9 dseq 5 src 10.0.0.1 3000 ms
+	ext HELLO 7 ms
+22:14:03.000043 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 40)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv rerr  [items 1] [12]: {10.0.0.9}(5)
+22:14:04.000044 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 56)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv rerr [D] [items 3] [28]: {10.0.0.9}(5) {10.0.0.10}(6) {10.0.0.11}(7)
+22:14:05.000045 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 40)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv rerr  [items 2] [12]: {10.0.0.9}(5) [|aodv]
+22:14:06.000046 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 30)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv rrep-ack 2
+22:14:07.000047 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 30)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv type 5 2
+22:14:08.000048 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 31)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv [|aodv]
+22:14:09.000049 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  aodv [|aodv]
+22:14:10.000050 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 28)
+    192.0.2.1.40000 > 192.0.2.2.654: [no cksum]  [|aodv]
+22:14:11.000051 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 64)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto ICMP (1), length 28)
+    10.1.1.1 > 10.1.1.2: ICMP echo request, id 1, seq 1, length 8 (wrong icmp cksum 0 (->f7fd)!)
+22:14:12.000052 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 78)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto ICMP (1), length 28)
+    10.1.1.1 > 10.1.1.2: ICMP echo request, id 1, seq 1, length 8 (wrong icmp cksum 0 (->f7fd)!)
+22:14:13.000053 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 88)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 0, flags [none], next-protocol IPv4, service-path-id 0x000007, service-index 0xff
+    IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto ICMP (1), length 28)
+    10.1.1.1 > 10.1.1.2: ICMP echo request, id 1, seq 1, length 8 (wrong icmp cksum 0 (->f7fd)!)
+22:14:14.000054 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 86)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IPO], vni 5
+    NSH, ver 0, flags [none], next-protocol Ethernet, service-path-id 0x000007, service-index 0xff
+    IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto ICMP (1), length 28)
+    10.1.1.1 > 10.1.1.2: ICMP echo request, id 1, seq 1, length 8 (wrong icmp cksum 0 (->f7fd)!)
+22:14:15.000055 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 84)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 0, flags [none], next-protocol IPv4, service-path-id 0x000007, service-index 0xff
+    IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto ICMP (1), length 28)
+    10.1.1.1 > 10.1.1.2: ICMP echo request, id 1, seq 1, length 8 (wrong icmp cksum 0 (->f7fd)!)
+22:14:16.000056 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    IP6  [version 0 != 6] (invalid)
+22:14:17.000057 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 76)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    ERROR: unknown-next-protocol (invalid)
+22:14:18.000058 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 64)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [none], vni 5
+    IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto ICMP (1), length 28)
+    10.1.1.1 > 10.1.1.2: ICMP echo request, id 1, seq 1, length 8 (wrong icmp cksum 0 (->f7fd)!)
+22:14:19.000059 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 34)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE,  (len 6 < 8) (invalid)
+22:14:20.000060 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 88)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 0, flags [none], next-protocol IPv4, service-path-id 0x000007, service-index 0xff
+    IP  [version 0 != 4] (invalid)
+22:14:21.000061 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 72)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 0, flags [none], next-protocol IPv4, service-path-id 0x000007, service-index 0xff
+    IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto ICMP (1), length 28)
+    10.1.1.1 > 10.1.1.2: ICMP echo request, id 1, seq 1, length 8 (wrong icmp cksum 0 (->f7fd)!)
+22:14:22.000062 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 88)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 1, 
+22:14:23.000063 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 88)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 0, flags [none], next-protocol IPv4,  (too many headers for packet length 52) (invalid)
+22:14:24.000064 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 72)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 0, flags [O], next-protocol MPLS, service-path-id 0x000007, service-index 0xff
+    ERROR: unknown-next-protocol
+22:14:25.000065 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 64)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IPBO], vni 5
+    IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto ICMP (1), length 28)
+    10.1.1.1 > 10.1.1.2: ICMP echo request, id 1, seq 1, length 8 (wrong icmp cksum 0 (->f7fd)!)
+22:14:26.000066 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 72)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 0, flags [none], next-protocol IPv6, service-path-id 0x000007, service-index 0xff
+    IP6  [length 28 < 40] (invalid)
+22:14:27.000067 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 80)
+    192.0.2.1.40000 > 192.0.2.2.4790: [no cksum] VXLAN-GPE, flags [IP], vni 5
+    NSH, ver 0, flags [none], next-protocol NSH, service-path-id 0x000007, service-index 0xff
+    ERROR: unknown-next-protocol
+22:14:28.000068 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x9e90), seq 1:157, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRQ PROTO_VER(1.0) FRAME_CAP(AS) BEARER_CAP(D) MAX_CHAN(0) FIRM_REV(1) HOSTNAME(client) VENDOR(vendor)
+22:14:29.000069 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x8edc), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(1:Successful channel establishment) ERR_CODE(0:None) FRAME_CAP(A) BEARER_CAP(A) MAX_CHAN(10) FIRM_REV(2) HOSTNAME(server) VENDOR(linux)
+22:14:30.000070 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2a16), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(4:Requester is not authorized to establish a command channel) ERR_CODE(2:Bad-Format) FRAME_CAP() BEARER_CAP() MAX_CHAN(0) FIRM_REV(0) HOSTNAME() VENDOR()
+22:14:31.000071 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2f2f), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRQ REASON(1:None)
+22:14:32.000072 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2d2f), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRQ REASON(3:Stop-Local-Shutdown)
+22:14:33.000073 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2f2e), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(1:OK) ERR_CODE(0:None)
+22:14:34.000074 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2e2b), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(2:General Error) ERR_CODE(3:Bad-Value)
+22:14:35.000075 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x3026), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORQ ID(7)
+22:14:36.000076 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2f1d), seq 0:20, ack 1, win 512, length 20: pptp Length=20 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORP ID(7) RESULT_CODE(1:OK) ERR_CODE(0:None)
+22:14:37.000077 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2e18), seq 0:20, ack 1, win 512, length 20: pptp Length=20 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORP ID(7) RESULT_CODE(2:General Error) ERR_CODE(5:Bad-Call-ID)
+22:14:38.000078 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 208)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0xa273), seq 0:168, ack 1, win 512, length 168: pptp Length=168 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRQ CALL_ID(1) CALL_SER_NUM(2) MIN_BPS(300) MAX_BPS(100000000) BEARER_TYPE(Any) FRAME_TYPE(E) RECV_WIN(64) PROC_DELAY(10) PHONE_NO_LEN(5) PHONE_NO(55512) SUB_ADDR(sub)
+22:14:39.000079 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 208)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2998), seq 0:168, ack 1, win 512, length 168: pptp Length=168 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRQ CALL_ID(1) CALL_SER_NUM(2) MIN_BPS(300) MAX_BPS(1000) BEARER_TYPE(A) FRAME_TYPE(A) RECV_WIN(64) PROC_DELAY(10) PHONE_NO_LEN(0) PHONE_NO() SUB_ADDR()
+22:14:40.000080 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2aca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(1:Connected) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:14:41.000081 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x26c7), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(5:No Dial Tone) ERR_CODE(1:Not-Connected) CAUSE_CODE(2) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:14:42.000082 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 260)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0xf51f), seq 0:220, ack 1, win 512, length 220: pptp Length=220 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ICRQ CALL_ID(1) CALL_SER_NUM(2) BEARER_TYPE(A) PHY_CHAN_ID(2) DIALED_NO_LEN(3) DIALING_NO_LEN(4) DIALED_NO(111) DIALING_NO(222) SUB_ADDR(s)
+22:14:43.000083 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 68)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2ebe), seq 0:28, ack 1, win 512, length 28: pptp Length=28 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ICRP CALL_ID(1) PEER_CALL_ID(2) RESULT_CODE(1:Connect) ERR_CODE(0:None) RECV_WIN(64) PROC_DELAY(10) [ERROR: reserved=5 must be zero]
+22:14:44.000084 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 64)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2bec), seq 0:24, ack 1, win 512, length 24: pptp Length=24 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ICCN PEER_CALL_ID(1) CONN_SPEED(65536064) RECV_WIN(0) PROC_DELAY(2) [|pptp]
+22:14:45.000085 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x3025), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CCRQ CALL_ID(1)
+22:14:46.000086 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 188)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x5737), seq 0:148, ack 1, win 512, length 148: pptp Length=148 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CDN CALL_ID(1) RESULT_CODE(2:General Error) ERR_CODE(0:None) CAUSE_CODE(16) CALL_STATS(gone)
+22:14:47.000087 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 80)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2fde), seq 0:40, ack 1, win 512, length 40: pptp Length=40 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=WEN PEER_CALL_ID(1) CRC_ERR(1) FRAMING_ERR(2) HARDWARE_OVERRUN(3) BUFFER_OVERRUN(4) TIMEOUT_ERR(5) ALIGN_ERR(6)
+22:14:48.000088 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 64)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x3012), seq 0:24, ack 1, win 512, length 24: pptp Length=24 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SLI PEER_CALL_ID(1) SEND_ACCM(0xffffffff) RECV_ACCM(0xffffffff)
+22:14:49.000089 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x6b08), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d UNKNOWN_CTRL_MSGTYPE(99)
+22:14:50.000090 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x3025), seq 0:16, ack 1, win 512, length 16: pptp Length=16 MGMT-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORQ ID(7)
+22:14:51.000091 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x91a9), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG UNEXPECTED Magic-Cookie!!(7a7a7a7a) Magic-Cookie=7a7a7a7a CTRL_MSGTYPE=ECHORQ ID(7)
+22:14:52.000092 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2fd3), seq 0:16, ack 1, win 512, length 16: pptp Length=99 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORQ ID(7)
+22:14:53.000093 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 50)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x3033), seq 0:10, ack 1, win 512, length 10: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORQ [|pptp]
+22:14:54.000094 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0xd980), seq 0:32, ack 1, win 512, length 32: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORQ ID(7)
+22:14:55.000095 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2f0a), seq 0:20, ack 1, win 512, length 20: pptp Length=20 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CDN CALL_ID(1) RESULT_CODE(1:Lost Carrier) ERR_CODE(2:Bad-Format) CAUSE_CODE(16) CALL_STATS( [|pptp]
+22:14:56.000096 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 58)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2f21), seq 0:18, ack 1, win 512, length 18: pptp Length=18 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORP ID(7) RESULT_CODE(1:OK) ERR_CODE(0:None) [|pptp]
+22:14:57.000097 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x302f), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRQ REASON(0:?)
+22:14:58.000098 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2f2f), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRQ REASON(1:None)
+22:14:59.000099 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2e2f), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRQ REASON(2:Stop-Protocol)
+22:15:00.000100 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2d2f), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRQ REASON(3:Stop-Local-Shutdown)
+22:15:01.000101 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2c2f), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRQ REASON(4:?)
+22:15:02.000102 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2b2f), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRQ REASON(5:?)
+22:15:03.000103 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x302e), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(0:?) ERR_CODE(0:None)
+22:15:04.000104 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2f2d), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(1:OK) ERR_CODE(1:Not-Connected)
+22:15:05.000105 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2e2c), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(2:General Error) ERR_CODE(2:Bad-Format)
+22:15:06.000106 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2d2b), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(3:?) ERR_CODE(3:Bad-Value)
+22:15:07.000107 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2c2a), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(4:?) ERR_CODE(4:No-Resource)
+22:15:08.000108 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2b29), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(5:?) ERR_CODE(5:Bad-Call-ID)
+22:15:09.000109 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2a28), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(6:?) ERR_CODE(6:PAC-Error)
+22:15:10.000110 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2927), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(7:?) ERR_CODE(7:?)
+22:15:11.000111 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2826), seq 0:16, ack 1, win 512, length 16: pptp Length=16 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=StopCCRP RESULT_CODE(8:?) ERR_CODE(8:?)
+22:15:12.000112 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x301d), seq 0:20, ack 1, win 512, length 20: pptp Length=20 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORP ID(7) RESULT_CODE(0:?) ERR_CODE(0:None)
+22:15:13.000113 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2f1d), seq 0:20, ack 1, win 512, length 20: pptp Length=20 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORP ID(7) RESULT_CODE(1:OK) ERR_CODE(0:None)
+22:15:14.000114 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2e1d), seq 0:20, ack 1, win 512, length 20: pptp Length=20 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORP ID(7) RESULT_CODE(2:General Error) ERR_CODE(0:None)
+22:15:15.000115 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2d1d), seq 0:20, ack 1, win 512, length 20: pptp Length=20 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORP ID(7) RESULT_CODE(3:?) ERR_CODE(0:None)
+22:15:16.000116 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x5014), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(0:?) ERR_CODE(0:None) FRAME_CAP(A) BEARER_CAP(A) MAX_CHAN(0) FIRM_REV(1) HOSTNAME(h) VENDOR(v)
+22:15:17.000117 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x4f14), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(1:Successful channel establishment) ERR_CODE(0:None) FRAME_CAP(A) BEARER_CAP(A) MAX_CHAN(0) FIRM_REV(1) HOSTNAME(h) VENDOR(v)
+22:15:18.000118 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x4e14), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(2:General error) ERR_CODE(0:None) FRAME_CAP(A) BEARER_CAP(A) MAX_CHAN(0) FIRM_REV(1) HOSTNAME(h) VENDOR(v)
+22:15:19.000119 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x4d14), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(3:Command channel already exists) ERR_CODE(0:None) FRAME_CAP(A) BEARER_CAP(A) MAX_CHAN(0) FIRM_REV(1) HOSTNAME(h) VENDOR(v)
+22:15:20.000120 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x4c14), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(4:Requester is not authorized to establish a command channel) ERR_CODE(0:None) FRAME_CAP(A) BEARER_CAP(A) MAX_CHAN(0) FIRM_REV(1) HOSTNAME(h) VENDOR(v)
+22:15:21.000121 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x4b14), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(5:The protocol version of the requester is not supported) ERR_CODE(0:None) FRAME_CAP(A) BEARER_CAP(A) MAX_CHAN(0) FIRM_REV(1) HOSTNAME(h) VENDOR(v)
+22:15:22.000122 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 196)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x4a14), seq 0:156, ack 1, win 512, length 156: pptp Length=156 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=SCCRP PROTO_VER(1.0) RESULT_CODE(6:?) ERR_CODE(0:None) FRAME_CAP(A) BEARER_CAP(A) MAX_CHAN(0) FIRM_REV(1) HOSTNAME(h) VENDOR(v)
+22:15:23.000123 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2bca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(0:?) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:24.000124 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2aca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(1:Connected) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:25.000125 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x29ca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(2:General Error) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:26.000126 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x28ca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(3:No Carrier) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:27.000127 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x27ca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(4:Busy) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:28.000128 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x26ca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(5:No Dial Tone) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:29.000129 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x25ca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(6:Time-out) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:30.000130 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x24ca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(7:Do Not Accept) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:31.000131 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x23ca), seq 0:32, ack 1, win 512, length 32: pptp Length=32 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=OCRP CALL_ID(9) PEER_CALL_ID(1) RESULT_CODE(8:?) ERR_CODE(0:None) CAUSE_CODE(0) CONN_SPEED(1000) RECV_WIN(64) PROC_DELAY(10) PHY_CHAN_ID(4)
+22:15:32.000132 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 64)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2fcb), seq 0:24, ack 1, win 512, length 24: pptp Length=24 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ICRP CALL_ID(1) PEER_CALL_ID(2) RESULT_CODE(0:?) ERR_CODE(0:None) RECV_WIN(64) PROC_DELAY(10)
+22:15:33.000133 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 64)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2ecb), seq 0:24, ack 1, win 512, length 24: pptp Length=24 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ICRP CALL_ID(1) PEER_CALL_ID(2) RESULT_CODE(1:Connect) ERR_CODE(0:None) RECV_WIN(64) PROC_DELAY(10)
+22:15:34.000134 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 64)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2dcb), seq 0:24, ack 1, win 512, length 24: pptp Length=24 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ICRP CALL_ID(1) PEER_CALL_ID(2) RESULT_CODE(2:General Error) ERR_CODE(0:None) RECV_WIN(64) PROC_DELAY(10)
+22:15:35.000135 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 64)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2ccb), seq 0:24, ack 1, win 512, length 24: pptp Length=24 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ICRP CALL_ID(1) PEER_CALL_ID(2) RESULT_CODE(3:Do Not Accept) ERR_CODE(0:None) RECV_WIN(64) PROC_DELAY(10)
+22:15:36.000136 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 64)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x2bcb), seq 0:24, ack 1, win 512, length 24: pptp Length=24 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ICRP CALL_ID(1) PEER_CALL_ID(2) RESULT_CODE(4:?) ERR_CODE(0:None) RECV_WIN(64) PROC_DELAY(10)
+22:15:37.000137 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 188)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x5937), seq 0:148, ack 1, win 512, length 148: pptp Length=148 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CDN CALL_ID(1) RESULT_CODE(0:?) ERR_CODE(0:None) CAUSE_CODE(16) CALL_STATS(gone)
+22:15:38.000138 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 188)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x5837), seq 0:148, ack 1, win 512, length 148: pptp Length=148 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CDN CALL_ID(1) RESULT_CODE(1:Lost Carrier) ERR_CODE(0:None) CAUSE_CODE(16) CALL_STATS(gone)
+22:15:39.000139 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 188)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x5737), seq 0:148, ack 1, win 512, length 148: pptp Length=148 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CDN CALL_ID(1) RESULT_CODE(2:General Error) ERR_CODE(0:None) CAUSE_CODE(16) CALL_STATS(gone)
+22:15:40.000140 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 188)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x5637), seq 0:148, ack 1, win 512, length 148: pptp Length=148 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CDN CALL_ID(1) RESULT_CODE(3:Admin Shutdown) ERR_CODE(0:None) CAUSE_CODE(16) CALL_STATS(gone)
+22:15:41.000141 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 188)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x5537), seq 0:148, ack 1, win 512, length 148: pptp Length=148 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CDN CALL_ID(1) RESULT_CODE(4:Request) ERR_CODE(0:None) CAUSE_CODE(16) CALL_STATS(gone)
+22:15:42.000142 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 188)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x5437), seq 0:148, ack 1, win 512, length 148: pptp Length=148 CTRL-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=CDN CALL_ID(1) RESULT_CODE(5:?) ERR_CODE(0:None) CAUSE_CODE(16) CALL_STATS(gone)
+22:15:43.000143 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x3025), seq 0:16, ack 1, win 512, length 16: pptp Length=16 MGMT-MSG Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORQ ID(7)
+22:15:44.000144 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.1723: Flags [P.], cksum 0x0000 (incorrect -> 0x3024), seq 0:16, ack 1, win 512, length 16: pptp Length=16 UNKNOWN-MSG-TYPE Magic-Cookie=1a2b3c4d CTRL_MSGTYPE=ECHORQ ID(7)
+22:15:45.000145 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x80bf), seq 1:21, ack 1, win 512, length 20: msdp [len 20] SA 1 entries
+22:15:46.000146 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 84)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x924e), seq 0:44, ack 1, win 512, length 44: msdp [len 44] SA 3 entries
+22:15:47.000147 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 100)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x5897), seq 0:60, ack 1, win 512, length 60: msdp [len 60] SA 1 entries [w/data] IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 40)
+    192.0.2.1.0 > 192.0.2.2.0: truncated-udplength 0
+22:15:48.000148 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 48)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x9ffc), seq 0:8, ack 1, win 512, length 8: msdp [len 8] SA-Request for 224.1.1.1
+22:15:49.000149 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x7ebf), seq 0:20, ack 1, win 512, length 20: msdp [len 20] SA-Response 1 entries
+22:15:50.000150 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 43)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x8404), seq 0:3, ack 1, win 512, length 3: msdp [len 3] Keepalive
+22:15:51.000151 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 46)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x1d3d), seq 0:6, ack 1, win 512, length 6: msdp [len 6] Notification
+22:15:52.000152 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 43)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x8204), seq 0:3, ack 1, win 512, length 3: msdp [len 3] [type=6 len=3]
+22:15:53.000153 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 43)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x8104), seq 0:3, ack 1, win 512, length 3: msdp [len 3] [type=7 len=3]
+22:15:54.000154 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 63)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x4fe6), seq 0:23, ack 1, win 512, length 23: msdp [len 3] Keepalive [len 20] SA 1 entries
+22:15:55.000155 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 46)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x193d), seq 0:6, ack 1, win 512, length 6: msdp [|msdp]
+22:15:56.000156 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x74be), seq 0:20, ack 1, win 512, length 20: msdp [len 32] [|msdp]
+22:15:57.000157 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 43)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x8704), seq 0:3, ack 1, win 512, length 3: msdp [len 3] SA [|msdp]
+22:15:58.000158 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 43)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x8504), seq 0:3, ack 1, win 512, length 3: msdp [|msdp]
+22:15:59.000159 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 43)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x4b04), seq 0:3, ack 1, win 512, length 3: msdp [len 60] [|msdp]
+22:16:00.000160 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 41)
+    192.0.2.1.40000 > 192.0.2.2.639: Flags [P.], cksum 0x0000 (incorrect -> 0x8706), seq 0:1, ack 1, win 512, length 1: msdp [|msdp]
+22:16:01.000161 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 52)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8bc0), seq 1:13, ack 1, win 512, length 12
+	RPKI-RTRv0, Serial Notify PDU (0), length: 12
+	  Session ID: 0x0007, Serial: 100
+	  0x0000:  0000 0007 0000 000c 0000 0064
+22:16:02.000162 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 52)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8bc0), seq 0:12, ack 1, win 512, length 12
+	RPKI-RTRv0, Serial Query PDU (1), length: 12
+	  Session ID: 0x0007, Serial: 99
+	  0x0000:  0001 0007 0000 000c 0000 0063
+22:16:03.000163 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 48)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c31), seq 0:8, ack 1, win 512, length 8
+	RPKI-RTRv0, Reset Query PDU (2), length: 8
+	  0x0000:  0002 0000 0000 0008
+22:16:04.000164 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 48)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c29), seq 0:8, ack 1, win 512, length 8
+	RPKI-RTRv0, Cache Response PDU (3), length: 8
+	  Session ID: 0x0007
+	  0x0000:  0003 0007 0000 0008
+22:16:05.000165 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0xb314), seq 0:20, ack 1, win 512, length 20
+	RPKI-RTRv0, IPV4 Prefix PDU (4), length: 20
+	  IPv4 Prefix 192.0.2.0/24-24, origin-as 65001, flags 0x01
+	  0x0000:  0004 0000 0000 0014 0118 1800 c000 0200
+	  0x0010:  0000 fde9
+22:16:06.000166 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 60)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0xac14), seq 0:20, ack 1, win 512, length 20
+	RPKI-RTRv0, IPV4 Prefix PDU (4), length: 20
+	  IPv4 Prefix 192.0.2.0/24-32, origin-as 65001, flags 0x00
+	  0x0000:  0004 0000 0000 0014 0018 2000 c000 0200
+	  0x0010:  0000 fde9
+22:16:07.000167 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 72)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x2f3a), seq 0:32, ack 1, win 512, length 32
+	RPKI-RTRv0, IPV6 Prefix PDU (6), length: 32
+	  IPv6 Prefix 2001:db8::/32-48, origin-as 65001, flags 0x01
+	  0x0000:  0006 0000 0000 0020 0120 3000 2001 0db8
+	  0x0010:  0000 0000 0000 0000 0000 0000 0000 fde9
+22:16:08.000168 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 52)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8bb9), seq 0:12, ack 1, win 512, length 12
+	RPKI-RTRv0, End of Data PDU (7), length: 12
+	  Session ID: 0x0007, Serial: 100
+	  0x0000:  0007 0007 0000 000c 0000 0064
+22:16:09.000169 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 48)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c2b), seq 0:8, ack 1, win 512, length 8
+	RPKI-RTRv0, Cache Reset PDU (8), length: 8
+	  0x0000:  0008 0000 0000 0008
+22:16:10.000170 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 68)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0xac06), seq 0:28, ack 1, win 512, length 28
+	RPKI-RTRv0, Error Report PDU (10), length: 28
+	  Error code: No Data Available (2), Encapsulated PDU length: 8
+	    -----encapsulated PDU-----
+	RPKI-RTRv0, Reset Query PDU (2), length: 8
+	  0x0000:  0002 0000 0000 0008
+	  Error text: oops
+	  0x0000:  000a 0002 0000 001c 0000 0008 0002 0000
+	  0x0010:  0000 0008 0000 0004 6f6f 7073
+22:16:11.000171 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c19), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Corrupt Data (0), Encapsulated PDU length: 0
+	  0x0000:  000a 0000 0000 0010 0000 0000 0000 0000
+22:16:12.000172 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 48)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8be6), seq 0:8, ack 1, win 512, length 8
+	RPKI-RTRv0, Unknown PDU (77), length: 8
+	  0x0000:  004d 0000 0000 0008
+22:16:13.000173 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c19), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Reset Query PDU (2), length: 8
+	  0x0000:  0002 0000 0000 0008
+	RPKI-RTRv0, Cache Reset PDU (8), length: 8
+	  0x0000:  0008 0000 0000 0008
+22:16:14.000174 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 49)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c27), seq 0:9, ack 1, win 512, length 9
+	RPKI-RTRv0, Serial Notify PDU (0), length: 12 (invalid)
+22:16:15.000175 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 52)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8bc8), seq 0:12, ack 1, win 512, length 12
+	RPKI-RTRv0, Serial Notify PDU (0), length: 4 (invalid)
+22:16:16.000176 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 52)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8bbc), seq 0:12, ack 1, win 512, length 12
+	RPKI-RTRv0, Serial Notify PDU (0), length: 16 (invalid)
+22:16:17.000177 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 48)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c2e), seq 0:8, ack 1, win 512, length 8
+	RPKI-RTRv0, Unknown PDU (5), length: 8
+	  0x0000:  0005 0000 0000 0008
+22:16:18.000178 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 48)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c2a), seq 0:8, ack 1, win 512, length 8
+	RPKI-RTRv0, Unknown PDU (9), length: 8
+	  0x0000:  0009 0000 0000 0008
+22:16:19.000179 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c18), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Internal Error (1), Encapsulated PDU length: 0
+	  0x0000:  000a 0001 0000 0010 0000 0000 0000 0000
+22:16:20.000180 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c17), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: No Data Available (2), Encapsulated PDU length: 0
+	  0x0000:  000a 0002 0000 0010 0000 0000 0000 0000
+22:16:21.000181 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c16), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Invalid Request (3), Encapsulated PDU length: 0
+	  0x0000:  000a 0003 0000 0010 0000 0000 0000 0000
+22:16:22.000182 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c15), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Unsupported Protocol Version (4), Encapsulated PDU length: 0
+	  0x0000:  000a 0004 0000 0010 0000 0000 0000 0000
+22:16:23.000183 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c14), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Unsupported PDU Type (5), Encapsulated PDU length: 0
+	  0x0000:  000a 0005 0000 0010 0000 0000 0000 0000
+22:16:24.000184 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c13), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Withdrawal of Unknown Record (6), Encapsulated PDU length: 0
+	  0x0000:  000a 0006 0000 0010 0000 0000 0000 0000
+22:16:25.000185 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c12), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Duplicate Announcement Received (7), Encapsulated PDU length: 0
+	  0x0000:  000a 0007 0000 0010 0000 0000 0000 0000
+22:16:26.000186 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c11), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Unknown (8), Encapsulated PDU length: 0
+	  0x0000:  000a 0008 0000 0010 0000 0000 0000 0000
+22:16:27.000187 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto TCP (6), length 56)
+    192.0.2.1.40000 > 192.0.2.2.323: Flags [P.], cksum 0x0000 (incorrect -> 0x8c10), seq 0:16, ack 1, win 512, length 16
+	RPKI-RTRv0, Error Report PDU (10), length: 16
+	  Error code: Unknown (9), Encapsulated PDU length: 0
+	  0x0000:  000a 0009 0000 0010 0000 0000 0000 0000
+22:16:28.000188 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_OK
+
+22:16:29.000189 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST_NO_RETURN, retcode E_OK
+
+22:16:30.000190 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype NOTIFICATION, retcode E_OK
+
+22:16:31.000191 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype Unknown, retcode E_OK
+
+22:16:32.000192 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype Unknown, retcode E_OK
+
+22:16:33.000193 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype Unknown, retcode E_OK
+
+22:16:34.000194 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype RESPONSE, retcode E_OK
+
+22:16:35.000195 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype ERROR, retcode E_OK
+
+22:16:36.000196 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype Unknown, retcode E_OK
+
+22:16:37.000197 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype Unknown, retcode E_OK
+
+22:16:38.000198 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype TP_REQUEST, retcode E_OK
+
+22:16:39.000199 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype TP_REQUEST_NO_RETURN, retcode E_OK
+
+22:16:40.000200 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype TP_NOTIFICATION, retcode E_OK
+
+22:16:41.000201 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype TP_RESPONSE, retcode E_OK
+
+22:16:42.000202 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype TP_ERROR, retcode E_OK
+
+22:16:43.000203 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype Unknown, retcode E_OK
+
+22:16:44.000204 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_NOT_OK
+
+22:16:45.000205 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_UNKNOWN_SERVICE
+
+22:16:46.000206 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_UNKNOWN_METHOD
+
+22:16:47.000207 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_NOT_READY
+
+22:16:48.000208 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_NOT_REACHABLE
+
+22:16:49.000209 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_TIMEOUT
+
+22:16:50.000210 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_WRONG_PROTOCOL_VERSION
+
+22:16:51.000211 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_WRONG_INTERFACE_VERSION
+
+22:16:52.000212 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_MALFORMED_MESSAGE
+
+22:16:53.000213 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_WRONG_MESSAGE_TYPE
+
+22:16:54.000214 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_E2E_REPEATED
+
+22:16:55.000215 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, event 5, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_OK
+
+22:16:56.000216 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 65535, event 256, len 12, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_OK
+
+22:16:57.000217 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 100, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_OK
+
+22:16:58.000218 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 38)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP (invalid)
+22:16:59.000219 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 48)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 2, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_OK
+
+22:17:00.000220 IP (tos 0x0, ttl 64, id 1, offset 0, flags [none], proto UDP (17), length 44)
+    192.0.2.1.40000 > 192.0.2.2.30490: [no cksum] SOMEIP, service 4660, method 1057, len 8, client 1, session 2, pver 1, iver 1, msgtype REQUEST, retcode E_OK
+

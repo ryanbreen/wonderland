@@ -469,8 +469,8 @@ A value from the input that looks like a number is shown as one, where the origi
 program has used it as a number. With \-M, a whole number that a command has without a point and an exponent keeps
 all its digits, as in the program, where the original rounds it to PREC. The words of help are ours.
 .PP
-A pattern of fnmatch() cannot name an equivalence class with accented letters, so [[=e=]] matches e
-alone.
+A pattern of fnmatch() has accented letters in an equivalence class such as [[=e=]] only where the
+locale is installed as a compiled file, as on Linux.
 .PP
 fts() returns \-1 where an element of PATHS is an array, and the original gives 0. If PATHS is empty,
 it returns 0, and the original \-1 with a warning. For a dead link under FTS_LOGICAL, and for each

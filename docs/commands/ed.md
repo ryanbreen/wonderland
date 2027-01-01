@@ -69,7 +69,7 @@ A FILE that is not there gives the buffer its name, and w writes it. The first c
 
 ## Limits
 
-An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+An equivalence class such as \[\[=a=]] has that letter in both cases and with its accents where the locale of a language is installed as a compiled file, as on Linux. On other systems it has its one character alone. An element of several characters, such as \[\[.ch.]] in Czech, is refused everywhere.
 
 A file that e cannot read leaves the buffer as it is, where the original empties it.
 
