@@ -38,9 +38,11 @@ for donations.
 
 What waxseal writes into the settings of nginx and Apache was compared with what the original writes, in a container
 with both servers, both programs, and an authority of our own: one server for several names,
-several for one, redirects, `--hsts`, `--uir`, stapling, and settings that end in an error. The
+several for one, redirects, `--hsts`, each step of `--auto-hsts`, `--uir`, stapling, and settings that end in an error. The
 requests to each DNS provider went to a stand-in on loopback, which wrote them down, and the keys were
-made up. No case goes to a provider.
+made up. Those to DigitalOcean, DNSimple, DNS Made Easy, Gehirn, Linode, LuaDNS, NS1, OVH, and Sakura
+Cloud follow what each of them publishes about its interface, as Debian has no plug-in for these. No case
+goes to a provider.
 
 ## Host tests
 

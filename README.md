@@ -305,7 +305,8 @@ Some of these commands are big programs in their own right:
   servers, plain or with TLS, with groups that share the load, buffers, WebSocket, and a cache,
   looks their names up while it runs, can ask one of them whether a request may in, and knows the
   client behind a load balancer, by a field or by the PROXY protocol. Streams of any kind pass
-  through it over TCP, UDP, and TLS, and so does mail over IMAP, POP3, and SMTP. No connection
+  through it over TCP, UDP, and TLS, and so does mail over IMAP, POP3, and SMTP. It makes pictures
+  smaller, crops, and turns them, and takes answers in XML through a style sheet (XSLT). No connection
   is refused while a new configuration or certificate takes over, and a wrong one changes nothing.
 - **`waxseal`** is a drop-in clean-room reimplementation, compatible with the configuration and
   commands of Certbot: the Wonderland equivalent of Certbot. It gets free certificates
@@ -468,16 +469,15 @@ either, it isn't here.
 | **Shells, editors, and documents** | |
 | [`vi`](docs/commands/vi.md) | The lists of errors of `:make` and `:grep`, `:syntax` rules of your own, signs, sessions, spelling, comparing texts, terminals, jobs, pop-up windows, and some functions about events, tags, and swap files, and the parts of plug-ins that need them. |
 | **Network** | |
-| [`curl`](docs/commands/curl.md) | A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf). |
-| [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older, unless you ask for that version by name. |
 | [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only. |
 | [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
-| [`teapot`](docs/commands/teapot.md), our nginx | Changing pictures (`image_filter`), XSLT, and Perl. TLS 1.1 and older. Going to a server with the client's own address (`transparent` in `proxy_bind`). It refuses a directive that it lacks, and names its line. |
-| [`waxseal`](docs/commands/waxseal.md), our Certbot | Plug-ins for DNS providers other than Cloudflare, deSEC, Google, Infomaniak, and Route 53. Any server that takes updates (RFC 2136) works, and so does a hook of your own. Raising the time of HSTS in steps (`--auto-hsts`). |
-| **Programs and the system** | |
-| [`make`](docs/commands/make.md) | Modules that `load` adds, and Guile. |
+
+**Left out on purpose.** [`make`](docs/commands/make.md) has no `load`, which takes plug-ins
+compiled against the inner C interface of GNU make and would run other people's C code inside
+ours. It has no Guile either: that's a whole Scheme interpreter inside `make`, and Debian's
+standard `make` has none (it's in the package `make-guile`).
 
 ### Where a command works
 
@@ -746,13 +746,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,601 cases. bcapture records the 19,428 marked
-`"source":"gnu"`, and the 2,173 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 20,912 rows, for 644 commands: 20,770 name a pinned reference
-program (1,393 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,621 cases. bcapture records the 19,450 marked
+`"source":"gnu"`, and the 2,171 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 20,932 rows, for 644 commands: 20,790 name a pinned reference
+program (1,391 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 725 of 21,601
-cases have no ORACLE row (725 of the 2,173 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 725 of 21,621
+cases have no ORACLE row (725 of the 2,171 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

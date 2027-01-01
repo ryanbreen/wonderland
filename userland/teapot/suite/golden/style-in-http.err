@@ -1,0 +1,2 @@
+{prog}: [emerg] "xslt_stylesheet" directive is not allowed here in ./style-in-http:6
+{prog}: configuration file ./style-in-http test failed

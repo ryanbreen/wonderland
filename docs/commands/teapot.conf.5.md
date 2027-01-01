@@ -544,7 +544,7 @@ A size is a number of bytes, or one with k or m behind it. Only `client_max_body
 
 A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
 
-A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` for something other than mail and streams. Nothing is left out without a word.
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Only `send_lowat`, `proxy_send_lowat`, and `fastcgi_send_lowat` are passed over, with a warning that they are not supported, and so is a `load_module` for something other than mail, streams, pictures, and style sheets. Nothing is left out without a word.
 
 ### Blocks
 
@@ -638,7 +638,7 @@ These stand at the top of the file.
   Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the answer. The pool default is there without this line, with 32 threads.
 
 - **`load_module FILE`**\
-  What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so` and `ngx_mail_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
+  What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so`, `ngx_mail_module.so`, `ngx_http_image_filter_module.so`, and `ngx_http_xslt_filter_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
 
 These stand in events.
 
@@ -755,6 +755,90 @@ These stand in events.
 
 - **`flv`**\
   In a location: the argument start of a file in FLV is the byte from which on the client gets it, behind the head that such a file begins with. A player finds the byte in the index of the film.
+
+### Pictures
+
+- **`image_filter off|test|size|rotate ANGLE|resize WIDTH HEIGHT|crop WIDTH HEIGHT`**\
+  In a location: change the pictures that it answers with, from files or from another server, in JPEG, PNG, GIF, or WebP. The answer is a picture of the same kind. The words are:
+
+  - **`off`**\
+    Leave answers as they are (the default). It takes away what the block around says.
+
+  - **`test`**\
+    Let only pictures through. The first bytes count.
+
+  - **`size`**\
+    Say the width, the height, and the kind of the picture in JSON, as in { "img" : { "width": 640, "height": 480, "type": "png" } }, and {} of what is no picture.
+
+  - **`rotate`**\
+    Turn the picture to the left by 90, 180, or 270 degrees. This goes with resize or crop as a line of its own.
+
+  - **`resize`**\
+    Make a picture that is larger smaller, so that it fits into WIDTH and HEIGHT and keeps its form. No picture becomes larger.
+
+  - **`crop`**\
+    Make the picture smaller until one side is as asked for, and cut off what the other one has too much of, the same at both ends.
+
+  WIDTH or HEIGHT can be `-`, which leaves it to the other one. The numbers can have variables, as in `image_filter` resize `$arg_width` `-`. An answer that is no such picture, is damaged, or is too large, and a number that is none, become an error (415), which `error_page` can answer with a picture of its own. A picture that has nothing to change goes out as it came. Of an animated GIF or WebP, a changed picture shows the first image.
+
+  Many cameras keep a photo as the sensor saw it, and say in a mark of EXIF how to turn it. A changed JPEG is turned that way first, so that it stands upright, and WIDTH, HEIGHT, and ANGLE are for the upright picture. The new one has no EXIF, and so no such mark. The original leaves out the mark too, but does not turn the picture. size says the numbers that the file has.
+
+- **`image_filter_buffer SIZE`**\
+  The largest answer to take as a picture (default 1M). A larger one becomes 415.
+
+- **`image_filter_max_pixels NUMBER`**\
+  The most points that a picture may have, its width by its height, before it is read (default 67108864, and 0 for no limit). A small file can stand for a very large picture, and a worker does nothing else while it changes one, for some 30 milliseconds with a photo of a million points. The original has no such directive.
+
+- **`image_filter_max_memory SIZE`**\
+  The most memory that all pictures of a worker take at the same time (default 512m, and 0 for no limit). A quarter of it is for files that are still on their way here, and the rest for pictures that are being made or go out. A request that finds no room waits for its turn, up to `send_timeout`, and then gets 503. A file that is larger than the quarter, or a change that needs more than the rest, gets 415 before anything is made. The tables for a change take 6 MB, however small the picture, so with 8m or less none can be changed. The original has no such directive.
+
+- **`image_filter_jpeg_quality NUMBER`**, **`image_filter_webp_quality NUMBER`**\
+  From 1 to 100, how close a changed picture stays to the first one, and so how large it is (default 75 and 80). It can have variables.
+
+- **`image_filter_sharpen PERCENT`**\
+  Make a picture sharper once it is smaller (default 0). More than 100 is fine. It can have variables.
+
+- **`image_filter_interlace on|off`**\
+  Write a changed JPEG as a progressive one, and a PNG or GIF in passes, so that a client sees all of it early (default off).
+
+- **`image_filter_transparency on|off`**\
+  Keep what one can see through in a GIF, or in a PNG with a palette (default on). off can give better colors. A PNG with a palette keeps each degree of it, not only all or nothing. The transparency of other pictures always stays.
+
+A changed picture has no parts to ask for, and its ETag is a weak one. Another server is asked for the whole picture, without the Range of the client. An answer that stays as it is, and comes with its length, goes out in part from here if the client asked for one. Where the answer to HEAD has no body to make a picture from, the client gets the status and the type, without a length and an ETag, since only a GET can tell them. The same goes for the style sheets below. To change each picture once, let another server of the same configuration do it, and keep its answers with `proxy_cache`.
+
+### Style sheets
+
+XSLT 1.0 with XPath 1.0 makes something else of answers in XML, most often HTML. This server follows the recommendations of the W3C of 16 November 1999, and of EXSLT it has exsl:node-set and exsl:object-type.
+
+- **`xslt_stylesheet FILE [PARAMETER...]`**\
+  In a location: take answers in XML, from files or from another server, through the style sheet in FILE, a path below the prefix if it is relative. With more lines of one block, the next one gets what the one before has made. A block with lines of its own does not have those of the block around it. FILE is read at the start and with each reload, with all that it includes and imports, which are files too. An error in it stops the start, and what is wrong only once somebody uses it, such as an unknown variable, is a warning.
+
+  A PARAMETER is `NAME=EXPRESSION`, for an xsl:param at the top of the style sheet. It can have variables, and more than one parameter with a : between them. In an EXPRESSION, a text needs quotes of its own, and %3A stands for a :. A value from a client belongs into `xslt_string_param` instead, since here it could be any expression.
+
+- **`xslt_param NAME EXPRESSION`**\
+  The same for all style sheets, without a meaning of : and %. EXPRESSION can have variables. A block with such lines, or with those of `xslt_string_param`, does not have those of the block around it.
+
+- **`xslt_string_param NAME TEXT`**\
+  A parameter that is TEXT as it is, which can have variables.
+
+- **`xslt_types TYPE...`**\
+  The media types of answers that count as XML beside text/xml. \* stands for all.
+
+- **`xslt_last_modified on|off`**\
+  Keep the time of the document, and its ETag as a weak one (default off).
+
+- **`xml_entities FILE`**\
+  Entities, such as \&nbsp;, for documents whose DOCTYPE names a file with declarations. FILE is read in place of what they name, and what a document declares itself counts more.
+
+- **`xslt_documents FOLDER|off`**\
+  What `document()` in a style sheet may read: plain files below FOLDER, also behind links. An address is beside the style sheet, and one that comes from the answer is beside the files in FOLDER. By default (off) there is nothing to read, and the log says what was asked for. The original has no such directive.
+
+- **`xslt_max_size SIZE`**, **`xslt_max_memory SIZE`**, **`xslt_max_time TIME`**\
+  The largest document to take, answers and those of `document()` (default 10m), the most memory for one answer (default 256m), and the longest time (default 10s). 0 is no limit for the first two. A worker does nothing else while it makes an answer, for some 4 milliseconds with a document of 100 kilobytes. The original has no such directives.
+
+The type of the answer becomes the media-type of xsl:output, or text/html with the method html, and stays what it was otherwise. encoding becomes its charset: UTF-8, UTF-16, ISO-8859-1, and US-ASCII are here, and in place of others it is UTF-8. Without the attribute method, a result whose first element is html is HTML.
+
+A document that is damaged, a style sheet that ends with xsl:message `terminate="yes"`, a parameter that comes twice, a result without anything in it, and all that goes over a limit become an error (500), and the log says why. No more than 3000 templates call each other, and no more than 3000 elements are in each other. An entity whose text is in another file is not read, and becomes such an error where the document uses it.
 
 ## Answers
 
@@ -1148,7 +1232,7 @@ teapot can give the requests of a location to another server that speaks HTTP, s
   How many bytes of an answer are read from the server in a second (default 0 for any number), with `proxy_buffering` on.
 
 - **`proxy_bind ADDRESS [transparent]|off`**\
-  The address that connections to the server come from. transparent is refused.
+  The address that connections to the server come from. With transparent it can be one that this system does not have, such as `$remote_addr`, and then the way back from the server has to lead through this system. Linux asks for the right `CAP_NET_ADMIN` or `CAP_NET_RAW`. teapot starts with it as root, and its workers keep `CAP_NET_RAW` and nothing else when they become another user. Without the right, a request gets 500. Breenix has it since its pull request 4762. macOS does not have it, so there transparent is an error in the configuration. In ADDRESS, use only `$remote_addr` or a fixed address: with a variable that a client sets, such as `$http_x_real_ip`, the client chooses the address that the server sees.
 
 - **`proxy_socket_keepalive on|off`**, **`proxy_force_ranges on|off`**\
   Have the system look whether the server is still there (default off), and give parts of an answer whatever the server says of them (default off).
@@ -1362,7 +1446,7 @@ With https:// in `proxy_pass`, TLS 1.3 or 1.2 hides what the two servers say fro
   A certificate for this side, its private key, and passwords for keys, one a line, for a server that asks its clients for one. The master reads them at the start. With variables in the names, a worker reads all three for each new connection, with its own rights, and the client gets 500 if it cannot. A new certificate in the same file begins with a session of its own, and a connection that is kept goes on with the one that it began with. A certificate or a key can also be data:TEXT or, for the key, store:file:FILE, as with `ssl_certificate`.
 
 - **`proxy_ssl_protocols VERSION ...`**, **`proxy_ssl_ciphers LIST`**\
-  The versions of TLS, of TLSv1.2 and TLSv1.3 (the default is both), and the suites for TLS 1.2, as in `ssl_ciphers` (default DEFAULT).
+  The versions of TLS, of TLSv1.2 and TLSv1.3 (the default is both), and the suites for TLS 1.2, as in `ssl_ciphers` (default DEFAULT). TLSv1.1 and TLSv1 work as in `ssl_protocols`, for a server that no one can update.
 
 - **`proxy_ssl_conf_command NAME VALUE`**\
   Set something by its name in SSL\_CONF\_cmd(3ssl), as `ssl_conf_command` does, for connections to servers. SignatureAlgorithms is there too, and of Options only what this side does anyway.
@@ -1374,7 +1458,7 @@ With https:// in `proxy_pass`, TLS 1.3 or 1.2 hides what the two servers say fro
 
 ## Https
 
-An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them. Of their own, only `ssl_buffer_size` and the directives below Certificates of clients count, and those always. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that one. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names, and so do MinProtocol, MaxProtocol, Protocol, Groups, and Curves of `ssl_conf_command`. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
+An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. Those without show that one, even where `ssl_reject_handshake` is on in the server that it is from. The settings for TLS of that server come with it, `ssl_ciphers` among them. Of their own, only `ssl_buffer_size` and the directives below Certificates of clients count, and those always. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that one. Only `ssl_protocols` (but see there for TLSv1.1 and TLSv1) and `ssl_ecdh_curve` come from the server for unknown names, and so do MinProtocol, MaxProtocol, Protocol, Groups, and Curves of `ssl_conf_command`. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
 
 The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs to read a key. A reload takes a renewed certificate for new connections, and open ones end as they began. If a file is wrong, the reload changes nothing. Messages name a file with a key, and never show what is in it.
 
@@ -1401,7 +1485,20 @@ The master reads all of these files at the start and at a reload, before its wor
   The passwords of the keys, one on each line, which are tried one after the other.
 
 - **`ssl_protocols VERSION ...`**\
-  The versions of TLS that clients may use, of TLSv1.2 and TLSv1.3 (the default is both). SSLv2, SSLv3, TLSv1, and TLSv1.1 are names too, but no client gets them, and at least one of the other two has to be there.
+  The versions of TLS that clients may use, of TLSv1.2 and TLSv1.3 (the default is both). SSLv2 and SSLv3 are names too, but no client gets them, and at least one other has to be there.
+
+  TLSv1.1 and TLSv1 are for old devices alone. Their signatures and their checks rest on MD5 and SHA-1, and RFC 8996 forbids them. No client gets one of them unless it is named here and the list of `ssl_ciphers` has `@SECLEVEL=0`. Without that they are names without an effect, so a configuration of earlier years stays at TLS 1.2 and 1.3. Name TLSv1.2 and TLSv1.3 beside them: a client that has a newer version still gets it, and one that was made to take less can tell. For a server of its own:
+
+  ```
+  server {
+      listen 8443 ssl;
+      server_name old.example.org;
+      ssl_protocols TLSv1.1 TLSv1.2 TLSv1.3;
+      ssl_ciphers HIGH:!aNULL:!MD5:@SECLEVEL=0;
+  }
+  ```
+
+  Where several servers share an address, the word of its default server counts for all of them. For TLSv1.1 and TLSv1, the server that the client asks for by name has to allow them too, with a line of its own or one in http, and with its own `ssl_ciphers`. Otherwise the client gets the alert `protocol_version`, also when it takes up a session again, and a request over one of these versions whose Host leads to a server that does not allow it gets 421.
 
 - **`ssl_ciphers LIST`**\
   The cipher suites for TLS 1.2, in the form of openssl-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 has three others: `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, and `TLS_AES_128_GCM_SHA256`. Ciphersuites of `ssl_conf_command` takes some of them away, or adds `TLS_AES_128_CCM_SHA256`.
@@ -1443,12 +1540,12 @@ The master reads all of these files at the start and at a reload, before its wor
   Look whether the issuer of the certificate signed the answer, or someone who may do so for it (default off). Without it, whoever answers in place of the responder can say what he likes, though clients look at it too.
 
 - **`ssl_conf_command NAME VALUE`**\
-  Set something that has no directive, or that one of the others says, by its name in SSL\_CONF\_cmd(3ssl). It can be there several times, and counts more than the directives. These are there: Ciphersuites (those of TLS 1.3, with colons between them), CipherString (as `ssl_ciphers`), Groups and Curves (as `ssl_ecdh_curve`), ECDHParameters (one group, or Automatic), DHParameters (a file, as `ssl_dhparam`), MinProtocol and MaxProtocol, Protocol (as in `-TLSv1.2`, with commas), SignatureAlgorithms (the schemes that this server signs with, such as RSA-PSS+SHA256:ECDSA+SHA256, and that its clients may sign with), ClientSignatureAlgorithms (another list for the clients), NumTickets (how many sessions a new client of TLS 1.3 gets, from 0 to 255, where 2 is usual; one that goes on with a session gets one), and Options, whose words have commas between them and a `-` where they are off: SessionTicket, ServerPreference, and PrioritizeChaCha, which gives ChaCha20 to a client that has it first while `ssl_prefer_server_ciphers` is on. KTLS, Compression, and others are taken where they ask for what this server does anyway. [Limits](#limits) names the rest, which is an error.
+  Set something that has no directive, or that one of the others says, by its name in SSL\_CONF\_cmd(3ssl). It can be there several times, and counts more than the directives. These are there: Ciphersuites (those of TLS 1.3, with colons between them), CipherString (as `ssl_ciphers`), Groups and Curves (as `ssl_ecdh_curve`), ECDHParameters (one group, or Automatic), DHParameters (a file, as `ssl_dhparam`), MinProtocol and MaxProtocol, Protocol (as in `-TLSv1.2`, with commas, where ALL does not bring TLSv1 and TLSv1.1 back), SignatureAlgorithms (the schemes that this server signs with, such as RSA-PSS+SHA256:ECDSA+SHA256, and that its clients may sign with), ClientSignatureAlgorithms (another list for the clients), NumTickets (how many sessions a new client of TLS 1.3 gets, from 0 to 255, where 2 is usual; one that goes on with a session gets one), and Options, whose words have commas between them and a `-` where they are off: SessionTicket, ServerPreference, and PrioritizeChaCha, which gives ChaCha20 to a client that has it first while `ssl_prefer_server_ciphers` is on. KTLS, Compression, and others are taken where they ask for what this server does anyway. [Limits](#limits) names the rest, which is an error.
 
 - **`ssl_early_data on|off`**\
   Let a client that comes back with a session of TLS 1.3 send its first requests along with its first message (0-RTT), and answer them at once, so that they cost it no round trip ahead of theirs (default off). Each server says so for itself, also one that shows the certificate of the server for unknown names. A request for a server where it is off, which comes ahead over a connection to another one, gets 425 (Too Early). `$ssl_early_data` is 1 for a request that is answered before the handshake is over. Over HTTP/1 and [Http/2](#http2), that is up to 16384 bytes for a client, and over [Http/3](#http3) as much as the limits there allow. Debian's nginx takes none over [Http/3](#http3).
 
-  Until the handshake is over, nobody knows that it is the client who speaks. Someone who hears the first message on its way can send it again, as often as he likes, and each copy would have its requests done once more: a second order, or a second payment. This server therefore takes the same first message only once, whichever worker it comes to, and only within ten seconds of the time that it tells. The data of a copy do not count, and neither do those of any client while a part of the table for that is full. The original answers every copy. Two ways are left, which no server can close alone. Another machine with the same file in `ssl_session_ticket_key` knows nothing of this one, and takes the copy too. And a client whose connection is cut asks once more over a new one, though this server may have done what it asked. So leave it off where a request that is done twice does harm, or refuse such requests with 425 (Too Early), which tells the client to ask again after the handshake (RFC 8470), as in the example. A server behind this one has to hear of it as well, since it sees no difference otherwise: it can answer 425 itself, which the client gets.
+  Until the handshake is over, nobody knows that it is the client who speaks. Someone who hears the first message on its way can send it again, as often as he likes, and each copy would have its requests done once more: a second order, or a second payment. This server therefore takes the same first message only once, whichever worker it comes to, and only within ten seconds of the time that it tells. The data of a copy do not count, and neither do those of any client while a part of the table for that is full. Two ways are left, which no server can close alone. Another machine with the same file in `ssl_session_ticket_key` knows nothing of this one, and takes the copy too. And a client whose connection is cut asks once more over a new one, though this server may have done what it asked. So leave it off where a request that is done twice does harm, or refuse such requests with 425 (Too Early), which tells the client to ask again after the handshake (RFC 8470), as in the example. A server behind this one has to hear of it as well, since it sees no difference otherwise: it can answer 425 itself, which the client gets.
 
   ```
   location / {
@@ -1604,8 +1701,8 @@ These are for both kinds:
 - **`proxy_next_upstream on|off`**, **`proxy_next_upstream_tries NUMBER`**, **`proxy_next_upstream_timeout TIME`**\
   Whether the next server gets a client that one does not take (default on), and up to how many are asked, and for how long (default without an end).
 
-- **`proxy_bind ADDRESS|off`**\
-  The address that the connections to servers come from.
+- **`proxy_bind ADDRESS [transparent]|off`**\
+  The address that the connections to servers come from, with transparent as in http.
 
 - **`proxy_protocol on|off`**\
   Tell the server the address of the client first, in a header of the PROXY protocol (default off).
@@ -1784,14 +1881,14 @@ These are missing, and stop the start:
 
 - of TLS: engine:, and store: except for store:file:, in `ssl_certificate_key`
 - of `ssl_conf_command`: RecordPadding, VerifyMode, all that name files except DHParameters, and of `proxy_ssl_conf_command` and those like it DHParameters and ClientSignatureAlgorithms too, and of Options: Bugs, CANames, StrictCertCheck, AllowNoDHEKEX, PreferNoDHEKEX, UnsafeLegacyRenegotiation, UnsafeLegacyServerConnect, KTLSTxZerocopySendfile, TxCertificateCompression, and RxCertificateCompression, and `-NoRenegotiation`, `-EncryptThenMac`, `-ExtendedMasterSecret`, `-MiddleboxCompat`, and `-AntiReplay`
-- of proxying: engine:, and store: except for store:file:, in `proxy_ssl_certificate_key`, purger= in `proxy_cache_path`, and transparent in `proxy_bind`
+- of proxying: engine: and store:, except for store:file:, in `proxy_ssl_certificate_key`, and purger= in `proxy_cache_path`
 - of upstream: the words resolve, service, `slow_start`, route, and drain of server, which Debian's nginx 1.26 does not know either
 - of FastCGI, uwsgi, SCGI, gRPC, and memcached: the same words of their directives
-- `image_filter`, xslt, and perl
+- perl, `perl_modules`, `perl_require`, and `perl_set`: this server runs no code of a language, by choice, and leaves that to a program behind `fastcgi_pass`, `uwsgi_pass`, or `proxy_pass`
 - `mp4_limit_rate` and `mp4_limit_rate_after`, which Debian's nginx does not know either
 - `ssl_engine`, because there are no engines
 
-TLS 1.1 and older versions are missing, and so are the suites with ARIA or PSK, those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and HIGH of the original have them too. Those with `CCM_8` need their own name, AESCCM8, or AESCCM, and `@SECLEVEL=0` beside it, where `ALL:@SECLEVEL=0` of the original has them too. LIST can have the names of missing suites, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs `ssl_password_file`, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where the original takes the second.
+TLS 1.1 and 1.0 have to be named in `ssl_protocols`, also beside `@SECLEVEL=0`. The suites with ARIA or PSK are missing, and so are those without a certificate, and those without encryption. Those with Camellia need their own name or CAMELLIA in LIST, where ALL and HIGH of the original have them too. Those with `CCM_8` need their own name, AESCCM8, or AESCCM, and `@SECLEVEL=0` beside it, where `ALL:@SECLEVEL=0` of the original has them too. LIST can have the names of missing suites, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs `ssl_password_file`, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where the original takes the second.
 
 Of two certificates for ECDSA in one server, the original uses only the last. Here both count, as `ssl_certificate` says. A server with a certificate goes by its own `ssl_session_timeout`, where the original takes that of the server for unknown names, and by its own `ssl_session_tickets`, where the original gives no tickets with TLS 1.2 if either server has them off. A client that shuts down its half of the connection still gets the whole answer over HTTP/1.1 and older versions, where the original breaks it off. Over [Http/2](#http2) the answer breaks off here too.
 

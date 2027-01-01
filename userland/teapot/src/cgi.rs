@@ -4,7 +4,7 @@
 //! (<https://uwsgi-docs.readthedocs.io/en/latest/Protocol.html>) and SCGI
 //! (<https://python.ca/scgi/protocol.txt>). The answer ends where the connection does.
 use crate::{
-    caching::{is_ours, Caching},
+    caching::{is_of_part, is_ours, Caching},
     conf::{Onward, Settings},
     log::shown,
     proxy::{Head, Wrong},
@@ -134,11 +134,15 @@ impl Exchange {
                 params.push((name, value.into()));
             }
         }
+        let needs_whole = self.needs_whole();
         if onward.pass_request_headers {
             for (name, value) in self.request.fields() {
                 // HTTP_PROXY is how many programs learn of a proxy for their own requests, and no
                 // client has a say in that.
-                if name == b"proxy" || cache.is_some() && is_ours(name) {
+                if name == b"proxy"
+                    || cache.is_some() && is_ours(name)
+                    || needs_whole && is_of_part(name)
+                {
                     continue;
                 }
                 let by: &[u8] = if name == b"cookie" { b"; " } else { b", " };

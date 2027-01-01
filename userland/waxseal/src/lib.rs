@@ -24,6 +24,7 @@ mod options;
 mod renew;
 mod saved;
 mod site;
+mod steps;
 mod stop;
 mod talk;
 mod web;

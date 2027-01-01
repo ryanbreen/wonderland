@@ -1,1 +1,3 @@
+Saving debug log to /work/logs/letsencrypt.log
 The requested words plugin does not appear to be installed
+Ask for help or search for solutions at https://community.letsencrypt.org. See the logfile /work/logs/letsencrypt.log or re-run Certbot with -v for more details.

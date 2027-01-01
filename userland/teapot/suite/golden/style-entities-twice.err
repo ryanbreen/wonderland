@@ -1,0 +1,2 @@
+{prog}: [emerg] "xml_entities" directive is duplicate in ./style-entities-twice:10
+{prog}: configuration file ./style-entities-twice test failed
