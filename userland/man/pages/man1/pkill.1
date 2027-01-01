@@ -95,6 +95,9 @@ Of the names in \-\-nslist the original compares only the last one. Here all of 
 no message when the PID of \-\-ns does not exist,
 and ends with status 1, as when nothing matches. It has none for an unknown name in the list
 either, and ends with status 2.
+.PP
+With \-f, a shell whose own command line has the pattern matches too, as in sh \-c 'pkill \-f NAME'. The pkill of
+macOS leaves out the programs that started it. A pattern such as [N]AME does not match itself.
 .SH EXAMPLE
 Tell by the exit status whether a process with this name runs. Signal 0 does nothing to it.
 .EX

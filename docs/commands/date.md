@@ -75,6 +75,8 @@ A time after a T can have am or pm, as in 2024-05-08T11:33 pm. The original refu
 
 `--debug` names what it stopped at in an expression that it cannot read, and it can be another word than the one that the original names. When a count is out of range it says no more than that the date is invalid, where the original names a line of its source.
 
+The options are those of GNU, and not those of macOS: `-d` '+1 day' stands for `-v+1d` there, `-d` `@SECONDS` for `-r` SECONDS, and `-d` TEXT for `-j` `-f` FORMAT TEXT.
+
 ## Related
 
 [touch(1)](touch.md), [hwclock(8)](hwclock.md)

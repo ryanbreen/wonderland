@@ -6,7 +6,7 @@ Read or assign I/O priority.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [11 test cases](../../userland/ionice/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
 > **Limits:** The kernel decides what a priority does. Breenix records it without changing how block requests are weighted, and on Linux it depends on the I/O scheduler.

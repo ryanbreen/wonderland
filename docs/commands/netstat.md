@@ -6,7 +6,7 @@ Show sockets, routes, interfaces, groups, and protocol counters.
 
 Compared with **net-tools 2.10**, the version in Debian 13, in all of its [69 test cases](../../userland/netstat/suite).
 
-[Where it works](#where-it-works) says how the systems differ.
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

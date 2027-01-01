@@ -6,6 +6,8 @@ List how often each interrupt came.
 
 Compared with **util-linux 2.42.4** in 7 and with **util-linux 2.41.5** in 6 of its [13 test cases](../../userland/lsirq/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 

@@ -6,6 +6,8 @@ Send ARP requests to a neighbour.
 
 Compared with **iputils 20240905**, the version in Debian 13, in all of its [12 test cases](../../userland/arping/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
 ## Examples
 
 Ask three times on one network who has an address.

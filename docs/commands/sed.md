@@ -89,6 +89,8 @@ With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are 
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 
+The options are those of GNU. So a script for the sed of macOS that has `-i` '' needs `-i` alone here.
+
 ## Related
 
 [grep(1)](grep.md), [awk(1)](awk.md)

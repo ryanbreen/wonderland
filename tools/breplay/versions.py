@@ -4,7 +4,7 @@
     python3 tools/breplay/versions.py BINARIES [PROGRAM]...
 
 Each command of the workspace has to be there, under each of its names. So make the folder with
---privileged and --object-tools, and give the programs that install.sh does not install, battery and
+--privileged, --object-tools, and --system-names, and give the programs that install.sh does not install, battery and
 fixtured, each as a PROGRAM.
 
 `NAME --version` starts with the line `NAME (Wonderland) VERSION`, with the version of the

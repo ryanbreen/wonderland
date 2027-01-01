@@ -116,6 +116,8 @@ On Linux, `-u` can copy a file that changed within a few milliseconds of DEST, w
 
 Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 
+As in GNU, cp `-R` DIR/ TO copies the folder DIR itself, where the cp of macOS copies what is in it: DIR/. means that in both. On macOS, `-c` is no option, and cp copies the data and does not clone it.
+
 ## Related
 
 [mv(1)](mv.md), [install(1)](install.md), [ln(1)](ln.md)

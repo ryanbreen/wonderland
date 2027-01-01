@@ -56,7 +56,7 @@ commands, install them in a new folder and replay that. The suites run the very 
 the guard above does not look at them. `--installed` says the same of one program of such a folder.
 
 ```sh
-sh scripts/install.sh --privileged --object-tools --tests userland/target/programs
+sh scripts/install.sh --privileged --object-tools --system-names --tests userland/target/programs
 tools/breplay/target/release/breplay --all userland/target/programs userland /tmp/work
 ```
 

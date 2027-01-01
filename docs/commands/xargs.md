@@ -59,6 +59,8 @@ Without `-P`, xargs waits for COMMAND before it reads more input. So it ends at 
 
 Input that cannot be read, such as a directory after `-a`, is an error. The original runs COMMAND as if the input were empty.
 
+As in GNU, and not as on macOS, COMMAND runs once when the input is empty: `-r` keeps it from that. For `-J` there, put the last operand first with the option `-t` of cp, mv, or ln.
+
 ## Related
 
 [find(1)](find.md)
