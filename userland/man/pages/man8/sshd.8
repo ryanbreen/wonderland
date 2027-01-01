@@ -438,7 +438,7 @@ with UsePAM yes, and without a UsePAM line, as at the system's own sshd. The rul
 /usr/local/etc/pam.d/sshd, and /usr/local/etc/pam.conf that has some, or else those of other. These modules are here, in sshd itself: pam_deny, pam_google_authenticator, pam_group,
 pam_lastlog, pam_login_access, pam_nologin, pam_oath, pam_permit, pam_rootok, pam_self, pam_unix without NIS, and pam_xdg. A rule that requires another one, such as pam_radius or pam_krb5, lets nobody
 in, and neither do rules with a mistake. The log says which rule it was. A dash before a rule is for a module that may be missing: it does not count when it is neither here nor in
-/usr/lib or /usr/local/lib. The modules only say who gets in, and pam_xdg makes a folder for XDG_RUNTIME_DIR. The limits, the umask, and the variables of a session come from the login class.
+/usr/lib or /usr/local/lib. The modules only say who gets in, and pam_xdg makes a folder for XDG_RUNTIME_DIR, which goes with the last session of the user, except for what is mounted on it or in it. The limits, the umask, and the variables of a session come from the login class.
 Try your rules beside the system's sshd first, and keep a session open.
 .PP
 With UsePAM no, no rule of /etc/pam.d and /etc/login.access holds, and only PasswordAuthentication yes lets users in with a password. The system's sshd reads the same

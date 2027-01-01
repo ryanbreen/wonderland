@@ -71,8 +71,8 @@ A file of known hosts for \-h. It can be given several times. Without it, the fi
 Take the keys that a security key keeps, which ssh\-keygen(1) makes with \-O resident, in place of FILEs. It asks for the PIN.
 .TP
 .BI \-S " PATH"
-The security key for the keys: the path of a device, or the socket of a program that acts as one. Without it, SSH_SK_PROVIDER names one, or else it is the one that
-is plugged in. The agent takes only a path that its option \-P allows.
+The security key for the keys: the path of a device, its number on macOS, which ssh\-keygen(1) tells about, or the socket of a program that acts as one. Without it, SSH_SK_PROVIDER names one, or else it is the one that
+is plugged in. The agent takes only a path or a number that its option \-P allows.
 .TP
 .BI \-s " READER"
 Give the agent the keys of a smart card for identities (PIV), and the CERTIFICATEs in the files for them. READER is internal for the card that is in a reader, the beginning of the name of a reader,

@@ -134,7 +134,7 @@ pub mod udp;
 #[cfg(not(target_os = "breenix"))]
 pub type Mode = os::abi::Mode;
 mod children;
-pub use children::{children, children_into, visit_names, Child};
+pub use children::{children, children_into, children_while, visit_names, Child};
 pub mod front;
 pub mod places;
 mod handover;

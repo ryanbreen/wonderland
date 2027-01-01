@@ -89,13 +89,20 @@ impl Place {
             return Ok(Self::Any);
         }
         let path = Path::new(bu_sys::os_str(provider));
-        if device::number(path).is_some() {
-            return Ok(Self::At(path.into()));
+        if let Some(number) = device::number(path) {
+            return Ok(Self::At(format!("{number:#x}").into()));
         }
         match std::fs::metadata(path) {
             Err(error) => Err(Problem::Closed(path.into(), error)),
             Ok(there) if there.is_file() || there.is_dir() => Err(Problem::Library(path.into())),
             Ok(_) => Ok(Self::At(path.into())),
+        }
+    }
+    /// The one name that a device has, whatever links lead to it. A number is one already.
+    pub fn sole_name(path: &Path) -> io::Result<PathBuf> {
+        match device::number(path) {
+            Some(_) => Ok(path.into()),
+            None => path.canonicalize(),
         }
     }
 }

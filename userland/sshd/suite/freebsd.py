@@ -560,6 +560,13 @@ RULES = {
     "a failure at the end that is optional": "auth required pam_unix.so\nauth optional pam_deny.so\n"
                                              "account required pam_unix.so\naccount optional pam_deny.so\n"
                                              "session required pam_permit.so\nsession optional pam_deny.so\n",
+    "a failure behind what is enough": "auth sufficient pam_permit.so\nauth required pam_deny.so\naccount required pam_unix.so\n"
+                                       "session required pam_permit.so\n",
+    "a failure alone": "auth required pam_deny.so\naccount required pam_unix.so\nsession required pam_permit.so\n",
+    "the same for the account": "auth required pam_unix.so\naccount sufficient pam_permit.so\naccount required pam_deny.so\n"
+                                "session required pam_permit.so\n",
+    "the same for the session": "auth required pam_unix.so\naccount required pam_unix.so\nsession sufficient pam_permit.so\n"
+                                "session required pam_deny.so\n",
     "credentials": "auth sufficient pam_unix.so\nauth required pam_permit.so\naccount required pam_unix.so\n"
                    "session required pam_permit.so\n",
     "a dash": "-auth required pam_not_here.so\n-auth include not-here\nauth required pam_unix.so\n-account required pam_not_here.so\n"
@@ -645,6 +652,83 @@ def rules_as_the_system_reads_them():
         if not there:
             conf.unlink(missing_ok=True)
         sh("pw", "groupmod", "wheel", "-d", "ben")
+
+
+@scene
+def the_folder_of_a_session():
+    """What is mounted on the folder of a session, or in it, loses nothing, and no login waits for another user."""
+    rules = Path("/etc/pam.d/sshd")
+    before = rules.read_text()
+    folder, low = Path("/var/run/xdg/una"), HOME / "low"
+    files = ("one", "xdg_session.0", "d/two", "d/e/three")
+    hold = ("import fcntl, os, sys, time; f = os.open(sys.argv[1], int(sys.argv[2])); fcntl.flock(f, fcntl.LOCK_EX); "
+            "print('held', flush=True); time.sleep(60)")
+
+    def held(path, flags, **more):
+        holder = subprocess.Popen([sys.executable, "-c", hold, path, str(flags)], stdout=subprocess.PIPE, text=True, **more)
+        assert holder.stdout.readline() == "held\n"
+        return holder
+
+    def took(user):
+        since = time.monotonic()
+        done = ssh(user, WHO + "; echo folder=$XDG_RUNTIME_DIR")
+        inside(done, user)
+        return done.stdout.split("folder=")[1].strip(), time.monotonic() - since
+    try:
+        rules.write_text(RULES["included"])
+        for place in ("", "m", "a/b/m"):
+            shutil.rmtree(low, ignore_errors=True)
+            for name in files:
+                (low / name).parent.mkdir(parents=True, exist_ok=True)
+                (low / name).write_text(name)
+            sh("chown", "-R", "una", low)
+            with Server("UsePAM yes") as server:
+                session = subprocess.Popen(["ssh", *OPTIONS, *KEY, "-p", str(PORT), "una@127.0.0.1", "mkdir -p $XDG_RUNTIME_DIR/a/b/m $XDG_RUNTIME_DIR/m; cat"],
+                                           stdin=subprocess.PIPE)
+                until((folder / "m").exists)
+                sh("mount_nullfs", low, folder / place)
+                try:
+                    session.stdin.close()
+                    assert session.wait(20) == 0
+                    until(lambda: str(server.process.pid) not in [row.split()[2] for row in processes().splitlines()])
+                    for name in files:
+                        assert (low / name).read_text() == (folder / place / name).read_text() == name, (place, name)
+                    if place:
+                        rest = {str(path.relative_to(folder)) for path in folder.rglob("*") if folder / place not in path.parents}
+                        assert rest == {"m"} if place == "m" else rest == {"a", "a/b", "a/b/m"}, rest
+                finally:
+                    sh("umount", folder / place)
+                if place:
+                    # The next session finds nothing in its way.
+                    assert took("una")[0] == str(folder)
+                    until(lambda: not folder.exists())
+                else:
+                    shutil.rmtree(folder)
+        with Server("UsePAM yes"):
+            ben, una = [int(sh("id", "-u", user).stdout) for user in ("ben", "una")]
+            search = 0x40000
+            holder = held("/var/run/xdg", search | os.O_DIRECTORY, user=ben)
+            try:
+                for user in ("una", "ben"):
+                    where, time_ = took(user)
+                    assert where == f"/var/run/xdg/{user}" and time_ < 10, (user, where, time_)
+            finally:
+                holder.terminate()
+                holder.wait()
+            locks = Path("/var/run/user-sessions")
+            assert (locks.stat().st_uid, locks.stat().st_mode & 0o7777) == (0, 0o700)
+            # A session of the same user that does not get on: the login goes on without the folder.
+            holder = held(locks / f"{una}.lock", os.O_RDWR)
+            try:
+                where, time_ = took("una")
+                assert where == "" and 14 < time_ < 25, (where, time_)
+                where, time_ = took("ben")
+                assert where == "/var/run/xdg/ben" and time_ < 10, (where, time_)
+            finally:
+                holder.terminate()
+                holder.wait()
+    finally:
+        rules.write_text(before)
 
 
 def interfaces():
