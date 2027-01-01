@@ -207,7 +207,10 @@ fn write(messages: &[Message], flags: u32) -> Vec<u8> {
     }
     let (array, count, tail) = w.arrays(&entries);
     let none = Message::default();
-    let (first, last) = (messages.first().unwrap_or(&none), messages.last().unwrap_or(&none));
+    let (first, last) = (
+        messages.first().unwrap_or(&none),
+        messages.last().unwrap_or(&none),
+    );
     let tables = (CELLS * 16) as u64;
     let numbers = [
         (88, HEADER as u64),
@@ -727,13 +730,23 @@ fn a_file_without_a_message_is_whole() {
     };
     assert_eq!(check(160, 0), None);
     assert_eq!(check(160, 399), None);
-    // It has no time.
-    assert!(check(192, 1).is_some());
     // One that was just begun has no tables either.
-    bytes.truncate(HEADER);
-    bytes[96..HEADER].fill(0);
-    let path = folder.file("one.journal", &bytes);
-    assert_eq!(verify(&mut File::open(&path).unwrap()).unwrap(), None);
+    let mut begun = bytes.clone();
+    begun.truncate(HEADER);
+    begun[96..HEADER].fill(0);
+    for (kind, bytes) in [bytes, begun].into_iter().enumerate() {
+        let check = |at: usize, number: u64| {
+            let mut bytes = bytes.clone();
+            bytes[at..at + 8].copy_from_slice(&number.to_le_bytes());
+            let path = folder.file("one.journal", &bytes);
+            verify(&mut File::open(&path).unwrap()).unwrap()
+        };
+        assert_eq!(check(16, 0), None, "{kind}");
+        // It has no time, no list of messages, and tables of one size only.
+        for at in [192, 176, 112, 128] {
+            assert!(check(at, 272).is_some(), "{kind}: {at}");
+        }
+    }
 }
 
 /// A value says which messages have it, and the time of these only goes up.

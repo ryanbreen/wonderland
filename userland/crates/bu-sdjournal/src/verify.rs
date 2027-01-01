@@ -62,15 +62,23 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         let text = "the header has something that is not known";
         return Ok(Some((0, text.into())));
     }
-    let walked = file.objects(&mut |file, at, kind, _| {
+    let mut end = 0;
+    let walked = file.objects(&mut |file, at, kind, size| {
         tail = at;
+        end = at.saturating_add(size);
         counts[usize::from(kind).min(7)] += 1;
         let found = match kind {
             DATA | FIELD if !file.leads_on(at) => Ok(Some("no value is where it says".into())),
             DATA | FIELD => match file.whole(at, kind) {
                 Ok(true) if kind == DATA => file.data(at).map(|bytes| {
                     let hash = lookup3(&bytes);
-                    data.insert(at, Data { hash, users: Users::default() });
+                    data.insert(
+                        at,
+                        Data {
+                            hash,
+                            users: Users::default(),
+                        },
+                    );
                     None
                 }),
                 Ok(true) => Ok(None),
@@ -163,6 +171,17 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         let text = "the first or the last message is not the one that the file says";
         return Ok(Some((start, text.into())));
     }
+    // A file without a message names none, and no start of the system.
+    let named =
+        header.array != 0 || header.compatible & TAIL_BOOT != 0 && header.tail_boot != [0; 16];
+    if entries.is_empty() && named {
+        let text = "it has no message, and names one";
+        return Ok(Some((start, text.into())));
+    }
+    if end > start.saturating_add(header.arena) {
+        let text = "the last object ends after the place that the file says";
+        return Ok(Some((tail, text.into())));
+    }
     if tail != header.tail_object {
         return Ok(Some((
             tail,
@@ -175,9 +194,12 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
             "the list of the messages is not whole".into(),
         )));
     }
-    for (kind, at) in [(DATA, header.data_table), (FIELD, header.field_table)] {
+    for (kind, at, size) in [
+        (DATA, header.data_table, header.data_table_size),
+        (FIELD, header.field_table, header.field_table_size),
+    ] {
         // A file that was just begun is a header, and has no table yet.
-        let begun = all == 0 && at == 0;
+        let begun = all == 0 && at == 0 && size == 0;
         if !begun && !file.is_whole_table(kind) {
             return Ok(Some((at, "a chain of a hash table is not whole".into())));
         }

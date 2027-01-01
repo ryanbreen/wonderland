@@ -1018,10 +1018,14 @@ impl File {
     /// that the table names as its last.
     pub fn is_whole_table(&mut self, kind: u8) -> bool {
         let header = &self.header;
-        let (table, size) = match kind {
-            DATA => (header.data_table, header.data_table_size),
-            _ => (header.field_table, header.field_table_size),
+        let (table, size, own) = match kind {
+            DATA => (header.data_table, header.data_table_size, DATA_TABLE),
+            _ => (header.field_table, header.field_table_size, FIELD_TABLE),
         };
+        let object = self.known(table.saturating_sub(16), own, 16);
+        if !object.is_ok_and(|object| object.size.checked_sub(16) == Some(size)) {
+            return false;
+        }
         let cells = size / 16;
         let there = table
             .checked_add(size)
