@@ -3,7 +3,8 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, HashMap};
 
 /// What is left to read, and whether the numbers start with their high byte.
 #[derive(Clone, Copy)]
@@ -209,14 +210,29 @@ struct Source<'a> {
     name: &'a [u8],
     directory: usize,
 }
-struct Unit<'a> {
+/// The lines of a unit.
+struct Lines<'a> {
     directories: Vec<Source<'a>>,
     files: Vec<Source<'a>>,
     rows: Vec<Row>,
+}
+/// What the entries of a unit tell.
+#[derive(Default)]
+struct Entries<'a> {
     functions: Vec<Function<'a>>,
     /// The variables that have one fixed address, which `lo` holds.
     variables: Vec<Function<'a>>,
     base: &'a [u8],
+}
+/// A unit of the line table. Its rows and its entries are kept once an address leads to it: most
+/// calls ask for a few of the addresses of a large program.
+struct Unit<'a> {
+    data: Reader<'a>,
+    width: usize,
+    /// Where its rows are, in order, each end at least that of the one before.
+    spans: Vec<(u64, u64)>,
+    lines: OnceCell<Option<Lines<'a>>>,
+    entries: OnceCell<Entries<'a>>,
 }
 struct Row {
     lo: u64,
@@ -314,7 +330,13 @@ fn sources<'a>(
     Some(entries)
 }
 
-fn line_unit<'a>(mut data: Reader<'a>, width: usize, strings: &Strings<'a>) -> Option<Unit<'a>> {
+/// The lines of a unit. With `joined`, rows that follow each other become one.
+fn line_unit<'a>(
+    mut data: Reader<'a>,
+    width: usize,
+    strings: &Strings<'a>,
+    joined: bool,
+) -> Option<Lines<'a>> {
     let version = data.num(2)?;
     if !(2..=5).contains(&version) {
         return None;
@@ -340,7 +362,7 @@ fn line_unit<'a>(mut data: Reader<'a>, width: usize, strings: &Strings<'a>) -> O
     let lengths = h.take(first as usize - 1)?;
     let directories = sources(&mut h, width, strings, version == 5, false)?;
     let mut files = sources(&mut h, width, strings, version == 5, true)?;
-    let mut rows = vec![];
+    let mut rows: Vec<Row> = vec![];
     let mut previous: Option<Row> = None;
     let (mut pc, mut file, mut line, mut discriminator) = (0u64, 1usize, 1i64, 0);
     while !data.0.is_empty() {
@@ -406,7 +428,10 @@ fn line_unit<'a>(mut data: Reader<'a>, width: usize, strings: &Strings<'a>) -> O
         if let Some(mut row) = previous.take() {
             if pc > row.lo {
                 row.hi = pc;
-                rows.push(row)
+                match rows.last_mut().filter(|last| joined && last.hi == row.lo) {
+                    Some(last) => last.hi = pc,
+                    None => rows.push(row),
+                }
             }
         }
         if end {
@@ -425,60 +450,113 @@ fn line_unit<'a>(mut data: Reader<'a>, width: usize, strings: &Strings<'a>) -> O
         discriminator = 0;
     }
     rows.sort_by_key(|row| row.lo);
-    Some(Unit {
+    Some(Lines {
         directories,
         files,
         rows,
-        functions: vec![],
-        variables: vec![],
-        base: b"",
     })
 }
 
+/// What the head of a unit of entries says.
+struct Head<'a> {
+    version: u64,
+    address: usize,
+    /// The kinds of its entries.
+    table: Reader<'a>,
+    data: Reader<'a>,
+}
+impl<'a> Head<'a> {
+    fn read(mut data: Reader<'a>, width: usize, abbrev: &'a [u8]) -> Option<Self> {
+        let version = data.num(2)?;
+        let (address, offset) = if version == 5 {
+            let kind = data.num(1)?;
+            let head = (data.num(1)? as usize, data.num(width)?);
+            match kind {
+                1 | 3 => {}
+                // The ID of the file that holds the rest.
+                4 => {
+                    data.take(8)?;
+                }
+                _ => return None,
+            }
+            head
+        } else {
+            let off = data.num(width)?;
+            (data.num(1)? as usize, off)
+        };
+        Some(Self {
+            version,
+            address,
+            table: Reader(abbrev.get(offset as usize..)?, data.1),
+            data,
+        })
+    }
+    /// The line table that the first entry names.
+    fn line_table(mut self, width: usize, strings: &Strings<'a>) -> Option<usize> {
+        let code = loop {
+            let code = self.data.uleb()?;
+            if code != 0 {
+                break code;
+            }
+        };
+        let (_, attrs) = loop {
+            let found = self.table.uleb().filter(|n| *n != 0)?;
+            let kind = kind(&mut self.table)?;
+            if found == code {
+                break kind;
+            }
+        };
+        for (key, form, _) in attrs {
+            if form == 33 {
+                continue;
+            }
+            let (value, _) = self.data.value(form, width, self.address, strings)?;
+            if key == 16 {
+                return Some(value as usize);
+            }
+        }
+        None
+    }
+}
+/// The name of an attribute, its form, and the value that stands with the form.
+type Attribute = (u64, u64, u64);
+/// A kind of entry of a table, after its code: its tag, and its attributes.
+fn kind(table: &mut Reader) -> Option<(u64, Vec<Attribute>)> {
+    let tag = table.uleb()?;
+    table.num(1)?;
+    let mut attrs = vec![];
+    loop {
+        let (key, form) = (table.uleb()?, table.uleb()?);
+        if key == 0 {
+            return Some((tag, attrs));
+        }
+        attrs.push((key, form, if form == 33 { table.leb(true)? } else { 0 }));
+    }
+}
+
+/// The entries of the unit at `data`, whose lines are at `home`.
 fn info_unit<'a>(
-    mut data: Reader<'a>,
+    data: Reader<'a>,
     width: usize,
-    abbrev: &[u8],
+    abbrev: &'a [u8],
     lists: Ranges,
     strings: &Strings<'a>,
-    units: &mut BTreeMap<usize, Unit<'a>>,
-) -> Option<()> {
+    home: usize,
+) -> Option<Entries<'a>> {
     let size = data.0.len() + if width == 4 { 4 } else { 12 };
-    let version = data.num(2)?;
-    let (address, offset) = if version == 5 {
-        let kind = data.num(1)?;
-        let head = (data.num(1)? as usize, data.num(width)?);
-        match kind {
-            1 | 3 => {}
-            // The ID of the file that holds the rest.
-            4 => {
-                data.take(8)?;
-            }
-            _ => return None,
-        }
-        head
-    } else {
-        let off = data.num(width)?;
-        (data.num(1)? as usize, off)
-    };
+    let Head {
+        version,
+        address,
+        mut table,
+        mut data,
+    } = Head::read(data, width, abbrev)?;
     let mut codes = BTreeMap::new();
-    let mut table = Reader(abbrev.get(offset as usize..)?, data.1);
     loop {
         let code = table.uleb()?;
         if code == 0 {
             break;
         }
-        let tag = table.uleb()?;
-        table.num(1)?;
-        let mut attrs = vec![];
-        loop {
-            let (key, form) = (table.uleb()?, table.uleb()?);
-            if key == 0 {
-                break;
-            }
-            attrs.push((key, form, if form == 33 { table.leb(true)? } else { 0 }));
-        }
-        codes.insert(code, (tag, attrs));
+        codes.insert(code, kind(&mut table)?);
     }
     let mut names = BTreeMap::new();
     let mut functions = vec![];
@@ -605,7 +683,9 @@ fn info_unit<'a>(
             }
         }
     }
-    let unit = units.get_mut(&line_table?)?;
+    if line_table? != home {
+        return None;
+    }
     for function in functions.iter_mut().chain(&mut variables) {
         // A call may lead to a function, and the function to its declaration.
         let mut origin = function.origin;
@@ -623,13 +703,25 @@ fn info_unit<'a>(
             }
         }
     }
-    unit.base = base;
-    unit.functions = functions;
-    unit.variables = variables;
-    Some(())
+    Some(Entries {
+        functions,
+        variables,
+        base,
+    })
 }
 
-pub struct Debug<'a>(BTreeMap<usize, Unit<'a>>);
+pub struct Debug<'a> {
+    strings: Strings<'a>,
+    lists: Ranges<'a>,
+    abbrev: &'a [u8],
+    info: &'a [u8],
+    units: BTreeMap<usize, Unit<'a>>,
+    /// For the place of each line table, the units of entries that name it.
+    homes: OnceCell<HashMap<usize, Vec<(Reader<'a>, usize)>>>,
+    declared: OnceCell<Places>,
+}
+/// Whether it is a variable, and its address; then its unit, and its number there.
+type Places = HashMap<(bool, u64), Vec<(usize, usize)>>;
 pub struct Frame<'a> {
     pub file: Vec<u8>,
     pub line: u64,
@@ -664,47 +756,116 @@ impl<'a> Debug<'a> {
             let Some((unit, width)) = data.unit() else {
                 break;
             };
-            if let Some(parsed) = line_unit(unit, width, &strings) {
-                units.insert(pos, parsed);
+            let Some(joined) = line_unit(unit, width, &strings, true) else {
+                continue;
+            };
+            let mut end = 0;
+            let spans = joined.rows.iter().map(|row| {
+                end = row.hi.max(end);
+                (row.lo, end)
+            });
+            let unit = Unit {
+                data: unit,
+                width,
+                spans: spans.collect(),
+                lines: OnceCell::new(),
+                entries: OnceCell::new(),
+            };
+            units.insert(pos, unit);
+        }
+        Self {
+            strings,
+            lists,
+            abbrev: section(b".debug_abbrev"),
+            info: section(b".debug_info"),
+            units,
+            homes: OnceCell::new(),
+            declared: OnceCell::new(),
+        }
+    }
+    fn lines<'s>(&'s self, unit: &'s Unit<'a>) -> Option<&'s Lines<'a>> {
+        let read = || line_unit(unit.data, unit.width, &self.strings, false);
+        unit.lines.get_or_init(read).as_ref()
+    }
+    /// The entries for the lines at `home`: of more than one unit, the last.
+    fn entries<'s>(&'s self, home: usize, unit: &'s Unit<'a>) -> &'s Entries<'a> {
+        let homes = self.homes.get_or_init(|| {
+            let mut homes: HashMap<_, Vec<_>> = HashMap::new();
+            let mut info = Reader(self.info, self.strings.big);
+            while let Some((data, width)) = info.unit() {
+                let head = Head::read(data, width, self.abbrev);
+                if let Some(at) = head.and_then(|head| head.line_table(width, &self.strings)) {
+                    homes.entry(at).or_default().push((data, width))
+                }
             }
-        }
-        let mut info = Reader(section(b".debug_info"), big);
-        let abbrev = section(b".debug_abbrev");
-        while let Some((unit, width)) = info.unit() {
-            info_unit(unit, width, abbrev, lists, &strings, &mut units);
-        }
-        Self(units)
+            homes
+        });
+        unit.entries.get_or_init(|| {
+            let mut all = homes.get(&home).into_iter().flatten().rev();
+            let read = |&(data, width): &(Reader<'a>, usize)| {
+                info_unit(data, width, self.abbrev, self.lists, &self.strings, home)
+            };
+            all.find_map(read).unwrap_or_default()
+        })
     }
 
     /// The file and line that declare the function at an address, or the variable with a
     /// name there. An empty name stands for any.
     pub fn declaration(&self, address: u64, variable: Option<&[u8]>) -> Option<(Vec<u8>, u64)> {
-        self.0.values().find_map(|unit| {
+        // A compiler puts a number after the name of a variable that a function keeps.
+        let own = |name: &[u8], f: &Function| {
+            let rest = name.strip_prefix(f.name);
+            rest.is_some_and(|r| r.is_empty() || r[0] == b'.')
+        };
+        let named = |f: &Function| variable.is_none_or(|name| name.is_empty() || own(name, f));
+        let list = self.declared().get(&(variable.is_some(), address))?;
+        list.iter().find_map(|(home, i)| {
+            let unit = self.units.get(home)?;
+            let entries = self.entries(*home, unit);
             let list = match variable {
-                None => &unit.functions,
-                Some(_) => &unit.variables,
+                None => &entries.functions,
+                Some(_) => &entries.variables,
             };
-            // A compiler puts a number after the name of a variable that a function keeps.
-            let own = |name: &[u8], f: &Function| {
-                let rest = name.strip_prefix(f.name);
-                rest.is_some_and(|r| r.is_empty() || r[0] == b'.')
-            };
-            let named = |f: &&Function| variable.is_none_or(|name| name.is_empty() || own(name, f));
-            let found = list
-                .iter()
-                .filter(named)
-                .find(|f| f.lo == address && !f.inline && f.line != 0)?;
-            Some((unit.path(found.file), found.line))
+            let found = list.get(*i).filter(|f| named(f))?;
+            let lines = self.lines(unit)?;
+            Some((lines.path(entries.base, found.file), found.line))
+        })
+    }
+    /// The functions and the variables that have a line, by their addresses.
+    fn declared(&self) -> &Places {
+        self.declared.get_or_init(|| {
+            let mut places = Places::new();
+            for (home, unit) in &self.units {
+                let entries = self.entries(*home, unit);
+                for (is_variable, list) in [(false, &entries.functions), (true, &entries.variables)]
+                {
+                    for (i, f) in list.iter().enumerate() {
+                        if !f.inline && f.line != 0 {
+                            let place = places.entry((is_variable, f.lo)).or_default();
+                            place.push((*home, i))
+                        }
+                    }
+                }
+            }
+            places
         })
     }
 
     pub fn frames(&self, pc: u64) -> Vec<Frame<'a>> {
-        for unit in self.0.values() {
-            let end = unit.rows.partition_point(|row| row.lo <= pc);
-            let Some(row) = unit.rows[..end].last().filter(|row| pc < row.hi) else {
+        for (home, unit) in &self.units {
+            let end = unit.spans.partition_point(|span| span.0 <= pc);
+            if unit.spans[..end].last().is_none_or(|span| span.1 <= pc) {
+                continue;
+            }
+            let Some(lines) = self.lines(unit) else {
                 continue;
             };
-            let mut functions = unit
+            let end = lines.rows.partition_point(|row| row.lo <= pc);
+            let Some(row) = lines.rows[..end].last().filter(|row| pc < row.hi) else {
+                continue;
+            };
+            let entries = self.entries(*home, unit);
+            let mut functions = entries
                 .functions
                 .iter()
                 .filter(|f| f.holds(pc))
@@ -722,7 +883,7 @@ impl<'a> Debug<'a> {
                     func.name
                 };
                 output.push(Frame {
-                    file: unit.path(file),
+                    file: lines.path(entries.base, file),
                     line,
                     function: name,
                     plain: func.plain,
@@ -735,7 +896,7 @@ impl<'a> Debug<'a> {
                 line = func.call_line;
             }
             output.push(Frame {
-                file: unit.path(file),
+                file: lines.path(entries.base, file),
                 line,
                 function: b"",
                 plain: false,
@@ -746,8 +907,9 @@ impl<'a> Debug<'a> {
         vec![]
     }
 }
-impl Unit<'_> {
-    fn path(&self, index: usize) -> Vec<u8> {
+impl Lines<'_> {
+    /// The path of a file, from the folder that the unit was built in.
+    fn path(&self, base: &[u8], index: usize) -> Vec<u8> {
         let Some(file) = self.files.get(index) else {
             return b"??".to_vec();
         };
@@ -756,7 +918,7 @@ impl Unit<'_> {
             .directories
             .get(file.directory)
             .map_or(b"".as_slice(), |d| d.name);
-        for part in [self.base, dir, file.name] {
+        for part in [base, dir, file.name] {
             if part.is_empty() {
                 continue;
             }
