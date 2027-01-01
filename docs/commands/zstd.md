@@ -4,7 +4,7 @@
 
 Compress or restore Zstandard files.
 
-Compared with **Zstandard 1.5.7**, the version in Debian 13, in 75 of its [89 test cases](../../userland/zstd/suite).
+Compared with **Zstandard 1.5.7**, the version in Debian 13, in 89 of its [91 test cases](../../userland/zstd/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

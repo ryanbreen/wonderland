@@ -4,7 +4,7 @@
 
 Number selected lines by page section.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 12 of its [17 test cases](../../userland/nl/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [17 test cases](../../userland/nl/suite).
 
 > [!NOTE]
 > **Limits:** Only the first mistake in the options is reported. The original names each of them.

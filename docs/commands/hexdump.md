@@ -4,7 +4,7 @@
 
 Inspect input as bytes or formatted words.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 32 of its [35 test cases](../../userland/hexdump/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [34 test cases](../../userland/hexdump/suite).
 
 ## Examples
 

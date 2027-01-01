@@ -4,7 +4,7 @@
 
 Divide a stream into named pieces.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 37 of its [41 test cases](../../userland/split/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 40 of its [41 test cases](../../userland/split/suite).
 
 > [!NOTE]
 > **Limits:** `-n` l/CHUNKS makes as many files as it names, also where there are more of them than bytes. The original can go on to the last name that there is, and then fails.

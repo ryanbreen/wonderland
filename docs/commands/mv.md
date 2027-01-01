@@ -4,7 +4,7 @@
 
 Rename files or move them between directories.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 38 of its [44 test cases](../../userland/mv/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [43 test cases](../../userland/mv/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

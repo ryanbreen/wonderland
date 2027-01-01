@@ -4,7 +4,7 @@
 
 Set access and modification times.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 18 of its [19 test cases](../../userland/touch/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 21 of its [22 test cases](../../userland/touch/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

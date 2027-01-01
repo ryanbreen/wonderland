@@ -4,7 +4,7 @@
 
 Apply text changes to files.
 
-Compared with **GNU patch 2.8**, the version in Debian 13, in 181 of its [219 test cases](../../userland/patch/suite).
+Compared with **GNU patch 2.8**, the version in Debian 13, in 191 of its [219 test cases](../../userland/patch/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

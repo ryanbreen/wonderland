@@ -4,7 +4,7 @@
 
 Write a hex dump or reconstruct bytes from one.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 38 of its [39 test cases](../../userland/xxd/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [39 test cases](../../userland/xxd/suite).
 
 > [!NOTE]
 > **Limits:** With `-r`, text that is not part of a dump can give other bytes than in the original, which also looks for the rest of a line in the next one. With `-e`, a group that `-c` cuts short is shown like one at the end of the file.

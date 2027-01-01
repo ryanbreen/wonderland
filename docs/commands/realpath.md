@@ -4,7 +4,7 @@
 
 Resolve absolute paths or express them relative to a directory.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 10 of its [11 test cases](../../userland/realpath/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [11 test cases](../../userland/realpath/suite).
 
 > [!NOTE]
 > **Limits:** The reference is the version in Debian 13. `-E` and `--canonicalize` are from a later one.

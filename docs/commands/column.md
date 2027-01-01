@@ -4,7 +4,7 @@
 
 Arrange lines in columns, or line up their fields as a table.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 56 of its [58 test cases](../../userland/column/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [58 test cases](../../userland/column/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

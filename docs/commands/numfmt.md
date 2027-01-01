@@ -4,7 +4,7 @@
 
 Convert numbers between scaled units.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 18 of its [24 test cases](../../userland/numfmt/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [24 test cases](../../userland/numfmt/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

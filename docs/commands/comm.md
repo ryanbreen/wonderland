@@ -4,7 +4,7 @@
 
 Separate common and unique lines of sorted files.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 12 of its [14 test cases](../../userland/comm/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [14 test cases](../../userland/comm/suite).
 
 > [!NOTE]
 > **Limits:** [sort(1)](sort.md) says where the order of a language comes from on each system. Without its file, the bytes decide in every locale.

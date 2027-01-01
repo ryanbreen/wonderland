@@ -4,7 +4,7 @@
 
 Filter, change, and format JSON.
 
-Compared with **jq 1.7.1**, the version in Debian 13, in 94 of its [100 test cases](../../userland/jq/suite).
+Compared with **jq 1.7.1**, the version in Debian 13, in 100 of its [102 test cases](../../userland/jq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -257,7 +257,7 @@ A name with several forms has their arguments behind it. f stands for a filter, 
   floor, ceil, round, trunc, rint, nearbyint, abs, fabs, sqrt, cbrt, pow(x; y), exp, exp2, exp10, pow10, expm1, log, log2, log10, log1p, logb, significand, frexp, modf, ldexp(x; e), scalb(x; e), scalbln(x; e), sin, cos, tan, asin, acos, atan, atan2(y; x), sinh, cosh, tanh, asinh, acosh, atanh, hypot(x; y), fmin(x; y), fmax(x; y), fma(x; y; z), fmod(x; y), fdim(x; y), drem(x; y), remainder(x; y), copysign(x; y), nextafter(x; y), nexttoward(x; y), erf, erfc, gamma, lgamma, `lgamma_r` (the logarithm and the sign), tgamma, j0, j1, jn(n; x), y0, y1, yn(n; x), infinite, nan, isinfinite, isnan, isfinite, and isnormal.
 
 - **`Input and output`**\
-  input, inputs, debug, debug(f), stderr, `input_filename`, `input_line_number`, env, builtins, modulemeta, `get_search_list`, `get_prog_origin`, and `get_jq_origin`. debug and stderr write their input to standard error and give it on.
+  input, inputs, debug, debug(f), stderr, `input_filename`, `input_line_number`, env, builtins, modulemeta, `get_search_list`, `get_prog_origin`, and `get_jq_origin`. debug and stderr write their input to standard error and give it on. What debug writes has the colors, the order of names, and the escapes of the results, but is always one line.
 
 A number keeps all its digits as long as the program only passes it on: 100000000000000000001 and 1.50 stay as they are. Arithmetic makes a double of it, with about 17 digits.
 
