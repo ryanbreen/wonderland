@@ -402,7 +402,30 @@ impl Editor {
     }
 }
 
+/// :lnoremap.
+pub(crate) const LANGUAGE: MapCommand = MapCommand {
+    short: false,
+    modes: b"l",
+    remove: false,
+    clear: false,
+    again: false,
+};
+/// Where the mappings of languages are.
+const LETTERS: usize = 6;
+
 impl Maps {
+    /// Take away a mapping of a language that a file has of its own.
+    pub(crate) fn forget_letter(&mut self, number: usize, keys: &[u8]) {
+        if let Some(own) = self.own.get_mut(&number) {
+            own.maps[LETTERS].remove(keys);
+        }
+    }
+    /// Whether there are mappings of a language for a file.
+    pub(crate) fn has_letters(&self, number: usize) -> bool {
+        let own = self.own.get(&number).into_iter();
+        let mut tables = own.chain([&self.all]);
+        tables.any(|tables| !tables.maps[LETTERS].is_empty())
+    }
     /// The keys that a mapping types. Vim's reference manual, <Nop>: that alone is none.
     fn typed_keys(&self, text: &[u8], script: usize) -> Vec<u8> {
         match text.eq_ignore_ascii_case(b"<nop>") {
@@ -571,6 +594,16 @@ pub(crate) fn named(name: &str) -> Option<Vec<u8>> {
     Some(vec![byte])
 }
 
+/// The character that a name such as Char-97 or char-0x61 stands for.
+fn numbered(name: &str) -> Option<Vec<u8>> {
+    let (start, number) = name.split_at_checked(5)?;
+    if !start.eq_ignore_ascii_case("char-") || !number.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let code = u32::try_from(super::value::number_of(number.as_bytes())).ok()?;
+    Some(char::from_u32(code)?.to_string().into_bytes())
+}
+
 impl Maps {
     /// The keys that a text of a :map command stands for, in a script with a number.
     fn keys(&self, text: &[u8], script: usize) -> Vec<u8> {
@@ -599,7 +632,7 @@ impl Maps {
                         let script = format!("{script}_").into_bytes();
                         Some([&COMMAND_KEY[..], SCRIPT_KEY, &script].concat())
                     }
-                    None => named(name),
+                    None => named(name).or_else(|| numbered(name)),
                 };
                 if let Some(keys) = keys {
                     out.extend(keys);
@@ -953,17 +986,22 @@ pub(crate) fn command(name: &[u8], bang: bool) -> Option<MapCommand> {
 
 impl Editor {
     /// Whether longer keys than these have a mapping in a mode, and the mapping of the most
-    /// of the first of them, with how many it takes.
-    pub fn mapping(&self, mode: u8, keys: &[u8]) -> (bool, Option<(usize, Mapping)>) {
-        let Some(table) = MODES.iter().position(|&m| m == mode) else {
-            return (false, None);
-        };
+    /// of the first of them, with how many it takes. With `language` those of :lmap count too.
+    pub fn mapping(
+        &self,
+        mode: u8,
+        language: bool,
+        keys: &[u8],
+    ) -> (bool, Option<(usize, Mapping)>) {
+        let place = MODES.iter().position(|&m| m == mode);
+        let places = [place, language.then_some(LETTERS)];
+        let places = || places.into_iter().flatten();
         // One for the file that is edited comes before one for all.
         let own = self.maps.own.get(&self.number);
         let tables = || own.into_iter().chain([&self.maps.all]);
-        let tables = || tables().map(|tables| &tables.maps[table]);
+        let tables = || tables().flat_map(|tables| places().map(|at| &tables.maps[at]));
         // Vim's reference manual, :map-<nowait>: only one for the file that is edited does this.
-        let now = own.and_then(|tables| tables.maps[table].get(keys));
+        let now = own.and_then(|tables| places().find_map(|at| tables.maps[at].get(keys)));
         let longer = !now.is_some_and(|mapping| mapping.now);
         let longer = longer
             && tables().any(|table| {

@@ -732,6 +732,7 @@ impl Editor {
             };
         }
         let feed = super::Feed {
+            typed: false,
             before,
             keys: keys.keys,
             mapped: keys.again || keys.local,

@@ -1452,6 +1452,7 @@ impl Editor {
         }
         let kind = std::mem::take(&mut self.kind_set);
         let syntax = std::mem::take(&mut self.syntax_set);
+        let keymap = std::mem::take(&mut self.keymap_set);
         if scope == Scope::Global {
             self.set_local(before.0);
             self.buffer.form = before.1;
@@ -1464,6 +1465,9 @@ impl Editor {
         }
         if syntax {
             self.load_syntax(out)?;
+        }
+        if keymap {
+            return result.and(self.load_keymap(out));
         }
         if kind {
             return result.and(self.type_changed(out));
@@ -1586,6 +1590,22 @@ impl Editor {
         }
         self.put_number(key, n);
     }
+    /// The same, and files that are new have it too.
+    pub(crate) fn set_for_new(&mut self, key: &'static str, n: usize) {
+        self.store_number(key, n);
+        self.settings.fresh.numbers.insert(key, n);
+    }
+    /// The option keymap has a new value: whether its mappings are used.
+    fn follow_keymap(&mut self) {
+        let on = !self.value("keymap").is_empty();
+        self.store_number("iminsert", usize::from(on));
+        if !on {
+            self.store_number("imsearch", usize::MAX);
+        } else if self.stored_number("imsearch") != usize::MAX {
+            self.store_number("imsearch", 1);
+        }
+        self.settings.touched.extend(["iminsert", "imsearch"]);
+    }
     fn put_number(&mut self, key: &'static str, n: usize) {
         let all = self.is_for_all(key);
         let own = &mut self.settings.own.numbers;
@@ -1662,6 +1682,10 @@ impl Editor {
                 self.buffer.passing = super::buffers::is_passing(&held.text);
                 self.settings.strings_mut().insert(key, held);
             }
+            "langmap" => {
+                self.letters = super::keymap::letters(&held.text).unwrap_or_default();
+                self.settings.strings_mut().insert(key, held);
+            }
             "background" => {
                 self.settings.strings_mut().insert(key, held);
                 self.background_changed();
@@ -1713,6 +1737,7 @@ impl Editor {
         match lookup(name) {
             Some(("fileformat", ..)) => vec![b"unix".to_vec(), b"dos".to_vec()],
             Some((name, _, Number(_))) => vec![self.num(name).to_string().into_bytes()],
+            Some(("keymap", ..)) => self.names_of_kind(b"keymap", b"").unwrap_or_default(),
             Some((name, _, Text(_))) => vec![self.value(name).to_vec()],
             _ => Vec::new(),
         }
@@ -2017,6 +2042,10 @@ impl Editor {
             self.tell_option(key, self.settings.scope, before);
         }
         self.kind_set |= key == "filetype";
+        if key == "keymap" {
+            self.keymap_set = true;
+            self.follow_keymap();
+        }
         self.settings.touched.push(key);
         let origin = match self.sources.last() {
             Some(source) if matches!(&source.name[..], b"VIMINIT" | b"EXINIT") => {
@@ -2101,6 +2130,10 @@ impl Editor {
             if below {
                 *s = &s[1..];
             }
+            if key == "iminsert" && s.starts_with(b"-") {
+                self.set_for_new(key, 0);
+                return Err(INVALID);
+            }
             if !below && matches!(**s, [b'-', b'0'..=b'9', ..]) {
                 return Err("Expected positive number");
             }
@@ -2127,6 +2160,10 @@ impl Editor {
                 }
                 if key == "softtabstop" && n > u16::MAX as isize {
                     return Err("Column size too large");
+                }
+                if key == "imsearch" && !(-1..=2).contains(&n) {
+                    self.set_for_new(key, 0);
+                    return Err(INVALID);
                 }
                 if key == "scrolljump" && n < -100 {
                     return Err("E49: Invalid scroll size");
@@ -2195,6 +2232,12 @@ impl Editor {
         if let Some(name) = missing {
             return Err(self.blame(name, NO_ENCODING));
         }
+        if key == "langmap" {
+            if let Err(what) = super::keymap::letters(&value) {
+                self.detail = [&what[..], b": langmap=", &value].concat();
+                return Err(crate::functions::WHOLE);
+            }
+        }
         if matches!(key, "statusline" | "rulerformat" | "tabline") {
             Self::check_format(&value)?;
         }
@@ -2258,6 +2301,9 @@ impl Editor {
         }
         if matches!(key, "paragraphs" | "sections") && !value.units().count().is_multiple_of(2) {
             return Err("Expected character pairs");
+        }
+        if key == "keymap" && !value.is_empty() && self.settings.scope != Scope::Global {
+            self.keymap_file(&value)?;
         }
         let boxed = self.boxes(key, &value, had)?;
         self.set_held(key, Held { text: value, boxed });
@@ -2531,6 +2577,11 @@ impl Editor {
             || key == "numberwidth" && n > 20
             || key == "history" && n > 10_000
         {
+            return Err(INVALID);
+        }
+        if matches!(key, "iminsert" | "imsearch") && n > 2 {
+            // Measured: it is 0 then.
+            self.set_for_new(key, 0);
             return Err(INVALID);
         }
         if key == "window" {
@@ -2810,6 +2861,7 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(b)),
         "termwinsize" => is_size(value),
+        "keymap" => super::keymap::is_name(value),
         "wincolor" => value
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.@".contains(b)),

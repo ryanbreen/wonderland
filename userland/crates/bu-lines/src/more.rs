@@ -58,6 +58,8 @@ pub(crate) enum More {
     /// :echowindow with a number of seconds in front of it.
     EchoWindow,
     FixDelete,
+    /// :loadkeymap.
+    LoadKeymap,
     BindScroll,
     Introduce,
     Options,
@@ -222,6 +224,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("language", 3, More::Language),
     ("behave", 2, More::Behave),
     ("fixdel", 3, More::FixDelete),
+    ("loadkeymap", 5, More::LoadKeymap),
     ("syncbind", 4, More::BindScroll),
     ("intro", 3, More::Introduce),
     ("options", 3, More::Options),
@@ -1326,6 +1329,7 @@ impl More {
             | More::Language
             | More::Behave
             | More::FixDelete
+            | More::LoadKeymap
             | More::BindScroll
             | More::Introduce
             | More::Options
@@ -1740,6 +1744,7 @@ impl Editor {
             }
             More::Language
             | More::FixDelete
+            | More::LoadKeymap
             | More::BindScroll
             | More::Introduce
             | More::Options
@@ -1751,12 +1756,17 @@ impl Editor {
             // Its arguments are read where the line is.
             More::EchoWindow => {}
             More::Behave => return self.behave(args),
-            More::FixDelete | More::BindScroll | More::Introduce | More::Options
+            More::FixDelete
+            | More::LoadKeymap
+            | More::BindScroll
+            | More::Introduce
+            | More::Options
                 if !args.is_empty() =>
             {
                 return Err(self.blame(args, "Trailing characters"));
             }
             More::FixDelete => return self.fix_delete(),
+            More::LoadKeymap => return self.read_keymap(input, out),
             More::BindScroll => {
                 return self
                     .window_command(super::WindowCommand::Bind, out)
@@ -2392,17 +2402,21 @@ impl Editor {
         while !self.keys_to_type.is_empty() && left > 0 && self.typist.is_some() {
             left -= 1;
             let super::Feed {
-                mut keys, mapped, ..
+                mut keys,
+                mapped,
+                typed,
+                ..
             } = self.keys_to_type.remove(0);
             while self
                 .keys_to_type
                 .first()
-                .is_some_and(|next| next.mapped == mapped)
+                .is_some_and(|next| (next.mapped, next.typed) == (mapped, typed))
             {
                 keys.extend(self.keys_to_type.remove(0).keys);
             }
             let held = self.buffer.hold(true);
             self.feeding = true;
+            self.fed_as_typed = typed;
             self.type_keys(&keys, false, mapped, out);
             self.feeding = false;
             self.buffer.hold(held);

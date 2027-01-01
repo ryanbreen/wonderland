@@ -22,6 +22,8 @@ pub struct Prompt {
     /// Which line of a history shows, and what was typed.
     recalled: Option<(usize, Vec<u8>)>,
     wait: Option<Wait>,
+    /// Whether the mappings of a language are for a line that is no pattern: after Ctrl-^.
+    pub(crate) language: bool,
     choice: Option<Choice>,
     /// The names that Ctrl-D wrote, with the lines above them.
     pub(crate) listing: Option<Vec<Vec<u8>>>,
@@ -582,8 +584,13 @@ impl Visual {
             }
             Key::Byte(b @ (1 | 4 | 12)) if kind == b':' => self.put_endings(b),
             Key::Byte(LEAVE) => self.prompt.wait = Some(Wait::Leave),
-            // Ctrl-] and Ctrl-^
-            Key::Byte(29 | 30) => {}
+            // Ctrl-^ turns the mappings of a language on and off.
+            Key::Byte(30) => match kind {
+                b'/' | b'?' => self.editor.turn_language(true),
+                _ => self.prompt.language = !self.prompt.language && self.editor.has_language(),
+            },
+            // Ctrl-]
+            Key::Byte(29) => {}
             key if key == crate::scripted::SCRIPT => self.prompt.insert(b"<SNR>"),
             Key::Byte(_) => self.prompt.insert(character),
             Key::Paste(data) => {
@@ -641,6 +648,7 @@ impl Visual {
             EXPRESSION if kind != EXPRESSION => {
                 let col = self.prompt.before_cursor().len();
                 self.outer = Some((kind, self.prompt.drop_line(), col));
+                self.outer_language = std::mem::take(&mut self.prompt.language);
                 self.asking = Some(EXPRESSION);
                 return;
             }

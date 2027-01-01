@@ -729,6 +729,9 @@ fn after(row: &[u8], cols: usize) -> Vec<u8> {
 impl Visual {
     /// The mode, as showmode shows it, and the register that a macro goes to.
     pub(crate) fn mode(&self) -> String {
+        let language = self.editor.language_shown().filter(|_| self.inserting);
+        let language = language.map(|name| format!(" ({})", String::from_utf8_lossy(&name)));
+        let language = language.unwrap_or_default();
         let paste = if self.editor.flag("paste") {
             " (paste)"
         } else {
@@ -747,7 +750,7 @@ impl Visual {
                 (true, true) => "VREPLACE",
             };
             let kind = match () {
-                () if self.inserting => format!("{kind}{paste}"),
+                () if self.inserting => format!("{kind}{language}{paste}"),
                 () if once => format!("({})", kind.to_ascii_lowercase()),
                 () => String::new(),
             };
@@ -1791,6 +1794,14 @@ impl Visual {
             screen.resize(rows - 1, Vec::new());
             lines.splice(..rows - 1, screen);
         }
+        // Measured: a key that can be the start of a mapping shows at the cursor while it waits.
+        let waits = match self.waiting.last() {
+            Some(Key::Byte(b @ b' '..=b'~')) if self.inserting && self.asking.is_none() => Some(*b),
+            _ => None,
+        };
+        if let Some((line, b)) = lines.get_mut(cursor.0 - 1).zip(waits) {
+            *line = with(line, cursor.1 - 1, 1, &[b]);
+        }
         if let Some(sign) = self.insertion.sign().filter(|_| self.inserting) {
             // A screen of one row with tab pages has no row for the text.
             if let Some(line) = lines.get_mut(cursor.0 - 1) {
@@ -1996,6 +2007,10 @@ impl Visual {
         let column = PLAIN.width(&typed_text(&text));
         // Ctrl-V and Ctrl-R show that they wait for a key.
         text.extend_from_slice(self.prompt.waiting());
+        // And so does a key that can be the start of a mapping.
+        if let Some(Key::Byte(b @ b' '..=b'~')) = self.waiting.last() {
+            text.push(*b);
+        }
         text.extend_from_slice(&self.prompt.line()[self.prompt.before_cursor().len()..]);
         let text = typed_text(&text);
         let mut starts = match height {

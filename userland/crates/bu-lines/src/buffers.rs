@@ -851,6 +851,9 @@ impl Editor {
                 self.follow_modelines(false, out)?;
             }
         }
+        if self.number == taken {
+            self.inherit_keymap(out)?;
+        }
         // A window has the file already, and says when it is entered.
         if !self.showing && (before != self.number || !here) {
             self.entered(out)?;
@@ -865,6 +868,7 @@ impl Editor {
     /// Run the commands for a file that is in the window now. Measured: at the start the window
     /// comes first, and only the first file is entered.
     pub fn entered(&mut self, out: &mut dyn Write) -> Result<()> {
+        self.inherit_keymap(out)?;
         let name = self.name.clone();
         let events: &[&str] = match (self.first, self.elsewhere.is_empty()) {
             (true, true) => &["BufWinEnter", "BufEnter"],
@@ -1163,6 +1167,12 @@ impl Editor {
                 // Measured: what :setlocal gave the text without a name goes with it.
                 self.set_local_of_file(self.settings.fresh());
                 self.buffer.before_binary = None;
+                if !self.first {
+                    // And so do its mappings and its variables.
+                    self.maps.forget(self.number);
+                    self.keymaps.remove(&self.number);
+                    self.scopes.borrow_mut().remove(&(b'b', self.number));
+                }
                 return;
             }
             None => {
@@ -1910,6 +1920,7 @@ impl Editor {
         self.others[at].local.drop_text("buftype");
         self.others[at].unused = true;
         self.maps.forget(number);
+        self.keymaps.remove(&number);
         self.signs.forget_file(number);
         // The commands for the events that came meanwhile can still look at them.
         if !self
@@ -1949,6 +1960,7 @@ impl Editor {
     fn forget(&mut self, at: usize) {
         let number = self.others.remove(at).number;
         self.maps.forget(number);
+        self.keymaps.remove(&number);
         self.signs.forget_file(number);
         let lists = lists_of(&mut self.jumps, &mut self.trails);
         for list in lists {
@@ -2047,7 +2059,7 @@ impl Editor {
         self.parted = !stays;
         match stays {
             true => self.entered(out),
-            false => Ok(()),
+            false => self.inherit_keymap(out),
         }
     }
     /// Go to a file by the name that it has in a list. If its buffer went away it gets

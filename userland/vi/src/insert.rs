@@ -208,6 +208,10 @@ pub(crate) fn plain_key<'a>(key: &Key, character: &'a [u8]) -> Option<&'a [u8]> 
 
 impl Insertion {
     /// Whether the next key is data, and not a command or a mapping.
+    /// Whether the next key is the name of a register.
+    pub(crate) fn names_register(&self) -> bool {
+        self.register.is_some()
+    }
     pub(crate) fn quoting(&self) -> bool {
         let asked = self.quote.is_some() || self.pair.is_some() || self.register.is_some();
         asked || self.going || self.leaving
@@ -691,9 +695,10 @@ impl Visual {
             // Ctrl-G
             Key::Byte(7) => self.insertion.going = true,
             Key::Byte(LEAVE) => self.insertion.leaving = true,
-            // Ctrl-^ turns mappings of languages on and off, which are not here.
+            // Ctrl-^ turns the mappings of a language on and off.
             Key::Byte(30) => {
                 self.keys.pop();
+                self.editor.turn_language(false);
             }
             Key::Byte(b) => {
                 if !word(b) {

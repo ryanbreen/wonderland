@@ -55,6 +55,15 @@ const G_PLACE: u8 = b'`' | 0x80;
 pub(crate) const LAST: u8 = 1;
 /// Ctrl-\, whose Ctrl-N and Ctrl-G end every mode.
 pub(crate) const LEAVE: u8 = 28;
+/// How many bytes a UTF-8 character has, which its first one tells.
+pub(crate) fn length(lead: u8) -> usize {
+    match lead {
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => 1,
+    }
+}
 /// The most that a command which goes to a line or a column in one step takes.
 const FARTHEST: usize = 999_999_999;
 /// The keys after z that are about folds.
@@ -294,6 +303,10 @@ pub struct Visual {
     /// What selection a text was put over last.
     pub(crate) replaced: Option<Replaced>,
     pub(crate) expansion: usize,
+    /// What `expansion` is for keys that the user typed, and not a mapping.
+    pub(crate) typed_at: usize,
+    /// The bytes of a character that langmap can have another for, as far as they have come.
+    pub(crate) spelled: Vec<u8>,
     /// Lines went away before the cursor, which goes to the start of a closed fold.
     pub(crate) landed: bool,
     /// The first line that this window has by scrollbind. That can be one that its text does not
@@ -318,6 +331,8 @@ pub struct Visual {
     /// and the command line that it was typed for: its kind, its text, and the place in it.
     pub(crate) expression: (Vec<u8>, bool),
     pub(crate) outer: Option<(u8, Vec<u8>, usize)>,
+    /// Whether that line had the mappings of a language.
+    pub(crate) outer_language: bool,
     /// The value of the expression that is typed takes the place of that line.
     pub(crate) rewrites: bool,
     /// What the options with formats make for the window that is drawn now.
@@ -1019,13 +1034,6 @@ impl Visual {
                 self.dispatch(Key::Byte(b), &[b], out)?;
             }
             return self.dispatch(key, &[], out);
-        };
-        // The first byte of a UTF-8 character tells its length.
-        let length = |lead: u8| match lead {
-            0xc2..=0xdf => 2,
-            0xe0..=0xef => 3,
-            0xf0..=0xf4 => 4,
-            _ => 1,
         };
         if !self.partial.is_empty() && b & 0xc0 != 0x80 {
             for b in std::mem::take(&mut self.partial) {

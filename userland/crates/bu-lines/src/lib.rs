@@ -51,6 +51,7 @@ mod interrupt;
 mod jobs;
 mod journal;
 mod json;
+mod keymap;
 mod kinds;
 mod known;
 mod library;
@@ -268,6 +269,8 @@ pub struct Feed {
     pub local: bool,
     /// Whether the message line shows no command that they type.
     pub silent: bool,
+    /// Whether they count as typed by the user, so that the mappings of a language are for them.
+    pub typed: bool,
 }
 
 #[derive(Default)]
@@ -573,6 +576,8 @@ pub struct Editor {
     hiding: bool,
     /// The keys that are typed now are those of feedkeys(), and not of :normal.
     pub feeding: bool,
+    /// Whether these keys count as typed by the user.
+    pub fed_as_typed: bool,
     menus: menus::AllMenus,
     /// The menu that waits for a key or the mouse.
     pub pulled: Option<menus::Shown>,
@@ -601,6 +606,12 @@ pub struct Editor {
     own: Vec<own::Own>,
     /// Whether :set gave the option filetype a value.
     kind_set: bool,
+    /// The same for the option keymap.
+    keymap_set: bool,
+    /// The mappings that :loadkeymap made, by the numbers of the files that they are for.
+    keymaps: BTreeMap<usize, Vec<Vec<u8>>>,
+    /// What langmap says.
+    letters: keymap::Letters,
     syntax_set: bool,
     /// What types the keys of :normal.
     pub typist: Option<Box<dyn Typist>>,

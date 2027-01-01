@@ -523,7 +523,7 @@ impl Editor {
         result
     }
     /// Say what is wrong at the place that a step came from.
-    fn report_there(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+    pub(crate) fn report_there(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
         self.checkpoint()?;
         if self.sources.is_empty() && !std::mem::replace(&mut self.headed, true) {
             let head = b"Error detected while processing command line:\n";

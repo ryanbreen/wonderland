@@ -702,7 +702,7 @@ pub(crate) fn has(feature: &[u8]) -> bool {
     }
     const KNOWN: &str = "autocmd autochdir channel cindent cmdline_compl cmdline_hist cmdline_info \
         comments digraphs eval ex_extra extra_search file_in_path float folding insert_expand job jumplist \
-        lambda linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
+        keymap lambda langmap linebreak listcmds localmap mksession modify_fname multi_byte multi_byte_encoding num64 \
         path_extra persistent_undo popupwin quickfix reltime signs smartindent spell statusline syntax system terminal termguicolors \
         textobjects textprop timers title unix user_commands vertsplit vim9script virtualedit visual visualextra vreplace \
         wildignore wildmenu windows writebackup";

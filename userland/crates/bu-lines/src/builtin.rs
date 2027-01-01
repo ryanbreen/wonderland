@@ -2318,6 +2318,7 @@ impl Editor {
                 }
                 let keys = given[0].text()?;
                 let (mapped, first) = (!how.contains(&b'n'), how.contains(&b'i'));
+                let typed = how.contains(&b't');
                 let at = if first { 0 } else { self.keys_to_type.len() };
                 self.keys_to_type.insert(
                     at,
@@ -2325,6 +2326,7 @@ impl Editor {
                         keys,
                         mapped,
                         first,
+                        typed,
                         ..Default::default()
                     },
                 );

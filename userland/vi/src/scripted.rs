@@ -278,6 +278,7 @@ impl Visual {
         if let Some((kind, line, col)) = self.outer.take() {
             self.asking = Some(kind);
             self.prompt.start(line, col);
+            self.prompt.language = self.outer_language;
         }
     }
 

@@ -1713,7 +1713,7 @@ impl Visual {
     }
 
     /// The value of a field of statusline, rulerformat, or tabline: Vim's reference manual,
-    /// statusline. What there is none of here, such as a keymap, has no text.
+    /// statusline. What there is none of has no text.
     fn field(&self, key: u8, here: Pos, ruler: &Ruler) -> Value {
         let editor = &self.editor;
         let name = editor.name_of(editor.number()).unwrap_or_default();
@@ -1747,6 +1747,10 @@ impl Visual {
                 return Value::Text(name);
             }
             b'm' => boxed(&changes),
+            b'k' => match editor.language_shown() {
+                Some(name) => return Value::Text([b"<", &name[..], b">"].concat()),
+                None => return Value::Text(Vec::new()),
+            },
             b'M' if !changes.is_empty() => format!(",{changes}"),
             b'h' if editor.is_help(editor.number()) => "[Help]".into(),
             b'H' if editor.is_help(editor.number()) => ",HLP".into(),
@@ -1911,6 +1915,16 @@ impl Visual {
             name = one_row(&name, 0, room.max(1));
         }
         let mut line = name;
+        // Measured: the keymap is right before the ruler, if it has room there.
+        if let Some(name) = self.editor.language_shown() {
+            let name = [b"<", &name[..], b">"].concat();
+            let end = if ruler.is_some() { start } else { width }.saturating_sub(1);
+            let used = PLAIN.width(&line);
+            if let Some(at) = end.checked_sub(PLAIN.width(&name)).filter(|at| *at > used) {
+                line.resize(line.len() + at - used, b' ');
+                line.extend(name);
+            }
+        }
         if let Some(ruler) = ruler {
             let used = PLAIN.width(&line);
             line.resize(line.len() + start.saturating_sub(used), b' ');

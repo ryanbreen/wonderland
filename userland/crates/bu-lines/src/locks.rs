@@ -421,7 +421,11 @@ impl More {
             // name.
             More::WriteAll | More::SaveAs | More::Memory { .. } => Files,
             More::Start(..) => Keyboard,
-            More::Resize | More::Folder(_) | More::Language | More::FixDelete => Outside,
+            More::Resize
+            | More::Folder(_)
+            | More::Language
+            | More::FixDelete
+            | More::LoadKeymap => Outside,
             More::BindScroll => Cursor,
             More::Options => Windows,
         }
