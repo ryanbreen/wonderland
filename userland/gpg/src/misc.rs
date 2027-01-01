@@ -310,12 +310,18 @@ impl Gpg {
         let ciphers = list(&mut ciphers.map(|own| own.name()));
         let hashes = list(&mut Hash::all().map(|own| own.name()));
         let version = env!("CARGO_PKG_VERSION");
+        // The names that the library of others has for the two processors.
+        let processor = match std::env::consts::ARCH {
+            "aarch64" => "arm",
+            "x86_64" => "x86:amd64",
+            other => other,
+        };
         for own in [
             format!("version:{version}:"),
             format!("ciphers:{ciphers}"),
             "pubkeys:dsa:elgamal:rsa:ecc:".to_owned(),
             format!("digests:{hashes}"),
-            format!("cpu-arch:{}:", std::env::consts::ARCH),
+            format!("cpu-arch:{processor}:"),
             "fips-mode:n:::".to_owned(),
         ] {
             self.con.line(own);
