@@ -2312,7 +2312,7 @@ fn a_file_of_commands_that_ends_early_is_left_all_the_same() {
 
 #[test]
 fn a_file_that_has_gone_is_told_of_once() {
-    with_file("gone", b"one\n", |e, dir| {
+    with_file("told-once", b"one\n", |e, dir| {
         let script = std::rc::Rc::new(Script {
             answers: Default::default(),
             asked: Default::default(),
