@@ -8,6 +8,12 @@ net	unsupported	privileged
 net	freebsd-unsupported	host lacks the facility
 mount	unsupported	privileged
 mount	freebsd-unsupported	host lacks the facility
+mount-shared	unsupported	privileged
+mount-shared	freebsd-unsupported	host lacks the facility
+mount-read-only-tree	unsupported	privileged
+mount-read-only-tree	freebsd-unsupported	host lacks the facility
+mount-subdir	unsupported	privileged
+mount-subdir	freebsd-unsupported	host lacks the facility
 cgroup	unsupported	privileged
 cgroup	freebsd-unsupported	host lacks the facility
 pid-fork	unsupported	privileged
