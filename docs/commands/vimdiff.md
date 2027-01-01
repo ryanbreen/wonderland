@@ -4,6 +4,8 @@
 
 Show where files differ, side by side, and edit them.
 
+Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [3 test cases](../../userland/vimdiff/suite).
+
 ## Examples
 
 See what an edit changed, and take parts of it back with `do`:
