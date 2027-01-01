@@ -299,7 +299,7 @@ impl TermEmu {
     /// The terminal of a multiplexer's pane. It keeps no history: the owner takes the rows that leave
     /// the screen from `left_rows`, and asks for `notices`.
     pub fn new_pane(cols: usize, rows: usize) -> Self {
-        let mut pane = Self { pane: Some(Box::new(Pane::new())), charsets: Charsets::PLAIN, ..Self::new_wide(cols, rows) };
+        let mut pane = Self { pane: Some(Box::new(Pane::new())), charsets: Charsets::PLAIN, title: String::new(), ..Self::new_wide(cols, rows) };
         pane.cells.fill(erased(Ink::Default));
         pane
     }

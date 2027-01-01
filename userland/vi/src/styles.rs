@@ -188,6 +188,7 @@ pub(crate) enum Reader {
     Blocks(Blocks),
     Yaml(Yaml),
     Markup(Markup),
+    Make(Make),
 }
 
 impl Reader {
@@ -221,6 +222,16 @@ impl Reader {
                 within: None,
                 code: None,
             }),
+            b"make" => Self::Make(Make {
+                columns,
+                shift,
+                next: 0,
+                after: None,
+                below: false,
+                rule: false,
+                shell: 0,
+                open: Vec::new(),
+            }),
             _ => Self::Blocks(Blocks::new(kind, columns, shift)?),
         })
     }
@@ -232,6 +243,7 @@ impl Reader {
             Self::Blocks(blocks) => blocks.read(line, was, below),
             Self::Yaml(yaml) => yaml.read(line, was),
             Self::Markup(markup) => markup.read(line),
+            Self::Make(make) => make.read(line),
         }
     }
     /// How many blanks a line has in front that can change. In YAML a tab is text.
@@ -249,6 +261,7 @@ impl Reader {
                 Some(code) => code.in_text(),
                 None => markup.within.is_some(),
             },
+            Self::Make(_) => false,
         }
     }
     /// The indent for a line that comes next, or None if it keeps the one that it has.
@@ -261,6 +274,9 @@ impl Reader {
             Self::Yaml(yaml) if typed => yaml.indent(text, now),
             Self::Yaml(yaml) => yaml.move_to(text, now),
             Self::Markup(markup) => markup.indent(text),
+            // A tab says what a line is, so those that are there keep theirs.
+            Self::Make(make) if typed => Some(make.indent(text)),
+            Self::Make(_) => None,
         };
         Some(indent?.max(0) as usize)
     }
@@ -1440,4 +1456,181 @@ impl Markup {
         }
         Some(self.tag.unwrap_or(self.next))
     }
+}
+
+/// A makefile: recipes below a rule, lines between ifdef and endif, and lines that go on.
+pub(crate) struct Make {
+    columns: Columns,
+    shift: isize,
+    /// Where the next line goes.
+    next: isize,
+    /// Where the line goes after one that a backslash continues.
+    after: Option<isize>,
+    /// Whether a line with an indent came last, so that the next one can start a rule.
+    below: bool,
+    /// Whether a rule is open, so that a line with a tab is a part of its recipe.
+    rule: bool,
+    /// How many times if is open in the recipe.
+    shell: usize,
+    /// For each ifdef and its like that is open, how many were there.
+    open: Vec<usize>,
+}
+
+/// Words of a shell that a command can follow.
+const BEFORE: &str = "if then else elif while until do !";
+
+/// What starts a part of a makefile that endif ends.
+const OPENS: &str = "ifdef ifndef ifeq ifneq";
+
+impl Make {
+    fn read(&mut self, line: &[u8]) {
+        let blanks = line.iter().take_while(|b| b" \t".contains(b)).count();
+        let here = self.columns.width(&line[..blanks]) as isize;
+        let text = &line[blanks..];
+        let slashes = text.iter().rev().take_while(|&&b| b == b'\\').count();
+        let goes_on = slashes % 2 == 1;
+        let tab = line.starts_with(b"\t");
+        if self.rule && (tab || self.after.is_some()) {
+            self.shell = ifs(text, self.shell);
+        }
+        if let Some(after) = self.after {
+            self.next = if goes_on { here } else { after };
+            self.after = self.after.filter(|_| goes_on);
+            self.below = !goes_on && after > 0;
+            return;
+        }
+        let first = word(text);
+        let opens = has_word(OPENS, first);
+        if !(self.rule && tab || text.is_empty() || text[0] == b'#') {
+            match first {
+                _ if opens => self.open.push(self.shell),
+                b"else" => self.shell = self.open.last().copied().unwrap_or(0),
+                b"endif" => drop(self.open.pop()),
+                _ => (self.rule, self.shell) = (is_rule(text), 0),
+            }
+        }
+        let (below, longer) = match blanks == 0 && is_rule(text) {
+            true => (self.shift, self.shift),
+            false if opens || first == b"else" => (self.shift, here + 4),
+            false => (here, here + if tab { self.shift } else { 4 }),
+        };
+        self.next = if goes_on { longer } else { below };
+        self.after = goes_on.then_some(below);
+        self.below = !goes_on && blanks > 0;
+    }
+
+    fn indent(&self, text: &[u8]) -> isize {
+        let own = match word(text) {
+            _ if self.after.is_some() => false,
+            // A shell has an else too.
+            b"else" => self
+                .open
+                .last()
+                .is_some_and(|&outside| self.shell <= outside),
+            b"endif" => !self.open.is_empty(),
+            _ => {
+                let starts = self.rule && (is_directive(text) || is_assignment(text));
+                starts || (self.rule || self.below) && is_target(text)
+            }
+        };
+        match own {
+            true if self.rule || is_target(text) => 0,
+            true => (self.next - self.shift).max(0),
+            false => self.next,
+        }
+    }
+}
+
+/// How many times if is open after a line of a recipe, where a command can start.
+fn ifs(text: &[u8], mut open: usize) -> usize {
+    let mut starts = true;
+    for word in text
+        .split(|b| b" \t".contains(b))
+        .filter(|word| !word.is_empty())
+    {
+        let name = match starts {
+            true => &word[word.iter().take_while(|b| b"@-+(".contains(b)).count()..],
+            false => b"",
+        };
+        let ends = name
+            .iter()
+            .position(|b| b";)&|".contains(b))
+            .unwrap_or(name.len());
+        match &name[..ends] {
+            b"if" => open += 1,
+            b"fi" => open = open.saturating_sub(1),
+            _ => {}
+        }
+        starts =
+            b";&|({".contains(&word[word.len() - 1]) || starts && has_word(BEFORE, &name[..ends]);
+    }
+    open
+}
+
+/// Whether a line starts with a word that make knows and a shell does not.
+fn is_directive(text: &[u8]) -> bool {
+    const ALONE: &str = "include sinclude -include define undefine override unexport vpath";
+    let end = text.iter().position(|b| b" \t".contains(b));
+    match end {
+        Some(end) => has_word(OPENS, &text[..end]) || has_word(ALONE, &text[..end]),
+        None => false,
+    }
+}
+
+/// Whether a line sets a variable of make, in a way that is no command of a shell, as X=1 is.
+fn is_assignment(text: &[u8]) -> bool {
+    let Some(at) = text.iter().position(|&b| b == b'=') else {
+        return false;
+    };
+    let before = &text[..at];
+    let blank = |name: &[u8]| name.last().is_some_and(|b| b" \t".contains(b));
+    let name = &before[..at
+        - before
+            .iter()
+            .rev()
+            .take_while(|b| b":?!+".contains(b))
+            .count()];
+    let sign = &before[name.len()..];
+    let own = blank(name) || !sign.is_empty() && sign != b"+";
+    own && text.get(at + 1) != Some(&b'=') && is_name(name)
+}
+
+/// Whether a text is one word, and not the start of a command with @ or its like.
+fn is_name(text: &[u8]) -> bool {
+    let text = text.trim_ascii_end();
+    !text.is_empty() && !b"@-+".contains(&text[0]) && !text.iter().any(|b| b" \t".contains(b))
+}
+
+/// Whether a line starts with one target and a colon, and not with a command such as scp a:b,
+/// or while : of a shell.
+fn is_target(text: &[u8]) -> bool {
+    let name = &text[..colon(text).unwrap_or(0)];
+    is_name(name) && !has_word(BEFORE, name.trim_ascii_end())
+}
+
+/// Whether a line of a makefile has targets and a colon, which that of := is not.
+fn is_rule(text: &[u8]) -> bool {
+    colon(text).is_some_and(|at| {
+        let colons = text[at..].iter().take_while(|&&b| b == b':').count();
+        text.get(at + colons) != Some(&b'=')
+    })
+}
+
+/// Where the first colon of a line of a makefile is, outside $(...), a comment, and the value
+/// after =.
+fn colon(text: &[u8]) -> Option<usize> {
+    let mut deep = 0_usize;
+    let mut at = 0;
+    while at < text.len() {
+        match text[at] {
+            b'\\' => at += 1,
+            b'(' | b'{' => deep += 1,
+            b')' | b'}' => deep = deep.saturating_sub(1),
+            b'#' | b'=' if deep == 0 => return None,
+            b':' if deep == 0 => return Some(at),
+            _ => {}
+        }
+        at += 1;
+    }
+    None
 }
