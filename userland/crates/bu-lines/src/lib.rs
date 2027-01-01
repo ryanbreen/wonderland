@@ -19,6 +19,7 @@ pub mod command_line;
 mod commands;
 pub mod comments;
 mod compare;
+mod compilers;
 mod confirm;
 mod cycles;
 mod digraphs;

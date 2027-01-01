@@ -1788,7 +1788,7 @@ impl Editor {
                     Ok(None) => {}
                     Ok(Some(to)) => self.went = Some(to),
                     // Measured: that there is nothing to undo is no failure.
-                    Err(e @ (super::buffer::OLDEST | super::buffer::NEWEST)) if !self.ask => {
+                    Err(e @ (super::buffer::OLDEST | super::buffer::NEWEST)) => {
                         self.note = String::from_utf8_lossy(&self.explain(e)).into();
                     }
                     Err(e) => return Err(e),
