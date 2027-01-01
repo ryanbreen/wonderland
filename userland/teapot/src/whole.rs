@@ -19,8 +19,8 @@ pub struct Whole {
     code: u16,
     /// The memory of the file, and that of the change.
     places: [Option<Place>; 2],
-    /// What to do to the picture, once that is known.
-    how: Option<Option<Change>>,
+    /// What to do to the picture, and how much memory that takes, once that is known.
+    how: Option<(Option<Change>, u64)>,
     /// Until when it waits for memory.
     pub until: Option<Instant>,
 }
@@ -64,7 +64,11 @@ impl Exchange {
                 };
                 (Work::Styles(styles.clone()), most, 500)
             }
-            Some(own) => (Work::Pictures(own), settings.image_filter_buffer, 415),
+            Some(own) => {
+                let share = Use::Coming.share(settings.image_filter_max_memory);
+                let most = (settings.image_filter_buffer as u64).min(share);
+                (Work::Pictures(own), most as usize, 415)
+            }
             None => return Ok(reply),
         };
         // Nobody sees the body of such a request, or it is a part of what is made whole later.
@@ -113,14 +117,11 @@ impl Exchange {
     /// Wait for a part of the memory for pictures. False means that there is none yet.
     fn takes_place(&mut self, whole: &mut Whole, at: Use, size: u64) -> Result<bool, Stop> {
         let settings = self.settings();
-        let most = match settings.image_filter_max_memory {
-            0 => u64::MAX,
-            most => most as u64,
-        };
+        let share = at.share(settings.image_filter_max_memory);
         let (crews, token) = (&self.link.crews, self.link.token.get());
         let place = &mut whole.places[at as usize];
         let place = place.get_or_insert_with(|| Place::new(crews, token, at, size));
-        if place.enter(most) {
+        if place.enter(share) {
             whole.until = None;
             return Ok(true);
         }
@@ -171,22 +172,23 @@ impl Exchange {
             return made.ok_or(Stop::Code(whole.code));
         };
         let own = Rc::clone(own);
-        let how = match whole.how {
+        let (how, need) = match whole.how {
             Some(how) => how,
             None => {
+                whole.body.shrink_to_fit();
                 whole.places[Use::Coming as usize]
                     .iter_mut()
                     .for_each(|place| place.shrink(size));
                 let how = self.change_of(&own, &whole.body);
-                *whole.how.insert(how.ok_or(Stop::Code(whole.code))?)
+                let how = how.ok_or(Stop::Code(whole.code))?;
+                // What stays as it is goes out in the place of a change.
+                let need = how.map_or(0, |how| bu_picture::need(&whole.body, &how));
+                *whole.how.insert((how, need.max(size)))
             }
         };
-        let need = how.map_or(0, |how| bu_picture::need(&whole.body, &how));
-        let need = need.max(size);
-        let most = self.settings().image_filter_max_memory as u64;
-        if most > 0 && need > most {
+        if need > Use::Going.share(self.settings().image_filter_max_memory) {
             let text = format!(
-                "image filter: the picture takes {need} bytes of memory, which is more than image_filter_max_memory"
+                "image filter: the change takes {need} bytes of memory, which is more than image_filter_max_memory has for it"
             );
             self.log(Level::Error, &text);
             return Err(Stop::Code(whole.code));
@@ -210,16 +212,19 @@ impl Exchange {
         let Whole {
             reply, body, most, ..
         } = whole;
+        // The body never has more room than its place says, and a byte to see that it is too large.
+        let end = reply.length.map_or(*most, |length| length as usize);
+        let end = end.saturating_add(1);
         if let Some(slices) = &mut reply.body.slices {
             slices.settle(self);
         }
         while body.len() <= *most {
             let room = most.saturating_add(1) - body.len();
-            let room = if reply.body.is_open {
-                room.min(1 << 16)
-            } else {
-                room
-            };
+            let room = room.min(if reply.body.is_open { 1 << 16 } else { 1 << 20 });
+            if body.capacity() - body.len() < room {
+                let more = body.len().max(room).min(end.saturating_sub(body.len()));
+                body.reserve_exact(more);
+            }
             match reply.body.read(self, body, room) {
                 Ok(Pulled::Some) => (),
                 Ok(Pulled::Dry) => return Ok(false),

@@ -488,8 +488,11 @@ pub fn finish(
                 let page = x.finish(Outcome::Status(416))?;
                 return finish(x, page, is_ending);
             }
-            // A body that comes by can lose its ends, and nothing more.
-            Some(Ranges::Parts(parts)) if !reply.body.is_open || parts.len() == 1 => {
+            // A body that comes by can lose its ends, and nothing more. Nor is there memory for
+            // copies of a picture.
+            Some(Ranges::Parts(parts))
+                if parts.len() == 1 || !reply.body.is_open && reply.body.place.is_none() =>
+            {
                 (status, reply.has_ranges) = (206, false);
                 content_range = cut(&mut reply, &parts, size);
             }
@@ -915,6 +918,11 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64) -> Option<String> {
         }
         if reply.body.is_open {
             reply.body.window = Some((start, end - start));
+            return Some(range((start, end)));
+        }
+        if let [Piece::Bytes(bytes)] = reply.body.pieces.make_contiguous() {
+            bytes.truncate(end as usize);
+            bytes.drain(..bytes.len().min(start as usize));
             return Some(range((start, end)));
         }
         reply.body.pieces = part(&reply.body.pieces, start, end).collect();

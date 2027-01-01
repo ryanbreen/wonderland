@@ -146,6 +146,16 @@ impl Choice<'_> {
         }
         Ok(own)
     }
+    /// Whether a server here takes this version. All of them have the same ones from TLS 1.2 on, but
+    /// an older one is only for those that name it. A listener without TLS has no word in that.
+    pub fn takes_version(&self, server: usize, version: Version) -> bool {
+        let Some(table) = self.site.tls.as_ref().filter(|_| version < Version::Tls12) else {
+            return true;
+        };
+        let site = table.sites.get(&server).unwrap_or(&table.default);
+        site.as_ref()
+            .is_some_and(|site| site.versions.contains(&version))
+    }
     /// How a server asks about its clients, if it does.
     pub fn checks(&self, server: usize) -> Option<&Rc<Checks>> {
         self.site.tls.as_ref()?.checks.get(&server)

@@ -790,7 +790,7 @@ These stand in events.
   The most points that a picture may have, its width by its height, before it is read (default 67108864, and 0 for no limit). A small file can stand for a very large picture, and a worker does nothing else while it changes one, for some 30 milliseconds with a photo of a million points. The original has no such directive.
 
 - **`image_filter_max_memory SIZE`**\
-  The most memory that all pictures of a worker take at the same time (default 512m, and 0 for no limit). A quarter of it is for files that are still on their way here, and the rest for pictures that are being made or go out. One alone may have all of it. A request that finds no room waits for its turn, up to `send_timeout`, and then gets 503. A picture that needs more than all of it gets 415. The original has no such directive.
+  The most memory that all pictures of a worker take at the same time (default 512m, and 0 for no limit). A quarter of it is for files that are still on their way here, and the rest for pictures that are being made or go out. A request that finds no room waits for its turn, up to `send_timeout`, and then gets 503. A file that is larger than the quarter, or a change that needs more than the rest, gets 415 before anything is made. The tables for a change take 6 MB, however small the picture, so with 8m or less none can be changed. The original has no such directive.
 
 - **`image_filter_jpeg_quality NUMBER`**, **`image_filter_webp_quality NUMBER`**\
   From 1 to 100, how close a changed picture stays to the first one, and so how large it is (default 75 and 80). It can have variables.
@@ -804,7 +804,7 @@ These stand in events.
 - **`image_filter_transparency on|off`**\
   Keep what one can see through in a GIF, or in a PNG with a palette (default on). off can give better colors. A PNG with a palette keeps each degree of it, not only all or nothing. The transparency of other pictures always stays.
 
-A changed picture has no parts to ask for, and its ETag is a weak one. Another server is asked for the whole picture, without the Range of the client. Where its answer to HEAD has no body to make a picture from, the client gets the status and the type, without a length and an ETag, since only a GET can tell them. The same goes for the style sheets below. To change each picture once, let another server of the same configuration do it, and keep its answers with `proxy_cache`.
+A changed picture has no parts to ask for, and its ETag is a weak one. Another server is asked for the whole picture, without the Range of the client. An answer that stays as it is, and comes with its length, goes out in part from here if the client asked for one. Where the answer to HEAD has no body to make a picture from, the client gets the status and the type, without a length and an ETag, since only a GET can tell them. The same goes for the style sheets below. To change each picture once, let another server of the same configuration do it, and keep its answers with `proxy_cache`.
 
 ### Style sheets
 
@@ -1498,7 +1498,7 @@ The master reads all of these files at the start and at a reload, before its wor
   }
   ```
 
-  Where several servers share an address, the word of its default server counts for all of them. For TLSv1.1 and TLSv1, the server that the client asks for by name has to allow them too, with a line of its own or one in http, and with its own `ssl_ciphers`. Otherwise the client gets the alert `protocol_version`, also when it takes up a session again.
+  Where several servers share an address, the word of its default server counts for all of them. For TLSv1.1 and TLSv1, the server that the client asks for by name has to allow them too, with a line of its own or one in http, and with its own `ssl_ciphers`. Otherwise the client gets the alert `protocol_version`, also when it takes up a session again, and a request over one of these versions whose Host leads to a server that does not allow it gets 421.
 
 - **`ssl_ciphers LIST`**\
   The cipher suites for TLS 1.2, in the form of openssl-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 has three others: `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, and `TLS_AES_128_GCM_SHA256`. Ciphersuites of `ssl_conf_command` takes some of them away, or adds `TLS_AES_128_CCM_SHA256`.

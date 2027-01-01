@@ -856,7 +856,7 @@ impl Connection {
         self.reply(x, reply, shared)
     }
     /// Let a client in, or tell it what is wrong with the certificate that it showed or not, or that
-    /// it is too early for this server (RFC 8470 section 5.2).
+    /// it is too early for this server (RFC 8470 section 5.2), or that its TLS is too old for it.
     fn admit(&self, x: &mut Exchange) -> Result<(), Result<Reply, Pending>> {
         let Some(agreed) = self.link.agreed.get() else {
             return Ok(());
@@ -872,6 +872,21 @@ impl Connection {
                 &format!("{text} while reading client request headers"),
             );
             return Err(x.refuse(425));
+        }
+        let choice = Choice {
+            site: &self.config.listeners[self.place.0].sites[self.place.1],
+            config: &self.config,
+            clock: &x.clock,
+            link: &self.link,
+        };
+        let is_old = |version| !choice.takes_version(x.server, version);
+        if x.server != self.server && agreed.version.is_some_and(is_old) {
+            let text = "client requested a server that does not take the negotiated version of TLS";
+            x.log(
+                Level::Info,
+                &format!("{text} while reading client request headers"),
+            );
+            return Err(x.refuse(421));
         }
         admit(agreed, own, other).map_err(|Refusal(code, text)| {
             x.log(

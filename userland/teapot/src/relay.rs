@@ -1734,11 +1734,14 @@ impl Relay {
         if let Some(charset) = accel("x-accel-charset", ignored::CHARSET) {
             x.charset = Some(charset.into());
         }
-        // The server did not hear of the range where a cache gets all of the answer.
-        let is_ours = (self.cache.is_some() || self.stage == Stage::Over)
-            && head
-                .field("accept-ranges")
-                .is_some_and(|unit| unit.eq_ignore_ascii_case(b"bytes"));
+        // The server did not hear of the range where a cache gets all of the answer, or where
+        // something else here needed it. It may not say then that it has ranges.
+        let unit = head.field("accept-ranges");
+        let has_bytes = unit.map(|unit| unit.eq_ignore_ascii_case(b"bytes"));
+        let is_ours = match self.cache.is_some() || self.stage == Stage::Over {
+            true => has_bytes == Some(true),
+            false => has_bytes != Some(false) && x.kept_range(&self.onward),
+        };
         if let Some(theirs) = reply.theirs.as_mut().filter(|_| is_ours) {
             // This server says so itself.
             theirs.remove("accept-ranges");

@@ -656,14 +656,14 @@ fn a_client_that_is_passed_on_at_the_end_leaves_too() {
 }
 
 /// A name behind the address of a server with an old version of TLS gets that only if its own server
-/// has it too, and a suite for it.
+/// has it too, and a suite for it, whether the handshake or a request names it.
 #[test]
 fn an_old_version_needs_the_server_itself() {
-    let own = port();
+    let [own, through] = [port(), port()];
     let server = |name: &str, versions: &str, suites: &str| {
         format!(
             "server {{ listen 127.0.0.1:{own} ssl; server_name {name}; ssl_protocols {versions};
-            ssl_ciphers {suites}:@SECLEVEL=0; }}\n"
+            ssl_ciphers {suites}:@SECLEVEL=0; return 200 $ssl_protocol; }}\n"
         )
     };
     let servers = [
@@ -675,10 +675,31 @@ fn an_old_version_needs_the_server_itself() {
     let blocks = format!(
         "http {{ access_log off; ssl_certificate {PEM}; ssl_certificate_key {PEM};
         client_body_temp_path a; proxy_temp_path b; fastcgi_temp_path c; uwsgi_temp_path d;
-        scgi_temp_path e; {} }}",
+        scgi_temp_path e; proxy_ssl_ciphers DEFAULT:@SECLEVEL=0; proxy_set_header Host $arg_to;
+        {} server {{ listen 127.0.0.1:{through};
+        location /old {{ proxy_ssl_protocols TLSv1; proxy_pass https://127.0.0.1:{own}; }}
+        location /now {{ proxy_ssl_protocols TLSv1.2; proxy_pass https://127.0.0.1:{own}; }} }} }}",
         servers.concat()
     );
     let _server = Server::new("old-versions", &blocks, own);
+    for (path, to, code) in [
+        ("old", "old.test", 200),
+        ("old", "other.test", 200),
+        ("old", "new.test", 421),
+        ("old", "also.test", 200),
+        ("old", "suites.test", 421),
+        ("now", "new.test", 200),
+        ("now", "suites.test", 200),
+    ] {
+        let mut stream = connect(through);
+        write!(stream, "GET /{path}?to={to} HTTP/1.0\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        assert!(
+            answer[9..].starts_with(&code.to_string()),
+            "{path} {to}: {answer}"
+        );
+    }
     for (name, is_right) in [
         ("old.test", true),
         ("other.test", true),

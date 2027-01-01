@@ -719,6 +719,19 @@ impl Exchange {
             .unwrap_or_else(|| self.method.clone())
     }
 
+    /// Whether the client asked for a part of an answer, as GET and HEAD can, and the other server
+    /// did not hear of it, since something here needs the whole. Where the configuration speaks for
+    /// the client, that counts.
+    pub fn kept_range(&self, onward: &Onward) -> bool {
+        let mut names = onward.set_header.iter().map(|(name, _)| &name[..]);
+        let is_said = names.any(|name| name.eq_ignore_ascii_case(b"range"))
+            || onward.param.iter().any(|own| own.name == b"HTTP_RANGE");
+        self.needs_whole()
+            && matches!(&self.method[..], b"GET" | b"HEAD")
+            && onward.pass_request_headers
+            && !is_said
+            && self.request.field("range").is_some()
+    }
     /// Turn the head of an answer into what the client gets of it.
     pub fn reply_of(&mut self, head: &Head, pass: &Pass, settings: &Settings) -> Reply {
         let mut reply = Reply {

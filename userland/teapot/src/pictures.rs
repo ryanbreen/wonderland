@@ -25,6 +25,9 @@ impl Exchange {
         mut reply: Reply,
         body: Vec<u8>,
     ) -> Option<Reply> {
+        // One of another server that stays as it is can go out in part: that server did not hear
+        // of the part.
+        let has_ranges = reply.has_ranges && reply.theirs.is_some();
         reply.has_ranges = false;
         match (own.does, how) {
             (PictureWork::Size, _) => {
@@ -53,7 +56,8 @@ impl Exchange {
                 };
                 self.kind = None;
                 reply.kind = Some(kind.media_type().into());
-                if let Some(new) = new {
+                if let Some(mut new) = new {
+                    new.shrink_to_fit();
                     self.become_another(&mut reply, &mut None);
                     if let Some(etag) = reply.etag.as_mut().filter(|etag| etag.starts_with('"')) {
                         etag.insert_str(0, "W/");
@@ -64,6 +68,7 @@ impl Exchange {
                 }
             }
         }
+        reply.has_ranges = has_ranges;
         reply.length = Some(body.len() as u64);
         reply.body = Body::text(body);
         Some(reply)
