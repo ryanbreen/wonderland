@@ -1,0 +1,96 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "iput"
+    },
+    {
+      "kind": "file",
+      "path": "iput/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall setline(1, [\"\\tfoo\", \"    bar\", 'baz', '', \"\\t\\tdeep\"])\nset sw=4\nfor [r, c] in [[1, 'iput'], [2, 'iput'], [3, 'iput'], [5, 'iput'], [2, 'iput!'], [4, 'iput'], [1, '0iput'], [1, '0iput!'], [1, '3iput'], [2, 'iput a'], [2, 'iput =[1, 2]'], [2, \"iput ='  x'\"], [2, 'iput b'], [1, 'ipu'], [1, 'ip']]\n%d _\ncall setline(1, [\"\\tfoo\", \"    bar\", 'baz', '', \"\\t\\tdeep\"])\nlet @\" = \"  one\\n    two\\n\\n\\tthree\\n\"\nlet @a = 'chars'\ncall setreg('b', ['  ab', 'cd'], 'b')\nexe r\ncall R(c)\ncall Note(r, c, getline(1, '$'), getpos('.')[1:2], getpos(\"'[\")[1:2], getpos(\"']\")[1:2])\nendfor\nset et\n%d _\ncall setline(1, [\"\\t  foo\", 'x'])\nlet @\" = \"one\\n\\ttwo\\n\"\n1iput\ncall Note(getline(1, '$'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "sort"
+    },
+    {
+      "kind": "file",
+      "path": "sort/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall setline(1, ['b', 'a', 'B', 'A', 'é', 'e', 'f', 'Z', ' a', 'a b', 'ab', '-a'])\nsort l\ncall Note(getline(1, '$'))\nlang coll C\nsort l\ncall Note(getline(1, '$'))\nsort! il\ncall Note(getline(1, '$'))\nsort lu\nsort ln\ncall Note(getline(1, '$'))\ncall Note(sort(['b', 'a', 'B', 'A', 'é', 'e'], 'l'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "locale"
+    },
+    {
+      "kind": "file",
+      "path": "locale/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nfor c in ['lang ctype', 'lang mess', 'lang time', 'lang coll', 'lang coll C', 'lang coll', 'lang C', 'lang ctype C.UTF-8', 'language messages C', 'lang POSIX', 'lang cty', 'lang mes', 'lang tim', 'lang col', 'la', 'lan messages  C', 'lan  C', 'lan C|call Note(\"bar\")', 'lan C \" foo', 'lan messages | call Note(\"b2\")', 'lang \"\"', 'lang ctype \"\"']\ncall R(c)\ncall Note([v:lang, v:lc_time, v:ctype, v:collate, $LC_ALL, $LANG, $LC_MESSAGES, $LC_CTYPE, $LC_TIME, $LC_COLLATE])\nendfor\ncall Note(getcompletion('language c', 'cmdline'))\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "bind"
+    },
+    {
+      "kind": "file",
+      "path": "bind/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall setline(1, range(1, 100))\nnew\ncall setline(1, range(1, 200))\n"
+    },
+    {
+      "kind": "file",
+      "path": "bind/keys",
+      "text": "50Gzt\n:set scb\r\n\u0017j:set scb\r\n\u0017k\u0005\n:syncbind\r\n\u0005\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "echo"
+    },
+    {
+      "kind": "file",
+      "path": "echo/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nset ttimeout ttimeoutlen=10\ncall setline(1, ['one two', 'three', 'four', 'five'])\n"
+    },
+    {
+      "kind": "file",
+      "path": "echo/keys",
+      "text": ":echowindow \"hello there\"\r\n:call Note(popup_findecho(), popup_getoptions(popup_findecho()).time)\r\n:echow \"second\" \"line\"\r\nj\n\u001b\n:3echowindow \"third\"\r\n:mess\r\n\r\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "newest"
+    },
+    {
+      "kind": "file",
+      "path": "newest/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\ncall setline(1, ['one two', 'three', 'four', 'five'])\nlet g:a = popup_create(map(range(30), {_, v -> 'line ' . v}), {'line': 1, 'col': 1, 'maxheight': 4, 'firstline': -1})\nlet g:b = popup_create(map(range(30), {_, v -> 'line ' . v}), {'line': 9, 'col': 21, 'pos': 'botleft', 'firstline': -1, 'border': []})\n"
+    },
+    {
+      "kind": "file",
+      "path": "newest/keys",
+      "text": "j\n:call popup_settext(g:a, ['a', 'b', 'c', 'd', 'e', 'f'])\r\n:call popup_setoptions(g:a, {'firstline': 2})\r\n:call popup_setoptions(g:a, {'firstline': -1})\r\n:call popup_setoptions(g:a, {'firstline': 0})\r\n:call win_execute(g:a, \"norm! gg\")\r\n:call Note(popup_getoptions(g:a).firstline, popup_getpos(g:a))\r\n:call popup_setoptions(g:a, {'firstline': -5})\r\n:call Note(popup_getoptions(g:a).firstline, popup_getpos(g:a))\r\n:call popup_setoptions(g:a, {'firstline': 99})\r\u001b:call Done()\r"
+    },
+    {
+      "kind": "directory",
+      "path": "nulls"
+    },
+    {
+      "kind": "file",
+      "path": "nulls/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nlet n = 0\nfor c in ['null_job is null_job', 'null_job isnot null_job', 'null_channel is null_channel', 'null_job == null_job', 'null_channel == null_channel', 'null_job != null_job', 'null_list is null_list', 'null_list == null_list', 'null_dict is null_dict', 'null_dict == null_dict','null_blob is null_blob', 'null_blob == null_blob', 'null_function is null_function', 'null_function == null_function', 'null_partial is null_partial', 'null_partial == null_partial', 'null is null', 'null_job is null', 'null is null_job', 'null_job == null', 'null_job is null_channel', 'null_object is null_object', 'null_list is null', 'null_list == null', 'null_function == null', 'null_job == 1', 'null_job == null_list', '[] is []', '{} is {}', 'j is null_job', 'null_job is j', 'j == null_job', 'j is j', 'j == j', 'null_job is job_getx', 'ch is null_channel', '[null_job is null_job]', 'null_job is null_job ? 1 : 2', '(null_job) is (null_job)']\nlet n += 1\nlet g:x = 'unset'\ncall writefile(['vim9script', 'def F()', 'var j = null_job', 'var ch = null_channel', 'g:x = ' .. c, 'enddef', 'F()'], 'f' .. n .. '.vim')\ntry\nexe 'source f' .. n .. '.vim'\ncatch\nlet g:x = v:exception\nendtry\nlet y = g:x\nlet g:x = 'unset'\ncall writefile(['vim9script', 'var j = null_job', 'var ch = null_channel', 'g:x = ' .. c], 'g' .. n .. '.vim')\ntry\nexe 'source g' .. n .. '.vim'\ncatch\nlet g:x = v:exception\nendtry\ncall Note(c, y, g:x)\nendfor\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "compared"
+    },
+    {
+      "kind": "file",
+      "path": "compared/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nlet n = 0\nfor c in ['ls is null_list', 'null_list is ls', 'l0 is null_list', 'l0 is null', 'l0 == null', 'l0 == null_list', 'l0 is l0', 'ls is ls', 'ds is null_dict', 'bs is null_blob', 'ss == null_string', 's0 == null_string', 's0 is \"\"', '\"\" is \"\"', '\"a\" is \"a\"', 'sa is sa', 'sa is \"a\"', 'sa isnot \"a\"', '\"\" == null', '\"a\" == null', 'null == \"\"', 'Fn is null_function', 'Fn == null', 'null_function is null', 'null_partial is null', 'null_blob is null', 'null_dict is null', 'null_blob == null', 'bs == null', 'ls == null', 'j is null', 'j == null', 'ch is null', 'ch == null', 'any is null_list', 'any is any', 'anyj is null_job', 'anyj is anyj', 'anyj == anyj', 'anyj is ch', 'v:null is null', 'v:none is null', 'v:null == null', 'v:null is v:null', 'true is true', '1 is 1', '1.0 is 1.0', 'null != null', 'null == null', 'null is v:none', 'function(\"len\") is function(\"len\")', 'null_object is null', 'null_object == null', 'ls is ds', 'ls is ss', 'ss is ls', '1 is null', '1 == null', 'true is null', 'true == null', 'null is 1', 'lx is lx', 'lx is null_list', 'lx is null', 'lx == null', 'null_list isnot null_list', 'ls isnot null_list']\nlet n += 1\nlet g:x = 'unset'\ncall writefile(['vim9script', 'def F()', 'var j = null_job', 'var ch = null_channel', 'var ls: list<number>', 'var l0 = null_list', 'var ds: dict<any>', 'var bs: blob', 'var ss: string', 'var s0 = null_string', 'var sa = \"a\"', 'var Fn: func', 'var any: any', 'var anyj: any = null_job', 'var lx = [1]', 'g:x = ' .. c, 'enddef', 'F()'], 'f' .. n .. '.vim')\ntry\nexe 'source f' .. n .. '.vim'\ncatch\nlet g:x = v:exception\nendtry\nlet y = g:x\nlet g:x = 'unset'\ncall writefile(['vim9script', 'var j = null_job', 'var ch = null_channel', 'var ls: list<number>', 'var l0 = null_list', 'var ds: dict<any>', 'var bs: blob', 'var ss: string', 'var s0 = null_string', 'var sa = \"a\"', 'var Fn: func', 'var any: any', 'var anyj: any = null_job', 'var lx = [1]', 'g:x = ' .. c], 'g' .. n .. '.vim')\ntry\nexe 'source g' .. n .. '.vim'\ncatch\nlet g:x = v:exception\nendtry\ncall Note(c, y, g:x)\nendfor\n\ncall Done()\n"
+    }
+  ]
+}
