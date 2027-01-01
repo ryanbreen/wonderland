@@ -470,9 +470,6 @@ impl Exchange {
         let whole = self.whole.as_ref().and_then(|own| own.until);
         own.flatten().chain(whole).chain(self.wake_beside()).min()
     }
-    pub fn is_late(&self) -> bool {
-        self.wake().is_some_and(|until| until <= Instant::now())
-    }
     /// Whether more of the answer may come.
     pub fn is_relaying(&self) -> bool {
         self.has_part() || self.has_server()

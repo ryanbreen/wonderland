@@ -1030,7 +1030,7 @@ Directives:
   How long a connection waits for another request (default 75s, 0 for not at all). The second time goes out as Keep-Alive.
 
 - **`keepalive_requests NUMBER`**, **`keepalive_time TIME`**\
-  How many requests a connection may have (default 1000), and for how long (default 1h).
+  How many requests a connection may have (default 1000), and for how long (default 1h). Over [Http/2](#http2) and [Http/3](#http3), every request that the client sent before it knew of the end gets its answer. A browser loses those that it did not send yet when it hears of the end. So where a client had several requests open at once, the connection ends only once none was open for a second, or after a minute, and has more than NUMBER until then.
 
 - **`keepalive_disable none|msie6|safari ...`**\
   The browsers whose connections close after a request with a body (default msie6).
@@ -1618,7 +1618,7 @@ A client of [Http/2](#http2) asks for many things at once over one connection, a
 - **`http2_recv_buffer_size SIZE`**\
   The buffer that each worker reads into, in http only. It never has less than 64k (the default).
 
-Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for a field and for all fields of a request, `client_header_timeout` for a request that has begun, `send_timeout` for a client that gives an answer no room, `keepalive_timeout` for a connection without requests, `keepalive_requests`, `keepalive_time`, `limit_rate` for each answer, and `limit_conn`, which counts each request. The client learns ahead of the last answer that a connection ends, and a reload lets the answers that have begun end.
+Other settings count for [Http/2](#http2) too: `large_client_header_buffers` for a field and for all fields of a request, `client_header_timeout` for a request that has begun, `send_timeout` for a client that gives an answer no room, `keepalive_timeout` for a connection without requests, `keepalive_requests`, `keepalive_time`, `limit_rate` for each answer, and `limit_conn`, which counts each request. The client learns first that a connection ends, and which request is the last one once all that were on their way are here. A reload lets the answers that have begun end.
 
 A client can say which of its answers it wants first (RFC 9218), as browsers do for the style of a page ahead of its pictures: a request has a field such as Priority: `u=1`, i, or a frame `PRIORITY_UPDATE` says it later. u is from 0, the first, to 7, and 3 without a word. An answer goes out when none with a lower u has something to send. Those with the same u go one after the other, as they were asked for, and those with i take turns. A request that says nothing about it takes turns with `u=3`, i.
 
@@ -1654,7 +1654,7 @@ A connection that is to end, as with `keepalive_timeout` 0, stays until the clie
   The requests at a time that a connection may have (default 128), with those whose answers wait for the client to read.
 
 - **`http3_stream_buffer_size SIZE`**\
-  How much of the body of a request a client may send ahead (default 64k).
+  How much of the body of a request a client may send ahead (default 64k). Once something reads the body, it can be 256k, or SIZE if that is more.
 
 - **`quic_retry on|off`**\
   Let each new client show first that it has the address that it writes from (default off). That costs it a round trip, and keeps those out who write from the addresses of others to wear the server down. Without it, a new address gets at most three times what came from there.
@@ -1940,7 +1940,7 @@ With slice, the original goes on with the next slice where one ends early, and l
 
 In a part of a film whose sounds all have one size, the original names a wrong place for the first of them, and a wrong number, so that the sound can be off by a part of a second. Here both are right. A film whose pictures are in several parts of the file (mdat), or in one that goes on to its end without a size, is an error there, and is cut here. A track that has nothing in the time that was asked for is left out. Many films have a list for a track that says what of it is shown when (an edit list), for example of a sound that begins half a second behind the pictures. The original loses these lists, also with `start=0`, so that the sound is off by as much. Here they stay, cut to the time that was asked for, and start and end are in the time that a player shows. A film has its index and its data within its first 1000 boxes, or is an error, since each of them costs a read from the disk. The original looks at all of them.
 
-Over [Http/3](#http3), `$http_host` is the name that the client asked for, where the original leaves it empty, and the field Priority counts, which the original passes over. Each lost packet counts there as a sign that the line is full (RFC 9002), so that other connections on it keep their part. On a network that loses packets for another reason, such as a weak radio link, a large answer takes several times as long as from the original.
+Over [Http/3](#http3), `$http_host` is the name that the client asked for, where the original leaves it empty, and the field Priority counts, which the original passes over. Each lost packet counts there as a sign that the line is full (RFC 9002), so that other connections on it keep their part. On a network that loses packets for another reason, such as a weak radio link, a large answer takes several times as long as from the original, and about as long as over [Http/2](#http2): with 1 to 3% of the packets lost, 2 to 20 MB took 0.8 to 1.4 times as long on lines of 20 and 100 ms, and with 10%, 0.4 to 1.1 times. Packets that only come in another order count as lost at first, and no longer once the server has seen that.
 
 Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for `worker_connections`, `limit_conn`, `http2_max_concurrent_streams`, and `http3_max_concurrent_streams`. Where `worker_connections` has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for `proxy_cache_use_stale`.
 

@@ -697,7 +697,8 @@ impl Connection {
         }
         let is_late = match &self.state {
             State::Fetch(x) | State::Answer(x, _) | State::Rest(x) | State::Tunnel(x) => {
-                x.is_late()
+                // The time of the client can have passed as well, and that comes first if it did.
+                x.wake().is_some_and(|wake| wake <= self.deadline)
             }
             State::Held(_) => true,
             State::Asking(_) => self.until > Instant::now(),
@@ -1014,7 +1015,8 @@ impl Connection {
                 match allowance(rate, after, x.sent, x.started.elapsed()) {
                     Ok(count) => most = most.min(count),
                     Err(pause) => {
-                        self.is_paused = true;
+                        // The client has taken all that it got, and has its time again after that.
+                        (self.is_paused, self.stuck) = (true, None);
                         x.absorb();
                         let until = Instant::now() + pause;
                         self.deadline = x.wake().map_or(until, |wake| wake.min(until));
