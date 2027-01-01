@@ -920,6 +920,10 @@ fn a_list_stays_with_its_folder_and_opens_only_files() {
     after(&format!(":cd {name}\r:bw!\r:e .\r/^report\r\r:cd ../b\r"));
     assert_eq!(after(":e #\r").0, list);
     assert_eq!(after("/^report\r\r").0, "right\n");
+    // Also where a command goes to another folder before the file is read.
+    after(&format!(":cd {name}\r:bw!\r:e .\r:au BufReadPre * cd ../b\r"));
+    assert_eq!(after("/^report\r\r").0, "right\n");
+    after(":au! BufReadPre\r");
     // As the original does it, the text of a device is empty.
     let (text, said) = after(":e /dev/zero\r");
     assert_eq!((&text[..], &said[..]), ("", "\"/dev/zero\" is not a file"));

@@ -1,7 +1,7 @@
 //! The list of a folder, which has the place of its text. What the keys do, and the order,
 //! with the folders first, are those of netrw in Vim's documentation, pi_netrw.txt. It is
 //! only for a look: nothing here renames or deletes.
-use super::{files::Disk, names, Editor, Input, Result};
+use super::{files::Disk, Editor, Input, Result};
 use std::{
     ffi::OsStr,
     io::Write,
@@ -145,15 +145,9 @@ impl Editor {
         {
             return Some(Err(format!("{} is not a file", Self::quoted(name))));
         }
-        let here = std::env::current_dir().unwrap_or_default();
-        let target = match target == here {
-            true => b".".to_vec(),
-            false => {
-                let target = target.as_os_str().as_bytes();
-                names::under(target, here.as_os_str().as_bytes(), b"")
-            }
-        };
-        Some(Ok([b"edit ", &Self::escaped(&target)[..]].concat()))
+        // The whole path, as a command for an event can go to another folder before the file opens.
+        let target = Self::escaped(target.as_os_str().as_bytes());
+        Some(Ok([b"edit ", &target[..]].concat()))
     }
 
     /// :Explore and its relatives, which show the folder of the file, or another one.
