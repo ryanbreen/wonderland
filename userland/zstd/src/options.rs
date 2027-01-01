@@ -593,7 +593,10 @@ impl Options {
                 }
                 (b"--long", None) => o.long = Some(27),
                 (b"--long", Some(v)) => {
-                    let n = whole(v).map_err(|_| incorrect(b))? as u32;
+                    let n = match whole(v).map_err(|_| incorrect(b))? as u32 {
+                        0 => 27,
+                        n => n,
+                    };
                     if !(10..=31).contains(&n) {
                         return Err(out_of_bound());
                     }
@@ -650,7 +653,8 @@ impl Options {
                         let text = [b"zstd: error reading ", list.as_bytes(), b" \n"].concat();
                         return Err(refuse(1, text));
                     }
-                    let lines = data.split(|&c| c == b'\n').filter(|line| !line.is_empty());
+                    let lines = data.strip_suffix(b"\n").unwrap_or(&data);
+                    let lines = lines.split(|&c| c == b'\n');
                     o.files
                         .extend(lines.map(|line| OsString::from_vec(line.to_vec())));
                     named = true;
@@ -661,7 +665,9 @@ impl Options {
                         return Err(refuse(1, "error: output dir cannot be empty string (did you mean to pass '.' instead?)\n"));
                     }
                     let mirror = key == b"--output-dir-mirror";
-                    o.dir = Some(Directory { path, mirror });
+                    if mirror || o.dir.as_ref().is_none_or(|dir| !dir.mirror) {
+                        o.dir = Some(Directory { path, mirror });
+                    }
                 }
                 (b"--format", Some(v)) => {
                     o.format = match v {
@@ -861,7 +867,7 @@ impl Options {
     /// The largest window that decoding accepts.
     pub fn window_limit(&self) -> u64 {
         match (self.memory, self.long) {
-            (0, Some(log)) => (1 << log).max(128 << 20),
+            (0, Some(log)) => 1 << log,
             (0, None) if self.patch_from.is_some() => 1 << 31,
             (0, None) => 128 << 20,
             (n, _) => n,

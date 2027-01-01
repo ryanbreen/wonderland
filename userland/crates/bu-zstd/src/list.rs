@@ -18,6 +18,16 @@ pub struct Listing {
     pub checksum: u32,
     /// Why reading stopped early.
     pub fault: Option<Fault>,
+    /// What was read last.
+    pub part: Part,
+}
+/// A part of a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Part {
+    #[default]
+    Head,
+    Block,
+    Checksum,
 }
 
 pub fn list(input: &mut (impl Read + Seek)) -> Result<Listing> {
@@ -30,6 +40,7 @@ pub fn list(input: &mut (impl Read + Seek)) -> Result<Listing> {
     };
     // Buffering would read far more than the headers of large blocks.
     while input.stream_position()? < end {
+        l.part = Part::Head;
         match frame(input, &mut l, end) {
             Ok(()) => {}
             Err(e) => {
@@ -81,15 +92,20 @@ fn frame(input: &mut (impl Read + Seek), l: &mut Listing, end: u64) -> Result<()
             l.window = n;
         }
     }
+    l.part = Part::Block;
     loop {
         let b = read(input, 3)?;
-        skip(input, if (b >> 1) & 3 == 1 { 1 } else { b >> 3 }, end)?;
+        let short = skip(input, if (b >> 1) & 3 == 1 { 1 } else { b >> 3 }, end);
+        if b & 1 != 0 && h & 4 != 0 {
+            // A last block that is cut leaves no checksum.
+            (l.checked, l.part) = (true, Part::Checksum);
+        }
+        short?;
         if b & 1 != 0 {
             break;
         }
     }
     if h & 4 != 0 {
-        l.checked = true;
         l.checksum = read(input, 4)? as u32;
     }
     l.frames += 1;

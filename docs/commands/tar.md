@@ -4,14 +4,14 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 419 of its [435 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 419 of its [447 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Limits:** A name has at most 65,536 bytes, and with `--listed-incremental` at most 4,096. A file to archive whose name is longer, as in folders that are very deep in each other, is reported as an error with status 2. The archive leaves it out, and has the others.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Operations](#operations) · [Creation metadata](#creation-metadata) · [Blocking](#blocking) · [Volumes](#volumes) · [Progress and output](#progress-and-output) · [Selection](#selection) · [Incremental backups](#incremental-backups) · [Compression](#compression) · [Reading members](#reading-members) · [Backups](#backups) · [Extraction](#extraction) · [Extended attributes](#extended-attributes) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Operations](#operations) · [Creation metadata](#creation-metadata) · [Blocking](#blocking) · [Volumes](#volumes) · [Progress and output](#progress-and-output) · [Selection](#selection) · [Incremental backups](#incremental-backups) · [Compression](#compression) · [Reading members](#reading-members) · [Backups](#backups) · [Extraction](#extraction) · [Extended attributes](#extended-attributes) · [Environment](#environment) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -137,6 +137,10 @@ Choose one operation. Creation walks directories recursively. Listing and extrac
 
 - **`-S`**, **`--sparse`**\
   Store the data extents of sparse files in GNU or pax archives.
+
+## Limits
+
+No archive is made or emptied when a list of names or of patterns, or the directory of `-C`, cannot be read. `-A` takes only archives, `--delete` makes none, and a member that is a hard link to itself stays as it is. A name has at most 65,536 bytes, and with `--listed-incremental` at most 4,096. A file to archive whose name is longer, as in folders that are very deep in each other, is reported as an error with status 2. The archive leaves it out, and has the others.
 
 ## Operations
 

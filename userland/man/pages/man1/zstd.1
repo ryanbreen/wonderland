@@ -250,6 +250,9 @@ ZSTD_CLEVEL supplies a default level, and ZSTD_NBTHREADS a default for \-T.
 .SH LIMITS
 Results differ in size from those of other encoders. Every Zstandard reader takes them.
 The three ways to train share one method, and choose other dictionaries than those of other programs.
+An input, a dictionary, or an output of the same run is never replaced, also with \-f, and an output that
+joins several inputs is left out when one of them cannot be read.
+\-T, \-B, and \-M without a number right behind them are refused.
 As in the original, the older format that lz4 \-l writes is not read, and lz4 files are made and read without
 the dictionary of \-D.
 .SH EXAMPLES

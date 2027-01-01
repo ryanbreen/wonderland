@@ -11,7 +11,7 @@ use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::BTreeSet,
     ffi::{OsStr, OsString},
-    fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
+    fs::{self, File, Metadata, OpenOptions, Permissions},
     io::{
         self, BufReader, BufWriter, IsTerminal, PipeReader, PipeWriter, Read, Seek, SeekFrom, Write,
     },
@@ -367,6 +367,14 @@ impl<'a> Run<'a> {
         if many && matches!(self.o.output, Output::Stdout) && self.o.mode != Mode::Test {
             self.say(3, "zstd: WARNING: all input files will be processed and concatenated into stdout. \nThe concatenated output CANNOT regenerate original file names nor directory structure. \n");
         }
+        // The folder is made even if nothing goes into it.
+        let beside = matches!(self.o.output, Output::Beside) && self.o.mode != Mode::Test;
+        if let Some(dir) = self.o.dir.as_ref().filter(|dir| dir.mirror && beside) {
+            let path = Path::new(&dir.path);
+            if let Err(e) = fs::create_dir_all(path) {
+                return self.tell(failed(dir.path.as_bytes(), &e));
+            }
+        }
         let mut sums = (0, 0);
         let (mut done, mut status) = (0, 0);
         for (i, file) in files.iter().enumerate() {
@@ -467,7 +475,14 @@ impl<'a> Run<'a> {
                 "Since it's a destructive operation, input files will not be removed. \n",
             );
         }
-        if self.o.force || agreed(b"Proceed? (y/n): ") {
+        if self.o.force {
+            return true;
+        }
+        if self.o.files.iter().any(|f| f == "-") {
+            self.say(1, "stdin is an input - not proceeding.\n");
+            return false;
+        }
+        if agreed(b"Proceed? (y/n): ") {
             return true;
         }
         self.say(2, "Aborting... \n");
@@ -574,7 +589,11 @@ impl<'a> Run<'a> {
             if !self.o.force {
                 let exists = [b"zstd: ", &name[..], b" already exists; "].concat();
                 let from_stdin = self.o.files.iter().any(|f| f == "-");
-                if self.o.display < 2 || from_stdin {
+                if self.o.display >= 2 && from_stdin {
+                    let why = b"stdin is an input - not proceeding.\n";
+                    return Err(line(&[&exists, why]));
+                }
+                if self.o.display < 2 {
                     return Err(line(&[&exists, b"not overwritten  \n"]));
                 }
                 if !agreed(&[&exists[..], b"overwrite (y/n) ? "].concat()) {
@@ -618,8 +637,7 @@ impl<'a> Run<'a> {
                     let _ = fchown(file, None, Some(m.gid()));
                 }
                 file.set_permissions(Permissions::from_mode(m.mode() & 0o777))?;
-                let times = FileTimes::new().set_accessed(m.accessed()?);
-                file.set_times(times.set_modified(m.modified()?))?;
+                file.set_modified(m.modified()?)?;
             }
             if self.o.remove {
                 file.sync_all()?;
@@ -935,8 +953,8 @@ impl<'a> Run<'a> {
             }
             return Ok(Done::Other);
         }
-        let copies = matches!(self.o.output, Output::Stdout) && self.o.force;
-        let copies = self.o.pass_through.unwrap_or(copies) && self.o.mode != Mode::Test;
+        let stdout = matches!(self.o.output, Output::Stdout) && self.o.mode != Mode::Test;
+        let copies = self.o.pass_through.unwrap_or(stdout && self.o.force);
         let limits = Limits {
             window: self.o.window_limit(),
             dictionary: self.dictionary.as_ref(),

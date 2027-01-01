@@ -10,6 +10,10 @@ use std::{collections::VecDeque, path::PathBuf, rc::Rc};
 
 const COMMAND_LINE: &[u8] = b"command line";
 
+fn cowardly() -> io::Error {
+    tar::metadata::usage("Cowardly refusing to create an empty archive")
+}
+
 /// The words of TAR_OPTIONS. Blanks and newlines end a word outside quotes, and
 /// a backslash escapes outside single quotes, by name or by number.
 fn variable_words(text: &[u8]) -> Result<VecDeque<Vec<u8>>> {
@@ -71,6 +75,9 @@ fn variable_words(text: &[u8]) -> Result<VecDeque<Vec<u8>>> {
     Ok(words)
 }
 
+/// The name of --starting-file, and the folder of the last -C before it.
+type Start = (Rc<PathBuf>, Vec<u8>);
+
 #[derive(Default)]
 pub struct Options {
 
@@ -118,6 +125,8 @@ pub struct Options {
     /// The lists of names read so far, and which of them, or the command line, named each.
     pub(crate) lists: Vec<(Identity, Vec<u8>)>,
     pub(super) list_error: Option<io::Error>,
+    /// Why a list cannot be read, which is said once all options are known.
+    late: Option<io::Error>,
     pub(super) unusable: Option<(Vec<u8>, Rc<PathBuf>, io::Error)>,
     pub dereference: bool,
     pub check_links: bool,
@@ -330,8 +339,15 @@ impl Options {
         }
         true
     }
+    /// Read a list unless an earlier one could not be read.
+    fn postpone(&mut self, read: impl FnOnce(&mut Self) -> Result<()>) {
+        if self.late.is_none() {
+            self.late = read(self).err();
+        }
+    }
     /// Read the list of names `file`, which another list or the command line names.
     fn list(&mut self, file: &[u8], by: &[u8]) -> Result<()> {
+        self.has_list = true;
         self.selection.placed();
         if let Ok(m) = std::fs::metadata(path(file)) {
             use std::os::unix::fs::MetadataExt;
@@ -483,8 +499,7 @@ impl Options {
         }
         let used = match self.op {
             _ if self.files.is_empty() => true,
-            b't' => false,
-            b'x' => self.files.iter().any(|f| f.base.starts_with(&*dir)),
+            b't' | b'x' => self.files.iter().any(|f| f.base.starts_with(&*dir)),
             _ => true,
         };
         used.then(|| display::open_error(&name, err))
@@ -542,7 +557,7 @@ impl Options {
         &mut self,
         mut args: VecDeque<Vec<u8>>,
         variable: bool,
-        start: &mut Option<Vec<u8>>,
+        start: &mut Option<Start>,
         portable: &mut bool,
         out: &mut bu_diag::Reports,
     ) -> Result<bool> {
@@ -614,7 +629,7 @@ impl Options {
                     b"file" => o.file(arg()?)?,
                     b"seek" | b"no-seek" if tar => o.seek = Some(key == b"seek"),
                     b"restrict" if tar => o.restrict = true,
-                    b"starting-file" if tar => *start = Some(arg()?),
+                    b"starting-file" if tar => *start = Some((o.dir.clone(), arg()?)),
                     b"same-order" | b"preserve-order" if tar => o.ordered = true,
                     b"show-omitted-dirs" if tar => o.omitted = true,
                     b"occurrence" if tar => {
@@ -767,8 +782,14 @@ impl Options {
                         o.selection.misplaced([b"--", key].concat())
                     }
                     b"add-file" if tar => o.operand(arg()?, false)?,
-                    b"files-from" if tar => o.list(&arg()?, COMMAND_LINE)?,
-                    b"exclude-from" if tar => o.exclude_from(&arg()?)?,
+                    b"files-from" if tar => {
+                        let file = arg()?;
+                        o.postpone(|o| o.list(&file, COMMAND_LINE))
+                    }
+                    b"exclude-from" if tar => {
+                        let file = arg()?;
+                        o.postpone(|o| o.exclude_from(&file))
+                    }
                     b"transform" | b"xform" if tar => o.rewrite.extend(Transform::parse(&arg()?)?),
                     b"sparse" if tar => o.sparse = true,
                     b"owner" | b"group" | b"owner-map" | b"group-map" | b"mode" | b"mtime"
@@ -853,9 +874,15 @@ impl Options {
                     (true, b'O') => o.extraction.stdout = true,
                     (true, b'P') => o.absolute = true,
                     (true, b'S') => o.sparse = true,
-                    (true, b'T') => o.list(&arg()?, COMMAND_LINE)?,
-                    (true, b'X') => o.exclude_from(&arg()?)?,
-                    (true, b'K') => *start = Some(arg()?),
+                    (true, b'T') => {
+                        let file = arg()?;
+                        o.postpone(|o| o.list(&file, COMMAND_LINE))
+                    }
+                    (true, b'X') => {
+                        let file = arg()?;
+                        o.postpone(|o| o.exclude_from(&file))
+                    }
+                    (true, b'K') => *start = Some((o.dir.clone(), arg()?)),
                     (true, b's') => o.ordered = true,
                     (true, b'n') => o.seek = Some(true),
                     (true, b'o') => {
@@ -873,8 +900,12 @@ impl Options {
         }
         Ok(true)
     }
+    /// Whether nothing was named for a new archive.
+    fn nothing(&self) -> bool {
+        self.op == b'c' && self.files.is_empty() && !self.has_list
+    }
     /// Check the options against each other, once all are known.
-    fn settle(mut self, start: Option<Vec<u8>>, portable: bool) -> Result<Option<Self>> {
+    fn settle(mut self, start: Option<Start>, portable: bool) -> Result<Option<Self>> {
         let tar = self.tar;
         let o = &mut self;
         if !tar {
@@ -884,6 +915,9 @@ impl Options {
             return Err(tar::metadata::usage(
                 "You must specify one of the '-Acdtrux', '--delete' or '--test-label' options",
             ));
+        }
+        if let Some(err) = o.late.take() {
+            return Err(if tar && o.nothing() { cowardly() } else { err });
         }
         if let Some(err) = o.enter_failure() {
             return Err(err);
@@ -920,11 +954,11 @@ impl Options {
             if o.level.is_some_and(|n| n >= 0) && o.snapshot.is_none() {
                 bu_sys::eprintln!("tar: --level is meaningless without --listed-incremental");
             }
-            if let Some(name) = start {
+            if let Some((dir, name)) = start {
                 if !matches!(o.op, b't' | b'x' | b'd') {
                     return Err(incompatible("starting-file"));
                 }
-                o.files.insert(0, o.selection.operand(o.dir.clone(), name));
+                o.files.insert(0, o.selection.operand(dir, name));
                 o.ordered = true;
             }
             if o.occurrence != 0 {
@@ -963,10 +997,8 @@ impl Options {
                 o.resume()?;
             }
         }
-        if tar && o.op == b'c' && o.files.is_empty() && !o.has_list {
-            return Err(tar::metadata::usage(
-                "Cowardly refusing to create an empty archive",
-            ));
+        if tar && o.nothing() {
+            return Err(cowardly());
         }
         if tar {
             if o.blocking.size == 0 {

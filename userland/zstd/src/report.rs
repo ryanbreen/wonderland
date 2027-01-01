@@ -1,5 +1,5 @@
 //! Summaries, progress, and --list, in the layouts captured from zstd 1.5.7.
-use bu_zstd::{Fault, Listing};
+use bu_zstd::{Fault, Listing, Part};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
@@ -242,7 +242,20 @@ pub fn list(files: &[&OsStr], details: bool) -> io::Result<u8> {
         }
         if let Some(fault) = l.fault {
             status = 1;
-            if fault != Fault::Unsupported {
+            let cut = match l.part {
+                _ if fault != Fault::Truncated => None,
+                Part::Head => Some("Error: reached end of file with incomplete frame \n"),
+                Part::Block => Some("Error while reading block header \n"),
+                Part::Checksum => Some("Error: could not read checksum \n"),
+            };
+            if let Some(cut) = cut {
+                out.flush()?;
+                io::stderr().write_all(cut.as_bytes())?;
+            }
+            if cut.is_some() && l.part != Part::Head {
+                // What was read counts all the same.
+                io::stderr().write_all(&[b"Error while parsing \"", name, b"\" \n"].concat())?;
+            } else if fault != Fault::Unsupported && cut.is_none() {
                 let line = [b"zstd: ", name, format!(": {fault}\n").as_bytes()].concat();
                 io::stderr().write_all(&line)?;
             } else {
@@ -251,7 +264,9 @@ pub fn list(files: &[&OsStr], details: bool) -> io::Result<u8> {
                     writeln!(out)?;
                 }
             }
-            continue;
+            if cut.is_none() || l.part == Part::Head {
+                continue;
+            }
         }
         good += 1;
         if details {

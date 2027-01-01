@@ -931,7 +931,10 @@ pub(super) fn run(
     if *status != ExitCode::SUCCESS {
         return Ok(());
     }
-    o.selection.check_position()?;
+    if let Err(err) = o.selection.check_position() {
+        rejected.get_or_insert(err);
+        return Ok(());
+    }
     backup.map_or(Ok(()), |b| b.commit(o))
 }
 
@@ -959,6 +962,9 @@ pub(super) fn archive(
     let mut writer = Writer::new(o, previous, format, out, dest);
     if o.tar && pos == 0 && (o.volume.label.is_some() || format == Format::Pax) {
         tar::volume::header(&mut writer.out, o, 1, None)?;
+        if let Some(name) = o.volume.label.as_ref().filter(|_| o.verbose && format != Format::Pax) {
+            display::describe(o, &Entry::default(), 0, name, true)?;
+        }
     }
     if let Some(backup) = backup {
         backup.scan(o, dest, &mut writer)?;

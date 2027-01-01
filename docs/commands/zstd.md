@@ -4,12 +4,12 @@
 
 Compress or restore Zstandard files.
 
-Compared with **Zstandard 1.5.7**, the version in Debian 13, in 75 of its [77 test cases](../../userland/zstd/suite).
+Compared with **Zstandard 1.5.7**, the version in Debian 13, in 75 of its [89 test cases](../../userland/zstd/suite).
 
 > [!NOTE]
-> **Limits:** Results differ in size from those of other encoders. Every Zstandard reader takes them. The three ways to train share one method, and choose other dictionaries than those of other programs. As in the original, the older format that lz4 `-l` writes is not read, and lz4 files are made and read without the dictionary of `-D`.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Operation](#operation) · [Files](#files) · [Compression](#compression) · [Dictionaries](#dictionaries) · [Measurements](#measurements) · [Frames](#frames) · [Messages](#messages) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [Operation](#operation) · [Files](#files) · [Compression](#compression) · [Dictionaries](#dictionaries) · [Measurements](#measurements) · [Frames](#frames) · [Messages](#messages) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
 
 ## Examples
 
@@ -36,6 +36,10 @@ Compress each file to a file with `.zst` behind its name, and keep the original.
 A file made from another keeps its times, access permissions, and, as far as the caller may set them, its owner and group.
 
 unzstd is zstd `-d`, zstdcat is zstd `-dcf`, and zstdmt is zstd `-T0`. N may end in K, KiB, M, or MiB.
+
+## Limits
+
+Results differ in size from those of other encoders. Every Zstandard reader takes them. The three ways to train share one method, and choose other dictionaries than those of other programs. An input, a dictionary, or an output of the same run is never replaced, also with `-f`, and an output that joins several inputs is left out when one of them cannot be read. `-T`, `-B`, and `-M` without a number right behind them are refused. As in the original, the older format that lz4 `-l` writes is not read, and lz4 files are made and read without the dictionary of `-D`.
 
 ## Operation
 

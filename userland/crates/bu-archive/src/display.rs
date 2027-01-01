@@ -95,7 +95,7 @@ impl Options {
     fn messages_on_stderr(&self) -> bool {
         self.op == b'c' && self.archive == b"-"
             || !self.tar && self.op != b't'
-            || self.op == b'x' && self.extraction.stdout
+            || self.tar && self.extraction.stdout
     }
 
     /// The time zone of listings.

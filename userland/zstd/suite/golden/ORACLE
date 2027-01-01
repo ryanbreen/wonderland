@@ -73,3 +73,15 @@ joined-formats	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935733
 joined-copied	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
 lz4-stream-size	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
 bench-format	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 zstd	zstd 1.5.7+dfsg-1+deb13u1
+list-link	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+list-link-alone	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+list-cut	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+filelist-empty-line	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+exists-and-input	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+joins-and-input	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+mirror-before-flat	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+mirror-without-files	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+test-pass-through	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+pass-through-behind	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+long-zero	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
+long-limits-window	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 zstd	zstd 1.5.7+dfsg-1+deb13u1
