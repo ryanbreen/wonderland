@@ -2305,6 +2305,25 @@ fn a_file_of_commands_that_ends_early_is_left_all_the_same() {
 }
 
 #[test]
+fn a_file_that_has_gone_is_told_of_once() {
+    with_file("gone", b"one\n", |e, dir| {
+        let script = std::rc::Rc::new(Script {
+            answers: Default::default(),
+            asked: Default::default(),
+        });
+        e.asker = Some(script.clone());
+        e.ask = true;
+        fs::remove_file(dir.join("doc")).unwrap();
+        // A question would end the test, because no answer is there.
+        for _ in 0..3 {
+            run(e, "checktime").unwrap();
+        }
+        assert!(script.asked.borrow().is_empty());
+        assert_eq!(e.buffer.bytes(), b"one\n");
+    });
+}
+
+#[test]
 fn a_file_that_another_program_changes_is_written_or_read_again_as_the_answer_says() {
     // Commands with the answers, what the file and the text hold then, and the questions.
     const RUNS: &[(&str, &str, &str, &str, usize)] = &[

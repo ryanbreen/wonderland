@@ -839,9 +839,15 @@ impl Asks for Person {
     fn ask(&self, _: &[u8], _: &Opener) -> Answer {
         self.one(&[Answer::Edit, Answer::OnlyRead, Answer::Quit, Answer::Abort])
     }
-    fn choose(&self, _: &[u8], _: &str, letters: &[u8]) -> Option<u8> {
+    fn choose(&self, question: &[u8], _: &str, letters: &[u8]) -> Option<u8> {
         let at = self.random.borrow_mut().below(letters.len() + 1);
-        letters.get(at).copied()
+        let answer = letters.get(at).copied();
+        let question = String::from_utf8_lossy(question);
+        said(format!(
+            "asked {question:?}, answered {:?}",
+            answer.map(char::from)
+        ));
+        answer
     }
     fn agree(&self, _: &[u8], _: &str) -> (bool, String) {
         (self.one(&[false, true]), String::new())
@@ -916,6 +922,8 @@ impl Round {
         }));
         // Nothing of this may reach a file of the user who runs it.
         round.run("set noswapfile directory= viminfo= undodir= updatetime=0 shell=false");
+        // And so is it with the files that an answer to a question would save.
+        round.run("set nowrite");
         round.run("set laststatus=2 title ruler mouse=a");
         let words = std::env::temp_dir().join(format!("vi-words-{}", std::process::id()));
         let _ = std::fs::create_dir_all(words.join("spell"));
