@@ -226,3 +226,50 @@ fn the_meter_keeps_no_error_to_itself() {
     assert_eq!(child.wait().unwrap().code(), Some(23));
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// A server that has accepted a request gets it only once, whatever fails later. The original sends it again.
+#[test]
+fn an_accepted_request_goes_out_once() {
+    let post = ["-d", "quantity=1"];
+    let moved = "303 See Other\r\nLocation: http://name.invalid/";
+    let there = "307 Temporary Redirect\r\nLocation: http://name.invalid/";
+    for (args, reply, tries) in [
+        (&post[..], moved, 1),
+        (&post, there, 1),
+        // The answer is cut.
+        (&["-d", "x", "--retry-all-errors"], "200 OK\r\nX: y", 1),
+        (&["-X", "DELETE"], moved, 1),
+        // The server did not accept it, and a page can be asked for again.
+        (&post, "503 Service Unavailable\r\nX: y", 2),
+        (&["-G", "-d", "x"], moved, 2),
+    ] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let mut count = 0;
+            for socket in listener.incoming() {
+                let mut socket = socket.unwrap();
+                let mut request = [0; 4096];
+                let size = socket.read(&mut request).unwrap();
+                if request[..size].starts_with(b"END") {
+                    break;
+                }
+                count += 1;
+                let head = format!("HTTP/1.1 {reply}\r\nConnection: close\r\nContent-Length: 2\r\n\r\n.");
+                socket.write_all(head.as_bytes()).unwrap();
+            }
+            count
+        });
+        let out = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .args(["-L", "--noproxy", "*", "--retry", "1", "--retry-delay", "1"])
+            .args(args)
+            .arg(&url)
+            .output()
+            .unwrap();
+        let end = url.trim_start_matches("http://").trim_end_matches('/');
+        std::net::TcpStream::connect(end).unwrap().write_all(b"END").unwrap();
+        let text = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(served.join().unwrap(), tries, "{args:?} {reply}: {text}");
+        assert_eq!(text.contains("so there is no other try"), tries == 1, "{text}");
+    }
+}

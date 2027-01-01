@@ -73,6 +73,8 @@ pub(crate) struct Report {
     pub(crate) waited: bool,
     pub(crate) hops: u64,
     pub(crate) retries: u64,
+    /// The method of a request that changes something and that a server accepted. It must not go out again.
+    pub(crate) taken: Option<Vec<u8>>,
     pub(crate) method: Vec<u8>,
     pub(crate) referer: Option<Vec<u8>>,
     pub(crate) scheme: Option<&'static str>,
@@ -146,6 +148,7 @@ impl Report {
             waited: false,
             hops: 0,
             retries: 0,
+            taken: None,
             method: b"GET".to_vec(),
             referer: None,
             scheme: None,
