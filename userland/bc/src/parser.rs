@@ -5,10 +5,6 @@ use crate::{
 };
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
-/// The most operators of one expression that stand side by side, since the
-/// program goes through them one within the other.
-const CHAIN: usize = 500_000;
-
 pub enum Expr {
     /// A constant as it is written, the bytes of code that it takes, and its value in the base
     /// of its last use.
@@ -24,7 +20,9 @@ pub enum Expr {
     Count(Box<Expr>, Count),
     /// An assignment, and what it does with the old value.
     Assign(Option<Op>, Box<Expr>, Box<Expr>),
-    Binary(Op, Box<Expr>, Box<Expr>),
+    /// Operators side by side, each with what is behind it. They apply from left to right, and
+    /// there can be a million of them.
+    Chain(Box<Expr>, Vec<(Op, Expr)>),
     Text(String),
 }
 #[derive(Clone, Copy)]
@@ -49,6 +47,15 @@ pub enum Op {
     AtLeast,
     And,
     Or,
+}
+impl Op {
+    /// The bytes of code that it takes.
+    fn size(self) -> usize {
+        match self {
+            Op::And | Op::Or => 11,
+            _ => 1,
+        }
+    }
 }
 /// An operator between two operands, or behind one.
 #[derive(Clone, Copy)]
@@ -172,8 +179,10 @@ pub fn size(e: &Expr) -> usize {
                     _ => 5,
                 }
         }
-        Expr::Binary(Op::And | Op::Or, a, b) => size(a) + size(b) + 11,
-        Expr::Binary(_, a, b) => size(a) + size(b) + 1,
+        Expr::Chain(first, rest) => {
+            let rest = rest.iter().map(|(op, e)| size(e) + op.size());
+            size(first) + rest.sum::<usize>()
+        }
         Expr::Call(name, args) => {
             let user = !name.built_in();
             args.iter().map(size).sum::<usize>() + 2 + if user { args.len() + 1 } else { 0 }
@@ -503,8 +512,8 @@ impl<'a> Parser<'a> {
         Err(Unexpected)
     }
     /// Fail for good when there is no room for another level.
-    fn room(&mut self, room: bool) -> Result<()> {
-        if room && !self.stack.full() {
+    fn room(&mut self) -> Result<()> {
+        if !self.stack.full() {
             return Ok(());
         }
         self.mistake("memory exhausted");
@@ -667,7 +676,7 @@ impl<'a> Parser<'a> {
     }
     /// Parse an expression, and leave in `compared` whether it is a comparison.
     fn expr(&mut self, min: u8) -> Result<Expr> {
-        self.room(true)?;
+        self.room()?;
         self.compared = false;
         let first = self.peek();
         let mut x = match first {
@@ -721,7 +730,7 @@ impl<'a> Parser<'a> {
             }
             _ => return self.fail(),
         };
-        for chain in 0.. {
+        loop {
             let op = self.peek();
             let Some((kind, p)) = operator(op) else {
                 break;
@@ -734,7 +743,6 @@ impl<'a> Parser<'a> {
             if matches!(p, 5 | 10) && !lvalue {
                 return self.fail();
             }
-            self.room(chain < CHAIN)?;
             if p < 3 {
                 self.extension(format!("{op} operator"));
             }
@@ -757,11 +765,14 @@ impl<'a> Parser<'a> {
                 }
             }
             self.compared = p == 4 || p != 5 && (left || self.compared);
-            let (a, b) = (Box::new(x), Box::new(y));
-            x = match kind {
-                Operator::Assign(op) => Expr::Assign(op, a, b),
-                Operator::Binary(op) => Expr::Binary(op, a, b),
-                Operator::Count(_) => unreachable!(),
+            x = match (kind, x) {
+                (Operator::Assign(op), x) => Expr::Assign(op, Box::new(x), Box::new(y)),
+                (Operator::Binary(op), Expr::Chain(first, mut rest)) => {
+                    rest.push((op, y));
+                    Expr::Chain(first, rest)
+                }
+                (Operator::Binary(op), x) => Expr::Chain(Box::new(x), vec![(op, y)]),
+                (Operator::Count(_), _) => unreachable!(),
             }
         }
         Ok(x)
@@ -862,7 +873,7 @@ impl<'a> Parser<'a> {
         Ok(Box::new(self.step()?))
     }
     fn step(&mut self) -> Result<Step> {
-        self.room(true)?;
+        self.room()?;
         let at = self.code;
         Ok(Step {
             at,
