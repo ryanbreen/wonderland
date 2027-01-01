@@ -235,6 +235,8 @@ impl Options {
             message + &usage()
         })?;
         let mut supplied = false;
+        // Another word for --color shows the help, once the other options are fine.
+        let mut help = false;
         let (mut before, mut after, mut both) = (None, None, 0);
         for opt in parsed.options {
             let raw = opt.value.unwrap_or_default();
@@ -320,21 +322,23 @@ impl Options {
                 "group-separator" => o.separator = Some(raw.to_owned()),
                 "no-group-separator" => o.separator = None,
                 "color" | "colour" => {
-                    o.color = match v {
+                    o.color = match v.to_ascii_lowercase().as_slice() {
                         b"yes" | b"force" => true,
                         b"no" | b"none" => false,
                         b"" | b"tty" | b"if-tty" => {
                             bu_sys::isatty_fd(1)
                                 && std::env::var_os("TERM").is_some_and(|t| t != "dumb")
                         }
-                        s => std::str::from_utf8(s)
-                            .ok()
-                            .and_then(When::parse)
-                            .ok_or_else(|| tr!("invalid color argument"))?
-                            .enabled(
+                        s => match std::str::from_utf8(s).ok().and_then(When::parse) {
+                            Some(when) => when.enabled(
                                 bu_sys::isatty_fd(1)
                                     && std::env::var_os("TERM").is_some_and(|s| s != "dumb"),
                             ),
+                            None => {
+                                help = true;
+                                false
+                            }
+                        },
                     }
                 }
                 "line-buffered" => o.flush = true,
@@ -365,7 +369,7 @@ impl Options {
                 }
                 "recursive" | "dereference-recursive" => {
                     o.dirs = Dirs::Recurse;
-                    o.logical = opt.name == "dereference-recursive"
+                    o.logical |= opt.name == "dereference-recursive"
                 }
                 "include" | "exclude" => o.filters.push((opt.name == "include", raw.to_owned())),
                 "exclude-from" => o.filters.extend(
@@ -387,6 +391,10 @@ impl Options {
                 }
                 _ => unreachable!(),
             }
+        }
+        if help {
+            o.mode = '?';
+            return Ok(o);
         }
         o.context |= before.is_some() || after.is_some();
         o.before = before.unwrap_or(both);

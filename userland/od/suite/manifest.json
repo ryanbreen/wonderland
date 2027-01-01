@@ -71,6 +71,8 @@
     {"id": "offset-after-letters", "argv": ["-c", "+2"], "source": "gnu"},
     {"id": "string-cut", "argv": ["-An", "-S3", "-N5"], "source": "gnu"},
     {"id": "decimal-comma", "argv": ["-An", "-tf4", "-tf8"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
-    {"id": "no-address-label", "argv": ["--traditional", "-An", "+2", "+10"], "source": "gnu"}
+    {"id": "no-address-label", "argv": ["--traditional", "-An", "+2", "+10"], "source": "gnu"},
+    {"id": "format-abbreviated", "argv": ["--f=x1"], "source": "gnu"},
+    {"id": "duplicates-abbreviated", "argv": ["--o", "-An"], "source": "gnu"}
   ]
 }

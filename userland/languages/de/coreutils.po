@@ -241,6 +241,9 @@ msgstr "mit --parents muss das Ziel ein Verzeichnis sein"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: %s ersetzen, trotz Modus %04lo (%s)? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s ist schreibgeschützt (Modus %04lo, %s); trotzdem versuchen? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: %s überschreiben? "
 

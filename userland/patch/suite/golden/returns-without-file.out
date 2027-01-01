@@ -1,0 +1,12 @@
+(Stripping trailing CRs from patch; use --binary to disable.)
+can't find file to patch at input line 3
+Perhaps you used the wrong -p or --strip option?
+The text leading up to this was:
+--------------------------
+|--- f	2026-01-02 03:04:05 +0000
+|+++ f	2026-01-02 03:04:06 +0000
+--------------------------
+File to patch: 
+Skip this patch? [y] 
+Skipping patch.
+1 out of 1 hunk ignored

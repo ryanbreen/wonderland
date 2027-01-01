@@ -241,6 +241,9 @@ msgstr "使用 --parents 时目标必须是目录"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: %s 的模式为 %04lo (%s)，仍要替换吗? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s 不可写 (模式 %04lo，%s)；仍要尝试吗? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: 要覆盖 %s 吗? "
 

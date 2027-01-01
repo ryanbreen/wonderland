@@ -4,7 +4,7 @@
 
 Evaluate a condition enclosed in brackets.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [8 test cases](../../userland/bracket/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [10 test cases](../../userland/bracket/suite).
 
 ## Examples
 

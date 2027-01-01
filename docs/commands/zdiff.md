@@ -4,7 +4,7 @@
 
 Show line differences between compressed files.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 32 of its [35 test cases](../../userland/zdiff/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 33 of its [36 test cases](../../userland/zdiff/suite).
 
 ## Examples
 

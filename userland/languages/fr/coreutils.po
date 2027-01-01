@@ -241,6 +241,9 @@ msgstr "avec --parents, la destination doit être un répertoire"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s : remplacer %s malgré le mode %04lo (%s) ? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s : %s n'est pas accessible en écriture (mode %04lo, %s) ; essayer quand même ? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s : écraser %s ? "
 

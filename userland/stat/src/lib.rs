@@ -565,8 +565,9 @@ impl Format<'_> {
                 let suffix = input
                     .first()
                     .map_or(String::new(), |&c| char::from(c).to_string());
-                DIAG.error(format!("‘%{}{suffix}’: invalid directive", field.layout), 1);
-                return Ok(true);
+                let text = format!("‘%{}{suffix}’: invalid directive", field.layout);
+                out.flush()?;
+                return Err(io::Error::other(text));
             }
             let modifier = match input {
                 [c @ (b'H' | b'L'), b'd' | b'r', ..] => {

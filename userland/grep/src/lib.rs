@@ -492,8 +492,12 @@ impl<W: Write> Run<'_, W> {
             }
         };
         if !meta.is_dir() {
-            if o.accepts(path, false, true) && (meta.is_file() || o.devices.unwrap_or(true)) {
-                self.scan(File::open(file), Name(Some(file)), show, false)?;
+            if meta.is_file() || o.devices.unwrap_or(true) {
+                let opened = File::open(file);
+                // The name counts only after that, so an error is told for every operand.
+                if opened.is_err() || o.accepts(path, false, true) {
+                    self.scan(opened, Name(Some(file)), show, false)?;
+                }
             }
             return Ok(());
         }
@@ -560,7 +564,7 @@ impl<W: Write> Run<'_, W> {
         let show = o.filename.unwrap_or(true);
         let file = match (kind, at.entry()) {
             (bu_sys::S_IFLNK, _) => return Ok(()),
-            _ if kind != 0 && !o.accepts(Path::new(name), false, false) => return Ok(()),
+            _ if !o.accepts(Path::new(name), false, false) => return Ok(()),
             // This does not wait for a pipe that took the place of the file.
             (bu_sys::S_IFREG, Some(entry)) => entry.open_read(o.logical, false),
             _ if kind == 0 || devices => File::open(path),
@@ -611,8 +615,8 @@ impl<W: Write> Run<'_, W> {
         };
         let meta = f.metadata().ok();
         let plain = meta.as_ref().is_some_and(Metadata::is_file);
-        let size = meta.as_ref().filter(|_| plain && !stdin);
-        let size = size.map_or(0, Metadata::len);
+        let whole = meta.as_ref().filter(|_| plain).map_or(0, Metadata::len);
+        let size = if stdin { 0 } else { whole };
         if !o.quiet
             && !o.count
             && o.list.is_none()
@@ -636,8 +640,8 @@ impl<W: Write> Run<'_, W> {
         // is unknown, so its numbers take the width of the largest offset.
         let width = if !o.tab {
             0
-        } else if size > 0 {
-            size.to_string().len()
+        } else if whole > 0 {
+            whole.to_string().len()
         } else if meta.is_some() && !plain {
             i64::MAX.to_string().len()
         } else {

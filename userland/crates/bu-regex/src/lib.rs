@@ -59,6 +59,8 @@ pub struct Options {
     /// Reject malformed ERE intervals and an ERE repetition with nothing before it, as
     /// regcomp(3) and GNU sed do. Otherwise they stand for themselves, as in GNU grep.
     pub sed: bool,
+    /// What a repetition in an ERE is where nothing can repeat.
+    pub lone: Lone,
     /// Where the places come from that say what is in a range of UTF-8.
     pub places: OfLocale,
     /// Leave ranges of ASCII digits as they are, unless the same set has other
@@ -80,6 +82,7 @@ impl Default for Options {
             newline: false,
             newline_in_sets: false,
             sed: false,
+            lone: Lone::Start,
             places: || None,
             plain_digits: false,
             empty_ranges: false,
@@ -87,10 +90,26 @@ impl Default for Options {
     }
 }
 
+/// Where a repetition in an ERE can have nothing before it to repeat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lone {
+    /// At the start of the pattern, a group, or a branch, where it is the character that it
+    /// is. Behind an anchor it is an error.
+    Start,
+    /// There, and behind an anchor at the start. Behind any other anchor it repeats that, as
+    /// GNU awk takes it.
+    Anchors,
+    /// Nowhere.
+    Never,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Pattern,
+    /// A group that does not end.
     Parenthesis,
+    /// The end of a group that did not begin.
+    Close,
     Escape,
     Reference,
     Repetition,
@@ -108,7 +127,7 @@ impl Error {
     /// The message that regcomp(3) has for `pattern`, as GNU's programs print it.
     pub fn regcomp(self, pattern: &[u8]) -> &'static str {
         match self {
-            Self::Parenthesis if pattern.ends_with(br"\)") => words!(r"Unmatched ) or \)"),
+            Self::Close => words!(r"Unmatched ) or \)"),
             Self::Parenthesis => words!(r"Unmatched ( or \("),
             Self::Bracket if pattern.ends_with(b"[") => words!("Invalid regular expression"),
             Self::Bracket => words!("Unmatched [, [^, [:, [., or [="),
@@ -131,7 +150,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Pattern => "invalid expression",
-            Self::Parenthesis => "unmatched parenthesis",
+            Self::Parenthesis | Self::Close => "unmatched parenthesis",
             Self::Escape => "unfinished escape",
             Self::Reference => "invalid back-reference",
             Self::Repetition => "invalid repetition",
@@ -178,7 +197,11 @@ fn a_prefix_that_fails_does_not_hide_a_later_match() {
                 text.clear();
                 text.extend((0..7).map(|i| ['a', 'b', 'c', 'é'][number >> (2 * i) & 3]));
                 let found = re.find(&text).unwrap();
-                assert_eq!(re.is_match(&text).unwrap(), found.is_some(), "{pattern} in {text}");
+                assert_eq!(
+                    re.is_match(&text).unwrap(),
+                    found.is_some(),
+                    "{pattern} in {text}"
+                );
                 let all = dfa::find(&re.0, text.as_bytes(), 0, (true, true));
                 assert_eq!(found, all, "{pattern} in {text}");
             }
@@ -635,7 +658,8 @@ impl Prog {
 
     /// Whether INST takes all characters outside ASCII, or none. A no can be wrong.
     fn alike(&self, inst: Inst) -> bool {
-        let plain = |c: char| c.is_ascii() && (!self.icase || self.cases(c).iter().all(char::is_ascii));
+        let plain =
+            |c: char| c.is_ascii() && (!self.icase || self.cases(c).iter().all(char::is_ascii));
         match inst {
             Inst::Rune(unit) => unit.scalar().is_none_or(plain),
             Inst::Word(_) | Inst::Space(_) => false,
@@ -723,7 +747,9 @@ impl Prog {
                     let test = |ch: char| match *item {
                         Item::Invalid(_) | Item::Runs(_) => false,
                         Item::Class(class) => class.matches(ch),
-                        Item::Scalar(s) | Item::Equivalent(s) => s == ch || icase && self.same(s, ch),
+                        Item::Scalar(s) | Item::Equivalent(s) => {
+                            s == ch || icase && self.same(s, ch)
+                        }
                         Item::Range(lo, hi) => (lo..=hi).contains(&ch),
                     };
                     test(c) || icase && (test(fold(c)) || test(single(c.to_uppercase(), c)))
@@ -733,6 +759,53 @@ impl Prog {
             _ => false,
         }
     }
+}
+
+/// The length of the symbol at the start of an expression: an escape, a bracket
+/// expression, or one byte.
+pub fn symbol(rest: &[u8]) -> usize {
+    match rest[0] {
+        b'\\' => rest.len().min(2),
+        b'[' => {
+            // A `]` that comes first, and those of `[:class:]`, close nothing.
+            let mut at = 1 + usize::from(rest.get(1) == Some(&b'^'));
+            at += usize::from(rest.get(at) == Some(&b']'));
+            while at < rest.len() && rest[at] != b']' {
+                if let Some(&kind @ (b':' | b'.' | b'=')) =
+                    rest.get(at + 1).filter(|_| rest[at] == b'[')
+                {
+                    let close = rest[at + 2..].windows(2).position(|w| w == [kind, b']']);
+                    at += close.map_or(0, |n| n + 3);
+                }
+                at += 1;
+            }
+            rest.len().min(at + 1)
+        }
+        _ => 1,
+    }
+}
+
+/// Whether PATTERN has a class such as `[:space:]` without the brackets around it, which
+/// GNU's grep and sed refuse: a bracket expression of single characters, the first and the
+/// last of them colons.
+pub fn bare_class(pattern: &[u8]) -> bool {
+    let mut rest = pattern;
+    while !rest.is_empty() {
+        let (this, after) = rest.split_at(symbol(rest));
+        rest = after;
+        let Some(inner) = this.strip_prefix(b"[").and_then(|s| s.strip_suffix(b"]")) else {
+            continue;
+        };
+        let inner = inner.strip_prefix(b"^").unwrap_or(inner);
+        let Some(name) = inner.strip_prefix(b":").and_then(|s| s.strip_suffix(b":")) else {
+            continue;
+        };
+        let nested = |w: &[u8]| matches!(w, [b'[', b':' | b'.' | b'=']);
+        if !name.is_empty() && !name.contains(&b'-') && !name.windows(2).any(nested) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Translate a pattern in the syntax of Emacs, which find, locate, updatedb,

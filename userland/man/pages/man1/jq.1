@@ -239,7 +239,8 @@ infinite, nan, isinfinite, isnan, isfinite, and isnormal.
 .TP
 .B Input and output
 input, inputs, debug, debug(f), stderr, input_filename, input_line_number, env, builtins, modulemeta, get_search_list, get_prog_origin,
-and get_jq_origin. debug and stderr write their input to standard error and give it on.
+and get_jq_origin. debug and stderr write their input to standard error and give it on. What debug writes has the colors, the order of names, and the
+escapes of the results, but is always one line.
 .PP
 A number keeps all its digits as long as the program only passes it on: 100000000000000000001 and 1.50 stay as they
 are. Arithmetic makes a double of it, with about 17 digits.
@@ -310,6 +311,10 @@ the German sharp s, but not where a parenthesis stands between the two, as in (?
 JSON text can have 256 levels, as in the reference. A number whose exponent is below \-999999999 is read as 0. The last digit of the results of sin, exp, and their kind
 can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so
 the last digits can differ from the reference's.
+All values of the files behind one that cannot be opened or read are still taken, and the name of each such
+file is reported. With \-\-stream, the last event of a file that does not end in a newline counts with
+\-\-slurp too, and an error there names the file. Letters behind a cut character of UTF-8 at the end of a text stay.
+After a mistake in a filter, the original can report more mistakes that follow from it.
 .SH HOSTS
 On all systems, memory and the size of the stack bound how deep a function can call itself where the call is not its last step.
 .SH EXAMPLES

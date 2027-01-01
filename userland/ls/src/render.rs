@@ -203,6 +203,8 @@ pub(super) struct Fields {
     columns: Vec<(bool, usize)>,
     /// The columns of the owner, the group, and the author.
     accounts: Range<usize>,
+    /// The names have no columns, so the numbers before them have none.
+    tight: bool,
     text: Vec<u8>,
     /// Where each field ends, how wide it is, and whether it starts at the
     /// left of its column.
@@ -251,6 +253,7 @@ impl Fields {
                 0..0
             },
             columns,
+            tight: o.format == Format::Comma,
             text,
         }
     }
@@ -292,7 +295,11 @@ impl Fields {
             let (end, width, left) = self.ends[row * count + i];
             // The last one, which the time is, is as wide as it is.
             let is_last = left && i + 1 == count;
-            let pad = if is_last { 0 } else { room - width };
+            let pad = if is_last || self.tight {
+                0
+            } else {
+                room - width
+            };
             let spaces = std::iter::repeat_n(b' ', pad);
             if !left {
                 line.extend(spaces.clone());

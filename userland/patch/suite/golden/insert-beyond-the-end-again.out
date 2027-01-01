@@ -1,0 +1,9 @@
+Hmm...  Looks like a unified diff to me...
+The text leading up to this was:
+--------------------------
+|--- f
+|+++ f
+--------------------------
+patching file f
+Hunk #1 succeeded at 11.
+done

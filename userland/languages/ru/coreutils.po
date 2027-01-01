@@ -241,6 +241,9 @@ msgstr "с --parents цель должна быть каталогом"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: заменить %s несмотря на режим %04lo (%s)? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s недоступен для записи (режим %04lo, %s); всё равно попробовать? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: перезаписать %s? "
 

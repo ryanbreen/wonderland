@@ -265,6 +265,11 @@
     {"id": "random-source-c-order", "argv": ["-R", "--random-source=seed", "-k2", "keys"], "source": "gnu", "env": {"LC_ALL": "", "LC_COLLATE": "C", "LC_CTYPE": "C.UTF-8"}, "fixture": "random-source-utf8"},
     {"id": "old-memory", "argv": ["-y", "5", "-n"], "source": "gnu"},
     {"id": "two-compressors", "argv": ["--compress-program=gzip", "--compress-program=cat"], "source": "gnu"},
-    {"id": "random-source-empty", "argv": ["-R", "--random-source=seed"], "source": "gnu", "fixture": "seed", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "random-source-empty", "argv": ["-R", "--random-source=seed"], "source": "gnu", "fixture": "seed", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "debug-folded", "argv": ["--debug", "-f"], "source": "gnu"},
+    {"id": "debug-dictionary-stable", "argv": ["--debug", "-ds"], "source": "gnu"},
+    {"id": "disorder-in-a-quoted-name", "argv": ["-c", "a b"], "source": "gnu", "fixture": "name-with-a-space"},
+    {"id": "random-source-not-needed", "argv": ["-R", "--random-source=empty", "-k1,1b"], "source": "gnu", "fixture": "name-with-a-space"},
+    {"id": "two-random-sources", "argv": ["--random-source=empty", "--random-source=a b"], "source": "gnu", "fixture": "name-with-a-space"}
   ]
 }

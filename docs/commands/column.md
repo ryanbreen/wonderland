@@ -4,7 +4,7 @@
 
 Arrange lines in columns, or line up their fields as a table.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [56 test cases](../../userland/column/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [58 test cases](../../userland/column/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -126,7 +126,7 @@ A table can be wider than the output, unless one of these options says which col
 
 ## Limits
 
-A tree of more than 192 levels is printed as a list.
+A file that cannot be read makes the exit status 1, whatever else was printed, and a NUL byte does not end a line. A tree of more than 192 levels is printed as a list.
 
 Which columns of a table that is too wide give way, and by how much, is as in the original. Where the widths in two columns are the same but in another order, rounding can make it the other column. With the lines "a bbb", "aaa b", and "aaaaaa bbbbbb", `-t` `-T` 0 `-c` 8 leaves 5 characters for the first column, and the original 2.
 

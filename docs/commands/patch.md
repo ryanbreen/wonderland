@@ -4,7 +4,7 @@
 
 Apply text changes to files.
 
-Compared with **GNU patch 2.8**, the version in Debian 13, in 181 of its [209 test cases](../../userland/patch/suite).
+Compared with **GNU patch 2.8**, the version in Debian 13, in 199 of its [227 test cases](../../userland/patch/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -47,7 +47,7 @@ A patch can have text in front of it and after it. It can also stand further to 
   Accept only unified, context, normal, or ed input. An ed script can have the commands a, c, d, and i, and the s/.// and s/^\\.// with which diff and diff3 take a dot off again. Another command that would change the text is an error, and nothing in the file changes then. Other lines are passed over as text around the script.
 
 - **`--follow-symlinks`**\
-  Read the file that a symbolic link names. The patched file replaces the link. Without this option, patch refuses a link, also as the new name of a file that is renamed or copied.
+  Read the file that a symbolic link names. The patched file replaces the link. Without this option, patch refuses a link, also as the new name of a file that is renamed or copied, and when the patch is empty and `-o` asks for a copy.
 
 - **`--read-only=ACTION`**\
   Handle a file that you may not write. ACTION is ignore, warn (the default), or fail. With `-o` it does not matter, because the file is only read.
@@ -58,7 +58,7 @@ A patch can have text in front of it and after it. It can also stand further to 
   Reverse the changes, or skip a patch that is already applied.
 
 - **`-t`**, **`-f`**\
-  Ask nothing. With `-t`, skip a patch whose file is missing, and turn a patch around when it is already applied. With `-f`, apply it as it is.
+  Ask nothing. With `-t`, skip a patch whose file is missing, and turn a patch around when it is already applied. With `-f`, apply it as it is. With `-N` too, a patch for a file that is there already, or that is gone already, is skipped.
 
 - **`-F N`**, **`-l`**\
   Allow N lines of context to differ (2 by default), or ignore differences in spaces and tabs, also at the end of a line.
@@ -102,7 +102,7 @@ A backup or a reject file never replaces a file that the patch names, or that pa
   Decide whether a patch that does not fit exactly causes a backup. It does, unless `--posix` is given or `POSIXLY_CORRECT` is set.
 
 - **`--posix`**\
-  Keep a file that a patch would delete, empty, unless `-E` is given. The other rules here already follow the standard. Setting `POSIXLY_CORRECT` does the same.
+  Keep a file that a patch would delete, empty, unless `-E` is given. Of the old name, the new name, and that of a line "Index:" above them, take the first that exists, and ask when none does, also for a new file. Setting `POSIXLY_CORRECT` does the same.
 
 ### Output
 
@@ -179,7 +179,9 @@ Some cases differ from GNU patch 2.8, which can lose text in them:
 - **`--merge`**\
   The line numbers in messages are those of the result, also after hunks that added or removed lines.
 
-With `-o`, a file that is there already stays as it is when patch read no file to write in its place, or when it is itself a file whose patch was refused. The exit status is then 1. GNU patch 2.8 leaves the file empty.
+With `-o`, a file that is there already stays as it is when patch read no file to write in its place, or when it is itself a file whose patch was refused. The exit status is then 1. GNU patch 2.8 leaves the file empty. A file whose patch was skipped is written to FILE as it was. GNU patch writes nothing of it.
+
+Where `-p` leaves nothing of the names in a patch for a file that was named, its rejects keep the whole names. GNU patch writes `/dev/null` in their place.
 
 A file that takes nothing from its patch keeps its mode, also when `--merge` marks every hunk as a conflict. GNU patch 2.8 sets the mode that the patch gives, which can let others read a private file.
 

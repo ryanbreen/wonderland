@@ -253,30 +253,32 @@ impl Column {
 
     fn standard(list: &[u8]) -> io::Result<Vec<Self>> {
         let mut result = vec![];
-        let list = list.strip_suffix(b",").unwrap_or(list);
-        for item in list.split(|&b| b == b',') {
-            let mut parts = item.splitn(2, |&b| b == b'=');
-            let names = parts.next().unwrap().trim_ascii();
-            if names.is_empty() {
-                return Err(usage("improper format list"));
+        let apart = |b: &u8| *b == b',' || b.is_ascii_whitespace();
+        let mut rest = list;
+        loop {
+            let end = rest.iter().position(|b| apart(b) || *b == b'=');
+            let (key, more) = rest.split_at(end.unwrap_or(rest.len()));
+            match key {
+                b"" => return Err(usage("improper format list")),
+                b"DefSysV" => result.extend(Self::standard(b"pid,tname,time,cmd")?),
+                b"DefBSD" => result.extend(Self::standard(b"pid,tname,stat,bsdtime,args")?),
+                _ => result.push(Self::new(key)?),
             }
-            for key in names
-                .split(u8::is_ascii_whitespace)
-                .filter(|k| !k.is_empty())
-            {
-                match key {
-                    b"DefSysV" => result.extend(Self::standard(b"pid,tname,time,cmd")?),
-                    b"DefBSD" => result.extend(Self::standard(b"pid,tname,stat,bsdtime,args")?),
-                    _ => result.push(Self::new(key)?),
-                }
-            }
-            if let Some(title) = parts.next() {
+            rest = more;
+            if let Some(more) = rest.strip_prefix(b"=") {
+                let end = more.iter().position(apart);
+                let (title, more) = more.split_at(end.unwrap_or(more.len()));
                 let col = result.last_mut().unwrap();
                 col.header = title.to_vec();
                 col.width = col.width.max(title.len());
+                rest = more;
             }
+            // One comma or blank stands between two names, and may end the list.
+            rest = match rest {
+                [] | [_] => return Ok(result),
+                [_, more @ ..] => more,
+            };
         }
-        Ok(result)
     }
 
     /// Letters after percent signs, with nothing but spaces around them.

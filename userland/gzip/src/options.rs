@@ -14,6 +14,7 @@ const LONG: &[Spec] = &[
     Spec::new("keep", None, Arg::Flag),
     Spec::new("list", None, Arg::Flag),
     Spec::new("license", None, Arg::Flag),
+    Spec::new("lzw", None, Arg::Flag),
     Spec::new("name", None, Arg::Flag),
     Spec::new("no-name", None, Arg::Flag),
     Spec::new("quiet", None, Arg::Flag),
@@ -23,8 +24,8 @@ const LONG: &[Spec] = &[
     Spec::new("stdout", None, Arg::Flag),
     Spec::new("suffix", None, Arg::Optional),
     Spec::new("synchronous", None, Arg::Flag),
-    Spec::new("test", None, Arg::Flag),
     Spec::new("to-stdout", None, Arg::Flag),
+    Spec::new("test", None, Arg::Flag),
     Spec::new("uncompress", None, Arg::Flag),
     Spec::new("verbose", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
@@ -249,6 +250,7 @@ impl Options {
                     "license" => b"L",
                     "version" => b"V",
                     "suffix" => b"S",
+                    "lzw" => b"Z",
                     "rsyncable" => {
                         self.rsyncable = true;
                         continue;
@@ -323,6 +325,7 @@ impl Options {
                             Err(e) => bu_diag::Diagnostics(name).error(e, 1),
                         });
                     }
+                    b'Z' => return Err(error(&[b"-Z not supported in this version"])),
                     _ => return Err(error(&[b"invalid option -- '", &[b], b"'"])),
                 }
             }
@@ -343,10 +346,12 @@ impl Options {
             b"_z",
         ]
         .into_iter()
-        .find_map(|s| {
+        .filter_map(|s| {
             let at = name.len().checked_sub(s.len())?;
             (at > 0 && name[at..].eq_ignore_ascii_case(s)).then_some(&name[at..])
         })
+        // The suffix z is the end of .gz too, but takes no part of it.
+        .max_by_key(|s| s.len())
     }
     pub fn target(&self, path: &Path) -> Option<PathBuf> {
         let mut name = path.file_name()?.as_bytes().to_vec();

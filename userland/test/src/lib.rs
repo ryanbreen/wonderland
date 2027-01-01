@@ -85,6 +85,10 @@ fn run(
     match evaluate(&expr, shell, &mut |_, _| None) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
+        // The bracket that ends it all is then a word like others.
+        Err(Wrong::Close(None)) if bracket && !shell => {
+            diag.error(Wrong::Close(Some(b"]".to_vec())).to_string(), TROUBLE)
+        }
         Err(e) => diag.error(e.to_string(), TROUBLE),
     }
 }
@@ -419,6 +423,9 @@ impl<'a> Words<'a, '_> {
         let value = match close {
             Some(1..) if self.shell => self.expression(depth + 1)?,
             Some(at) => self.counted(at + 1, depth + 1)?,
+            None if self.left.len() <= 4 && !self.shell => {
+                self.counted(self.left.len(), depth + 1)?
+            }
             None => self.expression(depth + 1)?,
         };
         if self.eat(b")") {

@@ -241,6 +241,9 @@ msgstr "met --parents moet het doel een map zijn"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: %s vervangen, ondanks modus %04lo (%s)? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s is niet schrijfbaar (modus %04lo, %s); toch proberen? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: %s overschrijven? "
 

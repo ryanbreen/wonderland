@@ -1,0 +1,12 @@
+{"entries": [
+  {"kind": "file", "path": "a.txt", "text": "a\n"},
+  {"kind": "file", "path": "b.txt", "text": "b\n", "mode": "0444"},
+  {"kind": "directory", "path": "d"},
+  {"kind": "file", "path": "d/one.txt", "text": "1\n"},
+  {"kind": "directory", "path": "d/sub"},
+  {"kind": "file", "path": "d/sub/two", "text": "2\n"},
+  {"kind": "directory", "path": "empty"},
+  {"kind": "symlink", "path": "ld", "target": "d"},
+  {"kind": "symlink", "path": "loop", "target": "loop"},
+  {"kind": "symlink", "path": "dangling", "target": "nowhere"}
+]}

@@ -10,3 +10,8 @@ bad-style	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb0
 wide-pattern	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 nl	coreutils 9.7-3
 raw-section	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 nl	coreutils 9.7-3
 raw-style	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 nl	coreutils 9.7-3
+every-blank	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 nl	coreutils 9.7-3
+style-goes-on	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 nl	coreutils 9.7-3
+wrong-format	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 nl	coreutils 9.7-3
+no-width	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 nl	coreutils 9.7-3
+wide-width	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 nl	coreutils 9.7-3

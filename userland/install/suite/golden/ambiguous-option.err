@@ -1,0 +1,2 @@
+{prog}: option '--c' is ambiguous; possibilities: '--compare' '--context'
+Try '{prog} --help' for more information.

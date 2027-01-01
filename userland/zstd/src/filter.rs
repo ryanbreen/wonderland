@@ -153,7 +153,7 @@ pub fn expand(
             }
             _ if copies => {
                 io::copy(&mut source, out)?;
-                return Ok(done.unwrap_or(Done::Copy));
+                return Ok(Done::Copy);
             }
             _ => {
                 let fault = match head.len() {

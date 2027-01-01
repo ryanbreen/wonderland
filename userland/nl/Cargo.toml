@@ -9,6 +9,7 @@ publish.workspace = true
 bu-regex = { path = "../crates/bu-regex" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-io = { path = "../crates/bu-io" }
+bu-quote = { path = "../crates/bu-quote" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-sys = { path = "../crates/bu-sys" }
 

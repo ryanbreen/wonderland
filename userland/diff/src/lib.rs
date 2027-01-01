@@ -12,13 +12,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.error(e, 2);
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let parsed = match bu_opt::getopt_long(options::OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => {
-            report_error(&usage(&[e.to_string().as_bytes()]));
-            return 2.into();
-        }
-    };
+    let (parsed, rest) = bu_opt::getopt_partial(options::OPTIONS, &args);
     for o in &parsed.options {
         match o.name {
             "help" => return diag.help(HELP, 0),
@@ -26,7 +20,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
-    match run(parsed, &args) {
+    match run(parsed, rest, &args) {
         Ok(s) => ExitCode::from(s),
         Err(e) => {
             report_error(&e);
@@ -64,6 +58,8 @@ Compare two files or directory trees. A dash reads standard input.
   -d --speed-large-files --horizon-lines=N    tune matching
   --help    show usage    -v, --version    show release
 ";
+/// An error after which no other files are compared.
+const MERGED_DIRECTORIES: &[u8] = b"-D option not supported with directories";
 type Result<T> = std::result::Result<T, Vec<u8>>;
 fn file_error(name: &Path, e: io::Error) -> Vec<u8> {
     [
@@ -185,7 +181,12 @@ fn differ(a: &mut dyn BufRead, b: &mut dyn BufRead) -> io::Result<bool> {
         b.consume(n);
     }
 }
-fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
+/// `rest` is what is wrong after the options of `p`.
+fn run(
+    p: bu_opt::Parsed,
+    rest: std::result::Result<(), OsString>,
+    args: &[std::ffi::OsString],
+) -> Result<u8> {
     let mut job = Job {
         p,
         exclude: vec![],
@@ -209,6 +210,7 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
     // own leave the choice to the digits.
     let (mut lines, mut usual) = (None::<usize>, false);
     let mut in_digits = false;
+    let mut labels = 0;
     for o in &job.p.options {
         if let [d @ b'0'..=b'9'] = o.name.as_bytes() {
             let prev = if in_digits { legacy.unwrap_or(0) } else { 0 };
@@ -303,6 +305,12 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
                     .ok_or_else(|| invalid("color"))?
                     .enabled(std::io::IsTerminal::is_terminal(&io::stdout()))
             }
+            "label" => {
+                labels += 1;
+                if labels > 2 {
+                    return Err("too many file label options".into());
+                }
+            }
             "horizon-lines" => {
                 count(raw).ok_or_else(|| invalid("horizon length"))?;
             }
@@ -310,9 +318,7 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
         }
     }
     conflict(&job.p.options)?;
-    if job.p.options.iter().filter(|o| o.name == "label").count() > 2 {
-        return Err("too many file label options".into());
-    }
+    rest.map_err(|e| usage(&[e.as_bytes()]))?;
     if job.color {
         job.color = job
             .raw("palette")
@@ -321,7 +327,8 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
     if matches!(job.format, Format::SideBySide(_)) {
         job.format = Format::SideBySide(width)
     }
-    if style.is_none() && !job.functions.is_empty() {
+    // -F alone leaves the format as it is, and -p asks for context.
+    if style.is_none() && job.has("show-c-function") {
         job.format = Format::Context(3)
     }
     let lines = match lines {
@@ -371,6 +378,7 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
     }
     let mut status = 0;
     bu_io::stdout(|out| {
+        let mut messages = Vec::new();
         for (mut a, mut b) in pairs {
             // Without --dereference a link to a directory is a file too.
             let is_dir = |path: &Path| job.metadata(path).is_ok_and(|m| m.is_dir());
@@ -383,7 +391,7 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
                 if file == Path::new("-") {
                     report_after(out, b"cannot compare '-' to a directory");
                     status = 2;
-                    continue;
+                    break;
                 }
                 if job.metadata(file).is_ok() {
                     if let Some(name) = Path::new(file).file_name() {
@@ -399,23 +407,27 @@ fn run(p: bu_opt::Parsed, args: &[std::ffi::OsString]) -> Result<u8> {
                 }
             }
             let result = if job.has("paginate") {
-                let mut messages = Vec::new();
+                // What is no page comes after all pages.
                 let result = job.compare(&a, &b, None, &mut messages);
                 out.write_all(&std::mem::take(&mut job.pages))?;
-                out.write_all(&messages)?;
                 result
             } else {
                 job.compare(&a, &b, None, out)
             };
             match result {
                 Ok(n) => status = status.max(n),
+                Err(e) if e == MERGED_DIRECTORIES => {
+                    report_after(out, &e);
+                    status = 2;
+                    break;
+                }
                 Err(e) => {
                     report_after(out, &e);
                     status = 2;
                 }
             }
         }
-        Ok(())
+        out.write_all(&messages)
     })
     .map_err(output_error)?;
     Ok(status)
@@ -627,7 +639,7 @@ impl Job<'_> {
         }
         if da || db {
             if merged {
-                return Err("-D option not supported with directories".into());
+                return Err(MERGED_DIRECTORIES.into());
             }
             if !root && !self.has("recursive") {
                 emit(
@@ -703,6 +715,13 @@ impl Job<'_> {
             }
             Ok(different.into())
         };
+        // As in the original, two sizes are enough for -q, also where a file cannot be read.
+        if let (true, Some(ma), Some(mb)) = (brief && exact && left != right, &ma, &mb) {
+            let sized = pairs::is_sized(ma) && pairs::is_sized(mb);
+            if sized && ma.len() != mb.len() && (!names.contains(&&b"-"[..]) || whole_input()) {
+                return report(out, true);
+            }
+        }
         let first = open(left, ma.as_ref());
         if left == right && !common_output {
             first?;
@@ -725,13 +744,6 @@ impl Job<'_> {
         let mut x = vec![];
         let mut y = vec![];
         if let Some(other) = second.as_mut() {
-            // As in the original, two sizes are enough for -q.
-            if let (true, Some(ma), Some(mb)) = (brief && exact, &ma, &mb) {
-                let sized = pairs::is_sized(ma) && pairs::is_sized(mb);
-                if sized && ma.len() != mb.len() && (!names.contains(&&b"-"[..]) || whole_input()) {
-                    return report(out, true);
-                }
-            }
             if brief && exact
                 || ma.as_ref().is_some_and(fs::Metadata::is_symlink)
                     && mb.as_ref().is_some_and(fs::Metadata::is_symlink)

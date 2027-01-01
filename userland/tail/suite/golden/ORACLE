@@ -38,3 +38,7 @@ follow-folder-name	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 zero-lines	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tail	coreutils 9.7-3
 several-counts	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tail	coreutils 9.7-3
 folder-bytes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 tail	coreutils 9.7-3
+old-form-with-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tail	coreutils 9.7-3
+old-form-with-option-after	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tail	coreutils 9.7-3
+old-form-after-wrong-value	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tail	coreutils 9.7-3
+old-form-dash	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tail	coreutils 9.7-3

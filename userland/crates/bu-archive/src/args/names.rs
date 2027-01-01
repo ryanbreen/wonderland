@@ -290,6 +290,9 @@ pub(super) fn resolve(tar: bool, word: &[u8]) -> Result<(&'static str, bool)> {
 }
 
 pub(super) fn unknown(tar: bool, letter: u8) -> io::Error {
+    if tar && (b'0'..=b'7').contains(&letter) {
+        return io::Error::other(Usage("Options '-[0-7][lmh]' not supported by *this* tar\nTry 'tar --help' or 'tar --usage' for more information.".into()));
+    }
     let letter = char::from(letter);
     usage(tar, format!("invalid option -- '{letter}'"))
 }

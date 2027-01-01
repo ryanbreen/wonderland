@@ -241,6 +241,9 @@ msgstr "--parents를 쓰면 대상은 디렉터리여야 함"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: %s 파일의 모드가 %04lo (%s)인데도 바꿀까요? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s 파일에 쓸 수 없습니다(모드 %04lo, %s). 그래도 시도할까요? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: %s 파일을 덮어쓸까요? "
 

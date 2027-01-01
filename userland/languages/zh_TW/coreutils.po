@@ -241,6 +241,9 @@ msgstr "使用 --parents 時目的地必須是目錄"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: %s 的模式為 %04lo (%s)，仍要取代嗎? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s 無法寫入 (模式 %04lo，%s)；仍要嘗試嗎? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: 要覆寫 %s 嗎? "
 

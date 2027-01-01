@@ -158,7 +158,7 @@ mod tests {
             ("GB18030", "文件", b"\xce\xc4\xbc\xfe"),
         ] {
             assert_eq!(set(name).decode(bytes).as_deref(), Some(text), "{name}");
-            assert!(set(name).encode(text).is_some(), "{name}");
+            assert!(set(name).encode(text, false).is_some(), "{name}");
         }
     }
 }

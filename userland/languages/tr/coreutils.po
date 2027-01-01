@@ -241,6 +241,9 @@ msgstr "--parents ile hedef bir dizin olmalı"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: %s, %04lo (%s) kipine karşın değiştirilsin mi? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s yazılabilir değil (kip %04lo, %s); yine de denensin mi? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: %s üzerine yazılsın mı? "
 

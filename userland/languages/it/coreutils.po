@@ -241,6 +241,9 @@ msgstr "con --parents la destinazione deve essere una directory"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: sostituire %s nonostante il modo %04lo (%s)? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s non è scrivibile (modo %04lo, %s); provare comunque? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: sovrascrivere %s? "
 

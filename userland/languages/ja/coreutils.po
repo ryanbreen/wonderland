@@ -241,6 +241,9 @@ msgstr "--parents では宛先はディレクトリでなければなりませ�
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: %s を、モード %04lo (%s) ですが置き換えますか? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s は書き込みできません (モード %04lo、%s)。それでも試しますか? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: %s を上書きしますか? "
 

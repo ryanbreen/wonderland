@@ -241,6 +241,9 @@ msgstr "z --parents cel musi być katalogiem"
 msgid "%s: replace %s, overriding mode %04lo (%s)? "
 msgstr "%s: zastąpić %s mimo trybu %04lo (%s)? "
 
+msgid "%s: unwritable %s (mode %04lo, %s); try anyway? "
+msgstr "%s: %s nie pozwala na zapis (tryb %04lo, %s); spróbować mimo to? "
+
 msgid "%s: overwrite %s? "
 msgstr "%s: nadpisać %s? "
 

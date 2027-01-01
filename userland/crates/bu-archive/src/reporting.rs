@@ -88,9 +88,12 @@ impl Options {
     }
 }
 
+/// The quoting that the command line asks for, which messages use too.
+static ASKED: std::sync::Mutex<Option<Quoting>> = std::sync::Mutex::new(None);
+
 /// A name in one of tar's messages, with the original's escapes.
 pub(super) fn tar_name(name: &[u8]) -> Vec<u8> {
-    let mut quoting = Quoting::default();
+    let mut quoting = ASKED.lock().ok().and_then(|q| q.clone()).unwrap_or_default();
     quoting.force.push(b':');
     quoting.render(name)
 }
@@ -107,6 +110,7 @@ pub(super) fn named(name: &[u8]) -> Cow<'_, [u8]> {
     bu_quote::shown(name, io::stderr().is_terminal())
 }
 
+#[derive(Clone)]
 pub(super) struct Quoting {
     style: Option<Style>,
     maybe: bool,
@@ -158,7 +162,13 @@ impl Quoting {
                     bad("Error is not recoverable: exiting now")
                 })?,
         });
+        self.keep();
         Ok(())
+    }
+    fn keep(&self) {
+        if let Ok(mut asked) = ASKED.lock() {
+            *asked = Some(self.clone());
+        }
     }
     pub fn chars(&mut self, bytes: &[u8], on: bool) {
         for &b in bytes {
@@ -167,6 +177,7 @@ impl Quoting {
                 self.force.push(b);
             }
         }
+        self.keep();
     }
     fn render(&self, name: &[u8]) -> Vec<u8> {
         let style = self.style.unwrap_or(Style::Escape);

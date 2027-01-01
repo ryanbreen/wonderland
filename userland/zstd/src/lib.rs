@@ -60,7 +60,7 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
     let mut files = Vec::new();
     for file in o.files.clone() {
         let link = fs::symlink_metadata(&file).is_ok_and(|m| m.is_symlink());
-        if link && !o.force && o.mode != Mode::List {
+        if link && !o.force {
             linked += 1;
             warn(&o, &file, " \n");
         } else if o.recursive && file != "-" && fs::metadata(&file).is_ok_and(|m| m.is_dir()) {
