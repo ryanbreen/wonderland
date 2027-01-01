@@ -176,6 +176,10 @@ fn damaged_old_clients() {
         came
     });
     let sites = One(Rc::new(site()));
+    // The curve makes a table that stays when it has had some use. That is no memory for a client.
+    for _ in 0..20 {
+        bu_cipher::ec::Name::P256.secret(&[1; 80]).public();
+    }
     bu_damage::run("old TLS clients", 400, 1 << 18, &flights, |bytes| {
         let mut server = Server::default();
         let _ = server.take(bytes, &sites);

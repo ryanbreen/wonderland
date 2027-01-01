@@ -366,6 +366,12 @@ fn outside_text(line: &[u8], between: bool) -> bool {
     let names: [&[u8]; 6] = [b"diff ", b"Index: ", b"--- ", b"+++ ", b"rename ", b"copy "];
     between && !matches!(line[0], b'<' | b'>') || names.iter().any(|name| line.starts_with(name))
 }
+/// An error that shows the line at this place of a patch.
+fn wrong_line(what: &str, data: &[u8], pos: usize, line: &[u8]) -> io::Error {
+    let number = 1 + data[..pos].iter().filter(|c| **c == b'\n').count();
+    let line = String::from_utf8_lossy(line);
+    super::invalid(format!("{what} at line {number}: {line}"))
+}
 // A removed line beginning "-- " followed by an insertion beginning "++ "
 // resembles file headers. Only recognize headers outside counted hunks.
 pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
@@ -423,6 +429,13 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
         {
             script = true;
             added = !line.ends_with(b"d\n");
+            // Text of a normal diff below it: its command has lost a number.
+            if !added && rows.peek().is_some_and(|next| normal(next)) {
+                return Err(wrong_line("missing line number", data, pos, line));
+            }
+        } else if script && line[0].is_ascii_digit() && normal(rows.peek().unwrap_or(&&b""[..])) {
+            // Nothing of a normal diff can follow an ed script, which would pass it over.
+            return Err(wrong_line("malformed patch", data, pos, line));
         } else if line.starts_with(b"diff ")
             || line.starts_with(b"Index: ")
             || unified

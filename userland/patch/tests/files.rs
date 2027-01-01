@@ -1128,3 +1128,27 @@ fn hunks_without_the_usual_names_count() {
         assert_eq!((text.as_str(), run.status.code()), (after, Some(status)), "{change:?}");
     }
 }
+
+/// Text of a normal diff that an ed script would pass over.
+#[test]
+fn an_ed_script_ends_at_no_normal_diff() {
+    for (change, after, status) in [
+        ("3d\n1d\n", "two\n", 0),
+        ("3d\n< 3\n2c2\n< two\n---\n> new\n", "one\ntwo\nthree\n", 2),
+        ("3d\n2c2\n< two\n---\n> new\n", "one\ntwo\nthree\n", 2),
+        ("1a\n< x\n.\n", "one\n< x\ntwo\nthree\n", 0),
+    ] {
+        let root = std::env::temp_dir().join(format!("patch-ed-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("f"), "one\ntwo\nthree\n").unwrap();
+        fs::write(root.join("change"), change).unwrap();
+        let run = Command::new(env!("CARGO_BIN_EXE_patch"))
+            .current_dir(&root)
+            .args(["f", "change"])
+            .output()
+            .unwrap();
+        let text = fs::read_to_string(root.join("f")).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!((text.as_str(), run.status.code()), (after, Some(status)), "{change}");
+    }
+}
