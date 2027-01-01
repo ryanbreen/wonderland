@@ -74,6 +74,7 @@
     {"id": "class-bracket", "argv": ["-r", "-s", "[[:digit:]]+"], "source": "gnu"},
     {"id": "reverse-range", "argv": ["-r", "-s", "[c-a]"], "source": "gnu"},
     {"id": "literal-invalid", "argv": ["-r", "-s", {"hex": "ff"}], "source": "gnu"},
-    {"id": "latin-argument", "argv": ["-s", {"hex": "e9"}], "source": "gnu"}
+    {"id": "latin-argument", "argv": ["-s", {"hex": "e9"}], "source": "gnu"},
+    {"id": "regex-trailing-backslash", "argv": ["-r", "-s", "a\\"], "source": "gnu"}
   ]
 }

@@ -19,8 +19,8 @@ const OPTIONS: &[Spec] = &[
     Spec::new("additional-suffix", None, Arg::Required),
     Spec::new("bytes", Some('b'), Arg::Required),
     Spec::new("line-bytes", Some('C'), Arg::Required),
-    Spec::new("decimal", Some('d'), Arg::Flag),
-    Spec::new("hexadecimal", Some('x'), Arg::Flag),
+    Spec::short_only("decimal", 'd'),
+    Spec::short_only("hexadecimal", 'x'),
     Spec::new("number", Some('n'), Arg::Required),
     Spec::new("numeric-suffixes", None, Arg::Optional),
     Spec::new("hex-suffixes", None, Arg::Optional),
@@ -40,10 +40,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.error(e, 1);
     }
     let args = plain_counts(argv.skip(1));
-    let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => return diag.usage(e, 1),
-    };
+    let (parsed, rest) = bu_opt::getopt_partial(OPTIONS, &args);
     for o in &parsed.options {
         match o.name {
             "help" => return diag.report_help(HELP, 0),
@@ -51,7 +48,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
-    match run(parsed) {
+    match run(parsed, rest) {
         Ok(status) => status.into(),
         Err(e) => match e
             .get_ref()
@@ -202,20 +199,13 @@ impl Write for Filter {
 }
 struct Piece {
     output: Option<BufWriter<Box<dyn Write>>>,
-    child: Option<(std::process::Child, OsString, OsString, bool)>,
+    child: Option<(std::process::Child, OsString, OsString)>,
 }
 impl Piece {
     fn finish(&mut self) -> io::Result<()> {
         let result = self.output.take().map_or(Ok(()), |mut out| out.flush());
-        if let Some((mut child, name, cmd, verbose)) = self.child.take() {
+        if let Some((mut child, name, cmd)) = self.child.take() {
             let status = child.wait()?;
-            if verbose {
-                bu_diag::stdout(|w| {
-                    w.write_all(b"executing with FILE=")?;
-                    w.write_all(name.as_encoded_bytes())?;
-                    writeln!(w)
-                })?;
-            }
             if !status.success() {
                 let signal = status.signal().unwrap_or(0);
                 if signal == bu_sys::signal::SIGPIPE {
@@ -224,7 +214,7 @@ impl Piece {
                 let code = status.code().unwrap_or(128 + signal);
                 let mut err = io::stderr().lock();
                 err.write_all(b"split: with FILE=")?;
-                err.write_all(name.as_encoded_bytes())?;
+                err.write_all(bu_diag::input_name(&name).as_bytes())?;
                 match bu_sys::signal::signame(signal).strip_prefix("SIG") {
                     _ if signal == 0 => write!(err, ", exit {code}")?,
                     Some(name) => write!(err, ", signal {name}")?,
@@ -249,7 +239,23 @@ impl Drop for Piece {
         }
     }
 }
+/// The lines of -v about the commands. Only on a terminal do they come before what each
+/// command writes, and else after all of it, as in the original.
+#[derive(Default)]
+struct Later(Vec<u8>);
+impl Later {
+    fn send(&mut self) -> io::Result<()> {
+        let lines = std::mem::take(&mut self.0);
+        bu_diag::stdout(|out| out.write_all(&lines))
+    }
+}
+impl Drop for Later {
+    fn drop(&mut self) {
+        let _ = self.send();
+    }
+}
 struct Names {
+    later: Later,
     prefix: OsString,
     extra: OsString,
     alphabet: &'static [u8],
@@ -297,9 +303,17 @@ impl Names {
     }
     fn open(&mut self, round_robin: bool) -> io::Result<Piece> {
         let name = self.next()?;
-        if self.verbose && self.filter.is_none() {
-            let report =
-                bu_diag::stdout(|w| writeln!(w, "creating file {}", bu_quote::diagnostic(&name)));
+        if self.verbose {
+            let report = if self.filter.is_some() {
+                let line = format!("executing with FILE={}\n", bu_diag::input_name(&name));
+                self.later.0.extend(line.bytes());
+                match bu_sys::isatty_fd(1) {
+                    true => self.later.send(),
+                    false => Ok(()),
+                }
+            } else {
+                bu_diag::stdout(|w| writeln!(w, "creating file {}", bu_quote::diagnostic(&name)))
+            };
             self.unreported = self.unreported.take().or(report.err());
         }
         if let Some(cmd) = &self.filter {
@@ -323,7 +337,7 @@ impl Names {
                 } else {
                     Box::new(Filter(pipe))
                 })),
-                child: Some((child, name, cmd.clone(), self.verbose)),
+                child: Some((child, name, cmd.clone())),
             });
         }
         let f = OpenOptions::new()
@@ -519,9 +533,10 @@ fn ready<R: BufRead>(input: &mut bu_io::ToEnd<R>) -> io::Result<&[u8]> {
     input.fill_buf()
 }
 
-fn run(p: bu_opt::Parsed) -> io::Result<u8> {
+fn run(p: bu_opt::Parsed, rest: Result<(), OsString>) -> io::Result<u8> {
     let mut mode = None;
     let mut names = Names {
+        later: Later::default(),
         prefix: p
             .operands
             .get(1)
@@ -543,6 +558,9 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let mut flush = false;
     for o in p.options {
         let s = o.value.and_then(|v| v.to_str()).unwrap_or("");
+        if mode.is_some() && matches!(o.name, "lines" | "bytes" | "line-bytes" | "number") {
+            return Err(misuse("cannot split in more than one way".into()));
+        }
         let choice = match o.name {
             "lines" => Some(Mode::Lines(positive(s, "number of lines")?)),
             "bytes" => Some(Mode::Bytes(size(s, "number of bytes")?)),
@@ -552,9 +570,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             _ => None,
         };
         if let Some(choice) = choice {
-            if mode.replace(choice).is_some() {
-                return Err(misuse("cannot split in more than one way".into()));
-            }
+            mode = Some(choice);
             continue;
         }
         match o.name {
@@ -582,9 +598,8 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                     let s = bu_quote::locale(s);
                     io::Error::other(format!("invalid suffix length: {s}{reason}"))
                 })?;
-                if n != 0 {
-                    width = Some(n)
-                }
+                // Zero asks for a length that is enough, as without this option.
+                width = Some(n).filter(|&n| n != 0)
             }
             "decimal" | "numeric-suffixes" | "hexadecimal" | "hex-suffixes" => {
                 names.alphabet = if o.name.starts_with("hex") {
@@ -633,6 +648,7 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             _ => {}
         }
     }
+    rest.map_err(|e| misuse(e.to_string_lossy().into_owned()))?;
     let sep = sep.unwrap_or(b'\n');
     if let Some(extra) = p.operands.get(2) {
         let extra = bu_quote::locale(extra);
@@ -794,5 +810,6 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             })?
         }
     }
+    names.later.send()?;
     names.unreported.map_or(Ok(0), Err)
 }

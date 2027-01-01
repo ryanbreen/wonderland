@@ -25,3 +25,7 @@ logical-nowhere	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93573
 physical	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ln	coreutils 9.7-3
 logical	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ln	coreutils 9.7-3
 suffix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ln	coreutils 9.7-3
+no-dereference-target	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ln	coreutils 9.7-3
+target-before-names	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ln	coreutils 9.7-3
+asks-about-itself	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ln	coreutils 9.7-3
+below-a-file	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ln	coreutils 9.7-3

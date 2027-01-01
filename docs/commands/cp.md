@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 98 of its [99 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 98 of its [103 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -70,7 +70,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Replace only older files by default. Choose all, none, or none-fail to replace unconditionally, skip, or fail on a skip. The last `--update` or `-u` counts, wherever it stands. With none or none-fail, `-i` does not ask, and with `-n` no `--update` makes cp replace a file.
 
 - **`--strip-trailing-slashes`**\
-  Trim slashes from the ends of source names. The original does so only where DEST is a directory.
+  Trim slashes from the ends of source names where DEST is a directory.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.

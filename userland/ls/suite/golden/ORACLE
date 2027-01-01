@@ -97,3 +97,5 @@ variables-invalid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 tab-variable	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ls	coreutils 9.7-3
 columns-of-short-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ls	coreutils 9.7-3
 link-below-a-file	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ls	coreutils 9.7-3
+time-sorts-also-by-mtime	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ls	coreutils 9.7-3
+value-before-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ls	coreutils 9.7-3

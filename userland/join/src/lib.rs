@@ -406,10 +406,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let args: Vec<_> = argv.skip(1).collect();
 
-    let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => return diag.usage(e, 1),
-    };
+    let (parsed, rest) = bu_opt::getopt_partial(OPTIONS, &args);
     for o in &parsed.options {
         match o.name {
             "help" => return diag.help(HELP, 0),
@@ -419,23 +416,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let mut parsed = parsed;
     old_forms(&args, &mut parsed);
-    let [left, right] = parsed.operands.as_slice() else {
-        return diag.usage(
-            match parsed.operands.as_slice() {
-                [] => "missing operand".to_owned(),
-                [a] => format!(
-                    "missing operand after ‘{}’",
-                    a.to_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| bu_quote::diagnostic(a))
-                ),
-                [_, _, extra, ..] => format!("extra operand {}", bu_quote::diagnostic(extra)),
-                _ => unreachable!(),
-            },
-            1,
-        );
-    };
-
     let mut keys = [0; 2];
     let mut assigned = [false; 2];
     let mut unmatched = [false; 2];
@@ -515,6 +495,25 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
+    if let Err(e) = rest {
+        return diag.usage(e.to_string_lossy(), 1);
+    }
+    let [left, right] = parsed.operands.as_slice() else {
+        return diag.usage(
+            match parsed.operands.as_slice() {
+                [] => "missing operand".to_owned(),
+                [a] => format!(
+                    "missing operand after ‘{}’",
+                    a.to_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| bu_quote::diagnostic(a))
+                ),
+                [_, _, extra, ..] => format!("extra operand {}", bu_quote::diagnostic(extra)),
+                _ => unreachable!(),
+            },
+            1,
+        );
+    };
     if *left == "-" && *right == "-" {
         return diag.error("both files cannot be standard input", 1);
     }

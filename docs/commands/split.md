@@ -4,7 +4,7 @@
 
 Divide a stream into named pieces.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 37 of its [38 test cases](../../userland/split/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 37 of its [41 test cases](../../userland/split/suite).
 
 ## Examples
 
@@ -44,6 +44,8 @@ Read standard input by default. Write groups of 1000 lines under names starting 
 A piece never replaces the input, even if the input is a file on standard input: split stops with an error before that file changes.
 
 With `-n`, suffixes have room for the last piece. The original counts only the digits of the start or of the number of pieces, so that `-n` 12 with `--numeric-suffixes=95` ends with an error after five pieces. A start that has the letters of another base, as in `--hex-suffixes=a` `-d`, is an error, and with `-x` after it the count goes on from the start. The original writes names with other characters there.
+
+With `--hex-suffixes=f`, x10 comes after x0f. The names of the original go on with other letters after a start that has one.
 
 ## Related
 

@@ -307,6 +307,7 @@ impl Engine {
                             let question = Existing {
                                 name: &out,
                                 status: old,
+                                protected: false,
                             };
                             if self.options.overwrite == Overwrite::Interactive
                                 && !confirm(&question)?

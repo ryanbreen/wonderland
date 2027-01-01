@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [143 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in 143 of its [156 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -45,7 +45,7 @@ Use s/old/new/g to replace every match, y/abc/ABC/ to map characters, p to print
   Append instructions in option order in place of the positional script.
 
 - **`-n`**, **`--silent`**, **`-E`**, **`-r`**\
-  Disable automatic printing with `-n`. Use `-E` or `-r` for extended expressions.
+  Disable automatic printing with `-n`. Use `-E` or `-r` for extended expressions. They count for the scripts after them, as `--posix` and `--sandbox` do, so give them before `-e` and `-f`.
 
 - **`-i[SUFFIX]`**, **`--follow-symlinks`**\
   Replace each file. Attach a suffix for a backup. A star in it expands to the file name. Request link following to edit the target.
@@ -86,6 +86,8 @@ In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a
 With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original one of them in an expression also stands for the letter of today, and that letter stands for it only in a line that has the letter of today too.
 
 `--debug` shows the commands as they are written. The original shows them as it reads them: with \\x41 as A, a new line in the new text as itself, and most backslashes of an expression twice. After g it shows the hold space, and here the pattern space.
+
+A script with an error writes nothing. The original has by then made or emptied the files of the w commands before the error. After \$, F names the file of the line here. The original names the next one where the line is the last of its file.
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 

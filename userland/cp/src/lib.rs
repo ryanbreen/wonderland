@@ -633,12 +633,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     }
     opts.overwrite = replacing.overwrite();
     opts.update = replacing.older();
-    if replacing.backs_up() {
+    if !moving && replacing.backs_up() {
         let keeps = matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse);
-        if moving && (opts.exchange || keeps) {
-            let text = "cannot combine --backup with --exchange, -n, or --update=none-fail";
-            return d.usage(text, 1);
-        }
         if keeps {
             let text = "--backup is mutually exclusive with -n or --update=none-fail";
             return d.usage(text, 1);
@@ -730,6 +726,31 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         let reason = file_error(&reason);
         return d.error(format!("{what} {}: {reason}", quote(dest)), 1);
     }
+    if moving && replacing.backs_up() {
+        if opts.exchange || matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse) {
+            let text = "cannot combine --backup with --exchange, -n, or --update=none-fail";
+            return d.usage(text, 1);
+        }
+        opts.backup = match replacing.backups() {
+            Ok(b) => b,
+            Err(e) => return d.usage(e, 1),
+        };
+    }
+    let bare: PathBuf;
+    if moving && strip && target.is_none() && !directory {
+        bare = dest.iter().collect();
+        let source = Path::new(files[0]);
+        // The slash still says that a new name is one of a directory.
+        let slash = dest.as_os_str().as_encoded_bytes().ends_with(b"/");
+        let source: PathBuf = source.iter().collect();
+        let is_folder = source.symlink_metadata().is_ok_and(|m| m.is_dir());
+        if slash && !is_folder && bare.symlink_metadata().is_err() {
+            let reason = file_error(&io::ErrorKind::NotADirectory.into());
+            let (from, to) = (quote(&source), quote(&bare));
+            return d.error(format!("cannot move {from} to {to}: {reason}"), 1);
+        }
+        dest = &bare;
+    }
     ignore();
     if !directory && parents {
         return d.usage("with --parents, the destination must be a directory", 1);
@@ -743,7 +764,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     } else {
         |text| _ = Diagnostics("cp").error(text, 0)
     });
-    let default_move = moving && opts.overwrite == Overwrite::Replace;
+    let replaces = moving || opts.force || opts.remove_destination;
     let mut engine = Engine::new(opts);
     let mut status = ExitCode::SUCCESS;
     // Moving a link can take away the name that leads to the directory.
@@ -757,7 +778,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     for f in files {
         end_without_reader();
         let stripped: PathBuf;
-        let src = if strip {
+        // cp does it only for what it puts into a directory.
+        let src = if strip && (moving || directory) {
             stripped = Path::new(f).iter().collect();
             stripped.as_path()
         } else {
@@ -792,16 +814,17 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
         let mut declined = false;
         let result = engine.run(src, &dst, |there| {
-            if default_move {
-                let mode = there.status.permissions().mode() & 0o7777;
-                let bits = bu_sys::mode_string(mode);
-                bu_sys::eprint!(
-                    "mv: replace {}, overriding mode {mode:04o} ({})? ",
-                    quote(there.name),
-                    &bits[1..]
-                );
-            } else {
-                bu_sys::eprint!("{name}: overwrite {}? ", quote(there.name));
+            let mode = there.status.permissions().mode() & 0o7777;
+            let bits = bu_sys::mode_string(mode);
+            let (to, bits) = (quote(there.name), &bits[1..]);
+            match there.protected {
+                true if replaces => {
+                    bu_sys::eprint!("{name}: replace {to}, overriding mode {mode:04o} ({bits})? ")
+                }
+                true => bu_sys::eprint!(
+                    "{name}: unwritable {to} (mode {mode:04o}, {bits}); try anyway? "
+                ),
+                false => bu_sys::eprint!("{name}: overwrite {to}? "),
             }
             io::stderr().flush()?;
             let mut answer = Vec::new();
@@ -837,6 +860,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     {
                         let prefix = if installing { "" } else { "-r not specified; " };
                         format!("{prefix}omitting directory {}", quote(src))
+                    }
+                    // rename(2) says so about a directory and a name below it.
+                    _ if moving && e.kind() == io::ErrorKind::InvalidInput && src.is_dir() => {
+                        format!(
+                            "cannot move {} to a subdirectory of itself, {}",
+                            quote(src),
+                            engine.shown(&dst)
+                        )
                     }
                     _ if e.raw_os_error().is_some() || ownership(&e).is_some() => format!(
                         "cannot {} {} to {}: {reason}",

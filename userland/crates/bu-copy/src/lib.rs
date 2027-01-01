@@ -394,6 +394,8 @@ type Report = fn(&Path, &Path, Option<&Path>, Action);
 pub struct Existing<'a> {
     pub name: &'a Path,
     pub status: &'a Metadata,
+    /// Whether its permissions keep this user from writing to it.
+    pub protected: bool,
 }
 type Prompt<'a> = dyn FnMut(&Existing<'_>) -> io::Result<bool> + 'a;
 
@@ -653,6 +655,11 @@ impl Engine {
             fs::metadata(src)
         }
         .map_err(cannot("stat", src))?;
+        // A move that is to leave what is there alone has no other reason to fail.
+        let keeps = moving && self.options.overwrite == Overwrite::NoClobber;
+        if keeps && matches!(lookup(dst), Ok(Some(_))) {
+            return Ok(self.skipped(src, dst));
+        }
         if meta.is_dir() {
             if !self.options.recursive {
                 return Err(io::ErrorKind::IsADirectory.into());
@@ -961,6 +968,9 @@ impl Engine {
                     };
                     return Err(self.cannot_create(src, dst, m, kind.into()));
                 }
+                if moving && fs::metadata(src).is_ok_and(|referent| id(&referent) == id(target)) {
+                    return Err(same_file(src, &self.name(dst)));
+                }
                 return Err(directory_conflict(src, &self.name(dst), m.is_dir()));
             }
             // Replacing the referent with its own link loses the payload.
@@ -1005,17 +1015,21 @@ impl Engine {
                 return Ok(self.skipped(src, dst));
             }
             validate_link()?;
-            let protected = moving
+            let interactive = opts.overwrite == Overwrite::Interactive;
+            let asks = moving
                 && opts.overwrite == Overwrite::Replace
                 && !opts.force
-                && !target.is_symlink()
-                && bu_sys::isatty_fd(0)
-                && bu_sys::check_access(dst.as_os_str().as_encoded_bytes(), bu_sys::Access::WRITE)
-                    .is_err();
-            if opts.overwrite == Overwrite::Interactive || protected {
+                && bu_sys::isatty_fd(0);
+            let path = dst.as_os_str().as_encoded_bytes();
+            let protected = (interactive || asks)
+                && !dest.is_symlink()
+                && bu_sys::user_ids().1 != 0
+                && bu_sys::check_access(path, bu_sys::Access::WRITE).is_err();
+            if interactive || protected {
                 let question = Existing {
                     name: &self.name(dst),
-                    status: target,
+                    status: dest,
+                    protected,
                 };
                 if !confirm(&question)? {
                     return Ok(self.skipped(src, dst));
@@ -1032,6 +1046,11 @@ impl Engine {
             }
             if first.is_none() {
                 self.refuse_clone(src, dst, m, Some(dest))?;
+            }
+            if moving && operand.is_none() {
+                // The system keeps the names `.` and `..`, and the root.
+                const EBUSY: i32 = 16;
+                return Err(io::Error::from_raw_os_error(EBUSY));
             }
             backup = loop {
                 let Some(path) = self.backup_name(dst)? else {
@@ -1289,6 +1308,7 @@ impl Engine {
                     && !self.options.remove_destination
                     && self.options.overwrite != Overwrite::Interactive
                 {
+                    begin();
                     return Err(refused(io::ErrorKind::AlreadyExists.into()));
                 }
                 if self.options.remove_destination {

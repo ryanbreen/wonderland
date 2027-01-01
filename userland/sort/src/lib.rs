@@ -36,7 +36,7 @@ const OPTIONS: &[Spec] = &[
     // Only the long form takes a method. In -cu the u is a second flag.
     Spec::new("check", None, Arg::Optional),
     Spec::new("", Some('c'), Arg::Flag),
-    Spec::new("quiet-check", Some('C'), Arg::Flag),
+    Spec::short_only("quiet-check", 'C'),
     Spec::new("compress-program", None, Arg::Required),
     Spec::new("debug", None, Arg::Flag),
     Spec::new("files0-from", None, Arg::Required),

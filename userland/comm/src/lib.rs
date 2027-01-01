@@ -11,9 +11,9 @@ Compare two sorted inputs, one record at a time.
   --help  Show usage    --version  Show release
 "#;
 const OPTIONS: &[Spec] = &[
-    Spec::new("left", Some('1'), Arg::Flag),
-    Spec::new("right", Some('2'), Arg::Flag),
-    Spec::new("common", Some('3'), Arg::Flag),
+    Spec::short_only("left", '1'),
+    Spec::short_only("right", '2'),
+    Spec::short_only("common", '3'),
     Spec::new("check-order", None, Arg::Flag),
     Spec::new("nocheck-order", None, Arg::Flag),
     Spec::new("output-delimiter", None, Arg::Required),

@@ -97,22 +97,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             _ => {}
         }
     }
-    if files.is_empty() {
-        return diag.usage("missing file operand", 1);
-    }
-    if relative && !symbolic {
-        return diag.error("cannot do --relative without --symbolic", 1);
-    }
-    if literal && target.is_some() {
-        return diag.usage(
-            "cannot combine --target-directory and --no-target-directory",
-            1,
-        );
-    }
     let mut files = files;
     let mut dest = None;
     if let Some(dir) = target {
         match fs::metadata(dir) {
+            Ok(_) if nofollow && dir.is_symlink() => {
+                return diag.error(format!("target {}: Not a directory", q(dir)), 1)
+            }
             Ok(m) if m.is_dir() => {}
             Ok(_) => return diag.error(format!("target {} is not a directory", q(dir)), 1),
             Err(e) => {
@@ -120,6 +111,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 return diag.error(format!("failed to access {}: {reason}", q(dir)), 1);
             }
         }
+    }
+    if files.is_empty() {
+        return diag.usage("missing file operand", 1);
+    }
+    if relative && !symbolic {
+        return diag.error("cannot do --relative without --symbolic", 1);
+    }
+    if literal && target.is_some() {
+        let text = "cannot combine --target-directory and --no-target-directory";
+        return diag.error(text, 1);
+    }
+    if target.is_some() {
+        // All the names are sources.
     } else if files.len() == 1 && !literal {
         target = Some(Path::new("."))
     } else {
@@ -207,12 +211,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 in_the_way = true;
                 return Ok(false);
             }
-            if replace::loses(src, &dst, &old, symbolic)
-                && (!symbolic || matches!(backups, Backup::None))
-            {
-                same = true;
-                return Ok(false);
-            }
             if replacing.overwrite() == Overwrite::Interactive {
                 bu_sys::eprint!("ln: replace {}? ", q(&dst));
                 let mut line = Vec::new();
@@ -221,6 +219,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     status = ExitCode::FAILURE;
                     return Ok(false);
                 }
+            }
+            if replace::loses(src, &dst, &old, symbolic)
+                && (!symbolic || matches!(backups, Backup::None))
+            {
+                if !symbolic && replacing.overwrite() == Overwrite::Interactive {
+                    // The link that was asked for is there.
+                    return Ok(true);
+                }
+                same = true;
+                return Ok(false);
             }
             // Stage in the same directory. A failed link keeps the old name.
             let change = |temp: &Path| loop {
@@ -294,7 +302,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     true => source.metadata().is_err(),
                     false => source.symlink_metadata().is_err(),
                 };
-                if !symbolic && e.kind() == io::ErrorKind::NotFound && is_gone {
+                if !symbolic && e.kind() != io::ErrorKind::PermissionDenied && is_gone {
                     status = diag.error(
                         format!("failed to access {}: {}", q(src), bu_diag::file_error(&e)),
                         1,

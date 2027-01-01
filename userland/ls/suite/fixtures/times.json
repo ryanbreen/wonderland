@@ -1,0 +1,5 @@
+{"entries": [
+  {"kind": "file", "path": "c", "text": "", "mtime": 300},
+  {"kind": "file", "path": "a", "text": "", "mtime": 200},
+  {"kind": "file", "path": "b", "text": "", "mtime": 100}
+]}

@@ -58,7 +58,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         match bu_regex::Separator::new(sep) {
             Ok(p) => Some(p),
-            Err(e) => return diag.error(e.to_string(), 1),
+            Err(e) => return diag.error(e.regcomp(sep), 1),
         }
     } else {
         None
@@ -93,7 +93,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             if result.as_ref().is_err_and(bu_diag::is_write_error) {
                 return result;
             }
-            diag.input_result(file, result, &mut failed);
+            if let Err(e) = result {
+                let name = match file.as_encoded_bytes() {
+                    b"-" => bu_quote::diagnostic("standard input"),
+                    _ => bu_diag::input_name(file),
+                };
+                failed = true;
+                diag.error(
+                    format_args!("{name}: read error: {}", bu_diag::file_error(&e)),
+                    1,
+                );
+            }
         }
 
         Ok(())

@@ -62,6 +62,7 @@
     {"id": "last-order", "argv": ["a", "b"], "source": "gnu", "fixture": "last-order"},
     {"id": "one-file", "argv": ["a"], "source": "gnu"},
     {"id": "extra-file", "argv": ["a", "b", "c"], "source": "gnu"},
-    {"id": "order-lines", "argv": ["left", "right"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}}
+    {"id": "order-lines", "argv": ["left", "right"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "check-abbreviated", "argv": ["--c", "-", "nowhere"], "source": "gnu"}
 ]
 }

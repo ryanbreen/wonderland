@@ -18,3 +18,4 @@ class-bracket	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e3748
 reverse-range	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tac	coreutils 9.7-3
 literal-invalid	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tac	coreutils 9.7-3
 latin-argument	sha256:a7c679d587dd8e355577e0d2a85306d94dd2bf886b531730f7b952e37487cb01 tac	coreutils 9.7-3
+regex-trailing-backslash	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 tac	coreutils 9.7-3

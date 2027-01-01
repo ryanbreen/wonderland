@@ -4,7 +4,7 @@
 
 Rename files or move them between directories.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [38 test cases](../../userland/mv/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 38 of its [44 test cases](../../userland/mv/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -46,7 +46,7 @@ With several sources DEST must be a directory. Across filesystems the move copie
   Replace only older files by default. Choose all, none, or none-fail to replace unconditionally, skip, or fail on a skip. The last `--update` or `-u` counts, wherever it stands. With none or none-fail, neither `-f` nor `-i` makes mv replace a file, and with `-n` no `--update` does.
 
 - **`--strip-trailing-slashes`**\
-  Trim slashes from the ends of source names. The original does so only where DEST is a directory.
+  Trim slashes from the ends of source names, and from DEST unless it is a directory. So a link that DEST names with a slash gives way itself.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.

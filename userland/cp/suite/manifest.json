@@ -253,6 +253,8 @@
     {"id": "recursive-modes", "argv": ["-r", "d", "new"], "source": "gnu", "fixture": "mixed-modes", "env": {"LC_ALL": "C"}, "tree": ["new"]},
     {"id": "recursive-into-modes", "argv": ["-rT", "d", "old"], "source": "gnu", "fixture": "mixed-modes", "env": {"LC_ALL": "C"}, "tree": ["old"]},
     {"id": "file-after-failed-tree", "argv": ["-r", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]},
-    {"id": "archive-after-failed-tree", "argv": ["-a", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]}
+    {"id": "archive-after-failed-tree", "argv": ["-a", "d", "f", "out"], "source": "gnu", "fixture": "folder-for-a-file", "env": {"LC_ALL": "C"}, "tree": ["out"]},
+    {"id": "link-in-the-way", "argv": ["-v", "-l", "a.txt", "b.txt"], "source": "gnu", "fixture": "mixed", "tree": ["b.txt"]},
+    {"id": "slash-kept-for-a-copy", "argv": ["--strip-trailing-slashes", "-r", "ld/", "new"], "source": "gnu", "fixture": "mixed", "tree": ["new"]}
   ]
 }

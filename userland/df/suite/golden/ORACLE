@@ -24,3 +24,4 @@ zero-unit	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa9
 unit-suffix	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 df	coreutils 9.7-3
 missing-file	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 df	coreutils 9.7-3
 zero-count	sha256:d55540a6b3f848e36e771d837a141bbb4973feeca4b48036fd4386f16561aa98 df	coreutils 9.7-3
+output-with-type	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 df	coreutils 9.7-3

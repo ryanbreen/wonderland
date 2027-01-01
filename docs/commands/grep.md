@@ -4,7 +4,7 @@
 
 Search records for matching patterns.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in 214 of its [219 test cases](../../userland/grep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in 214 of its [227 test cases](../../userland/grep/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -80,7 +80,7 @@ A repetition that starts an extended expression or one of its branches has nothi
   Use NUL records with `-z` or end printed filenames with NUL using `-Z`.
 
 - **`--color[=WHEN]`**, **`--colour[=WHEN]`**, **`--line-buffered`**\
-  Apply `GREP_COLORS` always, never, or automatically. Use line buffering to flush each result.
+  Apply `GREP_COLORS` always, never, or automatically. Another WHEN shows the help. Use line buffering to flush each result.
 
 ## Environment
 
