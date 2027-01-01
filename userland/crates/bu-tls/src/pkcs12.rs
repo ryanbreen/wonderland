@@ -184,7 +184,9 @@ pub fn read_with(raw: &[u8], password: &[u8], checks: bool) -> Opened<Package> {
     let (safe, mut rest) = shape(&raw).ok_or(Shut::Broken)?;
     let mut opener = Opener::new(password);
     let mut found = Package::default();
-    if let Some(mac) = rest.seq() {
+    if rest.peek().is_some() {
+        let mac = rest.seq().filter(|_| rest.peek().is_none());
+        let mac = mac.ok_or(Shut::Broken)?;
         let shape = || {
             let mut own = mac;
             let mut info = own.seq()?;

@@ -709,6 +709,12 @@ impl<'a> Req<'a> {
                     return Err(stuck());
                 }
             }
+            if all.is_empty() {
+                return fail(
+                    "Error: No objects specified in config file\nError making certificate \
+                             request",
+                );
+            }
             for (name, value) in extra {
                 let oid = named(field(name).0);
                 let own = oid.and_then(|oid| attribute(&oid, &names::text(value, self.utf8)));

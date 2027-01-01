@@ -712,6 +712,7 @@ impl<'a> Parser<'a> {
             match byte {
                 b' ' | b'\t' | b'\n' | b',' | b'#' => break,
                 b'\\' => value.push(self.escaped()?),
+                b'"' => return Err("syntax error: a quote within a value".into()),
                 _ => {
                     value.push(byte);
                     self.at += 1;
@@ -767,6 +768,7 @@ impl<'a> Parser<'a> {
                     let numbered = self.numbered();
                     name.push(numbered.map_or_else(|| self.escaped(), Ok)?);
                 }
+                b'>' => return Err("syntax error: '>' was not expected".into()),
                 _ => {
                     name.push(byte);
                     self.at += 1;
@@ -846,13 +848,26 @@ impl<'a> Parser<'a> {
                 self.at += 1;
                 return rest(self).map(Who::Netgroup).map_err(|_| "empty netgroup".into());
             }
-            Some(b':') if group => return lacking("groups of other databases are"),
+            Some(b':') if group => {
+                self.at += 1;
+                self.next_is(b'#');
+                rest(self)?;
+                return lacking("groups of other databases are");
+            }
             Some(b'%') if plain => return Err("syntax error: a runas group has no '%'".into()),
             _ => {}
         }
+        let from = self.at;
         let name = rest(self)?;
         if group {
             return Ok(Who::Group(name));
+        }
+        let own = &self.bytes[from..self.at];
+        let address = own.split(|b| *b == b'/').next().unwrap_or_default();
+        let address = String::from_utf8_lossy(address).parse::<std::net::Ipv4Addr>();
+        if !quoted && (own.starts_with(b"/") || address.is_ok()) {
+            self.at = from;
+            return Err("syntax error: a name was expected".into());
         }
         if name == b"ALL" && !quoted {
             return Ok(Who::All);
@@ -868,6 +883,9 @@ impl<'a> Parser<'a> {
         if let Some(address) = self.address()? {
             self.addressed = true;
             return Ok(address);
+        }
+        if self.peek() == Some(b'%') {
+            return Err("syntax error: a host was expected".into());
         }
         let quoted = self.next_is(b'"');
         let name = if quoted {
@@ -1110,7 +1128,7 @@ impl<'a> Parser<'a> {
         self.blank();
         if self.next_is(b':') {
             self.blank();
-            if self.peek() != Some(b')') {
+            if self.peek() != Some(b')') || !runas.users.is_empty() {
                 runas.groups = self.list(|p| p.who_or_group(Kind::Runas, true))?;
             }
         }
@@ -1136,6 +1154,10 @@ impl<'a> Parser<'a> {
         }
         if self.peek() != Some(b'/') {
             let word = self.word();
+            if self.peek() == Some(b'/') {
+                self.at = start;
+                return Err(WANTED.into());
+            }
             if word == "ALL" {
                 return Ok(What::All);
             }
@@ -1159,6 +1181,13 @@ impl<'a> Parser<'a> {
             self.at = start;
             WANTED
         })?;
+        if path == b"/" {
+            self.at = start;
+            return Err(WANTED.into());
+        }
+        if path.len() >= LONGEST {
+            return Err("command too long".into());
+        }
         // As in the original, the path of sudoedit is its name.
         if path.ends_with(b"/sudoedit") {
             return self.edit(arguments);
@@ -1293,6 +1322,8 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// No path that the system takes is as long as this.
+const LONGEST: usize = 4096;
 /// The bytes of a digest in hexadecimal or in base64.
 fn digest(text: &str) -> Option<Vec<u8>> {
     let hex: Option<Vec<u8>> = (0..text.len())

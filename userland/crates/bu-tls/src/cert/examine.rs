@@ -2,6 +2,7 @@
 //! person who asks. This is the way of verify(1ssl), as openssl-verification-options(1ssl) tells
 //! it. The way is built first, from the names and from what the certificates say about the keys of
 //! their issuers, and only then is it judged. What clients of TLS decide by is in `path`.
+use super::form::are_whole;
 use super::revoked::Revocations;
 use super::view::{key, View};
 use super::{signature_algorithm, Algorithm, Certificate, Der, Key};
@@ -46,7 +47,17 @@ impl Purpose {
 fn usage(own: &View) -> u16 {
     let bits = own.extension(15).and_then(|raw| Der(raw).read(3));
     bits.map_or(u16::MAX, |bits| {
-        let byte = |at| u16::from(bits.get(at).copied().unwrap_or_default());
+        // The last bits of the last byte are none, as the first byte says.
+        let unused = bits.first().map_or(0, |own| own & 7);
+        let last = bits.len().saturating_sub(1);
+        let byte = |at: usize| {
+            let own = u16::from(bits.get(at).copied().unwrap_or_default());
+            if at == last {
+                own >> unused << unused
+            } else {
+                own
+            }
+        };
         byte(1) << 8 | byte(2)
     })
 }
@@ -183,9 +194,14 @@ impl View<'_> {
                 && own[at..].eq_ignore_ascii_case(&mail[at..])
         })
     }
-    /// Whether that one can be the issuer, by its name and by what each says about the key.
+    /// Whether that one can be the issuer, by its name, by the kind of its key, and by what each says
+    /// about the key. None can
+    /// where an extension that counts is damaged.
     fn issued_by(&self, other: &Self) -> bool {
-        if self.issuer != other.subject {
+        if self.issuer != other.subject
+            || !can_sign(other.info, self.algorithm)
+            || ![self, other].iter().all(|own| are_whole(&own.extensions))
+        {
             return false;
         }
         let read = || {
@@ -202,6 +218,31 @@ impl View<'_> {
             Some(same)
         };
         read().unwrap_or(true)
+    }
+}
+
+/// Whether a key of this kind makes signatures of that algorithm.
+fn can_sign(info: &[u8], algorithm: Der) -> bool {
+    let key = || Der::sequence(info)?.seq()?.oid();
+    let (Some(key), Some(signed)) = (key(), { algorithm }.oid()) else {
+        return false;
+    };
+    match key {
+        // rsaEncryption: PKCS #1 with MD2 to SHA-224, RSASSA-PSS, SHA-3, and three older names.
+        b"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01" => match signed {
+            [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 1, last] => matches!(last, 2..=5 | 10..=14),
+            [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 3, last] => matches!(last, 13..=16),
+            [0x2b, 14, 3, 2, 15 | 29] | [0x2b, 0x24, 3, 3, 1, 2] => true,
+            _ => false,
+        },
+        // id-ecPublicKey: ECDSA with SHA-1, a hash of its own, SHA-2, and SHA-3.
+        b"\x2a\x86\x48\xce\x3d\x02\x01" => match signed {
+            [0x2a, 0x86, 0x48, 0xce, 0x3d, 4, rest @ ..] => matches!(rest, [1 | 3] | [3, 1..=4]),
+            [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 3, last] => matches!(last, 9..=12),
+            _ => false,
+        },
+        // The others have one name for both.
+        _ => key == signed,
     }
 }
 

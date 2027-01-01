@@ -43,6 +43,22 @@ fn a_short_file_is_not_an_area() {
 }
 
 #[test]
+fn an_area_that_is_cut_short_is_none() {
+    let whole = area(b"lab", 16384);
+    let path = scratch("cut", &whole[..40_960]);
+    assert_eq!(call(&[path.as_os_str()]).0, 0);
+    fs::write(&path, &whole[..40_959]).unwrap();
+    assert_eq!(call(&[path.as_os_str()]).0, 1);
+    // Nothing is written into what is no area.
+    assert_eq!(
+        call(&[OsStr::new("-L"), OsStr::new("new"), path.as_os_str()]).0,
+        1
+    );
+    assert_eq!(fs::read(&path).unwrap(), whole[..40_959]);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn help_and_version() {
     let (status, out, _) = call(&[OsStr::new("--help")]);
     assert_eq!(status, 0);

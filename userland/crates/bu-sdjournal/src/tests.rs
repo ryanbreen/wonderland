@@ -684,3 +684,30 @@ fn damaged_files_are_left_out() {
         use_all(&path);
     });
 }
+
+/// What the header and the tables say has to be so as well.
+#[test]
+fn a_header_that_is_wrong_is_told() {
+    let folder = Folder::new("header");
+    let whole = write(&some(10), 0);
+    let check = |bytes: &[u8]| {
+        let path = folder.file("one.journal", bytes);
+        verify(&mut File::open(&path).unwrap()).unwrap()
+    };
+    assert_eq!(check(&whole), None);
+    assert!(check(&whole[..whole.len() - 8]).is_some());
+    // An unknown flag, what is reserved, the first and the last message, and the time of that.
+    for at in [11, 17, 160, 168, 184, 192, 200] {
+        let mut bytes = whole.clone();
+        bytes[at] ^= 0x40;
+        assert!(check(&bytes).is_some(), "{at}");
+    }
+    // The last object of a chain.
+    for table in [HEADER + 16, HEADER + 32 + CELLS * 16] {
+        let mut ends = (0..CELLS).map(|cell| table + cell * 16 + 8);
+        let at = ends.find(|&at| whole[at..at + 8] != [0; 8]).unwrap();
+        let mut bytes = whole.clone();
+        bytes[at] ^= 8;
+        assert!(check(&bytes).is_some(), "{at}");
+    }
+}

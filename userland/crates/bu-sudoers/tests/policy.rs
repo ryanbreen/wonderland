@@ -87,6 +87,13 @@ fn mistakes_cost_their_line_or_the_policy() {
         ),
         ("ua ::1/129=ALL", (1, 4), "address is not correct", Broken),
         ("ua +=ALL", (1, 4), "empty netgroup", Broken),
+        ("ua %g=ALL", (1, 4), "a host was expected", Broken),
+        ("/a ALL=ALL", (1, 1), "a name was expected", Broken),
+        ("1.2.3.4/8 ALL=ALL", (1, 1), "a name was expected", Broken),
+        ("ua ALL=(root:) ALL", (1, 14), "a name was expected", Broken),
+        ("ua ALL=/", (1, 8), "absolute path", Broken),
+        ("ua ALL=sudoedit/etc/f", (1, 8), "absolute path", Broken),
+        ("Defaults mailto=a\"b\"", (1, 18), "a quote within", Broken),
         ("ua ALL=(root:+n) ALL", (1, 14), "no '+'", Broken),
         (
             "Defaults>root netgroup_tuple",

@@ -57,13 +57,15 @@ fn value(b: &[u8]) -> Result<i64> {
     if let Some(n) = usual(b) {
         return Ok(n);
     }
-    if b[0] & 128 != 0 {
-        let mut n = if b[0] == 255 {
-            -1i128
-        } else {
-            (b[0] & 127) as i128
-        };
-        for &c in &b[1..] {
+    // Some old programs have a zero byte in front.
+    let b = match b {
+        [0, rest @ ..] => rest,
+        b => b,
+    };
+    // The first byte only says that the others are a number in base 256, and its sign.
+    if let [first @ (128 | 255), rest @ ..] = b {
+        let mut n = if *first == 255 { -1i128 } else { 0 };
+        for &c in rest {
             n = n * 256 + c as i128
         }
         return n.try_into().map_err(|_| bad("base-256 overflow"));
@@ -406,7 +408,9 @@ impl Pax {
                 b"GNU.sparse.numblocks" => set(&mut self.count, plain(v)),
                 b"GNU.sparse.major" => set(&mut self.major, plain(v)),
                 // Their number comes first, and says how many of them there are.
-                b"GNU.sparse.offset" | b"GNU.sparse.numbytes" if self.count.is_none() => {
+                b"GNU.sparse.map" | b"GNU.sparse.offset" | b"GNU.sparse.numbytes"
+                    if self.count.is_none() =>
+                {
                     Err(Wrong::Excess)
                 }
                 b"GNU.sparse.map" | b"GNU.sparse.offset" | b"GNU.sparse.numbytes" => {
@@ -959,11 +963,25 @@ fn usual_numbers_are_read_alike() {
     assert_eq!(usual(b"644 "), None);
 }
 
+/// Only two first bytes stand for a number in base 256. Another high one is damage.
+#[test]
+fn numbers_in_base_256() {
+    let read = |b: &[u8]| value(b).ok();
+    assert_eq!(read(b"\x80\0\0\0\0\0\x01\x02"), Some(258));
+    assert_eq!(read(&[255; 8]), Some(-1));
+    assert_eq!(read(b"\0000644\0"), Some(0o644));
+    assert_eq!(read(&[0; 8]), Some(0));
+    for bad in [&b"\x8b000777\0"[..], b"\xc0\0\0\0\0\0\0\x05", b"\0\x0f7001\0\0"] {
+        assert_eq!(read(bad), None, "{bad:?}");
+    }
+}
+
 /// Damaged records are named, and not passed over.
 #[test]
 fn damaged_records_are_faults() {
     for (record, fault) in [
         (&b"23 GNU.sparse.offset=5\n"[..], "excess GNU.sparse.offset=5"),
+        (b"22 GNU.sparse.map=0,5\n", "excess GNU.sparse.map=0,5"),
         (b"11 pa\0th=f\n", "missing equal sign"),
     ] {
         let mut pax = Pax::default();

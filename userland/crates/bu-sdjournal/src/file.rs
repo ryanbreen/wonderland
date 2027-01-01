@@ -1010,6 +1010,55 @@ impl File {
         found
     }
 
+    /// Whether each chain of a hash table has the objects that belong to it, and ends with the one
+    /// that the table names as its last.
+    pub fn is_whole_table(&mut self, kind: u8) -> bool {
+        let header = &self.header;
+        let (table, size) = match kind {
+            DATA => (header.data_table, header.data_table_size),
+            _ => (header.field_table, header.field_table_size),
+        };
+        let cells = size / 16;
+        let there = table
+            .checked_add(size)
+            .is_some_and(|end| end <= self.length);
+        if !there || cells == 0 {
+            return false;
+        }
+        (0..cells).all(|cell| {
+            let Ok(ends) = self.some::<16>(table + cell * 16) else {
+                return false;
+            };
+            let (mut at, tail, mut before) = (long(&ends, 0), long(&ends, 8), 0);
+            while at > before {
+                let least = if kind == DATA { self.head() } else { 40 };
+                let (Ok(_), Ok(next)) = (self.known(at, kind, least), self.some::<16>(at + 16))
+                else {
+                    return false;
+                };
+                if long(&next, 0) % cells != cell {
+                    return false;
+                }
+                before = at;
+                at = long(&next, 8);
+            }
+            at == 0 && before == tail
+        })
+    }
+
+    /// Whether the header has nothing where nothing may be, and nothing that is unknown here.
+    pub fn has_known_header(&mut self) -> bool {
+        let known = COMPATIBLE.iter().fold(0, |all, (flag, _)| all | flag);
+        let rest = self.some::<7>(17);
+        self.header.compatible & !known == 0 && rest.is_ok_and(|rest| rest == [0; 7])
+    }
+
+    /// Whether the file is as long as it says.
+    pub fn is_all_there(&self) -> bool {
+        let end = self.header.size.checked_add(self.header.arena);
+        end.is_some_and(|end| end <= self.length)
+    }
+
     /// Whether the hash of an object is that of its contents.
     pub fn whole(&mut self, at: u64, kind: u8) -> io::Result<bool> {
         let hash = long(&self.some::<8>(at + 16)?, 0);

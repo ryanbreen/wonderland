@@ -237,7 +237,7 @@ const LABELS: [&[u8]; 5] = [
 ];
 /// What one block of those holds.
 fn written_block(label: &[u8], body: &[u8], asked: &mut Asked) -> Result<Option<Option<Private>>> {
-    let own = match (label, pem::decode(body)) {
+    let own = match (label, pem::inside(body)) {
         (b"ENCRYPTED PRIVATE KEY", Some(raw)) => {
             let sealed = || {
                 let mut own = Der::sequence(&raw)?;
@@ -323,7 +323,7 @@ pub fn things(raw: &[u8], path: &OsStr, password: Option<&Secret>) -> Result<(Ve
             }
             continue;
         }
-        let Some(own) = pem::decode(body) else {
+        let Some(own) = pem::inside(body) else {
             continue;
         };
         all.extend(match label {
@@ -478,7 +478,7 @@ pub enum Public<'a> {
 }
 impl<'a> Public<'a> {
     pub fn read(info: &'a [u8]) -> Option<Self> {
-        let mut own = Der::sequence(info)?;
+        let mut own = Der::sequence(info).filter(|_| x509::is_key_info(info))?;
         let mut kind = own.seq()?;
         let key = own.aligned_bits()?;
         own.end()?;
@@ -495,9 +495,10 @@ impl<'a> Public<'a> {
             }
             private::EC => {
                 let name = ec::Name::of(kind.oid()?)?;
-                let whole = key.first() == Some(&4) && key.len() == 1 + 2 * name.size();
-                let half = matches!(key.first(), Some(2 | 3)) && key.len() == 1 + name.size();
-                (whole || half).then_some(Self::Curve(name, key))?
+                // Nothing here goes on with both coordinates and the sign in one.
+                let usual = matches!(key.first(), Some(2..=4)) && name.holds(key);
+                kind.end()?;
+                usual.then_some(Self::Curve(name, key))?
             }
             private::X25519 if key.len() == 32 => Self::Exchange(key),
             private::X448 if key.len() == 56 => Self::Longer(key),

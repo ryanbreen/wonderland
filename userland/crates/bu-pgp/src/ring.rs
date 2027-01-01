@@ -448,7 +448,8 @@ impl Ring {
                 }
             };
             let raw = own.to_vec();
-            self.entries.push(match found {
+            // One that cannot be read to its end may lack what takes it back.
+            self.entries.push(match found.filter(|_| done.is_ok()) {
                 Some(block) => Entry::Key(Box::new(Stored {
                     block,
                     raw,

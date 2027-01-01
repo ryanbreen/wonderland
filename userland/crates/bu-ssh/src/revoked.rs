@@ -94,7 +94,7 @@ fn walk<'a>(list: &'a [u8], each: &mut dyn FnMut(Entry<'a>)) -> Result<(u64, u64
     let (number, time) = (fields.long()?, fields.long()?);
     // The flags, and a reserved field.
     (fields.long()?, fields.string()?);
-    let comment = fields.string()?;
+    let comment = text(&mut fields)?;
     while !fields.0.is_empty() {
         let kind = fields.byte()?;
         let mut part = Fields(fields.string()?);
@@ -114,14 +114,35 @@ fn walk<'a>(list: &'a [u8], each: &mut dyn FnMut(Entry<'a>)) -> Result<(u64, u64
             if size.is_some_and(|size| own.len() != size) {
                 return Err(Error::Wrong("a hash of another size"));
             }
+            if kind == KEYS {
+                sound(own)?;
+            }
             each(entry(own));
         }
     }
     Ok((number, time, comment))
 }
+/// A text, which cannot have a zero in it.
+fn text<'a>(fields: &mut Fields<'a>) -> Result<&'a [u8]> {
+    let own = fields.string()?;
+    match own.contains(&0) {
+        true => Err(Error::Wrong("a text with a zero")),
+        false => Ok(own),
+    }
+}
+/// A damaged key takes no one's access away, and whoever wrote the list meant another one.
+fn sound(own: &[u8]) -> Result<()> {
+    match key::plain(own) && key::is_whole(own) {
+        true => Ok(()),
+        false => Err(Error::Wrong("an entry that is no key")),
+    }
+}
 /// The certificates of one authority, or of any without one.
 fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Result<()> {
     let authority = part.string()?;
+    if !authority.is_empty() {
+        sound(authority)?;
+    }
     part.string()?;
     while !part.0.is_empty() {
         let kind = part.byte()?;
@@ -164,7 +185,7 @@ fn certificates<'a>(mut part: Fields<'a>, each: &mut dyn FnMut(Entry<'a>)) -> Re
             }
             NAMES => {
                 while !own.0.is_empty() {
-                    each(Entry::Name(authority, own.string()?));
+                    each(Entry::Name(authority, text(&mut own)?));
                 }
             }
             _ => return Err(Error::Wrong("an unknown part")),
@@ -442,6 +463,16 @@ mod tests {
             assert!(!with(kind, b"abcd"), "{kind}");
         }
         assert!(!with(CERTIFICATES, b""));
+        // A key that is none protects from nothing.
+        let entry = |own: &[u8]| {
+            let mut out = Vec::new();
+            out.string(own);
+            out
+        };
+        assert!(with(KEYS, &entry(&key)));
+        for bad in [b"", &key[..key.len() - 1], &[&key[..], b"\0"].concat()] {
+            assert!(!with(KEYS, &entry(bad)));
+        }
         let certificates = |kind, data: &[u8]| {
             let mut part = Vec::new();
             part.string(b"");
@@ -465,6 +496,7 @@ mod tests {
     }
     #[test]
     fn a_list_comes_back_from_what_is_written() {
+        let key = made("u_ed25519");
         // Numbers with all kinds of gaps, from a generator of Lehmer's.
         let mut last = 7u64;
         let mut next = |most: u64| {
@@ -487,13 +519,13 @@ mod tests {
                 let end = at + next(most);
                 all.extend(at..=end);
                 // Some overlap, and come in another order.
-                list.of(b"a").take(at.midpoint(end), end);
-                list.of(b"a").take(at, at.midpoint(end));
+                list.of(&key).take(at.midpoint(end), end);
+                list.of(&key).take(at, at.midpoint(end));
                 at = end - next(2).min(end - at);
             }
             list.of(b"").take(u64::MAX - next(9), u64::MAX);
             list.of(b"").names.insert(b"name".to_vec());
-            list.keys.insert(b"key".to_vec());
+            list.keys.insert(key.clone());
             list.sha1.insert(vec![1; 20]);
             list.sha256.insert(vec![2; 32]);
             let bytes = list.write();

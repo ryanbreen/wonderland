@@ -1,7 +1,10 @@
 //! Certificates, requests, and lists of revoked certificates as they are, for a program that shows
-//! them, makes them, or looks for what is wrong with them. Nothing is judged here, and what is
-//! encoded in a way that no client would take is shown too.
-use super::{public_key, Der, Key};
+//! them, makes them, or looks for what is wrong with them. Nothing is judged here but
+//! the form, and what is encoded in a way that no client would take is shown too.
+use super::{
+    form::{algorithm, integer, is_whole, key_info, name, oid, time},
+    public_key, Der, Key,
+};
 use bu_cipher::{signature::Salt, sm2};
 
 /// One extension (RFC 5280 section 4.1).
@@ -18,9 +21,12 @@ pub fn extensions(mut list: Der) -> Option<Vec<Extension>> {
     while list.peek().is_some() {
         let mut one = list.seq()?;
         own.push(Extension {
-            oid: one.oid()?,
+            oid: oid(&mut one)?,
             critical: match one.peek() {
-                Some(1) => one.read(1)? != [0],
+                Some(1) => match one.read(1)? {
+                    [own] => *own != 0,
+                    _ => return None,
+                },
                 _ => false,
             },
             value: one.read(4)?,
@@ -45,8 +51,12 @@ impl<'a> Signed<'a> {
         let (text, inside) = whole.element(48)?;
         let own = Self {
             text,
-            algorithm: whole.seq()?,
-            signature: whole.read(3)?.split_first()?.1,
+            algorithm: algorithm(&mut whole)?,
+            signature: whole
+                .read(3)
+                .filter(|own| is_whole(3, own))?
+                .split_first()?
+                .1,
         };
         whole.end()?;
         Some((own, Der(inside)))
@@ -68,6 +78,11 @@ impl<'a> Signed<'a> {
         let digest = sm2::sm3(&[&sm2::front(id, point)?, self.text]);
         Some(key.made_digest(algorithm, &digest, self.signature, Salt::ANY))
     }
+}
+/// Whether this is a SubjectPublicKeyInfo, with a key of any kind.
+pub fn is_key_info(raw: &[u8]) -> bool {
+    let mut own = Der(raw);
+    key_info(&mut own).is_some() && own.end().is_some()
 }
 /// The key of a SubjectPublicKeyInfo, if it can sign.
 pub fn key(info: &[u8]) -> Option<Key<'_>> {
@@ -92,28 +107,30 @@ pub struct View<'a> {
     pub info: &'a [u8],
     pub extensions: Vec<Extension<'a>>,
 }
-fn version(mut own: Der) -> Option<u8> {
+fn version(own: &mut Der) -> Option<u8> {
     match own.read(2)? {
         [version] => Some(*version),
         _ => None,
     }
 }
-fn any<'a>(own: &mut Der<'a>) -> Option<&'a [u8]> {
-    let tag = own.peek()?;
-    Some(own.element(tag)?.0)
-}
 impl<'a> View<'a> {
     pub fn read(raw: &'a [u8]) -> Option<Self> {
         let (signed, mut own) = Signed::read(raw)?;
         let version = match own.peek()? {
-            0xa0 => version(Der(own.read(0xa0)?))?,
+            0xa0 => {
+                let mut inside = Der(own.read(0xa0)?);
+                let version = version(&mut inside)?;
+                inside.end()?;
+                version
+            }
             _ => 0,
         };
-        let serial = own.read(2).filter(|own| !own.is_empty())?;
-        let algorithm = own.seq()?;
-        let issuer = own.element(48)?.0;
+        let serial = integer(&mut own)?;
+        let algorithm = algorithm(&mut own)?;
+        let issuer = name(&mut own)?;
         let mut span = own.seq()?;
-        let (start, end) = (any(&mut span)?, any(&mut span)?);
+        let (start, end) = (time(&mut span)?, time(&mut span)?);
+        span.end()?;
         let mut view = Self {
             raw,
             signed,
@@ -123,17 +140,20 @@ impl<'a> View<'a> {
             issuer,
             start,
             end,
-            subject: own.element(48)?.0,
-            info: own.element(48)?.0,
+            subject: name(&mut own)?,
+            info: key_info(&mut own)?,
             extensions: Vec::new(),
         };
         // Two numbers that no one uses can be before the extensions.
-        while let Some(tag) = own.peek() {
-            let inside = own.read(tag)?;
-            if tag == 0xa3 {
-                view.extensions = extensions(Der::sequence(inside)?)?;
+        for tag in [0x81, 0x82] {
+            if own.peek() == Some(tag) {
+                is_whole(3, own.read(tag)?).then_some(())?;
             }
         }
+        if own.peek().is_some() {
+            view.extensions = extensions(Der::sequence(own.read(0xa3)?)?)?;
+        }
+        own.end()?;
         Some(view)
     }
     /// The value of an extension by the last part of its number, 2.5.29.X.
@@ -168,15 +188,19 @@ pub const ASKED: [&[u8]; 2] = [
 impl<'a> Request<'a> {
     pub fn read(raw: &'a [u8]) -> Option<Self> {
         let (signed, mut own) = Signed::read(raw)?;
-        let version = version(own)?;
-        own.read(2)?;
-        let (subject, info) = (own.element(48)?.0, own.element(48)?.0);
+        let version = version(&mut own)?;
+        let (subject, info) = (name(&mut own)?, key_info(&mut own)?);
         let mut attributes = Vec::new();
         if own.peek().is_some() {
             let mut list = Der(own.read(0xa0)?);
             while list.peek().is_some() {
                 let mut one = list.seq()?;
-                attributes.push((one.oid()?, one.read(49)?));
+                let (oid, set) = (oid(&mut one)?, one.read(49)?);
+                let mut values = Der(set);
+                while let Some(tag) = values.peek() {
+                    is_whole(tag, values.read(tag)?).then_some(())?;
+                }
+                attributes.push((oid, set));
                 one.end()?;
             }
         }
@@ -214,15 +238,11 @@ impl<'a> Listing<'a> {
     pub fn read(raw: &'a [u8]) -> Option<Self> {
         let (signed, mut own) = Signed::read(raw)?;
         let version = match own.peek()? {
-            2 => {
-                let version = version(own)?;
-                own.read(2)?;
-                version
-            }
+            2 => version(&mut own)?,
             _ => 0,
         };
-        own.seq()?;
-        let (issuer, from) = (own.element(48)?.0, any(&mut own)?);
+        algorithm(&mut own)?;
+        let (issuer, from) = (name(&mut own)?, time(&mut own)?);
         let mut list = Self {
             signed,
             version,
@@ -233,18 +253,19 @@ impl<'a> Listing<'a> {
             extensions: Vec::new(),
         };
         if matches!(own.peek(), Some(23 | 24)) {
-            list.until = any(&mut own);
+            list.until = Some(time(&mut own)?);
         }
         if own.peek() == Some(48) {
             let mut entries = own.seq()?;
             while entries.peek().is_some() {
                 let mut one = entries.seq()?;
-                let serial = one.read(2).filter(|own| !own.is_empty())?;
-                let date = any(&mut one)?;
+                let serial = integer(&mut one)?;
+                let date = time(&mut one)?;
                 let more = match one.peek() {
                     Some(_) => extensions(one.seq()?)?,
                     None => Vec::new(),
                 };
+                one.end()?;
                 list.entries.push((serial, date, more));
             }
         }

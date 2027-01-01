@@ -1,6 +1,6 @@
 //! Whether a file is whole: that its objects are what they say, and that all of them are found.
 use crate::{
-    file::{File, ARRAY, DATA, DATA_TABLE, ENTRY, FIELD, FIELD_TABLE, TAG},
+    file::{File, ARRAY, DATA, DATA_TABLE, ENTRY, FIELD, FIELD_TABLE, TAG, TAIL_BOOT},
     hash::lookup3,
 };
 use std::{collections::HashMap, io};
@@ -43,6 +43,16 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
     let mut tail = 0;
     let mut number = 0;
     let mut seal = (0, 0);
+    // The number and the time of the first message, and those of the last one.
+    let mut ends = [None, None];
+    if !file.is_all_there() {
+        let text = "the file ends before the last of its objects";
+        return Ok(Some((file.header.size, text.into())));
+    }
+    if !file.has_known_header() {
+        let text = "the header has something that is not known";
+        return Ok(Some((0, text.into())));
+    }
     let walked = file.objects(&mut |file, at, kind, _| {
         tail = at;
         counts[usize::from(kind).min(7)] += 1;
@@ -59,6 +69,9 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
             },
             ENTRY => file.entry(at).map(|entry| {
                 entries.push(at);
+                let end = (entry.number, entry.real, entry.mono, entry.boot);
+                ends[0].get_or_insert(end);
+                ends[1] = Some(end);
                 let mut hashes = Vec::with_capacity(entry.items.len());
                 for item in &entry.items {
                     let Some(data) = data.get_mut(item) else {
@@ -123,6 +136,16 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
             )));
         }
     }
+    let (first, last) = (ends[0].unwrap_or_default(), ends[1].unwrap_or_default());
+    // An older file keeps the start of the system at its own beginning there.
+    let same = last.3 == header.tail_boot && header.compatible & TAIL_BOOT != 0;
+    if (header.head_number, header.head_real) != (first.0, first.1)
+        || (header.tail_number, header.tail_real) != (last.0, last.1)
+        || same && header.tail_mono != last.2
+    {
+        let text = "the first or the last message is not the one that the file says";
+        return Ok(Some((start, text.into())));
+    }
     if tail != header.tail_object {
         return Ok(Some((
             tail,
@@ -134,6 +157,11 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
             header.array,
             "the list of the messages is not whole".into(),
         )));
+    }
+    for (kind, at) in [(DATA, header.data_table), (FIELD, header.field_table)] {
+        if !file.is_whole_table(kind) {
+            return Ok(Some((at, "a chain of a hash table is not whole".into())));
+        }
     }
     let found = file.all_data();
     if found.len() != data.len() || found.iter().any(|at| !data.contains_key(at)) {

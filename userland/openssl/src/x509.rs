@@ -312,6 +312,9 @@ fn show(
                 let name = options.others.last().map_or("SHA1", |own| own);
                 out.line(format!("{name} Fingerprint={own}"));
             }
+            "pubkey" if keys::Public::read(view.info).is_none() => {
+                return fail("Error getting public key");
+            }
             "pubkey" => keys::put(out, false, "PUBLIC KEY", view.info),
             "modulus" => out.line(keys::modulus(view.info)),
             "ext" => match text::chosen(view, named.as_deref().unwrap_or_default()) {
