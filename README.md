@@ -468,11 +468,6 @@ either, it isn't here.
 |---|---|
 | **Shells, editors, and documents** | |
 | [`vi`](docs/commands/vi.md) | Menus and the preview window. |
-| **Network** | |
-| [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only. |
-| [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
 
 **Left out on purpose.** [`make`](docs/commands/make.md) has no `load`, which takes plug-ins
 compiled against the inner C interface of GNU make and would run other people's C code inside

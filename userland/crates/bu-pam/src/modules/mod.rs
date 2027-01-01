@@ -19,6 +19,7 @@ mod unix;
 mod variables;
 mod when;
 mod xauth;
+mod xdg;
 
 pub(crate) use faillock::settle;
 pub use faillock::{Attempt, Settings, Tally};

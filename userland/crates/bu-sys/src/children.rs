@@ -29,8 +29,26 @@ pub fn children(dir: &File) -> io::Result<Vec<Child>> {
 
 /// The same, for a program that reads many directories with one list. What the list had is gone.
 pub fn children_into(dir: &File, children: &mut Vec<Child>) -> io::Result<()> {
+    collect(dir, children, || true)
+}
+
+/// The same as `children`, for as long as `goes_on` says yes. After that the error is `TimedOut`.
+pub fn children_while(dir: &File, goes_on: impl FnMut() -> bool) -> io::Result<Vec<Child>> {
+    let mut children = Vec::new();
+    collect(dir, &mut children, goes_on)?;
+    Ok(children)
+}
+
+fn collect(
+    dir: &File,
+    children: &mut Vec<Child>,
+    mut goes_on: impl FnMut() -> bool,
+) -> io::Result<()> {
     children.clear();
     visit_names(dir, |name, kind, inode| {
+        if !goes_on() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         if name != "." && name != ".." {
             children.push(Child {
                 name: name.to_owned(),
@@ -143,6 +161,8 @@ fn a_large_directory_comes_by_number() -> io::Result<()> {
         for i in have..count {
             File::create_new(root.join(format!("{:x}", i.wrapping_mul(0x9e37_79b9) % 0xffff_ffff)))?;
         }
+        let late = children_while(&File::open(&root)?, || false).err();
+        assert_eq!(late.map(|e| e.kind()), Some(io::ErrorKind::TimedOut));
         let dir = File::open(&root)?;
         Ok((children(&dir)?, is_in_memory(&dir)))
     };

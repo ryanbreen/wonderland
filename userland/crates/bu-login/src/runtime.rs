@@ -17,18 +17,19 @@
 //! mode is there before the folder, and takes no room when /run is full.
 use super::root;
 use bu_accounts::Account;
+use bu_pam::turn::{open, own_folder, take, takes, AT_ONCE, EXCLUSIVE, PATIENCE, SHARED};
 use bu_sys::{disk::attach, mount_of, namespace, process::flock, unmount, Entry};
 use std::{
     cell::Cell,
     ffi::OsStr,
-    fs::{self, DirBuilder, File, OpenOptions, Permissions},
+    fs::{self, DirBuilder, File, Permissions},
     io,
     os::{
         fd::AsFd,
-        unix::fs::{lchown, DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+        unix::fs::{lchown, DirBuilderExt, MetadataExt, PermissionsExt},
     },
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// The variable with its path.
@@ -36,13 +37,6 @@ pub const VARIABLE: &str = "XDG_RUNTIME_DIR";
 
 /// The most time that the removal takes. A program that is left can go on making files.
 const REMOVAL: Duration = Duration::from_secs(10);
-/// How long a session waits for another one that begins or ends.
-const PATIENCE: Duration = Duration::from_secs(15);
-
-/// Operations of flock(2).
-const SHARED: i32 = 1;
-const EXCLUSIVE: i32 = 2;
-const AT_ONCE: i32 = 4;
 
 /// The modes of the file of the holders, which nobody runs.
 const NOT_MADE: u32 = 0o600;
@@ -85,26 +79,6 @@ fn runs(pid: i32) -> bool {
     pid > 0 && bu_sys::process::kill(pid, 0).is_ok()
 }
 
-/// Make a folder that is root's, unless it is there. No link counts as one.
-fn own_folder(path: &Path, mode: u32) -> io::Result<()> {
-    match DirBuilder::new().mode(mode).create(path) {
-        // The mask of the process does not count for it.
-        Ok(()) => return fs::set_permissions(path, Permissions::from_mode(mode)),
-        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
-        Err(_) => {}
-    }
-    let about = path.symlink_metadata()?;
-    // Others could have put something into a folder where only root may look.
-    let was_open = mode & 0o077 == 0 && about.mode() & 0o022 != 0;
-    if !about.is_dir() || about.uid() != bu_sys::user_ids().1 || was_open {
-        return Err(io::Error::other(format!("{} is not root's own", path.display())));
-    }
-    match about.mode() & 0o7777 == mode {
-        true => Ok(()),
-        false => fs::set_permissions(path, Permissions::from_mode(mode)),
-    }
-}
-
 /// The size of the file system of a user: a tenth of the memory, and a file for each 4096 bytes, as
 /// logind.conf(5) has it.
 fn room(meminfo: &str) -> String {
@@ -117,33 +91,6 @@ fn room(meminfo: &str) -> String {
 
 fn current_mounts() -> io::Result<File> {
     File::open("/proc/self/ns/mnt")
-}
-
-/// Open a file of /run/user-sessions.
-fn open(path: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path)
-}
-
-/// Whether the lock is free, and ours now.
-fn takes(file: &File, how: i32) -> io::Result<bool> {
-    match flock(file.as_fd(), how | AT_ONCE) {
-        Ok(()) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-/// Wait until no other session of the user begins or ends.
-fn guard(run: &Path, uid: u32) -> io::Result<File> {
-    let file = open(&run.join(format!("user-sessions/{uid}.lock")))?;
-    let end = Instant::now() + PATIENCE;
-    while !takes(&file, EXCLUSIVE)? {
-        if Instant::now() > end {
-            return Err(io::Error::other("another session does not let go of it"));
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    Ok(file)
 }
 
 /// Whether the records show a session of the user whose program runs, apart from the one of this
@@ -169,8 +116,7 @@ impl Runtime {
     }
     fn begin_in(run: PathBuf, account: &Account) -> io::Result<Self> {
         own_folder(&run.join("user"), 0o755)?;
-        own_folder(&run.join("user-sessions"), 0o700)?;
-        let _guard = guard(&run, account.uid)?;
+        let _guard = take(&run.join("user-sessions"), account.uid, PATIENCE)?;
         let holders = open(&run.join(format!("user-sessions/{}", account.uid)))?;
         let path = run.join(format!("user/{}", account.uid));
         // Until the session has begun there is none to end.
@@ -289,7 +235,7 @@ impl Runtime {
         }
         self.owner.set(None);
         self.go_back()?;
-        let _guard = guard(&self.run, self.uid)?;
+        let _guard = take(&self.run.join("user-sessions"), self.uid, PATIENCE)?;
         if takes(&self.holders, EXCLUSIVE)? {
             self.remove()?;
         }
