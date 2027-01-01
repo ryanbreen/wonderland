@@ -13,6 +13,10 @@ pub(crate) struct Trip {
     pub(crate) smooth: Duration,
     spread: Duration,
     pub(crate) first: Option<Instant>,
+    /// By how many eighths of a trip a packet can come behind later ones, and when one last came
+    /// behind them for longer than this side waited.
+    slack: u32,
+    overtaken: Option<Instant>,
 }
 impl Default for Trip {
     fn default() -> Self {
@@ -24,6 +28,8 @@ impl Default for Trip {
             smooth: INITIAL,
             spread: INITIAL / 2,
             first: None,
+            slack: 1,
+            overtaken: None,
         }
     }
 }
@@ -48,7 +54,28 @@ impl Trip {
     }
     /// How long a packet can be late before it counts as lost (section 6.1.2).
     pub(crate) fn lateness(&self) -> Duration {
-        (self.latest.max(self.smooth) * 9 / 8).max(TICK)
+        (self.latest.max(self.smooth) * (8 + self.slack) / 8).max(TICK)
+    }
+    /// How many later packets have to arrive before one counts as lost (section 6.1.1). Once that
+    /// was wrong, only the time counts, as with RFC 8985 for TCP.
+    pub(crate) fn threshold(&self) -> u64 {
+        match self.overtaken {
+            None => 3,
+            Some(_) => u64::MAX,
+        }
+    }
+    /// A packet that counted as lost arrived. What takes another way, or waits for its turn on a
+    /// radio link, needs more time.
+    pub(crate) fn wait_longer(&mut self, sent: Instant, now: Instant) {
+        // The first one may have been fast enough for the time alone.
+        const MOST: u32 = 8;
+        match self.overtaken {
+            None => self.overtaken = Some(now),
+            Some(then) if sent > then => {
+                (self.overtaken, self.slack) = (Some(now), (2 * self.slack).min(MOST));
+            }
+            Some(_) => (),
+        }
     }
 }
 
@@ -135,11 +162,17 @@ pub(crate) struct Congestion {
     /// did.
     grown: Duration,
     last: Option<Instant>,
-    /// What Reno's window would be (section 4.3).
+    /// What Reno's window would be (section 4.3), and the one that shrank.
     reno: f64,
+    prior: f64,
     /// When and how fast the next packets can go out (RFC 9002 section 7.7).
     tokens: f64,
     filled: Option<Instant>,
+    /// How often the window shrank, how many packets are lost since the last time, and what was
+    /// true before it.
+    pub(crate) cuts: u32,
+    missing: usize,
+    old: Option<Box<Congestion>>,
 }
 impl Congestion {
     pub(crate) fn new(packet: usize) -> Self {
@@ -156,8 +189,12 @@ impl Congestion {
             grown: Duration::ZERO,
             last: None,
             reno: 0.0,
+            prior: 0.0,
             tokens: 0.0,
             filled: None,
+            cuts: 0,
+            missing: 0,
+            old: None,
         }
     }
     fn slow_start(&self) -> bool {
@@ -170,6 +207,7 @@ impl Congestion {
             // RFC 9438 section 4.8.
             (self.threshold, self.before, self.reno) = (self.window, self.window, self.window);
             (self.way, self.grown, self.last) = (0.0, Duration::ZERO, Some(now));
+            self.prior = self.window;
         }
     }
     /// Packets that were sent at this time and before arrived. `limited` tells
@@ -205,7 +243,7 @@ impl Congestion {
         let goal = cubic(time + trip.smooth.as_secs_f64());
         let goal = goal.clamp(self.window, 1.5 * self.window);
         // Section 4.3: this slope gives Reno's average with CUBIC's shrinking.
-        let slope = if self.reno < self.before {
+        let slope = if self.reno < self.prior {
             3.0 * (1.0 - SHRINK) / (1.0 + SHRINK)
         } else {
             1.0
@@ -221,8 +259,12 @@ impl Congestion {
     /// count, as others on the line would have to make room otherwise.
     pub(crate) fn lost(&mut self, sent: Instant, now: Instant) {
         if self.since.is_some_and(|since| sent <= since) {
+            self.missing += 1;
             return;
         }
+        self.old = None;
+        self.old = Some(Box::new(self.clone()));
+        (self.cuts, self.missing) = (self.cuts + 1, 1);
         self.since = Some(now);
         // Section 4.7: leave room for others when the network got fuller.
         self.before = if self.window < self.before {
@@ -230,6 +272,7 @@ impl Congestion {
         } else {
             self.window
         };
+        self.prior = self.window;
         self.window = (self.window * SHRINK).max(2.0 * self.packet);
         self.threshold = self.window;
         self.reno = self.window;
@@ -237,6 +280,28 @@ impl Congestion {
         self.way = (segments / SCALE).cbrt();
         self.grown = Duration::ZERO;
         self.last = Some(now);
+    }
+    /// A packet arrived that counted as lost, when the window had shrunk so many times. Once all
+    /// of those for which it last shrank are there, nothing was lost, and the window is as it was
+    /// (RFC 9438 section 4.9.2).
+    pub(crate) fn found(&mut self, cut: u32) {
+        if cut != self.cuts {
+            return;
+        }
+        self.missing = self.missing.saturating_sub(1);
+        if self.missing > 0 {
+            return;
+        }
+        if let Some(old) = self.old.take() {
+            *self = Self {
+                window: self.window.max(old.window),
+                packet: self.packet,
+                tokens: self.tokens,
+                filled: self.filled,
+                cuts: self.cuts,
+                ..*old
+            };
+        }
     }
     /// Nothing arrived for so long that the network must have changed (RFC
     /// 9002 section 7.6).
@@ -258,10 +323,11 @@ impl Congestion {
     /// When the next packet can go out, or None for now.
     pub(crate) fn pause(&mut self, now: Instant, trip: &Trip) -> Option<Instant> {
         // The least number of packets in a burst, and the bytes of the time
-        // that a sleep takes at least. The other side may answer a whole burst
+        // that a sleep takes at least. More at once can be too much for the
+        // socket of the other side. That one may answer a whole burst
         // with one packet. Where packets get lost, a window has several bursts,
         // so that the loss of one answer does not stop everything.
-        const SLEEP: f64 = 0.002;
+        const SLEEP: f64 = 0.001;
         let rate = self.rate(trip);
         let burst = match self.since {
             Some(_) => (self.window / 4.0).clamp(2.0 * self.packet, 10.0 * self.packet),
@@ -419,6 +485,25 @@ mod tests {
         }
     }
 
+    /// A window that shrank for nothing is as before, but only once everything arrived.
+    #[test]
+    fn nothing_was_lost() {
+        let start = Instant::now();
+        let at = |ms: u32| start + ms * MS;
+        let mut own = Congestion::new(1000);
+        own.window = 100_000.0;
+        own.lost(at(10), at(50));
+        own.lost(at(20), at(51));
+        let small = own.window;
+        assert!(small < 100_000.0);
+        own.found(own.cuts);
+        assert_eq!(own.window, small);
+        own.found(own.cuts - 1);
+        assert_eq!(own.window, small, "that was for another time");
+        own.found(own.cuts);
+        assert_eq!(own.window, 100_000.0);
+        assert!(own.slow_start());
+    }
     #[test]
     fn packets_are_spread_out() {
         let start = Instant::now();
