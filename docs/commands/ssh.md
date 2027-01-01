@@ -7,7 +7,7 @@ Log in on another computer, and run commands there.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [24 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Security keys and tunnels work on Linux and Breenix only. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
@@ -105,7 +105,7 @@ ssh tries what the server allows, in this order: tickets of Kerberos, if a setti
 
 The keys are those of your agent (see [ssh-agent(1)](ssh-agent.md)), when `SSH_AUTH_SOCK` names one, and the files `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, `~/.ssh/id_ecdsa_sk`, `~/.ssh/id_ed25519`, and `~/.ssh/id_ed25519_sk`, or those that `-i` and IdentityFile name. A file has to be yours alone: when others can read it, it is not used. A certificate for a key is in the file with the same name and `-cert.pub` at its end.
 
-A key whose kind ends in `-sk` is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks for its PIN when the key needs it. This works on Linux and Breenix. [ssh-keygen(1)](ssh-keygen.md) makes such keys.
+A key whose kind ends in `-sk` is in a security key, and its file only tells which one. ssh says so when you have to touch the device, and asks for its PIN when the key needs it. [ssh-keygen(1)](ssh-keygen.md) makes such keys, and says who may use the device.
 
 A smart card for identities (PIV) has keys too. `-I` internal, or PKCS11Provider in [ssh\_config(5)](ssh_config.5.md), offers those of the card in the reader, and ssh asks for its PIN when one of them has to sign. A wrong PIN goes to the card once, because a few of them lock it. The ways to a reader are those in [gpg-agent(1)](gpg-agent.md).
 
@@ -178,11 +178,13 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 
 ### Tunnels
 
-`-w` makes a network device here and another one on the server, and carries packets between them, so that whole networks can reach each other. It works on Linux and Breenix, and between ssh and the sshd of OpenSSH, FreeBSD, and others too. The server needs PermitTunnel in [sshd\_config(5)](sshd_config.5.md). At both ends, making the device takes root, or a device that root has made for the user before, as with ip tuntap add dev tun3 mode tun user una.
+`-w` makes a network device here and another one on the server, and carries packets between them, so that whole networks can reach each other. It works between ssh and the sshd of OpenSSH, FreeBSD, and others too. The server needs PermitTunnel in [sshd\_config(5)](sshd_config.5.md). At both ends, making the device takes root, or a device that root has made for the user before, as with ip tuntap add dev tun3 mode tun user una on Linux and Breenix, or ifconfig tun3 create and chown una `/dev/tun3` on FreeBSD. On macOS only root can make one.
 
-ssh and sshd give the devices no addresses. Do that with [ip(8)](ip.md) when they are there, as under EXAMPLES. The devices are gone when the connection ends, except those that were there before. ssh stays until then, also when the command has ended.
+ssh and sshd give the devices no addresses. Do that with [ip(8)](ip.md) when they are there, as under EXAMPLES, or with [ifconfig(8)](ifconfig.md) on macOS and FreeBSD. The devices are gone when the connection ends, except those that were there before, and those of FreeBSD, which stay until ifconfig tun3 destroy. ssh stays until then, also when the command has ended.
 
 Tunnel ethernet in [ssh\_config(5)](ssh_config.5.md) carries whole Ethernet frames, between devices with the names tap0, tap1, and so on, that a bridge can take in.
+
+On macOS the device is utun0, utun1, and so on. The system has some of these for itself, and any takes the next free number. macOS has no device for Ethernet frames, so there ssh says so with Tunnel ethernet. On FreeBSD, any takes the first free number from 100 down.
 
 ## Options
 
@@ -405,7 +407,7 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 
 These are missing too:
 
-- Security keys and tunnels on macOS and FreeBSD. There ssh says that it has no way to them. An agent on another computer can have the security key.
+- Tunnels of Ethernet frames on macOS, which has no device for them.
 - Security keys that know only U2F, which came before FIDO2, and those over NFC and Bluetooth.
 - The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
 

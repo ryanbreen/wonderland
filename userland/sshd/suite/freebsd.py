@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Log in to our sshd on FreeBSD in every way, with the system's own ssh and sftp.
 
-    python3 freebsd.py DIRECTORY --throwaway
+    python3 freebsd.py DIRECTORY --throwaway [SCENE...]
 
-DIRECTORY has FreeBSD builds of sshd and sftp-server. This runs as root and by hand: it makes
+DIRECTORY has FreeBSD builds of ssh, sshd, and sftp-server, in a place that every account can read. This runs as root and by hand: it makes
 accounts with passwords of their own, a server on port 2222, and changes /etc/login.conf and
 /usr/local/etc/rc.d, so it is only for a machine that is thrown away afterward. The system's sshd
 goes on beside it.
 """
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import pty
@@ -21,7 +22,7 @@ import threading
 import time
 import traceback
 
-if len(sys.argv) != 3 or sys.argv[2] != "--throwaway" or os.uname().sysname != "FreeBSD" or os.getuid():
+if len(sys.argv) < 3 or sys.argv[2] != "--throwaway" or os.uname().sysname != "FreeBSD" or os.getuid():
     sys.exit(__doc__)
 BINS = Path(sys.argv[1]).resolve()
 HERE = Path(__file__).resolve().parent
@@ -113,8 +114,10 @@ def ssh(user, *words, answers=None, options=(), method="password,keyboard-intera
     environment = dict(os.environ)
     way = KEY
     if answers is not None:
-        (HOME / "answers").write_text("".join(f"{a}\n" for a in answers))
-        environment |= {"SSH_ASKPASS": str(HOME / "ask"), "SSH_ASKPASS_REQUIRE": "force"}
+        # Several can ask at the same time.
+        file = HOME / f"answers-{threading.get_ident()}"
+        file.write_text("".join(f"{a}\n" for a in answers))
+        environment |= {"SSH_ASKPASS": str(HOME / "ask"), "SSH_ASKPASS_REQUIRE": "force", "ANSWERS": str(file)}
         way = ("-o", "PubkeyAuthentication=no", "-o", f"PreferredAuthentications={method}")
     more = {"input": "", **more}
     return sh("ssh", *OPTIONS, *way, *options, "-p", PORT, f"{user}@127.0.0.1", *words, check=False,
@@ -137,7 +140,7 @@ def on_a_terminal(user, answers, *words):
     (HOME / "answers").write_text("".join(f"{a}\n" for a in answers))
     pid, fd = pty.fork()
     if pid == 0:
-        os.environ.update(SSH_ASKPASS=str(HOME / "ask"), SSH_ASKPASS_REQUIRE="force")
+        os.environ.update(SSH_ASKPASS=str(HOME / "ask"), SSH_ASKPASS_REQUIRE="force", ANSWERS=str(HOME / "answers"))
         os.execvp("ssh", ["ssh", *OPTIONS, "-o", "PubkeyAuthentication=no", "-tt", "-p", str(PORT), f"{user}@127.0.0.1"])
     seen, words, end = "", list(words), time.monotonic() + 20
     while time.monotonic() < end and select.select([fd], [], [], 10)[0]:
@@ -526,6 +529,317 @@ def forwarding():
     echo.close()
 
 
+class Theirs(Server):
+    """The system's own sshd in the place of ours."""
+
+    def __init__(self, *lines):
+        config = HOME / "theirs"
+        text = [f"Port {PORT}", "ListenAddress 127.0.0.1", "PidFile none", "PerSourcePenalties no", f"HostKey {HOME}/host", *lines]
+        config.write_text("\n".join(text) + "\n")
+        with open(LOG, "wb") as log:
+            self.process = subprocess.Popen(["/usr/sbin/sshd", "-D", "-e", "-f", config], stderr=log, stdin=subprocess.DEVNULL)
+
+    def __exit__(self, *_):
+        self.process.terminate()
+        self.process.wait(10)
+
+
+RULES = {
+    "groups": "auth required pam_unix.so\naccount requisite pam_group.so group=wheel luser\naccount required pam_unix.so\n"
+              "session required pam_permit.so\n",
+    "not that group": "auth required pam_unix.so\naccount requisite pam_group.so group=wheel luser deny\naccount required pam_unix.so\n"
+                      "session required pam_permit.so\n",
+    "a password is enough": "auth sufficient pam_unix.so\nauth required pam_deny.so\naccount required pam_unix.so\n"
+                            "session required pam_permit.so\n",
+    "nobody": "auth required pam_unix.so\naccount required pam_deny.so\nsession required pam_permit.so\n",
+    "no session": "auth required pam_unix.so\naccount required pam_permit.so\nsession required pam_deny.so\n",
+    "binding": "auth binding pam_permit.so\nauth required pam_deny.so\naccount binding pam_permit.so\naccount required pam_deny.so\n"
+               "session required pam_permit.so\n",
+    "optional": "auth required pam_unix.so\naccount optional pam_deny.so\naccount required pam_permit.so\nsession optional pam_deny.so\n"
+                "session required pam_permit.so\n",
+    "a failure at the end that is optional": "auth required pam_unix.so\nauth optional pam_deny.so\n"
+                                             "account required pam_unix.so\naccount optional pam_deny.so\n"
+                                             "session required pam_permit.so\nsession optional pam_deny.so\n",
+    "a failure behind what is enough": "auth sufficient pam_permit.so\nauth required pam_deny.so\naccount required pam_unix.so\n"
+                                       "session required pam_permit.so\n",
+    "a failure alone": "auth required pam_deny.so\naccount required pam_unix.so\nsession required pam_permit.so\n",
+    "the same for the account": "auth required pam_unix.so\naccount sufficient pam_permit.so\naccount required pam_deny.so\n"
+                                "session required pam_permit.so\n",
+    "the same for the session": "auth required pam_unix.so\naccount required pam_unix.so\nsession sufficient pam_permit.so\n"
+                                "session required pam_deny.so\n",
+    "credentials": "auth sufficient pam_unix.so\nauth required pam_permit.so\naccount required pam_unix.so\n"
+                   "session required pam_permit.so\n",
+    "a dash": "-auth required pam_not_here.so\n-auth include not-here\nauth required pam_unix.so\n-account required pam_not_here.so\n"
+              "account required pam_unix.so\n-session required pam_not_here.so\nsession required pam_permit.so\n",
+    "only a dash": "auth required pam_unix.so\n-account required pam_not_here.so\nsession required pam_permit.so\n",
+    "itself": "auth sufficient pam_self.so no_warn\nauth required pam_unix.so\naccount required pam_unix.so\nsession required pam_permit.so\n",
+    "root": "auth sufficient pam_rootok.so no_warn\nauth required pam_unix.so\naccount required pam_unix.so\nsession required pam_permit.so\n",
+    "included": "auth include system\naccount include system\nsession include system\npassword include system\n",
+    "the last login": "auth required pam_unix.so\naccount required pam_login_access.so\naccount required pam_unix.so\n"
+                      "session required pam_lastlog.so no_fail\n",
+}
+
+
+@scene
+def rules_as_the_system_reads_them():
+    """The same accounts get in by the same rules at the system's sshd and at ours, with a key and with a password."""
+    rules, conf = Path("/etc/pam.d/sshd"), Path("/etc/pam.conf")
+    before, there = rules.read_text(), conf.exists()
+    sh("pw", "groupmod", "wheel", "-m", "ben")
+    users = ("una", "ben", "shut", "gone", "star", "nosh", "not-there")
+
+    def ways(user):
+        yield (user, "key"), ssh(user, "true").returncode < 254
+        for word in (f"{user}-pw", "wrong", ""):
+            yield (user, word), ssh(user, "true", answers=[word], method="keyboard-interactive").returncode < 254
+
+    def who():
+        # A wrong password takes a while, and the users do not wait for each other.
+        with ThreadPoolExecutor(len(users)) as pool:
+            return dict(way for ways in pool.map(lambda user: list(ways(user)), users) for way in ways)
+    wrong = []
+    try:
+        for name, text in RULES.items():
+            rules.write_text(text)
+            with Theirs("UsePAM yes", "KbdInteractiveAuthentication yes"):
+                theirs = who()
+            with Server("UsePAM yes", "KbdInteractiveAuthentication yes"):
+                ours = who()
+            other = {key: (ours[key], theirs[key]) for key in ours if ours[key] != theirs[key]}
+            print("  ", name, sum(theirs.values()), "of", len(theirs), "in", other or "", flush=True)
+            wrong += [name] * bool(other)
+        assert not wrong, wrong
+        # A password that is too old is changed on the way in, by the rules for passwords.
+        rules.write_text(before)
+        for server, new in ((Theirs, "brand-new-1"), (Server, "other-new-2")):
+            reset()
+            with server("UsePAM yes", "KbdInteractiveAuthentication yes"):
+                asked = lambda *answers: ssh("due", WHO, answers=answers, method="keyboard-interactive")
+                inside(asked("due-pw", new, new), "due")
+                inside(asked(new), "due")
+                outside(asked("due-pw"))
+        # The folder of a session is there for all of them, those of the system's sshd too.
+        rules.write_text(RULES["included"])
+        show = "echo $XDG_RUNTIME_DIR; ls -ld $XDG_RUNTIME_DIR | cut -c 1-17,25-34"
+        folder = Path("/var/run/xdg/una")
+        seen = []
+        for server in (Theirs, Server):
+            with server("UsePAM yes"):
+                first = subprocess.Popen(["ssh", *OPTIONS, *KEY, "-p", str(PORT), "una@127.0.0.1", "cat; mkdir $XDG_RUNTIME_DIR/more"],
+                                         stdin=subprocess.PIPE)
+                until(lambda: (folder / "xdg_session.0").exists())
+                seen.append(ssh("una", show).stdout)
+                until(lambda: not (folder / "xdg_session.1").exists())
+                assert folder.exists()
+                first.stdin.close()
+                assert first.wait(20) == 0
+                until(lambda: not folder.exists())
+        assert seen[0] == seen[1] and str(folder) in seen[0], seen
+        # The rules in one file for all, when the service has none of its own.
+        rules.rename("/etc/pam.d/sshd.away")
+        conf.write_text("".join(f"sshd {line}\n" for line in RULES["nobody"].splitlines()))
+        for server in (Theirs, Server):
+            with server("UsePAM yes", "KbdInteractiveAuthentication yes"):
+                outside(ssh("una", WHO))
+        conf.write_text("".join(f"sshd {line}\n" for line in RULES["credentials"].splitlines()))
+        for server in (Theirs, Server):
+            with server("UsePAM yes", "KbdInteractiveAuthentication yes"):
+                inside(ssh("una", WHO), "una")
+                inside(ssh("una", WHO, answers=["una-pw"], method="keyboard-interactive"), "una")
+    finally:
+        Path("/etc/pam.d/sshd.away").unlink(missing_ok=True)
+        rules.write_text(before)
+        if not there:
+            conf.unlink(missing_ok=True)
+        sh("pw", "groupmod", "wheel", "-d", "ben")
+
+
+@scene
+def the_folder_of_a_session():
+    """What is mounted on the folder of a session, or in it, loses nothing, and no login waits for another user."""
+    rules = Path("/etc/pam.d/sshd")
+    before = rules.read_text()
+    folder, low = Path("/var/run/xdg/una"), HOME / "low"
+    files = ("one", "xdg_session.0", "d/two", "d/e/three")
+    hold = ("import fcntl, os, sys, time; f = os.open(sys.argv[1], int(sys.argv[2])); fcntl.flock(f, fcntl.LOCK_EX); "
+            "print('held', flush=True); time.sleep(60)")
+
+    def held(path, flags, **more):
+        holder = subprocess.Popen([sys.executable, "-c", hold, path, str(flags)], stdout=subprocess.PIPE, text=True, **more)
+        assert holder.stdout.readline() == "held\n"
+        return holder
+
+    def took(user):
+        since = time.monotonic()
+        done = ssh(user, WHO + "; echo folder=$XDG_RUNTIME_DIR")
+        inside(done, user)
+        return done.stdout.split("folder=")[1].strip(), time.monotonic() - since
+    try:
+        rules.write_text(RULES["included"])
+        for place in ("", "m", "a/b/m"):
+            shutil.rmtree(low, ignore_errors=True)
+            for name in files:
+                (low / name).parent.mkdir(parents=True, exist_ok=True)
+                (low / name).write_text(name)
+            sh("chown", "-R", "una", low)
+            with Server("UsePAM yes") as server:
+                session = subprocess.Popen(["ssh", *OPTIONS, *KEY, "-p", str(PORT), "una@127.0.0.1", "mkdir -p $XDG_RUNTIME_DIR/a/b/m $XDG_RUNTIME_DIR/m; cat"],
+                                           stdin=subprocess.PIPE)
+                until((folder / "m").exists)
+                sh("mount_nullfs", low, folder / place)
+                try:
+                    session.stdin.close()
+                    assert session.wait(20) == 0
+                    until(lambda: str(server.process.pid) not in [row.split()[2] for row in processes().splitlines()])
+                    for name in files:
+                        assert (low / name).read_text() == (folder / place / name).read_text() == name, (place, name)
+                    if place:
+                        rest = {str(path.relative_to(folder)) for path in folder.rglob("*") if folder / place not in path.parents}
+                        assert rest == {"m"} if place == "m" else rest == {"a", "a/b", "a/b/m"}, rest
+                finally:
+                    sh("umount", folder / place)
+                if place:
+                    # The next session finds nothing in its way.
+                    assert took("una")[0] == str(folder)
+                    until(lambda: not folder.exists())
+                else:
+                    shutil.rmtree(folder)
+        with Server("UsePAM yes"):
+            ben, una = [int(sh("id", "-u", user).stdout) for user in ("ben", "una")]
+            search = 0x40000
+            holder = held("/var/run/xdg", search | os.O_DIRECTORY, user=ben)
+            try:
+                for user in ("una", "ben"):
+                    where, time_ = took(user)
+                    assert where == f"/var/run/xdg/{user}" and time_ < 10, (user, where, time_)
+            finally:
+                holder.terminate()
+                holder.wait()
+            locks = Path("/var/run/user-sessions")
+            assert (locks.stat().st_uid, locks.stat().st_mode & 0o7777) == (0, 0o700)
+            # A session of the same user that does not get on: the login goes on without the folder.
+            holder = held(locks / f"{una}.lock", os.O_RDWR)
+            try:
+                where, time_ = took("una")
+                assert where == "" and 14 < time_ < 25, (where, time_)
+                where, time_ = took("ben")
+                assert where == "/var/run/xdg/ben" and time_ < 10, (where, time_)
+            finally:
+                holder.terminate()
+                holder.wait()
+    finally:
+        rules.write_text(before)
+
+
+def interfaces():
+    return {name for name in sh("ifconfig", "-l").stdout.split() if re.match(r"(tun|tap)\d+$", name)}
+
+
+def no_interfaces():
+    for name in interfaces():
+        sh("ifconfig", name, "destroy")
+
+
+def tunnel(program, *words, user="root", key=HOME / "key", **more):
+    """A client of a tunnel, which goes on while it is open, whatever its program does."""
+    here = (program, *OPTIONS, "-o", "IdentitiesOnly=yes", "-i", key, "-p", PORT, *words, f"{user}@127.0.0.1")
+    return subprocess.Popen([str(word) for word in here], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, **more)
+
+
+def ran(client):
+    """Whether the client runs a program there, and what it says when it does not."""
+    try:
+        print("echo in", file=client.stdin, flush=True)
+    except BrokenPipeError:
+        client.stdin = None
+    there = client.stdout.readline() == "in\n"
+    client.terminate()
+    return there, client.communicate(timeout=20)[1]
+
+
+@scene
+def tunnels():
+    """A device at each end, one of them in a jail with a network of its own, and packets of all sizes through both."""
+    yes = ("PermitRootLogin yes", "PermitTunnel yes")
+    sh("jail", "-c", "name=far", "vnet", "persist", "path=/")
+    ours = BINS / "ssh"
+    try:
+        for program, server in ((ours, Server), ("ssh", Server), (ours, Theirs)):
+            for kind, layer in (("tun", "point-to-point"), ("tap", "ethernet")):
+                # The number that "any" gives is that of the ssh of the system.
+                for units, near, far in (("3:4", 3, 4), ("any", 100, 99), ("5:any", 5, 100)):
+                    no_interfaces()
+                    near, far = f"{kind}{near}", f"{kind}{far}"
+                    with server(*yes):
+                        client = tunnel(program, "-o", f"Tunnel={layer}", "-o", "ExitOnForwardFailure=yes", "-w", units)
+                        try:
+                            print("echo $SSH_TUNNEL ready; exec cat", file=client.stdin, flush=True)
+                            line = client.stdout.readline()
+                            assert line.endswith("ready\n"), (line, LOG.read_text())
+                            until(lambda: {near, far} <= interfaces())
+                            if server is Server:
+                                assert line == f"{far} ready\n", line
+                            # The end of the system's sshd stays where it was made, and the other one moves.
+                            here, there = (near, far) if server is Server else (far, near)
+                            sh("ifconfig", there, "vnet", "far")
+                            ends = [(["ifconfig", here], "1", "2"), (["jexec", "far", "ifconfig", there], "2", "1")]
+                            for words, own, other in ends:
+                                if kind == "tun":
+                                    sh(*words, "inet", f"10.78.0.{own}", f"10.78.0.{other}", "netmask", "255.255.255.255", "up")
+                                else:
+                                    sh(*words, "inet", f"10.78.0.{own}/24", "up")
+                                sh(*words, "inet6", f"fd00:78::{own}/64", "-ifdisabled", "no_dad", "up")
+                            for way, address in (("ping", "10.78.0.2"), ("ping6", "fd00:78::2")):
+                                sh(way, "-o", "-c", "8", address)
+                            for size in (16, 1400, 6000):
+                                for way in ("ping", "ping6"):
+                                    address = "fd00:78::2" if way == "ping6" else "10.78.0.2"
+                                    done = sh(way, "-c", "3", "-i", "0.1", "-s", size, address, check=False)
+                                    assert " 0.0% packet loss" in done.stdout, (program, server, kind, units, size, done)
+                        finally:
+                            # An open tunnel keeps a client whose program has ended.
+                            client.terminate()
+                            client.wait(20)
+                    print("  ", "ours" if program == ours else "theirs", server.__name__, kind, units, flush=True)
+                    sh("ifconfig", there, "-vnet", "far", check=False)
+        no_interfaces()
+        for line, layer, there in (("no", "point-to-point", False), ("ethernet", "point-to-point", False),
+                                   ("ethernet", "ethernet", True), ("point-to-point", "ethernet", False)):
+            with Server("PermitRootLogin yes", f"PermitTunnel {line}"):
+                client = tunnel(ours, "-o", f"Tunnel={layer}", "-o", "ExitOnForwardFailure=yes", "-w", "3:4")
+                time.sleep(0.5)
+                assert ran(client)[0] == there, (line, layer)
+        no_interfaces()
+        # A device that somebody else uses.
+        strict = ("-o", "ExitOnForwardFailure=yes", "-w")
+        with Server(*yes):
+            with open("/dev/tun3", "r+b", buffering=0):
+                there, why = ran(tunnel(ours, *strict, "3:4"))
+                assert not there and "/dev/tun3" in why and "busy" in why, why
+        # Only root makes one, and an owner of one needs nothing else.
+        una = [int(sh("id", option, "una").stdout) for option in ("-u", "-g")]
+        key = Path("/home/una/key")
+        key.write_bytes((HOME / "key").read_bytes())
+        key.chmod(0o600)
+        os.chown(key, *una)
+        as_una = {"key": key, "user": "una", "preexec_fn": lambda: (os.setgid(una[1]), os.setuid(una[0]))}
+        with Server(*yes):
+            for owned in (False, True):
+                no_interfaces()
+                if owned:
+                    for unit in (6, 7):
+                        sh("ifconfig", f"tun{unit}", "create")
+                        os.chown(f"/dev/tun{unit}", *una)
+                for units in ("any:any", "6:any", "any:6", "6:7"):
+                    there, why = ran(tunnel(ours, *strict, units, **as_una))
+                    assert there == owned and ("/dev/tun" in why) != owned, (units, why, LOG.read_text())
+    finally:
+        Path("/home/una/key").unlink(missing_ok=True)
+        sh("jail", "-r", "far", check=False)
+        no_interfaces()
+
+
 @scene
 def the_service():
     """The rc.d script, beside the system's sshd, which goes on."""
@@ -560,6 +874,7 @@ def the_service():
         assert pid.read_text() == first
         inside(ssh("una", WHO), "una")
         # The configuration, which can be the system's too, stays as it is with the line in rc.conf.
+        config.write_text(f"HostKey {HOME}/host\nPerSourcePenalties no\nPort {PORT}\n")
         sh("sysrc", "wonderland_sshd_flags=-o UsePAM=no")
         sh("service", "wonderland_sshd", "configtest")
         sh("service", "wonderland_sshd", "restart")
@@ -583,10 +898,11 @@ def main():
         sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", HOME / name)
     (HOME / "known").write_text(f"[127.0.0.1]:{PORT} " + (HOME / "host.pub").read_text())
     ask = HOME / "ask"
-    ask.write_text(f"#!/bin/sh\nhead -n 1 {HOME}/answers\nsed -i '' 1d {HOME}/answers\n")
+    ask.write_text("#!/bin/sh\nhead -n 1 $ANSWERS\nsed -i '' 1d $ANSWERS\n")
     ask.chmod(0o755)
     failed = 0
-    for one in SCENES:
+    names = sys.argv[3:]
+    for one in [one for one in SCENES if not names or one.__name__ in names]:
         reset()
         try:
             one()
@@ -595,7 +911,8 @@ def main():
             failed += 1
             print("FAIL", one.__name__, flush=True)
             traceback.print_exc(file=sys.stdout)
-    print(f"{len(SCENES) - failed} of {len(SCENES)} pass")
+    count = len(names or SCENES)
+    print(f"{count - failed} of {count} pass")
     return failed != 0
 
 

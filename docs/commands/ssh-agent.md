@@ -7,7 +7,7 @@ Keep private keys in memory, and sign with them for ssh.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in all of its [6 test cases](../../userland/ssh-agent/suite).
 
 > [!NOTE]
-> **What's missing:** Security keys work on Linux and Breenix only. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
 > This program has had no outside audit. Do not rely on it to protect secrets.
@@ -95,7 +95,7 @@ The keys are never in a file. The agent writes no core dump, and does not let an
   Let programs on other computers, which reach the agent by its forwarding, give it a smart card, or a security key by a path. Without this, only those of this computer can.
 
 - **`-P LIST`**\
-  The paths of security keys that `ssh-add -S` can give, and those of readers for `ssh-add -s`,`with`commas`between`them.`*`and`?`stand`for`any`text`and`any`one`character.`Without`this,`they`are`those`in`/usr/lib`and`/usr/local/lib, and so none, because devices are in `/dev`. The security key that is plugged in, and a reader with a name, need no path.
+  The paths of security keys that `ssh-add -S` can give, and those of readers for `ssh-add -s`,`with`commas`between`them.`*`and`?`stand`for`any`text`and`any`one`character.`Without`this,`they`are`those`in`/usr/lib`and`/usr/local/lib, and so none, because devices are in `/dev`. The security key that is plugged in, and a reader with a name, need no path. On macOS a security key has a number in place of a path, which [ssh-keygen(1)](ssh-keygen.md) tells about under `-w`. Without this option each number is allowed. A LIST of your own has to name them too: 0x100000b01 is that one, in small letters and without zeros in front, and 0x\* is any.
 
 - **`--help`**\
   Show a summary of the options.
@@ -128,8 +128,6 @@ SIGTERM, SIGINT, and SIGHUP end the agent, and take the socket away. SIGUSR1 rem
 0 when all went well, that of COMMAND, 1 after an error, 2 when a signal ended the agent, and 255 for an option that is not supported.
 
 ## Limits
-
-A security key signs on Linux and Breenix only.
 
 These differ from the original on purpose:
 

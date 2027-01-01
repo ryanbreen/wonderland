@@ -127,8 +127,13 @@ impl Reader<'_> {
             if self.count > MOST_RULES {
                 return Err(wrong("too many rules"));
             }
-            let known = |word: &Vec<u8>| Kind::ALL.into_iter().find(|kind| word.eq_ignore_ascii_case(kind.word().as_bytes()));
-            let kind = line.first().and_then(known).ok_or_else(|| wrong("a type that pam.conf(5) does not have"))?;
+            // "failure to load the specified module (or policy [...]) should not be considered a fatal error".
+            let (dash, word) = match line.first().and_then(|word| word.strip_prefix(b"-")) {
+                Some(word) => (true, Some(word)),
+                None => (false, line.first().map(|word| &word[..])),
+            };
+            let known = |word: &[u8]| Kind::ALL.into_iter().find(|kind| word.eq_ignore_ascii_case(kind.word().as_bytes()));
+            let kind = word.and_then(known).ok_or_else(|| wrong("a type that pam.conf(5) does not have"))?;
             if only.is_some_and(|only| only != kind) {
                 continue;
             }
@@ -137,7 +142,7 @@ impl Reader<'_> {
             };
             let name = String::from_utf8_lossy(name).into_owned();
             if flag.eq_ignore_ascii_case(b"include") {
-                if depth >= DEEPEST || !self.read(&name, Some(kind), into, depth + 1)? {
+                if depth >= DEEPEST || !self.read(&name, Some(kind), into, depth + 1)? && !dash {
                     return Err(wrong("cannot include it"));
                 }
                 continue;
@@ -148,6 +153,14 @@ impl Reader<'_> {
                 Some((folder, bare)) => FOLDERS.contains(&folder).then_some(bare),
             };
             let target = bare.and_then(self.find).map_or(Target::Unknown, Target::Module);
+            // A module that the system has, and we do not, could refuse somebody.
+            let there = || match name.contains('/') {
+                true => Path::new(&name).symlink_metadata().is_ok(),
+                false => FOLDERS.iter().any(|folder| self.root.join(&folder[1..]).join(&name).symlink_metadata().is_ok()),
+            };
+            if dash && matches!(target, Target::Unknown) && !there() {
+                continue;
+            }
             let rule = Rule { control, target, name, args: args.to_vec(), quiet: false, chosen: None };
             into.0[kind as usize].push(Step::Rule(rule));
         }

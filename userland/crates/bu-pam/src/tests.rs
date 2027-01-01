@@ -241,6 +241,10 @@ fn rules_of_freebsd() {
         match what {
             "auth" => pam.authenticate(&mut talk, Flags::default()),
             "account" => pam.account(&mut talk, Flags::default()),
+            "credentials" => {
+                assert_eq!(pam.authenticate(&mut talk, Flags::default()), Code::Success);
+                pam.credentials(&mut talk, true, Flags::default())
+            }
             _ => pam.open(&mut talk, Flags::default()),
         }
     };
@@ -262,6 +266,10 @@ fn rules_of_freebsd() {
         ("auth required /usr/lib/pam_permit.so\nauth required /usr/local/lib/pam_permit.so".into(), yes),
         ("auth required /opt/pam_permit.so\n".into(), Code::ModuleUnknown),
         ("auth \"required\" 'pam_permit.so' \\\n debug # so\n".into(), yes),
+        // A dash, for what may be missing.
+        (format!("-auth required pam_radius.so\n-auth include gone\n{good}"), yes),
+        (format!("-{bad}{good}"), no),
+        ("-auth required pam_radius.so\n".into(), Code::PermDenied),
         // One mistake, and nobody gets in.
         (format!("{good}auth requird pam_permit.so\n"), Code::Abort),
         (format!("{good}auht required pam_permit.so\n"), Code::Abort),
@@ -274,6 +282,13 @@ fn rules_of_freebsd() {
         (String::new(), Code::PermDenied),
     ] {
         assert_eq!(auth(&rules), expected, "{}", &rules[..rules.len().min(200)]);
+    }
+    // The rule that is enough for a login does not end the call for the credentials.
+    let credentials = |text: &str| ask(&[("etc/pam.d/t", text)], "credentials");
+    for word in ["sufficient", "binding"] {
+        let enough = format!("auth {word} pam_permit.so\n");
+        assert_eq!(credentials(&format!("{enough}{bad}")), Code::CredErr, "{word}");
+        assert_eq!(credentials(&format!("{enough}{good}")), yes, "{word}");
     }
     // The first place that has the service counts, and only without one `other`.
     let (one, line) = ("usr/local/etc/pam.d/t", "etc/pam.conf");

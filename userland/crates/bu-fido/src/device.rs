@@ -1,6 +1,8 @@
 //! The keys that are plugged in, and the way to one of them.
 use super::hid::{Pipe, Report, REPORT, SILENCE};
 use bu_sys::accounts::session::{wait_ready, Ready};
+#[cfg(target_os = "macos")]
+use bu_sys::hid;
 use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
@@ -12,8 +14,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// What the first usage of a security key is: number 1 of the page 0xf1d0 (CTAP, section 11.2.8.2).
+const USAGE: [i32; 2] = [0xf1d0, 1];
+
 /// Whether the descriptor of a device's reports (HID 1.11, section 6.2.2) says that it is a security
-/// key: its first usage is number 1 of the page 0xf1d0 (CTAP, section 11.2.8.2).
+/// key. macOS looks at it itself.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn is_key(descriptor: &[u8]) -> bool {
     let mut rest = descriptor;
     let mut page = 0;
@@ -27,15 +33,16 @@ fn is_key(descriptor: &[u8]) -> bool {
         match first & !3 {
             // A global item with the tag 0, and a local one with the same.
             0x04 => page = number,
-            0x08 => return page == 0xf1d0 && number == 1,
+            0x08 => return [page, number] == USAGE.map(|own| own as u32),
             _ => {}
         }
     }
     false
 }
 /// The keys that this system knows. Linux and Breenix give each device of HID a file in /dev, and the
-/// folder of the same name in /sys/class/hidraw has its descriptor. No other system here has such files.
-pub fn all() -> Vec<PathBuf> {
+/// folder of the same name in /sys/class/hidraw has its descriptor.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn all() -> io::Result<Vec<PathBuf>> {
     let list = fs::read_dir("/sys/class/hidraw").into_iter().flatten();
     let mut found: Vec<PathBuf> = list
         .flatten()
@@ -46,14 +53,69 @@ pub fn all() -> Vec<PathBuf> {
         .map(|one| Path::new("/dev").join(one.file_name()))
         .collect();
     found.sort();
-    found
+    Ok(found)
 }
-/// Whether this system has a way to its security keys at all.
-pub const HERE: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
+/// FreeBSD gives a security key a file in /dev/u2f since version 15. Before, and without u2f(4), it is
+/// one of the devices of uhid(4) or hidraw(4), which tell their descriptor, and the same one can have
+/// both. Without the right to open one of these, nobody can say what it is.
+#[cfg(target_os = "freebsd")]
+pub fn all() -> io::Result<Vec<PathBuf>> {
+    let list = |folder: &str, start: &str| {
+        let list = fs::read_dir(folder).into_iter().flatten().flatten();
+        let name = |one: &fs::DirEntry| {
+            one.file_name()
+                .as_encoded_bytes()
+                .starts_with(start.as_bytes())
+        };
+        let mut list: Vec<PathBuf> = list.filter(name).map(|one| one.path()).collect();
+        list.sort();
+        list
+    };
+    let mut refused = None;
+    let mut is_key = |path: &PathBuf| {
+        let file = File::options().read(true).write(true).open(path);
+        match file.and_then(|file| bu_sys::hid::descriptor(file.as_fd())) {
+            Ok(text) => is_key(&text),
+            Err(error) => {
+                if error.kind() == ErrorKind::PermissionDenied {
+                    let why = format!("{}: Permission denied", path.display());
+                    refused.get_or_insert(io::Error::new(error.kind(), why));
+                }
+                false
+            }
+        }
+    };
+    let mut found = list("/dev/u2f", "");
+    for start in ["uhid", "hidraw"] {
+        if found.is_empty() {
+            found = list("/dev", start);
+            found.retain(&mut is_key);
+        }
+    }
+    match refused {
+        Some(error) if found.is_empty() => Err(error),
+        _ => Ok(found),
+    }
+}
+/// macOS has no files for them. A key is the number that it has in the registry of IOKit, in the form
+/// in which "hidutil list" shows it.
+#[cfg(target_os = "macos")]
+pub fn all() -> io::Result<Vec<PathBuf>> {
+    let all = hid::all(USAGE)?;
+    Ok(all.iter().map(|own| format!("{own:#x}").into()).collect())
+}
+/// Whether a name is such a number, and which.
+pub fn number(path: &Path) -> Option<u64> {
+    let text = path.to_str()?.strip_prefix("0x")?;
+    let digits = cfg!(target_os = "macos") && text.bytes().all(|b| b.is_ascii_hexdigit());
+    u64::from_str_radix(text, 16).ok().filter(|_| digits)
+}
 
-/// An open key: a file of /dev, or a socket behind which a program acts as one.
+/// An open key: a file of /dev, a device of macOS, or a socket behind which a program acts as one.
 pub enum Device {
     File(File),
+    #[cfg(target_os = "macos")]
+    Own(hid::Device),
     Socket(Socket),
 }
 pub struct Socket {
@@ -92,9 +154,28 @@ impl Socket {
         }
         Ok(())
     }
+    /// A socket can give a report in pieces, and this is the time for all of them.
+    fn receive(&mut self, wait: Duration) -> io::Result<Option<Report>> {
+        let since = Instant::now();
+        while is_ready(self.stream.as_fd(), wait.saturating_sub(since.elapsed()))? {
+            match self.stream.read(&mut self.report[self.came..])? {
+                0 => return Err(ErrorKind::UnexpectedEof.into()),
+                size => self.came += size,
+            }
+            if self.came == REPORT {
+                self.came = 0;
+                return Ok(Some(self.report));
+            }
+        }
+        Ok(None)
+    }
 }
 impl Device {
     pub fn open(path: &Path) -> io::Result<Self> {
+        #[cfg(target_os = "macos")]
+        if let Some(number) = number(path) {
+            return hid::Device::open(USAGE, number).map(Self::Own);
+        }
         let kind = fs::metadata(path)?.file_type();
         if kind.is_socket() {
             return Socket::new(UnixStream::connect(path)?).map(Self::Socket);
@@ -103,59 +184,62 @@ impl Device {
         if !kind.is_char_device() {
             return Err(ErrorKind::InvalidInput.into());
         }
-        let file = File::options().read(true).write(true).open(path);
-        file.map(Self::File)
-    }
-    fn fd(&self) -> BorrowedFd<'_> {
-        match self {
-            Self::File(own) => own.as_fd(),
-            Self::Socket(own) => own.stream.as_fd(),
-        }
+        let file = File::options().read(true).write(true).open(path)?;
+        // From here on, hidraw(4) takes a report as uhid(4) and u2f(4) do. Those two may refuse this.
+        #[cfg(target_os = "freebsd")]
+        let _ = bu_sys::hid::descriptor(file.as_fd());
+        Ok(Self::File(file))
     }
 }
 impl Pipe for Device {
     fn send(&mut self, report: &Report) -> io::Result<()> {
         match self {
             Self::File(own) => {
-                // The number of the report stands in front, and a key has only number 0.
+                // The number of the report stands in front, and a key has only number 0. FreeBSD wants
+                // none for a device that has no numbers.
                 let mut out = [0; 1 + REPORT];
                 out[1..].copy_from_slice(report);
-                own.write_all(&out)
+                let start = usize::from(cfg!(target_os = "freebsd"));
+                // It takes a report as a whole, in one call.
+                match own.write(&out[start..])? {
+                    0 => Err(ErrorKind::WriteZero.into()),
+                    _ => Ok(()),
+                }
             }
+            #[cfg(target_os = "macos")]
+            Self::Own(own) => own.send(report),
             Self::Socket(own) => own.send(report),
         }
     }
     fn receive(&mut self, wait: Duration) -> io::Result<Option<Report>> {
-        let since = Instant::now();
-        loop {
-            // A socket can give a report in pieces, and this is the time for all of them.
-            let mut ready = [Ready::new(self.fd(), true, false)];
-            match wait_ready(&mut ready, Some(wait.saturating_sub(since.elapsed()))) {
-                Ok(0) => return Ok(None),
-                Err(error) if error.kind() == ErrorKind::Interrupted => return Ok(None),
-                done => done?,
-            };
-            match self {
-                // A device gives one report for each call, and a shorter one is none of a key.
-                Self::File(own) => {
-                    let mut report = [0; REPORT];
-                    return match own.read(&mut report)? {
-                        REPORT => Ok(Some(report)),
-                        _ => Err(ErrorKind::InvalidData.into()),
-                    };
+        match self {
+            // A device gives one report for each call, and a shorter one is none of a key.
+            Self::File(own) => {
+                if !is_ready(own.as_fd(), wait)? {
+                    return Ok(None);
                 }
-                Self::Socket(own) => {
-                    match own.stream.read(&mut own.report[own.came..])? {
-                        0 => return Err(ErrorKind::UnexpectedEof.into()),
-                        size => own.came += size,
-                    }
-                    if own.came == REPORT {
-                        own.came = 0;
-                        return Ok(Some(own.report));
-                    }
+                let mut report = [0; REPORT];
+                match own.read(&mut report)? {
+                    REPORT => Ok(Some(report)),
+                    _ => Err(ErrorKind::InvalidData.into()),
                 }
             }
+            #[cfg(target_os = "macos")]
+            Self::Own(own) => {
+                let report = own.receive(wait)?.map(|own| own.try_into());
+                report
+                    .transpose()
+                    .map_err(|_| ErrorKind::InvalidData.into())
+            }
+            Self::Socket(own) => own.receive(wait),
         }
+    }
+}
+/// Whether there is something to read within this time. A signal ends the wait.
+fn is_ready(fd: BorrowedFd<'_>, wait: Duration) -> io::Result<bool> {
+    match wait_ready(&mut [Ready::new(fd, true, false)], Some(wait)) {
+        Err(error) if error.kind() == ErrorKind::Interrupted => Ok(false),
+        ready => Ok(ready? > 0),
     }
 }
 

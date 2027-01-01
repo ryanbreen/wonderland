@@ -19,6 +19,7 @@ static MODULES: &[Module] = &[
     Module::new("pam_rootok.so").auth(small::rootok, success),
     Module::new("pam_self.so").auth(self_, success),
     Module::new("pam_unix.so").auth(unix_authenticate, success).account(unix_account).password(unix::password),
+    Module::new("pam_xdg.so").session(xdg::open, xdg::close),
 ];
 /// The module of this name, if there is one.
 pub fn find(name: &str) -> Option<&'static Module> {
