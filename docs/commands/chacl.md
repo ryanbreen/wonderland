@@ -75,7 +75,7 @@ The number of failures: one for each ACL chacl could not set or remove, each fil
 
 ## Notes
 
-Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on BreenFS and answers EOPNOTSUPP on its other filesystems, as macOS and FreeBSD do everywhere.
+Linux and Breenix keep ACLs in extended attributes; Breenix keeps them on BreenFS, ext2, ext3, ext4, and tmpfs, and answers EOPNOTSUPP on its other filesystems, as macOS and FreeBSD do everywhere.
 
 ## Related
 

@@ -4,7 +4,7 @@
 
 Run a program in new namespaces.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [36 test cases](../../userland/unshare/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [39 test cases](../../userland/unshare/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Namespaces](#namespaces) · [User namespaces](#user-namespaces) · [Other options](#other-options) · [Notes](#notes) · [Exit status](#exit-status) · [Related](#related)
 
