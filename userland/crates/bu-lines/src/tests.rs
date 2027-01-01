@@ -1711,7 +1711,7 @@ fn an_option_that_is_not_here_is_taken_and_a_wrong_one_is_refused() {
         ("virtualedit=all", ""),
         ("completeopt=menu,fuzzy,popup", "menu,popup"),
         ("wildmode=longest:lastused,lastused:full", "longest,full"),
-        ("formatoptions=croqwan", "roqcn"),
+        ("formatoptions=croqwan", "roqwcn"),
         ("belloff=esc,error", ""),
         ("foldmethod=diff", "diff"),
         ("fillchars=stl:-,vert:x", "vert:x"),

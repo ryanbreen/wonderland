@@ -1407,7 +1407,10 @@ A file with an end of \fBsuffixes\fR (su) comes last.
 .IP \(bu 2
 \fBformatoptions\fR (fo) has letters for what happens to lines as they are typed and filled: \fBt\fR and \fBc\fR fill text and comments at textwidth, \fBr\fR and \fBo\fR
 go on with a comment after Enter and after \fBo\fR, \fB/\fR does so with // only where it starts the line, \fBq\fR lets gq fill comments, \fBn\fR keeps the indent of a numbered list, \fB2\fR takes the indent of the second
-line of a paragraph, \fBl\fR leaves lines alone that were long already, \fB1\fR breaks before a word of one letter, and \fBj\fR takes the marks of a comment away as lines are joined.
+line of a paragraph, \fBl\fR leaves lines alone that were long already, \fB1\fR breaks before a word of one letter, and \fBj\fR takes the marks of a comment away as lines are joined. With \fBw\fR a blank at
+the end of a line says that the paragraph goes on in the next one, \fBp\fR keeps a line whole at one space after a period, \fBv\fR breaks
+only at blanks that this insertion typed, \fBM\fR joins lines without a space next to a character after the first 256, and \fBB\fR
+without one between two of them.
 .SS Undoing
 .IP \(bu 2
 \fBundolevels\fR (ul) is how many changes can be undone. With 0 a second \fBu\fR takes the first one back, and with \fB\-1\fR nothing can be
@@ -1491,7 +1494,7 @@ antialias, ballooneval, browsedir, clipboard, guifont, guifontset, guifontwide, 
 .PP
 These options have one value here, and another one is taken and changes nothing: \fBbackspace\fR (indent,eol,start), \fBcpoptions\fR (aABceFs), \fBsplitkeep\fR (cursor), \fBambiwidth\fR (single), \fBtermencoding\fR (utf-8), \fBregexpengine\fR (0), \fBwildoptions\fR (empty), \fBwinminheight\fR and \fBwinminwidth\fR (1), \fBemoji\fR, \fBesckeys\fR, \fBtagbsearch\fR, \fBtagrelative\fR, and \fBtagstack\fR (on), and \fBfileignorecase\fR (off). \fB:set OPTION?\fR shows it. Only \fBnocompatible\fR and \fBencoding=utf-8\fR say so when they get another value.
 .PP
-In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBinsert\fR and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBstl\fR and \fBstlnc\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBinsert\fR and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBstl\fR and \fBstlnc\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
 .PP
 \fBlazyredraw\fR and \fBttyfast\fR can have any value, and it changes nothing that you see. \fBsecure\fR changes nothing either, because an \fB.exrc\fR of another user is never read. \fBnrformats\fR takes only the kinds above.
 .SH STATUS LINE

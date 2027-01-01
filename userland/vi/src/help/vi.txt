@@ -2625,7 +2625,11 @@ beautify (bf), digraph (dg), edcompatible (ed), formatexpr (fex), formatprg
   the line, q lets gq fill comments, n keeps the indent of a numbered list, 2
   takes the indent of the second line of a paragraph, l leaves lines alone
   that were long already, 1 breaks before a word of one letter, and j takes
-  the marks of a comment away as lines are joined.
+  the marks of a comment away as lines are joined. With w a blank at the end
+  of a line says that the paragraph goes on in the next one, p keeps a line
+  whole at one space after a period, v breaks only at blanks that this
+  insertion typed, M joins lines without a space next to a character after the
+  first 256, and B without one between two of them.
 
                                                                   *vi-undoing*
 Undoing ~
@@ -2838,8 +2842,8 @@ is left out, and the others count: insert and all of virtualedit, fuzzy,
 nosort, and preinsert of completeopt, uhex of display, list of breakindentopt,
 screenline of cursorlineopt, number of signcolumn, stl and stlnc of fillchars,
 conceal of listchars, a folder with ; of path, lastused of wildmode, the
-letters a, b, m, p, v, w, B, M, and ] of formatoptions, and the single bells
-of belloff, which can be empty or all.
+letters a, b, m, and ] of formatoptions, and the single bells of belloff,
+which can be empty or all.
 
                         *'nrformats'* *'nf'* *'lazyredraw'* *'lz'* *'ttyfast'*
                                                              *'tf'* *'secure'*

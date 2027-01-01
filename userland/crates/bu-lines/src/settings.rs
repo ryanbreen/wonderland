@@ -2764,7 +2764,7 @@ const MOST: usize = 1 << 40;
 /// Options whose value is letters, each of them for something.
 const LETTERS: &[&str] = &["concealcursor", "formatoptions", "mouse", "shortmess"];
 /// The letters of formatoptions that do something here.
-const FORMATS: &[u8] = b"tcro/q2l1nj,";
+const FORMATS: &[u8] = b"tcro/q2vlMBn1jpw,";
 
 /// The parts of a list, where a comma after a backslash is one of a part.
 pub(crate) fn items(value: &[u8]) -> Vec<Vec<u8>> {

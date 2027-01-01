@@ -37,7 +37,8 @@ The cases of `lists-`, `syntax-`, `beside-` (signs and spelling), `comparing-`, 
 programs that those of `jobs-` and `terminals-` start are cat, sleep, printf, and the shell. The menus, keymaps, and lists of words are
 ours, and Vim starts without its plug-ins where a case is about them.
 
-Those of `errors-` (lists of errors, `errorformat`, and `:compiler`), `buffers-`, `windows-`, `tabs-` (tab stops), `synstack-`, and
+Those of `errors-` (lists of errors, `errorformat`, and `:compiler`), `buffers-`, `windows-`, `tabs-` (tab stops), `filling-`
+(`formatoptions`), `synstack-`, and
 `select-` (Select mode, and a cursor after the end of a line) do the same. No program runs in them: the lists come from files and
 from texts.
 

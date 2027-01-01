@@ -1,5 +1,6 @@
 //! POSIX.1-2024 ex, command descriptions and argument list processing.
 use super::{buffers::Leaving, seen, Editor, RegisterShape, Result, ADDRESS, NO_COPY, WRITE};
+use bu_bytes::{ByteSlice, Unit};
 use std::io::Write;
 
 impl Editor {
@@ -223,6 +224,13 @@ impl Editor {
     pub fn last_pattern(&self) -> &[u8] {
         &self.last_pattern
     }
+    /// Whether a blank goes between two texts that are joined. With M or B in formatoptions none
+    /// goes next to a character after the first 256.
+    pub fn parts(&self, one: &[u8], two: &[u8]) -> bool {
+        let far = |unit: Option<Unit>| matches!(unit, Some(Unit::Scalar(c)) if c as u32 > 255);
+        let (one, two) = (far(one.units().next_back()), far(two.units().next()));
+        !(self.formats(b'M') && (one || two) || self.formats(b'B') && one && two)
+    }
     /// The text of some lines as one line, and where the last of them starts in it. A space
     /// goes between two, and with joinspaces two spaces after the end of a sentence, unless
     /// `plain` is set.
@@ -245,7 +253,7 @@ impl Editor {
             if !plain {
                 let blanks = part.iter().take_while(|b| blank(b)).count();
                 part = &part[blanks..];
-                let apart = !part.is_empty() && !part.starts_with(b")");
+                let apart = !part.is_empty() && !part.starts_with(b")") && self.parts(&data, part);
                 if apart && !data.is_empty() && !spaced {
                     data.push(b' ');
                     if ends && self.flag("joinspaces") {

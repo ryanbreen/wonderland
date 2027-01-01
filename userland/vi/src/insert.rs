@@ -4,6 +4,7 @@ use crate::digraph::{Pair, Taken};
 use crate::edit::{
     word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NO_CHARACTER, NO_COMMAND,
 };
+use crate::format::ends_short;
 use crate::motion::{blank, next, prev, Keys, Pos, Shape};
 use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
@@ -1302,13 +1303,23 @@ impl Visual {
                 false => None,
             };
             let lone = self.editor.formats(b'1');
+            // Only a blank of this insertion counts.
+            let given = self.editor.formats(b'v');
+            let sentences = self.editor.formats(b'p');
             let mut found = None;
             for (i, b) in line[..p.col].iter().enumerate().skip(item.unwrap_or(text)) {
                 if !blank(b) || i > 0 && blank(&line[i - 1]) {
                     continue;
                 }
+                let start = self.insertion.start;
+                if given && (p.row, i) < (start.row, start.col) {
+                    continue;
+                }
+                if sentences && ends_short(&line[..i], &line[i..p.col]) {
+                    continue;
+                }
                 let letter = prev(line, i);
-                if lone && found.is_some() && letter > 0 && blank(&line[letter - 1]) {
+                if lone && (letter <= text || blank(&line[letter - 1])) {
                     // A word of one letter goes with the word after it.
                     continue;
                 }
@@ -1336,7 +1347,12 @@ impl Visual {
             }
             let line = self.line(p.row);
             let tail = [indent.as_slice(), &line[after..]].concat();
-            let head = Text::from(&line[..at]);
+            // A blank at the end of a line says that the paragraph goes on.
+            let ends = match self.editor.formats(b'w') {
+                true => after,
+                false => at,
+            };
+            let head = Text::from(&line[..ends]);
             let col = p.col.saturating_sub(after) + indent.len();
             self.editor
                 .buffer
