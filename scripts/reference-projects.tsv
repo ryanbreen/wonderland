@@ -274,6 +274,7 @@ system	getconf	macos	unknown	The system's own values.
 system	getent	freebsd	unknown	GNU's output with the system's own `/etc/hosts`.
 system	getfacl	freebsd	unknown	The original's output with the system's own group names.
 system	getfacl	macos	unknown	The original's output with the system's own group names.
+system	gpg	x86_64	gpg 2.4.7-21+deb13u1+b5	The names that the original gives an x86-64 processor.
 system	groups	freebsd	FreeBSD 15.2	The system's own accounts.
 system	groups	macos	unknown	The system's own accounts.
 system	id	freebsd	FreeBSD 15.2	The system's own accounts.
