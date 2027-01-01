@@ -1,9 +1,16 @@
 //! The boot sector and its copy (FAT specification, section 3), the sector of
 //! free clusters (section 5), the tables, and the mark of a volume that was
 //! not unmounted.
-use super::{survey::Fit, Check};
-use crate::volume::{fail, long, word, Link, Volume, Width};
-use std::io::Result;
+use super::console::Console;
+use super::{
+    survey::{Fit, Reader},
+    Check,
+};
+use crate::{
+    names::CodePage,
+    volume::{exact, fail, long, word, Link, Storage, Variant, Volume, Width},
+};
+use std::{collections::HashMap, io::Result};
 
 /// The marks of the sector of free clusters, and their places.
 const INFO_MARKS: [(usize, u32); 3] = [(0, 0x4161_5252), (484, 0x6141_7272), (508, 0xaa55_0000)];
@@ -14,6 +21,169 @@ const INFO: usize = 48;
 const BACKUP: usize = 50;
 /// The faults that a width may have before those of the other one count against it.
 const SPARE: u64 = 8;
+
+/// Open a volume. If its boot sector cannot be right, and a backup of FAT32 is, the
+/// backup may take its place, which the result says too.
+pub fn open(
+    mut disk: Box<dyn Storage>,
+    variant: Variant,
+    page: &CodePage,
+    ask: &mut Console,
+) -> Result<(Volume, bool)> {
+    let mut boot = [0; 512];
+    exact(&*disk, 0, &mut boot)?;
+    let why = match Volume::with_boot(&*disk, boot, variant) {
+        Ok(volume) if word(&boot, 22) == 0 || has_table(&*disk, &boot) => {
+            return Ok((volume(disk), false));
+        }
+        Ok(volume) => Ok(volume),
+        Err(why) => Err(why),
+    };
+    let mut found = match variant {
+        Variant::Standard => find_backups(&*disk, &boot),
+        Variant::Atari(_) => Vec::new(),
+    };
+    if found.is_empty() {
+        return Ok((why?(disk), false));
+    }
+    let fault = match &why {
+        Ok(_) => "No FAT begins where the boot sector says.".into(),
+        Err(why) => why.to_string(),
+    };
+    let (text, mut choices) = match &found[..] {
+        [(sector, _)] => (
+            format!(
+                "The backup boot sector in sector {sector} is of a FAT32 volume, and a FAT begins \
+                 where it says."
+            ),
+            vec!["Copy backup to original".into()],
+        ),
+        _ => {
+            let text;
+            (found, disk, text) = compare(found, disk, page)?;
+            let choice = |(n, _): &(u16, _)| format!("Copy the one in sector {n} to the original");
+            (text, found.iter().map(choice).collect())
+        }
+    };
+    choices.push("No action".into());
+    ask.say(&format!("{fault}\n{text}"))?;
+    let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+    let answer = ask.ask(
+        ("  Not automatically fixing this.", choices.len()),
+        &choices,
+    )?;
+    let Some((_, copy)) = found.get(answer - 1) else {
+        return Ok((why?(disk), false));
+    };
+    let mut volume = Volume::with_boot(&*disk, *copy, variant)?(disk);
+    volume.set_boot(0, copy)?;
+    Ok((volume, true))
+}
+/// A backup of the boot sector, with the number of its sector.
+type Backup = (u16, [u8; 512]);
+
+/// The backups of a boot sector of FAT32 that differ, if the whole volume is where the
+/// backup says. The boot sector does not tell the size of a sector.
+fn find_backups(disk: &dyn Storage, boot: &[u8]) -> Vec<Backup> {
+    let mut found: Vec<Backup> = Vec::new();
+    for sector in [word(boot, BACKUP), 6].into_iter().chain(1..32) {
+        for size in [512, 1024, 2048, 4096] {
+            let mut copy = [0; 512];
+            let is_read = exact(disk, u64::from(sector) * size, &mut copy).is_ok();
+            let fits = || Volume::with_boot(disk, copy, Variant::Standard).is_ok();
+            // Each has the number of its own sector.
+            let is_same = |(_, other): &Backup| {
+                other[..BACKUP] == copy[..BACKUP] && other[BACKUP + 2..] == copy[BACKUP + 2..]
+            };
+            if is_read
+                && sector != 0
+                && is_boot_sector(&copy)
+                && u64::from(word(&copy, 11)) == size
+                && word(&copy, BACKUP) == sector
+                && word(&copy, 22) == 0
+                && !found.iter().any(is_same)
+                && fits()
+                && has_table(disk, &copy)
+            {
+                found.push((sector, copy));
+            }
+        }
+    }
+    found
+}
+/// Say what the backups tell of the volume, and put those first that fit what is there.
+fn compare(
+    found: Vec<Backup>,
+    mut disk: Box<dyn Storage>,
+    page: &CodePage,
+) -> Result<(Vec<Backup>, Box<dyn Storage>, String)> {
+    /// A question has no more than nine answers.
+    const MOST: usize = 8;
+    let mut all = Vec::new();
+    for (sector, copy) in found {
+        let mut volume = Volume::with_boot(&*disk, copy, Variant::Standard)?(disk);
+        let faults = faults(&mut volume, page);
+        let mut line = format!(
+            "  sector {sector}: a volume of {} bytes",
+            u64::from(volume.sectors) * u64::from(volume.sector)
+        );
+        if volume.has_label() {
+            let label = page.decode(copy[71..82].trim_ascii_end());
+            line += &format!(" with the label \"{label}\"");
+        }
+        disk = volume.into_storage();
+        all.push((faults, line, (sector, copy)));
+    }
+    let least = all.iter().filter_map(|(faults, ..)| *faults).min();
+    let fits = |faults: &Option<u64>| faults.is_some() && *faults == least;
+    all.sort_by_key(|(faults, ..)| !fits(faults));
+    all.truncate(MOST);
+    let mut text = "There are backups of the boot sector that differ:".to_string();
+    for (faults, line, _) in &all {
+        let not = if fits(faults) { "" } else { " do not" };
+        text += &format!("\n{line}. The FATs and the root directory{not} fit it.");
+    }
+    Ok((all.into_iter().map(|(.., own)| own).collect(), disk, text))
+}
+/// How much is wrong with the files of a volume, or None if its tables or its root directory are
+/// not where it says.
+fn faults(volume: &mut Volume, page: &CodePage) -> Option<u64> {
+    let only = volume.only.unwrap_or(0);
+    for n in (0..volume.tables).filter(|&n| n != only).chain([only]) {
+        let table = volume.load(n).ok()?;
+        volume.use_table(table, false);
+        if !volume.is_table_begun() {
+            return None;
+        }
+    }
+    let root = volume.root_cluster();
+    if !volume.has(root) || !matches!(volume.link(root), Link::Next(_) | Link::End) {
+        return None;
+    }
+    let cuts = HashMap::new();
+    let reader = Reader {
+        volume,
+        page,
+        cuts: &cuts,
+    };
+    Some(reader.fit().faults)
+}
+/// Whether a table begins at one of the places that a boot sector names.
+fn has_table(disk: &dyn Storage, boot: &[u8]) -> bool {
+    let is_wide = word(boot, 22) == 0;
+    let length = match word(boot, 22) {
+        0 => long(boot, 36),
+        n => n.into(),
+    };
+    let begins = |table| {
+        let sector = u64::from(word(boot, 14)) + table * u64::from(length);
+        let mut first = [0; 4];
+        let is_read = exact(disk, sector * u64::from(word(boot, 11)), &mut first).is_ok();
+        let ones = if is_wide { 0x0fff_fff0 } else { 0xff0 };
+        is_read && long(&first, 0) & ones == ones
+    };
+    (0..u64::from(boot[16])).any(begins)
+}
 
 impl Check<'_> {
     fn sector_place(&self, sector: u32) -> u64 {
@@ -220,8 +390,8 @@ impl Check<'_> {
             2 => {
                 // The fields that say where everything is.
                 let is_other = boot[11..28] != copy[11..28] || boot[32..52] != copy[32..52];
-                let fits_original = self.has_table(&boot);
-                let fits_backup = self.has_table(&copy);
+                let fits_original = has_table(self.volume.storage(), &boot);
+                let fits_backup = has_table(self.volume.storage(), &copy);
                 if is_other && !fits_backup {
                     self.ask.say(
                         "The backup has another layout of the volume, and no FAT where it names \
@@ -251,16 +421,6 @@ impl Check<'_> {
             _ => {}
         }
         Ok(true)
-    }
-
-    /// Whether a table begins at one of the places that a boot sector of FAT32 names.
-    fn has_table(&self, boot: &[u8]) -> bool {
-        let begins = |table| {
-            let sector = u64::from(word(boot, 14)) + table * u64::from(long(boot, 36));
-            let first = self.volume.read(sector * u64::from(word(boot, 11)), 4);
-            first.is_ok_and(|bytes| long(&bytes, 0) & 0x0fff_fff0 == 0x0fff_fff0)
-        };
-        (0..u64::from(boot[16])).any(begins)
     }
 
     /// The marks of the sector with the count of free clusters.

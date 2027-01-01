@@ -266,6 +266,9 @@ Leave the text that is typed, a selection, or a command line. A mapping can star
 .B Ctrl-\e Ctrl-O
 While text is inserted, run one command as Ctrl-O does, and leave the cursor where it is, also after the end of the line.
 .TP
+.B Ctrl-\e e
+In a command line, type an expression, whose value takes the place of the line.
+.TP
 .B Ctrl-Z
 Stop vi and return to the shell. The shell's \fBfg\fR continues it.
 .SS Text objects
@@ -279,6 +282,9 @@ goes to its other end, and \fBgv\fR selects the same text again, or after \fBp\f
 was put there. The operators then take the selection.
 In a block, \fBI\fR and \fBA\fR insert the text on each line, \fB$\fR extends each line to its end, and \fBr\fR, \fBc\fR, and \fBp\fR
 work on every line. A colon starts a command line for the selected lines, and so does \fB!\fR, for a command that they pass through.
+.PP
+The option \fBselection\fR (sel) says whether the character at the end belongs to it: \fBinclusive\fR takes it, and \fBexclusive\fR leaves it out, so that the cursor stands behind what is selected.
+With \fBold\fR it belongs to it too, and the cursor cannot go past the end of a line. \fB:behave mswin\fR sets this option, selectmode, mousemodel, and keymodel as editors on Windows have them, and \fB:behave xterm\fR as vi has them at first.
 .SS Selecting to type over
 In Select mode the next character that you type takes the place of what is selected, and Backspace deletes it. The arrow keys with Shift
 extend the selection if the option \fBkeymodel\fR (km) has \fBstartsel\fR, and those without it end it with \fBstopsel\fR. Ctrl-O runs one command with the selection.
@@ -336,6 +342,13 @@ folder of this file and an empty one is the current folder. \fB]f\fR and \fB[f\f
 Go to where the word at the cursor is declared in this function, or to the first place in the file, past comments and
 strings. \fBn\fR goes on from there.
 .TP
+.B [i, [I, [ Ctrl-I, ]i, ]I, ] Ctrl-I
+Show the first line with the word at the cursor, in this text and in the files that it includes, list all such lines, or go to the first one. With ] they look from the cursor on.
+A count takes a later line. \fBCtrl-W i\fR goes there in a new window. Comments count only with a count.
+.TP
+.B [d, [D, [ Ctrl-D, ]d, ]D, ] Ctrl-D, Ctrl-W d
+Do the same for the definition of a macro.
+.TP
 .B K
 Open the manual page for the word at the cursor or for the selection. The option \fBkeywordprg\fR names another program than \fBman\fR, or with a colon
 in front a command of vi, such as \fB:help\fR. A count goes to the program before the word, as the section 3 does in \fB3K\fR.
@@ -351,12 +364,24 @@ of its own, and a new one starts with that of the window it was opened from.
 .B g], g Ctrl-], Ctrl-W g], Ctrl-W g Ctrl-]
 List the definitions of that name and ask for the number of one. With Ctrl-] the only one of a name needs no question. After Ctrl-W
 a new window shows it.
+.PP
+These options say what a file includes: \fBinclude\fR (inc) is the pattern of a line that does, \fBdefine\fR (def) that of a line that defines a macro, \fBpath\fR has the folders, \fBsuffixesadd\fR the endings to try,
+and \fBincludeexpr\fR an expression that makes a name of \fBv:fname\fR. They are those of C at first. \fB:checkpath\fR lists the files that are not found, and with \fB!\fR all of them.
 .SS Digraphs
 Ctrl-K and two characters insert one that the keyboard lacks, as in \fBCtrl-K a :\fR for \(:a, \fBCtrl-K E u\fR for the Euro
 sign, and \fBCtrl-K \- >\fR for an arrow. They are those of RFC 1345 and some of Vim's, in either order. Ctrl-K works on the command
 line, and after \fBr\fR, \fBf\fR, \fBF\fR, \fBt\fR, and \fBT\fR too. Ctrl-K and a blank make a letter one with its highest bit set, and Ctrl-K and a special key insert its name, for :map.
 :dig lists the pairs, :dig! does so with headings, and \fB:dig ab 233\fR makes a pair stand for the character with a number. \fBga\fR shows the pair of
 the character at the cursor. With the option \fBdigraph\fR, a character, Backspace, and another make one too.
+.SS Letters of other languages
+With the option \fBkeymap\fR (kmp), the keys of one keyboard type the letters of another. \fB:set keymap=NAME\fR reads NAME_utf-8.vim or NAME.vim in a folder \fBkeymap\fR
+below those of \fBruntimepath\fR. vi comes with none. Such a file ends with a list after \fB:loadkeymap\fR, one pair on each line: what is typed, what it becomes, and after that a comment.
+A letter can be \fB<Char-N>\fR there, with its number. The variable b:keymap_name is what the line for the mode and \fB%k\fR in a status line show for it.
+.PP
+The pairs hold where text is typed: in insert mode, for the character after \fBr\fR, \fBf\fR, and \fBt\fR, and in a search. Ctrl-^ turns them off and on there, and in a command line, where they are off at first.
+\fBiminsert\fR (imi) and \fBimsearch\fR (ims) are 1 where they are on, and \-1 in imsearch takes what iminsert says. :lmap, :lnoremap, :lunmap, and :lmapclear make such pairs without a file.
+.PP
+\fBlangmap\fR (lmap) is for the other way around: a keyboard that types other letters gives commands. It has pairs, as in \fBaA,bB\fR, or two lists with a semicolon between them, as in \fBab;AB\fR. With \fBlangremap\fR (lrm) it also changes what mappings type.
 .SS Indenting by the type of a file
 The option \fBindentexpr\fR (inde) names a type of files whose rules the lines get: css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin, less, lua, perl,
 php, python, rust, scala, scss, sh, svg, swift, typescript, typescriptreact, xml, yaml, zig, or zsh. A new line then gets its indent from what the lines above leave open,
@@ -386,15 +411,20 @@ k  ( after if, for, and while   m  align ) with the first line
 M  align ) with the last line   )  how many lines back ( can be
 L  labels for goto              j  { in parentheses, as in Java
 .fi
+.SS Indenting Lisp
+With the option \fBlisp\fR, a new line goes below the first argument of the list that is open, or two columns into it after a word of \fBlispwords\fR (lw), such as defun and let. Enter, \fBo\fR, \fBO\fR, and \fBcc\fR do so with autoindent,
+and \fB=\fR does it for lines that are there. With \fBexpr:1\fR in \fBlispoptions\fR (lop), = asks indentexpr and not these rules. A \- is part of a word then.
 .SS Completing
 Ctrl-N completes the word before the cursor with the next word that starts like it, and Ctrl-P with the one
 before. They look in the files that the option \fBcomplete\fR names. Ctrl-X and then another key completes something
 else: Ctrl-L a whole line, Ctrl-F the name of a file, Ctrl-V a word as on the command line, such as the name of a command
-or an option, and Ctrl-N or Ctrl-P a word of this file, after which
+or an option, \fBs\fR a word that is written right, Ctrl-K one of the files that \fBdictionary\fR (dict) names, or of the spelling with \fBspell\fR there, Ctrl-T one that stands on a line with the same word in a file of \fBthesaurus\fR (tsr),
+Ctrl-] a tag, Ctrl-I a word of this file and of those that it includes, Ctrl-D a macro that these define, and Ctrl-N or Ctrl-P a word of this file, after which
 \fBCtrl-X Ctrl-N\fR goes on with the word that follows it there. \fBCtrl-X Ctrl-Z\fR ends a completion.
 .PP
 \fBCtrl-X Ctrl-U\fR asks the function that the option \fBcompletefunc\fR (cfu) names, and \fBCtrl-X Ctrl-O\fR that of \fBomnifunc\fR (ofu). It is called twice: first with 1 and an empty text, for the column where the
 word starts, and then with 0 and the word, for a list of texts, or of dictionaries with \fBword\fR, \fBabbr\fR, \fBmenu\fR, \fBkind\fR, and others. A script or a mapping can also call complete().
+\fBthesaurusfunc\fR (tsrfu) names one for Ctrl-X Ctrl-T. What such a function gives as \fBinfo\fR shows beside the list, as the option completeopt says.
 .PP
 Where several fit, a list shows them. Ctrl-N, Ctrl-P, and the arrow keys go through it, Page Up and Page Down by
 almost a page of it. Ctrl-Y takes the word that is chosen, and Ctrl-E brings back what was typed. Ctrl-L adds a
@@ -504,6 +534,19 @@ Start a command line, as \fB:\fR does.
 .TP
 .B Ctrl-W T
 Move the window to a page of its own.
+.SS The preview window
+One window of a page can show something for a look while the cursor stays where it is. It is \fBpreviewheight\fR (pvh) lines tall, 12 at first.
+.TP
+.B :ped[it] FILE, :pb[uffer] [N], :ps[earch] PATTERN
+Show a file there, as in \fB:pedit +/main prog.c\fR, a buffer, or the place of a word in this text and in the files that it includes.
+.TP
+.B :pt[ag] NAME, Ctrl-W }, Ctrl-W g }
+Show the definition of a name, or that of the word at the cursor. With g, a question comes where there are several, as \fB:ptjump\fR has it. :ptselect, :ptnext, :ptprevious, :ptfirst, and :ptlast go through them, and :ppop goes back.
+.TP
+.B :pc[lose], Ctrl-W z, Ctrl-W P
+Close the window, and go to it. :pclose! also closes it with changes, which stay in a hidden buffer.
+.PP
+The option \fBpreviewwindow\fR (pvw) marks this window, and with :setl another one becomes it. \fBpreviewpopup\fR (pvp) shows a pop-up window in its place, as in \fB:set previewpopup=height:10,width:60\fR. Other parts are \fBhighlight:\fR and a group of colors, and \fBborder:off\fR.
 .SH LISTS OF ERRORS
 A list has places in files, each with a line, a column, and a text, which come from the output of a compiler, from a search, or from a script.
 vi keeps the last ten lists for all windows, the quickfix lists, and ten more for each window, its location lists. The commands for these start with
@@ -642,9 +685,38 @@ The program finds TERM=xterm-256color, or xterm where vi shows few colors. It ca
 A program can call a function of a script whose name starts with \fBTapi_\fR, or open a file, with the sequence \fBESC ] 51 ; JSON BEL\fR.
 The functions whose names start with term_ are in vimscript(5).
 .SH POP-UP WINDOWS
-Scripts show texts on top of the windows, as menus, questions, and notes, and mark parts of the text with properties, with which they can also show texts that are not in the file. The functions for both are in vimscript(5). \fB:popup\fR is a command for menus, and not for these.
+Scripts show texts on top of the windows, as menus, questions, and notes, and mark parts of the text with properties, with which they can also show texts that are not in the file. The functions for both are in vimscript(5).
 .PP
 With the mouse, a pop-up window can be moved at its border, made larger at its lower right corner, scrolled with the wheel or at its bar, and closed with the X, if the script allows it. Ctrl-C closes the one on top that takes keys.
+.SH MENUS
+A menu has items, which type keys, and other menus. vi comes with none. There is no row of menus at the top, as in a terminal with Vim. What you make shows at the pointer, in the first line of a window, or below the command line.
+.TP
+.B :me[nu] PATH KEYS
+Make an item, as in \fB:menu File.Save :w<CR>\fR. A dot divides the names of PATH, and a dot or a blank in a name has a \e in front. \fB&\fR is in front of the letter that picks it, text after \fB<Tab>\fR only shows, and a name with \fB\-\fR at both ends is a line between others.
+A number in front, as in \fB:10.20menu\fR, says where it goes: 500 is usual, and smaller ones come first. \fB<silent>\fR, \fB<script>\fR, and \fB<special>\fR are as for :map, and \fBicon=FILE\fR shows nothing.
+Without KEYS the command lists what is there.
+.TP
+.B :am, :nme, :vme, :xme, :sme, :ome, :ime, :cme, :tlm
+Do so for all modes, for commands, for selections of both kinds or of one, after an operator, for inserting, for the command line, and for a terminal. :menu is for commands, selections, and operators, and :menu! for the other two.
+:noremenu, :anoremenu, and their relatives type the keys without mappings.
+.TP
+.B :aun PATH, :unme PATH, :menu disable PATH, :menu enable PATH
+Take an item or a whole menu away, or have it stay without being picked. \fB*\fR is all menus.
+.TP
+.B :em[enu] [MODE] PATH
+Do what an item says. Tab completes PATH. With a range, such as the one of a selection, it is the item for selections.
+.TP
+.B :popu[p] NAME
+Show a menu at the cursor, or with \fB!\fR at the pointer. The arrow keys and the mouse go through it, Enter or a click picks a row, and Escape or a click beside it closes it. In a function, a script, or an event, the commands after it run before the menu opens.
+.TP
+.B :tm PATH TEXT, :tu PATH
+Give an item a text that explains it, which only :tmenu lists, and take it away.
+.TP
+.B :menut NAME OTHER
+Show another name for NAME in menus that are made after that. \fB:menutrans clear\fR forgets all.
+.PP
+The right button shows the menu \fBPopUp\fR where the option \fBmousemodel\fR is \fBpopup\fR or \fBpopup_setpos\fR. Commands for the event MenuPopup run before it. It stays open when the button goes up where it went down, and with the button held, letting go over a row picks that. Items in \fBWinBar\fR, as in \fB:nnoremenu WinBar.Build :make<CR>\fR, show in the first line of this window, and a click does what they say.
+Some names at the top show nowhere: \fBToolBar\fR, and those that start with \fB]\fR. With \fBwildmenu\fR, Tab after :emenu shows the names in a row, the down arrow goes into a menu, and the up arrow leaves it.
 .SH THE MOUSE
 The terminal tells vi of the mouse where \fBmouse\fR has the letter for what vi does: \fBn\fR for commands, \fBv\fR for a
 selection, \fBi\fR for inserting, \fBc\fR for the command line, \fBr\fR for messages that wait for a key, and \fBa\fR for all
@@ -659,7 +731,7 @@ While you insert text, a click ends that change, as a cursor key does, and the n
 .TP
 .B Right button
 Extend the selection from the end that is nearer to the pointer, or select from the cursor to there. Alt makes it a block, Shift
-searches back for the word under the pointer, and Ctrl goes back from a tag.
+searches back for the word under the pointer, and Ctrl goes back from a tag. With another \fBmousemodel\fR it shows a menu, as MENUS says.
 .TP
 .B Middle button
 Put the text of the unnamed register where the pointer is, as \fBgP\fR does. A count puts it that often. While you insert text,
@@ -805,7 +877,10 @@ Type KEYS as commands, once or on each line of the range. :norm! uses no mapping
 .TP
 .B :sor, :le, :ce, :ri, :ret
 Sort lines, set their indent, center them, align them on the right, and change tabs to blanks or back.
-\fB:sort u\fR keeps one of equal lines, \fBn\fR sorts by number, and \fB!\fR reverses the order.
+\fB:sort u\fR keeps one of equal lines, \fBn\fR sorts by number, \fBl\fR as the locale has it, and \fB!\fR reverses the order.
+.TP
+.B :uni[q] [i][l][r][u] [/PATTERN/]
+Delete lines that are like the one before them. \fBi\fR ignores case, and \fBl\fR asks the locale. \fBu\fR keeps only lines that are not repeated, and \fB!\fR only those that are. What comes after a match of PATTERN counts, or with \fBr\fR the match itself.
 .TP
 .B :sil, :keepj, :keepp, :keepalt, :keepma, :lockm, :nos, :noa, :leg, :filt /PATTERN/, :verb
 In front of another command: say nothing, note no jump, keep the last pattern, keep the file that \fB#\fR names, keep the
@@ -831,11 +906,26 @@ Replace as :s does, with the option magic on, or off.
 .B :sl N, :sl Nm
 Wait N seconds, or N thousandths, which Ctrl-C ends.
 .TP
+.B :is[earch], :il[ist], :ij[ump], :isp[lit], :ds[earch], :dli[st], :dj[ump], :dsp[lit]
+Do what the keys \fB[i\fR, \fB[I\fR, \fB[ Ctrl-I\fR, and \fBCtrl-W i\fR do, and those with d, for a word, or for a pattern between slashes: \fB:ilist /get_/\fR. A range names the lines of this text to look in, a number in front of the word is that of the match, and with \fB!\fR comments count too.
+.TP
+.B :*COMMAND
+Run a command for the lines that are selected, or were last: \fB:*s/a/b/\fR.
+.TP
+.B :lan[guage] [KIND] [NAME]
+Show or set the locale of \fBmessages\fR, \fBctype\fR, \fBtime\fR, or \fBcollate\fR, or of all of them. It is for the names of days in strftime(), for sorting with \fBl\fR, and for programs that run from here. The messages of vi are in English.
+.TP
+.B :opt[ions]
+Open a window with all options, their values, and a few words on each. Enter on a line with :set sets what it says.
+.TP
+.B :int[ro], :sync[bind], :fix[del]
+Show the first words of vi, put the windows with scrollbind at the same place again, and have the key Delete work where the terminal and the option \fBt_kb\fR disagree on it.
+.TP
 .B :reg, :marks, :ju, :changes, :mes
 List the registers, the marks, the jumps, the changes, and the messages so far.
 .TP
-.B :d, :y, :pu, :co, :m, :j, :>, :<
-Delete, copy to a register, put, copy, move, join, and shift lines.
+.B :d, :y, :pu, :ip, :co, :m, :j, :>, :<
+Delete, copy to a register, put, put with the indent of this line, copy, move, join, and shift lines.
 .TP
 .B :a, :i, :c
 Add text after a line or in front of it, or put it in place of lines. The text is typed on the lines after the command,
@@ -1129,7 +1219,7 @@ option starts empty.
 Short names are in parentheses.
 .SS Indentation
 \fBautoindent\fR (ai), \fBcopyindent\fR (ci), \fBpreserveindent\fR (pi), \fBcindent\fR (cin), \fBcinkeys\fR (cink), \fBcinoptions\fR (cino), \fBcinscopedecls\fR (cinsd), \fBcinwords\fR (cinw),
-\fBequalprg\fR (ep), \fBexpandtab\fR (et), \fBindentexpr\fR (inde), \fBshiftround\fR (sr), \fBshiftwidth\fR (sw), \fBsmartindent\fR (si), \fBsmarttab\fR (sta),
+\fBequalprg\fR (ep), \fBexpandtab\fR (et), \fBindentexpr\fR (inde), \fBlisp\fR, \fBlispoptions\fR (lop), \fBlispwords\fR (lw), \fBshiftround\fR (sr), \fBshiftwidth\fR (sw), \fBsmartindent\fR (si), \fBsmarttab\fR (sta),
 \fBsofttabstop\fR (sts), and \fBtabstop\fR (ts)
 .SS Searching
 \fBgdefault\fR (gd), \fBhlsearch\fR (hls), \fBignorecase\fR (ic), \fBincsearch\fR (is), \fBmagic\fR, \fBsmartcase\fR (scs), and \fBwrapscan\fR (ws)
@@ -1228,7 +1318,7 @@ of \fBbackupskip\fR, which are those below /tmp at first. A new file in the plac
 \fBpastetoggle\fR (pt) is a key that turns \fBpaste\fR on and off, such as \fB<F2>\fR.
 .IP \(bu 2
 \fBmouse\fR is for what the mouse is used, as THE MOUSE says. \fBmousemodel\fR (mousem) says what the right button does: \fBextend\fR
-the selection, nothing with \fBpopup\fR, and move the cursor with \fBpopup_setpos\fR, as there is no menu. With the last two, Alt and the left button extend the selection as a block.
+the selection, show a menu with \fBpopup\fR, and move the cursor first with \fBpopup_setpos\fR. With the last two, Alt and the left button extend the selection as a block.
 .IP \(bu 2
 \fBmousetime\fR (mouset) is within how many thousandths of a second clicks count as one more.
 .IP \(bu 2
@@ -1247,11 +1337,11 @@ columns for the text, 20 at first, puts it at \fBcolumn:N\fR for all lines, and 
 .IP \(bu 2
 A last line that does not fit shows as rows of \fB@\fR, or in part with \fBdisplay=lastline\fR or \fBtruncate\fR (dy).
 .SS Windows
-\fBcmdheight\fR (ch), \fBcmdwinheight\fR (cwh), \fBcursorbind\fR (crb), \fBdiff\fR, \fBdiffexpr\fR (dex), \fBdiffopt\fR (dip), \fBequalalways\fR (ea), \fBhelpheight\fR (hh), \fBhidden\fR (hid), \fBlaststatus\fR (ls), \fBpatchexpr\fR (pex), \fBpreviewwindow\fR (pvw), \fBrulerformat\fR (ruf), \fBscrollbind\fR (scb), \fBscrollopt\fR (sbo), \fBshowtabline\fR (stal),
+\fBcmdheight\fR (ch), \fBcmdwinheight\fR (cwh), \fBcursorbind\fR (crb), \fBdiff\fR, \fBdiffexpr\fR (dex), \fBdiffopt\fR (dip), \fBequalalways\fR (ea), \fBhelpheight\fR (hh), \fBhidden\fR (hid), \fBlaststatus\fR (ls), \fBpatchexpr\fR (pex), \fBpreviewheight\fR (pvh), \fBpreviewpopup\fR (pvp), \fBpreviewwindow\fR (pvw), \fBrulerformat\fR (ruf), \fBscrollbind\fR (scb), \fBscrollopt\fR (sbo), \fBshowtabline\fR (stal),
 \fBsplitbelow\fR (sb), \fBsplitright\fR (spr), \fBstatusline\fR (stl), \fBswitchbuf\fR (swb), \fBtabclose\fR (tcl), \fBtabline\fR (tal), \fBtabpagemax\fR (tpm), \fBtermwinkey\fR (twk), \fBtermwinscroll\fR (twsl), \fBtermwinsize\fR (tws), \fBwinfixbuf\fR (wfb), \fBwinfixheight\fR (wfh), \fBwinfixwidth\fR (wfw), \fBwinheight\fR (wh), and \fBwinwidth\fR
 (wiw).
 .IP \(bu 2
-\fBwinfixheight\fR and \fBwinfixwidth\fR keep the size of a window when others come and go, and with \fBwinfixbuf\fR it shows no other buffer unless the command has a !. \fBpreviewwindow\fR only marks a window, for the status line and for scripts. A new window has none of the four.
+\fBwinfixheight\fR and \fBwinfixwidth\fR keep the size of a window when others come and go, and with \fBwinfixbuf\fR it shows no other buffer unless the command has a !. A new window has none of the three, and not previewwindow.
 .IP \(bu 2
 \fBtabclose\fR is where to go when a page closes: to the one on the left with \fBleft\fR, or to the last one that was used with \fBuselast\fR.
 .IP \(bu 2
@@ -1275,9 +1365,12 @@ STATUS LINE explains \fBstatusline\fR, \fBrulerformat\fR, and \fBtabline\fR.
 .SS Completing words
 .IP \(bu 2
 \fBcomplete\fR (cpt) names where words come from: \fB.\fR is this text, \fBw\fR the other windows, \fBb\fR, \fBu\fR, and \fBU\fR the other buffers that are
-loaded, not loaded, and not listed, and \fBi\fR the files that this one includes with \fB#include\fR.
+loaded, not loaded, and not listed, \fBi\fR this text and the files that it includes, \fBd\fR the macros that these define, \fBt\fR or \fB]\fR the tags, and \fBk\fR the files of \fBdictionary\fR. \fBkFILE\fR and \fBsFILE\fR are other files with words, or with the lines of a thesaurus, and \fBkspell\fR is the spelling.
 .IP \(bu 2
-\fBcompleteopt\fR (cot) takes \fBmenu\fR, \fBmenuone\fR, \fBlongest\fR, \fBnoinsert\fR, \fBnoselect\fR, and \fBpreview\fR, which shows nothing.
+\fBcompleteopt\fR (cot) takes \fBmenu\fR, \fBmenuone\fR, \fBlongest\fR, \fBnoinsert\fR, and \fBnoselect\fR. What is known of a word shows in the preview window with \fBpreview\fR, and with \fBpopup\fR in a pop-up window beside the list, which \fBpopuphidden\fR leaves hidden until a script shows it.
+\fBcompletepopup\fR (cpp) says how that window looks, as in \fBheight:10,width:60,highlight:Pmenu,border:off\fR, and with \fBalign:menu\fR it stands at the top of the list and not at the word.
+.IP \(bu 2
+\fBinfercase\fR (inf) gives a word the case of what was typed, where \fBignorecase\fR lets another one fit. \fBshowfulltag\fR (sft) shows what a tag takes, from the line of its definition.
 .IP \(bu 2
 \fBpumheight\fR (ph) and \fBpumwidth\fR (pw) are the greatest height and the least width of the list.
 .SS Completing on the command line
@@ -1341,23 +1434,20 @@ The names of colors and keys of the terminal, \fBt_xx\fR, are taken in the same 
 .PP
 These keep the value that they are given, so that a script finds it again, and exists("&OPTION") is 1 for them:
 .TP
-Tags and files that are included
-define, include, showfulltag, tagfunc.
+Tags
+tagfunc.
 .TP
 Running the shell
 shellcmdflag, shellquote, shellredir, shelltemp, shellxescape, shellxquote.
 .TP
 Completing words
-completefuzzycollect, completeitemalign, completepopup, dictionary, infercase, thesaurus, thesaurusfunc.
+completefuzzycollect and completeitemalign.
 .TP
 Checking the spelling
 mkspellmem.
 .TP
-The preview
-patchmode, previewheight, previewpopup.
-.TP
 Editing text
-delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, lisp, lispoptions, lispwords, quoteescape, varsofttabstop, vartabstop.
+delcombine, formatlistpat, insertmode, isfname, isident, jumpoptions, quoteescape, varsofttabstop, vartabstop.
 .TP
 The screen
 aleph, highlight, isprint, messagesopt, redrawtime, showcmdloc, smoothscroll, titlelen, titleold, wincolor.
@@ -1366,13 +1456,13 @@ Windows and sessions
 cdhome, cdpath, cedit, eadirection.
 .TP
 Reading and writing files
-charconvert, cryptmethod, endoffile, fsync, helpfile, helplang, shortname.
+charconvert, cryptmethod, endoffile, fsync, helpfile, helplang, patchmode, shortname.
 .TP
 Scripts
 debug, findfunc, maxmapdepth, modelineexpr, verbosefile.
 .TP
 Letters of other languages
-allowrevins, arabic, arabicshape, casemap, imcmdline, imdisable, iminsert, imsearch, keymap, langmap, langmenu, langnoremap, langremap, revins, rightleft, rightleftcmd, termbidi.
+allowrevins, arabic, arabicshape, casemap, imcmdline, imdisable, langmenu, revins, rightleft, rightleftcmd, termbidi.
 .TP
 The terminal, a desktop, and paper
 balloondelay, balloonevalterm, balloonexpr, guicursor, icon, iconstring, menuitems, printdevice, printencoding, printfont, printheader, printoptions, writedelay.
@@ -1391,9 +1481,9 @@ bioskey, columns, conskey, keyprotocol, lines, printexpr, printmbcharset, printm
 Windows of a desktop
 antialias, ballooneval, browsedir, clipboard, guifont, guifontset, guifontwide, guiheadroom, guiligatures, guioptions, guipty, guitablabel, guitabtooltip, linespace, macatsui, mousefocus, mousehide, mousemoveevent, mouseshape, opendevice, renderoptions, scrollfocus, toolbar, toolbariconsize, winaltkeys.
 .PP
-These options have one value here, and another one is taken and changes nothing: \fBbackspace\fR (indent,eol,start), \fBcpoptions\fR (aABceFs), \fBselection\fR (inclusive), \fBsplitkeep\fR (cursor), \fBambiwidth\fR (single), \fBtermencoding\fR (utf-8), \fBregexpengine\fR (0), \fBwildoptions\fR (empty), \fBwinminheight\fR and \fBwinminwidth\fR (1), \fBemoji\fR, \fBesckeys\fR, \fBtagbsearch\fR, \fBtagrelative\fR, and \fBtagstack\fR (on), and \fBfileignorecase\fR (off). \fB:set OPTION?\fR shows it. Only \fBnocompatible\fR and \fBencoding=utf-8\fR say so when they get another value.
+These options have one value here, and another one is taken and changes nothing: \fBbackspace\fR (indent,eol,start), \fBcpoptions\fR (aABceFs), \fBsplitkeep\fR (cursor), \fBambiwidth\fR (single), \fBtermencoding\fR (utf-8), \fBregexpengine\fR (0), \fBwildoptions\fR (empty), \fBwinminheight\fR and \fBwinminwidth\fR (1), \fBemoji\fR, \fBesckeys\fR, \fBtagbsearch\fR, \fBtagrelative\fR, and \fBtagstack\fR (on), and \fBfileignorecase\fR (off). \fB:set OPTION?\fR shows it. Only \fBnocompatible\fR and \fBencoding=utf-8\fR say so when they get another value.
 .PP
-In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBblock\fR, \fBinsert\fR, and \fBall\fR of \fBvirtualedit\fR, \fBk\fR, \fBs\fR, \fBd\fR, \fBt\fR, and \fB]\fR of \fBcomplete\fR, \fBfuzzy\fR, \fBnosort\fR, \fBpopup\fR, \fBpopuphidden\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBdiff\fR of \fBfoldmethod\fR, \fBstl\fR, \fBstlnc\fR, and \fBdiff\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
+In the options that vi has, a word that Vim knows and that means nothing here is left out, and the others count: \fBblock\fR, \fBinsert\fR, and \fBall\fR of \fBvirtualedit\fR, \fBfuzzy\fR, \fBnosort\fR, and \fBpreinsert\fR of \fBcompleteopt\fR, \fBuhex\fR of \fBdisplay\fR, \fBlist\fR of \fBbreakindentopt\fR, \fBscreenline\fR of \fBcursorlineopt\fR, \fBnumber\fR of \fBsigncolumn\fR, \fBdiff\fR of \fBfoldmethod\fR, \fBstl\fR, \fBstlnc\fR, and \fBdiff\fR of \fBfillchars\fR, \fBconceal\fR of \fBlistchars\fR, a folder with \fB;\fR of \fBpath\fR, \fBlastused\fR of \fBwildmode\fR, the letters a, b, m, p, v, w, B, M, and ] of \fBformatoptions\fR, and the single bells of \fBbelloff\fR, which can be empty or \fBall\fR.
 .PP
 \fBlazyredraw\fR and \fBttyfast\fR can have any value, and it changes nothing that you see. \fBsecure\fR changes nothing either, because an \fB.exrc\fR of another user is never read. \fBnrformats\fR takes only the kinds above.
 .SH STATUS LINE
@@ -1420,6 +1510,9 @@ The type of the file, as in [python] or ,PYTHON.
 .TP
 .B %h, %H, %w, %W
 [Help] or ,HLP in a window with help, and [Preview] or ,PRV in one with the option previewwindow.
+.TP
+.B %k
+The name of the keymap that is on, or of b:keymap_name.
 .TP
 .B %{EXPRESSION}, %!EXPRESSION
 The value of an expression, as COMMANDS OF STARTUP FILES has them, or the whole line from one. It can change no text, file, window, or option, and read no key. What fails in it shows in :messages.
@@ -1551,11 +1644,11 @@ In COMPARING TEXTS, the changes of three or more texts can be split at other lin
 .IP \(bu 2
 What is missing of the script language is in the LIMITS of vimscript(5), among it other languages.
 .IP \(bu 2
-A plug-in that needs menus or the preview window does not work, or not all of it. The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
+The plug-ins that come with Vim are not here, among them netrw, which shows folders, matchit, and vimball.
 .IP \(bu 2
 The help is that of vi, and has no names of Vim's chapters beyond the common ones. :helpfind and help in other languages are missing. \fB:packadd\fR, :packloadall, and :runtime are refused where :sandbox and modelines have their rules.
 .IP \(bu 2
-The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, MenuPopup, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
+The events of Vim that never come here are taken too: their commands wait, \fB:do\fR runs them, and exists("##EVENT") is 0. They are EncodingChanged, FileChangedShell, FileChangedShellPost, FilterReadPre, FilterReadPost, FilterWritePre, FilterWritePost, FocusGained, FocusLost, GUIEnter, GUIFailed, KeyInputPre, RemoteReply, SafeStateAgain, SpellFileMissing, StdinReadPre, StdinReadPost, SwapExists, TermChanged, TermResponse, TermResponseAll, and TextChangedT. An event that no Vim knows is the error E216.
 .IP \(bu 2
 Some events come at other times than in Vim, or once more or less often: ModeChanged for keys such as \fBx\fR, those of the command line for input() and around q:, and FileType when a file is read again.
 .IP \(bu 2
@@ -1595,22 +1688,22 @@ Vim drops what a command for BufWritePost or BufReadPost changed when it closes 
 folder, a name given to :w is still that of a file in the folder where it was typed, and in Vim it is in the new one. If such a command goes to another file, nothing is written, and if it
 sets readonly, :w needs a !.
 .IP \(bu 2
-These commands of Vim are missing too, and a line fails at one: :behave, :fixdel, :iput, :intro, :language, :loadkeymap, :options, :syncbind, :uniq, :winpos and :winsize, \fB:*\fR, :checkpath, :isearch, :ijump, :dsearch, :djump, and their relatives, :hardcopy, and the l of :sort.
-:menu and its relatives are taken and keep nothing, because vi shows no menu, and :emenu finds none.
-Maps for the letters of other languages, :lmap, are kept and do nothing.
+These commands of Vim are missing too, and a line fails at one: :hardcopy, for which \fB:w !lp\fR prints a text, and :winpos and :winsize, which only a window of a desktop has.
+.IP \(bu 2
+Menus, keymaps, and lists of words of Vim's own do not come with vi. A menu that is taller than the screen shows as many rows as fit. The pairs of a keymap do not hold for the answer to input().
 .IP \(bu 2
 Of the options of Vim, \-C, \-g, \-l, \-T, \-V, \-x, \-y, \-\-log, \-\-remote, and \-\-startuptime are refused.
 .IP \(bu 2
-These parts of Vim are not here: the preview window of :ptag and :pedit, and encryption.
+These parts of Vim are not here: encryption, and commands from another vi, as with \-\-remote.
 .IP \(bu 2
 In a terminal, some keys with Ctrl, Alt, or Shift send the program another sequence than in Vim. With several windows for one terminal, it has the size of the smallest. A pop-up window can show a terminal, whose keys then come from term_sendkeys() or a filter alone.
 .IP \(bu 2
-A pop-up window with a wrong option closes with the error. One in the middle that is larger than the screen is cut at its edges. What completion says about a word is not shown in one, because there is no preview.
+A pop-up window with a wrong option closes with the error. One in the middle that is larger than the screen is cut at its edges.
 .IP \(bu 2
 A file that you may not read ends vi at the start with a message, and :e and :n then keep the text that is shown. Vim opens
 an empty text with the name of the file.
 .IP \(bu 2
-The mouse opens no menu. Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says.
+Shift with the left button scrolls by a page, as Vim 9.1 does in a terminal, and not as Vim's manual says.
 vi knows no reports of the terminals of before xterm.
 .IP \(bu 2
 An operator does nothing where a click after it goes to another window or page, or where there is no text. Vim then works on the
@@ -1631,10 +1724,7 @@ With a closed fold, \fBdb\fR, \fBdh\fR, \fBX\fR, \fBd0\fR, and \fBd$\fR at the e
 .IP \(bu 2
 The keys after Ctrl-W that are not named above are refused. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 .IP \(bu 2
-winminheight and winminwidth are 1. In statusline, %k shows nothing, because there are no
-keymaps. Where windows that keep their size leave too little room for all, another one of them can give way than in Vim. The line of the pages follows the cursor, where Vim draws it again only now and then.
-.IP \(bu 2
-A selection always has the character at its end, as with the usual value of the option selection in Vim.
+winminheight and winminwidth are 1. Where windows that keep their size leave too little room for all, another one of them can give way than in Vim. The line of the pages follows the cursor, where Vim draws it again only now and then.
 .IP \(bu 2
 \fBu\fR after \fBp\fR over a selection brings back the selection of that time for \fBgv\fR. Vim does so for every change.
 .IP \(bu 2
@@ -1647,9 +1737,7 @@ and Vim says nothing. :his lists no expressions, answers, or commands of a debug
 .IP \(bu 2
 The lists of words that Vim's own :mkspell writes, and those that come with Vim, are files of its own kind, which vi does not read, and the other way around: give the same .dic and .aff to both. :mkspell shows no counts of memory, a file .add needs no .add.spl beside it, and :spelldump! shows no counts. For a long word, \fBz=\fR takes about a tenth of a second. Of words that are as far from the wrong one as each other, another can come first than in Vim. :ownsyntax is missing.
 .IP \(bu 2
-Completion does not take words from tags, a dictionary, a thesaurus, definitions, or registers.
-Each of these keys after Ctrl-X says so. What a completion function gives as \fBinfo\fR is not shown, as there is no preview. Files that are
-included are looked for in the folders of the option path.
+In completion, a tag whose pattern does not start with ^ has no more to show with showfulltag.
 .IP \(bu 2
 The registers "+ and "* are missing, and each says so. After the question of :ts, an error shows with the text and not below the list. gf opens no address of the web and no folder, and gd knows the comments of C and of
 common scripts, whatever the file is.

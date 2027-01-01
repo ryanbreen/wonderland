@@ -1,0 +1,3 @@
+Block 3 in primary superblock/group descriptor area bad.
+Blocks 1 through 3 must be good in order to build a filesystem.
+Aborting....

@@ -1,5 +1,5 @@
 use super::*;
-use search::{Text, BLOCK};
+use search::{Text, BLOCK, FULL};
 use std::cell::Cell;
 
 // Invert the RFC 1951 length table once. Distances have two codes per
@@ -331,8 +331,10 @@ impl Header {
 // GNU gzip manual, --rsyncable. Our boundary policy selects the
 // strongest fingerprint in a 4 to 16 KiB range. Shifting one bit per
 // byte forgets the prefix after 32 bytes. An insertion before the range
-// then usually selects the same byte. The multiplier is the fractional
-// golden ratio scaled to a u32 (multiplicative hashing).
+// then usually selects the same byte. A block can repeat text from the window
+// ahead of it, so the blocks are the same again once a window has passed since
+// the edit. The multiplier is the fractional golden ratio scaled to a u32
+// (multiplicative hashing).
 fn restart(data: &[u8]) -> usize {
     let mut hash = 0u32;
     let mut best = 0;
@@ -385,7 +387,7 @@ pub(super) fn deflate(
             }
         }
         let end = if rsyncable {
-            restart(&text.bytes()[..text.end.min(BLOCK)])
+            start + restart(&text.bytes()[start..text.end.min(start + BLOCK)])
         } else {
             text.end.min(start + BLOCK)
         };
@@ -421,9 +423,8 @@ pub(super) fn deflate(
             }));
             return Ok(());
         }
-        if rsyncable {
-            text.cut(end);
-        } else {
+        start = end;
+        if start > FULL {
             start = WINDOW;
             text.slide(end - WINDOW);
         }
@@ -541,6 +542,37 @@ impl GzipPacker {
         self.bits.stored(&[]);
         std::mem::take(&mut self.bits.bytes)
     }
+}
+
+/// Text, one byte over and over, and an edit, behind which most of the member is the same.
+#[test]
+fn restarts_come_back_after_an_edit() {
+    let mut state = 1u32;
+    let mut next = || {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        state >> 24
+    };
+    let mut text: Vec<u8> = (0..400_000)
+        .map(|_| b"etaoin shrdlu"[next() as usize % 13])
+        .collect();
+    let pack = |text: &[u8]| {
+        let mut out = Vec::new();
+        encode_rsyncable(&mut &*text, &mut out, 6, None, 0).unwrap();
+        let mut back = Vec::new();
+        let mut work = Work::default();
+        decode(&mut out.as_slice(), &mut back, Format::Gzip, &mut work).unwrap();
+        assert!(back == text);
+        out.truncate(out.len() - 8);
+        out
+    };
+    pack(&vec![0; 300_000]);
+    pack(&[]);
+    let old = pack(&text);
+    text.splice(1000..1000, *b"new");
+    let new = pack(&text);
+    let same = old.iter().rev().zip(new.iter().rev());
+    let same = same.take_while(|(a, b)| a == b).count();
+    assert!(same > old.len() * 3 / 4, "{same} of {}", old.len());
 }
 
 /// A member in parts is the member of the whole, however it was cut.

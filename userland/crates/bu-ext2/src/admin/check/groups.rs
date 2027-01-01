@@ -5,7 +5,6 @@ use super::super::layout::*;
 use super::super::*;
 use super::edit::refuse;
 use super::maps::{fill, seek, Blocks, KIND, USED};
-use super::orphans::List;
 use super::volume::Volume;
 use super::Problem;
 use crate::crc::crc32c;
@@ -657,8 +656,7 @@ impl Volume<'_> {
             };
             for i in 0..run.count {
                 let at = run.block + i;
-                if matches!(self.orphan_list(n, &inode, at)?, List::Sound(list) if list.is_empty())
-                {
+                if self.is_empty_list(n, &inode, at)? {
                     continue;
                 }
                 let text = format!("Orphan file (inode {n}) block {} is not clean.", first + i);

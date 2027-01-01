@@ -27,7 +27,7 @@ A dash or no operands selects standard input. File output normally requires a ne
 ## Options
 
 - **`-z`**, **`-d`**, **`-t`**, **`-l`**\
-  Compress, decompress, test by decoding without writing, or list XZ indexes. The last mode option takes effect.
+  Compress, decompress, test by decoding without writing, or list XZ indexes. The last mode option takes effect. `-l` needs `--format=xz` or `--format=auto`.
 
 - **`-c`**, **`--stdout`**\
   Use standard output and retain the input.

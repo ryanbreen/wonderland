@@ -224,11 +224,16 @@ impl Connection {
         }
         Ok(())
     }
-    /// Read and forget what a stream has, which this side does not want.
-    fn discard(&mut self, id: u64) {
+    /// Read and forget what a stream has, which this side does not want. The answer is whether that was
+    /// the end of it.
+    pub fn discard(&mut self, id: u64) -> bool {
         let mut none = Vec::new();
-        while self.read(id, &mut none) == Read::Data {
-            none.clear();
+        loop {
+            match self.read(id, &mut none) {
+                Read::Data => none.clear(),
+                Read::Wait => return false,
+                Read::End | Read::Reset(_) => return true,
+            }
         }
     }
     /// Append what arrived on a stream.

@@ -32,7 +32,11 @@ const KEYS: [(u8, usize); 14] = [
     (18, DISCARD),
 ];
 /// VSWTCH is on Linux and Breenix alone, and VDSUSP and VSTATUS on the two others.
-const OWN_KEYS: &[(u8, usize)] = if BSD { &[(11, 11), (17, 18)] } else { &[(16, 7)] };
+const OWN_KEYS: &[(u8, usize)] = if BSD {
+    &[(11, 11), (17, 18)]
+} else {
+    &[(16, 7)]
+};
 /// Not each system has names for these in `cc`.
 const REPRINT: usize = if BSD { 6 } else { 12 };
 const DISCARD: usize = if BSD { 15 } else { 13 };
@@ -198,39 +202,81 @@ mod tests {
         }
         assert_eq!((value(1), value(2)), (Some(3), Some(255)));
         // The far side has the same after that.
-        let mut there = Termios { c_lflag: u32::MAX, ..Termios::default() };
+        let mut there = Termios {
+            c_lflag: u32::MAX,
+            ..Termios::default()
+        };
         set_modes(&mut there, &[&modes[..], &[0]].concat());
-        assert_eq!((there.c_iflag, there.c_oflag, there.c_cflag), (from.c_iflag, from.c_oflag, from.c_cflag));
+        assert_eq!(
+            (there.c_iflag, there.c_oflag, there.c_cflag),
+            (from.c_iflag, from.c_oflag, from.c_cflag)
+        );
         let known = LOCAL.iter().fold(0, |all, (_, flag)| all | flag);
-        assert_eq!((there.c_lflag & known, there.c_cc), (from.c_lflag, from.c_cc));
+        assert_eq!(
+            (there.c_lflag & known, there.c_cc),
+            (from.c_lflag, from.c_cc)
+        );
     }
 
     /// As a message of OpenSSH 10.0p1 left a terminal: `stty -a` shows each key as <undef>, each flag with a
     /// minus sign, and cs8, which nobody turned off.
     #[test]
     fn everything_is_off() {
-        let mut there = Termios { c_iflag: u32::MAX, c_oflag: u32::MAX, c_lflag: u32::MAX, ..Termios::default() };
+        let mut there = Termios {
+            c_iflag: u32::MAX,
+            c_oflag: u32::MAX,
+            c_lflag: u32::MAX,
+            ..Termios::default()
+        };
         there.c_cflag = SIZE;
         there.c_cc[cc::VINTR] = 3;
         set_modes(&mut there, &[&modes(&off())[..], &[0]].concat());
         assert_eq!((there.c_cc[cc::VINTR], there.c_cflag), (DISABLED, SIZE));
         assert_eq!(there.c_iflag & (iflag::ICRNL | iflag::IXON), 0);
         assert_eq!(there.c_oflag & (oflag::OPOST | oflag::ONLCR), 0);
-        assert_eq!(there.c_lflag & (lflag::ISIG | lflag::ICANON | lflag::ECHO), 0);
+        assert_eq!(
+            there.c_lflag & (lflag::ISIG | lflag::ICANON | lflag::ECHO),
+            0
+        );
     }
 
     /// What clients on Linux, macOS, and FreeBSD send for their usual modes. Each sends what it has.
     #[test]
     fn modes_of_each_client() {
         let shared = [
-            (1, 3), (2, 28), (3, 127), (4, 21), (5, 4), (6, 255), (7, 255), (8, 17), (9, 19), (10, 26), (12, 18),
-            (13, 23), (14, 22), (18, 15), (36, 1), (38, 1), (50, 1), (51, 1), (53, 1), (57, 0), (59, 1), (70, 1),
-            (72, 1), (90, 1), (91, 1),
+            (1, 3),
+            (2, 28),
+            (3, 127),
+            (4, 21),
+            (5, 4),
+            (6, 255),
+            (7, 255),
+            (8, 17),
+            (9, 19),
+            (10, 26),
+            (12, 18),
+            (13, 23),
+            (14, 22),
+            (18, 15),
+            (36, 1),
+            (38, 1),
+            (50, 1),
+            (51, 1),
+            (53, 1),
+            (57, 0),
+            (59, 1),
+            (70, 1),
+            (72, 1),
+            (90, 1),
+            (91, 1),
         ];
         let linux = [(16, 255), (30, 0), (37, 0), (39, 0), (52, 0), (71, 0)];
         let bsd = [(11, 25), (17, 20), (39, 1), (62, 0)];
         for own in [&linux[..], &bsd] {
-            let mut to = Termios { c_lflag: LOCAL[7].1, ..Termios::default() };
+            let mut to = Termios {
+                c_lflag: LOCAL[7].1,
+                ..Termios::default()
+            };
             let mut message = Vec::new();
             for (mode, value) in shared.iter().chain(own) {
                 message.push(*mode);
@@ -238,11 +284,29 @@ mod tests {
             }
             message.extend([0, 53, 0, 0, 0, 0]);
             set_modes(&mut to, &message);
-            let keys = [cc::VINTR, cc::VQUIT, cc::VERASE, cc::VEOF, cc::VSTART, cc::VSTOP, cc::VSUSP, cc::VEOL];
-            assert_eq!(keys.map(|at| to.c_cc[at]), [3, 28, 127, 4, 17, 19, 26, DISABLED]);
-            assert_eq!(to.c_lflag, lflag::ISIG | lflag::ICANON | lflag::ECHO | LOCAL[9].1);
+            let keys = [
+                cc::VINTR,
+                cc::VQUIT,
+                cc::VERASE,
+                cc::VEOF,
+                cc::VSTART,
+                cc::VSTOP,
+                cc::VSUSP,
+                cc::VEOL,
+            ];
+            assert_eq!(
+                keys.map(|at| to.c_cc[at]),
+                [3, 28, 127, 4, 17, 19, 26, DISABLED]
+            );
+            assert_eq!(
+                to.c_lflag,
+                lflag::ISIG | lflag::ICANON | lflag::ECHO | LOCAL[9].1
+            );
             assert_eq!(to.c_oflag, oflag::OPOST | oflag::ONLCR);
-            assert_eq!((to.c_iflag & (iflag::ICRNL | iflag::IXON), to.c_cflag), (iflag::ICRNL | iflag::IXON, SIZE));
+            assert_eq!(
+                (to.c_iflag & (iflag::ICRNL | iflag::IXON), to.c_cflag),
+                (iflag::ICRNL | iflag::IXON, SIZE)
+            );
         }
     }
 
@@ -251,7 +315,10 @@ mod tests {
     fn one_flag_at_a_time() {
         for (mode, flag) in LOCAL.iter().filter(|(_, flag)| *flag != 0) {
             for (from, value) in [(0, 1), (u32::MAX, 0)] {
-                let mut to = Termios { c_lflag: from, ..Termios::default() };
+                let mut to = Termios {
+                    c_lflag: from,
+                    ..Termios::default()
+                };
                 set_modes(&mut to, &[*mode, 0, 0, 0, value]);
                 assert_eq!(to.c_lflag ^ from, *flag, "{mode}");
             }

@@ -72,7 +72,12 @@ impl Startups {
     /// Whether to turn a connection away when `waiting` others have not logged
     /// in. Between the start and the full number, more and more of them are,
     /// by `chance`, a random number below 100.
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix", test))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "breenix",
+        test
+    ))]
     pub fn refuse(self, waiting: usize, chance: u32) -> bool {
         let waiting = u32::try_from(waiting).unwrap_or(u32::MAX);
         if waiting < self.start {
@@ -165,7 +170,11 @@ impl Settings {
         let mut found = Vec::new();
         for address in &addresses {
             let own = [address.port()];
-            for port in if own == [0] || self.only_port.is_some() { &ports[..] } else { &own } {
+            for port in if own == [0] || self.only_port.is_some() {
+                &ports[..]
+            } else {
+                &own
+            } {
                 let mut address = *address;
                 address.set_port(*port);
                 // Two lines may have differed in the port alone.
@@ -202,7 +211,13 @@ impl Settings {
         }
         let named = lines.iter().map(|v| &v[0]).filter(|name| *name != b"none");
         let path = |name: &Vec<u8>| PathBuf::from(OsString::from_vec(name.clone()));
-        Some(self.command_keys.iter().cloned().chain(named.map(path)).collect())
+        Some(
+            self.command_keys
+                .iter()
+                .cloned()
+                .chain(named.map(path))
+                .collect(),
+        )
     }
 }
 
@@ -264,7 +279,9 @@ pub fn command_line(args: impl Iterator<Item = OsString>) -> Result<Request, Exi
         Some(b"--version") if args.len() == 1 => return Ok(Request::Version),
         Some(b"--sftp-server") => return Ok(Request::Sftp(args[1..].to_vec())),
         #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "breenix"))]
-        Some(b"--confined-sftp-server" | b"--opened-sftp-server") => return Ok(Request::ConfinedSftp(args)),
+        Some(b"--confined-sftp-server" | b"--opened-sftp-server") => {
+            return Ok(Request::ConfinedSftp(args))
+        }
         _ => {}
     }
     let mut settings = Settings {
@@ -644,7 +661,11 @@ pub mod tests {
             (&[], "Subsystem sftp \"/a b/sftp-server\" -x", Some(1)),
             // The quotes make this the name of a program, which a shell does not find.
             (&[], "Subsystem sftp \"internal-sftp -x\"", None),
-            (&["-oUseDNS=yes"], "AllowUsers a@h\nMatch Host h\nBanner x", None),
+            (
+                &["-oUseDNS=yes"],
+                "AllowUsers a@h\nMatch Host h\nBanner x",
+                None,
+            ),
         ] {
             let mut settings = parsed(args);
             let status = whole(&mut settings, text).err();
@@ -654,7 +675,10 @@ pub mod tests {
                 assert!(last.starts_with(&format!("c line {line}: ")), "{last}");
             }
         }
-        let quiet = settings(&["-oX11Forwarding=no"], "IPQoS ef\nX11Forwarding yes\n");
+        let quiet = settings(
+            &["-oX11Forwarding=no"],
+            "StrictModes no\nX11Forwarding yes\n",
+        );
         assert_eq!(quiet.config.said.len(), 1);
     }
 
@@ -678,7 +702,9 @@ pub mod tests {
         if stops.is_none() {
             let said = settings(&[], "UsePAM yes\n").config.said;
             assert_eq!(said.is_empty(), governs);
-            assert!(said.iter().all(|line| String::from_utf8_lossy(line).contains("no rules of pam.d(5)")));
+            assert!(said
+                .iter()
+                .all(|line| String::from_utf8_lossy(line).contains("no rules of pam.d(5)")));
         }
     }
 
@@ -781,7 +807,10 @@ pub mod tests {
         let paths = |names: &[&str]| Some(names.iter().map(PathBuf::from).collect());
         let text = "HostKey \"/a b\" # c\nHostKey /c\\ d\n";
         // Those of -T of the original.
-        assert_eq!(settings(&["-h", "/k"], text).key_files(), paths(&["/k", "/a b", "/c d"]));
+        assert_eq!(
+            settings(&["-h", "/k"], text).key_files(),
+            paths(&["/k", "/a b", "/c d"])
+        );
         assert_eq!(settings(&[], text).key_files(), paths(&["/a b", "/c d"]));
         assert_eq!(settings(&[], "HostKey none\n").key_files(), paths(&[]));
         assert_eq!(settings(&[], "").key_files(), None);

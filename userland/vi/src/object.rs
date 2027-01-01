@@ -45,7 +45,7 @@ impl Visual {
             let span = self.find_object(p, around, k, n)?;
             return self.apply_object(op, span, around, k);
         };
-        let (from, end) = (anchor.min(self.pos), anchor.max(self.pos));
+        let (from, end) = self.taken(anchor, shape);
         // Part of a line is no part of a paragraph.
         let fresh = k == b'p' && from.row == end.row && shape != Shape::Lines;
         if from == end || fresh {
@@ -124,6 +124,8 @@ impl Visual {
             Pos::new(span.to.row, 0)
         } else if span.lines == Some(Whole::Inside) {
             // The end of the last line is selected too.
+            span.to
+        } else if span.from < span.to && self.leaves_end() {
             span.to
         } else if span.from < span.to {
             self.last_of(span)

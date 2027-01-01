@@ -668,6 +668,40 @@
       ],
       "source": "manual",
       "fixture": "keys"
+    },
+    {
+      "id": "groups-task",
+      "argv": [
+        "-M",
+        "sort",
+        "list"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "groups-option",
+      "argv": [
+        "-M",
+        "generate",
+        "-O",
+        "colour=red",
+        "list"
+      ],
+      "source": "manual",
+      "fixture": "keys"
+    },
+    {
+      "id": "groups-input",
+      "argv": [
+        "-M",
+        "screen",
+        "-f",
+        "none",
+        "list"
+      ],
+      "source": "manual",
+      "fixture": "keys"
     }
   ]
 }

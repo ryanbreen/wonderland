@@ -1,7 +1,7 @@
 //! The command line.
 use crate::{
     certify::{self, Wish},
-    fatal, sign, Exit, Result, Secret,
+    fatal, moduli, sign, Exit, Result, Secret,
 };
 use bu_ssh::{derive, key::Print, letters, log, own::Who, sealed::Lock, Kind};
 use std::{ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf};
@@ -40,6 +40,8 @@ pub enum Task {
     Ask,
     /// Make or check the signature of a file.
     Signature(sign::Task),
+    /// Look for groups of a key exchange, or test them.
+    Moduli(moduli::Task),
 }
 /// The form of a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +106,8 @@ usage: ssh-keygen [-q] [-a rounds] [-b bits] [-C comment] [-f output_keyfile]
        ssh-keygen -L [-f input_keyfile]
        ssh-keygen -D reader [-l]
        ssh-keygen -A [-a rounds] [-f prefix_path]
+       ssh-keygen -M generate [-b bits] [-O start=number] groups_file
+       ssh-keygen -M screen [-f candidates_file] [-O generator=number] groups_file
        ssh-keygen -k -f krl_file [-u] [-C comment] [-s ca_public]
                   [-z version_number] file ...
        ssh-keygen -Q [-l] -f krl_file [file ...]
@@ -123,8 +127,6 @@ fn usage() -> Exit {
 
 const VALUED: &[u8] = b"CDEFIMNOPRVYZabfmnrstwz";
 const PLAIN: &[u8] = b"ABHKLQUXceghiklopquvy";
-/// An option of the original that is missing here, and what it is for.
-const MISSING: (u8, &str) = (b'M', "primes for a key exchange");
 
 /// The kind of a new key by its name, and by its bits where they choose it.
 fn kind(name: &[u8]) -> Result<Kind> {
@@ -143,7 +145,7 @@ fn kind(name: &[u8]) -> Result<Kind> {
     })
 }
 /// A whole number from 1 to `most`, or what is wrong with it.
-fn number(text: &[u8], most: u64) -> std::result::Result<u64, &'static str> {
+pub fn number(text: &[u8], most: u64) -> std::result::Result<u64, &'static str> {
     let text = std::str::from_utf8(text).map_err(|_| "invalid")?;
     let (minus, digits) = match text.strip_prefix('-') {
         Some(digits) => (true, digits),
@@ -209,14 +211,10 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
     let mut level = 0;
     let mut tasks = [false; 256];
     let mut host = None;
-    let mut signature = None;
+    let (mut signature, mut groups) = (None, None);
     for one in &given {
         let text = || bu_ssh::config::shown(one.value);
         let own = one.value.to_vec();
-        if one.letter == MISSING.0 {
-            let letter = char::from(one.letter);
-            return Err(fatal(&format!("-{letter} is not supported: {}", MISSING.1)));
-        }
         match one.letter {
             b'a' => {
                 let most = i32::MAX as u64;
@@ -272,6 +270,13 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
                     }
                 };
             }
+            b'M' => {
+                groups = Some(match one.value {
+                    b"generate" => moduli::Task::Generate,
+                    b"screen" => moduli::Task::Screen,
+                    _ => return Err(fatal(&format!("Unsupported moduli option {}", text()))),
+                });
+            }
             b'N' => options.new = Some(Secret(own)),
             b'O' => options.extras.push(own),
             b'P' => options.old = Some(Secret(own)),
@@ -323,10 +328,10 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
     });
     options.loud = level > 0;
     let lists = b"kQ".iter().any(|own| tasks[usize::from(*own)]);
-    if tasks[usize::from(b's')] || lists || signature.is_some() {
+    if tasks[usize::from(b's')] || lists || signature.is_some() || groups.is_some() {
         let files = words[rest..].iter();
         options.wish.files = files.map(|name| bu_sys::os_str(name).into()).collect();
-        if options.wish.files.is_empty() && signature.is_none() && !lists {
+        if options.wish.files.is_empty() && signature.is_none() && groups.is_none() && !lists {
             log::error("Too few arguments.");
             return Err(usage());
         }
@@ -349,6 +354,10 @@ fn parse(words: &[Vec<u8>]) -> Result<Options> {
             return Err(fatal("-U is not supported without -s or -Y sign"));
         }
         options.task = Task::Signature(task);
+        return Ok(options);
+    }
+    if let Some(task) = groups {
+        options.task = Task::Moduli(task);
         return Ok(options);
     }
     options.prints = has(b'l');

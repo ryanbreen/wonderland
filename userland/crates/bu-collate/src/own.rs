@@ -87,7 +87,7 @@ pub struct Own {
 
 /// Where the file can be. The variable is for a file that is not installed.
 fn paths() -> impl Iterator<Item = PathBuf> {
-    let named = std::env::var_os("WONDERLAND_ORDERS").filter(|path| !path.is_empty());
+    let named = bu_sys::rights::own_file("WONDERLAND_ORDERS").filter(|path| !path.is_empty());
     let installed = ["/usr/local/share", "/usr/share"];
     let installed = installed.map(|folder| [folder, "wonderland/orders"].iter().collect());
     named.map(PathBuf::from).into_iter().chain(installed)

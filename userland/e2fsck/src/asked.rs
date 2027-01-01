@@ -203,7 +203,7 @@ impl Asked {
                     asked.journal = Some(value.into());
                     continue;
                 }
-                "r" => continue,
+                "r" | "F" => continue,
                 "b" => {
                     let Some(number) = number(&text) else {
                         return invalid("-b");

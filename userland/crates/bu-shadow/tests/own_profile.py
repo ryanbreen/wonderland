@@ -99,6 +99,8 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
         for change, status in ((["-M", "99999"], 0), (["-d", "0"], 1), (["-d", "1", "-M", "9", "-I", "9"], 2), (["-E", "1"], 3)):
             subprocess.run([bins / "chage", *change, "asked"], check=True)
             assert ask("expiry", "-c")[0] == status, change
+        # The rules of chsh in pam.d(5) let nobody in whose account has expired.
+        subprocess.run([bins / "chage", "-E", "-1", "-I", "-1", "-M", "99999", "-d", "20000", "asked"], check=True)
 
         for shell, answer, status, after, shown in (
             (b"/bin/sh", b"/bin/bash", 0, b"/bin/bash", b"Login Shell [/bin/sh]: "),

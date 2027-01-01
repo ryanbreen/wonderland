@@ -9,10 +9,13 @@ use super::{
     events::Events,
     folders::Reach,
     help::Help,
+    includes::Matches,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
+    menus::{self, Menus},
     modifiers::Modifier,
     pattern::Pattern,
-    picks::Picking,
+    picks::{Picking, Shows},
+    preview::Preview,
     seen,
     sessions::Saved,
     settings::Scope,
@@ -23,6 +26,7 @@ use super::{
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
+use bu_collate::Collation;
 use std::{cmp::Ordering, io::Write, os::unix::ffi::OsStrExt, rc::Rc};
 
 /// Text at a side of a line's width.
@@ -47,6 +51,18 @@ pub(crate) enum More {
         closed: bool,
     },
     Sort,
+    /// Leave out lines that are like the one before.
+    Unique,
+    Language,
+    Behave,
+    /// :echowindow with a number of seconds in front of it.
+    EchoWindow,
+    FixDelete,
+    /// :loadkeymap.
+    LoadKeymap,
+    BindScroll,
+    Introduce,
+    Options,
     Align(Side),
     Retab,
     Registers,
@@ -72,6 +88,12 @@ pub(crate) enum More {
     /// Open windows for files of the lists.
     Opens(Opens),
     SplitTag(Tags),
+    /// The commands of the preview window, in preview.rs.
+    Preview(Preview),
+    /// Looking for something in the files that this one includes, in includes.rs. With `true` it is
+    /// a definition.
+    Included(Matches, bool),
+    CheckPath,
     /// Go to a buffer by its number or its name, or list them.
     Buffer,
     Step(Step),
@@ -142,9 +164,7 @@ pub(crate) enum More {
     Memory {
         write: bool,
     },
-    /// Menus, which no terminal shows here, and a command that needs one of them.
-    Menu,
-    PickMenu,
+    Menu(Menus),
     OldFiles,
     CopyName,
     /// Run another command in some other way.
@@ -200,6 +220,14 @@ pub(crate) const LANGUAGE: &str = "E319: Sorry, the command is not available in 
 pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("normal", 4, More::Normal),
     ("sort", 3, More::Sort),
+    ("uniq", 3, More::Unique),
+    ("language", 3, More::Language),
+    ("behave", 2, More::Behave),
+    ("fixdel", 3, More::FixDelete),
+    ("loadkeymap", 5, More::LoadKeymap),
+    ("syncbind", 4, More::BindScroll),
+    ("intro", 3, More::Introduce),
+    ("options", 3, More::Options),
     ("left", 2, More::Align(Side::Left)),
     ("center", 2, More::Align(Side::Center)),
     ("right", 2, More::Align(Side::Right)),
@@ -341,6 +369,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("call", 3, More::Scripted),
     ("echon", 5, More::Scripted),
     ("echoerr", 5, More::Scripted),
+    ("echowindow", 5, More::EchoWindow),
     ("echohl", 5, More::Scripted),
     ("const", 4, More::Scripted),
     ("unlet", 3, More::Scripted),
@@ -371,6 +400,7 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("python3", 3, More::Refused(LANGUAGE)),
     ("perl", 2, More::Refused(LANGUAGE)),
     ("lua", 3, More::Refused(LANGUAGE)),
+    ("tearoff", 2, More::Refused(LANGUAGE)),
     ("help", 1, More::Help(Help::Show)),
     ("helptags", 5, More::Help(Help::Tags)),
     ("exusage", 3, More::Help(Help::About("ex-cmd-index"))),
@@ -384,41 +414,125 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("undojoin", 5, More::JoinChanges),
     ("rviminfo", 2, More::Memory { write: false }),
     ("wviminfo", 2, More::Memory { write: true }),
-    ("emenu", 2, More::PickMenu),
-    ("popup", 4, More::PickMenu),
-    ("menu", 2, More::Menu),
-    ("noremenu", 6, More::Menu),
-    ("nmenu", 3, More::Menu),
-    ("nnoremenu", 7, More::Menu),
-    ("amenu", 2, More::Menu),
-    ("anoremenu", 2, More::Menu),
-    ("aunmenu", 3, More::Menu),
-    ("cmenu", 3, More::Menu),
-    ("cnoremenu", 7, More::Menu),
-    ("cunmenu", 5, More::Menu),
-    ("imenu", 3, More::Menu),
-    ("inoremenu", 7, More::Menu),
-    ("iunmenu", 5, More::Menu),
-    ("nunmenu", 5, More::Menu),
-    ("omenu", 3, More::Menu),
-    ("onoremenu", 7, More::Menu),
-    ("ounmenu", 5, More::Menu),
-    ("smenu", 3, More::Menu),
-    ("snoremenu", 7, More::Menu),
-    ("sunmenu", 5, More::Menu),
-    ("tlmenu", 3, More::Menu),
-    ("tlnoremenu", 3, More::Menu),
-    ("tlunmenu", 3, More::Menu),
-    ("tmenu", 2, More::Menu),
-    ("tunmenu", 2, More::Menu),
-    ("unmenu", 4, More::Menu),
-    ("vmenu", 3, More::Menu),
-    ("vnoremenu", 7, More::Menu),
-    ("vunmenu", 5, More::Menu),
-    ("xmenu", 3, More::Menu),
-    ("xnoremenu", 7, More::Menu),
-    ("xunmenu", 5, More::Menu),
-    ("menutranslate", 5, More::Menu),
+    ("emenu", 2, More::Menu(Menus::Pick)),
+    ("popup", 4, More::Menu(Menus::Pop)),
+    ("menu", 2, More::Menu(menus::PLAIN_MENU)),
+    ("noremenu", 6, More::Menu(menus::PLAIN_NOREMENU)),
+    ("nmenu", 3, More::Menu(menus::make(menus::NORMAL, true))),
+    (
+        "nnoremenu",
+        7,
+        More::Menu(menus::make(menus::NORMAL, false)),
+    ),
+    ("amenu", 2, More::Menu(menus::EVERY_MENU)),
+    ("anoremenu", 2, More::Menu(menus::EVERY_NOREMENU)),
+    ("aunmenu", 3, More::Menu(menus::EVERY_UNMENU)),
+    ("cmenu", 3, More::Menu(menus::make(menus::COMMAND, true))),
+    (
+        "cnoremenu",
+        7,
+        More::Menu(menus::make(menus::COMMAND, false)),
+    ),
+    (
+        "cunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::COMMAND,
+        }),
+    ),
+    ("imenu", 3, More::Menu(menus::make(menus::INSERT, true))),
+    (
+        "inoremenu",
+        7,
+        More::Menu(menus::make(menus::INSERT, false)),
+    ),
+    (
+        "iunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::INSERT,
+        }),
+    ),
+    (
+        "nunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::NORMAL,
+        }),
+    ),
+    ("omenu", 3, More::Menu(menus::make(menus::OPERATOR, true))),
+    (
+        "onoremenu",
+        7,
+        More::Menu(menus::make(menus::OPERATOR, false)),
+    ),
+    (
+        "ounmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::OPERATOR,
+        }),
+    ),
+    ("smenu", 3, More::Menu(menus::make(menus::SELECT, true))),
+    (
+        "snoremenu",
+        7,
+        More::Menu(menus::make(menus::SELECT, false)),
+    ),
+    (
+        "sunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::SELECT,
+        }),
+    ),
+    ("tlmenu", 3, More::Menu(menus::make(menus::PROGRAM, true))),
+    (
+        "tlnoremenu",
+        3,
+        More::Menu(menus::make(menus::PROGRAM, false)),
+    ),
+    (
+        "tlunmenu",
+        3,
+        More::Menu(Menus::Remove {
+            modes: menus::PROGRAM,
+        }),
+    ),
+    ("tmenu", 2, More::Menu(menus::make(menus::TIPS, true))),
+    (
+        "tunmenu",
+        2,
+        More::Menu(Menus::Remove { modes: menus::TIPS }),
+    ),
+    ("unmenu", 4, More::Menu(menus::PLAIN_UNMENU)),
+    ("vmenu", 3, More::Menu(menus::make(menus::VISUALS, true))),
+    (
+        "vnoremenu",
+        7,
+        More::Menu(menus::make(menus::VISUALS, false)),
+    ),
+    (
+        "vunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::VISUALS,
+        }),
+    ),
+    ("xmenu", 3, More::Menu(menus::make(menus::VISUAL, true))),
+    (
+        "xnoremenu",
+        7,
+        More::Menu(menus::make(menus::VISUAL, false)),
+    ),
+    (
+        "xunmenu",
+        5,
+        More::Menu(Menus::Remove {
+            modes: menus::VISUAL,
+        }),
+    ),
+    ("menutranslate", 5, More::Menu(Menus::Translate)),
     ("delcommand", 4, More::Events(Events::NotOwn)),
     ("sandbox", 3, More::Before(Modifier::Sandbox)),
     ("scriptversion", 7, More::Nothing),
@@ -555,6 +669,29 @@ pub(crate) const COMMANDS: &[(&str, usize, More)] = &[
     ("tjump", 2, More::Tag(Tags::Jump)),
     ("stselect", 3, More::SplitTag(Tags::Select)),
     ("stjump", 3, More::SplitTag(Tags::Jump)),
+    ("ptag", 2, More::Preview(Preview::Tag(Tags::Go))),
+    ("ppop", 2, More::Preview(Preview::Tag(Tags::Back))),
+    ("ptnext", 3, More::Preview(Preview::Tag(Tags::Next))),
+    ("ptprevious", 3, More::Preview(Preview::Tag(Tags::Previous))),
+    ("ptNext", 3, More::Preview(Preview::Tag(Tags::Previous))),
+    ("ptfirst", 3, More::Preview(Preview::Tag(Tags::First))),
+    ("ptrewind", 3, More::Preview(Preview::Tag(Tags::First))),
+    ("ptlast", 3, More::Preview(Preview::Tag(Tags::Last))),
+    ("ptselect", 3, More::Preview(Preview::Tag(Tags::Select))),
+    ("ptjump", 3, More::Preview(Preview::Tag(Tags::Jump))),
+    ("pedit", 3, More::Preview(Preview::Edit)),
+    ("pbuffer", 2, More::Preview(Preview::Buffer)),
+    ("pclose", 2, More::Preview(Preview::Close)),
+    ("psearch", 2, More::Included(Matches::Preview, false)),
+    ("isearch", 2, More::Included(Matches::Show, false)),
+    ("ilist", 2, More::Included(Matches::List, false)),
+    ("ijump", 2, More::Included(Matches::Go, false)),
+    ("isplit", 3, More::Included(Matches::Split, false)),
+    ("dsearch", 2, More::Included(Matches::Show, true)),
+    ("dlist", 3, More::Included(Matches::List, true)),
+    ("djump", 2, More::Included(Matches::Go, true)),
+    ("dsplit", 3, More::Included(Matches::Split, true)),
+    ("checkpath", 3, More::CheckPath),
     ("fold", 2, More::Fold),
     ("foldclose", 5, More::TurnFolds { open: false }),
     ("folddoopen", 5, More::DoInFolds { closed: false }),
@@ -854,6 +991,15 @@ const CHAINS: ([usize; 256], [usize; NONE]) = {
     (firsts, nexts)
 };
 
+/// The arguments of a mapping or a menu, where a bar in the keys has a backslash before it.
+fn barred(args: &[u8]) -> Vec<u8> {
+    let mut args = args.to_vec();
+    while let Some(at) = args.windows(2).position(|w| w == b"\\|") {
+        args[at..at + 2].copy_from_slice(&[22, b'|']);
+    }
+    args
+}
+
 /// Read the name of one of these commands, and the ! after it.
 pub(crate) fn is_whole(name: &[u8]) -> bool {
     let mut names = COMMANDS.iter().map(|(full, ..)| *full).chain(maps::NAMES);
@@ -976,15 +1122,6 @@ impl End {
 }
 
 impl Editor {
-    /// Fail if a number names another window than the current one.
-    pub(crate) fn own_window(&self, range: Option<(usize, usize)>) -> Result<()> {
-        match range {
-            Some((_, at)) if at > self.windows.max(1) => Err(ADDRESS),
-            Some((_, at)) if at.max(1) != self.window.max(1) => Err(ONE_WINDOW),
-            _ => Ok(()),
-        }
-    }
-
     /// The first one of what a command counts, this one, and the last one.
     pub(crate) fn units(&self, unit: Unit) -> (usize, usize, usize) {
         match unit {
@@ -1037,7 +1174,10 @@ impl Editor {
             .count();
         let own = self.own_unit(&rest[..letters]);
         let is_own = own.is_some();
-        let unit = own.or_else(|| command(&mut &rest[..]).and_then(|(what, _)| what.unit()));
+        let unit = own.or_else(|| match &rest[..letters] {
+            b"q" | b"qu" | b"qui" | b"quit" => Some(Unit::Window),
+            _ => command(&mut &rest[..]).and_then(|(what, _)| what.unit()),
+        });
         let Some(unit) = unit.filter(|_| any) else {
             return Ok(None);
         };
@@ -1119,7 +1259,6 @@ fn history_range(args: &[u8]) -> Option<(isize, isize)> {
 const NOT_FOUND: &str = "Cannot find the file in path";
 const NO_MORE: &str = "No more such files in path";
 pub(crate) const NO_RANGE: &str = "No range allowed";
-const ONE_WINDOW: &str = "Only the current window can be closed by its number";
 
 impl More {
     /// What it is if it changes how another command runs, which is what comes after it.
@@ -1143,6 +1282,7 @@ impl More {
             More::Buffer | More::DeleteBuffer(_) | More::SplitBuffer | More::CheckTime => {
                 Some(Unit::Buffer)
             }
+            More::Preview(Preview::Buffer) => Some(Unit::Buffer),
             More::Each(List::Buffers) => Some(Unit::Buffer),
             More::Each(List::Arguments) | More::Arguments(_) => Some(Unit::Argument),
             More::EachWindow | More::Close | More::Hide | More::Only | More::Resize => {
@@ -1156,8 +1296,10 @@ impl More {
             }
             More::Errors(what, _) => what.takes_count().then_some(Unit::Count),
             More::Step(_)
+            | More::EchoWindow
             | More::Tag(_)
             | More::SplitTag(_)
+            | More::Preview(Preview::Tag(_))
             | More::Find { .. }
             | More::Split { .. }
             | More::SplitNew { .. }
@@ -1169,7 +1311,7 @@ impl More {
             | More::Sleep
             | More::Colors(Colors::Match)
             | More::GoTo
-            | More::Menu
+            | More::Menu(Menus::Make { .. })
             | More::Spell(Spell::Say(_))
             | More::WindowKey => Some(Unit::Count),
             _ => None,
@@ -1184,6 +1326,13 @@ impl More {
             More::Errors(what, _) if !what.takes_range() => Err(NO_RANGE),
             More::Errors(what, _) if !counted && what.takes_count() => Err(ADDRESS),
             More::Map(_)
+            | More::Language
+            | More::Behave
+            | More::FixDelete
+            | More::LoadKeymap
+            | More::BindScroll
+            | More::Introduce
+            | More::Options
             | More::Registers
             | More::Marks
             | More::DeleteMarks
@@ -1206,6 +1355,9 @@ impl More {
             | More::Opens(Opens::Drop)
             | More::Tag(Tags::Select | Tags::Jump)
             | More::SplitTag(Tags::Select | Tags::Jump)
+            | More::Preview(Preview::Tag(Tags::Select | Tags::Jump))
+            | More::Preview(Preview::Edit | Preview::Close)
+            | More::CheckPath
             | More::Scripted
             | More::Events(_)
             | More::Messages
@@ -1253,12 +1405,13 @@ impl More {
                 | More::View
                 | More::Split { .. }
                 | More::SplitNew { .. }
+                | More::Preview(Preview::Edit)
         )
     }
 
     /// Whether a line in a closed fold stands for all of its lines.
     pub(crate) fn takes_folds(self) -> bool {
-        self.is_of_line() || matches!(self, More::Sort | More::Retab)
+        self.is_of_line() || matches!(self, More::Sort | More::Unique | More::Retab)
     }
     /// Whether the command works on the current line if none is named.
     pub(crate) fn is_of_line(self) -> bool {
@@ -1272,6 +1425,7 @@ impl More {
             self,
             More::Errors(Errors::List | Errors::History, _)
                 | More::Map(_)
+                | More::Menu(_)
                 | More::Registers
                 | More::Marks
                 | More::Buffers
@@ -1285,6 +1439,9 @@ impl More {
                 | More::Spell(Spell::Info)
                 | More::Tag(Tags::List | Tags::Select | Tags::Jump)
                 | More::SplitTag(Tags::Select | Tags::Jump)
+                | More::Preview(Preview::Tag(Tags::Select | Tags::Jump))
+                | More::Included(Matches::List, _)
+                | More::CheckPath
         )
     }
 
@@ -1302,6 +1459,7 @@ impl More {
                 | More::Buffer
                 | More::SplitBuffer
                 | More::Find { .. }
+                | More::Preview(Preview::Edit | Preview::Buffer)
                 | More::Arguments(Arguments::Edit)
                 | More::Tab(Tabs::New | Tabs::Find)
         )
@@ -1421,10 +1579,46 @@ fn key(text: &[u8], kind: u8) -> Key {
 /// A line, the part of it that counts, and the number in that part.
 type Sorted = (Text, Vec<u8>, Key);
 
+/// What the arguments of :sort and :uniq say.
+#[derive(Default)]
+struct Rules {
+    /// The letter of a kind of numbers, or 0 for texts.
+    kind: u8,
+    icase: bool,
+    unique: bool,
+    /// What the pattern finds counts, and not what comes after it.
+    on_match: bool,
+    collation: Option<Collation>,
+    pattern: Option<Rc<Pattern>>,
+}
+
+impl Rules {
+    /// The part of a line that counts, if the pattern is in the line.
+    fn part(&self, text: &[u8], row: usize) -> Result<Option<Vec<u8>>> {
+        let part = match &self.pattern {
+            None => 0..text.len(),
+            Some(pattern) => match pattern.find_in(text, row)? {
+                Some(hit) if self.on_match => hit,
+                Some(hit) => hit.end..text.len(),
+                None => return Ok(None),
+            },
+        };
+        let mut part = text[part].to_vec();
+        // Measured: a locale orders letters by itself.
+        if self.icase && self.collation.is_none() {
+            // Measured: only the case of ASCII letters.
+            part.make_ascii_lowercase();
+        }
+        Ok(Some(part))
+    }
+}
+
 /// Put lines in order. With `text` the parts count, and otherwise the numbers in them.
-fn order(lines: &mut [Sorted], text: bool, reverse: bool) {
+fn order(lines: &mut [Sorted], text: bool, collation: Option<&Collation>, reverse: bool) {
     lines.sort_by(|a, b| {
-        if text {
+        if let Some(collation) = collation {
+            collation.compare(&a.1, &b.1)
+        } else if text {
             a.1.cmp(&b.1)
         } else {
             a.2.compare(&b.2)
@@ -1455,12 +1649,13 @@ impl Editor {
         name: &[u8],
         what: Tags,
         which: usize,
-        window: bool,
+        shows: Shows,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let what = match window {
-            true => More::SplitTag(what),
-            false => More::Tag(what),
+        let what = match shows {
+            Shows::Window => More::SplitTag(what),
+            Shows::Here => More::Tag(what),
+            Shows::Preview => More::Preview(Preview::Tag(what)),
         };
         let mut nothing = std::io::empty();
         let mut input = Input::typed(&mut nothing);
@@ -1494,7 +1689,7 @@ impl Editor {
         let mut args = match what {
             More::Normal => args,
             // The blanks and the newlines at the end belong to a mapping.
-            More::Map(_) => {
+            More::Map(_) | More::Menu(_) => {
                 let args = args.strip_suffix(b"\n").unwrap_or(args);
                 args.trim_ascii_start()
             }
@@ -1504,7 +1699,12 @@ impl Editor {
             self.file_options(&mut args)?;
         }
         let steps = matches!(what, More::Undo | More::Earlier | More::Later);
-        if steps || matches!(what, More::Sort | More::Align(_) | More::Retab) {
+        if steps
+            || matches!(
+                what,
+                More::Sort | More::Unique | More::Align(_) | More::Retab
+            )
+        {
             self.modifiable()?;
         }
         let all = (1, self.buffer.len().max(1));
@@ -1518,16 +1718,15 @@ impl Editor {
         };
         match what {
             More::Map(how) => {
-                // A bar in the keys has a backslash before it.
-                let mut args = args.to_vec();
-                while let Some(at) = args.windows(2).position(|w| w == b"\\|") {
-                    args[at..at + 2].copy_from_slice(&[22, b'|']);
-                }
-                return self.map_command(how, &args, out);
+                return self.map_command(how, &barred(args), out);
             }
             More::Normal => return self.normal(range, args, bang, out),
-            More::Sort => {
-                let result = self.sort(range.unwrap_or(all), args, bang);
+            More::Sort | More::Unique => {
+                let range = range.unwrap_or(all);
+                let result = match what {
+                    More::Sort => self.sort(range, args, bang),
+                    _ => self.unique(range, args, bang),
+                };
                 // Measured: its pattern is the last one, but not one of the search history.
                 self.sought = None;
                 return result;
@@ -1543,6 +1742,38 @@ impl Editor {
                 }
                 return Ok(());
             }
+            More::Language
+            | More::FixDelete
+            | More::LoadKeymap
+            | More::BindScroll
+            | More::Introduce
+            | More::Options
+                if bang =>
+            {
+                return Err(super::own::NO_BANG);
+            }
+            More::Language => self.language_command(args, out)?,
+            // Its arguments are read where the line is.
+            More::EchoWindow => {}
+            More::Behave => return self.behave(args),
+            More::FixDelete
+            | More::LoadKeymap
+            | More::BindScroll
+            | More::Introduce
+            | More::Options
+                if !args.is_empty() =>
+            {
+                return Err(self.blame(args, "Trailing characters"));
+            }
+            More::FixDelete => return self.fix_delete(),
+            More::LoadKeymap => return self.read_keymap(input, out),
+            More::BindScroll => {
+                return self
+                    .window_command(super::WindowCommand::Bind, out)
+                    .map(drop)
+            }
+            More::Introduce => return self.introduce(out),
+            More::Options => return self.option_window(input, out),
             More::Retab => return self.retab(range.unwrap_or(all), args, bang),
             More::Digraphs => return self.digraphs(args, bang, out),
             More::Registers => return self.show_registers(args, out),
@@ -1666,22 +1897,25 @@ impl Editor {
             More::Hide => {
                 // Closing the window hides its text. Before a command it is a word for that one.
                 self.trusted()?;
-                self.own_window(range)?;
-                return self.close_window(false, true, out);
+                return self.close_numbered(range, false, true, out);
             }
             More::Close => {
-                self.own_window(range)?;
-                return self.close_window(bang, false, out);
+                return self.close_numbered(range, bang, false, out);
             }
             More::Only => {
-                self.own_window(range)?;
+                if let Some((_, at)) = range {
+                    let known = at.max(1) == self.window.max(1);
+                    if !known && !self.window_command(WindowCommand::Go(at.max(1)), out)? {
+                        return Err(ADDRESS);
+                    }
+                }
                 self.window_command(WindowCommand::Only { force: bang }, out)?;
             }
             More::Split { across, view } => {
                 let from = self.number;
                 let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
-                let made = self.window_id;
+                let made = self.split;
                 self.by_number = by_number;
                 let own =
                     !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
@@ -1697,15 +1931,18 @@ impl Editor {
                 };
                 self.by_number = false;
                 if view && result.is_ok() {
-                    self.set_flag("readonly", true);
+                    let same = args.is_empty() || own;
+                    let shown = if same { from } else { self.opened };
+                    self.there_do(shown, |editor| editor.set_flag("readonly", true));
                 }
-                return self.settle_window(from, made, result, first, input, out);
+                let named = !args.is_empty();
+                return self.settle_named((from, made, named), result, first, input, out);
             }
             More::SplitNew { across } => {
                 let from = self.number;
                 let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
-                let made = self.window_id;
+                let made = self.split;
                 let how = Leaving {
                     hide: true,
                     ..Default::default()
@@ -1734,19 +1971,28 @@ impl Editor {
                     }
                 });
                 self.by_number = false;
-                return self.settle_window(from, made, result, first, input, out);
+                let named = !args.is_empty();
+                return self.settle_named((from, made, named), result, first, input, out);
             }
             More::Tag(what @ (Tags::Select | Tags::Jump)) => {
-                return self.choose_tag(what, false, args, bang, input, out)
+                return self.choose_tag(what, Shows::Here, args, bang, input, out)
             }
             More::SplitTag(what @ (Tags::Select | Tags::Jump)) => {
-                return self.choose_tag(what, true, args, bang, input, out)
+                return self.choose_tag(what, Shows::Window, args, bang, input, out)
             }
+            More::Preview(what) => return self.preview(what, bang, range, args, input, out),
+            More::Included(what, defined) => {
+                return self.search_included((what, defined), bang, range, args, out)
+            }
+            More::CheckPath if !args.is_empty() => {
+                return Err(self.blame(args, "Trailing characters"));
+            }
+            More::CheckPath => return self.check_path(bang, out),
             More::Tag(what) => return self.tags(what, args, range.map(|r| r.1), bang, out),
             More::SplitTag(_) => {
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
-                let made = self.window_id;
+                let made = self.split;
                 let result = self.tags(Tags::Go, args, range.map(|r| r.1), bang, out);
                 return self.settle_window(from, made, result, None, input, out);
             }
@@ -1771,7 +2017,7 @@ impl Editor {
                 }
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
-                let made = self.window_id;
+                let made = self.split;
                 let result = self.go_to_buffer(number, buffer, out);
                 return self.settle_window(from, made, result, first, input, out);
             }
@@ -1871,7 +2117,7 @@ impl Editor {
                 let result = self.file_command(b'e', None, args, bang, out);
                 self.settings.only_read = before;
                 result?;
-                self.set_flag("readonly", true);
+                self.there_do(self.opened, |editor| editor.set_flag("readonly", true));
                 return self.run_first(first, input, out);
             }
             More::Set(scope) => return self.set_options(scope, args, out),
@@ -2022,8 +2268,7 @@ impl Editor {
                 }
             }
             More::Memory { write } => return self.use_session_file(write, bang, args),
-            More::Menu => {}
-            More::PickMenu => return Err(self.blame(args, "E334: Menu not found:")),
+            More::Menu(what) => return self.menu_command(what, bang, range, &barred(args), out),
             More::OldFiles => {
                 let mut list = Vec::new();
                 for (at, name) in self.old_files().enumerate() {
@@ -2137,7 +2382,13 @@ impl Editor {
     }
     /// Type keys as a person would. These are commands of their own, and what they do to an
     /// empty text is for the screen editor to say, as it is for the keys of a person.
-    fn type_keys(&mut self, keys: &[u8], whole: bool, mapped: bool, out: &mut dyn Write) {
+    pub(crate) fn type_keys(
+        &mut self,
+        keys: &[u8],
+        whole: bool,
+        mapped: bool,
+        out: &mut dyn Write,
+    ) {
         let Some(mut typist) = self.typist.take() else {
             return;
         };
@@ -2152,16 +2403,22 @@ impl Editor {
         let mut left = 1000;
         while !self.keys_to_type.is_empty() && left > 0 && self.typist.is_some() {
             left -= 1;
-            let (mut keys, mapped, _) = self.keys_to_type.remove(0);
+            let super::Feed {
+                mut keys,
+                mapped,
+                typed,
+                ..
+            } = self.keys_to_type.remove(0);
             while self
                 .keys_to_type
                 .first()
-                .is_some_and(|next| next.1 == mapped)
+                .is_some_and(|next| (next.mapped, next.typed) == (mapped, typed))
             {
-                keys.extend(self.keys_to_type.remove(0).0);
+                keys.extend(self.keys_to_type.remove(0).keys);
             }
             let held = self.buffer.hold(true);
             self.feeding = true;
+            self.fed_as_typed = typed;
             self.type_keys(&keys, false, mapped, out);
             self.feeding = false;
             self.buffer.hold(held);
@@ -2233,31 +2490,7 @@ impl Editor {
     }
 
     fn sort(&mut self, (lo, hi): (usize, usize), args: &[u8], reverse: bool) -> Result<()> {
-        let mut s = args;
-        let (mut kind, mut icase, mut unique, mut on_match) = (0, false, false, false);
-        let mut pattern: Option<Rc<Pattern>> = None;
-        while let Some((&b, rest)) = s.split_first() {
-            let from = std::mem::replace(&mut s, rest);
-            match b {
-                b' ' | b'\t' => {}
-                b'i' => icase = true,
-                b'u' => unique = true,
-                b'r' => on_match = true,
-                b'n' | b'f' | b'x' | b'o' | b'b' if kind == 0 => kind = b,
-                b'l' => return Err("sort l is not available"),
-                b'"' => break,
-                b if !b.is_ascii_alphabetic() && pattern.is_none() => {
-                    let (text, closed) = self.pattern_field(&mut s, b)?;
-                    if !closed {
-                        return Err(self.blame(&text, OPEN_SORT));
-                    }
-                    pattern = Some(self.pattern(&text, None)?);
-                }
-                // Two kinds of numbers.
-                b'n' | b'f' | b'x' | b'o' | b'b' => return Err("Invalid argument"),
-                _ => return Err(self.blame(from, BAD_SORT)),
-            }
-        }
+        let rules = self.sort_rules(args, true)?;
         if self.buffer.is_empty() {
             return Ok(());
         }
@@ -2266,27 +2499,20 @@ impl Editor {
         for row in lo..=hi {
             self.checkpoint()?;
             let text = self.buffer.lines[row - 1].text.clone();
-            let mut part = 0..text.len();
-            if let Some(pattern) = &pattern {
-                part = match pattern.find_in(&text, row)? {
-                    Some(hit) if on_match => hit,
-                    Some(hit) => hit.end..text.len(),
-                    // Such lines come first, in the order that they have.
-                    None => 0..0,
-                };
-            }
-            let mut part = text[part].to_vec();
-            if icase {
-                // Measured: only the case of ASCII letters.
-                part.make_ascii_lowercase();
-            }
-            let key = key(&part, kind);
+            // Lines without the pattern come first, in the order that they have.
+            let part = rules.part(&text, row)?.unwrap_or_default();
+            let key = key(&part, rules.kind);
             lines.push((text, part, key));
         }
-        order(&mut lines, kind == 0, reverse);
-        if unique {
+        order(
+            &mut lines,
+            rules.kind == 0,
+            rules.collation.as_ref(),
+            reverse,
+        );
+        if rules.unique {
             lines.dedup_by(|b, a| {
-                if icase {
+                if rules.icase {
                     a.0.eq_ignore_ascii_case(&b.0)
                 } else {
                     a.0 == b.0
@@ -2298,6 +2524,85 @@ impl Editor {
         self.rework(lo, hi, lines);
         self.buffer.focus(lo);
         Ok(())
+    }
+
+    /// :uniq, as Vim's reference manual describes it: of lines in a row that are alike, the first
+    /// one stays, or with `u` only those that are like none, and with a `!` only those of which
+    /// there are several.
+    fn unique(&mut self, (lo, hi): (usize, usize), args: &[u8], repeated: bool) -> Result<()> {
+        let rules = self.sort_rules(args, false)?;
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        self.buffer.check(lo, hi)?;
+        let alone = rules.unique && !repeated;
+        let mut lines = Vec::new();
+        // The first of the lines that are alike, what counts of it, and how many there are.
+        let mut last: Option<(Text, (bool, Vec<u8>), usize)> = None;
+        let mut keep = |group: Option<(Text, (bool, Vec<u8>), usize)>| {
+            let wanted = |count: usize| {
+                if repeated {
+                    count > 1
+                } else {
+                    !alone || count == 1
+                }
+            };
+            lines.extend(group.filter(|group| wanted(group.2)).map(|group| group.0));
+        };
+        for row in lo..=hi {
+            self.checkpoint()?;
+            let text = self.buffer.lines[row - 1].text.clone();
+            // A line without the pattern is only like another one that has none.
+            let part = match rules.part(&text, row)? {
+                Some(part) => (true, part),
+                None => (false, text.to_vec()),
+            };
+            let alike = |other: &(bool, Vec<u8>)| match &rules.collation {
+                Some(collation) if other.0 && part.0 => {
+                    collation.compare(&other.1, &part.1).is_eq()
+                }
+                _ => *other == part,
+            };
+            match &mut last {
+                Some(group) if alike(&group.1) => group.2 += 1,
+                _ => keep(last.replace((text, part, 1))),
+            }
+        }
+        keep(last);
+        if lines.len() <= hi - lo {
+            self.rework(lo, hi, lines);
+        }
+        self.buffer.focus(lo.min(self.buffer.rows()));
+        Ok(())
+    }
+
+    /// Read these arguments. Only :sort knows numbers.
+    fn sort_rules(&mut self, args: &[u8], numbers: bool) -> Result<Rules> {
+        let mut s = args;
+        let mut rules = Rules::default();
+        while let Some((&b, rest)) = s.split_first() {
+            let from = std::mem::replace(&mut s, rest);
+            match b {
+                b' ' | b'\t' => {}
+                b'i' => rules.icase = true,
+                b'u' => rules.unique = true,
+                b'r' => rules.on_match = true,
+                b'n' | b'f' | b'x' | b'o' | b'b' if rules.kind == 0 && numbers => rules.kind = b,
+                b'l' => rules.collation = Some(self.collation()),
+                b'"' => break,
+                b if !b.is_ascii_alphabetic() && rules.pattern.is_none() => {
+                    let (text, closed) = self.pattern_field(&mut s, b)?;
+                    if !closed {
+                        return Err(self.blame(&text, OPEN_SORT));
+                    }
+                    rules.pattern = Some(self.pattern(&text, None)?);
+                }
+                // Two kinds of numbers.
+                b'n' | b'f' | b'x' | b'o' | b'b' if numbers => return Err("Invalid argument"),
+                _ => return Err(self.blame(from, BAD_SORT)),
+            }
+        }
+        Ok(rules)
     }
 
     fn align(&mut self, (lo, hi): (usize, usize), side: Side, args: &[u8]) -> Result<()> {

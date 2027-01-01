@@ -38,7 +38,11 @@ impl Visual {
             block.right = usize::MAX;
         }
         let ends = self.anchor.map(|(anchor, shape)| {
-            let (from, end) = (anchor.min(self.pos), anchor.max(self.pos));
+            // Measured: the first character of a line counts when the selection ends there.
+            let (from, end) = match anchor.max(self.pos) {
+                end if end.col == 0 => (anchor.min(self.pos), end),
+                _ => self.taken(anchor, shape),
+            };
             (from, end, shape)
         });
         for row in 1..=lines {

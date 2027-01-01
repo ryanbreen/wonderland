@@ -22,6 +22,8 @@ pub struct Prompt {
     /// Which line of a history shows, and what was typed.
     recalled: Option<(usize, Vec<u8>)>,
     wait: Option<Wait>,
+    /// Whether the mappings of a language are for a line that is no pattern: after Ctrl-^.
+    pub(crate) language: bool,
     choice: Option<Choice>,
     /// The names that Ctrl-D wrote, with the lines above them.
     pub(crate) listing: Option<Vec<Vec<u8>>>,
@@ -73,6 +75,21 @@ struct Part {
     list: bool,
     /// The names show, and none is on the line.
     unselected: bool,
+}
+
+/// Whether a path ends where a name of the folder or the menu before it can follow.
+fn is_folder(path: &[u8], menus: bool) -> bool {
+    let end = if menus { b'.' } else { b'/' };
+    path.last() == Some(&end) && folder(path, menus) == path.len()
+}
+
+/// Where the last name of a path starts: after a slash, or in the menus after a dot.
+fn folder(path: &[u8], menus: bool) -> usize {
+    let ends = |&at: &usize| match menus {
+        true => b". 	".contains(&path[at]) && (at == 0 || path[at - 1] != b'\\'),
+        false => path[at] == b'/',
+    };
+    (0..path.len()).rev().find(ends).map_or(0, |at| at + 1)
 }
 
 /// What the Tab after some others does. The last part of wildmode is for all that follow.
@@ -462,6 +479,12 @@ impl Visual {
                     self.prompt_register(kind, &key);
                     None
                 }
+                Wait::Leave if key == Key::Byte(b'e') && kind != EXPRESSION && kind != TEXT => {
+                    // Vim's reference manual, c_CTRL-\_e: the value takes the place of the line.
+                    self.rewrites = true;
+                    self.prompt_register(kind, &Key::Byte(EXPRESSION));
+                    None
+                }
                 Wait::Leave => {
                     // Any other key is text, and so is the Ctrl-\ before it.
                     let text = plain_key(&key, character).unwrap_or_default();
@@ -502,9 +525,21 @@ impl Visual {
                     return None;
                 }
                 Key::Down if row => {
-                    if self.prompt.before_cursor().ends_with(b"/") {
-                        self.complete_line(false);
+                    let menus = self.editor.is_menu_word(self.prompt.before_cursor());
+                    match is_folder(self.prompt.before_cursor(), menus) {
+                        true => _ = self.complete_line(false),
+                        false if menus => self.prompt.choice = None,
+                        false => {}
                     }
+                    return None;
+                }
+                // Measured: this goes into a menu too, and runs the command only for an item.
+                Key::Enter | Key::Byte(10)
+                    if row
+                        && self.editor.is_menu_word(self.prompt.before_cursor())
+                        && is_folder(self.prompt.before_cursor(), true) =>
+                {
+                    self.complete_line(false);
                     return None;
                 }
                 // Without a name on the line Ctrl-Y has nothing to take.
@@ -549,8 +584,13 @@ impl Visual {
             }
             Key::Byte(b @ (1 | 4 | 12)) if kind == b':' => self.put_endings(b),
             Key::Byte(LEAVE) => self.prompt.wait = Some(Wait::Leave),
-            // Ctrl-] and Ctrl-^
-            Key::Byte(29 | 30) => {}
+            // Ctrl-^ turns the mappings of a language on and off.
+            Key::Byte(30) => match kind {
+                b'/' | b'?' => self.editor.turn_language(true),
+                _ => self.prompt.language = !self.prompt.language && self.editor.has_language(),
+            },
+            // Ctrl-]
+            Key::Byte(29) => {}
             key if key == crate::scripted::SCRIPT => self.prompt.insert(b"<SNR>"),
             Key::Byte(_) => self.prompt.insert(character),
             Key::Paste(data) => {
@@ -608,6 +648,7 @@ impl Visual {
             EXPRESSION if kind != EXPRESSION => {
                 let col = self.prompt.before_cursor().len();
                 self.outer = Some((kind, self.prompt.drop_line(), col));
+                self.outer_language = std::mem::take(&mut self.prompt.language);
                 self.asking = Some(EXPRESSION);
                 return;
             }
@@ -783,10 +824,16 @@ impl Visual {
         let Some(choice) = &self.prompt.choice else {
             return;
         };
-        let folder = |path: &[u8]| path.iter().rposition(|&b| b == b'/').map_or(0, |at| at + 1);
-        let here = &choice.typed[..folder(&choice.typed)];
-        if let Some(name) = here.strip_suffix(b"/") {
-            let start = choice.start + folder(name);
+        let menus = self.editor.is_menu_word(self.prompt.before_cursor());
+        // The names of a menu do not have their path in them, as those of files do.
+        let (first, typed) = match menus {
+            true => (0, &self.prompt.line[..choice.start]),
+            false => (choice.start, &choice.typed[..]),
+        };
+        let here = &typed[..folder(typed, menus)];
+        if is_folder(here, menus) {
+            let name = &here[..here.len() - 1];
+            let start = first + folder(name, menus);
             // The name on the line can be shorter than what was typed.
             self.prompt.select(None);
             self.prompt.erase(start);

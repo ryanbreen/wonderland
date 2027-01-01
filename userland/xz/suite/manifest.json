@@ -581,6 +581,7 @@
     {"id": "robot-branches", "argv": ["--robot", "-lvv", "five.xz"], "source": "gnu", "fixture": "branches"},
     {"id": "bad-filters", "argv": ["--filters=x86:start=4KiB arm:start=4k,start=x lzma2"], "source": "gnu"},
     {"id": "header-room", "argv": ["-c"], "source": "gnu"},
-    {"id": "cut-code", "argv": ["-dc"], "source": "gnu"}
+    {"id": "cut-code", "argv": ["-dc"], "source": "gnu"},
+    {"id": "list-format", "argv": ["-l", "-Fraw", "nofile"], "source": "gnu"}
   ]
 }

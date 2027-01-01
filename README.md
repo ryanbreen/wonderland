@@ -247,7 +247,8 @@ Some of these commands are big programs in their own right:
 - **`vi`** follows Vim's commands, with text objects, registers, macros, visual blocks, and
   recovery of edits that were never saved. It has folds, windows, tab pages, and undo branches,
   colors the code of the common languages, takes the mouse, completes words, lines, and file
-  names, indents C code, jumps to files, declarations, and tags, and types digraphs. It keeps
+  names, indents C code and Lisp, jumps to files, declarations, and tags, and types digraphs.
+  Menus and a preview window show where your settings or a plug-in ask for them. It keeps
   the line ends of files from Windows, asks before it opens a file that another `vi` has open,
   or writes over one that another program has changed, and runs your vimrc in
   [Vim's script language](docs/commands/vimscript.5.md), with its functions, loops,
@@ -451,8 +452,8 @@ stand:
 - **Options.** We've [listed 10,713 options and modes](tools/breplay/options.tsv), and
   6,207 of them (57.9%) are used in at least one test. For the ones people use every day,
   it's 88.6%. Without a test, an option may work, may be missing, or may be wrong.
-- **Limits.** Some commands do a lot less than the originals.
-  [What's missing](#whats-missing) names names.
+- **Limits.** Most commands' own pages list what they lack or do differently, under Limits.
+  [What's missing](#whats-missing) says what we left out on purpose, and where a command works.
 - **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
   [FreeBSD record](docs/portable/freebsd-15.2/suites.tsv) covers the suites of 606 commands
   on ARM64: 16,128 of 16,673 cases pass, 1 fails, and 544 can't run there. For macOS and Linux we've saved only the shell's results, so
@@ -460,14 +461,8 @@ stand:
 
 ## What's missing
 
-These are the biggest gaps, in the commands that are furthest behind or that people use
-most. Most commands' own pages list the rest, under Limits. If the original can't do it
-either, it isn't here.
-
-| Command | What it does not have |
-|---|---|
-| **Shells, editors, and documents** | |
-| [`vi`](docs/commands/vi.md) | Menus and the preview window. |
+Most commands' own pages list what a command lacks, under Limits. If the original can't do it
+either, it isn't there.
 
 **Left out on purpose.** [`make`](docs/commands/make.md) has no `load`, which takes plug-ins
 compiled against the inner C interface of GNU make and would run other people's C code inside
@@ -741,13 +736,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 21,726 cases. bcapture records the 19,551 marked
-`"source":"gnu"`, and the 2,175 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 21,034 rows, for 644 commands: 20,892 name a pinned reference
-program (1,392 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 21,797 cases. bcapture records the 19,619 marked
+`"source":"gnu"`, and the 2,178 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 21,105 rows, for 644 commands: 20,963 name a pinned reference
+program (1,395 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 728 of 21,726
-cases have no ORACLE row (728 of the 2,175 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 728 of 21,797
+cases have no ORACLE row (728 of the 2,178 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

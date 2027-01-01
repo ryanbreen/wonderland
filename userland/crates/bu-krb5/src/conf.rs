@@ -1,5 +1,6 @@
 //! The configuration of Kerberos, krb5.conf, as MIT's documentation describes it.
 use crate::{crypt::Kind, Error};
+use bu_sys::rights::own_file;
 use std::{ffi::OsString, fs, path::Path};
 
 #[derive(Clone, Debug)]
@@ -74,7 +75,7 @@ pub struct Conf(Section);
 impl Conf {
     /// The files that the environment names, or the usual one.
     pub fn load() -> Result<Self, Error> {
-        let names = std::env::var_os("KRB5_CONFIG").unwrap_or_else(|| "/etc/krb5.conf".into());
+        let names = own_file("KRB5_CONFIG").unwrap_or_else(|| "/etc/krb5.conf".into());
         let mut all = Section::default();
         for path in std::env::split_paths(&names) {
             // A folder counts as `includedir`.
@@ -132,10 +133,8 @@ impl Conf {
     }
     /// The name of the file with the keys of this machine's services.
     pub(crate) fn keytab(&self) -> Result<String, Error> {
-        if let Some(name) = std::env::var("KRB5_KTNAME")
-            .ok()
-            .filter(|name| !name.is_empty())
-        {
+        let named = own_file("KRB5_KTNAME").and_then(|name| name.into_string().ok());
+        if let Some(name) = named.filter(|name| !name.is_empty()) {
             return Ok(name);
         }
         let name = self.setting("default_keytab_name");
@@ -164,7 +163,7 @@ impl Conf {
     /// The name of the cache that the user means.
     pub(crate) fn cache(&self) -> Result<Vec<u8>, Error> {
         use std::os::unix::ffi::OsStringExt;
-        if let Some(name) = std::env::var_os("KRB5CCNAME").filter(|name| !name.is_empty()) {
+        if let Some(name) = own_file("KRB5CCNAME").filter(|name| !name.is_empty()) {
             return Ok(OsString::into_vec(name));
         }
         let name = self.setting("default_ccache_name");

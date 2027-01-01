@@ -277,7 +277,11 @@ impl Master<'_> {
                         }
                     }
                 }
-                End::Done | End::Stopped => return Ok(()),
+                End::Done | End::Stopped => {
+                    drop(worker);
+                    self.config.memory.names.settle();
+                    return Ok(());
+                }
             }
         }
     }
@@ -610,6 +614,7 @@ impl Master<'_> {
                 let _ = self.reports.1.write_all(&std::process::id().to_ne_bytes());
                 worker.run(signals)
             });
+        self.config.memory.names.settle();
         if let Err(error) = ended {
             self.say(
                 Level::Alert,

@@ -215,15 +215,13 @@ impl Site {
     /// Whether this host takes mail for an address, as far as it knows, after the tables had their
     /// say. The error is what the sender hears.
     pub fn takes(&self, address: &[u8]) -> Result<(), Reply> {
-        match self.lead(address, &is_account)? {
-            Some(_) => Ok(()),
-            None => Err(Reply::ours(550, "5.1.1 User unknown")),
-        }
+        let led = self.lead(address, &is_account)?;
+        led.map(drop).map_err(|name| nobody(&name, &accounts::database::find_user))
     }
 
-    /// Where the delivery takes an address first, or none for a name that nobody here has. The error
-    /// is that of a table or of the aliases.
-    fn lead(&self, address: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> Result<Option<Lead>, Reply> {
+    /// Where the delivery takes an address first, or the name that it leads to and nobody here has.
+    /// The error is that of a table or of the aliases.
+    fn lead(&self, address: &[u8], exists: &dyn Fn(&[u8]) -> bool) -> Result<Result<Lead, Vec<u8>>, Reply> {
         let led = self.tables.person(address, |name| self.is_own(name))?;
         let address = led.as_deref().unwrap_or(address);
         // After a backslash the name means the mailbox.
@@ -235,16 +233,16 @@ impl Site {
             Some(name) => unquoted(name),
             None => match self.tables.way(address)? {
                 Some(Way::Here(name)) => unquoted(&name),
-                _ => return Ok(Some(Lead::Away(self.plain(address)))),
+                _ => return Ok(Ok(Lead::Away(self.plain(address)))),
             },
         };
         if !last {
             let aliases = self.aliases.as_ref().map_err(Clone::clone)?;
             if let Some((key, _)) = alias(aliases, &name, |_| true) {
-                return Ok(Some(Lead::Alias(key)));
+                return Ok(Ok(Lead::Alias(key)));
             }
         }
-        Ok(mailbox(&name, exists).map(Lead::Account))
+        Ok(mailbox(&name, exists).map(Lead::Account).ok_or(name))
     }
 
     /// The name and the domain of an address, with this host's if it has none. A domain has no case.
@@ -267,7 +265,7 @@ impl Site {
         }
         // One address has one way, also while nobody can say which.
         plain == other_plain || matches!((self.lead(one, exists), self.lead(other, exists)),
-            (Ok(Some(lead)), Ok(Some(other))) if lead == other)
+            (Ok(Ok(lead)), Ok(Ok(other))) if lead == other)
     }
 
     /// Whose name a message for a list goes out under, and who hears of its members: the alias
@@ -276,7 +274,7 @@ impl Site {
         if to.direct || to.plain || to.failed.is_some() {
             return None;
         }
-        let Ok(Some(Lead::Alias(list))) = self.lead(&to.address, &is_account) else { return None };
+        let Ok(Ok(Lead::Alias(list))) = self.lead(&to.address, &is_account) else { return None };
         let name = [b"owner-", &list[..]].concat();
         let value = items(self.aliases.as_ref().ok()?.get(&name)?);
         let mut one = Vec::new();
@@ -424,7 +422,7 @@ impl Site {
         }
         // Alice and alice are one person when they lead to one account.
         let Some(account) = mailbox(&name, &is_account) else {
-            let place = Err(Reply::ours(550, "5.1.1 User unknown"));
+            let place = Err(nobody(&name, &accounts::database::find_user));
             walk.add(Recipient::new(self.qualify(&name), true), place, false);
             return Ok(());
         };
@@ -708,6 +706,16 @@ fn alias<'a>(aliases: &'a Aliases, name: &[u8], counts: impl Fn(&[u8]) -> bool) 
     known(&key).or_else(|| known(&key[..detail]))
 }
 
+/// What the sender hears about a name that was not found. When the accounts cannot be read, as by
+/// a process that has all the files open that it may, nobody knows that, and the mail waits.
+fn nobody(name: &[u8], find: &dyn Fn(&[u8]) -> io::Result<Option<User>>) -> Reply {
+    let open = |name: &[u8]| !matches!(find(name), Ok(None));
+    match mailbox(name, &open) {
+        Some(_) => Reply::ours(451, "4.3.0 The accounts cannot be read now"),
+        None => Reply::ours(550, "5.1.1 User unknown"),
+    }
+}
+
 fn is_account(name: &[u8]) -> bool {
     bu_sys::acl::user_id(name).is_some()
 }
@@ -938,6 +946,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mail_waits_while_the_accounts_cannot_be_read() {
+        assert_eq!(nobody(b"me+x", &|_| Ok(None)).code, 550);
+        assert_eq!(nobody(b"me+x", &|_| Err(io::ErrorKind::Other.into())).code, 451);
+    }
+
+    #[test]
     fn fields_get_the_host() {
         for (value, expected) in [
             ("nobody, root", "nobody@h, root@h"),
@@ -1070,6 +1084,20 @@ mod tests {
         assert_eq!(resolve(&site, "all"), boxes);
     }
 
+    /// The name that a table leads to decides, and not the one in the address.
+    #[test]
+    fn a_table_can_lead_to_nobody() {
+        let table = std::env::temp_dir().join(format!("sendmail-nobody-{}", std::process::id()));
+        fs::write(&table, "root@here\tno-such-account\n").unwrap();
+        let mut set = Settings::default();
+        set.tables[1] = Some(crate::tables::Source::File(table.clone(), false));
+        let mut site = site("");
+        site.tables = Tables::read(&set);
+        fs::remove_file(table).unwrap();
+        assert_eq!(site.takes(b"root@here").unwrap_err().code, 550);
+        assert!(site.takes(b"root@localhost").is_ok());
+    }
+
     /// Two addresses are one recipient only when their mail goes to one place.
     #[test]
     fn who_is_the_same_recipient() {
@@ -1120,7 +1148,7 @@ mod tests {
             assert_eq!(same(&site, one, other), expected, "{one} {other}");
         }
         // After a backslash the alias does not count, as in the delivery.
-        assert_eq!(site.lead(b"raw@here", &both).unwrap(), Some(Lead::Account(b"staff".to_vec())));
+        assert_eq!(site.lead(b"raw@here", &both).unwrap(), Ok(Lead::Account(b"staff".to_vec())));
         site.aliases = Err(Reply::ours(451, "4.3.0 no aliases"));
         assert!(same(&site, "bob@here", "bob@HERE") && !same(&site, "Bob@here", "bob@here"));
     }

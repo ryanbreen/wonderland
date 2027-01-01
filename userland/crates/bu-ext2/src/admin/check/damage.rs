@@ -69,20 +69,20 @@ fn inode_at(f: &mut File, n: usize) -> usize {
 }
 /// Four groups of 1 MiB, of which three hold a superblock. Half of the files are
 /// in the root, and the others in a folder.
+fn shape() -> Format<'static> {
+    Format {
+        per: Some(1024),
+        inode: 256,
+        compat: JOURNAL | RESIZE,
+        incompat: FILETYPE | EXTENTS,
+        restrict: SPARSE | METADATA_SUMS,
+        journal: Some(1024),
+        growth: Some(8192),
+        ..Format::default()
+    }
+}
 fn made(name_of_test: &str) -> File {
-    let mut f = image(
-        name_of_test,
-        Format {
-            per: Some(1024),
-            inode: 256,
-            compat: JOURNAL | RESIZE,
-            incompat: FILETYPE | EXTENTS,
-            restrict: SPARSE | METADATA_SUMS,
-            journal: Some(1024),
-            growth: Some(8192),
-            ..Format::default()
-        },
-    );
+    let mut f = image(name_of_test, shape());
     let list = |odd: usize| {
         FILES
             .filter(move |n| n % 2 == odd)
@@ -258,6 +258,66 @@ fn a_group_is_found_without_any_descriptor() {
     put_superblock(&mut f, 1, sb);
     assert!(repair(&mut f).is_err());
     assert_eq!(read(&mut f, 2 * BLOCK + 32, 12).unwrap(), [0; 12]);
+}
+
+#[test]
+fn a_bitmap_is_found_when_its_group_names_another_block() {
+    for (g, field) in [(0, 0), (0, 4), (1, 0), (2, 4)] {
+        let mut f = made("bitmap");
+        let at = 2 * BLOCK + g * 32 + field;
+        let good = long(&read(&mut f, at, 4).unwrap(), 0);
+        for other in [good + 512, good ^ 128] {
+            write(&mut f, at, &(other as u32).to_le_bytes()).unwrap();
+            assert!(repair(&mut f).unwrap().modified);
+            assert!(!repair(&mut f).unwrap().repaired);
+            assert_eq!(long(&read(&mut f, at, 4).unwrap(), 0), good);
+            assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+        }
+    }
+}
+
+#[test]
+fn new_superblocks_alone_bring_the_files_back() {
+    let mut f = made("only");
+    for at in [1, 1025, 3073] {
+        write(&mut f, at * BLOCK, &[0; 2 * BLOCK]).unwrap();
+    }
+    assert!(repair(&mut f).is_err());
+    let format = Format {
+        blocks: 4096,
+        only: true,
+        ..shape()
+    };
+    format.plan().unwrap().write(Ground::fresh(&mut f)).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert!(!repair(&mut f).unwrap().repaired);
+    assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+}
+
+#[test]
+fn a_new_volume_goes_around_its_damaged_blocks() {
+    // In the way of the tables, in a copy of the superblock, in the room for more
+    // descriptors, and enough for blocks of pointers.
+    let damaged = [10, 60, 1025, 1026].into_iter();
+    let damaged: Vec<usize> = damaged.chain((1500..3000).step_by(3)).collect();
+    for incompat in [FILETYPE, FILETYPE | EXTENTS | features::FLEX] {
+        let format = Format {
+            damaged: damaged.clone(),
+            incompat,
+            ..shape()
+        };
+        let mut f = image("around", format);
+        assert!(!repair(&mut f).unwrap().repaired);
+        let disk = Disk::open(&mut f, How::default()).unwrap();
+        let inode = disk.inode(&mut f, 1).unwrap();
+        let mut listed = Vec::new();
+        for run in disk.map(&mut f, 1, &inode).unwrap() {
+            if matches!(run.place, super::super::files::Use::Data(_)) {
+                listed.extend(run.block..run.block + run.count);
+            }
+        }
+        assert_eq!(listed, damaged);
+    }
 }
 
 #[test]
@@ -438,6 +498,10 @@ fn garbage_in_a_reserved_inode_does_not_stop_the_other_repairs() {
         (5, 1, 0x80, false),
         (3, 26, 1, true),
         (3, 1, 0x80, false),
+        // Flags of a directory without case, of a value, and of an encrypted file.
+        (6, 35, 0x40, true),
+        (6, 34, 0x20, true),
+        (6, 33, 0x08, false),
     ] {
         let node = inode_at(&mut f, n);
         // The checksum is right, so that nothing but the number is odd.
@@ -464,6 +528,70 @@ fn garbage_in_a_reserved_inode_does_not_stop_the_other_repairs() {
     let kept = read(&mut f, to, 256).unwrap();
     assert_eq!([28..32, 40..100].map(|part| kept[part].to_vec()), blocks);
     assert!(!repair(&mut f).unwrap().repaired);
+}
+#[test]
+fn what_a_superblock_says_of_its_features_can_be_wrong() {
+    let mut f = made("features");
+    let good = read(&mut f, 0, 4096 * BLOCK).unwrap();
+    let [compat, incompat, restrict] = [92, 96, 100].map(|at| long(&good, BLOCK + at));
+    let cases: [(&str, &[(usize, usize)], bool); 5] = [
+        // The blocks for growth reach over the bitmaps, and a copy knows better.
+        ("growth", &[(204, 300 << 16)], true),
+        ("another volume", &[(104, 77), (0x108, 99)], false),
+        (
+            "no such inode",
+            &[(92, compat | ORPHAN_FILE), (0x280, 1 << 23)],
+            true,
+        ),
+        ("no feature", &[(0x280, 1 << 23)], true),
+        (
+            "seed",
+            &[(96, incompat | SEED), (100, restrict & !METADATA_SUMS)],
+            true,
+        ),
+    ];
+    for (name, changes, sealed) in cases {
+        write(&mut f, 0, &good).unwrap();
+        let mut sb = good[BLOCK..2 * BLOCK].to_vec();
+        changes
+            .iter()
+            .for_each(|&(at, value)| put32(&mut sb, at, value));
+        match sealed {
+            true => put_superblock(&mut f, 1, sb),
+            false => write(&mut f, BLOCK, &sb).unwrap(),
+        }
+        assert!(repair(&mut f).unwrap().halted.is_none(), "{name}");
+        assert!(!repair(&mut f).unwrap().repaired, "{name}");
+        assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>(), "{name}");
+        let now = read(&mut f, BLOCK, BLOCK).unwrap();
+        assert_eq!(
+            [long(&now, 92), long(&now, 96)],
+            [compat, incompat],
+            "{name}"
+        );
+        assert_eq!(word(&now, 206), word(&good, BLOCK + 206), "{name}");
+    }
+}
+#[test]
+fn an_extent_behind_the_end_of_its_file_takes_no_blocks() {
+    let mut f = made("behind");
+    let (node, unused) = (inode_at(&mut f, 14), inode_at(&mut f, 24));
+    for (at, value) in [(52, 1_000_000u32), (56, 24_000)] {
+        write(&mut f, node + at, &value.to_le_bytes()).unwrap();
+    }
+    let mut sb = read(&mut f, BLOCK, BLOCK).unwrap();
+    for at in [0x2c, 0x30, 0x108] {
+        put32(&mut sb, at, 1_700_000_000);
+    }
+    put_superblock(&mut f, 1, sb);
+    // The next one in a chain of deleted files that there is not.
+    write(&mut f, unused, &[0; 256]).unwrap();
+    write(&mut f, unused + 20, &[5]).unwrap();
+    assert!(repair(&mut f).unwrap().halted.is_none());
+    assert!(!repair(&mut f).unwrap().repaired);
+    assert_eq!(read(&mut f, unused + 20, 1).unwrap(), [0]);
+    let others: Vec<_> = FILES.filter(|n| ![14, 24].contains(n)).collect();
+    assert_eq!(whole(&mut f), others);
 }
 #[test]
 fn a_new_journal_leaves_no_device_for_one() {

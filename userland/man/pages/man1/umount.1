@@ -129,3 +129,4 @@ A plain detach uses unmount(2). \-l fails there, and so does \-f on macOS. On Fr
 \-f detaches a mount that is busy.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
+Where it is installed set\-user\-ID all the same, it gives those rights up before anything else, and lends root's rights to nobody.

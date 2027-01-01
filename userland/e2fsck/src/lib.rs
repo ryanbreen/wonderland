@@ -9,11 +9,14 @@ use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
     io::{self, Error, ErrorKind, Result, Write},
-    os::unix::ffi::OsStrExt,
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::FileTypeExt},
+    },
     path::{Path, PathBuf},
     process::ExitCode,
 };
-const HELP: &str = "Usage: e2fsck [-cDfktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS]
+const HELP: &str = "Usage: e2fsck [-cDfFktvV] [-n|-p|-y] [-b BLOCK] [-B SIZE] [-C FD] [-E WORDS]
               [-j DEVICE] [-l|-L FILE] [-z FILE] DEVICE
 Check ext2, ext3, or ext4 on a device or in an image. Without a repair mode, ask
 before changes. LABEL=NAME and UUID=ID name a device as well.
@@ -24,6 +27,7 @@ before changes. LABEL=NAME and UUID=ID name a device as well.
   -D       Make directories as short as they can be
   -E WORDS Take extended options, separated by commas
   -f       Inspect even a clean filesystem
+  -F       Empty the cache of the device first, to read all from the disk
   -j DEVICE Find the journal on this device
   -k       With -c, keep the damaged blocks that are listed already
   -l FILE  Add the numbers in a file to the list of damaged blocks
@@ -58,6 +62,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("L", Some('L'), Arg::Required),
     Spec::new("t", Some('t'), Arg::Flag),
     Spec::new("f", Some('f'), Arg::Flag),
+    Spec::new("F", Some('F'), Arg::Flag),
     Spec::new("n", Some('n'), Arg::Flag),
     Spec::new("p", Some('p'), Arg::Flag),
     Spec::new("y", Some('y'), Arg::Flag),
@@ -202,6 +207,24 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, prog: &OsStr, name: &str) -> Result
         Ok(8)
     };
     let opened = bu_probe::image(Path::new(path), mode != Mode::Read);
+    if let (true, Ok(f)) = (p.options.iter().any(|o| o.name == "F"), &opened) {
+        // An image in a file has no cache of its own.
+        let flushed = f.sync_all().and_then(|()| {
+            if f.metadata()?.file_type().is_block_device() {
+                bu_sys::disk::Block::Flush.apply(f.as_fd())?;
+            }
+            Ok(())
+        });
+        if let Err(e) = flushed {
+            let reason = bu_diag::file_error(&e);
+            let path = path.to_string_lossy();
+            writeln!(
+                bu_sys::messages(),
+                "{name}: {reason} while trying to flush {path}"
+            )?;
+            return Ok(8);
+        }
+    }
     let mut f = match opened.and_then(|f| {
         if mode == Mode::Read {
             Ok(f)

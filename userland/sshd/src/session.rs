@@ -80,9 +80,15 @@ pub fn rules(account: &Account) -> (Option<Rules>, Option<String>) {
         rules.set_limits(|limit| limit != Limit::FileSize);
         rules.rehearse(None).map_err(|why| (why, String::new()))
     };
-    let begun = rules.admit().map_err(|line| (line.clone(), line)).and_then(|()| begin());
+    let begun = rules
+        .admit()
+        .map_err(|line| (line.clone(), line))
+        .and_then(|()| begin());
     let barred = begun.err().map(|(why, line)| {
-        fault!("sshd: no session and no forwarding for '{}': {why}", account.name);
+        fault!(
+            "sshd: no session and no forwarding for '{}': {why}",
+            account.name
+        );
         line
     });
     (Some(rules), barred)
@@ -99,7 +105,12 @@ impl Visit<'_> {
     }
     /// Become the account of the session, as `enter` does.
     pub fn enter(&self, confinement: Option<&Path>) -> Result<io::Result<()>, String> {
-        enter(&self.account, confinement, self.rules.as_ref(), self.opened.as_ref())
+        enter(
+            &self.account,
+            confinement,
+            self.rules.as_ref(),
+            self.opened.as_ref(),
+        )
     }
     /// The root directory that limits.conf(5) gives the account.
     pub fn jail(&self) -> Option<&Path> {
@@ -167,7 +178,9 @@ impl Visit<'_> {
         let own = self.own.as_os_str().as_bytes();
         let looked = apart(self, confinement, || {
             let variables = self.environment(wanted, false);
-            let path = variables.iter().find_map(|entry| entry.strip_prefix(b"PATH="));
+            let path = variables
+                .iter()
+                .find_map(|entry| entry.strip_prefix(b"PATH="));
             match found(name, path.unwrap_or_default()) {
                 true => Err(io::ErrorKind::AlreadyExists.into()),
                 false => bu_sys::check_access(own, bu_sys::Access::EXECUTE),
@@ -191,7 +204,9 @@ impl Visit<'_> {
                 return None;
             }
         }
-        let words = [own, b"--sftp-server"].into_iter().chain(options.iter().map(Vec::as_slice));
+        let words = [own, b"--sftp-server"]
+            .into_iter()
+            .chain(options.iter().map(Vec::as_slice));
         Some(words.map(visit::quoted).collect::<Vec<_>>().join(&b' '))
     }
     /// The variables that the key and ~/.ssh/environment set, as far as PermitUserEnvironment
@@ -232,9 +247,16 @@ impl Visit<'_> {
             format!("SSH_CLIENT={ip} {port} {here}"),
             format!("SSH_CONNECTION={ip} {port} {} {here}", address(local.ip())),
         ];
-        let modules = self.opened.as_ref().filter(|_| !own).map(|opened| &opened.variables[..]);
+        let modules = self
+            .opened
+            .as_ref()
+            .filter(|_| !own)
+            .map(|opened| &opened.variables[..]);
         let own = wanted.system.iter().chain(&wanted.more).cloned();
-        let own = own.chain(user).chain(modules.unwrap_or_default().iter().cloned()).chain(wanted.set.iter().cloned());
+        let own = own
+            .chain(user)
+            .chain(modules.unwrap_or_default().iter().cloned())
+            .chain(wanted.set.iter().cloned());
         let ends = ends.into_iter().map(String::into_bytes);
         for entry in own.chain(ends).chain(wanted.last.iter().cloned()) {
             visit::put(&mut found, entry);
@@ -244,8 +266,12 @@ impl Visit<'_> {
     /// The records that a session with a terminal leaves, and the login before it.
     fn record(&self, terminal: &mut Terminal, pid: u32) -> bu_utmp::LastLogin {
         // -u0 is there so that nobody waits for DNS.
-        let name = Some(self.width).filter(|width| *width > 0).and_then(|_| self.to.host());
-        let name = name.filter(|name| name.len() <= self.width).map(bu_ssh::config::shown);
+        let name = Some(self.width)
+            .filter(|width| *width > 0)
+            .and_then(|_| self.to.host());
+        let name = name
+            .filter(|name| name.len() <= self.width)
+            .map(bu_ssh::config::shown);
         let host = name.unwrap_or_else(|| address(self.ends.peer.ip()));
         let origin = origin(&terminal.name, self.ends.peer.ip(), &host);
         let records = Store(Path::new("/"));
@@ -370,7 +396,9 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     forced |= rule.is_some();
     let (program, original) = visit::program(rule, asked);
     let (program, sftp) = match program {
-        Program::Sftp(command) if !visit::is_internal(&command) => (Program::Command(command), true),
+        Program::Sftp(command) if !visit::is_internal(&command) => {
+            (Program::Command(command), true)
+        }
         other => (other, false),
     };
     let (mut more, mut last) = (Vec::new(), Vec::new());
@@ -403,14 +431,25 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     system.push("PATH=/usr/local/bin:/usr/bin:/bin:/usr/games".into());
     let files = match visit.opened {
         // The modules have the files, and say where the mail is.
-        Some(_) if !CLASSES => session::own_variables(&visit.account.name).into_iter().filter(|(name, _)| name != "MAIL").collect(),
+        Some(_) if !CLASSES => session::own_variables(&visit.account.name)
+            .into_iter()
+            .filter(|(name, _)| name != "MAIL")
+            .collect(),
         _ => session::system_variables(&visit.account.name),
     };
-    system.extend(files.into_iter().map(|(name, value)| format!("{name}={value}")));
+    system.extend(
+        files
+            .into_iter()
+            .map(|(name, value)| format!("{name}={value}")),
+    );
     let confinement = visit.confinement()?;
     // Below another root there is no such folder.
     if let Some(folder) = visit.folder.as_ref().filter(|_| confinement.is_none()) {
-        system.push(format!("{}={}", bu_login::runtime::VARIABLE, folder.display()));
+        system.push(format!(
+            "{}={}",
+            bu_login::runtime::VARIABLE,
+            folder.display()
+        ));
     }
     let set = visit.config.values("setenv", Some(&visit.to));
     let wanted = Wanted {
@@ -661,7 +700,11 @@ impl<'a> Plan<'a> {
         fresh_signals();
         // The session is the program's, whether it has a terminal or not.
         bu_sys::process::setsid().map_err(said("setsid"))?;
-        let barred = self.visit.barred.clone().or_else(|| self.visit.one_too_many(others));
+        let barred = self
+            .visit
+            .barred
+            .clone()
+            .or_else(|| self.visit.one_too_many(others));
         if let Some(rules) = self.visit.rules.as_ref().filter(|_| barred.is_none()) {
             // A session that cannot start is no login, so this comes before the records.
             let further = self.confinement.as_deref().map(|dir| move || confine(dir));
@@ -700,12 +743,17 @@ impl<'a> Plan<'a> {
         close_from(3).map_err(said("close"))?;
         if let Some(line) = barred {
             if !line.is_empty() {
-                let _ = io::stdout().lock().write_all(format!("{line}\n").as_bytes());
+                let _ = io::stdout()
+                    .lock()
+                    .write_all(format!("{line}\n").as_bytes());
             }
             exit(REFUSED);
         }
         if self.visit.stale {
-            exit(change_password(account, self.visit.opened.is_some() && !CLASSES));
+            exit(change_password(
+                account,
+                self.visit.opened.is_some() && !CLASSES,
+            ));
         }
         if let Some(opened) = self.visit.opened.as_ref().filter(|_| self.later) {
             bu_sys::process::setgroups(&account.groups).map_err(said("setgroups"))?;
@@ -774,7 +822,9 @@ impl<'a> Plan<'a> {
                 exit(1)
             }
             Ok(Fork::Parent(pid)) => {
-                while matches!(shell::wait(pid, true, false), Err(e) if e.kind() == io::ErrorKind::Interrupted) {}
+                while matches!(shell::wait(pid, true, false), Err(e) if e.kind() == io::ErrorKind::Interrupted)
+                {
+                }
             }
             Err(error) => {
                 bu_sys::eprintln!("{shown}: {}", bu_diag::file_error(&error));
@@ -791,7 +841,11 @@ impl<'a> Plan<'a> {
         {
             return;
         }
-        let mut text = self.visit.opened.as_ref().map_or_else(Vec::new, |opened| opened.texts.clone());
+        let mut text = self
+            .visit
+            .opened
+            .as_ref()
+            .map_or_else(Vec::new, |opened| opened.texts.clone());
         if previous.seconds != 0 && config.says_yes("printlastlog", None) {
             let format = "%a %b %e %H:%M:%S %Y";
             let time = bu_utmp::date(&bu_utmp::zone(), previous.seconds, format);
@@ -835,7 +889,12 @@ fn change_password(account: &Account, by_modules: bool) -> i32 {
         }
         let mut talk = Speaker::new(|hidden, prompt| typed(&input, hidden, prompt));
         // The owner has to know the old password, although this process is still root's.
-        let code = new_password(account.name.as_bytes(), account.uid, Default::default(), &mut talk);
+        let code = new_password(
+            account.name.as_bytes(),
+            account.uid,
+            Default::default(),
+            &mut talk,
+        );
         match talk.stopped() {
             _ if code.is_success() => Ok(()),
             Some(stop @ Stop::Signal(_)) => Err(stop),
@@ -862,7 +921,12 @@ fn change_password(account: &Account, by_modules: bool) -> i32 {
     }
 }
 /// What may end a session that waits for a password.
-const ENDING: [i32; 4] = [signal::SIGHUP, signal::SIGINT, signal::SIGQUIT, signal::SIGTERM];
+const ENDING: [i32; 4] = [
+    signal::SIGHUP,
+    signal::SIGINT,
+    signal::SIGQUIT,
+    signal::SIGTERM,
+];
 
 /// Take back what this server, and whoever started it, ignores or holds back. A program keeps
 /// both across execve(2), and would then miss that a pipe has no reader.
@@ -940,7 +1004,8 @@ pub fn confined_sftp(args: &[Vec<u8>]) -> ExitCode {
     let entered = session::inspect(Path::new("/"), &user).and_then(|status| {
         let mut account = status.entry.account;
         if way == b"--opened-sftp-server" {
-            account.groups = bu_sys::privilege::groups().map_err(|error| bu_diag::file_error(&error).to_string())?;
+            account.groups = bu_sys::privilege::groups()
+                .map_err(|error| bu_diag::file_error(&error).to_string())?;
             return enter(&account, Some(dir), None, Some(&Opened::as_is()));
         }
         let rules = Rules::read("sshd", &account);
@@ -992,7 +1057,10 @@ mod tests {
     }
     /// The user of this process.
     fn me() -> [u32; 2] {
-        [bu_sys::user_ids().0, bu_sys::privilege::ids(true).unwrap()[0]]
+        [
+            bu_sys::user_ids().0,
+            bu_sys::privilege::ids(true).unwrap()[0],
+        ]
     }
     /// What the program of a session writes, with a variable of the client's.
     fn output(asked: Asked, server: &Path) -> String {
@@ -1052,7 +1120,11 @@ mod tests {
     fn our_server_stands_in_only_for_a_program_that_is_nowhere() {
         // Only root can make a root directory, in which only root can change anything.
         let root = bu_sys::user_ids().1 == 0;
-        let place = if root { "/run".into() } else { std::env::temp_dir() };
+        let place = if root {
+            "/run".into()
+        } else {
+            std::env::temp_dir()
+        };
         let place = place.join(format!("sshd-stand-in-{}", std::process::id()));
         let (bin, server) = (place.join("bin"), place.join("sbin/sshd"));
         let program = bin.join("sftp-server");
@@ -1067,7 +1139,10 @@ mod tests {
         let settings = crate::config::tests::settings(&[], "");
         // An account that is not root's has less to see.
         let ids = if root { [65534; 2] } else { me() };
-        for jail in [None, Some(place.as_path())].into_iter().take(1 + usize::from(root)) {
+        for jail in [None, Some(place.as_path())]
+            .into_iter()
+            .take(1 + usize::from(root))
+        {
             // As the session sees them.
             let seen = |file: &Path| match jail {
                 Some(jail) => Path::new("/").join(file.strip_prefix(jail).unwrap()),

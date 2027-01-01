@@ -16,11 +16,17 @@ mod digraph;
 mod display;
 mod edit;
 #[cfg(test)]
+mod event_tests;
+#[cfg(test)]
 mod fold_tests;
 mod format;
+mod infos;
 mod insert;
 mod layout;
 mod line_window;
+#[cfg(test)]
+mod menu_tests;
+mod menus;
 mod motion;
 mod mouse;
 mod nesting;
@@ -840,6 +846,15 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         if !unseen.is_empty() {
             vi.print(&since_redraw(unseen), parts.tty.size().0);
         }
+        let takes_menus = parts.screen.is_some() && !parts.decoder.in_paste();
+        if takes_menus {
+            vi.show_next_menu();
+        }
+        // Which byte the key Delete sends, if it is one that Backspace can send too.
+        parts.decoder.delete = match vi.editor.value("t_kD") {
+            &[key @ (8 | 127)] => Some(key),
+            _ => None,
+        };
         // With more keys to come, a few screens a second are enough.
         let recent = drawn_at.is_some_and(|at: Instant| at.elapsed() < SHOWN_FOR);
         let mut early = None;
@@ -882,6 +897,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 let mut said = Vec::new();
                 vi.fire("VimResized", &mut said);
                 vi.print(&since_redraw(said), rows);
+                (lines, row, col) = vi.frame(rows, cols);
+            }
+            if takes_menus && vi.show_next_menu() {
+                // An event that came since the last key asked for it.
                 (lines, row, col) = vi.frame(rows, cols);
             }
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {

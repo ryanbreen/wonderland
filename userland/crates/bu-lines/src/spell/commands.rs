@@ -1,6 +1,6 @@
 //! The commands and the functions of spelling: Vim's reference manual, spell.txt and builtin.txt.
 use super::{Say, OFF};
-use crate::{more::More, value::Value, Editor, Input, Result};
+use crate::{value::Value, Editor, Input, Result};
 use std::io::Write;
 
 /// The commands about words.
@@ -31,21 +31,16 @@ impl Editor {
             Spell::Dump => {
                 let lines = self.all_words(bang)?;
                 let language = self.value("spelllang").to_vec();
-                self.more(
-                    More::SplitNew { across: false },
-                    false,
-                    None,
-                    b"",
-                    input,
-                    out,
-                )?;
+                let made = self.make_text(false, input, out)?;
                 let lines = lines.into_iter().map(Into::into).collect();
-                self.change(0, self.buffer.len(), lines)?;
-                self.set_flag("modified", false);
-                self.set_flag("spell", true);
-                self.set_text_here("spelllang", language);
-                self.stand_at(1, 0);
-                Ok(())
+                self.in_made(made, out, |editor, _| {
+                    editor.change(0, editor.buffer.len(), lines)?;
+                    editor.set_flag("modified", false);
+                    editor.set_flag("spell", true);
+                    editor.set_text_here("spelllang", language);
+                    editor.stand_at(1, 0);
+                    Ok(())
+                })
             }
         }
     }

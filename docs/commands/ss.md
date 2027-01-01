@@ -4,7 +4,7 @@
 
 Show sockets.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in 58 of its [59 test cases](../../userland/ss/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [59 test cases](../../userland/ss/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: yes · Breenix: yes
 

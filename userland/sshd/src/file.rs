@@ -45,7 +45,9 @@ impl Connection {
     pub fn host(&self) -> Option<&[u8]> {
         if let (None, Some(asks), Some(ip)) = (self.name.get(), self.asks, self.address) {
             let name = asks.then(|| name_of(ip)).flatten();
-            let _ = self.name.set(name.unwrap_or_else(|| ip.to_string().into_bytes()));
+            let _ = self
+                .name
+                .set(name.unwrap_or_else(|| ip.to_string().into_bytes()));
         }
         self.name.get().map(Vec::as_slice)
     }
@@ -372,7 +374,6 @@ impl Config {
         });
     }
 
-
     fn include(
         &mut self,
         place: &Place,
@@ -541,7 +542,8 @@ impl Config {
         let (said, left) = steps::check(self);
         self.said.extend(said);
         if !left {
-            let line = "AuthenticationMethods cannot be satisfied by enabled authentication methods";
+            let line =
+                "AuthenticationMethods cannot be satisfied by enabled authentication methods";
             return self.stop(line.into());
         }
         // FreeBSD's own sshd asks PAM without the line too, and no rules let nobody in.
@@ -630,8 +632,13 @@ impl Config {
     /// Whether UsePAM is yes. On a system without rules the line is one of those with a warning,
     /// which do not count elsewhere, but keyboard-interactive is there only with it (`steps.rs`).
     pub fn asks_for_pam(&self) -> bool {
-        let mut lines = self.lines.iter().filter(|line| line.keyword.name == "usepam");
-        lines.next().map_or(cfg!(target_os = "freebsd"), |line| line.values[0] == b"yes")
+        let mut lines = self
+            .lines
+            .iter()
+            .filter(|line| line.keyword.name == "usepam");
+        lines
+            .next()
+            .map_or(cfg!(target_os = "freebsd"), |line| line.values[0] == b"yes")
     }
     /// The family of AddressFamily, as whether it is IPv6. None for both.
     pub fn family(&self) -> Option<bool> {

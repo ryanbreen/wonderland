@@ -584,8 +584,7 @@ impl<C: Clock> Daemon<C> {
                     }
                     // As in the original, an address that is not one of this
                     // host leaves nobody out.
-                    let own = |ip: &IpAddr| self.net.ports.iter().any(|p| p.address.ip() == *ip);
-                    wanted.local = ip.filter(own);
+                    wanted.local = ip.filter(|ip| self.net.has(*ip));
                     true
                 }
                 "recent" => plain.is_some(),
@@ -760,7 +759,8 @@ struct Filter {
 impl Filter {
     fn takes(&self, host: &access::Host, now: Stamp) -> bool {
         let silent = now.since(host.last);
-        self.local.is_none_or(|ip| ip == host.local)
+        // Not every system tells to which address a packet came.
+        self.local.is_none_or(|ip| ip == host.local || host.local.is_unspecified())
             && host.count >= self.count
             && host.dropped >= self.dropped
             && host.score >= self.score

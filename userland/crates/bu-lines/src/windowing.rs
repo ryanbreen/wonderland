@@ -97,11 +97,11 @@ impl Editor {
             editor.set_window_options(&there);
             editor.option_in(b"", option)
         };
-        if shape.file != self.number {
-            return Ok(self.see_options_of(shape.file, see).flatten());
-        }
         let own = self.window_options();
-        let value = see(self);
+        let value = match shape.file == self.number {
+            true => see(self),
+            false => self.see_options_of(shape.file, see).flatten(),
+        };
         self.set_window_options(&own);
         Ok(value)
     }
@@ -114,7 +114,12 @@ impl Editor {
     ) -> Result<()> {
         let name = [b"l:", option].concat();
         self.may(Changes::Windows)?;
-        self.in_window_do(shape, out, |editor, _| editor.set_value(&name, value))
+        // Measured: no command waits for an option that is set in another window.
+        let silent = self.events.none;
+        self.events.none |= !shape.current;
+        let done = self.in_window_do(shape, out, |editor, _| editor.set_value(&name, value));
+        self.events.none = silent;
+        done
     }
 
     /// Whether a file shows a list of errors, and whether that is a location list.
@@ -130,7 +135,10 @@ impl Editor {
             ("winnr", number(shape.number)),
             ("tabnr", number(shape.page)),
             ("bufnr", number(shape.file)),
-            ("winrow", number(shape.corner.0 + 1)),
+            (
+                "winrow",
+                number(shape.corner.0 + 1 - usize::from(shape.bar)),
+            ),
             ("wincol", number(shape.corner.1 + 1)),
             ("height", number(shape.height)),
             ("width", number(shape.width)),
@@ -138,7 +146,7 @@ impl Editor {
             ("botline", number(shape.bottom)),
             ("leftcol", number(shape.left)),
             ("textoff", number(shape.margin)),
-            ("winbar", Number(0)),
+            ("winbar", number(usize::from(shape.bar))),
             ("terminal", self.phase_of(shape.file).is_some().into()),
             ("quickfix", self.shows_list(shape.file).is_some().into()),
             (
@@ -242,8 +250,12 @@ impl Editor {
                 let shape = self.window_named(&one(given, 0), out)?;
                 let kind = match shape {
                     None => "unknown",
+                    Some(shape) if self.popup_for(super::Role::Preview) == Some(shape.id) => {
+                        "preview"
+                    }
                     Some(shape) if self.popup(shape.id).is_some() => "popup",
                     Some(shape) if shape.current && self.aside.is_some() => "command",
+                    Some(shape) if self.is_preview(&shape, out)? => "preview",
                     Some(shape) => match self.shows_list(shape.file) {
                         Some(true) => "loclist",
                         Some(false) => "quickfix",

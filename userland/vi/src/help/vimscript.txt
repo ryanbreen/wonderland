@@ -604,7 +604,8 @@ line, col, pos, posinvert, fixed, textprop, textpropid, textpropwin, tabpage
 
 minwidth, maxwidth, minheight, maxheight, firstline, wrap, mask, zindex, hidden
     How large it is, from which line on it shows its text, where one looks
-    through it, and which one is on top.
+    through it, and which one is on top. With a firstline of -1 it shows the
+    end of its text.
 
 title, border, borderchars, borderhighlight, padding, highlight, scrollbar, scrollbarhighlight, thumbhighlight, cursorline
     How it looks.
@@ -617,6 +618,13 @@ filter, filtermode, mapping, callback
     A function that gets the keys, and says with a true value that a key was
     for it, the modes in which it does, whether mappings apply, and a function
     that hears of the end.
+
+                                                        *:echowindow* *:echow*
+:echowindow, or :echow, says something as :echo does, in a pop-up window at
+the bottom that goes after three seconds, or as many as its count, while you
+go on. Its number comes from popup_findecho(), that of a preview from
+popup_findpreview(), and that of what is said of a word in a completion from
+popup_findinfo().
 
                             *vimscript-properties-of-text-and-texts-beside-it*
 Properties of text and texts beside it ~
@@ -687,22 +695,22 @@ The text and the cursor ~
                         *getjumplist()* *getline()* *getmarklist()* *getpos()*
                                        *getreg()* *getreginfo()* *getregion()*
                                     *getregionpos()* *getregtype()* *indent()*
-                               *line2byte()* *matchbufline()* *nextnonblank()*
-                                   *prevnonblank()* *search()* *searchcount()*
-                               *searchdecl()* *searchpair()* *searchpairpos()*
-                                   *searchpos()* *setbufline()* *setcharpos()*
-                            *setcharsearch()* *setcursorcharpos()* *setline()*
-                             *setpos()* *setreg()* *shiftwidth()* *undotree()*
-                                    *virtcol()* *virtcol2col()* *visualmode()*
-                                                                 *wordcount()*
+                                 *line2byte()* *lispindent()* *matchbufline()*
+                                  *nextnonblank()* *prevnonblank()* *search()*
+                                 *searchcount()* *searchdecl()* *searchpair()*
+                                *searchpairpos()* *searchpos()* *setbufline()*
+                         *setcharpos()* *setcharsearch()* *setcursorcharpos()*
+                              *setline()* *setpos()* *setreg()* *shiftwidth()*
+                                      *undotree()* *virtcol()* *virtcol2col()*
+                                                  *visualmode()* *wordcount()*
 append, appendbufline, byte2line, changenr, charcol, cindent, col, cursor,
 deletebufline, getbufline, getbufoneline, getchangelist, getcharpos,
 getcharsearch, getcurpos, getcursorcharpos, getjumplist, getline, getmarklist,
 getpos, getreg, getreginfo, getregion, getregionpos, getregtype, indent, line,
-line2byte, matchbufline, nextnonblank, prevnonblank, search, searchcount,
-searchdecl, searchpair, searchpairpos, searchpos, setbufline, setcharpos,
-setcharsearch, setcursorcharpos, setline, setpos, setreg, shiftwidth,
-undotree, virtcol, virtcol2col, visualmode, and wordcount.
+line2byte, lispindent, matchbufline, nextnonblank, prevnonblank, search,
+searchcount, searchdecl, searchpair, searchpairpos, searchpos, setbufline,
+setcharpos, setcharsearch, setcursorcharpos, setline, setpos, setreg,
+shiftwidth, undotree, virtcol, virtcol2col, visualmode, and wordcount.
 
                                          *vimscript-buffers-windows-and-pages*
 Buffers, windows, and pages ~
@@ -769,6 +777,13 @@ inputdialog, inputlist, inputrestore, inputsave, inputsecret, maparg,
 mapcheck, maplist, mapset, mode, reg_executing, reg_recording, setcmdline,
 setcmdpos, state, and wildmenumode.
 
+                                                             *vimscript-menus*
+Menus ~
+menu_info.
+
+menu_info(PATH, MODE) tells of a menu or an item of :menu: its name, its
+priority, what it types, and the names of what is in it.
+
                                       *vimscript-completion-and-fuzzy-matches*
 Completion and fuzzy matches ~
 complete, complete_add, complete_check, complete_info, matchfuzzy,
@@ -822,14 +837,15 @@ LIMITS                                                      *vimscript-limits*
 
 - The functions of Vim that this page does not name are missing, and a call of
   one is the error E117. has() is 1 only for what is here, and exists("*NAME")
-  too. They are those for other programs that command vi: remote_ and
-  server2client; balloons, sounds, and tests of Vim itself: balloon_, sound_,
-  and test_; other languages and libraries: py3eval, luaeval, perleval,
-  rubyeval, mzeval, libcall, and libcallnr; and bindtextdomain, debugbreak,
-  lispindent, and menu_info.
+  too. They are those for other programs that command vi, which Debian's Vim
+  does not have in a terminal either: remote_ and server2client; balloons,
+  sounds, and tests of Vim itself: balloon_, sound_, and test_; other
+  languages and libraries: py3eval, luaeval, perleval, rubyeval, mzeval,
+  libcall, and libcallnr; and bindtextdomain and debugbreak.
 
-- popup_findinfo(), popup_findpreview(), and popup_findecho() always give 0,
-  because no message and no preview is shown in a pop-up window.
+- In the newer language, null_string is an empty text here, and no other null.
+  So a text that has no value yet is not null. null_class can be compared, and
+  null_partial is null_function.
 
 - The changes that a listener hears of are the steps that vi took, which can
   be fewer or more than Vim's. After more than 200 of them it hears of one

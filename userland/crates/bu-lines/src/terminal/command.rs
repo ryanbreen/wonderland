@@ -1,7 +1,7 @@
 //! Making a terminal: `:terminal` and term_start(), Vim's reference manual, terminal.txt.
 use super::{dump::Dump, screen::size_in, Finish, Phase, Terminal, MOST};
 use crate::{
-    buffers::Leaving,
+    buffers::{Leaving, ELSEWHERE},
     editing::item,
     jobs::{self, For, Wanted, Which},
     locks::Changes::Names,
@@ -17,7 +17,6 @@ use Value::{Number, Text};
 const ATTRIBUTE: &str = "E181: Invalid attribute: %s";
 const WRONG: &str = "E474: Invalid argument";
 const WRONG_VALUE: &str = "E475: Invalid value for argument %s";
-const ELSEWHERE: &str = "A command of an event went to another file or window";
 
 /// What a terminal is to be, besides what is said of its program.
 #[derive(Default)]
@@ -281,6 +280,7 @@ impl Editor {
             let size = (self.window_limit(), self.screen_columns());
             return Ok((file, size));
         }
+        let last = self.last_number;
         if asked.here {
             self.new_buffer(Leaving::default(), true, out)?;
         } else {
@@ -303,7 +303,7 @@ impl Editor {
             };
             let from = self.number;
             self.window_command(split, out)?;
-            let made = self.window_id;
+            let made = self.split;
             let how = Leaving {
                 hide: true,
                 ..Leaving::default()
@@ -313,10 +313,11 @@ impl Editor {
             let mut input = Input::typed(&mut nothing);
             self.settle_window(from, made, result, None, &mut input, out)?;
         }
-        if !self.name.is_empty() || !self.buffer.is_empty() {
+        let file = self.opened;
+        let empty = |editor: &mut Self| editor.name.is_empty() && editor.buffer.is_empty();
+        if file <= last && !asked.here || self.there_do(file, empty) != Some(true) {
             return Err(ELSEWHERE);
         }
-        let file = self.number;
         self.call_terminal(file, &asked.label)?;
         let shapes = self.windows_now(out)?;
         let shape = shapes.iter().find(|shape| shape.current);

@@ -1,0 +1,217 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "note.vim",
+      "text": "let $HOME = getcwd() . '/' . $CASE\ncd $HOME\nlet &rtp = $HOME . '/.vim,' . (exists('$VIMRUNTIME') ? $VIMRUNTIME . ',' : '') . $HOME . '/.vim/after'\nlet &pp = $HOME . '/.vim' . (exists('$VIMRUNTIME') ? ',' . $VIMRUNTIME : '')\nlet g:log = []\nfunc! S(v)\n  if type(a:v) == 4\n    return '{' . join(map(sort(keys(a:v)), \"string(v:val) . ': ' . S(a:v[v:val])\"), ', ') . '}'\n  elseif type(a:v) == 3\n    return '[' . join(map(copy(a:v), 'S(v:val)'), ', ') . ']'\n  endif\n  return string(a:v)\nendfunc\nfunc! Note(...)\n  call add(g:log, substitute(join(map(copy(a:000), 'type(v:val) == 1 ? v:val : S(v:val)')), $HOME, '~', 'g'))\nendfunc\nfunc! Try(what)\n  try\n    exe a:what\n  catch\n    call Note(v:exception)\n  endtry\nendfunc\nfunc! E(...)\n  for x in a:000\n    try\n      let r = eval(x)\n    catch\n      let r = v:exception\n    endtry\n    call Note(x, '=>', r)\n  endfor\nendfunc\nfunc! Done()\n  call writefile(g:log, $HOME . '/out')\n  qa!\nendfunc\n"
+    },
+    {
+      "kind": "directory",
+      "path": "edit"
+    },
+    {
+      "kind": "file",
+      "path": "edit/w.vim",
+      "text": "func! W(...)\n  let l = []\n  for i in range(1, winnr('$'))\n    call add(l, printf('%s%d:%s %dx%d l%d c%d top%d%s%s%s', i == winnr() ? '*' : '', i, fnamemodify(bufname(winbufnr(i)), ':t'), winheight(i), winwidth(i), line('.', win_getid(i)), col('.', win_getid(i)), line('w0', win_getid(i)), getwinvar(i, '&pvw') ? ' pvw' : '', getwinvar(i, '&wfh') ? ' wfh' : '', win_gettype(i) != '' ? ' ' . win_gettype(i) : ''))\n  endfor\n  call Note(a:0 ? a:1 : '', string(winlayout()) =~ 'row' ? 'row' : 'col', 'alt' . winnr('#'), join(l, ' | '))\nendfunc\nfunc! T(cmd)\n  let v:errmsg = ''\n  redir => g:said\n  try\n    exe 'silent ' . a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if g:said != '' | call Note('said', substitute(g:said, '^\\n', '', '')) | endif\n  call W(a:cmd)\nendfunc\nset tags=./tags,tags\n"
+    },
+    {
+      "kind": "file",
+      "path": "edit/one.c",
+      "text": "int one;\nint two;\nint foo(void)\n{\n\treturn one;\n}\nint three;\n\tfoo();\n\tbar();\n\tbaz();\nint end;\n"
+    },
+    {
+      "kind": "file",
+      "path": "edit/two.c",
+      "text": "/* two */\n#define LIMIT 3\nint bar(void)\n{\n\treturn LIMIT;\n}\n\nint baz(int a)\n{\n\treturn a;\n}\nint foo(int x)\n{\n\treturn x;\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "edit/three.c",
+      "text": "/* three */\n\n\nint foo(char c) { return c; }\n"
+    },
+    {
+      "kind": "file",
+      "path": "edit/tags",
+      "text": "bar\ttwo.c\t/^int bar(void)$/;\"\tf\nbaz\ttwo.c\t/^int baz(int a)$/;\"\tf\nfoo\tone.c\t/^int foo(void)$/;\"\tf\nfoo\ttwo.c\t/^int foo(int x)$/;\"\tf\nfoo\tthree.c\t/^int foo(char c) { return c; }$/;\"\tf\ngone\tnofile.c\t/^x$/;\"\tf\nnope\ttwo.c\t/^no such$/;\"\tf\n"
+    },
+    {
+      "kind": "file",
+      "path": "edit/after.vim",
+      "text": "so w.vim\ncall setline(1, 'changed')\ncall T('pedit')\ncall T('pedit!')\nset pvh=4\ncall T('pclose')\ncall T('pedit two.c')\nwincmd P\ncall setline(1, 'mod')\nwincmd p\ncall T('pedit three.c')\ncall T('pclose')\ncall T('pclose!')\ncall T('ls')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "window"
+    },
+    {
+      "kind": "file",
+      "path": "window/w.vim",
+      "text": "func! W(...)\n  let l = []\n  for i in range(1, winnr('$'))\n    call add(l, printf('%s%d:%s %dx%d l%d c%d top%d%s%s%s', i == winnr() ? '*' : '', i, fnamemodify(bufname(winbufnr(i)), ':t'), winheight(i), winwidth(i), line('.', win_getid(i)), col('.', win_getid(i)), line('w0', win_getid(i)), getwinvar(i, '&pvw') ? ' pvw' : '', getwinvar(i, '&wfh') ? ' wfh' : '', win_gettype(i) != '' ? ' ' . win_gettype(i) : ''))\n  endfor\n  call Note(a:0 ? a:1 : '', string(winlayout()) =~ 'row' ? 'row' : 'col', 'alt' . winnr('#'), join(l, ' | '))\nendfunc\nfunc! T(cmd)\n  let v:errmsg = ''\n  redir => g:said\n  try\n    exe 'silent ' . a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if g:said != '' | call Note('said', substitute(g:said, '^\\n', '', '')) | endif\n  call W(a:cmd)\nendfunc\nset tags=./tags,tags\n"
+    },
+    {
+      "kind": "file",
+      "path": "window/one.c",
+      "text": "int one;\nint two;\nint foo(void)\n{\n\treturn one;\n}\nint three;\n\tfoo();\n\tbar();\n\tbaz();\nint end;\n"
+    },
+    {
+      "kind": "file",
+      "path": "window/two.c",
+      "text": "/* two */\n#define LIMIT 3\nint bar(void)\n{\n\treturn LIMIT;\n}\n\nint baz(int a)\n{\n\treturn a;\n}\nint foo(int x)\n{\n\treturn x;\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "window/three.c",
+      "text": "/* three */\n\n\nint foo(char c) { return c; }\n"
+    },
+    {
+      "kind": "file",
+      "path": "window/tags",
+      "text": "bar\ttwo.c\t/^int bar(void)$/;\"\tf\nbaz\ttwo.c\t/^int baz(int a)$/;\"\tf\nfoo\tone.c\t/^int foo(void)$/;\"\tf\nfoo\ttwo.c\t/^int foo(int x)$/;\"\tf\nfoo\tthree.c\t/^int foo(char c) { return c; }$/;\"\tf\ngone\tnofile.c\t/^x$/;\"\tf\nnope\ttwo.c\t/^no such$/;\"\tf\n"
+    },
+    {
+      "kind": "file",
+      "path": "window/after.vim",
+      "text": "so w.vim\nsplit\ncall T('set pvw')\nwincmd w\ncall T('set pvw')\ncall T('setl pvw')\ncall W('')\ncall T('set nopvw')\nwincmd w\ncall T('split')\ncall T('new')\ncall E('win_gettype()', 'win_gettype(3)', '&pvw')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "buffer"
+    },
+    {
+      "kind": "file",
+      "path": "buffer/w.vim",
+      "text": "func! W(...)\n  let l = []\n  for i in range(1, winnr('$'))\n    call add(l, printf('%s%d:%s %dx%d l%d c%d top%d%s%s%s', i == winnr() ? '*' : '', i, fnamemodify(bufname(winbufnr(i)), ':t'), winheight(i), winwidth(i), line('.', win_getid(i)), col('.', win_getid(i)), line('w0', win_getid(i)), getwinvar(i, '&pvw') ? ' pvw' : '', getwinvar(i, '&wfh') ? ' wfh' : '', win_gettype(i) != '' ? ' ' . win_gettype(i) : ''))\n  endfor\n  call Note(a:0 ? a:1 : '', string(winlayout()) =~ 'row' ? 'row' : 'col', 'alt' . winnr('#'), join(l, ' | '))\nendfunc\nfunc! T(cmd)\n  let v:errmsg = ''\n  redir => g:said\n  try\n    exe 'silent ' . a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if g:said != '' | call Note('said', substitute(g:said, '^\\n', '', '')) | endif\n  call W(a:cmd)\nendfunc\nset tags=./tags,tags\n"
+    },
+    {
+      "kind": "file",
+      "path": "buffer/one.c",
+      "text": "int one;\nint two;\nint foo(void)\n{\n\treturn one;\n}\nint three;\n\tfoo();\n\tbar();\n\tbaz();\nint end;\n"
+    },
+    {
+      "kind": "file",
+      "path": "buffer/two.c",
+      "text": "/* two */\n#define LIMIT 3\nint bar(void)\n{\n\treturn LIMIT;\n}\n\nint baz(int a)\n{\n\treturn a;\n}\nint foo(int x)\n{\n\treturn x;\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "buffer/three.c",
+      "text": "/* three */\n\n\nint foo(char c) { return c; }\n"
+    },
+    {
+      "kind": "file",
+      "path": "buffer/tags",
+      "text": "bar\ttwo.c\t/^int bar(void)$/;\"\tf\nbaz\ttwo.c\t/^int baz(int a)$/;\"\tf\nfoo\tone.c\t/^int foo(void)$/;\"\tf\nfoo\ttwo.c\t/^int foo(int x)$/;\"\tf\nfoo\tthree.c\t/^int foo(char c) { return c; }$/;\"\tf\ngone\tnofile.c\t/^x$/;\"\tf\nnope\ttwo.c\t/^no such$/;\"\tf\n"
+    },
+    {
+      "kind": "file",
+      "path": "buffer/after.vim",
+      "text": "so w.vim\ne two.c\ne three.c\ncall T('pbuffer 1')\ncall T('pbuffer two.c')\ncall T('2pbuffer')\ncall T('pbuffer')\ncall T('pbuffer 9')\ncall T('pbuffer +3 two')\ncall T('pbuffer nosuch')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "search"
+    },
+    {
+      "kind": "file",
+      "path": "search/w.vim",
+      "text": "func! W(...)\n  let l = []\n  for i in range(1, winnr('$'))\n    call add(l, printf('%s%d:%s %dx%d l%d c%d top%d%s%s%s', i == winnr() ? '*' : '', i, fnamemodify(bufname(winbufnr(i)), ':t'), winheight(i), winwidth(i), line('.', win_getid(i)), col('.', win_getid(i)), line('w0', win_getid(i)), getwinvar(i, '&pvw') ? ' pvw' : '', getwinvar(i, '&wfh') ? ' wfh' : '', win_gettype(i) != '' ? ' ' . win_gettype(i) : ''))\n  endfor\n  call Note(a:0 ? a:1 : '', string(winlayout()) =~ 'row' ? 'row' : 'col', 'alt' . winnr('#'), join(l, ' | '))\nendfunc\nfunc! T(cmd)\n  let v:errmsg = ''\n  redir => g:said\n  try\n    exe 'silent ' . a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if g:said != '' | call Note('said', substitute(g:said, '^\\n', '', '')) | endif\n  call W(a:cmd)\nendfunc\nset tags=./tags,tags\n"
+    },
+    {
+      "kind": "file",
+      "path": "search/one.c",
+      "text": "int one;\nint two;\nint foo(void)\n{\n\treturn one;\n}\nint three;\n\tfoo();\n\tbar();\n\tbaz();\nint end;\n"
+    },
+    {
+      "kind": "file",
+      "path": "search/two.c",
+      "text": "/* two */\n#define LIMIT 3\nint bar(void)\n{\n\treturn LIMIT;\n}\n\nint baz(int a)\n{\n\treturn a;\n}\nint foo(int x)\n{\n\treturn x;\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "search/three.c",
+      "text": "/* three */\n\n\nint foo(char c) { return c; }\n"
+    },
+    {
+      "kind": "file",
+      "path": "search/tags",
+      "text": "bar\ttwo.c\t/^int bar(void)$/;\"\tf\nbaz\ttwo.c\t/^int baz(int a)$/;\"\tf\nfoo\tone.c\t/^int foo(void)$/;\"\tf\nfoo\ttwo.c\t/^int foo(int x)$/;\"\tf\nfoo\tthree.c\t/^int foo(char c) { return c; }$/;\"\tf\ngone\tnofile.c\t/^x$/;\"\tf\nnope\ttwo.c\t/^no such$/;\"\tf\n"
+    },
+    {
+      "kind": "file",
+      "path": "search/after.vim",
+      "text": "so w.vim\ncall T('psearch foo')\ncall T('psearch bar')\ncall T('psearch /ba./')\ncall T('psearch 2 /ba./')\ncall T('psearch! 2 foo')\ncall T('1,4psearch foo')\ncall T('psearch nosuch')\ncall T('5,$psearch foo')\ncall T('psearch /return/')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "tags"
+    },
+    {
+      "kind": "file",
+      "path": "tags/w.vim",
+      "text": "func! W(...)\n  let l = []\n  for i in range(1, winnr('$'))\n    call add(l, printf('%s%d:%s %dx%d l%d c%d top%d%s%s%s', i == winnr() ? '*' : '', i, fnamemodify(bufname(winbufnr(i)), ':t'), winheight(i), winwidth(i), line('.', win_getid(i)), col('.', win_getid(i)), line('w0', win_getid(i)), getwinvar(i, '&pvw') ? ' pvw' : '', getwinvar(i, '&wfh') ? ' wfh' : '', win_gettype(i) != '' ? ' ' . win_gettype(i) : ''))\n  endfor\n  call Note(a:0 ? a:1 : '', string(winlayout()) =~ 'row' ? 'row' : 'col', 'alt' . winnr('#'), join(l, ' | '))\nendfunc\nfunc! T(cmd)\n  let v:errmsg = ''\n  redir => g:said\n  try\n    exe 'silent ' . a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if g:said != '' | call Note('said', substitute(g:said, '^\\n', '', '')) | endif\n  call W(a:cmd)\nendfunc\nset tags=./tags,tags\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/one.c",
+      "text": "int one;\nint two;\nint foo(void)\n{\n\treturn one;\n}\nint three;\n\tfoo();\n\tbar();\n\tbaz();\nint end;\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/two.c",
+      "text": "/* two */\n#define LIMIT 3\nint bar(void)\n{\n\treturn LIMIT;\n}\n\nint baz(int a)\n{\n\treturn a;\n}\nint foo(int x)\n{\n\treturn x;\n}\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/three.c",
+      "text": "/* three */\n\n\nint foo(char c) { return c; }\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/tags",
+      "text": "bar\ttwo.c\t/^int bar(void)$/;\"\tf\nbaz\ttwo.c\t/^int baz(int a)$/;\"\tf\nfoo\tone.c\t/^int foo(void)$/;\"\tf\nfoo\ttwo.c\t/^int foo(int x)$/;\"\tf\nfoo\tthree.c\t/^int foo(char c) { return c; }$/;\"\tf\ngone\tnofile.c\t/^x$/;\"\tf\nnope\ttwo.c\t/^no such$/;\"\tf\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/a.h",
+      "text": "#include \"b.h\"\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/b.h",
+      "text": "foo\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/m.c",
+      "text": "#include \"a.h\"\n#include \"a.h\"\n#include \"b.h\"\n#include \"sub\"\n#include \"/etc/passwd\"\nfoo\n"
+    },
+    {
+      "kind": "directory",
+      "path": "tags/sub"
+    },
+    {
+      "kind": "file",
+      "path": "tags/sub/x",
+      "text": "\n"
+    },
+    {
+      "kind": "file",
+      "path": "tags/after.vim",
+      "text": "so w.vim\ne m.c\nset path=.\ncall T('ilist foo')\ncall T('ilist /nosuch\\|foo/')\ncall T('checkpath!')\ncall T('checkpath')\ncall cursor(6, 1)\ncall T('isearch foo')\ncall T('isearch 2 foo')\ncall T('ijump 2 foo')\ncall T('isplit 2 foo')\ncall T('$ilist foo')\ncall T('norm ]I')\ncall T('norm ]i')\ncall T('norm [i')\ncall T('ijump')\ncall T('5psearch foo')\ncall T('psearch 2 foo')\ncall T('psearch foo')\ncall T('psearch foo')\n\ncall Done()\n"
+    },
+    {
+      "kind": "directory",
+      "path": "quiet"
+    },
+    {
+      "kind": "file",
+      "path": "quiet/after.vim",
+      "text": "func! R(cmd)\n  let v:errmsg = ''\n  redir => s\n  try\n    exe a:cmd\n  catch\n    call Note(a:cmd, v:exception)\n  endtry\n  redir END\n  if s != '' | call Note(a:cmd, '|', substitute(s, '\\n--- Menus ---', '<M>', '')) | endif\nendfunc\nfunc! I(...)\nfor x in a:000\ncall Note(x, '=>', type(x) == 3 ? call('menu_info', x) : menu_info(x))\nendfor\nendfunc\nset nomore\nfunc Made()\nlet g:a = []\nautocmd OptionSet * call add(g:a, expand('<amatch>'))\nlet p = popup_dialog('?', {'filter': 'popup_filter_yesno', 'scrollbar': 1, 'wrap': 0})\ncall popup_setoptions(p, {'wrap': 1, 'tabstop': 3, 'highlight': 'Error'})\ncall Note(g:a)\nlet q = popup_create(['a', 'b'], {'cursorline': 1})\ncall Note(g:a)\ncall win_execute(p, 'setlocal number')\ncall Note(g:a)\ncall setwinvar(p, '&list', 1)\ncall Note(g:a)\nlet g:a = []\ncall popup_menu(['a', 'b'], {})\ncall Note(g:a)\ncall popup_atcursor('x', {})\nset completeopt=menu\ncall Note(g:a)\ncall popup_clear(1)\nendfunc\n"
+    },
+    {
+      "kind": "file",
+      "path": "quiet/keys",
+      "text": ":call Made()\r\u001b:call Done()\r"
+    }
+  ]
+}

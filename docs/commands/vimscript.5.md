@@ -276,7 +276,7 @@ Where `buftype` is `prompt`, the last line of a buffer is typed for a function: 
   Where it is: a line and a column of the screen, or `cursor+1` and the like, the corner that is there, or the middle, beside a property of the text, and on which page.
 
 - **`minwidth`**, **`maxwidth`**, **`minheight`**, **`maxheight`**, **`firstline`**, **`wrap`**, **`mask`**, **`zindex`**, **`hidden`**\
-  How large it is, from which line on it shows its text, where one looks through it, and which one is on top.
+  How large it is, from which line on it shows its text, where one looks through it, and which one is on top. With a firstline of `-1` it shows the end of its text.
 
 - **`title`**, **`border`**, **`borderchars`**, **`borderhighlight`**, **`padding`**, **`highlight`**, **`scrollbar`**, **`scrollbarhighlight`**, **`thumbhighlight`**, **`cursorline`**\
   How it looks.
@@ -286,6 +286,8 @@ Where `buftype` is `prompt`, the last line of a buffer is typed for a function: 
 
 - **`filter`**, **`filtermode`**, **`mapping`**, **`callback`**\
   A function that gets the keys, and says with a true value that a key was for it, the modes in which it does, whether mappings apply, and a function that hears of the end.
+
+`:echowindow`, or `:echow`, says something as `:echo` does, in a pop-up window at the bottom that goes after three seconds, or as many as its count, while you go on. Its number comes from `popup_findecho()`, that of a preview from `popup_findpreview()`, and that of what is said of a word in a completion from `popup_findinfo()`.
 
 ### Properties of text and texts beside it
 
@@ -309,7 +311,7 @@ call, `did_filetype`, `err_teapot`, eval, eventhandler, execute, exists, fullcom
 
 ### The text and the cursor
 
-append, appendbufline, byte2line, changenr, charcol, cindent, col, cursor, deletebufline, getbufline, getbufoneline, getchangelist, getcharpos, getcharsearch, getcurpos, getcursorcharpos, getjumplist, getline, getmarklist, getpos, getreg, getreginfo, getregion, getregionpos, getregtype, indent, line, line2byte, matchbufline, nextnonblank, prevnonblank, search, searchcount, searchdecl, searchpair, searchpairpos, searchpos, setbufline, setcharpos, setcharsearch, setcursorcharpos, setline, setpos, setreg, shiftwidth, undotree, virtcol, virtcol2col, visualmode, and wordcount.
+append, appendbufline, byte2line, changenr, charcol, cindent, col, cursor, deletebufline, getbufline, getbufoneline, getchangelist, getcharpos, getcharsearch, getcurpos, getcursorcharpos, getjumplist, getline, getmarklist, getpos, getreg, getreginfo, getregion, getregionpos, getregtype, indent, line, line2byte, lispindent, matchbufline, nextnonblank, prevnonblank, search, searchcount, searchdecl, searchpair, searchpairpos, searchpos, setbufline, setcharpos, setcharsearch, setcursorcharpos, setline, setpos, setreg, shiftwidth, undotree, virtcol, virtcol2col, visualmode, and wordcount.
 
 ### Buffers, windows, and pages
 
@@ -331,6 +333,12 @@ diff, `diff_filler`, and `diff_hlID`.
 
 confirm, `digraph_get`, `digraph_getlist`, `digraph_set`, `digraph_setlist`, feedkeys, getchar, getcharmod, getcharstr, getcmdcomplpat, getcmdcompltype, getcmdline, getcmdpos, getcmdprompt, getcmdscreenpos, getcmdtype, getcmdwintype, getcompletion, hasmapto, histadd, histdel, histget, histnr, input, inputdialog, inputlist, inputrestore, inputsave, inputsecret, maparg, mapcheck, maplist, mapset, mode, `reg_executing`, `reg_recording`, setcmdline, setcmdpos, state, and wildmenumode.
 
+### Menus
+
+`menu_info`.
+
+`menu_info(PATH`, MODE) tells of a menu or an item of `:menu`: its name, its priority, what it types, and the names of what is in it.
+
 ### Completion and fuzzy matches
 
 complete, `complete_add`, `complete_check`, `complete_info`, matchfuzzy, matchfuzzypos, `pum_getpos`, and pumvisible.
@@ -351,8 +359,8 @@ browse, browsedir, `cscope_connection`, echoraw, foreground, getcellpixels, getf
 
 ## Limits
 
-- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for other programs that command vi: `remote_` and server2client; balloons, sounds, and tests of Vim itself: `balloon_`, `sound_`, and `test_`; other languages and libraries: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, and libcallnr; and bindtextdomain, debugbreak, lispindent, and `menu_info`.
-- `popup_findinfo()`, `popup_findpreview()`, and `popup_findecho()` always give 0, because no message and no preview is shown in a pop-up window.
+- The functions of Vim that this page does not name are missing, and a call of one is the error E117. `has()` is 1 only for what is here, and exists("\*NAME") too. They are those for other programs that command vi, which Debian's Vim does not have in a terminal either: `remote_` and server2client; balloons, sounds, and tests of Vim itself: `balloon_`, `sound_`, and `test_`; other languages and libraries: py3eval, luaeval, perleval, rubyeval, mzeval, libcall, and libcallnr; and bindtextdomain and debugbreak.
+- In the newer language, `null_string` is an empty text here, and no other null. So a text that has no value yet is not `null`. `null_class` can be compared, and `null_partial` is `null_function`.
 - The changes that a listener hears of are the steps that vi took, which can be fewer or more than Vim's. After more than 200 of them it hears of one that has all. A lambda has no entry of its own in `getstacktrace()`. `swapinfo()` reads the copies of vi, and gives `vi` as their version.
 - A channel keeps at most 64 MiB and 65,536 values that nobody read, also while `ch_evalexpr()` waits for its answer. What comes then is dropped until something is read, and the last line that is kept can have only its start. So the program goes on to its end, `close_cb` is called, and the answers to questions that have a callback still come. Nothing of the output is dropped while a script reads it without a pause: whoever writes more has to wait. A value of more than 64 MiB can be dropped, and so is one that is not whole when nothing more of it comes for a second. At most 1000 programs run at once. A file of `out_name` is readable for its owner alone. The terminal of the option pty has 24 lines of 80 columns. The lines of `ch_logfile()` have words of their own.
 - `:profile`, `:debug`, `:breakadd`, and the languages behind `:python3`, `:lua`, `:perl`, `:ruby`, and `:tcl` are missing.

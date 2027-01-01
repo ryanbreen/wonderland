@@ -32,8 +32,10 @@ notes what functions, events, options, and commands for plug-ins give. Those tha
 that somebody else wrote is in them.
 
 The cases of `lists-`, `syntax-`, `beside-` (signs and spelling), `comparing-`, `sessions-`, `jobs-`, `terminals-`, `popups-`,
-`properties-`, and `changes-` note what the commands and functions of each part give, in the same way. The
-programs that those of `jobs-` and `terminals-` start are cat, sleep, printf, and the shell.
+`properties-`, `changes-`, `preview-`, `include-`, `menus-`, `selection-`, `keymaps-`, `lisp-`, `words-` (completion), and
+`further-` note what the commands and functions of each part give, in the same way. The
+programs that those of `jobs-` and `terminals-` start are cat, sleep, printf, and the shell. The menus, keymaps, and lists of words are
+ours, and Vim starts without its plug-ins where a case is about them.
 
 [`../tests/windows.tsv`](../tests/windows.tsv) has the sizes of windows after random commands, which
 [`../tests/windows.py`](../tests/windows.py) records. It names the few cases that are left out.

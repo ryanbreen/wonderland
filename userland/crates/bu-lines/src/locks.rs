@@ -4,6 +4,7 @@ use super::{
     compare::Compare,
     errors::Errors,
     events::Events,
+    includes::Matches,
     more::{Colors, More},
     script::Word,
     spell::Spell,
@@ -122,6 +123,10 @@ const SECURE: &[&str] = &[
     "sh",
     "tagfunc",
     "tfu",
+    "dictionary",
+    "dict",
+    "thesaurus",
+    "tsr",
     "thesaurusfunc",
     "tsrfu",
     "undodir",
@@ -263,6 +268,14 @@ impl Editor {
             Lock::Drawing => Err(TEXT),
         }
     }
+    /// Fail where no menu can come: while a line of the screen is drawn or a mapping says what it
+    /// types, and in the window of command lines. Without a screen, :popup does nothing.
+    pub(crate) fn can_show_menus(&self) -> Result<()> {
+        match self.lock {
+            Lock::Drawing | Lock::Keys => Err(HERE),
+            _ => self.not_aside(),
+        }
+    }
     /// Fail while a line of the screen is drawn.
     fn not_drawing(&self) -> Result<()> {
         match self.lock {
@@ -298,16 +311,18 @@ impl More {
             | More::OldFiles
             | More::CopyName
             | More::Places { .. }
-            | More::Menu
-            | More::PickMenu
+            | More::Menu(_)
             | More::Encoding
             | More::Redraw
+            | More::Introduce
             | More::History
             | More::Directory
             | More::Nothing
             | More::Refused(_)
             | More::Newer(_)
             | More::Tab(Tabs::List)
+            | More::Included(Matches::Show | Matches::List, _)
+            | More::CheckPath
             | More::Tag(Tags::List) => Nothing,
             More::Map(_)
             | More::Sign
@@ -341,6 +356,7 @@ impl More {
             More::Terminal => Windows,
             More::Help(_) => Windows,
             More::Before(_)
+            | More::EchoWindow
             | More::Placed(_)
             | More::Beside
             | More::Tab(Tabs::Placed)
@@ -360,6 +376,7 @@ impl More {
                 _ => Options,
             },
             More::Sort
+            | More::Unique
             | More::Align(_)
             | More::Retab
             | More::Undo
@@ -388,9 +405,12 @@ impl More {
             | More::View
             | More::CheckTime
             | More::Tag(_)
+            | More::Included(Matches::Go, _)
             | More::Find { split: false } => Names,
             More::Opens(_)
             | More::SplitTag(_)
+            | More::Preview(_)
+            | More::Included(..)
             | More::Hide
             | More::Split { .. }
             | More::SplitNew { .. }
@@ -407,13 +427,19 @@ impl More {
                 Errors::Open | Errors::Window => Windows,
                 _ => Names,
             },
-            More::Set(_) | More::Events(Events::Type) => Options,
+            More::Set(_) | More::Events(Events::Type) | More::Behave => Options,
             More::DeleteMarks | More::ForgetJumps => Marks,
             // Measured: :saveas can run where the text is locked, though the text gets another
             // name.
             More::WriteAll | More::SaveAs | More::Memory { .. } => Files,
             More::Start(..) => Keyboard,
-            More::Resize | More::Folder(_) => Outside,
+            More::Resize
+            | More::Folder(_)
+            | More::Language
+            | More::FixDelete
+            | More::LoadKeymap => Outside,
+            More::BindScroll => Cursor,
+            More::Options => Windows,
         }
     }
 }
@@ -441,6 +467,7 @@ impl Word {
             | Word::Echo
             | Word::EchoOn
             | Word::EchoMessage
+            | Word::EchoWindow
             | Word::EchoError
             | Word::Execute
             | Word::Evaluate
@@ -463,7 +490,8 @@ impl Word {
 pub(crate) fn changes(command: u8, range: bool) -> Option<Changes> {
     use Changes::*;
     Some(match command {
-        b'a' | b'c' | b'd' | b'i' | b'j' | b'm' | b'r' | b's' | b't' | b'u' | b'x' | b'R' => Text,
+        b'a' | b'c' | b'd' | b'i' | b'j' | b'm' | b'r' | b's' | b't' | b'u' | b'x' | b'A'
+        | b'R' => Text,
         b'&' | b'~' | b'<' | b'>' => Text,
         b'!' if range => Text,
         // Measured: alone, :args and :file fail there too, and :preserve does.

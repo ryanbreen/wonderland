@@ -1,6 +1,6 @@
 //! Tab pages: Vim's reference manual, tabpage.txt. The current page is in the windows
 //! themselves, and what the others have waits here.
-use super::{Leave, Visual, Window, Windows, ALONE, NO_ROOM};
+use super::{Leave, Visual, Window, Windows, ALONE, NONE, NO_ROOM};
 use crate::{
     display::{one_row, PLAIN},
     edit::Result,
@@ -89,7 +89,7 @@ impl Windows {
     /// Give a page its current window and the one before that again, as far as they are there.
     pub(crate) fn restore(&mut self, id: usize, current: Option<usize>, before: usize) {
         if id == self.page_id() {
-            if before == self.current || self.others.contains_key(&before) {
+            if [self.current, NONE].contains(&before) || self.others.contains_key(&before) {
                 self.before = before;
             }
             return;
@@ -101,7 +101,7 @@ impl Windows {
         if let Some(current) = current.filter(|id| page.has(*id)) {
             page.current = current;
         }
-        if page.has(before) {
+        if before == NONE || page.has(before) {
             page.before = before;
         }
     }
@@ -275,7 +275,7 @@ impl Visual {
         let at = after.min(windows.pages.len());
         windows.pages.insert(at, page);
         windows.page = at;
-        (windows.current, windows.before) = (id, id);
+        (windows.current, windows.before) = (id, NONE);
         windows.entered = self.top;
         self.tell_files();
     }
@@ -327,7 +327,7 @@ impl Visual {
         let next = self.layout().close(current, usual, equal, least);
         let next = next.ok_or(NO_ROOM)?;
         self.list_page();
-        (self.windows.current, self.windows.before) = (next, next);
+        (self.windows.current, self.windows.before) = (next, NONE);
         self.park_page(None);
         self.add_page(after.unwrap_or(self.windows.page + 1), current);
         // Measured: the cursor stays in its row, and not as far down as it was.
@@ -423,7 +423,7 @@ impl Visual {
         self.windows.settle_pages();
         self.tell_files();
         for (file, row) in files {
-            self.editor.release(file);
+            self.editor.release(file, false);
             // Measured: :ls knows the line where a closed page had a file.
             self.editor.left_at.entry(file).or_insert(row);
         }
