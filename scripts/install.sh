@@ -1,15 +1,18 @@
 #!/bin/sh
 # Build every command as a program of its own, and copy them all into the new folder DIR:
 #
-#   sh scripts/install.sh [--target TARGET] [--privileged] [--object-tools] [--system-names] [--original-names]
-#                         [--tests] DIR
+#   sh scripts/install.sh [--update] [--target TARGET] [--privileged] [--object-tools] [--system-names]
+#                         [--original-names] [--tests] DIR
 #
+# --update takes the folder DIR that this made before. It builds everything into a new folder beside
+# it, and when that is whole, the two change places and the old one goes. If anything fails before
+# then, DIR stays as it is.
 # On Linux the programs are static. Elsewhere they are for the system that this runs on.
 # rustup target add TARGET brings what a static program needs. On a Linux without cc, the build
 # needs the musl target of this machine's own processor too.
 # A command's second name, such as mkfs.ext4 for mkfs-ext4, is a link to its program.
 # The names that systems install set-user-ID or set-group-ID are left out, unless --privileged
-# asks for them. On macOS, so are the object tools, unless --object-tools does, and the names that
+# asks for them. For macOS, so are the object tools, unless --object-tools does, and the names that
 # macOS needs for itself, such as sysctl and ifconfig, unless --system-names does.
 # --original-names adds nginx and certbot, as links to teapot and waxseal.
 # --tests adds the folder examples on Linux, with a program that only strace's tests run.
@@ -18,11 +21,12 @@
 set -eu
 fail() { echo "install.sh: $*" >&2; exit 1; }
 
-target= privileged= tools= system= originals= tests= dir=
+target= privileged= tools= system= originals= tests= update= dir=
 [ "$(uname)" = Linux ] && target=$(uname -m)-unknown-linux-musl
 while [ $# -gt 0 ]; do
     case $1 in
         --target) [ $# -gt 1 ] || fail "--target needs a value"; target=$2; shift ;;
+        --update) update=yes ;;
         --privileged) privileged=yes ;;
         --object-tools) tools=yes ;;
         --system-names) system=yes ;;
@@ -34,11 +38,35 @@ while [ $# -gt 0 ]; do
     shift
 done
 [ -n "$dir" ] || fail "give the folder for the programs"
-[ "$(uname)" = Darwin ] && [ -z "$target" ] || tools=yes system=yes
-mkdir -p "$dir"
-dir=$(cd "$dir" && pwd)
-[ -z "$(ls -A "$dir")" ] || fail "$dir is not empty, and nothing in it is replaced: give a new folder"
+case ${target:-$(uname)} in Darwin | *-apple-darwin) ;; *) tools=yes system=yes ;; esac
+[ -n "$update" ] || mkdir -p "$dir"
+[ -d "$dir" ] || fail "$dir is no folder that --update could bring up to date"
+dir=$(cd "$dir" && pwd -P)
+list() { ls -A "$dir" || fail "$dir cannot be listed, so nobody knows what is in it: give another folder"; }
+empty() {
+    have=$(list) || exit 1
+    [ -z "$have" ] || fail "$dir is not empty, and nothing in it is replaced: give a new folder, or --update"
+}
+[ -n "$update" ] || empty
 cd "$(dirname "$0")/.."
+
+# The programs go to $new. With --update that is a folder beside the old one, which may hold only what
+# this script put there, because all of it goes.
+new=$dir
+if [ -n "$update" ]; then
+    have=$(list) || exit 1
+    [ -f "$dir/teapot" ] && [ -f "$dir/waxseal" ] || fail "$dir has no programs of this script: --update is for a folder that it made"
+    known=$(grep -v -e '^#' -e / userland/core.tsv; grep -v '^#' userland/names.tsv | cut -f 2; echo examples; echo .DS_Store)
+    other=$(echo "$have" | grep -vxF -e "$known") || :
+    [ -z "$other" ] || fail "$dir has what is no command of Wonderland, and --update would remove it. Move it first:" $other
+    new=$dir-new.$$
+    mkdir "$new"
+    trap 'rm -rf "$new"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 141' PIPE
+    trap 'exit 143' TERM
+fi
 
 # Cargo without rustup does not read rust-toolchain.toml, and fails later with words about rust-src.
 case $(rustc --version 2>&1 || :) in
@@ -129,16 +157,36 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
 fi
 cargo build "$@" $(printf ' -p %s' $names)
 
-(cd "userland/target/${target:+$target/}release" && cp $names "$dir/")
-sh scripts/build-paths.sh "$dir"
+[ -n "$update" ] || empty
+(cd "userland/target/${target:+$target/}release" && cp $names "$new/")
+sh scripts/build-paths.sh "$new"
 case $tests$target in yes*linux*)
     cargo build "$@" -p bu-sys --example calls
-    mkdir "$dir/examples"
-    cp "userland/target/${target:+$target/}release/examples/calls" "$dir/examples/" ;;
+    mkdir "$new/examples"
+    cp "userland/target/${target:+$target/}release/examples/calls" "$new/examples/" ;;
 esac
 { listed link; [ -z "$originals" ] || listed original; } | while read -r link name; do
-    ln -s "$name" "$dir/$link"
+    ln -s "$name" "$new/$link"
 done
+# The new mv gives the two folders each other's names in one step. Where the system cannot do that, or
+# cannot run the program, the old folder gets another name for a moment, and has it back if the new one
+# cannot take its place. mv itself can be in the folder that is away.
+if [ -n "$update" ]; then
+    trap '' HUP INT PIPE TERM
+    if ! "$new/mv" --exchange -T "$new" "$dir" 2>/dev/null; then
+        old=$dir-old.$$
+        mv "$dir" "$old"
+        PATH=$PATH:$old
+        if ! mv "$new" "$dir"; then
+            mv "$old" "$dir" || fail "the programs of $dir are in $old now: give that folder its name back"
+            fail "the new folder could not take the place of $dir, which is as it was"
+        fi
+        new=$old
+    fi
+    rm -rf "$new"
+    trap - EXIT HUP INT PIPE TERM
+    echo "$dir is up to date."
+fi
 [ -z "$left" ] || echo "Left out:" $left
 case ${target:-$(uname)} in *linux*)
     cat <<'END'

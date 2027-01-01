@@ -635,14 +635,16 @@ Fifteen more names are left out on macOS, unless you add `--system-names`: `arp`
 `shutdown`, `sysctl`, and `vipw`. macOS has its own, which ours cannot stand in for: most of
 them would only say that they do not work there.
 
-To bring them all up to date, install into a second folder, and let it take the place of the
-first. `install.sh` never writes over a program that you may be running:
+To bring them all up to date, add `--update`, and the options that you gave the first time:
 
 ```sh
-git pull
-sh scripts/install.sh DIR-new
-/bin/rm -r DIR && /bin/mv DIR-new DIR
+git pull && sh scripts/install.sh --update DIR
 ```
+
+It builds into a new folder beside DIR. Only when everything is there do the two change
+places, and then the old one goes. If something fails before that, DIR stays as it is. It refuses a
+DIR with files that are no commands of Wonderland. If you changed the owner or the mode of a program,
+do that again.
 
 ### On a Mac
 
@@ -681,20 +683,26 @@ written for a Mac can stop at one of these:
 |---|---|
 | `sed -i '' s/a/b/ FILE` | `sed -i s/a/b/ FILE` |
 | `stat -f %z FILE` | `stat -c %s FILE` |
-| `date -v+1d`, `date -r 0`, `date -j -f FORMAT TEXT` | `date -d '+1 day'`, `date -d @0`, `date -d TEXT` |
+| `date -v+1d`, `date -r 0` | `date -d '+1 day'`, `date -d @0` |
+| `date -v+1m`, which ends in the next month | none: on January 31, `-d '+1 month'` is a day in March |
+| `date -j -f FORMAT TEXT` | none: call `/bin/date`. `-d` takes no FORMAT, and reads 03/04/2026 as March 4 |
 | `base64 -D` | `base64 -d` |
 | `mktemp -t NAME` | `mktemp -t NAME.XXXXXX` |
-| `cp -R DIR/ TO`, which copies what is in DIR | `cp -R DIR/. TO` |
-| `cp -c`, which clones | `cp`, which copies |
-| `ls -G` for colors, `ls -l@`, `ls -le` | `ls --color=auto`, `getfattr -m - FILE`, and no list of ACL entries |
-| `tail -r` | `tac` |
+| `cp FILE TO`, which keeps extended attributes | `cp --preserve=xattr FILE TO` |
+| `cp -R DIR/ TO`, which copies what is in DIR | `cp -R --preserve=xattr DIR/. TO` |
+| `cp -c`, which clones | `cp --preserve=xattr`, which copies |
+| `ls -G` for colors, `ls -l@`, `ls -le` | `ls --color=auto`, `getfattr -m - FILE`, and `/bin/ls -le` |
+| `tail -r FILE` | `tac FILE` |
 | `find -E . -regex RE` | `find . -regextype posix-extended -regex RE` |
-| `xargs -J % mv % DIR` | `xargs mv -t DIR` |
-| `script FILE COMMAND` | `script -c COMMAND FILE` |
+| `xargs -J % mv % DIR` | `xargs -r mv -t DIR` |
+| `script FILE COMMAND ARGUMENT` | `script -e -c 'COMMAND ARGUMENT' FILE` |
 | `top -l 1` | `top -b -n 1` |
 | `chmod +a`, `chmod -N` | none: call `/bin/chmod` |
 
-`xargs` runs its command once when there is no input, unless you add `-r`. A script that names
+Most of these on the left are errors here, but these do something else without a word. `cp` leaves out
+extended attributes, and `cp -R DIR/ TO` makes TO/DIR. `ls -G` leaves out the group. `xargs` runs its
+command once when there is no input, unless you add `-r`. And `du`, `df`, and `ls -s` count in units
+of 1,024 bytes, and those of macOS in units of 512 unless you add `-k`. A script that names
 `/usr/bin/sed` with its whole path gets the Mac's own in any case.
 
 **Only some of them.** To add just the names that macOS lacks, such as `tree`, `tac`, and

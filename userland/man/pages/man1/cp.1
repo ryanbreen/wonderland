@@ -179,7 +179,8 @@ Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.
 .PP
 As in GNU, cp \-R DIR/ TO copies the folder DIR itself, where the cp of macOS copies what is in it: DIR/. means that
-in both. On macOS, \-c is no option, and cp copies the data and does not clone it.
+in both. On macOS, \-c is no option, and cp copies the data and does not clone it. The cp of macOS
+also copies extended attributes, and this one only with --preserve=xattr, or with -a.
 .SH EXAMPLES
 Copy a directory with all of its attributes, and keep its path: this makes backup/src/data.
 .EX
