@@ -2222,6 +2222,7 @@ Many films have a list for a track that says what of it is shown when (an edit l
 A film has its index and its data within its first 1000 boxes, or is an error, since each of them costs a read from the disk. The original looks at all of them.
 .PP
 Over HTTP/3, $http_host is the name that the client asked for, where the original leaves it empty, and the field Priority counts, which the original passes over.
+Each lost packet counts there as a sign that the line is full (RFC 9002), so that other connections on it keep their part. On a network that loses packets for another reason, such as a weak radio link, a large answer takes several times as long as from the original.
 .PP
 Where an answer goes to a cache, the request to the server goes on when its client leaves, as with the original, and the log has 499 for a client that left before the answer began. Such an answer is kept here, and the original does not keep it. The request still counts for worker_connections, limit_conn, http2_max_concurrent_streams, and http3_max_concurrent_streams. Where worker_connections has no place left, it ends, and nothing is kept. An answer whose first line is wrong is an error for
 proxy_cache_use_stale.
