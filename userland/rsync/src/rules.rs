@@ -1,5 +1,5 @@
 //! The filter rules: how they are written, how they are sent, and what they match.
-use crate::{say::{Quit, Say, Shown}, trust::Want};
+use crate::{attrs::Look, say::{Quit, Say, Shown}, trust::Want};
 use std::{
     io::{self, Read},
     sync::Arc,
@@ -320,8 +320,19 @@ fn class(text: &[u8], b: u8) -> Option<(usize, bool)> {
     }
 }
 
-/// So many files with rules can be read for one another.
-const DEEP: usize = 16;
+/// So many files with rules can be read for one another. A thread has the stack for several times as many.
+const DEEP: usize = 200;
+/// A file with rules while they are read, and the one that names it.
+struct Opened<'a> {
+    it: Look,
+    by: Option<&'a Opened<'a>>,
+}
+impl Opened<'_> {
+    /// It, and those that are read for it.
+    fn up(&self) -> impl Iterator<Item = &Opened<'_>> {
+        std::iter::successors(Some(self), |file| file.by)
+    }
+}
 /// Where rules come from while they are read.
 struct Reading<'a> {
     base: Base,
@@ -336,11 +347,11 @@ struct Reading<'a> {
     nul: bool,
     /// The rules are a daemon's own.
     own: bool,
-    /// How many files had to be read for this one.
-    depth: usize,
+    /// The file where they are, if it is known.
+    by: Option<&'a Opened<'a>>,
 }
-/// The text of a file with rules, which are a daemon's OWN or not, and a path without links.
-fn text_in(name: &[u8], own: bool, want: Want) -> io::Result<Vec<u8>> {
+/// The text of a file with rules, which are a daemon's OWN or not, with what the file is, and a path without links.
+fn text_in(name: &[u8], own: bool, want: Want) -> io::Result<(Vec<u8>, Look)> {
     if own { crate::wall::own_file(name) } else { crate::trust::read(name, want) }
 }
 fn real(name: &[u8], own: bool) -> io::Result<Vec<u8>> {
@@ -359,7 +370,7 @@ impl Rules {
     }
     fn plain() -> Reading<'static> {
         let base = Base::Transfer(Arc::from(&b""[..]));
-        Reading { base, how: How::default(), place: None, folder: None, cleared: false, nul: false, own: false, depth: 0 }
+        Reading { base, how: How::default(), place: None, folder: None, cleared: false, nul: false, own: false, by: None }
     }
     pub fn add(&mut self, text: &[u8], way: Way, nul: bool) -> Result<(), Quit> {
         let mut reading = Reading { nul, ..Self::plain() };
@@ -396,34 +407,45 @@ impl Rules {
         self.read_file(name, way, &mut reading)
     }
     fn read_file(&mut self, name: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
-        let mut text = Vec::new();
+        let above = || reading.by.into_iter().flat_map(Opened::up);
+        let ring = || Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
         let result = match name {
-            b"-" if !crate::wall::stands() => io::stdin().read_to_end(&mut text),
-            // It names itself, or others do that in a ring.
-            _ if reading.depth > DEEP => Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP)),
+            b"-" if !crate::wall::stands() => {
+                let mut text = Vec::new();
+                io::stdin().read_to_end(&mut text).map(|_| (text, None))
+            }
+            _ if above().count() >= DEEP => ring(),
             // A file in the tree can name another one.
-            name => text_in(name, reading.own, if reading.folder.is_some() { Want::Rules } else { Want::File }).map(|all| {
-                text = all;
-                text.len()
-            }),
+            name => match text_in(name, reading.own, if reading.folder.is_some() { Want::Rules } else { Want::File }) {
+                // It names itself, or others do that in a ring. As mere patterns it names nothing.
+                Ok((_, it)) if reading.how.only.is_none() && above().any(|file| file.it.is_same(&it)) => ring(),
+                found => found.map(|(text, it)| (text, Some(it))),
+            },
         };
-        if let Err(e) = result {
-            let (reason, number) = (bu_sys::errno::reason(&e), e.raw_os_error().unwrap_or(0));
-            // The name in a file is not shown: that file can be one that the user may not read.
-            let what = if way == Way::Include { "include" } else { "exclude" };
-            let text = match reading.place {
-                Some((file, line)) => format!("failed to open {what} file {}", source(file, line)),
-                None => format!("rsync: [client] failed to open {what} file {}: {reason} ({number})", Shown(name)),
-            };
-            return Err(Quit::saying(11, "exclude.c(1719)", text));
-        }
-        self.text(&text, name, way, reading)
+        let (text, it) = match result {
+            Ok(found) => found,
+            Err(e) => return Err(Self::unread(name, way, reading, &e)),
+        };
+        let opened = it.map(|it| Opened { it, by: reading.by });
+        self.text(&text, name, way, reading, opened.as_ref().or(reading.by))
     }
-    fn text(&mut self, text: &[u8], name: &[u8], way: Way, reading: &mut Reading<'_>) -> Result<(), Quit> {
+    /// What to say of a file with rules that cannot be read.
+    fn unread(name: &[u8], way: Way, reading: &Reading<'_>, e: &io::Error) -> Quit {
+        let (reason, number) = (bu_sys::errno::reason(e), e.raw_os_error().unwrap_or(0));
+        // The name in a file is not shown: that file can be one that the user may not read.
+        let what = if way == Way::Include { "include" } else { "exclude" };
+        let text = match reading.place {
+            Some((file, line)) => format!("failed to open {what} file {}", source(file, line)),
+            None => format!("rsync: [client] failed to open {what} file {}: {reason} ({number})", Shown(name)),
+        };
+        Quit::saying(11, "exclude.c(1719)", text)
+    }
+    /// The rules of the TEXT of the file NAME, which is BY.
+    fn text(&mut self, text: &[u8], name: &[u8], way: Way, reading: &mut Reading<'_>, by: Option<&Opened<'_>>) -> Result<(), Quit> {
         let (how, nul) = (reading.how, reading.nul);
         if how.words {
             for word in text.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
-                let mut inner = Reading { base: reading.base.clone(), place: Some((name, 0)), cleared: false, ..*reading };
+                let mut inner = Reading { base: reading.base.clone(), place: Some((name, 0)), cleared: false, by, ..*reading };
                 self.one(word, way, &mut inner)?;
                 reading.cleared |= inner.cleared;
             }
@@ -443,7 +465,7 @@ impl Rules {
                 cleared: false,
                 nul,
                 own: reading.own,
-                depth: reading.depth,
+                by,
             };
             self.one(line, way, &mut inner)?;
             reading.cleared |= inner.cleared;
@@ -564,7 +586,7 @@ impl Rules {
         if letter == b'.' {
             let mut inner = Reading {
                 base: reading.base.clone(), how, place: reading.place, folder: reading.folder, cleared: false, nul: reading.nul, own: reading.own,
-                depth: reading.depth + 1,
+                by: reading.by,
             };
             let joined = match reading.folder {
                 Some((folder, root)) if !pattern.starts_with(b"/") => {
@@ -953,8 +975,8 @@ impl Scope {
     }
     fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base, own: bool) -> Result<(), Quit> {
         let path = [folder, b"/", &merge.name].concat();
-        let text = match text_in(&path, own, Want::Rules) {
-            Ok(text) => text,
+        let (text, it) = match text_in(&path, own, Want::Rules) {
+            Ok(found) => found,
             Err(e) => {
                 if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) {
                     self.unread.push((path, e.raw_os_error().unwrap_or(0)));
@@ -963,8 +985,8 @@ impl Scope {
             }
         };
         let mut rules = Rules::default();
-        let mut reading = Reading { base, how: merge.how, place: None, folder: Some((folder, root)), cleared: false, nul: merge.nul, own, depth: 0 };
-        rules.text(&text, &path, Way::Filter, &mut reading)?;
+        let mut reading = Reading { base, how: merge.how, place: None, folder: Some((folder, root)), cleared: false, nul: merge.nul, own, by: None };
+        rules.text(&text, &path, Way::Filter, &mut reading, Some(&Opened { it, by: None }))?;
         self.more.extend(rules.merges().cloned());
         self.lists.push((merge.clone(), rules.list, reading.cleared));
         Ok(())
@@ -973,7 +995,7 @@ impl Scope {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches, Ask, Rules, Side, Way};
+    use super::{matches, Ask, Rules, Side, Way, DEEP};
 
     const NAMES: [(&str, bool); 11] = [
         ("a", false), ("a.o", false), ("b", false), ("c", false), ("CVS", true), ("d", true), ("d/a", false),
@@ -1012,6 +1034,36 @@ mod tests {
             }
             assert_eq!(kept.join(" "), left, "{rule}");
         }
+    }
+    /// Files that name one another have an end: a ring is refused, and a long chain is right, also on the stack of a thread.
+    #[test]
+    fn files_name_one_another() {
+        let lab = std::env::temp_dir().join(format!("rsync-chain-{}", std::process::id()));
+        std::fs::create_dir(&lab).unwrap();
+        let name = |n: usize| lab.join(n.to_string()).into_os_string().into_encoded_bytes();
+        let write = |n: usize, text: &[u8]| std::fs::write(lab.join(n.to_string()), text).unwrap();
+        let last = DEEP - 1;
+        for n in 0..last {
+            write(n, &[b". ", &name(n + 1)[..], b"\n- a\n"].concat());
+        }
+        let status = |n: usize| {
+            let first = name(n);
+            let all = std::thread::spawn(move || {
+                let mut rules = Rules::default();
+                rules.file(&first, Way::Filter, false).map(|()| rules.list.len()).map_err(|quit| quit.code)
+            });
+            all.join().unwrap()
+        };
+        write(last, b"- b\n");
+        assert_eq!(status(0), Ok(DEEP));
+        // A file can hold itself as patterns.
+        write(last, &[b".- ", &name(last)[..], b"\n"].concat());
+        assert_eq!(status(last), Ok(1));
+        for to in [last - 1, last] {
+            write(last, &[b". ", &name(to)[..], b"\n"].concat());
+            assert_eq!(status(last - 1), Err(11));
+        }
+        std::fs::remove_dir_all(&lab).unwrap();
     }
     #[test]
     fn wildcards() {

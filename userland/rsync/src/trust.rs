@@ -37,9 +37,10 @@ pub enum Want {
     Folder,
     /// A file to read.
     File,
-    /// The same, but its name comes from the tree, so that --confine-root holds for it.
+    /// The same, but its name comes from the tree, so that --confine-root holds for it. Who made the links on the way
+    /// does not matter then, as for all that is copied.
     Inner,
-    /// The same for a file with rules, which is then a regular one and no larger than `MOST`.
+    /// A file with rules that the tree names. With --confine-root it is a regular one and no larger than `MOST`.
     Rules,
     /// A file to write behind its end. It is made if there is none.
     Log,
@@ -113,12 +114,16 @@ fn climb(dir: &File, root: &[u8]) -> io::Result<Option<(File, usize)>> {
     }
     Ok(Some((here, steps)))
 }
-/// What is at the end of the path NAME, through links, if that is in the folder of --confine-root.
-pub fn look_inside(name: &[u8]) -> io::Result<Look> {
-    match walk(name, Want::Inner)? {
-        (here, None) => here.metadata().map(Look::from),
-        (_, Some((_, status))) => Ok(status.into()),
-    }
+/// Whether IT is the folder of --confine-root.
+pub fn is_root(it: &Look) -> bool {
+    root().is_some_and(|root| top(root).and_then(|root| root.metadata()).is_ok_and(|root| it.is_same(&root.into())))
+}
+/// What is at the end of the path NAME, through links. The inner error says that this is not in the folder of
+/// --confine-root.
+pub fn look_inside(name: &[u8]) -> io::Result<io::Result<Look>> {
+    let (here, end) = walk(name, Want::Inner)?;
+    let look = end.map_or_else(|| here.metadata().map(Look::from), |(_, status)| Ok(status.into()))?;
+    Ok(within(&here).map(|()| look))
 }
 /// The parts of a path, the last one first.
 pub fn parts(name: &[u8]) -> Vec<Vec<u8>> {
@@ -414,6 +419,9 @@ pub fn open(name: &[u8], want: Want) -> io::Result<File> {
     }
     let error = |number| Err(io::Error::from_raw_os_error(number));
     let (here, end) = walk(name, want)?;
+    if confined {
+        within(&here)?;
+    }
     let (base, status) = match end {
         Some(end) => end,
         None if want == Want::Folder => return Ok(here),
@@ -433,8 +441,8 @@ pub fn open(name: &[u8], want: Want) -> io::Result<File> {
         _ => entry.open_read_nofollow(),
     }
 }
-/// Follow NAME step by step, each from the folder that is open. The result is the last folder, which is in that of
-/// --confine-root if the name comes from the tree, and the name in it that is no folder on the way and no link.
+/// Follow NAME step by step, each from the folder that is open. The result is the last folder, and the name in it that
+/// is no folder on the way and no link.
 fn walk(name: &[u8], want: Want) -> io::Result<(File, Option<(Vec<u8>, bu_sys::Status)>)> {
     if name.is_empty() {
         return Err(ErrorKind::NotFound.into());
@@ -455,7 +463,7 @@ fn walk(name: &[u8], want: Want) -> io::Result<(File, Option<(Vec<u8>, bu_sys::S
             status => status?,
         };
         if kind(&old) == LINK {
-            let target = target(&entry, &old, &mut links, true)?;
+            let target = target(&entry, &old, &mut links, want != Want::Inner)?;
             if target.starts_with(b"/") {
                 here = top(b"/")?;
             }
@@ -468,9 +476,6 @@ fn walk(name: &[u8], want: Want) -> io::Result<(File, Option<(Vec<u8>, bu_sys::S
         }
         end = Some((part, old));
     }
-    if inner {
-        within(&here)?;
-    }
     Ok((here, end))
 }
 /// Whether nothing on the way to NAME is refused, as far as it is there.
@@ -480,20 +485,22 @@ pub fn way(name: &[u8]) -> io::Result<()> {
         _ => Ok(()),
     }
 }
-pub fn read(name: &[u8], want: Want) -> io::Result<Vec<u8>> {
+/// The text of the file NAME, and what that is.
+pub fn read(name: &[u8], want: Want) -> io::Result<(Vec<u8>, Look)> {
     let mut text = Vec::new();
     let mut file = open(name, want)?;
+    let it = Look::from(file.metadata()?);
     if want != Want::Rules || !is_confined() {
         file.read_to_end(&mut text)?;
-        return Ok(text);
+        return Ok((text, it));
     }
     // It can be another one than a moment ago.
-    if !file.metadata()?.is_file() {
+    if !it.is_file() {
         return Err(io::Error::from_raw_os_error(NO_FILE));
     }
     match file.take(MOST + 1).read_to_end(&mut text)? as u64 > MOST {
         true => Err(io::Error::from_raw_os_error(TOO_LARGE)),
-        false => Ok(text),
+        false => Ok((text, it)),
     }
 }
 

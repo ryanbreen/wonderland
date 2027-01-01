@@ -92,16 +92,17 @@ pub fn build(top: File, rooted: bool, rules: Rules, path: Vec<u8>) {
 pub fn tells(say: Arc<Say>) {
     WALL.get().map(|wall| wall.say.set(say));
 }
-/// The text of the file NAME, whose path begins with that of the module's folder, for the rules of the module. They hide
-/// nothing from themselves.
-pub fn own_file(name: &[u8]) -> io::Result<Vec<u8>> {
+/// The text of the file NAME, whose path begins with that of the module's folder, and what it is, for the rules of the
+/// module. They hide nothing from themselves.
+pub fn own_file(name: &[u8]) -> io::Result<(Vec<u8>, Look)> {
     let wall = WALL.get().ok_or_else(nothing)?;
     let name = name.strip_prefix(&wall.path[..]).ok_or_else(nothing)?;
     let mut text = Vec::new();
     let file = go(name, To::End, true, true)?.entry().open_read_nofollow()?;
+    let it = file.metadata()?.into();
     match file.take(MOST + 1).read_to_end(&mut text)? as u64 > MOST {
         true => Err(ErrorKind::FileTooLarge.into()),
-        false => Ok(text),
+        false => Ok((text, it)),
     }
 }
 pub fn stands() -> bool {

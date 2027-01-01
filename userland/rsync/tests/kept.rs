@@ -441,6 +441,32 @@ fn nothing_leads_out_of_the_root() {
     assert_eq!((status, &*lab.read("in/dst/to/f")), (0, "new"), "{said}");
 }
 
+/// A name of a list leads through links of anybody, as long as they stay in the folder of --confine-root. Each name that
+/// is refused is an error of the run.
+#[test]
+fn links_of_others_lead_to_what_is_in_the_root() {
+    let lab = Lab::new("others");
+    lab.write("in/src/sub/g", b"new", 5);
+    lab.write("out/secret", b"s", 5);
+    for (name, target) in [("near", "sub"), ("away", "../../out"), ("ring", "ring"), ("none", "gone")] {
+        std::os::unix::fs::symlink(target, lab.0.join("in/src").join(name)).unwrap();
+    }
+    if root() {
+        std::os::unix::fs::lchown(lab.0.join("in/src/near"), Some(1), None).unwrap();
+    }
+    let root = format!("--confine-root={}/in", lab.0.display());
+    for (links, name, status, copied) in [
+        ("-L", "near", 0, "near/g"), ("-k", "near", 0, "near/g"), ("-L", "near/g", 0, "near/g"), ("-k", "near/g", 0, "near/g"),
+        ("-L", "away", 23, ""), ("-k", "away", 23, ""), ("-k", "ring", 0, "ring"), ("-k", "none", 0, "none"),
+    ] {
+        fs::remove_dir_all(lab.0.join("dst")).unwrap();
+        lab.write("list", name.as_bytes(), 5);
+        let (found, said) = lab.rsync(&["-ar", "--files-from=list", links, &root, "in/src/", "dst/"]);
+        assert_eq!((found, lab.exists(&format!("dst/{name}"))), (status, status == 0), "{links} {name}: {said}");
+        assert!(lab.exists(&format!("dst/{copied}")), "{links} {name}: {said}");
+    }
+}
+
 /// A file with rules in the tree, and what a rule there names, is a file in the folder of --confine-root, and no pipe,
 /// and has an end.
 #[test]
@@ -476,6 +502,33 @@ fn rules_of_a_tree_come_from_the_root() {
     assert!(Command::new("mkfifo").arg(lab.0.join("in/src/sub/.r")).status().unwrap().success());
     let found = run();
     assert_eq!((found.0, found.1), (23, [false; 2]), "{}", found.2);
+}
+
+/// --delete leaves the folder of --confine-root, also an empty one, because the backups go there.
+#[test]
+fn the_root_is_not_deleted() {
+    let lab = Lab::new("root-stays");
+    let root = format!("--confine-root={}/dst/up/d", lab.0.display());
+    // What is deleted at the end takes the new backups along, which are backed up themselves. That is so without a root too.
+    let old = "up/d/old";
+    for (when, kept) in [("before", old), ("during", old), ("delay", "up/d/old/up/d/old"), ("after", "up/d/old/up/d/old")] {
+        for name in ["src/a", "src/z"] {
+            lab.write(name, b"new", 0);
+        }
+        for name in ["dst/a", "dst/z"] {
+            lab.write(name, b"old", 5);
+        }
+        fs::create_dir_all(lab.0.join("dst/up/d")).unwrap();
+        let (status, said) = lab.rsync(&["-ab", &format!("--delete-{when}"), "--backup-dir=up/d/old", &root, "src/", "dst/"]);
+        let there = ["a", "z", &format!("{kept}/a"), &format!("{kept}/z")].map(|name| lab.read(&format!("dst/{name}")));
+        assert_eq!((status, there), (0, ["new", "new", "old", "old"].map(String::from)), "{when}: {said}");
+        fs::remove_dir_all(lab.0.join("dst/up")).unwrap();
+    }
+    // A file does not come in its place either.
+    fs::create_dir_all(lab.0.join("dst/up/d")).unwrap();
+    lab.write("src/up", b"file", 0);
+    let (status, said) = lab.rsync(&["-a", "--delete", &root, "src/", "dst/"]);
+    assert_eq!((status, lab.exists("dst/up/d")), (23, true), "{said}");
 }
 
 /// What a copy does in the root is the same with --confine-root, also where its own folders are in the destination, and
