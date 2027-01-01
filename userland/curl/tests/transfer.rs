@@ -125,3 +125,25 @@ fn each_name_of_a_pattern_is_asked_for() {
         assert_eq!(out.stdout, "7\n".repeat(transfers).into_bytes());
     }
 }
+
+/// As the original does it, a short text for a pipe comes after the last row of the meter,
+/// and not in the middle of one.
+#[test]
+fn text_after_meter() {
+    let folder = std::env::temp_dir().join(format!("curl-meter-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("short"), "one\ntwo\n").unwrap();
+    let both = std::fs::File::create(folder.join("both")).unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_curl"))
+        .arg(format!("file://{}/short", folder.display()))
+        .stdout(both.try_clone().unwrap())
+        .stderr(both)
+        .status()
+        .unwrap();
+    let text = std::fs::read_to_string(folder.join("both")).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(status.success());
+    let (rows, last) = text.split_once("one\n").unwrap();
+    assert_eq!(last, "two\n");
+    assert!(rows.ends_with('\n') && rows.contains("\r100 "), "{rows}");
+}

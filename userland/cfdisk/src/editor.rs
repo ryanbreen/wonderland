@@ -200,7 +200,64 @@ impl Ui {
         }
     }
 
-    fn display(&mut self, table: &Table, layout: &[Row], cursor: usize, extra: bool, menu: usize) -> Result<()> {
+    /// Choose a line of a list with the arrows, or with its first letter. `None` is for Escape, and for q.
+    fn pick(&mut self, title: &str, names: &[String], mut at: usize) -> Result<Option<usize>> {
+        let above = self.lines.clone();
+        let chosen = loop {
+            let room = self.terminal.size().0.saturating_sub(above.len() + 3).max(1);
+            let top = at.saturating_sub(room / 2).min(names.len().saturating_sub(room));
+            self.lines.clone_from(&above);
+            self.lines.extend([title.as_bytes().to_vec(), Vec::new()]);
+            for (i, name) in names.iter().enumerate().skip(top).take(room) {
+                self.lines.push(format!("{} {name}", if i == at { ">> " } else { "   " }).into_bytes());
+            }
+            let Some(key) = self.key(b"Up, Down, or a letter to choose, Enter to take it, and Escape to go back")? else {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "input interrupted"));
+            };
+            match key {
+                Key::Up => at = at.saturating_sub(1),
+                Key::Down => at = (at + 1).min(names.len() - 1),
+                Key::PageUp => at = at.saturating_sub(room),
+                Key::PageDown => at = (at + room).min(names.len() - 1),
+                Key::Home => at = 0,
+                Key::End => at = names.len() - 1,
+                Key::Enter => break Some(at),
+                Key::Escape => break None,
+                Key::Byte(b) => {
+                    let begins = |i: &usize| names[*i].as_bytes().first().is_some_and(|c| c.eq_ignore_ascii_case(&b));
+                    match (1..=names.len()).map(|by| (at + by) % names.len()).find(begins) {
+                        Some(next) => at = next,
+                        None if b == b'q' => break None,
+                        None => {}
+                    }
+                }
+                _ => {}
+            }
+        };
+        self.lines = above;
+        Ok(chosen)
+    }
+
+    /// The type for a partition: a line of a list, or what is typed where there is no screen.
+    fn kind(&mut self, table: &Table, now: &str) -> Result<Option<String>> {
+        if self.screen.is_some() {
+            let all = bu_part::types::table(table.scheme);
+            let names = all.iter().map(|(code, name)| match table.is_gpt() {
+                true => (*name).to_string(),
+                false => format!("{name}  ({code})"),
+            });
+            let at = all.iter().position(|(code, _)| code.eq_ignore_ascii_case(now)).unwrap_or(0);
+            return Ok(self.pick("The type of the partition:", &names.collect::<Vec<_>>(), at)?.map(|at| all[at].0.into()));
+        }
+        let Some(input) = self.prompt("Type (linux, swap, uefi, lvm, raid, or code): ")? else { return Ok(None) };
+        let code = std::str::from_utf8(input.trim_ascii()).map_err(|_| Error::other("invalid type"))?;
+        if code.is_empty() {
+            return Ok(None);
+        }
+        sfdisk::kind(table.scheme, code).map(Some)
+    }
+
+    fn display(&mut self, table: &Table, layout: &[Row], cursor: usize, extra: bool, (menu, chosen): (&[&Entry], usize)) -> Result<()> {
         let mode = if self.read_only { "  [read-only]" } else { "" };
         let bytes = table.sectors * table.sector;
         let mut head = [b"Disk: ", self.path.as_slice(), mode.as_bytes()].concat();
@@ -258,8 +315,8 @@ impl Ui {
         }
         self.lines.push(Vec::new());
         let mut bar = String::new();
-        for (i, (_, title, _)) in MENU.iter().enumerate() {
-            if i == menu {
+        for (i, (_, title, _)) in menu.iter().enumerate() {
+            if i == chosen {
                 bar.push_str(&format!("[{title}]"));
             } else {
                 bar.push_str(&format!(" {title} "));
@@ -271,7 +328,14 @@ impl Ui {
 
     /// The label for a disk that has none, or the table that a script makes. `None` quits.
     fn begin(&mut self, [sectors, sector]: [usize; 2]) -> Result<Option<Table>> {
-        let Some(label) = self.prompt("Label (gpt, dos, sgi, or sun, L loads a script, q quits): ")? else {
+        let label = match self.screen.is_some() {
+            true => {
+                let names = LABELS.map(|(name, what)| format!("{name:<7}{what}"));
+                self.pick("The kind of table to make:", &names, 0)?.map(|at| LABELS[at].0.as_bytes().to_vec())
+            }
+            false => self.prompt("Label (gpt, dos, sgi, or sun, L loads a script, q quits): ")?,
+        };
+        let Some(label) = label else {
             return Ok(None);
         };
         let kind = match label.to_ascii_lowercase().as_slice() {
@@ -280,7 +344,7 @@ impl Ui {
             b"sgi" => Scheme::Sgi,
             b"sun" => Scheme::Sun,
             b"q" => return Ok(None),
-            b"l" => {
+            b"l" | b"load" => {
                 let name = self.prompt("Script file: ")?.unwrap_or_default();
                 let file = File::open(OsStr::from_bytes(&name))?;
                 let talk = change::Talk {
@@ -354,12 +418,7 @@ impl Ui {
                             part.size = sectors(&input, part.size, table.sector)?;
                         }
                     }
-                    _ => if let Some(input) = self.prompt("Type (linux, swap, uefi, lvm, raid, or code): ")? {
-                        let code = std::str::from_utf8(input.trim_ascii()).map_err(|_| Error::other("invalid type"))?;
-                        if !code.is_empty() {
-                            part.kind = sfdisk::kind(table.scheme, code)?;
-                        }
-                    },
+                    _ => if let Some(kind) = self.kind(table, &part.kind)? { part.kind = kind; },
                 }
                 replace(table, slot, part)?;
             }
@@ -383,14 +442,47 @@ impl Ui {
                 }
                 return Ok("Write canceled");
             }
-            b'h' | b'?' => return Ok("n new, d delete, t type, r resize, b boot, s sort, u dump, x details, W write, and q quit"),
+            b'h' | b'?' => {
+                self.lines = vec![b"The keys of cfdisk".to_vec(), Vec::new()];
+                let menu = MENU.iter().map(|(key, _, what)| (char::from(*key).to_string(), *what));
+                let moves = [("Up, Down", "Go to another line"), ("Left, Right", "Go to another word of the menu"), ("Enter", "Do what that word says"), ("Escape", "Go back from a question")];
+                for (key, what) in moves.map(|(key, what)| (key.into(), what)).into_iter().chain(menu) {
+                    self.lines.push(format!("  {key:<12} {what}").into_bytes());
+                }
+                self.lines.extend([Vec::new(), b"Nothing changes on the disk before W and yes.".to_vec()]);
+                self.key(b"Press a key to go back")?;
+            }
+            b'n' => return Ok("Select free space for a new partition"),
             _ => return Ok("Use h for help"),
         }
         Ok("")
     }
 }
 
-const MENU: &[(u8, &str, &str)] = &[
+/// What a new table can be.
+const LABELS: [(&str, &str); 5] = [
+    ("gpt", "for a computer with UEFI, and for a large disk"),
+    ("dos", "for an older computer, with an MBR"),
+    ("sgi", "for an SGI workstation"),
+    ("sun", "for a Sun workstation"),
+    ("load", "a script that sfdisk wrote"),
+];
+
+/// A key, its word in the menu, and what it does.
+type Entry = (u8, &'static str, &'static str);
+
+/// The words that mean something for a row.
+fn menu(table: &Table, row: Row) -> Vec<&'static Entry> {
+    let fits = |key: u8| match key {
+        b'n' => row.slot.is_none(),
+        b'd' | b'r' | b't' => row.slot.is_some(),
+        b'b' => row.slot.is_some() && (table.is_dos() || table.scheme == Scheme::Sgi),
+        _ => true,
+    };
+    MENU.iter().filter(|entry| fits(entry.0)).collect()
+}
+
+const MENU: &[Entry] = &[
     (b'n', "New", "Make a partition in this free space"),
     (b'd', "Delete", "Delete this partition"),
     (b'r', "Resize", "Give this partition another size"),
@@ -400,7 +492,7 @@ const MENU: &[(u8, &str, &str)] = &[
     (b'u', "Dump", "Save the table as a script for sfdisk"),
     (b'x', "Extra", "Show or hide more about this partition"),
     (b'W', "Write", "Write the table to the disk"),
-    (b'h', "Help", "Name the keys"),
+    (b'h', "Help", "Show the keys"),
     (b'q', "Quit", "Leave without another write"),
 ];
 
@@ -441,7 +533,7 @@ pub(super) fn run(
                 ui.lines.push(note.into_bytes());
             }
             ui.lines
-                .push(b"Choose a label for the new partition table.".to_vec());
+                .push(b"The disk has no partition table. Nothing is written before you say so.".to_vec());
             let notes = ui.lines.len();
             loop {
                 match ui.begin([sectors, sector]) {
@@ -457,16 +549,18 @@ pub(super) fn run(
         }
     };
     let mut cursor = 0;
-    let mut menu = 0;
+    let mut chosen = MENU[0].0;
     let mut extra = false;
     let mut status = String::new();
     loop {
         let layout = rows(&table);
         cursor = cursor.min(layout.len() - 1);
+        let menu = if interactive { menu(&table, layout[cursor]) } else { MENU.iter().collect() };
+        let at = menu.iter().position(|entry| entry.0 == chosen).unwrap_or(0);
         if interactive {
-            ui.display(&table, &layout, cursor, extra, menu)?;
+            ui.display(&table, &layout, cursor, extra, (&menu, at))?;
         }
-        let hint = if status.is_empty() { MENU[menu].2 } else { &status };
+        let hint = if status.is_empty() { menu[at].2 } else { &status };
         let Some(input) = ui.key(hint.as_bytes())? else {
             return Ok(());
         };
@@ -474,7 +568,7 @@ pub(super) fn run(
         let action = match input {
             Key::Byte(b'W') => b'W',
             Key::Byte(c) => c.to_ascii_lowercase(),
-            Key::Enter => MENU[menu].0,
+            Key::Enter => menu[at].0,
             Key::Up => {
                 cursor = cursor.saturating_sub(1);
                 continue;
@@ -484,11 +578,11 @@ pub(super) fn run(
                 continue;
             }
             Key::Left => {
-                menu = (menu + MENU.len() - 1) % MENU.len();
+                chosen = menu[(at + menu.len() - 1) % menu.len()].0;
                 continue;
             }
             Key::Right => {
-                menu = (menu + 1) % MENU.len();
+                chosen = menu[(at + 1) % menu.len()].0;
                 continue;
             }
             _ => continue,

@@ -180,10 +180,8 @@ fn open(out: &File, whole: &Whole) -> io::Result<Stage> {
             .boxes
             .first()
             .is_some_and(|b| !b.common.is(Flag::NoMouse)),
-        alternate: whole
-            .boxes
-            .first()
-            .is_some_and(|b| b.common.is(Flag::KeepTite)),
+        // Measured: also without --keep-tite, for every terminal that has one.
+        alternate: true,
         free_row: false,
     };
     // `--input-fd` can name a file or a pipe with the keys. Else they come from the terminal.

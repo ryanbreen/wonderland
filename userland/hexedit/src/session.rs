@@ -865,7 +865,7 @@ impl Display {
     pub(super) fn new() -> io::Result<Self> {
         // The terminal is set back when nobody reads the output any more.
         bu_sys::ignore_sigpipe()?;
-        let tty = Terminal::open_in(InputMode::Editor)?;
+        let tty = Terminal::open_or_say(InputMode::Editor)?;
         // A file that may not grow is an error, which puts back what was written.
         let ignore = bu_sys::signal::Sigaction::ignore();
         bu_sys::signal::sigaction(bu_sys::signal::SIGXFSZ, Some(&ignore), None)?;

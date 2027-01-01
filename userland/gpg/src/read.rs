@@ -107,7 +107,9 @@ impl Gpg {
     }
     fn message(&self, packets: &mut Packets, name: &OsStr) -> Result<()> {
         let verifies = self.set.command == "verify";
+        let detached = std::cell::Cell::new(false);
         let mut open = || {
+            detached.set(true);
             let beside = plain(name)
                 .filter(|own| !self.con.batch.get() && std::path::Path::new(own).exists());
             let own = match beside {
@@ -163,6 +165,19 @@ impl Gpg {
             false if self.set.unwraps => Task::Unwrap(&mut out),
             false => Task::Read(&mut out),
         };
-        self.checker().message(packets, task, &mut open)
+        self.checker().message(packets, task, &mut open)?;
+        // t.asc beside t looks like a signature of t, but the text that it signs is its own.
+        let beside = plain(name).filter(|own| {
+            let ends = [&b".gpg"[..], b".pgp"];
+            let signs = !ends.iter().any(|end| name.as_bytes().ends_with(end));
+            verifies && !detached.get() && signs && std::path::Path::new(own).exists()
+        });
+        if let Some(own) = beside {
+            let own = shown(own.as_encoded_bytes());
+            let text = "WARNING: not a detached signature; file";
+            self.con
+                .log(format_args!("{text} '{own}' was NOT verified!"));
+        }
+        Ok(())
     }
 }

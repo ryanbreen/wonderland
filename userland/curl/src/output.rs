@@ -6,6 +6,7 @@ use std::{
     fs::{File, Metadata},
     io::{self, IsTerminal, Seek, SeekFrom, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt},
+    sync::{Mutex, PoisonError},
 };
 
 pub(crate) const FULL: Error = (23, "Failed writing body");
@@ -25,15 +26,51 @@ pub(crate) enum How {
     },
 }
 
+/// What waits for standard output, or None where each write goes out at once.
+static HELD: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+/// How much can wait.
+const PAGE: usize = 4096;
+
+/// Standard output. What goes to a pipe or to a file waits until there is a page of it or
+/// until its transfer ends, unless -N asks otherwise, so a short text does not land in the
+/// middle of the meter. All that shares standard output comes through here and stays in order.
+pub(crate) struct Page;
+impl Write for Page {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = &mut *held {
+            if held.len() + data.len() <= PAGE {
+                held.extend_from_slice(data);
+                return Ok(data.len());
+            }
+            bu_sys::DataOutput.write_all(&std::mem::take(held))?;
+        }
+        bu_sys::DataOutput.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        match held.as_mut().map(std::mem::take) {
+            Some(text) if !text.is_empty() => bu_sys::DataOutput.write_all(&text),
+            _ => Ok(()),
+        }
+    }
+}
+/// Let text wait for the rest of its page from here on, if these options allow it.
+pub(crate) fn gather(opts: &Options) {
+    let waits = !opts.lacks("buffer") && !io::stdout().is_terminal();
+    let _ = Page.flush();
+    *HELD.lock().unwrap_or_else(PoisonError::into_inner) = waits.then(Vec::new);
+}
+
 enum Out {
     File(File),
-    Other(Box<dyn Write>),
+    Page(Page),
 }
 impl Out {
     fn writer(&mut self) -> &mut dyn Write {
         match self {
             Self::File(file) => file,
-            Self::Other(out) => out,
+            Self::Page(out) => out,
         }
     }
 }
@@ -175,9 +212,7 @@ impl<'a> Sink<'a> {
     }
     fn start(&mut self) -> io::Result<Out> {
         let Some(name) = &self.name else {
-            // Each write goes out at once, also without -N, so all that shares standard output
-            // stays in order.
-            return Ok(Out::Other(Box::new(bu_sys::DataOutput)));
+            return Ok(Out::Page(Page));
         };
         directories(self.opts, name)?;
         let file = match self.how {
@@ -252,6 +287,14 @@ impl<'a> Sink<'a> {
             (None, Ok(())) => Ok(()),
         }
     }
+    /// Let go of what waits for standard output, once the meter has its last line.
+    pub(crate) fn release(&mut self) -> Result<()> {
+        Page.flush().map_err(|error| match error.kind() {
+            // The original tells nobody that the reader of a short text left early.
+            io::ErrorKind::BrokenPipe => (23, ""),
+            _ => FULL,
+        })
+    }
     /// The error behind a failed write, if the output caused it.
     pub(crate) fn cause(&mut self, other: Error) -> Error {
         self.failed.take().unwrap_or(other)
@@ -310,8 +353,9 @@ impl Write for Sink<'_> {
     }
     fn flush(&mut self) -> io::Result<()> {
         match &mut self.out {
-            Some(out) => out.writer().flush(),
-            None => Ok(()),
+            Some(Out::File(file)) => file.flush(),
+            // This waits for the end of the meter.
+            _ => Ok(()),
         }
     }
 }
@@ -342,7 +386,7 @@ pub(crate) fn side(opts: &Options, name: &[u8]) -> io::Result<Box<dyn Write + Se
     use std::os::unix::ffi::OsStrExt;
     Ok(if name == b"-" {
         bu_sys::stdout_ready()?;
-        Box::new(bu_sys::DataOutput)
+        Box::new(Page)
     } else {
         let name = OsStr::from_bytes(name);
         directories(opts, name)?;

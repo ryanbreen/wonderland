@@ -347,8 +347,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     args.extend(argv.skip(1));
     let (text, status) = match run(&args) {
         Ok(s) => {
-            let written = writeln!(bu_sys::stdout(), "{s}").is_ok();
-            return if written { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+            let Err(e) = writeln!(bu_sys::stdout(), "{s}") else { return ExitCode::SUCCESS };
+            (format!("mkpasswd: write error: {}\n", bu_diag::file_error(&e)).into(), 1)
         }
         Err(Failure::Prefixed(e)) => (format!("mkpasswd: {e}\n").into(), 1),
         Err(Failure::Usage) => (format!("{HELP}\n").into(), 1),

@@ -236,15 +236,22 @@ impl Options {
     }
     fn run(&self) -> std::result::Result<(), ExitCode> {
         let bad = |s: &'static str| fail("zic", OsStr::new(""), s);
+        let open = |path: &OsStr| {
+            input(path).map_err(|e| {
+                let mut what = OsString::from("Can't open ");
+                what.push(path);
+                fail("zic", &what, e)
+            })
+        };
         let mut db = Database::default();
         for path in &self.files {
-            let data = input(path).map_err(|e| fail("zic", path, e))?;
+            let data = open(path)?;
             db.parse(&data).map_err(|e| fail("zic", path, e))?;
         }
         let leaps = match &self.leaps {
             None => vec![],
             Some(path) => {
-                leap_file(&input(path).map_err(|e| fail("zic", path, e))?).map_err(bad)?
+                leap_file(&open(path)?).map_err(bad)?
             }
         };
         // Fat files keep the full calendar year following the last leap.

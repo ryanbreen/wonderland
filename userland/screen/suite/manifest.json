@@ -663,6 +663,78 @@
       ]
     },
     {
+      "id": "window-list-same",
+      "argv": [
+        "cat"
+      ],
+      "source": "gnu",
+      "fixture": "plain",
+      "env": {
+        "SCREENDIR": "s",
+        "SHELL": "/bin/sh",
+        "SYSSCREENRC": "none",
+        "TERM": "xterm-256color"
+      },
+      "steps": [
+        {
+          "wait": "0* cat",
+          "row": 24,
+          "col": 1
+        },
+        {
+          "send": "\u0001:screen -t logs cat\r"
+        },
+        {
+          "wait": "1* logs",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001:screen -t mail 4 cat\r"
+        },
+        {
+          "wait": "4* mail",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001\""
+        },
+        {
+          "wait": "0 cat",
+          "row": 3,
+          "col": 4
+        },
+        {
+          "send": "\r"
+        },
+        {
+          "wait": "4* mail",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "send": "\u0001w"
+        },
+        {
+          "wait": "0 cat  1- logs  4* mail",
+          "row": 24,
+          "any_col": true
+        },
+        {
+          "screen": true,
+          "ink": true
+        },
+        {
+          "send": "\u0001:quit\r"
+        },
+        {
+          "exit": true,
+          "terminal_only": true
+        }
+      ]
+    },
+    {
       "id": "select",
       "argv": [
         "cat"

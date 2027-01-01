@@ -77,6 +77,14 @@ impl Terminal {
         Self::open_input(mode)
     }
 
+    /// The same for a program that is of no use without one, and says what is missing.
+    pub fn open_or_say(mode: InputMode) -> io::Result<Self> {
+        Self::open_in(mode).map_err(|e| match e.raw_os_error() {
+            Some(_) => io::Error::new(e.kind(), "standard input is not a terminal"),
+            None => e,
+        })
+    }
+
     /// Acquire keys and signal handling for a caller that draws no screen.
     pub fn open_input(mode: InputMode) -> io::Result<Self> {
         let stdin = io::stdin();
