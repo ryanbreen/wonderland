@@ -204,6 +204,14 @@ pub struct Copy<'a> {
     pub how: How,
     pub meter: &'a mut Meter,
 }
+/// Why there is no folder: the server's own word for a file in its place is only "Failure".
+fn unmade(server: &mut Server, path: &[u8], why: &str) -> Result<String> {
+    let name = shown(path);
+    Ok(match paths::known(server, path, true)? {
+        Some(_) => format!("\"{name}\" exists but is not a directory"),
+        None => format!("remote mkdir \"{name}\": {why}"),
+    })
+}
 impl Copy<'_> {
     /// Open a file of a server and learn what is known of it.
     fn look<'s>(&self, server: &'s mut Server, path: &[u8]) -> Result<Option<Halves<'s>>> {
@@ -812,7 +820,7 @@ impl Copy<'_> {
             let why = why(error)?;
             // One that is there already gets the files.
             if !paths::is_folder(server, path)? {
-                say(&format!("remote mkdir \"{}\": {why}", shown(path)));
+                say(&unmade(server, path, &why)?);
                 return Ok(false);
             }
         }
@@ -969,7 +977,7 @@ impl Copy<'_> {
             made = false;
             let why = why(error)?;
             if !paths::is_folder(two, to)? {
-                say(&format!("remote mkdir \"{}\": {why}", shown(to)));
+                say(&unmade(two, to, &why)?);
                 return Ok(false);
             }
         }
