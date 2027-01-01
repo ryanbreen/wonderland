@@ -117,7 +117,8 @@ fn below(dir: &[u8], leaf: &[u8]) -> Vec<u8> {
 impl Root {
     fn move_directory(&self, source: &[u8], target: &[u8]) -> Result<()> {
         let (from, old) = self.parent(source, false)?;
-        let (to, new) = self.parent(target, false)?;
+        // The folder that it goes into can be a new one, whose own member comes later.
+        let (to, new) = self.parent(target, true)?;
         // Refuse to move a symlink into a later traversal path.
         let _source = directory(&from, &old, false)?;
         self.trail.borrow_mut().clear();

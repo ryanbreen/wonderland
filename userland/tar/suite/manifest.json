@@ -664,6 +664,7 @@
     {"id": "pax-list", "argv": ["-tvv", "-g", "ignored", "-f", "-", "--numeric-owner"], "source": "gnu"},
     {"id": "plain-list", "argv": ["-tvf", "-", "--numeric-owner"], "source": "gnu"},
     {"id": "inc-restore", "argv": ["-xGpf", "-"], "source": "gnu", "fixture": "stale", "tree": ["d"]},
+    {"id": "renamed-into-new", "argv": ["-xpf", "-", "--listed-incremental=ignored"], "source": "gnu", "fixture": "renamed-into-new", "tree": ["d"]},
     {"id": "pax-restore", "argv": ["-xpf", "-", "--listed-incremental=ignored"], "source": "gnu", "fixture": "stale", "tree": ["d"]},
     {"id": "plain-restore", "argv": ["-xpf", "-"], "source": "gnu", "fixture": "stale", "tree": ["d"]},
     {"id": "newdump", "argv": ["-g", "snap", "-cvf", "arc", "d"], "source": "gnu", "fixture": "start"},
