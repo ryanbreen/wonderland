@@ -440,3 +440,24 @@ fn every_changed_bit() {
         }
     }
 }
+/// A key that cannot be read to its end may lack the signature that takes it back.
+#[test]
+fn a_key_that_is_cut_counts_for_nothing() {
+    let folder = Folder::new("cut");
+    let path = folder.0.join("ring.gpg");
+    let whole = file("gpgv/suite/fixtures/said", "signers.key");
+    let count = |raw: &[u8]| {
+        std::fs::write(&path, raw).unwrap();
+        Ring::open(&path).unwrap().keys().count()
+    };
+    let all = count(&whole);
+    assert!(all > 1);
+    assert_eq!(count(&whole[..whole.len() - 1]), all - 1);
+    // A signature of an unknown version, and a part of another key.
+    assert_eq!(count(&[&whole[..], &[&[0x88, 16, 16][..], &[0; 15]].concat()].concat()), all - 1);
+    assert_eq!(count(&[&whole[..], &[0x98, 3, 9, 0, 0]].concat()), all - 1);
+    assert_eq!(count(&[&[0x98, 3, 9, 0, 0], &whole[..]].concat()), 0);
+    // A packet of trust that does not say how long it is.
+    assert_eq!(count(&[&whole[..], &[0xb3]].concat()), all - 1);
+    assert_eq!(count(&[&whole[..], &[0xcd, 0xe1, 97, 97, 1, 97]].concat()), all - 1);
+}

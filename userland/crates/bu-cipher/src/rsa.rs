@@ -20,6 +20,8 @@ pub struct Private {
     /// as long as half the modulus. A key of another shape has no exponents here, and signs
     /// without the primes.
     halves: Option<[Vec<u8>; 5]>,
+    /// The exponent for each prime as the file has them, which nothing but a check uses.
+    pub(crate) exponents: Option<[Vec<u8>; 2]>,
 }
 /// The numbers of a key as big-endian bytes, the last three as `Private::with` has them.
 pub struct Parts<'a> {
@@ -34,6 +36,7 @@ impl Drop for Private {
     fn drop(&mut self) {
         bu_sys::wipe(&mut self.d);
         let halves = self.halves.iter_mut().flatten();
+        let halves = halves.chain(self.exponents.iter_mut().flatten());
         halves.for_each(|half| bu_sys::wipe(half));
     }
 }
@@ -48,6 +51,7 @@ impl Private {
             e,
             d: [&vec![0; n.len() - d.len()][..], d].concat(),
             halves: None,
+            exponents: None,
         })
     }
     /// The same key with its two primes, and the inverse of the second one modulo the first one,

@@ -259,6 +259,9 @@ pub(super) fn archive(
     if verbose {
         talk.say(&[b"\n"])?;
     }
+    if let Some(note) = &survey.unfinished {
+        talk.note(note)?;
+    }
     Ok(Some(match talk.status {
         0 | 1 if n == 0 => 11,
         status => status,

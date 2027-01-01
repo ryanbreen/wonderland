@@ -296,8 +296,8 @@ impl Volume {
             return no("There is no reserved sector for the boot sector.");
         }
         let end = sectors.wrapping_sub(1);
-        let mut last = [0];
-        if storage.read(u64::from(end) * u64::from(sector), &mut last)? == 0 {
+        let mut last = vec![0; sector as usize];
+        if storage.read(u64::from(end) * u64::from(sector), &mut last)? < last.len() {
             return Err(fail(1, format!("Failed to read sector {end}.")));
         }
         if table_sectors == 0 {

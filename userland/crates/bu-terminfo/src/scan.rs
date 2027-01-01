@@ -107,6 +107,14 @@ impl Scanner<'_> {
         tools::reported()
     }
 
+    /// The file is none that this can read.
+    fn unfit(&self, place: &mut Vec<u8>, what: &[u8]) -> io::Error {
+        if !self.silent {
+            self.report(place, &[what]);
+        }
+        tools::reported()
+    }
+
     fn peek(&self) -> Option<u8> {
         (self.at < self.end).then(|| self.data[self.at])
     }
@@ -651,6 +659,18 @@ pub(super) fn read(
     opts: &tools::Options,
     silent: bool,
 ) -> io::Result<Source> {
+    // No text has a zero byte. The lines before it are read for what else is wrong.
+    let zero = data.iter().position(|&c| c == 0);
+    let whole = data;
+    let data = match zero {
+        Some(at) => {
+            &data[..data[..at]
+                .iter()
+                .rposition(|&c| c == b'\n')
+                .map_or(0, |i| i + 1)]
+        }
+        None => data,
+    };
     let mut starts = vec![0];
     starts.extend(
         data.iter()
@@ -671,6 +691,11 @@ pub(super) fn read(
         unknown: opts.extended(),
         starts,
     };
+    if whole.starts_with(b"\x1a\x01") || whole.starts_with(b"\x1e\x02") {
+        let what = b"This is a compiled terminal description, not a source";
+        return Err(s.unfit(&mut vec![], what));
+    }
+    let mut last = vec![];
     let mut source = Source {
         lines: data.split_inclusive(|&c| c == b'\n').count(),
         ..Source::default()
@@ -757,12 +782,34 @@ pub(super) fn read(
             hardware_tabs(&mut e);
             line_characters(&mut e);
         }
-        s.terminal.clear();
+        last = std::mem::take(&mut s.terminal);
         source.entries.push(e);
         source.uses.push(std::mem::take(&mut s.uses));
+    }
+    if zero.is_some() {
+        s.terminal = last;
+        let mut place = vec![];
+        if let Some(end) = data.len().checked_sub(1) {
+            let (line, col) = s.place(end);
+            place = format!(", line {line}").into_bytes();
+            if data[s.starts[line - 1]] != b'#' {
+                place.extend(format!(", col {col}").as_bytes());
+            }
+        }
+        return Err(s.unfit(&mut place, b"This is not a text-file"));
     }
     source.after = [before, inside, data[comments..].to_vec()].concat();
     let empty = source.after.iter().take_while(|&&c| c == b'\n').count();
     source.after.drain(..empty);
     Ok(source)
+}
+
+#[test]
+fn a_file_that_is_no_text_is_refused() {
+    let o = tools::Options::read("tic", std::iter::empty()).unwrap();
+    let all = |text: &[u8]| read(text, b"f", &o, true).ok().map(|s| s.entries.len());
+    assert_eq!(all(b"aa|b b, am,\nbb|c c, am,\n"), Some(2));
+    assert_eq!(all(b"aa|b b, am,\nbb|c c, \0am,\n"), None);
+    assert_eq!(all(b"# \0\naa|b b, am,\n"), None);
+    assert_eq!(all(b"\x1a\x01\x02\x03"), None);
 }

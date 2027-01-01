@@ -523,6 +523,18 @@ impl Packets {
             tag,
             tag::COMPRESSED | tag::LITERAL | tag::ENCRYPTED | tag::PROTECTED | tag::AEAD
         );
+        // Only what holds data can leave open how long it is.
+        let open = match header.size {
+            _ if streams => None,
+            Size::Whole => Some("indeterminate length for invalid packet type"),
+            Size::Partial => Some("partial length invalid for packet type"),
+            Size::Known(_) => None,
+        };
+        if let Some(why) = open {
+            let text = format!("[don't know]: {why} {tag}");
+            self.notes.add(Note::Error(text));
+            return Err(Failure::invalid_packet());
+        }
         let content = if streams {
             Content::Stream
         } else {

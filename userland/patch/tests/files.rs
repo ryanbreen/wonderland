@@ -421,12 +421,15 @@ fn an_ed_script_applies_whole_or_not_at_all() {
         "u",
         "x",
         "g#2#d",
+        "@@ -2 +2 @@",
     ] {
         let (status, text) = run(&format!("1d\n{command}\n"));
         assert_eq!(status, Some(2), "{command}");
         assert!(text.contains("malformed patch at line 2: "), "{text}");
         tree.check(&[("f", "1\n.x\n.y\n3\n")]);
     }
+    // A heading that is cut says nothing.
+    assert_eq!(run("diff --git ").0, Some(2));
     // These do not change the text, or are none.
     assert_eq!(run("Some words.\n1d\nw\nq\n10 lines\n").0, Some(0));
     tree.check(&[("f", ".x\n.y\n3\n")]);
@@ -1116,4 +1119,56 @@ fn a_refused_file_waits_for_no_reader() {
     assert_eq!(tree.patch("", &["-o", "out", "empty"]).0, Some(2));
     let hunk = "--- text\n+++ text\n@@ -1 +0,0 @@\n-old\n";
     assert_eq!(tree.patch(hunk, &["-o", "out", "text"]).0, Some(2));
+}
+
+/// Damaged names must not make a change disappear without a word.
+#[test]
+fn hunks_without_the_usual_names_count() {
+    let hunk = "@@ -1 +1 @@\n-one\n+new\n";
+    for (change, after, status) in [
+        (format!("diff --git a/f b/f\nindex 1..2 100644\n{hunk}"), "new\n", 0),
+        (format!("--- f\n{hunk}"), "new\n", 0),
+        (format!("+++ f\n{hunk}"), "new\n", 0),
+        (format!("diff --git a/f b/f\n--- a/f\n+++ b/f\n{hunk}@@ -x\n"), "one\n", 2),
+        (format!("--- f\0\n+++ f\n{hunk}"), "one\n", 2),
+    ] {
+        let name = format!("patch-names-{}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("f"), "one\n").unwrap();
+        fs::write(root.join("change"), &change).unwrap();
+        let run = Command::new(env!("CARGO_BIN_EXE_patch"))
+            .current_dir(&root)
+            .args(["-fp0", "-i", "change"])
+            .args(change.starts_with("diff").then_some("-p1"))
+            .output()
+            .unwrap();
+        let text = fs::read_to_string(root.join("f")).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!((text.as_str(), run.status.code()), (after, Some(status)), "{change:?}");
+    }
+}
+
+/// Text of a normal diff that an ed script would pass over.
+#[test]
+fn an_ed_script_ends_at_no_normal_diff() {
+    for (change, after, status) in [
+        ("3d\n1d\n", "two\n", 0),
+        ("3d\n< 3\n2c2\n< two\n---\n> new\n", "one\ntwo\nthree\n", 2),
+        ("3d\n2c2\n< two\n---\n> new\n", "one\ntwo\nthree\n", 2),
+        ("1a\n< x\n.\n", "one\n< x\ntwo\nthree\n", 0),
+    ] {
+        let root = std::env::temp_dir().join(format!("patch-ed-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("f"), "one\ntwo\nthree\n").unwrap();
+        fs::write(root.join("change"), change).unwrap();
+        let run = Command::new(env!("CARGO_BIN_EXE_patch"))
+            .current_dir(&root)
+            .args(["f", "change"])
+            .output()
+            .unwrap();
+        let text = fs::read_to_string(root.join("f")).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!((text.as_str(), run.status.code()), (after, Some(status)), "{change}");
+    }
 }

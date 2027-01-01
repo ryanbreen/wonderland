@@ -285,6 +285,7 @@ impl Party {
             text: &own.covered,
             algorithm,
             signature: protection,
+            spare: 0,
         };
         let from = directory(&own.head.from).unwrap_or_default();
         let from_key = own.head.from_key.as_deref();
