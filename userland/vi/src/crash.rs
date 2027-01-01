@@ -52,9 +52,19 @@ fn child() {
         let _ = writeln!(std::io::stderr(), "{info}");
     }));
     crate::main(
-        ["vi", "-u", "NONE", "-i", "NONE", "one"]
-            .into_iter()
-            .map(Into::into),
+        [
+            "vi",
+            "-u",
+            "NONE",
+            "-i",
+            "NONE",
+            "--cmd",
+            // Not the folder that all runs share, whose files come and go.
+            "set directory=copies",
+            "one",
+        ]
+        .into_iter()
+        .map(Into::into),
     );
 }
 
@@ -89,10 +99,6 @@ fn panics(full: bool) {
         .args(["--exact", "--nocapture", "crash::child"])
         .env(FOLDER, &folder)
         .env("TERM", "xterm")
-        .env(
-            "EXINIT",
-            format!("set directory={}/copies", folder.display()),
-        )
         .stdin(own())
         .stdout(own())
         .stderr(own())
