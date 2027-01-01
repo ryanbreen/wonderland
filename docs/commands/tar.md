@@ -4,7 +4,7 @@
 
 Create, edit, compare, list, or extract archives.
 
-Compared with **GNU tar 1.35**, the version in Debian 13, in 415 of its [431 test cases](../../userland/tar/suite).
+Compared with **GNU tar 1.35**, the version in Debian 13, in 417 of its [433 test cases](../../userland/tar/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -277,10 +277,10 @@ tar -xM -V backup -f first -f second
   Prefix listing lines with their position in 512-byte blocks, starting at block 0. Also identify the end of the archive.
 
 - **`--show-transformed-names`**, **`--show-stored-names`**\
-  Display rewritten paths. Combine with `-t` to preview substitutions and component removal before extraction.
+  Display rewritten paths. Combine with `-t` to preview substitutions and component removal before extraction, or with `-dv` to see the names that are compared.
 
 - **`--utc`**\
-  Show modification times in UTC regardless of the local time zone.
+  Show modification times in UTC regardless of the local time zone, in a listing with the details, as with `-vv`.
 
 - **`--full-time`**\
   Include seconds and any fractional seconds in detailed listings.

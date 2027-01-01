@@ -68,8 +68,18 @@ impl<'a> Playback<'a> {
         Ok(())
     }
     fn settings(&mut self, phase: &str) -> io::Result<()> {
-        let values = read_settings(&self.control)
-            .map_err(|e| io::Error::new(e.kind(), format!("{phase} settings: {e}")))?;
+        // A program that looks for a key without a wait has VMIN and VTIME at 0 for that moment.
+        // So they count only if they stay. Slots 12 and 13 are those two.
+        let mut looks = 0;
+        let values = loop {
+            let values = read_settings(&self.control)
+                .map_err(|e| io::Error::new(e.kind(), format!("{phase} settings: {e}")))?;
+            looks += 1;
+            if values[12..14] != [0, 0] || looks == 20 {
+                break values;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
         write!(
             self.record,
             "{phase} {}x{} {:x}",

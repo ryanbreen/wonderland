@@ -73,6 +73,9 @@
       ]
     },
     {"id": "color-equals", "argv": ["-L=never", "missing"], "source": "gnu"},
-    {"id": "color-unknown", "argv": ["-L=pink", "missing"], "source": "gnu"}
+    {"id": "color-unknown", "argv": ["-L=pink", "missing"], "source": "gnu"},
+    {"id": "lock-unknown", "argv": ["--lock=maybe", "disk"], "source": "gnu", "fixture": "image"},
+    {"id": "sector-unknown", "argv": ["-b", "500", "disk"], "source": "gnu", "fixture": "image"},
+    {"id": "sector-large", "argv": ["-b", "4096", "missing"], "source": "gnu"}
   ]
 }

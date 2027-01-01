@@ -3,7 +3,6 @@
 mod editor;
 
 use bu_opt::{Arg, Spec};
-use bu_part::Table;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -144,62 +143,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
     sfdisk::notes(table.as_ref())?;
     let sector = sfdisk::sector(&file, sector)?;
     let sectors = bu_probe::size(&file)? as usize / sector;
-    editor::run(&mut file, table, [sectors, sector], read_only, color)?;
+    editor::run(&mut file, path.as_os_str(), table, [sectors, sector], read_only, color)?;
     Ok(ExitCode::SUCCESS)
 }
 
-
-fn dump(table: &Table, path: &OsStr) -> Result<()> {
-    let mut script = Vec::new();
-    writeln!(script, "label: {}", table.label())?;
-    if !table.id.is_empty() {
-        writeln!(script, "label-id: {}", table.id)?;
-    }
-    writeln!(script, "unit: sectors\nsector-size: {}", table.sector)?;
-    if table.is_gpt() {
-        writeln!(
-            script,
-            "first-lba: {}\nlast-lba: {}",
-            table.first, table.last
-        )?;
-        if table.slots.len() != 128 {
-            writeln!(script, "table-length: {}", table.slots.len())?;
-        }
-    }
-    for (key, value) in sfdisk::headers(table)? {
-        writeln!(script, "{key}: {value}")?;
-    }
-    for (index, part) in table.parts() {
-        write!(
-            script,
-            "{index} : start={}, size={}, type={}",
-            part.start, part.size, part.kind
-        )?;
-        if part.boot {
-            write!(script, ", bootable")?;
-        }
-        let flags = table.flags(index - 1);
-        if !flags.is_empty() {
-            write!(script, ", attrs=\"{flags}\"")?;
-        }
-        if table.is_gpt() {
-            write!(script, ", uuid={}", part.uuid)?;
-            if !part.name.is_empty() {
-                write!(script, ", name=\"")?;
-                for b in part.name.bytes() {
-                    if b.is_ascii_control() || matches!(b, b'\\' | b'"') {
-                        write!(script, "\\x{b:02x}")?;
-                    } else {
-                        script.push(b);
-                    }
-                }
-                script.push(b'"');
-            }
-            if part.attributes != 0 {
-                write!(script, ", attrs=\"{}\"", sfdisk::attribute_text(part.attributes))?;
-            }
-        }
-        writeln!(script)?;
-    }
-    File::create_new(path)?.write_all(&script)
-}

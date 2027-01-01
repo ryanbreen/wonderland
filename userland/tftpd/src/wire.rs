@@ -528,6 +528,25 @@ fn negotiation_as_the_original_has_it() {
     }
 }
 
+/// Whatever bytes ask for a transfer, there is an answer to them, and its numbers are in their limits.
+#[test]
+fn any_request_is_taken_or_refused() {
+    let limits = limits();
+    let good = [
+        &b"\0\x01a\0octet\0"[..],
+        b"\0\x02a\0NetASCII\0blksize\x00512\0timeout\x002\0",
+        b"\0\x01a\0octet\0blksize2\x001468\0tsize\x000\0rollover\x001\0",
+        b"\0\x02a\0octet\0tsize\x0018446744073709551615\0timeout\x00255\0",
+    ];
+    bu_damage::run("TFTP requests", 50_000, 1 << 16, &good.map(<[u8]>::to_vec), |packet| {
+        if let Ok(request) = parse(packet, &limits) {
+            assert!(asks(packet) && (8..=1000).contains(&request.block));
+            assert!(request.timeout <= Duration::from_secs(5));
+            assert!(request.oack(u64::MAX).starts_with(&[0, OACK]));
+        }
+    });
+}
+
 #[test]
 fn byte_names_and_bad_negotiation() {
     let limits = limits();

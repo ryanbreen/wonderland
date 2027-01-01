@@ -20,7 +20,7 @@ use std::{
     io::{self, Error, IsTerminal, Read, Result, Write},
     os::{
         fd::AsFd,
-        unix::{ffi::OsStrExt, fs::FileTypeExt},
+        unix::{ffi::OsStrExt, fs::{FileExt, FileTypeExt}},
     },
 };
 
@@ -129,6 +129,8 @@ pub struct Editor<'a, W: Write> {
     view: View<'a>,
     /// The disk had no table.
     blank: bool,
+    /// There is no table yet, not even a new one in memory.
+    bare: bool,
     /// What else the disk and its new partitions hold.
     found: Found,
     /// The disk was in use when it was opened. The kernel does not read its table again.
@@ -213,6 +215,8 @@ Help (expert commands):
   Generic
    p   print the partition table
    v   verify the partition table
+   d   print the raw data of the first sector from the device
+   D   print the raw data of the disklabel from the device
    f   fix partitions order
    m   print this menu
 
@@ -223,11 +227,14 @@ Help (expert commands):
 ";
 const EXPERT_DOS: &str = "
   DOS (MBR)
+   b   move beginning of data in a partition
    i   change the disk identifier
+   F   fix partitions C/H/S values
 ";
 const EXPERT_GPT: &str = "
   GPT
    i   change disk GUID
+   l   change table length
    n   change partition name
    u   change partition UUID
 
@@ -424,6 +431,7 @@ impl<'a, W: Write> Editor<'a, W> {
         let blank = table.is_none();
         let tty = Console::enter()?;
         let terminal = tty.0.is_some();
+        let bare = blank && manner.no_new_table;
         let found = Found::new(file, table.as_ref(), Manner { terminal, ..manner })?;
         Ok(Self {
             tty,
@@ -434,7 +442,7 @@ impl<'a, W: Write> Editor<'a, W> {
                     Table::new(bytes / sector, Scheme::Dos, sector)?
                 }
             },
-            changed: blank,
+            changed: blank && !bare,
             asked: 0,
             out,
             path: path.to_owned(),
@@ -442,6 +450,7 @@ impl<'a, W: Write> Editor<'a, W> {
             bytes,
             view,
             blank,
+            bare,
             found,
             busy: false,
             outer: None,
@@ -939,7 +948,7 @@ impl<'a, W: Write> Editor<'a, W> {
     fn label(&mut self, scheme: Scheme) -> Step<()> {
         let [sectors, sector] = self.size();
         self.table = Table::new(sectors, scheme, sector)?;
-        self.changed = true;
+        (self.changed, self.bare) = (true, false);
         // Two kinds have partitions from the start.
         let new = match scheme {
             Scheme::Sun => usual_sun(&mut self.table)?,
@@ -999,7 +1008,7 @@ impl<'a, W: Write> Editor<'a, W> {
                 ))
             }
         }
-        self.changed = true;
+        (self.changed, self.bare) = (true, false);
         let mut text = change::created(&self.table);
         for (i, p) in self.table.parts() {
             text += &change::added(&self.table, i, p);
@@ -1249,6 +1258,7 @@ impl<'a, W: Write> Editor<'a, W> {
             "m" => {
                 let both = [EXPERT_SUN, GEOMETRY].concat();
                 let own = match scheme {
+                    _ if self.bare => "",
                     Scheme::Gpt => EXPERT_GPT,
                     Scheme::Dos => EXPERT_DOS,
                     Scheme::Sun => &both,
@@ -1263,6 +1273,38 @@ impl<'a, W: Write> Editor<'a, W> {
                 self.asked = 0;
             }
             "p" => self.print(true)?,
+            "d" => {
+                self.asked = 0;
+                self.show_raw("First sector", 0, self.table.sector)?
+            }
+            "D" => {
+                self.asked = 0;
+                for (what, at, size) in self.areas() {
+                    self.show_raw(&what, at, size)?
+                }
+            }
+            "b" if scheme == Scheme::Dos => self.move_start()?,
+            "F" if scheme == Scheme::Dos => {
+                self.table.changeable()?;
+                if self.table.correct_positions() {
+                    self.changed = true;
+                    self.say("C/H/S values fixed.")?
+                } else {
+                    self.say("Nothing to do. C/H/S values are correct already.")?
+                }
+            }
+            "l" if gpt => {
+                self.table.changeable()?;
+                let old = self.table.slots.len();
+                let new = self.ranged("New maximum entries", [1, u32::MAX as usize], old)?;
+                if new != old {
+                    if let Err(e) = self.table.resize(new) {
+                        return self.refuse(&bu_diag::file_error(&e));
+                    }
+                    self.changed = true;
+                    self.say(&format!("Partition table length changed from {old} to {new}."))?
+                }
+            }
             "f" => {
                 if is_foreign(&self.table) {
                     self.say("The numbers of the partitions of such a table have a meaning, and stay.")?;
@@ -1323,13 +1365,85 @@ impl<'a, W: Write> Editor<'a, W> {
         Ok(())
     }
 
+    /// Let a partition of a DOS table start elsewhere, and end where it did.
+    fn move_start(&mut self) -> Step<()> {
+        self.table.movable()?;
+        let ids: Vec<_> = self.table.parts().filter(|(_, p)| !self.table.is_outer(p)).map(|(i, _)| i).collect();
+        let i = match ids[..] {
+            [] => return self.refuse("No partition is defined yet!"),
+            [only] => {
+                self.say(&format!("Selected partition {only}"))?;
+                only - 1
+            }
+            [.., last] => self.choose(&ids, last)? - 1,
+        };
+        let mut new = self.part(i)?.clone();
+        let low = match self.table.is_logical(i) {
+            true => self.table.records[i - 4] + 1,
+            false => {
+                let main = self.table.parts().filter(|(n, p)| *n <= 4 && p.last() < new.start);
+                main.map(|(_, p)| p.last() + 1).max().unwrap_or(self.table.low())
+            }
+        };
+        let (last, now) = (new.last(), new.start);
+        new.start = self.ranged("New beginning of data", [low.min(now), last], now)?;
+        new.size = last - new.start + 1;
+        self.change(i, new)
+    }
+
+    /// The parts of the disk with the table: what each is, and its first byte and its size.
+    fn areas(&self) -> Vec<(String, usize, usize)> {
+        let (t, sector) = (&self.table, self.table.sector);
+        let mut all = Vec::new();
+        let mut add = |what: &str, at: usize, sectors: usize| all.push((what.to_owned(), at * sector, sectors * sector));
+        if is_foreign(t) {
+            // The reference has none for these.
+        } else if t.is_gpt() {
+            let end = t.sectors - 1;
+            add("PMBR", 0, 1);
+            add("GPT Header", 1, 1);
+            add("GPT Entries", 2, t.width());
+            add("GPT Backup Entries", end - t.width(), t.width());
+            add("GPT Backup Header", end, 1);
+        } else {
+            add("MBR", 0, 1);
+            t.chain.iter().for_each(|&at| add("EBR", at, 1));
+        }
+        all
+    }
+
+    /// Show bytes of the disk, 16 on a line. Lines like the one before them are one `*`.
+    fn show_raw(&mut self, what: &str, at: usize, size: usize) -> Result<()> {
+        writeln!(self.out, "\n{what}: offset = {at}, size = {size} bytes.")?;
+        let mut data = vec![0; size];
+        self.file.read_exact_at(&mut data, at as u64)?;
+        let mut before: Option<&[u8]> = None;
+        let mut starred = false;
+        for (i, line) in data.chunks(16).enumerate() {
+            if before == Some(line) {
+                if !std::mem::replace(&mut starred, true) {
+                    writeln!(self.out, "*")?
+                }
+                continue;
+            }
+            (before, starred) = (Some(line), false);
+            let cells = line.chunks(8).map(|half| {
+                let bytes: Vec<_> = half.iter().map(|b| format!("{b:02x}")).collect();
+                bytes.join(" ")
+            });
+            writeln!(self.out, "{:08x}  {}", at + 16 * i, cells.collect::<Vec<_>>().join("  "))?
+        }
+        Ok(())
+    }
+
     fn print(&mut self, details: bool) -> Step<()> {
         self.lead()?;
         let view = View {
             details: details || self.view.details,
             ..self.view
         };
-        sfdisk::list(self.out, &self.path, [self.bytes, self.table.sector], Some(&self.table), view)?;
+        let table = Some(&self.table).filter(|_| !self.bare);
+        sfdisk::list(self.out, &self.path, [self.bytes, self.table.sector], table, view)?;
         self.found.list(self.out, &self.table)?;
         Ok(())
     }
@@ -1367,6 +1481,7 @@ impl<'a, W: Write> Editor<'a, W> {
             }
             "m" => {
                 let own = match scheme {
+                    _ if self.bare => "",
                     Scheme::Dos => "\n  DOS (MBR)\n   a   toggle a bootable flag\n   b   edit nested BSD disklabel\n",
                     Scheme::Sun => "\n  Sun\n   a   toggle the read-only flag\n   c   toggle the mountable flag\n",
                     Scheme::Sgi => "\n  SGI\n   a   select bootable partition\n   b   edit bootfile entry\n   c   select sgi swap partition\n",
@@ -1490,7 +1605,9 @@ impl<'a, W: Write> Editor<'a, W> {
                 self.out,
                 "Device does not contain a recognized partition table."
             )?;
-            write!(self.out, "{}", change::created(&self.table))?;
+            if !self.bare {
+                write!(self.out, "{}", change::created(&self.table))?;
+            }
             self.asked = 0;
         }
         let mut expert = false;
@@ -1518,6 +1635,9 @@ impl<'a, W: Write> Editor<'a, W> {
                 "q" => {
                     writeln!(self.out)?;
                     return Ok(0);
+                }
+                other if self.bare && !"mpgGosIxrd".contains(other) => {
+                    self.refuse("There is no partition table. Make one with g, G, o, or s.")
                 }
                 "r" if self.outer.is_some() => self.leave_bsd().map_err(Stop::from),
                 "w" if self.outer.is_some() => self.write().map(|_| ()).map_err(Stop::from),

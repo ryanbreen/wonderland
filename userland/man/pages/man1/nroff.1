@@ -84,9 +84,10 @@ break, for a line that cannot be broken or adjusted, char, file, font, number, a
 space, for a request without a space before its argument. The others are mac and reg,
 for macros, strings, and registers without a definition, each of which is named once,
 el, for .el without .ie, and syntax, for a missing parenthesis. The kind all is every one
-but mac and reg, and w is every one. The kinds color, delim, di, escape, ig, input,
-missing, range, right\-brace, scale, and tab are accepted, but nothing is found of
-them, though the original does find some.
+but mac and reg, and w is every one. The kind missing is for a request without a name or a
+number that it needs, and di for the end of a diversion without its beginning. The kinds
+color, delim, escape, ig, input, range, right\-brace, scale, and tab are accepted, but
+nothing is found of them, though the original does find some.
 .TP
 \fB\-z\fR
 Print only the diagnostics.
@@ -118,6 +119,10 @@ write files (.pso, .sy, .open, .opena, and .pi) are refused without \-U.
 Lines drawn straight across or down, as tbl(1) draws the boxes around its tables,
 come out in characters, with joints where two of them meet. Other shapes leave
 their room blank.
+.PP
+A line that ends within the name after an escape, a macro without its end, and lines
+to leave out that go on to the end of the file are errors, which are named with their line. In a
+page for man(1), the text after a .UR or .MT without its end is shown like any other.
 .PP
 Control characters in the input are left out on every device, those that are valid
 input with a warning. A backspace moves back one column. A message shows a control

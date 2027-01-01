@@ -228,6 +228,8 @@ impl<'a> Plan<'a> {
             ([one], false, true) => source = Some(one.into()),
             ([one], false, false) => either = Some(*one),
             ([from, to], false, false) => (source, target) = (Some(from.into()), Some(to.into())),
+            // -a goes by the table alone.
+            _ if p.options.iter().any(|o| o.name == "all") => {}
             _ => return None,
         }
         let mode = match val("options-mode").map(OsStr::as_bytes) {
@@ -260,8 +262,7 @@ impl<'a> Plan<'a> {
         };
         let makes = p.options.iter().any(|o| o.name.starts_with("make-"));
         let bare = plan.source.is_none() && plan.target.is_none() && either.is_none();
-        let empty = makes && bare || plan.has("all") && !bare;
-        (!empty).then_some(plan)
+        (!(makes && bare)).then_some(plan)
     }
 
     fn has(&self, key: &str) -> bool {
@@ -477,7 +478,12 @@ impl<'a> Plan<'a> {
     /// The same for its source. A source such as none or tmpfs is no file, and next to a mount
     /// point (`pair`) no name leads there either. That goes by the type alone.
     fn sources<'n>(&self, name: &'n OsStr, pair: bool) -> Vec<Test<'n>> {
-        let mut tests: Vec<Test<'n>> = vec![Box::new(move |row| name == row.source)];
+        let mut tests: Vec<Test<'n>> = vec![
+            Box::new(move |row| name == row.source),
+            Box::new(move |row| {
+                image::is_named_by_path(&row.kind) && slashes(name).eq(slashes(&row.source))
+            }),
+        ];
         if !self.has("no-canonicalize") {
             let real = |name: &OsStr| Path::new(name).canonicalize().ok();
             let full = Rc::new(LazyCell::new(move || {
@@ -707,6 +713,14 @@ impl<'a> Plan<'a> {
         }
         Ok(outcome(failed, fine))
     }
+}
+
+/// The parts of a source between its slashes. A server's HOST:/DIR and HOST:/DIR/ have the same.
+fn slashes(name: &OsStr) -> impl Iterator<Item = &[u8]> {
+    let parts = name.as_bytes().split(|&b| b == b'/');
+    // One at the start tells a path from a name.
+    let first = name.as_bytes().starts_with(b"/").then_some(&b"/"[..]);
+    first.into_iter().chain(parts.filter(|part| !part.is_empty()))
 }
 
 /// Whether a row of a table is the one that is looked for.
