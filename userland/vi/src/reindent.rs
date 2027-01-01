@@ -440,7 +440,7 @@ impl Visual {
         let Pos { row, col } = self.pos;
         let typed = &self.line(row)[..col];
         let text = &typed[typed.iter().take_while(|b| blank(b)).count()..];
-        let whole = matches!(key, Key::Byte(b':' | b'>'));
+        let whole = matches!(key, Key::Byte(b':' | b'>' | b'='));
         // The longest word with an indent of its own has 11 letters.
         let short = (1..13).contains(&text.len());
         if self.insertion.own_indent || text.is_empty() || !short && !whole {
