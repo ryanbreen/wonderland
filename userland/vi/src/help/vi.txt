@@ -631,11 +631,11 @@ css, dart, go, groovy, html, javascript, javascriptreact, json, jsonc, kotlin,
 less, lua, make, perl, php, python, rust, scala, scss, sh, svg, swift,
 typescript, typescriptreact, xml, yaml, zig, or zsh. A new line then gets its
 indent from what the lines above leave open, and a line gets another one when
-its first word or bracket ends a block. Ctrl-F in insert mode and = do the same
-for lines that are there. :filet indent on sets it for these types, and cindent
-for others that are like C. Any other value is an expression of the script
-language, as in Vim, whose value is the indent of the line v:lnum, and -1
-keeps the one that it has. indentkeys (indk) names the keys after which the
+its first word or bracket ends a block. Ctrl-F in insert mode and = do the
+same for lines that are there. :filet indent on sets it for these types, and
+cindent for others that are like C. Any other value is an expression of the
+script language, as in Vim, whose value is the indent of the line v:lnum, and
+-1 keeps the one that it has. indentkeys (indk) names the keys after which the
 expression is asked again, in the way of cinkeys.
 
                                                          *vi-indenting-c-code*
