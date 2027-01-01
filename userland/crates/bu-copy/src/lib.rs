@@ -246,6 +246,32 @@ fn entry(path: &Path) -> io::Result<Entry> {
     let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
     Ok((id(&fs::metadata(tree::parent(path))?), name.to_owned()))
 }
+/// Whether `to` is the name of `from` in other letters, in a file system that takes
+/// `Case` and `case`, or the two ways to write an accent, for one name. Two hard links
+/// whose names differ so are two names, and the directory has both of them.
+pub fn respelled(from: &Path, to: &Path) -> bool {
+    let lower = |path: &Path| {
+        let name = path.file_name()?.to_str()?;
+        Some((name.to_lowercase(), name.is_ascii()))
+    };
+    let (Some(old), Some(new)) = (lower(from), lower(to)) else {
+        return false;
+    };
+    if old.0 != new.0 && (old.1 || new.1) {
+        return false;
+    }
+    let same = |a: io::Result<Metadata>, b: io::Result<Metadata>| {
+        matches!((a, b), (Ok(a), Ok(b)) if id(&a) == id(&b))
+    };
+    let (Ok(old), Ok(new)) = (entry(from), entry(to)) else {
+        return false;
+    };
+    old.0 == new.0
+        && old.1 != new.1
+        && same(fs::symlink_metadata(from), fs::symlink_metadata(to))
+        && fs::read_dir(tree::parent(to))
+            .is_ok_and(|mut names| !names.any(|name| name.is_ok_and(|n| n.file_name() == new.1)))
+}
 /// Whether the way to a file leads through NAME. LAST is whether a link at its
 /// end is followed too.
 fn leads_through(path: &Path, name: &Entry, last: bool) -> bool {
@@ -653,6 +679,14 @@ impl Engine {
             fs::metadata(src)
         }
         .map_err(cannot("stat", src))?;
+        if moving && !self.options.exchange && respelled(src, dst) {
+            let renamed = fs::rename(src, dst);
+            renamed.map_err(|e| self.cannot_create(src, dst, &meta, e))?;
+            if let Some(report) = self.options.report {
+                report(src, &self.name(dst), None, Action::Rename);
+            }
+            return Ok(Outcome::Done { backup: None });
+        }
         if meta.is_dir() {
             if !self.options.recursive {
                 return Err(io::ErrorKind::IsADirectory.into());

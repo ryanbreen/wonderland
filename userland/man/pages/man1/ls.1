@@ -143,6 +143,11 @@ out. \-D with \-\-zero is an error.
 .PP
 An owner or a group whose name cannot be found is shown as its number. id(1) says which sources of
 names there are on Linux.
+.PP
+On macOS, the + stands for a list of macOS's own kind, which getfacl(1) does not read. The system's
+own /bin/ls \-le shows it, and puts an @ where a file has extended attributes, which this ls
+does not mark. getfattr(1) lists them with
+\-m \-.
 .SH EXAMPLE
 Show everything about each file, hidden ones too, with sizes that are easy to read, and directories first.
 .EX
