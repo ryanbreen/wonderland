@@ -24,6 +24,8 @@ pub struct Tree {
     follow: Follow,
     /// There is no folder yet, and this run only says what it would do.
     pub empty: bool,
+    /// Its names come from a list, and --confine-root holds for them.
+    pub confined: bool,
     steps: Vec<Step>,
     others: Vec<Named>,
 }
@@ -63,7 +65,7 @@ impl Tree {
     }
     fn at_top(name: Vec<u8>, (top, real): (File, Vec<u8>), follow: Follow) -> Self {
         let (steps, others) = (Vec::new(), Vec::new());
-        Self { path: name, top: Arc::new(top), real, follow, empty: false, steps, others }
+        Self { path: name, top: Arc::new(top), real, follow, empty: false, confined: false, steps, others }
     }
     /// The PATH of a source is followed as it is.
     pub fn new(name: Vec<u8>, follow: bool) -> io::Result<Self> {
@@ -144,6 +146,7 @@ impl Tree {
             real: self.real.clone(),
             follow: self.follow,
             empty: self.empty,
+            confined: self.confined,
             steps: Vec::new(),
             others: self
                 .others
@@ -249,6 +252,9 @@ impl Tree {
                 }
                 result => result.map(same)?,
             };
+            if self.confined {
+                trust::within(&file)?;
+            }
             self.steps.push(Step { name: part.to_vec(), file: Some(Arc::new(file)), real });
             if let Some(old) = self.steps.len().checked_sub(KEPT + 1) {
                 self.steps[old].file = None;

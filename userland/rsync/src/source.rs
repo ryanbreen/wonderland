@@ -272,6 +272,7 @@ impl<'a> Source<'a> {
                 tell!(o, self.say, CHDIR 1, "[sender] change_dir({})", Shown(&full));
                 crate::say::in_folder(&full);
                 tree.path = full;
+                tree.confined = o.files_from.is_some() && crate::trust::is_confined();
                 tree
             }
             Err(e) => {
@@ -509,7 +510,8 @@ impl<'a> Source<'a> {
             return Some(Ok(look));
         }
         let full = tree.full(name);
-        match crate::trust::look(&full) {
+        let there = if tree.confined { crate::trust::stays(&full) } else { Ok(()) };
+        match there.and_then(|()| crate::trust::look(&full)) {
             Ok(there) if follow || there.is_folder() => Some(Ok(there)),
             Err(e) if follow && e.kind() == io::ErrorKind::NotFound => None,
             Err(e) if follow => Some(Err(e)),
@@ -1044,8 +1046,9 @@ pub fn short_sum(value: &[u8]) -> Vec<u8> {
 /// Open a file for its data.
 pub fn open(tree: &mut Tree, name: &[u8], o: &Options) -> io::Result<std::fs::File> {
     let through = o.copy_links || o.copy_unsafe;
-    let full = if through && crate::wall::stands() { Some(tree.full(name)) } else { None };
+    let full = if through && (crate::wall::stands() || tree.confined) { Some(tree.full(name)) } else { None };
     let file = match full {
+        Some(full) if tree.confined => crate::trust::open(&full, crate::trust::Want::Inner),
         Some(full) => crate::wall::find(&full, true, false)?.entry().open_read_nofollow(),
         None => tree.at(name, |entry| if through { entry.open_read(true, false) } else { entry.open_read_nofollow() }),
     }?;

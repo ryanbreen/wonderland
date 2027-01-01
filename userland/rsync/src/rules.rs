@@ -1,5 +1,5 @@
 //! The filter rules: how they are written, how they are sent, and what they match.
-use crate::say::{Quit, Say, Shown};
+use crate::{say::{Quit, Say, Shown}, trust::Want};
 use std::{
     io::{self, Read},
     sync::Arc,
@@ -336,8 +336,8 @@ struct Reading<'a> {
     own: bool,
 }
 /// The text of a file with rules, which are a daemon's OWN or not, and a path without links.
-fn text_in(name: &[u8], own: bool) -> io::Result<Vec<u8>> {
-    if own { crate::wall::own_file(name) } else { crate::trust::read(name) }
+fn text_in(name: &[u8], own: bool, want: Want) -> io::Result<Vec<u8>> {
+    if own { crate::wall::own_file(name) } else { crate::trust::read(name, want) }
 }
 fn real(name: &[u8], own: bool) -> io::Result<Vec<u8>> {
     if own { Ok(name.to_vec()) } else { crate::trust::real(name) }
@@ -395,7 +395,7 @@ impl Rules {
         let mut text = Vec::new();
         let result = match name {
             b"-" if !crate::wall::stands() => io::stdin().read_to_end(&mut text),
-            name => text_in(name, reading.own).map(|all| {
+            name => text_in(name, reading.own, Want::File).map(|all| {
                 text = all;
                 text.len()
             }),
@@ -944,7 +944,7 @@ impl Scope {
     }
     fn read(&mut self, merge: &Arc<Merge>, folder: &[u8], root: &[u8], base: Base, own: bool) -> Result<(), Quit> {
         let path = [folder, b"/", &merge.name].concat();
-        let text = match text_in(&path, own) {
+        let text = match text_in(&path, own, Want::Inner) {
             Ok(text) => text,
             Err(e) => {
                 if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) {

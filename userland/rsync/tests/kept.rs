@@ -393,3 +393,38 @@ fn another_user_copies() {
     assert_eq!((status, &*lab.read("dst/open"), lab.exists("dst/mine")), (23, "o", false), "{said}");
     assert_eq!(fs::metadata(lab.0.join("dst/open")).unwrap().uid(), 1);
 }
+
+/// --confine-root keeps the folders of other options, the names of a list, and the files with rules in a folder.
+#[test]
+fn nothing_leads_out_of_the_root() {
+    let lab = Lab::new("root");
+    for name in ["in/src/f", "in/src/sub/g", "out/x/f"] {
+        lab.write(name, b"new", 5);
+    }
+    lab.write("out/secret", b"s", 5);
+    lab.write("out/rules", b"- g\n", 5);
+    lab.write("list", b"f\naway/secret\nlink\nsub/g\n", 5);
+    std::os::unix::fs::symlink("../../out", lab.0.join("in/src/away")).unwrap();
+    std::os::unix::fs::symlink("../../out/secret", lab.0.join("in/src/link")).unwrap();
+    std::os::unix::fs::symlink("../../../out/rules", lab.0.join("in/src/sub/.r")).unwrap();
+    let root = format!("--confine-root={}/in", lab.0.display());
+    let run = |words: &[&str]| {
+        let _ = fs::remove_dir_all(lab.0.join("in/dst"));
+        lab.write("in/dst/f", b"old", 9);
+        lab.rsync(&[&["-a", &root[..]], words, &["in/src/", "in/dst/"]].concat())
+    };
+    let (status, said) = run(&["-b", "--backup-dir=../../out/back"]);
+    assert_eq!((status, &*lab.read("in/dst/f"), lab.exists("out/back")), (23, "old", false), "{said}");
+    let (status, said) = run(&["-b", "--backup-dir=../back"]);
+    assert_eq!((status, &*lab.read("in/dst/f"), &*lab.read("in/back/f")), (0, "new", "old"), "{said}");
+    let (status, said) = run(&["--temp-dir=../../out"]);
+    assert_eq!((status, &*lab.read("in/dst/f")), (23, "old"), "{said}");
+    let (_, said) = run(&["--link-dest=../../out/x"]);
+    assert_eq!(fs::metadata(lab.0.join("in/dst/f")).unwrap().nlink(), 1, "{said}");
+    let (status, said) = run(&["--files-from=list", "-L"]);
+    let there = ["f", "sub/g", "link", "away/secret"].map(|name| lab.read(&format!("in/dst/{name}")));
+    assert_eq!((status, there), (23, ["new", "new", "-", "-"].map(String::from)), "{said}");
+    let (status, said) = run(&["--filter=dir-merge .r"]);
+    assert_eq!((status, lab.exists("in/dst/sub/g")), (23, false), "{said}");
+    assert_eq!(run(&["--insecure-links"]).0, 1);
+}

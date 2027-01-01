@@ -17,11 +17,16 @@ use std::{
     fs::File,
     io::{self, ErrorKind, Read, Write},
     os::{fd::AsFd, unix::net::UnixStream},
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        OnceLock,
+    },
 };
 
 /// Set from the options before the first path is opened.
 pub static INSECURE: AtomicBool = AtomicBool::new(false);
+/// The folder of --confine-root, set at the same time.
+pub static ROOT: OnceLock<Vec<u8>> = OnceLock::new();
 /// So many links can be on a path.
 const LINKS: usize = 40;
 
@@ -30,6 +35,8 @@ pub enum Want {
     Folder,
     /// A file to read.
     File,
+    /// The same, in the folder of --confine-root.
+    Inner,
     /// A file to write behind its end. It is made if there is none.
     Log,
 }
@@ -47,7 +54,7 @@ fn too_many() -> i32 {
 fn plain(name: &[u8], want: Want) -> io::Result<File> {
     match want {
         Want::Folder => folder(&Entry { parent: None, name: path(name) }, true),
-        Want::File => File::open(path(name)),
+        Want::File | Want::Inner => File::open(path(name)),
         Want::Log => File::options().append(true).create(true).open(path(name)),
     }
 }
@@ -62,6 +69,38 @@ pub fn folder(entry: &Entry<'_>, follow: bool) -> io::Result<File> {
 
 fn top(name: &[u8]) -> io::Result<File> {
     folder(&Entry { parent: None, name: path(name) }, true)
+}
+/// Whether --confine-root holds here. A daemon's module has its wall.
+pub fn is_confined() -> bool {
+    ROOT.get().is_some_and(|root| root != b"/") && !wall::stands()
+}
+/// Refuse the folder DIR if it is not that of --confine-root or below it. The way up from an open folder is the true one,
+/// whatever becomes of the links that led to it.
+pub fn within(dir: &File) -> io::Result<()> {
+    let Some(root) = ROOT.get().filter(|_| is_confined()) else { return Ok(()) };
+    let look = |file: &File| file.metadata().map(Look::from);
+    let wanted = top(root).and_then(|root| look(&root));
+    let mut here = dir.try_clone()?;
+    let mut it = look(&here)?;
+    while !wanted.as_ref().is_ok_and(|wanted| wanted.is_same(&it)) {
+        here = folder(&Entry { parent: Some(&here), name: path(b"..") }, false)?;
+        let above = look(&here)?;
+        if above.is_same(&it) {
+            crate::say::direct(b"refusing a path that leads out of the folder of --confine-root\n");
+            return Err(io::Error::from_raw_os_error(too_many()));
+        }
+        it = above;
+    }
+    Ok(())
+}
+/// Whether the path NAME leads to something in the folder of --confine-root.
+pub fn stays(name: &[u8]) -> io::Result<()> {
+    if !is_confined() {
+        return Ok(());
+    }
+    let real = real(name)?;
+    let end = real.iter().rposition(|b| *b == b'/').unwrap_or(0);
+    within(&top(if look(&real)?.is_folder() { &real } else { &real[..end.max(1)] })?)
 }
 /// The parts of a path, the last one first.
 pub fn parts(name: &[u8]) -> Vec<Vec<u8>> {
@@ -108,6 +147,7 @@ pub fn far(start: &File, name: &[u8]) -> io::Result<Way> {
     let of_system = [&b"/dev/"[..], b"/proc/"].iter().any(|top| name.starts_with(top));
     if of_system {
         if let Ok(from) = plain(name, Want::Folder) {
+            within(&from)?;
             return Ok(Way { from, real: Vec::new(), parts: Vec::new(), inside: false });
         }
     }
@@ -158,6 +198,7 @@ pub fn far(start: &File, name: &[u8]) -> io::Result<Way> {
             _ => missing.push(part),
         }
     }
+    within(&here)?;
     Ok(match inside {
         Some(mut inside) => {
             inside.append(&mut missing);
@@ -332,13 +373,14 @@ pub fn open(name: &[u8], want: Want) -> io::Result<File> {
         return match want {
             _ if name.is_empty() => Err(ErrorKind::NotFound.into()),
             Want::Folder => wall::open_folder(name, true).map(|(file, _)| file),
-            Want::File => wall::find(name, true, true)?.entry().open_read_nofollow(),
+            Want::File | Want::Inner => wall::find(name, true, true)?.entry().open_read_nofollow(),
             Want::Log => Err(ErrorKind::PermissionDenied.into()),
         };
     }
     // Only the system puts something there, and its links to open files are no paths.
     let of_system = [&b"/dev/"[..], b"/proc/"].iter().any(|top| name.starts_with(top));
-    if INSECURE.load(Relaxed) || of_system {
+    let confined = want == Want::Inner && is_confined();
+    if INSECURE.load(Relaxed) || of_system && !confined {
         return plain(name, want);
     }
     if name.is_empty() {
@@ -369,6 +411,9 @@ pub fn open(name: &[u8], want: Want) -> io::Result<File> {
             here = folder(&entry, false)?;
             continue;
         }
+        if confined {
+            within(&here)?;
+        }
         return match want {
             Want::Log => {
                 let file = entry.open_write_nofollow()?;
@@ -392,9 +437,9 @@ pub fn way(name: &[u8]) -> io::Result<()> {
         _ => Ok(()),
     }
 }
-pub fn read(name: &[u8]) -> io::Result<Vec<u8>> {
+pub fn read(name: &[u8], want: Want) -> io::Result<Vec<u8>> {
     let mut text = Vec::new();
-    open(name, Want::File)?.read_to_end(&mut text)?;
+    open(name, want)?.read_to_end(&mut text)?;
     Ok(text)
 }
 

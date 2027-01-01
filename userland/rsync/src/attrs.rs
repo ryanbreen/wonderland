@@ -5,6 +5,7 @@ use bu_rsync::{
     list,
 };
 use std::{
+    cell::{Ref, RefCell},
     fs::{File, Metadata},
     io,
     os::{
@@ -133,13 +134,28 @@ pub struct At {
     dir: Option<File>,
     /// The system has no path for that folder, so the process goes there.
     goes: bool,
+    /// The names of its attributes, once somebody asked, until one of them changes.
+    names: RefCell<Option<Vec<u8>>>,
 }
 /// Whether the system has a path for an open folder.
 static NAMES: LazyLock<bool> = LazyLock::new(|| cfg!(target_os = "linux") && Path::new("/proc/self/fd").exists());
 impl At {
     fn new(dir: &File, base: &[u8]) -> Self {
         let ahead = if *NAMES { format!("/proc/self/fd/{}/", dir.as_raw_fd()).into_bytes() } else { b"./".to_vec() };
-        Self { path: PathBuf::from(std::ffi::OsString::from_vec([&ahead, base].concat())), dir: None, goes: !*NAMES }
+        Self { path: PathBuf::from(std::ffi::OsString::from_vec([&ahead, base].concat())), dir: None, goes: !*NAMES, names: RefCell::default() }
+    }
+    /// The names of the attributes, each with a NUL behind it.
+    fn names(&self) -> io::Result<Ref<'_, [u8]>> {
+        if self.names.borrow().is_none() {
+            let names = self.with(|path| whole(|buf| bu_sys::xattr::path::list(path, true, buf)))?;
+            self.names.replace(Some(names));
+        }
+        Ok(Ref::map(self.names.borrow(), |names| names.as_deref().unwrap_or_default()))
+    }
+    /// Change something, after which the names can be others.
+    fn change(&self, call: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+        self.names.replace(None);
+        self.with(call)
     }
     fn with<T>(&self, call: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
         // All threads have one current folder.
@@ -154,7 +170,7 @@ impl At {
 /// it elsewhere. In a module of a daemon the process goes to the folder otherwise, and for a user it is FULL.
 pub fn reach(dir: &File, base: &[u8], full: impl FnOnce() -> Vec<u8>) -> io::Result<At> {
     if !*NAMES && !crate::wall::stands() {
-        return Ok(At { path: PathBuf::from(bu_sys::os_str(&full())), dir: None, goes: false });
+        return Ok(At { path: PathBuf::from(bu_sys::os_str(&full())), dir: None, goes: false, names: RefCell::default() });
     }
     let at = At::new(dir, base);
     let dir = if at.goes { Some(dir.try_clone()?) } else { None };
@@ -171,11 +187,16 @@ pub fn through(o: &crate::options::Options, at: &At, full: &[u8]) -> Option<At> 
         let at = At::new(&dir, &base);
         return Some(At { dir: Some(dir), ..at });
     }
-    Some(At { path: std::fs::canonicalize(&at.path).ok()?, dir: None, goes: false })
+    Some(At { path: std::fs::canonicalize(&at.path).ok()?, dir: None, goes: false, names: RefCell::default() })
 }
 
 /// The access list of a file, or the one that a folder hands down. What the mode says is left out of the first.
 pub fn acl(at: &At, default: bool) -> io::Result<Acl> {
+    // Linux names the list among the attributes, which saves a question for each file without one.
+    let name = if default { "system.posix_acl_default" } else { "system.posix_acl_access" };
+    if cfg!(target_os = "linux") && at.names().is_ok_and(|names| !names.split(|b| *b == 0).any(|one| one == name.as_bytes())) {
+        return Ok(Acl::default());
+    }
     let bytes = match at.with(|path| bu_sys::acl::get(path, default, false)) {
         Err(e) if !is_unsupported(&e) => return Err(e),
         found => found.ok().flatten().unwrap_or_default(),
@@ -236,7 +257,7 @@ fn acl_bytes(acl: &Acl, mode: u32, default: bool) -> Option<Vec<u8>> {
 }
 /// Give a file the list, or take away the one it has.
 pub fn set_acl(at: &At, acl: &Acl, mode: u32, default: bool) -> io::Result<()> {
-    at.with(|path| match acl_bytes(acl, mode, default) {
+    at.change(|path| match acl_bytes(acl, mode, default) {
         Some(bytes) => bu_sys::acl::set(path, default, false, &bytes),
         None => bu_sys::acl::remove(path, default, false).or_else(|e| if is_unsupported(&e) { Ok(()) } else { Err(e) }),
     })
@@ -291,7 +312,7 @@ pub fn xattr(at: &At, name: &[u8]) -> io::Result<Vec<u8>> {
 }
 /// The names and values of a file's attributes, sorted by name. ALL has those that rsync keeps for itself too.
 pub fn xattrs(at: &At, all: bool, takes: impl Fn(&[u8]) -> bool) -> io::Result<Vec<(Vec<u8>, Vec<u8>)>> {
-    let names = match at.with(|path| whole(|buf| bu_sys::xattr::path::list(path, true, buf))) {
+    let names = match at.names() {
         Ok(names) => names,
         Err(e) if is_unsupported(&e) => return Ok(Vec::new()),
         Err(e) => return Err(e),
@@ -313,8 +334,8 @@ pub fn xattrs(at: &At, all: bool, takes: impl Fn(&[u8]) -> bool) -> io::Result<V
     Ok(out)
 }
 pub fn set_xattr(at: &At, name: &[u8], value: &[u8]) -> io::Result<()> {
-    at.with(|path| bu_sys::xattr::path::set(path, true, name, value))
+    at.change(|path| bu_sys::xattr::path::set(path, true, name, value))
 }
 pub fn remove_xattr(at: &At, name: &[u8]) -> io::Result<()> {
-    at.with(|path| bu_sys::xattr::path::remove(path, true, name))
+    at.change(|path| bu_sys::xattr::path::remove(path, true, name))
 }
