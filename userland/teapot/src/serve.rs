@@ -6,7 +6,8 @@ use crate::{
     caching::Kept,
     client,
     conf::*,
-    content, dav,
+    content,
+    dav::{self, Done},
     inner::Beside,
     limits::{Hold, Verdict},
     listen::Address,
@@ -15,7 +16,7 @@ use crate::{
     pages,
     proxied::Origin,
     proxy::Theirs,
-    reads::{Ahead, Crews, Reader},
+    reads::{Ahead, Crews, Job, Reader},
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
     room::Place,
@@ -313,6 +314,8 @@ pub struct Exchange {
     pub whole: Option<Box<Whole>>,
     /// Whether another answer was made of one that had to wait, or the code of the error.
     pub made: Option<Result<(), u16>>,
+    /// What a thread does to the files that the request is about.
+    pub work: Option<Job<Done>>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
@@ -421,6 +424,7 @@ impl Exchange {
             attempts: Vec::new(),
             slice: None,
             whole: None,
+            work: None,
             made: None,
             kept: None,
             known: [None, None],
@@ -478,12 +482,23 @@ impl Exchange {
             let (files, number) = (&self.config.logs, Some(self.link.number));
             return report(files, &self.clock, logs, level, number, &line);
         }
+        report(
+            &self.config.logs,
+            &self.clock,
+            logs,
+            level,
+            Some(self.link.number),
+            &(text.to_owned() + &self.tail()),
+        );
+    }
+    /// What a message has behind its text: which request it is about.
+    pub fn tail(&self) -> String {
         let server = match self.talk {
             Some(_) => self.link.address.to_string(),
             None => shown(self.server_name()),
         };
         let kind = self.talk.as_ref().map_or("", |talk| talk.kind());
-        let mut line = format!("{text}, {kind}client: {}, server: {server}", self.client());
+        let mut line = format!(", {kind}client: {}, server: {server}", self.client());
         for (name, value) in [
             (
                 "request",
@@ -504,14 +519,7 @@ impl Exchange {
         if self.talk.as_ref().is_some_and(|talk| talk.is_proxying) {
             line += &self.moved();
         }
-        report(
-            &self.config.logs,
-            &self.clock,
-            logs,
-            level,
-            Some(self.link.number),
-            &line,
-        );
+        line
     }
 
     /// The answer to a request whose head holds, or how long the request has to wait for it.

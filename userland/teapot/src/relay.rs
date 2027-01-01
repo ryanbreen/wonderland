@@ -415,6 +415,9 @@ impl Exchange {
         if let Some(whole) = self.whole.take() {
             return self.go_on_whole(whole);
         }
+        if let Some(outcome) = self.end_work(owner) {
+            return outcome;
+        }
         if let Some(outcome) = self.go_first(net, owner) {
             return outcome;
         }
@@ -793,7 +796,7 @@ impl Relay {
             self.stage = Stage::Cache;
         }
         if self.stage == Stage::Cache {
-            if let Some(outcome) = self.look(x, net) {
+            if let Some(outcome) = self.look(x, net, owner) {
                 return outcome;
             }
             (self.stage, self.until) = (Stage::Resolve, None);
@@ -859,7 +862,7 @@ impl Relay {
         }
     }
     /// See what a cache has. Nothing means that the server gets the request.
-    fn look(&mut self, x: &mut Exchange, net: &Rc<Net>) -> Option<Option<Outcome>> {
+    fn look(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> Option<Option<Outcome>> {
         if self.cache.is_none() {
             // $proxy_host is the same for all sockets.
             let name = &self.target.group.name;
@@ -876,9 +879,11 @@ impl Relay {
             }
         }
         let cache = self.cache.as_mut()?;
+        let aio = self.settings.aio.as_ref();
         Some(
-            match cache.look(x, &self.onward, &mut net.room.borrow_mut()) {
+            match cache.look(x, &self.onward, &mut net.room.borrow_mut(), (aio, owner)) {
                 Step::Ask => return None,
+                Step::Later => None,
                 Step::Wait(until) => {
                     self.until = Some(until);
                     None

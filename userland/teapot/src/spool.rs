@@ -5,13 +5,14 @@ use crate::{
     serve::as_path,
 };
 use std::{
-    cell::Cell,
     fs::{self, File, OpenOptions, Permissions},
     io::{self, Write},
     os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt},
     path::Path,
-    rc::Rc,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, OnceLock,
+    },
 };
 
 /// What came of a body, oldest first: the file has the first part of it, and memory the rest.
@@ -20,7 +21,7 @@ pub struct Spool {
     memory: Vec<u8>,
     /// The name of the file, if it keeps that. It goes before the file does, whose number is that of
     /// no other file until then. Copies of a body that others can see share it, as `file_all` says.
-    name: Option<Rc<Held>>,
+    name: Option<Arc<Held>>,
     file: Option<File>,
     /// How much is in the file, and how much of all was read.
     filed: u64,
@@ -43,7 +44,7 @@ pub struct Held {
     /// Whose turn it takes to go, unless it goes at once.
     names: Option<Names>,
     /// Whether it does not go at all, once a location has said so.
-    stays: Cell<Option<bool>>,
+    stays: OnceLock<bool>,
 }
 impl Held {
     /// Take over what was made by a name.
@@ -52,7 +53,7 @@ impl Held {
             path,
             id,
             names: names.cloned(),
-            stays: Cell::new(None),
+            stays: OnceLock::new(),
         }
     }
     /// The same for an open file, which another one can have replaced by that name since.
@@ -66,7 +67,7 @@ impl Held {
     fn suits(&self, folder: &[u8], stays: bool) -> bool {
         let slash = self.path.iter().rposition(|byte| *byte == b'/');
         slash.is_some_and(|slash| self.path[..slash] == *folder)
-            && [None, Some(stays)].contains(&self.stays.get())
+            && self.stays.get().is_none_or(|own| *own == stays)
     }
     /// Leave it where it is.
     pub fn leave(mut self) {
@@ -93,12 +94,18 @@ impl Held {
 }
 impl Drop for Held {
     fn drop(&mut self) {
-        if self.path.is_empty() || self.stays.get() == Some(true) {
+        if self.path.is_empty() || self.stays.get() == Some(&true) {
             return;
         }
-        let turn = self.names.as_ref().map(Names::turn).transpose();
-        if turn.is_ok() && id(self.path()).is_ok_and(|id| id == self.id) {
-            let _ = clear(self.path());
+        let (path, own) = (std::mem::take(&mut self.path), self.id);
+        let go = move || {
+            if id(as_path(&path)).is_ok_and(|id| id == own) {
+                let _ = clear(as_path(&path));
+            }
+        };
+        match &self.names {
+            Some(names) => names.soon(go),
+            None => go(),
         }
     }
 }
@@ -235,7 +242,7 @@ impl Spool {
             let (file, held) = new_file(&[folder, b"/", start].concat(), names)?;
             self.path.clone_from(&held.path);
             (self.file, name) = (Some(file), Some(held.path.clone()));
-            self.name = (!matches!(self.keep, Keep::Nothing)).then(|| Rc::new(held));
+            self.name = (!matches!(self.keep, Keep::Nothing)).then(|| Arc::new(held));
         }
         if let Some(file) = &self.file {
             let room = usize::try_from(most.saturating_sub(self.filed)).unwrap_or(usize::MAX);
@@ -339,7 +346,7 @@ impl Spool {
     /// where both are the same.
     pub fn file_all(&mut self, folder: &[u8], stays: bool) -> io::Result<()> {
         let is_seen = matches!(self.keep, Keep::Seen);
-        let suits = |name: &Rc<Held>| !is_seen || name.suits(folder, stays);
+        let suits = |name: &Arc<Held>| !is_seen || name.suits(folder, stays);
         if self.file.is_some() && !self.name.as_ref().is_some_and(suits) {
             // Nothing can give a file a name that had none, and the one of another location is its own.
             let mut own = Self::default();
@@ -357,7 +364,7 @@ impl Spool {
             .as_ref()
             .filter(|_| matches!(self.keep, Keep::Seen))
         {
-            name.stays.set(Some(stays));
+            let _ = name.stays.set(stays);
         }
         Ok(())
     }
@@ -370,7 +377,7 @@ impl Spool {
         if self.name.is_some() {
             self.spill(b"", u64::MAX)?;
         }
-        let name = self.name.take().and_then(Rc::into_inner);
+        let name = self.name.take().and_then(Arc::into_inner);
         Ok(self.file.as_ref().zip(name))
     }
     /// Write all of it to a file.

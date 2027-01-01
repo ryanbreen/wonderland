@@ -635,7 +635,7 @@ These stand at the top of the file.
   The directory in which the workers run.
 
 - **`thread_pool NAME threads=NUMBER [max_queue=NUMBER]`**\
-  Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the answer. The pool default is there without this line, with 32 threads.
+  Threads of each worker that read files, for aio, and how many reads may wait for one of them (default 65536). A worker reads what is beyond that itself, where the original ends the answer. The pool default is there without this line, with 32 threads. What clients change by WebDAV has threads of its own.
 
 - **`load_module FILE`**\
   What the modules of nginx do is a part of this program, as far as this page has it. `ngx_stream_module.so`, `ngx_mail_module.so`, `ngx_http_image_filter_module.so`, and `ngx_http_xslt_filter_module.so` are here as a whole, so a line for them does nothing. For another FILE, a warning says that it is not loaded, and if it is not there, that is an error. Debian has such lines in `/etc/nginx/modules-enabled`.
@@ -717,7 +717,7 @@ These stand in events.
   Let the kernel send files (default off).
 
 - **`aio off|threads[=POOL]`**\
-  Let threads read files, so that a slow disk does not hold up the other clients of a worker (default off). With sendfile, a thread brings a part of the file into the memory of the system, and the kernel sends it from there. POOL is a name from `thread_pool`, and can have variables. Files of a cache, and those that hold answers of other servers for a while, are read by the worker itself. aio on is an error, as with nginx on Linux.
+  Let threads read files, so that a slow disk does not hold up the other clients of a worker (default off). With sendfile, a thread brings a part of the file into the memory of the system, and the kernel sends it from there. POOL is a name from `thread_pool`, and can have variables. They also look for an answer in a cache and read it. Files that hold answers of other servers for a while, and no cache, are read by the worker itself. aio on is an error, as with nginx on Linux.
 
 - **`aio_write on|off`**\
   Has nothing to do here: the files that a worker writes while it relays go to the memory of the system.
@@ -907,6 +907,8 @@ These answer some methods of WebDAV (RFC 4918), and curl `-T`. All of them are o
   The methods to answer: PUT, DELETE, MKCOL, COPY, and MOVE (default off). More than one line adds up.
 
   PUT writes the body of the request to a file, in place of one that is there. The body goes to a temporary file first, so that nobody sees a half of it, and the old file stays whole where the client leaves early or the disk is full. A Date field gives the file its time. DELETE removes a file, or a directory with everything in it where the URI ends with a slash. MKCOL makes a directory, for a URI with a slash at its end. COPY and MOVE need a Destination field with a path, or with the whole URI on this server, which has to be in the same location. A directory needs a slash at the end of both. What is there already is replaced, unless the client sends Overwrite: F, which gets 412 then. With Depth: 0, COPY makes the directory without what is in it.
+
+  These changes come one after the other, so that none meets a half of another one. Threads do them, up to 32 in each worker, so a large directory that goes holds up the next change, and no other request.
 
 - **`dav_access WHO:RIGHTS ...`**\
   The rights of files that PUT makes: user, group, or all, each with r or rw (default user:rw). The user keeps rw where only the others are named. Whoever can read a file can also enter a directory that is made.

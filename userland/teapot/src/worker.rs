@@ -579,6 +579,9 @@ impl Worker {
             return;
         }
         if event.token == READS {
+            for text in self.config.memory.names.said() {
+                self.log(Level::Crit, &text);
+            }
             for token in self.crews.done() {
                 self.go_on(token);
             }
