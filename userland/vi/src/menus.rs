@@ -9,27 +9,19 @@ use crate::{
     mouse::{Act, Button, Event},
     paint::dressed,
     scripted::FIRST_WINDOW,
+    typing::{decode_all, encode},
 };
-use bu_lines::colors::Part;
+use bu_lines::{colors::Part, menus::Area, Feed, Press};
 use bu_screen::Key;
 use std::io::Write;
 
-/// The menu that is shown: the row that is picked, the cell of the screen that it belongs to if
-/// that is not the one of the cursor, and where it was drawn.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Pulled {
-    picked: Option<usize>,
-    at: Option<(usize, usize)>,
-    area: Area,
-    /// The rows of the screen as they are without it.
-    under: Vec<Vec<u8>>,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Area {
-    top: usize,
-    left: usize,
-    width: usize,
+/// What a key or the mouse does in a menu.
+enum Step {
+    Stays,
+    /// It goes away, with the row that was picked.
+    Ends(Option<usize>),
+    /// It goes away, and the button is for what is there without it.
+    Passes(Event),
 }
 
 impl Visual {
@@ -49,129 +41,184 @@ impl Visual {
         if self.editor.awaits("MenuPopup") {
             self.run_unseen(|editor| editor.fire("MenuPopup", mode.as_bytes(), out))?;
         }
-        self.pulled = Pulled {
-            at: Some(self.pointer()),
-            ..Default::default()
-        };
         self.editor.show_popup(mode);
+        let pointer = Some(self.pointer());
+        if let Some(shown) = &mut self.editor.pulled {
+            (shown.at, shown.pointer) = (pointer, pointer);
+        }
         Ok(())
     }
 
     /// A key or the mouse while a menu is shown.
     pub(crate) fn menu_key(&mut self, key: &Key, out: &mut dyn Write) -> Result<()> {
         self.keys.pop();
-        let Some(shown) = self.editor.pulled.clone() else {
-            return Ok(());
+        match self.step_in_menu(key) {
+            Step::Stays => Ok(()),
+            Step::Ends(row) => self.shut_menu(row, out),
+            Step::Passes(event) => {
+                self.shut_menu(None, out)?;
+                self.mouse_event(event, out)
+            }
+        }
+    }
+
+    /// The same for the menu of a function, which goes on when that has ended.
+    pub(crate) fn press_in_menu(&mut self, press: &Press) {
+        let keys = match press {
+            Press::Key(bytes) => decode_all(bytes),
+            Press::Mouse(bytes) if self.takes_mouse() => Vec::from_iter(self.mouse_key(bytes)),
+            Press::Screen(rows, cols) => {
+                self.screen = (*rows, *cols);
+                return;
+            }
+            _ => return,
         };
-        let can = |at: &usize| shown.rows[*at].is_some();
+        for key in keys {
+            let row = match self.step_in_menu(&key) {
+                Step::Stays => continue,
+                Step::Ends(row) => row,
+                Step::Passes(_) => {
+                    let mut keys = Vec::new();
+                    encode(&key, &mut keys);
+                    let feed = Feed {
+                        keys,
+                        typed: true,
+                        ..Feed::default()
+                    };
+                    self.editor.keys_to_type.push(feed);
+                    None
+                }
+            };
+            self.uncover_menu();
+            if let Some(shown) = &mut self.editor.pulled {
+                shown.ended = Some(row);
+            }
+            return;
+        }
+    }
+
+    fn step_in_menu(&mut self, key: &Key) -> Step {
+        let pointer = self.pointer();
+        let Some(shown) = &mut self.editor.pulled else {
+            return Step::Stays;
+        };
+        let can = |at: &usize| matches!(shown.rows.get(*at), Some(Some(_)));
         let count = shown.rows.len();
         if let Some(event) = Event::of(key) {
-            let (row, col) = self.pointer();
-            let area = self.pulled.area;
+            shown.moved |= shown.pointer.is_some_and(|before| before != pointer);
+            let (row, col) = pointer;
+            let area = shown.area;
             let inside = (area.left..area.left + area.width).contains(&col);
-            let on = row.checked_sub(area.top).filter(|at| inside && *at < count);
+            let on = row.checked_sub(area.top);
+            let on = on.filter(|at| inside && *at < area.height);
             return match event.act {
                 Act::Drag(_) => {
                     if let Some(at) = on.filter(can) {
-                        self.pulled.picked = Some(at);
+                        shown.picked = Some(at);
                     }
-                    Ok(())
+                    Step::Stays
                 }
+                // Measured: to let go of the button where it was pressed is no choice.
+                Act::Release(Button::Right) if !shown.moved => Step::Stays,
                 Act::Press(Button::Left) | Act::Release(Button::Right) if on.is_some() => {
                     match on.filter(can) {
-                        Some(at) => self.shut_menu(Some(at), out),
-                        None => Ok(()),
+                        Some(at) => Step::Ends(Some(at)),
+                        None => Step::Stays,
                     }
                 }
-                Act::Press(Button::Left) => self.shut_menu(None, out),
-                Act::Press(Button::Right) => {
-                    self.shut_menu(None, out)?;
-                    self.mouse_event(event, out)
-                }
+                Act::Press(Button::Left) => Step::Ends(None),
+                Act::Press(Button::Right) => Step::Passes(event),
                 // Measured: the wheel goes the other way here.
                 Act::Wheel { across: false, on } => {
-                    let key = if on { Key::Up } else { Key::Down };
-                    self.keys.push(key.clone());
-                    self.menu_key(&key, out)
+                    self.step_in_menu(if on { &Key::Up } else { &Key::Down })
                 }
-                _ => Ok(()),
+                _ => Step::Stays,
             };
         }
-        let picked = self.pulled.picked;
+        let picked = shown.picked;
         match key {
             Key::Down | Key::Byte(b'j') => {
                 let from = picked.map_or(0, |at| at + 1);
-                self.pulled.picked = (from..count).find(can).or(picked);
+                shown.picked = (from..count).find(can).or(picked);
             }
             Key::Up | Key::Byte(b'k') => {
                 let to = picked.unwrap_or(0);
-                self.pulled.picked = (0..to).rev().find(can).or(picked);
+                shown.picked = (0..to).rev().find(can).or(picked);
             }
-            Key::Enter | Key::Byte(10) => return self.shut_menu(picked, out),
-            Key::Escape | Key::Byte(3) => return self.shut_menu(None, out),
+            Key::Enter | Key::Byte(10 | 13) => return Step::Ends(picked),
+            Key::Escape | Key::Byte(3 | 27) => return Step::Ends(None),
             _ => {}
         }
-        Ok(())
+        Step::Stays
     }
 
     /// The menu goes away, and what one of its rows says is done.
     fn shut_menu(&mut self, row: Option<usize>, out: &mut dyn Write) -> Result<()> {
-        let pulled = std::mem::take(&mut self.pulled);
-        // What a command prints comes under the text alone.
-        for (at, line) in pulled.under.into_iter().enumerate() {
-            if let Some(row) = self.drawn.get_mut(pulled.area.top + at) {
-                *row = line;
-            }
-        }
+        self.uncover_menu();
         let shown = self.editor.pulled.take().unwrap_or_default();
-        let row = row.and_then(|at| shown.rows.into_iter().nth(at).flatten());
-        let path = row.map(|(_, path)| path);
+        let path = shown.path(row);
         self.run_unseen(|editor| editor.leave_menu(path.as_deref(), shown.mode, out))
     }
-
-    /// Draw the menu below the cell that it belongs to, or above it where it has no room.
-    pub(crate) fn draw_pulled(&mut self, drawn: &mut Drawn) {
-        let Some(shown) = &self.editor.pulled else {
+    /// What a command prints comes under the text alone.
+    fn uncover_menu(&mut self) {
+        let Some(shown) = &mut self.editor.pulled else {
             return;
         };
+        let under = std::mem::take(&mut shown.under);
+        let rows = self.drawn.iter_mut().skip(shown.area.top);
+        rows.zip(under).for_each(|(row, line)| *row = line);
+    }
+
+    /// Draw the menu below the cell that it belongs to, or above it where it has no room. The
+    /// screen can have another size each time, and the cell can be in a row below the text.
+    pub(crate) fn draw_pulled(&mut self, drawn: &mut Drawn) {
         let (bottom, cols) = (drawn.lines.len(), self.screen.1.max(1));
+        let pointer = self.pointer();
+        let looks = [Part::Pmenu, Part::PmenuSel].map(|part| self.look_of(part));
+        let Some(shown) = self.editor.pulled.as_mut().filter(|_| bottom > 0) else {
+            return;
+        };
+        shown.pointer.get_or_insert(pointer);
         let cursor = (drawn.cursor.0.max(1) - 1, drawn.cursor.1.max(1) - 1);
-        let (row, col) = self.pulled.at.unwrap_or(cursor);
-        let names: Vec<_> = shown
+        let (row, col) = shown.at.unwrap_or(cursor);
+        let row = row.min(bottom - 1);
+        let names = shown.rows.iter();
+        let names = names.map(|row| row.as_ref().map_or(&b""[..], |(name, _)| name));
+        let names: Vec<_> = names.take(bottom).collect();
+        let widest = shown
             .rows
             .iter()
-            .map(|row| row.as_ref().map_or(&b""[..], |(name, _)| name))
-            .collect();
-        let widest = names.iter().map(|name| PLAIN.width(name)).max();
-        let widest = widest.unwrap_or(0);
-        let height = names.len().min(bottom);
+            .flatten()
+            .map(|(name, _)| PLAIN.width(name));
+        let widest = widest.max().unwrap_or(0).min(cols);
+        let height = names.len();
         let up = row + height + 2 >= bottom && 2 * row > bottom && row > 0;
         let top = if up {
             row.saturating_sub(height)
         } else {
             (row + 1).min(bottom - height)
         };
-        let col = col.min(cols.saturating_sub(widest));
+        let col = col.min(cols - widest);
         let (before, after) = (usize::from(col > 0), usize::from(col + widest < cols));
         let width = before + widest + after;
-        let looks = [Part::Pmenu, Part::PmenuSel].map(|part| self.look_of(part));
-        self.pulled.under = drawn.lines[top..top + height].to_vec();
-        for (at, name) in names.iter().take(height).enumerate() {
+        let under = drawn.lines[top..top + height].to_vec();
+        for (at, name) in names.iter().enumerate() {
             let mut text = vec![b' '; before];
-            text.extend(one_row(name, 0, widest));
-            text.resize(
-                text.len() + widest.saturating_sub(PLAIN.width(name)) + after,
-                b' ',
-            );
-            let look = looks[usize::from(self.pulled.picked == Some(at))];
+            let name = one_row(name, 0, widest);
+            let rest = widest.saturating_sub(PLAIN.width(&name)) + after;
+            text.extend(name);
+            text.resize(text.len() + rest, b' ');
+            let look = looks[usize::from(shown.picked == Some(at))];
             let line = &mut drawn.lines[top + at];
             *line = covered(line, col - before, width, &dressed(look, &text));
         }
-        self.pulled.area = Area {
+        shown.area = Area {
             top,
             left: col - before,
+            height,
             width,
         };
+        shown.under = under;
     }
 
     /// The first row of a window with the names of its menus.

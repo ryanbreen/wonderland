@@ -570,6 +570,9 @@ impl Typist for Visual {
         out: &mut dyn io::Write,
     ) {
         self.editor.swap(editor);
+        // A menu that is open has no use for these keys.
+        let menu = self.editor.pulled.take();
+        let popping = std::mem::take(&mut self.editor.popping);
         let row = self.editor.buffer.current().max(1);
         let col = if start { 0 } else { self.editor.cursor };
         if (row, col) != (self.pos.row, self.pos.col) {
@@ -625,6 +628,9 @@ impl Typist for Visual {
         if !(rests(mode) && rests(self.editor.mode)) {
             self.editor.mode = mode;
         }
+        if menu.is_some() {
+            (self.editor.pulled, self.editor.popping) = (menu, popping);
+        }
         self.editor.swap(editor);
     }
 
@@ -661,6 +667,8 @@ impl Visual {
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         stay(&mut editor);
+        // Only the line that opened a menu waits for it.
+        editor.popping = false;
         editor.coming = Some(own.coming.clone());
         editor.typist = Some(Box::new(own));
         let result = run(&mut editor);

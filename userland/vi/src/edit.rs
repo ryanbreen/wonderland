@@ -208,8 +208,6 @@ pub struct Visual {
     pub said: bool,
     /// The number that was typed so far for a list that asks for one.
     pub(crate) picked: String,
-    /// The menu that Editor::pulled shows.
-    pub(crate) pulled: crate::menus::Pulled,
     /// The message comes after what the command printed.
     pub(crate) noted: bool,
     /// Ctrl-C ended the last command, and its own message is on the message line.

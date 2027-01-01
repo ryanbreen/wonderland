@@ -1,6 +1,7 @@
 //! Commands that set several things at once, and those that show something of the editor itself.
 use super::{
-    maps::WindowCommand, startup::Source, value::Value, Editor, Input, Result, Text, WRITE,
+    buffers::TAKEN, maps::WindowCommand, startup::Source, value::Value, Editor, Input, Result,
+    Text, WRITE,
 };
 use std::io::Write;
 
@@ -118,16 +119,26 @@ impl Editor {
                 }
             }
         }
-        self.execute(b"new", input, out)?;
-        let set = b"setlocal undolevels=-1\n";
-        self.run_lines(Source::other(b"options"), set, 1, input, out)?;
-        self.change(0, self.buffer.len(), lines)?;
+        let made = self.make_text(false, input, out)?;
+        self.in_made(made, out, |editor, _| {
+            editor.change(0, editor.buffer.len(), lines)?;
+            editor.buffer.forget_changes();
+            editor.buffer.saved();
+            Ok(())
+        })?;
         self.take_note();
-        let set = b"setlocal undolevels=1000 nowrap buftype=nofile bufhidden=wipe noswapfile nobuflisted nomodified \
+        let set =
+            b"setlocal nowrap buftype=nofile bufhidden=wipe noswapfile nobuflisted nomodified \
             filetype=options textwidth=0\n";
-        let source = Source::other(b"options");
-        self.run_lines(source, &[&set[..], ENTER].concat(), 1, input, out)?;
-        self.stand_at(1, 0);
+        for line in [&set[..], ENTER] {
+            self.in_made(made, out, |editor, out| {
+                editor.run_lines(Source::other(b"options"), line, 1, input, out)
+            })?;
+        }
+        self.in_made(made, out, |editor, _| {
+            editor.stand_at(1, 0);
+            Ok(())
+        })?;
         self.quiet = true;
         Ok(())
     }
@@ -153,7 +164,7 @@ impl Editor {
         let Some(name) = name else {
             return Err(self.blame(word, "E518: Unknown option:"));
         };
-        let home = self.window_id;
+        let (home, file) = (self.window_id, self.number);
         self.execute(b"wincmd p", input, out)?;
         let is_flag = super::settings::is_flag(name);
         let as_is = self.setting_line(name).is_some_and(|now| now == line);
@@ -164,11 +175,19 @@ impl Editor {
         let result = self.execute(&command, input, out);
         let now = self.setting_line(name);
         self.window_command(WindowCommand::Enter(home), out)?;
-        if let Some(now) = now {
-            self.change(row - 1, 1, vec![now.into()])?;
-            self.set_flag("modified", false);
-            self.stand_at(row, 0);
-        }
-        result
+        let Some(now) = now else {
+            return result;
+        };
+        // The commands of events can have gone elsewhere, and changed or closed the text.
+        let changed = self.there_do(file, |editor| {
+            if editor.buffer.line(row) != Some(&line[..]) {
+                return Err(TAKEN);
+            }
+            editor.change(row - 1, 1, vec![now.into()])?;
+            editor.set_flag("modified", false);
+            editor.stand_at(row, 0);
+            Ok(())
+        });
+        result.and(changed.unwrap_or(Err(TAKEN)))
     }
 }

@@ -661,7 +661,7 @@ A menu has items, which type keys, and other menus. vi comes with none. There is
   Do what an item says. Tab completes PATH. With a range, such as the one of a selection, it is the item for selections.
 
 - **`:popu[p] NAME`**\
-  Show a menu at the cursor, or with `!` at the pointer. The arrow keys and the mouse go through it, Enter or a click picks a row, and Escape or a click beside it closes it.
+  Show a menu at the cursor, or with `!` at the pointer. The arrow keys and the mouse go through it, Enter or a click picks a row, and Escape or a click beside it closes it. In a function or a script, the commands after it wait for that.
 
 - **`:tm PATH TEXT`**, **`:tu PATH`**\
   Give an item a text that explains it, which only `:tmenu` lists, and take it away.
@@ -669,7 +669,7 @@ A menu has items, which type keys, and other menus. vi comes with none. There is
 - **`:menut NAME OTHER`**\
   Show another name for NAME in menus that are made after that. `:menutrans clear` forgets all.
 
-The right button shows the menu `PopUp` where the option `mousemodel` is `popup` or `popup_setpos`. Commands for the event MenuPopup run before it. Items in `WinBar`, as in `:nnoremenu WinBar.Build :make<CR>`, show in the first line of this window, and a click does what they say. Some names at the top show nowhere: `ToolBar`, and those that start with `]`. With `wildmenu`, Tab after `:emenu` shows the names in a row, the down arrow goes into a menu, and the up arrow leaves it.
+The right button shows the menu `PopUp` where the option `mousemodel` is `popup` or `popup_setpos`. Commands for the event MenuPopup run before it. It stays open when the button goes up where it went down, and with the button held, letting go over a row picks that. Items in `WinBar`, as in `:nnoremenu WinBar.Build :make<CR>`, show in the first line of this window, and a click does what they say. Some names at the top show nowhere: `ToolBar`, and those that start with `]`. With `wildmenu`, Tab after `:emenu` shows the names in a row, the down arrow goes into a menu, and the up arrow leaves it.
 
 ## The mouse
 

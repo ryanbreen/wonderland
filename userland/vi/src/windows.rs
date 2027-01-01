@@ -530,6 +530,7 @@ impl Visual {
         }
         self.leave_window(false, page, false, out);
         self.split(across, side, size)?;
+        let made = self.window_id();
         if !self.editor.first {
             self.fire("WinNew", out);
             self.fire("WinEnter", out);
@@ -538,6 +539,7 @@ impl Visual {
                 self.fire("TabEnter", out);
             }
         }
+        self.editor.split = made;
         Ok(())
     }
 
@@ -779,7 +781,7 @@ impl Visual {
             | WindowCommand::Screen(_)
             | WindowCommand::ScreenLook { .. }
             | WindowCommand::Pointer => {}
-            WindowCommand::Redraw => {}
+            WindowCommand::Redraw | WindowCommand::Menu(_) => {}
             WindowCommand::Bind => self.binds = true,
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
             WindowCommand::Declaration { name, local } => {
@@ -1280,8 +1282,16 @@ impl Visual {
                 self.editor.options_there = window.map(|window| window.options.clone());
                 true
             }
+            WindowCommand::Menu(ref press) => {
+                self.press_in_menu(press);
+                true
+            }
             WindowCommand::Redraw => {
-                let (rows, cols) = self.screen;
+                let (mut rows, mut cols) = self.screen;
+                if let (0, Some(asker), Some(_)) = (rows, &self.editor.asker, &self.editor.pulled) {
+                    // A function of the command line shows a menu before anything else shows.
+                    (rows, cols) = asker.size();
+                }
                 if self.editor.listens() {
                     self.tell_all(bu_lines::Editor::tell_listeners, out);
                 }

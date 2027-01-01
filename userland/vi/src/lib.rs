@@ -16,12 +16,16 @@ mod digraph;
 mod display;
 mod edit;
 #[cfg(test)]
+mod event_tests;
+#[cfg(test)]
 mod fold_tests;
 mod format;
 mod infos;
 mod insert;
 mod layout;
 mod line_window;
+#[cfg(test)]
+mod menu_tests;
 mod menus;
 mod motion;
 mod mouse;

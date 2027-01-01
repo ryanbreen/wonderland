@@ -458,10 +458,10 @@ impl Editor {
         }
         Ok(())
     }
-    /// Whether the commands that come next wait for the answers to a substitution, or for the
-    /// number of a line in a list.
+    /// Whether the commands that come next wait for the answers to a substitution, for the
+    /// number of a line in a list, or for the menu that one before them opened.
     pub fn waits(&self) -> bool {
-        self.asking.is_some() || self.picks() || self.pulled.is_some()
+        self.asking.is_some() || self.picks() || self.popping && self.frames.is_empty()
     }
     /// Keep commands for when a substitution has its answers.
     pub fn defer(&mut self, list: &[u8]) {

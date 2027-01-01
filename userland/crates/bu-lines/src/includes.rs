@@ -534,7 +534,7 @@ impl Editor {
             Matches::Split => {
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
-                let made = self.window_id;
+                let made = self.split;
                 let result = self.open_match(&found, force, out);
                 let mut nothing = std::io::empty();
                 let mut input = Input::typed(&mut nothing);

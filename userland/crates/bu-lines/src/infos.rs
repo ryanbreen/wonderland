@@ -2,6 +2,7 @@
 //! the match that is selected: Vim's reference manual, preview-popup and complete-popup. Where
 //! that says nothing, this is measured.
 use super::{
+    buffers::TAKEN,
     builtin::{number, one_line},
     editing::{dictionary, item},
     maps::WindowCommand,
@@ -167,9 +168,10 @@ impl Editor {
             let own = editor.name.is_empty()
                 && editor.value("buftype") == b"nofile"
                 && editor.value("bufhidden") == b"wipe";
-            if !own {
-                editor.scratch(out)?;
-            }
+            let file = match own {
+                true => editor.number,
+                false => editor.scratch(out)?,
+            };
             let height = editor.num("previewheight").max(1);
             if made && lines.len() < height {
                 let size = super::maps::Size::Exactly(lines.len().max(LEAST.min(height)));
@@ -182,30 +184,34 @@ impl Editor {
                     out,
                 )?;
             }
-            let rows = editor.buffer.rows();
-            editor.buffer.replace(0, rows, lines);
-            editor.buffer.saved();
-            editor.set_value(b"l:modifiable", &Number(0))?;
-            editor.arrive_at((1, 0));
-            Ok(())
+            let fill = |editor: &mut Self| {
+                let rows = editor.buffer.rows();
+                editor.buffer.replace(0, rows, lines);
+                editor.buffer.saved();
+                editor.set_value(b"l:modifiable", &Number(0))?;
+                editor.arrive_at((1, 0));
+                Ok(())
+            };
+            editor.there_do(file, fill).unwrap_or(Err(TAKEN))
         })
     }
     /// A new text that nobody writes, and that goes with its window.
-    fn scratch(&mut self, out: &mut dyn Write) -> Result<()> {
+    fn scratch(&mut self, out: &mut dyn Write) -> Result<usize> {
         let how = super::buffers::Leaving {
             write: true,
             ..Default::default()
         };
-        self.new_buffer(how, true, out)?;
+        let file = self.new_text_here(how, out)?;
         for (name, value) in [
             (&b"l:buftype"[..], Text(b"nofile".to_vec())),
             (b"l:bufhidden", Text(b"wipe".to_vec())),
             (b"l:swapfile", Number(0)),
             (b"l:buflisted", Number(0)),
         ] {
-            self.set_value(name, &value)?;
+            let set = self.there_do(file, |editor| editor.set_value(name, &value));
+            set.unwrap_or(Err(TAKEN))?;
         }
-        Ok(())
+        Ok(file)
     }
 
     /// Show that in a pop-up window beside the menu. Without anything to say, or with

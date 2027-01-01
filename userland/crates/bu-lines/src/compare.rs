@@ -3,6 +3,7 @@
 //! lines in every one of the texts, and all that shows it comes from that list.
 use super::{
     buffer::Buffer,
+    buffers::ELSEWHERE,
     builtin::number,
     editing::{dictionary, item},
     locks::Lock,
@@ -1189,6 +1190,9 @@ impl Editor {
                     view: false,
                 };
                 self.more(split, false, None, args, input, out)?;
+                if self.window_id != self.split {
+                    return Err(ELSEWHERE);
+                }
                 self.compare_with(old, row, out)
             }
             Compare::Patch => self.compare_patched(args, input, out),
@@ -1268,24 +1272,38 @@ impl Editor {
         let old = self.window_id;
         let own = self.name_of(self.number).unwrap_or_default().to_vec();
         let kind = self.value("filetype").to_vec();
-        self.more(More::SplitNew { across }, false, None, b"", input, out)?;
+        let made = self.make_text(across, input, out)?;
         let lines = patched.strip_suffix(b"\n").unwrap_or(&patched);
         let lines = lines.split(|&b| b == b'\n').map(Into::into).collect();
-        self.change(0, self.buffer.len(), lines)?;
+        self.in_made(made, out, |editor, _| {
+            editor.change(0, editor.buffer.len(), lines)
+        })?;
         if !own.is_empty() {
             let name = Self::escaped(&[&own[..], b".new"].concat());
             let line = [b"silent file ", &name[..]].concat();
-            self.execute(&line, input, out)?;
+            self.in_made(made, out, |editor, out| editor.execute(&line, input, out))?;
         }
         if !kind.is_empty() {
             let set = [b"filetype=", &kind[..]].concat();
-            self.set_options(super::settings::Scope::Local, &set, out)?;
+            let scope = super::settings::Scope::Local;
+            self.in_made(made, out, |editor, out| {
+                editor.set_options(scope, &set, out)
+            })?;
         }
-        // No file has it: whoever leaves it is asked.
-        self.set_flag("modified", true);
-        self.compare_with(old, 1, out)?;
-        self.stand_at(1, 0);
-        Ok(())
+        self.in_made(made, out, |editor, _| {
+            // No file has it: whoever leaves it is asked.
+            editor.set_flag("modified", true);
+            Ok(())
+        })?;
+        // Two windows are compared, and a text without one is not.
+        let Some(shape) = self.window_of_made(made, out)? else {
+            return Err(ELSEWHERE);
+        };
+        self.in_window_do(&shape, out, |editor, out| {
+            editor.compare_with(old, 1, out)?;
+            editor.stand_at(1, 0);
+            Ok(())
+        })
     }
 
     /// The text that a command names, or the only other one that is compared.

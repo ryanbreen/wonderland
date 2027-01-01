@@ -2,7 +2,7 @@
 //! hold in doc/, and :helptags, which finds the names in those. Vim's reference manual,
 //! helphelp.txt.
 use super::{
-    buffers::Leaving,
+    buffers::{Leaving, ELSEWHERE},
     file,
     maps::{Side, WindowCommand},
     plugins::Part,
@@ -377,6 +377,9 @@ impl Editor {
             };
             let size = self.height_for_help(across, out)?;
             self.window_command(WindowCommand::Split { across, side, size }, out)?;
+            if self.window_id != self.split {
+                return Err(ELSEWHERE);
+            }
         }
         // The commands of events can go to another window, or close this one.
         let window = self.window_id;
@@ -409,7 +412,13 @@ impl Editor {
     /// Go there, if there is one.
     fn go_to_help(&mut self, out: &mut dyn Write) -> Result<bool> {
         match self.help_window(out)? {
-            Some(shape) => self.window_command(WindowCommand::Go(shape.number), out),
+            Some(shape) => {
+                let went = self.window_command(WindowCommand::Go(shape.number), out)?;
+                match went && self.window_id != shape.id {
+                    true => Err(ELSEWHERE),
+                    false => Ok(went),
+                }
+            }
             None => Ok(false),
         }
     }

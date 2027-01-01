@@ -145,7 +145,7 @@ pub use maps::{
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
 pub use names::{absolute, from_home};
-pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
+pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, Press, REFUSED};
 pub use pattern::Pattern;
 pub use picks::{Shows, PICK};
 pub use popups::{Beside, Closes, Corner, Placed, Popup, Role, NOT_HERE as IN_POPUP};
@@ -436,6 +436,10 @@ pub struct Editor {
     errors: std::cell::OnceCell<value::Value>,
     /// The number that the window has as long as it is there.
     pub window_id: usize,
+    /// The window that was made last, and the file that a command went to last, wherever the
+    /// commands of their events went from there.
+    pub split: usize,
+    opened: usize,
     /// The functions of scripts, how many have a number for their name, and how many have none.
     functions: BTreeMap<Vec<u8>, Rc<functions::Function>>,
     numbered_functions: usize,
@@ -582,6 +586,8 @@ pub struct Editor {
     menus: menus::AllMenus,
     /// The menu that waits for a key or the mouse.
     pub pulled: Option<menus::Shown>,
+    /// Whether the rest of the command line waits for it. Nothing else does.
+    pub popping: bool,
     /// Whether a menu of completion is there.
     pub menu: bool,
     /// What functions are told of the completion that goes on, and the matches that complete()
@@ -944,6 +950,8 @@ impl Editor {
             manual: &[],
             // The first window, as win_getid() numbers them.
             window_id: 1000,
+            split: 1000,
+            opened: 1,
             options,
             ..Default::default()
         };

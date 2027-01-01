@@ -1915,7 +1915,7 @@ impl Editor {
                 let from = self.number;
                 let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
-                let made = self.window_id;
+                let made = self.split;
                 self.by_number = by_number;
                 let own =
                     !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
@@ -1931,7 +1931,9 @@ impl Editor {
                 };
                 self.by_number = false;
                 if view && result.is_ok() {
-                    self.set_flag("readonly", true);
+                    let same = args.is_empty() || own;
+                    let shown = if same { from } else { self.opened };
+                    self.there_do(shown, |editor| editor.set_flag("readonly", true));
                 }
                 let named = !args.is_empty();
                 return self.settle_named((from, made, named), result, first, input, out);
@@ -1940,7 +1942,7 @@ impl Editor {
                 let from = self.number;
                 let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
-                let made = self.window_id;
+                let made = self.split;
                 let how = Leaving {
                     hide: true,
                     ..Default::default()
@@ -1990,7 +1992,7 @@ impl Editor {
             More::SplitTag(_) => {
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
-                let made = self.window_id;
+                let made = self.split;
                 let result = self.tags(Tags::Go, args, range.map(|r| r.1), bang, out);
                 return self.settle_window(from, made, result, None, input, out);
             }
@@ -2015,7 +2017,7 @@ impl Editor {
                 }
                 let from = self.number;
                 self.make_window(false, None, b"", out)?;
-                let made = self.window_id;
+                let made = self.split;
                 let result = self.go_to_buffer(number, buffer, out);
                 return self.settle_window(from, made, result, first, input, out);
             }
@@ -2115,7 +2117,7 @@ impl Editor {
                 let result = self.file_command(b'e', None, args, bang, out);
                 self.settings.only_read = before;
                 result?;
-                self.set_flag("readonly", true);
+                self.there_do(self.opened, |editor| editor.set_flag("readonly", true));
                 return self.run_first(first, input, out);
             }
             More::Set(scope) => return self.set_options(scope, args, out),

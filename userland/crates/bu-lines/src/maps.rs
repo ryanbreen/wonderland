@@ -30,6 +30,8 @@ pub trait Typist {
 /// What a command wants of the windows: Vim's reference manual, windows.txt.
 #[derive(Clone, Debug)]
 pub enum WindowCommand {
+    /// Do in the menu that is shown what the user did.
+    Menu(super::Press),
     /// Make another window for the text, and go to it.
     Split {
         across: bool,
@@ -233,7 +235,7 @@ impl Editor {
             WindowCommand::Tab(TabCommand::List) | WindowCommand::Options(_) => {}
             // What is done there says itself what it changes.
             WindowCommand::Visit(_) | WindowCommand::Return => {}
-            WindowCommand::Unpop(_) => {}
+            WindowCommand::Unpop(_) | WindowCommand::Menu(_) => {}
             WindowCommand::Resize { .. } => self.may(Changes::Outside)?,
             _ => self.may(Changes::Windows)?,
         }

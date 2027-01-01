@@ -2,7 +2,7 @@
 //! quickfix.txt. The lists themselves are in lists.rs.
 use super::{
     address::number,
-    buffers::Leaving,
+    buffers::{Leaving, Made, ELSEWHERE, TAKEN},
     builtin::path_of,
     editing::dictionary,
     lists::{texts_in, Entry, How, Numbers, NO_ERRORS, NO_LOCATIONS, QUICKFIX},
@@ -1544,8 +1544,11 @@ impl Editor {
         };
         let size = height.or((!across).then_some(HEIGHT));
         self.window_command(WindowCommand::Split { across, side, size }, out)?;
+        let made = self.split;
+        if self.window_id != made {
+            return Err(ELSEWHERE);
+        }
         self.window_command(WindowCommand::Before(from), out)?;
-        let made = self.window_id;
         match key {
             QUICKFIX => drop(self.lists.of_window.remove(&made)),
             key => drop(self.lists.of_window.insert(made, key)),
@@ -1557,25 +1560,37 @@ impl Editor {
         };
         let known = self.lists.stacks.get(&key).and_then(|stack| stack.buffer);
         let known = known.filter(|file| self.name_of(*file).is_some());
-        match known {
-            Some(file) => self.go_to_buffer(file, how, out)?,
-            None => {
-                self.new_buffer(how, true, out)?;
-                self.lists.stacks.entry(key).or_default().buffer = Some(self.number);
+        let file = match known {
+            Some(file) => {
+                self.go_to_buffer(file, how, out)?;
+                file
             }
-        }
-        if self.window_id != made {
-            return Ok(());
-        }
-        self.unlisted = false;
-        let options = b"buftype=quickfix bufhidden=hide noswapfile nodiff foldmethod=manual";
-        self.set_options(Scope::Local, options, out)?;
-        if !across {
-            self.set_options(Scope::Local, b"winfixheight", out)?;
+            None => {
+                let last = self.last_number;
+                let file = self.new_text_here(how, out)?;
+                if file <= last {
+                    return Err(TAKEN);
+                }
+                self.lists.stacks.entry(key).or_default().buffer = Some(file);
+                file
+            }
+        };
+        let made = Made { file, window: made };
+        self.in_made(made, out, |editor, out| {
+            editor.unlisted = false;
+            let options = b"buftype=quickfix bufhidden=hide noswapfile nodiff foldmethod=manual";
+            editor.set_options(Scope::Local, options, out)
+        })?;
+        // That one goes with the window alone, which can be gone by now.
+        let shape = self.window_of_made(made, out)?;
+        if let Some(shape) = shape.filter(|_| !across) {
+            self.in_window_do(&shape, out, |editor, out| {
+                editor.set_options(Scope::Local, b"winfixheight", out)
+            })?;
         }
         self.show_list(key, None, out)?;
         let at = self.lists.list(key).map_or(0, |list| list.at);
-        if self.window_id == made {
+        if (self.number, self.window_id) == (made.file, made.window) {
             self.arrive_at((at + 1, 0));
         }
         self.note.clear();

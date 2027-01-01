@@ -992,14 +992,14 @@ impl Editor {
             false => Err(THROWN),
         }
     }
+    /// Whether a loop, a :try, or a function goes on after the command that runs now.
+    pub(crate) fn is_inside(&self) -> bool {
+        let blocks = |branch: &Branch| !matches!(branch.kind, Kind::If);
+        !self.frames.is_empty() || self.branches.iter().any(blocks)
+    }
     /// Refuse what waits for answers where a loop or a function cannot wait for it.
     pub(crate) fn cannot_wait(&mut self) -> bool {
-        let inside = !self.frames.is_empty()
-            || self
-                .branches
-                .iter()
-                .any(|branch| !matches!(branch.kind, Kind::If));
-        if inside && self.waits() {
+        if self.is_inside() && self.waits() {
             self.give_up_answers();
             return true;
         }

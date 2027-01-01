@@ -2403,7 +2403,7 @@ impl Editor {
         }))
     }
     /// The next key that is there already, of those that something else than the user typed.
-    fn key_ahead(&mut self) -> Coming {
+    pub(crate) fn key_ahead(&mut self) -> Coming {
         let Some(ahead) = self.coming.clone() else {
             return Coming::Nothing;
         };

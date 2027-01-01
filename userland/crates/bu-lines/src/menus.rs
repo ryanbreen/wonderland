@@ -2,7 +2,7 @@
 //! mlang.txt, multilang-menus. How they are listed, found, and offered is measured.
 use super::{
     editing::dictionary, endings::Ending, names, script::SAID, seen, settings::INVALID,
-    value::Value, Editor, Result, WRITE,
+    value::Value, Coming, Editor, Lock, Press, Result, WindowCommand, WRITE,
 };
 use std::{collections::BTreeMap, io::Write};
 use Value::{Number, Text};
@@ -230,6 +230,36 @@ pub struct Shown {
     pub rows: Vec<Option<(Vec<u8>, Vec<u8>)>>,
     /// The mode whose items it has.
     pub mode: u16,
+    /// The row that the next Enter picks.
+    pub picked: Option<usize>,
+    /// The cell of the screen that it belongs to, if that is not the one of the cursor.
+    pub at: Option<(usize, usize)>,
+    /// Where the pointer was when the menu came, and whether it has moved since. To let go of
+    /// a button where it was pressed picks nothing.
+    pub pointer: Option<(usize, usize)>,
+    pub moved: bool,
+    /// Where it was drawn last, and the rows of the screen as they are without it.
+    pub area: Area,
+    pub under: Vec<Vec<u8>>,
+    /// How it ended, with the row that was picked.
+    pub ended: Option<Option<usize>>,
+}
+
+/// The cells of the screen that a menu has.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Area {
+    pub top: usize,
+    pub left: usize,
+    pub height: usize,
+    pub width: usize,
+}
+
+impl Shown {
+    /// The path to the item that a row stands for.
+    pub fn path(&self, row: Option<usize>) -> Option<Vec<u8>> {
+        let (_, path) = self.rows.get(row?)?.as_ref()?;
+        Some(path.clone())
+    }
 }
 
 fn no_menu(name: &[u8]) -> Vec<u8> {
@@ -484,7 +514,7 @@ impl Editor {
         let modes = match what {
             Menus::Translate if !bang => return self.translate_menu(args),
             Menus::Pick if !bang => return self.pick_menu(range, args, out),
-            Menus::Pop => return self.pop_menu(args),
+            Menus::Pop => return self.pop_menu(args, out),
             Menus::Make { modes, leaves, .. } if !leaves && modes == PLAIN && bang => BANG,
             Menus::Remove { modes } if modes == PLAIN && bang => BANG,
             _ if bang => return Err(super::own::NO_BANG),
@@ -690,7 +720,8 @@ impl Editor {
             (_, Some(_)) => VISUAL,
             _ => self.menu_mode(),
         };
-        self.use_item(&menu, mode, selects, out)
+        let later = self.is_typed();
+        self.use_item(&menu, mode, selects, later, out)
     }
 
     fn use_item(
@@ -698,6 +729,7 @@ impl Editor {
         menu: &Menu,
         mode: u16,
         selects: Option<(usize, usize)>,
+        later: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
         let at = mode.trailing_zeros() as usize;
@@ -741,7 +773,7 @@ impl Editor {
             silent: keys.silent,
         };
         // A script goes on when the keys are typed, and what a person typed is done before them.
-        if self.ask && self.sources.is_empty() && self.frames.is_empty() {
+        if later {
             self.keys_to_type.insert(0, feed);
             return Ok(());
         }
@@ -760,8 +792,13 @@ impl Editor {
         self.thrown_by_keys()
     }
 
+    /// Whether a command comes from what a person typed, and not from a script.
+    fn is_typed(&self) -> bool {
+        self.ask && self.sources.is_empty() && self.frames.is_empty()
+    }
+
     /// :popup
-    fn pop_menu(&mut self, args: &[u8]) -> Result<()> {
+    fn pop_menu(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         if args.is_empty() {
             return Err("Argument required");
         }
@@ -773,10 +810,65 @@ impl Editor {
             Ok(_) => names,
             Err(_) => return Err("E337: Menu not found - check menu names"),
         };
-        if self.ask {
-            self.pulled = self.menu_to_show(&menu, self.menu_mode());
+        // While a line of the screen is drawn there is none to show it on.
+        let free = self.ask && self.lock != Lock::Drawing;
+        let shown = free.then(|| self.menu_to_show(&menu, self.menu_mode()));
+        let Some(shown) = shown.flatten() else {
+            return Ok(());
+        };
+        if self.is_inside() || self.in_global || !self.is_typed() && !self.starting {
+            return self.ask_menu(shown, out);
         }
+        (self.pulled, self.popping) = (Some(shown), true);
         Ok(())
+    }
+    /// Show a menu until the user has done something with it, and do that. Measured: then the
+    /// function or the file goes on. Timers go on meanwhile.
+    fn ask_menu(&mut self, menu: Shown, out: &mut dyn Write) -> Result<()> {
+        self.say_pending(out)?;
+        let outer = self.pulled.replace(menu);
+        let waited = std::mem::take(&mut self.popping);
+        let asker = self.asker.clone();
+        let mut result = Ok(());
+        let shown = loop {
+            if self.next_timer().is_some_and(|left| left.is_zero()) {
+                self.run_timers(out);
+            }
+            match &self.pulled {
+                Some(menu) if menu.ended.is_none() && !self.done() => {}
+                _ => break self.pulled.take(),
+            }
+            result = self.window_command(WindowCommand::Redraw, out).map(drop);
+            let press = match (self.key_ahead(), &asker) {
+                _ if result.is_err() => Press::Gone,
+                (Coming::Key(key), _) => Press::Key(key),
+                (Coming::End, _) | (_, None) => Press::Gone,
+                (_, Some(asker)) => asker.press(self.next_timer()),
+            };
+            if press == Press::Gone {
+                break self.pulled.take();
+            }
+            let resized = matches!(press, Press::Screen(..));
+            result = self
+                .window_command(WindowCommand::Menu(press), out)
+                .map(drop);
+            if resized {
+                self.tell_here("VimResized");
+            }
+        };
+        result?;
+        if asker.is_some_and(|asker| asker.stopped()) {
+            // Ctrl-C ends all that runs, or else nobody can answer any more.
+            self.checkpoint()?;
+            self.aborted = true;
+            return Err(super::REFUSED);
+        }
+        let shown = shown.unwrap_or_default();
+        let path = shown.path(shown.ended.flatten());
+        // The keys of the item are none for a menu that was there before.
+        let result = path.map_or(Ok(()), |path| self.use_shown(&path, shown.mode, false, out));
+        (self.pulled, self.popping) = (outer, waited);
+        result
     }
     /// The rows of a menu that can be used in a mode.
     fn menu_to_show(&self, path: &[Vec<u8>], mode: u16) -> Option<Shown> {
@@ -790,9 +882,11 @@ impl Editor {
             (!separates(&menu.name)).then(|| (menu.display(), path))
         });
         let rows: Vec<_> = rows.collect();
-        rows.iter()
-            .any(Option::is_some)
-            .then_some(Shown { rows, mode })
+        rows.iter().any(Option::is_some).then_some(Shown {
+            rows,
+            mode,
+            ..Shown::default()
+        })
     }
     /// Whether the command that was typed last lists menus.
     pub fn lists_menus(&self) -> bool {
@@ -811,10 +905,16 @@ impl Editor {
         self.menu_to_show(&[[b"PopUp", sign.as_bytes()].concat()], mode)
     }
     /// Do what a row of a menu says that was shown.
-    pub fn use_shown(&mut self, path: &[u8], mode: u16, out: &mut dyn Write) -> Result<()> {
+    fn use_shown(
+        &mut self,
+        path: &[u8],
+        mode: u16,
+        later: bool,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         let names = parts(path);
         match found(self.menus_of(&names[0]), &names).cloned() {
-            Ok(menu) => self.use_item(&menu, mode, None, out),
+            Ok(menu) => self.use_item(&menu, mode, None, later, out),
             Err(error) => Err(self.say_menu(error)),
         }
     }
@@ -826,7 +926,8 @@ impl Editor {
         mode: u16,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let result = path.map_or(Ok(()), |path| self.use_shown(path, mode, out));
+        let later = self.is_typed();
+        let result = path.map_or(Ok(()), |path| self.use_shown(path, mode, later, out));
         self.go_on(out).and(result)
     }
     /// The names in the first row of a window and the paths to their items.
@@ -847,7 +948,10 @@ impl Editor {
     pub fn use_bar(&mut self, path: &[u8], out: &mut dyn Write) -> Result<()> {
         let names = parts(path);
         match found(self.menus_of(&names[0]), &names).cloned() {
-            Ok(menu) if menu.modes() & NORMAL != 0 => self.use_item(&menu, NORMAL, None, out),
+            Ok(menu) if menu.modes() & NORMAL != 0 => {
+                let later = self.is_typed();
+                self.use_item(&menu, NORMAL, None, later, out)
+            }
             _ => Ok(()),
         }
     }

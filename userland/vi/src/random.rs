@@ -1,14 +1,18 @@
 //! Random keys, timers, and events in several windows and tab pages, whose commands close those,
 //! take buffers away, and change the text. Nothing of that may end the editor. A window, a line,
 //! or a choice that was looked up before a command ran is another one after it, or none.
+//! In every third round no command changes a text, and those of the user have to stay as they are.
 //!
 //! RANDOM_SECONDS=60 runs it for so long, and RANDOM_SEED starts it with one of its rounds.
 //! RANDOM_TRACE says each step before it is done, for an end that no hook sees.
 use super::{tests::edit, *};
+use bu_lines::{Answer, Asks, Opener, Press};
 use bu_screen::Key;
 use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
     sync::{Mutex, MutexGuard, Once},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 /// What the short form does, in rounds.
@@ -85,6 +89,7 @@ const EVENTS: &[&str] = &[
     "InsertEnter",
     "InsertLeave",
     "InsertLeavePre",
+    "MenuPopup",
     "ModeChanged",
     "OptionSet",
     "QuitPre",
@@ -387,6 +392,14 @@ const COMMANDS: &[&str] = &[
     "silent! emenu n A.D",
     "silent! popup PopUp",
     "silent! popup! A",
+    "silent! popup PopUp | call append(0, 'after')",
+    "set cmdheight=1",
+    "set cmdheight=2",
+    "set cmdheight=9",
+    "silent! vertical copen",
+    "silent! tab help",
+    "silent! exe 'diffpatch' &runtimepath . '/patch'",
+    "silent! call term_dumpload(&runtimepath . '/patch')",
     "let g:a = string(menu_info('A', 'a')) . string(menu_info(''))",
     "set mousemodel=popup_setpos",
     "silent! tmenu A.D tip",
@@ -414,6 +427,101 @@ const COMMANDS: &[&str] = &[
     "set complete=.,w,b,u,t,i,kspell,ktwo,sone,d",
     "set ignorecase infercase",
     "let g:a = string(popup_list()) . popup_locate(3, 3) . screenattr(2, 2) . string(getwininfo())",
+];
+
+/// Those that open, leave, and close windows, and change no text that was there before.
+const QUIET: &[&str] = &[
+    "silent! options",
+    "silent! vertical options",
+    "silent! spelldump",
+    "silent! copen",
+    "silent! vertical copen",
+    "silent! lopen",
+    "cclose",
+    "silent! lclose",
+    "silent! cwindow",
+    "silent! help",
+    "silent! tab help",
+    "helpclose",
+    "silent! pedit two",
+    "pclose",
+    "silent! psearch /o/",
+    "silent! exe 'diffpatch' &runtimepath . '/patch'",
+    "silent! call term_dumpload(&runtimepath . '/patch')",
+    "silent! diffsplit two",
+    "silent! diffoff!",
+    "silent! intro",
+    "new",
+    "vnew",
+    "tabnew",
+    "enew",
+    "split",
+    "vsplit",
+    "split two",
+    "sview",
+    "silent! sbuffer 1",
+    "silent! buffer 1",
+    "silent! buffer 2",
+    "silent! bnext",
+    "exe bufnr('%') > 2 ? 'silent! bwipeout!' : ''",
+    "silent! close",
+    "silent! only",
+    "silent! tabonly",
+    "silent! tabclose",
+    "silent! tabnext",
+    "silent! wincmd J",
+    "silent! wincmd P",
+    "silent! wincmd T",
+    "silent! wincmd p",
+    "silent! wincmd w",
+    "silent! wincmd x",
+    "silent! wincmd z",
+    "silent! call win_gotoid(win_getid(1))",
+    "silent! call win_execute(win_getid(1), 'close')",
+    "silent! call win_execute(win_getid(2), 'new')",
+    "silent! call setloclist(0, [{'bufnr': 1, 'lnum': 1}])",
+    "call setqflist([{'bufnr': 1, 'lnum': 1}, {'bufnr': 2, 'lnum': 9}])",
+    "call setqflist([], 'r')",
+    "silent! popup PopUp",
+    "silent! popup PopUp | silent! wincmd w",
+    "redraw",
+    "set cmdheight=1",
+    "set cmdheight=2",
+    "set cmdheight=9",
+    "set previewpopup=height:3,width:9",
+    "set previewpopup=",
+];
+/// What is typed then. A click can come after each key, and a letter after that stands alone.
+const QUIET_KEYS: &[&str] = &[
+    "<e<e:wincmd p<c",
+    "<e<e:wincmd w<c",
+    "<e<e:wincmd s<c",
+    "<e<e:wincmd v<c",
+    "<e<e:wincmd c<c",
+    "<e<e:wincmd o<c",
+    "<e<e:wincmd T<c",
+    "<e<e:wincmd x<c",
+    "<e<e:wincmd z<c",
+    "gt",
+    "j",
+    "k",
+    "G",
+    "gg",
+    "<f",
+    "<e",
+    "<e<e",
+    "v",
+    "V",
+    "Z",
+    "Q",
+    "<e<eq:<wc",
+    "<e<e:popup PopUp<c",
+    "<e<e:popup PopUp<cjk",
+    "<e<e:popup PopUp<cj<e",
+    "<e<e:options<c",
+    "<e<e:copen<c",
+    "<e<e:help<c",
+    "<e<e:spelldump<c",
 ];
 
 /// What someone types. A letter after < names a special key.
@@ -701,9 +809,85 @@ fn typed(text: &str) -> Vec<Key> {
     keys
 }
 
+/// What the terminal says of the mouse: a button goes down, moves, or up, or the wheel turns, also
+/// where the screen was before it became smaller.
+fn report(random: &mut Random, buttons: &[u8]) -> Vec<u8> {
+    let button = random.one(buttons);
+    let up = random.one(&[b'M', b'm']);
+    let (rows, cols) = random.one(&[(24, 40), (24, 80), (99, 999), (3, 9)]);
+    let (row, col) = (random.below(rows) + 1, random.below(cols) + 1);
+    said(format!("mouse {button} {row} {col} {}", char::from(up)));
+    format!("\x1b[<{button};{col};{row}{}", char::from(up)).into_bytes()
+}
+const BUTTONS: &[u8] = &[0, 0, 0, 2, 2, 2, 32, 34, 34, 64, 65, 1];
+/// Without the button that puts a text in.
+const QUIET_BUTTONS: &[u8] = &[0, 0, 2, 2, 2, 32, 34, 34, 64, 65];
+
+/// Who answers what a command asks, and does something with the menus of functions.
+struct Person {
+    random: RefCell<Random>,
+    size: Cell<(usize, usize)>,
+    gone: Cell<bool>,
+}
+
+impl Person {
+    fn one<T: Copy>(&self, of: &[T]) -> T {
+        self.random.borrow_mut().one(of)
+    }
+}
+impl Asks for Person {
+    fn ask(&self, _: &[u8], _: &Opener) -> Answer {
+        self.one(&[Answer::Edit, Answer::OnlyRead, Answer::Quit, Answer::Abort])
+    }
+    fn choose(&self, _: &[u8], _: &str, letters: &[u8]) -> Option<u8> {
+        let at = self.random.borrow_mut().below(letters.len() + 1);
+        letters.get(at).copied()
+    }
+    fn agree(&self, _: &[u8], _: &str) -> (bool, String) {
+        (self.one(&[false, true]), String::new())
+    }
+    fn warn(&self, text: &[u8], keys: &str, letters: &[u8]) -> (Option<u8>, bool) {
+        (self.choose(text, keys, letters), false)
+    }
+    fn key(&self, wait: bool) -> Vec<u8> {
+        let key = self.one(&[&b"x"[..], b"\x1b", b"\r", b"j"]);
+        if wait { key } else { b"" }.to_vec()
+    }
+    fn size(&self) -> (usize, usize) {
+        self.size.get()
+    }
+    fn press(&self, _: Option<Duration>) -> Press {
+        let what = self.random.borrow_mut().below(12);
+        let press = match what {
+            0..=3 => Press::Mouse(report(&mut self.random.borrow_mut(), QUIET_BUTTONS)),
+            4..=7 => Press::Key(
+                self.one(&[&b"j"[..], b"j", b"k", b"x", b"\r", b"\x1b"])
+                    .to_vec(),
+            ),
+            8 | 9 => {
+                let (rows, cols) = self.one(&[(24, 80), (10, 30), (3, 80), (2, 5), (1, 1)]);
+                self.size.set((rows, cols));
+                Press::Screen(rows, cols)
+            }
+            10 => Press::Nothing,
+            _ => {
+                self.gone.set(self.one(&[false, true]));
+                Press::Gone
+            }
+        };
+        said(format!("menu {press:?}"));
+        press
+    }
+    fn stopped(&self) -> bool {
+        self.gone.take()
+    }
+}
+
 struct Round {
     vi: Visual,
     random: Random,
+    /// The texts that nobody edits, in the rounds of which that is true.
+    texts: Option<String>,
     /// The keys that are still to come.
     keys: std::collections::VecDeque<Key>,
 }
@@ -721,8 +905,15 @@ impl Round {
                 b"",
             ),
             random: Random(seed),
+            texts: None,
             keys: Default::default(),
         };
+        let quiet = seed % 3 == 0;
+        round.vi.editor.asker = Some(Rc::new(Person {
+            random: RefCell::new(Random(seed + 1)),
+            size: Cell::new((24, 80)),
+            gone: Cell::new(false),
+        }));
         // Nothing of this may reach a file of the user who runs it.
         round.run("set noswapfile directory= viminfo= undodir= updatetime=0 shell=false");
         round.run("set laststatus=2 title ruler mouse=a");
@@ -736,9 +927,36 @@ impl Round {
             words.join("spell/xx.dic"),
             "5\none/A\ntwo\nfour/A\nlast\nsix o\n",
         );
+        let _ = std::fs::write(
+            words.join("patch"),
+            "--- a\n+++ b\n@@ -3,1 +3,1 @@\n-five\n+5\n",
+        );
         round.run(&format!("set runtimepath={} spelllang=xx", words.display()));
         if round.random.below(2) == 0 {
             round.run("set spell");
+        }
+        let menus = quiet || round.random.below(2) == 0;
+        if menus {
+            round.run("set mousemodel=popup_setpos");
+            round.run("nmenu 1.10 PopUp.New :new<CR>");
+            round.run("vmenu PopUp.New <Esc>:silent! close<CR>");
+            round.run("amenu PopUp.Sub.Go :silent! wincmd p<CR>");
+        }
+        if quiet {
+            round.run("noremap Q <Nop>");
+            round.run("noremap Z <Nop>");
+            round.run("set hidden modified");
+            round.run("split two");
+            round.run("call setline(1, ['a text', 'of two lines'])");
+            round.run("call setqflist([{'bufnr': 1, 'lnum': 1}])");
+            round.texts = Some(round.texts_now());
+        }
+        if menus {
+            let event = round.random.one(EVENTS);
+            round.run(&format!("autocmd {event} * ++once silent! popup PopUp"));
+            round.run("function! Ask(...)\nsilent! popup PopUp\nredraw\nendfunction");
+            let wait = round.random.below(9);
+            round.run(&format!("call timer_start({wait}, 'Ask', {{'repeat': 3}})"));
         }
         for line in ["split two", "vsplit", "tabnew three", "split", "tabfirst"] {
             if round.random.below(3) > 0 {
@@ -750,12 +968,28 @@ impl Round {
         }
         round
     }
+    fn command(&mut self) -> &'static str {
+        let commands = self.texts.as_ref().map_or(COMMANDS, |_| QUIET);
+        self.random.one(commands)
+    }
+    /// What the first two files hold.
+    fn texts_now(&mut self) -> String {
+        const SAY: &[u8] = b"echo string(map([1, 2], '[getbufline(v:val, 1, \"$\"), \
+            getbufvar(v:val, \"&modified\"), undotree(v:val).seq_last]'))";
+        let mut said = Vec::new();
+        // As when a key was typed after the one that ended everything.
+        self.vi.editor.aborted = false;
+        let ran = self.vi.run_quietly(SAY, &mut said);
+        format!("{ran:?} {}", String::from_utf8_lossy(&said))
+    }
     /// Let an event, a timer, a mapping, or an option run one of the commands.
     fn set_trap(&mut self) {
-        let command = self.random.one(COMMANDS);
+        let command = self.command();
         let quoted = command.replace('\'', "''");
         let nested = self.random.one(&["", "++nested ", "++once "]);
         let line = match self.random.below(18) {
+            // What the command says would be typed.
+            1..=3 if self.texts.is_some() => format!("nnoremap Q <Cmd>{command}<CR>"),
             16 => {
                 format!("let g:j = job_start(['true'], {{'exit_cb': {{-> execute('{quoted}')}}}})")
             }
@@ -811,13 +1045,9 @@ impl Round {
         let out = &mut Vec::new();
         match self.random.below(26) {
             24 | 25 => {
-                // A button goes down, moves, or up, or the wheel turns.
-                let button = self.random.one(&[0, 0, 0, 2, 2, 32, 34, 64, 65, 1]);
-                let up = self.random.one(&[b'M', b'm']);
-                let (row, col) = (self.random.below(24) + 1, self.random.below(40) + 1);
-                said(format!("mouse {button} {row} {col} {}", char::from(up)));
-                let report = format!("\x1b[<{button};{col};{row}{}", char::from(up));
-                if let Some(key) = self.vi.mouse_key(report.as_bytes()) {
+                let buttons = self.texts.as_ref().map_or(BUTTONS, |_| QUIET_BUTTONS);
+                let report = report(&mut self.random, buttons);
+                if let Some(key) = self.vi.mouse_key(&report) {
                     self.vi.touched();
                     self.vi.key(key, out);
                     self.vi.look_around(out);
@@ -825,7 +1055,7 @@ impl Round {
             }
             0 => self.set_trap(),
             1 => {
-                let command = self.random.one(COMMANDS);
+                let command = self.command();
                 self.run(command);
             }
             2 if self.random.below(4) == 0 => self.run("autocmd!"),
@@ -844,22 +1074,34 @@ impl Round {
             }
             _ => {
                 if self.keys.is_empty() {
-                    let keys = self.random.one(KEYS);
+                    let keys = self.texts.as_ref().map_or(KEYS, |_| QUIET_KEYS);
+                    let keys = self.random.one(keys);
                     self.keys.extend(typed(keys));
                 }
-                let Some(key) = self.keys.pop_front() else {
-                    return;
-                };
-                said(format!("key {key:?}"));
-                self.vi.touched();
-                self.vi.key(key, out);
-                self.vi.look_around(out);
-                self.vi.editor.keep_copy(1);
+                while let Some(key) = self.keys.pop_front() {
+                    said(format!("key {key:?}"));
+                    self.vi.touched();
+                    self.vi.key(key, out);
+                    self.vi.look_around(out);
+                    self.vi.editor.keep_copy(1);
+                    // Half of a command, and then a click, can be another one, which edits.
+                    if self.texts.is_none() {
+                        break;
+                    }
+                }
             }
         }
         if let Some(pager) = &self.vi.pager {
             let _ = self.vi.paged(pager, 24, 80);
             self.vi.pager = None;
+        }
+        if self.texts.is_some() && !self.vi.editor.done() {
+            let now = self.texts_now();
+            assert_eq!(
+                Some(now),
+                self.texts,
+                "a text that nobody edited is another one"
+            );
         }
     }
 }

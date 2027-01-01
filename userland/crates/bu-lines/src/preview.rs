@@ -1,6 +1,7 @@
 //! The preview window, which shows a file or a definition beside the window with the cursor:
 //! Vim's reference manual, preview-window. Where that says nothing, this is measured.
 use super::{
+    buffers::ELSEWHERE,
     maps::{Side, WindowCommand},
     more::More,
     picks::Shows,
@@ -128,12 +129,18 @@ impl Editor {
             Some(shape) if shape.id == from => return run(self, out),
             Some(shape) => {
                 self.window_command(WindowCommand::Enter(shape.id), out)?;
+                if self.window_id != shape.id {
+                    return Err(ELSEWHERE);
+                }
             }
             None => {
                 let (side, across) = self.shape;
                 stays = matches!(side, Side::Page(_));
                 let size = Some(height.unwrap_or(self.num("previewheight")).max(1));
                 self.window_command(WindowCommand::Split { across, side, size }, out)?;
+                if self.window_id != self.split {
+                    return Err(ELSEWHERE);
+                }
                 for flag in ["scrollbind", "cursorbind", "diff"] {
                     self.set_flag(flag, false);
                 }
