@@ -1,6 +1,7 @@
 //! Where the characters of a line are on the screen, and which lines the screen shows.
 //! Vim's reference manual, options.txt (wrap, linebreak, showbreak, display, and scrolloff)
 //! and scroll.txt.
+use crate::beyond::Inside;
 use crate::edit::{Result, Text, Visual};
 use crate::motion::{blank, first, next, prev, Pos};
 use bu_bytes::{ByteSlice, Unit};
@@ -21,6 +22,8 @@ pub(crate) struct Rows {
     pub mark: Vec<u8>,
     marked: usize,
     indents: Option<Indents>,
+    /// The texts inside the line that are not a part of it.
+    pub inside: Vec<Inside>,
 }
 
 /// The rows that a line needs in a layout, with or without a mark at its end.
@@ -36,7 +39,7 @@ pub(crate) struct LaidOut {
     rows: Rc<Rows>,
     /// Whether list marks the ends of the lines.
     ends: bool,
-    basis: (u64, bool, usize, usize, bool),
+    basis: (u64, bool, usize, usize, bool, bool),
 }
 
 /// Where one character is.
@@ -90,6 +93,7 @@ impl Rows {
             mark: Vec::new(),
             marked: 0,
             indents: None,
+            inside: Vec::new(),
         }
     }
 
@@ -133,7 +137,8 @@ impl Rows {
 
     /// Whether a line has nothing but its characters: no blanks or marks between them.
     fn is_simple(&self, line: &[u8]) -> bool {
-        !self.wrap || self.breaks.is_none() && self.marked(line) == 0
+        let folds = self.wrap && (self.breaks.is_some() || self.marked(line) > 0);
+        !folds && self.inside.is_empty()
     }
 
     /// Whether a line is so short that one row has it, with any mark at its end.
@@ -163,6 +168,10 @@ impl Rows {
         });
         line[from..].unit_indices().map(move |(at, unit)| {
             let at = from + at;
+            if !self.inside.is_empty() {
+                let before = |own: &Inside| own.at == at;
+                col = self.over_inside(col, marked, before);
+            }
             let start = self.start(col, marked);
             // Marks count for the places that a tab goes to, but not the one right before it.
             let first = self.wrap && start > width && start % width == marked;
@@ -193,6 +202,22 @@ impl Rows {
         })
     }
 
+    /// The column after the texts that stand at some place in the line.
+    fn over_inside(&self, col: usize, marked: usize, stands: impl Fn(&Inside) -> bool) -> usize {
+        let width = self.width.max(1);
+        let all = self
+            .inside
+            .iter()
+            .filter(|own| own.cells > 0 && stands(own));
+        all.fold(col, |col, own| {
+            let start = self.start(col, marked);
+            let end = start.saturating_add(own.cells);
+            match self.wrap {
+                true => end + ((end - 1) / width - start / width) * marked,
+                false => end,
+            }
+        })
+    }
     /// Where a character goes after a column: past the mark at the start of a row.
     fn start(&self, col: usize, marked: usize) -> usize {
         let begins = self.wrap && col > 0 && col.is_multiple_of(self.width);
@@ -268,6 +293,7 @@ impl Rows {
             }
             end = place.end;
         }
+        // Measured: the end of a line is before a text that stands there.
         let start = self.start(end, self.marked(line));
         Place {
             at: line.len(),
@@ -300,11 +326,19 @@ impl Rows {
         last
     }
 
+    /// The column after the texts at the end of a line.
+    fn over_end(&self, line: &[u8], end: usize, marked: usize) -> usize {
+        match self.inside.is_empty() {
+            true => end,
+            false => self.over_inside(end, marked, |own| own.at >= line.len()),
+        }
+    }
     /// The column after a line, with the mark that list puts there.
     fn end(&self, line: &[u8], ends: bool) -> usize {
         let start = self.skip(line, usize::MAX, usize::MAX);
         let last = self.places(line, start, start).last();
-        last.map_or(0, |(place, _)| place.end) + usize::from(ends)
+        let end = last.map_or(0, |(place, _)| place.end);
+        self.over_end(line, end, self.marked(line)) + usize::from(ends)
     }
 }
 
@@ -321,21 +355,37 @@ impl Visual {
         self.editor.num("foldcolumn").min(self.width() - 1)
     }
 
-    /// The columns of signcolumn, where nothing shows because nothing here has signs.
+    /// The columns for signs in front of the numbers.
     pub(crate) fn sign_width(&self) -> usize {
-        match self.editor.value("signcolumn") {
-            b"yes" => 2.min(self.width() - 1 - self.fold_width()),
-            _ => 0,
+        let shows = match self.editor.value("signcolumn") {
+            b"yes" => true,
+            b"no" => false,
+            b"number" if self.has_numbers() => false,
+            _ => self.editor.has_signs(),
+        };
+        match shows {
+            true => 2.min(self.width() - 1 - self.fold_width()),
+            false => 0,
         }
+    }
+    fn has_numbers(&self) -> bool {
+        self.editor.numbered() || self.editor.flag("relativenumber")
+    }
+    /// Whether signs take the place of numbers.
+    pub(crate) fn signs_for_numbers(&self) -> bool {
+        self.editor.value("signcolumn") == b"number"
+            && self.has_numbers()
+            && self.editor.has_signs()
     }
 
     pub(crate) fn number_width(&self) -> usize {
-        if !self.editor.numbered() && !self.editor.flag("relativenumber") {
+        if !self.has_numbers() {
             return 0;
         }
         let least = self.editor.num("numberwidth");
         let digits = self.end().to_string().len();
         let room = self.width() - 1 - self.fold_width() - self.sign_width();
+        let digits = digits.max(if self.signs_for_numbers() { 2 } else { 1 });
         (digits + 1).max(least).min(room)
     }
 
@@ -352,6 +402,7 @@ impl Visual {
             self.end().ilog10() as usize,
             self.width(),
             self.line_sign().is_some(),
+            self.editor.has_signs(),
         );
         let mut layout = self.lines_laid.borrow_mut();
         let known = layout.take().filter(|layout| layout.basis == basis);
@@ -398,6 +449,7 @@ impl Visual {
             indents
         });
         Rows {
+            inside: Vec::new(),
             indents,
             columns: self.columns(),
             width,
@@ -445,9 +497,36 @@ impl Visual {
     pub(crate) fn tall(&self, row: usize) -> usize {
         self.tall_in(row, &self.laid_out())
     }
-    fn tall_in(&self, row: usize, (rows, ends): &(Rc<Rows>, bool)) -> usize {
+    fn tall_in(&self, row: usize, laid: &(Rc<Rows>, bool)) -> usize {
+        self.text_tall(row, laid) + self.missing_above(row)
+    }
+    /// How many times the text of a line goes on in another row.
+    fn folds_of(&self, row: usize) -> usize {
+        let laid = self.laid_out();
+        let tall = self.text_tall(row, &laid);
+        if !self.editor.buffer.has_virtual() || tall == 1 {
+            return tall - 1;
+        }
+        let rows = self.with_inside(&laid.0, row);
+        let end = rows.end(self.line(row), laid.1);
+        (tall - self.texts_above(row) - self.tail(&rows, row, end).1).max(1) - 1
+    }
+    /// The same without the rows for lines that only another text has.
+    fn text_tall(&self, row: usize, (rows, ends): &(Rc<Rows>, bool)) -> usize {
         let ends = *ends;
         let line = self.editor.buffer.shared_line(row);
+        if self.editor.buffer.has_virtual() {
+            let own = line.filter(|line| !line.properties().is_empty());
+            if let Some(line) = own.filter(|_| self.editor.closed_fold(row).is_none()) {
+                let rows = &self.with_inside(rows, row);
+                let end = rows.end(line, ends);
+                let tall = match rows.wrap {
+                    true => end.max(1).div_ceil(rows.width),
+                    false => 1,
+                };
+                return tall + self.tail(rows, row, end).1 + self.texts_above(row);
+            }
+        }
         let Some(line) = line.filter(|line| rows.wrap && !rows.is_short(line)) else {
             return 1;
         };
@@ -473,7 +552,7 @@ impl Visual {
     /// The motions g0, g^, gm, and g$, which go to a place in the cursor's row, and gj and
     /// gk, which go to another row.
     pub(crate) fn move_in_rows(&mut self, key: u8, n: usize, operating: bool) -> Result<Pos> {
-        let rows = self.rows();
+        let mut rows = self.rows_of(self.pos.row);
         let mut p = self.pos;
         let place = rows.place(self.line(p.row), p.col);
         let (width, fold) = match rows.wrap {
@@ -519,7 +598,7 @@ impl Visual {
         };
         let mut fold = fold;
         let mut beyond = false;
-        let mut last = self.tall(p.row) - 1;
+        let mut last = self.folds_of(p.row);
         for step in 0..n {
             if up && fold > 0 {
                 fold -= 1;
@@ -538,7 +617,8 @@ impl Visual {
                     break;
                 }
                 p.row = next;
-                last = self.tall(p.row) - 1;
+                last = self.folds_of(p.row);
+                rows = self.rows_of(p.row);
                 fold = if up { last } else { 0 };
             }
         }
@@ -562,11 +642,12 @@ impl Visual {
 
     /// The row of the screen where the cursor is in its line, from 0.
     pub(crate) fn row_in_line(&self, here: Pos) -> usize {
-        let rows = self.rows();
-        match rows.wrap && self.editor.closed_fold(here.row).is_none() {
+        let rows = self.rows_of(here.row);
+        let down = match rows.wrap && self.editor.closed_fold(here.row).is_none() {
             true => rows.place(self.line(here.row), here.col).start / rows.width,
             false => 0,
-        }
+        };
+        down + self.texts_above(here.row)
     }
 
     /// Go down from a line over whole lines that have at most some rows together. Returns
@@ -611,13 +692,23 @@ impl Visual {
     pub(crate) fn within(&self, row: usize) -> usize {
         let (around, bottom) = (self.around(), self.bottom());
         let (mut low, mut high) = (self.top, bottom);
-        let mut used = 0;
+        // The rows for missing lines on top of a line are above it too.
+        let mut used = self.missing_above(low);
         let above = around.min(self.height.saturating_sub(1) / 2);
         while self.top > 1 && self.line_below(low) <= self.end() && used < above {
             used += self.tall(low);
             low = self.line_below(low);
+            used += self.missing_above(low);
         }
-        used = 0;
+        // Those for the line after the last one show as far as they fit.
+        let next = self.line_below(bottom);
+        used = match next <= self.end() && self.editor.has_fillers() {
+            true => {
+                let left = self.height.saturating_sub(self.between(self.top, next));
+                left.min(self.missing_above(next))
+            }
+            false => 0,
+        };
         while self.line_below(bottom) <= self.end() && high > self.top && used < around {
             used += self.tall(high);
             high = self.line_above(high);
@@ -850,7 +941,7 @@ impl Visual {
         self.top = self.editor.fold_start(self.top.max(1));
         let here = Pos::new(self.editor.fold_start(here.row), here.col);
         let around = self.around();
-        let tall = self.tall(here.row);
+        let tall = self.text_tall(here.row, &self.laid_out());
         if tall > height {
             // The line has the screen for itself, and scrolls in it.
             let row = self.row_in_line(here);
@@ -871,6 +962,11 @@ impl Visual {
         self.skip = 0;
         if self.scrolled == Some((self.top, here.row)) || self.settled == Some(self.view(here.row))
         {
+            return;
+        }
+        if self.has_missing() {
+            self.follow_rows(here, around);
+            self.settled = Some(self.view(here.row));
             return;
         }
         match std::mem::take(&mut self.middle) {
@@ -918,7 +1014,7 @@ impl Visual {
     }
 
     /// What decides which line is at the top of the screen.
-    fn view(&self, row: usize) -> [usize; 8] {
+    fn view(&self, row: usize) -> [usize; 9] {
         let rows = self.rows();
         let revision = self.editor.buffer.revision() as usize;
         let wrap = usize::from(rows.wrap);
@@ -932,6 +1028,7 @@ impl Visual {
             wrap,
             around,
             self.editor.folds_version(),
+            self.editor.compared_version(),
         ]
     }
 
@@ -1018,7 +1115,15 @@ impl Visual {
         };
         let start = self.editor.fold_start(named);
         let mut row = start;
+        let kept = match key {
+            10 | 13 | b't' => b't',
+            b'.' | b'z' => b'z',
+            b'-' | b'b' => b'b',
+            _ => 0,
+        };
+        let by_rows = kept != 0 && self.has_missing();
         match key {
+            _ if by_rows => self.place_row(kept, row, self.around()),
             10 | 13 | b't' => {
                 self.top = match self.upward(row) {
                     (low, true) => low,
@@ -1052,9 +1157,9 @@ impl Visual {
             // These keep the column.
             b't' | b'z' | b'b' if row == self.editor.fold_start(self.pos.row) => return Ok(()),
             b't' | b'z' | b'b' => {
-                let rows = self.rows();
-                let goal = self.goal_here(&rows);
-                rows.at_column(line, goal)
+                let goal = self.goal_here(&self.rows());
+                self.rows_of(if row == start { named } else { row })
+                    .at_column(line, goal)
             }
             _ => first(line),
         };
@@ -1070,6 +1175,7 @@ impl Visual {
             return;
         }
         self.scroll_sideways(&rows, self.pos);
+        let rows = self.rows_of(self.pos.row);
         let line = self.line(self.pos.row);
         let place = rows.place(line, self.pos.col);
         let half = rows.width / 2;
@@ -1151,6 +1257,19 @@ impl Visual {
         let before = self.top;
         let mut row = self.editor.fold_start(self.pos.row);
         let mut page = 0;
+        if self.has_missing() {
+            if count != 0 && matches!(key, 4 | 21) {
+                self.set_distance(count.min(height))?;
+            }
+            let there = self.scroll_rows(key, n, self.distance())?;
+            return Ok(match key {
+                5 | 25 => self.rolled_to(there),
+                _ => {
+                    self.scrolled = Some((self.top, there));
+                    Pos::new(there, self.landing(there))
+                }
+            });
+        }
         match key {
             5 | 25 => {
                 let top = match key {
@@ -1160,20 +1279,8 @@ impl Visual {
                 if top == self.top {
                     return Err("No more lines");
                 }
-                let rows = self.rows();
-                let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
-                self.goal = Some(goal);
                 self.top = top;
-                let there = self.within(row);
-                self.scrolled = Some((top, there));
-                if there == row {
-                    return Ok(self.pos);
-                }
-                let line = self.line(there);
-                let past = self.anchor.is_some() || self.inserting;
-                let past = past && rows.place(line, line.len()).start <= goal;
-                let col = if past { line.len() } else { rows.at_column(line, goal) };
-                return Ok(Pos::new(there, col));
+                return Ok(self.rolled_to(self.within(row)));
             }
             4 | 21 => {
                 if row == if key == 4 { last } else { 1 } {
@@ -1181,11 +1288,7 @@ impl Visual {
                 }
                 if count != 0 {
                     // The next Ctrl-D and Ctrl-U go as far.
-                    self.editor.command(
-                        format!("set scroll={}", count.min(height)).as_bytes(),
-                        &mut std::io::empty(),
-                        &mut std::io::sink(),
-                    )?;
+                    self.set_distance(count.min(height))?;
                 }
                 let distance = self.distance();
                 if key == 4 {
@@ -1273,6 +1376,34 @@ impl Visual {
         };
         self.said |= stays;
         Ok(Pos::new(row, self.landing(row)))
+    }
+
+    fn set_distance(&mut self, rows: usize) -> Result<()> {
+        let set = format!("set scroll={rows}");
+        let mut out = std::io::sink();
+        self.editor
+            .command(set.as_bytes(), &mut std::io::empty(), &mut out)
+    }
+    /// The place of the cursor in the line that Ctrl-E or Ctrl-Y leaves it in.
+    fn rolled_to(&mut self, row: usize) -> Pos {
+        let rows = self.rows();
+        let goal = self.goal.unwrap_or_else(|| self.goal_here(&rows));
+        self.goal = Some(goal);
+        self.scrolled = Some((self.top, row));
+        let mut there = self.pos;
+        if row != self.editor.fold_start(there.row) {
+            let (line, rows) = (self.line(row), self.rows_of(row));
+            let past = self.anchor.is_some() || self.inserting;
+            let past = past && rows.place(line, line.len()).start <= goal;
+            let col = if past {
+                line.len()
+            } else {
+                rows.at_column(line, goal)
+            };
+            there = Pos::new(row, col);
+        }
+        self.windows.rolled = Some(there);
+        there
     }
 
     /// How many rows Ctrl-F and Ctrl-B go. Two lines of the old page stay in view, or one or

@@ -1,9 +1,12 @@
 //! What scripts cannot do while something waits for the value of an expression: Vim's
 //! reference manual, textlock. The commands and the functions that change something ask here.
 use super::{
+    compare::Compare,
+    errors::Errors,
     events::Events,
     more::{Colors, More},
     script::Word,
+    spell::Spell,
     tabs::Tabs,
     tags::Tags,
     Editor, Result,
@@ -15,6 +18,7 @@ pub(crate) const SANDBOX: &str = "E48: Not allowed in sandbox";
 const SANDBOX_NAMED: &str = "E48: Not allowed in sandbox:";
 
 /// The commands that :sandbox lets run: Vim's reference manual, sandbox. Measured with each one.
+/// Which functions run there is in their own table.
 const SANDBOXED: &[&str] = &[
     "", "aboveleft", "ascii", "belowright", "botright", "break", "browse", "call", "catch",
     "confirm", "const", "continue", "defcompile", "defer", "display", "echo", "echoerr", "echohl", "echomsg",
@@ -27,55 +31,6 @@ const SANDBOXED: &[&str] = &[
     "source", "tab", "throw", "topleft", "try", "unlet", "unlockvar", "unsilent", "verbose",
     "vertical", "vglobal", "while",
 ];
-/// The functions that it does not.
-const UNTRUSTED: &[&str] = &[
-    "append",
-    "appendbufline",
-    "autocmd_add",
-    "autocmd_delete",
-    "bufadd",
-    "bufload",
-    "chdir",
-    "complete",
-    "complete_add",
-    "delete",
-    "deletebufline",
-    "feedkeys",
-    "filecopy",
-    "histadd",
-    "histdel",
-    "mapset",
-    "mkdir",
-    "readblob",
-    "rename",
-    "setbufline",
-    "setbufvar",
-    "setcharpos",
-    "setcmdline",
-    "setcursorcharpos",
-    "setenv",
-    "setfperm",
-    "setloclist",
-    "setqflist",
-    "settagstack",
-    "sign_define",
-    "sign_place",
-    "sign_placelist",
-    "sign_undefine",
-    "sign_unplace",
-    "sign_unplacelist",
-    "win_execute",
-    "win_splitmove",
-    "setline",
-    "setpos",
-    "settabvar",
-    "settabwinvar",
-    "setwinvar",
-    "system",
-    "systemlist",
-    "timer_start",
-    "writefile",
-];
 /// The options that nothing changes there, because a program or a file is behind them, or the
 /// text itself could be lost, or because it names a function that runs later.
 const SECURE: &[&str] = &[
@@ -86,6 +41,43 @@ const SECURE: &[&str] = &[
     "buftype",
     "bt",
     "cdpath",
+    "cdhome",
+    "cdh",
+    "diffexpr",
+    "dex",
+    "fsync",
+    "fs",
+    "langmap",
+    "lmap",
+    "mkspellmem",
+    "msm",
+    "modelineexpr",
+    "mle",
+    "patchexpr",
+    "pex",
+    "printexpr",
+    "pexpr",
+    "shellcmdflag",
+    "shcf",
+    "shellpipe",
+    "sp",
+    "shellquote",
+    "shq",
+    "shellredir",
+    "srr",
+    "shellxescape",
+    "sxe",
+    "shellxquote",
+    "sxq",
+    "spellfile",
+    "spf",
+    "spellsuggest",
+    "sps",
+    "titleold",
+    "verbosefile",
+    "vfile",
+    "viewdir",
+    "vdir",
     "cd",
     "charconvert",
     "ccv",
@@ -245,12 +237,6 @@ impl Editor {
             _ => Err(SANDBOX),
         }
     }
-    pub(crate) fn trusts_function(&self, name: &[u8]) -> Result<()> {
-        match UNTRUSTED.iter().any(|known| known.as_bytes() == name) {
-            true => self.trusted(),
-            false => Ok(()),
-        }
-    }
     pub(crate) fn trusts_option(&self, name: &[u8]) -> Result<()> {
         let change = self.sandboxes > 0 && SECURE.iter().any(|known| known.as_bytes() == name);
         if change { Err(SANDBOX_NAMED) } else { Ok(()) }
@@ -324,6 +310,7 @@ impl More {
             | More::Tab(Tabs::List)
             | More::Tag(Tags::List) => Nothing,
             More::Map(_)
+            | More::Sign
             | More::Messages
             | More::Digraphs
             | More::Colors(
@@ -342,6 +329,16 @@ impl More {
                 | Events::NoOwn,
             ) => Script,
             More::Help(super::help::Help::Tags) => Files,
+            More::Spell(what) => match what {
+                Spell::Info => Nothing,
+                Spell::Say(_) | Spell::Make => Files,
+                Spell::Everywhere => Text,
+                Spell::Dump => Windows,
+            },
+            // What the script does asks for itself.
+            More::Saved(super::sessions::Saved::Load) => Parts,
+            More::Saved(_) => Files,
+            More::Terminal => Windows,
             More::Help(_) => Windows,
             More::Before(_)
             | More::Placed(_)
@@ -357,6 +354,11 @@ impl More {
             More::Fold | More::DoInFolds { .. } => Parts,
             More::TurnFolds { .. } | More::GoTo => Cursor,
             More::Normal => Keys,
+            More::Compare(what) => match what {
+                Compare::Get | Compare::Put => Text,
+                Compare::Split | Compare::Patch => Windows,
+                _ => Options,
+            },
             More::Sort
             | More::Align(_)
             | More::Retab
@@ -379,6 +381,7 @@ impl More {
             | More::Buffer
             | More::Step(_)
             | More::AddBuffer
+            | More::AddAlternate
             | More::DeleteBuffer(_)
             | More::Each(_)
             | More::Arguments(_)
@@ -398,6 +401,12 @@ impl More {
             | More::EachWindow
             | More::Tab(_)
             | More::Find { split: true } => Windows,
+            More::Errors(what, _) => match what {
+                Errors::List | Errors::History => Nothing,
+                Errors::Older | Errors::Newer | Errors::Close | Errors::Bottom => Windows,
+                Errors::Open | Errors::Window => Windows,
+                _ => Names,
+            },
             More::Set(_) | More::Events(Events::Type) => Options,
             More::DeleteMarks | More::ForgetJumps => Marks,
             // Measured: :saveas can run where the text is locked, though the text gets another

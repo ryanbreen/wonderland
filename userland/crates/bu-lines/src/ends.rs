@@ -1,6 +1,7 @@
 //! Where the arguments of a command end: Vim's reference manual, :bar and :comment. Both the
 //! commands that run and those that are only read over, in a part of a block, ask here.
 use super::{
+    errors::{Errors, Origin},
     events::Events,
     modifiers::sieve_pattern,
     more::{Colors, More, LANGUAGE, SCRIPT},
@@ -66,7 +67,13 @@ fn end<'a>(editor: &Editor, args: &'a [u8], from: usize, how: Ends) -> End<'a> {
     let at = match how {
         Ends::Line => None,
         _ => places.find(|&at| {
-            comment(at) || ends(args[at]) && (at == from || args[at - 1] != b'\\')
+            // Vim's reference manual, :bar: Ctrl-V takes that from it too.
+            let quoted = args[from..at]
+                .iter()
+                .rev()
+                .take_while(|b| **b == 22)
+                .count();
+            comment(at) || ends(args[at]) && quoted % 2 == 0 && (at == from || args[at - 1] != b'\\')
         }),
     };
     End {
@@ -97,29 +104,34 @@ fn after_pattern(args: &[u8], from: usize, magic: bool) -> usize {
 
 /// Where the last pattern in a rule for the colors ends. Each has one of some names in front of
 /// it, or without a name, there is only one. A quotation mark can delimit it.
-fn after_rule(args: &[u8], mut at: usize, names: &[&str]) -> usize {
-    let named = |rest: &[u8]| {
+fn after_rule(args: &[u8], mut at: usize, mut names: &[&str]) -> usize {
+    let named = |rest: &[u8], names: &[&str]| {
         let name = names
             .iter()
             .find(|name| rest.starts_with(name.as_bytes()))?;
         let sign = *rest.get(name.len())?;
-        let delimits = !sign.is_ascii_alphanumeric() && !b"\\|\n".contains(&sign);
+        let delimits = !sign.is_ascii_alphanumeric() && !b"\\\n".contains(&sign);
         delimits.then_some((name.len(), sign))
     };
     let mut after = at;
     loop {
         at += blanks(&args[at..]);
-        if let Some((name, sign)) = named(&args[at..]) {
+        if let Some((name, sign)) = named(&args[at..], names) {
             let from = at + name + 1;
             at = args
                 .len()
                 .min(from + 1 + super::pattern::end(&args[from..], sign, true));
             after = at;
             if names == [""] {
-                return after;
+                // A pattern comes once.
+                names = &["\n"];
             }
         } else if matches!(args.get(at), None | Some(b'|' | b'"' | b'\n')) {
             return after;
+        } else if args[at..].starts_with(b"cchar=") {
+            // It can be a bar or a quotation mark.
+            at = (at + 7).min(args.len());
+            after = at;
         }
         while at < args.len() && !b" \t|\n".contains(&args[at]) {
             at += 1;
@@ -192,6 +204,20 @@ pub(crate) fn of_more<'a>(editor: &Editor, command: More, args: &'a [u8]) -> End
     let start = blanks(args);
     match command {
         More::Substitute { magic } => substitution(editor, args, magic),
+        More::Errors(what, _) => match what {
+            Errors::Each { .. } => end(editor, args, 0, Ends::Line),
+            Errors::Make | Errors::Grep { .. } => end(editor, args, 0, Ends::Bar),
+            Errors::SearchHelp => end(editor, args, 0, Ends::Break),
+            Errors::Search { .. } => {
+                let from = after_pattern(args, start, editor.flag("magic"));
+                end(editor, args, from, Ends::Bar)
+            }
+            Errors::Read(Origin::Value, _) => {
+                let from = super::errors::after_value(args);
+                end(editor, args, from, Ends::Comment)
+            }
+            _ => end(editor, args, 0, Ends::Comment),
+        },
         // The keys can have a bar with Ctrl-V in front of it.
         More::Map(_) => {
             let mut at = 0;
@@ -327,6 +353,8 @@ fn takes_bars(command: More) -> bool {
             | More::EachWindow
             | More::DoInFolds { .. }
             | More::Placed(_)
+            | More::Sign
+            | More::Terminal
             | More::Beside
             | More::Tab(Tabs::Placed | Tabs::Each)
     )

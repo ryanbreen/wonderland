@@ -174,6 +174,31 @@ KEYS                                                            *normal-index*
         Start a command line, as :
 |CTRL-W_T|
         Move the window to a page of its own.
+|:cl| |:clist| |TO]|
+        List the errors.
+|[c| |]c|
+        Go to the start of the change before or behind the cursor.
+|do| |dp|
+        Get the change at the cursor from the other text, or put it there.
+|]s| |[s|
+        Go to the next word with a mark, or to the one before.
+|z=|
+        List words that may be meant, and put the one whose number is typed.
+|zg| |zw|
+        Take the word at the cursor, or the selected text, as a good one or as
+        a wrong one, and write that to the file of spellfile.
+|zG| |zW|
+        Do so until vi ends, without a file.
+|CTRL-X_s|
+        While text is inserted, complete the wrong word before the cursor with
+        what may be meant.
+|CTRL-W_...|
+        Type a command, go to another window, and whatever else Ctrl-W does.
+|CTRL-W_N|
+        Stop to look around:
+|CTRL-W| |CTRL-W_.| |CTRL-W_CTRL-\| |CTRL-W_CTRL-C|
+        Give the program what a register has, a Ctrl-W, or a Ctrl-\, and end
+        it.
 |:w| |:write| |:sav| |:saveas| |:up| |:update| |:wq| |:x| |:xit| |ZZ|
         Save, also over a read-only file, to another file, at the end of one
         that exists, or as the input of a command, save under a new name, save
@@ -182,6 +207,11 @@ KEYS                                                            *normal-index*
         Leave, and leave without saving.
 |:undol| |:undolist| |:undo| |:u| |:ear| |:ea| |:earlier| |:lat| |:later|
         Changes that were undone stay as a branch when another change follows.
+|contained| |contains=GROUP,...| |containedin=| |nextgroup=|
+        These in a rule say where it counts:
+|conceal| |cchar=C| |concealends|
+        These in a rule let the text of the item, or only the start and the
+        end of a region, be hidden.
 |~/.viminfo|
         The last command lines and searches, the registers, the last pattern
         and substitution, the jumps, the marks in files, and where the cursor
@@ -267,6 +297,53 @@ COMMANDS                                                        *ex-cmd-index*
 |:foldd| |:folddoopen| |:folddoc| |:folddoclosed|
         Run a command for each line that is in no closed fold, or for each
         that is in one.
+|:make| |:mak| |:grep| |:gr|
+        Run the program of the option makeprg or grepprg, read what it prints
+        into a new list, and go to the first error.
+|:vimgrep| |:vim|
+        Search files for a pattern of vi, without a program.
+|:cfile| |:cf| |:cbuffer| |:cb| |:cexpr| |:cex|
+        Read a list from a file, which is that of the option errorfile without
+        a name, from a buffer or some of its lines, or from a text or a list
+        of lines.
+|:cc| |:cn| |:cnext| |:cp| |:cprevious| |:cfir| |:cfirst| |:cla| |:clast|
+|:cnf| |:cnfile| |:cpf| |:cpfile|
+        Go to an error by its number, to the next one, the one before, the
+        first, or the last one, and to the first one of the next file or the
+        last one of the file before.
+|:cope| |:copen| |:ccl| |:cclose| |:cw| |:cwindow| |:cbo| |:cbottom|
+        Open the window with the list, close it, open it only if there are
+        errors, and go to its last line.
+|:col| |:colder| |:cnew| |:cnewer| |:chi| |:chistory|
+        Go back to an older list or on to a newer one, and show all of them.
+|:cdo| |:cfdo| |:cfd|
+        Run a command at each error, or once in each file that has one:
+|:difft| |:diffthis|
+        Compare the text of this window with the others of this page that are
+        compared.
+|:vert| |:vertical|
+        Open a file in a new window and compare it with this one.
+|:diffp| |:diffpatch|
+        Open the text as the patch in FILE makes it, and compare it with this
+        one.
+|:diffo| |:diffoff|
+        Compare this text no more, and with ! none of this page.
+|:diffg| |:diffget| |:diffpu| |:diffput|
+        Get or put the changes in some lines, as in :%diffget, or the one at
+        the cursor.
+|:dif| |:diffupdate|
+        Look at the texts again.
+|:spe| |:spellgood| |:spellw| |:spellwrong| |:spellra| |:spellrare| |:spellu|
+|:spellundo|
+        Take WORD as good, as wrong, or as rare, or take that back.
+|:spelld| |:spelldump| |:spelli| |:spellinfo|
+        Show all words of the lists in a new window, or which lists are in
+        use.
+|:mksp| |:mkspell|
+        Put the lists FILE together in one, NAME.utf-8.spl.
+|:ter| |:terminal|
+        Run COMMAND, or the shell, in a new window that is a terminal of its
+        own.
 |:cq| |:cquit|
         Leave without saving with status 1, or N, so that the program that
         started vi, such as git, knows that you gave up.
@@ -279,6 +356,9 @@ COMMANDS                                                        *ex-cmd-index*
 |:n| |:next| |:N| |:fir| |:first| |:la| |:last| |:rew| |:rewind| |:args| |:ar|
         Go to the next file, the one before, the first one, or the last one,
         and list the files.
+|:argl| |:arglocal| |:argg| |:argglobal|
+        Give this window a list of its own, or take the one that windows share
+        again.
 |:arga| |:argadd| |:arge| |:argedit| |:argd| |:argdelete| |:argded|
 |:argdedupe| |:argu| |:argument|
         Add files to that list after the one you are in, or after number N
@@ -290,7 +370,7 @@ COMMANDS                                                        *ex-cmd-index*
         List the buffers, and go to one by its number or a part of its name,
         the next one, the one before, the first one, the last one, or the next
         with changes.
-|:bad| |:badd| |:bd| |:bdelete| |:bun| |:bunload| |:bw| |:bwipeout|
+|:bad| |:badd| |:balt| |:bd| |:bdelete| |:bun| |:bunload| |:bw| |:bwipeout|
         Add a file to the list, take a buffer off it, forget its text but keep
         it listed, and forget all of it.
 |:sp| |:split| |:vs| |:vsplit| |:new| |:vne| |:vnew| |:sv| |:sview| |:sb|
@@ -430,8 +510,17 @@ COMMANDS                                                        *ex-cmd-index*
 |:NoMatchParen| |:DoMatchParen|
         Do not show the bracket that belongs to the one at the cursor, or show
         it again.
+|:sig| |:sign|
+        Describe the sign NAME:
 |:w| |:write|
         Read or write with an encoding, whatever fencs and fenc say.
+|:mks| |:mksession|
+        Write a session, to Session.vim if there is no name.
+|:mkvie| |:mkview| |:lo| |:loadview|
+        Write a view of the file in this window, and bring it back:
+|:mk| |:mkexrc| |:mkv| |:mkvimrc|
+        Write the mappings, and the options that are not what they are at the
+        start, to .exrc or to .vimrc.
 |:t|
         Delete lines, copy them to a register, put a register below a line or
         above it with !, copy and move lines to below another, join them, and
@@ -479,6 +568,9 @@ COMMANDS                                                        *ex-cmd-index*
 |:su| |:suspend|
         Run a command, or pass a range of lines through it, start a shell, and
         stop the editor.
+|:cl| |:clist|
+        Collect errors from the output of a program or places from a search,
+        go to them, list them, and run a command at each.
 |:@| |:cd| |:ve| |:version| |:vi| |:visual| |:o| |:open|
         Run the commands in a file or in a register, change the directory, or
         with cd - go back to the one before, save the edits for -r, recover
@@ -503,8 +595,8 @@ COMMANDS                                                        *ex-cmd-index*
         folders of runtimepath, or each one with !, read no more of this one,
         and list those that were read.
 |:san| |:sandbox|
-        Run a command that shows nothing, one that cannot write a file or run
-        a program, and type keys.
+        Run a command that shows nothing, one that has the rules of the
+        sandbox, and type keys.
 |:vim9s| |:vim9script| |:vim9| |:vim9cmd|
         Start a file of this language, run one command in it from elsewhere,
         and run one in the older language.

@@ -251,6 +251,18 @@ pub fn global_command(line: &[u8]) -> Option<&[u8]> {
     None
 }
 
+/// Whether an error is about all of a command, which its message names.
+pub(crate) fn names_command(error: &str) -> bool {
+    let own = [
+        ADDRESS,
+        BACKWARDS,
+        more::NO_RANGE,
+        "Argument required",
+        super::errors::NOT_POSITIVE,
+    ];
+    own.contains(&error)
+}
+
 /// Whether a command goes to a line though it changes nothing: one with an address does,
 /// and a substitution that only counts.
 fn moves(line: &[u8]) -> bool {
@@ -608,8 +620,11 @@ impl Editor {
         if self.before_leaving(false, out)? {
             return Ok(());
         }
-        let force = force && !(saved && self.buffer.modified());
         let shown = self.elsewhere.contains(&self.number);
+        if !shown {
+            self.part_from_program(self.number, force)?;
+        }
+        let force = force && !(saved && self.buffer.modified());
         let modified = !force && self.buffer.modified() && !shown;
         let mut settled = false;
         if modified && self.flag("autowriteall") && !self.name.is_empty() {
@@ -1125,6 +1140,10 @@ impl Editor {
             let chain = chain && !echoes;
             let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
             let skipped = self.skips();
+            if self.options.ex {
+                // Vim's reference manual, quickfix-title: the command is the title of its list.
+                self.lists.keep_line(part);
+            }
             let mut result = self.single(part, &mut next, input, out);
             if let Err(error) = result {
                 result = self.mind(error, part);
@@ -1284,7 +1303,7 @@ impl Editor {
                 self.detail = whole.to_vec();
             }
         }
-        if let Err(ADDRESS | BACKWARDS | more::NO_RANGE | "Argument required") = result {
+        if result.is_err_and(names_command) {
             // Measured: these errors name the command, unless it is all that was typed. One of
             // :g has its own name.
             let typed = self.sources.is_empty() && self.caller.is_none() && !self.in_global;
@@ -1792,8 +1811,8 @@ impl Editor {
                 if !ex {
                     self.buffer.yank(lo, hi, None, false);
                 }
-                self.buffer
-                    .replace(lo - 1, hi - lo + 1, vec![Text::from(data)]);
+                let data = vec![Text::from(data)];
+                self.buffer.replace_at(lo - 1, hi - lo + 1, data, Some(&[]));
                 // Only :g says how many lines went.
                 self.quiet = !self.in_global;
             }

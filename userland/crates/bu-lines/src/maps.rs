@@ -50,6 +50,8 @@ pub enum WindowCommand {
     Forget(usize),
     /// Name the alternate file of the window that was split.
     Alternate(usize),
+    /// Name the window that was the current one before, by its identity.
+    Before(usize),
     /// Give the window, or the one with a number, more or fewer rows or columns.
     Resize {
         across: bool,
@@ -69,6 +71,15 @@ pub enum WindowCommand {
     /// window where the user types are as they were.
     Visit(usize),
     Return,
+    /// Make a pop-up window with a file, which Editor::popped names then.
+    Pop(usize),
+    /// Take one away, and its text if nobody else has it.
+    Unpop(usize),
+    /// Show another file in one.
+    Fill {
+        popup: usize,
+        file: usize,
+    },
     /// Go to the first window that shows a file. Fails if there is none.
     Find {
         file: usize,
@@ -110,10 +121,19 @@ pub enum WindowCommand {
     /// window, the row and the column there, and the line and the column of the text with how
     /// far that is behind the start of its character. All are from 1, and 0 where there is none.
     Pointer,
+    /// Bring the comparison of the texts of this page up to date.
+    Compare,
     /// Give the options that another window has to Editor::options_there.
     Options(usize),
     /// Give a row of the screen to Editor::screen_row.
     Screen(usize),
+    /// Say with a number in Editor::cells how a cell of the screen looks.
+    ScreenLook {
+        row: usize,
+        col: usize,
+    },
+    /// Draw the screen while the command goes on.
+    Redraw,
     /// Give the histories to Editor::histories, or take them back from there.
     Histories,
     /// Print the list of jumps, or that of changes.
@@ -199,17 +219,21 @@ impl Editor {
             ListPlaces, Nest, Pointer, Screen, Shows, Trails,
         };
         match command {
-            Alternate(_) | Describe | History { .. } | Shows(_) => {}
+            Alternate(_) | WindowCommand::Compare | Describe | History { .. } | Shows(_) => {}
             Cells { .. } | Declaration { .. } | Histories | Pointer | Screen(_) => {}
             Indentation(_) | ListPlaces { .. } | Nest | Trails => {}
             WindowCommand::Tab(TabCommand::List) | WindowCommand::Options(_) => {}
             // What is done there says itself what it changes.
             WindowCommand::Visit(_) | WindowCommand::Return => {}
+            WindowCommand::Unpop(_) => {}
             WindowCommand::Resize { .. } => self.may(Changes::Outside)?,
             _ => self.may(Changes::Windows)?,
         }
         let returns = matches!(command, WindowCommand::Return);
-        if self.aside.is_some() && !returns && !matches!(command, Histories | Screen(_)) {
+        if self.aside.is_some()
+            && !returns
+            && !matches!(command, Histories | Screen(_) | WindowCommand::Compare)
+        {
             return match command {
                 WindowCommand::Close { .. } => {
                     self.aside_closes = true;
@@ -687,6 +711,112 @@ pub(crate) const NAMES: [&str; 52] = [
     "cabclear",
 ];
 
+/// Keys as a command that maps them can have them: those of the left side without any blank.
+fn typed(keys: &[u8], left: bool) -> Vec<u8> {
+    let last = keys.len().saturating_sub(1);
+    let mut out = Vec::new();
+    for (at, part) in keys.split_inclusive(|b| b" |".contains(b)).enumerate() {
+        let (part, end) = match part.split_last() {
+            Some((end @ (b' ' | b'|'), part)) => (part, Some(*end)),
+            _ => (part, None),
+        };
+        if !part.is_empty() {
+            out.extend(shown(part));
+        }
+        let edge = at == 0 && part.is_empty() || part.is_empty() && out.len() >= last;
+        match end {
+            Some(b' ') if !left && !edge => out.push(b' '),
+            Some(b' ') => out.extend(b"<Space>"),
+            Some(_) => out.extend(b"<Bar>"),
+            None => {}
+        }
+    }
+    match out.is_empty() {
+        true => b"<Nop>".to_vec(),
+        // One at the end would be lost.
+        false => match out.strip_suffix(b" ") {
+            Some(rest) => [rest, b"<Space>"].concat(),
+            None => out,
+        },
+    }
+}
+
+impl Editor {
+    /// The commands that make the mappings and the abbreviations for all files again, or those
+    /// for one. Vim's reference manual, :mksession: what belongs to a script is left out.
+    pub(crate) fn map_commands(&self, own: Option<usize>) -> Vec<u8> {
+        let mut script = Vec::new();
+        let tables = match own {
+            None => Some(&self.maps.all),
+            Some(file) => self.maps.own.get(&file),
+        };
+        let Some(tables) = tables else {
+            return script;
+        };
+        const LONG: [(&[usize], &str, &str); 11] = [
+            (&[0, 1, 2, 3], "", ""),
+            (&[1, 2], "v", ""),
+            (&[4, 5], "", "!"),
+            (&[0], "n", ""),
+            (&[1], "x", ""),
+            (&[2], "s", ""),
+            (&[3], "o", ""),
+            (&[4], "i", ""),
+            (&[5], "c", ""),
+            (&[6], "l", ""),
+            (&[7], "t", ""),
+        ];
+        const SHORT: [(&[usize], &str, &str); 3] =
+            [(&[0, 1], "", ""), (&[0], "i", ""), (&[1], "c", "")];
+        for short in [false, true] {
+            let kinds = if short { &SHORT[..] } else { &LONG[..] };
+            // Those that one command made for several modes, by its number.
+            let mut all: BTreeMap<(usize, &[u8]), (u16, &Mapping)> = BTreeMap::new();
+            for (mode, table) in tables.of(short).iter().enumerate() {
+                for (from, to) in table {
+                    let is_own = |keys: &[u8]| keys.windows(3).any(|part| part == SCRIPT_KEY);
+                    if to.local || is_own(from) || is_own(&to.keys) {
+                        continue;
+                    }
+                    let known = all.entry((to.made, from)).or_insert((0, to));
+                    known.0 |= 1 << mode;
+                }
+            }
+            for ((_, from), (mut modes, to)) in all {
+                for (which, letter, bang) in kinds {
+                    let wanted = which.iter().fold(0, |all, mode| all | 1 << mode);
+                    if modes & wanted != wanted {
+                        continue;
+                    }
+                    modes &= !wanted;
+                    let name = match (short, to.again) {
+                        (false, true) => "map",
+                        (false, false) => "noremap",
+                        (true, true) => "abbreviate",
+                        (true, false) => "noreabbrev",
+                    };
+                    let mut line = format!("{letter}{name}{bang}");
+                    let marks = [
+                        (own.is_some(), " <buffer>"),
+                        (to.silent, " <silent>"),
+                        (to.expression, " <expr>"),
+                        (to.now, " <nowait>"),
+                    ];
+                    let marks = marks.iter().filter(|(is, _)| *is);
+                    line.extend(marks.map(|(_, mark)| *mark));
+                    script.extend(line.bytes());
+                    script.push(b' ');
+                    script.extend(typed(from, true));
+                    script.push(b' ');
+                    script.extend(typed(&to.keys, false));
+                    script.push(b'\n');
+                }
+            }
+        }
+        script
+    }
+}
+
 /// What a command of the :map or the :abbreviate family does.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MapCommand {
@@ -824,6 +954,13 @@ impl Editor {
     pub fn is_paste_key(&self, key: &[u8]) -> bool {
         let value = self.value("pastetoggle");
         !value.is_empty() && self.maps.keys(value, 0) == key
+    }
+    /// The key that commands for windows start with in a terminal: termwinkey.
+    pub fn terminal_window_key(&self) -> Vec<u8> {
+        match self.value("termwinkey") {
+            b"" => vec![b'W' & 31],
+            value => self.maps.keys(value, 0),
+        }
     }
     /// The keys that a text stands for.
     pub(crate) fn mapped_keys(&self, text: &[u8]) -> Vec<u8> {

@@ -112,6 +112,8 @@ pub(crate) struct Function {
     /// The number of the script that made it, and which reading of it did.
     pub script: usize,
     pub read: usize,
+    /// The line of the script that it starts in.
+    pub row: usize,
     /// The variables around a function without a name, or one with "closure".
     pub outer: Option<Rc<Frame>>,
     /// Whether a script of the sandbox made it, so that it runs there whoever calls it.
@@ -147,6 +149,7 @@ impl Function {
             body: Body::Lines(Rc::default()),
             script: 0,
             read: 0,
+            row: 0,
             outer: None,
         }
     }
@@ -1374,6 +1377,7 @@ impl Editor {
     ) -> Result<Value> {
         self.sources.push(Source {
             function: true,
+            from: (function.script, function.row),
             ..Source::other(&function.name)
         });
         let branches = std::mem::take(&mut self.branches);
@@ -1540,6 +1544,7 @@ impl Editor {
         };
         let whole = s;
         let mut function = Function::named(&target.name);
+        function.row = self.sources.last().map_or(0, |source| source.row);
         loop {
             s = s.trim_ascii_start();
             if let Some(tail) = s.strip_prefix(b")") {
@@ -1800,6 +1805,25 @@ impl Editor {
         }
         Ok(Value::Function(Rc::new(callee)))
     }
+    /// How many cells of the last row a message can take before the editor asks for a key. Measured:
+    /// showcmd and a ruler that has no status line to be in need some.
+    fn echo_space(&self) -> i64 {
+        let below = match self.num("laststatus") {
+            0 => true,
+            1 => self.windows_here.len() < 2,
+            _ => false,
+        };
+        let ruler = below && self.flag("ruler");
+        let width = asked_width(self.value("rulerformat")).unwrap_or(17);
+        let keys = self.flag("showcmd") && matches!(self.value("showcmdloc"), b"" | b"last");
+        let used = match (ruler, keys) {
+            (true, true) => width + 11,
+            (true, false) => width + 1,
+            (false, true) => 11,
+            (false, false) => 0,
+        };
+        self.screen_columns() as i64 - 1 - used as i64
+    }
     /// Whether v: has a name, also while that has no value.
     pub(crate) fn is_own_variable(&self, name: &[u8]) -> bool {
         self.own_variable(name).is_some() || own_names().any(|own| own.as_bytes() == name)
@@ -1835,6 +1859,7 @@ impl Editor {
             // No session is ever loaded.
             b"errmsg" | b"this_session" => Text(Vec::new()),
             b"warningmsg" | b"statusmsg" => Text(Vec::new()),
+            b"stacktrace" => Vec::new().into(),
             b"shell_error" => Number(0),
             b"searchforward" => Number(1),
             b"oldfiles" => Vec::new().into(),
@@ -1910,18 +1935,6 @@ impl Editor {
             _ => return None,
         })
     }
-    /// How many columns a message of one line can have. Measured: what 'ruler' and 'showcmd'
-    /// show in that line takes room there.
-    fn echo_space(&self) -> i64 {
-        let shows = self.num("laststatus") < 2;
-        let taken = match (self.flag("showcmd"), shows && self.flag("ruler")) {
-            (true, true) => 29,
-            (true, false) => 12,
-            (false, true) => 19,
-            (false, false) => 1,
-        };
-        self.screen_columns() as i64 - taken
-    }
     /// Turn an error of a command into an exception, if commands try something now.
     pub(crate) fn caught_error(&mut self, error: &'static str, command: &[u8]) -> &'static str {
         let muted = self.muted.is_some_and(|tries| self.trying <= tries);
@@ -1983,6 +1996,15 @@ impl Editor {
         });
         THROWN
     }
+}
+
+/// How wide rulerformat makes the ruler: the number of %10( at its start.
+fn asked_width(format: &[u8]) -> Option<usize> {
+    let rest = format.strip_prefix(b"%")?;
+    let rest = rest.strip_prefix(b"-").unwrap_or(rest);
+    let end = rest.iter().position(|b| !b.is_ascii_digit())?;
+    let width = std::str::from_utf8(&rest[..end]).ok()?.parse().ok()?;
+    Some(width).filter(|_| rest[end] == b'(')
 }
 
 /// The variables with v: that a script can change.
@@ -2048,6 +2070,39 @@ const OWN_NAMES: &[&str] = &[
     "foldlevel",
     "lnum",
     "folddashes",
+    "fname_in",
+    "beval_text",
+    "charconvert_from",
+    "charconvert_to",
+    "fname",
+    "swapchoice",
+    "swapcommand",
+    "swapname",
+    "termblinkresp",
+    "termrbgresp",
+    "termrfgresp",
+    "termstyleresp",
+    "warningmsg",
+    "statusmsg",
+    "beval_bufnr",
+    "beval_col",
+    "beval_lnum",
+    "beval_winid",
+    "beval_winnr",
+    "mouse_col",
+    "mouse_lnum",
+    "mouse_win",
+    "mouse_winid",
+    "echospace",
+    "sizeofint",
+    "sizeoflong",
+    "sizeofpointer",
+    "stacktrace",
+    "t_channel",
+    "t_job",
+    "fname_new",
+    "fname_diff",
+    "fname_out",
     "scrollstart",
     "termresponse",
     "prevcount",
@@ -2071,43 +2126,13 @@ const OWN_NAMES: &[&str] = &[
     "t_bool",
     "t_none",
     "t_blob",
-    "t_job",
-    "t_channel",
     "t_class",
     "t_object",
     "t_typealias",
     "t_enum",
     "t_enumvalue",
-    "sizeofint",
-    "sizeoflong",
-    "sizeofpointer",
     "python3_version",
-    "echospace",
-    "fname",
-    "fname_in",
-    "fname_out",
-    "fname_new",
-    "fname_diff",
-    "charconvert_from",
-    "charconvert_to",
-    "swapname",
-    "swapchoice",
-    "swapcommand",
-    "termstyleresp",
-    "termblinkresp",
-    "termrbgresp",
-    "termrfgresp",
     "termu7resp",
-    "mouse_win",
-    "mouse_winid",
-    "mouse_lnum",
-    "mouse_col",
-    "beval_text",
-    "beval_bufnr",
-    "beval_winnr",
-    "beval_winid",
-    "beval_lnum",
-    "beval_col",
     "searchforward",
     "oldfiles",
     "errors",

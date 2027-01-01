@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 mod access;
 mod address;
+mod alike;
 mod arguments;
 mod assertions;
 mod buffer;
@@ -17,6 +18,7 @@ mod coming;
 pub mod command_line;
 mod commands;
 pub mod comments;
+mod compare;
 mod confirm;
 mod cycles;
 mod digraphs;
@@ -26,6 +28,8 @@ mod editing;
 mod encoding;
 mod endings;
 mod ends;
+mod errorformat;
+mod errors;
 mod events;
 mod expression;
 mod extended;
@@ -36,16 +40,20 @@ mod folders;
 mod folds;
 mod format;
 mod functions;
+mod further;
 mod fuzzy;
 mod help;
 mod here;
 mod histories;
 mod interrupt;
+mod jobs;
 mod journal;
 mod json;
 mod kinds;
 mod known;
 mod library;
+mod listeners;
+mod lists;
 mod locks;
 mod maps;
 mod memory;
@@ -62,26 +70,35 @@ pub mod pattern;
 mod picks;
 mod pieces;
 mod plugins;
+mod popups;
+mod props;
 mod recovery;
 mod redirect;
 mod replace;
 mod script;
 mod session;
+mod sessions;
 pub mod settings;
+mod shell_line;
+pub mod signs;
 mod sources;
+pub mod spell;
 mod startup;
 pub mod status;
 mod substitute;
 mod syntax;
 pub use syntax::Span;
-mod tabs;
-mod tags;
+#[cfg(test)]
+mod compare_tests;
 #[cfg(test)]
 mod fold_tests;
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod stored_tests;
+mod tabs;
+mod tags;
+mod terminal;
+#[cfg(test)]
+mod tests;
 mod texts;
 mod timers;
 mod typed;
@@ -94,15 +111,19 @@ mod windows;
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
 use bu_sys::signal::{SIGHUP, SIGINT, SIGTERM};
-pub use buffer::{Buffer, RegisterShape, Text};
+pub use buffer::{
+    properties::{Aligned, Property, Virtual},
+    Buffer, RegisterShape, Text,
+};
 pub use buffers::{Jump, Trail};
 pub use builtin::{Nest, Shape};
 pub use calls::{Completing, Offer, Start};
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
+pub use compare::{Before, Block, Mark as Compared};
 pub use endings::Ending;
 pub use folders::Folder;
-pub use recovery::{save_at_panic, Copied};
+pub use further::width_of;
 pub use histories::{history_of, History};
 use interrupt::sleep_part;
 pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
@@ -117,6 +138,9 @@ pub use names::{absolute, from_home};
 pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::PICK;
+pub use popups::{Beside, Closes, Corner, Placed, Popup, NOT_HERE as IN_POPUP};
+pub use props::{Floating, Marked};
+pub use recovery::{save_at_panic, Copied};
 pub use script::SAID;
 pub use session::{Session, Way};
 pub use settings::{is_key, lengths, ListChars, Local};
@@ -130,6 +154,7 @@ use std::{
     rc::Rc,
 };
 pub use tags::{TagStack, Tags};
+pub use terminal::{Phase, Piece, Shown};
 pub use texts::name_escaped;
 pub use vim9::ALREADY;
 
@@ -254,6 +279,27 @@ pub struct Editor {
     pub explains: bool,
     /// Those that other windows show, on all tab pages.
     pub elsewhere: Vec<usize>,
+    /// The windows of this tab page.
+    pub windows_here: Vec<usize>,
+    /// The quickfix list and the location lists.
+    pub(crate) lists: lists::Lists,
+    pub(crate) signs: signs::Signs,
+    /// The types of the properties of texts, and a number that is another one after a change.
+    props: props::Kinds,
+    props_version: u64,
+    pub(crate) spelling: spell::Spelling,
+    /// The texts that are compared on each tab page, how often that was worked out, and what the
+    /// options of this window were before.
+    /// Set while an expression finds the changes, and what went wrong then.
+    asks_changes: bool,
+    comparison_error: Option<(&'static str, Vec<u8>)>,
+    comparisons: BTreeMap<usize, compare::Comparison>,
+    compared: usize,
+    pub before_comparing: Option<compare::Before>,
+    /// Another window is looked into for a moment.
+    pub(crate) visiting: bool,
+    /// A number of the tab page that stays its own.
+    pub page_id: usize,
     /// The number of the window that has the cursor, how many there are on its tab page, the
     /// number of that, how many of these there are, and the one before it, or 0.
     pub window: usize,
@@ -331,6 +377,10 @@ pub struct Editor {
     arguments: Vec<Vec<u8>>,
     /// Which of them the window has.
     pub index: usize,
+    /// The number of the list, 0 for the one that windows share, and the lists that this
+    /// window does not have.
+    argument_list: usize,
+    argument_lists: std::collections::BTreeMap<usize, Vec<Vec<u8>>>,
     settings: settings::Settings,
     /// The colors of code and of the screen, and what :match marks in this window.
     pub colors: colors::Colors,
@@ -437,6 +487,25 @@ pub struct Editor {
     echoes_on: Option<bool>,
     /// Where the windows are, after WindowCommand::Describe.
     pub shapes: Vec<Shape>,
+    /// The pop-up windows, as they were made, and where they and their windows are, after
+    /// WindowCommand::Describe.
+    popups: Vec<Popup>,
+    /// The key and the character of the last f, t, F, or T.
+    pub looked_for: (u8, Vec<u8>),
+    /// Which keys were held with the last one that getchar() took.
+    key_signs: i64,
+    /// What is wrong in a call of execute() is no part of its answer.
+    unheard: bool,
+    /// Something rang, or would have.
+    pub rang: bool,
+    listeners: Vec<listeners::Listener>,
+    listened: i64,
+    pub placed: Vec<Placed>,
+    pub popup_shapes: Vec<Shape>,
+    /// The window that WindowCommand::Pop made.
+    pub popped: usize,
+    /// The identities of the tab pages in their order.
+    pub page_ids: Vec<usize>,
     /// How the windows of each page share it, after WindowCommand::Nest.
     pub nests: Vec<Nest>,
     /// The lines that were typed after each sign, while a function has them.
@@ -459,7 +528,7 @@ pub struct Editor {
     /// What searchcount() found last.
     counted: Option<value::Value>,
     /// The first line and the first column that the window is to show.
-    pub view: Option<(usize, usize)>,
+    pub view: Option<(usize, usize, usize)>,
     /// Keys of feedkeys(), and whether each of them can be mapped, and comes before the rest of
     /// a mapping.
     pub keys_to_type: Vec<(Vec<u8>, bool, bool)>,
@@ -473,6 +542,13 @@ pub struct Editor {
     pub insert_kind: &'static str,
     /// The functions that are called some time later.
     timers: timers::Timers,
+    jobs: jobs::Jobs,
+    /// The files that show the screen of a program.
+    terminals: BTreeMap<usize, Box<terminal::Terminal>>,
+    /// The window closes, and its text stays whatever it is.
+    hiding: bool,
+    /// The keys that are typed now are those of feedkeys(), and not of :normal.
+    pub feeding: bool,
     /// Whether a menu of completion is there.
     pub menu: bool,
     /// What functions are told of the completion that goes on, and the matches that complete()
@@ -496,6 +572,7 @@ pub struct Editor {
     own: Vec<own::Own>,
     /// Whether :set gave the option filetype a value.
     kind_set: bool,
+    syntax_set: bool,
     /// What types the keys of :normal.
     pub typist: Option<Box<dyn Typist>>,
     /// Whether the last command left the cursor where it goes, whether it went to a line,
@@ -629,6 +706,8 @@ pub struct Editor {
     prompt: bool,
     numbered: bool,
     ignore_case: bool,
+    /// What a pattern that is read now has to do with others.
+    outer_groups: pattern::Outer,
     in_global: bool,
     /// The other side of an undo in the command list of ed's g, the line where g started, and
     /// whether the rest of its lines have no turn any more.
@@ -813,6 +892,7 @@ impl Editor {
             prompt: options.prompt.is_some(),
             number: 1,
             last_number: 1,
+            looked_for: (b't', Vec::new()),
             manual: &[],
             // The first window, as win_getid() numbers them.
             window_id: 1000,
@@ -964,6 +1044,7 @@ impl Editor {
         let result = run(self);
         self.running = part;
         self.settle_text();
+        self.settle_terminals();
         // On the screen all that a typed command leads to is one change, but each has its marks.
         let joins = part && self.ask && !self.buffer.is_held();
         if joins {

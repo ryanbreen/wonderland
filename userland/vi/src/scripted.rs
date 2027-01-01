@@ -6,6 +6,7 @@ use crate::{
     edit::{Result, Visual, EXPRESSION},
     layout::Place,
     motion::{Pos, Shape},
+    terminal::Step,
     windows::Window,
 };
 use bu_lines::{colors::Look, status::Item, Editor, RegisterShape, Shape as Described};
@@ -61,7 +62,11 @@ impl Visual {
                 () if self.insertion.replacing() => "niR",
                 () => "niI",
             },
-            _ => "n",
+            _ => match self.editor.phase() {
+                Some(bu_lines::Phase::Runs) => "t",
+                Some(bu_lines::Phase::Rests) => "nt",
+                _ => "n",
+            },
         }
     }
 
@@ -94,10 +99,16 @@ impl Visual {
 
     /// Do what a function wanted of the window, once the cursor is in its place.
     pub(crate) fn restore_view(&mut self) {
-        if let Some((top, left)) = self.editor.view.take() {
+        if let Some((top, fill, left)) = self.editor.view.take() {
+            // The window can have another size since it was drawn.
+            self.fit();
             self.top = top.clamp(1, self.end());
+            self.filled = Some((self.top, fill));
             (self.skip, self.left) = (0, left);
             self.scrolled = Some((self.top, self.pos.row));
+            self.aim.resized = false;
+            self.aim.part = (0, 0);
+            self.take_aim();
         }
     }
 
@@ -113,6 +124,11 @@ impl Visual {
         self.editor.keys_to_type.clear();
     }
 
+    /// Whether a key belongs to the command of a mapping with <Cmd>, or stands for a part of a
+    /// mapping.
+    pub(crate) fn in_command_key(&self, key: &Key) -> bool {
+        self.commanding.is_some() || [PLUG, SCRIPT, COMMAND].contains(key)
+    }
     /// Take a key of the command of a mapping with <Cmd>. Returns whether it was one.
     pub(crate) fn command_key(&mut self, key: &Key, out: &mut dyn io::Write) -> bool {
         let Some(mut line) = self.commanding.take() else {
@@ -180,6 +196,7 @@ impl Visual {
         self.leave_expression();
         self.return_prompt();
         self.watch_mode(out);
+        let types = std::mem::take(&mut self.step) == Step::Expression;
         let (line, boxed) = std::mem::take(&mut self.expression);
         let mut text = Vec::new();
         // Vim's reference manual, c_CTRL-R_=: the text cannot change meanwhile.
@@ -212,6 +229,10 @@ impl Visual {
         }
         self.take_prompt();
         self.take_offers();
+        if types && self.asking.is_none() {
+            self.paste_to_program(&text);
+            return Ok(());
+        }
         if self.asking.is_some() {
             let mark = |b| if b == b'\n' { b'\r' } else { b };
             self.prompt
@@ -258,23 +279,29 @@ impl Visual {
         place: &Place,
         act: impl FnOnce(&mut Self) -> T,
     ) -> Option<T> {
-        let window = self.windows.others.remove(&place.id)?;
-        let current = self.windows.current;
+        self.in_other(place.id, |vi| {
+            vi.resized(place.height, place.width);
+            act(vi)
+        })
+    }
+    /// The same for a pop-up window too, whose size is not known yet.
+    pub(crate) fn in_other<T>(&mut self, id: usize, act: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        self.windows.window(id)?;
+        let (current, under) = (self.windows.current, self.windows.under);
         let inserting = std::mem::take(&mut self.inserting);
         let fired = std::mem::take(&mut self.fired);
         let own = self.parked();
+        self.windows.put(current, own);
+        let window = self.windows.take(id).unwrap_or_default();
         let home = self.editor.swap_text(window.file());
-        self.windows.others.insert(current, own);
-        self.windows.current = place.id;
         self.take_place(&window);
-        self.resized(place.height, place.width);
         let result = act(self);
         let parked = self.parked();
-        self.windows.current = current;
-        self.windows.others.insert(place.id, parked);
+        self.windows.put(id, parked);
+        let own = self.windows.take(current).unwrap_or_default();
+        self.windows.under = under;
         self.editor.swap_text(home);
         (self.inserting, self.fired) = (inserting, fired);
-        let own = self.windows.others.remove(&current).unwrap_or_default();
         self.take_place(&own);
         Some(result)
     }
@@ -303,6 +330,7 @@ impl Visual {
             let shape = if id == self.windows.current {
                 let before = (self.top, self.skip, self.left, self.aim);
                 let height = std::mem::replace(&mut self.height, place.height);
+                self.editor.update_folds();
                 self.follow(self.pos);
                 let shape = self.shape(place);
                 (self.top, self.skip, self.left, self.aim) = before;
@@ -313,7 +341,10 @@ impl Visual {
                     ..shape
                 })
             } else {
-                self.in_window(place, |vi| vi.shape(place))
+                self.in_window(place, |vi| {
+                    vi.editor.update_folds();
+                    vi.shape(place)
+                })
             };
             all.extend(shape.map(|shape| Described {
                 number: n + 1,
@@ -332,6 +363,7 @@ impl Visual {
             height: place.height,
             width: place.width,
             top: self.top,
+            fill: self.missing_above(self.top),
             bottom: self.last_shown().min(self.end()),
             left: self.left,
             skip: self.skip,
@@ -340,6 +372,7 @@ impl Visual {
             cell: self.cursor_cell(),
             corner: (place.row + self.tab_rows(), place.col),
             margin: self.margin(),
+            arguments: self.editor.argument_at(),
             folder: self.editor.folder.clone(),
             page_folder: self.editor.page_folder.clone(),
             ..Default::default()
@@ -369,6 +402,7 @@ impl Visual {
             top,
             bottom: top + height.max(1) - 1,
             place: (row, col),
+            arguments: window.arguments(),
             folder: window.folder().clone(),
             ..Default::default()
         }

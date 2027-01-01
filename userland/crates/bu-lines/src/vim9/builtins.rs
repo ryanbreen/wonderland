@@ -83,6 +83,9 @@ fn wanted(letter: u8) -> Vec<Type> {
         b'n' => vec![list(), dict(), Blob, Text, Number, Type::Object(None)],
         b'r' => vec![Text, Number, list(), Blob],
         b'O' => vec![Text, Type::function()],
+        b'J' => vec![Type::Channel, Type::Job],
+        b'j' => vec![Type::Job],
+        b'y' => vec![Text, Blob],
         _ => Vec::new(),
     }
 }
@@ -150,6 +153,12 @@ fn refused(name: &str, letter: u8, value: &Value) -> Option<&'static str> {
             matches!(of, Text(_) | Function(_)),
             "E1256: String or function",
         ),
+        b'J' => (
+            matches!(of, Value::Channel(_) | Value::Job(_)),
+            "E1217: Channel or Job",
+        ),
+        b'j' => (matches!(of, Value::Job(_)), "E1218: Job"),
+        b'y' => (matches!(of, Text(_) | Blob(_)), "E1221: String or Blob"),
         _ => return None,
     };
     (!fits).then_some(error)
@@ -350,6 +359,8 @@ pub(super) fn returns(name: &'static str, given: &[Type]) -> Type {
         },
         "argv" if count > 0 => Type::Any,
         "getline" if count > 1 => Type::list(Type::Text),
+        "getqflist" | "job_info" if count > 0 => Type::dict(Type::Any),
+        "getloclist" if count > 1 => Type::dict(Type::Any),
         "getreg" if count > 2 => Type::list(Type::Text),
         "maparg" if count > 3 => Type::dict(Type::Any),
         _ => row(name).map_or(Type::Any, |(_, back)| named(back)),

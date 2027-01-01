@@ -1,9 +1,9 @@
 //! Changes to the argument list: Vim's reference manual, editing.txt, argument-list.
-use super::{address::number, commands::words, names::matches, Editor, Result, ADDRESS};
+use super::{address::number, commands::words, names::matches, Editor, Input, Result, ADDRESS};
 use std::{collections::HashSet, io::Write};
 
 /// What a command does with the argument list.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Arguments {
     /// Go to a file of the list by its number.
     Go,
@@ -13,9 +13,53 @@ pub(crate) enum Arguments {
     Delete,
     /// Keep the first of each name.
     Unique,
+    /// Take a list that this window has for itself, or the one that windows share.
+    Own,
+    Shared,
 }
 
 impl Editor {
+    /// The number of the argument list, and which of its files the window has.
+    pub fn argument_at(&self) -> (usize, usize) {
+        (self.argument_list, self.index)
+    }
+    pub(crate) fn argument_list(&self) -> usize {
+        self.argument_list
+    }
+    pub fn argument_names(&self) -> &[Vec<u8>] {
+        &self.arguments
+    }
+    /// Take the argument list of another window.
+    pub fn enter_arguments(&mut self, (list, index): (usize, usize)) {
+        self.index = index;
+        if list != self.argument_list {
+            let next = self.argument_lists.remove(&list).unwrap_or_default();
+            let own = std::mem::replace(&mut self.arguments, next);
+            let from = std::mem::replace(&mut self.argument_list, list);
+            self.argument_lists.insert(from, own);
+        }
+        self.index = self.index.min(self.arguments.len().saturating_sub(1));
+    }
+    /// The files of the list with a number.
+    pub(crate) fn names_of_list(&self, list: usize) -> &[Vec<u8>] {
+        match list == self.argument_list {
+            true => &self.arguments,
+            false => self.argument_lists.get(&list).map_or(&[], |names| names),
+        }
+    }
+    /// :arglocal and :argglobal, which go on as :args does with names.
+    fn choose_arguments(&mut self, own: bool) {
+        let place = self.argument_at();
+        if !own {
+            return self.enter_arguments((0, place.1));
+        }
+        let shared = self.names_of_list(0).to_vec();
+        let last = self.argument_lists.keys().next_back().copied();
+        let list = last.unwrap_or(0).max(self.argument_list) + 1;
+        self.argument_lists.insert(list, shared);
+        self.enter_arguments((list, place.1));
+    }
+
     pub(crate) fn change_arguments(
         &mut self,
         what: Arguments,
@@ -36,6 +80,27 @@ impl Editor {
                 let wanted = number.or(range.map(|r| r.1)).unwrap_or(self.index + 1);
                 self.go_to_argument(wanted.saturating_sub(1), force, out)
             }
+            Arguments::Own | Arguments::Shared => {
+                let place = self.argument_at();
+                self.choose_arguments(what == Arguments::Own);
+                if args.is_empty() {
+                    return Ok(());
+                }
+                let mut nothing = std::io::empty();
+                let mut line = [b"args", &b"!"[..usize::from(force)], b" "].concat();
+                line.extend(args);
+                let result = self.execute(&line, &mut Input::typed(&mut nothing), out);
+                if result.is_err() {
+                    self.enter_arguments(place);
+                }
+                result
+            }
+            // Measured: there can be nothing to delete.
+            Arguments::Delete if args.is_empty() && count == 0 => match range {
+                None => Err("E610: No argument to delete"),
+                Some((_, 0..=1)) => Ok(()),
+                Some(_) => Err(ADDRESS),
+            },
             _ if past.is_some() => Err(ADDRESS),
             Arguments::Add | Arguments::Edit => {
                 let mut new = self.filenames(args)?;

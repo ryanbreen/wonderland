@@ -1,12 +1,15 @@
 //! Byte-preserving line comparisons. Pass complete header labels (including
 //! any timestamps) and the resolved color policy to Diff::render.
 #![forbid(unsafe_code)]
+mod anchors;
+mod indents;
 mod lines;
 mod pairs;
 mod patch;
 pub mod program;
 mod render;
 mod rows;
+pub use anchors::Anchors;
 pub use lines::Lines;
 use lines::Rows;
 use pairs::{Edits, Found, Memory, Split};
@@ -47,6 +50,10 @@ pub struct Options<'a> {
     /// Assume large files with many small changes. This chooses the same lines as the
     /// default: see the README.
     pub speed_large_files: bool,
+    /// What holds the comparison together besides a short script.
+    pub anchors: Anchors,
+    /// Of the places that a change can have, choose one by how the lines are indented.
+    pub by_indent: bool,
 }
 
 struct Change {
@@ -198,6 +205,10 @@ fn edits<R: Rows>(a: &R, b: &R, start: usize, options: &Options) -> Vec<Change> 
     } else {
         rows::number(a, b, Folded::new(a, b, options))
     };
+    let looks = options
+        .by_indent
+        .then(|| (indents::indents(a), indents::indents(b)));
+    let looks = looks.as_ref().map(|(a, b)| (&a[..], &b[..])).unzip();
     let [a, b] = [&ids[0][..], &ids[1][..]];
 
     let mut deleted = vec![true; a.len()];
@@ -207,14 +218,38 @@ fn edits<R: Rows>(a: &R, b: &R, start: usize, options: &Options) -> Vec<Change> 
         deleted[i] = false;
         inserted[j] = false;
     };
-    let (rows_a, rows_b) = candidates(a, b, kinds, options);
-    let x: Vec<_> = rows_a.iter().map(|&i| a[i as usize]).collect();
-    let y: Vec<_> = rows_b.iter().map(|&j| b[j as usize]).collect();
-    search(&x, &y, kinds, options, &mut |i, j| {
-        retain(rows_a[i] as usize, rows_b[j] as usize)
-    });
-    slide(a, &mut deleted, &inserted);
-    slide(b, &mut inserted, &deleted);
+    if options.anchors == Anchors::None {
+        shortest(a, b, kinds, options, &mut retain);
+    } else {
+        let mut rest = Vec::new();
+        let anchors = options.anchors;
+        anchors::Search {
+            a,
+            b,
+            kinds,
+            anchors,
+        }
+        .run(&mut retain, &mut rest);
+        // Each of those parts is a comparison of its own, and has few of the kinds of rows.
+        let mut names = vec![Id::MAX; kinds];
+        for (l, r) in rest {
+            let mut used = Vec::new();
+            let mut name = |&row: &Id| {
+                if names[row as usize] == Id::MAX {
+                    names[row as usize] = used.len() as Id;
+                    used.push(row);
+                }
+                names[row as usize]
+            };
+            let x: Vec<Id> = a[l.clone()].iter().map(&mut name).collect();
+            let y: Vec<Id> = b[r.clone()].iter().map(&mut name).collect();
+            let mut keep = |i: usize, j: usize| retain(l.start + i, r.start + j);
+            shortest(&x, &y, used.len(), options, &mut keep);
+            used.iter().for_each(|&row| names[row as usize] = Id::MAX);
+        }
+    }
+    slide(a, &mut deleted, &inserted, looks.0);
+    slide(b, &mut inserted, &deleted, looks.1);
     let mut changes = Vec::new();
     let (mut i, mut j) = (0, 0);
     while i < a.len() || j < b.len() {
@@ -236,6 +271,22 @@ fn edits<R: Rows>(a: &R, b: &R, start: usize, options: &Options) -> Vec<Change> 
         j += 1;
     }
     changes
+}
+
+/// Tell which pairs of rows stay for a short script.
+fn shortest(
+    a: &[Id],
+    b: &[Id],
+    kinds: usize,
+    options: &Options,
+    retain: &mut impl FnMut(usize, usize),
+) {
+    let (rows_a, rows_b) = candidates(a, b, kinds, options);
+    let x: Vec<_> = rows_a.iter().map(|&i| a[i as usize]).collect();
+    let y: Vec<_> = rows_b.iter().map(|&j| b[j as usize]).collect();
+    search(&x, &y, kinds, options, &mut |i, j| {
+        retain(rows_a[i] as usize, rows_b[j] as usize)
+    });
 }
 
 /// What the options leave of the lines of two files.
@@ -638,7 +689,7 @@ fn frontiers(a: &[Id], b: &[Id], depth: usize, fronts: &mut [Vec<i32>; 2]) -> Re
 
 // Index each gap by the number of unchanged rows before it. Prefer to
 // join neighboring runs, then align deletions with insertions in that gap.
-fn slide(rows: &[Id], changed: &mut [bool], other: &[bool]) {
+fn slide(rows: &[Id], changed: &mut [bool], other: &[bool], looks: Option<&[Option<u32>]>) {
     let mut gaps = vec![false; other.len() + 1];
     let mut rank = 0;
     for &edit in other {
@@ -693,7 +744,14 @@ fn slide(rows: &[Id], changed: &mut [bool], other: &[bool]) {
                 }
             }
             if len == i - first {
-                if let Some(end) = aligned {
+                // A run of the same lines says little, however long it is.
+                const PLACES: usize = 100;
+                let best = looks.filter(|_| aligned.is_none()).map(|looks| {
+                    let same = |up: &usize| first > *up && rows[first - up - 1] == rows[i - up - 1];
+                    let most = (0..PLACES).take_while(same).count();
+                    i - indents::higher(looks, i, len, most)
+                });
+                if let Some(end) = aligned.or(best) {
                     while i > end {
                         first -= 1;
                         i -= 1;
