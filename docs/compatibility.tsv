@@ -197,7 +197,7 @@ getty	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	3	https://www.kernel.org/pub
 gmake	GNU Make	4.4.1	make 4.4.1-2	293	https://ftp.gnu.org/gnu/make/	unknown	0	none	4.4.1	make 4.4.1-2	same
 google-authenticator	Google Authenticator	20191231	libpam-google-authenticator 20191231-2.1+b1	30	https://tracker.debian.org/pkg/google-authenticator	unknown	0	none	20191231	libpam-google-authenticator 20191231-2.1+b1	same
 gpasswd	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	6	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
-gpg	GnuPG	2.4.7	gpg 2.4.7-21+deb13u1+b5	448	https://gnupg.org/	unknown	84	none	2.4.7	gpg 2.4.7-21+deb13u1+b5	same
+gpg	GnuPG	2.4.7	gpg 2.4.7-21+deb13u1+b5	448	https://gnupg.org/	unknown	84	x86_64 1 (gpg 2.4.7-21+deb13u1+b5)	2.4.7	gpg 2.4.7-21+deb13u1+b5	same
 gpg-agent	GnuPG	2.4.7	gpg-agent 2.4.7-21+deb13u1+b5	25	https://gnupg.org/	unknown	8	none	2.4.7	gpg-agent 2.4.7-21+deb13u1+b5	same
 gpg-connect-agent	GnuPG	2.4.7	gpgconf 2.4.7-21+deb13u1+b5	22	https://gnupg.org/	unknown	7	none	2.4.7	gpgconf 2.4.7-21+deb13u1+b5	same
 gpgconf	GnuPG	2.4.7	gpgconf 2.4.7-21+deb13u1+b5	6	https://gnupg.org/	unknown	5	none	2.4.7	gpgconf 2.4.7-21+deb13u1+b5	same
@@ -529,7 +529,7 @@ sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same
 stat	GNU Coreutils	9.7	coreutils 9.7-3	21	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 stdbuf	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-strace	strace	6.13	strace 6.13+ds-1	106	https://github.com/strace/strace/releases	unknown	8	breenix 2 (Breenix 0.1)	6.13	strace 6.13+ds-1	same
+strace	strace	6.13	strace 6.13+ds-1	106	https://github.com/strace/strace/releases	unknown	8	breenix 4 (Breenix 0.1)	6.13	strace 6.13+ds-1	same
 strings	GNU Binutils	2.44	binutils 2.44-3	25	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 strip	GNU Binutils	2.44	binutils 2.44-3	29	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 stty	GNU Coreutils	9.7	coreutils 9.7-3	72	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 30 (FreeBSD 15.2); macos 25 (macOS 27.0.1)	9.7	coreutils 9.7-3	same
