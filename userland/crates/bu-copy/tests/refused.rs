@@ -360,3 +360,62 @@ fn a_destination_that_comes_after_the_backup_stays() {
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// The reference has put the new file in the place of the old one by the time that it is refused.
+#[test]
+fn an_owner_that_is_refused_keeps_the_old_file() {
+    if bu_sys::user_ids().1 == 0 {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("bu-copy-owner-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let [source, dest] = ["source", "dest"].map(|name| dir.join(name));
+    fs::write(&source, "new").unwrap();
+    fs::write(&dest, "old").unwrap();
+    for backup in [Backup::None, Backup::Simple("~".into())] {
+        let options = Options {
+            operation: Operation::Install {
+                mode: 0o755,
+                owner: Some(0),
+                group: None,
+            },
+            backup,
+            ..Options::default()
+        };
+        let error = Engine::new(options).run(&source, &dest, |_| Ok(true));
+        assert!(error.is_err());
+        assert_eq!(fs::read(&dest).unwrap(), b"old");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// On most Macs the two names are one file, and the second source would replace the first, which
+/// has moved there.
+#[test]
+fn two_sources_that_get_one_name_both_stay() {
+    let dir = std::env::temp_dir().join(format!("bu-copy-one-{}", std::process::id()));
+    for name in ["a", "b", "out"] {
+        fs::create_dir_all(dir.join(name)).unwrap();
+    }
+    for backup in [Backup::None, Backup::Simple("~".into())] {
+        fs::write(dir.join("a/Case"), "first").unwrap();
+        fs::write(dir.join("b/case"), "second").unwrap();
+        fs::write(dir.join("out/Case"), "old").unwrap();
+        let mut engine = Engine::new(Options {
+            backup,
+            ..Options::moving()
+        });
+        for name in ["a/Case", "b/case"] {
+            let to = dir.join("out").join(Path::new(name).file_name().unwrap());
+            let result = engine.run(&dir.join(name), &to, |_| Ok(true));
+            if let Err(error) = result {
+                assert!(error.to_string().contains("just-created"), "{error}");
+            }
+        }
+        assert_eq!(fs::read(dir.join("out/Case")).unwrap(), b"first");
+        let second = ["b/case", "out/case"].map(|name| fs::read(dir.join(name)).ok());
+        assert!(second.contains(&Some(b"second".to_vec())));
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

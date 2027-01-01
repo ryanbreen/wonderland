@@ -5,7 +5,10 @@ use std::{
     ffi::OsStr,
     fs,
     io::{self, Write},
-    os::unix::ffi::{OsStrExt, OsStringExt},
+    os::unix::{
+        ffi::{OsStrExt, OsStringExt},
+        fs::OpenOptionsExt,
+    },
     path::Path,
     sync::atomic::{AtomicUsize, Ordering},
     time::SystemTime,
@@ -30,11 +33,19 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
 /// A result that takes a new file, `private`, is for its owner alone.
 pub(crate) fn write_output(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
-        return fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(path)?
-            .write_all(bytes);
+        let mut options = fs::OpenOptions::new();
+        options.write(true).truncate(true);
+        if bytes.is_empty() {
+            // Nothing is to come, so nobody waits for the reader of a FIFO. One that is there gets
+            // the end.
+            const ENXIO: i32 = 6;
+            options.custom_flags(bu_sys::OpenFlags::NONBLOCK as i32);
+            return match options.open(path) {
+                Err(e) if e.raw_os_error() == Some(ENXIO) => Ok(()),
+                opened => opened.map(drop),
+            };
+        }
+        return options.open(path)?.write_all(bytes);
     }
     writable(path)?;
     let private = private && !path.exists();

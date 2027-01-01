@@ -1,3 +1,4 @@
+use crate::names::Folder;
 use bu_sys::{Entry as Place, Status};
 use std::{
     env,
@@ -104,10 +105,19 @@ impl Backup {
             Self::Simple(s) => s.clone(),
             Self::Existing(_) | Self::Numbered => {
                 let mut highest = String::new();
-                for entry in names(dir, path)? {
-                    if let Some(number) = entry
-                        .as_bytes()
-                        .strip_prefix(name.as_bytes())
+                let names = names(dir, path)?;
+                // The folder can have the file, and so its backups, in another spelling.
+                let folder = Folder { open: dir, path };
+                let stored = match names.iter().any(|entry| entry == name) {
+                    true => None,
+                    false => folder.stored(name),
+                };
+                let stored = stored.as_deref().unwrap_or(name).as_bytes();
+                for entry in names {
+                    let entry = entry.as_bytes();
+                    let after = entry.strip_prefix(name.as_bytes());
+                    if let Some(number) = after
+                        .or_else(|| entry.strip_prefix(stored))
                         .and_then(|s| s.strip_prefix(b".~"))
                         .and_then(|s| std::str::from_utf8(s).ok())
                         .and_then(|s| s.strip_suffix('~'))

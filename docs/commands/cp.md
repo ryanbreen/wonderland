@@ -104,6 +104,8 @@ Inside a directory that it made or entered, cp works on that directory itself an
 
 A backup that would replace a file that the same command just made, or an earlier backup of its own, is refused; the original replaces it. So is a backup that would replace or move a link through which SOURCE was named.
 
+Some file systems take two names for one, such as Case and case, or the two forms of an accented letter. cp asks the file system about that. When two files of one command would get one place there, the first copy stays, cp names the second file and leaves it out, and the exit status is 1.
+
 When another program puts a file at DEST while cp makes a backup, cp fails, and leaves that file and the backup. Numbered backups that several programs make of one name at the same moment get a number each, and in the original one can replace another. An error or a signal can leave a part of the copy at DEST, as in the original, and with `-b` the old file then has the name of its backup. FreeBSD and some file systems, such as NFS, cannot rename a file only where the new name is free. There cp looks once more just before it makes the backup, which replaces a file that takes its name after that look.
 
 With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber`, or with an `--update` of none or none-fail, fails.

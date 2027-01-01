@@ -11,15 +11,18 @@ mod backup;
 mod beside;
 mod caught;
 mod failure;
+mod names;
 mod replacing;
 mod source;
 mod target;
 mod tree;
 pub use backup::{rename_new, Backup};
-use bu_sys::{acl::Held, Entry as Place};
+use bu_sys::{acl::Held, Entry as Place, Status};
 pub use bu_walk::Follow;
 pub use failure::message;
 use failure::{cannot, failed, just_created, said};
+use names::{entry, Entry, Filled, Folder};
+pub use names::{respelled, same_entry, Entries};
 pub use replacing::Replacing;
 
 use beside::Beside;
@@ -246,42 +249,6 @@ pub enum Outcome {
 }
 
 type Id = (u64, u64);
-type Entry = (Id, std::ffi::OsString);
-fn entry(path: &Path) -> io::Result<Entry> {
-    let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-    Ok((id(&fs::metadata(tree::parent(path))?), name.to_owned()))
-}
-/// Whether `to` is the name of `from` in other letters, in a file system that takes
-/// `Case` and `case`, or the two ways to write an accent, for one name. Two hard links
-/// whose names differ so are two names, and the directory has both of them.
-pub fn respelled(from: &Path, to: &Path) -> bool {
-    let lower = |path: &Path| {
-        let name = path.file_name()?.to_str()?;
-        Some((name.to_lowercase(), name.is_ascii()))
-    };
-    let (Some(old), Some(new)) = (lower(from), lower(to)) else {
-        return false;
-    };
-    if old.0 != new.0 && (old.1 || new.1) {
-        return false;
-    }
-    let same = |a: io::Result<Metadata>, b: io::Result<Metadata>| {
-        matches!((a, b), (Ok(a), Ok(b)) if id(&a) == id(&b))
-    };
-    let (Ok(old), Ok(new)) = (entry(from), entry(to)) else {
-        return false;
-    };
-    old.0 == new.0
-        && old.1 != new.1
-        && same(fs::symlink_metadata(from), fs::symlink_metadata(to))
-        && fs::read_dir(tree::parent(to))
-            .is_ok_and(|mut names| !names.any(|name| name.is_ok_and(|n| n.file_name() == new.1)))
-}
-/// Whether the way to a file leads through NAME. LAST is whether a link at its
-/// end is followed too.
-fn leads_through(path: &Path, name: &Entry, last: bool) -> bool {
-    passes(path, last, |entry| entry == *name)
-}
 /// A name without the slashes at its end. What else is there, such as a dot, still counts.
 pub fn trimmed(name: &Path) -> &Path {
     let bytes = name.as_os_str().as_bytes();
@@ -291,15 +258,34 @@ pub fn trimmed(name: &Path) -> &Path {
         .map_or(1, |at| at + 1);
     Path::new(OsStr::from_bytes(&bytes[..kept.min(bytes.len())]))
 }
-/// Whether the way to the directory at `path` leads through one of the names.
-pub fn leads_through_any(path: &Path, names: &[&OsStr]) -> bool {
-    let names: HashSet<_> = names
-        .iter()
-        .filter_map(|name| entry(Path::new(name)).ok())
-        .collect();
-    passes(path, true, |entry| names.contains(&entry))
+/// Whether the way to a file leads through the link that is entry NAME. LAST is whether a link at
+/// its end is followed too.
+fn leads_through(path: &Path, name: &Entry, last: bool) -> bool {
+    passes(path, last, |link| {
+        entry(link).is_ok_and(|at| at.0 == name.0 && Folder::of(link).same(&at.1, &name.1))
+    })
 }
-fn passes(path: &Path, last: bool, found: impl Fn(Entry) -> bool) -> bool {
+/// Whether the way to the directory at `path` leads through a link that is one of the names.
+pub fn leads_through_any(path: &Path, names: &[&OsStr]) -> bool {
+    let entries: OnceCell<Vec<Entry>> = OnceCell::new();
+    passes(path, true, |link| {
+        let (Ok(at), Ok(there)) = (entry(link), fs::symlink_metadata(link)) else {
+            return false;
+        };
+        let entries = entries.get_or_init(|| {
+            let found = names.iter().filter_map(|name| entry(Path::new(name)).ok());
+            found.collect()
+        });
+        let beside = || entries.iter().filter(|name| name.0 == at.0);
+        let is_link = |name: &OsStr| {
+            fs::symlink_metadata(link.with_file_name(name)).is_ok_and(|m| id(&m) == id(&there))
+        };
+        beside().any(|name| name.1 == at.1)
+            || beside().any(|name| is_link(&name.1) && Folder::of(link).same(&name.1, &at.1))
+    })
+}
+/// Whether FOUND says yes to one of the links on the way to PATH.
+fn passes(path: &Path, last: bool, found: impl Fn(&Path) -> bool) -> bool {
     let parts = |path: &Path| -> Vec<OsString> {
         let parts = path.components().rev();
         parts.map(|part| part.as_os_str().to_owned()).collect()
@@ -310,15 +296,16 @@ fn passes(path: &Path, last: bool, found: impl Fn(Entry) -> bool) -> bool {
     while let Some(part) = rest.pop() {
         let above = at.clone();
         at.push(part);
-        if entry(&at).is_ok_and(&found) {
+        let Ok(link) = fs::read_link(&at) else {
+            continue;
+        };
+        if found(&at) {
             return true;
         }
         if links > 0 && (last || !rest.is_empty()) {
-            if let Ok(link) = fs::read_link(&at) {
-                links -= 1;
-                at = above;
-                rest.extend(parts(&link));
-            }
+            links -= 1;
+            at = above;
+            rest.extend(parts(&link));
         }
     }
     false
@@ -326,7 +313,7 @@ fn passes(path: &Path, last: bool, found: impl Fn(Entry) -> bool) -> bool {
 fn id(m: &Metadata) -> Id {
     (m.dev(), m.ino())
 }
-fn id_of(status: &bu_sys::Status) -> Id {
+fn id_of(status: &Status) -> Id {
     (status.st_dev, status.st_ino)
 }
 fn stream(m: &Metadata) -> bool {
@@ -397,12 +384,12 @@ fn invalid(message: &str) -> io::Error {
 pub struct Engine {
     options: Options,
     // Distinct names can share an inode or point to the same referent.
-    destinations: HashSet<Entry>,
+    destinations: Entries,
     // A later operand can name the same source inode. Check that the first
     // destination still names the inode we created before linking to it.
     links: HashMap<Id, (PathBuf, Id)>,
     /// The backups that this command has made.
-    backups: HashSet<Entry>,
+    backups: Entries,
     /// The symbolic links that it has made, for `keep_directory_symlink`.
     made_links: HashSet<Id>,
     /// The files that cp was given, each with the directory that has its name.
@@ -424,9 +411,13 @@ pub struct Engine {
     dir: Option<Rc<Held>>,
     /// What is known of that directory if this tree's copy has made it.
     new: Option<Rc<New>>,
+    /// What this tree's copy has put into that directory.
+    filled: Option<Rc<RefCell<Filled>>>,
     buffer: RefCell<Vec<u8>>,
     /// What a copy with a backup has made at the destination.
     made: Cell<Option<Id>>,
+    /// Whether the copy took the place of an old file, and did not go into it.
+    replaced: Cell<bool>,
     /// The regular file that is being copied, once it is open and known to be the right one.
     input: RefCell<Option<Rc<File>>>,
 }
@@ -463,8 +454,8 @@ impl Engine {
         bu_sys::replace_umask(umask);
         Self {
             options,
-            destinations: HashSet::new(),
-            backups: HashSet::new(),
+            destinations: Entries::default(),
+            backups: Entries::default(),
             made_links: HashSet::new(),
             links: HashMap::new(),
             sources: HashSet::new(),
@@ -476,8 +467,10 @@ impl Engine {
             umask,
             dir: None,
             new: None,
+            filled: None,
             buffer: RefCell::default(),
             made: Cell::new(None),
+            replaced: Cell::new(false),
             input: RefCell::default(),
         }
     }
@@ -494,6 +487,13 @@ impl Engine {
         match (&self.dir, path.file_name()) {
             (Some(dir), Some(name)) => Ok((id(&dir.metadata()?), name.to_owned())),
             _ => entry(path),
+        }
+    }
+    /// The folder that `path` is in, to ask it for a name.
+    fn folder<'a>(&'a self, path: &'a Path) -> Folder<'a> {
+        Folder {
+            open: self.directory(),
+            path,
         }
     }
     fn backup_name(&self, path: &Path) -> io::Result<Option<PathBuf>> {
@@ -693,18 +693,12 @@ impl Engine {
             fs::metadata(src)
         }
         .map_err(cannot("stat", src))?;
-        if moving && !self.options.exchange && respelled(src, dst) {
-            let renamed = fs::rename(src, dst);
-            renamed.map_err(|e| self.cannot_create(src, dst, &meta, e))?;
-            if let Some(report) = self.options.report {
-                report(src, &self.name(dst), None, Action::Rename);
-            }
-            return Ok(Outcome::Done { backup: None });
-        }
         // A move that is to leave what is there alone has no other reason to fail.
         let keeps = moving && self.options.overwrite == Overwrite::NoClobber;
-        if keeps && matches!(lookup(dst), Ok(Some(_))) {
-            return Ok(self.skipped(src, dst));
+        if let Some(there) = keeps.then(|| lookup(dst).ok().flatten()).flatten() {
+            if !self.respells(src, dst, &meta, &there) {
+                return Ok(self.skipped(src, dst));
+            }
         }
         if meta.is_dir() {
             if !self.options.recursive {
@@ -755,6 +749,12 @@ impl Engine {
             }
         };
         self.replace(src, dst, &meta, confirm, cross, key)
+    }
+
+    /// Whether a move of the file with `m` only changes how its name is written.
+    fn respells(&self, src: &Path, dst: &Path, m: &Metadata, there: &Metadata) -> bool {
+        let moves = self.options.operation == Operation::Move && !self.options.exchange;
+        moves && id(m) == id(there) && respelled(src, dst)
     }
 
     /// Whether cp was given this source before. Another name for the same file
@@ -859,10 +859,10 @@ impl Engine {
         if let Some(old) = old {
             // The only copy of what was at DST before this command.
             let entry = self.entry(saved)?;
-            if self.backups.contains(&entry) {
+            if self.backups.has(self.folder(saved), &entry, id_of(&old)) {
                 return Err(just_created(src, &self.name(dst)));
             }
-            if self.destinations.contains(&entry)
+            if self.destinations.has(self.folder(saved), &entry, id_of(&old))
                 || id_of(&old) == id(target)
                 || id_of(&old) == id(&fs::symlink_metadata(src)?)
             {
@@ -870,6 +870,21 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Refuse what would go into the place of another file of the same tree. The disk takes both
+    /// names for one.
+    fn check_filled(&self, src: &Path, dst: &Path, operand: bool, there: Id) -> io::Result<()> {
+        if operand || matches!(self.options.backup, Backup::Numbered) {
+            return Ok(());
+        }
+        let (Some(filled), Some(name)) = (&self.filled, dst.file_name()) else {
+            return Ok(());
+        };
+        match filled.borrow_mut().has(self.folder(dst), name, there) {
+            true => Err(just_created(src, &self.name(dst))),
+            false => Ok(()),
+        }
     }
 
     /// An option keeps what is at `dst`, and --debug says so.
@@ -919,6 +934,21 @@ impl Engine {
         };
         if old.is_none() {
             validate_link()?
+        }
+        if let Some(there) = &old {
+            if self.respells(src, dst, m, there) {
+                fs::rename(src, dst).map_err(|e| self.cannot_create(src, dst, m, e))?;
+                // Linux leaves such a name as it is, and a Mac does where the disk has only one
+                // way to write it.
+                if respelled(src, dst) {
+                    return Err(same_file(src, &self.name(dst)));
+                }
+                if let Some(report) = opts.report {
+                    report(src, &self.name(dst), None, Action::Rename);
+                }
+                return Ok(Outcome::Done { backup: None });
+            }
+            self.check_filled(src, dst, operand.is_some(), id(there))?;
         }
         // A file with one name comes once, unless links lead to it again. The
         // last name of one whose other names have moved can still have a copy.
@@ -991,10 +1021,10 @@ impl Engine {
             if !matches!(opts.backup, Backup::Numbered)
                 && operand
                     .as_ref()
-                    .is_some_and(|key| self.destinations.contains(key))
+                    .is_some_and(|key| self.destinations.has(self.folder(dst), key, id(target)))
             {
                 // A file under its own name is no second source for it.
-                if operand.as_ref() == entry(src).ok().as_ref() {
+                if same_entry(src, dst) {
                     return Err(same_file(src, &self.name(dst)));
                 }
                 return Err(just_created(src, &self.name(dst)));
@@ -1033,7 +1063,7 @@ impl Engine {
                 && matches!(opts.backup, Backup::None)
                 && fs::metadata(src).is_ok_and(|referent| id(&referent) == id(target))
                 // Another hard link only helps if the symlink uses that other entry.
-                && !(moving && target.nlink() > 1 && entry(&fs::canonicalize(src)?)? != entry(dst)?)
+                && !(moving && target.nlink() > 1 && !same_entry(&fs::canonicalize(src)?, dst))
             {
                 if opts.operation == Operation::HardLink {
                     return Ok(Outcome::Skipped);
@@ -1052,7 +1082,7 @@ impl Engine {
                 && source.is_file()
                 && source.nlink() > 1
                 && id(&source) == id(target)
-                && entry(src)? != entry(dst)?;
+                && !same_entry(src, dst);
             if !split_link && (id(dest) == id(m) || id(target) == id(&source)) {
                 return Err(same_file(src, &self.name(dst)));
             }
@@ -1123,17 +1153,16 @@ impl Engine {
                 if moving && caught.is_none() {
                     caught = Some(Rc::new(caught::Caught::new()?));
                 }
+                // A staged hard link must follow its first output through
+                // the backup rename.
+                let follows = first.as_ref().is_some_and(|previous| same_entry(previous, dst));
                 match opts.backup.set_aside_in(self.directory(), dst, &path) {
                     // Another program has taken the name. A numbered backup gets the next one.
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                     saved => saved.map_err(cannot("backup", &self.name(dst)))?,
                 }
-                // A staged hard link must follow its first output through
-                // the backup rename. The destination name is vacant now.
-                if let Some(previous) = &first {
-                    if entry(previous)? == entry(dst)? {
-                        first = Some(path.clone());
-                    }
+                if follows {
+                    first = Some(path.clone());
                 }
                 break Some(path);
             };
@@ -1156,8 +1185,8 @@ impl Engine {
             if alone && moved.as_ref().is_err_and(came) {
                 // That file is the destination now, found anew, and the backup of the first
                 // one stays.
-                if let Some(path) = &backup {
-                    self.backups.insert(self.entry(path)?);
+                if let (Some(path), Some(old)) = (&backup, &old) {
+                    self.backups.insert(self.entry(path)?, id(old));
                 }
                 drop(caught);
                 return self.replace(src, dst, m, confirm, cross, operand);
@@ -1166,11 +1195,19 @@ impl Engine {
         } else {
             let existing = old.as_ref().filter(|_| backup.is_none());
             self.made.set(None);
+            self.replaced.set(false);
             let made = self.leaf(src, dst, m, existing, first.as_deref(), backup.as_deref());
             self.input.take();
             if vacant && matches!(&made, Err(e) if e.kind() == io::ErrorKind::AlreadyExists) {
                 self.new = None;
                 return self.replace(src, dst, m, confirm, cross, operand);
+            }
+            if let (Some(filled), Some(name), None) = (&self.filled, dst.file_name(), &operand) {
+                let old = old.as_ref().map(id);
+                match old.filter(|_| backup.is_none() && !self.replaced.get()) {
+                    Some(old) => filled.borrow_mut().used(name, old),
+                    None => filled.borrow_mut().made(name, old),
+                }
             }
             made.map(|()| false)
         };
@@ -1179,8 +1216,8 @@ impl Engine {
             (result, _) => result?,
         };
         drop(caught);
-        if let Some(path) = &backup {
-            self.backups.insert(self.entry(path)?);
+        if let (Some(path), Some(old)) = (&backup, &old) {
+            self.backups.insert(self.entry(path)?, id(old));
         }
         let linked = m.is_symlink()
             || matches!(
@@ -1213,7 +1250,7 @@ impl Engine {
                     stream(&out)
                 };
             if !is_stream || moving || self.options.recursive {
-                self.destinations.insert(key);
+                self.destinations.insert(key, id(&out));
             }
         }
         if remove_source {
@@ -1264,7 +1301,8 @@ impl Engine {
     fn give_back(&mut self, saved: &Path, dst: &Path) -> io::Result<()> {
         let back = self.put_back(saved, dst);
         if !matches!(back, Ok(true)) {
-            self.backups.insert(self.entry(saved)?);
+            let file = id_of(&self.at(saved).status()?);
+            self.backups.insert(self.entry(saved)?, file);
         }
         back.map(|_| ())
     }

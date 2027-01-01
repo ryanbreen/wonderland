@@ -165,7 +165,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         && !symbolic
         && replacing.overwrite() == Overwrite::Replace
         && !matches!(backups, Backup::Numbered);
-    let mut made = HashSet::new();
+    let mut made = Entries::default();
     let mut status = ExitCode::SUCCESS;
     for arg in files {
         let src = Path::new(arg);
@@ -183,14 +183,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let mut same = false;
         let mut in_the_way = false;
         let mut just_made = false;
+        let mut linked = None;
         let result = (|| -> io::Result<bool> {
             if relative {
                 source = realpath::relative(&realpath::missing(parent)?, &realpath::missing(src)?)
             } else if !symbolic && logical {
                 source = fs::canonicalize(src)?
             }
-            if !symbolic && !directory && source.symlink_metadata()?.is_dir() {
-                return Err(io::Error::from_raw_os_error(1));
+            if !symbolic && !directory {
+                let file = source.symlink_metadata()?;
+                if file.is_dir() {
+                    return Err(io::Error::from_raw_os_error(1));
+                }
+                linked = Some(file);
             }
             let create = |to: &Path| {
                 if symbolic {
@@ -205,11 +210,11 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         && (replace || !matches!(backups, Backup::None)) => {}
                 other => return other.map(|_| true),
             }
-            if keeps && place(&dst).is_some_and(|place| made.contains(&place)) {
+            let old = dst.symlink_metadata()?;
+            if keeps && made.holds(&dst, &old) {
                 just_made = true;
                 return Ok(false);
             }
-            let old = dst.symlink_metadata()?;
             if old.is_dir() {
                 in_the_way = true;
                 return Ok(false);
@@ -245,15 +250,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 name.extend(path.file_name().unwrap_or_default().as_bytes());
                 PathBuf::from(OsString::from_vec(name))
             };
+            // A symbolic link leads on from the folder that it is in.
+            let aim = match symbolic {
+                true => parent.join(&source),
+                false => src.to_owned(),
+            };
             // Stage in the same directory. A failed link keeps the old name.
             let change = |temp: &Path| loop {
                 let Some(path) = backups.name(at)? else {
                     return fs::rename(temp, at);
                 };
-                if same_entry(&path, src) || same_entry(&path, at) {
+                let there = path.symlink_metadata();
+                if there.is_ok() && same_entry(&path, &aim) || same_entry(&path, at) {
                     return Err(io::Error::from_raw_os_error(17));
                 }
-                let there = path.symlink_metadata();
                 if there.is_ok_and(|m| (m.dev(), m.ino()) == (old.dev(), old.ino())) {
                     // The backup is there already, as another name of the file.
                     saved = Some(shown(&path));
@@ -300,8 +310,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let name = bu_diag::input_name(dst.as_os_str());
             status = diag.error(format!("{name}: cannot overwrite directory"), 1)
         }
-        if keeps && matches!(result, Ok(true)) {
-            made.extend(place(&dst))
+        if let (true, Ok(true), Some(file)) = (keeps, &result, &linked) {
+            made.add(&dst, file)
         }
         match result {
             Ok(true) if verbose => {
@@ -353,10 +363,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
-use bu_copy::{Backup, Overwrite, Replacing};
-use replace::{parent_dir, place, same_entry};
+use bu_copy::{same_entry, Backup, Entries, Overwrite, Replacing};
+use replace::parent_dir;
 use std::{
-    collections::HashSet,
     ffi::{OsStr, OsString},
     fs, io,
     os::unix::{

@@ -120,6 +120,7 @@ struct Frame {
     id: Id,
     dir: Option<Rc<Held>>,
     new: Option<Rc<New>>,
+    filled: Rc<RefCell<Filled>>,
     /// Something else has its name, so nothing more goes into it.
     lost: bool,
 }
@@ -148,6 +149,9 @@ impl Engine {
         moving: bool,
     ) -> io::Result<()> {
         let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
+        if old.as_ref().is_some_and(|there| self.respells(src, dst, m, there)) {
+            return Ok(());
+        }
         if old.as_ref().map(id) == Some(id(m)) && !self.onto_itself(m) {
             return Err(same_file(src, &self.name(dst)));
         }
@@ -200,6 +204,7 @@ impl Engine {
         }
         self.dir = frame.dir.clone();
         self.new = frame.new.clone();
+        self.filled = Some(frame.filled.clone());
         Ok(())
     }
 
@@ -281,6 +286,9 @@ impl Engine {
                         return Err(said(io::ErrorKind::InvalidInput, text));
                     }
                     let mut existing = lookup(&out).map_err(cannot("stat", &out))?;
+                    if let Some(there) = &existing {
+                        self.check_filled(path, &out, path == src, id(there))?;
+                    }
                     let mut backup = None;
                     let follow = self.options.keep_directory_symlink
                         && !self.options.remove_destination
@@ -306,7 +314,7 @@ impl Engine {
                         if let Some(saved) = self.backup_name(&out)? {
                             if path == src
                                 && !matches!(self.options.backup, Backup::Numbered)
-                                && self.destinations.contains(&entry(&out)?)
+                                && self.destinations.has(self.folder(&out), &entry(&out)?, id(old))
                             {
                                 return Err(just_created(path, &out));
                             }
@@ -368,12 +376,16 @@ impl Engine {
                                 }
                             };
                             if let Some(saved) = backup {
-                                self.backups.insert(self.entry(&saved)?);
+                                let file = id_of(&self.at(&saved).status()?);
+                                self.backups.insert(self.entry(&saved)?, file);
                             }
                             created.insert(made.id);
                             (Some(made.mode), made.id, Some(made.dir), Some(made.new))
                         }
                     };
+                    if let (Some(filled), Some(name)) = (&self.filled, out.file_name()) {
+                        filled.borrow_mut().used(name, id)
+                    }
                     if let Some(far) = stack.len().checked_sub(open) {
                         stack[far].dir = None;
                     }
@@ -383,6 +395,7 @@ impl Engine {
                         id,
                         dir,
                         new,
+                        filled: Rc::default(),
                         lost: false,
                     });
                     if let Some(report) = self.options.report.filter(|_| restore.is_some()) {
@@ -455,6 +468,7 @@ impl Engine {
         });
         self.dir = above;
         self.new = None;
+        self.filled = None;
         match failure {
             Some(kind) => Err(said(kind, diagnostics)),
             None => Ok(()),

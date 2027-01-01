@@ -787,10 +787,12 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
     }
     // On a Mac, `mv Notes notes` gives a directory the other name, and does not move it into itself.
-    let respelled = moving
-        && target.is_none()
-        && matches!(files[..], [only] if bu_copy::respelled(Path::new(only), dest));
-    let directory = !literal && dest.is_dir() && !respelled;
+    let respelled = || match files[..] {
+        [only] if moving && target.is_none() => fs::symlink_metadata(only)
+            .is_ok_and(|m| !m.is_file() && bu_copy::respelled(Path::new(only), dest)),
+        _ => false,
+    };
+    let directory = !literal && dest.is_dir() && !respelled();
     if literal && files.len() > 1 {
         // With three names, it was taken for the destination.
         let extra = files.get(2).map_or(dest.as_os_str(), |name| name);

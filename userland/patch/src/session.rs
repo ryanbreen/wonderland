@@ -1,6 +1,6 @@
 //! One run of patch(1): settle the options, then change one file at a time.
 use crate::headers::{Git, Kind, Move, Unusable, epoch, git, header, hunks, named, sections};
-use crate::later::{Change, Keeper, Later, What, same_entry};
+use crate::later::{Change, Keeper, Later, What};
 use crate::write::{Look, contents, same_file, text_of, writable, write_output};
 use crate::{GARBAGE, NO_PATCH, indent, invalid};
 use bu_diff::{Outcome, PatchError, PatchOptions, Style, apply_defined};
@@ -1455,12 +1455,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let was = exists.then_some(kind);
         let keeper = later.keeper.as_mut().expect("made above");
         if let Some(old) = &from {
-            // Two spellings are told apart by a file in the directory, which a check does not make.
-            let apart = if dry {
-                *old != target
-            } else {
-                !same_entry(old, &target)?
-            };
+            let apart = !bu_copy::same_entry(old, &target);
             let there = if target.is_symlink() && !follow {
                 Some(Kind::Link)
             } else {
