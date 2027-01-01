@@ -136,7 +136,7 @@ impl Conversion {
             .then(|| path.with_file_name(OsStr::from_bytes(&self.stats.basename)))
     }
     fn report(&self, opts: &Options, path: Option<&Path>, dest: Option<&Path>) -> io::Result<()> {
-        if !opts.verbose || self.stats.members == 0 {
+        if !opts.verbose {
             return Ok(());
         }
         let mut err = bu_sys::stderr()?;
@@ -407,10 +407,14 @@ impl Run {
         let mut reader = head.as_slice().chain(&mut counted);
         let stats = match magic {
             [31, 139] => {
-                let mut info =
+                let info = if force_copy {
+                    bu_flate::decode_and_copy(&mut reader, &mut *out, &mut self.work)
+                } else {
                     bu_flate::decode(&mut reader, &mut *out, Format::Gzip, &mut self.work)
-                        .map_err(|e| self.damaged(e))?;
-                info.header = if info.members == 1 {
+                };
+                let mut info = info.map_err(|e| self.damaged(e))?;
+                let alone = info.members == 1 && !info.trailing && !info.padded;
+                info.header = if alone && info.header > 0 {
                     info.header + 8
                 } else {
                     0
@@ -473,10 +477,13 @@ impl Run {
                 Stats::default()
             }
             _ => {
+                // Standard input is not read beyond this, nor is a file after it.
+                self.broken = path.is_none();
+                self.totals.overhead = 0;
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "not in gzip format",
-                ))
+                ));
             }
         };
         if stats.trailing || stats.padded && self.opts.verbose {
@@ -571,6 +578,12 @@ impl Run {
             );
             return Ok(());
         }
+        // What cannot be read is an error, whatever its name.
+        let input = if meta.is_file() {
+            Some(File::open(path)?)
+        } else {
+            None
+        };
         // Below a folder, only a suffix makes a file one to list or test.
         let reads = self.opts.list || self.opts.test;
         if self.opts.recursive && reads && self.opts.suffix(path).is_none() {
@@ -580,7 +593,8 @@ impl Run {
             return Ok(());
         }
         if self.opts.stdout {
-            return self.filter(File::open(path)?, Some(path), Some(meta));
+            let input = input.map_or_else(|| File::open(path), Ok)?;
+            return self.filter(input, Some(path), Some(meta));
         }
         for (bit, reason) in [
             (0o4000, " is set-user-ID on execution - ignored"),
@@ -618,7 +632,7 @@ impl Run {
             }
             return Ok(());
         };
-        let input = File::open(path)?;
+        let input = input.map_or_else(|| File::open(path), Ok)?;
         if !same(&input.metadata()?, meta) {
             return Err(io::Error::other("input changed"));
         }
@@ -786,6 +800,12 @@ impl Run {
     fn resolve(&self, path: &Path) -> (PathBuf, io::Result<Metadata>) {
         let mut path = path.to_owned();
         let mut meta = fs::symlink_metadata(&path);
+        // Where a link is followed, one that leads nowhere is not there.
+        if self.opts.decode && (self.opts.stdout || self.opts.force) {
+            if let Err(e) = fs::metadata(&path) {
+                meta = Err(e);
+            }
+        }
         if self.opts.decode
             && self.opts.suffix(&path).is_none()
             && meta

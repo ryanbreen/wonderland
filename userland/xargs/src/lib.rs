@@ -15,6 +15,7 @@ use std::{
     },
     process::{Child, Command, ExitCode, Stdio},
 };
+const NO_ROOM: &str = "cannot fit single argument within argument list size limit";
 const DIAG: Diagnostics = Diagnostics("xargs");
 const HELP: &str = "Usage: xargs [OPTION]... [COMMAND [ARG]...]
 Read arguments and run COMMAND (default echo) in batches.
@@ -556,6 +557,9 @@ impl Batch<'_, '_> {
             if whole.len() >= o.size {
                 return Err(io::Error::other("argument line too long"));
             }
+            if self.bytes > o.size {
+                return Err(io::Error::other(NO_ROOM));
+            }
             let mut words = vec![o.cmd[0].clone()];
             for w in &o.cmd[1..] {
                 words.push(replace(w, key, word, o.size)?);
@@ -602,7 +606,7 @@ impl Batch<'_, '_> {
         let replace = matches!(o.group, Group::Replace(_));
         // The bytes that end a run of plain ones, inside of quotation marks and outside.
         let mut special = [false; 256];
-        for b in b"\0\n \t\\'\"" {
+        for b in b"\0\n \t\x0b\x0c\r\\'\"" {
             special[usize::from(*b)] = true;
         }
         let mut word = Vec::new();
@@ -680,6 +684,9 @@ impl Batch<'_, '_> {
                     } else {
                         word.push(b)
                     }
+                } else if !started && matches!(b, 0x0b | 0x0c | b'\r') {
+                    // Before an argument these are blanks too, such as the end of an empty
+                    // line in a file from Windows. In one or after it they are text.
                 } else if b == b'\n' || matches!(b, b' ' | b'\t') && (!replace || !started) {
                     let complete = started && !joined;
                     if started {
@@ -748,10 +755,9 @@ fn run(o: &Options) -> io::Result<u8> {
         status: 0,
     };
     let bytes = cost(&o.cmd);
-    if bytes > o.size {
-        return Err(io::Error::other(
-            "cannot fit single argument within argument list size limit",
-        ));
+    // With -I the first line counts before this.
+    if bytes > o.size && !matches!(o.group, Group::Replace(_)) {
+        return Err(io::Error::other(NO_ROOM));
     }
     if matches!(&o.group, Group::Replace(key) if key.is_empty()) && o.cmd.len() > 1 {
         return Err(io::Error::other("command too long"));

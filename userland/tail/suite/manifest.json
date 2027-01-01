@@ -97,6 +97,10 @@
     {"id": "follow-folder-name", "argv": ["-F", "--pid=2147483647", "."], "source": "gnu"},
     {"id": "zero-lines", "argv": ["-n0", "missing", "file"], "source": "gnu", "fixture": "sample"},
     {"id": "several-counts", "argv": ["-n", "+2", "-n", "1", "file"], "source": "gnu", "fixture": "sample"},
-    {"id": "folder-bytes", "argv": ["-c", "+3", "d", "file"], "source": "gnu", "fixture": "sample"}
+    {"id": "folder-bytes", "argv": ["-c", "+3", "d", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "old-form-with-option", "argv": ["-2", "-q"], "source": "gnu"},
+    {"id": "old-form-with-option-after", "argv": ["-n", "1", "-2c"], "source": "gnu"},
+    {"id": "old-form-after-wrong-value", "argv": ["-s", "x", "-2"], "source": "gnu"},
+    {"id": "old-form-dash", "argv": ["-2", "-"], "source": "gnu"}
   ]
 }

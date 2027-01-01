@@ -294,11 +294,12 @@ pub fn run(
                     if *kind == 'n' || !input.last()? {
                         queue.flush(out)?;
                     }
-                    let more = if *kind == 'n' {
-                        input.read(&mut space)?
-                    } else {
-                        input.append(&mut space)?
-                    };
+                    let more = !input.last()?
+                        && if *kind == 'n' {
+                            input.read(&mut space)?
+                        } else {
+                            input.append(&mut space)?
+                        };
                     if !more {
                         if *kind == 'n'
                             || config.posix

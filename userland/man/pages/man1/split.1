@@ -27,7 +27,8 @@ Set suffix length or select decimal or hexadecimal digits.
 .TP
 .B \-\-filter=COMMAND, \-\-verbose
 Pipe each part to COMMAND with FILE set to its name. Request name reports
-with --verbose.
+with --verbose. On a terminal, the report of a command comes before what it writes. Elsewhere the
+reports come when there are 4096 bytes of them, and at the end.
 .SH NOTES
 A piece never replaces the input, even if the input is a file on standard
 input: split stops with an error before that file changes.
@@ -38,6 +39,12 @@ digits of the start or of the number of pieces, so that -n 12 with
 the letters of another base, as in --hex-suffixes=a -d, is an error, and with
 -x after it the count goes on from the start. The original writes names with
 other characters there.
+.PP
+With --hex-suffixes=f, x10 comes after x0f. The names of the original go on with other letters
+after a start that has one.
+.SH LIMITS
+\-n l/CHUNKS makes as many files as it names, also where there are more of them than bytes. The
+original can go on to the last name that there is, and then fails.
 .SH EXAMPLE
 Cut a file into pieces of 500 lines: part-00, part-01, and so on.
 .EX

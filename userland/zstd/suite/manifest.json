@@ -129,6 +129,22 @@
     {"id": "joined-formats", "argv": ["-dc", "all.zst", "short.zst", "tail.xz", "zeros.gz"], "source": "gnu", "fixture": "joined"},
     {"id": "joined-copied", "argv": ["-dcf", "all.zst", "tail.xz", "zeros.gz"], "source": "gnu", "fixture": "joined"},
     {"id": "lz4-stream-size", "argv": ["--format=lz4", "--stream-size=10", "-c"], "source": "gnu"},
-    {"id": "bench-format", "argv": ["-b", "-i0", "--format=lz4", "text"], "source": "gnu", "fixture": "bench"}
+    {"id": "bench-format", "argv": ["-b", "-i0", "--format=lz4", "text"], "source": "gnu", "fixture": "bench"},
+    {"id": "list-link", "argv": ["-l", "l", "a.zst"], "source": "gnu", "fixture": "mixed"},
+    {"id": "list-link-alone", "argv": ["-l", "l"], "source": "gnu", "fixture": "mixed"},
+    {"id": "list-cut", "argv": ["-l", "cut", "block", "head", "short", "a.zst"], "source": "gnu", "fixture": "mixed"},
+    {"id": "filelist-empty-line", "argv": ["-l", "--filelist=names"], "source": "gnu", "fixture": "mixed"},
+    {"id": "exists-and-input", "argv": ["-c", "-o", "old"], "source": "gnu", "fixture": "mixed"},
+    {"id": "joins-and-input", "argv": ["a", "-", "-o", "old"], "source": "gnu", "fixture": "mixed"},
+    {"id": "mirror-before-flat", "argv": ["--output-dir-mirror=m", "--output-dir-flat=flat", "old"], "source": "gnu", "fixture": "mixed"},
+    {"id": "mirror-without-files", "argv": ["--output-dir-mirror=m", "none"], "source": "gnu", "fixture": "mixed"},
+    {"id": "test-pass-through", "argv": ["-t", "--pass-through", "old"], "source": "gnu", "fixture": "mixed"},
+    {"id": "pass-through-behind", "argv": ["-d", "--pass-through", "junk.zst"], "source": "gnu", "fixture": "mixed"},
+    {"id": "long-zero", "argv": ["-t", "--long=0", "a.zst"], "source": "gnu", "fixture": "mixed"},
+    {"id": "long-limits-window", "argv": ["-dc", "--long=10"], "source": "gnu", "fixture": "mixed"},
+    {"id": "list-empty", "argv": ["-l", "empty"], "source": "gnu", "fixture": "listed-names"},
+    {"id": "filelist-after-operands", "argv": ["-d", "--filelist=names", "a"], "source": "gnu", "fixture": "listed-names"},
+    {"id": "silent-mistake", "argv": ["-q", "-q", "--format=x"], "source": "gnu"},
+    {"id": "total-without-what-passes", "argv": ["-d", "--pass-through", "plain.zst", "a.zst", "b.zst"], "source": "gnu", "fixture": "plain", "tree": ["a", "b", "plain"]}
   ]
 }

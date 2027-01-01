@@ -1,0 +1,4 @@
+{prog}: This does not look like a tar archive
+{prog}: a: Not found in archive
+{prog}: b: Not found in archive
+{prog}: Exiting with failure status due to previous errors

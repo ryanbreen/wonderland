@@ -61,7 +61,12 @@ fn parse_ranges(list: &str, fields: bool) -> Result<Vec<(usize, usize)>, String>
                     }
                     (dash, from) = (true, at + 1);
                 }
-                _ => return Err(format!("invalid {value} ‘{}’", &list[start + at..])),
+                _ => {
+                    return Err(format!(
+                        "invalid {value} {}",
+                        bu_quote::locale(&list[start + at..])
+                    ))
+                }
             }
         }
         start += part.len() + 1;
@@ -245,11 +250,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if !matches!(diag.input_result(file, read, &mut failed), Some(1..)) {
                     break;
                 }
-                if row.last() == Some(&term) {
+                let ended = row.last() == Some(&term);
+                if ended {
                     row.pop();
                 }
                 if mode == "fields" {
-                    if !row.contains(&delim[0]) {
+                    // A newline that separates fields does so also after the only line.
+                    if !(row.contains(&delim[0])
+                        || combined && ended && (!only || ranges.first().is_some_and(|r| r.0 == 1)))
+                    {
                         if only {
                             continue;
                         }

@@ -81,35 +81,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         }
     };
     let mut opts = Options::default();
+    // Only the last width and the last goal are read.
     let (mut width, mut goal) = (None, None);
     for option in parsed.options {
         let value = option.value.unwrap_or_default();
         match option.name {
             "help" => return diag.help(HELP, 0),
             "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
-            "width" | "goal" => {
-                let Some(n) = value.to_str().and_then(|s| s.parse::<u32>().ok()) else {
-                    return diag.error(
-                        format_args!("invalid width: {}", bu_quote::locale(value)),
-                        1,
-                    );
-                };
-                if option.name == "width" {
-                    // The pinned coreutils oracle accepts widths through 2500.
-                    if n > 2500 {
-                        return diag.error(
-                            format_args!(
-                                "invalid width: {}: Numerical result out of range",
-                                bu_quote::locale(value)
-                            ),
-                            1,
-                        );
-                    }
-                    width = Some(n as usize);
-                } else {
-                    goal = Some(n as usize);
-                }
-            }
+            "width" => width = Some(value),
+            "goal" => goal = Some(value),
             "prefix" => {
                 let spaces = |b: &&u8| **b == b' ';
                 let value = value.as_bytes();
@@ -129,6 +109,23 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     // As in the original, -s goes before -c, and -c before -t.
     opts.crown &= !opts.split;
     opts.tagged &= !(opts.split || opts.crown);
+    let number = |text: &OsStr, most: u32| {
+        let wrong = match text.to_str().map(str::parse::<u32>) {
+            Some(Ok(n)) if n <= most => return Ok(n as usize),
+            Some(Ok(_)) => ": Numerical result out of range",
+            _ => "",
+        };
+        Err(format!("invalid width: {}{wrong}", bu_quote::locale(text)))
+    };
+    // The pinned coreutils oracle accepts widths through 2500.
+    let width = match width.map(|text| number(text, 2500)).transpose() {
+        Ok(width) => width,
+        Err(e) => return diag.error(e, 1),
+    };
+    let goal = match goal.map(|text| number(text, u32::MAX)).transpose() {
+        Ok(goal) => goal,
+        Err(e) => return diag.error(e, 1),
+    };
     opts.width = width.unwrap_or_else(|| goal.map_or(75, |g| g + 10));
     // The manual's "7% shorter" goal. Ties against the reference at widths
     // 20 to 100 place it at 93.5% of the width, rounded down.

@@ -1,0 +1,5 @@
+{"entries": [
+  {"kind": "file", "path": "o.json", "text": "{\"a\":1}\n"},
+  {"kind": "file", "path": "f.jq", "text": "a,\n"},
+  {"kind": "directory", "path": "d"}
+]}

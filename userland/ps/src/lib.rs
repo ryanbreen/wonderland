@@ -342,6 +342,10 @@ fn snapshot(proc: &Proc, me: u32, opt: &Options) -> io::Result<Vec<Row>> {
         ));
     }
     if !opt.quick.is_empty() {
+        // Without their threads, the processes stay in the order that was asked for.
+        if opt.mixed {
+            rows.sort_by_key(|row| row.stat.pid);
+        }
         return Ok(rows);
     }
     // A mixed listing sorts process summaries and keeps their tasks adjacent.

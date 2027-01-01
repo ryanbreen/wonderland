@@ -30,6 +30,17 @@ const OPTIONS: &[Spec] = &[
     Spec::new("zero-terminated", Some('z'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
+    // The digits of -NUM stand alone or among other letters.
+    Spec::short_only("0", '0'),
+    Spec::short_only("1", '1'),
+    Spec::short_only("2", '2'),
+    Spec::short_only("3", '3'),
+    Spec::short_only("4", '4'),
+    Spec::short_only("5", '5'),
+    Spec::short_only("6", '6'),
+    Spec::short_only("7", '7'),
+    Spec::short_only("8", '8'),
+    Spec::short_only("9", '9'),
 ];
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -41,7 +52,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
     let plus = bu_sys::configuration::posix2_version() != 200112;
     let mut value = false;
-    let mut input = false;
     for word in &mut args {
         if value {
             value = false;
@@ -52,13 +62,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         }
         let raw = word.as_encoded_bytes();
         match raw {
-            [sign @ (b'-' | b'+'), digits @ ..]
-                if !digits.is_empty()
-                    && digits.iter().all(u8::is_ascii_digit)
-                    && (*sign == b'-' || (plus && !input)) =>
+            [b'+', digits @ ..]
+                if plus && !digits.is_empty() && digits.iter().all(u8::is_ascii_digit) =>
             {
-                let flag = if *sign == b'-' { 'f' } else { 's' };
-                *word = format!("-{flag}{}", &word.to_str().unwrap()[1..]).into();
+                *word = format!("-s{}", &word.to_str().unwrap()[1..]).into();
             }
             [b'-', b'-', long @ ..] => {
                 value = !long.contains(&b'=')
@@ -68,7 +75,6 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 value = short.iter().position(|b| b"fsw".contains(b)) == Some(short.len() - 1)
             }
             _ => {
-                input = true;
                 if std::env::var_os("POSIXLY_CORRECT").is_some() {
                     break;
                 }
@@ -282,6 +288,8 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
         (false, false, false, false, false);
     let mut method = "none";
     let mut end = b'\n';
+    // Whether the number of fields comes from digits, which the next one goes on with.
+    let mut digits = false;
     for o in p.options {
         let val = o.value.map(|x| x.to_str().unwrap_or_default());
         // A number that is too large stands for the largest.
@@ -308,11 +316,20 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                 method = choose("group", o.value, "separate")?
             }
             "ignore-case" => cmp.fold = Some(Letters::current()),
-            "skip-fields" => cmp.fields = number("fields to skip")?,
+            "skip-fields" => {
+                cmp.fields = number("fields to skip")?;
+                digits = false
+            }
             "skip-chars" => cmp.skip = number("bytes to skip")?,
             "check-chars" => cmp.width = Some(number("bytes to compare")?),
             "zero-terminated" => end = 0,
-            _ => {}
+            name => {
+                if let Ok(digit) = name.parse::<usize>() {
+                    let before = if digits { cmp.fields } else { 0 };
+                    cmp.fields = before.saturating_mul(10).saturating_add(digit);
+                    digits = true
+                }
+            }
         }
     }
     if let Some(extra) = p.operands.get(2) {

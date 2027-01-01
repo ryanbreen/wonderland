@@ -748,7 +748,7 @@ impl Later<'_> {
         if left.path.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
             return;
         }
-        let quoted = |path: &Path| keeper.quoting.quote_bytes(path.as_os_str().as_bytes());
+        let quoted = |path: &Path| crate::session::quoted(keeper.quoting, path.as_os_str().as_bytes());
         let mut say = |what: &[u8], path: &Path| self.removed.push([what, &quoted(path)].concat());
         if !left.told {
             say(b"Removing file ", &left.path);

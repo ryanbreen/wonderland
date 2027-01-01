@@ -272,6 +272,13 @@ impl Vm {
                 ));
                 continue;
             }
+            if self.cfg.traditional
+                && !stdin
+                && std::path::Path::new(OsStr::from_bytes(&path)).is_dir()
+            {
+                let why = "Is a directory".to_owned();
+                return Err(Flow::Fail(Box::new(Failure::Open(path, why))));
+            }
             if self.lint && !stdin {
                 self.empty_input(&path)?;
             }

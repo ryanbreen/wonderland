@@ -105,6 +105,8 @@
     {"id": "unicode-blanks", "argv": ["left", "right"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "unicode-blanks"},
     {"id": "disorder-of-both", "argv": ["a", "b"], "source": "gnu", "fixture": "disorder-of-both"},
     {"id": "check-order-repeated", "argv": ["--check-order", "a", "b"], "source": "gnu", "fixture": "check-order-repeated"},
-    {"id": "zero-ended", "argv": ["-z", "-", "b"], "fixture": "zero-ended", "source": "gnu"}
+    {"id": "zero-ended", "argv": ["-z", "-", "b"], "fixture": "zero-ended", "source": "gnu"},
+    {"id": "value-before-names", "argv": ["-a", "3"], "source": "gnu"},
+    {"id": "tab-of-two-characters", "argv": ["-t", "\\t", "a", "b"], "source": "gnu"}
   ]
 }

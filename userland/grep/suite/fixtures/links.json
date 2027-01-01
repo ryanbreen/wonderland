@@ -1,0 +1,6 @@
+{"entries": [
+  {"kind": "file", "path": "a.c", "text": "int a;\n"},
+  {"kind": "file", "path": "b.txt", "text": "int b;\n"},
+  {"kind": "symlink", "path": "loop", "target": "loop"},
+  {"kind": "symlink", "path": "lost", "target": "nowhere"}
+]}

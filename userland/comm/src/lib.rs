@@ -11,9 +11,9 @@ Compare two sorted inputs, one record at a time.
   --help  Show usage    --version  Show release
 "#;
 const OPTIONS: &[Spec] = &[
-    Spec::new("left", Some('1'), Arg::Flag),
-    Spec::new("right", Some('2'), Arg::Flag),
-    Spec::new("common", Some('3'), Arg::Flag),
+    Spec::short_only("left", '1'),
+    Spec::short_only("right", '2'),
+    Spec::short_only("common", '3'),
     Spec::new("check-order", None, Arg::Flag),
     Spec::new("nocheck-order", None, Arg::Flag),
     Spec::new("output-delimiter", None, Arg::Required),
@@ -60,19 +60,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage(
             match parsed.operands.as_slice() {
                 [] => "missing operand".to_owned(),
-                [a] => format!(
-                    "missing operand after ‘{}’",
-                    a.to_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| bu_quote::diagnostic(a))
-                ),
-                [_, _, extra, ..] => format!(
-                    "extra operand ‘{}’",
-                    extra
-                        .to_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| bu_quote::diagnostic(extra))
-                ),
+                [a] => format!("missing operand after {}", bu_quote::locale(a)),
+                [_, _, extra, ..] => format!("extra operand {}", bu_quote::locale(extra)),
                 _ => unreachable!(),
             },
             1,

@@ -89,6 +89,8 @@
     {"id": "maxout-uneven", "argv": ["-t", "-s:", "-m", "-c40"], "source": "gnu"},
     {"id": "maxout-narrow", "argv": ["-t", "-s:", "-m", "-c8", "-W1,2"], "source": "gnu"},
     {"id": "order-dash", "argv": ["-t", "-O", "-"], "source": "gnu"},
-    {"id": "ascii-locale", "argv": ["-t"], "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "ascii-locale", "argv": ["-t"], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "table-with-fillrows", "argv": ["-t", "-x"], "source": "gnu"},
+    {"id": "json-with-fillrows", "argv": ["-J", "-x", "-N", "a"], "source": "gnu"}
   ]
 }
