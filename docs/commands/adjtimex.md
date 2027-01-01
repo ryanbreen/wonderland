@@ -173,7 +173,7 @@ Debian's adjtimex 1.29 differs in these ways:
 - It corrects a drift in `/etc/adjtime` that has no time of a correction since 1970. This one does not. Without two right times to compare, this one leaves out the estimate, and without `/var/log/wtmp` it says so and suggests n.
 - `--review` finds the rates with the least sum of squares over all the intervals of the log, each weighed by its error, as its manual page says. Debian's loses digits when intervals are hours or days long, and then weighs the later ones more, so that its rates can differ from these by more than a tenth. With one interval, or where only one of the clocks ran undisturbed, both print the same.
 
-The kernel decides which values it has. Breenix sets the tick, the frequency, and a gradual change, and refuses the rest. There `-p` shows 0 for the values that Breenix lacks, the time among them.
+The kernel decides which values it has.
 
 ## Where it works
 

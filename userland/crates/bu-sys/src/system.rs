@@ -120,11 +120,13 @@ pub fn sync_file(file: &std::fs::File, data: bool) -> io::Result<()> {
     if data { file.sync_data() } else { file.sync_all() }
 }
 
-/// Breenix lacks syncfs(2), so this is sync(2).
+/// Flush the file system that holds an open file.
 #[cfg(target_os = "breenix")]
-pub fn sync_filesystem(_file: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
-    sync_storage();
-    Ok(())
+pub fn sync_filesystem(file: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+    use crate::calls::{call, number};
+    use std::os::fd::AsRawFd;
+    // SAFETY: syncfs(2) takes only the descriptor, which `file` keeps open.
+    unsafe { call(number::SYNCFS, [file.as_raw_fd() as usize, 0, 0, 0, 0, 0]) }.map(drop)
 }
 
 #[cfg(target_os = "breenix")]

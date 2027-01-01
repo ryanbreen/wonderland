@@ -149,7 +149,7 @@ Other times are now, today, yesterday, tomorrow, @ and the seconds since 1970, a
 
 util-linux clears the warnings with `--vl-clear` `--test`. This hwclock does not. It takes a delay that is not a number or has no end for a wrong one, where util-linux waits forever. Dates before 1970 are what they say. When `/etc/adjtime` has a drift but no time of the last correction, or its first line is cut short, util-linux corrects the drift since 1970, or since the time that is left of the line, which can set the system clock hours wrong. This hwclock corrects nothing then.
 
-The kernel decides which clocks can tell when a second starts, have parameters, and warn of a low voltage. Breenix has none of these, nor a time zone. There hwclock finds the start of a second by reading the clock again and again, `--systz` fails, and `--hctosys` sets only the clock.
+The kernel decides which clocks can tell when a second starts, have parameters, and warn of a low voltage. With a clock that cannot tell, hwclock finds the start of a second by reading it again and again. Breenix has no parameters, no such warning, and no time zone, so there `--systz` fails, and `--hctosys` sets only the clock.
 
 ## Related
 

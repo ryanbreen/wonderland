@@ -41,8 +41,8 @@ Print each range cleared.
 0 on success, 1 on failure, and 2 when the device does not support the
 operation.
 .SH HOSTS
-Linux serves the three requests. Breenix serves BLKDISCARD, which needs
-the device open for writing and a sector-aligned range; it does not yet
+Linux serves the three requests. Breenix has BLKDISCARD, but none of its
+drivers can discard yet, so blkdiscard ends with status 2 there; it does not yet
 serve \-s or \-z, so those report what the kernel answers. macOS and
 FreeBSD have none of them.
 .SH SEE ALSO

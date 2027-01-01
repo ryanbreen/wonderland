@@ -48,7 +48,7 @@ Do the commands in order for each device, and print one line for each value. The
   From here on, print only the values, as at first.
 
 - **`--report`**\
-  Show the read-only flag, the read-ahead, the sector, the block, the first sector of a partition, and the size of the devices given, or of all in `/proc/partitions`. It has to come first, and all that follows is devices. A value that the kernel does not tell is a dash. For the first sector that is so without sysfs, as on Breenix, where the original would show a 0.
+  Show the read-only flag, the read-ahead, the sector, the block, the first sector of a partition, and the size of the devices given, or of all in `/proc/partitions`. It has to come first, and all that follows is devices. A value that the kernel does not tell is a dash. For the first sector that is so without sysfs, where the original would show a 0.
 
 - **`-h`**, **`--help`**\
   Show a summary.
@@ -111,7 +111,7 @@ A number is decimal, from `-2147483648` to 2147483647. The kernel refuses or rou
 
 ## Where it works
 
-Linux answers every request. Breenix answers `--getsz`, `--getsize64`, `--getss`, `--getro`, `--setro`, `--setrw`, and `--rereadpt`, and the others fail there. On macOS and FreeBSD only `--getsz` of a plain file works. A request that the system does not know fails with "Inappropriate ioctl for device".
+Linux answers every request. Breenix answers all but `--getsize`, `--getfra`, `--setra`, `--setfra`, `--setbsz`, `--getdiscardzeroes`, `--getdiskseq`, and `--getzonesz`, which fail there. On macOS and FreeBSD only `--getsz` of a plain file works. A request that the system does not know fails with "Inappropriate ioctl for device".
 
 ## Related
 

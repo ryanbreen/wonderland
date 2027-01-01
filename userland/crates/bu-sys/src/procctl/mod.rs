@@ -117,8 +117,7 @@ fn read_number(path: &str) -> io::Result<i64> {
 }
 
 /// A process's out-of-memory badness score, /proc/PID/oom_score
-/// (proc_pid_oom_score(5)). Breenix has no OOM killer and no such file yet,
-/// so there this gets ENOENT; so do hosts without proc(5).
+/// (proc_pid_oom_score(5)). Hosts without proc(5) get ENOENT.
 pub fn oom_score(pid: i32) -> io::Result<i64> {
     read_number(&format!("/proc/{pid}/oom_score"))
 }
