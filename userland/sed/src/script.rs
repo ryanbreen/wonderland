@@ -382,6 +382,7 @@ impl Parser<'_> {
                 newline,
                 newline_in_sets: false,
                 sed: true,
+                lone: bu_regex::Lone::Never,
                 word_edges: bu_regex::WordEdges::Sed,
                 latin1_icase: false,
                 charset: self.config.charset,
