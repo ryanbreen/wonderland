@@ -810,12 +810,21 @@ impl Volume<'_> {
             if matches!(run.place, super::super::files::Use::Data(_)) {
                 self.census.bad += run.count;
             }
-            if let Some(b) = twice.first().map(|run| run.start) {
+            let mut twice = twice.into_iter().flatten();
+            if let Some(b) = twice.find(|&b| !self.is_spare_copy(b)) {
                 let text = format!("Block {b} is damaged, and the filesystem needs it.");
                 self.hide(Problem::new(text).line().relocate())?;
             }
         }
         Ok(false)
+    }
+    /// Whether a block holds a copy of the superblock or of the descriptors, which the
+    /// volume can go without.
+    fn is_spare_copy(&self, block: usize) -> bool {
+        let g = (block - self.disk.first) / self.disk.per;
+        let copies = self.disk.copies(g);
+        let has = |(first, count)| (first..first + count + copies.reserved).contains(&block);
+        g > 0 && (copies.superblock == Some(block) || copies.descriptors.is_some_and(has))
     }
     /// Give an inode a new checksum when nothing else was wrong with it.
     fn checksum(&mut self, n: usize, inode: &[u8]) -> Result<()> {

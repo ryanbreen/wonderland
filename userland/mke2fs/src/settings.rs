@@ -75,6 +75,11 @@ pub struct Settings<'a> {
     folder: Option<&'a OsStr>,
     /// The file for what is overwritten, or an empty name for the usual one.
     pub undo: Option<&'a OsStr>,
+    /// The file that lists damaged blocks, and how often a test for them was asked for.
+    pub damaged: Option<&'a OsStr>,
+    pub scans: usize,
+    /// Whether to write superblocks and descriptors alone.
+    pub only: bool,
     /// Whether to have a journal at any rate, and of how many MiB.
     journal: bool,
     megabytes: Option<usize>,
@@ -128,6 +133,9 @@ impl<'a> Settings<'a> {
             flex: None,
             folder: None,
             undo: None,
+            damaged: None,
+            scans: 0,
+            only: false,
             journal: false,
             megabytes: None,
             from: None,
@@ -147,15 +155,27 @@ impl<'a> Settings<'a> {
             conf: Conf::default(),
             more: Extended::default(),
         };
-        let mut scans = 0;
         for o in &p.options {
             let value = o.value.unwrap_or_default();
             let shown = value.to_string_lossy();
             let s = value.to_str().unwrap_or("\u{fffd}");
             let invalid = |what: &str| Error::other(format!("{what} - {shown}"));
             match o.name {
-                "t" => set.kind = Some(s),
-                "T" => set.usage = Some(s),
+                "t" | "T" => {
+                    if p.options
+                        .iter()
+                        .filter(|other| other.name == o.name)
+                        .count()
+                        > 1
+                    {
+                        let text = format!("The -{} option may only be used once", o.name);
+                        return Err(Error::other(text));
+                    }
+                    match o.name {
+                        "t" => set.kind = Some(s),
+                        _ => set.usage = Some(s),
+                    }
+                }
                 "O" => set.features.push(s),
                 "E" => set.extended.push(s),
                 "R" => {
@@ -261,9 +281,15 @@ impl<'a> Settings<'a> {
                     let known = ACTIONS.iter().position(|&k| k == s);
                     set.errors = Some(known.ok_or_else(|| invalid("bad error behavior"))? + 1);
                 }
-                "c" => scans += 1,
+                "c" => set.scans += 1,
+                "l" => set.damaged = Some(value),
+                "S" => set.only = true,
                 "d" => set.folder = Some(value),
                 "z" => set.undo = Some(value),
+                "r" if s.parse().is_ok_and(|n: usize| n > 0) => {
+                    extended::revision(s)?;
+                }
+                "r" if s.parse::<usize>().is_err() => return Err(invalid("bad revision level")),
                 "r" => {
                     return Err(Error::other(
                         "the -r option has been removed.\n\nIf you really need compatibility \
@@ -271,16 +297,12 @@ impl<'a> Settings<'a> {
                          revision=0\".\n",
                     ))
                 }
-                "D" | "l" | "S" => {
-                    let text = format!("the option -{} is not supported", o.name);
-                    return Err(Error::other(text));
-                }
                 _ => {}
             }
         }
-        if scans > 1 {
+        if set.only && set.folder.is_some() {
             return Err(Error::other(
-                "a second -c, to write to every block and read it, is not supported",
+                "-S leaves what is there, and cannot stand with -d",
             ));
         }
         Ok(set)
@@ -833,6 +855,8 @@ impl<'a> Settings<'a> {
             test: more.test,
             checks: conf.truth("enable_periodic_fsck")? == Some(true),
             lazy_tables: switch(more.lazy_tables, "lazy_itable_init", clears_tables())?,
+            damaged: Vec::new(),
+            only: self.only,
             lazy_journal: switch(more.lazy_journal, "lazy_journal_init", false)?,
         };
         // Room to grow brings resize_inode back.

@@ -6,7 +6,10 @@
 //! cannot be made leaves the disk as it was, and written after that.
 use super::*;
 use crate::crc::{crc32c, group_sum, group_sum_16, inode_sum};
-use std::{ops::Range, path::PathBuf};
+use std::{
+    ops::{Range, RangeInclusive},
+    path::PathBuf,
+};
 
 mod device;
 mod erase;
@@ -140,6 +143,10 @@ pub struct Format<'a> {
     /// Whether to check it after 180 days, or after a number of mounts that
     /// the identifier gives, so that not all are due at once.
     pub checks: bool,
+    /// Damaged blocks, which no file gets, in their order.
+    pub damaged: Vec<usize>,
+    /// Write the superblocks and the descriptors alone, for a check to find what is there.
+    pub only: bool,
     /// Leave the inode tables, or the journal, to be cleared by the kernel.
     pub lazy_tables: bool,
     pub lazy_journal: bool,
@@ -189,6 +196,8 @@ impl Default for Format<'_> {
             permissions: 0o755,
             test: false,
             checks: false,
+            damaged: Vec::new(),
+            only: false,
             lazy_tables: true,
             lazy_journal: false,
         }
@@ -504,6 +513,9 @@ impl<'a> Format<'a> {
             small: false,
             opt: self,
         };
+        for &at in &plan.opt.damaged {
+            plan.space.mark(at, 1);
+        }
         plan.place_tables()?;
         plan.make_files()?;
         Ok(plan)
@@ -597,6 +609,18 @@ impl Plan<'_> {
         }
     }
 
+    /// The blocks that have to be good: the first superblock, and what is behind it.
+    pub fn needs(&self) -> RangeInclusive<usize> {
+        self.first..=self.behind(0) + self.gdt
+    }
+    /// The copies of the superblock that have one of the damaged blocks.
+    pub fn damaged_copies(&self) -> Vec<usize> {
+        let bad = |at: &usize| self.opt.damaged.binary_search(at).is_ok();
+        let starts = self.backups().map(|g| self.base(g));
+        starts
+            .filter(|&at| (at..=at + self.gdt).any(|at| bad(&at)))
+            .collect()
+    }
     pub fn stats(&self) -> Stats {
         let blocks = self.opt.blocks;
         let entries = (self.gdt + self.spare) * (self.opt.size / self.desc);
@@ -688,6 +712,10 @@ impl Plan<'_> {
             let mut at = inodes + slots;
             for i in 0..count {
                 let table = self.space.room(at, self.table).ok_or_else(full)?;
+                // Groups that are on their own keep their tables to themselves.
+                if flex == 1 && table + self.table > self.span(leader).end {
+                    return Err(full());
+                }
                 at = table + self.table;
                 self.tables[leader + i] = Tables {
                     blocks: blocks + i,
@@ -707,12 +735,6 @@ impl Plan<'_> {
     /// Lay out the files that every filesystem starts with.
     fn make_files(&mut self) -> Result<()> {
         let size = self.opt.size;
-        let time = self.opt.time;
-        let mut bad_blocks = vec![0; self.opt.inode];
-        for at in [8, 12, 16] {
-            put32(&mut bad_blocks, at, time);
-        }
-        self.keep_inode(1, bad_blocks);
         let mode = 0o40000 | self.opt.permissions;
         let owner = self.opt.owner;
         self.space.join(self.opt.cluster);
@@ -720,8 +742,9 @@ impl Plan<'_> {
         // The original keeps this one in its inode at first, and counts that as a block.
         let blocks = directory_blocks(size) - usize::from(self.has_inline());
         self.make_directory(LOST_FOUND, blocks, 0o40700, (0, 0))?;
-        // The original leaves out the block of the resize inode.
-        let files = self.space.used(0..self.opt.blocks);
+        let damaged = self.list_damaged()?;
+        // The original leaves out the block of the resize inode, and damaged blocks.
+        let files = self.space.used(0..self.opt.blocks) - damaged;
         if self.opt.compat & RESIZE != 0 {
             self.make_resize_inode()?;
         }
@@ -747,6 +770,39 @@ impl Plan<'_> {
         }
         self.written = lifetime::kilobytes(self);
         Ok(())
+    }
+
+    /// Give the first inode the damaged blocks. It always has a map of pointers.
+    /// Tell how many blocks they take from the others.
+    fn list_damaged(&mut self) -> Result<usize> {
+        let damaged = std::mem::take(&mut self.opt.damaged);
+        let taken = self.space.take(0, self.pointers(damaged.len()));
+        let mut index = taken
+            .ok_or_else(|| no_room("the list of damaged blocks"))?
+            .into_iter();
+        let mut blocks = damaged.iter().copied();
+        let map = self.chain(damaged.len(), &mut |is_index| {
+            if is_index {
+                index.next()
+            } else {
+                blocks.next()
+            }
+        });
+        let map = map.ok_or_else(|| no_room("the list of damaged blocks"))?;
+        let mut inode = vec![0; self.opt.inode];
+        put32(&mut inode, 4, damaged.len() * self.opt.size);
+        for at in [8, 12, 16] {
+            put32(&mut inode, at, self.opt.time);
+        }
+        let ratio = self.opt.cluster;
+        let clusters = damaged.chunk_by(|a, b| a / ratio == b / ratio).count();
+        let taken = (clusters + map.index.len()) * ratio;
+        put_sectors(&mut inode, taken * (self.opt.size / 512));
+        inode[40..100].copy_from_slice(&map.body);
+        self.contents.extend(map.index);
+        self.keep_inode(1, inode);
+        self.opt.damaged = damaged;
+        Ok(taken)
     }
 
     fn keep_inode(&mut self, number: usize, mut bytes: Vec<u8>) {
@@ -1032,28 +1088,12 @@ impl Plan<'_> {
     /// By number: twelve in the inode, and the others in blocks of numbers, one,
     /// two, and three deep. Each of those comes before what it lists.
     fn map_blocks(&mut self, goal: usize, count: usize) -> Option<Map> {
-        fn fill(
-            taken: &mut std::vec::IntoIter<usize>,
-            map: &mut Map,
-            (size, count): (usize, usize),
-            depth: usize,
-        ) -> Option<usize> {
-            let at = taken.next()?;
-            if depth == 0 {
-                map.blocks.push(at);
-                return Some(at);
-            }
-            let place = map.index.len();
-            map.index.push((at, vec![0; size]));
-            for i in 0..size / 4 {
-                if map.blocks.len() == count {
-                    break;
-                }
-                let below = fill(taken, map, (size, count), depth - 1)?;
-                put32(&mut map.index[place].1, i * 4, below);
-            }
-            Some(at)
-        }
+        let all = count + self.pointers(count);
+        let mut taken = self.space.take(goal, all)?.into_iter();
+        self.chain(count, &mut |_| taken.next())
+    }
+    /// How many blocks of numbers a file of so many needs.
+    fn pointers(&self, count: usize) -> usize {
         let each = self.opt.size / 4;
         let mut index = 0;
         let mut rest = count.saturating_sub(12);
@@ -1064,7 +1104,33 @@ impl Plan<'_> {
             }
             rest -= part;
         }
-        let mut taken = self.space.take(goal, count + index)?.into_iter();
+        index
+    }
+    /// The map of a file with so many blocks. Each comes from a function that is told
+    /// whether it is one of numbers.
+    fn chain(&self, count: usize, next: &mut dyn FnMut(bool) -> Option<usize>) -> Option<Map> {
+        fn fill(
+            next: &mut dyn FnMut(bool) -> Option<usize>,
+            map: &mut Map,
+            (size, count): (usize, usize),
+            depth: usize,
+        ) -> Option<usize> {
+            let at = next(depth > 0)?;
+            if depth == 0 {
+                map.blocks.push(at);
+                return Some(at);
+            }
+            let place = map.index.len();
+            map.index.push((at, vec![0; size]));
+            for i in 0..size / 4 {
+                if map.blocks.len() == count {
+                    break;
+                }
+                let below = fill(next, map, (size, count), depth - 1)?;
+                put32(&mut map.index[place].1, i * 4, below);
+            }
+            Some(at)
+        }
         let mut map = Map {
             blocks: Vec::with_capacity(count),
             index: Vec::new(),
@@ -1075,7 +1141,7 @@ impl Plan<'_> {
                 break;
             }
             let depth = (i + 1usize).saturating_sub(12);
-            let at = fill(&mut taken, &mut map, (self.opt.size, count), depth)?;
+            let at = fill(next, &mut map, (self.opt.size, count), depth)?;
             put32(&mut map.body, i * 4, at);
         }
         Some(map)
@@ -1259,6 +1325,9 @@ impl Plan<'_> {
             }
             Ok::<_, Error>(())
         };
+        if self.opt.only {
+            return self.write_superblocks(take, false);
+        }
         // No older signature may be left, at the start or at the end.
         zero(take, 0, bytes.min(1 << 16))?;
         zero(take, bytes.saturating_sub(1 << 16), bytes.min(1 << 16))?;
@@ -1294,8 +1363,17 @@ impl Plan<'_> {
             }
             take(Step::Write(tables.table * size, &start))?;
         }
-        let zeroed = medium == Medium::Erased || !self.opt.lazy_tables;
-        let descriptors = self.write_groups(take, zeroed)?;
+        self.write_superblocks(take, medium == Medium::Erased || !self.opt.lazy_tables)
+    }
+    /// Write the bitmaps, the descriptors, and the superblocks.
+    fn write_superblocks(&self, take: &mut Take<'_>, zeroed: bool) -> Result<()> {
+        let size = self.opt.size;
+        let only = self.opt.only;
+        let descriptors = if only {
+            self.write_groups(&mut |_| Ok(()), zeroed)?
+        } else {
+            self.write_groups(take, zeroed)?
+        };
         let superblock = self.superblock();
         for g in (0..self.groups).rev() {
             if let Some((at, blocks, _)) = self.descriptors(g) {
@@ -1308,7 +1386,8 @@ impl Plan<'_> {
             let mut copy = superblock.clone();
             put(&mut copy, 90, g.min(65535));
             // Only the superblock in use says that the filesystem is clean.
-            put(&mut copy, 58, usize::from(g == 0));
+            // One that was written alone has errors as well, so that a check comes first.
+            put(&mut copy, 58, usize::from(g == 0) | usize::from(only) << 1);
             if self.opt.sums() {
                 let sum = crc32c(u32::MAX, &copy[..1020]);
                 put32(&mut copy, 1020, sum as usize);
@@ -1379,7 +1458,8 @@ impl Plan<'_> {
             put(d, 14, self.ipg - used);
             put(d, 16, folders[g]);
             let mut flags = if zeroed { TABLE_ZEROED } else { 0 };
-            if self.opt.flags() {
+            // What is there when this is written alone is not known.
+            if self.opt.flags() && !self.opt.only {
                 if used == 0 {
                     flags |= INODES_UNUSED;
                 }
@@ -1534,8 +1614,9 @@ impl Plan<'_> {
             put32(&mut sb, 0xe4, number);
         } else if opt.compat & JOURNAL != 0 {
             put32(&mut sb, 0xe0, JOURNAL_INODE);
-            sb[0xfd] = 1;
-            if let Some(inode) = find(JOURNAL_INODE) {
+            // Where an older journal is that this leaves as it is, its inode says.
+            if let Some(inode) = find(JOURNAL_INODE).filter(|_| !opt.only) {
+                sb[0xfd] = 1;
                 sb[0x10c..0x148].copy_from_slice(&inode.bytes[40..100]);
                 sb[0x148..0x14c].copy_from_slice(&inode.bytes[108..112]);
                 sb[0x14c..0x150].copy_from_slice(&inode.bytes[4..8]);

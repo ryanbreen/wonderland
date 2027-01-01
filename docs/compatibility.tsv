@@ -336,7 +336,7 @@ md5sum	GNU Coreutils	9.7	coreutils 9.7-3	22	https://ftp.gnu.org/gnu/coreutils/	u
 mesg	util-linux	2.38.1	util-linux 2.38.1-5+deb12u4	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
 mkdir	GNU Coreutils	9.7	coreutils 9.7-3	17	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 mkdosfs	dosfstools	4.2	dosfstools 4.2-1.2	3	https://github.com/dosfstools/dosfstools/releases	unknown	0	none	4.2	dosfstools 4.2-1.2	same
-mke2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	52	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	breenix 1 (unknown); x86_64 10 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
+mke2fs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	59	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	breenix 1 (unknown); x86_64 10 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
 mkfifo	GNU Coreutils	9.7	coreutils 9.7-3	11	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 mkfs	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 mkfs-ext2	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	7	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	x86_64 4 (e2fsprogs 1.47.2-3+b12)	1.47.2	e2fsprogs 1.47.2-3+b12	same
@@ -523,7 +523,7 @@ ssh	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	24	https://www.openssh.org/
 ssh-add	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	2	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-agent	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	6	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-copy-id	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
-ssh-keygen	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	49	https://www.openssh.org/releasenotes.html	10.0p1	1	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
+ssh-keygen	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	52	https://www.openssh.org/releasenotes.html	10.0p1	1	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 ssh-keyscan	OpenSSH	10.0p1	openssh-client 1:10.0p1-7+deb13u4	1	https://www.openssh.org/releasenotes.html	10.0p1	0	none	10.0p1	openssh-client 1:10.0p1-7+deb13u4	same
 sshd	OpenSSH	10.0p1	openssh-server 1:10.0p1-7+deb13u4	44	https://www.openssh.org/releasenotes.html	unknown	1	freebsd 4 (unknown)	10.0p1	openssh-server 1:10.0p1-7+deb13u4	same
 start-stop-daemon	dpkg	1.22.22	dpkg 1.22.22	50	https://tracker.debian.org/pkg/dpkg	unknown	0	none	1.22.22	dpkg 1.22.22	same

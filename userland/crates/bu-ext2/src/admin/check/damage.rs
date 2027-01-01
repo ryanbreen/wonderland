@@ -69,20 +69,20 @@ fn inode_at(f: &mut File, n: usize) -> usize {
 }
 /// Four groups of 1 MiB, of which three hold a superblock. Half of the files are
 /// in the root, and the others in a folder.
+fn shape() -> Format<'static> {
+    Format {
+        per: Some(1024),
+        inode: 256,
+        compat: JOURNAL | RESIZE,
+        incompat: FILETYPE | EXTENTS,
+        restrict: SPARSE | METADATA_SUMS,
+        journal: Some(1024),
+        growth: Some(8192),
+        ..Format::default()
+    }
+}
 fn made(name_of_test: &str) -> File {
-    let mut f = image(
-        name_of_test,
-        Format {
-            per: Some(1024),
-            inode: 256,
-            compat: JOURNAL | RESIZE,
-            incompat: FILETYPE | EXTENTS,
-            restrict: SPARSE | METADATA_SUMS,
-            journal: Some(1024),
-            growth: Some(8192),
-            ..Format::default()
-        },
-    );
+    let mut f = image(name_of_test, shape());
     let list = |odd: usize| {
         FILES
             .filter(move |n| n % 2 == odd)
@@ -258,6 +258,50 @@ fn a_group_is_found_without_any_descriptor() {
     put_superblock(&mut f, 1, sb);
     assert!(repair(&mut f).is_err());
     assert_eq!(read(&mut f, 2 * BLOCK + 32, 12).unwrap(), [0; 12]);
+}
+
+#[test]
+fn new_superblocks_alone_bring_the_files_back() {
+    let mut f = made("only");
+    for at in [1, 1025, 3073] {
+        write(&mut f, at * BLOCK, &[0; 2 * BLOCK]).unwrap();
+    }
+    assert!(repair(&mut f).is_err());
+    let format = Format {
+        blocks: 4096,
+        only: true,
+        ..shape()
+    };
+    format.plan().unwrap().write(Ground::fresh(&mut f)).unwrap();
+    assert!(repair(&mut f).unwrap().modified);
+    assert!(!repair(&mut f).unwrap().repaired);
+    assert_eq!(whole(&mut f), FILES.collect::<Vec<_>>());
+}
+
+#[test]
+fn a_new_volume_goes_around_its_damaged_blocks() {
+    // In the way of the tables, in a copy of the superblock, in the room for more
+    // descriptors, and enough for blocks of pointers.
+    let damaged = [10, 60, 1025, 1026].into_iter();
+    let damaged: Vec<usize> = damaged.chain((1500..3000).step_by(3)).collect();
+    for incompat in [FILETYPE, FILETYPE | EXTENTS | features::FLEX] {
+        let format = Format {
+            damaged: damaged.clone(),
+            incompat,
+            ..shape()
+        };
+        let mut f = image("around", format);
+        assert!(!repair(&mut f).unwrap().repaired);
+        let disk = Disk::open(&mut f, How::default()).unwrap();
+        let inode = disk.inode(&mut f, 1).unwrap();
+        let mut listed = Vec::new();
+        for run in disk.map(&mut f, 1, &inode).unwrap() {
+            if matches!(run.place, super::super::files::Use::Data(_)) {
+                listed.extend(run.block..run.block + run.count);
+            }
+        }
+        assert_eq!(listed, damaged);
+    }
 }
 
 #[test]
