@@ -190,7 +190,9 @@ impl Speaker {
     fn translate(&mut self, domains: &[&str], message: &str, many: Many, fits: Fits) -> Option<String> {
         for at in 0..self.languages.len() {
             let language = self.languages[at].clone();
-            let encoded = |speaker: &Self, text: String| Some(speaker.charset.encode(&text)?.into_owned());
+            let is_german = language.as_encoded_bytes().starts_with(b"de");
+            let encoded =
+                |speaker: &Self, text: String| Some(speaker.charset.encode(&text, is_german)?.into_owned());
             let folder = Path::new(ORIGINALS).join(&language).join("LC_MESSAGES");
             for domain in domains {
                 let found = self.load(folder.join(format!("{domain}.mo"))).and_then(|loaded| {
@@ -316,11 +318,17 @@ pub fn system(words: &str) -> Cow<'_, str> {
 /// the result lacks the name, which is not among `parts`.
 pub fn library(message: &str, parts: &[&[u8]]) -> Vec<u8> {
     const NAME: &str = "%s: ";
-    // Parts with numbers would count the name.
-    let is_fit = |text: &str| text.starts_with(NAME) && !text.contains('$') && fits(message, text, false);
+    const NUMBERED: &str = "%1$s: ";
+    let is_fit = |text: &str| {
+        (text.starts_with(NAME) && !text.contains('$') || text.starts_with(NUMBERED)) && fits(message, text, false)
+    };
     let found = look(LIBRARY, message, None, &is_fit);
     let text = found.as_deref().unwrap_or(message);
-    fill_bytes(text.strip_prefix(NAME).unwrap_or(text), parts)
+    match text.strip_prefix(NUMBERED) {
+        // The numbers count the name.
+        Some(text) => fill_bytes(text, &[&[&b""[..]], parts].concat()),
+        None => fill_bytes(text.strip_prefix(NAME).unwrap_or(text), parts),
+    }
 }
 
 /// The text of --help. The original has other words, so only our catalogs are asked.

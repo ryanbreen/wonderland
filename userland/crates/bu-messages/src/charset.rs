@@ -13,22 +13,32 @@ pub enum Charset {
 
 type Entry = [u8; 6];
 
-/// What stands for a mark that a set does not have. A letter has nothing, and the message stays English.
+/// What stands for a mark that a set does not have, as Debian's programs write it. A letter has nothing,
+/// and the message stays English.
 const MARKS: &[(char, &str)] = &[
     ('\u{a0}', " "),
-    ('«', "\""),
-    ('»', "\""),
+    ('«', "<<"),
+    ('»', ">>"),
+    ('‐', "-"),
+    ('‑', "-"),
     ('–', "-"),
-    ('—', "-"),
+    ('—', "--"),
     ('‘', "'"),
     ('’', "'"),
-    ('‚', "'"),
+    ('‚', ","),
     ('“', "\""),
     ('”', "\""),
-    ('„', "\""),
+    ('„', ",,"),
+    ('•', "o"),
     ('…', "..."),
     ('\u{202f}', " "),
+    ('‹', "<"),
+    ('›', ">"),
+    ('→', "->"),
+    ('−', "-"),
 ];
+/// German has „ and “ also as » and «, which smaller sets do have.
+const GERMAN: &[(char, char)] = &[('„', '»'), ('“', '«'), ('”', '»')];
 
 impl Charset {
     pub fn ascii() -> Self {
@@ -84,7 +94,7 @@ impl Charset {
     /// A translation for a locale with this set. Its codes are carried in characters that
     /// [`bu_sys::carried`] makes bytes of when the message is written, because a message is a `String`
     /// until then. Nothing if the set lacks a letter.
-    pub fn encode<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
+    pub fn encode<'a>(&self, text: &'a str, is_german: bool) -> Option<Cow<'a, str>> {
         let table = match self {
             Self::Set(table) if !text.is_ascii() => table,
             _ => return Some(text.into()),
@@ -93,10 +103,12 @@ impl Charset {
         for c in text.chars() {
             if c.is_ascii() {
                 out.push(c);
-            } else if let Some(code) = Self::code(table, c) {
-                out.extend(code.into_iter().filter(|&b| b != 0).map(bu_sys::carry));
-            } else {
-                out.push_str(MARKS.iter().find(|(mark, _)| *mark == c)?.1);
+                continue;
+            }
+            let other = || GERMAN.iter().find(|(mark, _)| is_german && *mark == c).map(|&(_, other)| other);
+            match Self::code(table, c).or_else(|| Self::code(table, other()?)) {
+                Some(code) => out.extend(code.into_iter().filter(|&b| b != 0).map(bu_sys::carry)),
+                None => out.push_str(MARKS.iter().find(|(mark, _)| *mark == c)?.1),
             }
         }
         Some(out.into())
@@ -108,8 +120,8 @@ mod tests {
     use super::*;
 
     fn latin() -> Charset {
-        // ß, ä, and the two bytes of a character of a larger set.
-        Charset::table(vec![0, 0, 0xdf, 0xdf, 0, 0, 0, 0, 0xe4, 0xe4, 0, 0, 0, 0x65, 0xe5, 0xc6, 0xfc, 0])
+        // «, ß, ä, and the two bytes of a character of a larger set.
+        Charset::table(vec![0, 0, 0xab, 0xab, 0, 0, 0, 0, 0xdf, 0xdf, 0, 0, 0, 0, 0xe4, 0xe4, 0, 0, 0, 0x65, 0xe5, 0xc6, 0xfc, 0])
     }
 
     #[test]
@@ -120,12 +132,14 @@ mod tests {
         for broken in [&b"\xc6"[..], b"\xe5", b"\xfc\xc6"] {
             assert_eq!(set.decode(broken), None);
         }
-        let written = |text| Some(bu_sys::carried(set.encode(text)?.as_bytes()).into_owned());
-        assert_eq!(written("grß „日“…").unwrap(), b"gr\xdf \"\xc6\xfc\"...");
+        let written = |text| Some(bu_sys::carried(set.encode(text, false)?.as_bytes()).into_owned());
+        assert_eq!(written("grß „日“…").unwrap(), b"gr\xdf ,,\xc6\xfc\"...");
+        let german = set.encode("„ß“", true).unwrap();
+        assert_eq!(*bu_sys::carried(german.as_bytes()), *b",,\xdf\xab");
         assert!(written("größer").is_none());
-        assert_eq!(Charset::ascii().encode("plain").as_deref(), Some("plain"));
-        assert!(Charset::ascii().encode("ß").is_none());
-        assert_eq!(Charset::Utf8.encode("ß").as_deref(), Some("ß"));
+        assert_eq!(Charset::ascii().encode("plain", false).as_deref(), Some("plain"));
+        assert!(Charset::ascii().encode("ß", false).is_none());
+        assert_eq!(Charset::Utf8.encode("ß", false).as_deref(), Some("ß"));
         assert_eq!(Charset::Utf8.decode(b"\xff"), None);
     }
 }
