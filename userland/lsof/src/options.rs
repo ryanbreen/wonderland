@@ -279,6 +279,14 @@ impl Options {
             || !self.commands.is_empty()
             || self.tasks == Some(true)
     }
+    /// -p decides alone which processes show anything, so that no other one has to be looked at.
+    pub fn only_numbered(&self) -> bool {
+        let others = !self.users.wanted.is_empty()
+            || !self.groups.wanted.is_empty()
+            || !self.commands.is_empty()
+            || self.tasks == Some(true);
+        !self.pids.wanted.is_empty() && !others && (self.and || !self.some_file())
+    }
     pub fn some_file(&self) -> bool {
         !self.internet.is_empty() || self.some_other_file()
     }
