@@ -181,7 +181,7 @@ everything that there is to translate. Nothing else names the languages but the 
 
 ## What it costs
 
-In English, nothing is opened, and the start of `true`, `ls`, and `cat` takes as long as before, to within two
+In English, nothing is opened, and the start of `true`, `ls`, and `cat` takes as long as before, to within three
 millionths of a second. In another language, a catalog is opened when the first message is needed and not at the
 start, so `cat` and a plain `ls` still open none. That takes a tenth of a millisecond for a catalog of ours, and a quarter for the larger ones of
 Debian's coreutils.
