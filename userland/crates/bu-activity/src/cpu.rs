@@ -331,7 +331,11 @@ struct Report {
 impl View {
     fn new(mut o: Options, look: Look, p: &Proc) -> Result<Self> {
         let count = processors(p)? as u32;
-        let places = places(p);
+        let places = if o.topology || o.nodes || o.node.is_some() {
+            places(p)
+        } else {
+            BTreeMap::new()
+        };
         let last = places.values().filter_map(|place| place.node).max();
         if last.is_none() {
             // Without nodes the original takes no notice of what the line says about them.
