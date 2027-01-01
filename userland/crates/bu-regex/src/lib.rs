@@ -186,6 +186,26 @@ fn a_prefix_that_fails_does_not_hide_a_later_match() {
 }
 
 #[test]
+fn a_run_of_a_set_is_as_long_as_it_can_be() {
+    let options = Options {
+        extended: true,
+        ..Default::default()
+    };
+    for pattern in ["[0-9]+", "[a5]+", "[[:digit:]]+", "[^a]+"] {
+        let re = Regex::new(pattern, options).unwrap();
+        for number in 0..4_usize.pow(7) {
+            let text: String = (0..7).map(|i| ['a', '5', ' ', 'é'][number >> (2 * i) & 3]).collect();
+            for from in [0, 1] {
+                if text.is_char_boundary(from) {
+                    let all = dfa::find(&re.0, text.as_bytes(), from, (true, true));
+                    assert_eq!(re.find_at(&text, from).unwrap(), all, "{pattern} in {text}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn separator_retains_only_live_prefixes() {
     for (pattern, text, live) in [
         ("^$", "abc", 3),
