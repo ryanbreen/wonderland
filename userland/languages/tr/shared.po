@@ -1,0 +1,320 @@
+# Turkish messages of Wonderland: what all commands have in common, and the C library.
+# An AI wrote these translations, from our English messages. Corrections are welcome:
+# change a msgstr here, and docs/translations.md says how to try it.
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "write error"
+msgstr "yazma hatası"
+
+msgid "Try '%s --help' for more information."
+msgstr "“%s --help” daha çok bilgi verir."
+
+msgid "invalid argument %s for %s"
+msgstr "%2$s için geçersiz argüman %1$s"
+
+msgid "ambiguous argument %s for %s"
+msgstr "%2$s için belirsiz argüman %1$s"
+
+msgid "Valid arguments are:"
+msgstr "Geçerli argümanlar:"
+
+msgid "`"
+msgstr "“"
+
+msgid "'"
+msgstr "”"
+
+msgid "Operation not permitted"
+msgstr "İşleme izin verilmiyor"
+
+msgid "No such file or directory"
+msgstr "Böyle bir dosya ya da dizin yok"
+
+msgid "No such process"
+msgstr "Böyle bir süreç yok"
+
+msgid "Interrupted system call"
+msgstr "Sistem çağrısı kesildi"
+
+msgid "Input/output error"
+msgstr "Girdi/çıktı hatası"
+
+msgid "No such device or address"
+msgstr "Böyle bir aygıt ya da adres yok"
+
+msgid "Argument list too long"
+msgstr "Argüman listesi çok uzun"
+
+msgid "Exec format error"
+msgstr "Çalıştırılabilir dosya biçimi hatalı"
+
+msgid "Bad file descriptor"
+msgstr "Hatalı dosya tanıtıcısı"
+
+msgid "No child processes"
+msgstr "Alt süreç yok"
+
+msgid "Resource temporarily unavailable"
+msgstr "Kaynak şu anda kullanılamıyor"
+
+msgid "Cannot allocate memory"
+msgstr "Bellek ayrılamıyor"
+
+msgid "Permission denied"
+msgstr "Erişim engellendi"
+
+msgid "Bad address"
+msgstr "Hatalı adres"
+
+msgid "Block device required"
+msgstr "Blok aygıtı gerekli"
+
+msgid "Device or resource busy"
+msgstr "Aygıt ya da kaynak meşgul"
+
+msgid "File exists"
+msgstr "Dosya zaten var"
+
+msgid "Invalid cross-device link"
+msgstr "Aygıtlar arası geçersiz bağ"
+
+msgid "No such device"
+msgstr "Böyle bir aygıt yok"
+
+msgid "Not a directory"
+msgstr "Bir dizin değil"
+
+msgid "Is a directory"
+msgstr "Bir dizin"
+
+msgid "Invalid argument"
+msgstr "Geçersiz argüman"
+
+msgid "Too many open files in system"
+msgstr "Sistemde çok fazla açık dosya var"
+
+msgid "Too many open files"
+msgstr "Çok fazla açık dosya"
+
+msgid "Inappropriate ioctl for device"
+msgstr "ioctl bu aygıta uygun değil"
+
+msgid "Text file busy"
+msgstr "Program dosyası kullanımda"
+
+msgid "File too large"
+msgstr "Dosya çok büyük"
+
+msgid "No space left on device"
+msgstr "Aygıtta yer kalmadı"
+
+msgid "Illegal seek"
+msgstr "Dosyada konum değiştirilemez"
+
+msgid "Read-only file system"
+msgstr "Dosya sistemi salt okunur"
+
+msgid "Too many links"
+msgstr "Çok fazla bağ"
+
+msgid "Broken pipe"
+msgstr "Okuyucusu olmayan boru"
+
+msgid "Numerical argument out of domain"
+msgstr "Sayısal argüman tanım kümesi dışında"
+
+msgid "Numerical result out of range"
+msgstr "Sayısal sonuç aralık dışında"
+
+msgid "Resource deadlock avoided"
+msgstr "Kaynak kilitlenmesi önlendi"
+
+msgid "File name too long"
+msgstr "Dosya adı çok uzun"
+
+msgid "No locks available"
+msgstr "Kullanılabilir kilit yok"
+
+msgid "Function not implemented"
+msgstr "İşlev yok"
+
+msgid "Directory not empty"
+msgstr "Dizin boş değil"
+
+msgid "Too many levels of symbolic links"
+msgstr "Çok fazla sembolik bağ düzeyi"
+
+msgid "Device not a stream"
+msgstr "Aygıt bir akış değil"
+
+msgid "Protocol error"
+msgstr "Protokol hatası"
+
+msgid "Value too large for defined data type"
+msgstr "Değer veri türü için çok büyük"
+
+msgid "Invalid or incomplete multibyte or wide character"
+msgstr "Geçersiz ya da eksik çok baytlı karakter"
+
+msgid "Too many users"
+msgstr "Çok fazla kullanıcı"
+
+msgid "Socket operation on non-socket"
+msgstr "Soket olmayan bir şeyde soket işlemi"
+
+msgid "Message too long"
+msgstr "İleti çok uzun"
+
+msgid "Protocol not available"
+msgstr "Protokol kullanılamıyor"
+
+msgid "Protocol not supported"
+msgstr "Protokol desteklenmiyor"
+
+msgid "Socket type not supported"
+msgstr "Soket türü desteklenmiyor"
+
+msgid "Operation not supported"
+msgstr "İşlem desteklenmiyor"
+
+msgid "Protocol family not supported"
+msgstr "Protokol ailesi desteklenmiyor"
+
+msgid "Address family not supported by protocol"
+msgstr "Adres ailesi protokolce desteklenmiyor"
+
+msgid "Address already in use"
+msgstr "Adres zaten kullanılıyor"
+
+msgid "Cannot assign requested address"
+msgstr "İstenen adres atanamıyor"
+
+msgid "Network is down"
+msgstr "Ağ kapalı"
+
+msgid "Network is unreachable"
+msgstr "Ağa ulaşılamıyor"
+
+msgid "Network dropped connection on reset"
+msgstr "Ağ sıfırlanırken bağlantıyı kesti"
+
+msgid "Connection reset by peer"
+msgstr "Bağlantı karşı tarafça kesildi"
+
+msgid "No buffer space available"
+msgstr "Tampon alanı kalmadı"
+
+msgid "Transport endpoint is already connected"
+msgstr "Soket zaten bağlı"
+
+msgid "Transport endpoint is not connected"
+msgstr "Soket bağlı değil"
+
+msgid "Connection timed out"
+msgstr "Bağlantı zaman aşımına uğradı"
+
+msgid "Connection refused"
+msgstr "Bağlantı reddedildi"
+
+msgid "Host is down"
+msgstr "Makine kapalı"
+
+msgid "No route to host"
+msgstr "Makineye yol yok"
+
+msgid "Operation already in progress"
+msgstr "İşlem zaten sürüyor"
+
+msgid "Operation now in progress"
+msgstr "İşlem şimdi sürüyor"
+
+msgid "Stale file handle"
+msgstr "Eskimiş dosya başvurusu"
+
+msgid "Disk quota exceeded"
+msgstr "Disk kotası aşıldı"
+
+msgid "No medium found"
+msgstr "Ortam bulunamadı"
+
+msgid "Wrong medium type"
+msgstr "Yanlış ortam türü"
+
+msgid "Operation canceled"
+msgstr "İşlem iptal edildi"
+
+msgid "Hangup"
+msgstr "Hat kesildi"
+
+msgid "Interrupt"
+msgstr "Kesme"
+
+msgid "Quit"
+msgstr "Çıkış"
+
+msgid "Illegal instruction"
+msgstr "Geçersiz komut"
+
+msgid "Trace/breakpoint trap"
+msgstr "Durma noktası"
+
+msgid "Aborted"
+msgstr "Durduruldu"
+
+msgid "Bus error"
+msgstr "Veri yolu hatası"
+
+msgid "Floating point exception"
+msgstr "Kayan nokta hatası"
+
+msgid "Killed"
+msgstr "Öldürüldü"
+
+msgid "Segmentation fault"
+msgstr "Parçalama hatası"
+
+msgid "Alarm clock"
+msgstr "Çalar saat"
+
+msgid "Terminated"
+msgstr "Sonlandırıldı"
+
+msgid "User defined signal 1"
+msgstr "Kullanıcı sinyali 1"
+
+msgid "User defined signal 2"
+msgstr "Kullanıcı sinyali 2"
+
+msgid "Stack fault"
+msgstr "Yığın hatası"
+
+msgid "CPU time limit exceeded"
+msgstr "İşlemci süresi aşıldı"
+
+msgid "File size limit exceeded"
+msgstr "Dosya boyu aşıldı"
+
+msgid "Virtual timer expired"
+msgstr "Sanal zamanlayıcı doldu"
+
+msgid "Profiling timer expired"
+msgstr "Profil zamanlayıcısı doldu"
+
+msgid "I/O possible"
+msgstr "Girdi/çıktı olanaklı"
+
+msgid "Power failure"
+msgstr "Güç kesintisi"
+
+msgid "Bad system call"
+msgstr "Hatalı sistem çağrısı"
+
+msgid "Unknown signal"
+msgstr "Bilinmeyen sinyal"
+
+msgid "POLL"
+msgstr "POLL"
