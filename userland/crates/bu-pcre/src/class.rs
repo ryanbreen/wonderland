@@ -3,7 +3,7 @@ use super::{
     properties::{NAMES, SETS},
 };
 use bu_bytes::Charset;
-use std::sync::Arc;
+use std::{cell::Cell, sync::Arc};
 
 /// The characters that have a property, as ranges in order.
 #[derive(Clone)]
@@ -96,55 +96,78 @@ impl Clusters {
             .find(|(_, set)| set.has(c))
             .map(|(kind, _)| *kind)
     }
-    /// Whether a cluster ends or starts at a place in a text, as its own start and end do.
-    pub fn part(&self, text: &[u8], pos: usize, charset: Charset) -> bool {
+    /// Whether a cluster goes on from a character to the next one. The kinds of the two do not say that of a joiner before a
+    /// picture, which needs a PICTURE before the joiner, nor of two regions, before the second of which there are ODD ones.
+    fn goes_on(
+        &self,
+        before: Option<Cluster>,
+        (c, after): (char, Option<Cluster>),
+        picture: impl FnOnce() -> bool,
+        odd: impl FnOnce() -> bool,
+    ) -> bool {
         use Cluster::*;
-        // Whether one starts at AT, whatever came before the character there.
-        let sure = |at: usize| {
-            let (before, after) = (
-                charset.units(&text[..at]).next_back(),
-                charset.units(&text[at..]).next(),
-            );
-            let character = |unit| super::character(unit, charset);
-            let (Some(before), Some(after)) =
-                (before.and_then(character), after.and_then(character))
-            else {
-                return true;
+        match (before, after) {
+            (Some(Return), Some(Feed)) => true,
+            (Some(Return | Feed | Control), _) | (_, Some(Return | Feed | Control)) => false,
+            (Some(L), Some(L | V | Lv | Lvt)) => true,
+            (Some(Lv | V), Some(V | T)) | (Some(Lvt | T), Some(T)) => true,
+            (_, Some(Extend | Joiner | Spacing)) | (Some(Prepend), _) => true,
+            (Some(Joiner), _) if self.pictures.has(c) => picture(),
+            (Some(Region), Some(Region)) => odd(),
+            _ => false,
+        }
+    }
+    /// Whether a cluster ends or starts at a place in a text, as its own start and end do. KNOWN is the run of regions that was
+    /// looked at last in this text. The other number says how many characters were looked at, beside the two at the place.
+    pub fn part(
+        &self,
+        text: &[u8],
+        pos: usize,
+        charset: Charset,
+        known: &Cell<(usize, usize)>,
+    ) -> (bool, usize) {
+        use Cluster::*;
+        let before = charset.units(&text[..pos]).next_back();
+        let after = charset.units(&text[pos..]).next();
+        let character = |unit| super::character(unit, charset);
+        let width = before.map_or(1, |unit| unit.width());
+        let (Some(b), Some(a)) = (before.and_then(character), after.and_then(character)) else {
+            return (true, 0);
+        };
+        if b.is_ascii() && a.is_ascii() {
+            return ((b, a) != ('\r', '\n'), 0);
+        }
+        // The characters before the last one, each with the place where it starts.
+        let mut at = pos - width;
+        let mut back = charset.units(&text[..at]).rev().map_while(|unit| {
+            at -= unit.width();
+            Some((at, character(unit)?))
+        });
+        let looked = Cell::new(0);
+        let look = || looked.set(looked.get() + 1);
+        let goes_on = if self.kind(b) == Some(Region) && self.kind(a) == Some(Region) {
+            // All regions are as wide as this one, so the start of their run says how many there are.
+            let (mut start, end) = known.get();
+            if !(start < pos && pos <= end) {
+                let first = back.inspect(|_| look()).take_while(|&(at, c)| {
+                    self.kind(c) == Some(Region) && !(start < end && at + width == end)
+                });
+                let first = first.last().map_or(pos - width, |(at, _)| at);
+                start = if start < end && first == end { start } else { first };
+                known.set((start, pos));
+            }
+            (pos - start) / width % 2 == 1
+        } else {
+            let picture = || {
+                let last = back.by_ref().inspect(|_| look());
+                let mut last = last.skip_while(|&(_, c)| {
+                    !self.pictures.has(c) && matches!(self.kind(c), Some(Extend | Joiner))
+                });
+                last.next().is_some_and(|(_, c)| self.pictures.has(c))
             };
-            if before.is_ascii() && after.is_ascii() {
-                return (before, after) != ('\r', '\n');
-            }
-            match (self.kind(before), self.kind(after)) {
-                (Some(Prepend), _) => false,
-                (Some(Joiner), None) => !self.pictures.has(after),
-                (_, None) => true,
-                (kind, Some(L | Lv | Lvt)) => kind != Some(L),
-                _ => false,
-            }
+            self.goes_on(self.kind(b), (a, self.kind(a)), picture, || false)
         };
-        // A mark belongs to what is before it, however many there are.
-        let kind = |unit: Option<_>| {
-            let c = unit.and_then(|unit| super::character(unit, charset));
-            c.map(|c| self.kind(c))
-        };
-        let after = kind(charset.units(&text[pos..]).next());
-        let before = kind(charset.units(&text[..pos]).next_back());
-        if matches!(after, Some(Some(Extend | Joiner | Spacing)))
-            && before.is_some_and(|kind| !matches!(kind, Some(Return | Feed | Control)))
-        {
-            return false;
-        }
-        let mut at = pos;
-        while at > 0 && at < text.len() && !sure(at) {
-            at -= charset
-                .units(&text[..at])
-                .next_back()
-                .map_or(at, |unit| unit.width());
-        }
-        while at < pos {
-            at += self.first(&text[at..], charset).unwrap_or(1);
-        }
-        at == pos
+        (!goes_on, looked.get())
     }
     /// The bytes of the cluster at the front of a text.
     pub fn first(&self, text: &[u8], charset: Charset) -> Option<usize> {
@@ -162,17 +185,7 @@ impl Clusters {
                 break;
             };
             let next = self.kind(c);
-            let together = match (kind, next) {
-                (Some(Return), Some(Feed)) => true,
-                (Some(Return | Feed | Control), _) | (_, Some(Return | Feed | Control)) => false,
-                (Some(L), Some(L | V | Lv | Lvt)) => true,
-                (Some(Lv | V), Some(V | T)) | (Some(Lvt | T), Some(T)) => true,
-                (_, Some(Extend | Joiner | Spacing)) | (Some(Prepend), _) => true,
-                (Some(Joiner), _) if picture && self.pictures.has(c) => true,
-                (Some(Region), Some(Region)) => regions % 2 == 1,
-                _ => false,
-            };
-            if !together {
+            if !self.goes_on(kind, (c, next), || picture, || regions % 2 == 1) {
                 break;
             }
             picture = self.pictures.has(c) || picture && matches!(next, Some(Extend | Joiner));

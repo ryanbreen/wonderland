@@ -14,13 +14,15 @@ const OUTSIDE: usize = 256;
 /// No side is counted further, and no picture makes more work than this.
 const LONGEST: usize = 1 << 16;
 const MOST_WORK: usize = 1 << 27;
+/// No picture has more points, and a terminal does not get more of them at once: these are a few more than on a screen of 5120 by 2880.
+pub const POINTS: usize = 1 << 24;
 
 /// A color as programs give it: 1 for hue, lightness, and saturation, or 2 for red, green, and blue, and the three.
 type Color = [u16; 4];
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Picture {
-    /// In pixels.
+    /// In pixels, without what is open at its right and its lower end.
     width: usize,
     height: usize,
     /// The size of a cell of the pane that it was made for.
@@ -76,6 +78,12 @@ fn read(mut data: &[u8], each: &mut dyn FnMut(Part)) {
     }
 }
 
+/// So many columns with these bits.
+fn put_run(bits: u8, count: usize, text: &mut String) {
+    let sign = char::from(b'?' + bits);
+    if count > 3 { let _ = write!(text, "!{count}{sign}"); } else { text.extend(core::iter::repeat_n(sign, count)); }
+}
+
 impl Picture {
     /// The picture of a control string, as far as it fits into so many columns and rows of cells. Of one that is too high the
     /// end is left, because a terminal scrolls.
@@ -94,12 +102,14 @@ impl Picture {
             Part::Next => (x, band) = (0, band + 1),
             _ => {}
         });
-        let width = width.max(given.0).min(most.0 * cell.0);
-        let height = height.max(given.1.min(most.1 * cell.1));
-        let above = height.div_ceil(cell.1).saturating_sub(most.1) * cell.1;
-        let height = height - above;
-        if width == 0 || height == 0 { return None; }
-        let mut own = Self { width, height, cell, cells: (width.div_ceil(cell.0), height.div_ceil(cell.1)), pixels: vec![0; width * height], colors: Vec::new() };
+        // Its size with what stays open. Only the part that something is drawn in has pixels.
+        let size = (width.max(given.0).min(most.0.saturating_mul(cell.0)), height.max(given.1.min(most.1.saturating_mul(cell.1))));
+        if most.1 == 0 || size.0 == 0 || size.1 == 0 { return None; }
+        let above = size.1.div_ceil(cell.1).saturating_sub(most.1) * cell.1;
+        let cells = (size.0.div_ceil(cell.0), size.1.saturating_sub(above).div_ceil(cell.1));
+        let (width, height) = (width.min(size.0), height.saturating_sub(above));
+        let points = width.checked_mul(height).filter(|&points| points <= POINTS)?;
+        let mut own = Self { width, height, cell, cells, pixels: vec![0; points], colors: Vec::new() };
         // Where the color of each register is in the list. One that is defined anew does not change what is drawn already.
         let mut places = vec![0; REGISTERS];
         let (mut register, mut x, mut top, mut work) = (0, 0usize, 0usize, 0);
@@ -145,46 +155,66 @@ impl Picture {
         let height = (rows.end * self.cell.1).min(self.height).saturating_sub(from);
         let scaled = |n: usize, here: usize, there: usize| if here == there { n } else { (n * there).div_ceil(here) };
         let (w, h) = (scaled(self.width, self.cell.0, cell.0), scaled(height, self.cell.1, cell.1));
+        if w == 0 || h == 0 { return; }
         // What the picture leaves open stays as it is.
         let mut text = String::new();
         let _ = write!(text, "\x1bP0;1q\"1;1;{w};{h}");
         // Which register has a color, and which color is in a register. The oldest one goes when all are taken.
         let (mut registers, mut taken, mut next) = (vec![None; self.colors.len()], [0; OUTSIDE], 0);
-        let mut layers: Vec<(usize, Vec<u8>)> = Vec::new();
+        // The columns of a band that have a color, with its pixels there, and the same in the order of the colors. For each color where
+        // its columns end.
+        let (mut columns, mut sorted): (Vec<(usize, usize, u8)>, Vec<(usize, u8)>) = (Vec::new(), Vec::new());
+        let mut layers: Vec<(usize, usize)> = Vec::new();
         let mut layer_of = vec![usize::MAX; self.colors.len()];
         for top in (0..h).step_by(6) {
-            layers.clear();
-            for y in top..(top + 6).min(h) {
-                let row = (from + y * self.cell.1 / cell.1).min(self.height - 1) * self.width;
-                for x in 0..w {
-                    let color = self.pixels[row + if self.cell.0 == cell.0 { x } else { (x * self.cell.0 / cell.0).min(self.width - 1) }];
-                    let Some(color) = usize::from(color).checked_sub(1) else { continue };
-                    if layer_of[color] == usize::MAX {
-                        layer_of[color] = layers.len();
-                        layers.push((color, vec![0; w]));
-                    }
-                    layers[layer_of[color]].1[x] |= 1 << (y - top);
+            (columns.clear(), layers.clear());
+            for x in 0..w {
+                let from_x = if self.cell.0 == cell.0 { x } else { (x * self.cell.0 / cell.0).min(self.width - 1) };
+                let first = columns.len();
+                for y in top..(top + 6).min(h) {
+                    let row = (from + y * self.cell.1 / cell.1).min(self.height - 1) * self.width;
+                    let Some(color) = usize::from(self.pixels[row + from_x]).checked_sub(1) else { continue };
+                    let bit = 1 << (y - top);
+                    match columns[first..].iter_mut().find(|column| column.0 == color) { Some(column) => column.2 |= bit, None => columns.push((color, x, bit)) }
                 }
             }
+            for (color, ..) in &mut columns {
+                if layer_of[*color] == usize::MAX {
+                    layer_of[*color] = layers.len();
+                    layers.push((*color, 0));
+                }
+                *color = layer_of[*color];
+                layers[*color].1 += 1;
+            }
+            let mut end = 0;
+            for (_, place) in &mut layers { (*place, end) = (end, end + *place); }
+            (sorted.clear(), sorted.resize(end, (0, 0)));
+            for &(layer, x, bits) in &columns {
+                sorted[layers[layer].1] = (x, bits);
+                layers[layer].1 += 1;
+            }
             if top > 0 { text.push('-'); }
-            for (at, (color, bits)) in layers.iter().enumerate() {
+            let mut start = 0;
+            for (at, &(color, end)) in layers.iter().enumerate() {
                 if at > 0 { text.push('$'); }
-                layer_of[*color] = usize::MAX;
-                match registers[*color] {
+                layer_of[color] = usize::MAX;
+                match registers[color] {
                     Some(register) => { let _ = write!(text, "#{register}"); }
                     None => {
                         if registers.get(taken[next]) == Some(&Some(next)) { registers[taken[next]] = None; }
-                        (registers[*color], taken[next]) = (Some(next), *color);
-                        let [kind, a, b, c] = self.colors[*color];
+                        (registers[color], taken[next]) = (Some(next), color);
+                        let [kind, a, b, c] = self.colors[color];
                         let _ = write!(text, "#{next};{kind};{a};{b};{c}");
                         next = (next + 1) % OUTSIDE;
                     }
                 }
-                let end = bits.iter().rposition(|&bits| bits != 0).map_or(0, |last| last + 1);
-                for run in bits[..end].chunk_by(|a, b| a == b) {
-                    let sign = char::from(b'?' + run[0]);
-                    if run.len() > 3 { let _ = write!(text, "!{}{sign}", run.len()); } else { text.extend(run.iter().map(|_| sign)); }
+                let mut x = 0;
+                for run in sorted[start..end].chunk_by(|a, b| (a.0 + 1, a.1) == *b) {
+                    put_run(0, run[0].0 - x, &mut text);
+                    put_run(run[0].1, run.len(), &mut text);
+                    x = run[0].0 + run.len();
                 }
+                start = end;
             }
         }
         out.extend_from_slice(text.as_bytes());

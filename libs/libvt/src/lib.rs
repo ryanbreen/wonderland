@@ -12,7 +12,7 @@ mod rewrap;
 
 use grid::Grid;
 pub use pane::{is_regional, joins, unwritten, used, widens, Drawn, Main, Notice, Rare, Rows, Strip, MARKS};
-pub use sixel::Picture;
+pub use sixel::{Picture, POINTS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
@@ -1320,7 +1320,6 @@ impl TermEmu {
 
     /// Put graphics of ASCII on the screen, as many at once as the row takes.
     fn put_ascii(&mut self, text: &[u8]) {
-        let style = self.space();
         let draws = self.charsets.draws();
         let graphic = |byte: u8| match byte {
             b'_'..=b'~' if draws => SPECIAL_GRAPHICS[usize::from(byte - b'_')],
@@ -1333,6 +1332,8 @@ impl TermEmu {
             if self.insert { self.edit_characters(b'@', now.len()); }
             let start = self.cursor_y * self.cols + self.cursor_x;
             self.cut_wide(start);
+            // The pen of a pane can have got another place in its list, because a row that is full went on.
+            let style = self.space();
             for (cell, &byte) in self.cells[start..start + now.len()].iter_mut().zip(now) {
                 *cell = Cell { ch: graphic(byte), ..style };
             }

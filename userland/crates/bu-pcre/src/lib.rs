@@ -259,17 +259,11 @@ impl Regex {
         self.execute(text, offset, limit(text))
     }
     fn execute(&self, text: &[u8], offset: usize, steps: usize) -> Result<Option<Captures>> {
-        if !self.charset.is_boundary(text, offset) {
-            return Err(Error::InvalidOffset);
-        }
-        run::search(self, text, offset, steps, (true, true))
+        self.searches(text).execute(offset, steps)
     }
-    /// The longest match that starts at OFFSET or later, and the first of those that are as long.
-    pub fn longest_at_bytes(&self, text: &[u8], offset: usize) -> Result<Option<Captures>> {
-        if !self.charset.is_boundary(text, offset) {
-            return Err(Error::InvalidOffset);
-        }
-        run::longest(self, text, offset, limit(text))
+    /// A text to search more than once.
+    pub fn searches<'a>(&'a self, text: &'a [u8]) -> Searches<'a> {
+        Searches { regex: self, text, regions: Cell::default() }
     }
     /// The pair indicates whether this UTF-8 chunk includes the record start and end.
     pub fn find_in_chunk(
@@ -282,8 +276,34 @@ impl Regex {
             return Err(Error::InvalidOffset);
         }
         Ok(
-            run::search(self, text.as_bytes(), offset, limit(text.as_bytes()), edges)?
+            run::search(self, text.as_bytes(), offset, limit(text.as_bytes()), edges, &Cell::default())?
                 .and_then(|mut v| v[0].take()),
         )
+    }
+}
+
+/// One text, in which one search comes after another. What \y had to look at for one of them, the next ones know.
+pub struct Searches<'a> {
+    regex: &'a Regex,
+    text: &'a [u8],
+    regions: Cell<(usize, usize)>,
+}
+impl Searches<'_> {
+    fn execute(&self, offset: usize, steps: usize) -> Result<Option<Captures>> {
+        if !self.regex.charset.is_boundary(self.text, offset) {
+            return Err(Error::InvalidOffset);
+        }
+        run::search(self.regex, self.text, offset, steps, (true, true), &self.regions)
+    }
+    /// The first match that starts at OFFSET or later.
+    pub fn captures_at(&self, offset: usize) -> Result<Option<Captures>> {
+        self.execute(offset, limit(self.text))
+    }
+    /// The longest match that starts at OFFSET or later, and the first of those that are as long.
+    pub fn longest_at(&self, offset: usize) -> Result<Option<Captures>> {
+        if !self.regex.charset.is_boundary(self.text, offset) {
+            return Err(Error::InvalidOffset);
+        }
+        run::longest(self.regex, self.text, offset, limit(self.text), &self.regions)
     }
 }

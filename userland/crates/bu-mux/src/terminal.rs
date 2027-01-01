@@ -209,6 +209,8 @@ pub struct Screen {
     pub links: std::collections::BTreeMap<u32, String>,
     /// The rows of pictures in it. A cell that belongs to one has its number as that of its link.
     pub pictures: std::collections::BTreeMap<u32, Piece>,
+    /// How many points they have together on the terminal.
+    pub picture_points: usize,
 }
 
 #[derive(Clone, PartialEq)]
@@ -398,6 +400,8 @@ fn moved(before: &Screen, now: &Screen, changed: &[bool]) -> Option<(usize, usiz
 /// row, after which terminals scroll.
 fn draw_pictures(writer: &mut Writer, shown: &Screen, now: &Screen) {
     let mut all: Vec<(usize, usize, &Piece, usize)> = Vec::new();
+    // Where each of them goes on: the place, the picture, and its row.
+    let mut next = std::collections::BTreeMap::new();
     for y in 0..now.h - 1 {
         let mut x = 0;
         for run in now.row(y).chunk_by(|a, b| a.look.link == b.look.link) {
@@ -405,10 +409,10 @@ fn draw_pictures(writer: &mut Writer, shown: &Screen, now: &Screen) {
             x += run.len();
             let Some(piece) = now.pictures.get(&run[0].look.link).filter(|piece| piece.picture.cells.0 == run.len()) else { continue };
             if shown.row(y)[at..x] == *run { continue; }
-            let goes_on = |(left, top, first, rows): &&mut (usize, usize, &Piece, usize)| {
-                (*left, *top + *rows, first.row + *rows) == (at, y, piece.row) && Arc::ptr_eq(&first.picture, &piece.picture)
-            };
-            match all.iter_mut().find(goes_on) { Some((.., rows)) => *rows += 1, None => all.push((at, y, piece, 1)) }
+            let picture = Arc::as_ptr(&piece.picture);
+            let index = next.remove(&(at, y, picture, piece.row)).unwrap_or(all.len());
+            match all.get_mut(index) { Some((.., rows)) => *rows += 1, None => all.push((at, y, piece, 1)) }
+            next.insert((at, y + 1, picture, piece.row + 1), index);
         }
     }
     for (x, y, first, rows) in all {

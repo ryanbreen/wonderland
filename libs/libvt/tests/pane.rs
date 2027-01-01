@@ -1,5 +1,5 @@
 //! What a pane of a multiplexer asks of the emulator.
-use libvt::{Cell, Notice, Rows, TermEmu};
+use libvt::{Cell, Drawn, Ink, Notice, Rare, Rows, TermEmu};
 
 fn text<'a>(cells: impl IntoIterator<Item = &'a Cell>) -> String { cells.into_iter().map(|cell| cell.ch).collect::<String>().trim_end().to_owned() }
 
@@ -71,4 +71,61 @@ fn a_pane_forgets_its_oldest_links() {
     let long = "x".repeat(1 << 19);
     for _ in 0..64 { link(&format!(";{long}")); }
     assert_eq!(link("id=a;http://a").0, 20_069);
+}
+
+/// A list of rare looks that is full begins anew with those that are left. Each cell and each pen keeps its look then.
+#[test]
+fn looks_keep_their_cells_when_their_list_begins_anew() {
+    let mut vt = TermEmu::new_pane(8, 3);
+    let line = |vt: &TermEmu, x: usize| vt.rare(&vt.row(1)[x]).line;
+    // A pen that is saved on each screen, one that is on the main one, and text of two of them.
+    vt.feed(b"\x1b[2H\x1b[4:3mab\x1b7\x1b[0;4:4mc\x1b[?1049h\x1b[2H\x1b[0;4:5ma\x1b7\x1b[0;4:2mb");
+    // As many pictures as it takes, each of which is another look. Then a row that is full goes on, which is one too.
+    for _ in 0..70 {
+        vt.feed(b"\x1b7\x1b[3H");
+        vt.feed("\x1bPq@\x1b\\\x1b[3H".repeat(999).as_bytes());
+        vt.feed(b"\x1b8\x1b[2;2Hbbbbbbb\x1b[2;2H\x1b7");
+        vt.forget_pictures();
+        assert_eq!([1, 2, 7].map(|x| line(&vt, x)), [2; 3]);
+        assert_eq!(vt.strips().len(), 2);
+    }
+    let (anew, count) = vt.rare_count();
+    assert_eq!(anew, 1);
+    assert!(!vt.looks_as_with((0, 0)) && vt.looks_as_with((1, count)));
+    vt.feed(b"\x1b8c");
+    assert_eq!(line(&vt, 1), 2);
+    vt.feed(b"\x1b[?1049l\x1b[2;4Hd");
+    assert_eq!([0, 1, 2, 3].map(|x| line(&vt, x)), [3, 3, 4, 4]);
+    vt.feed(b"\x1b8e");
+    assert_eq!(line(&vt, 2), 3);
+}
+
+/// The same while a screen of another size is made of what its owner kept.
+#[test]
+fn looks_keep_the_cells_that_are_being_made() {
+    let mut vt = TermEmu::new_pane(4, 2);
+    let drawn = |line: u8, link: u32| Drawn {
+        ch: 'x', fg: Ink::Default, bg: Ink::Default, bold: false, faint: false, italic: false, struck: false, blinks: false, inverse: false, underline: true,
+        rare: Rare { line, link, ..Rare::default() },
+    };
+    let mut made = Vec::new();
+    vt.add_cell(&drawn(3, 0), &mut made);
+    vt.add_cell(&drawn(4, 0), &mut made);
+    // Cells that go nowhere leave their looks in the list.
+    for link in 1..70_000 { vt.add_cell(&drawn(0, link), &mut made); made.truncate(2 + usize::from(link < 10)); }
+    vt.continue_last(&mut made);
+    assert_eq!(vt.rare_count().0, 1);
+    made.resize(4 * 2, libvt::unwritten());
+    vt.refit(4, 2, made, (0, 0));
+    assert_eq!([0, 1].map(|x| vt.rare(&vt.row(0)[x]).line), [3, 4]);
+}
+
+/// A picture needs a row beside that of the cursor after it.
+#[test]
+fn a_pane_without_room_has_no_picture() {
+    for (w, h) in [(1, 1), (20, 1), (1, 2), (20, 2)] {
+        let mut vt = TermEmu::new_pane(w, h);
+        vt.feed(b"\x1bPq~\x1b\\\x1bP0;1q\"1;1;99999;99999#1!99999~-~\x1b\\");
+        assert_eq!(vt.strips().len(), h - 1);
+    }
 }

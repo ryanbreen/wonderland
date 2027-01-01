@@ -16,11 +16,9 @@ For initial boot only. Move the mounted proc, dev, sys, and run trees under NEWR
 
 A handoff can leave mounts moved even if INIT fails.
 
-The old root is emptied only if all of this is true, and otherwise it stays as it is:
+The old root is emptied only if it is certain that its files are nobody else's: `switch_root` is process 1 of the first PID namespace, as at boot, and the old root is a tmpfs or a ramfs that is mounted whole, and nowhere else. No file system that can take its files from folders of another one, such as an overlay, may be mounted either. In every other case the old root stays as it is, without a message.
 
-- It is a tmpfs or a ramfs, so its files are only in memory.
-- No other mount shows the same file system. NEWROOT can be a folder of the old root that is mounted on itself with mount `--bind`, and its files stay.
-- `switch_root` has the process ID 1, as at boot.
+NEWROOT can be a mount of its own only: the old root stays as it is too if NEWROOT is one of its folders, mounted on itself with mount `--bind`.
 
 What is mounted in the old root is left alone, and no symbolic link is followed. A file that cannot be deleted is a warning, and INIT runs.
 

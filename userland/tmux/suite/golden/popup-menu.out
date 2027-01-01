@@ -54,6 +54,7 @@ style 23 1 blank Color { r: 30, g: 30, b: 40 }
 style 24 1 (Color { r: 0, g: 0, b: 0 }, Color { r: 70, g: 220, b: 70 }, false, false, false)
 during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
 during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 1:0:bf:20:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
 screen 24x80 cursor hidden
 style 1 1 blank Color { r: 30, g: 30, b: 40 }
 style 2 1 blank Color { r: 30, g: 30, b: 40 }
@@ -68,7 +69,7 @@ style 6 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, fals
 7|  │pasted                                │
 style 7 1 blank Color { r: 30, g: 30, b: 40 }
 style 7 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
-8|  │                                      │
+8|  │pasted                                │
 style 8 1 blank Color { r: 30, g: 30, b: 40 }
 style 8 3 (Color { r: 204, g: 204, b: 204 }, Color { r: 30, g: 30, b: 40 }, false, false, false)
 9|  │                                      │

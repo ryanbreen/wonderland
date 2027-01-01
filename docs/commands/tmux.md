@@ -778,7 +778,7 @@ TERM in a pane is tmux-256color, and what that entry of terminfo promises works:
 
 What scrolls off the top goes to the history of the pane. It is wrapped again when the pane gets another width.
 
-A program can show a picture as sixels. It lies on the cells where it was drawn, scrolls with them, and is cut to the pane; of a picture that is higher than the pane, the end is shown. What is written over it hides those rows of the picture that it touches. The history, copy mode, and a pane that got another size do not have it. A client whose terminal says that it has sixels, or whose terminal-features have sixel, draws the picture in the size of its own cells. Others show SIXEL IMAGE with the columns and rows that it takes.
+A program can show a picture as sixels. It lies on the cells where it was drawn, scrolls with them, and is cut to the pane; of a picture that is higher than the pane, the end is shown. What is written over it hides those rows of the picture that it touches. The history, copy mode, and a pane that got another size do not have it. A client whose terminal says that it has sixels, or whose terminal-features have sixel, draws the picture in the size of its own cells. Others show SIXEL IMAGE with the columns and rows that it takes, and so does a picture that would make those that are drawn at once larger than 16,777,216 points together.
 
 ## Files
 

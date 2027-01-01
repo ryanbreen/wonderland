@@ -10,7 +10,7 @@ use crate::{
     status,
     terminal::{self, Screen},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The part of a window that a client shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -40,7 +40,7 @@ struct SeenPane {
     colours: BTreeMap<u8, Colour>,
     own: [Option<libvt::Color>; 2],
     reversed: bool,
-    rares: usize,
+    rares: (usize, usize),
     cells: Vec<libvt::Cell>,
 }
 
@@ -48,7 +48,7 @@ impl SeenPane {
     /// All of a pane but its text is as it was. That holds for a list of rare looks that did not begin anew.
     fn is_of(&self, pane: &Pane) -> bool {
         let is_simple = pane.modes.is_empty() && !pane.vt.has_changed_colors() && !pane.vt.has_pictures();
-        is_simple && (self.x, self.y, self.size) == (pane.x, pane.y, pane.size()) && self.own == pane.vt.own_colors() && self.reversed == pane.vt.reversed() && self.rares <= pane.vt.rare_count()
+        is_simple && (self.x, self.y, self.size) == (pane.x, pane.y, pane.size()) && self.own == pane.vt.own_colors() && self.reversed == pane.vt.reversed() && pane.vt.looks_as_with(self.rares)
     }
 }
 
@@ -450,21 +450,32 @@ impl Server {
     pub fn put_pictures(&self, screen: &mut Screen, pane: &Pane, client: u32, place: &dyn Fn(usize, usize, usize) -> Option<(usize, usize)>) {
         let Some(client) = self.clients.get(&client) else { return };
         let strips = pane.vt.strips();
-        for (at, strip) in strips.iter().enumerate() {
+        let cell = client.pixels().unwrap_or(crate::panes::HOST_CELL);
+        // One for which a frame has no room beside the others in it has a text too.
+        let mut points = BTreeMap::new();
+        if client.terminal.can(terminal::SIXEL) {
+            for strip in &strips { *points.entry(strip.number).or_insert(0) += strip.w * cell.0 * cell.1; }
+            points.retain(|_, points| {
+                let fits = screen.picture_points + *points <= libvt::POINTS;
+                if fits { screen.picture_points += *points; }
+                fits
+            });
+        }
+        let pieces: BTreeSet<_> = strips.iter().map(|strip| (strip.number, strip.piece, strip.y)).collect();
+        for strip in &strips {
             let Some((x, y)) = place(strip.x, strip.y, strip.w).filter(|&(x, y)| x + strip.w <= screen.w && y < screen.h) else { continue };
             let cells = &mut screen.cells[y * screen.w + x..][..strip.w];
-            if client.terminal.can(terminal::SIXEL) {
+            if points.contains_key(&strip.number) {
                 // Panes count their pictures each for themselves.
                 let number = [pane.id, strip.number, strip.piece as u32].iter().fold(0x811c_9dc5_u32, |sum, &n| (sum ^ n).wrapping_mul(0x0100_0193).rotate_left(15)) | 1 << 31;
-                let piece = terminal::Piece { picture: strip.picture.clone(), row: strip.piece, cell: client.pixels().unwrap_or(crate::panes::HOST_CELL) };
+                let piece = terminal::Piece { picture: strip.picture.clone(), row: strip.piece, cell };
                 for cell in cells { cell.look.link = number; }
                 screen.pictures.insert(number, piece);
                 continue;
             }
-            let belongs = |other: &libvt::Strip, piece: usize, y: usize| (other.number, other.piece, other.y) == (strip.number, piece, y);
-            let is_first = !strips[..at].iter().any(|other| belongs(other, strip.piece.wrapping_sub(1), strip.y.wrapping_sub(1)));
-            let rows = (0..).take_while(|n| strips[at..].iter().any(|other| belongs(other, strip.piece + n, strip.y + n))).count();
-            let text = if is_first { format!("SIXEL IMAGE ({}x{rows})", strip.w) } else { String::new() };
+            let is_first = !pieces.contains(&(strip.number, strip.piece.wrapping_sub(1), strip.y.wrapping_sub(1)));
+            let rows = || (0..).take_while(|n| pieces.contains(&(strip.number, strip.piece + n, strip.y + n))).count();
+            let text = if is_first { format!("SIXEL IMAGE ({}x{})", strip.w, rows()) } else { String::new() };
             for (cell, ch) in cells.iter_mut().zip(text.chars().chain(std::iter::repeat('+'))) { *cell = Glyph::new(ch, Look::default()); }
         }
     }

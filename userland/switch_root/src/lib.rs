@@ -106,6 +106,56 @@ fn handoff(root: &OsStr, command: &[&OsStr]) -> std::io::Result<()> {
     bu_run::exec(NAME, bu_run::command(NAME, command))
 }
 
+/// What is known of the old root and of who hands over.
+#[cfg(any(test, target_os = "linux", target_os = "breenix"))]
+struct Facts<'a> {
+    process: u32,
+    /// The PID namespace, as its link in /proc has it.
+    processes: &'a str,
+    /// Whether the root is a tmpfs or a ramfs.
+    in_memory: bool,
+    /// The number of its mount.
+    mount: u64,
+}
+/// The PID namespace that is there from the start, in the listing of namespaces(7). Any other one is that of a
+/// container, whose root the machine around it can have too.
+#[cfg(any(test, target_os = "linux", target_os = "breenix"))]
+const FIRST: &str = "pid:[4026531836]";
+/// File systems that keep their files in memory of their own, on a disk, or on another machine. An overlay is none
+/// of them, and neither is what a program serves: those can take their files from folders of the old root.
+#[cfg(any(test, target_os = "linux", target_os = "breenix"))]
+const STANDING_ALONE: [&str; 43] = [
+    "autofs", "bcachefs", "binfmt_misc", "bpf", "breenfs", "btrfs", "cgroup", "cgroup2", "configfs", "debugfs", "devfs", "devpts",
+    "devtmpfs", "efivarfs", "erofs", "exfat", "ext2", "ext3", "ext4", "f2fs", "fusectl", "hugetlbfs", "iso9660", "jfs", "mqueue",
+    "nfs", "nfs4", "nsfs", "ntfs3", "proc", "pstore", "ramfs", "rootfs", "securityfs", "selinuxfs", "squashfs", "sysfs", "tmpfs",
+    "tracefs", "udf", "vfat", "virtiofs", "xfs",
+];
+/// Whether it is certain that nothing but the old root itself has its files, so that they can go. MOUNTS is what
+/// proc_pid_mountinfo(5) describes. Another mount of the same file system, as `mount --bind` makes, shows the same
+/// files, and the new root can be one.
+#[cfg(any(test, target_os = "linux", target_os = "breenix"))]
+fn nobody_needs(facts: &Facts, mounts: &str) -> bool {
+    if (facts.process, facts.processes, facts.in_memory) != (1, FIRST, true) {
+        return false;
+    }
+    // The number, the parent, the device, the folder of the file system that is mounted, where it is, and options. The
+    // type comes after a hyphen.
+    let mounts: Option<Vec<_>> = mounts
+        .lines()
+        .map(|line| {
+            let (mount, kind) = line.split_once(" - ")?;
+            let mut fields = mount.split(' ');
+            let number: u64 = fields.next()?.parse().ok()?;
+            Some((number, fields.nth(1)?, fields.next()?, fields.next()?, kind.split(' ').next()?))
+        })
+        .collect();
+    let Some(mounts) = mounts else { return false };
+    let Some(own) = mounts.iter().find(|mount| mount.0 == facts.mount) else { return false };
+    (own.2, own.3) == ("/", "/")
+        && mounts.iter().filter(|mount| mount.1 == own.1).count() == 1
+        && mounts.iter().all(|mount| STANDING_ALONE.contains(&mount.4))
+}
+
 /// The root that is left, where its files are only in memory, and nobody can reach them anymore.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 struct Old {
@@ -114,27 +164,24 @@ struct Old {
 }
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 impl Old {
-    /// The root, if its contents are to go: the first process hands over, the root is a file system in memory, and
-    /// that is mounted nowhere else. Another mount of it, as `mount --bind` makes, shows the same files, and the new
-    /// root can be one.
+    /// The root, if its contents are to go.
     fn to_empty() -> std::io::Result<Option<Self>> {
         const TMPFS: i64 = 0x0102_1994;
         const RAMFS: i64 = 0x8584_58f6;
         use std::os::fd::AsFd;
         let root = std::fs::File::open("/")?;
-        if std::process::id() != 1 || !matches!(bu_sys::fstatfs(root.as_fd())?.f_type, TMPFS | RAMFS) {
-            return Ok(None);
-        }
         let Some(mount) = bu_sys::mount_of(&root)? else {
             return Ok(None);
         };
-        // proc_pid_mountinfo(5): a line begins with the number of the mount, and its third field is the device.
+        let processes = std::fs::read_link("/proc/self/ns/pid")?;
+        let facts = Facts {
+            process: std::process::id(),
+            processes: &processes.to_string_lossy(),
+            in_memory: matches!(bu_sys::fstatfs(root.as_fd())?.f_type, TMPFS | RAMFS),
+            mount,
+        };
         let mounts = std::fs::read("/proc/self/mountinfo")?;
-        let mounts = String::from_utf8_lossy(&mounts);
-        let device = |line: &&str| line.split(' ').nth(2).map(str::to_owned);
-        let own = mounts.lines().find(|line| line.split(' ').next() == Some(&mount.to_string()));
-        let is_alone = own.is_some_and(|own| mounts.lines().filter(|line| device(line) == device(&own)).count() == 1);
-        Ok(is_alone.then_some(Self { root, mount }))
+        Ok(nobody_needs(&facts, &String::from_utf8_lossy(&mounts)).then_some(Self { root, mount }))
     }
     /// Deletes everything in it, except what is mounted there. The first error is told, after the rest is gone.
     fn empty(&self) -> std::io::Result<()> {
@@ -160,5 +207,40 @@ impl Old {
             result = result.and(done);
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_go_only_where_nobody_else_has_them() {
+        let boot = "1 1 0:2 / / rw - rootfs rootfs rw\n21 1 0:20 / /proc rw,nosuid shared:5 - proc proc rw\n30 1 254:1 / /new rw - ext4 /dev/vda1 rw\n";
+        let facts = |process, processes, in_memory| Facts { process, processes, in_memory, mount: 1 };
+        let at_boot = facts(1, FIRST, true);
+        assert!(nobody_needs(&at_boot, boot));
+        for facts in [facts(2, FIRST, true), facts(1, "pid:[4026532198]", true), facts(1, "", true), facts(1, FIRST, false), Facts { mount: 7, ..facts(1, FIRST, true) }] {
+            assert!(!nobody_needs(&facts, boot));
+        }
+        // Another tmpfs is another device, and one that is mounted twice is not the root.
+        assert!(nobody_needs(&at_boot, &format!("{boot}31 1 0:30 / /run rw - tmpfs run rw\n32 1 0:30 /a /b rw - tmpfs run rw\n")));
+        let no = [
+            // The root of a container is a folder of a tmpfs that the machine around it has.
+            boot.replace("0:2 / /", "0:2 /rootfs /"),
+            boot.replace("0:2 / / ", "0:2 / /old "),
+            // The new root, or something below it, has files of the old one: by a bind mount, an overlay, or a program.
+            format!("{boot}31 30 0:2 /keep /new/keep rw - rootfs rootfs rw\n"),
+            format!("{boot}31 1 0:40 / /new rw - overlay overlay rw,lowerdir=/ro,upperdir=/up,workdir=/work\n"),
+            format!("{boot}31 1 0:41 / /new rw - fuse.any any rw\n"),
+            format!("{boot}31 1 0:42 / /new rw - nobodyknowsfs none rw\n"),
+            // Nothing is certain about these.
+            format!("{boot}31 1 0:43 / /new rw\n"),
+            format!("{boot}\n"),
+            String::new(),
+        ];
+        for mounts in no {
+            assert!(!nobody_needs(&at_boot, &mounts), "{mounts}");
+        }
     }
 }

@@ -660,10 +660,11 @@ impl Pattern {
     /// Call DONE with each match.
     fn each(&self, text: &str, mut done: impl FnMut(Captures) -> Result<()>) -> Result<()> {
         let mut from = 0;
+        let searches = self.regex.searches(text.as_bytes());
         while from <= text.len() {
             let found = match self.longest {
-                true => self.regex.longest_at_bytes(text.as_bytes(), from),
-                false => self.regex.captures_at_bytes(text.as_bytes(), from),
+                true => searches.longest_at(from),
+                false => searches.captures_at(from),
             };
             let found = match found {
                 Ok(found) => found,
