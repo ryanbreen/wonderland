@@ -91,7 +91,7 @@ Letters after an ID say how the process uses the file: `c`, its current director
 
 Words that no option or signal explains, and numbers that are no signals, are refused. The original ignores such numbers without `-k`.
 
-A UNIX domain socket is known by the file that it is bound to, so a server whose socket was removed is not listed for the one that another server has bound to the same name since. The original goes by the name alone, and `-k` kills both there. The kernel tells the device and the inode number of the file, and `-k` signals a server if its name leads to that file too, as the server sees it. Where the kernel does not tell the file, as on Breenix, every server that was bound to the name is listed, and none gets a signal.
+A UNIX domain socket is known by the file that it is bound to, so a server whose socket was removed is not listed for the one that another server has bound to the same name since. The original goes by the name alone, and `-k` kills both there. The kernel tells the device and the inode number of the file, and `-k` signals a server if its name leads to that file too, as the server sees it. Where the kernel does not tell the file, as on an older Breenix, every server that was bound to the name is listed, and none gets a signal.
 
 A working directory, a root, or a program that another file system was mounted over since has the name of what is there now. It is known by the number of its mount, which the kernel gives without a question to a FUSE server. Where the kernel does not give it, as on macOS and FreeBSD, or a server keeps the answer back, such a process is listed by the name alone and gets no signal.
 

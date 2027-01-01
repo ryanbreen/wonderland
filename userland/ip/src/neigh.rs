@@ -220,6 +220,8 @@ impl Ip<'_> {
             _ => (),
         }
         let to = self.address_text(n.to());
+        // That of each device names none.
+        let with_device = with_device && n.index != 0;
         let name = self.link_name(n.index)?;
         let kind = Self::paint(n.to());
         let hardware = n.attrs.get(HARDWARE).map(hexadecimal);
@@ -346,14 +348,14 @@ impl Ip<'_> {
                 }
             }
         }
-        let (Some(to), Some(dev)) = (to, dev) else {
+        let (Some(to), true) = (to, dev.is_some() || proxy) else {
             return Err(say(&[b"Device and address are required arguments."], 1));
         };
         if !self.net.netlink() {
             return Err(unsupported());
         }
         let mut header = vec![to.family, 0, 0, 0];
-        header.extend(self.index(dev)?.to_ne_bytes());
+        header.extend(dev.map_or(Ok(0), |dev| self.index(dev))?.to_ne_bytes());
         header.extend([0, 0, if proxy { PROXY } else { 0 }, 0]);
         let mut r = Request::new(GET, 0, &header);
         r.attr(TO, &to.bytes);
@@ -394,7 +396,8 @@ impl Ip<'_> {
                 }
             }
         }
-        let (Some(to), Some(dev)) = (to, dev) else {
+        // A proxy without a device answers on each.
+        let (Some(to), true) = (to, dev.is_some() || bits & PROXY != 0) else {
             return Err(say(
                 &[b"Device and destination are required arguments."],
                 255,
@@ -406,7 +409,7 @@ impl Ip<'_> {
             return match four {
                 Ok(a) if kind == DELETE && bits == 0 => {
                     self.net.delete_neighbor(&bu_netcfg::NeighborRequest {
-                        device: Some(dev),
+                        device: dev,
                         ..bu_netcfg::NeighborRequest::new(a.into(), 1)
                     })
                 }
@@ -421,7 +424,7 @@ impl Ip<'_> {
             PERMANENT
         });
         let mut header = vec![to.family, 0, 0, 0];
-        header.extend(self.index(dev)?.to_ne_bytes());
+        header.extend(dev.map_or(Ok(0), |dev| self.index(dev))?.to_ne_bytes());
         header.extend(state.to_ne_bytes());
         header.extend([bits, 0]);
         let mut r = Request::new(kind, flags, &header);

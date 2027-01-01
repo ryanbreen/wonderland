@@ -135,7 +135,7 @@ Any user can choose the name of a socket of the host and the first word of a pro
 
 ## Where it works
 
-On Linux the tables come from procfs, and the addresses of interfaces from the kernel's interface requests. macOS has neither, so a live read there fails with "network configuration is not supported on this host".
+On Linux and Breenix the tables come from procfs, and the addresses of interfaces from the kernel's interface requests. An older Breenix has no table of raw sockets, and `-w` shows none there. macOS has neither, so a live read there fails with "network configuration is not supported on this host".
 
 FreeBSD tells of the sockets of TCP, of UDP, and of the host itself, and `-p` works for your own processes, or for all as root. The number in the column I-Node is the kernel's own for the socket.
 

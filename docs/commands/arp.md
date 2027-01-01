@@ -90,7 +90,7 @@ Show the hardware addresses that the kernel knows for IPv4 hosts, or change them
 
 ## Where it works
 
-On Linux and Breenix the table comes from proc(5), and changes go through the requests of arp(7). Breenix refuses pub. macOS has neither, so arp fails there with "network configuration is not supported on this host".
+On Linux and Breenix the table comes from proc(5), and changes go through the requests of arp(7). On Breenix this host answers for an address with pub once it forwards packets, and only where the way to the address leads out by another device than the question came by. An older one refuses pub. macOS has neither, so arp fails there with "network configuration is not supported on this host".
 
 ## Related
 
