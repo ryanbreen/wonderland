@@ -1104,3 +1104,12 @@ fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
         "{kept} volumes could not be repaired"
     );
 }
+
+#[test]
+fn a_volume_that_ends_in_its_last_sector_is_refused() {
+    let mut build = Builder::new();
+    build.0.pop();
+    let (status, said) = run(&["-n"], &Rc::new(RefCell::new(build.0)), 0..0);
+    let text = status.unwrap_err().to_string();
+    assert!(text.contains("Failed to read sector"), "{text} {said}");
+}

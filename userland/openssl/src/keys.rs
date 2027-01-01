@@ -237,7 +237,7 @@ const LABELS: [&[u8]; 5] = [
 ];
 /// What one block of those holds.
 fn written_block(label: &[u8], body: &[u8], asked: &mut Asked) -> Result<Option<Option<Private>>> {
-    let own = match (label, pem::decode(body)) {
+    let own = match (label, pem::inside(body)) {
         (b"ENCRYPTED PRIVATE KEY", Some(raw)) => {
             let sealed = || {
                 let mut own = Der::sequence(&raw)?;
@@ -323,7 +323,7 @@ pub fn things(raw: &[u8], path: &OsStr, password: Option<&Secret>) -> Result<(Ve
             }
             continue;
         }
-        let Some(own) = pem::decode(body) else {
+        let Some(own) = pem::inside(body) else {
             continue;
         };
         all.extend(match label {
@@ -460,6 +460,18 @@ pub fn blocks(raw: &[u8], form: Option<Format>, labels: &[&[u8]]) -> Vec<Vec<u8>
     own.filter_map(|(_, own)| own).collect()
 }
 
+/// Whether this is the number of a curve of SEC 2, X9.62, WAP, RFC 5639, or SM2. Measured: with each of
+/// the 80 that `ecparam -list_curves` names, the original writes the key.
+fn is_curve(oid: &[u8]) -> bool {
+    match oid {
+        [0x2b, 0x81, 4, 0, n] => matches!(n, 1..=10 | 15..=17 | 22..=39),
+        [0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, n] => matches!(n, 1..=7),
+        [0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 0, n] => matches!(n, 1..=7 | 10..=13 | 16..=20),
+        [0x67, 0x2b, 1, 4, n] => matches!(n, 1 | 3..=12),
+        [0x2b, 0x24, 3, 3, 2, 8, 1, 1, n] => matches!(n, 1..=14),
+        _ => oid == [0x2a, 0x81, 0x1c, 0xcf, 0x55, 1, 0x82, 0x2d],
+    }
+}
 /// A public key, taken apart.
 pub enum Public<'a> {
     /// The modulus and the exponent.
@@ -478,7 +490,7 @@ pub enum Public<'a> {
 }
 impl<'a> Public<'a> {
     pub fn read(info: &'a [u8]) -> Option<Self> {
-        let mut own = Der::sequence(info)?;
+        let mut own = Der::sequence(info).filter(|_| x509::is_key_info(info))?;
         let mut kind = own.seq()?;
         let key = own.aligned_bits()?;
         own.end()?;
@@ -495,9 +507,10 @@ impl<'a> Public<'a> {
             }
             private::EC => {
                 let name = ec::Name::of(kind.oid()?)?;
-                let whole = key.first() == Some(&4) && key.len() == 1 + 2 * name.size();
-                let half = matches!(key.first(), Some(2 | 3)) && key.len() == 1 + name.size();
-                (whole || half).then_some(Self::Curve(name, key))?
+                // Nothing here goes on with both coordinates and the sign in one.
+                let usual = matches!(key.first(), Some(2..=4)) && name.holds(key);
+                kind.end()?;
+                usual.then_some(Self::Curve(name, key))?
             }
             private::X25519 if key.len() == 32 => Self::Exchange(key),
             private::X448 if key.len() == 56 => Self::Longer(key),
@@ -514,6 +527,24 @@ impl<'a> Public<'a> {
                 (key.len() == name.size()).then_some(Self::Edwards(name, key))?
             }
         })
+    }
+    /// Whether a key is none that could be written out again. One on a curve that is not built here,
+    /// or that the key describes itself, can be, and so can one with the sign of its point in front of
+    /// both coordinates.
+    pub fn is_damaged(info: &'a [u8]) -> bool {
+        let elliptic = || {
+            let mut own = Der::sequence(info).filter(|_| x509::is_key_info(info))?;
+            let mut kind = own.seq()?;
+            (kind.oid()? == private::EC).then_some(())?;
+            let Some(oid) = kind.oid() else {
+                return kind.seq().map(|_| true);
+            };
+            Some(match ec::Name::of(oid) {
+                Some(name) => own.aligned_bits().is_some_and(|own| name.holds(own)),
+                None => is_curve(oid),
+            })
+        };
+        Self::read(info).is_none() && elliptic() != Some(true)
     }
     /// The key as `Private` shows it, without what is private.
     pub fn text(&self) -> String {

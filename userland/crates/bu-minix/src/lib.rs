@@ -236,6 +236,8 @@ struct Walk<'a> {
     zones: Vec<bool>,
     links: Vec<usize>,
     pending: Vec<(usize, usize)>,
+    /// The next directory zone is a directory's first one.
+    head: bool,
 }
 impl Walk<'_> {
     fn visit(
@@ -281,8 +283,17 @@ impl Walk<'_> {
         } else {
             if let Some((ino, parent)) = dir {
                 let b = block(f, zone)?;
-                for e in b[..K.min(*remaining)].chunks_exact(x.names + 2) {
+                let head = std::mem::take(&mut self.head);
+                for (i, e) in b[..K.min(*remaining)].chunks_exact(x.names + 2).enumerate() {
                     let child = word(e, 0);
+                    if let (true, Some(own)) = (head, [&b".\0"[..], b"..\0"].get(i)) {
+                        if child == 0 || !e[2..].starts_with(own) {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                format!("directory inode {ino} does not begin with . and .."),
+                            ));
+                        }
+                    }
                     if child == 0 {
                         continue;
                     }
@@ -328,6 +339,7 @@ pub fn check(
         zones: vec![false; x.zones],
         links: vec![0; x.inodes + 1],
         pending: vec![(1, 1)],
+        head: false,
     };
     let mut stored = vec![(0, 0); x.inodes + 1];
     while let Some((ino, parent)) = walk.pending.pop() {
@@ -352,6 +364,7 @@ pub fn check(
         if dir.is_some() && (size < 2 * (x.names + 2) || !size.is_multiple_of(x.names + 2)) {
             return Err(invalid());
         }
+        walk.head = dir.is_some();
         for i in 0usize..if x.v2 { 10 } else { 9 } {
             let zone = if x.v2 {
                 long(&b, 24 + i * 4)

@@ -1,6 +1,7 @@
 //! New private keys, in the forms that files keep them in.
 use super::{
     der::{integer, sequence, value},
+    dh::public_power,
     ec,
     num::{Field, Num},
     private::{EC, RSA},
@@ -255,6 +256,31 @@ pub fn is_prime(raw: &[u8]) -> Option<bool> {
     let is_strong = own.is_odd() && strong(bits, &bytes(&own));
     Some(is_strong && (bits <= 64 || own.passes_lucas()))
 }
+/// Whether these can be the modulus and the exponent of a public key (SP 800-56B section 6.4.2.2):
+/// an odd exponent above 1, and an odd modulus of up to 16384 bits with no factor below 752 that is
+/// neither a prime nor the power of one.
+pub fn is_public_key(n: &[u8], e: &[u8]) -> bool {
+    let (n, e) = (number(n), number(e));
+    let raw = bytes(&n);
+    let small = |own: &u64| *own < 752;
+    let factors = small_primes().into_iter().flat_map(|own| own.1);
+    let has_small = factors.take_while(small).any(|own| n.div_small(own).1 == 0);
+    if !n.is_odd() || !e.is_odd() || e.bits() < 2 || n.bits() < 2 || n.bits() > 16_384 || has_small
+    {
+        return false;
+    }
+    // For the power of a prime, each number to the power of it leaves that number modulo the prime,
+    // so the two have a factor in common. For any other number that happens to nearly none.
+    [2, 3, 5].iter().any(|own| {
+        let base = Natural::from(*own as u64);
+        let power = number(&public_power(&raw, &[*own], &raw));
+        let (mut a, mut b) = (n.clone(), power.add(&n).sub(&base).div_rem(&n).1);
+        while !b.is_zero() {
+            (a, b) = (b.clone(), a.div_rem(&b).1);
+        }
+        a == Natural::from(1u64)
+    })
+}
 /// Whether a number of up to 10240 bits is a safe prime: one more than twice another prime. That it
 /// is one takes two powers and a test of Lucas, and nearly each number that is none fails early.
 ///
@@ -382,6 +408,15 @@ impl Rsa {
             q: parts.q.to_vec(),
             qi: parts.inverse.to_vec(),
         })
+    }
+    /// The same for a key from a file, which has the exponent for each prime too.
+    pub fn is_sound_file(key: &rsa::Private) -> bool {
+        let same = |own: &Self| {
+            key.exponents.as_ref().is_none_or(|[dp, dq]| {
+                number(dp) == number(&own.dp) && number(dq) == number(&own.dq)
+            })
+        };
+        Self::of(key).is_some_and(|own| same(&own) && own.is_sound())
     }
     /// Whether the numbers belong together: two primes, their product, and an exponent that undoes
     /// the other one (RFC 8017 section 3.2).

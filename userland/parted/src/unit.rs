@@ -161,7 +161,7 @@ pub fn read(text: &str, usual: Unit, shape: &Shape) -> Result<Place, Wrong> {
     let power = matches!(unit, Unit::Bytes(n) if n.is_power_of_two());
     // The unit counts in the same way whether it stands with the number or was chosen before.
     let binary = match named {
-        Some(_) => suffix.len() >= 3 && suffix[suffix.len() - 2..].eq_ignore_ascii_case("ib"),
+        Some(_) => suffix.len() >= 3 && suffix.to_ascii_lowercase().ends_with("ib"),
         None => power,
     };
     let exact = matches!(unit, Unit::Sector | Unit::Byte) || power;
@@ -303,6 +303,10 @@ mod tests {
         assert_eq!((wrong("abc"), wrong(""), wrong("0.5MB")), (Wrong::Number, Wrong::Number, Wrong::Small));
         assert_eq!((wrong("300MB"), wrong("409600s"), wrong("-300MB")), (Wrong::Outside, Wrong::Outside, Wrong::Outside));
         assert_eq!(wrong("99999999999999999999s"), Wrong::Outside);
+        // The last two bytes of a unit need not begin a character.
+        for text in ["5s\u{fffd}", "5M€", "5%é", "5é"] {
+            let _ = read(text, Unit::Compact, &DISK);
+        }
         assert_eq!(wrong("1,255,0"), Wrong::Text("The maximum head value is 254.".into()));
         assert_eq!(wrong("1,x,0"), Wrong::Text("\"1 x 0\" has invalid syntax for locations.".into()));
     }

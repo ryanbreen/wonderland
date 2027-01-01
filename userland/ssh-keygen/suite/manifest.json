@@ -702,6 +702,29 @@
       ],
       "source": "manual",
       "fixture": "keys"
+    },
+    {
+      "id": "revoked-unknown-kind",
+      "argv": [
+        "-Q",
+        "-f",
+        "revoked-unknown",
+        "ed.pub",
+        "rsa.pub"
+      ],
+      "source": "gnu",
+      "fixture": "unknown-kind"
+    },
+    {
+      "id": "revoked-unknown-kind-good",
+      "argv": [
+        "-Q",
+        "-f",
+        "revoked-unknown",
+        "ed.pub"
+      ],
+      "source": "gnu",
+      "fixture": "unknown-kind"
     }
   ]
 }

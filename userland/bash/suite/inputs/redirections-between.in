@@ -1,0 +1,4 @@
+for r in '2>&1>f' '2>& 1>f' '2>&1 >f' '>&2>f' '>&2 >f' '2>&1<f' '2>&1 <f' '0<&0>f' '>2>f' '> 2>f' '<2>f' '>2 >f'; do
+  echo in > f; echo "== $r"
+  (eval "{ echo out; cat; } $r") 2> /dev/null < /dev/null; echo "= $(($? != 0)) f: $(cat f)"; [ -e 2 ] && echo "2: $(cat 2)"
+done

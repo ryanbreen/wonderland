@@ -6,7 +6,7 @@ use super::{
     names::Look,
     Fault, Result,
 };
-use bu_cipher::der::Der;
+use bu_cipher::{der::Der, pem};
 use bu_tls::{
     x509::{self, Lists, Purpose, Question, View},
     Revocations,
@@ -178,7 +178,10 @@ fn anchors(path: &OsStr, name: &str) -> Result<Vec<Vec<u8>>> {
         let can = name == "ocsp" && good.contains(&super::ocsp::SIGNING);
         bad.is_empty() && (good.is_empty() || can)
     };
-    let own = own.iter().filter_map(|raw| told(raw));
+    // A file with one that cannot be read gives none at all.
+    let own: Option<Vec<_>> = own.iter().map(|raw| told(raw)).collect();
+    let own = own.filter(|_| raw.first() == Some(&48) || pem::is_whole(&raw));
+    let own = own.unwrap_or_default().into_iter();
     let own = own.filter(|own| counts(&own.1));
     let own: Vec<_> = own.map(|own| own.0.to_vec()).collect();
     match own.is_empty() {

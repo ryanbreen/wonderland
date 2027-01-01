@@ -149,6 +149,7 @@ impl<'a> Context<'a> {
         match text {
             "none" => Ok(Some(Vec::new())),
             "hash" => Ok(Some(value(4, &keys::identifier(self.info)))),
+            "" => wrong("A name is empty in", text),
             text => match hex(text) {
                 Some(own) => Ok(Some(value(4, &own))),
                 None => wrong("These are no hexadecimal digits", text),

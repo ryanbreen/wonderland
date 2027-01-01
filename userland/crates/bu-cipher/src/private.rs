@@ -60,10 +60,6 @@ pub enum Unread {
 pub type Ask<'a> = &'a mut dyn FnMut() -> Option<Vec<u8>>;
 
 impl Private {
-    fn curve(oid: &[u8], scalar: &[u8]) -> Option<Self> {
-        let name = ec::Name::of(oid)?;
-        Some(Self::Curve(name, name.key(scalar)?))
-    }
     /// ECPrivateKey (RFC 5915 section 3). `oid` names the curve when the
     /// structure around it did.
     fn sec1(raw: &[u8], oid: Option<&[u8]>) -> Option<Self> {
@@ -73,13 +69,41 @@ impl Private {
         }
         let scalar = seq.read(4)?;
         let own = match seq.peek() {
-            Some(0xa0) => Some(Der(seq.read(0xa0)?).oid()?),
+            Some(0xa0) => {
+                let mut own = Der(seq.read(0xa0)?);
+                let oid = own.oid()?;
+                own.end()?;
+                Some(oid)
+            }
             _ => None,
         };
         if oid.is_some() && own.is_some() && oid != own {
             return None;
         }
-        Self::curve(own.or(oid)?, scalar)
+        let name = ec::Name::of(own.or(oid)?)?;
+        let key = name.key(scalar)?;
+        if seq.peek().is_none() {
+            return Some(Self::Curve(name, key));
+        }
+        let mut own = Der(seq.read(0xa1)?);
+        let point = own.aligned_bits()?;
+        own.end()?;
+        seq.end()?;
+        if !name.holds(point) {
+            return None;
+        }
+        // The first coordinate and the last bit of the second one say it all.
+        let public = key.public();
+        let matched = point[1..=name.size()] == public[1..=name.size()]
+            && match point[0] {
+                4 => point.last() == public.last(),
+                sign => public.last().is_some_and(|last| last & 1 == sign & 1),
+            };
+        let key = match matched {
+            true => key,
+            false => Box::new(ec::Unmatched(key)),
+        };
+        Some(Self::Curve(name, key))
     }
     /// RSAPrivateKey (RFC 8017 appendix A.1.2) with two primes.
     fn pkcs1(raw: &[u8]) -> Option<rsa::Private> {
@@ -91,12 +115,16 @@ impl Private {
         let e = seq.number()?;
         let d = seq.integer()?;
         let mut own = rsa::Private::new(n, e, d)?;
-        // The two between them follow from the others.
-        if let [Some(p), Some(q), Some(_), Some(_), Some(inverse)] =
-            std::array::from_fn(|_| seq.integer())
-        {
-            own = own.with(p, q, inverse);
-        }
+        // The two between them follow from the others, so that they are only compared.
+        let (p, q, dp, dq) = (
+            seq.integer()?,
+            seq.integer()?,
+            seq.integer()?,
+            seq.integer()?,
+        );
+        own = own.with(p, q, seq.integer()?);
+        own.exponents = Some([dp.to_vec(), dq.to_vec()]);
+        seq.end()?;
         Some(own)
     }
     /// PrivateKeyInfo (RFC 5208 section 5).
@@ -107,8 +135,17 @@ impl Private {
         }
         let mut algorithm = seq.seq()?;
         let key = seq.read(4)?;
+        // Attributes, and the public key once more.
+        while let Some(tag @ (0xa0 | 0xa1 | 0x81)) = seq.peek() {
+            seq.read(tag)?;
+        }
+        seq.end()?;
         match algorithm.oid()? {
-            EC => Self::sec1(key, Some(algorithm.oid()?)),
+            EC => {
+                let oid = algorithm.oid()?;
+                algorithm.end()?;
+                Self::sec1(key, Some(oid))
+            }
             RSA => Self::pkcs1(key).map(Self::Rsa),
             pss::OID => {
                 let terms = match algorithm.peek() {
@@ -131,6 +168,7 @@ impl Private {
             )?)),
             oid => {
                 // RFC 8410 section 7.
+                algorithm.end()?;
                 let mut key = Der(key);
                 let seed = key.read(4)?;
                 key.end()?;
@@ -362,6 +400,56 @@ fn key_that_signs_nothing() {
     let point =
         "302a300506032b656e0321008520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a";
     assert_eq!(public, super::bytes(point));
+}
+/// An elliptic key whose file has the point of another number is read, and a check tells it. A point
+/// that is not on the curve, and anything behind it, is damage.
+#[test]
+fn points_of_other_keys() {
+    let name = ec::Name::P256;
+    let [own, other] = [1, 2].map(|n| name.key(&[n; 32]).unwrap().public());
+    let file = |point: &[u8], more: &[u8]| {
+        let (oid, point) = (der::value(6, name.oid()), [&[0], point].concat());
+        let parts: [&[u8]; 5] = [
+            &der::integer(&[1]),
+            &der::value(4, &[1; 32]),
+            &der::value(0xa0, &oid),
+            &der::value(0xa1, &der::value(3, &point)),
+            more,
+        ];
+        match Private::der(&der::sequence(&parts)) {
+            Some(Private::Curve(_, ref key)) => Some(key.is_matched()),
+            _ => None,
+        }
+    };
+    assert_eq!(file(&own, b""), Some(true));
+    assert_eq!(file(&other, b""), Some(false));
+    let mut wrong = own.clone();
+    wrong[64] ^= 1;
+    assert_eq!(file(&wrong, b""), None);
+    assert_eq!(file(&own, &[5, 0]), None);
+}
+/// An RSA key needs all of its numbers, and a check looks at each.
+#[test]
+fn numbers_of_rsa_keys() {
+    let raw = fresh::Rsa::new(1024).unwrap().der();
+    let mut all = Der::sequence(&raw).unwrap();
+    let parts: Vec<Vec<u8>> = (0..9)
+        .map(|_| der::integer(all.integer().unwrap()))
+        .collect();
+    let read = |parts: &[Vec<u8>]| {
+        let parts: Vec<&[u8]> = parts.iter().map(|own| &own[..]).collect();
+        match Private::der(&der::sequence(&parts)) {
+            Some(Private::Rsa(ref own)) => Some(fresh::Rsa::is_sound_file(own)),
+            _ => None,
+        }
+    };
+    assert_eq!(read(&parts), Some(true));
+    assert_eq!(read(&parts[..8]), None);
+    for at in [3, 4, 5, 6, 7, 8] {
+        let mut bad = parts.clone();
+        *bad[at].last_mut().unwrap() ^= 2;
+        assert_ne!(read(&bad), Some(true), "{at}");
+    }
 }
 /// Salts of any size, which only a check for any or for that size takes.
 #[test]

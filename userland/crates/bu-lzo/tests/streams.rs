@@ -224,7 +224,7 @@ fn damaged_archives_end_within_their_steps() {
                 while reader.block(&mut work)?.is_some() {}
                 match reader.after()? {
                     After::Member(_) => {}
-                    After::End => return Ok(true),
+                    After::End { .. } => return Ok(true),
                     After::Garbage { .. } => return Ok(false),
                 }
             }

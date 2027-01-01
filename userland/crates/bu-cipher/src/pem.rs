@@ -98,7 +98,7 @@ pub fn decode(body: &[u8]) -> Option<Vec<u8>> {
                 padding += 1;
                 continue;
             }
-            _ if b.is_ascii_whitespace() => continue,
+            _ if matches!(b, b' ' | b'\t' | b'\r' | b'\n') => continue,
             _ => return None,
         };
         if padding != 0 {
@@ -115,11 +115,41 @@ pub fn decode(body: &[u8]) -> Option<Vec<u8>> {
     (pending == 0 && bits == 2 * padding && padding <= 2).then_some(out)
 }
 
+/// What is in a block of a PEM file. None if it is not plain base64, as when it is encrypted, or if
+/// an empty line parts it, which ends the fields in front of the data and nothing else.
+pub fn inside(body: &[u8]) -> Option<Vec<u8>> {
+    let whole = body.trim_ascii_start();
+    let mut lines = whole.split(|b| *b == b'\n').rev().skip(1);
+    lines
+        .all(|line| !line.trim_ascii().is_empty())
+        .then_some(())?;
+    decode(whole)
+}
+
 /// The blocks of a PEM file: the label and the bytes of each, or no bytes for
-/// one that is not plain base64, as when it is encrypted.
+/// one that `inside` refuses.
 pub fn blocks(input: &[u8]) -> Vec<(&[u8], Option<Vec<u8>>)> {
     let texts = texts(input).into_iter();
-    texts.map(|(label, text)| (label, decode(text))).collect()
+    texts.map(|(label, text)| (label, inside(text))).collect()
+}
+/// Whether this is a private key that is locked in the older way: two fields (RFC 1421 section 4.6),
+/// an empty line, and the data.
+fn is_locked(label: &[u8], body: &[u8]) -> bool {
+    let whole = body.trim_ascii_start();
+    let mut lines = whole.split_inclusive(|b| *b == b'\n');
+    let fields = lines.by_ref().take_while(|line| !line.trim_ascii().is_empty());
+    let size: usize = fields.map(<[u8]>::len).sum();
+    label.ends_with(b"PRIVATE KEY")
+        && whole.starts_with(b"Proc-Type: 4,ENCRYPTED")
+        && inside(&whole[size..]).is_some_and(|own| !own.is_empty())
+}
+/// Whether every block that a PEM file begins has its end, and can be read or is a locked key.
+pub fn is_whole(input: &[u8]) -> bool {
+    let begins = |line: &&[u8]| line.starts_with(b"-----BEGIN ");
+    let begun = input.split(|&b| b == b'\n').filter(begins).count();
+    let own = texts(input);
+    let good = |(label, body): &(&[u8], &[u8])| inside(body).is_some() || is_locked(label, body);
+    own.len() == begun && own.iter().all(good)
 }
 /// The label and the text of each block of a PEM file.
 pub fn texts(input: &[u8]) -> Vec<(&[u8], &[u8])> {
@@ -127,10 +157,11 @@ pub fn texts(input: &[u8]) -> Vec<(&[u8], &[u8])> {
     let mut open: Option<(&[u8], usize)> = None;
     let mut offset = 0;
     for row in input.split_inclusive(|&b| b == b'\n') {
-        let line = row.trim_ascii();
+        let line = row.trim_ascii_end();
         let label = |edge: &[u8]| line.strip_prefix(edge)?.strip_suffix(b"-----");
         if let Some(name) = label(b"-----BEGIN ") {
-            open = Some((name, offset + row.len()));
+            // One inside of another is damage, and no data.
+            open.get_or_insert((name, offset + row.len()));
         } else if let Some(name) = label(b"-----END ") {
             if let Some((_, start)) = open.take().filter(|(begun, _)| *begun == name) {
                 found.push((name, &input[start..offset]));
@@ -161,6 +192,39 @@ fn lines_of_base64() {
         text.replace_range(40..41, "-");
         assert_eq!(decode(text.as_bytes()), None);
     }
+}
+
+/// A block that an empty line parts, or the start of another block, is none.
+#[test]
+fn blocks_are_whole() {
+    let own = |text: &str| {
+        blocks(text.as_bytes())
+            .iter()
+            .filter(|own| own.1.is_some())
+            .count()
+    };
+    let text = encode("A", &[7; 100]);
+    assert_eq!(own(&text), 1);
+    assert_eq!(own(&text.replace('\n', "\r\n")), 1);
+    assert_eq!(own(&format!("more\n{text}{text}")), 2);
+    assert_eq!(own(&text.replacen('\n', "\n\n", 1)), 1);
+    assert_eq!(own(&text.replacen("\n", "\n\n", 2)), 0);
+    assert_eq!(own(&text.replace("\n-----END", "\n\n-----END")), 0);
+    assert_eq!(own(&format!("-----BEGIN A-----\n{text}")), 0);
+    assert_eq!(own(&format!(" {text}")), 0);
+    assert_eq!(own(&text.replacen("BwcH", "Bw\x0ccH", 1)), 0);
+}
+/// A key that is locked in the older way takes nothing from what stands beside it.
+#[test]
+fn files_with_a_locked_key() {
+    let text = encode("CERTIFICATE", &[7; 100]);
+    let fields = "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n";
+    let key = |label| encode(label, &[9; 64]).replacen('\n', fields, 1);
+    let whole = |more: &str| is_whole(format!("{text}{more}{text}").as_bytes());
+    let good = key("RSA PRIVATE KEY");
+    assert!(whole("") && whole("words\n") && whole(&good) && whole(&good.replace('\n', "\r\n")));
+    assert!(!whole(&key("CERTIFICATE")) && !whole(&good.replace("CQkJ", "C?kJ")));
+    assert!(!whole(&good.replace("4,ENCRYPTED", "4,CLEAR")));
 }
 
 /// The vectors of RFC 4648 section 10, and digits that a URL has in place of others.

@@ -7,7 +7,7 @@ use bu_uuid::Uuid;
 use std::{
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -70,7 +70,19 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
             return 1;
         }
     };
-    match bu_swap::scan(&mut file, 0).map(|found| found.first().copied()) {
+    // An area has ten pages of 4 KiB at least, and says which is its last one.
+    let fits = |file: &mut File| -> std::io::Result<bool> {
+        let length = file.seek(SeekFrom::End(0))?;
+        let mut last = [0; 4];
+        file.seek(SeekFrom::Start(bu_swap::HEADER + 4))?;
+        file.read_exact(&mut last)?;
+        Ok(length >= bu_swap::MIN_PAGES * bu_swap::PAGE_SIZES[0] && last != [0; 4])
+    };
+    let found = bu_swap::scan(&mut file, 0).and_then(|found| match found.first() {
+        Some(Found::Area { .. }) if !fits(&mut file)? => Ok(None),
+        first => Ok(first.copied()),
+    });
+    match found {
         Ok(Some(Found::Area { .. })) => {}
         Ok(Some(Found::Old { .. })) => {
             let _ = writeln!(err, "{NAME}: {shown}: unsupported swap version '0'");

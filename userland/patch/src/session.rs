@@ -619,6 +619,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             fuzz,
         };
         let index = first.strip_prefix(b"Index: ");
+        let offsets = hunks(delta);
         let mut names = git.names;
         // Undoing a copy changes the file that was copied, or makes it from the copy.
         let undone = git.moves == Some(Move::Copy)
@@ -632,6 +633,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             names.clone().map(|name| Some((name, b"".as_slice())))
         } else if context || unified {
             [Some(header(first)?), Some(header(second)?)]
+        } else if first.starts_with(b"--- ") && second.starts_with(b"@@ -") {
+            [Some(header(first)?), None]
+        } else if first.starts_with(b"+++ ") && second.starts_with(b"@@ -") {
+            [None, Some(header(first)?)]
+        } else if let (Some(names), true) = (&names, offsets.first() == Some(&0)) {
+            names.clone().map(|name| Some((name, b"".as_slice())))
         } else if let Some(path) = index {
             let name = OsStr::from_bytes(path.trim_ascii_end());
             [Some((PathBuf::from(name), b"".as_slice())), None]
@@ -675,13 +682,14 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         if bare && file_change.is_some() {
             let deleting = file_change == Some(!opt.reverse);
             absent = [!deleting, deleting];
+        } else if offsets.first() == Some(&0) && file_change == Some(opt.reverse) {
+            absent[0] = true;
         }
         let null = |head: &Option<(PathBuf, &[u8])>| {
             head.as_ref().is_some_and(|h| h.0 == Path::new("/dev/null"))
         };
         let mut dest_null = absent[1] || whole[1] && null(&heads[1]);
         let mut creating = absent[0] || whole[0] && null(&heads[0]);
-        let offsets = hunks(delta);
         // Only an ed script has a command with nothing after its letter, or a pattern.
         let ed = has("ed")
             || offsets.first().is_some_and(|&at| {
@@ -704,7 +712,7 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             continue;
         }
         // A heading of Git's alone says nothing.
-        if bare && git.known == first_row {
+        if bare && git.known == first_row.min(chunk.len()) {
             continue;
         }
         idle = false;
