@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
-use std::fs::{self, File, Metadata};
+use std::fs::{File, Metadata};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
@@ -275,7 +275,7 @@ impl Settings {
                 )?;
             }
             #[cfg(not(target_os = "breenix"))]
-            file.set_times(fs::FileTimes::new().set_accessed(m.accessed()?))?;
+            file.set_times(std::fs::FileTimes::new().set_accessed(m.accessed()?))?;
         }
         Ok(())
     }
