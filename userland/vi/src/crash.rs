@@ -17,24 +17,25 @@ use std::{
 };
 
 const FOLDER: &str = "VI_CRASH_FOLDER";
-const FULL: &str = "VI_CRASH_FULL";
 /// Ctrl-\, which no test of the screen types.
 const KEY: Key = Key::Byte(28);
+/// Ctrl-_, which does nothing in command mode.
+const FILLS: Key = Key::Byte(31);
 
-/// The error that the child has.
+/// The error that the child has, and before it a disk without room.
 pub(crate) fn at(key: &Key) {
-    if key != &KEY || std::env::var_os(FOLDER).is_none() {
+    if ![KEY, FILLS].contains(key) || std::env::var_os(FOLDER).is_none() {
         return;
     }
-    if std::env::var_os(FULL).is_some_and(|full| !full.is_empty()) {
-        // No file gets longer than this: the copy of all lines is shorter, and with the last
-        // change it is not.
+    if key == &FILLS {
+        // No file gets longer than this, and a copy of all lines is.
         let ignored = signal::Sigaction {
             handler: signal::SIG_IGN,
             ..Default::default()
         };
         signal::sigaction(signal::SIGXFSZ, Some(&ignored), None).unwrap();
-        set_limit(Limit::FileSize, [Some(45_000); 2]).unwrap();
+        set_limit(Limit::FileSize, [Some(30_000); 2]).unwrap();
+        return;
     }
     panic!("an error of the test");
 }
@@ -87,7 +88,6 @@ fn panics(full: bool) {
     let mut child = child
         .args(["--exact", "--nocapture", "crash::child"])
         .env(FOLDER, &folder)
-        .env(FULL, if full { "yes" } else { "" })
         .env("TERM", "xterm")
         .env(
             "EXINIT",
@@ -98,11 +98,18 @@ fn panics(full: bool) {
         .stderr(own())
         .spawn()
         .unwrap();
-    let mut keys = Some(
-        b":set hidden|e two|b one\r:call setbufline('two', 1, 'far')\r:%s/first/second/\r:%s/line/row/\r\
-        iabc\x1c"
-            .as_slice(),
-    );
+    // How much of the three letters goes to the copy while they are typed depends on the time
+    // that each takes. So the disk is full before the first of them, and not before the row of #
+    // shows that the copy has all that was done until then.
+    let last: &[u8] = if full { b"\x1fiabc\x1c" } else { b"iabc\x1c" };
+    let mut keys = vec![
+        (&b"#########"[..], last),
+        (
+            b"first line",
+            b":set hidden|e two|b one\r:call setbufline('two', 1, 'far')\r:%s/first/second/\r\
+            :%s/line/row/\r:echo repeat('#', 9)\r",
+        ),
+    ];
     let (mut seen, start) = (Vec::new(), Instant::now());
     let status = loop {
         assert!(
@@ -121,10 +128,9 @@ fn panics(full: bool) {
         } else if let Some(status) = child.try_wait().unwrap() {
             break status;
         }
-        if seen.windows(10).any(|part| part == b"first line") {
-            if let Some(keys) = keys.take() {
-                terminal.write_all(keys).unwrap();
-            }
+        let shows = |text: &[u8]| seen.windows(text.len()).any(|part| part == text);
+        if let Some((_, keys)) = keys.pop_if(|(text, _)| shows(text)) {
+            terminal.write_all(keys).unwrap();
         }
     };
     let after = terminal_attributes(terminal.as_fd()).unwrap();
@@ -148,7 +154,8 @@ fn panics(full: bool) {
         assert!(seen.contains("The last changes to ") && seen.contains("/one are not saved."), "{seen}");
         assert!(seen.contains("/two are in a copy"), "{seen}");
         // The part that is not complete does not count, and what came before it does.
-        assert!(kept[0] == (Ok(()), changed), "{:.300}", kept[0].1);
+        let other = kept[0].1.lines().find(|line| *line != "second row");
+        assert!(kept[0] == (Ok(()), changed), "{:?}, {other:?}", kept[0].0);
         return;
     }
     assert_eq!(kept[1], (Ok(()), "far\n".into()));
