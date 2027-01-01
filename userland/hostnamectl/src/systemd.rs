@@ -216,7 +216,7 @@ fn describe(link: &mut Link, wide: bool) -> Result<(), ExitCode> {
 }
 
 /// A length of time in days, or its largest part if it is shorter than one.
-fn days(us: u64) -> String {
+pub(crate) fn days(us: u64) -> String {
     let text = length(us, DAY / 1000 * 1000);
     let mut parts = text.split(' ');
     if us < DAY {
@@ -234,7 +234,7 @@ fn days(us: u64) -> String {
     long.join(" ")
 }
 
-fn date(us: u64) -> String {
+pub(crate) fn date(us: u64) -> String {
     let time = Timestamp::new((us / 1_000_000) as i64, 0);
     let text = time.and_then(|time| Zone::utc().format(time, "%a %Y-%m-%d"));
     text.unwrap_or_else(|_| "n/a".into())

@@ -101,12 +101,85 @@ const NAMES: [(&str, &str); 7] = [
     ("location", "Location"),
 ];
 
+/// What the firmware says of the hardware, in /sys/class/dmi/id. What it does not say, and what
+/// only root may read, is empty.
+#[derive(Default)]
+struct Hardware {
+    vendor: String,
+    model: String,
+    serial: String,
+    firmware: String,
+    firmware_vendor: String,
+    /// The day the firmware was made, in microseconds since 1970
+    made: Option<u64>,
+    /// One of `CHASSIS`
+    chassis: &'static str,
+}
+
+impl Hardware {
+    fn read() -> Self {
+        let text = |name: &str| {
+            let text = fs::read_to_string(Path::new("/sys/class/dmi/id").join(name));
+            text.unwrap_or_default().trim().to_owned()
+        };
+        Self {
+            vendor: text("sys_vendor"),
+            model: text("product_name"),
+            serial: text("product_serial"),
+            firmware: text("bios_version"),
+            firmware_vendor: text("bios_vendor"),
+            made: day(&text("bios_date")),
+            chassis: kind(&text("chassis_type")),
+        }
+    }
+}
+
+/// The kind of machine for the firmware's number of a chassis, which Debian's hostnamectl named
+/// for each number. For 23, a chassis in a rack, it asks for the use of the power as well, and
+/// a server there says so.
+fn kind(number: &str) -> &'static str {
+    match number.parse() {
+        Ok(3 | 4 | 6 | 7 | 13 | 35 | 36) => "desktop",
+        Ok(8 | 9 | 10 | 14) => "laptop",
+        Ok(11) => "handset",
+        Ok(17 | 23 | 28 | 29) => "server",
+        Ok(30) => "tablet",
+        Ok(31 | 32) => "convertible",
+        Ok(33 | 34) => "embedded",
+        _ => "",
+    }
+}
+
+/// The start of a day that the firmware writes as MONTH/DAY/YEAR.
+fn day(text: &str) -> Option<u64> {
+    let parts: Option<Vec<i64>> = text.split('/').map(|part| part.parse().ok()).collect();
+    let [month @ 1..=12, day @ 1..=31, year @ 1970..=9999] = *parts? else {
+        return None;
+    };
+    // Years that begin in March have the odd day at their end.
+    let (year, month) = if month < 3 { (year - 1, month + 9) } else { (year, month - 3) };
+    let leaps = year / 4 - year / 100 + year / 400;
+    let days = year * 365 + leaps + (month * 153 + 2) / 5 + day - 1 - 719_468;
+    u64::try_from(days).ok().map(|days| days * 86_400_000_000)
+}
+
+#[test]
+fn the_day_of_the_firmware() {
+    assert_eq!(day("01/01/1970"), Some(0));
+    assert_eq!(day("02/29/2024"), Some(1_709_164_800_000_000));
+    assert_eq!(day("03/01/2024"), Some(1_709_251_200_000_000));
+    assert_eq!(["", "0", "13/01/2024", "2024-01-01", "01/01/24"].map(day), [None; 5]);
+}
+
 struct Machine {
     /// The name in the file, which each start gives to the kernel.
     fixed: String,
     now: String,
     info: Release,
+    /// The number of this installation, from machine-id(5)
+    id: String,
     boot: String,
+    hardware: Hardware,
     kernel: [String; 3],
     architecture: String,
     release: Release,
@@ -122,16 +195,20 @@ impl Machine {
     }
 
     fn read() -> io::Result<Self> {
+        // A number of 32 hexadecimal digits, which the kernel divides by hyphens.
+        let number = |path: &str| {
+            let text = fs::read_to_string(path).unwrap_or_default();
+            text.trim().replace('-', "")
+        };
         let fields = bu_sys::system_fields()?.map(|field| field.to_string_lossy().into_owned());
         let [system, now, version, build, machine, _] = fields;
         Ok(Self {
             fixed: Self::fixed(),
             now,
             info: settings(Path::new(INFO))?,
-            boot: fs::read_to_string("/run/breenix/boot-id")
-                .unwrap_or_default()
-                .trim()
-                .into(),
+            id: number("/etc/machine-id"),
+            boot: number("/proc/sys/kernel/random/boot_id"),
+            hardware: Hardware::read(),
             kernel: [system, version, build],
             architecture: match &*machine {
                 "aarch64" => "arm64".into(),
@@ -142,10 +219,20 @@ impl Machine {
         })
     }
 
+    /// The setting `key`, or what the firmware says of the chassis if nobody set that.
+    fn setting(&self, key: &str) -> &str {
+        match self.info.get(key) {
+            "" if key == "CHASSIS" => self.hardware.chassis,
+            value => value,
+        }
+    }
+
     fn status(&self) -> String {
         let [system, version, _] = &self.kernel;
+        let today = bu_service::now() * 1000;
+        let made = self.hardware.made;
         let [people, icon, chassis, deployment, location] =
-            KEYS.map(|key| self.info.get(key).to_owned());
+            KEYS.map(|key| self.setting(key).to_owned());
         let rows = [
             (
                 "Static hostname",
@@ -176,10 +263,21 @@ impl Machine {
             ("Chassis", format!("{chassis}{}", sign(&chassis))),
             ("Deployment", deployment),
             ("Location", location),
+            ("Machine ID", self.id.clone()),
             ("Boot ID", self.boot.clone()),
             ("Operating System", self.release.get("PRETTY_NAME").into()),
             ("Kernel", format!("{system} {version}")),
             ("Architecture", self.architecture.clone()),
+            ("Hardware Vendor", self.hardware.vendor.clone()),
+            ("Hardware Model", self.hardware.model.clone()),
+            ("Hardware Serial", self.hardware.serial.clone()),
+            ("Firmware Version", self.hardware.firmware.clone()),
+            ("Firmware Date", made.map_or(String::new(), systemd::date)),
+            (
+                "Firmware Age",
+                made.and_then(|made| today.checked_sub(made))
+                    .map_or(String::new(), systemd::days),
+            ),
         ];
         let rows = rows.iter().filter(|(_, value)| !value.is_empty());
         let width = rows.clone().map(|(label, _)| label.len()).max();
@@ -211,7 +309,7 @@ impl Machine {
             )
         };
         let [people, icon, chassis, deployment, location] =
-            KEYS.map(|key| text(self.info.get(key)));
+            KEYS.map(|key| text(self.setting(key)));
         let keys = [
             ("Hostname", text(&self.now)),
             ("StaticHostname", text(&self.fixed)),
@@ -231,6 +329,16 @@ impl Machine {
             ("OperatingSystemHomeURL", text(self.release.get("HOME_URL"))),
             ("OperatingSystemReleaseData", lines(&self.release)),
             ("MachineInformationData", lines(&self.info)),
+            ("HardwareVendor", text(&self.hardware.vendor)),
+            ("HardwareModel", text(&self.hardware.model)),
+            ("HardwareSerial", text(&self.hardware.serial)),
+            ("FirmwareVersion", text(&self.hardware.firmware)),
+            ("FirmwareVendor", text(&self.hardware.firmware_vendor)),
+            (
+                "FirmwareDate",
+                self.hardware.made.map_or(Json::Null, Json::number),
+            ),
+            ("MachineID", text(&self.id)),
             ("BootID", text(&self.boot)),
         ];
         let keys: Vec<_> = keys
@@ -526,7 +634,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             (None, _) if what == "status" => machine.status(),
             (Some(0), _) => safe(&machine.fixed) + "\n",
             (None | Some(1), _) => safe(&machine.now) + "\n",
-            (Some(which), _) => safe(machine.info.get(KEYS[which - 2])) + "\n",
+            (Some(which), _) => safe(machine.setting(KEYS[which - 2])) + "\n",
         };
         let mut out = bu_sys::stdout();
         out.write_all(text.as_bytes())?;
@@ -549,11 +657,18 @@ mod tests {
 
     #[test]
     fn json_has_the_form_of_systemd() {
-        let machine = Machine {
+        let mut machine = Machine {
             fixed: "web".into(),
             now: "web".into(),
             info: Release::parse("CHASSIS=vm\n"),
+            id: "0123456789abcdef0123456789abcdef".into(),
             boot: String::new(),
+            hardware: Hardware {
+                model: "Box".into(),
+                made: Some(0),
+                chassis: kind("23"),
+                ..Hardware::default()
+            },
             kernel: ["Breenix".into(), "6.12.0".into(), "#1".into()],
             architecture: "arm64".into(),
             release: Release::parse("PRETTY_NAME=\"A \\\"B\\\"\"\nID=x\n"),
@@ -566,7 +681,7 @@ mod tests {
             "{short}"
         );
         assert!(
-            short.ends_with(":[\"PRETTY_NAME=A \\\"B\\\"\",\"ID=x\"],\"MachineInformationData\":[\"CHASSIS=vm\"],\"BootID\":null}\n"),
+            short.ends_with(":[\"PRETTY_NAME=A \\\"B\\\"\",\"ID=x\"],\"MachineInformationData\":[\"CHASSIS=vm\"],\"HardwareVendor\":null,\"HardwareModel\":\"Box\",\"HardwareSerial\":null,\"FirmwareVersion\":null,\"FirmwareVendor\":null,\"FirmwareDate\":0,\"MachineID\":\"0123456789abcdef0123456789abcdef\",\"BootID\":null}\n"),
             "{short}"
         );
         let pretty = machine.json(true);
@@ -575,9 +690,14 @@ mod tests {
             "{pretty}"
         );
         assert!(
-            pretty.ends_with("[\n\t\t\"CHASSIS=vm\"\n\t],\n\t\"BootID\" : null\n}\n"),
+            pretty.contains("[\n\t\t\"CHASSIS=vm\"\n\t],\n\t\"HardwareVendor\" : null,\n")
+                && pretty.ends_with(",\n\t\"BootID\" : null\n}\n"),
             "{pretty}"
         );
+        // Without a setting the firmware's own kind counts.
+        machine.info = Release::parse("");
+        let status = machine.status();
+        assert!(status.contains("Chassis: server \u{1f5b3}\n"), "{status}");
     }
 
     #[test]

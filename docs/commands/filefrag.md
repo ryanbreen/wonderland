@@ -59,7 +59,7 @@ With FIBMAP (`-B`, or the fallback), only `-e` prints the extent rows; `-v` prin
 
 ## Where it works
 
-Linux and Breenix serve FIEMAP and FIBMAP. Breenix maps BreenFS files with FIEMAP and accepts only its sync flag, so it refuses `-x`; FIBMAP there needs root. `-E` and `-P` are ext4's alone. macOS and FreeBSD have neither request, so filefrag reports each file as unsupported.
+Linux and Breenix serve FIEMAP and FIBMAP. Breenix maps the files of BreenFS, ext2, and ext4. `-x` is for ext4 there, and FIBMAP needs root. `-E` and `-P` are ext4's alone. macOS and FreeBSD have neither request, so filefrag reports each file as unsupported.
 
 ## Related
 

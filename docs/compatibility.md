@@ -143,7 +143,7 @@ the one that these cases were run from.
 | [rdate](https://github.com/resurrecting-open-source-projects/openrdate/tags) | 1.11 | same | rdate 1:1.11-3+b1 | 17 | `rdate` |
 | [Sendmail](https://ftp.sendmail.org/) | 8.18.1 | same | sendmail-bin 8.18.1-6+b1 | 19 | `mailq newaliases sendmail` |
 | [GNU Binutils](https://ftp.gnu.org/gnu/binutils/) | 2.44 | same | binutils 2.44-3 | 391 | `addr2line ar c++filt cxxfilt elfedit nm objcopy objdump ranlib readelf size strings strip` |
-| [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 347 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
+| [e2fsprogs](https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/) | 1.47.2 | same | e2fsprogs 1.47.2-3+b12, logsave 1.47.2-3+b12 | 346 | `badblocks chattr debugfs dumpe2fs e2freefrag e2fsck e2image e2label e2undo filefrag fsck-ext2 fsck-ext3 fsck-ext4 fsck.ext2 fsck.ext3 fsck.ext4 logsave lsattr mke2fs mkfs-ext2 mkfs-ext3 mkfs-ext4 mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found mklost-found resize2fs tune2fs` |
 | [dosfstools](https://github.com/dosfstools/dosfstools/releases) | 4.2 | same | dosfstools 4.2-1.2 | 121 | `dosfsck dosfslabel fatlabel fsck-fat fsck-msdos fsck-vfat fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs-fat mkfs-msdos mkfs-vfat mkfs.fat mkfs.msdos mkfs.vfat` |
 | [GNU Parted](https://ftp.gnu.org/gnu/parted/) | 3.6 | same | parted 3.6-5+deb13u1 | 137 | `parted partprobe` |
 | [acl](https://download.savannah.nongnu.org/releases/acl/) | 2.3.2 | same | acl 2.3.2-2+b1 | 129 | `chacl getfacl setfacl` |
@@ -267,6 +267,7 @@ runs.
 | `kill` | macOS | 2 | unknown | The system's own signal list. |
 | `less` | FreeBSD | 1 | unknown | No record says. |
 | `locale` | Breenix | 2 | glibc 2.41-12+deb13u6 | The original where `en_US.utf8` is installed, as it is in the system's image. |
+| `locale` | Linux | 1 | unknown | No record says. |
 | `login` | macOS | 1 | unknown | No record says. |
 | `lscpu` | x86-64 | 7 | unknown | No record says. |
 | `lsfd` | FreeBSD | 1 | unknown | pipe(2), whose ends can both be read and written there. |
@@ -306,7 +307,7 @@ runs.
 
 ## Cases that are not for Breenix
 
-Breenix's own documents name some things that it does not have. 9 cases need one of them,
+Breenix's own documents name some things that it does not have. 8 cases need one of them,
 so its test runner leaves them out and counts them apart. A fault of Breenix is never a
 reason, and such a case fails there. They run on Linux like all others.
 
@@ -314,7 +315,6 @@ reason, and such a case fails there. They run on Linux like all others.
 |---|---|---|
 | Deadline scheduling (SCHED_DEADLINE) | `chrt` | `max` |
 | IP tunnels, and so the device `tunl0` | `iptunnel` | `change-refused` |
-| The file attribute `A` | `chattr` | `no-atime` |
 | Some keys of `/proc/sys` | `sysctl` | `lines lines-binary lines-values old-name-asked old-names old-names-shown` |
 
 ## Cases that the original did not give

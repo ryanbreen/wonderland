@@ -2,7 +2,7 @@ use super::*;
 use std::{
     collections::HashMap,
     io::{BufWriter, IsTerminal, Read, Write},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::fs::MetadataExt},
 };
 
 /// The shortest password that a user who is not root may choose.
@@ -84,9 +84,9 @@ fn next_line() -> Result<Secret> {
 
 /// The new password of an account that adduser makes. After one that failed, it
 /// asks whether to go on.
-pub(super) fn insisted() -> Result<Vec<u8>> {
+pub(super) fn insisted(hash: Hash) -> Result<Vec<u8>> {
     loop {
-        let refused = match new_password(1, None, &mut aloud, &mut answer) {
+        let refused = match new_password(1, None, hash, &mut aloud, &mut answer) {
             Ok(hash) => return Ok(hash),
             Err(why) => why,
         };
@@ -117,14 +117,52 @@ pub(super) enum Method {
     Yescrypt(u32),
     Bcrypt,
 }
-/// The cost of the hashes that Debian makes when nothing names one.
-const COST: u32 = 5;
+/// What makes the hash of a new password.
+pub(super) type Hash<'a> = &'a dyn Fn(&[u8]) -> Result<Vec<u8>>;
+
+/// The cost of a new hash: the number of the option, or else what login.defs has.
+pub(super) struct Costs<'a>(pub Option<u32>, pub &'a edit::Defaults);
+impl Costs<'_> {
+    /// That of yescrypt, where 0 is Debian's usual one.
+    pub(super) fn yescrypt(&self) -> u32 {
+        let set = || std::str::from_utf8(self.1.value("YESCRYPT_COST_FACTOR", b"")).ok()?.parse().ok();
+        match (self.0, self.0.or_else(set)) {
+            (Some(0), _) | (_, None) => 5,
+            (_, Some(cost)) => cost.clamp(1, 11),
+        }
+    }
+    /// The rounds of the SHA methods, within the limits of crypt(5), where 0 is the usual number.
+    pub(super) fn sha(&self) -> u32 {
+        match self.0.or_else(|| self.1.rounds()).unwrap_or(0) {
+            0 => bu_crypt::DEFAULT_ROUNDS,
+            rounds => rounds.clamp(1000, 999_999_999),
+        }
+    }
+}
+
+/// Why no account below `root` can have a yescrypt hash: the program for it is not here, or not in
+/// that installation, which is one of Breenix and so cannot check the hash in another way.
+fn no_yescrypt(root: &Path) -> Option<String> {
+    if !bu_crypt::has_yescrypt() {
+        return Some(bu_crypt::NO_PROGRAM.into());
+    }
+    let program = bu_crypt::YESCRYPT_PROGRAM;
+    let is_there = fs::metadata(root.join(&program[1..])).is_ok_and(|own| own.is_file() && own.mode() & 0o111 != 0);
+    let about = ["etc/os-release", "usr/lib/os-release"];
+    let about = about.iter().find_map(|name| fs::read_to_string(root.join(name)).ok()).unwrap_or_default();
+    let is_breenix = about.lines().any(|line| {
+        line.trim().strip_prefix("ID=").is_some_and(|id| id.trim_matches(['"', '\'']) == "breenix")
+    });
+    (is_breenix && !is_there).then(|| format!("{} has no {program}", shown(root.as_os_str().as_bytes())))
+}
+
 impl Method {
     fn sha(id: u8, rounds: u32) -> Self {
         Self::Own(format!("${id}$rounds={rounds}$"), 16)
     }
-    /// The method of a new password when nobody asks for one: that of Debian on Linux.
-    pub(super) fn usual(tool: &str) -> Self {
+    /// The method of a new password when nobody asks for one: that of Debian on Linux and Breenix.
+    /// It is for an account below `root`, with the costs of login.defs there.
+    pub(super) fn usual(tool: &str, root: &Path, c: &edit::Defaults) -> Self {
         // FreeBSD has it in login.conf(5), as `passwd_format` of a login class. The one of
         // `default` counts for every account here. MD5 and DES are too weak for a new
         // password, and give way to SHA512.
@@ -136,39 +174,27 @@ impl Method {
                 _ => Self::sha(6, bu_crypt::DEFAULT_ROUNDS),
             };
         }
-        Self::yescrypt(tool, COST, bu_crypt::DEFAULT_ROUNDS)
+        Self::yescrypt(tool, root, &Costs(None, c))
     }
-    /// yescrypt, or SHA512 with these rounds where the program for it is not there.
-    fn yescrypt(tool: &str, cost: u32, rounds: u32) -> Self {
-        if cfg!(target_os = "linux") {
-            if bu_crypt::has_yescrypt() {
-                return Self::Yescrypt(cost);
+    /// yescrypt, or SHA512 where the program for it is not there.
+    fn yescrypt(tool: &str, root: &Path, costs: &Costs) -> Self {
+        if cfg!(any(target_os = "linux", target_os = "breenix")) {
+            match no_yescrypt(root) {
+                None => return Self::Yescrypt(costs.yescrypt()),
+                Some(why) => bu_sys::eprintln!("{tool}: {why}, using SHA512"),
             }
-            bu_sys::eprintln!("{tool}: {}, using SHA512", bu_crypt::NO_PROGRAM);
         }
-        Self::sha(6, rounds)
+        Self::sha(6, costs.sha())
     }
     /// The method that chpasswd, chgpasswd, gpasswd, and newusers with a tree of its own are
-    /// asked for, by an option or by login.defs. The rounds are those of the SHA methods, within the limits of
-    /// crypt(5), and 0 is the usual number. yescrypt has a cost of its own in login.defs.
-    pub(super) fn asked(tool: &str, a: &Args, c: &edit::Defaults) -> Result<Self> {
+    /// asked for, by an option or by login.defs.
+    pub(super) fn asked(tool: &str, a: &Args, root: &Path, c: &edit::Defaults) -> Result<Self> {
         if a.has("encrypted") {
             return Ok(Self::sha(6, bu_crypt::DEFAULT_ROUNDS));
         }
-        let given: Option<u32> = a.get("sha-rounds").map(|n| edit::typed("numeric argument", n)).transpose()?;
-        let cost = match given {
-            Some(0) => COST,
-            Some(cost) => cost.clamp(1, 11),
-            None => {
-                let cost = std::str::from_utf8(c.value("YESCRYPT_COST_FACTOR", b"5")).ok();
-                cost.and_then(|cost| cost.parse().ok()).map_or(COST, |cost: u32| cost.clamp(1, 11))
-            }
-        };
-        let rounds = match given.or_else(|| c.rounds()).unwrap_or(0) {
-            0 => bu_crypt::DEFAULT_ROUNDS,
-            n => n.clamp(1000, 999_999_999),
-        };
-        let sha = |id| Self::sha(id, rounds);
+        let given = a.get("sha-rounds").map(|n| edit::typed("numeric argument", n)).transpose()?;
+        let costs = Costs(given, c);
+        let sha = |id| Self::sha(id, costs.sha());
         let known = |name: &[u8]| match name {
             b"SHA512" => Some(sha(6)),
             b"SHA256" => Some(sha(5)),
@@ -178,9 +204,9 @@ impl Method {
         };
         if let Some(name) = a.get("crypt-method").or(a.has("md5").then_some(b"MD5")) {
             if name == b"YESCRYPT" {
-                return match bu_crypt::has_yescrypt() {
-                    true => Ok(Self::Yescrypt(cost)),
-                    false => Err(bu_crypt::NO_PROGRAM.into()),
+                return match no_yescrypt(root) {
+                    None => Ok(Self::Yescrypt(costs.yescrypt())),
+                    Some(why) => Err(why.into()),
                 };
             }
             let unknown = || Kind::Option.with(format!("unsupported crypt method: {}", shown(name)));
@@ -188,20 +214,15 @@ impl Method {
         }
         // For the accounts of this system the original leaves the method to PAM.
         if tool == "chpasswd" && !a.has("prefix") {
-            return Ok(match given {
-                None if cfg!(target_os = "freebsd") => Self::usual(tool),
-                // Its crypt(3) does not know yescrypt.
-                _ if cfg!(target_os = "freebsd") => sha(6),
-                _ => Self::yescrypt(tool, COST, rounds),
-            });
+            return Ok(Self::usual(tool, root, c));
         }
         let old = match c.value("MD5_CRYPT_ENAB", b"no") {
             b"yes" => &b"MD5"[..],
             _ => b"SHA512",
         };
         let name = c.value("ENCRYPT_METHOD", old);
-        if name == b"YESCRYPT" && cfg!(target_os = "linux") {
-            return Ok(Self::yescrypt(tool, cost, rounds));
+        if name == b"YESCRYPT" && cfg!(any(target_os = "linux", target_os = "breenix")) {
+            return Ok(Self::yescrypt(tool, root, &costs));
         }
         Ok(known(name).unwrap_or_else(|| {
             let name = shown(name);
@@ -237,17 +258,18 @@ impl Method {
     }
 }
 /// The hash of a password that a user chooses.
-pub(super) fn chosen(pw: &Secret) -> Result<Vec<u8>> {
+pub(super) fn chosen(pw: &Secret, hash: Hash) -> Result<Vec<u8>> {
     if pw.0.len() < LEAST {
         return Err(format!("password must contain at least {LEAST} bytes").into());
     }
-    Method::usual("passwd").hash(&pw.0)
+    hash(&pw.0)
 }
 /// The hash of a password that the owner of this entry chooses, who has to know the
 /// old one if there is one. `say` gets each reason to refuse.
 pub(super) fn own(
     row: &Row,
     quiet: bool,
+    hash: Hash,
     say: &mut dyn FnMut(&str),
     ask: &mut dyn FnMut(&str) -> Result<Secret>,
 ) -> Result<Vec<u8>> {
@@ -279,13 +301,14 @@ pub(super) fn own(
         say("You must wait longer to change your password.");
         return Err(unchanged());
     }
-    new_password(LEAST, old.as_ref(), say, ask)
+    new_password(LEAST, old.as_ref(), hash, say, ask)
 }
 /// Ask twice for a new password of at least `least` bytes that is not the old one, up
 /// to three times.
 pub(super) fn new_password(
     least: usize,
     old: Option<&Secret>,
+    hash: Hash,
     say: &mut dyn FnMut(&str),
     ask: &mut dyn FnMut(&str) -> Result<Secret>,
 ) -> Result<Vec<u8>> {
@@ -312,16 +335,16 @@ pub(super) fn new_password(
         } else if first.0.len() < least {
             refuse("You must choose a longer password.");
         } else {
-            return Method::usual("passwd").hash(&first.0);
+            return hash(&first.0);
         }
     }
     Err(unchanged())
 }
 /// The new password of -s: one line of the input, or what there is, unasked. That is
 /// so for a terminal too, which need not be the one that /dev/tty names.
-fn given() -> Result<Vec<u8>> {
+fn given(hash: Hash) -> Result<Vec<u8>> {
     let why = match next_line() {
-        Ok(new) if !new.0.is_empty() => return Method::usual("passwd").hash(&new.0),
+        Ok(new) if !new.0.is_empty() => return hash(&new.0),
         Err(why) if why.kind != Kind::Ended => why.to_string(),
         _ => "No password has been supplied.".into(),
     };
@@ -437,10 +460,11 @@ pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) 
         return Err(only_root());
     }
     if !updates(a) {
+        let hash: Hash = &|new| Method::usual("passwd", root, &c).hash(new);
         row[1] = match (a.has("stdin"), uid) {
-            (true, _) => given()?,
-            (_, 0) if !a.has("keep-tokens") => new_password(1, None, &mut aloud, &mut answer)?,
-            _ => own(row, a.has("quiet"), &mut aloud, &mut answer)?,
+            (true, _) => given(hash)?,
+            (_, 0) if !a.has("keep-tokens") => new_password(1, None, hash, &mut aloud, &mut answer)?,
+            _ => own(row, a.has("quiet"), hash, &mut aloud, &mut answer)?,
         };
         row[2] = change_day().to_string().into_bytes();
         return Ok(());
@@ -535,7 +559,7 @@ pub(super) fn batch_from(root: &Path, db: &mut Db, a: &Args, stdin: impl Read) -
     }
     one_form(a)?;
     let c = edit::Defaults::load(root)?;
-    let method = Method::asked("chpasswd", a, &c)?;
+    let method = Method::asked("chpasswd", a, root, &c)?;
     let input = whole(stdin)?;
     for (line_no, line) in (1..).zip(input.0.split_inclusive(|b| *b == b'\n')) {
         let line = line.strip_suffix(b"\n").unwrap_or(line);

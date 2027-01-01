@@ -95,8 +95,7 @@ In a container the kernel hides a lock whose process has ended, though another p
 keeps it. Where the container also forbids kcmp(2), as Docker's do, processes that share an open
 file cannot be told from those that have one each.
 .SH HOSTS
-The locks come from /proc/locks, which Linux and Breenix have. Breenix does not list a lock that
-still waits, nor tell who has a locked file open, so BLOCKER and HOLDERS are empty there. macOS and FreeBSD do not have it, so
+The locks come from /proc/locks, which Linux and Breenix have. Both list a lock that still waits behind the one that it waits for. macOS and FreeBSD do not have it, so
 lslocks fails there, but for \-H.
 .SH SEE ALSO
 flock(1), fuser(1), lsof(8), proc_locks(5)
