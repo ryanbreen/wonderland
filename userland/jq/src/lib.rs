@@ -24,6 +24,7 @@ use input::Inputs;
 use machine::{Env, Machine};
 use modules::Modules;
 use operate::Stop;
+use print::Style;
 use options::{Ending, Options};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
@@ -144,7 +145,8 @@ fn run(arguments: &[OsString], stack: usize) -> u8 {
         Inputs::new(files, options.form, options.slurp, options.records, options.stream_errors);
     let search = search.into_iter().map(Value::from).collect::<Vec<_>>().into();
     let origin = origin.as_os_str().as_encoded_bytes().into();
-    let machine = Machine::new(inputs, search, origin, stack);
+    let notes = Style { indent: None, ..options.style.clone() };
+    let machine = Machine::new(inputs, search, origin, notes, stack);
     let each = options.unbuffered || std::io::stdout().is_terminal();
     let mut output = Output { buffer: Vec::with_capacity(PIECE * 2), each };
     let mut last = None;

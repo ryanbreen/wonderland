@@ -239,7 +239,8 @@ infinite, nan, isinfinite, isnan, isfinite, and isnormal.
 .TP
 .B Input and output
 input, inputs, debug, debug(f), stderr, input_filename, input_line_number, env, builtins, modulemeta, get_search_list, get_prog_origin,
-and get_jq_origin. debug and stderr write their input to standard error and give it on.
+and get_jq_origin. debug and stderr write their input to standard error and give it on. What debug writes has the colors, the order of names, and the
+escapes of the results, but is always one line.
 .PP
 A number keeps all its digits as long as the program only passes it on: 100000000000000000001 and 1.50 stay as they
 are. Arithmetic makes a double of it, with about 17 digits.

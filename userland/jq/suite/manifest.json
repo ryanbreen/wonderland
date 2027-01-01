@@ -965,6 +965,8 @@
     {"id": "filter-ends-in-blank", "argv": ["-n", "[1, "], "source": "gnu", "fixture": "mixed"},
     {"id": "filter-file-ends-early", "argv": ["-n", "-f", "f.jq"], "source": "gnu", "fixture": "mixed"},
     {"id": "filter-is-a-directory", "argv": ["-f", "d", "o.json"], "source": "gnu", "fixture": "mixed"},
-    {"id": "colors-raw-ascii-and-nan", "argv": ["-raCn", "\"é\",[\"é\"],nan"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "colors-raw-ascii-and-nan", "argv": ["-raCn", "\"é\",[\"é\"],nan"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "debug-sorted-and-colored", "argv": ["-acSC", "debug"], "source": "gnu"},
+    {"id": "debug-sorted", "argv": ["-S", "debug, debug(\"x\")"], "source": "gnu"}
   ]
 }
