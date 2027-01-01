@@ -72,7 +72,10 @@ fn text(options: &Options) -> Result<(String, PathBuf), u8> {
             Ok((after_shell(&utf8::lossy(&text)).into(), directory))
         }
         Err(error) => {
-            let reason = bu_sys::errno::reason(&error);
+            let reason = match error.kind() {
+                std::io::ErrorKind::IsADirectory => "It's a directory".into(),
+                _ => bu_sys::errno::reason(&error),
+            };
             bu_sys::eprintln!("jq: Could not open {}: {reason}", program.display());
             Err(2)
         }
@@ -219,7 +222,8 @@ fn write(options: &Options, out: &mut Vec<u8>, value: &Value) -> operate::Result
             );
         }
         Some(text) if !options.style.ascii => out.extend_from_slice(text),
-        _ => options.style.write(out, value),
+        Some(_) => options.style.plain(out, value, 0),
+        None => options.style.write(out, value),
     }
     match options.ending {
         Ending::Newline => out.push(b'\n'),

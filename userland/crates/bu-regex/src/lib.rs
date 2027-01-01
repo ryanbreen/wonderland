@@ -58,6 +58,8 @@ pub struct Options {
     /// Reject malformed ERE intervals and an ERE repetition with nothing before it, as
     /// regcomp(3) and GNU sed do. Otherwise they stand for themselves, as in GNU grep.
     pub sed: bool,
+    /// What a repetition in an ERE is where nothing can repeat.
+    pub lone: Lone,
     /// Where the places come from that say what is in a range of UTF-8.
     pub places: OfLocale,
     /// Leave ranges of ASCII digits as they are, unless the same set has other
@@ -79,11 +81,25 @@ impl Default for Options {
             newline: false,
             newline_in_sets: false,
             sed: false,
+            lone: Lone::Start,
             places: || None,
             plain_digits: false,
             empty_ranges: false,
         }
     }
+}
+
+/// Where a repetition in an ERE can have nothing before it to repeat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lone {
+    /// At the start of the pattern, a group, or a branch, where it is the character that it
+    /// is. Behind an anchor it is an error.
+    Start,
+    /// There, and behind an anchor at the start. Behind any other anchor it repeats that, as
+    /// GNU awk takes it.
+    Anchors,
+    /// Nowhere.
+    Never,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

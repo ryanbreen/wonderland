@@ -338,6 +338,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             .map(|(_, value)| *value)
     };
     let tree = get("tree");
+    let fills = across.then_some("--fillrows");
+    for (_, form) in [(json, "--json"), (table, "--table")]
+        .into_iter()
+        .filter(|form| form.0)
+    {
+        if let Some(fills) = fills {
+            return diag.error(format!("mutually exclusive arguments: {form} {fills}"), 1);
+        }
+    }
     table |= json || tree.is_some();
     if named.is_some() && !described.is_empty() {
         let options = "mutually exclusive arguments: --table-column --table-columns";

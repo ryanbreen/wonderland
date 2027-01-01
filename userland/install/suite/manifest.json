@@ -418,6 +418,15 @@
     {"id": "directory-extra-operand", "argv": ["-d", "-T", "x", "y", "z"], "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "compare-special-mode", "argv": ["-Cv", "-m", "4755", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "curly-directory", "argv": ["-d", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"},
-    {"id": "target-under-file", "argv": ["-D", "-t", "a/b", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"}
+    {"id": "target-under-file", "argv": ["-D", "-t", "a/b", "a"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "input"},
+    {"id": "directory-of-another", "argv": ["-d", "/"], "source": "gnu"},
+    {"id": "directory-at-dangling-link", "argv": ["-d", "dangling"], "source": "gnu", "fixture": "mixed"},
+    {"id": "names-before-owner", "argv": ["-o", "nobody-here", "a", "a", "a"], "source": "gnu", "fixture": "mixed"},
+    {"id": "names-before-mode", "argv": ["-m", "9", "a"], "source": "gnu", "fixture": "mixed"},
+    {"id": "target-with-directory", "argv": ["-d", "-t", "x"], "source": "gnu", "fixture": "mixed"},
+    {"id": "backup-before-names", "argv": ["--backup=x"], "source": "gnu", "fixture": "mixed"},
+    {"id": "mode-before-others", "argv": ["--strip-program=x", "-Cp", "-o", "nobody-here", "-m", "9", "a", "b"], "source": "gnu", "fixture": "mixed"},
+    {"id": "ambiguous-option", "argv": ["--c", "a", "b"], "source": "gnu", "fixture": "mixed"},
+    {"id": "directory-given-already", "argv": ["-d", "-o", "0", "-g", "0", "/"], "source": "gnu"}
   ]
 }

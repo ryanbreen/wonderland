@@ -148,6 +148,8 @@ fn lex(text: &str) -> Vec<Lexeme> {
     // expression in one.
     let mut around: Vec<u8> = Vec::new();
     let mut at = 0;
+    // Where the last token starts, or blanks or a comment behind it.
+    let mut last = 0;
     let is_name = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     let name = |from: usize| {
         let starts = |at: usize| bytes.get(at).is_some_and(|b| is_name(*b) && !b.is_ascii_digit());
@@ -203,10 +205,12 @@ fn lex(text: &str) -> Vec<Lexeme> {
                 }
             }
         } else if byte.is_ascii_whitespace() {
-            at += 1;
+            last = at;
+            at += bytes[at..].iter().take_while(|byte| byte.is_ascii_whitespace()).count();
             continue;
         } else if byte == b'#' {
             let end = bytes[at..].iter().position(|byte| *byte == b'\n');
+            last = at;
             at = end.map_or(bytes.len(), |end| at + end);
             continue;
         } else if byte == b'"' {
@@ -271,10 +275,10 @@ fn lex(text: &str) -> Vec<Lexeme> {
             at += text[at..].chars().next().map_or(1, char::len_utf8);
             Token::Bad
         };
+        last = start;
         out.push(Lexeme { token, at: start });
     }
-    let at = out.last().map_or(0, |last| last.at);
-    out.push(Lexeme { token: Token::End, at });
+    out.push(Lexeme { token: Token::End, at: last });
     out
 }
 

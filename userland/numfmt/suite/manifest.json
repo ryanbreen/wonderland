@@ -85,6 +85,12 @@
     {"id": "format-two-numbers", "argv": ["--format=%f of %f", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "format-directive", "argv": ["--format=%5x", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "format-and-grouping", "argv": ["--grouping", "--format=%f", "42"], "source": "gnu", "env": {"LC_ALL": "C"}},
-    {"id": "no-newline-at-the-end", "argv": ["--to=si"], "source": "gnu", "env": {"LC_ALL": "C"}}
+    {"id": "no-newline-at-the-end", "argv": ["--to=si"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "unit-rounds-away", "argv": ["--to=si", "--to-unit=10", "123", "1205", "121"], "source": "gnu"},
+    {"id": "half-below-prefix", "argv": ["--to=iec", "410.5", "168.5"], "source": "gnu"},
+    {"id": "negative-zero", "argv": ["--to=si", "--to-unit=124", "--round=up", "--", "-5", "-60"], "source": "gnu"},
+    {"id": "suffix-there-already", "argv": ["--suffix=B"], "source": "gnu"},
+    {"id": "suffix-alone", "argv": ["--suffix=x", "x"], "source": "gnu"},
+    {"id": "debug-units-and-header", "argv": ["--debug", "--header", "--to-unit=K", "1000"], "source": "gnu"}
   ]
 }

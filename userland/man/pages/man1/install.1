@@ -47,7 +47,9 @@ On FreeBSD and macOS a new directory always takes the group of its parent, and s
 everything made in it. A set\-group\-ID bit of the parent has no meaning there, and a directory
 that install makes does not get it.
 .PP
-The -C option conflicts with -p and with -s. When strip fails and -b saved an earlier
+The -C option conflicts with -p and with -s. When a directory cannot be made, the message says why. A
+link that leads to the source stays as it is, and so does a file at DEST when the source cannot be read.
+When strip fails and -b saved an earlier
 file, install puts that file back; the original leaves only the backup. A backup that would
 replace a file that the same command just installed is refused, as in install -b x/f~ x/f DIR
 where DIR has an f; the original replaces it. When another program puts a file at DEST

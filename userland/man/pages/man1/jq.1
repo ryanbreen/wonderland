@@ -310,6 +310,10 @@ the German sharp s, but not where a parenthesis stands between the two, as in (?
 JSON text can have 256 levels, as in the reference. A number whose exponent is below \-999999999 is read as 0. The last digit of the results of sin, exp, and their kind
 can differ from one system to another. The gamma, error, and Bessel functions give the nearest number on all systems, so
 the last digits can differ from the reference's.
+All values of the files behind one that cannot be opened or read are still taken, and the name of each such
+file is reported. With \-\-stream, the last event of a file that does not end in a newline counts with
+\-\-slurp too, and an error there names the file. Letters behind a cut character of UTF-8 at the end of a text stay.
+After a mistake in a filter, the original can report more mistakes that follow from it.
 .SH HOSTS
 On all systems, memory and the size of the stack bound how deep a function can call itself where the call is not its last step.
 .SH EXAMPLES

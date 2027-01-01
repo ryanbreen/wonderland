@@ -961,6 +961,10 @@
         "1234567890123456789, 0.10000000000000000001 | ., (. == . + 0), (. < . + 0), (. >= . + 0), ([.] == [. + 0]), ({a: .} != {a: (. + 0)}), (. + 0 | . == 1234567890123456788, . == 1234567890123456789)"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "filter-ends-in-blank", "argv": ["-n", "[1, "], "source": "gnu", "fixture": "mixed"},
+    {"id": "filter-file-ends-early", "argv": ["-n", "-f", "f.jq"], "source": "gnu", "fixture": "mixed"},
+    {"id": "filter-is-a-directory", "argv": ["-f", "d", "o.json"], "source": "gnu", "fixture": "mixed"},
+    {"id": "colors-raw-ascii-and-nan", "argv": ["-raCn", "\"é\",[\"é\"],nan"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

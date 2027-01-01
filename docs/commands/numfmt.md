@@ -4,10 +4,10 @@
 
 Convert numbers between scaled units.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [18 test cases](../../userland/numfmt/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 18 of its [24 test cases](../../userland/numfmt/suite).
 
 > [!NOTE]
-> **Limits:** A width in a format is at most 1000000, and a precision at most 1000. The original loses a character of the text before the number for each pair of percent signs there that has more text behind it. Here that text stays.
+> See [Limits](#limits) for what is missing or different.
 
 ## Usage
 
@@ -57,6 +57,10 @@ Read one record per operand, or read standard input when there are no operands. 
 
 - **`--help`**, **`--version`**\
   Show usage or the release.
+
+## Limits
+
+All digits of a number count when it is rounded, so 9.95 with `--round=down` stays 9.95. An input that is no number is printed as it was, with a suffix that it has. A width in a format is at most 1000000, and a precision at most 1000. The original loses a character of the text before the number for each pair of percent signs there that has more text behind it. Here that text stays.
 
 ## Environment
 

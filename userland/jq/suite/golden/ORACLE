@@ -92,3 +92,7 @@ longest	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 
 other-letters	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 jq	jq 1.7.1-6+deb13u4
 classes	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 jq	jq 1.7.1-6+deb13u4
 long-numbers	sha256:32820edb819c964b1678919b2456ebd998eb328aef31435e88a4e5778150b285 jq	jq 1.7.1-6+deb13u4
+filter-ends-in-blank	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
+filter-file-ends-early	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
+filter-is-a-directory	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4
+colors-raw-ascii-and-nan	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 jq	jq 1.7.1-6+deb13u4

@@ -4,7 +4,7 @@
 
 Display bytes as numbers or characters.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 35 of its [36 test cases](../../userland/od/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 35 of its [38 test cases](../../userland/od/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -56,7 +56,7 @@ Read blocks and prefix rows with their offsets. Repeated rows normally collapse 
 
 ## Limits
 
-fL and f16 mean the same on each kind of processor. The original reads the 80-bit format of x86 on an x86 processor. A row of more than 16 MiB is refused.
+A directory among the files is named in a message and adds no bytes. fL and f16 mean the same on each kind of processor. The original reads the 80-bit format of x86 on an x86 processor. A row of more than 16 MiB is refused.
 
 An offset with a final dot, as in +10., is decimal, as POSIX has it. The original takes it as the name of a file. When `-N` ends a string of `-S`, the address is that of its first byte, where the original gives the one before.
 
