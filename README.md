@@ -452,8 +452,8 @@ stand:
 - **Options.** We've [listed 10,713 options and modes](tools/breplay/options.tsv), and
   6,207 of them (57.9%) are used in at least one test. For the ones people use every day,
   it's 88.6%. Without a test, an option may work, may be missing, or may be wrong.
-- **Limits.** Some commands do a lot less than the originals.
-  [What's missing](#whats-missing) names names.
+- **Limits.** Most commands' own pages list what they lack or do differently, under Limits.
+  [What's missing](#whats-missing) says what we left out on purpose, and where a command works.
 - **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
   [FreeBSD record](docs/portable/freebsd-15.2/suites.tsv) covers the suites of 606 commands
   on ARM64: 16,128 of 16,673 cases pass, 1 fails, and 544 can't run there. For macOS and Linux we've saved only the shell's results, so
@@ -461,17 +461,8 @@ stand:
 
 ## What's missing
 
-These are the biggest gaps, in the commands that are furthest behind or that people use
-most. Most commands' own pages list the rest, under Limits. If the original can't do it
-either, it isn't here.
-
-| Command | What it does not have |
-|---|---|
-| **Network** | |
-| [`ssh`](docs/commands/ssh.md) | Security keys and tunnels work on Linux and Breenix only. |
-| [`ssh-keygen`](docs/commands/ssh-keygen.md) | New keys in security keys, and signatures with them, work on Linux and Breenix only. |
-| [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys work on Linux and Breenix only. |
-| [`sshd`](docs/commands/sshd.md) | Tunnels work on Linux and Breenix only. `sshd` warns about a setting that it cannot carry out, or refuses to start with it. On FreeBSD the rules in `/etc/pam.d/sshd` hold too, but that part has only been built for it and tested elsewhere. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. |
+Most commands' own pages list what a command lacks, under Limits. If the original can't do it
+either, it isn't there.
 
 **Left out on purpose.** [`make`](docs/commands/make.md) has no `load`, which takes plug-ins
 compiled against the inner C interface of GNU make and would run other people's C code inside

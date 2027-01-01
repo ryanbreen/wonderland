@@ -121,7 +121,7 @@ impl Job {
 }
 /// What the user lets others do with the agent, beside the limits of each key.
 pub struct Trust {
-    /// The security keys that a request may name by a path.
+    /// The security keys that a request may name by a path, or by a number of macOS.
     pub providers: Vec<u8>,
     /// Whether a client on another host may do that, too.
     pub far: bool,
@@ -132,6 +132,10 @@ pub struct Trust {
 impl Trust {
     /// What no website asks for begins like this.
     pub const APPLICATIONS: &[u8] = b"ssh:*";
+    /// A number opens nothing but a security key, and one that is plugged in needs no name at all.
+    #[cfg(target_os = "macos")]
+    pub const PROVIDERS: &[u8] = b"/usr/lib*/*,/usr/local/lib*/*,0x*";
+    #[cfg(not(target_os = "macos"))]
     pub const PROVIDERS: &[u8] = b"/usr/lib*/*,/usr/local/lib*/*";
 }
 impl Default for Trust {
@@ -431,7 +435,7 @@ impl Store {
             ));
         }
         // Another name of the file is not a way around the list.
-        let own = own.canonicalize()?;
+        let own = Place::sole_name(own)?;
         if !patterns::list(&self.trust.providers, own.as_os_str().as_encoded_bytes()) {
             let own = own.display();
             log::error(&format!("add: {own} is not among the providers of -P"));
@@ -623,6 +627,19 @@ mod tests {
             now(store.answer(&mut Path::default(), &[REQUEST_IDENTITIES], None)).len(),
             MOST
         );
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_number_is_a_security_key_that_the_list_allows() {
+        let mut store = Store::new(None, Print::USUAL, Trust::default());
+        let own = Some(Place::At("0x100000b01".into()));
+        let place = |store: &Store, name: &[u8]| store.place(&Path::default(), name).ok();
+        assert_eq!(place(&store, b"0x100000b01"), own);
+        for (list, is_in) in [("/dev/*", false), ("0x100000b02", false), ("0x100000b01", true), ("/dev/*,0x*", true)] {
+            store.trust.providers = list.into();
+            // There are other ways to write the number.
+            assert_eq!(place(&store, b"0x0100000B01"), own.clone().filter(|_| is_in), "{list}");
+        }
     }
     /// The answer once the card did its part.
     fn worked(store: &mut Store, path: &mut Path, message: &[u8]) -> Vec<u8> {
