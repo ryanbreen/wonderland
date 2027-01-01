@@ -1,10 +1,11 @@
-use crate::Config;
+use crate::{Config, Mode, Source};
 use bu_bytes::{ByteSlice, ByteString, Charset, Unit};
 use bu_regex::{Options, Regex};
 use std::collections::HashMap;
 
 type Result<T> = std::result::Result<T, String>;
 const UNTERMINATED: &str = "unterminated expression";
+const BARE_CLASS: &str = "character class syntax is [[:space:]], not [:space:]";
 const PRECEDING: &str = "Invalid preceding regular expression";
 
 /// Name the command whose field has no closing delimiter.
@@ -20,7 +21,7 @@ fn regex_error(e: bu_regex::Error, source: &[u8]) -> String {
     let open = source.iter().rposition(|&b| b == b'{').unwrap_or(0);
     let body = source.get(open + 1..).unwrap_or_default();
     match e {
-        Parenthesis if source.ends_with(b"\\)") => "Unmatched ) or \\)",
+        Close => "Unmatched ) or \\)",
         Parenthesis => "Unmatched ( or \\(",
         Escape => "Trailing backslash",
         Reference => "Invalid back reference",
@@ -96,6 +97,9 @@ struct Parser<'a> {
     src: &'a [u8],
     pos: usize,
     config: &'a Config,
+    sources: &'a [Source],
+    /// How the source that is read now is taken.
+    mode: Mode,
     program: Program,
     blocks: Vec<usize>,
     labels: HashMap<ByteString, usize>,
@@ -215,7 +219,7 @@ impl Parser<'_> {
             self.pos += 1;
             // POSIX makes a backslash in a bracket expression an ordinary member.
             if c == b'\\'
-                && !self.config.posix
+                && !self.mode.posix
                 && matches!(
                     self.peek(),
                     Some(b'n' | b'r' | b't' | b'a' | b'f' | b'v' | b'x' | b'o' | b'd')
@@ -292,7 +296,7 @@ impl Parser<'_> {
     /// Refuse the extended expressions that the shared parser accepts for grep, and in
     /// --posix mode turn each operator that POSIX does not define into its character.
     fn dialect(&self, source: ByteString) -> Result<ByteString> {
-        let (ere, posix) = (self.config.extended, self.config.posix);
+        let (ere, posix) = (self.mode.extended, self.mode.posix);
         let mut out = ByteString::default();
         let mut at = 0;
         // An operand is missing at the start, after ( and |, and in GNU mode after ^.
@@ -366,11 +370,14 @@ impl Parser<'_> {
             }
             return Ok(None);
         }
+        if bu_regex::bare_class(&source) {
+            return Err(BARE_CLASS.into());
+        }
         let source = self.dialect(source)?;
         let regex = Regex::new_bytes(
             &source,
             Options {
-                extended: self.config.extended,
+                extended: self.mode.extended,
                 icase,
                 newline,
                 newline_in_sets: false,
@@ -391,7 +398,7 @@ impl Parser<'_> {
     fn address(&mut self, second: bool) -> Result<Option<Address>> {
         self.space();
         if let Some(line) = self.number()? {
-            let step = if !self.config.posix && self.eat(b'~') {
+            let step = if !self.mode.posix && self.eat(b'~') {
                 self.number()?.unwrap_or(0)
             } else {
                 0
@@ -401,7 +408,7 @@ impl Parser<'_> {
         if self.eat(b'$') {
             return Ok(Some(Address::Last));
         }
-        if second && !self.config.posix && matches!(self.peek(), Some(b'+' | b'~')) {
+        if second && !self.mode.posix && matches!(self.peek(), Some(b'+' | b'~')) {
             let kind = self.take()?;
             let n = self.number()?.unwrap_or(0);
             return Ok(Some(if kind == b'+' {
@@ -410,7 +417,7 @@ impl Parser<'_> {
                 Address::Multiple(n)
             }));
         }
-        if !self.config.posix
+        if !self.mode.posix
             && matches!(self.peek(), Some(b'+' | b'~'))
             && self
                 .src
@@ -431,7 +438,7 @@ impl Parser<'_> {
         };
         let source = self.field(delim, true, false).map_err(unfinished)?;
         let (mut i, mut m) = (false, false);
-        while !self.config.posix {
+        while !self.mode.posix {
             self.space();
             if self.eat(b'I') {
                 i = true
@@ -444,7 +451,7 @@ impl Parser<'_> {
         Ok(Some(Address::Pattern(self.pattern(source, i, m)?)))
     }
     fn external(&self) -> Result<()> {
-        if self.config.sandbox {
+        if self.mode.sandbox {
             Err("e/r/w commands disabled in sandbox mode".into())
         } else {
             Ok(())
@@ -500,13 +507,13 @@ impl Parser<'_> {
                 b'p' if !sub.print => sub.print = true,
                 b'g' => return Err("multiple `g' options to `s' command".into()),
                 b'p' => return Err("multiple `p' options to `s' command".into()),
-                b'i' | b'I' if !self.config.posix => i = true,
-                b'm' | b'M' if !self.config.posix => m = true,
+                b'i' | b'I' if !self.mode.posix => i = true,
+                b'm' | b'M' if !self.mode.posix => m = true,
                 b'w' => {
                     sub.write = Some(self.filename()?);
                     break;
                 }
-                b'e' if !self.config.posix => {
+                b'e' if !self.mode.posix => {
                     self.external()?;
                     sub.evaluate = true
                 }
@@ -517,7 +524,8 @@ impl Parser<'_> {
         let end = self.pos;
         self.pos += usize::from(sub.write.is_none() && matches!(self.peek(), Some(b';' | b'\n')));
         sub.pattern = self.pattern(source, i, m)?;
-        if let Some(id) = sub.pattern {
+        // With --posix a group that is not there is empty.
+        if let Some(id) = sub.pattern.filter(|_| !self.mode.posix) {
             let mut bytes = sub.replacement.iter().copied();
             let mut highest = 0;
             while let Some(c) = bytes.next() {
@@ -553,7 +561,7 @@ impl Parser<'_> {
         } else {
             None
         };
-        let before_first = !self.config.posix
+        let before_first = !self.mode.posix
             && end.is_none()
             && self.peek() == Some(b'r')
             && matches!(start, Some(Address::Line(0, 0)));
@@ -561,7 +569,7 @@ impl Parser<'_> {
             start = Some(Address::Line(1, 0));
         }
         if matches!(start, Some(Address::Line(0, 0)))
-            && (self.config.posix || !matches!(end, Some(Address::Pattern(_))))
+            && (self.mode.posix || !matches!(end, Some(Address::Pattern(_))))
         {
             self.space();
             self.pos += usize::from(self.peek().is_some());
@@ -583,15 +591,18 @@ impl Parser<'_> {
         let depth = self.blocks.len().saturating_sub(usize::from(c == '}'));
         let index = self.program.code.len();
         let unknown = format!("unknown command: `{c}'");
-        if self.config.posix && "eFQRTWvz".contains(c) {
+        if self.mode.posix && "eFQRTWvz".contains(c) {
             return Err(unknown);
         }
-        let single = if self.config.posix { "q=ailr" } else { "qQ" };
+        let single = if self.mode.posix { "q=ailr" } else { "qQ" };
         if end.is_some() && single.contains(c) {
             return Err("command only uses one address".into());
         }
         if c == ':' && start.is_some() {
             return Err(": doesn't want any addresses".into());
+        }
+        if c == '}' && start.is_some() {
+            return Err("`}' doesn't want any addresses".into());
         }
         let action = match c {
             'r' if before_first => Action::Before(self.filename()?),
@@ -657,16 +668,16 @@ impl Parser<'_> {
                 }
                 self.space();
                 let next = self.peek();
-                if c != 'e'
-                    && (matches!(next, None | Some(b'\n'))
-                        || self.config.posix && next != Some(b'\\'))
-                {
+                if c != 'e' && (next.is_none() || self.mode.posix && next != Some(b'\\')) {
                     self.pos += usize::from(next.is_some_and(|n| n != b'\n'));
                     return Err("expected \\ after \x60a', \x60c' or \x60i'".into());
                 }
                 if c != 'e' && self.src[self.pos..] == [b'\\'] {
                     // The script ends before the text, so there is no line to write.
                     self.pos += 1;
+                    if self.mode.posix {
+                        return Err("incomplete command".into());
+                    }
                     Action::Simple(c)
                 } else {
                     Action::Text(c, self.line(true)?)
@@ -677,7 +688,7 @@ impl Parser<'_> {
                 self.space();
                 Action::Number(
                     c,
-                    if self.config.posix {
+                    if self.mode.posix {
                         None
                     } else {
                         self.number()?
@@ -725,7 +736,10 @@ impl Parser<'_> {
                     self.line(false)?;
                 }
                 b' ' | b'\t' | b'\n' | b';' => self.pos += 1,
-                _ => self.instruction()?,
+                _ => {
+                    self.mode = self.sources[source_at(self.sources, self.pos).0].mode;
+                    self.instruction()?
+                }
             }
         }
         if let Some(&open) = self.blocks.last() {
@@ -759,12 +773,14 @@ impl Parser<'_> {
 pub fn compile(
     script: &[u8],
     config: &Config,
-    sources: &[(usize, Option<ByteString>)],
+    sources: &[Source],
 ) -> std::result::Result<Program, (u8, Vec<u8>)> {
     let mut parser = Parser {
         src: script,
         pos: 0,
         config,
+        sources,
+        mode: Mode::default(),
         program: Program::default(),
         blocks: vec![],
         labels: HashMap::new(),
@@ -774,7 +790,7 @@ pub fn compile(
     };
     if let Err(reason) = parser.parse() {
         let detail = parser.raw_error.unwrap_or_else(|| reason.into_bytes());
-        if detail.starts_with(b"can't find label") {
+        if detail.starts_with(b"can't find label") || detail == BARE_CLASS.as_bytes() {
             return Err((4, detail));
         }
         let prefix = place(script, sources, parser.pos, !parser.unplaced);
@@ -783,31 +799,35 @@ pub fn compile(
     parser.program.end = place(script, sources, script.len(), false);
     Ok(parser.program)
 }
-/// The source that holds `pos`, as an error names it.
-fn place(
-    script: &[u8],
-    sources: &[(usize, Option<ByteString>)],
-    pos: usize,
-    exact: bool,
-) -> Vec<u8> {
+/// The number of the source that holds `pos`, and where it starts.
+fn source_at(sources: &[Source], pos: usize) -> (usize, usize) {
     let mut start = 0;
-    let mut expression = 0;
-    for (len, path) in sources {
-        expression += usize::from(path.is_none());
-        if pos <= start + len {
-            let Some(path) = path else {
-                let at = if exact { pos - start } else { 0 };
-                return format!("-e expression #{expression}, char {at}: ").into_bytes();
-            };
-            let line = 1 + script[start..pos].iter().filter(|&&b| b == b'\n').count();
-            return [
-                b"file ".as_slice(),
-                path.as_slice(),
-                format!(" line {line}: ").as_bytes(),
-            ]
-            .concat();
+    for (index, source) in sources.iter().enumerate() {
+        if pos <= start + source.len || index + 1 == sources.len() {
+            return (index, start);
         }
-        start += len + 1;
+        start += source.len + 1;
     }
-    Vec::new()
+    (0, 0)
+}
+/// The source that holds `pos`, as an error names it.
+fn place(script: &[u8], sources: &[Source], pos: usize, exact: bool) -> Vec<u8> {
+    // What ends a command at the end of its source is the line end between two.
+    let (index, start) = source_at(sources, if exact { pos.max(1) - 1 } else { pos });
+    let Some(Source { len, path, .. }) = sources.get(index) else {
+        return Vec::new();
+    };
+    let pos = pos.min(start + len);
+    let Some(path) = path else {
+        let expression = sources[..=index].iter().filter(|s| s.path.is_none());
+        let at = if exact { pos - start } else { 0 };
+        return format!("-e expression #{}, char {at}: ", expression.count()).into_bytes();
+    };
+    let line = 1 + script[start..pos].iter().filter(|&&b| b == b'\n').count();
+    [
+        b"file ".as_slice(),
+        path.as_slice(),
+        format!(" line {line}: ").as_bytes(),
+    ]
+    .concat()
 }

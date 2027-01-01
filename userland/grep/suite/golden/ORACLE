@@ -212,3 +212,11 @@ limit-color-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9
 context-after-binary	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
 excluded-loop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
 class-places	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+class-without-brackets	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+class-without-brackets-negated	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+unmatched-close	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+star-before-close	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+star-after-interval	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+tab-number-input	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+include-unreadable	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1
+include-link-loop	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 grep	grep 3.11-4+b1

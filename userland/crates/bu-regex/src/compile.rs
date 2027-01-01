@@ -736,7 +736,7 @@ impl Parser<'_> {
         };
         match c {
             b'(' if !self.ere => self.group(),
-            b')' if !self.ere => Err(Error::Parenthesis),
+            b')' if !self.ere => Err(Error::Close),
             b'{' if !self.ere && !self.separator => {
                 if first {
                     self.literal(b'{')?;
@@ -934,7 +934,7 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
     parser.alternation()?;
     if parser.peek().is_some() {
         // Only an unmatched close of a group stops the top level.
-        return Err(Error::Parenthesis);
+        return Err(Error::Close);
     }
     parser.emit(Inst::Save(1))?;
     parser.emit(Inst::Match)?;

@@ -19,7 +19,8 @@ shell command.
 Append instructions in option order in place of the positional script.
 .TP
 .B \-n, \-\-silent, \-E, \-r
-Disable automatic printing with -n. Use -E or -r for extended expressions.
+Disable automatic printing with -n. Use -E or -r for extended expressions. They count for
+the scripts after them, as --posix and --sandbox do, so give them before -e and -f.
 .TP
 .B \-i[SUFFIX], \-\-follow\-symlinks
 Replace each file. Attach a suffix for a backup. A star in it expands to
@@ -97,6 +98,10 @@ today, and that letter stands for it only in a line that has the letter of today
 \-\-debug shows the commands as they are written. The original shows them as it reads them:
 with \ex41 as A, a new line in the new text as itself, and most backslashes of an expression
 twice. After g it shows the hold space, and here the pattern space.
+.PP
+A script with an error writes nothing. The original has by then made or emptied the files of
+the w commands before the error. After $, F names the file of the line here. The original names
+the next one where the line is the last of its file.
 .PP
 \eb, \eB, \e<, and \e> take no operator such as *. The original accepts one in a
 basic expression, and then finds nothing.
