@@ -4,14 +4,42 @@
 //!
 //! Each step adds four low halves of products, and then the four high ones, with the carries in
 //! the flags. The compiler keeps them in registers, and takes about twice as long. No instruction
-//! here has a time that depends on the numbers, and there is no branch and no address. Other
-//! processors than those with aarch64 have the same in Rust.
+//! here has a time that depends on the numbers, and there is no branch and no address that does.
+//! This is so for aarch64, and for x86-64 processors with mulx, adcx, and adox (Intel SDM volume
+//! 2), where the low halves and the high ones go along together, each sum with a carry flag of its
+//! own. Other processors have the same in Rust.
+
+/// Whether the functions here use instructions of their own, and do not stand in Rust. The answer
+/// is found once, and stays the same.
+#[inline(always)]
+pub fn is_quick() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+        static FOUND: AtomicU8 = AtomicU8::new(0);
+        #[cold]
+        fn look() -> u8 {
+            use std::arch::is_x86_feature_detected as has;
+            let found = 1 + u8::from(!cfg!(miri) && has!("bmi2") && has!("adx"));
+            FOUND.store(found, Relaxed);
+            found
+        }
+        let found = FOUND.load(Relaxed);
+        (if found == 0 { look() } else { found }) == 2
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    cfg!(target_arch = "aarch64")
+}
 
 /// a * b.
 #[inline(always)]
 pub fn product(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
     #[cfg(target_arch = "aarch64")]
     return machine::product(a, b);
+    #[cfg(target_arch = "x86_64")]
+    if is_quick() {
+        return machine::product(a, b);
+    }
     #[cfg(not(target_arch = "aarch64"))]
     in_rust::product(a, b)
 }
@@ -21,6 +49,10 @@ pub fn product(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
 pub fn square(a: &[u64; 4]) -> [u64; 8] {
     #[cfg(target_arch = "aarch64")]
     return machine::square(a);
+    #[cfg(target_arch = "x86_64")]
+    if is_quick() {
+        return machine::square(a);
+    }
     #[cfg(not(target_arch = "aarch64"))]
     in_rust::square(a)
 }
@@ -30,6 +62,10 @@ pub fn square(a: &[u64; 4]) -> [u64; 8] {
 pub fn lowered(t: &[u64; 8], m: &[u64; 4], factor: u64) -> [u64; 4] {
     #[cfg(target_arch = "aarch64")]
     return machine::lowered(t, m, factor);
+    #[cfg(target_arch = "x86_64")]
+    if is_quick() {
+        return machine::lowered(t, m, factor);
+    }
     #[cfg(not(target_arch = "aarch64"))]
     in_rust::lowered(t, m, factor)
 }
@@ -40,8 +76,43 @@ pub fn lowered(t: &[u64; 8], m: &[u64; 4], factor: u64) -> [u64; 4] {
 pub fn lowered_p256(t: &[u64; 8]) -> [u64; 4] {
     #[cfg(target_arch = "aarch64")]
     return machine::lowered_p256(t);
+    #[cfg(target_arch = "x86_64")]
+    if is_quick() {
+        return machine::lowered_p256(t);
+    }
     #[cfg(not(target_arch = "aarch64"))]
     in_rust::lowered_p256(t)
+}
+
+/// a * b / 2^256 modulo that of P-256, without a second question for the processor.
+#[inline(always)]
+pub fn times_p256(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+    #[cfg(target_arch = "x86_64")]
+    if is_quick() {
+        return machine::lowered_p256(&machine::product(a, b));
+    }
+    lowered_p256(&product(a, b))
+}
+/// a * a / 2^256 modulo that.
+#[inline(always)]
+pub fn square_p256(a: &[u64; 4]) -> [u64; 4] {
+    #[cfg(target_arch = "x86_64")]
+    if is_quick() {
+        return machine::lowered_p256(&machine::square(a));
+    }
+    lowered_p256(&square(a))
+}
+
+/// a + b and a - b modulo that of P-256, for two numbers below it, where `is_quick` says so.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub fn plus_p256(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+    machine::plus_p256(a, b)
+}
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub fn minus_p256(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+    machine::minus_p256(a, b)
 }
 
 /// a * b modulo 2^256.
@@ -49,6 +120,10 @@ pub fn lowered_p256(t: &[u64; 8]) -> [u64; 4] {
 pub fn low_product(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
     #[cfg(target_arch = "aarch64")]
     return machine::low_product(a, b);
+    #[cfg(target_arch = "x86_64")]
+    if is_quick() {
+        return machine::low_product(a, b);
+    }
     #[cfg(not(target_arch = "aarch64"))]
     in_rust::low_product(a, b)
 }
@@ -60,6 +135,328 @@ pub fn lowered_p384(t: &[u64; 12]) -> [u64; 6] {
     return machine::lowered_p384(t);
     #[cfg(not(target_arch = "aarch64"))]
     in_rust::lowered_p384(t)
+}
+
+#[cfg(target_arch = "x86_64")]
+pub(crate) mod machine {
+    use std::arch::asm;
+
+    #[inline(always)]
+    pub fn product(a: &[u64; 4], b: &[u64; 4]) -> [u64; 8] {
+        let mut r = [0u64; 8];
+        // The products of all of `a` with one limb of `b`, on top of what is there. `xor` clears
+        // both carries, and the highest limb takes both in the end.
+        macro_rules! row {
+            ($b:literal $r0:literal $r1:literal $r2:literal $r3:literal $r4:literal) => {
+                concat!(
+                    "mov rdx, [{b} + ", $b, "]\n xor ", $r4, ", ", $r4, "\n",
+                    "mulx {h}, {l}, [{a}]\n adcx ", $r0, ", {l}\n adox ", $r1, ", {h}\n",
+                    "mulx {h}, {l}, [{a} + 8]\n adcx ", $r1, ", {l}\n adox ", $r2, ", {h}\n",
+                    "mulx {h}, {l}, [{a} + 16]\n adcx ", $r2, ", {l}\n adox ", $r3, ", {h}\n",
+                    "mulx {h}, {l}, [{a} + 24]\n adcx ", $r3, ", {l}\n adox ", $r4, ", {h}\n",
+                    "mov {l:e}, 0\n adcx ", $r4, ", {l}\n",
+                )
+            };
+        }
+        // SAFETY: the instructions read the four limbs of both numbers, and write nothing but these
+        // registers and the flags. The processor has them, as the caller found.
+        unsafe {
+            asm!(
+                "mov rdx, [{b}]",
+                "mulx {r1}, {r0}, [{a}]",
+                "mulx {r2}, {l}, [{a} + 8]",
+                "add {r1}, {l}",
+                "mulx {r3}, {l}, [{a} + 16]",
+                "adc {r2}, {l}",
+                "mulx {r4}, {l}, [{a} + 24]",
+                "adc {r3}, {l}",
+                "adc {r4}, 0",
+                row!("8" "{r1}" "{r2}" "{r3}" "{r4}" "{r5}"),
+                row!("16" "{r2}" "{r3}" "{r4}" "{r5}" "{r6}"),
+                row!("24" "{r3}" "{r4}" "{r5}" "{r6}" "{r7}"),
+                a = in(reg) a.as_ptr(), b = in(reg) b.as_ptr(),
+                r0 = out(reg) r[0], r1 = out(reg) r[1], r2 = out(reg) r[2], r3 = out(reg) r[3],
+                r4 = out(reg) r[4], r5 = out(reg) r[5], r6 = out(reg) r[6], r7 = out(reg) r[7],
+                l = out(reg) _, h = out(reg) _, out("rdx") _,
+                options(pure, readonly, nostack),
+            );
+        }
+        r
+    }
+
+    #[inline(always)]
+    pub fn square(a: &[u64; 4]) -> [u64; 8] {
+        let mut r = [0u64; 8];
+        // SAFETY: as in product.
+        unsafe {
+            asm!(
+                // The products of two different limbs.
+                "mov rdx, [{a}]",
+                "mulx {r2}, {r1}, [{a} + 8]",
+                "mulx {r3}, {l}, [{a} + 16]",
+                "add {r2}, {l}",
+                "mulx {r4}, {l}, [{a} + 24]",
+                "adc {r3}, {l}",
+                "adc {r4}, 0",
+                "mov rdx, [{a} + 8]",
+                "xor {r5}, {r5}",
+                "mulx {h}, {l}, [{a} + 16]",
+                "adcx {r3}, {l}",
+                "adox {r4}, {h}",
+                "mulx {h}, {l}, [{a} + 24]",
+                "adcx {r4}, {l}",
+                "adox {r5}, {h}",
+                "mov {l:e}, 0",
+                "adcx {r5}, {l}",
+                "mov rdx, [{a} + 16]",
+                "mulx {r6}, {l}, [{a} + 24]",
+                "add {r5}, {l}",
+                "adc {r6}, 0",
+                // Twice those, and the squares of the limbs.
+                "xor {r7}, {r7}",
+                "mov rdx, [{a}]",
+                "mulx {h}, {r0}, rdx",
+                "adcx {r1}, {r1}",
+                "adox {r1}, {h}",
+                "mov rdx, [{a} + 8]",
+                "mulx {h}, {l}, rdx",
+                "adcx {r2}, {r2}",
+                "adox {r2}, {l}",
+                "adcx {r3}, {r3}",
+                "adox {r3}, {h}",
+                "mov rdx, [{a} + 16]",
+                "mulx {h}, {l}, rdx",
+                "adcx {r4}, {r4}",
+                "adox {r4}, {l}",
+                "adcx {r5}, {r5}",
+                "adox {r5}, {h}",
+                "mov rdx, [{a} + 24]",
+                "mulx {h}, {l}, rdx",
+                "adcx {r6}, {r6}",
+                "adox {r6}, {l}",
+                "adcx {r7}, {r7}",
+                "adox {r7}, {h}",
+                a = in(reg) a.as_ptr(),
+                r0 = out(reg) r[0], r1 = out(reg) r[1], r2 = out(reg) r[2], r3 = out(reg) r[3],
+                r4 = out(reg) r[4], r5 = out(reg) r[5], r6 = out(reg) r[6], r7 = out(reg) r[7],
+                l = out(reg) _, h = out(reg) _, out("rdx") _,
+                options(pure, readonly, nostack),
+            );
+        }
+        r
+    }
+
+    #[inline(always)]
+    pub fn lowered(t: &[u64; 8], m: &[u64; 4], factor: u64) -> [u64; 4] {
+        let [mut t0, mut t1, mut t2, mut t3, ..] = *t;
+        // Add the multiple of m that clears the lowest limb, and leave that limb out. What remains
+        // is still below 2^256.
+        macro_rules! round {
+            ($t0:literal $t1:literal $t2:literal $t3:literal) => {
+                concat!(
+                    "mov rdx, {f}\n imul rdx, ", $t0, "\n xor {z:e}, {z:e}\n",
+                    "mulx {h}, {l}, [{m}]\n adcx ", $t0, ", {l}\n adox ", $t1, ", {h}\n",
+                    "mulx {h}, {l}, [{m} + 8]\n adcx ", $t1, ", {l}\n adox ", $t2, ", {h}\n",
+                    "mulx {h}, {l}, [{m} + 16]\n adcx ", $t2, ", {l}\n adox ", $t3, ", {h}\n",
+                    "mulx {h}, {l}, [{m} + 24]\n adcx ", $t3, ", {l}\n adox ", $t0, ", {h}\n",
+                    "adcx ", $t0, ", {z}\n",
+                )
+            };
+        }
+        // SAFETY: the instructions read the eight limbs of t and the four of m, and write nothing
+        // but these registers and the flags. The processor has them, as the caller found.
+        unsafe {
+            asm!(
+                round!("{t0}" "{t1}" "{t2}" "{t3}"),
+                round!("{t1}" "{t2}" "{t3}" "{t0}"),
+                round!("{t2}" "{t3}" "{t0}" "{t1}"),
+                round!("{t3}" "{t0}" "{t1}" "{t2}"),
+                "add {t0}, [{t} + 32]",
+                "adc {t1}, [{t} + 40]",
+                "adc {t2}, [{t} + 48]",
+                "adc {t3}, [{t} + 56]",
+                "adc {z}, 0",
+                // Less the modulus, unless that is below zero.
+                "mov {l}, {t0}",
+                "sub {l}, [{m}]",
+                "mov {h}, {t1}",
+                "sbb {h}, [{m} + 8]",
+                "mov rdx, {t2}",
+                "sbb rdx, [{m} + 16]",
+                "mov {f}, {t3}",
+                "sbb {f}, [{m} + 24]",
+                "sbb {z}, 0",
+                "cmovnc {t0}, {l}",
+                "cmovnc {t1}, {h}",
+                "cmovnc {t2}, rdx",
+                "cmovnc {t3}, {f}",
+                t0 = inout(reg) t0, t1 = inout(reg) t1, t2 = inout(reg) t2, t3 = inout(reg) t3,
+                t = in(reg) t.as_ptr(), m = in(reg) m.as_ptr(), f = inout(reg) factor => _,
+                l = out(reg) _, h = out(reg) _, z = out(reg) _, out("rdx") _,
+                options(pure, readonly, nostack),
+            );
+        }
+        [t0, t1, t2, t3]
+    }
+
+    #[inline(always)]
+    pub fn lowered_p256(t: &[u64; 8]) -> [u64; 4] {
+        let [mut t0, mut t1, mut t2, mut t3, t4, t5, t6, t7] = *t;
+        macro_rules! round {
+            ($t0:literal $t1:literal $t2:literal $t3:literal) => {
+                concat!(
+                    "mov {l0}, ", $t0, "\n shl {l0}, 32\n mov {l1}, ", $t0, "\n shr {l1}, 32\n",
+                    "mulx ", $t0, ", {l2}, ", $t0, "\n",
+                    "add ", $t1, ", {l0}\n adc ", $t2, ", {l1}\n",
+                    "adc ", $t3, ", {l2}\n adc ", $t0, ", 0\n",
+                )
+            };
+        }
+        // SAFETY: the instructions read and write nothing but these registers and the flags. The
+        // processor has them, as the caller found.
+        unsafe {
+            asm!(
+                round!("{t0}" "{t1}" "{t2}" "{t3}"),
+                round!("{t1}" "{t2}" "{t3}" "{t0}"),
+                round!("{t2}" "{t3}" "{t0}" "{t1}"),
+                round!("{t3}" "{t0}" "{t1}" "{t2}"),
+                "xor {l0:e}, {l0:e}",
+                "add {t0}, {t4}",
+                "adc {t1}, {t5}",
+                "adc {t2}, {t6}",
+                "adc {t3}, {t7}",
+                "adc {l0}, 0",
+                // Less the modulus, unless that is below zero.
+                "mov {t4}, {t0}",
+                "mov {t5}, {t1}",
+                "mov {t6}, {t2}",
+                "mov {t7}, {t3}",
+                "mov {l1:e}, 0xffffffff",
+                "sub {t4}, -1",
+                "sbb {t5}, {l1}",
+                "sbb {t6}, 0",
+                "sbb {t7}, rdx",
+                "sbb {l0}, 0",
+                "cmovnc {t0}, {t4}",
+                "cmovnc {t1}, {t5}",
+                "cmovnc {t2}, {t6}",
+                "cmovnc {t3}, {t7}",
+                t0 = inout(reg) t0, t1 = inout(reg) t1, t2 = inout(reg) t2, t3 = inout(reg) t3,
+                t4 = inout(reg) t4 => _, t5 = inout(reg) t5 => _,
+                t6 = inout(reg) t6 => _, t7 = inout(reg) t7 => _,
+                l0 = out(reg) _, l1 = out(reg) _, l2 = out(reg) _,
+                inout("rdx") 0xffff_ffff_0000_0001u64 => _,
+                options(pure, nomem, nostack),
+            );
+        }
+        [t0, t1, t2, t3]
+    }
+
+    #[inline(always)]
+    pub fn plus_p256(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+        let [mut t0, mut t1, mut t2, mut t3] = *a;
+        // SAFETY: the instructions read the four limbs of b, and write nothing but these registers
+        // and the flags.
+        unsafe {
+            asm!(
+                "xor {c:e}, {c:e}",
+                "add {t0}, [{b}]",
+                "adc {t1}, [{b} + 8]",
+                "adc {t2}, [{b} + 16]",
+                "adc {t3}, [{b} + 24]",
+                "adc {c}, 0",
+                // Less the modulus, unless that is below zero.
+                "mov {l0}, {t0}",
+                "mov {l1}, {t1}",
+                "mov {l2}, {t2}",
+                "mov {l3}, {t3}",
+                "sub {l0}, -1",
+                "sbb {l1}, {m1}",
+                "sbb {l2}, 0",
+                "sbb {l3}, {m3}",
+                "sbb {c}, 0",
+                "cmovnc {t0}, {l0}",
+                "cmovnc {t1}, {l1}",
+                "cmovnc {t2}, {l2}",
+                "cmovnc {t3}, {l3}",
+                t0 = inout(reg) t0, t1 = inout(reg) t1, t2 = inout(reg) t2, t3 = inout(reg) t3,
+                l0 = out(reg) _, l1 = out(reg) _, l2 = out(reg) _, l3 = out(reg) _,
+                c = out(reg) _, b = in(reg) b.as_ptr(),
+                m1 = in(reg) 0xffff_ffffu64, m3 = in(reg) 0xffff_ffff_0000_0001u64,
+                options(pure, readonly, nostack),
+            );
+        }
+        [t0, t1, t2, t3]
+    }
+
+    #[inline(always)]
+    pub fn minus_p256(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+        let [mut t0, mut t1, mut t2, mut t3] = *a;
+        // SAFETY: as in plus_p256.
+        unsafe {
+            asm!(
+                "sub {t0}, [{b}]",
+                "sbb {t1}, [{b} + 8]",
+                "sbb {t2}, [{b} + 16]",
+                "sbb {t3}, [{b} + 24]",
+                // All ones if that is below zero, and then the modulus comes on top.
+                "sbb {l0}, {l0}",
+                "mov {l1:e}, {l0:e}",
+                "and {l3}, {l0}",
+                "add {t0}, {l0}",
+                "adc {t1}, {l1}",
+                "adc {t2}, 0",
+                "adc {t3}, {l3}",
+                t0 = inout(reg) t0, t1 = inout(reg) t1, t2 = inout(reg) t2, t3 = inout(reg) t3,
+                l0 = out(reg) _, l1 = out(reg) _, l3 = inout(reg) 0xffff_ffff_0000_0001u64 => _,
+                b = in(reg) b.as_ptr(),
+                options(pure, readonly, nostack),
+            );
+        }
+        [t0, t1, t2, t3]
+    }
+
+    #[inline(always)]
+    pub fn low_product(a: &[u64; 4], b: &[u64; 4]) -> [u64; 4] {
+        let mut r = [0u64; 4];
+        // SAFETY: as in product.
+        unsafe {
+            asm!(
+                "mov rdx, [{b}]",
+                "mulx {r1}, {r0}, [{a}]",
+                "mulx {r2}, {l}, [{a} + 8]",
+                "add {r1}, {l}",
+                "mulx {r3}, {l}, [{a} + 16]",
+                "adc {r2}, {l}",
+                "mulx {h}, {l}, [{a} + 24]",
+                "adc {r3}, {l}",
+                "mov rdx, [{b} + 8]",
+                "mulx {h}, {l}, [{a}]",
+                "add {r1}, {l}",
+                "adc {r2}, {h}",
+                "mulx {h}, {l}, [{a} + 8]",
+                "adc {r3}, {h}",
+                "imul rdx, [{a} + 16]",
+                "add {r2}, {l}",
+                "adc {r3}, rdx",
+                "mov rdx, [{b} + 16]",
+                "mulx {h}, {l}, [{a}]",
+                "imul rdx, [{a} + 8]",
+                "add {r2}, {l}",
+                "adc {r3}, {h}",
+                "add {r3}, rdx",
+                "mov rdx, [{b} + 24]",
+                "imul rdx, [{a}]",
+                "add {r3}, rdx",
+                a = in(reg) a.as_ptr(), b = in(reg) b.as_ptr(),
+                r0 = out(reg) r[0], r1 = out(reg) r[1], r2 = out(reg) r[2], r3 = out(reg) r[3],
+                l = out(reg) _, h = out(reg) _, out("rdx") _,
+                options(pure, readonly, nostack),
+            );
+        }
+        r
+    }
+
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -387,7 +784,7 @@ mod machine {
 }
 
 #[cfg(any(test, not(target_arch = "aarch64")))]
-mod in_rust {
+pub(crate) mod in_rust {
     /// a + b * c + d, the lower half first. It fits.
     fn step(a: u64, b: u64, c: u64, d: u64) -> (u64, u64) {
         let sum = (u128::from(b) * u128::from(c))

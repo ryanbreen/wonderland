@@ -100,7 +100,9 @@ pub fn replay(machine: bool, binaries: &Path, suites: &Path, root: &Path) -> Res
             .arg("--installed")
             .arg(binaries.join(name))
             .arg(suites.join(name).join("suite"))
-            .arg(root.join(name))
+            // Some commands take a folder of their own name on the way to a file for that of the
+            // system, as man does.
+            .arg(root.join(format!("{name}-suite")))
             .output()
             .op("run breplay")?;
         let record = std::str::from_utf8(&output.stdout)
