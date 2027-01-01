@@ -114,7 +114,10 @@ use bu_cron::spool::{self, denied};
 use std::{
     fs::{self, File, OpenOptions},
     io::BufRead,
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::{
+        fd::AsFd,
+        unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     process::Command,
 };
@@ -230,6 +233,55 @@ fn random(dir: &Path) -> io::Result<PathBuf> {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
     Ok(dir.join(format!(".cron-{:032x}", u128::from_ne_bytes(bytes))))
+}
+/// The right to change one table, which only one crontab has at a time: a locked file beside it.
+/// cron does not ask for it, and passes over a name that starts with a dot.
+struct Turn {
+    path: PathBuf,
+    _locked: File,
+}
+impl Turn {
+    /// Wait for it. The system takes the lock from a crontab that ended, so what one left there
+    /// stops nobody.
+    fn take(table: &Path, owner: Option<(u32, u32)>) -> io::Result<Self> {
+        let mut name = OsString::from(".lock-");
+        name.push(table.file_name().ok_or_else(denied)?);
+        let path = table.with_file_name(name);
+        loop {
+            let mut how = OpenOptions::new();
+            how.write(true).mode(0o600).custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
+            // proc_sys_fs(5), protected_regular: in a shared folder not even root opens a file of
+            // another account with O_CREAT.
+            let file = match how.open(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => match how.create_new(true).open(&path) {
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    new => new?,
+                },
+                old => old?,
+            };
+            let own = file.metadata()?;
+            // After root, the account itself can come.
+            if let Some((uid, gid)) = owner.filter(|(uid, _)| *uid != own.uid()) {
+                std::os::unix::fs::fchown(&file, Some(uid), Some(gid))?;
+            }
+            // LOCK_EX.
+            bu_sys::process::flock(file.as_fd(), 2)?;
+            match fs::symlink_metadata(&path) {
+                Ok(there) if (there.dev(), there.ino()) == (own.dev(), own.ino()) => {
+                    return Ok(Self { path, _locked: file })
+                }
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                // The one before took this file away at its end.
+                _ => {}
+            }
+        }
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        // The lock is still held here, so this is no file that another one has locked.
+        let _ = fs::remove_file(&self.path);
+    }
 }
 fn publish(path: &Path, data: &[u8], owner: Option<(u32, u32)>) -> io::Result<()> {
     let dir = path.parent().ok_or_else(denied)?;
@@ -497,9 +549,15 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
                     return Ok(Done::Yes);
                 }
             }
+            let turn = match Turn::take(&path, owner) {
+                // A table can go from a full disk, which has no room for this.
+                Err(e) if matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded) => None,
+                turn => Some(turn?),
+            };
             rights.settle()?;
-            fs::remove_file(&path).map_err(missing)?;
-            return Ok(Done::Yes);
+            let removed = fs::remove_file(&path).map_err(missing);
+            drop(turn);
+            return removed.map(|()| Done::Yes);
         }
         "list" => {
             bu_sys::stdout().write_all(body(&read().map_err(missing)?))?;
@@ -557,11 +615,18 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
     if elevate {
         rights.raise()?
     }
-    while mode == "edit" {
-        let now = current()?;
+    loop {
+        // One turn for the look and for what follows, or the second of two edits that end at once
+        // would replace the first without a word.
+        let turn = Turn::take(&path, owner)?;
+        let now = if mode == "edit" { current()? } else { None };
         if now.is_none() || now == known {
-            break;
+            rights.settle()?;
+            publish(&path, &data, owner)?;
+            return Ok(Done::Yes);
         }
+        // Nobody waits for the answer to a question.
+        drop(turn);
         known = now;
         let text = format!(
             "crontab: another crontab for {} was installed meanwhile. Replace it? (y/n) ",
@@ -571,9 +636,6 @@ fn manage(p: Parsed<'_>, rights: &mut Rights, saved: &mut Option<PathBuf>) -> io
             return Ok(Done::Left);
         }
     }
-    rights.settle()?;
-    publish(&path, &data, owner)?;
-    Ok(Done::Yes)
 }
 
 #[cfg(test)]

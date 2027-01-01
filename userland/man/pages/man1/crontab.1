@@ -10,7 +10,7 @@ The private copy for \-e is made under TMPDIR, or /tmp when it is unset. Where
 crontab is installed with rights of its own, it is always /tmp. An edit that
 leaves the table unchanged prints No modification made on standard error and installs
 nothing. Neither does one of a first table that has only comments and blank lines. If another
-table was installed during the edit, the command asks before it replaces that. When the edited table has a wrong line, the command asks whether to edit it again.
+table was installed during the edit, the command asks before it replaces that, also when two edits end at once. When the edited table has a wrong line, the command asks whether to edit it again.
 After a no, or at the end of the input, the edits stay in the private copy, whose name is printed. Another user's table without privilege prints must be privileged to use \-u.
 An operand after \-e, \-l, or \-r, \-n without FILE, or two of \-e, \-l, and \-r is a
 usage error, reported with the usage and status 1.
