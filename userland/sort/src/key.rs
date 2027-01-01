@@ -1,5 +1,5 @@
 use bu_bytes::{Charset, Unit};
-use bu_collate::{Collation, Decimal, Marks, PRIMARY_ROOM, Weights, bytes, word};
+use bu_collate::{bytes, word, Collation, Decimal, Marks, Weights, PRIMARY_ROOM};
 use bu_hash::{Digest, Md5};
 use bu_nls::{Letters, Numbers, Times};
 use std::{cmp::Ordering, io, ops::Range};
@@ -302,7 +302,11 @@ fn numeric(a: &[u8], b: &[u8], marks: Marks) -> Ordering {
     let (a, b) = (decimal(a, marks), decimal(b, marks));
     a.sign.cmp(&b.sign).then_with(|| {
         let order = a.magnitude(&b);
-        if a.sign < 0 { order.reverse() } else { order }
+        if a.sign < 0 {
+            order.reverse()
+        } else {
+            order
+        }
     })
 }
 /// The word at the front, and whether it holds all of the text.
@@ -575,7 +579,13 @@ impl Order {
             let f = key.flags.unwrap_or(self.flags);
             annotate(key.range(line, self.sep, f), f)?
         }
-        let implicit = self.keys.is_empty() && (self.flags.mode.is_some() || self.flags.blank);
+        let global = self.flags;
+        let implicit = self.keys.is_empty()
+            && (global.mode.is_some()
+                || global.blank
+                || global.dict
+                || global.fold
+                || global.print);
         if implicit {
             annotate(
                 (if self.flags.blank { skip(line, 0) } else { 0 })..line.len(),
@@ -625,7 +635,11 @@ impl Order {
                 }),
             _ => self.compare_bytes(a, b, f),
         };
-        if f.reverse { order.reverse() } else { order }
+        if f.reverse {
+            order.reverse()
+        } else {
+            order
+        }
     }
     /// The same for the first key, when what `load` stored is equal, and has
     /// this length.
@@ -639,7 +653,11 @@ impl Order {
             }
             _ => return self.compare(a, b, f),
         };
-        if f.reverse { order.reverse() } else { order }
+        if f.reverse {
+            order.reverse()
+        } else {
+            order
+        }
     }
     /// The same where the bytes of a text decide.
     #[inline]
@@ -975,7 +993,11 @@ pub enum Way {
 /// texts with the same rank, the shorter one is the start of the other.
 fn rest(length: usize, flags: Flags) -> u32 {
     let rest = length.min(9) as u32;
-    if flags.reverse { 9 - rest } else { rest }
+    if flags.reverse {
+        9 - rest
+    } else {
+        rest
+    }
 }
 
 /// What `Order::load` finds out about the first key of a line.

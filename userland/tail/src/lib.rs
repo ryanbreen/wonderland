@@ -2,6 +2,7 @@
 use bu_diag::Diagnostics;
 use bu_nls::Numbers;
 use bu_opt::{Arg, Spec};
+use std::ffi::OsString;
 use std::process::ExitCode;
 const HELP: &str = "Usage: tail [OPTION]... [FILE]...
   -NUM or +NUM alone counts from the end or start. Append b, c, or l, then optional f.
@@ -37,6 +38,16 @@ const OPTIONS: &[Spec] = &[
     Spec::new("-presume-input-pipe", None, Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
+    Spec::short_only("0", '0'),
+    Spec::short_only("1", '1'),
+    Spec::short_only("2", '2'),
+    Spec::short_only("3", '3'),
+    Spec::short_only("4", '4'),
+    Spec::short_only("5", '5'),
+    Spec::short_only("6", '6'),
+    Spec::short_only("7", '7'),
+    Spec::short_only("8", '8'),
+    Spec::short_only("9", '9'),
 ];
 // The 2001 standard reserves +NUM for a filename. Before 2001 even
 // "-c file" selected the default byte count rather than consuming file.
@@ -103,32 +114,25 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let mut args: Vec<_> = argv.skip(1).collect();
     let version = bu_sys::configuration::posix2_version();
-    if matches!(args.len(), 1 | 2) || matches!(args.as_slice(), [_, sep, _] if sep == "--") {
+    // The old form takes one file, and no other option.
+    let file = |word: &OsString| word == "-" || !word.as_encoded_bytes().starts_with(b"-");
+    if match args.as_slice() {
+        [_] => true,
+        [_, word] => file(word) || word == "--",
+        [_, sep, _] => sep == "--",
+        _ => false,
+    } {
         let word = &mut args[0];
         if let Some(option) = word.to_str().and_then(|s| traditional(s, version)) {
             *word = option.into();
         }
     }
-    let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => {
-            // -NUM is an option only on its own or with one file.
-            return match e.strip_prefix("invalid option -- '") {
-                Some(c) if c.starts_with(|c: char| c.is_ascii_digit()) => diag.error(
-                    format!(
-                        "option used in invalid context -- {}",
-                        c.trim_end_matches('\'')
-                    ),
-                    1,
-                ),
-                _ => diag.usage(e, 1),
-            };
-        }
-    };
+    let (parsed, read) = bu_opt::getopt_partial(OPTIONS, &args);
     for opt in &parsed.options {
         match opt.name {
             "help" => return diag.report_help(HELP, 0),
             "version" => return diag.report_version(env!("CARGO_PKG_VERSION"), 0),
+            digit if digit.parse::<u8>().is_ok() => break,
             _ => {}
         }
     }
@@ -224,8 +228,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     );
                 }
             },
-            _ => {}
+            "-disable-inotify" | "-presume-input-pipe" => {}
+            // -NUM is an option only on its own or with one file.
+            digit => {
+                let text = format!("option used in invalid context -- {digit}");
+                return diag.error(text, 1);
+            }
         }
+    }
+    // The options before one that is wrong come first.
+    if let Err(e) = read {
+        return diag.usage(e.to_string_lossy(), 1);
     }
     if retry && !follow {
         diag.error(

@@ -66,6 +66,10 @@
     {"id": "width-characters", "argv": ["-c", "-w1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "unicode-blanks", "argv": ["-D", "-f1"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "method-before-operands", "argv": ["--group=x", "a", "b", "c"], "source": "gnu"},
-    {"id": "unique-separate", "argv": ["-u", "--all-repeated=separate"], "source": "gnu"}
+    {"id": "unique-separate", "argv": ["-u", "--all-repeated=separate"], "source": "gnu"},
+    {"id": "digits-among-letters", "argv": ["-c1i2", "a"], "source": "gnu", "fixture": "old"},
+    {"id": "digits-go-on", "argv": ["-c", "-1", "-d", "-2", "a"], "source": "gnu", "fixture": "old"},
+    {"id": "plus-after-input", "argv": ["a", "+2"], "source": "gnu", "fixture": "old", "env": {"_POSIX2_VERSION": "200809"}},
+    {"id": "plus-between", "argv": ["a", "+2", "out"], "source": "gnu", "fixture": "old", "tree": ["out"]}
   ]
 }
