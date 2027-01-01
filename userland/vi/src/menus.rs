@@ -9,9 +9,8 @@ use crate::{
     mouse::{Act, Button, Event},
     paint::dressed,
     scripted::FIRST_WINDOW,
-    typing::{decode_all, encode},
 };
-use bu_lines::{colors::Part, menus::Area, Feed, Press};
+use bu_lines::{colors::Part, menus::Area};
 use bu_screen::Key;
 use std::io::Write;
 
@@ -20,6 +19,8 @@ enum Step {
     Stays,
     /// It goes away, with the row that was picked.
     Ends(Option<usize>),
+    /// It goes away with all that waits for it.
+    Stops,
     /// It goes away, and the button is for what is there without it.
     Passes(Event),
 }
@@ -55,6 +56,11 @@ impl Visual {
         match self.step_in_menu(key) {
             Step::Stays => Ok(()),
             Step::Ends(row) => self.shut_menu(row, out),
+            Step::Stops => {
+                self.uncover_menu();
+                self.editor.drop_menu();
+                Ok(())
+            }
             Step::Passes(event) => {
                 self.shut_menu(None, out)?;
                 self.mouse_event(event, out)
@@ -62,39 +68,23 @@ impl Visual {
         }
     }
 
-    /// The same for the menu of a function, which goes on when that has ended.
-    pub(crate) fn press_in_menu(&mut self, press: &Press) {
-        let keys = match press {
-            Press::Key(bytes) => decode_all(bytes),
-            Press::Mouse(bytes) if self.takes_mouse() => Vec::from_iter(self.mouse_key(bytes)),
-            Press::Screen(rows, cols) => {
-                self.screen = (*rows, *cols);
-                return;
-            }
-            _ => return,
-        };
-        for key in keys {
-            let row = match self.step_in_menu(&key) {
-                Step::Stays => continue,
-                Step::Ends(row) => row,
-                Step::Passes(_) => {
-                    let mut keys = Vec::new();
-                    encode(&key, &mut keys);
-                    let feed = Feed {
-                        keys,
-                        typed: true,
-                        ..Feed::default()
-                    };
-                    self.editor.keys_to_type.push(feed);
-                    None
-                }
-            };
-            self.uncover_menu();
-            if let Some(shown) = &mut self.editor.pulled {
-                shown.ended = Some(row);
-            }
-            return;
+    /// Open the menu that a function asked for, if the next key can be for it.
+    pub(crate) fn show_next_menu(&mut self) -> bool {
+        if !self.editor.has_next_menu() || !self.has_key_for_menu() {
+            return false;
         }
+        self.inform();
+        self.uncover_menu();
+        self.editor.open_next_menu();
+        self.editor.pulled.is_some()
+    }
+    /// Whether nothing else waits for the next key. What :normal types is for its own command.
+    fn has_key_for_menu(&self) -> bool {
+        let asks = self.asking.is_some() || self.editor.question().is_some();
+        let lists = self.pager.is_some() || self.editor.picks() || self.editor.menu;
+        let begun = !self.waiting.is_empty() || !self.spelled.is_empty();
+        let free = self.editor.can_leave().is_ok();
+        free && !(self.normal || asks || lists || begun || self.is_taking_a_character())
     }
 
     fn step_in_menu(&mut self, key: &Key) -> Step {
@@ -146,7 +136,8 @@ impl Visual {
                 shown.picked = (0..to).rev().find(can).or(picked);
             }
             Key::Enter | Key::Byte(10 | 13) => return Step::Ends(picked),
-            Key::Escape | Key::Byte(3 | 27) => return Step::Ends(None),
+            Key::Escape | Key::Byte(27) => return Step::Ends(None),
+            Key::Byte(3) => return Step::Stops,
             _ => {}
         }
         Step::Stays

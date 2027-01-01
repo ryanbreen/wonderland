@@ -781,7 +781,7 @@ impl Visual {
             | WindowCommand::Screen(_)
             | WindowCommand::ScreenLook { .. }
             | WindowCommand::Pointer => {}
-            WindowCommand::Redraw | WindowCommand::Menu(_) => {}
+            WindowCommand::Redraw => {}
             WindowCommand::Bind => self.binds = true,
             WindowCommand::Histories => self.prompt.lend(&mut self.editor.histories),
             WindowCommand::Declaration { name, local } => {
@@ -1282,16 +1282,8 @@ impl Visual {
                 self.editor.options_there = window.map(|window| window.options.clone());
                 true
             }
-            WindowCommand::Menu(ref press) => {
-                self.press_in_menu(press);
-                true
-            }
             WindowCommand::Redraw => {
-                let (mut rows, mut cols) = self.screen;
-                if let (0, Some(asker), Some(_)) = (rows, &self.editor.asker, &self.editor.pulled) {
-                    // A function of the command line shows a menu before anything else shows.
-                    (rows, cols) = asker.size();
-                }
+                let (rows, cols) = self.screen;
                 if self.editor.listens() {
                     self.tell_all(bu_lines::Editor::tell_listeners, out);
                 }

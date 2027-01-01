@@ -661,7 +661,7 @@ A menu has items, which type keys, and other menus. vi comes with none. There is
   Do what an item says. Tab completes PATH. With a range, such as the one of a selection, it is the item for selections.
 
 - **`:popu[p] NAME`**\
-  Show a menu at the cursor, or with `!` at the pointer. The arrow keys and the mouse go through it, Enter or a click picks a row, and Escape or a click beside it closes it. In a function or a script, the commands after it wait for that.
+  Show a menu at the cursor, or with `!` at the pointer. The arrow keys and the mouse go through it, Enter or a click picks a row, and Escape or a click beside it closes it. In a function, a script, or an event, the commands after it run before the menu opens.
 
 - **`:tm PATH TEXT`**, **`:tu PATH`**\
   Give an item a text that explains it, which only `:tmenu` lists, and take it away.

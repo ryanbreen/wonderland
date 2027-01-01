@@ -6,13 +6,13 @@
 //! RANDOM_SECONDS=60 runs it for so long, and RANDOM_SEED starts it with one of its rounds.
 //! RANDOM_TRACE says each step before it is done, for an end that no hook sees.
 use super::{tests::edit, *};
-use bu_lines::{Answer, Asks, Opener, Press};
+use bu_lines::{Answer, Asks, Opener};
 use bu_screen::Key;
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     rc::Rc,
     sync::{Mutex, MutexGuard, Once},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 /// What the short form does, in rounds.
@@ -392,7 +392,7 @@ const COMMANDS: &[&str] = &[
     "silent! emenu n A.D",
     "silent! popup PopUp",
     "silent! popup! A",
-    "silent! popup PopUp | call append(0, 'after')",
+    "silent! popup PopUp| call append(0, 'after')",
     "set cmdheight=1",
     "set cmdheight=2",
     "set cmdheight=9",
@@ -483,7 +483,7 @@ const QUIET: &[&str] = &[
     "call setqflist([{'bufnr': 1, 'lnum': 1}, {'bufnr': 2, 'lnum': 9}])",
     "call setqflist([], 'r')",
     "silent! popup PopUp",
-    "silent! popup PopUp | silent! wincmd w",
+    "silent! popup PopUp| silent! wincmd w",
     "redraw",
     "set cmdheight=1",
     "set cmdheight=2",
@@ -823,11 +823,9 @@ const BUTTONS: &[u8] = &[0, 0, 0, 2, 2, 2, 32, 34, 34, 64, 65, 1];
 /// Without the button that puts a text in.
 const QUIET_BUTTONS: &[u8] = &[0, 0, 2, 2, 2, 32, 34, 34, 64, 65];
 
-/// Who answers what a command asks, and does something with the menus of functions.
+/// Who answers what a command asks.
 struct Person {
     random: RefCell<Random>,
-    size: Cell<(usize, usize)>,
-    gone: Cell<bool>,
 }
 
 impl Person {
@@ -859,34 +857,6 @@ impl Asks for Person {
         let key = self.one(&[&b"x"[..], b"\x1b", b"\r", b"j"]);
         if wait { key } else { b"" }.to_vec()
     }
-    fn size(&self) -> (usize, usize) {
-        self.size.get()
-    }
-    fn press(&self, _: Option<Duration>) -> Press {
-        let what = self.random.borrow_mut().below(12);
-        let press = match what {
-            0..=3 => Press::Mouse(report(&mut self.random.borrow_mut(), QUIET_BUTTONS)),
-            4..=7 => Press::Key(
-                self.one(&[&b"j"[..], b"j", b"k", b"x", b"\r", b"\x1b"])
-                    .to_vec(),
-            ),
-            8 | 9 => {
-                let (rows, cols) = self.one(&[(24, 80), (10, 30), (3, 80), (2, 5), (1, 1)]);
-                self.size.set((rows, cols));
-                Press::Screen(rows, cols)
-            }
-            10 => Press::Nothing,
-            _ => {
-                self.gone.set(self.one(&[false, true]));
-                Press::Gone
-            }
-        };
-        said(format!("menu {press:?}"));
-        press
-    }
-    fn stopped(&self) -> bool {
-        self.gone.take()
-    }
 }
 
 struct Round {
@@ -917,8 +887,6 @@ impl Round {
         let quiet = seed % 3 == 0;
         round.vi.editor.asker = Some(Rc::new(Person {
             random: RefCell::new(Random(seed + 1)),
-            size: Cell::new((24, 80)),
-            gone: Cell::new(false),
         }));
         // Nothing of this may reach a file of the user who runs it.
         round.run("set noswapfile directory= viminfo= undodir= updatetime=0 shell=false");
@@ -1056,6 +1024,7 @@ impl Round {
                 let buttons = self.texts.as_ref().map_or(BUTTONS, |_| QUIET_BUTTONS);
                 let report = report(&mut self.random, buttons);
                 if let Some(key) = self.vi.mouse_key(&report) {
+                    self.vi.show_next_menu();
                     self.vi.touched();
                     self.vi.key(key, out);
                     self.vi.look_around(out);
@@ -1088,6 +1057,7 @@ impl Round {
                 }
                 while let Some(key) = self.keys.pop_front() {
                     said(format!("key {key:?}"));
+                    self.vi.show_next_menu();
                     self.vi.touched();
                     self.vi.key(key, out);
                     self.vi.look_around(out);

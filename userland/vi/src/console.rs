@@ -7,7 +7,7 @@ use crate::{
     notice,
     prompt::Prompt,
 };
-use bu_lines::{Answer, Asks, Copied, Opener, Press};
+use bu_lines::{Answer, Asks, Copied, Opener};
 use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal, BACKGROUND, PASTE_END};
 use bu_sys::{
     handlers::guard,
@@ -412,35 +412,6 @@ impl Console {
             }
         }
     }
-    /// What comes next for a menu on the screen, unless the time is over before that.
-    fn next_press(&self, limit: Option<Duration>) -> io::Result<Press> {
-        self.cut.set(Cut::No);
-        let mut parts = self.parts()?;
-        parts.tty.raw()?;
-        let size = |parts: &Parts| {
-            let (rows, cols) = parts.tty.size();
-            Press::Screen(rows, cols)
-        };
-        if parts.screen.is_none() {
-            parts.resume()?;
-            return Ok(size(&parts));
-        }
-        parts.stale = true;
-        let input = self.input(&mut parts, limit.unwrap_or(Duration::MAX), ESCAPE)?;
-        Ok(match input {
-            Input::Key(Key::Unknown(bytes)) => Press::Mouse(bytes),
-            Input::Timeout => Press::Nothing,
-            input => match self.taken(&mut parts, input)? {
-                None => size(&parts),
-                Some(None) => Press::Gone,
-                Some(Some(key)) => {
-                    let mut bytes = Vec::new();
-                    crate::typing::encode(&key, &mut bytes);
-                    Press::Key(bytes)
-                }
-            },
-        })
-    }
     /// The key that came, or nothing for the end of all keys. None is for what is no key.
     fn taken(&self, parts: &mut Parts, input: Input) -> io::Result<Option<Option<Key>>> {
         match input {
@@ -739,12 +710,6 @@ impl Asks for Console {
                 true
             }
         }
-    }
-    fn size(&self) -> (usize, usize) {
-        self.parts().map_or((0, 0), |parts| parts.tty.size())
-    }
-    fn press(&self, limit: Option<Duration>) -> Press {
-        bu_lines::rest(|_| self.next_press(limit)).unwrap_or(Press::Gone)
     }
     fn key(&self, wait: bool) -> Vec<u8> {
         let key = match wait {

@@ -23,6 +23,7 @@ impl Visual {
             }
         }
         if self.expansion > 0 {
+            self.show_next_menu();
             self.feed(key, out);
             self.fire_mode(out);
             self.watch_key(out);
@@ -571,8 +572,7 @@ impl Typist for Visual {
     ) {
         self.editor.swap(editor);
         // A menu that is open has no use for these keys.
-        let menu = self.editor.pulled.take();
-        let popping = std::mem::take(&mut self.editor.popping);
+        let menu = self.editor.hold_menu();
         let row = self.editor.buffer.current().max(1);
         let col = if start { 0 } else { self.editor.cursor };
         if (row, col) != (self.pos.row, self.pos.col) {
@@ -628,8 +628,8 @@ impl Typist for Visual {
         if !(rests(mode) && rests(self.editor.mode)) {
             self.editor.mode = mode;
         }
-        if menu.is_some() {
-            (self.editor.pulled, self.editor.popping) = (menu, popping);
+        if let Some(menu) = menu {
+            self.editor.return_menu(menu);
         }
         self.editor.swap(editor);
     }

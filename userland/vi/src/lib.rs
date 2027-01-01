@@ -846,6 +846,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
         if !unseen.is_empty() {
             vi.print(&since_redraw(unseen), parts.tty.size().0);
         }
+        let takes_menus = parts.screen.is_some() && !parts.decoder.in_paste();
+        if takes_menus {
+            vi.show_next_menu();
+        }
         // Which byte the key Delete sends, if it is one that Backspace can send too.
         parts.decoder.delete = match vi.editor.value("t_kD") {
             &[key @ (8 | 127)] => Some(key),
@@ -893,6 +897,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 let mut said = Vec::new();
                 vi.fire("VimResized", &mut said);
                 vi.print(&since_redraw(said), rows);
+                (lines, row, col) = vi.frame(rows, cols);
+            }
+            if takes_menus && vi.show_next_menu() {
+                // An event that came since the last key asked for it.
                 (lines, row, col) = vi.frame(rows, cols);
             }
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {

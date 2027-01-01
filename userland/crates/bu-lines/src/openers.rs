@@ -15,7 +15,6 @@ use std::{
         fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 /// What another editor does, or did, with the file that is edited here.
@@ -78,34 +77,11 @@ pub trait Asks {
     fn key(&self, _wait: bool) -> Vec<u8> {
         Vec::new()
     }
-    /// How many rows and columns the screen has.
-    fn size(&self) -> (usize, usize) {
-        (0, 0)
-    }
-    /// What the user does with a menu that is shown, within some time if there is one.
-    fn press(&self, _limit: Option<Duration>) -> Press {
-        Press::Gone
-    }
     /// Whether the last question ended because of Ctrl-C, or because nobody is there to answer
     /// any more. What asks again and again has to end then.
     fn stopped(&self) -> bool {
         false
     }
-}
-
-/// What comes while a menu is shown that a function or a file opened.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Press {
-    /// A key, as `Asks::key` has it.
-    Key(Vec<u8>),
-    /// What the terminal says of the mouse, as it sends that.
-    Mouse(Vec<u8>),
-    /// The screen has so many rows and columns now, and nothing is on it.
-    Screen(usize, usize),
-    /// The time is over.
-    Nothing,
-    /// Nobody can answer.
-    Gone,
 }
 
 /// What comes next of the keys that were typed by something else than the user.

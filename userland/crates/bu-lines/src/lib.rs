@@ -145,7 +145,7 @@ pub use maps::{
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use modifiers::unmodified;
 pub use names::{absolute, from_home};
-pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, Press, REFUSED};
+pub use openers::{Answer, Asks, Coming, KeysAhead, Opener, REFUSED};
 pub use pattern::Pattern;
 pub use picks::{Shows, PICK};
 pub use popups::{Beside, Closes, Corner, Placed, Popup, Role, NOT_HERE as IN_POPUP};
@@ -588,6 +588,8 @@ pub struct Editor {
     pub pulled: Option<menus::Shown>,
     /// Whether the rest of the command line waits for it. Nothing else does.
     pub popping: bool,
+    /// The path to the menu that a function asked for last, which opens before the next key.
+    next_menu: Option<Vec<Vec<u8>>>,
     /// Whether a menu of completion is there.
     pub menu: bool,
     /// What functions are told of the completion that goes on, and the matches that complete()

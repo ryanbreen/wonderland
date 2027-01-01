@@ -1,10 +1,13 @@
 //! Menus as a terminal has them: Vim's reference manual, gui.txt, menus and popup-menu, and
 //! mlang.txt, multilang-menus. How they are listed, found, and offered is measured.
 use super::{
-    editing::dictionary, endings::Ending, names, script::SAID, seen, settings::INVALID,
-    value::Value, Coming, Editor, Lock, Press, Result, WindowCommand, WRITE,
+    commands::Waiting, editing::dictionary, endings::Ending, names, script::SAID, seen,
+    settings::INVALID, value::Value, Editor, Lock, Result, WRITE,
 };
-use std::{collections::BTreeMap, io::Write};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io::Write,
+};
 use Value::{Number, Text};
 
 /// The modes that have menus, in the order of a listing. The last one is for tips.
@@ -241,9 +244,10 @@ pub struct Shown {
     /// Where it was drawn last, and the rows of the screen as they are without it.
     pub area: Area,
     pub under: Vec<Vec<u8>>,
-    /// How it ended, with the row that was picked.
-    pub ended: Option<Option<usize>>,
 }
+
+/// A menu that is out of the way, and the rest of the command line that waits for it.
+pub struct Held(Shown, bool, VecDeque<Waiting>);
 
 /// The cells of the screen that a menu has.
 #[derive(Clone, Copy, Debug, Default)]
@@ -514,7 +518,7 @@ impl Editor {
         let modes = match what {
             Menus::Translate if !bang => return self.translate_menu(args),
             Menus::Pick if !bang => return self.pick_menu(range, args, out),
-            Menus::Pop => return self.pop_menu(args, out),
+            Menus::Pop => return self.pop_menu(args),
             Menus::Make { modes, leaves, .. } if !leaves && modes == PLAIN && bang => BANG,
             Menus::Remove { modes } if modes == PLAIN && bang => BANG,
             _ if bang => return Err(super::own::NO_BANG),
@@ -680,6 +684,15 @@ impl Editor {
         }
     }
 
+    /// The mode whose items :popup shows.
+    fn popup_mode(&self) -> u16 {
+        match self.mode.as_bytes() {
+            [b'n', b'o', ..] => OPERATOR,
+            [b'i' | b'R', ..] => INSERT,
+            _ => self.menu_mode(),
+        }
+    }
+
     /// :emenu
     fn pick_menu(
         &mut self,
@@ -797,8 +810,10 @@ impl Editor {
         self.ask && self.sources.is_empty() && self.frames.is_empty()
     }
 
-    /// :popup
-    fn pop_menu(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
+    /// :popup. The menu of a typed line opens at once, and the rest of that line waits for it.
+    /// A function, a file, or an event goes on to its end, and its menu opens before the next
+    /// key that can be for it.
+    fn pop_menu(&mut self, args: &[u8]) -> Result<()> {
         if args.is_empty() {
             return Err("Argument required");
         }
@@ -810,65 +825,49 @@ impl Editor {
             Ok(_) => names,
             Err(_) => return Err("E337: Menu not found - check menu names"),
         };
-        // While a line of the screen is drawn there is none to show it on.
-        let free = self.ask && self.lock != Lock::Drawing;
-        let shown = free.then(|| self.menu_to_show(&menu, self.menu_mode()));
-        let Some(shown) = shown.flatten() else {
+        if !self.ask {
             return Ok(());
-        };
-        if self.is_inside() || self.in_global || !self.is_typed() && !self.starting {
-            return self.ask_menu(shown, out);
         }
-        (self.pulled, self.popping) = (Some(shown), true);
+        self.can_show_menus()?;
+        let goes_on = !self.is_typed() || self.is_inside() || self.in_global;
+        if goes_on || self.lock != Lock::Free {
+            self.next_menu = Some(menu);
+            return Ok(());
+        }
+        if let Some(shown) = self.menu_to_show(&menu, self.popup_mode()) {
+            self.drop_menu();
+            (self.pulled, self.popping, self.next_menu) = (Some(shown), true, None);
+        }
         Ok(())
     }
-    /// Show a menu until the user has done something with it, and do that. Measured: then the
-    /// function or the file goes on. Timers go on meanwhile.
-    fn ask_menu(&mut self, menu: Shown, out: &mut dyn Write) -> Result<()> {
-        self.say_pending(out)?;
-        let outer = self.pulled.replace(menu);
-        let waited = std::mem::take(&mut self.popping);
-        let asker = self.asker.clone();
-        let mut result = Ok(());
-        let shown = loop {
-            if self.next_timer().is_some_and(|left| left.is_zero()) {
-                self.run_timers(out);
-            }
-            match &self.pulled {
-                Some(menu) if menu.ended.is_none() && !self.done() => {}
-                _ => break self.pulled.take(),
-            }
-            result = self.window_command(WindowCommand::Redraw, out).map(drop);
-            let press = match (self.key_ahead(), &asker) {
-                _ if result.is_err() => Press::Gone,
-                (Coming::Key(key), _) => Press::Key(key),
-                (Coming::End, _) | (_, None) => Press::Gone,
-                (_, Some(asker)) => asker.press(self.next_timer()),
-            };
-            if press == Press::Gone {
-                break self.pulled.take();
-            }
-            let resized = matches!(press, Press::Screen(..));
-            result = self
-                .window_command(WindowCommand::Menu(press), out)
-                .map(drop);
-            if resized {
-                self.tell_here("VimResized");
-            }
-        };
-        result?;
-        if asker.is_some_and(|asker| asker.stopped()) {
-            // Ctrl-C ends all that runs, or else nobody can answer any more.
-            self.checkpoint()?;
-            self.aborted = true;
-            return Err(super::REFUSED);
+    /// Whether a command that did not wait for it asked for a menu.
+    pub fn has_next_menu(&self) -> bool {
+        self.next_menu.is_some()
+    }
+    /// Open that one, in place of any other.
+    pub fn open_next_menu(&mut self) {
+        let path = self.next_menu.take();
+        if let Some(shown) = path.and_then(|path| self.menu_to_show(&path, self.popup_mode())) {
+            self.drop_menu();
+            self.pulled = Some(shown);
         }
-        let shown = shown.unwrap_or_default();
-        let path = shown.path(shown.ended.flatten());
-        // The keys of the item are none for a menu that was there before.
-        let result = path.map_or(Ok(()), |path| self.use_shown(&path, shown.mode, false, out));
-        (self.pulled, self.popping) = (outer, waited);
-        result
+    }
+    /// The menu goes away without a choice, and what waited for it never runs.
+    pub fn drop_menu(&mut self) {
+        if self.pulled.take().is_some() {
+            self.popping = false;
+            self.later.clear();
+            self.settle_text();
+        }
+    }
+    /// Put the menu that is open out of the way of keys that are not for it.
+    pub fn hold_menu(&mut self) -> Option<Held> {
+        let shown = self.pulled.take()?;
+        let later = std::mem::take(&mut self.later);
+        Some(Held(shown, std::mem::take(&mut self.popping), later))
+    }
+    pub fn return_menu(&mut self, held: Held) {
+        (self.pulled, self.popping, self.later) = (Some(held.0), held.1, held.2);
     }
     /// The rows of a menu that can be used in a mode.
     fn menu_to_show(&self, path: &[Vec<u8>], mode: u16) -> Option<Shown> {
@@ -898,7 +897,10 @@ impl Editor {
     /// Show the menu that the right button of the mouse has in a mode, by its letter.
     pub fn show_popup(&mut self, mode: &str) {
         let at = SIGNS.iter().position(|sign| *sign == mode);
-        self.pulled = at.and_then(|at| self.popup_of(1 << at));
+        if let Some(shown) = at.and_then(|at| self.popup_of(1 << at)) {
+            self.drop_menu();
+            (self.pulled, self.next_menu) = (Some(shown), None);
+        }
     }
     fn popup_of(&self, mode: u16) -> Option<Shown> {
         let sign = SIGNS[mode.trailing_zeros() as usize];
