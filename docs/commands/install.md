@@ -4,7 +4,7 @@
 
 Copy files with selected permissions and ownership.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 36 of its [38 test cases](../../userland/install/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 36 of its [40 test cases](../../userland/install/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

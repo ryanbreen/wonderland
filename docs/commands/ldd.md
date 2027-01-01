@@ -29,14 +29,20 @@ ldconfig(8) puts the libraries of the folders into the cache that `/etc/ld.so.co
 
 ## Options
 
-- **`-v`**\
+- **`-v`**, **`--verbose`**\
   After the dependency list, group version requirements by requesting object. Each row names a library, the required version, and the file providing it. An unresolved requirement appears as not found.
 
-- **`-d`**, **`-r`**\
-  Check data references or include function references in the check.
+- **`-d`**, **`--data-relocs`**\
+  Process the data relocations, and name each symbol that no library has.
 
-- **`-u`**\
+- **`-r`**, **`--function-relocs`**\
+  Process the data and the function relocations.
+
+- **`-u`**, **`--unused`**\
   Report direct libraries that supplied no referenced symbol.
+
+- **`--version`**\
+  Print the version of the GNU C library of the system as the last word of the first line, as installers look for it, and the version of this command. Without such a library, print only the latter.
 
 ## Limits
 

@@ -9,12 +9,32 @@ use std::{
     io::{ErrorKind, Write},
     process::ExitCode,
 };
+/// CMake looks in it for the long names, and for what it says about -r and -u, before it uses them.
+const HELP: &str = "Usage: ldd [OPTIONS] FILE ...
+Read the dependency graph without starting a program or its interpreter.
+  -v, --verbose          include library requirements
+  -d, --data-relocs      check data references
+  -r, --function-relocs  process data and function relocations
+  -u, --unused           print unused direct dependencies";
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::restore_sigpipe();
+    let args: Vec<OsString> = argv.collect();
+    #[cfg(target_os = "linux")]
+    if args.len() == 2 && args[1] == "--version" {
+        // Installers ask ldd for the version of the GNU C library, and take the last word of the
+        // first line. Where there is no such library, they get a line without its name.
+        if let Some(library) = getconf::library() {
+            let own = bu_diag::version_line("ldd", env!("CARGO_PKG_VERSION"));
+            return match writeln!(bu_sys::stdout(), "ldd (Wonderland, for GLIBC {library}) {library}\n{own}") {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            };
+        }
+    }
     run(
         "ldd",
         env!("CARGO_PKG_VERSION"),
-        argv,
+        args.into_iter(),
         &[
             Spec::new("verbose", Some('v'), Arg::Flag),
             Spec::new("data-relocs", Some('d'), Arg::Flag),
@@ -23,12 +43,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             Spec::new("version", None, Arg::Flag),
             Spec::new("help", None, Arg::Flag),
         ],
-        r#"Usage: ldd [OPTIONS] FILE ...
-Read the dependency graph without starting a program or its interpreter.
-  -v   include library requirements
-  -d   check data references
-  -r   also check function references
-  -u   report unused direct dependencies"#,
+        HELP,
         execute,
     )
 }

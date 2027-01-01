@@ -819,7 +819,8 @@ fn transient(opts: &Options, info: &Report) -> Option<&'static str> {
     let http = matches!(info.scheme, Some("http" | "https"));
     let code = info.failure.map(|(code, _)| code);
     match (code, info.status) {
-        (Some(28), _) => Some(": timeout"),
+        // A name server that did not know the name now can know it in a moment.
+        (Some(5 | 6 | 28), _) => Some(": timeout"),
         (Some(7), _) if info.refused && opts.has("retry-connrefused") => {
             Some(": connection refused")
         }

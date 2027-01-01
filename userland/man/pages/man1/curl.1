@@ -571,7 +571,7 @@ Stop at the first transfer that fails, and return its status. With
 the others end at once, as failures with status 42. The original can return 42 for all of them, and can wait up to a second.
 .TP
 .B \-\-retry N
-Try up to N more times after a timeout, an FTP reply from 400 to 499, or an
+Try up to N more times after a timeout, a name that no address was found for, an FTP reply from 400 to 499, or an
 HTTP status of 408, 429, 500, 502, 503, 504, 522, or 524. The pause starts at one
 second and doubles, up to ten minutes. A Retry-After field in the reply can make
 it longer. Each try starts the output file over, or from where

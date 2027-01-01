@@ -4,7 +4,7 @@
 
 Transfer data to or from a URL.
 
-Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,076 test cases](../../userland/curl/suite).
+Compared with **curl 8.14.1**, the version in Debian 13, in 1,076 of its [1,077 test cases](../../userland/curl/suite).
 
 > [!NOTE]
 > See [Limits](#limits-1) for what is missing or different.
@@ -305,7 +305,7 @@ HTTPS uses HTTP/2 when the server offers it, and HTTP/1.1 otherwise. HTTP uses H
   Stop at the first transfer that fails, and return its status. With `-Z`, the others end at once, as failures with status 42. The original can return 42 for all of them, and can wait up to a second.
 
 - **`--retry N`**\
-  Try up to N more times after a timeout, an FTP reply from 400 to 499, or an HTTP status of 408, 429, 500, 502, 503, 504, 522, or 524. The pause starts at one second and doubles, up to ten minutes. A Retry-After field in the reply can make it longer. Each try starts the output file over, or from where `-C` began. An upload from a pipe cannot go out again, so there is no other try once some of it went out, and the status is 65. The original sends an empty upload then, which can replace the file on the server with nothing.
+  Try up to N more times after a timeout, a name that no address was found for, an FTP reply from 400 to 499, or an HTTP status of 408, 429, 500, 502, 503, 504, 522, or 524. The pause starts at one second and doubles, up to ten minutes. A Retry-After field in the reply can make it longer. Each try starts the output file over, or from where `-C` began. An upload from a pipe cannot go out again, so there is no other try once some of it went out, and the status is 65. The original sends an empty upload then, which can replace the file on the server with nothing.
 
 - **`--retry-delay SECONDS`**, **`--retry-max-time SECONDS`**\
   Set a fixed pause, or try no more once this much time has gone by since the first try. What a Retry-After field asks for has to end before that.

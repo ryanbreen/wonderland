@@ -10,5 +10,8 @@ bu-diag = { path = "../crates/bu-diag" }
 bu-elf = { path = "../crates/bu-elf" }
 bu-sys = { path = "../crates/bu-sys" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+getconf = { path = "../getconf" }
+
 [lints]
 workspace = true
