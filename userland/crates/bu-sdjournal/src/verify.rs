@@ -152,8 +152,10 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
     let (first, last) = (ends[0].unwrap_or_default(), ends[1].unwrap_or_default());
     // An older file keeps the start of the system at its own beginning there.
     let same = last.3 == header.tail_boot && header.compatible & TAIL_BOOT != 0;
-    if (header.head_number, header.head_real) != (first.0, first.1)
-        || (header.tail_number, header.tail_real) != (last.0, last.1)
+    // Measured: the numbers go on from the file before, so a file without a message can have one in its header.
+    let numbered = (header.head_number, header.tail_number) == (first.0, last.0);
+    if !(numbered || entries.is_empty())
+        || (header.head_real, header.tail_real) != (first.1, last.1)
         || same && header.tail_mono != last.2
         || (header.tail_entry)
             .is_some_and(|at| at != 0 && entries.last().is_none_or(|&last| at != last))
@@ -174,7 +176,9 @@ pub fn verify(file: &mut File) -> io::Result<Option<(u64, String)>> {
         )));
     }
     for (kind, at) in [(DATA, header.data_table), (FIELD, header.field_table)] {
-        if !file.is_whole_table(kind) {
+        // A file that was just begun is a header, and has no table yet.
+        let begun = all == 0 && at == 0;
+        if !begun && !file.is_whole_table(kind) {
             return Ok(Some((at, "a chain of a hash table is not whole".into())));
         }
     }

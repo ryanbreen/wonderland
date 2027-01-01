@@ -130,9 +130,11 @@ fn text<'a>(fields: &mut Fields<'a>) -> Result<&'a [u8]> {
         false => Ok(own),
     }
 }
-/// A damaged key takes no one's access away, and whoever wrote the list meant another one.
+/// A damaged key takes no one's access away, and whoever wrote the list meant another one. One of a
+/// kind that is not known here counts as it is, and the rest of the list does too.
 fn sound(own: &[u8]) -> Result<()> {
-    match key::plain(own) && key::is_whole(own) {
+    let named = Fields(own).string().is_ok_and(|name| !name.is_empty());
+    match named && key::is_whole(own) {
         true => Ok(()),
         false => Err(Error::Wrong("an entry that is no key")),
     }
@@ -473,6 +475,10 @@ mod tests {
         for bad in [b"", &key[..key.len() - 1], &[&key[..], b"\0"].concat()] {
             assert!(!with(KEYS, &entry(bad)));
         }
+        // One of another kind is an entry like any other, and as the key of an authority too.
+        let other = [entry(b"ssh-dss"), entry(b"numbers")].concat();
+        assert!(with(KEYS, &[entry(&other), entry(&key)].concat()));
+        assert!(with(CERTIFICATES, &[entry(&other), entry(b"")].concat()));
         let certificates = |kind, data: &[u8]| {
             let mut part = Vec::new();
             part.string(b"");

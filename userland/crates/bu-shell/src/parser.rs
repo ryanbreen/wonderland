@@ -1763,12 +1763,20 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// The word behind a redirection, which is no number in front of another one.
+    fn place(&mut self) -> Parsed<Word> {
+        self.skip_blank();
+        if !self.is_descriptor() {
+            if let Some(word) = self.operand()? {
+                return Ok(word);
+            }
+        }
+        self.unexpected()
+    }
+
     /// A word that is not a command name or assignment.
     fn operand(&mut self) -> Parsed<Option<Word>> {
         self.skip_blank();
-        if self.is_descriptor() {
-            return self.unexpected();
-        }
         let start = self.input.pos;
         let mut parts = self.word(Mode::Word)?;
         if self.dialect.braces {
@@ -1838,9 +1846,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         };
         self.skip(operator.len());
-        let Some(word) = self.operand()? else {
-            return self.unexpected();
-        };
+        let word = self.place()?;
         Ok(Some(match operator {
             "<<<" => Target::Text(word),
             _ => Target::Both {
@@ -1939,7 +1945,12 @@ impl<'a> Parser<'a> {
                 },
             }));
         }
-        let Some(word) = self.operand()? else {
+        // Measured: in 2>&1>file the 1 is what >& copies.
+        let word = match operator {
+            ">&" | "<&" => self.operand()?,
+            _ => Some(self.place()?),
+        };
+        let Some(word) = word else {
             return self.unexpected();
         };
         let target = match operator {

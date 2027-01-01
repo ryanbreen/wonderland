@@ -516,6 +516,19 @@ impl<'a> Public<'a> {
             }
         })
     }
+    /// Whether a key is none that could be written out again. One on a curve that is not built here,
+    /// or that the key describes itself, can be, and so can one with the sign of its point in front of
+    /// both coordinates.
+    pub fn is_damaged(info: &'a [u8]) -> bool {
+        let elliptic = || {
+            let mut own = Der::sequence(info).filter(|_| x509::is_key_info(info))?;
+            let mut kind = own.seq()?;
+            (kind.oid()? == private::EC).then_some(())?;
+            let name = kind.oid().and_then(ec::Name::of);
+            Some(name.is_none_or(|name| own.aligned_bits().is_some_and(|own| name.holds(own))))
+        };
+        Self::read(info).is_none() && elliptic() != Some(true)
+    }
     /// The key as `Private` shows it, without what is private.
     pub fn text(&self) -> String {
         let mut out = String::new();

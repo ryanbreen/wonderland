@@ -132,12 +132,24 @@ pub fn blocks(input: &[u8]) -> Vec<(&[u8], Option<Vec<u8>>)> {
     let texts = texts(input).into_iter();
     texts.map(|(label, text)| (label, inside(text))).collect()
 }
-/// Whether every block that a PEM file begins has its end and can be read.
+/// Whether this is a private key that is locked in the older way: two fields (RFC 1421 section 4.6),
+/// an empty line, and the data.
+fn is_locked(label: &[u8], body: &[u8]) -> bool {
+    let whole = body.trim_ascii_start();
+    let mut lines = whole.split_inclusive(|b| *b == b'\n');
+    let fields = lines.by_ref().take_while(|line| !line.trim_ascii().is_empty());
+    let size: usize = fields.map(<[u8]>::len).sum();
+    label.ends_with(b"PRIVATE KEY")
+        && whole.starts_with(b"Proc-Type: 4,ENCRYPTED")
+        && inside(&whole[size..]).is_some_and(|own| !own.is_empty())
+}
+/// Whether every block that a PEM file begins has its end, and can be read or is a locked key.
 pub fn is_whole(input: &[u8]) -> bool {
     let begins = |line: &&[u8]| line.starts_with(b"-----BEGIN ");
     let begun = input.split(|&b| b == b'\n').filter(begins).count();
-    let own = blocks(input);
-    own.len() == begun && own.iter().all(|(_, own)| own.is_some())
+    let own = texts(input);
+    let good = |(label, body): &(&[u8], &[u8])| inside(body).is_some() || is_locked(label, body);
+    own.len() == begun && own.iter().all(good)
 }
 /// The label and the text of each block of a PEM file.
 pub fn texts(input: &[u8]) -> Vec<(&[u8], &[u8])> {
@@ -201,6 +213,18 @@ fn blocks_are_whole() {
     assert_eq!(own(&format!("-----BEGIN A-----\n{text}")), 0);
     assert_eq!(own(&format!(" {text}")), 0);
     assert_eq!(own(&text.replacen("BwcH", "Bw\x0ccH", 1)), 0);
+}
+/// A key that is locked in the older way takes nothing from what stands beside it.
+#[test]
+fn files_with_a_locked_key() {
+    let text = encode("CERTIFICATE", &[7; 100]);
+    let fields = "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n";
+    let key = |label| encode(label, &[9; 64]).replacen('\n', fields, 1);
+    let whole = |more: &str| is_whole(format!("{text}{more}{text}").as_bytes());
+    let good = key("RSA PRIVATE KEY");
+    assert!(whole("") && whole("words\n") && whole(&good) && whole(&good.replace('\n', "\r\n")));
+    assert!(!whole(&key("CERTIFICATE")) && !whole(&good.replace("CQkJ", "C?kJ")));
+    assert!(!whole(&good.replace("4,ENCRYPTED", "4,CLEAR")));
 }
 
 /// The vectors of RFC 4648 section 10, and digits that a URL has in place of others.

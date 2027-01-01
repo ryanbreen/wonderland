@@ -17,7 +17,7 @@ const FILE: Id = [7; 16];
 const HEADER: usize = 272;
 const CELLS: usize = 61;
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Message {
     real: u64,
     mono: u64,
@@ -206,7 +206,8 @@ fn write(messages: &[Message], flags: u32) -> Vec<u8> {
         }
     }
     let (array, count, tail) = w.arrays(&entries);
-    let (first, last) = (messages.first().unwrap(), messages.last().unwrap());
+    let none = Message::default();
+    let (first, last) = (messages.first().unwrap_or(&none), messages.last().unwrap_or(&none));
     let tables = (CELLS * 16) as u64;
     let numbers = [
         (88, HEADER as u64),
@@ -219,7 +220,7 @@ fn write(messages: &[Message], flags: u32) -> Vec<u8> {
         (144, w.objects),
         (152, entries.len() as u64),
         (160, entries.len() as u64),
-        (168, 1),
+        (168, entries.len().min(1) as u64),
         (176, array as u64),
         (184, first.real),
         (192, last.real),
@@ -228,7 +229,7 @@ fn write(messages: &[Message], flags: u32) -> Vec<u8> {
         (216, w.names.len() as u64),
         (232, lists + count),
         (256, tail),
-        (264, *entries.last().unwrap() as u64),
+        (264, entries.last().map_or(0, |&at| at as u64)),
     ];
     for (at, number) in numbers {
         w.put(at, number);
@@ -712,6 +713,27 @@ fn a_header_that_is_wrong_is_told() {
         bytes[at - 8..at].copy_from_slice(&(u64::MAX - 1).to_le_bytes());
         assert!(check(&bytes).is_some(), "{at}");
     }
+}
+
+/// The numbers of the messages go on from the file before, also in a file that has none yet.
+#[test]
+fn a_file_without_a_message_is_whole() {
+    let folder = Folder::new("fresh");
+    let mut bytes = write(&[], KEYED | COMPACT);
+    let mut check = |at: usize, number: u64| {
+        bytes[at..at + 8].copy_from_slice(&number.to_le_bytes());
+        let path = folder.file("one.journal", &bytes);
+        verify(&mut File::open(&path).unwrap()).unwrap()
+    };
+    assert_eq!(check(160, 0), None);
+    assert_eq!(check(160, 399), None);
+    // It has no time.
+    assert!(check(192, 1).is_some());
+    // One that was just begun has no tables either.
+    bytes.truncate(HEADER);
+    bytes[96..HEADER].fill(0);
+    let path = folder.file("one.journal", &bytes);
+    assert_eq!(verify(&mut File::open(&path).unwrap()).unwrap(), None);
 }
 
 /// A value says which messages have it, and the time of these only goes up.

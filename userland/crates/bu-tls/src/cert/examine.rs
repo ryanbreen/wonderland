@@ -195,8 +195,7 @@ impl View<'_> {
         })
     }
     /// Whether that one can be the issuer, by its name, by the kind of its key, and by what each says
-    /// about the key. None can
-    /// where an extension that counts is damaged.
+    /// about the key. None can where an extension that counts is damaged.
     fn issued_by(&self, other: &Self) -> bool {
         if self.issuer != other.subject
             || !can_sign(other.info, self.algorithm)
@@ -240,6 +239,12 @@ fn can_sign(info: &[u8], algorithm: Der) -> bool {
             [0x2a, 0x86, 0x48, 0xce, 0x3d, 4, rest @ ..] => matches!(rest, [1 | 3] | [3, 1..=4]),
             [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 3, last] => matches!(last, 9..=12),
             [0x2a, 0x81, 0x1c, 0xcf, 0x55, 1, 0x83, 0x75] => true,
+            _ => false,
+        },
+        // id-dsa: DSA with SHA-1, SHA-224, and SHA-256.
+        b"\x2a\x86\x48\xce\x38\x04\x01" => match signed {
+            [0x2a, 0x86, 0x48, 0xce, 0x38, 4, 3] => true,
+            [0x60, 0x86, 0x48, 1, 0x65, 3, 4, 3, last] => matches!(last, 1 | 2),
             _ => false,
         },
         // The others have one name for both.
