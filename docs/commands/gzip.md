@@ -4,7 +4,7 @@
 
 Compress files or expand compressed data.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 79 of its [91 test cases](../../userland/gzip/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 81 of its [91 test cases](../../userland/gzip/suite).
 
 ## Examples
 

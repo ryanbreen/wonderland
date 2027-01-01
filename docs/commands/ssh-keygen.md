@@ -4,7 +4,7 @@
 
 Make, show, change, convert, and certify keys for SSH, and sign files.
 
-Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 52 of its [55 test cases](../../userland/ssh-keygen/suite).
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 54 of its [55 test cases](../../userland/ssh-keygen/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

@@ -4,7 +4,7 @@
 
 Compile civil time rules into zone files.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in 8 of its [9 test cases](../../userland/zic/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [9 test cases](../../userland/zic/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

@@ -856,8 +856,8 @@ cmp-from-waits	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d53223620
 cmp-old-requests	sha256:d8fd56b9a68194fd9a4424ce38b5131a9a8d4a670479a2c15d5322362032d382 openssl	openssl 3.5.10-1~deb13u1
 verify-dsa-sha384	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 openssl	openssl 3.5.10-1~deb13u1
 verify-beside-a-locked-key	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 openssl	openssl 3.5.10-1~deb13u1
-verify-blank-line-in-pem	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 openssl	openssl 3.5.10-1~deb13u1
+verify-blank-line-in-pem	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 /usr/bin/openssl verify -no_check_time -CAfile blank.pem leaf.pem	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
 x509-pubkey-other-curve	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 openssl	openssl 3.5.10-1~deb13u1
 x509-pubkey-explicit-curve	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 openssl	openssl 3.5.10-1~deb13u1
 verify-dsa-hashes	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 openssl	openssl 3.5.10-1~deb13u1
-x509-pubkey-no-curve	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 openssl	openssl 3.5.10-1~deb13u1
+x509-pubkey-no-curve	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 /usr/bin/openssl x509 -in k0.pem -noout -pubkey	manual: the reference writes the same, and with it lines that name a thread, a file of its source, and a line there	openssl 3.5.10-1~deb13u1
