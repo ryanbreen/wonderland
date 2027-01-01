@@ -4,7 +4,7 @@
 
 Bring files up to date by the rules of a makefile.
 
-Compared with **GNU Make 4.4.1**, the version in Debian 13, in 293 of its [297 test cases](../../userland/make/suite).
+Compared with **GNU Make 4.4.1**, the version in Debian 13, in 293 of its [298 test cases](../../userland/make/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

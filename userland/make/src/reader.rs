@@ -71,14 +71,23 @@ impl<'a> Lines<'a> {
         let (mut line, number) = self.physical()?;
         while slashes_before(line, line.len()) % 2 == 1 {
             let Some((more, _)) = self.physical() else {
-                // At the end of the file there is nothing to join.
-                line = &line[..line.len() - 1];
+                // At the end of the file an empty line joins. Without a line end, as in an eval, the
+                // backslash is one like others.
+                line = &self.text[start..];
                 break;
             };
             line = &self.text[start..start + line.len() + 1 + more.len()];
         }
         Some((line, number))
     }
+}
+
+/// A line of a recipe. The file can end behind its backslash, and the shell still finds a line end there.
+fn recipe(text: &[u8]) -> Str {
+    if slashes_before(text, text.len()) % 2 == 1 {
+        return [text, b"\n"].concat().into();
+    }
+    text.into()
 }
 
 /// The words that begin a line of their own.
@@ -180,7 +189,7 @@ impl Make {
                     // GNU make counts the lines of a recipe from its first one, and not those of the file.
                     let from = if inner { first } else { open.lines.first().map_or(number, |line| line.number) };
                     let number = from + u32::try_from(open.lines.len()).unwrap_or(0);
-                    open.lines.push(Line { text: raw[1..].into(), number });
+                    open.lines.push(Line { text: recipe(&raw[1..]), number });
                     continue;
                 }
                 tabbed = true;
@@ -295,17 +304,17 @@ impl Make {
         let (first, second, tail) = match rest.first() {
             Some(b'(') => {
                 // The comma and the last parenthesis stand outside of all others.
-                let mut depth = 0;
+                let mut depth = 0i32;
                 let (mut comma, mut end) = (None, None);
                 for (at, &byte) in rest.iter().enumerate().skip(1) {
                     match byte {
                         b'(' => depth += 1,
-                        b')' if depth == 0 => {
+                        b')' if depth == 0 && comma.is_some() => {
                             end = Some(at);
                             break;
                         }
                         b')' => depth -= 1,
-                        b',' if depth == 0 && comma.is_none() => comma = Some(at),
+                        b',' if depth <= 0 && comma.is_none() => (comma, depth) = (Some(at), 0),
                         _ => {}
                     }
                 }
@@ -577,7 +586,7 @@ impl Make {
         let head = match stop {
             Some(at) => {
                 if raw[at] == b';' {
-                    lines.push(Line { text: raw[at + 1..].into(), number });
+                    lines.push(Line { text: recipe(&raw[at + 1..]), number });
                 }
                 collapse(&raw[..=at], self.posix)
             }
@@ -592,7 +601,8 @@ impl Make {
             }
         }
         if trim(&text).is_empty() {
-            if !lines.is_empty() {
+            // Behind a macro that leaves nothing, a semicolon does no harm.
+            if !lines.is_empty() && trim(&head).is_empty() {
                 return Err(self.fail("missing rule before recipe"));
             }
             return Ok(None);
