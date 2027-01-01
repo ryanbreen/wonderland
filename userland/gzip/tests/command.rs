@@ -190,3 +190,19 @@ fn a_wrong_header_checksum_does_not_end_the_work() {
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stderr.ends_with(b"good.gz:\t OK\n"), "{out:?}");
 }
+
+/// A file of compress that begins with the code to forget everything is damaged.
+#[test]
+fn lzw_data_cannot_begin_by_forgetting() {
+    let file = std::env::temp_dir().join(format!("gzip-lzw-{}", std::process::id()));
+    for (code, status) in [([b'x', 0], 0), ([0, 1], 1)] {
+        fs::write(&file, [&b"\x1f\x9d\x90"[..], &code].concat()).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_gzip"))
+            .arg("-dc")
+            .stdin(fs::File::open(&file).unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+    }
+    fs::remove_file(file).unwrap();
+}

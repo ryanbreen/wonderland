@@ -64,6 +64,9 @@ fn frame(input: &mut (impl Read + Seek), l: &mut Listing, end: u64) -> Result<()
         return Err(fault(Fault::Unsupported));
     }
     let h = read(input, 1)? as usize;
+    if h & 8 != 0 {
+        return Err(fault(Fault::Reserved));
+    }
     let single = h & 32 != 0;
     if !single {
         let x = read(input, 1)?;

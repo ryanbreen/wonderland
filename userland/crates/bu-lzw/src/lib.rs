@@ -66,6 +66,10 @@ pub fn decode(
             }
             let code = (packed >> (bit % 8)) & ((1 << width) - 1);
             if block && code == 256 {
+                // Nothing is there yet that could be let go.
+                if previous.is_none() {
+                    return Err(invalid());
+                }
                 clears += 1;
                 next = first;
                 previous = None;

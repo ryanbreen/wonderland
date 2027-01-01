@@ -164,8 +164,12 @@ pub(crate) fn git(chunk: &[u8]) -> io::Result<Option<Git>> {
     let mut pos = b"diff --git ".len() + names.len();
     git.known = pos;
     git.header = chunk.len();
-    for row in rows {
-        if row.starts_with(b"--- ") {
+    let mut rows = rows.peekable();
+    while let Some(row) = rows.next() {
+        // Hunks can follow without the two lines that name the files.
+        let next = rows.peek().copied().unwrap_or_default();
+        let hunk = || row.starts_with(b"@@ -") || row[0].is_ascii_digit() && commands(row, next);
+        if row.starts_with(b"--- ") || row.starts_with(b"+++ ") || hunk() {
             git.header = pos;
             git.known = pos;
             break;
@@ -356,6 +360,12 @@ fn git_mode(digits: &[u8]) -> (Option<Kind>, Option<u32>) {
         _ => (None, None),
     }
 }
+/// Whether a line outside the hunks is no text of any file: it names one, or stands where
+/// nothing else of a patch can.
+fn outside_text(line: &[u8], between: bool) -> bool {
+    let names: [&[u8]; 6] = [b"diff ", b"Index: ", b"--- ", b"+++ ", b"rename ", b"copy "];
+    between && !matches!(line[0], b'<' | b'>') || names.iter().any(|name| line.starts_with(name))
+}
 // A removed line beginning "-- " followed by an insertion beginning "++ "
 // resembles file headers. Only recognize headers outside counted hunks.
 pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
@@ -370,6 +380,8 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
     let mut added = false;
     // Whether an ed script has begun, whose next commands need no line number.
     let mut script = false;
+    // A line that names one file alone, without the other one beside it.
+    let mut alone = None;
     while let Some(line) = rows.next() {
         if added {
             added = line != b".\n";
@@ -383,8 +395,18 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
             if line[0] != b'-' && line[0] != b'\\' {
                 new = new.saturating_sub(1)
             }
+        } else if outside_text(line, start.is_none() || unified || git_header) && line.contains(&0) {
+            let number = 1 + data[..pos].iter().filter(|c| **c == b'\n').count();
+            return Err(super::invalid(format!(
+                "patch line {number} contains NUL byte"
+            )));
         } else if line.starts_with(b"@@ ") {
             unified = true;
+            if let Some(at) = alone.take().filter(|_| line.starts_with(b"@@ -")) {
+                if let Some(begin) = start.replace(at) {
+                    parts.push(&data[begin..at]);
+                }
+            }
             let mut counts = line.split(|&c| c == b' ').skip(1).map(|s| {
                 std::str::from_utf8(s)
                     .ok()
@@ -413,6 +435,7 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
                     || line.starts_with(b"From "))
         {
             git_header = line.starts_with(b"diff --git ");
+            alone = None;
             unified = false;
             script = false;
             if let Some(begin) = start.take() {
@@ -426,6 +449,7 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
                 || !after_separator && line.starts_with(b"*** ") && next.starts_with(b"--- ")
         }) {
             unified = false;
+            alone = None;
             if git_header {
                 git_header = false;
             } else if let Some(begin) = start.replace(pos) {
@@ -433,6 +457,12 @@ pub(crate) fn sections(data: &[u8]) -> io::Result<Vec<&[u8]>> {
                     parts.push(&data[begin..pos]);
                 }
             }
+        } else if (line.starts_with(b"--- ") || line.starts_with(b"+++ "))
+            && !git_header
+            && alone.is_none()
+            && !(start.is_some() && !unified)
+        {
+            alone = Some(pos);
         }
         after_separator = line.starts_with(b"***************");
         pos += line.len();

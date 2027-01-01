@@ -10,6 +10,8 @@ use bu_locale::charset::CODE_PAGE_850;
 use std::borrow::Cow;
 use std::io::SeekFrom;
 
+/// The flag of a name in UTF-8.
+const UTF8: u16 = 1 << 11;
 /// The version of the format that a member may ask for, times ten.
 const VERSION: u16 = 63;
 /// An archive without its last record is none, or not whole.
@@ -399,6 +401,9 @@ impl Survey {
         let h = &tail[pos..];
         let len = usize::from(short(h, 20)).min(h.len() - 22);
         self.comment = h[22..22 + len].to_vec();
+        if len < usize::from(short(h, 20)) {
+            self.note(1, &[b"\ncaution:  zipfile comment truncated\n"]);
+        }
         let mut end = eof - tail_len + pos as u64;
         let mut entries = u64::from(short(h, 10));
         let mut here = u64::from(short(h, 8));
@@ -410,6 +415,8 @@ impl Survey {
             20.. => at::<20>(r, end - 20)?,
             _ => [0; 20],
         };
+        // How far the Zip64 record is from where its locator says.
+        let mut moved = None;
         if locator.starts_with(b"PK\x06\x07") {
             // §4.3.14. With something in front of the archive the record is
             // not where the locator says, but just before it.
@@ -445,6 +452,7 @@ impl Survey {
                 first = long(&z, 20);
             }
             end = at;
+            moved = Some(i128::from(at) - i128::from(wide(&locator, 8)));
         }
         self.volumes = (volume, first);
         self.count = entries;
@@ -468,6 +476,8 @@ impl Survey {
             at.map_or(Ok(false), |at| Ok(&self::at::<4>(r, at)? == b"PK\x01\x02"))
         };
         let there = shift != 0 && (signed(r, place)? || !signed(r, start.into())?);
+        // Else the directory is where the record says, and has another length.
+        let longer = if there { 0 } else { -shift };
         let shift = if there { shift } else { 0 };
         self.shift = i64::try_from(shift).map_err(|_| bad("the end record is damaged"))?;
         self.start = u64::try_from(i128::from(start) + shift)
@@ -483,6 +493,19 @@ impl Survey {
         } else if shift < 0 {
             let what = b" bytes in zipfile\n";
             self.note(2, &[b"error [", name, b"]:  missing ", bytes, what, anyway]);
+        }
+        if longer != 0 {
+            let text = format!(
+                "]:  reported length of central directory is
+  {longer} bytes too long (Atari STZip zipfile?  J.H.Holm ZIPSPLIT 1.1
+  zipfile?).  Compensating...
+"
+            );
+            self.note(2, &[b"error [", name, text.as_bytes()]);
+        }
+        if self.starts.len() == 1 && moved.is_some_and(|by| by != 0 && by != shift) {
+            let text = b"]:  the Zip64 end record is not where its locator says\n";
+            self.note(2, &[b"error [", name, text, anyway]);
         }
         Ok(Some((end, count)))
     }
@@ -620,6 +643,20 @@ impl Found {
             text.extend(shown(&name, terminal));
             text.extend_from_slice(
                 b"),\n         continuing with \"central\" filename version\n",
+            );
+            self.notes.push(Note(text, 1));
+        }
+        let utf8 = e.flags & UTF8 != 0;
+        if (short(&h, 6) & UTF8 != 0) != utf8 {
+            let mut text = format!("file #{} (", self.number).into_bytes();
+            text.extend(shown(&e.name, terminal));
+            let flag = u8::from(utf8);
+            text.extend(
+                format!(
+                    "):\n         mismatch between local and central GPF bit 11 (\"UTF-8\"),
+         continuing with central flag (IsUTF8 = {flag})\n"
+                )
+                .bytes(),
             );
             self.notes.push(Note(text, 1));
         }

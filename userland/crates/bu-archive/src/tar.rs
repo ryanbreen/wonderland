@@ -226,6 +226,8 @@ enum Wrong {
     Form,
     /// The value is a number, but not in this range.
     Range(String),
+    /// It stands where no such value is asked for.
+    Excess,
 }
 
 fn whole<T: TryFrom<u64>>(v: &[u8], max: u64) -> std::result::Result<T, Wrong> {
@@ -289,7 +291,9 @@ fn record<'a>(b: &mut &'a [u8]) -> std::result::Result<Option<(&'a [u8], &'a [u8
         return Err(malformed("missing blank after length"));
     }
     let row = b.get(start + count + gap..len).unwrap_or_default();
-    let Some(eq) = row.iter().position(|&c| c == b'=') else {
+    // A keyword ends at a NUL too, and then it has no value.
+    let eq = row.iter().position(|&c| matches!(c, b'=' | 0));
+    let Some(eq) = eq.filter(|&at| row[at] == b'=') else {
         return Err(malformed("missing equal sign"));
     };
     let Some(value) = row[eq + 1..].strip_suffix(b"\n") else {
@@ -401,6 +405,10 @@ impl Pax {
                 b"GNU.sparse.size" | b"GNU.sparse.realsize" => set(&mut self.real, plain(v)),
                 b"GNU.sparse.numblocks" => set(&mut self.count, plain(v)),
                 b"GNU.sparse.major" => set(&mut self.major, plain(v)),
+                // Their number comes first, and says how many of them there are.
+                b"GNU.sparse.offset" | b"GNU.sparse.numbytes" if self.count.is_none() => {
+                    Err(Wrong::Excess)
+                }
                 b"GNU.sparse.map" | b"GNU.sparse.offset" | b"GNU.sparse.numbytes" => {
                     self.extents(v)
                 }
@@ -442,6 +450,9 @@ impl Pax {
                 Err(Wrong::Form) => self
                     .faults
                     .push([b"Malformed extended header: invalid ", key, b"=", v].concat()),
+                Err(Wrong::Excess) => self
+                    .faults
+                    .push([b"Malformed extended header: excess ", key, b"=", v].concat()),
                 Err(Wrong::Range(range)) => self.faults.push(
                     [
                         b"Extended header ",
@@ -946,4 +957,18 @@ fn usual_numbers_are_read_alike() {
     }
     assert_eq!(usual(b""), None);
     assert_eq!(usual(b"644 "), None);
+}
+
+/// Damaged records are named, and not passed over.
+#[test]
+fn damaged_records_are_faults() {
+    for (record, fault) in [
+        (&b"23 GNU.sparse.offset=5\n"[..], "excess GNU.sparse.offset=5"),
+        (b"11 pa\0th=f\n", "missing equal sign"),
+    ] {
+        let mut pax = Pax::default();
+        pax.parse(record, None, Some(&Options::default())).unwrap();
+        let text = String::from_utf8_lossy(&pax.faults.concat()).into_owned();
+        assert!(text.contains(fault), "{text}");
+    }
 }

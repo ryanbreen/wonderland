@@ -1100,3 +1100,31 @@ fn a_normal_diff_without_blanks_on_empty_lines() {
         assert_eq!((text.as_str(), run.status.code()), (after, Some(0)), "{change}");
     }
 }
+
+/// Damaged names must not make a change disappear without a word.
+#[test]
+fn hunks_without_the_usual_names_count() {
+    let hunk = "@@ -1 +1 @@\n-one\n+new\n";
+    for (change, after, status) in [
+        (format!("diff --git a/f b/f\nindex 1..2 100644\n{hunk}"), "new\n", 0),
+        (format!("--- f\n{hunk}"), "new\n", 0),
+        (format!("+++ f\n{hunk}"), "new\n", 0),
+        (format!("diff --git a/f b/f\n--- a/f\n+++ b/f\n{hunk}@@ -x\n"), "one\n", 2),
+        (format!("--- f\0\n+++ f\n{hunk}"), "one\n", 2),
+    ] {
+        let name = format!("patch-names-{}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("f"), "one\n").unwrap();
+        fs::write(root.join("change"), &change).unwrap();
+        let run = Command::new(env!("CARGO_BIN_EXE_patch"))
+            .current_dir(&root)
+            .args(["-fp0", "-i", "change"])
+            .args(change.starts_with("diff").then_some("-p1"))
+            .output()
+            .unwrap();
+        let text = fs::read_to_string(root.join("f")).unwrap();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!((text.as_str(), run.status.code()), (after, Some(status)), "{change:?}");
+    }
+}
