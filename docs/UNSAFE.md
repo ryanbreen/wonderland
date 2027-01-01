@@ -83,7 +83,9 @@ again.
   own, which `cargo install --locked kani-verifier` and then `cargo kani setup` install.
 - `cargo +nightly miri test -p bu-sys --lib blocks_stay_apart`, with
   `MIRIFLAGS=-Zmiri-ignore-leaks`, runs the allocators' tests in Miri in four minutes. One of the
-  two allocators gives nothing back, on purpose. `--test vectors` does it for the vector code, with
+  two allocators gives nothing back, on purpose. `a_thread_that_ends_leaves_nothing_behind` runs
+  without that flag, with `-Zmiri-disable-isolation` and `--target aarch64-unknown-linux-musl`: it
+  shows that what an ended thread had is still within reach. `--test vectors` does it for the vector code, with
   `RUSTFLAGS="-Ctarget-feature=+aes,+pclmulqdq,+ssse3,+sha,+sse4.1"` for x86-64.
 
 Kani and Miri bring standard libraries of their own, and `.cargo/config.toml` has Cargo build one
@@ -433,6 +435,14 @@ defined.
 
 - Breenix: core::sync::atomic, Atomic accesses to read-only memory. *Argued.*
 
+**A53.** pthread_key_create writes one key. When a thread ends that gave the key a value other
+than null, the system calls the key's function in it, and again while the thread gives it another
+one, at least four times. Its thread-local values that have no destructor stay until then.
+
+- Linux: pthread_key_create(3) and pthread_setspecific(3); POSIX.1-2024, pthread_key_create. That
+  such values stay is the ABI for thread-local storage of ELF. *Tested by Miri:
+  a_thread_that_ends_leaves_nothing_behind.*
+
 ## Promises that Breenix must keep
 
 **P1.** libbreenix-libc defines each C function that bu-sys declares for Breenix with the same
@@ -539,11 +549,11 @@ once.
 **I3.** The bytes from `rest` to `rest + left` are the end of a piece that nobody has, and a
 multiple of STEP, and each listed block is free and as large as its size.
 
-- Kept by hoard.rs. State: `BLOCKS`.
-- What could break it: `hoard.rs::put`, `hoard.rs::take`, `hoard.rs::cut`, and
-  `hoard.rs::piece`.
+- Kept by hoard.rs. State: `BLOCKS` and `WAITING`.
+- What could break it: `hoard.rs::put`, `hoard.rs::take`, `hoard.rs::cut`, `hoard.rs::piece`,
+  `hoard.rs::begin`, and `hoard.rs::end`.
 - *Proved: a_block_is_cut_from_a_piece, for one take with every rest of 0 to 1,024 bytes, and
-  by Miri for blocks_stay_apart.*
+  by Miri for blocks_stay_apart and a_thread_that_ends_leaves_nothing_behind.*
 
 **I4.** Whoever touches PATHS has moved STATE away from IDLE, and nobody else touches it until
 STATE is IDLE again.

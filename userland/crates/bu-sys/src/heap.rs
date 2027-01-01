@@ -79,7 +79,7 @@ impl Lists {
     /// The block is from the system's allocator with the layout of this size, and the caller
     /// gives it up.
     #[inline(always)]
-    unsafe fn put<const BOUND: usize, const ON: bool>(&self, block: *mut u8, size: usize) -> bool {
+    unsafe fn put<const BOUND: usize>(&self, block: *mut u8, size: usize) -> bool {
         let kept = &self.bytes[BOUND];
         let mut bytes = kept.get() + sized::<BOUND>(size).size();
         if BOUND == LARGE && bytes > MOST[LARGE] {
@@ -87,7 +87,7 @@ impl Lists {
             self.give_back(SIZES);
             bytes = sized::<BOUND>(size).size();
         }
-        if !(ON || self.on.get()) || bytes > MOST[BOUND] {
+        if !self.on.get() || bytes > MOST[BOUND] {
             return false;
         }
         let first = &self.first[size];
@@ -132,9 +132,9 @@ fn sized<const BOUND: usize>(number: usize) -> Layout {
     layout((quarters << (above / 4 + 8)) / STEP - 1)
 }
 
-/// While this lives, its thread puts small blocks aside.
+/// While this lives, its thread puts blocks aside. They go back to the system with it.
 pub struct Keeper(PhantomData<*const ()>);
-/// Let this thread put small blocks aside from here on.
+/// Let this thread put blocks aside from here on.
 pub fn keep() -> Keeper {
     LISTS.with(|lists| lists.on.set(true));
     Keeper(PhantomData)
@@ -162,25 +162,25 @@ unsafe fn alloc_large(asked: Layout) -> *mut u8 {
     // SAFETY: the layout of a size is not empty.
     kept.unwrap_or_else(|| unsafe { System.alloc(sized::<LARGE>(size)) })
 }
-/// Put such a block aside, without a [`keep`] only if ON, or return it to the system.
+/// Put such a block aside, or return it to the system.
 ///
 /// # Safety
 ///
 /// The block is from `alloc_large` with this layout, and the caller gives it up.
-unsafe fn dealloc_large<const ON: bool>(block: *mut u8, asked: Layout) {
+unsafe fn dealloc_large(block: *mut u8, asked: Layout) {
     let Some(size) = large(asked) else {
         // SAFETY: a block without a size came from the system with the same layout.
         return unsafe { System.dealloc(block, asked) };
     };
     // SAFETY: `alloc_large` got the block with the layout of its size, and the caller gives it up.
-    if !LISTS.with(|lists| unsafe { lists.put::<LARGE, ON>(block, size) }) {
+    if !LISTS.with(|lists| unsafe { lists.put::<LARGE>(block, size) }) {
         // SAFETY: as above, and `put` did not take it.
         unsafe { System.dealloc(block, sized::<LARGE>(size)) };
     }
 }
 
-/// The blocks that are not small, for an allocator that has small ones of its own. Each thread
-/// puts them aside, up to the same bound, and what it has when it ends is lost.
+/// The blocks that are not small, for an allocator that has small ones of its own. A thread puts
+/// them aside while it has a [`Keeper`], as for `Heap`.
 pub(crate) struct Large;
 // SAFETY: as for `Heap`, whose large blocks these are.
 unsafe impl GlobalAlloc for Large {
@@ -213,7 +213,7 @@ unsafe impl GlobalAlloc for Large {
     /// As in the trait.
     unsafe fn dealloc(&self, block: *mut u8, asked: Layout) {
         // SAFETY: the caller keeps the rules of this very function.
-        unsafe { dealloc_large::<true>(block, asked) }
+        unsafe { dealloc_large(block, asked) }
     }
     /// # Safety
     ///
@@ -233,7 +233,7 @@ unsafe impl GlobalAlloc for Large {
                     // The caller gives the old one up.
                     unsafe {
                         ptr::copy_nonoverlapping(block, other, asked.size().min(size));
-                        dealloc_large::<true>(block, asked);
+                        dealloc_large(block, asked);
                     }
                 }
                 other
@@ -284,14 +284,14 @@ unsafe impl GlobalAlloc for Heap {
         if let Some(size) = small(asked) {
             // SAFETY: `alloc` got the block with the layout of its size, and the caller gives it
             // up.
-            if !LISTS.with(|lists| unsafe { lists.put::<SMALL, false>(block, size) }) {
+            if !LISTS.with(|lists| unsafe { lists.put::<SMALL>(block, size) }) {
                 // SAFETY: as above, and `put` did not take it.
                 unsafe { System.dealloc(block, sized::<SMALL>(size)) };
             }
             return;
         }
         // SAFETY: the caller keeps the rules of this very function.
-        unsafe { dealloc_large::<false>(block, asked) }
+        unsafe { dealloc_large(block, asked) }
     }
     /// # Safety
     ///
