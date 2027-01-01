@@ -243,13 +243,17 @@ pub fn apart<R: Send>(work: impl FnOnce() -> io::Result<R> + Send) -> io::Result
 
 /// A mount of what `path` leads to within `tree`, which nobody has seen yet.
 ///
-/// Before Linux 6.15, the kernel copies only from trees that are attached, so this one is
-/// attached apart.
+/// Before Linux 6.15, the kernel copies only from trees that are attached, and answers EINVAL
+/// (22), so this one is attached apart then. Breenix copies from any tree, and mounts nothing
+/// on `/`.
 pub fn part_of_tree(tree: BorrowedFd<'_>, path: &OsStr) -> io::Result<OwnedFd> {
-    apart(|| {
-        attach_tree(tree, OsStr::new("/"), true)?;
-        part_below(tree, path)
-    })
+    match part_below(tree, path) {
+        Err(e) if e.raw_os_error() == Some(22) => apart(|| {
+            attach_tree(tree, OsStr::new("/"), true)?;
+            part_below(tree, path)
+        }),
+        part => part,
+    }
 }
 
 /// A user namespace that maps IDs as these lines of uid_map and gid_map ask for
