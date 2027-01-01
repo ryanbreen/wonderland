@@ -217,7 +217,7 @@ impl Site {
     pub fn takes(&self, address: &[u8]) -> Result<(), Reply> {
         match self.lead(address, &is_account)? {
             Some(_) => Ok(()),
-            None => Err(Reply::ours(550, "5.1.1 User unknown")),
+            None => Err(nobody(&unquoted(self.local(address).unwrap_or(address)), &accounts::database::find_user)),
         }
     }
 
@@ -424,7 +424,7 @@ impl Site {
         }
         // Alice and alice are one person when they lead to one account.
         let Some(account) = mailbox(&name, &is_account) else {
-            let place = Err(Reply::ours(550, "5.1.1 User unknown"));
+            let place = Err(nobody(&name, &accounts::database::find_user));
             walk.add(Recipient::new(self.qualify(&name), true), place, false);
             return Ok(());
         };
@@ -708,6 +708,16 @@ fn alias<'a>(aliases: &'a Aliases, name: &[u8], counts: impl Fn(&[u8]) -> bool) 
     known(&key).or_else(|| known(&key[..detail]))
 }
 
+/// What the sender hears about a name that was not found. When the accounts cannot be read, as by
+/// a process that has all the files open that it may, nobody knows that, and the mail waits.
+fn nobody(name: &[u8], find: &dyn Fn(&[u8]) -> io::Result<Option<User>>) -> Reply {
+    let open = |name: &[u8]| !matches!(find(name), Ok(None));
+    match mailbox(name, &open) {
+        Some(_) => Reply::ours(451, "4.3.0 The accounts cannot be read now"),
+        None => Reply::ours(550, "5.1.1 User unknown"),
+    }
+}
+
 fn is_account(name: &[u8]) -> bool {
     bu_sys::acl::user_id(name).is_some()
 }
@@ -936,6 +946,12 @@ pub fn rewrite(value: &[u8], what: &mut dyn FnMut(&[u8], bool) -> Option<Vec<u8>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mail_waits_while_the_accounts_cannot_be_read() {
+        assert_eq!(nobody(b"me+x", &|_| Ok(None)).code, 550);
+        assert_eq!(nobody(b"me+x", &|_| Err(io::ErrorKind::Other.into())).code, 451);
+    }
 
     #[test]
     fn fields_get_the_host() {

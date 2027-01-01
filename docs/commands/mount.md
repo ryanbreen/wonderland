@@ -12,7 +12,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 54 of its [57 
 > See [Limits](#limits) for what is missing or different.
 
 > [!WARNING]
-> This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
+> This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own. Where it is installed set-user-ID all the same, it gives those rights up before anything else, and lends root's rights to nobody.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Mount options](#mount-options) · [Helpers](#helpers) · [Loop devices](#loop-devices) · [Exit status](#exit-status) · [Limits](#limits) · [Where it works](#where-it-works) · [Related](#related)
 

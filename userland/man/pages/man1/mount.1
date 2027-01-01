@@ -361,5 +361,6 @@ mount IDs. The options are those that Linux has a word for on FreeBSD, and none 
 "Operation not supported" and status 32.
 .SH SECURITY
 This command has had no outside audit. Outside Breenix, do not install it set\-user\-ID or set\-group\-ID, and do not put it in place of the system's own.
+Where it is installed set\-user\-ID all the same, it gives those rights up before anything else, and lends root's rights to nobody.
 .SH SEE ALSO
 findmnt(1), umount(1), losetup(8), fstab(5), mount_setattr(2), user_namespaces(7)
