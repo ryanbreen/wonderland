@@ -15,7 +15,7 @@ use crate::{
 };
 use bu_sys::{
     events::{Interest, Poller},
-    process,
+    privilege, process,
     shell::{self, Fork, Limit},
 };
 use std::{
@@ -31,6 +31,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// CAP_NET_RAW, with which a socket can come from any address (ip(7)), as a bit of a set.
+const RAW_NETWORK: u64 = 1 << 13;
+/// Whether the system has such sets.
+const KEEPS_RIGHTS: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 /// The code of a worker that will not get any further when it is started again.
 const FATAL: i32 = 2;
 /// How long workers have to end at once before they are killed.
@@ -654,8 +658,26 @@ impl Master<'_> {
             })?;
             process::setresgid(user.gid, user.gid, user.gid)
                 .map_err(|error| failed(&format!("setgid({})", user.gid), &error))?;
+            // Only one of the rights of the super-user stays, and only where a server is to see
+            // addresses that this machine does not have (capabilities(7)).
+            let stays = main.is_transparent && KEEPS_RIGHTS && user.uid != 0;
+            if stays {
+                privilege::keep_capabilities(true)
+                    .map_err(|error| failed("prctl(PR_SET_KEEPCAPS)", &error))?;
+            }
             process::setresuid(user.uid, user.uid, user.uid)
                 .map_err(|error| failed(&format!("setuid({})", user.uid), &error))?;
+            if stays {
+                let own = privilege::capabilities().and_then(|own| {
+                    let permitted = own.permitted & RAW_NETWORK;
+                    privilege::set_capabilities(privilege::Capabilities {
+                        effective: permitted,
+                        permitted,
+                        inheritable: 0,
+                    })
+                });
+                own.map_err(|error| failed("capset()", &error))?;
+            }
             if self.config.has_keys {
                 // Another user can mean another setting (proc(5), suid_dumpable).
                 tls::guard().map_err(|error| failed("prctl(PR_SET_DUMPABLE)", &error))?;

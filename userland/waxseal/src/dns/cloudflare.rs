@@ -1,5 +1,5 @@
 //! Records at Cloudflare, over version 4 of its interface.
-use super::{above, clean, escape, listed, Api, Credentials, Plugin, Provider};
+use super::{above, clean, domain, escape, listed, Api, Credentials, Plugin, Provider};
 use crate::acme::{at, text as field};
 use crate::{Failure, Run};
 use bu_json::Json;
@@ -83,12 +83,10 @@ impl Cloudflare<'_> {
         Ok(Err(Trouble(code.unwrap_or(0), clean(&words))))
     }
     fn zone(&mut self, name: &str) -> Result<String, Failure> {
-        // The record itself is in the zone of its domain.
-        let domain = name.split_once('.').map_or(name, |(_, rest)| rest);
-        if let Some(zone) = self.zones.get(domain) {
+        if let Some(zone) = self.zones.get(name) {
             return Ok(zone.clone());
         }
-        for zone in above(domain) {
+        for zone in above(name) {
             let path = format!("/zones?name={}&per_page=1", escape(zone));
             let found = self.ask("GET", &path, None)?.map_err(|Trouble(code, why)| {
                 let hint = match code {
@@ -107,15 +105,16 @@ impl Cloudflare<'_> {
                 _ => None,
             };
             if let Some(id) = id {
-                self.zones.insert(domain.into(), id.clone());
+                self.zones.insert(name.into(), id.clone());
                 return Ok(id);
             }
         }
         Err(Failure::Plain(format!(
-            "Unable to determine zone_id for {domain} using zone names: {}. Please confirm that the \
+            "Unable to determine zone_id for {} using zone names: {}. Please confirm that the \
              domain name has been entered correctly and is already associated with the supplied \
              Cloudflare account.",
-            listed(domain)
+            domain(name),
+            listed(name)
         )))
     }
 }

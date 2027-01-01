@@ -47,7 +47,7 @@ const ABOUT: &[(&str, &str, &[&str])] = &[
     ),
     (
         "enhance",
-        "add --redirect, --hsts, --uir, or --staple-ocsp to a site (--cert-name)",
+        "add --redirect, --hsts, --auto-hsts, --uir, or --staple-ocsp to a site (--cert-name)",
         &["install"],
     ),
     (

@@ -121,3 +121,24 @@ mail-unknown-way-to-sign-in	sha256:97c1308053430142ea0532d339867c0a11f4c22af5a45
 unsupported-word	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this word of listen, which this server refuses
 unsupported-value	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this value, which this server refuses
 version	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the version of this program, and its own name beside it
+pictures	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+pictures-as-they-are	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-size	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-test	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-unknown-change	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-one-side	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-side-is-text	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-side-is-none	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-angle	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-quality-is-high	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-quality-is-none	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-sharpen	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+picture-in-server	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+styles	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+style-without-value	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+style-without-name	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+style-in-http	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+style-parameter-alone	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+style-types-twice	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+style-entities-twice	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12
+style-last-modified	sha256:6935d8f933567ea7d54c45692a06abc43a6b25e2db6b41744faa7762afa9b1d9 nginx	nginx 1.26.3-3+deb13u12

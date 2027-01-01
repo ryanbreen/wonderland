@@ -1,0 +1,142 @@
+{
+  "entries": [
+    {
+      "path": "shop.xsl",
+      "kind": "file",
+      "mode": "0644",
+      "text": "<xsl:stylesheet version=\"1.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\">\n<xsl:param name=\"title\" select=\"'none'\"/>\n<xsl:template match=\"/\"><html><h1><xsl:value-of select=\"$title\"/></h1>\n<xsl:for-each select=\"//item\"><xsl:sort select=\"@at\"/><p><xsl:value-of select=\".\"/></p></xsl:for-each>\n</html></xsl:template>\n</xsl:stylesheet>\n"
+    },
+    {
+      "path": "shop.ent",
+      "kind": "file",
+      "mode": "0644",
+      "text": "<!ENTITY nbsp \"&#160;\">\n<!ENTITY copy \"&#169;\">\n"
+    },
+    {
+      "path": "pictures",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    image_filter_buffer 20M;\n    image_filter_jpeg_quality $arg_q;\n    image_filter_webp_quality 80;\n    image_filter_sharpen 50;\n    image_filter_transparency off;\n    image_filter_interlace on;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter resize $arg_w 200;\n            image_filter crop 150 100;\n            image_filter rotate 90;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "pictures-as-they-are",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter off;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-size",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter size;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-test",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter test;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-unknown-change",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter grow 10 10;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-one-side",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter resize 10;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-side-is-text",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter resize ten 10;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-side-is-none",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter crop 0 10;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-angle",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter rotate 45;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-quality-is-high",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter_jpeg_quality 101;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-quality-is-none",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter_webp_quality 0;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-sharpen",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            image_filter_sharpen 101;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "picture-in-server",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_image_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    image_filter test;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n        }\n    }\n}\n"
+    },
+    {
+      "path": "styles",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_xslt_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    xslt_types application/xml image/svg+xml;\n    xslt_last_modified on;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            xml_entities shop.ent;\n            xslt_stylesheet shop.xsl title='$arg_t';\n            xslt_stylesheet shop.xsl title='a':other=1;\n            xslt_param title \"'b'\";\n            xslt_string_param title $uri;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "style-without-value",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_xslt_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            xslt_stylesheet shop.xsl title;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "style-without-name",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_xslt_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            xslt_stylesheet;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "style-in-http",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_xslt_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    xslt_stylesheet shop.xsl;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n        }\n    }\n}\n"
+    },
+    {
+      "path": "style-parameter-alone",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_xslt_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            xslt_param title;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "style-types-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_xslt_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            xslt_types text/xml application/xml application/xml;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "style-entities-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_xslt_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            xml_entities shop.ent;\n            xml_entities shop.ent;\n        }\n    }\n}\n"
+    },
+    {
+      "path": "style-last-modified",
+      "kind": "file",
+      "mode": "0644",
+      "text": "load_module /usr/lib/nginx/modules/ngx_http_xslt_filter_module.so;\npid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / {\n            xslt_last_modified maybe;\n        }\n    }\n}\n"
+    }
+  ]
+}

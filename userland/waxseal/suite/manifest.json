@@ -157,7 +157,7 @@
         "--max-log-backups",
         "0"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "empty"
     },
     {
@@ -2347,28 +2347,7 @@
       "id": "unsupported-option",
       "argv": [
         "install",
-        "--auto-hsts",
-        "--config-dir",
-        "etc",
-        "--work-dir",
-        "work",
-        "--logs-dir",
-        "logs",
-        "--max-log-backups",
-        "0"
-      ],
-      "source": "manual",
-      "fixture": "empty"
-    },
-    {
-      "id": "unsupported-plugin",
-      "argv": [
-        "certonly",
-        "-n",
-        "-a",
-        "dns-linode",
-        "-d",
-        "a.test",
+        "--init",
         "--config-dir",
         "etc",
         "--work-dir",

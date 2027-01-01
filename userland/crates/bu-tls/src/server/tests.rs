@@ -1,6 +1,7 @@
 use super::*;
 use crate::{cert, fixture};
 use std::cell::RefCell;
+mod old;
 
 /// The one site of a server, for any name but "none.test".
 struct One(Rc<Site>);
@@ -87,7 +88,12 @@ fn talk(peer: &RefCell<Peer>, settings: &Settings) -> io::Result<()> {
     assert_eq!(answer, long);
     assert_eq!(client.protocol(), Some(&b"http/1.1"[..]));
     // Both sides draw the same keys, of any size, and TLS 1.2 has none here.
-    let draw = |own: &Exporter| (own.key("EXPORTER-a", b"b", 100), own.key("EXPORTER-a", b"c", 32));
+    let draw = |own: &Exporter| {
+        (
+            own.key("EXPORTER-a", b"b", 100),
+            own.key("EXPORTER-a", b"c", 32),
+        )
+    };
     let theirs = peer.borrow().server.agreed.exporter.as_ref().map(draw);
     let own = client.exporter().map(draw);
     assert_eq!(own, theirs);

@@ -146,6 +146,16 @@ impl Choice<'_> {
         }
         Ok(own)
     }
+    /// Whether a server here takes this version. All of them have the same ones from TLS 1.2 on, but
+    /// an older one is only for those that name it. A listener without TLS has no word in that.
+    pub fn takes_version(&self, server: usize, version: Version) -> bool {
+        let Some(table) = self.site.tls.as_ref().filter(|_| version < Version::Tls12) else {
+            return true;
+        };
+        let site = table.sites.get(&server).unwrap_or(&table.default);
+        site.as_ref()
+            .is_some_and(|site| site.versions.contains(&version))
+    }
     /// How a server asks about its clients, if it does.
     pub fn checks(&self, server: usize) -> Option<&Rc<Checks>> {
         self.site.tls.as_ref()?.checks.get(&server)
@@ -436,11 +446,13 @@ impl Maker<'_> {
             ));
         };
         let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, true)?;
+        let named = names::older_suites(&settings.ssl_ciphers);
+        let level = named.as_ref().map_or(2, |(_, level)| *level);
         let mut secure = Secure {
             site: None,
             files: None,
             rejects: settings.ssl_reject_handshake,
-            versions: tuned.versions(),
+            versions: tuned.versions(level),
             groups: tuned.groups.unwrap_or(groups),
             has_h2: settings.http2,
             has_h3: settings.http3,
@@ -483,7 +495,7 @@ impl Maker<'_> {
         };
         let mut site = server::Site::new(identities);
         let list = &settings.ssl_ciphers;
-        let Some((suites, _)) = names::older_suites(list) else {
+        let Some((suites, _)) = named else {
             let list = text(list);
             return fail(format!(
                 "SSL_CTX_set_cipher_list(\"{list}\") failed (no cipher match)"
@@ -534,7 +546,7 @@ impl Maker<'_> {
             return Ok(Rc::clone(own));
         }
         let list = &settings.ssl_ciphers;
-        let Some((suites, is_short)) = outward::suites(list) else {
+        let Some((suites, level)) = outward::suites(list) else {
             let list = text(list);
             return fail(format!(
                 "SSL_CTX_set_cipher_list(\"{list}\") failed (no cipher match)"
@@ -564,7 +576,8 @@ impl Maker<'_> {
             }
         };
         let tuned = Tuned::new(&settings.ssl_conf_command, &settings.ssl_protocols, false)?;
-        let versions = tuned.versions();
+        let versions = tuned.versions(level);
+        let is_short = level < 2;
         let (suites, is_short) = match (tuned.modern, tuned.older) {
             (None, None) => (suites, is_short),
             (modern, older) => outward::chosen(modern, older, (suites, is_short)),
@@ -683,8 +696,12 @@ impl Maker<'_> {
                 if !is_quic && (has_h2 || secure.has_h2) {
                     site.protocols.insert(0, b"h2".to_vec());
                 }
-                // The versions and the groups are settled before the name of the client counts.
-                site.versions.clone_from(&first.versions);
+                // The versions and the groups are settled before the name of the client counts. But
+                // an old version also needs the word and the suites of the server itself.
+                let suits = |own: &Version| secure.versions.contains(own) && site.suits(*own);
+                let versions = first.versions.iter().copied();
+                let versions = versions.filter(|own| *own >= Version::Tls12 || suits(own));
+                site.versions = versions.collect();
                 if is_quic {
                     if !secure.versions.contains(&Version::Tls13) {
                         return fail(format!(
@@ -820,7 +837,9 @@ impl Fact {
         let value = match self {
             Self::Protocol => match agreed.version? {
                 Version::Tls13 => "TLSv1.3",
-                _ => "TLSv1.2",
+                Version::Tls12 => "TLSv1.2",
+                Version::Tls11 => "TLSv1.1",
+                Version::Tls10 => "TLSv1",
             }
             .into(),
             Self::Cipher => agreed.suite()?.into(),

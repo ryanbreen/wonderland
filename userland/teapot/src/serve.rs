@@ -18,6 +18,7 @@ use crate::{
     reads::{Ahead, Crews, Reader},
     relay::{Attempt, Relay},
     request::{decode, encode, Escaped, Length, Request},
+    room::Place,
     session::Talk,
     slice::{Slice, Slices},
     spool::Spool,
@@ -26,6 +27,7 @@ use crate::{
     userid::Ids,
     value::{Part, Value, Var},
     vars::ROOT,
+    whole::{Stop, Whole},
 };
 use bu_tls::server::Agreed;
 use std::{
@@ -137,6 +139,8 @@ pub struct Body {
     pub window: Option<(u64, u64)>,
     /// All of it, where it comes in slices.
     pub slices: Option<Box<Slices>>,
+    /// The memory for pictures that it takes until the client has it.
+    pub place: Option<Place>,
 }
 impl Body {
     pub fn text(text: Vec<u8>) -> Self {
@@ -305,6 +309,10 @@ pub struct Exchange {
     pub attempts: Vec<Attempt>,
     /// The slice of the answer that is under way.
     pub slice: Option<Box<Slice>>,
+    /// An answer whose body has to be here as a whole, and is not yet.
+    pub whole: Option<Box<Whole>>,
+    /// Whether another answer was made of one that had to wait, or the code of the error.
+    pub made: Option<Result<(), u16>>,
     /// What came of the cache, and the right to get a new answer for it.
     pub kept: Option<Kept>,
     /// The Last-Modified and the ETag of an answer whose time is over, for the question whether it
@@ -412,6 +420,8 @@ impl Exchange {
             upstream: None,
             attempts: Vec::new(),
             slice: None,
+            whole: None,
+            made: None,
             kept: None,
             known: [None, None],
             update: None,
@@ -449,6 +459,11 @@ impl Exchange {
     /// The code that the answer has in the end.
     pub fn final_status(&self, status: u16) -> u16 {
         self.over.unwrap_or(status)
+    }
+
+    /// The answer has a code of its own after all.
+    pub fn leave_code(&mut self) {
+        self.over = None;
     }
 
     /// Write a message about this request.
@@ -588,7 +603,19 @@ impl Exchange {
     pub fn finish(&mut self, mut outcome: Outcome) -> Result<Reply, Pending> {
         loop {
             outcome = match outcome {
-                Outcome::Reply(reply) => return Ok(reply),
+                Outcome::Reply(reply) => match self.remake(reply) {
+                    Ok(reply) => return Ok(reply),
+                    Err(Stop::Wait) => return Err(Pending::Upstream),
+                    Err(Stop::Code(code)) => {
+                        self.end_upstream();
+                        self.location = None;
+                        match self.fail(code) {
+                            // The page of the server itself is no picture, and needs to be none.
+                            Outcome::Reply(page) => return Ok(page),
+                            outcome => outcome,
+                        }
+                    }
+                },
                 Outcome::Wait(time) => return Err(Pending::Time(time)),
                 Outcome::Upstream => return Err(Pending::Upstream),
                 Outcome::Status(code) => self.fail(code),

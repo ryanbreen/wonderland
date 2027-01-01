@@ -1302,6 +1302,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-picture"
+version = "0.1.0"
+dependencies = [
+ "bu-crc",
+ "bu-damage",
+ "bu-flate",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-privilege"
 version = "0.1.0"
 dependencies = [
@@ -1718,6 +1728,13 @@ dependencies = [
  "bu-regex",
  "bu-sys",
  "bu-walk",
+]
+
+[[package]]
+name = "bu-xslt"
+version = "0.1.0"
+dependencies = [
+ "bu-damage",
 ]
 
 [[package]]
@@ -6848,11 +6865,13 @@ dependencies = [
  "bu-inet",
  "bu-nls",
  "bu-pcre",
+ "bu-picture",
  "bu-quic",
  "bu-sys",
  "bu-syslog",
  "bu-time",
  "bu-tls",
+ "bu-xslt",
  "libbreenix",
 ]
 

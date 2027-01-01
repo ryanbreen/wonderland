@@ -111,12 +111,14 @@ impl Callers {
         own.flat_map(u16::to_be_bytes).collect()
     }
     /// CertificateRequest.
-    pub(super) fn request(&self, modern: bool, schemes: &[u16]) -> Vec<u8> {
-        let schemes = sized(2, &Self::schemes(modern, schemes));
+    pub(super) fn request(&self, version: Version, schemes: &[u16]) -> Vec<u8> {
+        let schemes = sized(2, &Self::schemes(version == Version::Tls13, schemes));
         let names = sized(2, &self.names);
-        let body = match modern {
-            false => [sized(1, &KINDS), schemes, names].concat(),
-            true => {
+        let body = match version {
+            // The key alone says how a client signs (RFC 4346 section 7.4.4).
+            Version::Tls10 | Version::Tls11 => [sized(1, &KINDS), names].concat(),
+            Version::Tls12 => [sized(1, &KINDS), schemes, names].concat(),
+            Version::Tls13 => {
                 let mut ext = extension(13, &schemes);
                 if !self.names.is_empty() {
                     ext.extend(extension(47, &names));
