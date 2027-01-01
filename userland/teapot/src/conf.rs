@@ -1098,6 +1098,10 @@ impl Main {
             _ => self.workers.unwrap_or(1),
         }
     }
+    /// How many connections each of them can have.
+    pub fn most_connections(&self) -> usize {
+        self.connections.unwrap_or(512)
+    }
 }
 #[derive(Clone)]
 pub struct User {

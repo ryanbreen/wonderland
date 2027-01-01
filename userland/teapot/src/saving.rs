@@ -2,7 +2,7 @@
 //! until all of the answer is here, and no part of one ever gets its place.
 use crate::{
     conf::{Level, Onward, Stored},
-    dav::{dress, public, New},
+    dav::{dress, public, Names, New},
     log::{cause, failure, shown},
     proxy::Head,
     serve::Exchange,
@@ -78,16 +78,22 @@ impl Saving {
         self.writer.flush()?;
         Ok(self.writer.whole())
     }
-    /// All of the answer is here.
+    /// All of the answer is here. Where a client has the turn to change files, a thread waits for it.
     pub fn finish(mut self, x: &Exchange) {
-        let from = shown(self.name.path().as_os_str().as_encoded_bytes());
-        if let Err(error) = self.place(x) {
-            let (to, cause) = (shown(&self.file), cause(&error));
-            let text = format!("rename() \"{from}\" to \"{to}\" failed ({cause})");
-            x.log(Level::Crit, &(text + " while reading upstream"));
-        }
+        let names = x.config.memory.names.clone();
+        let (own, tail) = (names.clone(), x.tail());
+        let wake = x.link.crews.waker(x.link.token.get());
+        names.soon(move || {
+            let from = shown(self.name.path().as_os_str().as_encoded_bytes());
+            if let Err(error) = self.place(&own) {
+                let (to, cause) = (shown(&self.file), cause(&error));
+                let text = format!("rename() \"{from}\" to \"{to}\" failed ({cause})");
+                own.say(text + " while reading upstream" + &tail);
+                wake();
+            }
+        });
     }
-    fn place(&mut self, x: &Exchange) -> io::Result<()> {
+    fn place(&mut self, names: &Names) -> io::Result<()> {
         self.writer.flush()?;
         let (from, _) = self.writer.whole();
         dress(from, self.mode, self.time)?;
@@ -98,7 +104,7 @@ impl Saving {
             has_folders: true,
         };
         let copy = |to: &File| self.writer.copy_to(to);
-        new.place(&x.config.memory.names, Some(self.name.take()), copy)?;
+        new.place(names, Some(self.name.take()), copy)?;
         Ok(())
     }
 }
