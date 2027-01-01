@@ -301,7 +301,7 @@ A user with a root directory, by ChrootDirectory or [limits.conf(5)](limits.conf
 
 OpenSSH's sshd runs `/etc/ssh/sshrc` for its internal SFTP server too. This one does not: what the file prints would break the transfer.
 
-What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end.
+What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end. While 64 MiB are left in such connections, no new one begins.
 
 ## Related
 

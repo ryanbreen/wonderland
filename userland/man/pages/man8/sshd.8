@@ -486,8 +486,7 @@ OpenSSH's sshd runs /etc/ssh/sshrc for its internal SFTP server too. This one do
 break the transfer.
 .PP
 What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then
-takes none of it for 10 minutes loses the rest. The original waits without an end.
-.PP
+takes none of it for 10 minutes loses the rest. The original waits without an end. While 64 MiB are left in such connections, no new one begins.
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO

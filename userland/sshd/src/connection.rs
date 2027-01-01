@@ -53,6 +53,8 @@ const SLOW: Duration = Duration::from_secs(600);
 /// close them, or someone here has yet to take what it sent. A client closes its side as soon as it
 /// hears of it, so that it never has this many.
 const SHUT: usize = 4096;
+/// How much can be left in all closed channels together.
+const UNREAD: usize = 64 << 20;
 const SILENT: &str = "timeout, client not responding";
 /// The reasons of section 5.1 for a channel that is of no known kind, and for one that the system
 /// has no room for.
@@ -327,7 +329,8 @@ impl<'a> Connection<'a> {
     /// Whether so many closed channels are left that there can be no new one.
     fn full(&self) -> bool {
         let closed = self.channels.values().filter(|channel| channel.closed);
-        self.shut.len() + closed.count() >= SHUT
+        let (count, unread) = closed.fold((0, 0), |(n, sum), own| (n + 1, sum + own.waiting.len()));
+        self.shut.len() + count >= SHUT || unread >= UNREAD
     }
     /// The time of ChannelTimeout for a kind of channel, or for all of them.
     fn timeout(&self, kind: Option<&str>) -> Option<Duration> {
