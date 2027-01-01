@@ -158,6 +158,14 @@ pub fn rooted(name: &[u8], strip: usize) -> Result<Vec<u8>> {
     Ok(name)
 }
 
+/// Whether no part of a name is empty or starts with a dot. Then it leads from no root, up to
+/// no directory, and has nothing to take out.
+pub(crate) fn is_straight(name: &[u8]) -> bool {
+    let mut last = b'/';
+    name.iter()
+        .all(|&b| std::mem::replace(&mut last, b) != b'/' || !matches!(b, b'/' | b'.'))
+}
+
 pub fn clean(name: &[u8], strip: usize, absolute: bool) -> Result<Vec<u8>> {
     let mut parts = vec![];
     for part in name.split(|&c| c == b'/').filter(|p| !p.is_empty()) {
@@ -503,10 +511,76 @@ fn hard_link(source: &File, old: &CStr, parent: &File, leaf: &CStr) -> Result<()
     entry(source, old).link_to(&entry(parent, leaf))
 }
 
+/// The names of the files that this run made. Hardly any archive asks for one of them again,
+/// so they are only written down, and the first question puts them in order.
+#[derive(Default)]
+struct Made {
+    /// Each with a sign in front, for a name that came or went, and a zero behind it.
+    notes: Vec<u8>,
+    names: HashSet<Vec<u8>>,
+}
+impl Made {
+    fn note(&mut self, sign: u8, name: &[u8]) {
+        self.notes.push(sign);
+        self.notes.extend_from_slice(name);
+        self.notes.push(0);
+    }
+    fn insert(&mut self, name: &[u8]) {
+        self.note(b'+', name)
+    }
+    fn remove(&mut self, name: &[u8]) {
+        if !self.notes.is_empty() || !self.names.is_empty() {
+            self.note(b'-', name)
+        }
+    }
+    fn settled(&mut self) -> &mut HashSet<Vec<u8>> {
+        for note in std::mem::take(&mut self.notes).split(|&b| b == 0) {
+            match note {
+                [b'+', name @ ..] => drop(self.names.insert(name.to_vec())),
+                [_, name @ ..] => drop(self.names.remove(name)),
+                [] => {}
+            }
+        }
+        &mut self.names
+    }
+    fn contains(&mut self, name: &[u8]) -> bool {
+        self.settled().contains(name)
+    }
+}
+
+#[test]
+fn names_are_those_that_came_last() {
+    let mut made = Made::default();
+    made.remove(b"a");
+    for name in [&b"a"[..], b"-b", b"+", b"c"] {
+        made.insert(name);
+    }
+    made.remove(b"c");
+    assert!(made.contains(b"a") && made.contains(b"-b") && made.contains(b"+"));
+    assert!(!made.contains(b"c"));
+    made.insert(b"c");
+    made.remove(b"a");
+    assert!(made.contains(b"c") && !made.contains(b"a"));
+}
+
 /// An open directory.
 struct Folder {
     dir: File,
-    habit: Cell<Habit>,
+    /// The same one as of the directory above, if this run made this one in it.
+    habit: Rc<Cell<Habit>>,
+    /// Whether nobody else can change what this directory does, once that was asked. The
+    /// owner of a file decides who can read it.
+    safe: OnceCell<bool>,
+}
+impl Folder {
+    fn is_safe(&self) -> bool {
+        *self.safe.get_or_init(|| {
+            let me = bu_sys::user_ids().1;
+            self.dir
+                .metadata()
+                .is_ok_and(|m| bu_sys::Look::from(m).is_kept_by(me))
+        })
+    }
 }
 impl std::ops::Deref for Folder {
     type Target = File;
@@ -519,14 +593,16 @@ impl From<File> for Folder {
         Self {
             dir,
             habit: Default::default(),
+            safe: OnceCell::new(),
         }
     }
 }
 /// What becomes of the files that are made in a directory. A set-group-ID bit, an access
-/// control list, and the umask have a say in it, so this is what was seen there.
+/// control list, and the umask have a say in it, so this is what was seen there. A new
+/// directory gets the first two from the one above it, and with them its habit.
 #[derive(Clone, Copy, Default)]
 struct Habit {
-    files: u32,
+    /// Who owned the first file of a safe directory.
     owner: Option<(u32, u32)>,
     /// The last mode that a file got as it was asked for, and the last one that none got.
     kept: Option<u32>,
@@ -559,6 +635,9 @@ impl Trail {
     }
     /// Close all that are not `name` or above it.
     fn keep(&mut self, name: &[u8]) {
+        if self.name == name && self.end() == name.len() {
+            return;
+        }
         let same = self.name.iter().zip(name).take_while(|(a, b)| a == b);
         let same = same.count();
         while self.dirs.pop_if(|(end, _)| *end > same || name.get(*end).is_some_and(|&b| b != b'/')).is_some() {}
@@ -586,11 +665,13 @@ pub struct Root {
     parents: bool,
     /// Follow the directory links on disk, with -P.
     follow: bool,
-    files: HashSet<Vec<u8>>,
+    files: Made,
     symlinks: BTreeMap<Vec<u8>, Rc<PendingLink>>,
     inventories: incremental::Inventories,
     /// For warnings of odd file times, when they are asked for.
     clock: Option<bu_time::Zone>,
+    /// The time when the clock was last read. What is older needs no newer reading.
+    past: Cell<(i64, i64)>,
     dirs: BTreeMap<Vec<u8>, Attr>,
     active: Vec<Vec<u8>>,
     trail: RefCell<Trail>,
@@ -629,11 +710,12 @@ impl Root {
             privileged,
             parents: opts.tar || opts.parents,
             follow: opts.absolute,
-            files: HashSet::new(),
+            files: Made::default(),
             symlinks: BTreeMap::new(),
             inventories: Default::default(),
             clock: (opts.tar && !opts.extraction.touch && opts.warn("timestamp", true))
                 .then(|| opts.zone().clone()),
+            past: Cell::default(),
             dirs: BTreeMap::new(),
             active: vec![],
             // With -P, a link can lead to a directory that another name removes, and a name can
@@ -682,6 +764,10 @@ impl Root {
         let above = &name[..slash.unwrap_or(0)];
         let mut trail = self.trail.borrow_mut();
         trail.keep(above);
+        if trail.end() == above.len() && !rooted {
+            let dir = trail.dirs.last().map_or(&self.root, |(_, dir)| dir);
+            return Ok((dir.clone(), CString::new(leaf)?));
+        }
         let mut prefix = above[..trail.end()].to_vec();
         let mut rest = &above[(trail.end() + usize::from(trail.end() != 0)).min(above.len())..];
         let mut dir = trail.dirs.last().map_or(&self.root, |(_, dir)| dir).clone();
@@ -846,10 +932,14 @@ impl Root {
         let (Some(zone), Some((seconds, nanos))) = (&self.clock, attr.time) else {
             return Ok(());
         };
+        if seconds >= 0 && (seconds, nanos) <= self.past.get() {
+            return Ok(());
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
         let now = (now.as_secs() as i64, i64::from(now.subsec_nanos()));
+        self.past.set(now);
         if seconds >= 0 && (seconds, nanos) <= now {
             return Ok(());
         }
@@ -972,7 +1062,7 @@ impl Root {
         }
     }
     /// Whether this run made the file.
-    pub fn created(&self, name: &[u8]) -> bool {
+    pub fn created(&mut self, name: &[u8]) -> bool {
         self.files.contains(name)
     }
     /// Give the file at `source` the name of a member. Return false when a
@@ -999,7 +1089,7 @@ impl Root {
             }
         }
         self.symlinks.remove(&e.name);
-        self.files.insert(e.name.clone());
+        self.files.insert(&e.name);
         Ok(Some(true))
     }
     /// Make a member. An error of the system has been reported with the member's name.
@@ -1032,11 +1122,11 @@ impl Root {
     /// files before it got the right owner by themselves, it can have its mode from the start.
     fn make_file(&self, e: &Entry, parent: &Folder, leaf: &CStr, attr: &mut Attr) -> Result<File> {
         let mut habit = parent.habit.get();
-        habit.files += 1;
         let plain = attr.mode & 0o7000 == 0 && attr.acls.is_none() && !e.has_xattrs;
-        let ours = attr.owner.is_none_or(|owner| habit.owner == Some(owner));
+        let same = |owner| habit.owner == Some(owner) && parent.is_safe();
+        let ours = attr.owner.is_none_or(same);
         let file;
-        if plain && ours && habit.files > 2 && habit.lost != Some(attr.mode) {
+        if plain && ours && habit.lost != Some(attr.mode) {
             file = entry(parent, leaf).create_new(attr.mode)?;
             if habit.kept != Some(attr.mode) {
                 let kept = file.metadata().is_ok_and(|m| m.mode() & 0o7777 == attr.mode);
@@ -1046,13 +1136,7 @@ impl Root {
             attr.as_made = habit.kept == Some(attr.mode);
         } else {
             file = create_new(parent, leaf)?;
-            // Nobody else may be able to change what this directory does, because the owner
-            // of a file decides who can read it.
-            let safe = |dir: &File| {
-                let me = bu_sys::user_ids().1;
-                dir.metadata().is_ok_and(|m| bu_sys::Look::from(m).is_kept_by(me))
-            };
-            if habit.files == 2 && attr.owner.is_some() && safe(parent) {
+            if habit.owner.is_none() && attr.owner.is_some() && parent.is_safe() {
                 habit.owner = file.metadata().ok().map(|m| (m.uid(), m.gid()));
             }
         }
@@ -1157,7 +1241,12 @@ impl Root {
             self.files.remove(&e.name);
         }
         if e.kind() == DIR {
-            let dir = Rc::new(new.map_or_else(|| directory(&parent, &leaf, true), Ok)?.into());
+            let heir = new.is_some() && attr.acls.is_none() && !e.has_xattrs;
+            let mut dir = Folder::from(new.map_or_else(|| directory(&parent, &leaf, true), Ok)?);
+            if heir {
+                dir.habit = parent.habit.clone();
+            }
+            let dir = Rc::new(dir);
             self.trail.get_mut().add(&e.name, &dir);
             if !self.tar {
                 // The members below may need the mode that a folder gets only at the end.
@@ -1195,7 +1284,7 @@ impl Root {
             let (source, old) = self.parent(&e.link, false)?;
             if !self.tar {
                 if self.is_target(o, e, &parent, &leaf) {
-                    self.files.insert(e.name.clone());
+                    self.files.insert(&e.name);
                     return Ok(());
                 }
                 self.clear(&e.name, &parent, &leaf)?;
@@ -1248,7 +1337,7 @@ impl Root {
             }
             tar::xattrs::restore(o, &file, e);
             // The file is there, whatever else it lacks.
-            self.files.insert(e.name.clone());
+            self.files.insert(&e.name);
             self.doubt(&e.name, &attr)?;
             let applied = attr.apply_member(&file, &self.speaker(&e.name));
             tar::xattrs::restore_capabilities(o, &file, e);
@@ -1271,7 +1360,7 @@ impl Root {
             self.doubt(&e.name, &attr)?;
             return attr.apply_at(&parent, &leaf, &self.speaker(&e.name));
         }
-        self.files.insert(e.name.clone());
+        self.files.insert(&e.name);
         Ok(())
     }
     pub fn finish(mut self) -> Result<()> {

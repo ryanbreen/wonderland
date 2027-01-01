@@ -640,7 +640,7 @@ run a second command, which must be built too. The
 programs from `scripts/install.sh`, and runs those very files:
 
 ```sh
-sh scripts/install.sh --privileged --object-tools userland/target/programs
+sh scripts/install.sh --privileged --object-tools --tests userland/target/programs
 tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
 ```
 
@@ -650,7 +650,7 @@ with Docker. Build breplay as a static binary, as `grep` is [above](#one-command
 `tools/breplay/Cargo.toml` and `-p breplay`. With TARGET as it is there:
 
 ```sh
-sh scripts/install.sh --target TARGET --privileged userland/target/programs
+sh scripts/install.sh --target TARGET --privileged --tests userland/target/programs
 docker build -t breenix-bcapture-linux -f tools/bcapture/linux.Dockerfile tools/bcapture
 docker run --rm --network=none --read-only --cap-drop=ALL \
   --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/tmp:exec,mode=1777 \
@@ -660,7 +660,7 @@ docker run --rm --network=none --read-only --cap-drop=ALL \
 
 The kernel must be Linux 6.2 or later, for the Landlock rules that confine each case. The
 suites of `chroot`, `hostname`, `dnsdomainname`, `losetup`, and `setarch` need other
-container options, which the guide gives, and some of their cases fail without them.
+container options, which the guide gives, and some of their cases are unsupported without them.
 
 The Rust tests of a command or a crate run with
 `cargo test --manifest-path userland/Cargo.toml --locked -p sort`. On Linux, add

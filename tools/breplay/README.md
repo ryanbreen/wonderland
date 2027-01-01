@@ -54,7 +54,7 @@ commands, install them in a new folder and replay that. The suites run the very 
 the guard above does not look at them. `--installed` says the same of one program of such a folder.
 
 ```sh
-sh scripts/install.sh --privileged --object-tools userland/target/programs
+sh scripts/install.sh --privileged --object-tools --tests userland/target/programs
 tools/breplay/target/release/breplay --all userland/target/programs userland userland/target/work
 ```
 
@@ -237,7 +237,7 @@ absolute priority 19, and `relative` adds 2 to reach 17. The `group` case
 names group 0, which setpriority(2) reads as the caller's own group. Its
 `user` case names user 0, the caller's own account, and so also changes the
 account's other processes in the same PID namespace. On Linux it runs only
-when the runner is process 1 of a container. On FreeBSD it runs only when
+when the container starts the runner itself. On FreeBSD it runs only when
 ps(1) lists no process of the account except the runner and its ancestors.
 It stays unsupported on macOS and on a shared account. The old priority in
 its output is the account's lowest nice value, from getpriority(2).
@@ -431,7 +431,15 @@ bcapture Linux image with a non-root UID, read-only inputs, an executable
 work tmpfs, no capabilities, and no network. The repository's
 [README](../../README.md#run-the-tests) has the whole command.
 
-Five suites need different container options.
+As process 1 of a container, the runner starts itself once more and waits for each process
+whose parent ended, as the init of a system does.
+
+The cases of `runcon` that print the label of a process are unsupported where AppArmor gives
+the container one, and those of `sysctl` with a value of several lines where the kernel has no
+`kernel.core_modes`.
+
+Five suites need different container options. Without them, the cases that ask for more than the
+container has are unsupported.
 
 - `chroot` needs root for chroot(2). Drop the default capabilities, add back
   SETGID, SETUID, and SYS_CHROOT, and use `--user=0:0`. The runner accepts

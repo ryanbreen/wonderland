@@ -211,6 +211,11 @@ fn core_suites_declare_their_reasons() {
         let mut variants = variants::load(&path, &suite).unwrap();
         for case in &suite.cases {
             let variant = variants.remove(case.id.as_str()).unwrap_or_default();
+            // What this one container lacks is no property of the suite.
+            #[cfg(target_os = "linux")]
+            if crate::host::lacks(program, case) {
+                continue;
+            }
             if let Some(reason) = unsupported(program, case, &variant) {
                 if variant.unsupported.is_none() {
                     missing.push(format!("{program} {}: {}", case.id, reason.as_str()));

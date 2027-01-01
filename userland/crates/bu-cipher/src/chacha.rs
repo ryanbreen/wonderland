@@ -166,7 +166,7 @@ fn examples_of_rfc_8439() {
     }
 }
 
-/// RFC 8439 section 2.8.2, and every size up to 300 bytes and some with more groups
+/// RFC 8439 section 2.8.2, and every size up to 1100 bytes and some with more groups
 /// against single blocks and one sum over the whole message of section 2.8.
 #[test]
 fn seals_and_opens() {
@@ -188,7 +188,7 @@ fn seals_and_opens() {
         part.resize(part.len().next_multiple_of(16), 0);
         part
     };
-    for size in (0..=300).chain([511, 512, 513, 767, 768, 1023, 1024, 1300, 16384]) {
+    for size in (0..=1100).chain([1300, 4096, 4097, 8192, 16384]) {
         let mut plain = vec![0; size];
         bu_sys::random_bytes(&mut plain).unwrap();
         let aad = &plain[..size.min(size % 21)];

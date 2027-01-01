@@ -2,7 +2,7 @@
 //! private key, or on a number that comes from it: no branch and no address does.
 use super::{
     num::{Field as Order, Num},
-    x25519::{Field, ONE, ZERO},
+    x25519::{Element, Field, ONE, ZERO},
 };
 use std::sync::OnceLock;
 

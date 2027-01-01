@@ -165,7 +165,7 @@ impl Root {
                 }
                 self.dirs.remove(&key.clone());
             }
-            self.files.retain(|key| !key.starts_with(&prefix));
+            self.files.settled().retain(|key| !key.starts_with(&prefix));
         }
         Ok(Action::Create)
     }
