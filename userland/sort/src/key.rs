@@ -920,6 +920,11 @@ impl Order {
     pub fn settle(&self, a: Line, b: Line) -> Ordering {
         let lead = self.lead();
         let weights = self.collation.weights();
+        if weights.is_none() && self.is_line() {
+            // The line is all that there is to compare.
+            let order = bytes(a.text, b.text);
+            return if lead.reverse { order.reverse() } else { order };
+        }
         if weights.is_some() && a.text == b.text {
             return Ordering::Equal;
         }
