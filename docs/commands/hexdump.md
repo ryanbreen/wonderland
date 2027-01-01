@@ -4,7 +4,7 @@
 
 Inspect input as bytes or formatted words.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [32 test cases](../../userland/hexdump/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 32 of its [35 test cases](../../userland/hexdump/suite).
 
 ## Examples
 
@@ -63,7 +63,7 @@ A format is a list of units: \[ROUNDS]\[/BYTES] "TEXT". A unit is shown ROUNDS t
 
 ## Notes
 
-The original stops at a skip on a pipe with "Illegal seek". Here the bytes are read and dropped. A dash is standard input, %% is a percent sign, a folder is an error in the exit status, and a precision or BYTES limits every round of %s, where the original shows the rest of the block. A color with a range that begins inside of a unit fits the units after it.
+The original stops at a skip on a pipe with "Illegal seek". Here the bytes are read and dropped. A dash is standard input, %% is a percent sign, a folder is an error in the exit status, and a precision or BYTES limits every round of %s, where the original shows the rest of the block. A conversion that there is not is an error where its format is read, before any mistake in a later option. A color with a range that begins inside of a unit fits the units after it.
 
 ## Related
 

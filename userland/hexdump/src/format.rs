@@ -396,8 +396,8 @@ impl Field {
                         4 => f64::from(f32::from_bits(value as u32)),
                         _ => f64::from_bits(value),
                     };
-                    let text = bu_fmt::real(&self.spec, value)
-                        .ok_or_else(|| error("bad format"))?;
+                    let text =
+                        bu_fmt::real(&self.spec, value).ok_or_else(|| error("bad format"))?;
                     return out.write_all(text.as_bytes());
                 }
                 Kind::Offset | Kind::Unsigned => match self.plain {

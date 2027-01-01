@@ -65,7 +65,7 @@ fn canonical(out: &mut impl Write, offset: u64, data: &[u8]) -> io::Result<()> {
         }
     }
     write!(out, " |")?;
-    for &b in data {
+    for &b in data.iter().take(16) {
         out.write_all(&[if (32..127).contains(&b) { b } else { b'.' }])?
     }
     writeln!(out, "|")
@@ -158,7 +158,7 @@ fn dump(
         .unwrap();
     if size == 0 {
         // No format takes a byte.
-        return Ok(());
+        length = 0;
     }
     if size > 16 * 1024 * 1024 {
         return Err(io::Error::other("invalid block size"));
@@ -227,6 +227,11 @@ fn dump(
                 continue;
             }
         };
+        // What is no pipe on standard input can be skipped past its end.
+        let place = || bu_sys::stdin_file().and_then(|mut f| f.stream_position());
+        if path == "-" && skipped < skip && place().is_ok() {
+            skipped = skip;
+        }
         offset += skipped;
         skip -= skipped;
         loop {
@@ -244,7 +249,7 @@ fn dump(
             };
             length -= n as u64;
             filled += n;
-            if filled == size {
+            if n > 0 && filled == size {
                 emit(&block, &mut offset)?;
                 filled = 0;
             }
@@ -252,7 +257,7 @@ fn dump(
                 break;
             }
         }
-        if length == 0 {
+        if length == 0 && size > 0 {
             break;
         }
     }
@@ -262,7 +267,7 @@ fn dump(
     if filled > 0 {
         emit(&block[..filled], &mut offset)?;
     }
-    if offset > 0 {
+    if offset > 0 && size > 0 {
         // The last one asked for is the one that is shown.
         let ends = views.iter().flat_map(|view| {
             let (digits, format) = match view {
