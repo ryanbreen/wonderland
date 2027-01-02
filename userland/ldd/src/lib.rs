@@ -233,7 +233,6 @@ fn complain(file: &OsStr, e: &std::io::Error) {
     let _ = bu_sys::messages().lock().write_all(&text);
 }
 
-/// What one file needs.
 /// The room that the kernel's own library takes, and about that of the loader.
 const VDSO: u64 = 0x2000;
 const LOADER: u64 = 0x40000;
@@ -260,6 +259,7 @@ impl Places {
     }
 }
 
+/// What one file needs.
 fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
     if !std::fs::metadata(name)?.is_file() {
         return Err(bad("not regular file"));
@@ -386,9 +386,9 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
             }
             w.write_all(b"\t")?;
             // One that is named by its path, as the loader is, has no other name.
-            let path = loader.or_else(|| name.contains(&b'/').then_some(name.as_slice()));
+            let whole = found.is_some() && name.contains(&b'/');
             listed |= loader.is_some();
-            if let (Some(path), Some(_)) = (path, &found) {
+            if let Some(path) = loader.or(whole.then_some(name.as_slice())) {
                 w.write_all(path)?;
             } else {
                 w.write_all(&name)?;
@@ -398,10 +398,10 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
                     None => w.write_all(b"not found")?,
                 }
             }
-            match found {
-                Some(_) => writeln!(w, "{}", places.next(size))?,
-                None => writeln!(w)?,
+            if loader.is_some() || found.is_some() {
+                w.write_all(places.next(size).as_bytes())?;
             }
+            writeln!(w)?;
         }
     }
     if let Some(path) = interpreter.filter(|_| !listed && !a.has("unused")) {
