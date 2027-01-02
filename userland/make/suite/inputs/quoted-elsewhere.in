@@ -1,0 +1,8 @@
+cat > Makefile <<'M'
+$(info [$(wildcard my\ files/*.c)] [$(wildcard my\ files plain not\ there)])
+$(info [$(patsubst a b,X,a b c b a b)])
+a\%b first: ; @echo '$@'
+second: ; @echo '$@'
+M
+mkdir 'my files'; touch 'my files/x.c' 'my files/y.c' plain
+make -s

@@ -167,12 +167,18 @@ pub fn replace_words(text: &[u8], pattern: &Pattern, to: &Pattern, out: &mut Vec
             let end = tail.iter().position(|&byte| is_space(byte)).unwrap_or(tail.len());
             let (word, tail) = tail.split_at(end);
             out.extend_from_slice(gap);
-            if word == pattern.before {
-                to.fill(b"%", out);
-            } else {
-                out.extend_from_slice(word);
+            // The pattern can have blanks of its own.
+            let behind = rest[blanks..].strip_prefix(&pattern.before[..]);
+            match behind.filter(|behind| behind.first().is_none_or(|&byte| is_space(byte))) {
+                Some(behind) => {
+                    to.fill(b"%", out);
+                    rest = behind;
+                }
+                None => {
+                    out.extend_from_slice(word);
+                    rest = tail;
+                }
             }
-            rest = tail;
         }
         if text.is_empty() && pattern.before.is_empty() {
             to.fill(b"%", out);

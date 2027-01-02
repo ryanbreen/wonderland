@@ -765,6 +765,7 @@ impl Make {
         // Without a stem, all targets have the same prerequisites.
         let shared = if later || fixed.is_some() { None } else { Some(self.deps_of(&open.deps)) };
         let mut group: Vec<FileId> = Vec::new();
+        let mut goals = true;
         for target in &open.targets {
             let name = Pattern::new(target).before;
             let mut fits = true;
@@ -811,7 +812,11 @@ impl Make {
             let place = if recipe.is_some() { 0 } else { items.len() };
             items.insert(place, added);
             group.push(file);
-            self.default_goal(&name)?;
+            if goals {
+                self.default_goal(&name)?;
+                // Behind a name with this sign, as an explicit target can have it, none is the goal.
+                goals = !name.contains(&b'%');
+            }
         }
         if open.grouped {
             for &file in group.iter().rev() {

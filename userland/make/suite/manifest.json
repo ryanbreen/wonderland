@@ -39,6 +39,7 @@
     {"id":"pattern-after-chain","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"number-sign-quoted","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"names-quoted","source":"gnu","argv":["-sf","run"],"fixture":"run"},
+    {"id":"quoted-elsewhere","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"stray-signs","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"signs-quoted","source":"gnu","argv":["-sf","run"],"fixture":"run"},
     {"id":"recipe-quoted","source":"manual","argv":["-sf","run"],"fixture":"run"},
