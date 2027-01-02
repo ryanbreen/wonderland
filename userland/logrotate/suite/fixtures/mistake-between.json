@@ -1,0 +1,6 @@
+{"entries": [
+  {"kind": "directory", "path": "logs", "mode": "0700"},
+  {"kind": "file", "path": "logs/a", "text": "a\n", "mode": "0600"},
+  {"kind": "file", "path": "logs/b", "text": "b\n", "mode": "0600"},
+  {"kind": "file", "path": "config", "text": "\"logs/a\" {\n rotate 2\n}\n}\n\"logs/b\" {\n rotate 2\n}\n", "mode": "0600"}
+]}

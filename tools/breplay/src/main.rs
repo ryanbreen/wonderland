@@ -430,7 +430,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "unshar" => true,
             "dialog" => case.argv.iter().any(|a| a == "--prgbox"),
             // The scripts of a configuration file.
-            "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails"),
+            "logrotate" => matches!(case.id.as_str(), "scripts" | "shared" | "script-fails" | "last-action-when-nothing-moves"),
             // Hooks, and programs that stand for a web server.
             "waxseal" => ["acme-renew-hook", "acme-manual", "acme-nginx", "acme-apache"]
                 .iter()

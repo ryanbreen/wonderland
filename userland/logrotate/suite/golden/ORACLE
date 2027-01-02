@@ -14,3 +14,4 @@ a-file-with-a-mistake	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed
 tabooext-in-a-block	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 logrotate	logrotate 3.22.0-1+b2
 state-of-the-future	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 logrotate	logrotate 3.22.0-1+b2
 last-action-when-nothing-moves	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 logrotate	logrotate 3.22.0-1+b2
+a-mistake-between-blocks	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 logrotate	logrotate 3.22.0-1+b2

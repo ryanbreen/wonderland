@@ -562,7 +562,6 @@ impl<'a> Reader<'a> {
         let Some(data) = self.bytes(path, name) else {
             return false;
         };
-        let first = self.sets.len();
         let mut text = Text {
             data: &data,
             at: 0,
@@ -615,14 +614,8 @@ impl<'a> Reader<'a> {
                         }
                         text.leave();
                     }
-                    None => {
-                        for set in self.sets.drain(first..) {
-                            for path in set.paths {
-                                self.seen.remove(&path);
-                            }
-                        }
-                        return false;
-                    }
+                    // The blocks before it count: their logs must not grow without end.
+                    None => return false,
                 }
             }
         }
