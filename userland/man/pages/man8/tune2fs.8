@@ -133,7 +133,7 @@ Of a disk that is not mounted, \-O can add and remove dir_index, dir_nlink, extr
 fast_commit, has_journal, huge_file, large_file, metadata_csum, metadata_csum_seed, mmp, orphan_file,
 project, quota, and read\-only. It can add but not remove casefold, ea_inode, encrypt, extent, flex_bg,
 large_dir, stable_inodes, uninit_bg, and verity, and it can remove
-resize_inode. metadata_csum gives every part of the disk its checksum, or takes these away, after
+resize_inode. To ask for another change is a mistake, also where the disk is that way already. metadata_csum gives every part of the disk its checksum, or takes these away, after
 a check of the whole disk. While checksums are written, also for \-U, the superblock says that there
 are none. When that is cut short, the disk is whole but has no checksums: run e2fsck \-f, and then
 tune2fs \-O metadata_csum again. Nothing can keep an image file from being mounted in the meantime.

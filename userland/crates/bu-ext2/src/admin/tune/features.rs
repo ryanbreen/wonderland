@@ -34,6 +34,17 @@ const CLEARABLE: [usize; 3] = [
 /// Files or directories have to be looked at after one of these was cleared.
 const CHECKED: [usize; 3] = [RESIZE, FILETYPE, LARGE_FILE | HUGE_FILE];
 
+/// The message about the first of these bits in a word of the superblock.
+fn unsupported(on: bool, (word, bits): (usize, usize)) -> Error {
+    let mut all = [0; 3];
+    all[word] = bits;
+    let what = if on { "Setting" } else { "Clearing" };
+    let names = super::super::header::names(all);
+    let name = names.first().map_or("", |name| name);
+    let text = format!("{what} filesystem feature '{name}' not supported.\n");
+    reported(text.into_bytes(), 1)
+}
+
 const QUOTA_OPTIONS: &str = "
 Bad quota options specified.
 
@@ -237,6 +248,20 @@ impl Wanted {
             bits[2] |= GROUP_SUMS;
             bits[1] &= !SEED;
         }
+        // A wish that cannot be done is a mistake also where the disk is that way already.
+        for &(word, bit, on) in self.features.iter().flatten() {
+            // What ours does not change here is refused below, where it would change.
+            let known = match (on, word) {
+                (true, 2) => SETTABLE[2] | SPARSE,
+                (true, _) => SETTABLE[word],
+                (false, 1) => CLEARABLE[1] | FLEX | CASEFOLD,
+                (false, 2) => CLEARABLE[2] | GROUP_SUMS,
+                (false, _) => CLEARABLE[word],
+            };
+            if (word, bit) != (1, WIDE) && bit & !known != 0 {
+                return Err(unsupported(on, (word, bit)));
+            }
+        }
         let mut work = Work {
             quotas: self.quota_work(disk, (was[2], &mut bits[2]))?,
             ..Work::default()
@@ -245,19 +270,42 @@ impl Wanted {
         let off: [usize; 3] = std::array::from_fn(|i| was[i] & !bits[i]);
         // One kind of checksums of the groups follows the other.
         let follows = (was[2] ^ bits[2]) & METADATA_SUMS != 0;
-        for (changed, known, what) in [(off, CLEARABLE, "Clearing"), (on, SETTABLE, "Setting")] {
-            let mut unknown = std::array::from_fn(|i| changed[i] & !known[i]);
+        for (changed, known, on) in [(off, CLEARABLE, false), (on, SETTABLE, true)] {
+            let mut unknown: [usize; 3] = std::array::from_fn(|i| changed[i] & !known[i]);
             if follows {
                 unknown[2] &= !GROUP_SUMS;
             }
-            if let Some(name) = super::super::header::names(unknown).first() {
-                let text = format!("{what} filesystem feature '{name}' not supported.\n");
-                return Err(reported(text.into_bytes(), 1));
+            if let Some(word) = unknown.iter().position(|&bits| bits != 0) {
+                return Err(unsupported(on, (word, unknown[word])));
             }
         }
         // Blocks of an index have checksums that are none for blocks of names.
         work.flat = off[0] & INDEXES != 0 && sums;
+        if on[2] & METADATA_SUMS != 0 && bits[1] & EXTENTS == 0 {
+            writeln!(
+                out,
+                "Extents are not enabled.  The file extent tree can be checksummed, whereas \
+                 block maps cannot.  Not enabling extents reduces the coverage of metadata \
+                 checksumming.  Re-run with -O extent to rectify."
+            )?;
+        }
+        let wide = self.features.iter().flatten().any(|&f| f == (1, WIDE, true));
+        if on[2] & METADATA_SUMS != 0 && bits[1] & WIDE == 0 && !wide {
+            writeln!(
+                out,
+                "64-bit filesystem support is not enabled.  The larger fields afforded by \
+                 this feature enable full-strength checksumming.  Run resize2fs -b to rectify."
+            )?;
+        }
         if on[1] & MMP != 0 {
+            let seconds = match word(&disk.sb, 0x166) {
+                0 => 5,
+                n => n,
+            };
+            writeln!(
+                out,
+                "Multiple mount protection has been enabled with update interval {seconds}s."
+            )?;
             work.protect = Some(path.into());
         }
         work.unprotect = off[1] & MMP != 0;
