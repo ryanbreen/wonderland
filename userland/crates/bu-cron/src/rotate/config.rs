@@ -547,7 +547,16 @@ impl<'a> Reader<'a> {
             }
         }
     }
+    /// What a file with a mistake sets for the files behind it does not count.
     fn file(&mut self, path: &Path, name: &Path, depth: usize) -> bool {
+        let before = (self.rule.clone(), self.taboo.clone());
+        let good = self.lines(path, name, depth);
+        if !good {
+            (self.rule, self.taboo) = before;
+        }
+        good
+    }
+    fn lines(&mut self, path: &Path, name: &Path, depth: usize) -> bool {
         self.report
             .tell(&format!("reading config file {}", name.display()));
         let Some(data) = self.bytes(path, name) else {
@@ -804,6 +813,9 @@ impl<'a> Reader<'a> {
             return Ok(self.read(path, depth + 1));
         }
         if matches!(key, b"tabooext" | b"taboopat") {
+            if inside {
+                return Err(format!("{} may not appear inside of log file definition", lossy(key)));
+            }
             let list = value(text, &lossy(key))?;
             let (add, list) = match list.strip_prefix(b"+") {
                 Some(rest) => (true, rest),

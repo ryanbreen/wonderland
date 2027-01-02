@@ -1,0 +1,6 @@
+{"entries": [
+  {"kind": "file", "path": "config", "text": "\"a.log\" {\n rotate 1\n}\n\"b.log\" {\n rotate 1\n monthly\n}\n", "mode": "0600"},
+  {"kind": "file", "path": "a.log", "text": "a\n", "mode": "0600"},
+  {"kind": "file", "path": "b.log", "text": "b\n", "mode": "0600"},
+  {"kind": "file", "path": "state", "text": "logrotate state -- version 2\n\"a.log\" 2090-1-1-0:0:0\n\"b.log\" 2090-1-1-0:0:0\n", "mode": "0600"}
+]}

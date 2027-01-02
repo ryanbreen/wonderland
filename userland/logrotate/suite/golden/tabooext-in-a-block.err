@@ -1,0 +1,2 @@
+error: taboo:2 tabooext may not appear inside of log file definition
+error: found error in "logs/b", skipping

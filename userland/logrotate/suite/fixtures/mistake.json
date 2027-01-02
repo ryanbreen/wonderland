@@ -1,0 +1,8 @@
+{"entries": [
+  {"kind": "directory", "path": "logs", "mode": "0700"},
+  {"kind": "file", "path": "logs/a", "text": "a\n", "mode": "0600"},
+  {"kind": "file", "path": "logs/b", "text": "b\n", "mode": "0600"},
+  {"kind": "file", "path": "bad", "text": "start 5\nrotate 3\n\"logs/b\" {\n size x\n}\n", "mode": "0600"},
+  {"kind": "file", "path": "good", "text": "\"logs/a\" {\n rotate 2\n}\n", "mode": "0600"},
+  {"kind": "file", "path": "taboo", "text": "\"logs/b\" {\n tabooext + .bad\n rotate 2\n}\n", "mode": "0600"}
+]}

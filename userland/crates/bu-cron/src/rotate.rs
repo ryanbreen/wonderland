@@ -649,7 +649,10 @@ impl Runner<'_> {
         let age = self.seconds.saturating_sub(meta.mtime()).max(0) as u64;
         let mut reason = if self.opts.force {
             None
-        } else if last.hour() - self.now.hour() > 25 {
+        } else if last.hour() - self.now.hour() > 25
+            && !matches!(rule.interval, Interval::Size(_))
+            && rule.max.is_none_or(|n| meta.len() <= n)
+        {
             self.report.error(&format!(
                 "log {name} last rotated in the future -- rotation forced"
             ));
