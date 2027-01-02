@@ -77,3 +77,4 @@ default-of-file	sha256:497a79477db88bcdca4cc41d9e7cd06a3fa21b6689882ec566f3875d8
 write-missing	sha256:497a79477db88bcdca4cc41d9e7cd06a3fa21b6689882ec566f3875d82dd3347 setfacl	acl 2.3.2-2+b1
 remove-all-keeps-the-mask	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 setfacl	acl 2.3.2-2+b1
 restore-a-backslash	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 setfacl	acl 2.3.2-2+b1
+default-entries-in-a-tree	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 setfacl	acl 2.3.2-2+b1

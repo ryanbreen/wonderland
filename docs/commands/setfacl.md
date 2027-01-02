@@ -4,7 +4,7 @@
 
 Change the access control lists of files.
 
-Compared with **acl 2.3.2**, the version in Debian 13, in 77 of its [79 test cases](../../userland/setfacl/suite).
+Compared with **acl 2.3.2**, the version in Debian 13, in 77 of its [80 test cases](../../userland/setfacl/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [ACL entries](#acl-entries) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
@@ -83,7 +83,7 @@ An access ACL of only the three base entries is written with chmod(2), keeping t
   Apply the entries to the default ACL; a `default:` prefix is then an error.
 
 - **`-R`**, **`--recursive`**\
-  Apply the commands to the files in each directory too.
+  Apply the commands to the files in each directory too. Default entries go to the directories alone, and the other files get the rest without a message.
 
 - **`-L`**, **`--logical`**\
   Follow symbolic links found while walking a directory.

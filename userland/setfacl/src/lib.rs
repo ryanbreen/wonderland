@@ -419,7 +419,11 @@ impl Run<'_, '_> {
     fn apply(&mut self, path: &Path, commands: &[Command]) {
         let target = Named { path, follow: !self.flags.physical };
         let Some(old) = self.current(&target, path) else { return };
-        let (access, default) = edit(&old.access, &old.default, old.status.directory, commands, &self.flags);
+        let (access, mut default) = edit(&old.access, &old.default, old.status.directory, commands, &self.flags);
+        if self.flags.recursive && !old.status.directory {
+            // In a tree, default entries are for its directories, and the others get the rest.
+            default = old.default.clone();
+        }
         self.write(&target, path, &old, &New { access, default, ..New::default() });
     }
 
