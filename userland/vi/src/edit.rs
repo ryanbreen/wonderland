@@ -403,6 +403,8 @@ pub struct Visual {
     pub(crate) choosing: bool,
     /// How many lines the text had then.
     pub(crate) watched_lines: usize,
+    /// Where the line of `watched` was then, which is probably where it still is.
+    watched_row: usize,
     /// The last line that was changed before that, as it was.
     pub(crate) original: Option<(u64, Text, usize)>,
     pub(crate) zsize: usize,
@@ -623,10 +625,11 @@ impl Visual {
     /// The cursor's line at the last key, if it is not what it was.
     fn changed_line(&self) -> Option<&(u64, Text, usize)> {
         let saved = self.watched.as_ref()?;
-        let row = match self.editor.buffer.line_id(self.pos.row) {
-            Some(id) if id == saved.0 => self.pos.row,
-            _ => self.editor.buffer.position_near(saved.0, self.pos.row)?,
-        };
+        let buffer = &self.editor.buffer;
+        let row = [self.pos.row, self.watched_row]
+            .into_iter()
+            .find(|&row| buffer.line_id(row) == Some(saved.0))
+            .or_else(|| buffer.position_near(saved.0, self.pos.row))?;
         (self.line(row) != saved.1.as_ref()).then_some(saved)
     }
 
@@ -662,6 +665,9 @@ impl Visual {
             if changed {
                 self.original = last;
             }
+        }
+        if id.is_some() && self.watched.as_ref().map(|saved| saved.0) == id {
+            self.watched_row = self.pos.row;
         }
     }
 

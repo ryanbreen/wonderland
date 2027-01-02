@@ -329,3 +329,16 @@ fn places_between_clusters_are_those_that_clusters_leave() {
         assert_eq!(regex(r"\A(?:.\Y?)*\z").find(&long), Ok(Some(0..long.len())));
     }
 }
+
+#[test]
+fn a_back_reference_can_end_inside_of_a_character() {
+    // The bytes f0 9f 9f a2.
+    for (pattern, want) in [
+        (r"^\C(\C)\1\C$", Some(0..4)),
+        (r"(?i)^\C(\C)\1\C$", Some(0..4)),
+        (r"^(\C)\1", None),
+    ] {
+        let found = Regex::new(pattern).unwrap().find("\u{1f7e2}");
+        assert_eq!(found, Ok(want), "{pattern}");
+    }
+}

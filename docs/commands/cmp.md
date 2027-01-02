@@ -37,6 +37,8 @@ Read standard input for a dash or absent second file. Normally report the first 
 
 Two names for one file are equal without a read, when the comparison starts at the same place in both. With `-s`, two regular files are unequal without a read when their sizes differ, unless a skip or COUNT ends the comparison before the end of both. Standard input can be both operands, and then equals itself unread. Different skips make that an error for a file, which has no two places to read from.
 
+When standard output is `/dev/null`, cmp stops at the first difference, as GNU cmp does, also with `-l`.
+
 ## Related
 
 [diff(1)](diff.md)

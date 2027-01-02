@@ -170,6 +170,8 @@ fn is_strong<const N: usize>(raw: &[u8]) -> bool {
 /// The same in the smallest numbers that have room for so many bits, up to 10240.
 fn strong(bits: usize, raw: &[u8]) -> bool {
     match bits {
+        ..=256 => is_strong::<4>(raw),
+        ..=512 => is_strong::<8>(raw),
         ..=1024 => is_strong::<16>(raw),
         ..=1536 => is_strong::<24>(raw),
         ..=2048 => is_strong::<32>(raw),

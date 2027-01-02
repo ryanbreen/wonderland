@@ -68,5 +68,8 @@ fn deep_statements_and_functions_end_in_an_error() {
         let mut words = "a=1;".repeat(100_000);
         words.push('\n');
         assert_eq!(run(&words, stack), Ok(()));
+        // Operators side by side nest nothing, however many they are.
+        let sum = format!("a=1{}\n", "+1".repeat(1_000_000));
+        assert_eq!(run(&sum, stack), Ok(()));
     });
 }

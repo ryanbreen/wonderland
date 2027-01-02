@@ -747,7 +747,7 @@ impl<W: Write> Row<'_, W> {
         let input_tab = self.layout.input_tab;
         let bulk = input_tab.is_none_or(|(ch, _)| ch.is_ascii_control());
         let mut rest = &bytes[..];
-        while let Some(u) = rest.units().next() {
+        while !rest.is_empty() {
             let used = self.pos.saturating_sub(cell.start);
             let run = plain(rest, !self.tabs).min(cell.width.saturating_sub(used));
             if bulk && self.tabs && rest[0] == b' ' && used < cell.width {
@@ -763,6 +763,9 @@ impl<W: Write> Row<'_, W> {
                 rest = &rest[run..];
                 continue;
             }
+            let Some(u) = rest.units().next() else {
+                break;
+            };
             let raw;
             (raw, rest) = rest.split_at(u.width());
             // A tab that starts the text goes a whole stop, as the original's does.
@@ -869,7 +872,7 @@ impl Page {
             }
             let bytes = whole(&mut partial, piece, last);
             let mut rest = &bytes[..];
-            while let Some(u) = rest.units().next() {
+            while !rest.is_empty() {
                 let used = col.max(0) as usize;
                 let run = plain(rest, true).min(width.saturating_sub(used));
                 if run > 0 && col >= 0 {
@@ -878,6 +881,9 @@ impl Page {
                     rest = &rest[run..];
                     continue;
                 }
+                let Some(u) = rest.units().next() else {
+                    break;
+                };
                 let raw;
                 (raw, rest) = rest.split_at(u.width());
                 let at = if used == 0 { 0 } else { before + used };
@@ -974,6 +980,8 @@ impl Style<'_> {
             expand: false,
         };
         row.spaces()?;
+        // The room for a held page, which the next one uses again.
+        let mut room = Page::default();
         for page in 1..=self.layout.last.unwrap_or(usize::MAX) {
             let mut started = false;
             // A page that ended at its limit has another one after it, even if
@@ -1024,7 +1032,9 @@ impl Style<'_> {
             let held = if self.merge || self.across || count == 1 {
                 None
             } else {
-                let mut page = Page::default();
+                let mut page = std::mem::take(&mut room);
+                page.text.clear();
+                page.ends.clear();
                 let tab = self.layout.input_tab.filter(|&(ch, _)| ch == b'\t');
                 let tab = tab.map_or(8, |(_, stop)| stop);
                 while sources[0].line(&mut inputs)? {
@@ -1137,6 +1147,8 @@ impl Style<'_> {
                 used += lines;
                 rows += 1;
             }
+            let was_held = held.is_some();
+            room = held.unwrap_or_default();
             first += if self.merge { rows } else { n } as isize;
             let feed = sources.iter().any(|source| source.feed);
             if self.margins && !self.feed {
@@ -1145,7 +1157,7 @@ impl Style<'_> {
                 // On a page that is not full, the original looks for one more row,
                 // except where it knows that there is none.
                 if self.margins && used < body {
-                    let double = self.layout.double && !(whole && held.is_some());
+                    let double = self.layout.double && !(whole && was_held);
                     bu_io::pad(out, b'\n', usize::from(double) + usize::from(rows == 0))?
                 }
                 out.write_all(&[12])?

@@ -1,6 +1,6 @@
 //! The entries of a listing: from the disk, or from a list of paths.
 use crate::{
-    options::{Options, Sort, Source},
+    options::{Format, Options, Sort, Source},
     rules::{self, Rules},
 };
 use bu_collate::Collation;
@@ -39,6 +39,20 @@ impl From<&fs::Metadata> for Meta {
             size: m.len(),
             modified: (m.mtime(), m.mtime_nsec()),
             changed: (m.ctime(), m.ctime_nsec()),
+        }
+    }
+}
+impl From<bu_sys::Status> for Meta {
+    fn from(m: bu_sys::Status) -> Self {
+        Self {
+            ino: m.st_ino,
+            dev: m.st_dev,
+            mode: m.st_mode,
+            uid: m.st_uid,
+            gid: m.st_gid,
+            size: m.st_size as u64,
+            modified: (m.st_mtime, m.st_mtime_nsec),
+            changed: (m.st_ctime, m.st_ctime_nsec),
         }
     }
 }
@@ -85,20 +99,26 @@ impl Node {
     }
 
     fn read(path: PathBuf, name: Vec<u8>) -> io::Result<Self> {
-        let meta = fs::symlink_metadata(&path)?;
-        let target = meta.is_symlink().then(|| Target {
-            text: fs::read_link(&path)
-                .map(|t| t.into_os_string().into_vec())
-                .unwrap_or_default(),
-            meta: fs::metadata(&path).ok().as_ref().map(Meta::from),
-        });
-        Ok(Self {
+        let meta = Meta::from(&fs::symlink_metadata(&path)?);
+        let mut node = Self {
             name,
             path,
-            meta: Meta::from(&meta),
-            target,
+            meta,
             ..Self::default()
-        })
+        };
+        node.find_target();
+        Ok(node)
+    }
+
+    /// Read where it leads, if it is a link.
+    fn find_target(&mut self) {
+        let path = &self.path;
+        self.target = self.is(LINK).then(|| Target {
+            text: fs::read_link(path)
+                .map(|t| t.into_os_string().into_vec())
+                .unwrap_or_default(),
+            meta: fs::metadata(path).ok().as_ref().map(Meta::from),
+        });
     }
 }
 
@@ -209,32 +229,62 @@ impl<'a> Reader<'a> {
 
     fn entries(&mut self, node: &Node, depth: usize, shown: bool) -> Contents {
         let o = self.options;
-        let Ok(names) = fs::read_dir(&node.path).and_then(Iterator::collect::<io::Result<Vec<_>>>)
-        else {
+        let (mut names, mut own_rules) = (Vec::new(), false);
+        let folder = bu_sys::Entry {
+            parent: None,
+            name: &node.path,
+        };
+        let folder = folder.open_read(true, true).and_then(|folder| {
+            bu_sys::visit_names(&folder, |name, kind, _| {
+                own_rules |= name == ".gitignore";
+                if name != "." && name != ".." && (o.all || !name.as_bytes().starts_with(b".")) {
+                    names.push((name.to_owned(), kind));
+                }
+                Ok(true)
+            })?;
+            Ok(folder)
+        });
+        let Ok(folder) = folder else {
             return self.unreadable();
         };
-        let rules = if o.git_ignore {
+        let rules = if o.git_ignore && own_rules {
             Rules::enter(&node.path, &node.inside, &node.rules)
         } else {
-            None
+            node.rules.clone()
         };
+        let inside = o.git_ignore || o.format == Format::Html;
         let mut list = Vec::new();
-        for entry in names {
-            let name = entry.file_name().into_vec();
-            if !o.all && name.starts_with(b".") {
+        for (name, kind) in names {
+            let mut child = Node {
+                name: name.as_bytes().to_vec(),
+                rules: rules.clone(),
+                ..Node::default()
+            };
+            if inside {
+                child.inside = if node.inside.is_empty() {
+                    child.name.clone()
+                } else {
+                    [&node.inside, &b"/"[..], &child.name].concat()
+                };
+            }
+            // The kind is enough to leave it out, unless it is a link, or not known.
+            child.meta.mode = kind;
+            let known = !matches!(kind, 0 | LINK);
+            if known && !self.keeps(&child, shown) {
                 continue;
             }
-            // A name can disappear between read_dir and lstat.
-            let Ok(mut child) = Node::read(entry.path(), name) else {
+            let entry = bu_sys::Entry {
+                parent: Some(&folder),
+                name: Path::new(&name),
+            };
+            // A name can disappear after it was read.
+            let Ok(status) = entry.status() else {
                 continue;
             };
-            child.inside = if node.inside.is_empty() {
-                child.name.clone()
-            } else {
-                [&node.inside, &b"/"[..], &child.name].concat()
-            };
-            child.rules.clone_from(&rules);
-            if self.keeps(&child, shown) {
+            child.path = node.path.join(&name);
+            child.meta = status.into();
+            child.find_target();
+            if known && child.is(kind) || self.keeps(&child, shown) {
                 list.push(child);
             }
         }

@@ -351,6 +351,19 @@ impl Proc {
             whole
         }
     }
+    fn open(&self, name: &Path) -> Result<fs::File> {
+        let open = |name: &Path| bu_sys::Entry { parent: None, name }.open_read(true, false);
+        if let Some((pid, tid)) = self.thread {
+            if let Ok(rest) = name.strip_prefix(pid.to_string()) {
+                // Nearly every file of a thread is there, which nobody has to ask first.
+                let own = self.process(pid).join(format!("task/{tid}")).join(rest);
+                if let Ok(file) = open(&own) {
+                    return Ok(file);
+                }
+            }
+        }
+        open(&self.path(name))
+    }
     /// Whether this reads the running macOS or FreeBSD system through bu-sys
     /// rather than proc(5) files.
     pub fn native(&self) -> bool {
@@ -385,7 +398,9 @@ impl Proc {
         if self.native {
             return native::read(name.as_ref());
         }
-        fs::read(self.path(name.as_ref())).map_err(gone)
+        let mut all = Vec::new();
+        self.read_into(name, &mut all)?;
+        Ok(all)
     }
     /// The same into a buffer, whose room serves the next file too. It is for the files that
     /// have no size to ask for first and that the kernel gives in pieces, such as `42/maps`.
@@ -397,7 +412,7 @@ impl Proc {
             return Ok(());
         }
         let mut read = || {
-            let mut file = fs::File::open(self.path(name.as_ref()))?;
+            let mut file = self.open(name.as_ref())?;
             loop {
                 let end = buffer.len();
                 buffer.resize(end + 4096, 0);
@@ -441,7 +456,7 @@ impl Proc {
             return native::read(name);
         }
         let read = || {
-            let mut file = fs::File::open(self.path(name))?;
+            let mut file = self.open(name)?;
             let mut buffer = [0; 4096];
             let n = loop {
                 match file.read(&mut buffer) {

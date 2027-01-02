@@ -362,8 +362,34 @@ impl Layout<'_, '_> {
         let mut word: Option<(usize, usize, Pen, usize)> = None;
         let bs = opt.bs.unwrap_or(opt.special);
         let ruler = self.ruler();
+        let simple = !opt.charset.is_bytes()
+            && link_text.is_none()
+            && !opt.wrap
+            && !header
+            && opt.columns == 0;
         while offset < text.len() {
             let tail = &text[offset..];
+            if simple && skip == 0 {
+                // Most text is ASCII that shows as it is, up to the next match and the edge.
+                let calm = active.as_ref().map_or(text.len(), |r| r.start);
+                let room = limit.saturating_sub(cell).min(calm.saturating_sub(offset));
+                let ascii = tail.iter().take(room);
+                let n = ascii.take_while(|b| matches!(b, b' '..=b'~')).count();
+                // A backspace is about the character before it.
+                let n = n.saturating_sub(usize::from(tail.get(n) == Some(&8)));
+                if let Some(rest) = n.checked_sub(1) {
+                    last = (
+                        line.len() + rest,
+                        cell + rest,
+                        (offset + rest, original + rest, 0),
+                    );
+                    line.extend_from_slice(&tail[..n]);
+                    cell += n;
+                    original += n;
+                    offset += n;
+                    continue;
+                }
+            }
             if opt.ansi && tail[0] == 27 {
                 match opt.sequences.at(tail) {
                     Sequence::Sent(n) => {
@@ -506,8 +532,8 @@ impl Layout<'_, '_> {
             } else if (header || pinned) && opt.use_color && opt.colors.contains_key(&b'H') {
                 effect = Some(b'H')
             }
-            let plain = opt.style(b's') == b"\x1b[7m".as_slice();
-            let mut standout = selected && !opt.use_color && font.is_none() && plain;
+            let mut standout =
+                selected && !opt.use_color && font.is_none() && *opt.style(b's') == *b"\x1b[7m";
             if let Some(kind) = font {
                 line.extend_from_slice(&opt.style(kind))
             }

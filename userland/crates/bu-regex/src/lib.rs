@@ -175,6 +175,8 @@ struct Search {
     cache: Mutex<dfa::Cache>,
     prefix: Option<prefix::Prefix>,
     ascii: Option<ascii::Scan>,
+    /// The program is this anchor alone.
+    anchor: Option<Assert>,
     /// Made for the first search that asks for it. None if there is none.
     scanner: Mutex<Option<Option<scanner::Scanner>>>,
 }
@@ -182,7 +184,7 @@ struct Search {
 #[test]
 fn a_prefix_that_fails_does_not_hide_a_later_match() {
     let patterns = [
-        "ab.c", "ab*c$", "ab(c|a)b", r"a\bb", r"ab\b", "a[^b]*$", "aab?b?c",
+        "ab.c", "ab*c$", "ab(c|a)b", r"a\bb", r"ab\b", "a[^b]*$", "aab?b?c", "^", "$", "a",
     ];
     for icase in [false, true] {
         for pattern in patterns {
@@ -203,6 +205,26 @@ fn a_prefix_that_fails_does_not_hide_a_later_match() {
                 );
                 let all = dfa::find(&re.0, text.as_bytes(), 0, (true, true));
                 assert_eq!(found, all, "{pattern} in {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_run_of_a_set_is_as_long_as_it_can_be() {
+    let options = Options {
+        extended: true,
+        ..Default::default()
+    };
+    for pattern in ["[0-9]+", "[a5]+", "[[:digit:]]+", "[^a]+"] {
+        let re = Regex::new(pattern, options).unwrap();
+        for number in 0..4_usize.pow(7) {
+            let text: String = (0..7).map(|i| ['a', '5', ' ', 'é'][number >> (2 * i) & 3]).collect();
+            for from in [0, 1] {
+                if text.is_char_boundary(from) {
+                    let all = dfa::find(&re.0, text.as_bytes(), from, (true, true));
+                    assert_eq!(re.find_at(&text, from).unwrap(), all, "{pattern} in {text}");
+                }
             }
         }
     }
@@ -233,12 +255,14 @@ impl Regex {
     fn from_prog(p: Prog) -> Self {
         let prefix = prefix::Prefix::new(&p);
         let ascii = ascii::Scan::new(&p);
+        let anchor = ascii::anchor(&p);
         Self(
             p,
             Box::new(Search {
                 cache: Mutex::default(),
                 prefix,
                 ascii,
+                anchor,
                 scanner: Mutex::default(),
             }),
         )
@@ -280,6 +304,9 @@ impl Regex {
     pub fn is_match_bytes(&self, text: &[u8]) -> Result<bool, Error> {
         if let Some(scan) = &self.1.ascii {
             return Ok(scan.find(text).is_some());
+        }
+        if self.1.anchor.is_some() {
+            return Ok(true);
         }
         if !self.0.backrefs {
             if let Some(prefix) = &self.1.prefix {
@@ -395,6 +422,13 @@ impl Regex {
                 return Ok(scan
                     .find(&text[from..])
                     .map(|m| from + m.start..from + m.end));
+            }
+            if let Some(anchor) = self.1.anchor {
+                let (at, edge) = match anchor {
+                    Assert::LineStart | Assert::TextStart => (0, edges.0),
+                    _ => (text.len(), edges.1),
+                };
+                return Ok((edge && at >= from).then_some(at..at));
             }
             // Keep the original text for assertions.
             let mut from = from;

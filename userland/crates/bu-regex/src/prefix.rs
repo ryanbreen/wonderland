@@ -3,7 +3,7 @@
 //! comparison bounded even for long literals with many near matches.
 use super::{Inst, Prog, Unit};
 use bu_bytes::{ByteSlice, Charset};
-use bu_sys::places::{pair_in, PAIRS, PAIR_BITS};
+use bu_sys::places::{in_block, pair_in, BLOCK, PAIRS, PAIR_BITS};
 use std::ops::Range;
 
 #[test]
@@ -158,11 +158,7 @@ impl Prefix {
         let len = self.bytes.len();
         let last = text.len().checked_sub(len)?;
         if len == 1 {
-            return scan(
-                text.len(),
-                |i| zeros(chunk(text, i) ^ self.first),
-                |i| (text[i] == self.first as u8).then_some(i..i + 1),
-            );
+            return find_byte(text, self.bytes[0]).map(|i| i..i + 1);
         }
         if let Some(end) = text.len().checked_sub(PAIRS + 1) {
             let mut i = 0;
@@ -306,15 +302,24 @@ pub fn count_byte(s: &[u8], b: u8) -> usize {
     count
 }
 
-/// The place of B in S. Whole blocks are compared at a time.
+/// The place of B in S. Whole blocks are compared at a time, after two words at the start, as the
+/// end of a short line is there.
 pub fn find_byte(s: &[u8], b: u8) -> Option<usize> {
-    let mut at = 0;
-    for block in s.chunks_exact(32) {
-        if block.iter().fold(false, |hit, &x| hit | (x == b)) {
-            break;
+    if s.len() >= 16 {
+        for at in [0, 8] {
+            let places = zeros(chunk(s, at) ^ splat(b));
+            if places != 0 {
+                return Some(at + places.trailing_zeros() as usize / 8);
+            }
         }
-        at += block.len();
     }
+    for (i, block) in s.as_chunks::<BLOCK>().0.iter().enumerate() {
+        let places = in_block(block, b);
+        if places != 0 {
+            return Some(i * BLOCK + places.trailing_zeros() as usize);
+        }
+    }
+    let mut at = s.len() - s.len() % BLOCK;
     const ONES: u64 = u64::from_le_bytes([1; 8]);
     while let Some(word) = s[at..].first_chunk::<8>() {
         // The lowest byte that is zero is also the lowest that borrows.

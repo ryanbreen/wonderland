@@ -62,14 +62,27 @@ fn find(
     let (mut p, mut s) = (pattern, name);
     let mut star = None;
     let mut wide = None;
+    // After a star and a byte that stands for itself, only the places of that byte count.
+    let ahead = |rest: &[u8], from| match rest.first() {
+        Some(&byte) if byte.is_ascii() && !fold && !parts && !b"*?[\\".contains(&byte) => {
+            bu_bytes::find_byte(from, byte).map(|at| &from[at..])
+        }
+        _ => Some(from),
+    };
     while let Some(c) = charset.units(s).next() {
         let slash = parts && c == Unit::Scalar('/');
         if let Some(rest) = p.strip_prefix(b"**").filter(|_| parts) {
             (star, wide) = (None, Some((rest, s)));
             p = rest;
         } else if let Some(rest) = p.strip_prefix(b"*") {
-            star = Some((rest, s));
-            p = rest;
+            if rest.is_empty() && !parts {
+                return true;
+            }
+            let Some(from) = ahead(rest, s) else {
+                return false;
+            };
+            star = Some((rest, from));
+            (p, s) = (rest, from);
         } else if let Some(rest) =
             consume(p, c, fold, charset, places).filter(|_| !slash || !p.starts_with(b"?"))
         {
@@ -83,7 +96,7 @@ fn find(
                 let ends = !slashes && next == Unit::Scalar('/');
                 (!ends).then(|| (rest, &from[next.width()..]))
             };
-            star = skip(star, !parts);
+            star = skip(star, !parts).and_then(|(rest, from)| Some((rest, ahead(rest, from)?)));
             let next = star.or_else(|| {
                 wide = skip(wide, true);
                 wide

@@ -135,6 +135,9 @@ impl Listing<'_> {
             Op::Extend(t, n) => format!("{} {n}", self.target(t, pc)),
             Op::Math(math) => name(&math),
             Op::MathNum(math, n) => format!("{} {n}", name(&math)),
+            Op::MathLocalInt(math, i, n) => {
+                format!("{} {} {n}", self.local(i, pc), name(&math))
+            }
             Op::Compare(cmp) => name(&cmp),
             Op::Match(regex, no) | Op::MatchCall(regex, no) | Op::Gensub(regex, no) => {
                 format!("{}, {no}", self.regex(regex))
@@ -146,13 +149,12 @@ impl Listing<'_> {
             Op::JumpCompareNum(cmp, when, to, n) => {
                 format!("{} {n} is {when}, {}", name(&cmp), next(to))
             }
-            Op::JumpGlobalInt(cmp, when, to, i, n) => {
-                format!(
-                    "{} {} {n} is {when}, {}",
-                    self.global(i),
-                    name(&cmp),
-                    next(to)
-                )
+            Op::JumpGlobalInt(cmp, when, to, i, n) | Op::JumpLocalInt(cmp, when, to, i, n) => {
+                let variable = match op {
+                    Op::JumpGlobalInt(..) => self.global(i),
+                    _ => self.local(i, pc),
+                };
+                format!("{variable} {} {n} is {when}, {}", name(&cmp), next(to))
             }
             Op::JumpCase(to) => next(to),
             Op::JumpCaseMatch(i, to) => format!("{}, {}", self.fixed(i), next(to)),
