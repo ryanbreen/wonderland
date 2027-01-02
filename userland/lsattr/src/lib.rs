@@ -234,6 +234,8 @@ impl<W: Write> Lister<W> {
                 report("lsattr", &no_flags(), "While reading flags on", &path);
                 continue;
             }
+            // Nor is any other error below an operand.
+            let failed = self.failed;
             self.line(&path)?;
             if self.settings.recursive && meta.is_dir() && name != "." && name != ".." {
                 self.out.write_all(b"\n")?;
@@ -242,6 +244,7 @@ impl<W: Write> Lister<W> {
                 self.directory(&path)?;
                 self.out.write_all(b"\n")?;
             }
+            self.failed = failed;
         }
         Ok(())
     }

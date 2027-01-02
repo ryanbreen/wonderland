@@ -429,7 +429,7 @@ impl Engine {
                         self.leave(path, &out, &m, Some(made.mode), made.id, Some(made.dir))?;
                     }
                 }
-                _ => return Err(invalid("cycle or traversal boundary")),
+                _ => return Err(said(io::ErrorKind::InvalidInput, tr!("cannot copy cyclic symbolic link %s", self.shown(path)))),
             }
             Ok(())
         };

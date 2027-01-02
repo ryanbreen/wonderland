@@ -33,3 +33,19 @@ fn a_version_comes_before_the_flags_or_is_an_error() {
         assert_eq!(String::from_utf8(out.stderr).unwrap(), why);
     }
 }
+
+/// What cannot be read below an operand is named, and is no failure. An operand is one.
+#[test]
+fn an_entry_that_cannot_be_read_is_no_failure() {
+    let dir = std::env::temp_dir().join(format!("lsattr-closed-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("d")).unwrap();
+    std::os::unix::fs::symlink("nowhere", dir.join("d/link")).unwrap();
+    let run = |name: &str| Command::new(env!("CARGO_BIN_EXE_lsattr")).args(["-v", name]).current_dir(&dir).output().unwrap();
+    std::fs::write(dir.join("d/f"), "").unwrap();
+    std::fs::set_permissions(dir.join("d/f"), std::os::unix::fs::PermissionsExt::from_mode(0)).unwrap();
+    let (folder, file) = (run("d"), run("d/link"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(folder.status.code(), Some(0), "{folder:?}");
+    assert!(!folder.stderr.is_empty(), "{folder:?}");
+    assert_eq!(file.status.code(), Some(1), "{file:?}");
+}

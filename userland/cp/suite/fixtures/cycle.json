@@ -1,0 +1,5 @@
+{"entries": [
+  {"kind": "directory", "path": "q"},
+  {"kind": "directory", "path": "q/d"},
+  {"kind": "symlink", "path": "q/d/up", "target": ".."}
+]}

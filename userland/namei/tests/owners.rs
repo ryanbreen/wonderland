@@ -22,3 +22,10 @@ fn long_listing_uses_local_accounts() {
     assert!(output.status.success());
     assert_eq!(output.stdout, expected);
 }
+
+/// The columns are as wide as the names so far, and no name to come moves them.
+#[test]
+fn a_later_operand_leaves_the_columns_before_it() {
+    let list = |paths: &[&str]| Command::new(env!("CARGO_BIN_EXE_namei")).arg("-l").args(paths).output().unwrap().stdout;
+    assert!(list(&["/", "/dev/tty", "Cargo.toml"]).starts_with(&list(&["/"])));
+}

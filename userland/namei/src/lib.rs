@@ -210,32 +210,27 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return diag.usage("pathname argument is missing", 1);
     }
     let mut failed = false;
-    // Collect before formatting because all operands share column widths.
-    let mut paths = Vec::new();
-    for input in parsed.operands {
-        let mut result = Resolution::default();
-        failed |= !listing.walk(&mut result, input, 0);
-        if result.expanded > 20 {
-            if let Ok(mut err) = bu_io::stderr() {
-                let _ = err.write_all(
-                    &[
-                        b"namei: ",
-                        input.as_bytes(),
-                        b": exceeded limit of symlinks\n",
-                    ]
-                    .concat(),
-                );
+    // A column has the width of the widest name so far, as the reference lines them up.
+    let printed = bu_diag::stdout(|out| {
+        for input in parsed.operands {
+            let mut result = Resolution::default();
+            failed |= !listing.walk(&mut result, input, 0);
+            if result.expanded > 20 {
+                out.flush()?;
+                if let Ok(mut err) = bu_io::stderr() {
+                    let _ = err.write_all(
+                        &[
+                            b"namei: ",
+                            input.as_bytes(),
+                            b": exceeded limit of symlinks\n",
+                        ]
+                        .concat(),
+                    );
+                }
             }
+            listing.print(out, input, &result)?;
         }
-        paths.push((input, result));
-    }
-    diag.finish(
-        bu_diag::stdout(|out| {
-            for (input, result) in paths {
-                listing.print(out, input, &result)?;
-            }
-            Ok(())
-        }),
-        u8::from(failed),
-    )
+        Ok(())
+    });
+    diag.finish(printed, u8::from(failed))
 }

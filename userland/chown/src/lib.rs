@@ -235,14 +235,13 @@ impl Change<'_> {
             Err(e) => {
                 let q = quoted();
                 let dangling = deref && path.is_symlink();
-                let circular = is_loop(&e);
                 let reason = file_error(&e);
                 let Self::Owner(to, _, group_only, new) = self else {
                     complain(
                         out,
                         match dangling {
                             true if inside => format!("cannot dereference {q}: {reason}"),
-                            true if !circular => {
+                            true if e.kind() == io::ErrorKind::NotFound => {
                                 format!("cannot operate on dangling symlink {q}")
                             }
                             _ => format!("cannot access {q}: {reason}"),
@@ -344,7 +343,7 @@ impl Change<'_> {
                 let (q, reason) = (quoted(), file_error(e));
                 complain(out, format!("changing permissions of {q}: {reason}"));
             }
-            if verbose || changes && old != new {
+            if verbose || changes && old != new && changed.is_ok() {
                 let show = |n| format!("{n:04o} ({})", &bu_sys::mode_string(n)[1..]);
                 let (q, from, to) = (quoted(), show(old), show(new));
                 let line = if changed.is_err() {

@@ -109,3 +109,4 @@ symbolic-link-in-place	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebe
 copied-link-in-place	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
 slashes-at-the-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
 backup-of-itself-with-a-slash	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
+a-cycle-of-links	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 cp	coreutils 9.7-3
