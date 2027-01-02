@@ -75,14 +75,21 @@ impl Make {
         let mut found: Vec<(usize, usize, Rc<Recipe>)> = Vec::new();
         let mut plain = Vec::new();
         for file in self.files.iter().filter(|file| file.name.starts_with(b".")) {
-            let Some(recipe) = &file.recipe else { continue };
             let whole = places.get(&file.name).map(|&from| (from, 0));
             let mut pairs = (1..file.name.len()).filter(|&at| file.name[at] == b'.').filter_map(|at| {
                 let (&from, &to) = (places.get(&file.name[..at])?, places.get(&file.name[at..])?);
                 Some((from, to + 1))
             });
             let Some((from, to)) = whole.or_else(|| pairs.next()) else { continue };
-            if !file.items.iter().all(|item| matches!(item, crate::files::Added::Deps(deps) if deps.is_empty())) {
+            let bare = file.items.iter().all(|item| matches!(item, crate::files::Added::Deps(deps) if deps.is_empty()));
+            let Some(recipe) = &file.recipe else {
+                if to > 0 && !bare && !self.posix {
+                    self.say_at(None, &tr!("warning: ignoring prerequisites on suffix rule definition"));
+                }
+                continue;
+            };
+            // A rule of one suffix loses them without a word.
+            if to > 0 && !bare {
                 // For POSIX it is a rule for a file with this name, and nothing else.
                 if self.posix {
                     plain.push((from, to));

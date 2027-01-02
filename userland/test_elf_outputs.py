@@ -1,5 +1,6 @@
 """Exercise dynamic ELF commands with a freestanding AArch64 library pair."""
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -51,7 +52,7 @@ class DynamicTools(unittest.TestCase):
     def test_dependencies(self):
         verbose = self.command("ldd", "-v")
         for lib in ("libused.so", "libunused.so"):
-            self.assertIn(f"{lib} => {self.root.resolve() / lib}", verbose)
+            self.assertRegex(verbose, re.escape(f"\t{lib} => {self.root.resolve() / lib}") + r" \(0x[0-9a-f]{16}\)\n")
         # Like the original, -v adds nothing for libraries without symbol versions.
         self.assertNotIn("Version information", verbose)
         unused = self.command("ldd", "-u", 1)
@@ -78,4 +79,4 @@ class DynamicTools(unittest.TestCase):
                         "--unresolved-symbols=ignore-all"], cwd=self.root, check=True)
         result = subprocess.run([BIN / "ldd", "app"], cwd=self.root,
                                 capture_output=True, check=True)
-        self.assertEqual(result.stdout, b"\t/lib/libused.so\n")
+        self.assertRegex(result.stdout, rb"\A\t/lib/libused\.so \(0x[0-9a-f]{16}\)\n\Z")

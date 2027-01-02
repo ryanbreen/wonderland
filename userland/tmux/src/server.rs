@@ -9,7 +9,7 @@ use crate::{
     terminal::Terminal,
     wire::{Kind, Taken, GREETING},
 };
-use bu_mux::{direct::Typed, front::Front, peer::TERMINAL};
+use bu_mux::{direct::Typed, front::{Front, Socket}, peer::TERMINAL};
 use bu_sys::{
     events::{Event, Interest, Poller},
     handlers,
@@ -45,7 +45,7 @@ pub fn end_of(status: ExitStatus) -> End {
 }
 
 /// Serve until there is nothing left to serve.
-pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool) -> io::Result<()> {
+pub fn run(listener: UnixListener, (path, made): (&Path, Socket), files: Vec<String>, stays: bool) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let mut welcome = SignalSet::default();
     for signal in [Signal::CHLD, Signal::TERM, Signal::HUP, Signal::INT, Signal::USR2] {
@@ -55,7 +55,7 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
     welcome.block()?;
     let mut poller = Poller::new()?;
     poller.add(listener.as_fd(), LISTENER, Interest::Accept)?;
-    let mut server = Server::new(poller, listener, path, files);
+    let mut server = Server::new(poller, listener, (path, made), files);
     if stays { server.options.set("exit-empty", options::Value::Number(0)); }
     server.load_bindings();
     let (mut children, mut toggles) = (0, 0);
@@ -86,7 +86,7 @@ pub fn run(listener: UnixListener, path: &Path, files: Vec<String>, stays: bool)
 }
 
 impl Server {
-    fn new(poller: Poller, listener: UnixListener, path: &Path, files: Vec<String>) -> Self {
+    fn new(poller: Poller, listener: UnixListener, (path, made): (&Path, Socket), files: Vec<String>) -> Self {
         let mut environment = Environment::default();
         for (name, value) in std::env::vars_os() {
             let text = |word: std::ffi::OsString| crate::text::from_bytes(std::os::unix::ffi::OsStrExt::as_bytes(&*word));
@@ -115,13 +115,13 @@ impl Server {
         }
         let host = bu_sys::system_fields().map(|[_, node, ..]| node.to_string_lossy().into_owned()).unwrap_or_default();
         Self {
-            poller, listener: Some(listener), socket: path.to_owned(), start: now(), options: server_options, session_options, window_options,
+            poller, listener: Some(listener), socket: path.to_owned(), made, start: now(), options: server_options, session_options, window_options,
             environment, sessions: BTreeMap::new(), windows: BTreeMap::new(), panes: BTreeMap::new(), clients: BTreeMap::new(), next: [0, 0, 0, 1],
             tables: BTreeMap::new(), usual_keys: BTreeMap::new(), buffers: Vec::new(), marked: None, messages: VecDeque::new(), queues: BTreeMap::new(), waiters: BTreeMap::new(),
             channels: BTreeMap::new(), jobs: BTreeMap::new(), shown: BTreeMap::new(), wanted: Default::default(), told: Default::default(), timers: BTreeMap::new(), config_files: files,
             config_errors: Vec::new(), ready: false, read_config: false, history: BTreeMap::new(), count: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()),
-            names: bu_time::Times::current(), leaving: false, leaves_at: None, partings: Default::default(), user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), answers: VecDeque::new(), buffers_made: 0,
+            names: bu_time::Times::current(), leaving: false, leaves_at: None, partings: Default::default(), user: (uid, name), host, sizes_due: false, buffer: Vec::new(), served: false, marked_attached: false, held: Vec::new(), read_history: false, access: BTreeMap::new(), readings: BTreeMap::new(), answers: VecDeque::new(), buffers_made: 0,
         }
     }
 
@@ -155,6 +155,7 @@ impl Server {
             self.leave(OWN);
         }
         self.tell_sizes();
+        self.mark_socket();
         self.partings.flush(&mut self.poller);
         let mut gone = Vec::new();
         let mut draws = true;
@@ -173,6 +174,13 @@ impl Server {
         for id in gone { self.lose_client(id); }
         // Others hear of that.
         self.settle();
+    }
+
+    /// Whoever can read the socket can also execute it while a client is attached. That is how `ls` tells.
+    fn mark_socket(&mut self) {
+        let attached = self.clients.values().any(|client| client.session.is_some());
+        if attached == std::mem::replace(&mut self.marked_attached, attached) { return; }
+        let _ = self.made.change_mode(&self.socket, |mode| (mode & 0o666) | if attached { (mode & 0o444) >> 2 } else { 0 });
     }
 
     /// End all, for `kill-server` in this queue, or for a signal.

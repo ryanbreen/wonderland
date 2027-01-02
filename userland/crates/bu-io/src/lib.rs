@@ -84,6 +84,34 @@ pub fn read_until(input: &mut impl BufRead, end: u8, line: &mut Vec<u8>) -> io::
     }
 }
 
+/// Add to what `line` kept: the text up to the end of the line, or as much of it as is there. Return
+/// how many bytes can be handled now: all at the end of a line or of the input, and otherwise those
+/// before a last character that may not be whole. Nothing is left where the result is 0.
+pub fn read_piece(input: &mut impl BufRead, line: &mut Vec<u8>) -> io::Result<usize> {
+    // A line can be longer than the memory, or have no end.
+    loop {
+        let ready = match input.fill_buf() {
+            Ok(ready) => ready,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let found = bu_bytes::find_byte(ready, b'\n');
+        let used = found.map_or(ready.len(), |at| at + 1);
+        line.extend_from_slice(&ready[..used]);
+        input.consume(used);
+        if found.is_some() || used == 0 {
+            return Ok(line.len());
+        }
+        // A character has at most four bytes.
+        let near = line.len().saturating_sub(3);
+        let last = line[near..].iter().rposition(|&b| b >= 0xc0);
+        let end = last.map_or(line.len(), |at| near + at);
+        if end != 0 {
+            return Ok(end);
+        }
+    }
+}
+
 /// Give all of an input to `each`, piece by piece, and return its length. `buffer` is the room for
 /// a piece, and may serve one file after another. For a program that only looks at its input,
 /// this takes fewer calls and copies than [`input`].

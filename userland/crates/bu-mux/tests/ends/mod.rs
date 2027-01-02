@@ -174,6 +174,13 @@ pub fn play(program: &Program, scene: &Scene) -> Result<(), String> {
 
 fn client_of(folder: &Path) -> Option<i32> { fs::read_to_string(folder.join("pid")).ok()?.trim().parse().ok() }
 
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+fn is_stopped(process: i32) -> bool { bu_sys::procinfo::task(process as u32).is_ok_and(|task| task.state == b'T') }
+
+/// The state stands behind the name, which is in parentheses.
+#[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+fn is_stopped(process: i32) -> bool { fs::read_to_string(format!("/proc/{process}/stat")).is_ok_and(|text| text.rsplit(')').next().is_some_and(|rest| rest.starts_with(" T"))) }
+
 fn through(program: &Program, scene: &Scene, folder: &Path, master: &mut File, (slave, before): (&File, Termios), output: &Output) -> Result<(), String> {
     if !wait_for(|| modes(slave) != before) { return Err("the terminal was never taken".to_owned()); }
     // The keys have to be bound, and the signals to be waited for.
@@ -181,7 +188,12 @@ fn through(program: &Program, scene: &Scene, folder: &Path, master: &mut File, (
     for (at, step) in scene.steps.iter().enumerate() {
         match *step {
             Keys(keys) => master.write_all(keys).unwrap(),
-            Client(signal) => signal::kill(client_of(folder).ok_or("there is no client")?, signal).unwrap(),
+            Client(signal) => {
+                let client = client_of(folder).ok_or("there is no client")?;
+                // One that stops itself puts its terminal right before, and what comes in between does nothing.
+                if signal == signal::SIGCONT && !wait_for(|| is_stopped(client)) { return Err(format!("not stopped at step {at}")); }
+                signal::kill(client, signal).unwrap();
+            }
             Server(signal) => {
                 let server = (program.server)(folder).ok_or("there is no server")?;
                 signal::kill(server, signal).unwrap();

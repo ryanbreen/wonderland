@@ -353,6 +353,7 @@ pub struct Session {
     pub poller: Poller,
     pub listener: UnixListener,
     pub socket: PathBuf,
+    pub made: bu_mux::front::Socket,
     pub start: crate::server::Start,
     pub pid: u32,
     pub windows: BTreeMap<Id, Window>,

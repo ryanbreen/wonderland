@@ -337,7 +337,16 @@ struct Sources {
 /// which no file is called.
 fn locate(name: &OsStr, traditional: bool) -> PathBuf {
     if name.as_bytes().contains(&b'/') {
-        return PathBuf::from(name);
+        let path = PathBuf::from(name);
+        let mut longer = name.to_owned();
+        longer.push(".awk");
+        let longer = PathBuf::from(longer);
+        // The name as it stands comes first.
+        return if traditional || path.exists() || !longer.exists() {
+            path
+        } else {
+            longer
+        };
     }
     let search = env::var_os("AWKPATH")
         .filter(|s| !s.is_empty())
@@ -553,9 +562,12 @@ impl Sources {
                     read
                 };
                 read.map_err(|e| {
+                    // Any other has its own place.
+                    let Some(text) = e.strip_prefix(b"fatal: ".as_slice()) else {
+                        return e;
+                    };
                     let at = format!("{}: error: ", self.place(file, place.1));
-                    let e = e.strip_prefix(b"fatal: ".as_slice()).unwrap_or(&e);
-                    [at.as_bytes(), e].concat()
+                    [at.as_bytes(), text].concat()
                 })?;
                 // The library had a namespace of its own.
                 if space != "awk" {

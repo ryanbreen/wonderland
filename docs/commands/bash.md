@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 332 of its [334 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 332 of its [343 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -600,7 +600,7 @@ Different from bash:
 - At level 51 and below, the original expands a subscript in an arithmetic expression twice, so that a command in the text of a variable runs. Here it does not.
 - An associative array lists its subscripts in the order in which they came.
 - In the expression after =\~, an equivalence class such as \[\[=a=]] has more than its one character only where the locale is installed as a compiled file, as on Linux. After an empty last round of a repeated group, `BASH_REMATCH` has the text of the round before: \[\[ one,two,two =\~ ((\[^,]\*)\*,){2} ]] gives two for the second group, and the original gives an empty text.
-- `declare -f` and `--pretty-print` show a command substitution as it was written. What they write does the same as the commands when it runs. The original writes 1\<>FILE as \<>FILE, and text that is not valid after the here-document of a command with &. Of the commands behind a here-document, `--pretty-print` there makes one command of two, without the semicolon.
+- `declare -f` and `--pretty-print` write commands that do the same when they run. The original writes 1\<>FILE as \<>FILE, and text that is not valid after the here-document of a command with &. Of the commands behind a here-document, `--pretty-print` there makes one command of two, without the semicolon.
 - A trap for EXIT also runs when the shell cannot read its commands, as in bash \< DIRECTORY.
 - `set +B` counts from the next line.
 - Function calls that nest too deeply end with a message, after about 16,000 levels on Linux. The original has no limit of its own, and crashes when its stack is full.
@@ -612,7 +612,6 @@ Different from bash:
 - In a call with `NAME=VALUE` before it, `declare -g NAME=VALUE` is for the global variable also when that is an array. The original then changes the one of the call.
 - Text that names a subscript, as in `read 'a[$(date)]'` or in the value of a name reference, does not run commands. It is an error, or the key as it stands if the array is associative. `${NAME@P}` counts as a command there, even if its value has none. The other expansions work, as in `unset 'a[${#a[@]}-1]'`, but the tilde in `read 'm[~]'` stays one, where the original takes the home directory.
 - After `BASH_XTRACEFD=2`, `unset BASH_XTRACEFD` leaves the standard error open. The original closes it.
-- In { prog `</dev/fd/10`; } \<a, the number 10 is not open. The original keeps the input from before the group there, and prog reads that.
 - `declare -in r=x` makes a reference to x. The original fails, and makes no variable.
 - `LINENO` in the action of a trap for RETURN is the line of the call, also for a function whose body is ( ) or an `if`. The original has other numbers there.
 - `hash -l` lists the commands by name. In the original, the order has no meaning.

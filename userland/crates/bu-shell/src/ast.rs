@@ -170,6 +170,18 @@ impl List {
         Self(Vec::with_capacity(1))
     }
 
+    /// Whether it is one simple command, or one subshell.
+    pub fn is_sole(&self) -> bool {
+        let [item] = &self.0[..] else {
+            return false;
+        };
+        let first = &item.and_or.first;
+        let plain = !item.background && item.and_or.rest.is_empty();
+        let plain = plain && !first.bang && first.timed.is_none();
+        plain
+            && matches!(&first.commands[..], [command] if matches!(command.kind, Kind::Simple(_) | Kind::Subshell(_)))
+    }
+
     /// Whether it is a function definition.
     pub fn defines(&self) -> bool {
         let first = self
@@ -245,6 +257,8 @@ impl List {
 pub struct Item {
     pub and_or: AndOr,
     pub background: bool,
+    /// Whether the end of its line ends it. Only what prints commands asks.
+    pub line: bool,
     /// The first line of the source, which names a background job.
     pub text: Rc<[u8]>,
 }

@@ -82,6 +82,7 @@
     {"id": "name-of-a-dot", "argv": ["-sv", "new/.", "e"], "source": "gnu", "fixture": "odd-names", "tree": ["e"], "env": {"LC_ALL": "C"}},
     {"id": "slashes-at-the-folder", "argv": ["-sv", "new//", "e//"], "source": "gnu", "fixture": "odd-names", "tree": ["e/new"], "env": {"LC_ALL": "C"}},
     {"id": "backup-of-the-way", "argv": ["-sbv", "way", "way/.."], "source": "gnu", "fixture": "odd-names", "tree": ["way", "way~"], "env": {"LC_ALL": "C"}},
-    {"id": "backup-of-a-file-linked-again", "argv": ["-bv", "f", "f", "f", "e"], "source": "gnu", "fixture": "odd-names", "tree": ["e/f", "e/f~", "f"], "env": {"LC_ALL": "C"}}
+    {"id": "backup-of-a-file-linked-again", "argv": ["-bv", "f", "f", "f", "e"], "source": "gnu", "fixture": "odd-names", "tree": ["e/f", "e/f~", "f"], "env": {"LC_ALL": "C"}},
+    {"id": "link-to-nothing", "argv": ["-s", "", "new"], "source": "gnu", "fixture": "odd-names", "env": {"LC_ALL": "C"}}
   ]
 }

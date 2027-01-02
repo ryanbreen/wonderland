@@ -283,6 +283,13 @@ impl Vm {
         }
         let from = from.map_or(0., Value::num);
         let take = take.map(Value::num);
+        let general = |n: f64| match (n.is_nan(), n.is_sign_negative()) {
+            (true, false) => "nan".to_owned(),
+            (true, true) => "-nan".to_owned(),
+            _ => general(n),
+        };
+        // No text is longer, and the largest count has this many bits.
+        let most = 2f64.powi(usize::BITS as i32);
         if let Some(n) = take {
             let shown = general(n);
             if n.is_nan() || n < 1. {
@@ -296,7 +303,12 @@ impl Vm {
                 }
                 return Ok(());
             }
-            if n.fract() != 0. {
+            if n > most {
+                self.remark(&format!(
+                    "substr: length {shown} too big for string indexing, truncating to {}",
+                    general(most)
+                ))?;
+            } else if n.fract() != 0. {
                 self.remark(&format!(
                     "substr: non-integer length {shown} will be truncated"
                 ))?;
@@ -307,7 +319,7 @@ impl Vm {
         if from.is_nan() || from < 1. {
             self.remark(&format!("substr: start index {shown} is invalid, using 1"))?;
             (shown, start) = ("1".to_owned(), 1.);
-        } else if from.fract() != 0. {
+        } else if from.is_finite() && from.fract() != 0. {
             self.remark(&format!(
                 "substr: non-integer start index {shown} will be truncated"
             ))?;

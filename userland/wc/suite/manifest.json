@@ -48,6 +48,7 @@
     {"id": "list-directory", "argv": ["--files0-from=."], "source": "gnu"},
     {"id": "newline-in-name", "argv": ["-c", "a\nb", "c d"], "fixture": "newline-in-name", "source": "gnu"},
     {"id": "total-short", "argv": ["-c", "--total=al", "-"], "source": "gnu"},
-    {"id": "width-soft-hyphen", "argv": ["-L"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "width-soft-hyphen", "argv": ["-L"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "name-of-nothing", "argv": ["-c", "", "f"], "source": "gnu", "fixture": "newline-in-name"}
   ]
 }

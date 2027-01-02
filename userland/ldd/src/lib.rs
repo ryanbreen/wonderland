@@ -233,6 +233,32 @@ fn complain(file: &OsStr, e: &std::io::Error) {
     let _ = bu_sys::messages().lock().write_all(&text);
 }
 
+/// The room that the kernel's own library takes, and about that of the loader.
+const VDSO: u64 = 0x2000;
+const LOADER: u64 = 0x40000;
+
+/// Where the libraries would be in a process, each below the one before. The system moves them in
+/// each process, so such an address holds for none, but scripts take the lines apart by it.
+struct Places {
+    top: u64,
+}
+
+impl Places {
+    fn new(machine: u16) -> Places {
+        let top = match machine {
+            183 => 0xffff_ffff_0000,
+            _ => 0x7fff_ffff_0000,
+        };
+        Places { top }
+    }
+
+    fn next(&mut self, size: u64) -> String {
+        let pages = size.div_ceil(0x1_0000).clamp(1, 0x1_0000);
+        self.top = self.top.saturating_sub(pages * 0x1_0000);
+        format!(" (0x{:016x})", self.top)
+    }
+}
+
 /// What one file needs.
 fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
     if !std::fs::metadata(name)?.is_file() {
@@ -255,6 +281,7 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
         .find(|p| p.kind == 3)
         .map(|p| string(p.data, 0).map_err(bad))
         .transpose()?;
+    let mut places = Places::new(e.machine);
     if root.needed.is_empty() && interpreter.is_none() && !a.has("unused") {
         writeln!(w, "\tstatically linked")?
     }
@@ -265,7 +292,7 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
                 .is_some_and(|name| name.starts_with(b"ld-linux-"))
         })
     {
-        writeln!(w, "\tlinux-vdso.so.1")?;
+        writeln!(w, "\tlinux-vdso.so.1{}", places.next(VDSO))?;
     }
     let cache = cache::Cache::read();
     let triple = if e.machine == 183 {
@@ -283,6 +310,7 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
     let mut definitions = HashMap::new();
     let mut refs = vec![];
     let mut direct = vec![];
+    let mut listed = false;
     let mut queue = VecDeque::from([(path, root)]);
     while let Some((owner, lib)) = queue.pop_front() {
         if !lib.versions.is_empty() {
@@ -310,6 +338,7 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
             }
             let dep = Path::new(OsStr::from_bytes(&name));
             let mut found = None;
+            let mut size = 0;
             let loader = interpreter.filter(|path| {
                 name == *path || Some(name.as_slice()) == path.rsplit(|&b| b == b'/').next()
             });
@@ -336,6 +365,9 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
                     continue;
                 }
                 let mut childlib = inspect(&child, &path, &lib.inherited, a)?;
+                let loaded = child.programs.iter().filter(|p| p.kind == 1);
+                let end = loaded.map(|p| p.addr.saturating_add(p.memsz)).max();
+                size = end.unwrap_or(0);
                 if a.has("verbose") {
                     libraries.insert(
                         name.clone(),
@@ -349,23 +381,33 @@ fn list(a: &Args, name: &OsStr, w: &mut dyn Write) -> Result {
                 found = Some(path);
                 break;
             }
-            if !a.has("unused") && loader.is_none() {
-                write!(w, "\t")?;
-                w.write_all(&name)?;
-                write!(w, " => ")?;
-                w.write_all(
-                    found
-                        .as_ref()
-                        .map_or(b"not found".as_slice(), |p| p.as_os_str().as_bytes()),
-                )?;
-                writeln!(w)?
+            if a.has("unused") {
+                continue;
             }
+            w.write_all(b"\t")?;
+            // One that is named by its path, as the loader is, has no other name.
+            let whole = found.is_some() && name.contains(&b'/');
+            listed |= loader.is_some();
+            if let Some(path) = loader.or(whole.then_some(name.as_slice())) {
+                w.write_all(path)?;
+            } else {
+                w.write_all(&name)?;
+                w.write_all(b" => ")?;
+                match &found {
+                    Some(path) => w.write_all(path.as_os_str().as_bytes())?,
+                    None => w.write_all(b"not found")?,
+                }
+            }
+            if loader.is_some() || found.is_some() {
+                w.write_all(places.next(size).as_bytes())?;
+            }
+            writeln!(w)?;
         }
     }
-    if let Some(path) = interpreter.filter(|_| !a.has("unused")) {
-        write!(w, "\t")?;
+    if let Some(path) = interpreter.filter(|_| !listed && !a.has("unused")) {
+        w.write_all(b"\t")?;
         w.write_all(path)?;
-        writeln!(w)?;
+        writeln!(w, "{}", places.next(LOADER))?;
     }
     if !a.has("unused") && !reports.is_empty() {
         writeln!(w, "\n\tVersion information:")?;

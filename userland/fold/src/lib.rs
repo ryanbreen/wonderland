@@ -88,84 +88,113 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let Some(input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
                 continue;
             };
+            // A line can be longer than the memory, or have no end. So what came goes out as soon
+            // as it is clear where it ends, and only the last piece waits for more.
             let mut input = bu_io::ToEnd::new(input);
-            let mut buf = Vec::new();
-            while let Some(1..) =
-                diag.input_result(file, input.read_until(b'\n', &mut buf), &mut failed)
-            {
-                let mut rest = buf.as_slice();
-                while !rest.is_empty() {
-                    let (mut pos, mut col, mut blank) = (0, 0usize, 0);
-                    while pos < rest.len() {
-                        // Printable ASCII takes one column in every mode.
-                        let room = width.saturating_sub(col).min(rest.len() - pos);
-                        let run = &rest[pos..pos + room];
-                        let plain = run
-                            .iter()
-                            .position(|b| !matches!(b, b' '..=b'~'))
-                            .unwrap_or(room);
-                        if plain != 0 {
-                            if spaces {
-                                let last = run[..plain].iter().rposition(|&b| b == b' ');
-                                blank = last.map_or(blank, |i| pos + i + 1);
-                            }
-                            pos += plain;
-                            col += plain;
-                            // One more would be too wide.
-                            if col >= width && matches!(rest.get(pos), Some(b' '..=b'~')) {
-                                if spaces && blank > 0 {
-                                    pos = blank
-                                }
-                                break;
-                            }
-                            continue;
+            let mut buf: Vec<u8> = Vec::new();
+            let (mut start, mut ended) = (0, false);
+            // Where the piece is read up to, with its columns, and behind its last blank.
+            let (mut pos, mut col, mut blank) = (0, 0usize, 0);
+            // Whether the start of the piece is written already, and a blank in it.
+            let (mut begun, mut parted) = (false, false);
+            loop {
+                let rest = &buf[start..];
+                // What ends the piece, and whether that is a newline of its own.
+                let mut end = None;
+                while pos < rest.len() {
+                    // Printable ASCII takes one column in every mode.
+                    let room = width.saturating_sub(col).min(rest.len() - pos);
+                    let run = &rest[pos..pos + room];
+                    let plain = run
+                        .iter()
+                        .position(|b| !matches!(b, b' '..=b'~'))
+                        .unwrap_or(room);
+                    if plain != 0 {
+                        if spaces {
+                            let last = run[..plain].iter().rposition(|&b| b == b' ');
+                            blank = last.map_or(blank, |i| pos + i + 1);
                         }
-                        let (ch, n) = {
-                            let n = match rest[pos] {
-                                _ if mode == "bytes" => 1,
-                                0xc2..=0xdf => 2,
-                                0xe0..=0xef => 3,
-                                0xf0..=0xf4 => 4,
-                                _ => 1,
-                            };
-                            rest.get(pos..pos + n)
-                                .and_then(|b| std::str::from_utf8(b).ok())
-                                .and_then(|s| s.chars().next())
-                                .map_or(('\u{fffd}', 1), |c| (c, n))
-                        };
-                        if ch == '\n' {
-                            pos += 1;
-                            break;
-                        }
-                        col = if mode == "bytes" {
-                            col + 1
-                        } else {
-                            match ch {
-                                '\t' => col + 8 - col % 8,
-                                '\r' => 0,
-                                '\x08' => col.saturating_sub(1),
-                                _ if mode == "characters" || ch.is_control() => col + 1,
-                                _ => col + bu_locale::wcwidth(ch).max(0) as usize,
-                            }
-                        };
-                        if col > width && pos > 0 {
-                            if spaces && blank > 0 {
-                                pos = blank
-                            }
-                            break;
-                        }
-                        pos += n;
-                        if matches!(ch, ' ' | '\t') {
-                            blank = pos
-                        }
+                        pos += plain;
+                        col += plain;
+                        continue;
                     }
-                    out.write_all(&rest[..pos])?;
-                    rest = &rest[pos..];
-                    if !rest.is_empty() {
-                        out.write_all(b"\n")?
+                    let n = match rest[pos] {
+                        _ if mode == "bytes" => 1,
+                        0xc2..=0xdf => 2,
+                        0xe0..=0xef => 3,
+                        0xf0..=0xf4 => 4,
+                        _ => 1,
+                    };
+                    if pos + n > rest.len() && !ended {
+                        break;
+                    }
+                    let (ch, n) = rest
+                        .get(pos..pos + n)
+                        .and_then(|b| std::str::from_utf8(b).ok())
+                        .and_then(|s| s.chars().next())
+                        .map_or(('\u{fffd}', 1), |c| (c, n));
+                    if ch == '\n' {
+                        end = Some((pos + 1, true));
+                        break;
+                    }
+                    col = if mode == "bytes" {
+                        col + 1
+                    } else {
+                        match ch {
+                            '\t' => col + 8 - col % 8,
+                            '\r' => 0,
+                            '\x08' => col.saturating_sub(1),
+                            _ if mode == "characters" || ch.is_control() => col + 1,
+                            _ => col + bu_locale::wcwidth(ch).max(0) as usize,
+                        }
+                    };
+                    if col > width && (pos > 0 || begun) {
+                        end = Some((
+                            if parted || spaces && blank > 0 {
+                                blank
+                            } else {
+                                pos
+                            },
+                            false,
+                        ));
+                        break;
+                    }
+                    pos += n;
+                    if matches!(ch, ' ' | '\t') {
+                        blank = pos
                     }
                 }
-                buf.clear()
+                if let Some((end, own)) = end {
+                    out.write_all(&rest[..end])?;
+                    if !own {
+                        out.write_all(b"\n")?
+                    }
+                    start += end;
+                    (pos, col, blank) = (0, 0, 0);
+                    (begun, parted) = (false, false);
+                    continue;
+                }
+                if ended {
+                    out.write_all(rest)?;
+                    break;
+                }
+                // Without a blank, the piece ends where it is full, and never before this place.
+                parted |= spaces && blank > 0;
+                let settled = if parted { blank } else { pos };
+                if settled != 0 {
+                    out.write_all(&rest[..settled])?;
+                    start += settled;
+                    (pos, blank, begun) = (pos - settled, 0, true);
+                }
+                buf.drain(..start);
+                start = 0;
+                let more = input.fill_buf().map(|more| {
+                    buf.extend_from_slice(more);
+                    more.len()
+                });
+                let count = diag.input_result(file, more, &mut failed).unwrap_or(0);
+                input.consume(count);
+                ended = count == 0;
             }
         }
 

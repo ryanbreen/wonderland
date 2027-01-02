@@ -30,9 +30,9 @@ impl Tried {
         let folder = std::env::temp_dir().join(format!("screen-{name}-{}", std::process::id()));
         std::fs::create_dir(&folder).unwrap();
         let path = folder.join("1.test");
-        let listener = UnixListener::bind(&path).unwrap();
+        let (listener, made) = bu_mux::front::listen(&path).unwrap();
         let start = Start { name: "test".to_owned(), folder: folder.clone(), size: (80, 24), ..Start::default() };
-        let mut session = Session::new(Poller::new().unwrap(), listener, path, start);
+        let mut session = Session::new(Poller::new().unwrap(), listener, (path, made), start);
         for name in ["SYSSCREENRC", "SCREENRC"] { session.environment.insert(name.to_owned(), "/dev/null".to_owned()); }
         session.settings.hard_always = true;
         session.settings.hard = crate::model::Hard::Last;

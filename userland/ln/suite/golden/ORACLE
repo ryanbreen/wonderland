@@ -33,3 +33,4 @@ name-of-a-dot	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbf
 slashes-at-the-folder	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ln	coreutils 9.7-3
 backup-of-the-way	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ln	coreutils 9.7-3
 backup-of-a-file-linked-again	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 ln	coreutils 9.7-3
+link-to-nothing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 ln	coreutils 9.7-3

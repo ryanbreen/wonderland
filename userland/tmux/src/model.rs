@@ -184,6 +184,7 @@ pub struct Server {
     pub poller: Poller,
     pub listener: Option<UnixListener>,
     pub socket: PathBuf,
+    pub made: bu_mux::front::Socket,
     pub start: i64,
     pub options: Options,
     pub session_options: Options,
@@ -217,6 +218,8 @@ pub struct Server {
     pub ready: bool,
     pub read_config: bool,
     pub served: bool,
+    /// Whether the mode of the socket says that somebody is attached.
+    pub marked_attached: bool,
     /// Windows may need other sizes.
     pub sizes_due: bool,
     /// The clients that wait until the configuration has run.

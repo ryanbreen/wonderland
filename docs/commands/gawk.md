@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 382 and with **GNU Awk 5.4.2** in 1 of its [383 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 382 and with **GNU Awk 5.4.2** in 1 of its [391 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -366,7 +366,7 @@ A for loop over an array visits text subscripts in byte order, and then integers
 
 The reference is GNU Awk 5.2.1, the version in Debian 13. `-k` is an extension from a later version. As in the reference, \\u in a string is a plain u, and a warning names an escape sequence that means nothing.
 
-`rand()` has a sequence of its own, so a program that sets `srand()` gets other numbers than from the original. PROCINFO\["version"] is Wonderland's version.
+`rand()` has a sequence of its own, so a program that sets `srand()` gets other numbers than from the original. PROCINFO\["version"] is 5.2.1, the version of the language, as programs compare it. `--version` tells Wonderland's own.
 
 Text that is not valid in the locale keeps its bytes. `toupper()`, `tolower()`, and a precision or width in printf can replace or drop such a byte in the original. In `gsub()`, `gensub()`, and `split()`, a pattern that matches an empty string matches between characters, and not inside one as in the original. An RS that can match an empty string separates records only where it matches some text. The original loses text there.
 

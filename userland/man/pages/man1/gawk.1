@@ -581,7 +581,8 @@ extension from a later version. As in the reference, \eu in a string is a plain
 u, and a warning names an escape sequence that means nothing.
 .PP
 rand() has a sequence of its own, so a program that sets srand() gets other
-numbers than from the original. PROCINFO["version"] is Wonderland's version.
+numbers than from the original. PROCINFO["version"] is 5.2.1, the
+version of the language, as programs compare it. \-\-version tells Wonderland's own.
 .PP
 Text that is not valid in the locale keeps its bytes. toupper(), tolower(), and
 a precision or width in printf can replace or drop such a byte in the original.

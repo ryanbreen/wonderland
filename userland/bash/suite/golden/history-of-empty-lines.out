@@ -1,0 +1,41 @@
+a
+b
+c
+d
+e
+f
+g
+x
+sub
+q
+
+r
+a b
+
+b
+
+a
+    1  f() { 	local a=1;  	local b;  	if [[ -n $a ]]; then 		echo hi; 	fi;  }
+    2  { 	echo a;  	echo b;  }
+    3  if true;  then 	echo c;  	echo d & 	echo e | 	cat;  	echo f && 	echo g;  else 	:;  fi
+    4  case x in 	x) 		echo x;  		;; 	*) ;; esac
+    5  ( 	echo sub;  )
+    6  for i in 1;  do 	:;  done
+    7  echo "q
+
+r"
+    8  x=(a 	b 	c)
+    9  echo $(echo a
+
+	echo b
+
+)
+   10  cat <<A
+
+b
+
+A
+
+   11  echo a \
+   12  while false;  do :;  done
+   13  history

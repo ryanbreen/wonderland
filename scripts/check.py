@@ -23,6 +23,8 @@ The policy checks:
   are not covered);
 - private paths: no absolute home-directory path (a name under the macOS or Linux
   home directory root) in the repository's root files, .github/, or scripts/;
+- kept scripts: no file of another project below userland/batteries or a real-world folder says that
+  it is under the GPL, the LGPL, or the AGPL. Its header counts, not only the project's LICENSE;
 - goldens: each row of the suites' ORACLE files (userland/COMMAND/suite/golden/ORACLE)
   names its reference in a form this script knows, each case in the suites' manifests
   has a source, and the counts in README.md and CLEAN-ROOM.md between their `goldens`
@@ -76,6 +78,7 @@ ORACLE = re.compile(r"^userland/([^/]+)/suite/golden/ORACLE$")
 MANIFEST = re.compile(r"^userland/([^/]+)/suite/manifest\.json$")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64} ")
 IMAGE_DIGEST = re.compile(r"[a-z0-9._/-]+(?::[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64} ")
+COPYLEFT = re.compile(r"GNU\W+(?:\w+\W+)?General\W+Public|\b[AL]?GPL-?v?\d|under\s+the\s+[AL]?GPL", re.I)
 GOLDENS_BEGIN = "<!-- goldens: written by `python3 scripts/check.py goldens --write` -->"
 GOLDENS_END = "<!-- goldens: end -->"
 DEPENDENCY_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
@@ -158,6 +161,18 @@ def check_unsafe(problems):
                 problems.append(f"{relative}:{number}: unsafe code outside bu-sys")
             if PANICS.search(code) and not re.search(r"/src/bin/bu-|tests\.rs$", relative):
                 problems.append(f"{relative}:{number}: a macro of std that panics, not bu_sys's")
+
+
+def check_kept_scripts(problems):
+    for path in tracked("userland/batteries", "userland/*/real-world/*"):
+        if path.suffix == ".tsv" or not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        # Some other licenses name the GPL far below their title.
+        match = COPYLEFT.search(text[:200] if path.name == "LICENSE" else text)
+        if match:
+            line = text.count("\n", 0, match.start()) + 1
+            problems.append(f"{path.relative_to(ROOT)}:{line}: a license that asks more than a notice")
 
 
 def check_private_paths(problems):
@@ -420,7 +435,7 @@ def check_compiles(problems):
 def policy():
     problems = []
     for check in (check_licenses, check_crates, check_libbreenix, check_unsafe,
-                  check_private_paths, check_goldens, check_manual_pages, check_completions,
+                  check_kept_scripts, check_private_paths, check_goldens, check_manual_pages, check_completions,
                   check_command_pages, check_help_text, check_translations, check_container,
                   check_stripped, check_compiles):
         before = len(problems)

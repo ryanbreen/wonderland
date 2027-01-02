@@ -31,7 +31,7 @@ Print the last ten lines of each input by default. A dash or no file selects sta
   Keep reading the open file or track its name through replacement. `-F` follows the name with `--retry` so a missing file can reappear, also after a folder had its name. Without `--retry` such a name is given up. A warning says when `--retry` has no effect.
 
 - **`-s SECONDS`**, **`--max-unchanged-stats=N`**\
-  Set the polling interval and the number of quiet polls before rechecking a name, which is also how long a replaced file goes unnoticed.
+  Set the polling interval and the number of quiet polls before rechecking a name. Where the system tells nothing, that is also how long a replaced file goes unnoticed.
 
 - **`--pid=PID`**\
   End following when the writer exits. A warning says when nothing is followed.
@@ -39,7 +39,7 @@ Print the last ten lines of each input by default. A dash or no file selects sta
 - **`-q`**, **`--silent`**, **`-v`**\
   Suppress headings or print one for every file.
 
-\---disable-inotify and ---presume-input-pipe are accepted. tail always asks at intervals whether a file has grown, and knows a pipe by itself.
+On Linux and Breenix, the system tells tail of new data, and of a name that comes, goes, or moves, so that it writes at once. It still looks at each interval, and with ---disable-inotify, or elsewhere, only then. ---presume-input-pipe is accepted: tail knows a pipe by itself.
 
 ## Environment
 

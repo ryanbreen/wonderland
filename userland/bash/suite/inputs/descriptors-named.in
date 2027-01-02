@@ -1,0 +1,11 @@
+f() {
+ local x=$1
+ :
+ { echo inner; } >&"$FD"
+}
+exec {FD}>&1
+f
+{ echo two 2>/dev/null >&"$FD"; } >&2
+V=7; exec 7>&1
+{ { echo three 2>zz >&"$V"; } >&2; } 2>/dev/null
+{ . /dev/stdin 2>zz >&"$V"; } >&2 <<< "echo four"

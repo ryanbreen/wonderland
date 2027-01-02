@@ -1,0 +1,6 @@
+Skipped 1 tests
+Test #2: '[.[] | . * 2]' at line number 6
+Test #3: '.[]' at line number 10
+*** Expected 3, but got 2 for test at line number 13: .[]
+Hit the number of tests limit (2), breaking
+1 of 2 tests passed (0 malformed, 1 skipped)

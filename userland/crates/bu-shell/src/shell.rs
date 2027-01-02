@@ -404,9 +404,11 @@ pub struct Shell {
     /// `BASH_LINENO` it is that of each call there, so a function that writes
     /// messages can name it from any depth.
     pub failed_line: Option<usize>,
+    /// Where the function begins whose commands run now. Not in a file that it reads.
+    pub body_line: Option<usize>,
     /// The lines before the function that runs, which bash does not count for
-    /// one that a command typed at a prompt calls.
-    pub lines_before: usize,
+    /// one that a command typed at a prompt calls. In a substitution, how far its text is ahead.
+    pub lines_before: isize,
     /// How many lines of the command that is read are there.
     pub typed_lines: usize,
     pub parameters: Parameters,
@@ -479,6 +481,11 @@ pub struct Shell {
     /// Whether this process is there for the command that runs, so that the
     /// redirections of that one stay.
     pub settles: bool,
+    /// Whether the next command is all that a subshell has.
+    pub sole: bool,
+    /// Whether this process ends with the simple command that runs. In bash a program then
+    /// takes its place, also when there is an action for ERR.
+    pub apart: bool,
     pub failing: bool,
     /// `exec` without a command makes its redirections permanent.
     pub keeps_redirects: bool,
@@ -630,6 +637,7 @@ impl Shell {
             name,
             line: 0,
             failed_line: None,
+            body_line: None,
             lines_before: 0,
             typed_lines: 0,
             parameters: parameters.into(),
@@ -673,6 +681,8 @@ impl Shell {
             assigning: false,
             redirected: 0,
             settles: false,
+            sole: false,
+            apart: false,
             failing: false,
             keeps_redirects: false,
             loops: 0,
@@ -1120,9 +1130,28 @@ impl Shell {
             // With `set -e` it is the status of a command that failed.
             let failed = matches!(unwind, Unwind::Exit);
             let first = self.from_string && !self.nested && !failed;
-            self.status = if first { 127 } else { 1 };
+            self.status = match self.trapped.filter(|_| self.traps.exiting && !failed) {
+                // In the action for EXIT it changes nothing of how the script ended.
+                Some((status, _)) => status,
+                None if first => 127,
+                None => 1,
+            };
             (self.statuses, self.halted) = (vec![1], true);
             return Unwind::Exit;
+        }
+        unwind
+    }
+
+    /// The same for a variable that is not set, after `set -u`. It ends the shell as `exit`
+    /// does, so that the action for EXIT has the function that runs. It also has its variables
+    /// when KEEPS says so, as for arithmetic, or after `set -e`.
+    pub fn fail_unset(&mut self, keeps: bool) -> Unwind {
+        let unwind = self.fail_expansion();
+        if self.bash && matches!(unwind, Unwind::Exit) && self.ends_in_place() {
+            if self.subshells == 0 && !keeps && !self.option(Opt::ErrExit) {
+                self.drop_layers(0);
+            }
+            self.run_exit_action();
         }
         unwind
     }

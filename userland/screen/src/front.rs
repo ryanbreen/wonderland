@@ -635,9 +635,9 @@ fn begin(own: Options, folder: Folder, words: Vec<String>, flags: u32) -> ExitCo
         let path = folder.path.join(OsStr::from_bytes(&text::to_bytes(&format!("{pid}.{}", start.name))));
         // Nobody sees the socket before someone listens on it.
         let hidden = folder.path.join(format!(".{pid}"));
-        let listener = front::listen(&hidden)?;
+        let (listener, made) = front::listen(&hidden)?;
         fs::rename(&hidden, &path).map_err(|error| format!("{}: {}", path.display(), bu_diag::file_error(&error)))?;
-        Ok::<_, String>((listener, path))
+        Ok::<_, String>((listener, path, made))
     };
     if own.detach == 2 {
         // This process is the server, and ends with the session. The end of a terminal must not end it, and so one that cannot
@@ -650,11 +650,11 @@ fn begin(own: Options, folder: Folder, words: Vec<String>, flags: u32) -> ExitCo
         Err(error) => return failed(error),
         Ok(shell::Fork::Child) => {
             drop(ours);
-            let result = listen(&start, std::process::id()).and_then(|(listener, path)| {
+            let result = listen(&start, std::process::id()).and_then(|(listener, path, made)| {
                 let bytes = path.as_os_str().as_bytes().to_vec();
                 io::Write::write_all(&mut &theirs, &[b"+", &bytes[..]].concat()).map_err(|error| error.to_string())?;
                 drop(theirs);
-                front::leave_terminal(listener).and_then(|listener| crate::server::run(listener, path, start)).map_err(|error| error.to_string())
+                front::leave_terminal(listener).and_then(|listener| crate::server::run(listener, path, made, start)).map_err(|error| error.to_string())
             });
             std::process::exit(i32::from(result.is_err()));
         }
@@ -669,13 +669,13 @@ fn begin(own: Options, folder: Folder, words: Vec<String>, flags: u32) -> ExitCo
     talk(&folder, &path, &Talk { task: if detached { READY } else { ATTACH }, flags: flags | FIRST, pick: own.pick, escape: None, words: Vec::new() })
 }
 
-type Listening = Result<(UnixListener, PathBuf), String>;
+type Listening = Result<(UnixListener, PathBuf, front::Socket), String>;
 
 /// Be the server until the session ends.
 fn serve(listen: &dyn Fn(&Start, u32) -> Listening, start: Start) -> ExitCode {
     let _ = process::setsid();
-    let (listener, path) = match listen(&start, std::process::id()) { Ok(all) => all, Err(message) => return fail(&message) };
-    match crate::server::run(listener, path, start) { Ok(()) => ExitCode::SUCCESS, Err(_) => ExitCode::FAILURE }
+    let (listener, path, made) = match listen(&start, std::process::id()) { Ok(all) => all, Err(message) => return fail(&message) };
+    match crate::server::run(listener, path, made, start) { Ok(()) => ExitCode::SUCCESS, Err(_) => ExitCode::FAILURE }
 }
 
 /// Whether this process leads its group, so that it cannot begin a session, and has a terminal that can hang up.

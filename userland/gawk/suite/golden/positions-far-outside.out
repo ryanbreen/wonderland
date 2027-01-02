@@ -1,0 +1,8 @@
+text 1: <abcde> <ab> <> <abcde> <ab> <> <abcde> <ab> <> <abcde> <ab> <> <abcde> <ab> <> <abcde> <ab> <> <abcde> <ab> <> <abcde> <ab> <b> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <> <> <bcde> <abcde> <> <abcde>
+5 2 0 1 1
+text 2: <éaüb€> <éa> <> <éaüb€> <éa> <> <éaüb€> <éa> <> <éaüb€> <éa> <> <éaüb€> <éa> <> <éaüb€> <éa> <> <éaüb€> <éa> <> <éaüb€> <éa> <a> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <> <> <aüb€> <éaüb€> <> <éaüb€>
+0 4 0 1 2
+text 3: 5000 letters <ab> <> 5000 letters <ab> <> 5000 letters <ab> <> 5000 letters <ab> <> 5000 letters <ab> <> 5000 letters <ab> <> 5000 letters <ab> <> 5000 letters <ab> <b> 4746 letters <ea> 255 letters 4745 letters <ab> 256 letters 4744 letters <bc> 257 letters <de> <de> 4999 letters <e> <e> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters 5000 letters <> 5000 letters
+5 2 0 1 1
+text 4: 5000 letters <éa> <> 5000 letters <éa> <> 5000 letters <éa> <> 5000 letters <éa> <> 5000 letters <éa> <> 5000 letters <éa> <> 5000 letters <éa> <> 5000 letters <éa> <a> 4746 letters <€é> 255 letters 4745 letters <éa> 256 letters 4744 letters <aü> 257 letters <b€> <b€> 4999 letters <€> <€> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters <> <> 4999 letters 5000 letters <> 5000 letters
+0 4 0 1 2

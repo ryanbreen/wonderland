@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::{io::Write, process::ExitCode};
+use std::{
+    io::{self, Write},
+    process::ExitCode,
+};
 const HELP: &str = r#"Usage: unexpand [OPTION]... [FILE]...
   -LIST sets comma-separated stops without enabling interior conversion.
 Compress leading blanks into tabs.
@@ -30,6 +33,14 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("9", '9'),
     Spec::short_only(",", ','),
 ];
+
+/// Write the blanks that did not reach a stop.
+fn settle(out: &mut impl Write, blanks: &mut Option<(usize, bool)>, col: usize) -> io::Result<()> {
+    match blanks.take() {
+        Some((pos, _)) => bu_io::pad(out, b' ', col - pos),
+        None => Ok(()),
+    }
+}
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("unexpand");
@@ -93,6 +104,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     };
     let mut col = 0usize;
     let mut leading = true;
+    // Where the blanks begin that are read but not written, and whether they can be tabs: there is
+    // more than one, or a tab among them. They are never more than up to the next stop.
+    let mut blanks: Option<(usize, bool)> = None;
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         for file in files {
@@ -103,14 +117,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
             let mut line = Vec::new();
             loop {
-                line.clear();
-                let read = bu_io::read_until(&mut input, b'\n', &mut line);
-                let Some(1..) = diag.input_result(file, read, &mut failed) else {
+                let read = bu_io::read_piece(&mut input, &mut line);
+                let Some(ready @ 1..) = diag.input_result(file, read, &mut failed) else {
                     break;
                 };
                 let graphic = |b: &u8| matches!(b, b'!'..=b'~');
-                let mut rest = line.as_slice();
+                let mut rest = &line[..ready];
                 while let Some(first) = rest.first() {
+                    if graphic(first) {
+                        settle(out, &mut blanks, col)?;
+                    }
                     // After the blanks at its start, such a line stays as it is.
                     if initial && (!leading || graphic(first)) {
                         out.write_all(rest)?;
@@ -143,6 +159,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     } {
                         others = &others[bytes.len()..];
                         if c == '\n' {
+                            settle(out, &mut blanks, col)?;
                             out.write_all(b"\n")?;
                             col = 0;
                             leading = true;
@@ -153,46 +170,32 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             continue;
                         }
                         if matches!(c, ' ' | '\t') {
-                            let Some(mut stop) = stops.next(col) else {
+                            let Some(stop) = stops.next(col) else {
+                                settle(out, &mut blanks, col)?;
                                 out.write_all(bytes)?;
                                 col += 1;
                                 continue;
                             };
-                            let start = col;
-                            col = if c == '\t' { stop } else { col + 1 };
-                            // Take the blanks that follow, up to the last stop.
-                            let mut more = 0;
-                            loop {
-                                if col == stop {
-                                    match stops.next(col) {
-                                        Some(next) => stop = next,
-                                        None => break,
-                                    }
-                                }
-                                let near = others.len().min(more + (stop - col));
-                                let spaces = others[more..near].iter();
-                                let spaces = spaces.take_while(|&&b| b == b' ').count();
-                                more += spaces;
-                                col += spaces;
-                                if spaces == 0 {
-                                    if others.get(more) != Some(&b'\t') {
-                                        break;
-                                    }
-                                    more += 1;
-                                    col = stop;
-                                }
-                            }
+                            // All blanks up to the stop, or the tab.
+                            let near = others.len().min(stop - col - 1);
+                            let more = match c {
+                                ' ' => others[..near].iter().take_while(|&&b| b == b' ').count(),
+                                _ => 0,
+                            };
                             others = &others[more..];
-                            let mut pos = start;
-                            if leading || more > 0 || c == '\t' {
+                            let (mut pos, long) =
+                                blanks.map_or((col, more > 0 || c == '\t'), |(pos, _)| (pos, true));
+                            col = if c == '\t' { stop } else { col + 1 + more };
+                            if leading || long {
                                 while let Some(next) = stops.next(pos).filter(|&n| n <= col) {
                                     out.write_all(b"\t")?;
                                     pos = next
                                 }
                             }
-                            bu_io::pad(out, b' ', col - pos)?;
+                            blanks = Some((pos, long));
                             continue;
                         }
+                        settle(out, &mut blanks, col)?;
                         leading = false;
                         col = match c {
                             '\x08' => col.saturating_sub(1),
@@ -203,10 +206,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         out.write_all(bytes)?
                     }
                 }
+                line.drain(..ready);
             }
         }
-
-        Ok(())
+        settle(out, &mut blanks, col)
     });
     diag.finish(result, u8::from(failed))
 }

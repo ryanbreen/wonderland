@@ -3,6 +3,25 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::ExitStatus;
 
+/// The lines of `ldd` without the address of each library, which differs in each run of the original.
+fn without_addresses(out: &[u8]) -> Vec<u8> {
+    let mut kept = Vec::with_capacity(out.len());
+    for line in out.split_inclusive(|&b| b == b'\n') {
+        match line.split_last_chunk::<22>() {
+            Some((name, address))
+                if address.starts_with(b" (0x")
+                    && address[4..20].iter().all(u8::is_ascii_hexdigit)
+                    && address.ends_with(b")\n") =>
+            {
+                kept.extend_from_slice(name);
+                kept.push(b'\n');
+            }
+            _ => kept.extend_from_slice(line),
+        }
+    }
+    kept
+}
+
 pub fn check(
     case: &Case,
     binary: &Path,
@@ -56,6 +75,13 @@ pub fn check(
         spec.check(&status)?;
     }
     let err = normalize_stderr(err, binary);
+    let listed;
+    let out = if binary.ends_with("ldd") {
+        listed = without_addresses(out);
+        &listed[..]
+    } else {
+        out
+    };
     if case.env.contains_key("LOOPBACK_PEER") {
         for (key, address) in [
             ("{loopback}", std::net::Ipv4Addr::LOCALHOST),

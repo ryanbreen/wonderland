@@ -491,6 +491,7 @@ impl<'a> Parser<'a> {
         list.0.push(Item {
             and_or,
             background,
+            line: false,
             text,
         });
         Ok(separated)

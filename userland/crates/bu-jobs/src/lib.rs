@@ -297,6 +297,8 @@ pub struct Jobs {
     pub apart: Vec<i32>,
     /// News of some of those that are not in the list, until who waits for them asks.
     pub early: Vec<(i32, State)>,
+    /// Whether Ctrl-C ended the process in the foreground that ended last.
+    pub by_key: bool,
     /// Whether the user turned job control off, and with it the news.
     pub quiet: bool,
     /// Above 0 if `exit` warned about jobs in this command or the one before

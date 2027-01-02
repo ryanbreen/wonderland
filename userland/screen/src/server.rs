@@ -4,7 +4,7 @@ use crate::{
     front,
     model::{Context, Id, Session, Settings, Timer, User, Visitor},
 };
-use bu_mux::{direct::Typed, front::Front, peer::{Peer, TERMINAL}, text, wire::{Kind, Taken}};
+use bu_mux::{direct::Typed, front::{Front, Socket}, peer::{Peer, TERMINAL}, text, wire::{Kind, Taken}};
 use bu_sys::{
     events::{Event, Interest, Poller},
     handlers,
@@ -56,7 +56,7 @@ pub struct Start {
 }
 
 /// Serve until there is nothing left to serve.
-pub fn run(listener: UnixListener, path: PathBuf, start: Start) -> io::Result<()> {
+pub fn run(listener: UnixListener, path: PathBuf, made: Socket, start: Start) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     let mut welcome = SignalSet::default();
     for signal in [Signal::CHLD, Signal::TERM, Signal::INT] {
@@ -69,7 +69,7 @@ pub fn run(listener: UnixListener, path: PathBuf, start: Start) -> io::Result<()
     let mut poller = Poller::new()?;
     poller.add(listener.as_fd(), LISTENER, Interest::Accept)?;
     let detached = start.detached;
-    let mut session = Session::new(poller, listener, path, start);
+    let mut session = Session::new(poller, listener, (path, made), start);
     if detached { session.begin(None); } else { session.after(FIRST, Timer::Nothing); }
     let mut children = 0;
     let mut events = Vec::new();
@@ -94,7 +94,7 @@ pub fn run(listener: UnixListener, path: PathBuf, start: Start) -> io::Result<()
 }
 
 impl Session {
-    fn new(poller: Poller, listener: UnixListener, socket: PathBuf, start: Start) -> Self {
+    fn new(poller: Poller, listener: UnixListener, (socket, made): (PathBuf, Socket), start: Start) -> Self {
         let word = |word: std::ffi::OsString| text::from_bytes(word.as_bytes());
         let mut environment: BTreeMap<String, String> = std::env::vars_os().map(|(name, value)| (word(name), word(value))).collect();
         for name in ["STY", "WINDOW", "TERMCAP", "LINES", "COLUMNS", "WINDOWID"] { environment.remove(name); }
@@ -104,7 +104,7 @@ impl Session {
         let settings = Settings::new(&start, environment.get("SHELL").cloned());
         let escape = settings.escape;
         Self {
-            poller, listener, socket, pid: std::process::id(), windows: BTreeMap::new(), displays: BTreeMap::new(), visitors: BTreeMap::new(),
+            poller, listener, socket, made, pid: std::process::id(), windows: BTreeMap::new(), displays: BTreeMap::new(), visitors: BTreeMap::new(),
             users: vec![User::new(&name, escape)], settings, binds: BTreeMap::from([(String::new(), crate::keys::usual_binds(escape))]), maps: crate::keys::usual_maps(), maps_version: 0,
             registers: BTreeMap::new(), layouts: Vec::new(), layout_last: None, backticks: BTreeMap::new(), digraphs: BTreeMap::new(), environment, folder, timers: BTreeMap::new(), count: 0, nested: 0,
             zone: bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()), names: bu_time::Times::current(),

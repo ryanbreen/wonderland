@@ -242,7 +242,7 @@ impl Shell {
             Err(message) if message.is_empty() => Err(self.fail_part()),
             Err(message) if message.ends_with(arith::UNBOUND) => {
                 self.error(&message);
-                Err(self.fail_expansion())
+                Err(self.fail_unset(true))
             }
             Err(message) => {
                 self.error(&[b"[[: ", &message[..]].concat());

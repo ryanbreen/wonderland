@@ -92,6 +92,11 @@ pub struct Traps {
     /// Whether the shell waits, and catches Ctrl-C only for that long. One that is `apart` passes
     /// it on to its children, which can have stopped, and a script of dash ends after its command.
     relays: bool,
+    /// Whether that is a script of bash, which ends only if its command did.
+    pub spares: bool,
+    /// Whether this is a subshell of a shell of dash with an action for Ctrl-C, which does not
+    /// wait for its command then.
+    abrupt: bool,
     /// A script cannot trap what it started with ignored.
     pub locked: bool,
     /// Whether the end of a child interrupts a wait.
@@ -227,6 +232,8 @@ impl Default for Traps {
             session: Session::default(),
             apart: false,
             relays: false,
+            spares: false,
+            abrupt: false,
             locked: true,
             children: false,
             window: false,
@@ -459,7 +466,7 @@ impl Traps {
     /// Whether this is a script of dash. Ctrl-C ends it at once, except while it waits for a
     /// command, which can go on after the key.
     pub fn outlasts(&self) -> bool {
-        self.plain && !self.apart && !self.session.interactive
+        self.plain && !self.apart && !self.abrupt && !self.session.interactive
     }
 
     /// Catch Ctrl-C while the shell waits for a child, or no longer. True means that it came and
@@ -471,9 +478,38 @@ impl Traps {
         !on && self.is_cut_short()
     }
 
-    /// Whether Ctrl-C came to a shell that is `apart` in the meantime, and ends it.
+    /// Whether an interrupt ends the shell, if it is a script.
+    pub fn yields(&mut self) -> bool {
+        !self.states[SIGINT as usize].muted
+            && !self.actions.contains_key(&SIGINT)
+            && !self.starts_ignored(SIGINT)
+    }
+
+    /// Catch Ctrl-C while a script of bash waits for a command, until `judge`.
+    pub fn spare(&mut self) {
+        self.spares = true;
+        self.relays = true;
+        self.apply(SIGINT);
+    }
+
+    /// Whether Ctrl-C came since `spare`. What it does is for the caller to say, and for nobody
+    /// after it.
+    pub fn judge(&mut self) -> bool {
+        self.spares = false;
+        self.relays = false;
+        self.apply(SIGINT);
+        !self.actions.contains_key(&SIGINT) && self.use_up(SIGINT)
+    }
+
+    /// Nothing else acts on this signal, if it came. The result is whether it did.
+    fn use_up(&mut self, number: i32) -> bool {
+        let now = caught(number);
+        std::mem::replace(&mut self.states[number as usize].seen, now) != now
+    }
+
+    /// Whether Ctrl-C came to a shell that is `apart` in the meantime, and ends it at once.
     pub fn relayed(&self) -> bool {
-        self.apart && self.relays && self.is_cut_short()
+        self.apart && self.relays && !self.spares && !self.plain && self.is_cut_short()
     }
 
     /// Whether Ctrl-C came that nothing has acted on, and only `relay` caught it.
@@ -635,6 +671,7 @@ impl Traps {
             self.unmute();
         }
         self.passes = muted && bash;
+        self.abrupt |= self.plain && self.has(SIGINT);
         let own = std::mem::take(&mut self.actions);
         let ignored = own
             .iter()
@@ -648,7 +685,7 @@ impl Traps {
         }
         self.children = false;
         self.window = false;
-        self.relays = false;
+        (self.relays, self.spares) = (false, false);
         self.held = false;
         self.keys = None;
         self.exiting = false;
@@ -690,6 +727,12 @@ impl Traps {
         if !bash || self.inherited.is_none() {
             self.inherited = Some(own);
         }
+    }
+
+    /// Take away the actions for DEBUG, ERR, and RETURN.
+    pub fn forget_pseudo(&mut self) {
+        self.actions.retain(|&number, _| number < DEBUG);
+        self.pseudo = false;
     }
 
     fn find_pseudo(&mut self) {
@@ -799,6 +842,11 @@ impl Traps {
         self.actions.contains_key(&SIGINT)
     }
 
+    /// Whether the action for this condition of bash runs.
+    pub fn runs(&self, number: i32) -> bool {
+        self.busy.contains(&number)
+    }
+
     /// A signal that ends the shell while a command runs. The keyboard's
     /// signals reach the command too, so they wait for it.
     pub fn ending(&self) -> Option<i32> {
@@ -806,6 +854,12 @@ impl Traps {
             !self.actions.contains_key(number)
                 && ![SIGCHLD, SIGINT, SIGQUIT, SIGWINCH].contains(number)
         })
+    }
+
+    /// The same, and an interrupt too, which is not for a command that has a job of its own.
+    pub fn ending_alone(&self) -> Option<i32> {
+        let interrupt = || self.cuts_script().then_some(SIGINT);
+        self.ending().or_else(interrupt)
     }
 
     /// A signal that interrupts `read` and the reading of commands.
@@ -1074,6 +1128,7 @@ impl Shell {
         self.trap_answer = self.status;
         match result {
             Err(Unwind::Discard) if self.subshells > 0 => result,
+            Err(Unwind::Restart) if std::mem::take(&mut self.jobs.by_key) => result,
             // In dash each error that ends a script does so from here too.
             Err(Unwind::Abort) if self.dash => result,
             Err(Unwind::Return) if self.is_failure() => Err(Unwind::Exit),
@@ -1172,8 +1227,15 @@ impl Shell {
 
     /// End as the signal would have ended the shell.
     pub fn die(&mut self, number: i32) -> ! {
+        // The action for EXIT does not find it again. Another one that comes then ends it.
+        self.traps.use_up(number);
         // In dash such an end is only the system's.
         if !self.dash {
+            if self.traps.exit_acts() && !self.traps.exiting {
+                // The actions of the signals that came with it are first. `exit` in one leaves
+                // the others out.
+                let _ = self.run_traps();
+            }
             self.run_exit_trap();
         }
         if number == SIGHUP && !self.dash {

@@ -4,6 +4,7 @@
 //! field of a record or a copy of a variable costs no allocation.
 use super::{
     exact::{self, Exact},
+    held::{Held, LONG_TEXT},
     table::Table,
 };
 use bu_num::Context;
@@ -40,7 +41,7 @@ pub(super) enum Value {
         input: bool,
         start: u32,
         len: u32,
-        buf: Rc<Vec<u8>>,
+        buf: Rc<Held>,
     },
     Whole {
         input: bool,
@@ -49,7 +50,7 @@ pub(super) enum Value {
     // A string of 4 GiB or more fills its buffer.
     Huge {
         input: bool,
-        buf: Rc<Vec<u8>>,
+        buf: Rc<Held>,
     },
     /// A number that only -M has: a fraction, or a whole number of 54 bits or more.
     Big(Rc<Exact>),
@@ -185,13 +186,21 @@ impl Value {
                 data,
             };
         }
+        if let (true, Ok(len)) = (s.len() >= LONG_TEXT, u32::try_from(s.len())) {
+            return Long {
+                input,
+                start: 0,
+                len,
+                buf: Rc::new(s.to_vec().into()),
+            };
+        }
         Whole {
             input,
             buf: s.into(),
         }
     }
     /// All of BUF.
-    pub(super) fn shared(buf: &Rc<Vec<u8>>, input: bool) -> Self {
+    pub(super) fn shared(buf: &Rc<Held>, input: bool) -> Self {
         if buf.len() <= SHORT {
             return Self::string(buf, input);
         }
@@ -210,7 +219,7 @@ impl Value {
     }
     /// Part of BUF.
     #[inline]
-    pub(super) fn slice(buf: &Rc<Vec<u8>>, range: Range<usize>, input: bool) -> Self {
+    pub(super) fn slice(buf: &Rc<Held>, range: Range<usize>, input: bool) -> Self {
         let size = range.len();
         if size <= SHORT {
             // A copy of fixed size is a few instructions. What follows the
@@ -235,6 +244,16 @@ impl Value {
                 buf: buf.clone(),
             },
             _ => Self::string(&buf[range], input),
+        }
+    }
+    /// Where a long string is.
+    pub(super) fn place(&self) -> Option<(&Held, Range<usize>)> {
+        match self {
+            Long {
+                start, len, buf, ..
+            } => Some((buf, *start as usize..*start as usize + *len as usize)),
+            Huge { buf, .. } => Some((buf, 0..buf.len())),
+            _ => None,
         }
     }
     /// A part of TEXT, which is the text of this value.

@@ -353,16 +353,16 @@ pub fn help(args: &[OsString]) -> Result<()> {
             };
         }
     }
-    let mut out = Out::standard();
-    out.line("Usage: openssl COMMAND [OPTION]...\nEach command tells its options with -help.\n");
-    out.line("Commands");
-    out.add(columns(&commands()));
-    out.line("\nDigests, which are commands too (dgst has their options)");
-    out.add(columns(&digest_commands()));
-    out.line("\nCiphers, which are commands too, as base64 is (enc has their options)");
-    out.add(columns(&cipher_commands()));
-    out.line("");
-    out.close()
+    let out = format!(
+        "Usage: openssl COMMAND [OPTION]...\nEach command tells its options with -help.\n\n\
+         Commands\n{}\n\
+         Digests, which are commands too (dgst has their options)\n{}\n\
+         Ciphers, which are commands too, as base64 is (enc has their options)\n{}\n",
+        columns(&commands()),
+        columns(&digest_commands()),
+        columns(&cipher_commands())
+    );
+    super::tell(&out)
 }
 
 const CIPHERS: &[Row] = &[

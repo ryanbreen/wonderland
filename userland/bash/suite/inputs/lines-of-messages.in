@@ -1,0 +1,119 @@
+echo start
+nosuch1 <<A
+one
+A
+cat <<A | nosuch2
+one
+two
+A
+cat <<A; nosuch3
+one
+two
+A
+nosuch4 | cat <<A
+x
+A
+nosuch5 && cat <<A || nosuch6
+x
+A
+if nosuch7 <<A; then
+x
+A
+echo no; fi
+{ nosuch8 <<A
+x
+A
+}
+( nosuch9 <<A )
+x
+A
+echo $LINENO <<A
+x
+A
+echo $LINENO
+f() {
+  nosuch10 <<A
+x
+A
+  echo $LINENO
+}
+f
+nosuch11 <<A &
+x
+A
+wait
+cat <<A | while read x; do nosuch12; done
+x
+A
+nosuch13 a \
+ b
+nosuch14 "a
+b"
+! nosuch15 <<A
+x
+A
+x="$(nosuch1
+ nosuch2)"
+x="$(echo | while read l; do
+  nosuch3
+done)"
+x=$(nosuch4
+ nosuch5
+)
+echo "$(nosuch6
+ nosuch7)"
+echo a \
+  "$(nosuch8
+ nosuch9)"
+f() {
+ local x="$(nosuch10
+  nosuch11)"
+ x="$(nosuch12
+  nosuch13)"
+ [ "$(nosuch14
+ )" ]
+}
+f
+x=`nosuch15
+ nosuch16`
+if [ "$(nosuch17
+nosuch18)" ]; then :; fi
+for i in $(nosuch19
+nosuch20); do :; done
+[[ $(nosuch23
+nosuch24) ]]
+x=a y=$(nosuch25
+nosuch26) z=$(nosuch27
+nosuch28)
+cat <(nosuch29
+nosuch30)
+echo $(echo $LINENO
+echo $LINENO $(echo $LINENO
+echo $LINENO))
+while :; do
+ break
+done < /nosuch1
+f() {
+  local a=1
+  a=()
+  while read x; do
+    echo $x
+  done < /nosuch2
+  echo $LINENO
+  { echo; } < /nosuch3
+  if :; then
+    :
+  fi < /nosuch4
+  ( echo ) < /nosuch5
+  for i in 1; do
+   :; done < /nosuch6
+  echo a < /nosuch7
+  while :; do break; done < "$nosuch"
+  case a in
+   a) ;; esac < /nosuch8
+  [[ a ]] < /nosuch9
+  for ((;;)); do
+   :; done > /nosuch/10
+}
+f
+echo hi
