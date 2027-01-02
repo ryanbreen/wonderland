@@ -147,6 +147,10 @@
     {"id": "others", "argv": ["bcachefs", "second", "crc64", "xxhash", "ddf", "refs", "mac", "bad-xxhash", "bad-crc64", "no-header"], "source": "gnu", "fixture": "others"},
     {"id": "others-erase", "argv": ["-a", "bcachefs", "ddf", "refs"], "tree": ["bcachefs", "ddf", "refs"], "source": "gnu", "fixture": "others"},
     {"id": "nested-map", "argv": ["-a", "mac"], "tree": ["mac"], "source": "gnu", "fixture": "others"},
-    {"id": "nested-map-forced", "argv": ["-a", "-f", "mac"], "tree": ["mac"], "source": "gnu", "fixture": "others"}
+    {"id": "nested-map-forced", "argv": ["-a", "-f", "mac"], "tree": ["mac"], "source": "gnu", "fixture": "others"},
+    {"id": "json-none", "argv": ["-J", "empty"], "source": "gnu", "fixture": "nothing"},
+    {"id": "json-and-parsable", "argv": ["-J", "-p", "-t", "xfs", "disk"], "source": "gnu", "fixture": "fat"},
+    {"id": "erase-with-columns", "argv": ["-a", "-O", "TYPE", "disk"], "source": "gnu", "fixture": "fat", "tree": ["disk"]},
+    {"id": "backup-without-erasure", "argv": ["-b", "-O", "TYPE,OFFSET", "disk"], "source": "gnu", "fixture": "fat"}
   ]
 }

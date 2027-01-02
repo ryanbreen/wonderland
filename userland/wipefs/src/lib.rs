@@ -183,11 +183,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         writeln!(bu_sys::messages(), "Try 'wipefs --help' for more information.")?;
         return Ok(1);
     }
-    if has("all") && has("offset") {
+    if has("output") && (has("all") || has("offset")) || has("all") && has("offset") {
         return complain(&[b"mutually exclusive arguments: --output --all --offset"]);
     }
     let erase = has("all") || has("offset");
     let write = erase && !has("no-act");
+    if has("backup") && !erase {
+        complain(&[b"The --backup option is meaningless in this context"])?;
+    }
     let mut offsets = Vec::new();
     for opt in p.options.iter().filter(|o| o.name == "offset") {
         let value = opt.value.unwrap_or_default();
@@ -369,7 +372,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         0 => {}
         status => return Ok(status),
     }
-    if erase || rows.is_empty() && !has("json") {
+    let json = has("json") && !has("parsable");
+    if erase || rows.is_empty() && !json {
         return Ok(0);
     }
     let cell = |device: &[u8], sig: &bu_probe::Signature, column: &str| -> Vec<u8> {
@@ -387,8 +391,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             _ => device.to_vec(),
         }
     };
-    if has("json") {
-        write!(out, "{{\n   \"signatures\": [")?;
+    if json {
+        write!(out, "{{\n   \"signatures\": [{}", if rows.is_empty() { "\n" } else { "" })?;
         for (i, (device, sig)) in rows.iter().enumerate() {
             write!(out, "{}{{", if i > 0 { "," } else { "\n      " })?;
             for (j, column) in columns.iter().enumerate() {

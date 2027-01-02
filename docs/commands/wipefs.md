@@ -4,7 +4,7 @@
 
 List or erase the signatures on a device.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [25 test cases](../../userland/wipefs/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 25 of its [29 test cases](../../userland/wipefs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -31,7 +31,7 @@ A control character or a malformed byte in a label is shown as \\x and two digit
   Consider only these types, or all others when the list starts with no
 
 - **`-b`**, **`--backup[=DIR]`**\
-  Keep the erased bytes in DIR/wipefs-NAME-OFFSET.bak, in the home folder by default
+  Keep the erased bytes in DIR/wipefs-NAME-OFFSET.bak, in the home folder by default. It needs `-a` or `-o`. With `-n` no file is made, where the original makes it
 
 - **`-f`**, **`--force`**\
   Erase a device that is in use, and a partition table that is not on a whole disk
@@ -49,10 +49,10 @@ A control character or a malformed byte in a label is shown as \\x and two digit
   Omit column names
 
 - **`-J`**, **`--json`**\
-  Show the list as JSON
+  Show the list as JSON. With `-p` too, the list is that of `-p`
 
 - **`-O`**, **`--output LIST`**\
-  Choose from UUID, LABEL, LENGTH, TYPE, OFFSET, USAGE, and DEVICE
+  Choose from UUID, LABEL, LENGTH, TYPE, OFFSET, USAGE, and DEVICE, for a list and not with `-a` or `-o`
 
 - **`-p`**, **`--parsable`**\
   Print lines of offset, UUID, label, and type, separated by commas
