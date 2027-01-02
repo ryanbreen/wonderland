@@ -664,12 +664,12 @@ def test_an_expression_without_an_answer():
 def test_what_is_logged():
     rule = "ua ALL=(root) NOPASSWD: /usr/bin/id\n"
     file = Path("/var/log/own.log")
-    for setting, count in (("!log_allowed", 1), ("!log_denied", 1), ("log_allowed", 2)):
+    for setting, count in (("!log_allowed", 1), ("!log_denied", 1), ("log_allowed", 2), ("mail_badpass", 3)):
         file.unlink(missing_ok=True)
         policy(f"Defaults logfile={file}, {setting}\n" + rule)
         plain("-n", "id")
         plain("env")
-        # As in the original, a question that -n forbids is no refusal of a command.
+        # As in the original, a question that -n forbids is no refusal of a command without mail_badpass.
         plain("-n", "env")
         assert file.read_text().count("COMMAND=") == count, (setting, file.read_text())
     assert "ua : command not allowed ; PWD=/" in file.read_text(), file.read_text()

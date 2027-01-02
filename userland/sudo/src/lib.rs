@@ -1831,9 +1831,15 @@ impl Call<'_> {
             return Ok(true);
         }
         if self.request.non_interactive {
-            // As in the original, one whom no rule names makes no record of this.
+            // As in the original, a command that no rule allows is worth a record of this only with
+            // mail_badpass, and then not for one whom no rule names.
             let runs = matches!(self.request.mode, Mode::Run | Mode::Edit);
-            let recorded = runs && !matches!(self.verdict, Some((Matter::NoUser, _)));
+            let worth = match self.verdict {
+                None => true,
+                Some((Matter::NoUser, _)) => false,
+                Some(_) => self.defaults.mail_badpass,
+            };
+            let recorded = runs && worth;
             return Err(self.refuse_as(
                 "password-required",
                 if recorded { Matter::Password } else { Matter::Private },
