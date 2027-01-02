@@ -70,6 +70,25 @@ fn runs(pieces: &[Piece]) -> impl Iterator<Item = usize> + '_ {
     })
 }
 
+/// Whether a branch takes any line but for what must not be beside it, which only the pattern
+/// can tell.
+fn is_any(pieces: &[Piece]) -> bool {
+    let asks = pieces.iter().any(|piece| match &piece.atom {
+        Atom::Anchor('^' | '$', _) => false,
+        Atom::Look(look) => look.positive,
+        _ => piece.min > 0,
+    });
+    let any = |piece: &Piece| match &piece.atom {
+        Atom::Char(set) => {
+            !set.inverted
+                && matches!(set.parts[..], [Part::Kind('.' | 'n')])
+                && piece.max == usize::MAX
+        }
+        _ => false,
+    };
+    !asks && pieces.iter().any(any)
+}
+
 impl Writer<'_> {
     fn char(&mut self, c: char) {
         match u8::try_from(c) {
@@ -292,6 +311,9 @@ impl Regex {
             exact: true,
         };
         writer.group(&self.branches, (true, true))?;
+        if !writer.exact && self.branches.iter().any(|branch| is_any(branch)) {
+            return None;
+        }
         Some(Outline {
             extended: writer.out,
             exact: writer.exact,
