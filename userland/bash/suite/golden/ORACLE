@@ -345,3 +345,5 @@ posix-read-into-readonly	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfce
 errexit-break-out-of-range	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
 exit-with-two-numbers	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
 times-with-option	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+errexit-script-missing	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10
+posix-trace-control	sha256:8ba3d1634ca588edf8ad866b5b0e51874fad9a64523dbfcebed08902cbfaa012 bash	bash 5.2.37-2+b10

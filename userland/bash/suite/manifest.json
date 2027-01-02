@@ -351,6 +351,8 @@
     {"id": "posix-read-into-readonly", "argv": ["--posix", "-c", "readonly a=1; read a < /dev/null; echo $?"], "source": "gnu"},
     {"id": "errexit-break-out-of-range", "argv": ["-c", "set -e; while :; do break 0; done; echo in"], "source": "gnu"},
     {"id": "exit-with-two-numbers", "argv": ["-c", "exit 1 2\necho next"], "source": "gnu"},
-    {"id": "times-with-option", "argv": ["-c", "times -q"], "source": "gnu"}
+    {"id": "times-with-option", "argv": ["-c", "times -q"], "source": "gnu"},
+    {"id": "errexit-script-missing", "argv": ["-e", "nosuch"], "source": "gnu"},
+    {"id": "posix-trace-control", "argv": ["--posix", "-xc", "echo $'a\\rb'"], "source": "gnu"}
 ]
 }

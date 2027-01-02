@@ -3,7 +3,7 @@
 //! bash. Messages and unspecified details follow bash, observed as a black
 //! box.
 #![forbid(unsafe_code)]
-use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, NOT_FOUND, TROUBLE};
+use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 use bu_glob as pattern;
 use bu_sys::signal::SIGINT;
 use history::Stage;
@@ -520,6 +520,11 @@ fn open_script(shell: &mut Shell) -> Result<Script, (String, u8, bool)> {
                 NOT_FOUND
             } else {
                 CANNOT_EXECUTE
+            };
+            // It is the first failure that `set -e` sees.
+            let status = match shell.bash && shell.option(Opt::ErrExit) {
+                true => FAILURE,
+                false => status,
             };
             let opened = error.kind() == io::ErrorKind::IsADirectory;
             (file_error(&error), status, opened)

@@ -1363,7 +1363,10 @@ impl Shell {
     /// control characters as they are.
     fn traced(&self, text: &[u8]) -> Bytes {
         if quote::is_plain(text) {
-            self.quoted(text)
+            match self.bash && quote::has_controls(text, self.charset()) {
+                true => quote::ansi(text, self.charset()),
+                false => quote::word(text),
+            }
         } else {
             quote::single(text)
         }
