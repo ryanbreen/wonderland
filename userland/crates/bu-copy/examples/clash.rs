@@ -355,15 +355,17 @@ fn judge(
         .collect();
     let own: BTreeSet<&PathBuf> = places.iter().map(|(path, _)| path).collect();
     let twice = own.len() < places.len();
-    // A source that is at its destination already gives way to the next one, as any file there.
+    // A source that is at its destination already gives way to the next one, as any file there,
+    // and so does one with another name that a source is written to.
     let stays = |text: &str| {
-        let mut files = before[1]
+        let files = before[1]
             .iter()
             .filter(|(_, what)| what.strip_prefix('F') == Some(text));
-        files.any(|(path, _)| {
+        let written = files.map(|(path, _)| {
             let name = path.strip_prefix("out").map(keys).unwrap_or_default();
-            places.iter().filter(|(path, _)| keys(path) == name).count() > 1
-        })
+            places.iter().filter(|(path, _)| keys(path) == name).count()
+        });
+        written.sum::<usize>() > 1
     };
     for text in &sources {
         let gives_way = order.program == "ln" && twice || status != 0 && stays(text);
