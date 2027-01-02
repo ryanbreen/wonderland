@@ -111,7 +111,12 @@ fn look(root: &Path) -> BTreeMap<PathBuf, String> {
     while let Some(dir) = rest.pop() {
         for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
             let path = entry.path();
-            let meta = path.symlink_metadata().unwrap();
+            // The FAT driver of macOS can list a file that it does not find by that name.
+            let Ok(meta) = path.symlink_metadata() else {
+                let name = path.strip_prefix(root).unwrap().to_owned();
+                found.insert(name, "?".to_owned());
+                continue;
+            };
             let what = if meta.is_dir() {
                 rest.push(path.clone());
                 "D".to_owned()
